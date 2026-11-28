@@ -12,19 +12,15 @@ use crate::file_id::FileId;
 const SUGGESTED_EXTENSIONS: [&str; 4] = ["ts", "js", "mjs", "mts"];
 
 /// Checks the extension, finds the real file, checks it with `check` (its
-/// containment) before anything about it is read, and checks that it loads: its format
-/// by name, and a `.js` file's `"type"`. Returns its real path and its
-/// identity. `hint` is the specifier for the messages' suggestions, unset
-/// for a target whose path doesn't end in the specifier's text (a
-/// package's), whose messages name the path instead. `known` is the
-/// `package.json` that mapped a target, which the walk for its `"type"`
-/// ends at ([`package_scope`]).
+/// containment) before anything about it is read, and checks that it loads
+/// by its format, by name; a `.js` file's `"type"` is [`check_type`]'s.
+/// Returns its real path and its identity. `hint` is the specifier for the
+/// messages' suggestions, unset for a target whose path doesn't end in the
+/// specifier's text (a package's), whose messages name the path instead.
 pub(super) fn find_module(
     tree: &impl SourceTree,
     path: &Path,
     hint: Option<&str>,
-    consulted: &mut Consulted,
-    known: Option<&PackageJson>,
     check: impl FnOnce(&Path) -> Result<(), ResolveErrorKind>,
 ) -> Result<(PathBuf, FileId), ResolveErrorKind> {
     let trailing_slash = path.as_os_str().as_encoded_bytes().ends_with(b"/");
@@ -70,24 +66,36 @@ pub(super) fn find_module(
     check(&real_path)?;
     // format by the real file's name, which a symlink can change, as the loader reads it
     module_format(&real_path)?;
-    if real_path
-        .extension()
-        .is_some_and(|extension| extension == "js")
-    {
-        let dir = real_path.parent().unwrap_or(&real_path);
-        match package_scope(tree, dir, known)? {
-            Walk::Found(scope) if scope.is_module_type(consulted) => {}
-            Walk::Found(scope) => {
-                return Err(ResolveErrorKind::NotModuleType {
-                    package_json: scope.into_owned().path,
-                });
-            }
-            Walk::NotFound { stopped_at } => {
-                return Err(ResolveErrorKind::NoTypeScope { stopped_at });
-            }
-        }
-    }
     Ok((real_path, id))
+}
+
+/// Checks that the module file at `real_path` is an ES module by its
+/// package scope's `"type"` when it is a `.js` file, the nearest
+/// `package.json` above it. `known` is the `package.json` that mapped a
+/// target, which the walk ends at ([`package_scope`]).
+pub(super) fn check_type(
+    tree: &impl SourceTree,
+    real_path: &Path,
+    known: Option<&PackageJson>,
+    consulted: &mut Consulted,
+) -> Result<(), ResolveErrorKind> {
+    if !is_js(real_path) {
+        return Ok(());
+    }
+    let dir = real_path.parent().unwrap_or(real_path);
+    match package_scope(tree, dir, known)? {
+        Walk::Found(scope) if scope.is_module_type(consulted) => Ok(()),
+        Walk::Found(scope) => Err(ResolveErrorKind::NotModuleType {
+            package_json: scope.into_owned().path,
+        }),
+        Walk::NotFound { stopped_at } => Err(ResolveErrorKind::NoTypeScope { stopped_at }),
+    }
+}
+
+/// Whether the file at `path` is a `.js` file, the one format its package
+/// scope's `"type"` decides.
+pub(super) fn is_js(path: &Path) -> bool {
+    path.extension().is_some_and(|extension| extension == "js")
 }
 
 /// Splits a specifier into its path and its query-and-fragment suffix. A

@@ -19,7 +19,10 @@
 //! `import.meta.resolve` admits and records nothing. A module is read only
 //! from a file opened without blocking and found to have its recorded
 //! identity, never from the path again; the first resolution's record
-//! stands, and a URL already loaded is served from `deno_core`'s module map.
+//! stands, and a URL already loaded is served from `deno_core`'s module map,
+//! so an import of it skips the walk for a `.js` file's `"type"`
+//! ([`resolver::IsLoaded`](crate::resolver::IsLoaded) has the one case
+//! that loads again unwalked).
 //!
 //! Every load failure, a strip's refusal included, reaches JS as a
 //! `TypeError`, which `import()` can catch: `deno_core` rethrows each as one,
@@ -788,9 +791,7 @@ impl Loader {
         };
         match result {
             Ok((source, loaded)) => {
-                if let Some(loaded) = loaded {
-                    self.graph.borrow_mut().load(specifier, loaded);
-                }
+                self.graph.borrow_mut().load(specifier, loaded);
                 Ok(source)
             }
             Err(refused) => {

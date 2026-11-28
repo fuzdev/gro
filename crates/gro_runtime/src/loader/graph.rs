@@ -45,8 +45,8 @@ use crate::embed::{LoadEmbed, RunEmbed};
 use crate::file_id::FileId;
 use crate::resolver::{
     self, Builtin, Conditions, ConsultedFile, EmbeddedModule, ModuleFormat, Origin, PackageFields,
-    ParsedPackages, Parsing, Resolution, ResolveError, ResolveErrorKind, Resolved, Root, Roots,
-    SourceTree,
+    ParsedPackages, Parsing, Resolution, ResolveError, ResolveErrorKind, ResolveOptions, Resolved,
+    Root, Roots, SourceTree,
 };
 
 /// The origin every embedded module's record has, which no root does.
@@ -143,6 +143,11 @@ pub struct ModuleRecord {
     /// What its load read, once it loaded, recording in full; unset
     /// otherwise.
     pub loaded: Option<Loaded>,
+    /// Whether a load of it returned its source, kept for a `.js` file
+    /// whether the graph records or not, and for every module recording in
+    /// full: an import of its URL from then on skips the walk for a `.js`
+    /// file's `"type"` ([`Graph::resolve`]), the only URL asked.
+    pub sourced: bool,
 }
 
 /// What a module's load read.
@@ -401,6 +406,7 @@ impl Record {
             root: resolution.root.clone(),
             file_id: resolution.file_id,
             loaded: None,
+            sourced: false,
         })
     }
 
@@ -608,8 +614,10 @@ impl Graph {
     /// or for an embedded module from its path in Gro's library, reading
     /// `tree`, through the graph's reads when recording in full, a
     /// package's `"exports"` and `"imports"` matching the graph's
-    /// conditions. Admits and records nothing. `None` when `importer` was
-    /// never recorded as a module.
+    /// conditions, a `.js` module whose URL a load returned the source of
+    /// ([`ModuleRecord::sourced`]) skipping the walk for its `"type"`
+    /// ([`resolver::IsLoaded`]). Admits and records nothing. `None` when
+    /// `importer` was never recorded as a module.
     pub(crate) fn resolve(
         &mut self,
         tree: &impl SourceTree,
@@ -618,7 +626,18 @@ impl Graph {
     ) -> Option<Result<Resolved, ResolveError>> {
         let conditions = self.conditions;
         let tree = &Parsing::new(tree, &self.parsed);
-        match self.records.get(importer)? {
+        let records = &self.records;
+        let loaded = |url: &Url| {
+            records
+                .get(url)
+                .and_then(Record::module)
+                .is_some_and(|module| module.sourced)
+        };
+        let options = ResolveOptions {
+            conditions,
+            loaded: &loaded,
+        };
+        match records.get(importer)? {
             // the record's root is the one its path is inside: admitting a
             // root around a recorded module is a conflict, so none moves it;
             // a generated entry's is the one it was given
@@ -644,7 +663,7 @@ impl Graph {
                         importer,
                         importer_root,
                         &self.roots,
-                        conditions,
+                        options,
                     )
                 } else {
                     resolver::resolve_from(
@@ -654,7 +673,7 @@ impl Graph {
                         importer,
                         importer_root,
                         &self.roots,
-                        conditions,
+                        options,
                     )
                 })
             }
@@ -671,7 +690,7 @@ impl Graph {
                         importer,
                         path,
                         &self.roots,
-                        conditions,
+                        options,
                     )
                 } else {
                     resolver::resolve_from_embedded(
@@ -681,7 +700,7 @@ impl Graph {
                         importer,
                         path,
                         &self.roots,
-                        conditions,
+                        options,
                     )
                 })
             }
@@ -726,15 +745,25 @@ impl Graph {
         self.edges.entry(edge).or_insert_with(|| url.clone());
     }
 
-    /// Records what loading `url` read, recording in full, unless it loaded
-    /// before: the first load stands, as `deno_core` evaluates only the
-    /// first.
-    pub fn load(&mut self, url: &Url, loaded: Loaded) {
-        if !self.is_full() {
+    /// Records that a load of `url` returned its source
+    /// ([`ModuleRecord::sourced`]), and, recording in full, what it read,
+    /// `loaded`, unless it loaded before: the first load stands, as
+    /// `deno_core` evaluates only the first.
+    pub fn load(&mut self, url: &Url, loaded: Option<Loaded>) {
+        // only a `.js` file's marker is asked, so recording nothing, no other
+        // URL is looked up
+        if !self.is_full()
+            && Path::new(url.path())
+                .extension()
+                .is_none_or(|extension| extension != "js")
+        {
             return;
         }
         if let Some(Record::Module(record)) = self.records.get_mut(url) {
-            record.loaded.get_or_insert(loaded);
+            record.sourced = true;
+            if let Some(loaded) = loaded.filter(|_| self.recording.is_full()) {
+                record.loaded.get_or_insert(loaded);
+            }
         }
     }
 

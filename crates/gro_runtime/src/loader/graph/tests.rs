@@ -306,17 +306,17 @@ fn the_first_edge_and_load_stand_and_distinct_failures_are_kept() {
         format: ModuleFormat::TypeScript,
         hash: blake3::hash(b"first"),
     };
-    graph.load(&x, first);
+    graph.load(&x, Some(first));
     graph.load(
         &x,
-        Loaded {
+        Some(Loaded {
             format: ModuleFormat::JavaScript,
             hash: blake3::hash(b"second"),
-        },
+        }),
     );
     assert_eq!(graph.records[&x].module().unwrap().loaded, Some(first));
     // a URL never recorded gets no load
-    graph.load(&Url::from_file_path("/a/y.ts").unwrap(), first);
+    graph.load(&Url::from_file_path("/a/y.ts").unwrap(), Some(first));
     assert_eq!(graph.records.len(), 2);
     let failure = |reason| Failure { at: None, reason };
     let dynamic = Reached::Import(Reach::Dynamic);
@@ -385,10 +385,10 @@ fn recording_off_keeps_only_what_loading_needs() {
     graph.link(&main, "./b/c.ts", Reach::Static, &c);
     graph.load(
         &c,
-        Loaded {
+        Some(Loaded {
             format: ModuleFormat::TypeScript,
             hash: blake3::hash(b""),
-        },
+        }),
     );
     for reach in [Reach::Static, Reach::Dynamic] {
         graph.fail(
@@ -411,6 +411,37 @@ fn recording_off_keeps_only_what_loading_needs() {
     assert!(graph.edges.is_empty());
     assert!(graph.consulted.is_empty());
     assert!(graph.failures.is_empty());
+}
+
+/// A load marks a `.js` file's record, the only URL a resolution asks
+/// whether it loaded, recording or not; recording nothing, it marks no
+/// other module's.
+#[test]
+fn recording_off_marks_only_a_js_file_s_load() {
+    for recording in [Recording::Off, Recording::Full] {
+        let project = Root {
+            dir: PathBuf::from("/a"),
+            origin: Origin::Project,
+        };
+        let mut graph = Graph::new(
+            &resolution("/a/main.ts", &project),
+            Roots::new(project.dir.clone()),
+            recording,
+        );
+        let paths = ["/a/x.ts", "/a/y.mjs", "/a/z.js"];
+        for path in paths {
+            graph.admit(&resolution(path, &project)).unwrap();
+            graph.load(&Url::from_file_path(path).unwrap(), None);
+        }
+        let sourced = paths.map(|path| {
+            graph.records[&Url::from_file_path(path).unwrap()]
+                .module()
+                .unwrap()
+                .sourced
+        });
+        let full = recording.is_full();
+        assert_eq!(sourced, [full, full, true], "{recording:?}");
+    }
 }
 
 /// Each failure that guards the run's authority or boundaries is a refusal

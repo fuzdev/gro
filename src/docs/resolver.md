@@ -225,6 +225,11 @@ the condition set can pick another target than Node's, and `.ts` inside `node_mo
   the load fails with `cannot load <url>: the file at its path is not the one resolved, so it isn't loaded`.
   The first resolution of a URL is the one checked: resolving it again changes nothing,
   and a module already loaded is served from the module map, not read again.
+  So an import of a URL whose module loaded, and `import.meta.resolve` of it, skip the walk for a `.js` file's `"type"`:
+  a scope changed since doesn't refuse it, as in Node, which reads each `package.json` once a process.
+  A URL whose load failed is walked again, but one whose source loaded and then didn't compile,
+  or whose own imports didn't resolve, isn't in the module map, so an `import()` retrying it loads it again unwalked,
+  its file still checked to be the one resolved: only a `"type"` changed since could differ.
   Each `package.json` is read the same way, checked against its own lookup.
   In `fgro eval`, which records its graph in full, each `package.json` is read once per run:
   a later resolution that finds the same file there is served the first read's bytes,

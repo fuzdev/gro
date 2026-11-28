@@ -12,7 +12,9 @@ use url::Url;
 use super::from_entry;
 use crate::file_id::FileId;
 use crate::resolver::test_tree::MemoryTree;
-use crate::resolver::{Entry, ResolveErrorKind, SourceTree};
+use crate::resolver::{
+    Entry, ResolveErrorKind, ResolveOptions, Resolved, SourceTree, resolve_from,
+};
 
 /// What a resolution asked of its tree.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -280,4 +282,46 @@ fn a_directory_made_world_writable_refuses_the_next_resolution() {
             ),
         }
     }
+}
+
+/// A resolution asks whether its URL loaded only of a `.js` file, the one
+/// format whose walk a loaded module skips.
+#[test]
+fn only_a_js_file_s_url_is_asked_whether_it_loaded() {
+    let tree = project();
+    let importer = Url::from_file_path("/p/m.ts").unwrap();
+    let roots = super::roots(&tree, &importer);
+    let asked = RefCell::new(Vec::new());
+    let loaded = |url: &Url| {
+        asked.borrow_mut().push(url.path().to_owned());
+        false
+    };
+    for specifier in [
+        "./src/lib/main.ts",
+        "#lib/main.ts",
+        "./src/lib/x.js",
+        "foo/x.js",
+    ] {
+        let options = ResolveOptions {
+            loaded: &loaded,
+            ..ResolveOptions::default()
+        };
+        let resolved = resolve_from(
+            &tree,
+            Err(None),
+            specifier,
+            &importer,
+            roots.project(),
+            &roots,
+            options,
+        );
+        assert!(
+            matches!(resolved, Ok(Resolved::Module(_))),
+            "{specifier}: {resolved:?}"
+        );
+    }
+    assert_eq!(
+        asked.take(),
+        ["/p/src/lib/x.js", "/p/node_modules/foo/dist/x.js"]
+    );
 }

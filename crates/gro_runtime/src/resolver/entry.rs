@@ -6,7 +6,7 @@ use url::Url;
 
 use super::Resolution;
 use super::error::{ResolveError, ResolveErrorKind, UrlFault};
-use super::find::find_module;
+use super::find::{check_type, find_module};
 use super::package::parse_package_name;
 use super::roots::{Origin, Root, Roots};
 use super::tree::SourceTree;
@@ -93,10 +93,8 @@ pub fn resolve_entry_with_bound(
     }
     let mut consulted = Consulted::default();
     let (real_path, file_id) =
-        find_module(tree, &path, Some(&specifier), &mut consulted, None, |_| {
-            Ok(())
-        })
-        .map_err(error)?;
+        find_module(tree, &path, Some(&specifier), |_| Ok(())).map_err(error)?;
+    check_type(tree, &real_path, None, &mut consulted).map_err(error)?;
     let (roots, root, bound) = entry_roots(tree, &real_path, &mut consulted).map_err(error)?;
     let url = Url::from_file_path(&real_path)
         .map_err(|()| error(ResolveErrorKind::InvalidUrl(UrlFault::NoLocalPath)))?;

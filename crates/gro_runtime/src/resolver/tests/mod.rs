@@ -26,7 +26,7 @@ use crate::resolver::entry::entry_roots;
 use crate::resolver::test_tree::MemoryTree;
 use crate::resolver::walk::Consulted;
 use crate::resolver::{
-    Conditions, GroLibrary, Resolution, ResolveError, ResolveErrorKind, Resolved, Roots,
+    GroLibrary, Resolution, ResolveError, ResolveErrorKind, ResolveOptions, Resolved, Roots,
     SourceTree, importer_path, resolve_from,
 };
 
@@ -49,7 +49,7 @@ pub(super) fn resolve_any(
         importer,
         importer_root,
         roots,
-        Conditions::default(),
+        ResolveOptions::default(),
     )
 }
 
@@ -72,7 +72,7 @@ pub(super) fn resolve_gro(
         importer,
         importer_root,
         roots,
-        Conditions::default(),
+        ResolveOptions::default(),
     )
 }
 

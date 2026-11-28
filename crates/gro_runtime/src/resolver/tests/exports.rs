@@ -352,7 +352,9 @@ fn development_is_matched_only_when_the_run_adds_it() {
 
     use super::{roots, test_library};
     use crate::resolver::test_tree::MemoryTree;
-    use crate::resolver::{Conditions, Resolved, resolve_from, resolve_from_embedded};
+    use crate::resolver::{
+        Conditions, ResolveOptions, Resolved, resolve_from, resolve_from_embedded,
+    };
 
     let tree = MemoryTree {
         files: BTreeMap::from([
@@ -403,7 +405,10 @@ fn development_is_matched_only_when_the_run_adds_it() {
                 &importer,
                 roots.project(),
                 &roots,
-                Conditions { development },
+                ResolveOptions {
+                    conditions: Conditions { development },
+                    ..ResolveOptions::default()
+                },
             )
             .unwrap(),
         )
@@ -417,7 +422,10 @@ fn development_is_matched_only_when_the_run_adds_it() {
                 &Url::parse("gro:lib/index.ts").unwrap(),
                 "index.ts",
                 &roots,
-                Conditions { development },
+                ResolveOptions {
+                    conditions: Conditions { development },
+                    ..ResolveOptions::default()
+                },
             )
             .unwrap(),
         )

@@ -130,11 +130,11 @@ use url::Url;
 use crate::file_id::FileId;
 
 use embedded::resolve_gro_package;
-use find::find_module;
+use find::{check_type, find_module, is_js};
 use package::{Package, resolve_import, resolve_package};
 use roots::{contain, written_into_node_modules};
 use specifier::{Request, parse_specifier, url_to_path};
-use walk::Consulted;
+use walk::{Consulted, PackageJson};
 pub use walk::{ConsultedFile, PackageField, PackageFields};
 
 /// The conditions a package's `"exports"` and `"imports"` match in every
@@ -183,6 +183,53 @@ pub struct Resolution {
     pub files_consulted: Vec<ConsultedFile>,
 }
 
+/// Whether the module at a URL has loaded, which a resolution asks before
+/// the walk for a `.js` file's `"type"`.
+///
+/// `deno_core` serves a loaded URL from its module map, never loading it
+/// again, so the walk could only refuse an import of a module already
+/// running, which Node doesn't. The module graph keeps it; a URL whose load
+/// failed, or that was only resolved, isn't loaded, and is walked afresh. A
+/// module whose source loaded but that then failed to compile, or whose own
+/// imports didn't resolve, isn't in the module map either, so an `import()`
+/// retrying it loads it again, the walk skipped: its file is checked to be
+/// the one resolved, so only a `"type"` changed since could differ, the
+/// module's format, which grants nothing.
+pub type IsLoaded<'a> = &'a dyn Fn(&Url) -> bool;
+
+/// How one graph's resolutions run: the conditions its packages'
+/// `"exports"` and `"imports"` match, and which of its URLs loaded.
+#[derive(Clone, Copy)]
+pub struct ResolveOptions<'a> {
+    /// The conditions matched.
+    pub conditions: Conditions,
+    /// Whether a URL's module loaded ([`IsLoaded`]).
+    pub loaded: IsLoaded<'a>,
+}
+
+impl std::fmt::Debug for ResolveOptions<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ResolveOptions")
+            .field("conditions", &self.conditions)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Default for ResolveOptions<'_> {
+    /// The default conditions, and no URL loaded.
+    fn default() -> Self {
+        Self {
+            conditions: Conditions::default(),
+            loaded: &none_loaded,
+        }
+    }
+}
+
+/// No URL's module loaded.
+const fn none_loaded(_: &Url) -> bool {
+    false
+}
+
 /// What a specifier resolved to.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Resolved {
@@ -220,7 +267,9 @@ pub enum Resolved {
 /// the importer's root when it resolved it passes that, skipping the walk.
 /// A debug build checks it, but for the entry the embedder generated, which
 /// has no path, and whose root is the one it was given.
-/// A package's `"exports"` and `"imports"` match `conditions`.
+/// A package's `"exports"` and `"imports"` match `options`' conditions,
+/// and a `.js` module whose URL its `loaded` says has loaded skips the
+/// walk for its `"type"` ([`IsLoaded`]).
 ///
 /// # Errors
 ///
@@ -233,8 +282,9 @@ pub(crate) fn resolve_from(
     importer: &Url,
     importer_root: &Root,
     roots: &Roots,
-    conditions: Conditions,
+    options: ResolveOptions<'_>,
 ) -> Result<Resolved, ResolveError> {
+    let ResolveOptions { conditions, loaded } = options;
     let error = |kind| ResolveError {
         specifier: specifier.to_owned(),
         importer: importer.to_string(),
@@ -273,7 +323,7 @@ pub(crate) fn resolve_from(
                     root: importer_root.dir.clone(),
                 }));
             }
-            let found = find_module(tree, &path, Some(specifier), &mut consulted, None, |real| {
+            let found = find_module(tree, &path, Some(specifier), |real| {
                 contain(
                     real,
                     &importer_root.dir,
@@ -282,7 +332,13 @@ pub(crate) fn resolve_from(
                 )
             })
             .map_err(error)?;
-            to_resolution(found, &url, importer_root.clone(), consulted)
+            let module = Module {
+                found,
+                url: &url,
+                root: importer_root.clone(),
+                known: None,
+            };
+            to_resolution(tree, module, consulted, loaded, |kind| kind)
                 .map(Resolved::Module)
                 .map_err(error)
         }
@@ -330,6 +386,7 @@ pub(crate) fn resolve_from(
                 None,
                 roots,
                 consulted,
+                loaded,
                 |path, error| ResolveErrorKind::Target { path, error },
             )
             .map(Resolved::Module)
@@ -357,6 +414,7 @@ pub(crate) fn resolve_from(
                 hint,
                 roots,
                 consulted,
+                loaded,
                 |path, error| ResolveErrorKind::ImportTarget {
                     package_json,
                     path,
@@ -372,13 +430,18 @@ pub(crate) fn resolve_from(
 /// Finds the module at `path`, the target `package` names, inside its root
 /// and its `package.json`'s directory, and resolves it there. A refusal of
 /// the file is `wrap`ped with its path, since the specifier didn't name it.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "a target's package and path, and the graph's state its resolution reads"
+)]
 fn find_target(
     tree: &impl SourceTree,
     package: Package,
     path: PathBuf,
     hint: Option<&str>,
     roots: &Roots,
-    mut consulted: Consulted,
+    consulted: Consulted,
+    loaded: IsLoaded<'_>,
     wrap: impl FnOnce(PathBuf, Box<ResolveErrorKind>) -> ResolveErrorKind,
 ) -> Result<Resolution, ResolveErrorKind> {
     let name = package.root.installed_name();
@@ -395,15 +458,26 @@ fn find_target(
         }
         contain(real, &package.root.dir, name, roots)
     };
-    let known = Some(&package.mapped_by);
-    let found = match find_module(tree, &path, hint, &mut consulted, known, check) {
+    let found = match find_module(tree, &path, hint, check) {
         Ok(found) => found,
         // the tree's failure, not the target's
         Err(kind) if !kind.is_refusal() => return Err(kind),
         // the error names the file, not the specifier
         Err(kind) => return Err(wrap(path, Box::new(kind))),
     };
-    to_resolution(found, &package.url, package.root, consulted)
+    let module = Module {
+        found,
+        url: &package.url,
+        root: package.root,
+        known: Some(&package.mapped_by),
+    };
+    to_resolution(tree, module, consulted, loaded, |kind| {
+        if kind.is_refusal() {
+            wrap(path, Box::new(kind))
+        } else {
+            kind
+        }
+    })
 }
 
 /// The real path of the module at `importer`.
@@ -413,22 +487,41 @@ fn importer_path(importer: &Url) -> Result<PathBuf, ResolveErrorKind> {
         .map_err(|()| ResolveErrorKind::InvalidUrl(UrlFault::ImporterNoLocalPath))
 }
 
-/// The resolution of the module `find_module` found, its real path and its
-/// identity, inside `root`, with `url`'s query and fragment re-attached.
-fn to_resolution(
-    (real_path, file_id): (PathBuf, FileId),
-    url: &Url,
+/// A module [`find_module`] found, to resolve.
+struct Module<'a> {
+    /// Its real path and its identity.
+    found: (PathBuf, FileId),
+    /// The URL the specifier named, whose query and fragment it keeps.
+    url: &'a Url,
+    /// The root it is inside.
     root: Root,
-    consulted: Consulted,
+    /// The `package.json` that mapped it, a target's ([`check_type`]).
+    known: Option<&'a PackageJson>,
+}
+
+/// The resolution of `module`, with its URL's query and fragment
+/// re-attached, once a `.js` file's `"type"` is checked ([`check_type`])
+/// unless `loaded` says its URL has loaded ([`IsLoaded`]), which only a
+/// `.js` file's URL is asked, a refusal of it `refused`.
+fn to_resolution(
+    tree: &impl SourceTree,
+    module: Module<'_>,
+    mut consulted: Consulted,
+    loaded: IsLoaded<'_>,
+    refused: impl FnOnce(ResolveErrorKind) -> ResolveErrorKind,
 ) -> Result<Resolution, ResolveErrorKind> {
-    let mut resolved = Url::from_file_path(&real_path)
+    let (real_path, file_id) = module.found;
+    let mut url = Url::from_file_path(&real_path)
         .map_err(|()| ResolveErrorKind::InvalidUrl(UrlFault::NoLocalPath))?;
-    resolved.set_query(url.query());
-    resolved.set_fragment(url.fragment());
+    url.set_query(module.url.query());
+    url.set_fragment(module.url.fragment());
+    if is_js(&real_path) && !loaded(&url) {
+        check_type(tree, &real_path, module.known, &mut consulted).map_err(refused)?;
+    }
     Ok(Resolution {
-        url: resolved,
+        url,
         file_id,
-        root,
+        root: module.root,
         files_consulted: consulted.0,
     })
 }

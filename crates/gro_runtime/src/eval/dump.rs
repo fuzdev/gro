@@ -491,10 +491,10 @@ mod tests {
             let content = tree.files[path.to_str().unwrap()];
             graph.load(
                 url,
-                Loaded {
+                Some(Loaded {
                     format: module_format(&path).unwrap(),
                     hash: blake3::hash(content.as_bytes()),
-                },
+                }),
             );
         };
         load(&mut graph, &entry.url);
