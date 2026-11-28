@@ -7,10 +7,10 @@
 //
 // A case runs in a fresh copy of the project, its `files` written over it, beside a
 // `node_modules` that links the checkout's, where the project's tools and Gro's peers are
-// installed, in a directory under the OS temp directory, so no `package.json` above it is read
-// and its path is short: both consoles break an inspected array whose string reaches
-// `WRAP_BOUND` characters onto lines of their own, which `{root}` doesn't hide, and a root that
-// would reach it fails before anything runs, naming the fix, a shorter `TMPDIR`. Its environment
+// installed, in a directory under the OS temp directory, so no `package.json` above it is read.
+// Both consoles break an inspected array whose string reaches 66 characters onto lines of their
+// own, so a one-string array holding the root is laid out by the root's length alone, and is read
+// on one line whatever the length (`unwrap_root_arrays`). Its environment
 // holds `PATH`, for the tools' `node`, and a `HOME` that's an empty directory of its own, never
 // the developer's. What it printed is normalized as the binary's test normalizes it: the
 // project's root as `{root}`, gro's version as `{version}`, and each duration as `{ms}`.
@@ -36,11 +36,6 @@ const dir = realpathSync(import.meta.dirname);
 const expected_path = join(dir, 'expected.json');
 const checkout = join(dir, '../../../../..');
 const lib = join(checkout, 'src/lib');
-
-// the length of a string at which Node's console breaks an inspected array holding it, and the
-// longest path under a root the cases print in one, `gen`'s list of its genfiles
-const WRAP_BOUND = 66;
-const LONGEST_PRINTED = '/src/lib/w.gen.ts';
 
 /** @typedef {{code: number, stdout: string, stderr: string}} Output */
 /** @typedef {{name: string, args: Array<string>, files?: Record<string, string>}} Case */
@@ -68,13 +63,20 @@ const launch = [
 ];
 
 /**
+ * `text` with each array the console broke onto lines that holds one string, `{root}` or a path
+ * under it, on one line, as the console prints it when the string is short.
+ * @param {string} text
+ */
+const unwrap_root_arrays = (text) =>
+	text.replace(/\[\n {2}('\{root\}(?:\/[^'\n]*)?')\n\]/g, (_, string) => `[ ${string} ]`);
+
+/**
  * `text` with the project's `root`, gro's version, and each duration normalized.
  * @param {string} text
  * @param {string} root
  */
 const normalize = (text, root) =>
-	text
-		.replaceAll(root, '{root}')
+	unwrap_root_arrays(text.replaceAll(root, '{root}'))
 		.replaceAll(version, '{version}')
 		.replace(/\d[\d,]*(?:\.\d+)?ms/g, '{ms}');
 
@@ -87,15 +89,6 @@ const run = (test_case) => {
 	const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'vd')));
 	try {
 		const root = join(scratch, 'p');
-		// a printed path past `WRAP_BOUND` would break the cases' arrays onto lines `{root}` can't
-		// normalize, so a root under a long `TMPDIR` fails here, naming the variable to shorten
-		if (root.length + LONGEST_PRINTED.length >= WRAP_BOUND) {
-			throw new Error(
-				`${root}: the project's root is too long for the cases' inspected arrays, which break ` +
-					`onto lines of their own at ${WRAP_BOUND} characters, and \`{root}\` can't hide that: ` +
-					`set \`TMPDIR\` to a shorter directory`
-			);
-		}
 		const home = join(scratch, 'home');
 		mkdirSync(home);
 		for (const [path, content] of Object.entries({ ...project, ...test_case.files })) {

@@ -21,10 +21,11 @@
 //! `PATH` that is the runtime itself, not a version manager's shim. Each
 //! project sits under `/tmp`, whatever `TMPDIR` says, under no
 //! `package.json`, with an empty home directory of its own, as the oracle's
-//! do, so its root's path is short on both sides: both consoles break an
-//! inspected array whose string reaches [`WRAP_BOUND`] characters onto lines
-//! of their own, which `{root}` doesn't hide, and a root that would reach it
-//! fails the test before anything runs.
+//! do. Both consoles break an inspected array whose string reaches
+//! [`WRAP_BOUND`] characters onto lines of their own, so a one-string array
+//! holding the root is laid out one way or the other by the root's length
+//! alone, and both outputs read it on one line ([`unwrap_root_arrays`]):
+//! the root is padded past the bound, so every run reads the broken form.
 
 #![expect(
     clippy::unwrap_used,
@@ -46,9 +47,10 @@ use support::{Scratch, fgro_command, spawn, version};
 /// an inspected array holding it onto lines of their own.
 const WRAP_BOUND: usize = 66;
 
-/// The longest path under a project's root the cases print in an inspected
-/// array, `gen`'s list of its genfiles.
-const LONGEST_PRINTED: &str = "/src/lib/w.gen.ts";
+/// A directory name that puts every project's root past [`WRAP_BOUND`].
+fn padding() -> String {
+    "r".repeat(WRAP_BOUND)
+}
 
 /// The fixtures directory.
 fn fixtures() -> PathBuf {
@@ -171,6 +173,47 @@ impl Difference {
 )]
 fn normalize(text: &str, root: &str, version: &str) -> String {
     normalize_durations(&text.replace(root, "{root}").replace(version, "{version}"))
+}
+
+/// `text` with each array the console broke onto lines that holds one
+/// string, `root` or a path under it, `[\n  '<root>/…'\n]`, on one line,
+/// `[ '<root>/…' ]`, as the console prints it when the string is shorter than
+/// [`WRAP_BOUND`]: the oracle's reading of the Node gro's output, here before
+/// a difference requotes the binary's, so either quote is read.
+fn unwrap_root_arrays(text: &str, root: &str) -> String {
+    const OPEN: &str = "[\n  ";
+    const CLOSE: &str = "\n]";
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(start) = rest.find(OPEN) {
+        let (before, from) = rest.split_at(start);
+        out.push_str(before);
+        let inner = &from[OPEN.len()..];
+        // the quoted string, through its closing quote, when the array holds only it
+        let quoted = inner
+            .chars()
+            .next()
+            .filter(|quote| matches!(quote, '\'' | '"'))
+            .and_then(|quote| {
+                let end = 1 + inner[1..].find([quote, '\n'])?;
+                let after = inner[1..].strip_prefix(root)?;
+                (after.starts_with(['/', quote])
+                    && inner[end..].starts_with(quote)
+                    && inner[end + 1..].starts_with(CLOSE))
+                .then_some(&inner[..=end])
+            });
+        if let Some(quoted) = quoted {
+            out.push_str("[ ");
+            out.push_str(quoted);
+            out.push_str(" ]");
+            rest = &inner[quoted.len() + CLOSE.len()..];
+        } else {
+            out.push('[');
+            rest = &from[1..];
+        }
+    }
+    out.push_str(rest);
+    out
 }
 
 /// `text` with each duration, digits and commas, an optional fraction, and
@@ -378,10 +421,14 @@ fn each_case_prints_what_the_node_gro_printed() {
     );
     for case in cases {
         let name = case["name"].as_str().unwrap();
+        let padding = padding();
         let mut files: BTreeMap<String, String> = BTreeMap::new();
         for source in [&fixture["project"], &case["files"]] {
             for (path, content) in source.as_object().into_iter().flatten() {
-                files.insert(format!("p/{path}"), content.as_str().unwrap().to_owned());
+                files.insert(
+                    format!("{padding}/p/{path}"),
+                    content.as_str().unwrap().to_owned(),
+                );
             }
         }
         let listed: Vec<(&str, &str)> = files
@@ -390,14 +437,7 @@ fn each_case_prints_what_the_node_gro_printed() {
             .collect();
         // one case at a time, each dropping its scratch before the next makes its own
         let scratch = Scratch::in_tmp("vd", &listed);
-        let root = scratch.0.join("p");
-        let longest = root.display().to_string().len() + LONGEST_PRINTED.len();
-        assert!(
-            longest < WRAP_BOUND,
-            "{}: the project's root is too long for the cases' inspected arrays, which break \
-             onto lines of their own at {WRAP_BOUND} characters, and `{{root}}` can't hide that",
-            root.display()
-        );
+        let root = scratch.0.join(&padding).join("p");
         let home = scratch.0.join("home");
         std::fs::create_dir(&home).unwrap();
         std::os::unix::fs::symlink(checkout_node_modules(), root.join("node_modules")).unwrap();
@@ -435,6 +475,7 @@ fn each_case_prints_what_the_node_gro_printed() {
         // which is the host's, not a difference from the Node gro; every
         // case whose run gets to its box declares the project's linked
         // `node_modules`, which the box notes
+        let root_text = root.display().to_string();
         let boxed = if starts_programs(case) && differs.contains(&Difference::LinkedNodeModules) {
             Printed {
                 stderr: support::past_network_note(&printed.stderr),
@@ -442,10 +483,10 @@ fn each_case_prints_what_the_node_gro_printed() {
             }
         } else {
             printed.clone()
-        };
+        }
+        .map(|text| unwrap_root_arrays(text, &root_text));
         let node = Printed::from_json(&expected[name]);
         let (actual, expected) = apply(&differs, &boxed, case, node, &version);
-        let root_text = root.display().to_string();
         let actual = actual.map(|text| normalize(text, &root_text, &version));
         let expected = expected.map(|text| normalize(text, &root_text, &version));
         assert_eq!(
@@ -468,6 +509,37 @@ fn durations_normalize_as_the_oracle_s_pattern() {
         normalize_durations("a 0.00ms b 1,234ms c 5.5ms d v0.1.2 e 3.ms f 12"),
         "a {ms} b {ms} c {ms} d v0.1.2 e 3.ms f 12"
     );
+}
+
+#[test]
+fn a_broken_array_of_the_root_is_read_on_one_line() {
+    let root = "/tmp/long/p";
+    for quote in ['\'', '"'] {
+        assert_eq!(
+            unwrap_root_arrays(
+                &format!("[gen] gen files [\n  {quote}/tmp/long/p/src/w.gen.ts{quote}\n]\nnext"),
+                root
+            ),
+            format!("[gen] gen files [ {quote}/tmp/long/p/src/w.gen.ts{quote} ]\nnext")
+        );
+    }
+    assert_eq!(
+        unwrap_root_arrays("[\n  '/tmp/long/p'\n]", root),
+        "[ '/tmp/long/p' ]"
+    );
+    // an array that holds no root, a sibling's path the root's text begins,
+    // more than one string, or isn't closed is left
+    for text in [
+        "[\n  '/elsewhere/w.ts'\n]",
+        "[\n  '/tmp/long/p2/w.ts'\n]",
+        "[\n  \"/tmp/long/pw.ts\"\n]",
+        "[\n  '/tmp/long/p/a.ts',\n  '/tmp/long/p/b.ts'\n]",
+        "[\n  '/tmp/long/p/a.ts'",
+        "[ '/tmp/long/p/a.ts' ]",
+        "[\n  {a: '/tmp/long/p/a.ts'}\n]",
+    ] {
+        assert_eq!(unwrap_root_arrays(text, root), text);
+    }
 }
 
 #[test]
