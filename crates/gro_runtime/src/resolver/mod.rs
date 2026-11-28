@@ -273,7 +273,7 @@ pub(crate) fn resolve_from(
                     root: importer_root.dir.clone(),
                 }));
             }
-            let found = find_module(tree, &path, Some(specifier), &mut consulted, |real| {
+            let found = find_module(tree, &path, Some(specifier), &mut consulted, None, |real| {
                 contain(
                     real,
                     &importer_root.dir,
@@ -349,7 +349,7 @@ pub(crate) fn resolve_from(
             let path = url_to_path(&mapped.package.url).map_err(error)?;
             // the suggestions in the specifier's terms only where its text ends the path
             let hint = mapped.ends_in_match.then_some(specifier);
-            let package_json = mapped.package_json;
+            let package_json = mapped.package.mapped_by.path.clone();
             find_target(
                 tree,
                 mapped.package,
@@ -383,7 +383,8 @@ fn find_target(
 ) -> Result<Resolution, ResolveErrorKind> {
     let name = package.root.installed_name();
     let check = |real: &Path| {
-        if let Some(scope_dir) = &package.scope_dir {
+        if package.scoped {
+            let scope_dir = &package.mapped_by.dir;
             // the name is the importer root's, so only when the scope is that root
             contain(
                 real,
@@ -394,7 +395,8 @@ fn find_target(
         }
         contain(real, &package.root.dir, name, roots)
     };
-    let found = match find_module(tree, &path, hint, &mut consulted, check) {
+    let known = Some(&package.mapped_by);
+    let found = match find_module(tree, &path, hint, &mut consulted, known, check) {
         Ok(found) => found,
         // the tree's failure, not the target's
         Err(kind) if !kind.is_refusal() => return Err(kind),

@@ -93,7 +93,10 @@ pub fn resolve_entry_with_bound(
     }
     let mut consulted = Consulted::default();
     let (real_path, file_id) =
-        find_module(tree, &path, Some(&specifier), &mut consulted, |_| Ok(())).map_err(error)?;
+        find_module(tree, &path, Some(&specifier), &mut consulted, None, |_| {
+            Ok(())
+        })
+        .map_err(error)?;
     let (roots, root, bound) = entry_roots(tree, &real_path, &mut consulted).map_err(error)?;
     let url = Url::from_file_path(&real_path)
         .map_err(|()| error(ResolveErrorKind::InvalidUrl(UrlFault::NoLocalPath)))?;

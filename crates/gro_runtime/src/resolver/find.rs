@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use super::error::ResolveErrorKind;
 use super::format::module_format;
 use super::tree::{Entry, SourceTree};
-use super::walk::{Consulted, Walk, lookup, package_scope};
+use super::walk::{Consulted, PackageJson, Walk, lookup, package_scope};
 use crate::file_id::FileId;
 
 /// The extensions a missing-extension message suggests, in order.
@@ -16,12 +16,15 @@ const SUGGESTED_EXTENSIONS: [&str; 4] = ["ts", "js", "mjs", "mts"];
 /// by name, and a `.js` file's `"type"`. Returns its real path and its
 /// identity. `hint` is the specifier for the messages' suggestions, unset
 /// for a target whose path doesn't end in the specifier's text (a
-/// package's), whose messages name the path instead.
+/// package's), whose messages name the path instead. `known` is the
+/// `package.json` that mapped a target, which the walk for its `"type"`
+/// ends at ([`package_scope`]).
 pub(super) fn find_module(
     tree: &impl SourceTree,
     path: &Path,
     hint: Option<&str>,
     consulted: &mut Consulted,
+    known: Option<&PackageJson>,
     check: impl FnOnce(&Path) -> Result<(), ResolveErrorKind>,
 ) -> Result<(PathBuf, FileId), ResolveErrorKind> {
     let trailing_slash = path.as_os_str().as_encoded_bytes().ends_with(b"/");
@@ -72,11 +75,11 @@ pub(super) fn find_module(
         .is_some_and(|extension| extension == "js")
     {
         let dir = real_path.parent().unwrap_or(&real_path);
-        match package_scope(tree, dir)? {
+        match package_scope(tree, dir, known)? {
             Walk::Found(scope) if scope.is_module_type(consulted) => {}
             Walk::Found(scope) => {
                 return Err(ResolveErrorKind::NotModuleType {
-                    package_json: scope.path,
+                    package_json: scope.into_owned().path,
                 });
             }
             Walk::NotFound { stopped_at } => {

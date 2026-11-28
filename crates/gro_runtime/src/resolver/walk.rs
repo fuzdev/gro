@@ -309,16 +309,6 @@ pub(super) enum Walk<T> {
     },
 }
 
-impl<T> Walk<T> {
-    /// What it found, if anything.
-    pub(super) const fn found(&self) -> Option<&T> {
-        match self {
-            Self::Found(found) => Some(found),
-            Self::NotFound { .. } => None,
-        }
-    }
-}
-
 /// Whether `dir` is world-writable, which ends every upward walk before
 /// anything in it is read.
 pub(super) fn is_world_writable(
@@ -332,13 +322,24 @@ pub(super) fn is_world_writable(
 /// The package scope of `dir`: the nearest `package.json` at or above it,
 /// the search ending at a `node_modules` directory, as Node's is, and at a
 /// world-writable directory, which Node's isn't.
-pub(super) fn package_scope(
+///
+/// `known` is a `package.json` the same resolution read, its directory
+/// checked as the walk checks one: reached, it is the scope, neither its
+/// directory checked nor its file read again. The directories below it are
+/// walked as any are, so a nearer `package.json` is still the scope.
+pub(super) fn package_scope<'k>(
     tree: &impl SourceTree,
     dir: &Path,
-) -> Result<Walk<PackageJson>, ResolveErrorKind> {
+    known: Option<&'k PackageJson>,
+) -> Result<Walk<Cow<'k, PackageJson>>, ResolveErrorKind> {
     for dir in dir.ancestors() {
         if dir.file_name().is_some_and(|name| name == "node_modules") {
             break;
+        }
+        if let Some(known) = known
+            && known.dir == dir
+        {
+            return Ok(Walk::Found(Cow::Borrowed(known)));
         }
         if is_world_writable(tree, dir)? {
             return Ok(Walk::NotFound {
@@ -346,7 +347,7 @@ pub(super) fn package_scope(
             });
         }
         if let Some(package_json) = read_package_json(tree, dir)? {
-            return Ok(Walk::Found(package_json));
+            return Ok(Walk::Found(Cow::Owned(package_json)));
         }
     }
     Ok(Walk::NotFound { stopped_at: None })
@@ -360,7 +361,9 @@ pub(super) fn package_scope(
 /// package resolves its own imports within the `node_modules` it was
 /// installed into, whether that is the project's or another checkout's a
 /// symlink leads to. The walk stops at a world-writable directory. `scope`
-/// is `dir`'s package scope, already read, so it isn't read again.
+/// is `dir`'s package scope as [`package_scope`] found it from `dir`, so the
+/// directories up to it, which that walk checked and found no other
+/// `package.json` in, are neither checked nor read again, nor is its file.
 pub(super) fn find_bound<'s>(
     tree: &impl SourceTree,
     dir: &Path,
@@ -368,9 +371,17 @@ pub(super) fn find_bound<'s>(
     consulted: &mut Consulted,
 ) -> Result<Walk<Bound<'s>>, ResolveErrorKind> {
     let inside = in_node_modules(dir);
+    // a scope that isn't at or above `dir` is no walk's from it, and skips nothing
+    let mut walked_to = scope
+        .filter(|scope| dir.starts_with(&scope.dir))
+        .map(|scope| scope.dir.as_path());
     for dir in dir.ancestors() {
+        let walked = walked_to.is_some();
+        if walked_to == Some(dir) {
+            walked_to = None;
+        }
         // checked inside node_modules too, since the search looks there
-        if is_world_writable(tree, dir)? {
+        if !walked && is_world_writable(tree, dir)? {
             return Ok(Walk::NotFound {
                 stopped_at: Some(dir.to_owned()),
             });
@@ -390,6 +401,7 @@ pub(super) fn find_bound<'s>(
             Some(scope) if scope.dir == dir => {
                 (!scope.is_type_marker(consulted)).then_some(Cow::Borrowed(scope))
             }
+            _ if walked => None,
             _ => read_package_json(tree, dir)?
                 .filter(|package_json| !package_json.is_type_marker(consulted))
                 .map(Cow::Owned),

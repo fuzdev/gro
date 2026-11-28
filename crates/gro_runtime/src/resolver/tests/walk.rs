@@ -704,6 +704,36 @@ fn a_package_in_a_store_is_refused_through_its_every_holder() {
     }
 }
 
+/// A linked `node_modules` whose real directory sits beside the project,
+/// in the directory above its root, is held by that directory, which no
+/// walk from the importer reached: the walk to the project root ends below
+/// it.
+#[test]
+fn a_linked_node_modules_beside_the_project_is_held_by_the_directory_above_the_root() {
+    let tree = |world_writable| MemoryTree {
+        files: BTreeMap::from([
+            ("/c/p/package.json", r#"{"name": "proj", "type": "module"}"#),
+            ("/c/p/main.ts", ""),
+            ("/c/nm/foo/package.json", r#"{"exports": "./i.mjs"}"#),
+            ("/c/nm/foo/i.mjs", ""),
+        ]),
+        links: BTreeMap::from([("/c/p/node_modules", "/c/nm")]),
+        world_writable,
+        ..MemoryTree::default()
+    };
+    let importer = Url::parse("file:///c/p/main.ts").unwrap();
+    assert!(from_entry(&tree(vec![]), "foo", &importer).is_ok());
+    assert_eq!(
+        from_entry(&tree(vec!["/c"]), "foo", &importer)
+            .unwrap_err()
+            .kind,
+        ResolveErrorKind::WorldWritablePackage {
+            name: "foo".to_owned(),
+            dir: PathBuf::from("/c"),
+        }
+    );
+}
+
 /// A world-writable directory inside `node_modules` ends the walk for
 /// the project root, as one outside it does, before the search reaches
 /// it.
