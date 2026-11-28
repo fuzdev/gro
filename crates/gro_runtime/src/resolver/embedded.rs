@@ -231,7 +231,11 @@ fn resolve_peer(
     roots: &Roots,
     options: ResolveOptions<'_>,
 ) -> Result<Resolved, ResolveErrorKind> {
-    let ResolveOptions { conditions, loaded } = options;
+    let ResolveOptions {
+        conditions,
+        loaded,
+        record,
+    } = options;
     let (name, _) = parse_package_name(specifier)?;
     let peer = |fault| ResolveErrorKind::GroPeer {
         name: Box::from(name),
@@ -241,7 +245,7 @@ fn resolve_peer(
     let range = embed
         .peer_range(name)
         .ok_or_else(|| peer(PeerFault::Undeclared))?;
-    let mut consulted = Consulted::default();
+    let mut consulted = Consulted::new(record);
     let project = roots.project();
     let package = resolve_package(
         tree,

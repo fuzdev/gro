@@ -249,3 +249,16 @@ fn a_proc_link_to_an_unlinked_name_is_not_the_file_now_at_that_name() {
     let path = PathBuf::from(format!("/proc/self/fd/{}", held.as_raw_fd()));
     assert_eq!(DiskTree.lookup(&path).unwrap(), None);
 }
+
+/// A descriptor's `/proc/self/fd` path is its number in decimal, built on
+/// the stack, for one digit and for the most an `i32` holds.
+#[test]
+fn a_descriptor_s_path_is_its_number() {
+    for fd in [0, 7, 9, 10, 99, 100, 255, 4096, 65_535, i32::MAX] {
+        assert_eq!(
+            tree::FdPath::of(fd).as_path(),
+            Path::new(&format!("/proc/self/fd/{fd}")),
+            "{fd}"
+        );
+    }
+}

@@ -179,7 +179,8 @@ pub struct Resolution {
     pub root: Root,
     /// The `package.json` files read to resolve it, at their real paths, each
     /// once, with the fields read of it. A relative specifier to a `.mjs` or
-    /// TypeScript file reads none.
+    /// TypeScript file reads none, and a resolution that records nothing
+    /// ([`ResolveOptions::record`]) keeps none.
     pub files_consulted: Vec<ConsultedFile>,
 }
 
@@ -198,19 +199,25 @@ pub struct Resolution {
 pub type IsLoaded<'a> = &'a dyn Fn(&Url) -> bool;
 
 /// How one graph's resolutions run: the conditions its packages'
-/// `"exports"` and `"imports"` match, and which of its URLs loaded.
+/// `"exports"` and `"imports"` match, which of its URLs loaded, and
+/// whether it records what they read.
 #[derive(Clone, Copy)]
 pub struct ResolveOptions<'a> {
     /// The conditions matched.
     pub conditions: Conditions,
     /// Whether a URL's module loaded ([`IsLoaded`]).
     pub loaded: IsLoaded<'a>,
+    /// Whether a resolution keeps the `package.json` files it read
+    /// ([`Resolution::files_consulted`]); off, it keeps none, for a graph
+    /// that records none.
+    pub record: bool,
 }
 
 impl std::fmt::Debug for ResolveOptions<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("ResolveOptions")
             .field("conditions", &self.conditions)
+            .field("record", &self.record)
             .finish_non_exhaustive()
     }
 }
@@ -221,6 +228,7 @@ impl Default for ResolveOptions<'_> {
         Self {
             conditions: Conditions::default(),
             loaded: &none_loaded,
+            record: true,
         }
     }
 }
@@ -284,7 +292,11 @@ pub(crate) fn resolve_from(
     roots: &Roots,
     options: ResolveOptions<'_>,
 ) -> Result<Resolved, ResolveError> {
-    let ResolveOptions { conditions, loaded } = options;
+    let ResolveOptions {
+        conditions,
+        loaded,
+        record,
+    } = options;
     let error = |kind| ResolveError {
         specifier: specifier.to_owned(),
         importer: importer.to_string(),
@@ -299,7 +311,7 @@ pub(crate) fn resolve_from(
                 == Some(importer_root),
         "the importer's root is the one its path is inside",
     );
-    let mut consulted = Consulted::default();
+    let mut consulted = Consulted::new(record);
     match parse_specifier(specifier, importer).map_err(error)? {
         Request::NodeBuiltin { name, bare } => Err(error(ResolveErrorKind::NodeBuiltin {
             name: name.to_owned(),
@@ -522,6 +534,6 @@ fn to_resolution(
         url,
         file_id,
         root: module.root,
-        files_consulted: consulted.0,
+        files_consulted: consulted.into_files(),
     })
 }

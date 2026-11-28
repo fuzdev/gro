@@ -636,6 +636,7 @@ impl Graph {
         let options = ResolveOptions {
             conditions,
             loaded: &loaded,
+            record: self.recording.is_full(),
         };
         match records.get(importer)? {
             // the record's root is the one its path is inside: admitting a

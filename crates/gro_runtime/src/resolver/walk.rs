@@ -91,18 +91,43 @@ impl PackageFields {
 }
 
 /// The `package.json` files a resolution read, each once, with the fields
-/// it read of each.
-#[derive(Debug, Default)]
-pub(super) struct Consulted(pub(super) Vec<ConsultedFile>);
+/// it read of each, or, for a resolution whose graph records none, nothing.
+#[derive(Debug)]
+pub(super) struct Consulted(Option<Vec<ConsultedFile>>);
+
+impl Default for Consulted {
+    /// A record of none read yet.
+    fn default() -> Self {
+        Self(Some(Vec::new()))
+    }
+}
 
 impl Consulted {
+    /// A record that keeps nothing.
+    pub(super) const fn off() -> Self {
+        Self(None)
+    }
+
+    /// A record that keeps what is read when `record` says, else nothing.
+    pub(super) fn new(record: bool) -> Self {
+        if record { Self::default() } else { Self::off() }
+    }
+
+    /// The files read, each with its fields; none when it keeps nothing.
+    pub(super) fn into_files(self) -> Vec<ConsultedFile> {
+        self.0.unwrap_or_default()
+    }
+
     /// Records that `field` of the `package.json` at `path` was read.
     fn add(&mut self, path: &Path, field: PackageField) {
+        let Some(files) = &mut self.0 else {
+            return;
+        };
         let fields = PackageFields::of([field]);
-        if let Some(file) = self.0.iter_mut().find(|file| file.path == path) {
+        if let Some(file) = files.iter_mut().find(|file| file.path == path) {
             file.fields = file.fields.union(fields);
         } else {
-            self.0.push(ConsultedFile {
+            files.push(ConsultedFile {
                 path: path.to_owned(),
                 fields,
             });

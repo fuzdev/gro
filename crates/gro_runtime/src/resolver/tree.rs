@@ -233,8 +233,8 @@ impl SourceTree for DiskTree {
             }
             Err(error) => return Err(error),
         };
-        let real_path = std::fs::read_link(format!("/proc/self/fd/{}", handle.as_raw_fd()))
-            .map_err(|error| {
+        let real_path =
+            std::fs::read_link(FdPath::of(handle.as_raw_fd()).as_path()).map_err(|error| {
                 io::Error::new(
                     error.kind(),
                     format!("its real path can't be read from /proc/self/fd: {error}"),
@@ -251,6 +251,48 @@ impl SourceTree for DiskTree {
         use std::os::unix::fs::PermissionsExt as _;
         let metadata = std::fs::metadata(dir)?;
         Ok(metadata.permissions().mode() & 0o002 != 0)
+    }
+}
+
+/// The text every `/proc/self/fd` path starts with.
+const FD_PATH_PREFIX: &[u8] = b"/proc/self/fd/";
+
+/// The most digits a descriptor's number has, an `i32`'s.
+const FD_DIGITS: usize = 10;
+
+/// The path `/proc/self/fd/<fd>`, which names an open descriptor's file,
+/// built without allocating, since every lookup reads one.
+pub(super) struct FdPath {
+    bytes: [u8; FD_PATH_PREFIX.len() + FD_DIGITS],
+    len: usize,
+}
+
+impl FdPath {
+    /// The path of `fd`, an open descriptor, so never negative.
+    pub(super) fn of(fd: std::os::fd::RawFd) -> Self {
+        let mut bytes = [0; FD_PATH_PREFIX.len() + FD_DIGITS];
+        bytes[..FD_PATH_PREFIX.len()].copy_from_slice(FD_PATH_PREFIX);
+        // the decimal digits, the last first
+        let mut digits = [0; FD_DIGITS];
+        let mut start = FD_DIGITS;
+        let mut rest = fd.unsigned_abs();
+        loop {
+            start -= 1;
+            digits[start] = b'0' + (rest % 10) as u8;
+            rest /= 10;
+            if rest == 0 {
+                break;
+            }
+        }
+        let len = FD_PATH_PREFIX.len() + FD_DIGITS - start;
+        bytes[FD_PATH_PREFIX.len()..len].copy_from_slice(&digits[start..]);
+        Self { bytes, len }
+    }
+
+    /// The path.
+    pub(super) fn as_path(&self) -> &Path {
+        use std::os::unix::ffi::OsStrExt as _;
+        Path::new(std::ffi::OsStr::from_bytes(&self.bytes[..self.len]))
     }
 }
 

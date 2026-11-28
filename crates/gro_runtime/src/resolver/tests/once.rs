@@ -13,7 +13,7 @@ use super::from_entry;
 use crate::file_id::FileId;
 use crate::resolver::test_tree::MemoryTree;
 use crate::resolver::{
-    Entry, ResolveErrorKind, ResolveOptions, Resolved, SourceTree, resolve_from,
+    Entry, Resolution, ResolveErrorKind, ResolveOptions, Resolved, SourceTree, resolve_from,
 };
 
 /// What a resolution asked of its tree.
@@ -324,4 +324,45 @@ fn only_a_js_file_s_url_is_asked_whether_it_loaded() {
         asked.take(),
         ["/p/src/lib/x.js", "/p/node_modules/foo/dist/x.js"]
     );
+}
+
+/// A resolution that records nothing keeps no `package.json` it read, and
+/// resolves as one that records does, which keeps each.
+#[test]
+fn a_resolution_that_records_nothing_keeps_no_files() {
+    let tree = project();
+    let importer = Url::from_file_path("/p/m.ts").unwrap();
+    let roots = super::roots(&tree, &importer);
+    let root = roots.project();
+    for specifier in ["foo/x.js", "#lib/x.js", "proj/self.js", "./src/lib/x.js"] {
+        let resolve = |record| {
+            let options = ResolveOptions {
+                record,
+                ..ResolveOptions::default()
+            };
+            match resolve_from(
+                &tree,
+                Err(None),
+                specifier,
+                &importer,
+                root,
+                &roots,
+                options,
+            ) {
+                Ok(Resolved::Module(resolution)) => resolution,
+                other => panic!("{specifier}: {other:?}"),
+            }
+        };
+        let (recorded, off) = (resolve(true), resolve(false));
+        assert!(!recorded.files_consulted.is_empty(), "{specifier}");
+        assert!(off.files_consulted.is_empty(), "{specifier}");
+        assert_eq!(
+            Resolution {
+                files_consulted: Vec::new(),
+                ..recorded
+            },
+            off,
+            "{specifier}"
+        );
+    }
 }

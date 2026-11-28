@@ -1,5 +1,7 @@
 use super::package;
-use crate::resolver::exports::{has_invalid_segment, is_array_index, pattern_key_compare};
+use crate::resolver::exports::{
+    empty_segments, has_invalid_segment, is_array_index, pattern_key_compare,
+};
 
 /// The cases checked against Node's resolver: the URL a specifier resolves
 /// to, or the parts of its error's `Debug` form.
@@ -454,4 +456,44 @@ fn development_is_matched_only_when_the_run_adds_it() {
         from_gro("dep/development", false),
         "/p/node_modules/dep/false.js"
     );
+}
+
+/// A URL's empty segments are counted in all but its last, as splitting
+/// the path, dropping the last segment, and counting the empty ones
+/// counts them.
+#[test]
+fn empty_segments_are_counted_before_the_last() {
+    use url::Url;
+    let split_count = |url: &Url| {
+        let mut segments: Vec<&str> = url.path().split('/').skip(1).collect();
+        segments.pop();
+        segments.iter().filter(|segment| segment.is_empty()).count()
+    };
+    // exact counts for paths URL parsing keeps as written
+    for (url, count) in [
+        ("file:///a/b/c.js", 0),
+        ("file:///a/", 0),
+        ("file:///a//b", 1),
+        ("file:///a//b/", 1),
+        ("file:///a//", 1),
+        ("file:///a//b//", 2),
+        ("file:///a///b", 2),
+    ] {
+        assert_eq!(empty_segments(&Url::parse(url).unwrap()), count, "{url}");
+    }
+    // and the split's count for any, the root's and a leading `//` included
+    for url in [
+        "file:///",
+        "file:///a",
+        "file:////a",
+        "file:////",
+        "file://///",
+        "x:a//b",
+        "x:/",
+        "x:",
+        "x://h/a//b/",
+    ] {
+        let url = Url::parse(url).unwrap();
+        assert_eq!(empty_segments(&url), split_count(&url), "{url}");
+    }
 }

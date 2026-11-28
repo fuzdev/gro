@@ -446,10 +446,15 @@ fn resolve_target_string(
 /// leaves them (a `\` read as `/`, tabs and line breaks removed). An empty
 /// last segment, a trailing `/`, is left to the file lookup, which refuses
 /// it as a directory.
-fn empty_segments(url: &Url) -> usize {
-    let mut segments: Vec<&str> = url.path().split('/').skip(1).collect();
-    segments.pop();
-    segments.iter().filter(|segment| segment.is_empty()).count()
+pub(super) fn empty_segments(url: &Url) -> usize {
+    // the path up to its last `/`, whose segments are all but the last
+    url.path()
+        .rsplit_once('/')
+        .map_or("", |(before_last, _)| before_last)
+        .split('/')
+        .skip(1)
+        .filter(|segment| segment.is_empty())
+        .count()
 }
 
 /// Whether `path` has a `.`, `..`, or `node_modules` segment (any case),

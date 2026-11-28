@@ -102,7 +102,7 @@ pub fn resolve_entry_with_bound(
         url,
         file_id,
         root,
-        files_consulted: consulted.0,
+        files_consulted: consulted.into_files(),
     };
     Ok((resolution, roots, bound))
 }
