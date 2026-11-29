@@ -3,6 +3,7 @@ import { st } from '@fuzdev/fuz_util/print.ts';
 import type { PathFilter, PathId } from '@fuzdev/fuz_util/path.ts';
 
 import { GRO_DIR, LIB_DIR, SOURCE_DIR } from './constants.ts';
+import { escape_controls } from './escape_controls.ts';
 import { posix_extname, posix_relative, posix_resolve } from './internal/posix_path.ts';
 
 /*
@@ -48,13 +49,14 @@ export const to_root_path = (id: PathId, root: string): string =>
 	posix_relative(root, posix_resolve(root, id)) || './';
 
 /**
- * A path for display, relative to the project root as `to_root_path` reads it, starting `.`.
+ * A path for display, relative to the project root as `to_root_path` reads it, starting `.`,
+ * its control and bidirectional formatting characters escaped (`escape_controls`).
  * @param path - an absolute path, or one relative to `root`
  * @param root - the absolute project root
  */
 export const print_path = (path: string, root: string): string => {
 	const root_path = to_root_path(path, root);
-	return st('gray', root_path[0] === '.' ? root_path : './' + root_path);
+	return st('gray', escape_controls(root_path[0] === '.' ? root_path : './' + root_path));
 };
 
 export const replace_extension = (path: string, new_extension: string): string => {

@@ -1,10 +1,12 @@
+import { escape_controls } from './escape_controls.ts';
+
 /**
  * Printing an error with what explains it: its `message` and its chain of causes.
  *
  * A host module's error says only `kind: target` in its `message`, and what the OS or the
  * module said of the failure is its `cause`, so code that shows a failure to a person prints
- * the chain, as Gro's own reports do. Grants nothing and imports nothing, so any module,
- * a package's included, prints errors with it.
+ * the chain, as Gro's own reports do. Grants nothing and imports only `escape_controls.ts`,
+ * so any module, a package's included, prints errors with it.
  *
  * @module
  */
@@ -95,26 +97,4 @@ const read_cause = (value: unknown): unknown => {
 	} catch {
 		return undefined;
 	}
-};
-
-// control characters (C0, DEL, C1) and the bidirectional formatting characters
-const is_escaped = (c: number): boolean =>
-	c < 0x20 ||
-	(c >= 0x7f && c <= 0x9f) ||
-	c === 0x61c ||
-	c === 0x200e ||
-	c === 0x200f ||
-	(c >= 0x202a && c <= 0x202e) ||
-	(c >= 0x2066 && c <= 0x2069);
-
-const escape_controls = (text: string): string => {
-	let escaped = '';
-	let start = 0;
-	for (let i = 0; i < text.length; i++) {
-		const c = text.charCodeAt(i);
-		if (!is_escaped(c)) continue;
-		escaped += text.slice(start, i) + '\\u{' + c.toString(16) + '}';
-		start = i + 1;
-	}
-	return start === 0 ? text : escaped + text.slice(start);
 };

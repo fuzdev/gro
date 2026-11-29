@@ -139,3 +139,24 @@ test("a genfile's `svelte_config` is the base's, loaded only when the genfile re
 	assert.strictEqual(has_invoke, false);
 	assert.strictEqual(load_svelte_config.mock.calls.length, 1);
 });
+
+test("a genfile's timing is labeled by its id with control characters escaped, as the debug log prints it", async () => {
+	const timings = create_mock_timings();
+	const id = resolve('src/a\x1b[31mb.gen.ts');
+	await run_gen(
+		[{ id, mod: { gen: () => 'content' } }],
+		{
+			config: await create_mock_config(),
+			log: create_mock_logger(),
+			timings,
+			load_svelte_config: () => Promise.resolve(create_mock_svelte_config())
+		},
+		paths.root
+	);
+	const labels = vi.mocked(timings.start).mock.calls.map(([label]) => String(label));
+	assert.include(labels, resolve('src/a') + '\\u{1b}[31mb.gen.ts');
+	assert.ok(
+		labels.every((label) => !label.includes('\x1b')),
+		labels.join(', ')
+	);
+});

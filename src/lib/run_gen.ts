@@ -14,6 +14,7 @@ import {
 	type GenContextBase
 } from './gen.ts';
 import { print_path } from './paths.ts';
+import { escape_controls } from './escape_controls.ts';
 import type { format_file as base_format_file } from './format_file.ts';
 
 /**
@@ -37,7 +38,8 @@ export const run_gen = async (
 		async (module_meta): Promise<GenfileModuleResult> => {
 			input_count++;
 			const { id } = module_meta;
-			const timing_for_module = timings.start(id);
+			// the label prints in the debug log
+			const timing_for_module = timings.start(escape_controls(id));
 
 			let gen_config;
 			try {

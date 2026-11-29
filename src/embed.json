@@ -15,6 +15,7 @@
 		"env_declarations.ts",
 		"env_files.ts",
 		"error_detail.ts",
+		"escape_controls.ts",
 		"eslint_helpers.ts",
 		"format.task.ts",
 		"format_directory.ts",

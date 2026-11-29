@@ -40,6 +40,11 @@ describe('print_path', () => {
 		expect(print_path('/q/a.ts', '/p')).toBe('../q/a.ts');
 		expect(print_path('/p', '/p')).toBe('./');
 	});
+
+	test("escapes a file name's control characters, which would reach the terminal raw", () => {
+		expect(print_path('/p/src/a\x1b[31mb.gen.ts', '/p')).toBe('./src/a\\u{1b}[31mb.gen.ts');
+		expect(print_path('/p/src/a\u202eb.ts', '/p')).toBe('./src/a\\u{202e}b.ts');
+	});
 });
 
 describe('to_search_filters_relative', () => {

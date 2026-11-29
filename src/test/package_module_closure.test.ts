@@ -83,6 +83,7 @@ const PACKAGE_MODULES = [
 	'constants.ts',
 	'env_files.ts',
 	'error_detail.ts',
+	'escape_controls.ts',
 	'fs_paths.ts',
 	'fs_search.ts',
 	'gen.ts',
