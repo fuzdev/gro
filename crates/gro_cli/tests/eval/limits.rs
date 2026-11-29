@@ -175,9 +175,10 @@ pub const HEAP_BACKSTOP: &str = "the eval's heap reached its cap of 512 MiB with
                              exited";
 
 /// The heap's cap: growth the interpreter can stop is stopped as `heap`
-/// with the run's envelope; under the JIT, which doesn't act on the stop,
-/// and in one builtin call, which nothing stops, the out-of-memory backstop
-/// writes its prepared `heap` envelope, with no `access`, and exits 1.
+/// with the run's envelope; in one builtin call, which nothing stops, the
+/// out-of-memory backstop writes its prepared `heap` envelope, with no
+/// `access`, and exits 1, and under the JIT, which can run on past the stop,
+/// either ends it ([`assert_jit_heap_end`]).
 /// Run one after another, holding [`MEMORY_HEAVY`], so no two children hold
 /// their heaps at once.
 #[test]
@@ -191,15 +192,19 @@ fn the_heap_cap_fails_the_eval_as_heap() {
     run.assert_failed("heap", 1);
     assert_eq!(run.message(), HEAP_STOPPED);
     assert_eq!(run.envelope["access"], json!({"dynamic": []}));
-    for args in [
-        &["heap_grow.js", "--jit"][..],
-        &["heap_builtin.js"],
-        &["heap_builtin.js", "--jit"],
+    for (args, stoppable) in [
+        (&["heap_grow.js", "--jit"][..], true),
+        (&["heap_builtin.js"], false),
+        (&["heap_builtin.js", "--jit"], false),
     ] {
         let run = eval_long(args);
-        run.assert_failed("heap", 1);
-        assert_eq!(run.message(), HEAP_BACKSTOP, "{args:?}");
-        assert_eq!(run.envelope["access"], Value::Null, "{args:?}");
+        if stoppable {
+            assert_jit_heap_end(&run, args);
+        } else {
+            run.assert_failed("heap", 1);
+            assert_eq!(run.message(), HEAP_BACKSTOP, "{args:?}");
+            assert_eq!(run.envelope["access"], Value::Null, "{args:?}");
+        }
         let id = fixtures().canonicalize().unwrap().join(args[0]);
         assert_eq!(
             run.envelope["entry"]["id"],
@@ -208,6 +213,21 @@ fn the_heap_cap_fails_the_eval_as_heap() {
         );
         assert_eq!(run.envelope["eval_protocol"], 2);
     }
+}
+
+/// A heap grown to the cap under the JIT fails as `heap` either way it
+/// ends: V8 at times acts on the stop, and the run's envelope reports it,
+/// with the run's `access`, and at times runs on past it to the
+/// out-of-memory backstop, whose prepared envelope has none.
+fn assert_jit_heap_end(run: &Eval, args: &[&str]) {
+    run.assert_failed("heap", 1);
+    let access = if run.message() == HEAP_STOPPED {
+        json!({"dynamic": []})
+    } else {
+        assert_eq!(run.message(), HEAP_BACKSTOP, "{args:?}");
+        Value::Null
+    };
+    assert_eq!(run.envelope["access"], access, "{args:?}");
 }
 
 /// How many times the string fixture runs: its heap, read once the run has
@@ -336,9 +356,8 @@ fn a_lower_limit_with_room_for_the_heap_keeps_a_heap_stop_heap() {
     let run = eval_under_data_limit(1536 << 20, &["heap_grow.js"]);
     run.assert_failed("heap", 1);
     assert_eq!(run.message(), HEAP_STOPPED);
-    let run = eval_under_data_limit(1536 << 20, &["heap_grow.js", "--jit"]);
-    run.assert_failed("heap", 1);
-    assert_eq!(run.message(), HEAP_BACKSTOP);
+    let args = ["heap_grow.js", "--jit"];
+    assert_jit_heap_end(&eval_under_data_limit(1536 << 20, &args), &args);
 }
 
 /// The least data limit with room for the heap's cap jitless, 800 MiB:

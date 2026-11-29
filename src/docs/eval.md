@@ -47,8 +47,8 @@ It runs only on Linux, with Landlock ABI 6 or later (Linux 6.12), from a build w
 - **The heap's growth is capped at 512 MiB**, a provisional cap until it's measured against real configs.
   Near it, the run is stopped and fails as `heap`
   (as `memory` under a caller's data limit too low for the cap, next).
-  What a stop can't interrupt (one long builtin call, or allocation under the JIT)
-  runs out of memory instead: V8 prints its last garbage collections to stderr,
+  What a stop can't interrupt (one long builtin call, and at times allocation under the JIT,
+  which V8 can run on past the stop) runs out of memory instead: V8 prints its last garbage collections to stderr,
   and the process writes a prepared `heap` envelope, whose `access` is `null`, and exits 1.
   The cap counts V8's heap only, and bounds its growth, not each allocation:
   V8 makes one large young object (a large array's elements) whatever the cap,
