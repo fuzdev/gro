@@ -439,7 +439,8 @@ Key utilities:
 - Errors: `error_detail.ts`, `format_error_detail` (a message and its chain of causes) and
   `format_error_causes` (the chain alone, after a stack), grant-free, how Gro and its users print
   a host module's error, whose `message` is only `kind: target`; `escape_controls.ts`, the escaper
-  it and `print_path` share for control and bidirectional formatting characters
+  it and `print_path` share for control, separator, and format characters, the set `fgro`'s
+  printer escapes
 - Spawn: `spawn.ts`, the spawn host module, `program`/`find`/`program_in`/`find_in`/`narrow`
   making pinned `SpawnProgram` handles with an explicit environment; `spawn_error.ts`, its
   `SpawnError` and `is_spawn_error`, grant-free ([docs](src/docs/host_modules.md#spawn))

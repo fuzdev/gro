@@ -50,7 +50,7 @@ export const to_root_path = (id: PathId, root: string): string =>
 
 /**
  * A path for display, relative to the project root as `to_root_path` reads it, starting `.`,
- * its control and bidirectional formatting characters escaped (`escape_controls`).
+ * its control, separator, and format characters escaped (`escape_controls`).
  * @param path - an absolute path, or one relative to `root`
  * @param root - the absolute project root
  */

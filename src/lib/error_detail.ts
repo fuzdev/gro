@@ -21,8 +21,9 @@ export const MAX_ERROR_CAUSES = 8;
  * `not_found: /p/a.txt (ENOENT: no such file or directory, open '/p/a.txt')`.
  * An `Error`'s message and a string are printed; the chain ends at any other value, at a cause
  * already printed, and past `MAX_ERROR_CAUSES`. A thrown value that isn't an `Error` prints as
- * `String` prints a primitive, and an object as its type in brackets (`[object]`). Control and bidirectional formatting characters are
- * written as `\u{…}` escapes, so text the error's maker chose prints as one line that can't move
+ * `String` prints a primitive, and an object as its type in brackets (`[object]`). Control,
+ * separator, and format characters (the bidirectional ones among them) are written as `\u{…}`
+ * escapes (`escape_controls`), so text the error's maker chose prints as one line that can't move
  * the cursor or reorder what a terminal shows. Never throws: a getter that throws, or a proxy,
  * ends the chain there.
  * @param error - any thrown value, typically a host module's error
