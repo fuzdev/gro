@@ -33,11 +33,7 @@ test('every case that makes a unix socket ran', (ctx) => {
 	const skipped = check().stderr
 		.split('\n')
 		.filter((line) => line.startsWith(SKIPPED_PREFIX));
-	if (skipped.length > 0) {
-		const reason = skipped.join('; ');
-		// the default reporter shows the skip's count; a verbose run names the case and why
-		// eslint-disable-next-line no-console
-		console.warn(reason);
-		ctx.skip(reason);
-	}
+	// the default reporter counts the skip, and a verbose or one-file run shows its note,
+	// which names each case and why
+	if (skipped.length > 0) ctx.skip(skipped.join('; '));
 });

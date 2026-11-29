@@ -144,8 +144,9 @@ fn a_checkout_s_host_module_reads_nothing_for_a_path() {
 
 /// Every other path in the checkout resolves on disk: a library module, a
 /// file under `internal/` or outside `src/lib` named as a host module's,
-/// and a host module's file with a query or a fragment, a module instance
-/// of its own.
+/// a host module's file with a query or a fragment, a module instance of
+/// its own, and a host module's file written as a directory, which the disk
+/// refuses as having no extension.
 #[test]
 fn a_checkout_s_other_paths_resolve_on_disk() {
     let tree = checkout(GRO_PACKAGE_JSON);

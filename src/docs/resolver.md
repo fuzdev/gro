@@ -159,7 +159,7 @@ Gro's own checkout (the project's `package.json` names `@fuzdev/gro`) runs its s
 a module of the project's that names a host module's own file in the checkout's `src/lib`
 by a relative, absolute, `file:`, or `#` specifier (`./fs.ts`, `#lib/fs.ts`) gets that builtin module,
 or the refusal of one not on the binary yet, so the Node implementation never loads there either.
-It's decided by the path's text, reading nothing for it; a path with a query or fragment, any other file,
+It's decided by the path's text, reading nothing for it; a path with a query or fragment or ending in `/`, any other file,
 and a package's module resolve on disk as everywhere else.
 It's a resolution rule, not a protection: a project that claims the name gains only the builtin module
 that `@fuzdev/gro/fs.ts` names from any project, under the same grant check when the graph links.

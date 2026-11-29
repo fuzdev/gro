@@ -324,8 +324,10 @@ const CHECKOUT_LIB_DIR: &str = "src/lib";
 ///
 /// Decided by the path's text alone, before anything is looked up or read.
 /// The importer's root must be the project's, so a package's module is
-/// never mapped, and a URL with a query or fragment is a module instance of
-/// its own, which goes to disk.
+/// never mapped; a URL with a query or fragment is a module instance of its
+/// own, and a path ending in `/` names a directory (which
+/// `Path::strip_prefix` would hide, since it drops a trailing separator), so
+/// both go to disk.
 ///
 /// A resolution rule, not a protection: a project whose `package.json`
 /// claims Gro's name gains nothing by it, since `@fuzdev/gro/<file>`
