@@ -94,7 +94,7 @@ pub(super) fn check_type(
 
 /// Whether the file at `path` is a `.js` file, the one format its package
 /// scope's `"type"` decides.
-pub(super) fn is_js(path: &Path) -> bool {
+pub fn is_js(path: &Path) -> bool {
     path.extension().is_some_and(|extension| extension == "js")
 }
 

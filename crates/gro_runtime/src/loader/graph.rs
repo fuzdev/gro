@@ -753,11 +753,7 @@ impl Graph {
     pub fn load(&mut self, url: &Url, loaded: Option<Loaded>) {
         // only a `.js` file's marker is asked, so recording nothing, no other
         // URL is looked up
-        if !self.is_full()
-            && Path::new(url.path())
-                .extension()
-                .is_none_or(|extension| extension != "js")
-        {
+        if !self.is_full() && !resolver::is_js(Path::new(url.path())) {
             return;
         }
         if let Some(Record::Module(record)) = self.records.get_mut(url) {

@@ -116,6 +116,7 @@ pub use error::{
     GroModuleFault, MapField, PackageSearchBound, PeerFault, ResolveError, ResolveErrorKind,
     TargetFault, UrlFault,
 };
+pub(crate) use find::is_js;
 pub use format::{ModuleFormat, module_format};
 pub use node_builtin::BuiltinImporter;
 pub use parsed::{ParsedPackages, Parsing};
@@ -132,7 +133,7 @@ use url::Url;
 use crate::file_id::FileId;
 
 use embedded::{resolve_checkout_host_module, resolve_gro_package};
-use find::{check_type, find_module, is_js};
+use find::{check_type, find_module};
 use package::{Package, resolve_import, resolve_package};
 use roots::{contain, written_into_node_modules};
 use specifier::{Request, parse_specifier, url_to_path};
