@@ -6,7 +6,6 @@ import type { BuiltinProgramGrant, BuiltinTaskGrants } from '#lib/builtin_host.t
 import { fs } from '#lib/fs.ts';
 import { create_fs_paths, type FsPaths } from '#lib/fs_paths.ts';
 import { cwd } from '#lib/cwd.ts';
-import { env } from '#lib/env.ts';
 import { cli_grants } from '#lib/gro_builtin_tasks.gen.ts';
 import { task_registry_find_builtins } from '#lib/task_registry.ts';
 import { import_module_node } from '#lib/internal/node_import_module.ts';
@@ -479,7 +478,8 @@ const load_table = async (fs_paths: FsPaths, src_lib_path: string): Promise<Clos
 };
 
 export const gen: Gen = async ({ origin_id, origin_path }) => {
-	const fs_paths = create_fs_paths(fs, { cwd: cwd(), home: env.get('HOME') });
+	// it removes nothing, so it has no `HOME` to protect
+	const fs_paths = create_fs_paths(fs, { cwd: cwd(), home: undefined });
 	// Gro's `src/lib/`, beside this genfile's `src/test/`
 	const table = await load_table(fs_paths, posix_join(posix_dirname(origin_id), '../lib'));
 	const names: Set<string> = new Set();
