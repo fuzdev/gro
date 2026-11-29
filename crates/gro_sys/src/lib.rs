@@ -86,8 +86,9 @@
 //!   unmap it, so a box's tests reach its rule on executable mappings.
 //!
 //! Its own `cargo test -p gro_sys` turns no feature on, so the `signal`
-//! test's hand-off case, which needs `testing`, runs only where a workspace
-//! test unifies the feature in from `gro_cli`'s dev-dependencies.
+//! test's hand-off case, which needs `testing`, runs only with
+//! `--features testing` or where a workspace test unifies the feature in
+//! from `gro_cli`'s dev-dependencies.
 
 #[cfg(not(target_os = "linux"))]
 compile_error!("gro_sys is Linux-only: its system calls are Linux's");

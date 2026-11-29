@@ -372,10 +372,11 @@ features of `gro_runtime` and `gro_sys` that `gro_cli`'s dev-dependencies
 turn on, unlike the binary that ships; under `--verify` that one is built
 with the `snapshot` feature, and only the off-build-tree run
 (`off_build_tree`) checks the shipped file itself.
-`cargo test -p gro_sys` alone turns on none of `gro_sys`'s features, so
-`tests/signal.rs`'s cases behind `testing` (the hand-off to the main
-thread among them) run only in a workspace `cargo test`, where `gro_cli`'s
-dev-dependencies unify the feature in.
+`cargo test -p gro_sys` alone turns on none of `gro_sys`'s features, so it
+skips `tests/child.rs`, which requires `child`, and `tests/signal.rs`'s
+cases behind `testing` (the hand-off to the main thread among them); a
+workspace `cargo test` runs them, where `gro_cli`'s dependencies unify both
+features in, and so does `cargo test -p gro_sys --features testing,child`.
 `gro_sys`'s tests that close descriptors, clear the environment, cap memory,
 lower a limit, enter namespaces, drop capabilities, mark the process not
 dumpable, set a umask, or signal run in a child process, harness off, as
