@@ -146,8 +146,9 @@ await out.write('notes.json', JSON.stringify({text}));
   `atime_ms` defaulting to `mtime_ms`, and "now" is the caller's `Date.now()`.
   A time is a finite number from `0` to `8.64e15`, else a `TypeError`, and the filesystem may clamp a time beyond its own range.
   On the Node implementation an integer can come back from `stat` a fraction of a microsecond off in some spans, and more past 2242 ([below](#the-node-implementations-gaps)).
-  It follows a final symlink, confined, unless `follow` is `false`, which sets the link's own times,
-  an op the run box refuses ([native requirements](#native-requirements)).
+  It follows a final symlink, confined, unless `follow` is `false`, which sets the link's own times.
+  The run's box allows both, inside the mode and time gap it states ([box](box.md#what-a-commands-box-admits));
+  refusing `follow: false` there is designed ([native requirements](#native-requirements)).
 - `dir.set_mode(path, mode)` sets the permission bits, an integer from `0` to `0o777`, else a `TypeError`:
   absolute, never symbolic or a string, and never a setuid, setgid, or sticky bit.
   It follows a final symlink, confined, since Linux has no mode for a link.
@@ -265,7 +266,7 @@ How each part is built is in the module docs of `crates/gro_runtime/src/host/fs.
   the case the scope-gain rule exists for, a handle on `/o` that writes but doesn't read copying `secret.txt` to `r/secret.txt`, is refused its read of `from`,
   and a handle that reads and writes can always copy by a `read` and a `write`.
 - `set_times` and `set_mode` act on the entry a final symlink leads to beneath the handle, opened as a path and changed through it, never by a path the kernel resolves again;
-  `set_times` with `follow: false` acts on the link itself.
+  `set_times` with `follow: false` acts on the link itself, in the run's box too, which allows it ([native requirements](#native-requirements)).
   `set_times` sets a time to the nearest nanosecond, where Node passes seconds as a double its libuv truncates ([`FsTimes`](#fs)).
   `set_mode` on a root's own directory changes its bits and nothing of the roots, as on Node.
 - `symlink` makes its link by its name in the parent opened beneath the handle, never following it.
@@ -1533,6 +1534,8 @@ what can fail for a reason of the run's fails in what the module exports, as `cw
   A link's own times take `utimensat` on a name in the link's parent with `AT_SYMLINK_NOFOLLOW`, the built form,
   which the kernel refuses with a `NULL` path, and seccomp can't read the name, so nothing pins that form to the handle:
   allowed in the box, it would retime any file the user owns.
+  The run's box, built, allows it with every other `utimensat`, so refusing it closes nothing
+  until the box pins `utimensat` to the descriptor form above and refuses `utime`, `utimes`, and `futimesat`: the built follow form passes a path too, through `/proc/self/fd`.
 - Change the mode of a file whose mode denies its owner an open, like `0000`, as the Node implementation's path `chmod` does,
   since a path-only open allows any entry (built). The descriptor form `fchmod(fd)` couldn't reach it,
   one more reason that form isn't the built one.
