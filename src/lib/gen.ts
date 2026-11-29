@@ -22,6 +22,7 @@ import {
 	type ResolvedInputPath
 } from './input_path.ts';
 import { TaskError } from './task_error.ts';
+import { escape_controls } from './escape_controls.ts';
 import type { FsOpenedPath, FsPaths } from './fs_paths.ts';
 import { posix_basename, posix_dirname, posix_join } from './internal/posix_path.ts';
 
@@ -325,14 +326,14 @@ const open_gen_output = async (fs_paths: FsPaths, file: GenFile): Promise<FsOpen
 	const output = await fs_paths.open_path(file.id);
 	if (output.dir !== fs_paths.project) {
 		throw new TaskError(
-			`Gen output ${file.id} from ${print_path(file.origin_id, fs_paths.project.path)} resolves outside the project` +
-				` (${output.path ? output.dir.path + '/' + output.path : output.dir.path}),` +
+			`Gen output ${print_path(file.id, fs_paths.project.path)} from ${print_path(file.origin_id, fs_paths.project.path)} resolves outside the project` +
+				` (${escape_controls(output.path ? output.dir.path + '/' + output.path : output.dir.path)}),` +
 				' and genfiles write only inside it'
 		);
 	}
 	if (!output.path) {
 		throw new TaskError(
-			`Gen output ${file.id} from ${print_path(file.origin_id, fs_paths.project.path)} resolves to the project` +
+			`Gen output ${print_path(file.id, fs_paths.project.path)} from ${print_path(file.origin_id, fs_paths.project.path)} resolves to the project` +
 				' directory itself, which a genfile can never write'
 		);
 	}

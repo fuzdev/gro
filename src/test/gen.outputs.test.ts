@@ -107,6 +107,20 @@ describe('gen outputs', () => {
 		}
 	});
 
+	test("a refused output's name prints its control characters escaped", async () => {
+		for (const filename of ['../../../outside/\x1b[2Jnew.txt', join(outside, '\x1b[2Jabs.txt')]) {
+			try {
+				await analyze_gen_results(fs_paths, to_results(filename));
+				assert.fail('expected a refusal');
+			} catch (error) {
+				assert.notInclude(String(error), '\x1b[2J');
+				assert.include(String(error), '\\u{1b}[2J');
+				// named as the genfile is, relative to the project
+				assert.include(String(error), '../outside/\\u{1b}[2J');
+			}
+		}
+	});
+
 	test('an output reaching outside through a symlink is refused', async () => {
 		symlinkSync(outside, join(project, 'src/out'));
 		symlinkSync(join(outside, 'existing.txt'), join(project, 'src/a/linked.ts'));
