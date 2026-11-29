@@ -394,7 +394,7 @@ fn the_graph_dump_of_refused_and_failed_runs() {
     assert_eq!(
         graph["consulted"],
         json!([
-            {"id": "project:package.json", "blake3": hash("package.json"), "fields": ["keys", "type"]},
+            {"id": "project:package.json", "blake3": hash("package.json"), "fields": ["keys", "name", "type"]},
         ])
     );
     assert_eq!(graph["absent"], json!([]));

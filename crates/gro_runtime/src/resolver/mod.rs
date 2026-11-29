@@ -21,7 +21,11 @@
 //! One the table reserves ([`find_reserved`]) is refused there, for every
 //! importer, reading nothing, and any other specifier of Gro's package is
 //! Gro's embedded module ([`Resolved::Embedded`]), from the run's copy alone,
-//! never a package, whose own imports resolve inside it.
+//! never a package, whose own imports resolve inside it. In Gro's own
+//! checkout ([`Roots::gro_checkout`]), a relative, absolute, `file:`, or
+//! `#` specifier of the project's naming a host module's own file in its
+//! `src/lib` is that builtin too, as from Gro's library, reading nothing for
+//! a path (`embedded.rs`'s `resolve_checkout_host_module`).
 //!
 //! What a command reads of the project before it starts, the packages its
 //! `package.json` declares and the version of one it installed
@@ -106,9 +110,7 @@ pub use builtin::{
 };
 pub(crate) use builtin::{builtin_rows, builtin_url};
 pub use embedded::{EMBEDDED_URL_PREFIX, EmbeddedModule};
-pub(crate) use embedded::{
-    GroLibrary, find_embedded_builtin, needs_gro_library, resolve_from_embedded,
-};
+pub(crate) use embedded::{GroLibrary, needs_gro_library, resolve_from_embedded};
 pub use entry::{EntryBound, normalize, resolve_entry, resolve_entry_with_bound};
 pub use error::{
     GroModuleFault, MapField, PackageSearchBound, PeerFault, ResolveError, ResolveErrorKind,
@@ -129,7 +131,7 @@ use url::Url;
 
 use crate::file_id::FileId;
 
-use embedded::resolve_gro_package;
+use embedded::{resolve_checkout_host_module, resolve_gro_package};
 use find::{check_type, find_module, is_js};
 use package::{Package, resolve_import, resolve_package};
 use roots::{contain, written_into_node_modules};
@@ -268,7 +270,9 @@ pub enum Resolved {
 /// names is that builtin, whoever imports it, and one it reserves is
 /// refused, and nothing is read for either; any other of Gro's package is
 /// Gro's embedded module, never a package, read from `library` alone
-/// (`embedded.rs`).
+/// (`embedded.rs`). In Gro's own checkout, a module of the project's that
+/// names a host module's own file in its `src/lib` by a relative, absolute,
+/// `file:`, or `#` specifier gets that builtin, its path read for nothing.
 ///
 /// `importer_root` must be the root [`Roots::containing`] finds for the
 /// importer's path, since it decides containment: a caller that recorded
@@ -320,6 +324,11 @@ pub(crate) fn resolve_from(
         })),
         Request::Url(url) => {
             let path = url_to_path(&url).map_err(error)?;
+            // ahead of any lookup, reading nothing
+            if let Some(resolved) = resolve_checkout_host_module(&path, &url, importer_root, roots)
+            {
+                return resolved.map_err(error);
+            }
             // as written too: an in-tree checkout linked into node_modules has none in its real path
             if written_into_node_modules(&path, &importer_root.dir) {
                 // a segment past where it leaves the root is no segment below the root
@@ -416,6 +425,12 @@ pub(crate) fn resolve_from(
             )
             .map_err(error)?;
             let path = url_to_path(&mapped.package.url).map_err(error)?;
+            // ahead of the target's lookup
+            if let Some(resolved) =
+                resolve_checkout_host_module(&path, &mapped.package.url, importer_root, roots)
+            {
+                return resolved.map_err(error);
+            }
             // the suggestions in the specifier's terms only where its text ends the path
             let hint = mapped.ends_in_match.then_some(specifier);
             let package_json = mapped.package.mapped_by.path.clone();

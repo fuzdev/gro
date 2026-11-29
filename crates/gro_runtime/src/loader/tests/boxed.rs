@@ -30,7 +30,7 @@ fn a_read_outside_the_box_is_a_breach() {
             check: &loader.box_check,
             tree: &tree,
         };
-        loader.resolve_reached(&boxed, specifier, MAIN, STATIC)
+        loader.resolve_reached(&boxed, specifier, MAIN, STATIC, false)
     };
 
     let inside = boxed_loader(&tree, &["/p", "/q/ext"]);
@@ -83,7 +83,7 @@ fn a_read_the_prepass_kept_is_checked_against_the_box() {
         tree: &tree,
     };
     loader
-        .resolve_reached(&boxed, "bar", MAIN, STATIC)
+        .resolve_reached(&boxed, "bar", MAIN, STATIC, false)
         .unwrap_err();
     assert_failed(
         &graph(&loader),

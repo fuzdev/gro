@@ -75,7 +75,7 @@ pub fn read_project_package(
         .map(|(name, _)| name.clone())
         .collect();
     let type_marker = package_json.is_type_marker(&mut Consulted::off());
-    let gro_checkout = package_json.names_gro();
+    let gro_checkout = package_json.names_gro(&mut Consulted::off());
     Ok(Some(ProjectPackage {
         path: package_json.path,
         declared,

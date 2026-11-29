@@ -450,13 +450,13 @@ fn an_entry_inside_node_modules_runs_as_its_package() {
             fields: PackageFields::of([PackageField::Version]),
         }]
     );
-    // a project's entry reads the walk for its project root
+    // a project's entry reads the walk for its project root, and its name
     let (project_entry, _) = resolve_entry(&tree, Path::new("main.ts"), Path::new("/p")).unwrap();
     assert_eq!(
         project_entry.files_consulted,
         [ConsultedFile {
             path: PathBuf::from("/p/package.json"),
-            fields: PackageFields::of([PackageField::Keys]),
+            fields: PackageFields::of([PackageField::Keys, PackageField::Name]),
         }]
     );
     assert_eq!(roots.project().dir, Path::new("/p"));

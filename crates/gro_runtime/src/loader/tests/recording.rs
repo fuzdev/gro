@@ -55,10 +55,12 @@ fn each_import_is_one_edge_per_reach() {
     let static_ = Reached::Import(Reach::Static);
     let dynamic = Reached::Import(Reach::Dynamic);
     for reached in [static_, static_, dynamic, dynamic, Reached::MetaResolve] {
-        loader.resolve_reached(&tree, "bar", MAIN, reached).unwrap();
+        loader
+            .resolve_reached(&tree, "bar", MAIN, reached, false)
+            .unwrap();
     }
     loader
-        .resolve_reached(&tree, "lnk/x.ts", MAIN, Reached::MetaResolve)
+        .resolve_reached(&tree, "lnk/x.ts", MAIN, Reached::MetaResolve, false)
         .unwrap();
     let bar = url("/p/node_modules/bar/i.mjs");
     assert_eq!(
@@ -76,37 +78,39 @@ fn each_import_is_one_edge_per_reach() {
 /// each, `import.meta.resolve`'s and a refused admission's included.
 #[test]
 fn the_consulted_files_are_the_union_of_every_resolution() {
-    use PackageField::{Exports, Keys, Version};
+    use PackageField::{Exports, Keys, Name, Version};
     let tree = tree();
     let loader = new_loader(&tree);
-    // the walk for the project root
+    // the walk for the project root, and its name
     assert_eq!(
         *graph(&loader).consulted(),
-        consulted(&[("/p/package.json", &[Keys])])
+        consulted(&[("/p/package.json", &[Keys, Name])])
     );
     // read without admitting anything
     loader
-        .resolve_reached(&tree, "bar", MAIN, Reached::MetaResolve)
+        .resolve_reached(&tree, "bar", MAIN, Reached::MetaResolve, false)
         .unwrap();
     // the importer's scope, for a self-reference, then the package's, for
     // its exports and its origin's version
     let bar = ("/p/node_modules/bar/package.json", &[Exports, Version][..]);
     assert_eq!(
         *graph(&loader).consulted(),
-        consulted(&[("/p/package.json", &[Exports, Keys]), bar])
+        consulted(&[("/p/package.json", &[Exports, Keys, Name]), bar])
     );
-    loader.resolve_reached(&tree, "bar", MAIN, STATIC).unwrap();
     loader
-        .resolve_reached(&tree, "./packages/lnk/x.ts", MAIN, STATIC)
+        .resolve_reached(&tree, "bar", MAIN, STATIC, false)
+        .unwrap();
+    loader
+        .resolve_reached(&tree, "./packages/lnk/x.ts", MAIN, STATIC, false)
         .unwrap();
     // refused when admitting its root, after it was read
     loader
-        .resolve_reached(&tree, "lnk/x.ts", MAIN, STATIC)
+        .resolve_reached(&tree, "lnk/x.ts", MAIN, STATIC, false)
         .unwrap_err();
     assert_eq!(
         *graph(&loader).consulted(),
         consulted(&[
-            ("/p/package.json", &[Exports, Keys]),
+            ("/p/package.json", &[Exports, Keys, Name]),
             bar,
             ("/p/packages/lnk/package.json", &[Exports, Version]),
         ])
@@ -147,12 +151,14 @@ fn resolve_bar_twice(recording: Recording) -> (Graph, usize) {
         reads: Cell::new(0),
     };
     let loader = Loader::new(&entry, roots, recording);
-    loader.resolve_reached(&tree, "bar", MAIN, STATIC).unwrap();
+    loader
+        .resolve_reached(&tree, "bar", MAIN, STATIC, false)
+        .unwrap();
     let deep = loader
-        .resolve_reached(&tree, "./src/deep.ts", MAIN, STATIC)
+        .resolve_reached(&tree, "./src/deep.ts", MAIN, STATIC, false)
         .unwrap();
     loader
-        .resolve_reached(&tree, "bar", deep.as_str(), STATIC)
+        .resolve_reached(&tree, "bar", deep.as_str(), STATIC, false)
         .unwrap();
     (loader.into_graph(), tree.reads.get())
 }
@@ -222,11 +228,11 @@ fn a_consulted_file_of_another_identity_is_refused_in_one_run() {
     let main = fixtures.url("main.ts");
     let loader = fixtures.loader("main.ts");
     loader
-        .resolve_reached(&DiskTree, "./sub/b.js", main.as_str(), STATIC)
+        .resolve_reached(&DiskTree, "./sub/b.js", main.as_str(), STATIC, false)
         .unwrap();
     fixtures.replace("sub/package.json", r#"{"type": "module"}"#);
     loader
-        .resolve_reached(&DiskTree, "./sub/b.js?again", main.as_str(), STATIC)
+        .resolve_reached(&DiskTree, "./sub/b.js?again", main.as_str(), STATIC, false)
         .unwrap_err();
     assert_failed(
         &graph(&loader),
@@ -238,11 +244,11 @@ fn a_consulted_file_of_another_identity_is_refused_in_one_run() {
     // off, the new file is read
     let loader = fixtures.loader_recording("main.ts", Recording::Off);
     loader
-        .resolve_reached(&DiskTree, "./sub/b.js", main.as_str(), STATIC)
+        .resolve_reached(&DiskTree, "./sub/b.js", main.as_str(), STATIC, false)
         .unwrap();
     fixtures.replace("sub/package.json", r#"{"type": "module"}"#);
     loader
-        .resolve_reached(&DiskTree, "./sub/b.js?again", main.as_str(), STATIC)
+        .resolve_reached(&DiskTree, "./sub/b.js?again", main.as_str(), STATIC, false)
         .unwrap();
 }
 
@@ -267,11 +273,11 @@ fn a_consulted_file_rewritten_in_place_serves_the_first_read() {
     };
     let loader = fixtures.loader("main.ts");
     loader
-        .resolve_reached(&DiskTree, "./sub/b.js", main.as_str(), STATIC)
+        .resolve_reached(&DiskTree, "./sub/b.js", main.as_str(), STATIC, false)
         .unwrap();
     rewrite();
     loader
-        .resolve_reached(&DiskTree, "./sub/b.js?again", main.as_str(), STATIC)
+        .resolve_reached(&DiskTree, "./sub/b.js?again", main.as_str(), STATIC, false)
         .unwrap();
     assert_eq!(
         loader
@@ -284,11 +290,11 @@ fn a_consulted_file_rewritten_in_place_serves_the_first_read() {
     std::fs::write(fixtures.path("sub/package.json"), MODULE).unwrap();
     let loader = fixtures.loader_recording("main.ts", Recording::Off);
     loader
-        .resolve_reached(&DiskTree, "./sub/b.js", main.as_str(), STATIC)
+        .resolve_reached(&DiskTree, "./sub/b.js", main.as_str(), STATIC, false)
         .unwrap();
     rewrite();
     let error = loader
-        .resolve_reached(&DiskTree, "./sub/b.js?again", main.as_str(), STATIC)
+        .resolve_reached(&DiskTree, "./sub/b.js?again", main.as_str(), STATIC, false)
         .unwrap_err()
         .to_string();
     assert!(error.contains("does not set"), "{error}");
@@ -301,7 +307,9 @@ fn a_consulted_file_rewritten_in_place_serves_the_first_read() {
 fn a_refused_resolution_is_recorded_once_per_site() {
     let tree = tree();
     let loader = new_loader(&tree);
-    loader.resolve_reached(&tree, "bar", MAIN, STATIC).unwrap();
+    loader
+        .resolve_reached(&tree, "bar", MAIN, STATIC, false)
+        .unwrap();
     assert!(graph(&loader).failures().is_empty());
     for reached in [
         Reached::Import(Reach::Static),
@@ -310,7 +318,7 @@ fn a_refused_resolution_is_recorded_once_per_site() {
         Reached::MetaResolve,
     ] {
         loader
-            .resolve_reached(&tree, "./nope.js", MAIN, reached)
+            .resolve_reached(&tree, "./nope.js", MAIN, reached, false)
             .unwrap_err();
     }
     let failures = graph(&loader).failures().clone();
@@ -339,16 +347,16 @@ fn a_root_conflict_and_an_unknown_importer_are_recorded() {
     let tree = tree();
     let loader = new_loader(&tree);
     loader
-        .resolve_reached(&tree, "./packages/lnk/x.ts", MAIN, STATIC)
+        .resolve_reached(&tree, "./packages/lnk/x.ts", MAIN, STATIC, false)
         .unwrap();
     loader
-        .resolve_reached(&tree, "lnk/x.ts", MAIN, STATIC)
+        .resolve_reached(&tree, "lnk/x.ts", MAIN, STATIC, false)
         .unwrap_err();
     loader
-        .resolve_reached(&tree, "./x.ts", "file:///p/other.ts", STATIC)
+        .resolve_reached(&tree, "./x.ts", "file:///p/other.ts", STATIC, false)
         .unwrap_err();
     loader
-        .resolve_reached(&tree, "./x.ts", "not a url", Reached::MetaResolve)
+        .resolve_reached(&tree, "./x.ts", "not a url", Reached::MetaResolve, false)
         .unwrap_err();
     let failures = graph(&loader).failures().clone();
     assert_eq!(failures.len(), 3, "{failures:?}");
@@ -391,10 +399,10 @@ fn a_load_records_its_format_and_hash() {
     let main = fixtures.url("main.ts");
     let loader = fixtures.loader("main.ts");
     let a = loader
-        .resolve_reached(&DiskTree, "./a.ts", main.as_str(), STATIC)
+        .resolve_reached(&DiskTree, "./a.ts", main.as_str(), STATIC, false)
         .unwrap();
     let b = loader
-        .resolve_reached(&DiskTree, "./b.js", main.as_str(), STATIC)
+        .resolve_reached(&DiskTree, "./b.js", main.as_str(), STATIC, false)
         .unwrap();
     let stripped = load_disk(&loader, &a).unwrap();
     assert_ne!(stripped, TYPED);
@@ -431,7 +439,7 @@ fn recording_off_records_only_roots_and_files() {
     let main = fixtures.url("main.ts");
     let loader = fixtures.loader_recording("main.ts", Recording::Off);
     let a = loader
-        .resolve_reached(&DiskTree, "./a.ts", main.as_str(), STATIC)
+        .resolve_reached(&DiskTree, "./a.ts", main.as_str(), STATIC, false)
         .unwrap();
     let b = loader
         .resolve_reached(
@@ -439,15 +447,22 @@ fn recording_off_records_only_roots_and_files() {
             "./b.js",
             main.as_str(),
             Reached::Import(Reach::Dynamic),
+            false,
         )
         .unwrap();
     loader
-        .resolve_reached(&DiskTree, "./a.ts", main.as_str(), Reached::MetaResolve)
+        .resolve_reached(
+            &DiskTree,
+            "./a.ts",
+            main.as_str(),
+            Reached::MetaResolve,
+            false,
+        )
         .unwrap();
     assert_ne!(load_disk(&loader, &a).unwrap(), TYPED);
     // a refused resolution, and a refused load
     loader
-        .resolve_reached(&DiskTree, "./nope.js", main.as_str(), STATIC)
+        .resolve_reached(&DiskTree, "./nope.js", main.as_str(), STATIC, false)
         .unwrap_err();
     fixtures.replace("b.js", SOURCE);
     // off, the message is all a refused load leaves, and the docs quote it
@@ -485,13 +500,13 @@ fn a_re_resolve_keeps_the_loaded_record() {
     let main = fixtures.url("main.ts");
     let loader = fixtures.loader("main.ts");
     let a = loader
-        .resolve_reached(&DiskTree, "./a.ts", main.as_str(), STATIC)
+        .resolve_reached(&DiskTree, "./a.ts", main.as_str(), STATIC, false)
         .unwrap();
     load_disk(&loader, &a).unwrap();
     let before = graph(&loader).records()[&a].clone();
     fixtures.replace("a.ts", "export const a = 2;\n");
     loader
-        .resolve_reached(&DiskTree, "./a.ts", main.as_str(), STATIC)
+        .resolve_reached(&DiskTree, "./a.ts", main.as_str(), STATIC, false)
         .unwrap();
     let after = graph(&loader).records()[&a].clone();
     assert_eq!(after, before);
@@ -518,7 +533,7 @@ fn a_refused_load_is_recorded_with_its_reason() {
     let loader = fixtures.loader("main.ts");
     let resolve = |specifier: &str| {
         loader
-            .resolve_reached(&DiskTree, specifier, main.as_str(), STATIC)
+            .resolve_reached(&DiskTree, specifier, main.as_str(), STATIC, false)
             .unwrap()
     };
     let referrer = ModuleLoadReferrer {
@@ -611,7 +626,7 @@ fn a_failed_read_is_recorded_by_its_kind() {
     let main = fixtures.url("main.ts");
     let loader = fixtures.loader("main.ts");
     let a = loader
-        .resolve_reached(&DiskTree, "./a.js", main.as_str(), STATIC)
+        .resolve_reached(&DiskTree, "./a.js", main.as_str(), STATIC, false)
         .unwrap();
     std::fs::remove_file(fixtures.path("a.js")).unwrap();
     load_disk(&loader, &a).unwrap_err();
@@ -636,6 +651,7 @@ fn a_site_keeps_each_distinct_failure() {
             "./a.js",
             main.as_str(),
             Reached::Import(Reach::Dynamic),
+            false,
         )
         .unwrap();
     let json = RequestedModuleType::Json;

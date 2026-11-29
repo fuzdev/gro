@@ -142,7 +142,8 @@ pub enum DumpField {
     /// Its keys, which say whether it is a type marker the walk for the
     /// project root passes or the root it ends at.
     Keys,
-    /// `"name"`: a self-reference's.
+    /// `"name"`: a self-reference's, and the project root's, which says
+    /// whether the project is Gro's own checkout.
     Name,
     /// `"type"`: a `.js` module's.
     Type,

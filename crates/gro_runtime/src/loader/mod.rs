@@ -83,8 +83,11 @@
 //! Import attributes are refused: an attribute under any key but `type`
 //! before anything resolves, as the language orders it, for a file and a
 //! builtin alike ([`LoadFailure::UnsupportedAttribute`]); any attribute of
-//! a builtin before its grant is checked
-//! ([`LoadFailure::BuiltinAttributes`]); and a file's `type` when it loads,
+//! an import that resolves to a builtin, before its grant is checked, the
+//! builtin neither admitted nor linked ([`LoadFailure::BuiltinAttributes`]),
+//! whether the table names it, a module of Gro's library names a host
+//! module's file, or Gro's own checkout does, which may read its
+//! `package.json` for a `#` specifier first; and a file's `type` when it loads,
 //! whatever its value, since no module type past JS loads yet
 //! ([`LoadFailure::ModuleType`]). A static import's attributes and an
 //! `import()`'s alike reach the loader, the latter through gro's patch of
@@ -165,7 +168,6 @@ use crate::embed::LoadEmbed;
 use crate::file_id::FileId;
 use crate::resolver::{
     Conditions, DiskTree, EmbeddedModule, Origin, Resolution, ResolveErrorKind, Roots, SourceTree,
-    find_builtin, find_embedded_builtin,
 };
 use boxed::{BoxCheck, Boxed};
 use graph::{
@@ -502,16 +504,17 @@ impl Loader {
         specifier: &str,
         referrer: &str,
         reached: Reached,
+        attributed: bool,
     ) -> Result<ModuleSpecifier, ModuleLoaderError> {
         if let Some(served) = &self.served {
             let tree = ServedTree { served };
-            return self.resolve_reached(&tree, specifier, referrer, reached);
+            return self.resolve_reached(&tree, specifier, referrer, reached, attributed);
         }
         let tree = Boxed {
             check: &self.box_check,
             tree: &DiskTree,
         };
-        self.resolve_reached(&tree, specifier, referrer, reached)
+        self.resolve_reached(&tree, specifier, referrer, reached, attributed)
     }
 
     /// Whether the resolver refused a Node built-in so far, by an
@@ -561,13 +564,17 @@ impl Loader {
     /// `tree`. Reached by an import, the result's root is admitted and its
     /// URL recorded; reached by `import.meta.resolve`, neither is. Recording
     /// in full, an import is also recorded as an edge, and either way the
-    /// files the resolution consulted and a failure are.
+    /// files the resolution consulted and a failure are. An import with
+    /// import attributes, `attributed`, that resolves to a builtin module is
+    /// refused before its grant is checked, the builtin neither admitted nor
+    /// linked ([`LoadFailure::BuiltinAttributes`]).
     fn resolve_reached(
         &self,
         tree: &impl SourceTree,
         specifier: &str,
         referrer: &str,
         reached: Reached,
+        attributed: bool,
     ) -> Result<ModuleSpecifier, ModuleLoaderError> {
         let resolved = resolve_into(
             &mut self.graph.borrow_mut(),
@@ -576,6 +583,7 @@ impl Loader {
             specifier,
             referrer,
             reached,
+            attributed,
         );
         // `deno_core` gives no position to a resolution
         resolved.map_err(|refused| {
@@ -587,9 +595,10 @@ impl Loader {
     /// says, with the import attributes `attributes`: the entry's URL as it
     /// is, already resolved; a refusal of this loader's own rules, of an
     /// `import()` whose calling code `from_string_code` says was compiled
-    /// from a string (asked only for an `import()`), of an attribute under a
-    /// key the language leaves unsupported, or of a builtin module with
-    /// attributes, in that order; else the resolver's answer over the disk.
+    /// from a string (asked only for an `import()`), or of an attribute
+    /// under a key the language leaves unsupported, in that order; else the
+    /// resolver's answer over the disk, a builtin module it names refused
+    /// when the import has attributes.
     fn resolve_import(
         &self,
         specifier: &str,
@@ -621,11 +630,11 @@ impl Loader {
         if reach == Reach::Dynamic && from_string_code() {
             return Err(self.refuse_string_code(specifier));
         }
-        if !attributes.is_empty() {
+        let attributed = !attributes.is_empty();
+        if attributed {
             self.refuse_unsupported_attribute(specifier, referrer, reach, attributes)?;
-            self.refuse_builtin_attributes(specifier, referrer, reach)?;
         }
-        self.resolve_on_disk(specifier, referrer, Reached::Import(reach))
+        self.resolve_on_disk(specifier, referrer, Reached::Import(reach), attributed)
     }
 
     /// Refuses an import from the driver, and with
@@ -707,42 +716,6 @@ impl Loader {
             None,
             refused,
         )
-    }
-
-    /// Refuses an import with import attributes of a builtin module,
-    /// reached as `reach` from `referrer`, recording why; any other
-    /// specifier passes. A builtin takes no attributes, whatever they say,
-    /// and is never loaded, so the load's refusal of a file's attributes
-    /// never sees it ([`LoadFailure::BuiltinAttributes`]). A builtin is the
-    /// table hit of its exact specifier, which the resolver returns ahead of
-    /// anything else ([`find_builtin`]), or from Gro's embedded library a
-    /// relative specifier naming a host module's file
-    /// ([`find_embedded_builtin`]).
-    fn refuse_builtin_attributes(
-        &self,
-        specifier: &str,
-        referrer: &str,
-        reach: Reach,
-    ) -> Result<(), ModuleLoaderError> {
-        let Some(builtin) =
-            find_builtin(specifier).or_else(|| find_embedded_builtin(referrer, specifier))
-        else {
-            return Ok(());
-        };
-        let refused = Refused::new(
-            FailureReason::Load(LoadFailure::BuiltinAttributes(builtin)),
-            format!(
-                "cannot import '{specifier}' from {referrer}: a builtin module takes no import \
-                 attributes"
-            ),
-        );
-        Err(self.record_refused(
-            specifier,
-            Some(referrer),
-            Reached::Import(reach),
-            None,
-            refused,
-        ))
     }
 
     /// Loads the module at `specifier`, a URL resolved here, from the file
@@ -857,7 +830,7 @@ impl ModuleLoader for Loader {
         referrer: &str,
     ) -> Result<ModuleSpecifier, ModuleLoaderError> {
         self.refuse_from_driver(specifier, referrer, Reached::MetaResolve)?;
-        self.resolve_on_disk(specifier, referrer, Reached::MetaResolve)
+        self.resolve_on_disk(specifier, referrer, Reached::MetaResolve, false)
     }
 
     /// Whether `deno_core` builds a builtin's module from the event loop

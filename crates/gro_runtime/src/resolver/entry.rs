@@ -127,7 +127,7 @@ pub(super) fn entry_roots(
             Walk::Found(found) => {
                 let gro_checkout = found
                     .package_json
-                    .is_some_and(|package_json| package_json.names_gro());
+                    .is_some_and(|package_json| package_json.names_gro(consulted));
                 (found.dir, gro_checkout, EntryBound::Found)
             }
             Walk::NotFound { stopped_at } => {

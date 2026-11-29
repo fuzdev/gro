@@ -162,7 +162,9 @@ and the contracts no one module doc owns.
     stays on the isolate's thread.
   - The resolver returns a table hit ahead of any package lookup, then any
     other specifier of `@fuzdev/gro` as Gro's embedded module, never a
-    package; the loader checks a row against the run's `Authority` at link
+    package, and in Gro's own checkout a project module's path to a host
+    module's own file in `src/lib` as that builtin, a resolution rule, not
+    a protection (`resolver/embedded.rs`); the loader checks a row against the run's `Authority` at link
     time, for a static import and `import()` alike (`loader/resolve.rs`):
     with none (eval's) nothing is imported, a grant-free row included,
     checked before the grant; a confined run's (`Authority::Confined`)

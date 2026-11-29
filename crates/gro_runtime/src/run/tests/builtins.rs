@@ -664,6 +664,95 @@ if (args[0] !== 'a') throw new Error('not imported');
     assert_failures(&graph, "main.mjs", Reach::Dynamic, &refused);
 }
 
+/// Gro's own checkout, whose `args.ts` in `src/lib` is the host module's
+/// Node file, which fails if it loads, mapped by `#lib/*` as Gro's is.
+const CHECKOUT: [(&str, &str); 2] = [
+    (
+        "package.json",
+        r##"{"name": "@fuzdev/gro", "type": "module", "imports": {"#lib/*": "./src/lib/*"}}"##,
+    ),
+    (
+        "src/lib/args.ts",
+        "throw new Error('the Node file loaded');\n",
+    ),
+];
+
+/// In Gro's own checkout, an import of a host module's own file, by a path
+/// or a `#` specifier, is its builtin, and with import attributes is
+/// refused as a builtin's import is, before its grant is checked, the
+/// builtin never linked: a static import fails the run, and an `import()`
+/// rejects.
+#[test]
+fn a_checkout_s_host_module_file_is_its_builtin_and_takes_no_attributes() {
+    let refused = [FailureReason::Load(LoadFailure::BuiltinAttributes(
+        &BUILTINS[0],
+    ))];
+    let failures = |graph: &Graph, specifier: &str| -> Vec<FailureReason> {
+        graph
+            .failures()
+            .iter()
+            .filter(|(site, _)| site.specifier == specifier)
+            .flat_map(|(_, failures)| failures)
+            .map(|failure| failure.reason.clone())
+            .collect()
+    };
+    let options = RuntimeOptions {
+        authority: granted(),
+        args: vec!["a".to_owned()],
+        exit_step: Some(never_exits),
+        ..RuntimeOptions::default()
+    };
+    for (case, specifier, options) in [
+        ("path", "./src/lib/args.ts", options.clone()),
+        ("hash", "#lib/args.ts", options.clone()),
+        // ungranted, the attributes are refused before the grant is checked
+        ("ungranted", "./src/lib/args.ts", RuntimeOptions::default()),
+    ] {
+        let main = format!("import {{ args }} from '{specifier}' with {{ type: 'json' }};\n");
+        let mut files = CHECKOUT.to_vec();
+        files.push(("main.mjs", &main));
+        let (result, graph) = run_files(&format!("checkout_attributes_{case}"), &files, options);
+        let Err(RunError::Uncaught(report)) = result else {
+            panic!("{case}: {result:?}");
+        };
+        let report = report.to_string();
+        assert!(
+            report.contains(&format!(
+                "cannot import '{specifier}' from file://{}/main.mjs: a builtin module takes no \
+                 import attributes",
+                graph.roots().project().dir.display()
+            )),
+            "{case}: {report}"
+        );
+        assert_eq!(failures(&graph, specifier), refused, "{case}");
+        let url = url::Url::parse(BUILTINS[0].url).unwrap();
+        assert!(!graph.records().contains_key(&url), "{case}");
+    }
+    let main = "for (const load of [
+\t() => import('./src/lib/args.ts', { with: { type: 'json' } }),
+\t() => import('#lib/args.ts', { with: { type: 'json' } }),
+]) {
+\ttry {
+\t\tawait load();
+\t\tthrow new Error('imported with attributes');
+\t} catch (error) {
+\t\tif (!(error instanceof TypeError) || !error.message.endsWith('a builtin module takes no import attributes')) throw error;
+\t}
+}
+const { args } = await import('./src/lib/args.ts');
+if (args[0] !== 'a') throw new Error('not the builtin');
+const hash = await import('#lib/args.ts');
+if (hash.args !== args) throw new Error('not the same builtin');
+";
+    let mut files = CHECKOUT.to_vec();
+    files.push(("main.mjs", main));
+    let (result, graph) = run_files("checkout_attributes_dynamic", &files, options);
+    assert!(result.is_ok(), "{result:?}");
+    for specifier in ["./src/lib/args.ts", "#lib/args.ts"] {
+        assert_eq!(failures(&graph, specifier), refused, "{specifier}");
+    }
+}
+
 /// The project, exporting `args.js`, which imports `args`, and linked
 /// into its own `node_modules` as `self`; and `pkg`, whose modules import
 /// `args.js` by that name: `hop.js` through `import()` and

@@ -5,7 +5,7 @@ use deno_core::ModuleSpecifier;
 use url::Url;
 
 use super::Refused;
-use super::graph::{FailureReason, Graph, Reached};
+use super::graph::{FailureReason, Graph, LoadFailure, Reached};
 use crate::Authority;
 use crate::resolver::{
     Builtin, EmbeddedModule, Origin, ResolveError, ResolveErrorKind, Resolved, SourceTree, UrlFault,
@@ -13,7 +13,8 @@ use crate::resolver::{
 
 /// Resolves `specifier`, imported by the module at `referrer`, into `graph`,
 /// as [`Loader::resolve_reached`](super::Loader::resolve_reached) describes,
-/// an import of a builtin checked against `authority`.
+/// an import of a builtin checked against `authority`, and refused with
+/// import attributes when `attributed`.
 pub(super) fn resolve_into(
     graph: &mut Graph,
     authority: Option<&Authority>,
@@ -21,6 +22,7 @@ pub(super) fn resolve_into(
     specifier: &str,
     referrer: &str,
     reached: Reached,
+    attributed: bool,
 ) -> Result<ModuleSpecifier, Refused> {
     let importer = Url::parse(referrer).map_err(|error| {
         Refused::new(
@@ -43,6 +45,16 @@ pub(super) fn resolve_into(
     };
     let mut resolution = match resolved.map_err(refused)? {
         Resolved::Module(resolution) => resolution,
+        // before its grant is checked, recording nothing of it
+        Resolved::Builtin(builtin) if attributed => {
+            return Err(Refused::new(
+                FailureReason::Load(LoadFailure::BuiltinAttributes(builtin)),
+                format!(
+                    "cannot import '{specifier}' from {referrer}: a builtin module takes no \
+                     import attributes"
+                ),
+            ));
+        }
         Resolved::Builtin(builtin) => {
             return resolve_builtin(graph, authority, builtin, specifier, &importer, reached);
         }

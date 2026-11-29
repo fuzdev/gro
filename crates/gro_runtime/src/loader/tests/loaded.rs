@@ -34,6 +34,7 @@ fn resolve(
             specifier,
             fixtures.url("main.ts").as_str(),
             reached,
+            false,
         )
         .map_err(|error| error.to_string())
 }

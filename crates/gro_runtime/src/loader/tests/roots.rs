@@ -12,13 +12,13 @@ fn a_root_conflict_is_refused_in_either_order() {
     // the package first: the relative specifier is refused by the resolver
     let loader = new_loader(&tree);
     loader
-        .resolve_reached(&tree, "lnk/x.ts", MAIN, STATIC)
+        .resolve_reached(&tree, "lnk/x.ts", MAIN, STATIC, false)
         .unwrap();
     let (roots, _) = state(&loader);
     let package = roots.get(Path::new("/p/packages/lnk")).unwrap().clone();
     let project = roots.get(Path::new("/p")).unwrap().clone();
     loader
-        .resolve_reached(&tree, "./packages/lnk/x.ts", MAIN, STATIC)
+        .resolve_reached(&tree, "./packages/lnk/x.ts", MAIN, STATIC, false)
         .unwrap_err();
     let path = PathBuf::from("/p/packages/lnk/x.ts");
     assert_failed(
@@ -32,11 +32,11 @@ fn a_root_conflict_is_refused_in_either_order() {
     // the relative specifier first: admitting the package is the conflict
     let loader = new_loader(&tree);
     loader
-        .resolve_reached(&tree, "./packages/lnk/x.ts", MAIN, STATIC)
+        .resolve_reached(&tree, "./packages/lnk/x.ts", MAIN, STATIC, false)
         .unwrap();
     let before = state(&loader);
     loader
-        .resolve_reached(&tree, "lnk/x.ts", MAIN, STATIC)
+        .resolve_reached(&tree, "lnk/x.ts", MAIN, STATIC, false)
         .unwrap_err();
     assert_failed(
         &graph(&loader),
@@ -51,7 +51,7 @@ fn a_root_conflict_is_refused_in_either_order() {
     assert_eq!(state(&loader), before);
     assert!(
         loader
-            .resolve_reached(&tree, "lnk/x.ts", MAIN, STATIC)
+            .resolve_reached(&tree, "lnk/x.ts", MAIN, STATIC, false)
             .is_err()
     );
 }
@@ -103,7 +103,7 @@ fn a_record_s_root_is_the_one_its_path_is_inside() {
         ("./g.ts", "file:///q/far/f.ts"),
     ] {
         loader
-            .resolve_reached(&tree, specifier, referrer, STATIC)
+            .resolve_reached(&tree, specifier, referrer, STATIC, false)
             .unwrap_or_else(|error| panic!("{specifier} from {referrer}: {error}"));
     }
     let (roots, records) = state(&loader);
@@ -124,9 +124,13 @@ fn a_record_s_root_is_the_one_its_path_is_inside() {
 fn resolving_twice_is_no_change() {
     let tree = tree();
     let loader = new_loader(&tree);
-    let first = loader.resolve_reached(&tree, "bar", MAIN, STATIC).unwrap();
+    let first = loader
+        .resolve_reached(&tree, "bar", MAIN, STATIC, false)
+        .unwrap();
     let after_first = state(&loader);
-    let second = loader.resolve_reached(&tree, "bar", MAIN, STATIC).unwrap();
+    let second = loader
+        .resolve_reached(&tree, "bar", MAIN, STATIC, false)
+        .unwrap();
     assert_eq!(first, second);
     assert_eq!(state(&loader), after_first);
     assert_eq!(after_first.0.iter().count(), 2);
@@ -142,12 +146,12 @@ fn import_meta_resolve_changes_nothing() {
     let loader = new_loader(&tree);
     let before = state(&loader);
     let url = loader
-        .resolve_reached(&tree, "bar", MAIN, Reached::MetaResolve)
+        .resolve_reached(&tree, "bar", MAIN, Reached::MetaResolve, false)
         .unwrap();
     assert_eq!(url.as_str(), "file:///p/node_modules/bar/i.mjs");
     assert_eq!(state(&loader), before);
     loader
-        .resolve_reached(&tree, url.as_str(), MAIN, STATIC)
+        .resolve_reached(&tree, url.as_str(), MAIN, STATIC, false)
         .unwrap_err();
     assert_failed(
         &graph(&loader),
@@ -164,13 +168,20 @@ fn import_meta_resolve_changes_nothing() {
                 &tree,
                 "./node_modules/bar/i.mjs",
                 MAIN,
-                Reached::MetaResolve
+                Reached::MetaResolve,
+                false
             )
             .is_err()
     );
     // and an importer must have been resolved here
     loader
-        .resolve_reached(&tree, "./main.ts", url.as_str(), Reached::MetaResolve)
+        .resolve_reached(
+            &tree,
+            "./main.ts",
+            url.as_str(),
+            Reached::MetaResolve,
+            false,
+        )
         .unwrap_err();
     assert_failed(
         &graph(&loader),

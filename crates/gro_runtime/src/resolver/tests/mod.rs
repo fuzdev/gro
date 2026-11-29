@@ -1,6 +1,7 @@
 //! Tests for the resolver, split by seam; the fixtures every seam shares live here.
 
 mod builtins;
+mod checkout;
 mod containment;
 mod embedded;
 mod exports;

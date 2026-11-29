@@ -11,13 +11,13 @@ fn an_unchanged_file_loads() {
     let loader = fixtures.loader("main.ts");
     let main = fixtures.url("main.ts");
     let url = loader
-        .resolve_reached(&DiskTree, "./a.js", main.as_str(), STATIC)
+        .resolve_reached(&DiskTree, "./a.js", main.as_str(), STATIC, false)
         .unwrap();
     assert_eq!(load_disk(&loader, &url).unwrap(), SOURCE);
     assert_eq!(load_disk(&loader, &main).unwrap(), "");
     // resolving it again finds the same file
     loader
-        .resolve_reached(&DiskTree, "./a.js", main.as_str(), STATIC)
+        .resolve_reached(&DiskTree, "./a.js", main.as_str(), STATIC, false)
         .unwrap();
     // and a URL never resolved here isn't loaded
     let never = fixtures.url("package.json");
@@ -38,13 +38,13 @@ fn a_file_renamed_over_is_refused() {
     let loader = fixtures.loader("main.ts");
     let main = fixtures.url("main.ts");
     let url = loader
-        .resolve_reached(&DiskTree, "./a.js", main.as_str(), STATIC)
+        .resolve_reached(&DiskTree, "./a.js", main.as_str(), STATIC, false)
         .unwrap();
     fixtures.replace("a.js", "export const a = 2;\n");
     assert_replaced(&loader, &url);
     // resolving it again keeps the first file, which the load still checks
     loader
-        .resolve_reached(&DiskTree, "./a.js", main.as_str(), STATIC)
+        .resolve_reached(&DiskTree, "./a.js", main.as_str(), STATIC, false)
         .unwrap();
     assert_replaced(&loader, &url);
     fixtures.replace("main.ts", "");
@@ -67,6 +67,7 @@ fn a_directory_swapped_for_a_link_is_refused() {
             "./sub/a.js",
             fixtures.url("main.ts").as_str(),
             STATIC,
+            false,
         )
         .unwrap();
     std::fs::rename(fixtures.path("sub"), fixtures.path("old_sub")).unwrap();
@@ -89,6 +90,7 @@ fn a_file_swapped_for_a_link_is_refused() {
             "./a.js",
             fixtures.url("main.ts").as_str(),
             STATIC,
+            false,
         )
         .unwrap();
     fixtures.link("a.js", "copy.js");
@@ -107,6 +109,7 @@ fn a_file_removed_and_remade_is_refused() {
             "./a.js",
             fixtures.url("main.ts").as_str(),
             STATIC,
+            false,
         )
         .unwrap();
     // past the filesystem clock's tick, so the birth times differ
@@ -129,6 +132,7 @@ fn a_fifo_swapped_in_is_refused_without_blocking() {
             "./a.js",
             fixtures.url("main.ts").as_str(),
             STATIC,
+            false,
         )
         .unwrap();
     let fifo = fixtures.path("a.js.fifo");

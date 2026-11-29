@@ -413,12 +413,12 @@ fn gro_s_own_checkout_runs_its_source_under_node() {
                 r#"{"name": "@fuzdev/gro", "type": "module"}"#,
             ),
             (
-                "src/lib/fs.ts",
-                "import 'node:fs/promises';\nexport const fs = 1;\n",
+                "src/lib/node_reader.ts",
+                "import 'node:fs/promises';\nexport const reader = 1;\n",
             ),
             (
                 "src/lib/n.gen.ts",
-                "import { fs } from './fs.ts';\nexport const gen = () => String(fs);\n",
+                "import { reader } from './node_reader.ts';\nexport const gen = () => String(reader);\n",
             ),
         ],
     );
@@ -430,8 +430,8 @@ fn gro_s_own_checkout_runs_its_source_under_node() {
     assert_eq!(code, Some(1), "{stdout}{stderr}");
     assert!(
         stderr.contains(
-            "src/lib/fs.ts: a node: specifier names a Node built-in, and there is no Node compat. \
-             Gro's own source is written for Node. Fix: run this under Node with gro\n"
+            "src/lib/node_reader.ts: a node: specifier names a Node built-in, and there is no Node \
+             compat. Gro's own source is written for Node. Fix: run this under Node with gro\n"
         ),
         "{stdout}{stderr}"
     );
@@ -442,6 +442,48 @@ fn gro_s_own_checkout_runs_its_source_under_node() {
         ),
         "{stdout}{stderr}"
     );
+}
+
+/// In Gro's own checkout, a genfile importing a host module's own file in
+/// `src/lib`, by a relative or a `#` specifier, gets the builtin, so the
+/// Node file, which imports a Node built-in, never loads, and gen passes.
+#[test]
+#[cfg_attr(
+    not(feature = "snapshot"),
+    ignore = "a command of Gro's runs on the binary only from a snapshot build"
+)]
+fn gro_s_own_checkout_imports_a_host_module_s_file_as_its_builtin() {
+    let project = Scratch::new(
+        "verb_gro_checkout_host",
+        &[
+            (
+                "package.json",
+                r##"{"name": "@fuzdev/gro", "type": "module", "imports": {"#lib/*": "./src/lib/*"}}"##,
+            ),
+            (
+                "src/lib/fs.ts",
+                "import 'node:fs/promises';\nexport const fs = 1;\n",
+            ),
+            (
+                "src/lib/n.gen.txt.ts",
+                "import { fs } from './fs.ts';\nexport const gen = () => typeof fs.project;\n",
+            ),
+            (
+                "src/lib/h.gen.txt.ts",
+                "import { fs } from '#lib/fs.ts';\nexport const gen = () => typeof fs.project;\n",
+            ),
+        ],
+    );
+    std::os::unix::fs::symlink(checkout_node_modules(), project.0.join("node_modules")).unwrap();
+    let (code, stdout, stderr) = run(fgro_in(&project.0, &["gen", "src/lib"]));
+    assert_eq!(code, Some(0), "{stdout}{stderr}");
+    for output in ["src/lib/n.txt", "src/lib/h.txt"] {
+        assert_eq!(
+            std::fs::read_to_string(project.0.join(output)).unwrap(),
+            "object",
+            "{output}: {stdout}{stderr}"
+        );
+    }
 }
 
 /// A flag's directory refused under a command of gro's names no `fgro run`

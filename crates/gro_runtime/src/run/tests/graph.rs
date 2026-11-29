@@ -143,12 +143,12 @@ if (a !== 1 || d !== 4) throw new Error('wrong values');
         graph.failures()
     );
 
-    // the walk for the project root read its keys, a `.js` module its "type"
+    // the walk for the project root read its keys and its name, a `.js` module its "type"
     assert_eq!(
         *graph.consulted(),
         BTreeMap::from([(
             dir.join("package.json"),
-            PackageFields::of([PackageField::Keys, PackageField::Type]),
+            PackageFields::of([PackageField::Keys, PackageField::Name, PackageField::Type]),
         )])
     );
 

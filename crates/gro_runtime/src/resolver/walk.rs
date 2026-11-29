@@ -34,7 +34,9 @@ pub enum PackageField {
     /// project root passes or the root it ends at: any key but `"type"` and
     /// `"sideEffects"` makes it the root.
     Keys,
-    /// `"name"`: a self-reference's.
+    /// `"name"`: a self-reference's, and the project root's, which says
+    /// whether the project is Gro's own checkout
+    /// ([`super::Roots::gro_checkout`]).
     Name,
     /// `"type"`: a `.js` module's.
     Type,
@@ -189,11 +191,10 @@ impl PackageJson {
     }
 
     /// Whether its `"name"` is Gro's package, which makes its directory
-    /// Gro's own checkout. No resolution reads it, so it records nothing:
-    /// it decides only what a refusal of a Node built-in says
-    /// ([`super::Roots::gro_checkout`]).
-    pub(super) fn names_gro(&self) -> bool {
-        self.fields.get("name").and_then(Value::as_str) == Some(GRO_PACKAGE)
+    /// Gro's own checkout ([`super::Roots::gro_checkout`]), where a host
+    /// module's own file resolves to its builtin, so it records the read.
+    pub(super) fn names_gro(&self, consulted: &mut Consulted) -> bool {
+        self.name(consulted) == Some(GRO_PACKAGE)
     }
 
     /// Whether it only marks its directory's module type: every key is

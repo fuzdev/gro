@@ -190,6 +190,7 @@ pub fn read_graph(
                 &specifier,
                 url.as_str(),
                 Reached::Import(reach),
+                false,
             );
             if let Ok(resolved) = resolved
                 && resolved.scheme() == "file"

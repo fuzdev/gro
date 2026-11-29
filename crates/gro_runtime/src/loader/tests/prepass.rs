@@ -49,7 +49,7 @@ fn resolve(
     reached: Reached,
 ) -> Result<Url, String> {
     loader
-        .resolve_on_disk(specifier, referrer.as_str(), reached)
+        .resolve_on_disk(specifier, referrer.as_str(), reached, false)
         .map_err(|error| error.to_string())
 }
 
@@ -227,7 +227,7 @@ fn a_module_the_walk_couldn_t_read_fails_as_its_load_would() {
     let e = resolve(&loader, "./e.ts", &main, DYNAMIC).unwrap();
     let plain = fixtures.loader("main.ts");
     let e_plain = plain
-        .resolve_reached(&DiskTree, "./e.ts", main.as_str(), DYNAMIC)
+        .resolve_reached(&DiskTree, "./e.ts", main.as_str(), DYNAMIC, false)
         .unwrap();
     assert_eq!(
         load_from(&loader, &e, Reach::Dynamic, None).unwrap_err(),

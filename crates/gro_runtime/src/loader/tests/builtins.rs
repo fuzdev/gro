@@ -24,7 +24,9 @@ fn loader(tree: &MemoryTree, authority: Option<Authority>) -> Loader {
         Some(authority) => loader.with_authority(authority),
         None => loader,
     };
-    loader.resolve_reached(tree, "bar", MAIN, STATIC).unwrap();
+    loader
+        .resolve_reached(tree, "bar", MAIN, STATIC, false)
+        .unwrap();
     loader
 }
 
@@ -42,7 +44,7 @@ fn bar_origin() -> Origin {
 fn assert_refused(loader: &Loader, importer: &str, reached: Reached, origin: &Origin, why: &str) {
     let tree = tree();
     let error = loader
-        .resolve_reached(&tree, ARGS, importer, reached)
+        .resolve_reached(&tree, ARGS, importer, reached, false)
         .unwrap_err()
         .to_string();
     assert_eq!(
@@ -136,7 +138,9 @@ fn the_project_is_granted_and_a_package_never() {
             assert_no_builtin(&granted);
         }
         for reached in [STATIC, Reached::Import(Reach::Dynamic)] {
-            let url = granted.resolve_reached(&tree, ARGS, MAIN, reached).unwrap();
+            let url = granted
+                .resolve_reached(&tree, ARGS, MAIN, reached, false)
+                .unwrap();
             assert_eq!(url.as_str(), BUILTINS[0].url);
         }
         assert_refused(
@@ -181,7 +185,7 @@ fn import_meta_resolve_returns_the_url_to_anyone() {
         let before = graph(&loader);
         for importer in [MAIN, BAR] {
             let url = loader
-                .resolve_reached(&tree, ARGS, importer, Reached::MetaResolve)
+                .resolve_reached(&tree, ARGS, importer, Reached::MetaResolve, false)
                 .unwrap();
             assert_eq!(url.as_str(), BUILTINS[0].url);
         }
@@ -204,7 +208,7 @@ fn the_builtin_url_is_refused_from_source() {
         Reached::MetaResolve,
     ] {
         loader
-            .resolve_reached(&tree, BUILTINS[0].url, MAIN, reached)
+            .resolve_reached(&tree, BUILTINS[0].url, MAIN, reached, false)
             .unwrap_err();
     }
     assert_failed(
@@ -238,7 +242,7 @@ fn eval_refuses_a_grant_free_builtin_and_a_run_links_it() {
         for (importer, origin) in [(MAIN, Origin::Project), (BAR, bar_origin())] {
             for reach in [Reach::Static, Reach::Dynamic] {
                 let refused = eval
-                    .resolve_reached(&tree, specifier, importer, Reached::Import(reach))
+                    .resolve_reached(&tree, specifier, importer, Reached::Import(reach), false)
                     .unwrap_err();
                 assert_eq!(
                     refused.to_string(),
@@ -263,7 +267,7 @@ fn eval_refuses_a_grant_free_builtin_and_a_run_links_it() {
             for importer in [MAIN, BAR] {
                 for reach in [Reach::Static, Reach::Dynamic] {
                     let url = loader
-                        .resolve_reached(&tree, specifier, importer, Reached::Import(reach))
+                        .resolve_reached(&tree, specifier, importer, Reached::Import(reach), false)
                         .unwrap_or_else(|refused| panic!("{refused}"));
                     assert_eq!(url.as_str(), builtin.url);
                 }

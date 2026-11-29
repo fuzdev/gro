@@ -33,16 +33,24 @@
 //! to defeat it, whose `package.json` names any version it likes. Any other
 //! specifier is refused: an embedded module reaches nothing outside
 //! `src/lib` but by a package's name.
+//!
+//! Gro's own checkout ([`Roots::gro_checkout`]) runs its source the same
+//! way: a module of the project's that names a host module's own file in
+//! the checkout's `src/lib`, by a relative, absolute, `file:`, or `#`
+//! specifier, gets that builtin, or the refusal as unbuilt
+//! ([`resolve_checkout_host_module`]).
+
+use std::path::Path;
 
 use url::Url;
 
 use super::builtin::{
-    Builtin, GRO_PACKAGE, HostModule, Reserved, find_builtin, find_host_module_file, find_reserved,
+    GRO_PACKAGE, HostModule, Reserved, find_builtin, find_host_module_file, find_reserved,
     gro_module_path,
 };
 use super::error::{GroModuleFault, PeerFault, ResolveError, ResolveErrorKind};
 use super::package::{parse_package_name, resolve_package};
-use super::roots::{Origin, Roots};
+use super::roots::{Origin, Root, Roots};
 use super::semver::{Version, VersionRange};
 use super::tree::SourceTree;
 use super::walk::Consulted;
@@ -134,12 +142,8 @@ pub(super) fn resolve_gro_package(
 /// its refusal as unbuilt, else the run's copy of the module, else the
 /// refusal of a path the copy leaves out or doesn't have.
 fn resolve_lib_path(library: GroLibrary<'_>, path: &str) -> Result<Resolved, ResolveErrorKind> {
-    match find_host_module_file(path) {
-        Some(HostModule::Builtin(builtin)) => return Ok(Resolved::Builtin(builtin)),
-        Some(HostModule::Unbuilt(stem)) => {
-            return Err(ResolveErrorKind::Reserved(Reserved::Unbuilt(stem)));
-        }
-        None => {}
+    if let Some(module) = find_host_module_file(path) {
+        return to_host_module(module);
     }
     let embed = library.map_err(|reason| ResolveErrorKind::NoGroLibrary(reason.map(Box::from)))?;
     if let Some(module) = find_embedded(embed, path) {
@@ -299,21 +303,57 @@ fn resolve_peer(
     .map(Resolved::Module)
 }
 
-/// The builtin module the relative `specifier` names from the embedded
-/// module whose URL is `importer`, by its text, as
-/// [`resolve_from_embedded`] resolves it, reading nothing: the loader
-/// refuses an import of a builtin with attributes before it resolves, and
-/// an embedded module names one by a relative specifier that isn't the
-/// table's.
-pub fn find_embedded_builtin(importer: &str, specifier: &str) -> Option<&'static Builtin> {
-    let importer_path = importer.strip_prefix(EMBEDDED_URL_PREFIX)?;
-    if !specifier.starts_with("./") && !specifier.starts_with("../") {
+/// What a host module's file resolves to: its builtin, or its refusal as
+/// unbuilt.
+const fn to_host_module(module: HostModule) -> Result<Resolved, ResolveErrorKind> {
+    match module {
+        HostModule::Builtin(builtin) => Ok(Resolved::Builtin(builtin)),
+        HostModule::Unbuilt(stem) => Err(ResolveErrorKind::Reserved(Reserved::Unbuilt(stem))),
+    }
+}
+
+/// The directory of Gro's library in its checkout, below the project root.
+const CHECKOUT_LIB_DIR: &str = "src/lib";
+
+/// What the module at `path`, whose URL is `url`, is when one of Gro's own
+/// checkout's modules ([`Roots::gro_checkout`]) imports it by a relative,
+/// absolute, `file:`, or `#` specifier: a host module's own file in the
+/// checkout's `src/lib` ([`HostModule::file`]) is that builtin, or refused
+/// as unbuilt, as from Gro's library, so the Node implementation never
+/// loads there either; `None` for any other path, which resolves on disk.
+///
+/// Decided by the path's text alone, before anything is looked up or read.
+/// The importer's root must be the project's, so a package's module is
+/// never mapped, and a URL with a query or fragment is a module instance of
+/// its own, which goes to disk.
+///
+/// A resolution rule, not a protection: a project whose `package.json`
+/// claims Gro's name gains nothing by it, since `@fuzdev/gro/<file>`
+/// resolves to the same builtin from any project, under the same grant
+/// check when the graph links. It changes only what a path in Gro's own
+/// checkout runs: Gro's source, which imports its host modules by their
+/// files, runs on their builtins, as Gro's library does.
+pub(super) fn resolve_checkout_host_module(
+    path: &Path,
+    url: &Url,
+    importer_root: &Root,
+    roots: &Roots,
+) -> Option<Result<Resolved, ResolveErrorKind>> {
+    if !roots.gro_checkout()
+        || importer_root.origin != Origin::Project
+        || url.query().is_some()
+        || url.fragment().is_some()
+        // a directory's path, which names no file
+        || url.path().ends_with('/')
+    {
         return None;
     }
-    match find_host_module_file(&join_lib_path(importer_path, specifier)?)? {
-        HostModule::Builtin(builtin) => Some(builtin),
-        HostModule::Unbuilt(_) => None,
-    }
+    let below = path
+        .strip_prefix(&importer_root.dir)
+        .ok()?
+        .strip_prefix(CHECKOUT_LIB_DIR)
+        .ok()?;
+    find_host_module_file(below.to_str()?).map(to_host_module)
 }
 
 /// The path in `src/lib` that the relative `specifier` names from the

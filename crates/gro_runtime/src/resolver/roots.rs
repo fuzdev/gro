@@ -132,7 +132,9 @@ impl Roots {
 
     /// Whether the project is Gro's own checkout, its `package.json` naming
     /// Gro's package: its modules are Gro's source, written for Node, which
-    /// a refusal of a Node built-in says. It decides no resolution.
+    /// a refusal of a Node built-in says, and one of them importing a host
+    /// module's own file in its `src/lib` gets that builtin, as Gro's
+    /// library does (`embedded.rs`'s `resolve_checkout_host_module`).
     pub const fn gro_checkout(&self) -> bool {
         self.gro_checkout
     }
