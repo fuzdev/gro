@@ -142,13 +142,22 @@
 			]
 		},
 		"node_builtin_tasks": {
-			"reason": "The builtin tasks with no grants, which import their host modules, so they run only on the Node Gro.",
+			"reason": "The builtin tasks with no grants and their bodies; the bodies import their host modules, so they run only on the Node Gro. Each task module imports its body only when it runs, so reading its summary and `Args` evaluates none of it.",
 			"modules": [
 				"build.task.ts",
 				"changeset.task.ts",
 				"commit.task.ts",
 				"deploy.task.ts",
 				"dev.task.ts",
+				"internal/build_task_run.ts",
+				"internal/changeset_task_run.ts",
+				"internal/commit_task_run.ts",
+				"internal/deploy_task_run.ts",
+				"internal/dev_task_run.ts",
+				"internal/publish_task_run.ts",
+				"internal/reinstall_task_run.ts",
+				"internal/run_task_run.ts",
+				"internal/upgrade_task_run.ts",
 				"publish.task.ts",
 				"reinstall.task.ts",
 				"run.task.ts",

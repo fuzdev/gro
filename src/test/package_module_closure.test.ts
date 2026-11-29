@@ -29,7 +29,9 @@ A module freed for the runtime joins `PACKAGE_MODULES`.
 
 Each builtin is an entry of its own, imported by name from `GRO_BUILTIN_TASK_IMPORTS`,
 so no closure here follows that table into the builtins it imports:
-a builtin with grants is embedded, and one with none in the embed's `node_builtin_tasks` group.
+a builtin with grants is embedded, and one with none in the embed's `node_builtin_tasks` group
+with its body, which its task module imports only when it runs, so the task module loads
+no `node:` builtin and no host module, and a genfile reads its summary and `Args` on `fgro`.
 
 A builtin task takes what it reaches from its `host`, so the root's handles are all it holds:
 the closure of each one in `BUILTIN_TASKS` reaches no `node:` builtin and no granted
@@ -132,6 +134,12 @@ const EMBED_LOAD_READS: ReadonlyMap<string, ReadonlyArray<string>> = new Map([
 const BUILTIN_TASKS = Object.entries(GRO_BUILTIN_TASK_GRANTS)
 	.filter(([, grants]) => grants !== null)
 	.map(([name]) => name + '.task.ts');
+
+// the builtin tasks that declare no grants, by name, each a root that imports its host modules
+// in its body, a module of its own that it imports when it runs
+const UNGRANTED_BUILTINS = Object.entries(GRO_BUILTIN_TASK_GRANTS)
+	.filter(([, grants]) => grants === null)
+	.map(([name]) => name);
 
 // the table of the builtins' literal imports, whose imports no closure here follows
 const BUILTIN_TASK_IMPORTS_ID = join(paths.lib, 'gro_builtin_task_imports.ts');
@@ -243,16 +251,27 @@ const to_package_name = (id: string): string | null => {
  * every request but an `import type` or `export type … from`, so an `import {type T}`
  * counts, kept by the type strip as an import whose side effects run (`verbatimModuleSyntax`).
  */
-const to_specifiers = (id: string): Array<string> => {
+const to_specifiers = (id: string, dynamic = true): Array<string> => {
 	const parsed = parse_imports_typescript(readFileSync(id, 'utf8'));
 	if (!parsed.ok) assert.fail(`${id} doesn't parse: ${parsed.error.message}`);
 	const specifiers: Array<string> = [];
 	for (const record of parsed.imports) {
-		if (record.typeOnly === 'statement') continue;
+		if (record.typeOnly === 'statement' || (!dynamic && record.kind === 'dynamic')) continue;
 		const value = record.specifier?.value;
 		if (value) specifiers.push(value);
 	}
 	return specifiers;
+};
+
+/**
+ * The specifiers of the module at `id`'s `import()` calls, which load nothing when it loads.
+ */
+const to_dynamic_specifiers = (id: string): Array<string> => {
+	const parsed = parse_imports_typescript(readFileSync(id, 'utf8'));
+	if (!parsed.ok) assert.fail(`${id} doesn't parse: ${parsed.error.message}`);
+	return parsed.imports.flatMap((record) =>
+		record.kind === 'dynamic' && record.specifier ? [record.specifier.value] : []
+	);
 };
 
 /**
@@ -283,11 +302,16 @@ const EMBED_RULES: ClosureRules = {
 };
 
 /**
- * What the static import closure of the module at `entry` reaches that `rules` refuse,
+ * What the import closure of the module at `entry` reaches that `rules` refuse,
  * each with the chain from `entry` that reaches it: a `node:` builtin, a module `rules` don't admit,
- * or a package outside `PACKAGE_MODULE_PACKAGES`.
+ * or a package outside `PACKAGE_MODULE_PACKAGES`. Without `dynamic` it leaves out each `import()`,
+ * so it's what loading the module runs.
  */
-const to_closure_violations = (entry: string, rules: ClosureRules): Array<string> => {
+const to_closure_violations = (
+	entry: string,
+	rules: ClosureRules,
+	dynamic = true
+): Array<string> => {
 	const parents: Map<string, string | null> = new Map([[entry, null]]);
 	const queue = [entry];
 	const violations: Array<string> = [];
@@ -300,7 +324,7 @@ const to_closure_violations = (entry: string, rules: ClosureRules): Array<string
 	};
 	for (let id = queue.shift(); id !== undefined; id = queue.shift()) {
 		if (id === BUILTIN_TASK_IMPORTS_ID) continue;
-		for (const specifier of to_specifiers(id)) {
+		for (const specifier of to_specifiers(id, dynamic)) {
 			if (specifier.startsWith('node:') || isBuiltin(specifier)) {
 				violations.push(`${specifier} <- ${to_chain(id)}`);
 				continue;
@@ -453,13 +477,24 @@ describe('the embed', () => {
 		}
 	});
 
-	test('excludes the builtins with no grants, and embeds the rest', () => {
-		const ungranted = Object.entries(GRO_BUILTIN_TASK_GRANTS)
-			.filter(([, grants]) => grants === null)
-			.map(([name]) => name + '.task.ts');
-		assert.deepEqual(EMBED.excluded.node_builtin_tasks.modules, ungranted.sort());
+	test('excludes the builtins with no grants and their bodies, and embeds the rest', () => {
+		assert.deepEqual(
+			EMBED.excluded.node_builtin_tasks.modules,
+			UNGRANTED_BUILTINS.flatMap((name) => [
+				name + '.task.ts',
+				`internal/${name}_task_run.ts`
+			]).sort()
+		);
 		assert.includeMembers(EMBED.embedded, BUILTIN_TASKS);
 	});
+
+	for (const name of UNGRANTED_BUILTINS) {
+		const task_id = join(paths.lib, name + '.task.ts');
+		test(`${name}.task.ts loads no \`node:\` builtin or host module, importing its body only when it runs`, () => {
+			assert.deepEqual(to_dynamic_specifiers(task_id), [`./internal/${name}_task_run.ts`]);
+			assert.deepEqual(to_closure_violations(task_id, PACKAGE_MODULE_RULES, false), []);
+		});
+	}
 
 	test('embeds the package modules, the exceptions, the default config, and the plugins', () => {
 		assert.includeMembers(EMBED.embedded, [

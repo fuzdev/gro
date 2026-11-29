@@ -417,7 +417,7 @@ Key utilities:
   well-known path) becomes a handle, its symlinks followed, built at a composition root with
   `create_fs_paths(fs, {cwd: cwd(), home: env.get('HOME')})` and passed down, its machinery
   in `internal/fs_boundary.ts` with `is_protected_dir` guarding every removal; library code
-  takes an `FsPaths` or a narrow handle as a parameter, and only roots (`invoke.ts`, the builtins that declare no
+  takes an `FsPaths` or a narrow handle as a parameter, and only roots (`invoke.ts`, the bodies of the builtins that declare no
   `grants`, project tasks, genfiles, the rendered `$app/env/*` shims) import
   `fs`, as they import the process
   modules, one per kind of authority: `env.ts`, `args.ts`, `exit.ts` (`exit`, `set_exit_code`),
@@ -470,7 +470,7 @@ Key utilities:
   [resolver](src/docs/resolver.md#gros-library)), sorts every file of `src/lib` into the
   modules it takes and the ones it leaves out, by group, each group with its reason: the host
   modules and their error modules (the runtime's builtins), the Node roots, the Node loader and its
-  `$app` shims, the Node-only machinery, the builtins with no grants, the genfiles, and the library
+  `$app` shims, the Node-only machinery, the builtins with no grants and their bodies, the genfiles, and the library
   modules that still reach Node. `src/test/package_module_closure.test.ts` fails on a file in no
   list, and holds that each embedded module's static closure reaches no `node:` builtin, no granted
   host module, and no file the embed leaves out, linking only the grant-free host modules and error

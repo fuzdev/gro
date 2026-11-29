@@ -355,7 +355,8 @@ export const task: BuiltinTask<Args, typeof grants> = {
 ```
 
 A builtin that declares no grants imports the host modules it uses, its entry `null` in the table,
-and gets no `host`.
+and gets no `host`. It imports them in its body, a module its task module imports only when it
+runs, so reading its summary and `Args` loads none of them.
 
 A builtin loads by name, not by path: `invoke_task` imports the generated
 `GRO_BUILTIN_TASK_IMPORTS` (`gro_builtin_task_imports.ts`), a literal import of each builtin's

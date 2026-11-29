@@ -1,7 +1,6 @@
 import { describe, test, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { task as build_task } from '#lib/build.task.ts';
-import { fs } from '#lib/fs.ts';
 
 import { create_mock_build_task_context, create_mock_plugins } from './build_task_test_helpers.ts';
 import { MOCK_BUILD_CACHE_DEPENDENCIES } from './build_cache_dependencies_mocks.ts';
@@ -100,7 +99,7 @@ describe('build_task cache persistence', () => {
 		// Should check cache with pre-computed git commit
 		expect(is_build_cache_valid).toHaveBeenCalledWith(
 			{
-				fs_paths: expect.objectContaining({ project: fs.project }),
+				fs_paths: expect.objectContaining({ project: await get_mock_project() }),
 				log: ctx.log,
 				git: expect.objectContaining({ name: 'git' })
 			},
@@ -116,7 +115,7 @@ describe('build_task cache persistence', () => {
 		// Should save cache after successful build
 		expect(create_build_cache_metadata).toHaveBeenCalledWith(
 			{
-				fs_paths: expect.objectContaining({ project: fs.project }),
+				fs_paths: expect.objectContaining({ project: await get_mock_project() }),
 				log: ctx.log,
 				git: expect.objectContaining({ name: 'git' })
 			},
@@ -129,7 +128,7 @@ describe('build_task cache persistence', () => {
 		);
 		expect(save_build_cache_metadata).toHaveBeenCalledWith(
 			{
-				fs_paths: expect.objectContaining({ project: fs.project }),
+				fs_paths: expect.objectContaining({ project: await get_mock_project() }),
 				log: ctx.log,
 				git: expect.objectContaining({ name: 'git' })
 			},
@@ -166,7 +165,7 @@ describe('build_task cache persistence', () => {
 		// Should save cache after successful build (workspace is clean)
 		expect(save_build_cache_metadata).toHaveBeenCalledWith(
 			{
-				fs_paths: expect.objectContaining({ project: fs.project }),
+				fs_paths: expect.objectContaining({ project: await get_mock_project() }),
 				log: ctx.log,
 				git: expect.objectContaining({ name: 'git' })
 			},
@@ -231,7 +230,7 @@ describe('build_task cache persistence', () => {
 		// `build_dirs` is undefined in the clean workspace path
 		expect(create_build_cache_metadata).toHaveBeenCalledWith(
 			{
-				fs_paths: expect.objectContaining({ project: fs.project }),
+				fs_paths: expect.objectContaining({ project: await get_mock_project() }),
 				log: ctx.log,
 				git: expect.objectContaining({ name: 'git' })
 			},
@@ -281,7 +280,7 @@ describe('build_task cache persistence', () => {
 		// Should save cache with null git_commit
 		expect(create_build_cache_metadata).toHaveBeenCalledWith(
 			{
-				fs_paths: expect.objectContaining({ project: fs.project }),
+				fs_paths: expect.objectContaining({ project: await get_mock_project() }),
 				log: ctx.log,
 				git: expect.objectContaining({ name: 'git' })
 			},
@@ -294,7 +293,7 @@ describe('build_task cache persistence', () => {
 		);
 		expect(save_build_cache_metadata).toHaveBeenCalledWith(
 			{
-				fs_paths: expect.objectContaining({ project: fs.project }),
+				fs_paths: expect.objectContaining({ project: await get_mock_project() }),
 				log: ctx.log,
 				git: expect.objectContaining({ name: 'git' })
 			},
