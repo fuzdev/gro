@@ -212,7 +212,10 @@ fn holds(status: &str, capability: u32) -> bool {
 /// The network a child's first step should take on this host, as the
 /// child prints it, `filtered` when a filter refuses its `unshare`
 /// `EPERM`: the run's own namespace unless a setting refuses one, as the
-/// settings name the cause.
+/// settings name the cause: `AppArmor`'s restriction and a disabled
+/// `unprivileged_userns_clone` are named ahead of a filter, as `gro_sys`'s
+/// namespace refusal names them, and a filter's `EPERM` stands in for the
+/// `ENOSPC` of no namespaces left.
 fn expected_network(filtered: bool) -> String {
     let own = std::fs::read_to_string("/proc/self/status").unwrap();
     let label = std::fs::read_to_string("/proc/self/attr/apparmor/current")
@@ -223,10 +226,10 @@ fn expected_network(filtered: bool) -> String {
         && !holds(&own, 21);
     if restricted {
         "inet_refused, AppArmor, none".to_owned()
-    } else if filtered {
-        format!("inet_refused, Filtered, {EPERM}")
     } else if setting("/proc/sys/kernel/unprivileged_userns_clone") == "0" {
         format!("inet_refused, Disabled, {EPERM}")
+    } else if filtered {
+        format!("inet_refused, Filtered, {EPERM}")
     } else if setting("/proc/sys/user/max_user_namespaces") == "0" {
         format!("inet_refused, NoneLeft, {ENOSPC}")
     } else {

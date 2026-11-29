@@ -11,7 +11,7 @@ use std::fs::{self, File};
 use std::io::{self, Read as _};
 use std::os::fd::{AsFd as _, BorrowedFd, OwnedFd};
 use std::os::unix::ffi::OsStrExt as _;
-use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _, symlink};
+use std::os::unix::fs::{DirBuilderExt as _, MetadataExt as _, PermissionsExt as _, symlink};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -19,7 +19,9 @@ use std::time::{Duration, Instant};
 
 use gro_sys::beneath::{self, DirEntry, FileKind, FinalLink, Last, Links, OpenAs, Stat};
 
-/// A scratch tree, `root/` and `outside/` beside it, removed when dropped.
+/// A scratch tree, `root/` and `outside/` beside it, removed when dropped;
+/// its base is the owner's alone (`0700`), so no other user opens a FIFO in
+/// it.
 struct Scratch {
     base: PathBuf,
 }
@@ -32,8 +34,9 @@ impl Scratch {
         if base.exists() {
             fs::remove_dir_all(&base).unwrap();
         }
-        fs::create_dir_all(base.join("root")).unwrap();
-        fs::create_dir_all(base.join("outside")).unwrap();
+        fs::DirBuilder::new().mode(0o700).create(&base).unwrap();
+        fs::create_dir(base.join("root")).unwrap();
+        fs::create_dir(base.join("outside")).unwrap();
         fs::write(base.join("outside/f"), "outside").unwrap();
         Self { base }
     }
@@ -416,11 +419,14 @@ fn no_open_waits_on_a_fifo() {
         let root = root.try_clone().unwrap();
         let (send, receive) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
-            // the read end closes before the write opens, so the FIFO has no reader
-            let read =
-                beneath::open(root.as_fd(), p("pipe"), OpenAs::Read, Links::Beneath).map(drop);
+            // the write opens before any read of the FIFO, so no descriptor
+            // on its read end exists: one a read opened and closed could
+            // still be held by a child another test spawns, from its fork
+            // until its exec, and the write would find a reader
             let write = OpenAs::Write { mode: 0o644 };
             let written = beneath::open(root.as_fd(), p("pipe"), write, Links::Beneath).map(drop);
+            let read =
+                beneath::open(root.as_fd(), p("pipe"), OpenAs::Read, Links::Beneath).map(drop);
             send.send((read, written)).unwrap();
         });
         receive.recv_timeout(Duration::from_secs(5))
@@ -483,16 +489,24 @@ fn only_a_regular_file_opens_for_its_contents() {
     // than hanging it
     let (send, receive) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
+        let paths = ["f", "d", "fifo", "held_fifo", "sock"]
+            .into_iter()
+            .flat_map(|name| [name.to_owned(), format!("to_{name}")]);
+        // every write opens before any read, so the FIFO with no reader has
+        // none: a descriptor a read opened and closed could still be held by
+        // a child another test spawns, from its fork until its exec
+        let mut written = Vec::new();
+        for path in paths {
+            let write = OpenAs::Write { mode: 0o644 };
+            let opening = beneath::open(root.as_fd(), p(&path), write, Links::Beneath);
+            written.push((path, opened(opening)));
+        }
         let mut ended = Vec::new();
-        for name in ["f", "d", "fifo", "held_fifo", "sock"] {
-            for path in [name.to_owned(), format!("to_{name}")] {
-                let read = beneath::open(root.as_fd(), p(&path), OpenAs::Read, Links::Beneath);
-                let write = OpenAs::Write { mode: 0o644 };
-                let written = beneath::open(root.as_fd(), p(&path), write, Links::Beneath);
-                let whole = read_whole(root.as_fd(), p(&path)).map(|_| ());
-                let whole = whole.map_or_else(|error| opened(Err(error)), |()| "opened".to_owned());
-                ended.push((path, opened(read), opened(written), whole));
-            }
+        for (path, written) in written {
+            let read = beneath::open(root.as_fd(), p(&path), OpenAs::Read, Links::Beneath);
+            let whole = read_whole(root.as_fd(), p(&path)).map(|_| ());
+            let whole = whole.map_or_else(|error| opened(Err(error)), |()| "opened".to_owned());
+            ended.push((path, opened(read), written, whole));
         }
         send.send(ended).unwrap();
     });
