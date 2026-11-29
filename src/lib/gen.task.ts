@@ -137,9 +137,10 @@ export const run_gen_task = async (
 	// load all of the gen modules
 	const found = await find_genfiles(fs_paths, input_paths, root_dirs, config, timings);
 	if (!found.ok) {
-		// most projects have no genfiles, so only paths someone named have to hold one
+		// most projects have no genfiles, and some no `src/`, so only paths someone named have to
+		// exist and hold one
 		const is_default_input = raw_input_paths.length === 1 && raw_input_paths[0] === SOURCE_DIRNAME;
-		if (found.type === 'input_directories_with_no_files' && is_default_input) {
+		if (is_default_input) {
 			log.info('no gen modules found in ' + input_paths.join(', '));
 			return;
 		}

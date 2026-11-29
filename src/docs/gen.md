@@ -83,7 +83,7 @@ gro gen --check # exits with error code 1 if anything is new or different; no-op
 gro gen src/foo # only the genfiles in src/foo, which must hold at least one
 ```
 
-A project with a `src/` holding no genfiles passes `gro gen` and `gro gen --check`, doing nothing; one with no `src/` fails.
+A project with no genfiles, or no `src/`, passes `gro gen` and `gro gen --check`, doing nothing; any path you name but `src` must exist and hold one.
 
 ### generate arbitrary TypeScript
 

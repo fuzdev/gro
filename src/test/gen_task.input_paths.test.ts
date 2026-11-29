@@ -74,6 +74,27 @@ describe('finding no genfiles', () => {
 		});
 	}
 
+	const unmapped = (input_path: string) =>
+		vi.mocked(find_genfiles).mockResolvedValue({
+			ok: false,
+			type: 'unmapped_input_paths',
+			unmapped_input_paths: [input_path],
+			resolved_input_paths: [],
+			reasons: [`Input path ${input_path} cannot be mapped to a file or directory.`]
+		});
+
+	for (const check of [false, true]) {
+		test(`the default input with no \`src/\` passes, doing nothing (check: ${check})`, async () => {
+			unmapped(SOURCE_DIRNAME);
+			assert.isUndefined(await to_error([SOURCE_DIRNAME], check));
+		});
+
+		test(`a named path that doesn't exist fails (check: ${check})`, async () => {
+			unmapped('src/foo');
+			assert.instanceOf(await to_error(['src/foo'], check), TaskError);
+		});
+	}
+
 	test('the default input beside another path is a named input', async () => {
 		assert.instanceOf(await to_error([SOURCE_DIRNAME, 'src/foo']), TaskError);
 	});
