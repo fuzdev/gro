@@ -87,9 +87,9 @@ export interface BinaryMainDeps {
 	readonly command_line: string;
 	/**
 	 * The command that runs the command line on the project's Node gro, which such a refusal tells
-	 * a user to run: its program, `node_modules/.bin/gro` for the Gro the project installed or `gro`
-	 * in Gro's own checkout, and each arg, quoted and escaped by the binary as its own messages
-	 * spell a command, so this module spells nothing; `null` when the project has none.
+	 * a user to run: its program, `node_modules/.bin/gro` for the Gro the project installed or
+	 * `./dist/gro.js` in Gro's own checkout, and each arg, quoted and escaped by the binary as its own
+	 * messages spell a command, so this module spells nothing; `null` when the project has none.
 	 */
 	readonly node_command: string | null;
 	/**
