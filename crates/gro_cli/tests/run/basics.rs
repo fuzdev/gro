@@ -5,7 +5,8 @@ use std::process::Stdio;
 
 use crate::support::{fgro_command, without_unboxed_note};
 use crate::{
-    REFUSALS_FAIL, fixtures, fixtures_frame_url, fixtures_url, run, run_in, temp_fixtures,
+    REFUSALS_FAIL, fgro_with_env, fixtures, fixtures_frame_url, fixtures_url, run, run_in,
+    temp_fixtures,
 };
 
 #[test]
@@ -244,6 +245,47 @@ fn the_global_names_are_pinned() {
         "the global names differ from tests/fixtures/run/global_names.txt\n  added: {added:?}\n  removed: {removed:?}\n\
          update the file only if the change is deliberate (see this test's doc)"
     );
+}
+
+/// What `Intl` and `Temporal` answer from the ICU data linked into V8,
+/// where `global_names.txt` pins only their names: a locale's dates,
+/// months, numbers, plurals, collation, word segments, and region names,
+/// a time zone's offset, values `Intl.supportedValuesOf` lists, and
+/// `Temporal`'s zones, arithmetic, formats, and calendars, `Temporal.Now`
+/// whole, as a run leaves it and eval doesn't. Every call names its locale
+/// and time zone, so a run under another host's prints the same.
+#[test]
+fn intl_and_temporal_answer_from_the_linked_icu_data() {
+    const EXPECTED: &str = "date=\"1/1/1970\"\n\
+        months=[\"janvier\",\"1\u{6708}\",\"\u{64a}\u{646}\u{627}\u{64a}\u{631}\"]\n\
+        tokyo_hour=\"09\"\n\
+        numbers=[\"1.234.567,891\",\"12,34,567.891\"]\n\
+        plural=\"two\"\n\
+        collation=[[\"a\",\"\u{e4}\",\"z\"],[\"a\",\"z\",\"\u{e4}\"]]\n\
+        segments=[\"\u{4eca}\u{65e5}\",\"\u{306f}\",\"\u{6674}\u{308c}\"]\n\
+        region=\"Japan\"\n\
+        supported_locales=[\"fr\",\"ja\",\"ar\"]\n\
+        supported_values=[true,true,true,true,true,true]\n\
+        temporal_now=[\"instant\",\"plainDateISO\",\"plainDateTimeISO\",\"plainTimeISO\",\
+        \"timeZoneId\",\"zonedDateTimeISO\"]\n\
+        temporal_instant=true\n\
+        temporal_zoned=\"1970-01-01T09:00:00+09:00[Asia/Tokyo]\"\n\
+        temporal_add=\"2025-02-28\"\n\
+        temporal_locale=\"15. Januar\"\n\
+        temporal_era=\"reiwa\"\n";
+    let run = run("intl.js");
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert_eq!(run.stdout, EXPECTED);
+    let elsewhere = fgro_with_env(
+        &["run", "intl.js"],
+        &[
+            ("TZ", "Asia/Kolkata"),
+            ("LANG", "ar_EG.UTF-8"),
+            ("LC_ALL", "ar_EG.UTF-8"),
+        ],
+    );
+    assert!(elsewhere.status.success(), "{elsewhere:?}");
+    assert_eq!(String::from_utf8(elsewhere.stdout).unwrap(), EXPECTED);
 }
 
 #[test]
