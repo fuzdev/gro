@@ -85,7 +85,7 @@ const HELP_TRIGGERS: [&str; 2] = ["--help", "help"];
 /// version and help, and the internal subcommands. Every other first
 /// argument, a flag, a path, or `--` among them, and none at all, is a
 /// command of gro's ([`Invocation::Verb`]), but grant flags before one of
-/// these words, which [`parse`] refuses.
+/// these words but `run`, which [`parse`] refuses.
 const BINARY_WORDS: [&str; 7] = [
     RUN,
     "eval",

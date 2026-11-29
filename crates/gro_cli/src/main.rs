@@ -248,8 +248,9 @@ mod tests {
     }
 
     /// Every first argument but the binary's own commands, version, help,
-    /// and internal subcommands, and but grant flags before one of them, is a
-    /// command of gro's, and so is none, every argument kept as written.
+    /// and internal subcommands is a command of gro's, and so is none, every
+    /// argument kept as written; grant flags before one of those words but
+    /// `run` are refused instead.
     #[test]
     fn every_other_first_argument_is_a_command_of_gro_s() {
         let verb = |args: &[&str]| match cli::parse(args) {
