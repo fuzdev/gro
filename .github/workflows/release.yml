@@ -14,8 +14,9 @@
 #   from fixed neutral paths, runs the snapshot build's checks (`--verify`),
 #   checks that no builder path outside the neutral prefix is in the binary,
 #   and uploads the bare binary as the `gro` artifact, its SHA-512 a job
-#   output. It restores no cache, so nothing an earlier run wrote reaches the
-#   released binary.
+#   output. It installs Node and the locked npm dependencies for the checks'
+#   tests, and restores no cache, npm's or cargo's, so nothing an earlier run
+#   wrote reaches the released binary.
 # - `release` downloads the artifact, checks it against the build job's
 #   SHA-512, writes `SHA512SUMS`, attests every asset, and creates the Release
 #   with crates/CHANGELOG.md's section for the version as its notes. It holds
@@ -119,7 +120,7 @@ jobs:
     if: needs.gate.outputs.release == 'true'
     # Pinned, not ubuntu-latest: the image's glibc is the binary's floor.
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 120
     permissions:
       contents: read
     outputs:
@@ -174,6 +175,20 @@ jobs:
           cp -a "$GITHUB_WORKSPACE" "$BUILD_ROOT/gro"
           mkdir "$BUILD_ROOT/cargo"
           echo "CARGO_HOME=$BUILD_ROOT/cargo" >> "$GITHUB_ENV"
+
+      # The integration tests `--verify` runs start `node` and run gro's CLI
+      # from the embed, which resolves gro's peers (fuz_util, fuz_schema) from
+      # the project's `node_modules`, so they link the copy's: installed
+      # there, no build, as the check workflow's rust job does. No npm cache
+      # is restored, as no cargo cache is.
+      - name: Use Node.js 24.14
+        uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+        with:
+          node-version: '24.14'
+          package-manager-cache: false
+      - name: Install the npm dependencies
+        working-directory: ${{ env.BUILD_ROOT }}/gro
+        run: npm ci
 
       # The pinned V8 archive, downloaded and its SHA-256 verified.
       - name: Fetch V8
