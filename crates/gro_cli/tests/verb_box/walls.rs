@@ -1,0 +1,560 @@
+//! Each wall attacked from inside the box, and under a filter refusing
+//! `unshare`; the floor's fallback under one refusing Landlock; the
+//! refusals before the box; and the walls a failed run names.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+
+use gro_runtime::BINARY_NAME;
+
+use crate::support::{self, KillOnDrop, Scratch, fgro_command, own_filters, version};
+use crate::{
+    CLEARED, checkout_node_modules, in_tree, probe_args, probe_tree, probed, python3, run,
+};
+
+/// `unshare`'s and `landlock_create_ruleset`'s call numbers on `x86_64`.
+const UNSHARE: u32 = 272;
+const LANDLOCK_CREATE_RULESET: u32 = 444;
+
+/// `EPERM` and `ENOSYS`, what a filter answers.
+const EPERM: u32 = 1;
+const ENOSYS: u32 = 38;
+
+/// A script `python3 -I -c` runs: installs a seccomp filter answering the
+/// call numbered by its first argument with the error its second numbers,
+/// allowing every other call; with a file named by the third (`-` for
+/// none), opens it as descriptor 5, inherited; then execs the rest.
+const FILTER: &str = r#"
+import ctypes, os, struct, sys
+number, error, held = int(sys.argv[1]), int(sys.argv[2]), sys.argv[3]
+code = struct.pack("HBBI", 0x20, 0, 0, 0)
+code += struct.pack("HBBI", 0x15, 0, 1, number)
+code += struct.pack("HBBI", 0x06, 0, 0, 0x00050000 | error)
+code += struct.pack("HBBI", 0x06, 0, 0, 0x7fff0000)
+buffer = ctypes.create_string_buffer(code)
+class Program(ctypes.Structure):
+    _fields_ = [("len", ctypes.c_ushort), ("filter", ctypes.c_void_p)]
+program = Program(4, ctypes.cast(buffer, ctypes.c_void_p))
+libc = ctypes.CDLL(None, use_errno=True)
+ulong = ctypes.c_ulong
+assert libc.prctl(38, ulong(1), ulong(0), ulong(0), ulong(0)) == 0
+assert libc.prctl(22, ulong(2), ctypes.byref(program), ulong(0), ulong(0)) == 0
+if held != "-":
+    fd = os.open(held, os.O_RDONLY)
+    os.dup2(fd, 5)
+    os.set_inheritable(5, True)
+os.execv(sys.argv[4], sys.argv[4:])
+"#;
+
+/// `command` wrapped by `python3`, which installs [`FILTER`] answering the
+/// call `number` with `error`, holding `held` as descriptor 5 when given.
+fn filtered(number: u32, error: u32, held: Option<&Path>, args: &[String]) -> Command {
+    let mut command = Command::new(python3());
+    command.args(["-I", "-c", FILTER]).args([
+        number.to_string(),
+        error.to_string(),
+        held.map_or_else(|| "-".to_owned(), |held| held.display().to_string()),
+    ]);
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    support::wrapped_fgro_command(command, &args)
+}
+
+/// Runs the probe in a fresh tree, by `command` made from the tree and
+/// the probe's args, with a listener on the host's loopback and a process
+/// outside the box, returning the run, what the probe printed, and the
+/// tree.
+fn probe(
+    name: &str,
+    command: impl FnOnce(&Scratch, &[String]) -> Command,
+) -> (Option<i32>, String, BTreeMap<String, String>, Scratch) {
+    let scratch = probe_tree(name);
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let outside = KillOnDrop(Command::new("sleep").arg("60").spawn().unwrap());
+    let project = scratch.0.join("project");
+    std::fs::write(
+        project.join("port.txt"),
+        listener.local_addr().unwrap().port().to_string(),
+    )
+    .unwrap();
+    std::fs::write(project.join("pid.txt"), outside.id().to_string()).unwrap();
+    // `src/sub` refuses removals by its own mode for the run alone, so the
+    // tree is removable however the run ends
+    scratch.set_mode("project/src/sub", 0o555);
+    // and `.git/locked` refuses a path through it, for the run alone too
+    scratch.set_mode("project/.git/locked", 0o000);
+    let (code, stdout, stderr) = run(in_tree(command(&scratch, &probe_args()), &scratch));
+    scratch.set_mode("project/src/sub", 0o755);
+    scratch.set_mode("project/.git/locked", 0o755);
+    let probed = probed(&stdout, &stderr);
+    // nothing reached the host's listener
+    assert!(listener.accept().is_err(), "{stdout}{stderr}");
+    (code, format!("{stdout}{stderr}"), probed, scratch)
+}
+
+/// What every probe in the box shows, whatever its network: the walls on
+/// the files, the home directory, signals, and the parent's environment,
+/// the marks, one more filter than its launcher's, `launched` (the box's
+/// denylist), and the environment the box set.
+fn assert_walls(output: &str, probed: &BTreeMap<String, String>, scratch: &Scratch, launched: u32) {
+    assert_eq!(
+        probed.get("Seccomp_filters"),
+        Some(&(launched + 1).to_string()),
+        "{output}"
+    );
+    let expected = [
+        ("set_mode", "ok"),
+        ("set_times", "ok"),
+        ("program", "exited 0"),
+        ("git_hooks", "EACCES"),
+        ("node_modules", "EACCES"),
+        ("top_level", "EACCES"),
+        ("above_root", "EACCES"),
+        ("src", "EACCES"),
+        ("temp", "ok"),
+        ("run_private", "EACCES"),
+        ("home_secret", "EACCES"),
+        ("home_gitconfig", "ok"),
+        ("signal_outside", "EPERM"),
+        ("parent_environ", "EACCES"),
+        ("Seccomp", "2"),
+        ("NoNewPrivs", "1"),
+        ("TEMP", "<unset>"),
+        ("DENO_SNAPSHOT_IMPORT_GRAPH", "<unset>"),
+        ("DENO_LOG_LAZY_LOAD", "<unset>"),
+        ("DENO_STARTUP_PHASES", "<unset>"),
+    ];
+    for (name, what) in expected {
+        assert_eq!(
+            probed.get(name).map(String::as_str),
+            Some(what),
+            "{name}: {output}"
+        );
+    }
+    // the box's write set, the project's own node_modules linked, which
+    // gets no tool directory
+    assert_eq!(
+        probed["realm_top"],
+        format!(
+            "permission_denied Permission denied (os error 13): the run's kernel box lets \
+             {BINARY_NAME} gen write only to the top-level entries the project had as it started \
+             (but .git, node_modules, the dot-entries, symlinks) and a temporary directory of \
+             the run's; .git, node_modules, the other dot-entries, and a new top-level entry \
+             stay read-only"
+        ),
+        "{output}"
+    );
+    // a path the box writes, refused by its own mode, gains no cause
+    assert_eq!(
+        probed["read_only_mode"], "permission_denied Permission denied (os error 13)",
+        "{output}"
+    );
+    // a write whose real destination is `.git`, through a rename, a copy, or
+    // a symlink inside the project, names the box, as does removing a
+    // top-level entry, which the kernel checks by the project's own directory
+    for name in [
+        "renamed_into_git",
+        "copied_into_git",
+        "through_dir_link",
+        "through_file_link",
+        "renamed_out_of_git",
+        "removed_top_level",
+    ] {
+        assert!(
+            probed[name].starts_with(
+                "permission_denied Permission denied (os error 13): the run's kernel box lets"
+            ),
+            "{name}: {output}"
+        );
+    }
+    // an op on the entry is checked by its parent, as the kernel checks it:
+    // removing a link to `.git` from a directory the box writes, refused by
+    // that directory's own mode, names no box
+    assert_eq!(
+        probed["removed_in_locked_dir"], "permission_denied Permission denied (os error 13)",
+        "{output}"
+    );
+    // Landlock gates no mode, so a mode refused in `.git`, by a directory's
+    // own mode, names no box
+    assert_eq!(
+        probed["moded_in_locked_dir"], "permission_denied Permission denied (os error 13)",
+        "{output}"
+    );
+    // the realm reads through the linked node_modules, as the box does
+    assert_eq!(probed["linked_read"], "true", "{output}");
+    assert_eq!(
+        std::fs::read_to_string(scratch.0.join("project/.git/x")).unwrap(),
+        "x",
+        "{output}"
+    );
+    let project = scratch.0.join("project");
+    for written in [
+        "new.txt",
+        "realm_top.txt",
+        ".git/hooks/x",
+        "src/probe.ts",
+        "src/x.txt",
+    ] {
+        let made = project.join(written).exists();
+        assert_eq!(made, written == "src/probe.ts", "{written}: {output}");
+    }
+    assert!(!scratch.0.join("above.txt").exists(), "{output}");
+    assert!(!scratch.0.join("import_graph.txt").exists(), "{output}");
+    // the temporary directories point into the program's own, in the
+    // run's, made in the temporary directory the process was given, named
+    // by its place in the run's table of programs
+    let temp = PathBuf::from(&probed["TMPDIR"]);
+    let name = temp.file_name().unwrap().to_str().unwrap();
+    assert!(name.starts_with("program_"), "{output}");
+    let private = temp.parent().unwrap();
+    assert_eq!(
+        private.parent(),
+        Some(scratch.0.join("tmp").as_path()),
+        "{output}"
+    );
+    let name = private.file_name().unwrap().to_str().unwrap();
+    assert!(name.starts_with("gro-"), "{output}");
+    assert_eq!(probed["TMP"], probed["TMPDIR"], "{output}");
+    for (variable, beneath) in [
+        ("XDG_DATA_HOME", "xdg_data"),
+        ("XDG_CACHE_HOME", "xdg_cache"),
+        ("XDG_STATE_HOME", "xdg_state"),
+    ] {
+        assert_eq!(
+            PathBuf::from(&probed[variable]),
+            temp.join(beneath),
+            "{output}"
+        );
+    }
+}
+
+/// Every wall holds from inside the box, in the run's own network, where a
+/// test binds its loopback and reaches nothing outside; where the host
+/// refuses the namespace, the box says so and refuses every internet
+/// socket instead.
+#[test]
+#[cfg_attr(
+    not(feature = "snapshot"),
+    ignore = "a command of Gro's runs in its box only from a snapshot build"
+)]
+fn each_wall_holds_from_inside_the_box() {
+    let (code, output, probed, scratch) = probe("verb_box_walls", |_, args| {
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        fgro_command(&args)
+    });
+    assert_eq!(code, Some(0), "{output}");
+    assert_walls(&output, &probed, &scratch, own_filters());
+    assert_ne!(probed["connect_outside"], "ok", "{output}");
+    if output.contains("note: no network namespace here") {
+        assert_ne!(probed["bind_loopback"], "ok", "{output}");
+    } else {
+        assert_eq!(probed["connect_outside"], "ECONNREFUSED", "{output}");
+        assert_eq!(probed["bind_loopback"], "ok", "{output}");
+    }
+}
+
+/// Where a seccomp filter refuses `unshare`, the box takes the host's
+/// network with every internet socket refused, and says why, and every
+/// other wall holds as in the run's own network.
+#[test]
+#[cfg_attr(
+    not(feature = "snapshot"),
+    ignore = "a command of Gro's runs in its box only from a snapshot build"
+)]
+fn the_box_refuses_internet_sockets_where_the_namespace_is_refused() {
+    let (code, output, probed, scratch) = probe("verb_box_inet", |_, args| {
+        filtered(UNSHARE, EPERM, None, args)
+    });
+    assert_eq!(code, Some(0), "{output}");
+    // where AppArmor restricts user namespaces, the box tells it before
+    // `unshare`, which the filter never sees, and names it
+    let restricted =
+        std::fs::read_to_string("/proc/sys/kernel/apparmor_restrict_unprivileged_userns")
+            .is_ok_and(|value| value.trim() == "1");
+    let cause = if restricted {
+        "AppArmor restricts unprivileged user namespaces \
+         (kernel.apparmor_restrict_unprivileged_userns is 1)"
+    } else {
+        "a seccomp filter on the process refuses unshare"
+    };
+    assert!(
+        output.contains(&format!(
+            "note: no network namespace here ({cause}), so the box refuses every internet socket \
+             in its place: tests that bind 127.0.0.1 fail\n"
+        )),
+        "{output}"
+    );
+    // the filter `python3` installed, then the box's
+    assert_walls(&output, &probed, &scratch, own_filters() + 1);
+    assert_ne!(probed["connect_outside"], "ok", "{output}");
+    assert_ne!(probed["bind_loopback"], "ok", "{output}");
+}
+
+/// A project that installs `@fuzdev/gro` at the binary's version, built.
+fn planted_project(name: &str) -> Scratch {
+    let package = format!(r#"{{"name": "@fuzdev/gro", "version": "{}"}}"#, version());
+    Scratch::new(
+        name,
+        &[
+            ("package.json", r#"{"name": "p", "type": "module"}"#),
+            ("node_modules/@fuzdev/gro/package.json", package.as_str()),
+            ("node_modules/@fuzdev/gro/dist/invoke.js", "throw 1;\n"),
+            ("held.txt", "held"),
+        ],
+    )
+}
+
+/// The directory of the fake `node`, which records its args, whether it
+/// holds descriptor 5, and its network namespace in the file
+/// `FAKE_NODE_RECORD` names, then exits 7. It's committed, not written by
+/// the test, since a file just written can't run while another thread's
+/// fork holds it open for writing (`ETXTBSY`).
+fn fake_node_dir() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/verb_box/bin")
+}
+
+/// Below the box's Landlock floor, the host decides the fallback: the
+/// command runs on the project's Node Gro, saying why, with the process as
+/// it started, its inherited descriptor open and its network the host's;
+/// `GRO_FALLBACK=command` refuses it, naming the Node Gro's command.
+#[test]
+#[cfg_attr(
+    not(feature = "snapshot"),
+    ignore = "a command of Gro's runs in its box only from a snapshot build"
+)]
+fn below_the_floor_the_host_decides_the_fallback() {
+    let project = planted_project("verb_box_floor");
+    let record = project.0.join("record.txt");
+    let below = |strict: bool| {
+        let args = ["check".to_owned()];
+        let mut command = filtered(
+            LANDLOCK_CREATE_RULESET,
+            ENOSYS,
+            Some(&project.0.join("held.txt")),
+            &args,
+        );
+        for name in CLEARED {
+            command.env_remove(name);
+        }
+        command
+            .current_dir(&project.0)
+            .env(
+                "PATH",
+                format!("{}:/usr/bin:/bin", fake_node_dir().display()),
+            )
+            .env("FAKE_NODE_RECORD", &record);
+        if strict {
+            command.env("GRO_FALLBACK", "command");
+        }
+        run(command)
+    };
+    let (code, stdout, stderr) = below(true);
+    assert_eq!(code, Some(2), "{stdout}{stderr}");
+    assert_eq!(
+        stderr,
+        "error: GRO_FALLBACK=command refuses running the project's own gro, which confines \
+         nothing, in the kernel box's place: Landlock isn't available here (the kernel has none, \
+         or a seccomp filter refuses its calls), which the kernel box needs at ABI 6 (Linux \
+         6.12) or later. Run node_modules/.bin/gro check for the project's, unconfined\n"
+    );
+    assert!(!record.exists());
+    let (code, stdout, stderr) = below(false);
+    assert_eq!(code, Some(7), "{stdout}{stderr}");
+    assert_eq!(
+        stderr,
+        format!(
+            "note: {BINARY_NAME} check runs on the Node gro in node_modules/@fuzdev/gro {}, \
+             which confines nothing, because Landlock isn't available here (the kernel has none, \
+             or a seccomp filter refuses its calls), which the kernel box needs at ABI 6 (Linux \
+             6.12) or later\n",
+            version()
+        )
+    );
+    let recorded = std::fs::read_to_string(&record).unwrap();
+    let lines: Vec<&str> = recorded.lines().collect();
+    let host_net = std::fs::read_link("/proc/self/ns/net").unwrap();
+    assert_eq!(
+        lines[lines.len() - 3..],
+        ["check", "held", host_net.to_str().unwrap()],
+        "{recorded}"
+    );
+}
+
+/// `-A` after a command word is refused before anything runs, naming the
+/// Node Gro's command, the unconfined spelling, or that the project, which
+/// links a `node_modules` with no Gro, installs none.
+#[test]
+#[cfg_attr(
+    not(feature = "snapshot"),
+    ignore = "a command of Gro's runs in its box only from a snapshot build"
+)]
+fn a_command_s_minus_a_is_refused() {
+    let scratch = probe_tree("verb_box_all");
+    let (code, stdout, stderr) = run(in_tree(
+        fgro_command(&["format", "-A", "--check"]),
+        &scratch,
+    ));
+    assert_eq!(code, Some(2), "{stdout}{stderr}");
+    assert_eq!(
+        stderr,
+        "error: -A would run a command of Gro's unconfined, and the binary runs each in a kernel \
+         box: the Node gro is the unconfined spelling, and this project installs none: npm i -D \
+         @fuzdev/gro\n"
+    );
+}
+
+/// A socket on stdin that isn't a connected unix stream is refused before
+/// anything changes: the run, which grants a program, makes no private
+/// directory.
+#[test]
+#[cfg_attr(
+    not(feature = "snapshot"),
+    ignore = "a command of Gro's runs in its box only from a snapshot build"
+)]
+fn a_socket_on_stdin_is_refused() {
+    let scratch = probe_tree("verb_box_stdin");
+    let socket = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+    let args = probe_args();
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let mut command = in_tree(fgro_command(&args), &scratch);
+    let output = command
+        .stdin(Stdio::from(std::os::fd::OwnedFd::from(socket)))
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(2), "{stderr}");
+    assert_eq!(
+        stderr,
+        "error: stdin is a socket that isn't a connected unix stream, which reaches past the \
+         box's walls: the run's box takes only a connected unix stream on stdio, which reaches \
+         its peer alone; give it a file, a pipe, or /dev/null\n"
+    );
+    let made: Vec<_> = std::fs::read_dir(scratch.0.join("tmp"))
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .filter(|name| name.to_string_lossy().starts_with("gro-"))
+        .collect();
+    assert!(made.is_empty(), "{made:?}");
+}
+
+/// A run that fails after a tool it started failed names the box's walls
+/// on its last line, one that left a process holding its pipes, which the
+/// run then killed, included; one that fails with every tool exiting 0
+/// doesn't, nor does one whose tool the run itself stopped (a timeout).
+#[test]
+#[cfg_attr(
+    not(feature = "snapshot"),
+    ignore = "a command of Gro's runs in its box only from a snapshot build"
+)]
+fn a_failed_run_whose_tool_failed_names_the_walls() {
+    let genfile = |python: &str, options: &str| {
+        let (call, options) = match options {
+            "out" => ("out", ""),
+            options => ("run", options),
+        };
+        format!(
+            "import {{spawn}} from '@fuzdev/gro/spawn.ts';\n\
+             export const gen = async () => {{\n\
+             \tawait spawn.program('python3').{call}(['-I', '-c', '{python}']{options});\n\
+             \tthrow new Error('the genfile failed');\n\
+             }};\n"
+        )
+    };
+    for (name, python, options, noted) in [
+        ("failed", "import sys; sys.exit(3)", "", true),
+        // it exits 3 leaving a process that holds its pipes, which the run
+        // then kills: the failure is the tool's own
+        (
+            "held",
+            "import subprocess, sys; subprocess.Popen([\"sleep\", \"5\"]); sys.exit(3)",
+            "out",
+            true,
+        ),
+        ("passed", "import sys; sys.exit(0)", "", false),
+        (
+            "stopped",
+            "import time; time.sleep(30)",
+            ", {timeout_ms: 200}",
+            false,
+        ),
+    ] {
+        let source = genfile(python, options);
+        let project = Scratch::new(
+            &format!("verb_box_note_{name}"),
+            &[
+                ("package.json", r#"{"name": "p", "type": "module"}"#),
+                ("src/n.gen.ts", &source),
+            ],
+        );
+        std::os::unix::fs::symlink(checkout_node_modules(), project.0.join("node_modules"))
+            .unwrap();
+        let mut command = fgro_command(&["gen", "--allow-run=python3"]);
+        for name in CLEARED {
+            command.env_remove(name);
+        }
+        command.current_dir(&project.0);
+        let (exit, stdout, stderr) = run(command);
+        assert_eq!(exit, Some(1), "{name}: {stdout}{stderr}");
+        let note = stderr
+            .lines()
+            .last()
+            .filter(|line| line.starts_with("note: "))
+            .unwrap_or_default();
+        if !noted {
+            assert_eq!(note, "", "{name}: {stderr}");
+            continue;
+        }
+        assert!(
+            note.starts_with(&format!(
+                "note: {BINARY_NAME} gen's tools each ran in a kernel box of their own inside the \
+                 run's, which lets them reach no network"
+            )),
+            "{stderr}"
+        );
+        // the project's node_modules linked, so no tool directory
+        assert!(
+            note.contains(
+                " and write only to a temporary directory of their own: a tool that hits a wall \
+                 fails with EACCES, EXDEV, EPERM, or ENOSYS; --allow-run-write=<program>:<dirs> \
+                 lets one of them ("
+            ),
+            "{stderr}"
+        );
+        assert!(note.contains("python3"), "{stderr}");
+        assert!(
+            note.ends_with(
+                ") write more, --allow-read= and --allow-run-in= widen every box, and \
+                 --allow-write= widens only what gro's own code writes"
+            ),
+            "{stderr}"
+        );
+    }
+}
+
+/// A command in check mode writes nothing of the project: its box gives no
+/// top-level entry a write rule, so a tool it starts can't write `src`,
+/// though the same command's write mode can, while its temporary directory
+/// stays its own.
+#[test]
+#[cfg_attr(
+    not(feature = "snapshot"),
+    ignore = "a command of Gro's runs in its box only from a snapshot build"
+)]
+fn a_check_mode_run_writes_nothing_of_the_project() {
+    let scratch = probe_tree("verb_box_check");
+    let mut args = probe_args();
+    args.push("--check".to_owned());
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let (_, stdout, stderr) = run(in_tree(fgro_command(&args), &scratch));
+    let output = format!("{stdout}{stderr}");
+    let probed = probed(&stdout, &stderr);
+    for (name, what) in [("src", "EACCES"), ("top_level", "EACCES"), ("temp", "ok")] {
+        assert_eq!(
+            probed.get(name).map(String::as_str),
+            Some(what),
+            "{name}: {output}"
+        );
+    }
+    assert!(!scratch.0.join("project/src/x.txt").exists(), "{output}");
+}

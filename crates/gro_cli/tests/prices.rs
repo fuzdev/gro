@@ -3,7 +3,7 @@
 //! of a command's box (each test turning off one it can see from outside),
 //! and refuses a name it doesn't know. The priced build's test runs from
 //! `cargo xtask build --verify`, which builds `fgro` with the feature for it.
-//! The box's cases need what `verb_box.rs`'s do: Landlock ABI 6, `python3`,
+//! The box's cases need what `verb_box/`'s do: Landlock ABI 6, `python3`,
 //! and the checkout's `node_modules`.
 
 // clippy's test allowance covers `#[test]` functions, not their helpers
