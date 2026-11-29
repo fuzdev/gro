@@ -13,13 +13,13 @@
  * polluted `Object.prototype.then`, and constructing one takes a key only this module holds.
  * A method called on any other object throws `TypeError`, private fields being the only state.
  *
- * This is the Node implementation, which runs on the Node Gro. Its gaps against
+ * This is the Node implementation, which runs on the Node gro. Its gaps against
  * the runtime's builtin, which it documents rather than the API weakening to match:
  *
  * - The global `process` stays, and any module can read `process.env`,
  *   so a narrowed `Env` holds only code that uses it, a guardrail against mistakes, not a boundary.
  * - The root `Env` allows every name, where the runtime's holds only the granted ones
- *   (every name under `fgro run -A`) and a name outside them throws `not_granted`.
+ *   (every name under `gro run -A`) and a name outside them throws `not_granted`.
  * - A `not_granted` is only thrown here, where on the runtime it also fails the run,
  *   even when the program catches it.
  * - The snapshot is taken at this module's load, so a write to `process.env` before that shows.

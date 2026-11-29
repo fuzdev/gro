@@ -42,8 +42,8 @@ A linked package's real path has no `node_modules` in it, so only its admission 
   no probing, no directory index, no `main`.
 - **Bare** specifiers resolve through a package's `"exports"` with a fixed condition set
   (`gro`, `import`, `default`, matched in the package's own key order, Node's algorithm),
-  and `development` too in a run of a command of Gro's (`fgro <command>`) unless `NODE_ENV` is `production`,
-  as the Node Gro's loader adds it.
+  and `development` too in a run of a command of Gro's (`gro <command>`) unless `NODE_ENV` is `production`,
+  as the Node gro's loader adds it.
   The package is found by self-reference or in `node_modules`, walking up from the importer's real path
   to its project root.
 - **`#`** specifiers resolve through the `"imports"` of the nearest `package.json` ([imports](#imports)).
@@ -56,7 +56,7 @@ A linked package's real path has no `node_modules` in it, so only its admission 
   and a module of Gro's own checkout (the project's `package.json` names `@fuzdev/gro`), whose source is written for Node, to run on the Node gro;
   the project's own module is told Gro's host module for it where there is one, by the advisory table in [host modules](host_modules.md#where-to-import-them)
   (`@fuzdev/gro/fs.ts` for `node:fs`, `@fuzdev/gro/spawn.ts` for `node:child_process`, the process modules for `node:process`),
-  that the module isn't on `fgro` yet where it isn't (`node:net` and the rest of the network's),
+  that the module isn't on the binary yet where it isn't (`node:net` and the rest of the network's),
   and that Gro has none where it has none.
   A name only `node:` reaches, like `test`, and a subpath that names no built-in, like `punycode/`, resolve as packages, as in Node.
   Like a missing package, the refusal doesn't fail a run that catches it.
@@ -99,13 +99,13 @@ A bare specifier in the builtin table names a [builtin module](glossary.md#built
 like `@fuzdev/gro/args.ts` ([host modules](host_modules.md#the-modules) lists the ones built).
 The table is checked before any package lookup, matching the specifier exactly,
 so a builtin module reads no `package.json` and wins over an installed package or a self-reference of that name;
-the `.js` spelling of a builtin module's specifier (`@fuzdev/gro/args.js`), and the specifier of a host module not built on `fgro` yet
+the `.js` spelling of a builtin module's specifier (`@fuzdev/gro/args.js`), and the specifier of a host module not built on the binary yet
 (like `@fuzdev/gro/net.ts`, each one [host modules](host_modules.md#the-modules) marks not yet,
 with its `.js` spelling), are refused the same way, naming the one to import
-or that the module isn't on `fgro` yet, never looked up as a package, so none of them changes meaning when its builtin module lands.
+or that the module isn't on the binary yet, never looked up as a package, so none of them changes meaning when its builtin module lands.
 `@fuzdev/gro/process.ts` and `@fuzdev/gro/process_error.ts`, each with its `.js` spelling, are refused the same way:
 Gro has neither, since their members are modules of their own, and the refusal names those modules
-(the process modules, or `env_error.ts` and `stdio_error.ts`), saying which of them `fgro` has so far.
+(the process modules, or `env_error.ts` and `stdio_error.ts`), saying which of them the binary has so far.
 So is a respelling of any of these or of a builtin module's specifier, one whose subpath a package's `"exports"` would turn into the same path
 (percent-encoding as in `@fuzdev/gro/arg%73.ts`, a query or fragment as in `@fuzdev/gro/fs.js?.ts`, a tab or line break):
 the resolver reads its subpath as URL parsing and the path's decoding do, whatever patterns the installed package has.
@@ -128,8 +128,8 @@ it's refused naming the package and the module, by a static import, `import()`, 
 The project importing itself, by self-reference or through a link to its own directory, is unaffected, as is a package's self-reference.
 This refuses a workspace sibling or a tool package that imports the app by name;
 an acceptance in the policy file naming the package, or workspace support, is what will admit one.
-`fgro run` grants the project's modules `args`, `exit`, `stdout`, `stderr`, and `fs`, `env` with the variables `--allow-env=` names, and `spawn` with the programs `--allow-run=` and `--allow-run-in=` name ([run](run.md#usage)),
-and `fgro eval` imports no builtin module, a grant-free one included,
+`gro run` grants the project's modules `args`, `exit`, `stdout`, `stderr`, and `fs`, `env` with the variables `--allow-env=` names, and `spawn` with the programs `--allow-run=` and `--allow-run-in=` name ([run](run.md#usage)),
+and `gro eval` imports no builtin module, a grant-free one included,
 refused with a message that names no grant ([eval](eval.md)).
 `import.meta.resolve` returns a builtin module's URL to any importer, granted or not, since it imports nothing.
 Attributes follow the language's rule: `type` is the one key supported, and an attribute under any other key (`with {x: 'y'}`)
@@ -140,7 +140,7 @@ A source-phase import of a builtin module (`import source`, `import.source()`) i
 
 ## Gro's library
 
-Gro's package is the binary's own: `fgro` carries Gro's library, the modules of Gro's `src/lib` that run on it,
+Gro's package is the binary's own: the binary carries Gro's library, the modules of Gro's `src/lib` that run on it,
 stripped of their types when the binary was built (a plain `cargo build` makes its copy from its build tree when a run first needs it),
 and a specifier of `@fuzdev/gro`
 that isn't a [builtin module](#builtin-modules)'s or reserved resolves to its module there, from the project and a package alike,
@@ -153,7 +153,7 @@ one of Gro's modules that run only on Node (like `@fuzdev/gro/invoke.ts`, or `li
 which the binary doesn't carry, the fix to run it on the Node gro (`npx @fuzdev/gro <args>`);
 the `.js` spelling of a module's `.ts` path (`@fuzdev/gro/task_args.js`), naming the one to import;
 and any other path, which names no module of Gro's (`@fuzdev/gro/task_args`).
-A run handed no copy of the library, as `fgro eval`'s isn't, refuses every one but the builtin modules'.
+A run handed no copy of the library, as `gro eval`'s isn't, refuses every one but the builtin modules'.
 
 Gro's own checkout (the project's `package.json` names `@fuzdev/gro`) runs its source the same way:
 a module of the project's that names a host module's own file in the checkout's `src/lib`
@@ -191,7 +191,7 @@ Any other specifier (absolute, a URL, a `#` specifier) is refused.
 Otherwise the resolver follows Node's algorithm, held to it by a differential:
 Node resolves the cases in `crates/gro_runtime/tests/fixtures/resolution/cases.json` to `expected.json` there
 (`node oracle.js --write`, checked by Gro's own tests under Node), and the resolver's test resolves each the same,
-but a case where `fgro` departs by design, which declares why and what `fgro` does instead: the refusal, or the URL it resolves to.
+but a case where the binary departs by design, which declares why and what the binary does instead: the refusal, or the URL it resolves to.
 Where it departs, it departs on purpose. Most departures refuse what Node loads;
 the condition set can pick another target than Node's, and `.ts` inside `node_modules` loads where Node refuses it:
 
@@ -216,7 +216,7 @@ the condition set can pick another target than Node's, and `.ts` inside `node_mo
   when both are packages, one nested in the other holds the file, and the fix is to import it through only one.
   `import.meta.resolve` runs the same checks and admits nothing,
   so `import(import.meta.resolve('foo'))` for an installed `foo` is a path into `node_modules`, refused with the fix,
-  which fails an `fgro run` even when the program catches it ([run](run.md#errors-and-exit-codes)).
+  which fails a `gro run` even when the program catches it ([run](run.md#errors-and-exit-codes)).
   Node allows every crossing, and each one bypasses the package's `"exports"`,
   the boundary a package declares and a grant decision reads its origin from.
   A package's bare import that resolves into the project root is refused too,
@@ -240,12 +240,12 @@ the condition set can pick another target than Node's, and `.ts` inside `node_mo
   or whose own imports didn't resolve, isn't in the module map, so an `import()` retrying it loads it again unwalked,
   its file still checked to be the one resolved: only a `"type"` changed since could differ.
   Each `package.json` is read the same way, checked against its own lookup.
-  In `fgro eval`, which records its graph in full, each `package.json` is read once per run:
+  In `gro eval`, which records its graph in full, each `package.json` is read once per run:
   a later resolution that finds the same file there is served the first read's bytes,
   even when it was rewritten in place since,
   and one that finds another file at the path is refused,
   so every resolution in the run parses the same bytes, whose BLAKE3 hash the graph keeps.
-  `fgro run` and every `fgro <cmd>` keep each `package.json`'s parse for the run
+  `gro run` and every `gro <cmd>` keep each `package.json`'s parse for the run
   and read and parse the file again only when its lookup finds another file at the path or the same one changed,
   its status-change time or its size moved.
   A file changed less than 2 seconds before its read began is read again at each resolution,
@@ -312,9 +312,9 @@ the condition set can pick another target than Node's, and `.ts` inside `node_mo
 - **A `.ts` file is always an ES module,** where Node reads `"type"` and the code and may run it as CommonJS;
   `.cts` is refused.
 - **A scoped name with an empty, `.`, or `..` segment is refused,** where Node accepts it.
-- **No other condition matches** but `development` in a run of `fgro <command>` (above): not `node`, `module-sync`, or `require` (Node's), nor `browser` or `svelte`,
+- **No other condition matches** but `development` in a run of `gro <command>` (above): not `node`, `module-sync`, or `require` (Node's), nor `browser` or `svelte`,
   so where a target lists `node` or `module-sync` ahead of `gro`, `import`, and `default`, or `gro` ahead of Node's,
-  `fgro` picks another file than Node does;
+  the binary picks another file than Node does;
   the set grows only by a decision.
 - **A pattern's match can't hide a `..` behind a tab or a line break** (`.\t.`), which URL parsing drops,
   where Node substitutes it unchecked and loads what it names outside the package.

@@ -34,10 +34,10 @@ Deno is on bug and security fixes until its end of life in October 2027 ([why](r
 so we don't expect the choices it could adopt to land there.
 
 One thing the two share should be said plainly.
-Gro's checks are, like Deno's, in-process checks; under them `fgro run` runs in a kernel box, and each program it's granted in a narrower box of its own,
-where Deno's `--allow-run` spawns outside its sandbox; `fgro run -A`, and `fgro run` where the box can't go up, are in the same class as Deno.
+Gro's checks are, like Deno's, in-process checks; under them `gro run` runs in a kernel box, and each program it's granted in a narrower box of its own,
+where Deno's `--allow-run` spawns outside its sandbox; `gro run -A`, and `gro run` where the box can't go up, are in the same class as Deno.
 The structural differences are where authority enters and what a reviewer can infer from the code;
-how strongly a run is contained is the box's, built for `fgro eval`, `fgro run`, and every command of Gro's on the binary.
+how strongly a run is contained is the box's, built for `gro eval`, `gro run`, and every command of Gro's on the binary.
 
 ### What Deno can't make its default without breaking its users
 
@@ -80,11 +80,11 @@ Most of Gro's permission model follows from the first of these:
 - **Where it fails.** Deno denies at the call, deep inside a dependency,
   with a `NotCapable` error the code can catch, so a denial can go unreported (it's still denied).
   Gro denies before the code runs: an ungranted host module doesn't link
-  (a computed `import()` of one is refused at the call, which code can catch, and the refusal fails an `fgro run` even then),
+  (a computed `import()` of one is refused at the call, which code can catch, and the refusal fails a `gro run` even then),
   and there's no global `fetch` to reach around it.
   What's left for the call is the scoped check inside a grant
   (a path outside the root, a host not accepted), and the host reports those too:
-  built for `env`'s, `fs`'s, and `spawn`'s `not_granted`, which fails an `fgro run` even when caught, designed for the rest.
+  built for `env`'s, `fs`'s, and `spawn`'s `not_granted`, which fails a `gro run` even when caught, designed for the rest.
 - **Day to day.** A Deno run carries its flags on every invocation
   (`--allow-net=…`, `--allow-read=…`), bakes them into a task,
   loads a named permission set from `deno.json` (`-P`, since 2.5), or takes `-A`.
@@ -112,7 +112,7 @@ since a module whose origin isn't granted one can't link it, short of an engine 
 A dependency built to steal goes around it without importing, by being handed a handle,
 or by patching a shared prototype in the same realm to catch one passing through project code
 (the runtime's [threat model](authority.md#threat-model) says where the bound is then).
-And of all this, the omissions are built (`fgro` has no runtime namespace, no Node compat, and no remote imports),
+And of all this, the omissions are built (the binary has no runtime namespace, no Node compat, and no remote imports),
 the link-time grant check by origin is built for the builtin modules, with the grant flags listed in [run](run.md#usage),
 and inference, attribution by package, the other grant flags, and the policy file are designed.
 
@@ -125,15 +125,15 @@ Gro's cells start with the words [By axis](#by-axis) defines.
 
 |                   | Deno                                                                     | Gro                                                                                                                                                                                                                        |
 | ----------------- | ------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| prompts           | asks on a terminal, unless `--no-prompt`                                 | designed: never asks and has no dynamic decision authority: the source proposes, the diff is accepted in review, the pending run says so, and no hint suggests `-A`; built: `fgro` has no prompt |
-| denials           | a thrown error the code can catch                                        | built for `import()` and for `env`'s, `fs`'s, and `spawn`'s `not_granted`: each fails an `fgro run` even when caught; designed for the rest: reported by the host, so a `try/catch` can't hide one; under the project's check and CI a denial fails the run |
+| prompts           | asks on a terminal, unless `--no-prompt`                                 | designed: never asks and has no dynamic decision authority: the source proposes, the diff is accepted in review, the pending run says so, and no hint suggests `-A`; built: The binary has no prompt |
+| denials           | a thrown error the code can catch                                        | built for `import()` and for `env`'s, `fs`'s, and `spawn`'s `not_granted`: each fails a `gro run` even when caught; designed for the rest: reported by the host, so a `try/catch` can't hide one; under the project's check and CI a denial fails the run |
 | permission file   | a hand-written permission set in `deno.json` (`-P`)                      | designed: the policy file, committed beside the lockfile and diffed in review, a widening failing the check until accepted; inferred from the imports, which Deno can't do (above) |
-| children          | `--allow-run` spawns outside the sandbox (it refuses the dynamic loader's variables under a scoped run grant) | built: under `fgro run` and a command of Gro's, each child starts in a kernel box of its own inside the run's, writing its own temporary directory, under a command of Gro's the directories the grants table names for it, and what `--allow-run-write=` names for it; from an argv, never a shell string, executables resolved when granted, a cleared environment plus a small base set and an allowlist; designed: a coarsening of the grant set becomes kernel rules for every child (hierarchies and ports, not hosts), with the project read-only and only the declared write roots writable; a program's arguments are still code, so every spawn grant is shown as bounded by the box alone |
-| kernel            | the op checks stand alone                                                | built for `fgro eval`, `fgro run`, and every command of Gro's on the binary: Landlock and seccomp under the op checks, so an op-check bug or an engine escape still lands in a box ([box](box.md)) |
+| children          | `--allow-run` spawns outside the sandbox (it refuses the dynamic loader's variables under a scoped run grant) | built: under `gro run` and a command of Gro's, each child starts in a kernel box of its own inside the run's, writing its own temporary directory, under a command of Gro's the directories the grants table names for it, and what `--allow-run-write=` names for it; from an argv, never a shell string, executables resolved when granted, a cleared environment plus a small base set and an allowlist; designed: a coarsening of the grant set becomes kernel rules for every child (hierarchies and ports, not hosts), with the project read-only and only the declared write roots writable; a program's arguments are still code, so every spawn grant is shown as bounded by the box alone |
+| kernel            | the op checks stand alone                                                | built for `gro eval`, `gro run`, and every command of Gro's on the binary: Landlock and seccomp under the op checks, so an op-check bug or an engine escape still lands in a box ([box](box.md)) |
 | denied regardless | `--deny-read=…`, opted into per run                                      | designed: inside a granted root, `.env*`, credential files, and writes under `.git` and `node_modules` stay denied short of `-A` by the runtime's own checks; built for a command of Gro's, whose run and tools the kernel holds to the project read-only apart from its write roots, still reading `.env*` inside it; credentials reach one process as named grants, never file reads |
 | native code       | FFI in-process under `--allow-ffi`, which `-A` includes                  | later: FFI as a grant, with the library in its own confined process and no part of `-A`; in-process loading isn't currently planned (feedback welcome in [discussions](https://github.com/fuzdev/gro/discussions)), and if a measured need brings it, it's a grant of its own, shown as leaving the runtime's checks |
-| determinism       | `--seed` fixes randomness; the clock, time zone, and locale have no flag | built for `fgro eval`: clock and randomness denied; designed: a hermetic run fixes or denies them and replays exactly once the host orders async completions |
-| eval              | `--v8-flags=--jitless` and a heap limit, by flag                         | built: `fgro eval`, its own process, the JIT off unless a flag turns it on, no code generation from strings, a heap cap and a memory cap, and no environment variable configures it, every knob a flag                             |
+| determinism       | `--seed` fixes randomness; the clock, time zone, and locale have no flag | built for `gro eval`: clock and randomness denied; designed: a hermetic run fixes or denies them and replays exactly once the host orders async completions |
+| eval              | `--v8-flags=--jitless` and a heap limit, by flag                         | built: `gro eval`, its own process, the JIT off unless a flag turns it on, no code generation from strings, a heap cap and a memory cap, and no environment variable configures it, every knob a flag                             |
 
 TypeScript is a simplicity choice rather than a security one:
 Deno transpiles the full language, and Gro strips erasable syntax only, so positions never move
@@ -154,7 +154,7 @@ What changes for a script that runs on Deno today, as designed, except where a c
 
 |                      | Deno                                                                                   | Gro                                                                                                                                  |
 | -------------------- | -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| running it           | `deno run --allow-read=. --allow-net=api.example.com main.ts`, or the flags in a task | in a project, `gro run main.ts`, with the grants in the policy file; outside one, the same `--allow-*` flags, for that run only, and built: `fgro run` outside a project reads its own directory only as `--allow-read=.` names it, and loads a module there only as an import names it by a string literal or that flag names its directory      |
+| running it           | `deno run --allow-read=. --allow-net=api.example.com main.ts`, or the flags in a task | in a project, `gro run main.ts`, with the grants in the policy file; outside one, the same `--allow-*` flags, for that run only, and built: `gro run` outside a project reads its own directory only as `--allow-read=.` names it, and loads a module there only as an import names it by a string literal or that flag names its directory      |
 | a missing permission | a prompt on a terminal, else `NotCapable` at the call, which the code can catch        | the run fails before any code runs, naming the grant and the fix, never a prompt                                                     |
 | changing permissions | edit the flags, or the permission set in `deno.json`                                   | inferred from the imports; a widening fails the project's check until accepted, like a lockfile change                               |
 | host APIs            | `Deno.readTextFile`, `Deno.Command`, `Deno.env`, anywhere                               | imports from the host modules, at the entry module, handed down; the code is ported, not run unchanged                               |
@@ -162,7 +162,7 @@ What changes for a script that runs on Deno today, as designed, except where a c
 | dependencies         | `npm:`, `jsr:`, and `https:` specifiers, fetched and cached by Deno                    | built: `node_modules` from npm and a `package.json`; a package without `exports`, or one that's CommonJS, is refused with the reason  |
 | TypeScript           | the full language, transpiled, `.tsx` included                                         | built: erasable syntax only, so an `enum` or a parameter property is refused with a fix; no `.tsx`, and no `tsconfig.json` read      |
 | `node:*` built-ins   | a compatibility layer                                                                  | none; the web globals and the host modules instead                                                                                   |
-| tools in the binary  | `deno fmt`, `lint`, `test`, `compile`, and a package manager                           | built: `gro format` on tsv's crates in `fgro`, `gro lint` and `gro test` on ESLint and Vitest as Node children; no `compile`         |
+| tools in the binary  | `deno fmt`, `lint`, `test`, `compile`, and a package manager                           | built: `gro format` on tsv's crates in the binary, `gro lint` and `gro test` on ESLint and Vitest as Node children; no `compile`         |
 | startup              | slower than Gro on every row of the bench                                              | built: faster than Deno on every row ([measured](#measured))                                                                         |
 
 The shape of the move: a script that's already strict ESM over npm packages with `exports`,
@@ -201,7 +201,7 @@ the comparison is what a run can reach, where Bun has nothing to compare.
 ## By axis
 
 Gro's cells for a feature start with one of these words:
-**built** is in `fgro` today, or on the Node Gro where the cell says so, **designed** is in the public [design](runtime.md#design) but not built,
+**built** is in the binary today, or on the Node gro where the cell says so, **designed** is in the public [design](runtime.md#design) but not built,
 **planned** is a [roadmap](runtime.md#roadmap) milestone with no public design yet,
 **later** is wanted but not scheduled, and **no** is declined by design.
 
@@ -262,21 +262,21 @@ Gro's cells for a feature start with one of these words:
 | where a denial lands            | at the call, `ERR_ACCESS_DENIED`                   | at the call, `NotCapable`, catchable                                | —       | built: at link time for an ungranted builtin module, and `env`'s, `fs`'s, and `spawn`'s scoped denials reported by the host; designed: the rest of the scoped denials |
 | prompts                         | no                                                 | yes on a terminal, `--no-prompt` off                                | —       | designed: never                                                                             |
 | network scoping                 | `--allow-net`, experimental, all hosts or none | by host and port                                                    | —       | designed: by host; a blanket grant accepted, never inferred                                 |
-| child processes                 | `--allow-child-process`; a `node` child inherits the flags, any other executable is unconfined | `--allow-run` with an executable allowlist, outside the sandbox     | ambient | built: named programs and exec roots, each started in a kernel box of its own inside the run's under `fgro run` and a command of Gro's (Linux), the project read-only but for the write roots                                       |
-| kernel box                      | none                                               | none                                                                | none    | built for `fgro eval`, `fgro run`, and a command of Gro's: Landlock and seccomp (Linux) |
+| child processes                 | `--allow-child-process`; a `node` child inherits the flags, any other executable is unconfined | `--allow-run` with an executable allowlist, outside the sandbox     | ambient | built: named programs and exec roots, each started in a kernel box of its own inside the run's under `gro run` and a command of Gro's (Linux), the project read-only but for the write roots                                       |
+| kernel box                      | none                                               | none                                                                | none    | built for `gro eval`, `gro run`, and a command of Gro's: Landlock and seccomp (Linux) |
 | native code in-process          | N-API addons under `--allow-addons`, and FFI (`node:ffi`, experimental) under `--allow-ffi` | FFI under `--allow-ffi`, and N-API                                  | FFI (`bun:ffi`), and N-API | later: FFI as a grant in its own process; in-process loading not currently planned, open to feedback                                  |
 | code fetched at run time        | no                                                 | yes, imports                                                        | no      | no                                                                                          |
-| determinism                     | V8's `--random-seed` fixes `Math.random`, not `crypto`; the clock has no flag | `--seed` for randomness                                             | no      | built for `fgro eval`: clock and randomness denied; designed: hermetic runs fix or deny them |
+| determinism                     | V8's `--random-seed` fixes `Math.random`, not `crypto`; the clock has no flag | `--seed` for randomness                                             | no      | built for `gro eval`: clock and randomness denied; designed: hermetic runs fix or deny them |
 | authority recorded with the code | a hand-written permission set in `node.config.json`, read only under a flag, process-wide | a hand-written permission set in `deno.json` (`-P`, since 2.5), process-wide    | no | designed: the policy file beside the lockfile, inferred from the graph                 |
 | a record of what a run reached  | `--permission-audit`, a diagnostics-channel event for each access the grants don't cover, nothing denied | `DENO_AUDIT_PERMISSIONS`                                            | no      | designed: the access manifest                                                               |
-| a sandboxed eval mode           | composed from flags (`--permission`, `--jitless`, `--disallow-code-generation-from-strings`, a heap limit) | composed from flags (`--v8-flags=--jitless`, a heap limit) | no      | built: `fgro eval`, its own process, JIT off by default, no code from strings, a heap cap, a memory cap, a timeout, clock and randomness denied, and a kernel box (Linux): read-only to its project, no exec, no network |
+| a sandboxed eval mode           | composed from flags (`--permission`, `--jitless`, `--disallow-code-generation-from-strings`, a heap limit) | composed from flags (`--v8-flags=--jitless`, a heap limit) | no      | built: `gro eval`, its own process, JIT off by default, no code from strings, a heap cap, a memory cap, a timeout, clock and randomness denied, and a kernel box (Linux): read-only to its project, no exec, no network |
 | workers with fewer permissions  | yes: a worker's own `--permission` flags in `execArgv`; under `--permission` that takes `--allow-worker`, which lets `execArgv` widen them too | yes, unstable                                                       | no      | later, if workers land: a worker starts with only what its spawner hands it                 |
 
 ### Web platform and Node compatibility
 
 |                                            | Node                    | Deno                        | Bun                     | Gro                                             |
 | ------------------------------------------ | ----------------------- | --------------------------- | ----------------------- | ----------------------------------------------- |
-| `fetch`, `Headers`, `Request`, `Response`  | yes                     | yes                         | yes                     | designed for `fgro`, built on the Node Gro: `fetch` as the `net.fetch` import; the classes designed as pure globals |
+| `fetch`, `Headers`, `Request`, `Response`  | yes                     | yes                         | yes                     | designed for the binary, built on the Node gro: `fetch` as the `net.fetch` import; the classes designed as pure globals |
 | `WebSocket`                                | yes                     | yes                         | yes                     | later, as the `net.WebSocket` import            |
 | streams, `URL`, encoding, timers, `AbortController`, `structuredClone`, `Blob` | yes | yes                 | yes                     | built                                           |
 | `crypto.subtle`                            | yes                     | yes                         | yes                     | later |
@@ -290,7 +290,7 @@ Gro's cells for a feature start with one of these words:
 
 ### Toolchain
 
-Gro's cells here name the Node Gro's command where the runtime has none yet.
+Gro's cells here name the Node gro's command where the runtime has none yet.
 
 |                        | Node                              | Deno                          | Bun                   | Gro                                              |
 | ---------------------- | --------------------------------- | ----------------------------- | --------------------- | ------------------------------------------------ |
@@ -300,31 +300,31 @@ Gro's cells here name the Node Gro's command where the runtime has none yet.
 | bundler                | none                              | `deno bundle`                 | `bun build`           | planned, with bundled dev and build              |
 | code cache             | opt-in, `NODE_COMPILE_CACHE`      | yes                           | yes                   | none for confined runs; undecided for `-A`       |
 | single-file executable | `--build-sea`, experimental | `deno compile`                | `bun build --compile` | no                                               |
-| task runner            | npm scripts, `node --run`         | `deno task`                   | `bun run`             | built on the Node Gro: `gro task <path>` with the builtins as subcommands; the builtins also on `fgro`, in its kernel box, unless the command needs a [fallback](glossary.md#fallback) to Node, as a project task does |
+| task runner            | npm scripts, `node --run`         | `deno task`                   | `bun run`             | built on the Node gro: `gro task <path>` with the builtins as subcommands; the builtins also on the binary, in its kernel box, unless the command needs a [fallback](glossary.md#fallback) to Node, as a project task does |
 | TypeScript types for the host API | `@types/node`          | from the binary               | `bun-types`           | planned, from the binary; the npm package until then |
 
 ## Measured
 
 From the [bench](../../crates/gro_bench) (suite `baseline` v6, 2026-11-07, one quiet machine, interleaved, medians of 200 samples;
-Node 26.13.0, Deno 2.9.8, Bun 1.4.4; `fgro` from its startup snapshot).
+Node 26.13.0, Deno 2.9.8, Bun 1.4.4; the binary from its startup snapshot).
 The module graph is fuz_util's `src/lib` modules with only relative imports, loaded as TypeScript each runtime strips itself.
 Warm keeps each runtime's on-disk caches; cold turns off their transpile and compiled-code caches.
 Node's column has its compile cache on in its warm rows and off in its cold one, so it matters only for the warm graph (plain Node takes 81 ms there);
-`fgro` has no on-disk cache, so its cold and warm rows run the same command.
+The binary has no on-disk cache, so its cold and warm rows run the same command.
 
-|                              | Bun   | fgro | Node, compile cache | Deno |
-| ---------------------------- | ----- | ---- | ------------------- | ---- |
-| empty script, ms             | 3.4   | 6.9  | 17.3                | 14.1 |
-| `console.log`, ms            | 3.5   | 7.1  | 18.8                | 13.2 |
-| one small import, ms         | 3.9   | 7.1  | 17.4                | 13.4 |
-| module graph, warm, ms       | 7.8   | 14.8 | 31.2                | 20.8 |
-| module graph, cold, ms       | 8.6   | 14.9 | 80.7                | 24.9 |
-| binary, MB                   | 107.3 | 55.3 | 150.3               | 96.1 |
-| binary, gzipped MB           | 51.8  | 20.6 | 49.6                | 42.0 |
+|                        | Bun   | gro (binary) | Node, compile cache | Deno |
+| ---------------------- | ----- | ------------ | ------------------- | ---- |
+| empty script, ms       | 3.4   | 6.9          | 17.3                | 14.1 |
+| `console.log`, ms      | 3.5   | 7.1          | 18.8                | 13.2 |
+| one small import, ms   | 3.9   | 7.1          | 17.4                | 13.4 |
+| module graph, warm, ms | 7.8   | 14.8         | 31.2                | 20.8 |
+| module graph, cold, ms | 8.6   | 14.9         | 80.7                | 24.9 |
+| binary, MB             | 107.3 | 55.3         | 150.3               | 96.1 |
+| binary, gzipped MB     | 51.8  | 20.6         | 49.6                | 42.0 |
 
-Confined eval has its own suite, whose `eval` v1 (same day and machine) measured it beside Deno; later versions time `fgro` alone.
+Confined eval has its own suite, whose `eval` v1 (same day and machine) measured it beside Deno; later versions time the binary alone.
 There, a zap config written for the bench, in a project with a couple hundred stub packages,
-took 20.5 ms through `fgro eval` and 33.4 ms through `deno run` with the flags zap passed it before moving to `fgro`.
+took 20.5 ms through `gro eval` and 33.4 ms through `deno run` with the flags zap passed it before moving to the binary.
 
 Bun's startup is JavaScriptCore's; the V8 runtimes share an engine floor of a few milliseconds that only a custom V8 build or process reuse reaches.
 The numbers move with every milestone and are re-recorded with the suite's version named, never compared across versions.

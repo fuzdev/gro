@@ -7,7 +7,7 @@
  * Read on any other object `is_terminal` throws `TypeError`, and `write` rejects with it, private
  * fields being the only state.
  *
- * This is the Node implementation, which runs on the Node Gro. Its gaps against
+ * This is the Node implementation, which runs on the Node gro. Its gaps against
  * the runtime's builtin, which it documents rather than the API weakening to match:
  *
  * - The global `process` stays, and any module can write to `process.stdout`.

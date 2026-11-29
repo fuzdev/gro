@@ -15,7 +15,7 @@
  * only this module holds. A handle's hosts live in private fields, so `narrow` called on any other
  * object throws `TypeError` and `fetch`, a closure, ignores its receiver.
  *
- * This is the Node implementation, which runs on the Node Gro. Its gaps against the
+ * This is the Node implementation, which runs on the Node gro. Its gaps against the
  * runtime's builtin, which it documents rather than the API weakening to match:
  *
  * - The hostname is checked, not the address it connects to, so a granted name resolving to a

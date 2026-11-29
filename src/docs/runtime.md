@@ -4,24 +4,24 @@
 > why it exists, the model in a page, the design, and the roadmap
 
 > **status**: experimental, with the direction settled and the design in progress.
-> Built today, for x86_64 Linux alone (its crates refuse to compile for another OS), as `fgro` (renamed `gro` when ready):
+> Built today, for x86_64 Linux alone (its crates refuse to compile for another OS), as the `gro` binary, beside the Node gro:
 >
-> - `fgro run <file>` runs a JS or TypeScript module from disk on V8, using Deno's libraries,
+> - `gro run <file>` runs a JS or TypeScript module from disk on V8, using Deno's libraries,
 >   with strict resolution and origin containment, in a kernel box with every program it starts ([run](run.md))
-> - `fgro eval <module>` evaluates one to JSON data, jitless, with the clock and randomness denied,
+> - `gro eval <module>` evaluates one to JSON data, jitless, with the clock and randomness denied,
 >   its heap, memory, and time limited, and its process in a kernel box read-only to its project
 >   ([eval](eval.md))
-> - `fgro <command>` runs a command of Gro's, like `fgro check`, from Gro's own code embedded in the binary,
+> - `gro <command>` runs a command of Gro's, like `gro check`, from Gro's own code embedded in the binary,
 >   its grants read natively from the command's closure, in the run's kernel box with every tool it starts,
->   or runs the project's Node Gro and says why
+>   or runs the project's Node gro and says why
 >   ([Gro's workflow](#gros-workflow-on-the-runtime))
 >
 > Designed, not built: the host modules not marked built in [host modules](host_modules.md#the-modules) (`net`, `watch`, and `stdin`;
 > every host module exists as its Node implementation), the grant flags beyond those listed in [run](run.md#usage), the policy file,
 > and the seal on the global object.
-> Until they land, `fgro run` gives code no API past its own module graph, the console, and the builtin modules [host modules](host_modules.md#the-modules) marks built.
-> `fgro run` and a command of Gro's run in the run's box, and each program they start in a narrower box of its own inside it, so a program a run grants is bounded by those boxes' rules
-> ([box](box.md#fgro-run)), not by the grants; neither process is limited, and `fgro run -A` runs in no box, an ordinary process with your user's authority.
+> Until they land, `gro run` gives code no API past its own module graph, the console, and the builtin modules [host modules](host_modules.md#the-modules) marks built.
+> `gro run` and a command of Gro's run in the run's box, and each program they start in a narrower box of its own inside it, so a program a run grants is bounded by those boxes' rules
+> ([box](box.md#gro-run)), not by the grants; neither process is limited, and `gro run -A` runs in no box, an ordinary process with your user's authority.
 > The [roadmap](#roadmap) marks what's built, the design doesn't have every answer yet
 > ([open questions](#open-questions)), and feedback is welcome in [discussions](https://github.com/fuzdev/gro/discussions).
 
@@ -30,8 +30,8 @@ The runtime's docs:
 - [runtime](runtime.md) (this doc) - why it exists, the model in a page, the design, and the roadmap
 - [authority](authority.md) - the security model: grants and the policy file, run kinds, what holds by construction, the threat model, imports or globals
 - [box](box.md) - the kernel layer under the runtime's checks: what Landlock and seccomp hold and can't, the one namespace the box takes, the box a command of Gro's runs in and the one each tool runs in inside it, the terminal, and limits
-- [run](run.md) - the reference for `fgro run` as built today: what loads, the globals, errors, and exit codes
-- [eval](eval.md) - the reference for `fgro eval` as built today: the engine and its limits, determinism, the protocol, the box, the driver, the serializer, the envelope, the graph, and exit codes
+- [run](run.md) - the reference for `gro run` as built today: what loads, the globals, errors, and exit codes
+- [eval](eval.md) - the reference for `gro eval` as built today: the engine and its limits, determinism, the protocol, the box, the driver, the serializer, the envelope, the graph, and exit codes
 - [host modules](host_modules.md) - the imports that reach the OS: `fs`, `spawn`, `net`, `watch`, and the process modules, how to hand them down, and the Node implementation's gaps
 - [resolver](resolver.md) - how module specifiers resolve, and the departures from Node
 - [typescript](typescript.md) - the type strip: erasable syntax only, and what's refused
@@ -47,16 +47,16 @@ its code reaches only what it imports or is handed,
 so what a run can reach is a static fact about its import graph, its [policy file](glossary.md#policy-file), and any flags the run is given,
 reviewed like a lockfile.
 Runs can be [hermetic](glossary.md#hermetic) too, with clock and randomness fixed or denied,
-so what a run depends on is known and it's designed to replay and cache (`fgro eval` does today, with the gaps [eval](eval.md#the-graph) lists).
+so what a run depends on is known and it's designed to replay and cache (`gro eval` does today, with the gaps [eval](eval.md#the-graph) lists).
 It's designed to make what your dependencies and your agents can reach visible, reviewable, and bounded.
 
 Its primary verb is `gro run <file>`,
 which runs one module graph with no ambient authority,
 reaching nothing the graph didn't import or the policy file didn't accept.
 `gro eval` is its confined one-shot sibling, evaluating a module to data.
-Until the binary replaces the npm package, the TypeScript version keeps working on Node
-and the binary is named `fgro`,
-so these docs say `gro` for the design and `fgro` for what's built today.
+Until the binary replaces the npm package, the TypeScript version keeps working on Node beside it, and both run as `gro`,
+so these docs say "the binary" or "the Node gro" where which one runs matters,
+and a `gro` command they describe as boxed, granted, or refused runs on the binary.
 
 It starts with `gro eval`, then runs Gro's own workflow (tasks, gen, and config,
 [below](#gros-workflow-on-the-runtime)),
@@ -87,7 +87,7 @@ It also couldn't be Deno with different defaults:
 the model the stack wants, authority by import with nothing ambient,
 is one Deno can't make its default without breaking its users
 ([compared to Deno](#compared-to-deno-node-and-bun)).
-The sandbox was built first, as `fgro eval`, long before Gro runs on itself.
+The sandbox was built first, as `gro eval`, long before Gro runs on itself.
 
 It isn't a Deno replacement for everyone.
 Code that needs Node keeps running on Node,
@@ -129,9 +129,9 @@ any language compiled to it (see [polyglot confinement](#what-the-design-opens-u
   one realm shares its prototypes, so attribution catches overreach and the box bounds the deliberate
   ([threat model](authority.md#threat-model)).
 
-Of all this, the omissions are built (`fgro` has no runtime namespace, no Node compat, no remote imports, and no authority globals),
-`fgro eval`'s box is built, the link-time grant check is built, over the builtin modules [host modules](host_modules.md#the-modules) marks built, which are its only host APIs,
-the grant flags [run](run.md#usage) lists are built, the run's box is built for every command of Gro's and every `fgro run` but `-A` on the binary where the box can go up,
+Of all this, the omissions are built (the binary has no runtime namespace, no Node compat, no remote imports, and no authority globals),
+`gro eval`'s box is built, the link-time grant check is built, over the builtin modules [host modules](host_modules.md#the-modules) marks built, which are its only host APIs,
+the grant flags [run](run.md#usage) lists are built, the run's box is built for every command of Gro's and every `gro run` but `-A` on the binary where the box can go up,
 and the rest of the host modules, the other grant flags, the policy file, and the seal are designed.
 
 ## Design
@@ -167,9 +167,9 @@ Each bullet marks what's built; anything unmarked past the omissions is designed
 
 - **Web standards, not Node compat.** The API is designed as the
   [WinterTC minimum common API](https://min-common-api.proposal.wintertc.org/)
-  (today `fgro` has the subset [run](run.md#the-global-scope) lists)
+  (today the binary has the subset [run](run.md#the-global-scope) lists)
   plus a small set of Gro's own host modules
-  (fs, spawn, watch, net, and the process modules; built today as their Node implementation, and on `fgro` only the ones
+  (fs, spawn, watch, net, and the process modules; built today as their Node implementation, and on the binary only the ones
   [host modules](host_modules.md#the-modules) marks built),
   each an explicit import.
   The running process is one module per kind of authority it carries,
@@ -188,7 +188,7 @@ Each bullet marks what's built; anything unmarked past the omissions is designed
 - **Strict ESM resolution, no legacy algorithm** (built). Relative and absolute specifiers
   resolve as URLs with mandatory extensions, with no probing, no directory index, and no `main`.
   Bare specifiers resolve through a package's `exports` with a fixed condition set
-  (`gro`, `import`, `default`, and `development` in a run of `fgro <command>` unless `NODE_ENV` is `production`), walking `node_modules`, and `#` specifiers through the nearest `package.json`'s `imports`,
+  (`gro`, `import`, `default`, and `development` in a run of `gro <command>` unless `NODE_ENV` is `production`), walking `node_modules`, and `#` specifiers through the nearest `package.json`'s `imports`,
   to files only.
   A package without `exports`, or one that's CommonJS, fails loudly with the reason and the fix.
   Code comes from files on disk only, never `https:`, `jsr:`, or `npm:` imports,
@@ -208,8 +208,8 @@ Each bullet marks what's built; anything unmarked past the omissions is designed
   with named exceptions ([authority](authority.md#imports-or-globals) has the trade-off and the how-to).
 - **A kernel box.** On Linux a coarsening of the grant set also becomes kernel rules for the whole invocation,
   installed before V8 starts a thread and inherited by every child process.
-  Installed for `fgro eval`, as a fixed box with no grants to enforce yet, and for every command of Gro's on the binary, as the run's box,
-  derived from the command's closure and the grant flags, with each tool it starts in a box of its own inside it, and for `fgro run`, derived from its flags and its entry
+  Installed for `gro eval`, as a fixed box with no grants to enforce yet, and for every command of Gro's on the binary, as the run's box,
+  derived from the command's closure and the grant flags, with each tool it starts in a box of its own inside it, and for `gro run`, derived from its flags and its entry
   ([eval](eval.md#the-box) has eval's exact walls; [box](box.md) has what each layer holds, the one namespace the box takes, and the run's walls).
 - **Native code: first-party crates linked in, WASM as the portable path, FFI as a grant.**
   blake3 and tsv are exposed as builtin modules (`@fuzdev/gro/blake3.ts`, `@fuzdev/gro/tsv.ts`), with no boundary to cross.
@@ -243,7 +243,7 @@ Each bullet marks what's built; anything unmarked past the omissions is designed
   A run or an eval that is over exits without tearing its runtime down (built), leaving the OS to reclaim it.
   A code cache entry is code to V8, so who writes the cache is the whole defense,
   and confined runs read none: Gro's own code is embedded in the binary, its types stripped when the binary is built,
-  and compiled from that copy when a run first imports one of its modules (built for `fgro run` and `fgro <command>`),
+  and compiled from that copy when a run first imports one of its modules (built for `gro run` and `gro <command>`),
   and `gro eval` and hermetic runs never read a cache.
   A writer outside the box, compiling from source itself, is the route if a measurement on third-party graphs shows a cache worth it,
   and a cache for unconfined runs is undecided ([box](box.md#open)).
@@ -269,7 +269,7 @@ The rest, like the kernel box, no prompts, and deterministic runs,
 are defaults Deno could adopt without breaking anyone, and Gro's design turns them on;
 with Deno in maintenance until its end of life in October 2027 ([Why](#why)), we don't expect them to land there.
 Gro's checks are, like Deno's, in-process checks, and the difference there is where authority enters;
-under them `fgro run` and a command of Gro's on the binary run in the kernel's box, each program they start in a narrower one.
+under them `gro run` and a command of Gro's on the binary run in the kernel's box, each program they start in a narrower one.
 
 ## What the design opens up
 
@@ -282,7 +282,7 @@ under them `fgro run` and a command of Gro's on the binary run in the kernel's b
   so an eval or other hermetic run replays exactly
   (for one that awaits reads, once the host orders async completions, an [open question](authority.md#open-questions)).
   Hermetic runs are designed to see the project at a fixed root, never this machine's absolute paths,
-  so their output is the same on every machine (`fgro eval` doesn't yet: its `import.meta.url` is the real path).
+  so their output is the same on every machine (`gro eval` doesn't yet: its `import.meta.url` is the real path).
 - **Memoized runs.** A hermetic run declares the inputs it may read,
   and its output is keyed by the runtime, its module graph, and the files it actually read,
   so rerunning one is a cache probe (Gro's `gen --check` becomes one).
@@ -328,7 +328,7 @@ As designed, except where marked built:
 
 - `gro task <path>` is the workflow layer that carries the original TS Gro API forward,
   running project tasks by full path for explicit resolution,
-  while the builtins stay first-class subcommands (`gro check`, `gro dev`) (built on the Node Gro, and on `fgro` for a command that needs no [fallback](glossary.md#fallback)).
+  while the builtins stay first-class subcommands (`gro check`, `gro dev`) (built on the Node gro, and on the binary for a command that needs no [fallback](glossary.md#fallback)).
 - A task runs under the union of what the invocation reaches,
   its own graph plus the tasks it invokes by a literal name (`invoke_task`), since every task holds the shared context (config, `invoke_task`).
   Each builtin's `host` is cut from that union by its own grants, a [guardrail](glossary.md#guardrail) against Gro's own mistakes,
@@ -337,25 +337,25 @@ As designed, except where marked built:
   A Node tool the invocation spawns is held by a box of its own inside the run's (built), by paths and the network, not by the grant set.
 - `gro check` is the project's check: it infers each task's and gen file's grants,
   diffs them against the committed policy file, and fails on a widening until `gro policy accept` records it.
-  On the Node Gro it runs advisory first, since Node enforces none of it.
+  On the Node gro it runs advisory first, since Node enforces none of it.
 - Gen files are hermetic by default, with each one's run kind shown in the task listing,
   so a gen file that stops being hermetic is a reviewed diff, and `gro gen --check` becomes a cache probe.
 - `publish`, `deploy`, `commit`, and `changeset` push and use credentials, so they're named unconfined phases.
 - The builtins' grants live in Gro: each builtin's `task.grants`, generated into a table the binary carries
   and reads into a [command's closure](glossary.md#commands-closure) before any JS runs
   (built; [task](task.md#a-builtins-host-and-grants)).
-- `fgro <command>` runs a command of Gro's on the binary (built, in the run's box):
+- `gro <command>` runs a command of Gro's on the binary (built, in the run's box):
   the binary keeps `run`, `eval`, `--version`, `--help` and `help`, and the internal `make-snapshot` and `make-embed` for itself,
   and [run](run.md#usage) says which first argument is which and where grant flags are refused;
-  bare `fgro` lists the commands, and `fgro -v` prints Gro's version while `fgro --version` keeps the binary's line.
+  the bare binary lists the commands, and `gro -v` prints Gro's version while `gro --version` keeps the binary's line.
   Its [pre-pass](glossary.md#pre-pass), the binary's native step before any thread starts, reads the command's closure,
   the grant flags after the command word, and the project at the working directory,
   which must hold a project's `package.json`.
-  The command exits as a run does, its code Gro's, `2` when its pre-pass refuses it, and the Node Gro's when it falls back
+  The command exits as a run does, its code Gro's, `2` when its pre-pass refuses it, and the Node gro's when it falls back
   ([box](box.md#how-it-goes-up) has every case).
   The project must also install, in their ranges, the peer dependencies of Gro's that its embedded code imports,
   since those resolve from the project's `node_modules` ([resolver](resolver.md#gros-library)),
-  so in a project that installed none even bare `fgro` fails, naming the fix.
+  so in a project that installed none even the bare binary fails, naming the fix.
   The command then runs Gro's CLI from an entry it generates at `gro:main`, the project's origin,
   with the closure's grants joined to the flags' and packages matching the `development` condition unless `NODE_ENV` is `production`.
   It runs in the run's kernel box, which its pre-pass and the steps before V8 put up ([box](box.md#how-it-goes-up)),
@@ -364,35 +364,35 @@ As designed, except where marked built:
   under `check`, `test`, `typecheck`, `lint`, and `gen --check` the project is read-only to every process in the run but for each tool's own tool directories,
   `format --check`, which starts no tool, writes nothing at all,
   and `gen`, `format`, and `sync` write the project's top-level entries but `.git`, `node_modules`, and the other dot-entries.
-  The declared differences from the Node Gro follow, first those of the binary, then those of the box;
-  a differential test (`crates/gro_cli/tests/verb_differential.rs`) holds the binary's output for a set of commands to what the Node Gro prints,
+  The declared differences from the Node gro follow, first those of the binary, then those of the box;
+  a differential test (`crates/gro_cli/tests/verb_differential.rs`) holds the binary's output for a set of commands to what the Node gro prints,
   normalizing only the differences here that each case names.
   Gro's logger colors its output even under `NO_COLOR` or when piped.
   `gro --help` and `gro help` print the binary's own help, where the Node gro's list the builtins.
   The console prints a string inside an array or object with double quotes, where Node's prints single ones,
   so a list Gro logs, like `gen`'s files, reads differently.
-  A forwarded `-- gro <builtin>` section that turns off a `check`-marked step its command runs, like `fgro check -- gro gen --no-check`,
-  is refused before anything runs, exit 2, where the Node Gro writes ([task](task.md#a-builtins-host-and-grants) has when a section counts).
-  Gro's `library_load.ts`, which reaches Node's builtins, isn't in the binary's embedded code, so a genfile that imports it, like a library's API docs genfile, fails to load, the error naming the Node Gro;
+  A forwarded `-- gro <builtin>` section that turns off a `check`-marked step its command runs, like `gro check -- gro gen --no-check`,
+  is refused before anything runs, exit 2, where the Node gro writes ([task](task.md#a-builtins-host-and-grants) has when a section counts).
+  Gro's `library_load.ts`, which reaches Node's builtins, isn't in the binary's embedded code, so a genfile that imports it, like a library's API docs genfile, fails to load, the error naming the Node gro;
   and `sveltekit_tsconfig_is_unsynced` fails on the binary, since it reads `tsconfig.json` through TypeScript, whose package has no `"exports"` and is CommonJS, both refused ([resolver](resolver.md#specifiers)).
   A project's typecheck reads the types of the Gro it installed while the command runs the binary's embedded code.
   Another installed version falls back, so the two can differ when the installed Gro has the binary's version but not its code,
   like a build of a later commit before the version moves, or when the project installed no Gro, whose typecheck then finds no Gro types.
   A run that fails after the resolver refused a Node built-in, by a `node:` specifier or a bare name Node resolves as one, caught or not, ends with a hint naming the cause
-  and the whole command on the project's Node Gro, which confines nothing (`node_modules/.bin/gro`, or `./dist/gro.js` in Gro's own checkout, and the command line, its grant flags stripped),
+  and the whole command on the project's Node gro, which confines nothing (`node_modules/.bin/gro`, or `./dist/gro.js` in Gro's own checkout, and the command line, its grant flags stripped),
   or, where the project has neither, that it installs none,
   a [review signal](glossary.md#review-signal) the run's code controls: project code can print it at will by catching a Node built-in's import and failing.
   The box adds its own differences, each a cost of holding the tools where it holds them.
   A tool reaches no network but the run's own loopback, reads nothing under the home directory but the project's own trees, what git reads there, the programs the run pins, and what a grant flag names,
   writes only its own directories, executes nothing in the project outside `node_modules`, and can't attach to, signal, or read the environment of a process outside the run;
-  a write outside the command's write roots fails at the kernel where the Node Gro writes it, and some setups the box can't hold, like a `node` that's a version manager's script, are refused before it goes up, exit 2
+  a write outside the command's write roots fails at the kernel where the Node gro writes it, and some setups the box can't hold, like a `node` that's a version manager's script, are refused before it goes up, exit 2
   ([box](box.md#what-a-commands-box-admits) has each rule, and [how it goes up](box.md#how-it-goes-up) each refusal).
 - A command the binary leaves to Node, like `dev`, `build`, `clean`, `check --build`, a project task, or `task`'s listing,
   or one in a project that installed another version of Gro, or any command where Landlock is missing, off, below its sixth ABI (Linux 6.12), or refused by a seccomp filter, which can't put up the box,
-  runs on the Node Gro the project installed (built):
+  runs on the Node gro the project installed (built):
   one `note:` line says why, then `node`, found on `PATH` by its absolute entries with `node_modules/.bin` ones skipped,
   replaces the process, running `node_modules/@fuzdev/gro/dist/invoke.js` with the command line as written
-  and Gro's loader registered as the Node Gro registers it, `development` condition included unless `NODE_ENV` is `production`.
+  and Gro's loader registered as the Node gro registers it, `development` condition included unless `NODE_ENV` is `production`.
   The host's fallback names its reason, like
   `note: gro check runs on the Node gro in node_modules/@fuzdev/gro <version>, which confines nothing, because Landlock isn't available here (the kernel has none, or a seccomp filter refuses its calls), which the kernel box needs at ABI 6 (Linux 6.12) or later`.
   `GRO_FALLBACK` decides which fallbacks are refused ([authority](authority.md#what-the-first-release-is-for)).
@@ -412,7 +412,7 @@ where the host modules and grants land with their first consumer.
 
 - [x] Rust workspace and a benchmark harness that times Gro beside Node, Deno, and Bun
       on the same workloads, the baseline every milestone is measured against
-- [x] `gro run` (as `fgro run` for now), running ESM from disk on V8 with web-standard globals
+- [x] `gro run`, running ESM from disk on V8 with web-standard globals
       and a startup snapshot
 - [x] TypeScript by tsv's type strip, in process
 - [x] strict package resolution, through `node_modules` by `"exports"` up to the project root,
@@ -420,49 +420,49 @@ where the host modules and grants land with their first consumer.
 - [x] origin containment in the resolver ([resolver](resolver.md#departures-from-node)),
       keeping every module inside its project's or package's root,
       and the loader reading only the file the resolver found
-- [x] `gro eval` (as `fgro eval` for now), a confined, deterministic one-shot eval of a TS module to JSON
+- [x] `gro eval`, a confined, deterministic one-shot eval of a TS module to JSON
       under the box, for any tool that evaluates config;
       zap evaluates its config on it, replacing Deno for config eval in the Fuz stack
 - [ ] the security gate, a suite of escape probes run under every grant set,
       with every web global and member classified by the three tests for [authority](glossary.md#authority-globals) as its oracle,
       and handle probes (a narrowed handle can't be widened back, one handle can't reach another,
       a transferred or revoked one is dead in its old holder),
-      grown from `fgro eval`'s acceptance tests and passed by every milestone after,
+      grown from `gro eval`'s acceptance tests and passed by every milestone after,
       with probes for a symlink and a hard link out of the roots, each killed syscall, a same-realm `then` patch,
       an escape sequence in confined output, and a child reaching a unix socket,
       with the type strip fuzzed over real packages, since it runs on `node_modules`
-- [ ] startup: Gro's own code embedded in the binary, stripped at build time and loaded when a run first imports it (built for `fgro run` and `fgro <command>`),
+- [ ] startup: Gro's own code embedded in the binary, stripped at build time and loaded when a run first imports it (built for `gro run` and `gro <command>`),
       and lazy host init (built for the builtin modules, each run on its first import), with no code cache for confined runs
 - [ ] the seal on the global object, with named exceptions (a free `fetch`'s uncaught error ending with a hint naming the import is built)
 - [ ] the host modules (fs, spawn, watch, net, and the process modules), the grants
       (built so far: the link-time check, the modules [host modules](host_modules.md#the-modules) marks built, and the flags [run](run.md#usage) lists),
       and the policy file, enforced, with the box under every run and its children
-      (built for every command of Gro's and every `fgro run` but `-A` on the binary where the box can go up, each program in a box of its own inside it,
+      (built for every command of Gro's and every `gro run` but `-A` on the binary where the box can go up, each program in a box of its own inside it,
       [box](box.md#the-box-for-runs-and-children)), landing with Gro on Gro
 - [x] each tool in a box of its own inside the run's, writing only the directories the grants table names for it
       ([box](box.md#a-box-for-each-tool))
 - [ ] the first release, Gro running on this runtime, for Linux x86_64;
       the tool that installs it records the binary's hash as a pin,
       which the caller of `gro eval` verifies before every spawn
-      (no binary release is attached yet, and `fgro` isn't released on its own)
+      (no binary release is attached yet, and the binary isn't released apart from the npm package)
 - [ ] macOS and Windows builds, each with its own sandbox design
-- [ ] binary-only, where `fgro` becomes `gro`, the npm package carries types, and the crates publish
+- [ ] binary-only, where the binary replaces the npm package's CLI, the npm package carries types, and the crates publish
 - [ ] serving and types from the binary, so fuz_app's server side runs on Gro
 
 ### Gro's workflow
 
-- [x] on the Node Gro, `gro task <path>` replaces the bare `gro <name>` task search
+- [x] on the Node gro, `gro task <path>` replaces the bare `gro <name>` task search
       and the loader is strict, so the scripts the Deno exit ported were written once, in the final shape
-- [ ] on the Node Gro, `gro check` infers each task's grants
+- [ ] on the Node gro, `gro check` infers each task's grants
       and diffs them against the committed policy file, labeled advisory,
       since Node enforces none of it, and reports each grant the graph no longer imports,
       the source for pruning the policy file
-- [ ] on the Node Gro, a lint generated from the authority table,
+- [ ] on the Node gro, a lint generated from the authority table,
       refusing free authority globals in code meant for the runtime, a portability check
-- [x] the Deno exit: config eval is on `fgro eval`, and the stack's other Deno uses moved to Node,
+- [x] the Deno exit: config eval is on `gro eval`, and the stack's other Deno uses moved to Node,
       `deno task` becoming npm scripts or gro tasks
 - [ ] Gro on Gro, with tasks, gen, and check running on the runtime and enforcing the policy file
-      (built so far, `fgro <command>` runs the builtins on the runtime, held to their closure's grants, in the run's box,
+      (built so far, `gro <command>` runs the builtins on the runtime, held to their closure's grants, in the run's box,
       unless the command needs a fallback to Node, as a project task does; until the policy file the CLI passes every host module)
 - [ ] bundled dev and build on the same host, and Vite leaves the loop
 - [ ] a test runner on the runtime, and with serving, Node leaves the stack's toolchain

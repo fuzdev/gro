@@ -1,5 +1,5 @@
 /**
- * The body of the binary's CLI root, as `invoke.ts` is the Node Gro's: made for the entry the
+ * The body of the binary's CLI root, as `invoke.ts` is the Node gro's: made for the entry the
  * binary generates for a command to call with the host modules every command's run grants.
  *
  * Such an entry imports those rows and this module and makes one call. This module is Gro's
@@ -81,12 +81,12 @@ export interface BinaryMainDeps {
 	 */
 	readonly cli_name: string;
 	/**
-	 * The command line as a refusal of what only the Node Gro has names it, the binary's name and
+	 * The command line as a refusal of what only the Node gro has names it, the binary's name and
 	 * its command word, spelled and escaped by the binary.
 	 */
 	readonly command_line: string;
 	/**
-	 * The command that runs the command line on the project's Node Gro, which such a refusal tells
+	 * The command that runs the command line on the project's Node gro, which such a refusal tells
 	 * a user to run: its program, `node_modules/.bin/gro` for the Gro the project installed or `gro`
 	 * in Gro's own checkout, and each arg, quoted and escaped by the binary as its own messages
 	 * spell a command, so this module spells nothing; `null` when the project has none.
@@ -135,7 +135,7 @@ export const binary_main = async (deps: BinaryMainDeps): Promise<void> => {
  * @param version - the binary's version
  * @param cli_name - the binary's name
  * @param command_line - the command line as the refusals name it
- * @param node_command - the command that runs it on the project's Node Gro, `null` when it has none
+ * @param node_command - the command that runs it on the project's Node gro, `null` when it has none
  * @param vitest_module_cache - where the run's box gives Vitest its module cache, if anywhere
  */
 const create_binary_platform = (

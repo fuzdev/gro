@@ -8,7 +8,7 @@
  * Both are frozen functions taking no receiver, and an exit code is checked before it's used,
  * with `typeof` first, so a thenable or a `Symbol.toPrimitive` code runs no code of the caller's.
  *
- * This is the Node implementation, which runs on the Node Gro. Its gaps against
+ * This is the Node implementation, which runs on the Node gro. Its gaps against
  * the runtime's builtin, which it documents rather than the API weakening to match:
  *
  * - The global `process` stays, and any module can call `process.exit` or set `process.exitCode`.

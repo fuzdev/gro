@@ -100,7 +100,7 @@ Reportable upstream: yes, as a memory-safety bug.
 
 ### No source maps
 
-fgro applies no source maps, as Node doesn't by default: a position names the
+The binary applies no source maps, as Node doesn't by default: a position names the
 code that ran (TypeScript needs none, since the type strip keeps every line and
 column). `deno_core` maps locations through a module's inline map wherever it
 reads one: a `JsError`'s frames, the call sites a program's

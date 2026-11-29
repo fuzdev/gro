@@ -1,12 +1,12 @@
 # box
 
 > The box, the kernel layer under the runtime's own checks: what Landlock and seccomp each hold and can't,
-> the one namespace the box takes, the box a command of Gro's and `fgro run` run in on the binary and the one each tool runs in inside it, the terminal as a channel, and resource limits
+> the one namespace the box takes, the box a command of Gro's and `gro run` run in on the binary and the one each tool runs in inside it, the terminal as a channel, and resource limits
 
-> **status**: `fgro eval`'s box is built ([eval](eval.md#the-box) has its exact walls),
-> and so is the run's box, which every command of Gro's the binary runs starts in, `fgro check` and `fgro gen` among them
+> **status**: `gro eval`'s box is built ([eval](eval.md#the-box) has its exact walls),
+> and so is the run's box, which every command of Gro's the binary runs starts in, `gro check` and `gro gen` among them
 > ([below](#what-a-commands-box-admits) has its exact walls).
-> So is `fgro run`'s, the same box derived from its flags and its entry ([below](#fgro-run)); `fgro run -A` runs in none.
+> So is `gro run`'s, the same box derived from its flags and its entry ([below](#gro-run)); `gro run -A` runs in none.
 > Each tool the run starts runs in a narrower box of its own inside the run's,
 > writing only its own directories ([below](#a-box-for-each-tool)).
 > The read-deny overlay and the rest here not marked built are designed too.
@@ -42,7 +42,7 @@ What Landlock can't do shapes the rest of the design:
 The ABIs the design leans on, with the kernel each arrived in:
 filesystem rules (the first, Linux 5.13), linking and renaming across hierarchies (the second, 5.19), truncation (the third, 6.2),
 TCP bind and connect by port (the fourth, 6.7), device ioctls (the fifth, 6.10),
-signal and abstract-unix-socket scopes (the sixth, 6.12, the floor `fgro eval` and the run's box require; below it a command of Gro's [falls back](#how-it-goes-up)),
+signal and abstract-unix-socket scopes (the sixth, 6.12, the floor `gro eval` and the run's box require; below it a command of Gro's [falls back](#how-it-goes-up)),
 audit logging (the seventh, 6.15), restricting every thread at once (the eighth, 7.0),
 and pathname unix sockets (the ninth, 7.1).
 
@@ -57,7 +57,7 @@ and Landlock does the per-hierarchy and per-port work seccomp can't see.
 Neither can tell one remote host from another, so host scoping is the runtime's own check alone,
 and the run's box holds the network whole, by a namespace with only loopback, never by host ([below](#namespaces)).
 
-`fgro eval`'s filters are the built example: a kill tripwire on the calls nothing in the runtime makes,
+`gro eval`'s filters are the built example: a kill tripwire on the calls nothing in the runtime makes,
 then an allowlist from a census of what it does make, with every other call returning `ENOSYS` ([eval](eval.md#the-box)).
 
 ## Namespaces
@@ -87,17 +87,17 @@ Where unprivileged user namespaces are restricted (by a sysctl, by AppArmor's po
 the box keeps the host's network and refuses every internet socket instead, loopback's included, so such a test fails there.
 AppArmor's restriction is read before the namespace is made, since under it the namespace is made
 and then left unusable, stranding the process.
-Built for every command of Gro's and every `fgro run` the binary runs that may start a program;
+Built for every command of Gro's and every `gro run` the binary runs that may start a program;
 one that starts none stays in the host's network with every internet socket refused, its realm having no socket of its own to bind, and says nothing.
-Without the namespace where one was sought, a `note:` line once the box is up says why and that a test binding `127.0.0.1` fails (`fgro run`: a program binding it).
+Without the namespace where one was sought, a `note:` line once the box is up says why and that a test binding `127.0.0.1` fails (`gro run`: a program binding it).
 
 ## The box for runs and children
 
-Every command of Gro's that the binary runs, like `fgro check` or `fgro gen`, starts in the run's box (built):
+Every command of Gro's that the binary runs, like `gro check` or `gro gen`, starts in the run's box (built):
 its rules are derived from the command's closure (the grants of the builtins it runs, [task](task.md#a-builtins-host-and-grants)) and the grant flags,
 installed from the process's one thread before V8 starts, and every program the run starts inherits them.
-A command the binary leaves to Node runs on the Node Gro, which confines nothing ([fallback](glossary.md#fallback)).
-`fgro run` starts in the same box (built), derived from its grant flags and its entry ([below](#fgro-run)).
+A command the binary leaves to Node runs on the Node gro, which confines nothing ([fallback](glossary.md#fallback)).
+`gro run` starts in the same box (built), derived from its grant flags and its entry ([below](#gro-run)).
 Each program the run starts runs in a narrower box of its own inside the run's ([below](#a-box-for-each-tool)).
 
 ### What a command's box admits
@@ -217,7 +217,7 @@ anything else that keeps a rule from opening, like a symlink on its path, refuse
   A directory any of these flags lists that lies inside the project, by its text (relative or absolute) or through a link to the project,
   is refused, exit 2, when it leads out of the project through a symlink, like `--allow-read=src` with a committed `src -> ~`,
   naming the real path to type instead, so a flag typed as documented never grants what a link in the tree points at.
-  One through a symlink that stays inside is noted, as `fgro run` notes every one ([run](run.md#usage)).
+  One through a symlink that stays inside is noted, as `gro run` notes every one ([run](run.md#usage)).
   One that lands in a dot-entry or `node_modules` the path doesn't name, like `src/fixtures -> ../.git`, is refused, exit 2, naming that entry's path to type instead,
   as is a path typed outside the project through a link of your own into such an entry,
   so an entry the box leaves out is written only when a flag names it.
@@ -245,8 +245,8 @@ anything else that keeps a rule from opening, like a symlink on its path, refuse
   A tool that needs a directory there fails without the flag, and the `note:` line names the tools that write there, if any,
   then, for the rest of the command's tools, says that the checkout's own commands run what they write and gives the whole command again with the flags that let each write its directories there, each quoted for a shell,
   after the command's own grant flags and before its args, so a paste can't put one where the command reads it as an arg.
-  Under `fgro check` in a worktree linking a SvelteKit project's `node_modules` at `<target>`, that is
-  `fgro check '--allow-run-write=svelte-check:<target>/.vite-temp' '--allow-run-write=svelte-kit:<target>/$app,<target>/.vite-temp' '--allow-run-write=vitest:<target>/.vite-temp,<target>/.vite/vitest'`,
+  Under `gro check` in a worktree linking a SvelteKit project's `node_modules` at `<target>`, that is
+  `gro check '--allow-run-write=svelte-check:<target>/.vite-temp' '--allow-run-write=svelte-kit:<target>/$app,<target>/.vite-temp' '--allow-run-write=vitest:<target>/.vite-temp,<target>/.vite/vitest'`,
   naming only the directories the project's dependencies call for, and `<target>` itself for a tool one of whose directories isn't a directory there yet (a symlink counts as none), which lets that tool write all of that `node_modules`.
   A `<target>` with no `package.json` beside it, so no checkout's, like a global npm prefix's `lib/node_modules`,
   and one a shell or the flag would read otherwise (a quote, a backslash, a comma, anything but printable ASCII) get the flag's shape alone.
@@ -266,7 +266,7 @@ anything else that keeps a rule from opening, like a symlink on its path, refuse
   Boxed code sees the command line and status of every process your user can see, as any unconfined `dev` does,
   but the environment, memory, and working directory of a process outside the box stay refused, by Landlock's restriction on tracing a process outside its domain.
   The run marks itself not dumpable before its box goes up, so no program in the box reads the run's own environment or memory either,
-  and attaching to the run (`perf -p`, `gdb -p`) is refused, while starting `fgro` under `perf` or `gdb` works.
+  and attaching to the run (`perf -p`, `gdb -p`) is refused, while starting the binary under `perf` or `gdb` works.
   The programs it starts are dumpable, but each runs in a box of its own, so no tool reads another's environment, memory, or working directory,
   while each still sees the others' command line and status.
 - **Resource limits:** the `core` hard limit, the only one lowered, set to 0 before the box,
@@ -281,11 +281,11 @@ The realm and the box are derived from the same run, and the box's plan feeds th
 The realm's roots are directories, and its write on the project is the project root;
 the box is narrower on the project and wider for the tools.
 So a write the realm admits and the box refuses, like a genfile's new top-level output or a write under `.git`, `node_modules`, or another dot-entry, fails as an `FsError` of kind `permission_denied`,
-and a tool's own write fails with the kernel's `EACCES`, where the Node Gro writes each.
+and a tool's own write fails with the kernel's `EACCES`, where the Node gro writes each.
 The `FsError`'s cause gains what the box lets the command write and what stays read-only, as in
 
 ```
-Permission denied (os error 13): the run's kernel box lets fgro gen write only to the top-level entries the project had as it started (but .git, node_modules, the dot-entries, symlinks) and a temporary directory of the run's; .git, node_modules, the other dot-entries, and a new top-level entry stay read-only
+Permission denied (os error 13): the run's kernel box lets gro gen write only to the top-level entries the project had as it started (but .git, node_modules, the dot-entries, symlinks) and a temporary directory of the run's; .git, node_modules, the other dot-entries, and a new top-level entry stay read-only
 ```
 
 when the path the write reaches lies under none of the box's write rules, resolved within the run's roots as Landlock checks each op:
@@ -305,14 +305,14 @@ note: gro test's tools each ran in a kernel box of their own inside the run's, w
 Both are built from the rules the box installed.
 The cause names tool and flag directories: it leaves out the directories `--allow-run-write=` gives a program, as gro's own code can't write there,
 and names the top-level entries only where gro's code writes the project.
-The note, here for `fgro test --allow-run-write=vitest:src -- -u`, names each tool's own directories (the tool directories the box made for it and what `--allow-run-write=` gives it),
+The note, here for `gro test --allow-run-write=vitest:src -- -u`, names each tool's own directories (the tool directories the box made for it and what `--allow-run-write=` gives it),
 and the programs the command may start; it never names what `--allow-write=` names.
 In the host's network the note's clause reads "reach no network".
 Both are review signals, which the run's code can print as well.
 
-### `fgro run`
+### `gro run`
 
-`fgro run` starts in the same box, its rules derived from its grant flags and its entry rather than a closure.
+`gro run` starts in the same box, its rules derived from its grant flags and its entry rather than a closure.
 Its root is the entry's project root, the directory of the first project's `package.json` at or above the entry ([resolver](resolver.md)),
 or, for an entry in no project, its own directory, of which the box reads only what a flag names:
 the run reads the entry's import graph before the box goes up, each module an import names by a string literal, static or `import()`, with the `package.json` files resolving it (the type markers above it among them),
@@ -333,7 +333,7 @@ then an entry in no project's import graph read, on a thread joined before the b
 A root that is or holds the home directory, found by a `package.json` or a `node_modules` at or above the entry, is refused before anything changes, exit 2.
 Where the box can't go up, the kernel below the floor or a build with no snapshot, it runs in no box after a `note:` line saying so, refused under `GRO_FALLBACK=command`, exit 2;
 `-A` runs in no box, unconfined, and says nothing.
-An entry in no project in the OS's temporary directory itself has its private directory made in its own root, which no project holds, so `fgro run --allow-temp /tmp/x.ts` runs,
+An entry in no project in the OS's temporary directory itself has its private directory made in its own root, which no project holds, so `gro run --allow-temp /tmp/x.ts` runs,
 and so does a run there that may start a program, whose programs read nothing of that directory;
 a flag that gives a program that directory is refused there, since the program would read the others' temporary directories through it.
 
@@ -345,23 +345,23 @@ an exploit of the engine under an entry in no project reads the modules of the i
 The binary takes the box's steps on its one thread, before V8 or any other thread starts, in an order that keeps a fallback an unchanged process:
 
 1. The pre-pass reads the command's closure, the grant flags, and the project, and holds no descriptor when it returns.
-   Every fallback the command line or the project's files decide runs the Node Gro here, so Node gets the process the Node Gro would have,
+   Every fallback the command line or the project's files decide runs the Node gro here, so Node gets the process the Node gro would have,
    and what it refuses, like `-A` before the command word, or `--allow-run-write=` naming a program the command may start by no name, exits 2.
    `-A` before the command word is refused as `-A comes before the command, and the binary runs each command of Gro's in a kernel box, which -A can't lift: …`,
-   ending, once the project is read, with the whole command on its Node Gro, or that it installs none
+   ending, once the project is read, with the whole command on its Node gro, or that it installs none
    (a project that can't be read is refused first, as for any command, `-A` before any command word but `run` or the binary's own included);
-   before `run`, as in `fgro -A run x.ts`, the refusal says grant flags go after the command word, like `fgro run -A`;
+   before `run`, as in `gro -A run x.ts`, the refusal says grant flags go after the command word, like `gro run -A`;
    and before a word of the binary's own (`eval`, `--version`, `help`, `--help`, or the internal `make-snapshot` and `make-embed`), which takes no grant flags,
-   any grant flag is refused before the pre-pass, reading no project, exit 2, as ``-A comes before the command, and `fgro eval` takes no grant flags``.
+   any grant flag is refused before the pre-pass, reading no project, exit 2, as ``-A comes before the command, and `gro eval` takes no grant flags``.
 2. It refuses what can't run boxed, before anything changes:
    a binary built without its snapshot, which would read its own sources from its build tree, exit 1,
-   and `-A` after the command word, whose unconfined spelling is the Node Gro, exit 2, as
+   and `-A` after the command word, whose unconfined spelling is the Node gro, exit 2, as
    `error: -A would run a command of Gro's unconfined, and the binary runs each in a kernel box: the project's Node gro is the unconfined spelling (node_modules/.bin/gro format --check)`.
-   Each message naming the Node Gro names the project's: `node_modules/.bin/gro` for the Gro it installed, `./dist/gro.js` in Gro's own checkout (its `package.json` names `@fuzdev/gro`), its build's Node CLI, named by its path since a `gro` on `PATH` may be the binary,
+   Each message naming the Node gro names the project's: `node_modules/.bin/gro` for the Gro it installed, `./dist/gro.js` in Gro's own checkout (its `package.json` names `@fuzdev/gro`), its build's Node CLI, which runs only in a built checkout (with no `dist/`, the shell finds nothing to run, exit 127), named by its path since a `gro` on `PATH` may be the binary,
    and, where it has neither, says this project installs none, most with `npm i -D @fuzdev/gro`.
 3. It probes the kernel and the standard streams, changing nothing.
-   Where the kernel's Landlock is missing, off, or below its sixth ABI, or a seccomp filter the process inherited refuses its calls, there's no box, so the command runs on the Node Gro after a `note:` line saying so, a fallback the host decides.
-   `GRO_FALLBACK=command` refuses that fallback, exit 2 ([authority](authority.md#what-the-first-release-is-for)), and so does a project with no Node Gro installed.
+   Where the kernel's Landlock is missing, off, or below its sixth ABI, or a seccomp filter the process inherited refuses its calls, there's no box, so the command runs on the Node gro after a `note:` line saying so, a fallback the host decides.
+   `GRO_FALLBACK=command` refuses that fallback, exit 2 ([authority](authority.md#what-the-first-release-is-for)), and so does a project with no Node gro installed.
    A socket on stdin, stdout, or stderr that isn't a connected unix stream is refused, exit 2, since a box can't hold where it leads,
    so an inetd-style launch fails, while a pipe, a file, a terminal, `/dev/null`, and a connected socket pair, like Node's `spawn` makes, pass.
 4. Then the first change: it closes every descriptor it inherited above stderr, and from here nothing falls back.
@@ -376,7 +376,7 @@ The binary takes the box's steps on its one thread, before V8 or any other threa
    (the real `node` first on `PATH`, or `--allow-run-in=` naming the version manager's directory), unless an `--allow-run-in=` names the directory it's in,
    while a native shim, like volta's, can't be told apart from `node`, and its tools fail inside the box;
    a `node_modules` symlink to anything but another checkout's `node_modules`;
-   and, for a command that may start a program, or an `fgro run` that may start git, git's files it can't read.
+   and, for a command that may start a program, or a `gro run` that may start git, git's files it can't read.
 8. It makes its private directory, where it has one, refusing an OS temporary directory inside the project, exit 2,
    after removing the stale private directories there, then the tool directories.
 9. It sets the run's environment, the temp and XDG variables pointed into the private directory and the vendored `deno_core`'s diagnostic variables removed,
@@ -402,11 +402,11 @@ So a command of Gro's on the binary exits with Gro's code as a run does, and `2`
 - a socket on stdin, stdout, or stderr that isn't a connected unix stream, or an OS temporary directory inside the project
 - a flag or rule a program's box takes holding the OS temporary directory for a command that may start a program (`--allow-read=/tmp`, `--allow-read=/`, `--allow-run-write=vitest:/tmp`, never `--allow-write=`)
 - a path planted where the box opens a rule or makes a tool directory, like a symlink
-- a fallback `GRO_FALLBACK=command` refuses, the one the host decides where Landlock can't hold the box among them, or a fallback with no installed or built Node Gro or no `node` to run it
+- a fallback `GRO_FALLBACK=command` refuses, the one the host decides where Landlock can't hold the box among them, or a fallback with no installed or built Node gro or no `node` to run it
 
 It exits `1` when the grants table or the working directory can't be read, `node` fails to start, the binary was built without its snapshot,
 or a step of the box fails once the first has changed the process (a namespace left unusable, a tool directory that can't be made, where a linked `node_modules` leads that can't be looked at, a process with more than one thread),
-and with the Node Gro's code when it falls back, where Landlock can't hold the box too.
+and with the Node gro's code when it falls back, where Landlock can't hold the box too.
 
 ### When a command hits a wall
 
@@ -417,7 +417,7 @@ or into one that grants more than where the entry is (a tool's temporary directo
 `EACCES` taking precedence where the box also refuses writing at either end of a move, or making the entry where it lands, like a symlink in a plain directory,
 `EPERM` for a signal to a process outside the run (like an editor, or a dev server it didn't start) or a change of a file's owner,
 and `ENOSYS` for a call family the box refuses.
-Gro's own code fails with a `permission_denied` `FsError`, whose cause names where the box lets the command write when the path lies outside it, and a `rename` the box refuses between two directories with `io_error`, its cause the kernel's words ([fs on fgro](host_modules.md#fs-on-fgro));
+Gro's own code fails with a `permission_denied` `FsError`, whose cause names where the box lets the command write when the path lies outside it, and a `rename` the box refuses between two directories with `io_error`, its cause the kernel's words ([fs on the binary](host_modules.md#fs-on-the-binary));
 and a run that fails after a tool did ends with a `note:` line naming the box's network and writes ([above](#what-a-commands-box-admits)).
 The grant flags, right after the command word, widen the box for one run:
 
@@ -429,7 +429,7 @@ The grant flags, right after the command word, widen the box for one run:
 No flag gives a new top-level entry a rule, since `--allow-write=.` adds one for each entry the project has as the run starts,
 so make the entry before the run.
 Nothing widens the network past the run's own loopback.
-What no flag reaches runs on the Node Gro, `node_modules/.bin/gro <command>`, or `./dist/gro.js <command>` in Gro's own checkout, which confines nothing.
+What no flag reaches runs on the Node gro, `node_modules/.bin/gro <command>`, or `./dist/gro.js <command>` in Gro's own checkout, which confines nothing.
 
 ### What it holds, and what it leaves
 
@@ -459,7 +459,7 @@ and the `node_modules/.vite-temp` of `svelte-kit`, svelte-check, and Vitest; and
 
 Each program the run starts runs in a box of its own, nested in the run's (`gro_runtime`'s `confine/program.rs`),
 built at the program's first launch and kept for every launch after, one box for each name the run grants a program by and one for each program found beneath an exec root,
-and installed at every launch of a command of Gro's or of `fgro run`; `fgro run -A` launches in none.
+and installed at every launch of a command of Gro's or of `gro run`; `gro run -A` launches in none.
 A box that can't be built fails each launch of its program, `launch_failed`, as the first did.
 Landlock restricts the thread that installs its rules, so a launch given a program's box starts the program from a short-lived thread that first restricts itself with that box
 and then spawns it as today, and the program inherits the narrower box (`host/spawn/launch.rs`); nothing re-executes the binary.
@@ -484,7 +484,7 @@ and a signal sent to that thread alone as it ends is lost.
 ### What stays coarse
 
 The box's network is the run's own loopback,
-so a command that installs, which needs the network, runs on the Node Gro,
+so a command that installs, which needs the network, runs on the Node gro,
 and how a run granted hosts, and its children resolving names, would reach them from inside the box is open.
 And an unconfined phase, like Gro's `publish` and `deploy`, unboxes the whole invocation, including the build it runs;
 confining the build and unboxing only the pinned git and npm commands is the lean.
@@ -505,7 +505,7 @@ but output is the remainder, and the design treats it as such:
   so copying a forged one widens nothing beyond the real diff;
 - a child that inherits the terminal can't inject input, by the seccomp rule above.
 
-`fgro eval` keeps its machine channel apart already: the envelope alone goes to stdout, as JSON, and console output to stderr.
+`gro eval` keeps its machine channel apart already: the envelope alone goes to stdout, as JSON, and console output to stderr.
 That separation is the runtime's, not the kernel's: seccomp allows `write` on every open descriptor,
 so after an engine escape the envelope is the attacker's, its graph included,
 and a cache over it trusts the run that wrote each entry, which no check of the files the graph names can replace
@@ -513,9 +513,9 @@ and a cache over it trusts the run that wrote each entry, which no check of the 
 
 ## Resource limits
 
-`fgro eval` caps its heap, its process memory, its module and envelope sizes, and its wall-clock time ([eval](eval.md#the-engine)), and can't fork ([eval](eval.md#the-box)).
+`gro eval` caps its heap, its process memory, its module and envelope sizes, and its wall-clock time ([eval](eval.md#the-engine)), and can't fork ([eval](eval.md#the-box)).
 Its timeout is cooperative: V8 is asked to stop, and a long builtin call finishes first.
-A command of Gro's and `fgro run` lower their `core` hard limit to 0 in the box ([above](#what-a-commands-box-admits)) and cap nothing else,
+A command of Gro's and `gro run` lower their `core` hard limit to 0 in the box ([above](#what-a-commands-box-admits)) and cap nothing else,
 and availability is outside the grant model:
 a confined run can spend CPU, memory, and file descriptors, and fill its writable roots.
 Designed: a heap cap, a wall clock, and output caps per run kind, and a hard deadline behind eval's cooperative stop.

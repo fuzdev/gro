@@ -1,5 +1,5 @@
 /**
- * Node's `ImportModule`, how the Node Gro's composition roots load a project's files.
+ * Node's `ImportModule`, how the Node gro's composition roots load a project's files.
  *
  * Node-only. The runtime's entry hands Gro its own.
  *

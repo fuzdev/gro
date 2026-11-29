@@ -1,6 +1,7 @@
 # crates/
 
-Gro's Rust workspace: the `fgro` runtime, its binary, and the tools that build
+Gro's Rust workspace: Gro's JS runtime, its binary (built as `fgro`, printing
+`gro`), and the tools that build
 and measure it. Gro's root [CLAUDE.md](../CLAUDE.md) §Rust workspace has the
 crate map, the commands, and the perf rule; this file holds what an editor of
 `crates/` must not miss. Read it before editing anything here.
@@ -15,11 +16,11 @@ arm (a `cfg` on the architecture or the C library is fine).
 - `gro_runtime` - the JS host: a deno_core `JsRuntime` (deno_core patched,
   in `vendor/`) with `deno_webidl`, `deno_web`, and Gro's bootstrap
   extension; the resolver, the loader, the builtin modules, the host ops
-  behind them (`host/`), the engine, the box (`confine/`), `fgro eval`'s
+  behind them (`host/`), the engine, the box (`confine/`), `gro eval`'s
   protocol (`eval/`), and the verb's pre-pass (`verb/`: the grants table
   `src/builtin_grants.json`, carried by `include_str!`, and a command's
   closure). Start at its `lib.rs`
-- `gro_cli` - the `fgro` binary: its own words `run`, `eval`, `--version`,
+- `gro_cli` - the binary: its own words `run`, `eval`, `--version`,
   `--help` and `help`, and the internal `make-snapshot` and `make-embed`,
   and the commands of Gro's; its `main.rs`'s module doc says which first
   argument is which, and where grant flags are refused, and maps the
@@ -29,8 +30,8 @@ arm (a `cfg` on the architecture or the C library is fine).
   `fgro`; paths naming the built file (xtask, `gro_bench`,
   `CARGO_BIN_EXE_fgro`) name the file instead;
   its `verb/` holds the verb's pre-pass (`grant_flags.rs`, the grant flags
-  split as `fgro run` spells them; `fallback.rs`, why a command runs on the
-  Node Gro and the exec of the project's Node Gro; `entry.rs`, the
+  split as `gro run` spells them; `fallback.rs`, why a command runs on the
+  Node gro and the exec of the project's Node gro; `entry.rs`, the
   generated entry; `prepass.rs`, the plan they make together, the
   closure's grants joined to the flags', run before any thread starts and
   holding no descriptor when it returns); `src/start.rs` holds a run's
@@ -91,7 +92,7 @@ and the contracts no one module doc owns.
   table's rows and its unbuilt ones, and a peer range the resolver's
   `semver` doesn't read; `--verify` holds the binary's own blob to what
   `src/lib` and `package.json` make then. A run loads it through
-  `RuntimeOptions::embed`, which `fgro` hands in (`gro_runtime` embeds no
+  `RuntimeOptions::embed`, which the binary hands in (`gro_runtime` embeds no
   library itself), decoded the first time a specifier of `@fuzdev/gro`
   needs it, and serves its modules unstripped at `gro:lib/<path>`, their
   origin `Origin::Embedded`, which holds no grant by its own imports under
@@ -172,7 +173,7 @@ and the contracts no one module doc owns.
     checked before the grant; a confined run's (`Authority::Confined`)
     package module is granted none, and a grant-free row links for the
     project and a package alike; an unconfined run (`Authority::Unconfined`,
-    `fgro run -A`) grants every module every row, and lifts no refusal but
+    `gro run -A`) grants every module every row, and lifts no refusal but
     a grant's; an embedded module (`Origin::Embedded`) is granted no row by
     its own imports under any authority. A builtin keeps no per-importer state.
   - A builtin declares no types: its types are its Node module's.
@@ -192,11 +193,11 @@ and the contracts no one module doc owns.
   run's, `confine::run`'s tokens in its order (`probe_floor`'s
   `LandlockFloor` → `RunClosed` → `RunNetworked` → `RunHardened` →
   `RunPrepared` → `RunPrepared::confine` → `RunConfined`), named
-  `Confinement::Run`, which every command of Gro's and `fgro run` run in;
-  or `Confinement::Unconfined` named by `fgro run` in no box (`-A`, or
+  `Confinement::Run`, which every command of Gro's and `gro run` run in;
+  or `Confinement::Unconfined` named by `gro run` in no box (`-A`, or
   where the box can't go up), `make-snapshot`, and unit tests.
   `engine::init_engine` takes a `Confinement` and returns an `Engine`,
-  which `run_main`, `run_file_unboxed` (`fgro run` in no box), and
+  which `run_main`, `run_file_unboxed` (`gro run` in no box), and
   `make_snapshot` require;
   `init_eval_engine` takes an `EvalConfined` and returns the `EvalEngine`
   `eval::eval` requires; and `init_run_engine` takes a `RunConfined` and
@@ -242,15 +243,15 @@ and the contracts no one module doc owns.
   first (`gro_sys::check_hand_off`) and starts nothing where the kernel
   refuses it. `gro_cli`'s `boxed_launch` injects signals between those
   steps to hold them.
-- One thread until the box: `fgro eval` keeps its process single-threaded
+- One thread until the box: `gro eval` keeps its process single-threaded
   until it's confined, in the step order written once, in `confine_eval`'s
   doc in `crates/gro_cli/src/eval.rs`; the run's box takes its steps on one
   thread too, in the order `confine/run.rs`'s module doc writes and its
   tokens hold, and each step that needs one thread reads the count settled;
-  a command of Gro's takes them, from the pre-pass to the box, and `fgro
+  a command of Gro's takes them, from the pre-pass to the box, and `gro
   run` from its entry's resolution, in the order written once in
   `crates/gro_cli/src/start.rs`'s module doc, every fallback an exec, or
-  `fgro run`'s run in no box, before the first change.
+  `gro run`'s run in no box, before the first change.
   Every other command runs its runtime on a thread of its own, not the main
   one, sized `gro_runtime::STACK_SIZE`.
 - `bootstrap::extensions` drops every lazy ES module and every other
@@ -288,7 +289,7 @@ and the contracts no one module doc owns.
   module doc, which also names the vendored `deno_core`'s own diagnostic
   reads, which eval clears and a run in the run's box removes, with the
   temporary and `XDG_*` directories pointed into its private directory).
-  What a run takes from the process, `fgro`
+  What a run takes from the process, the binary
   reads once as the run starts and hands in through `RuntimeOptions`, as
   `gro_cli/src/run.rs`'s module doc lists (§What a run is handed). The
   `phases` and `prices` features (on `gro_cli`, enabling `gro_runtime`'s) are
@@ -308,11 +309,11 @@ and the contracts no one module doc owns.
   (`RuntimeOptions::spawn_env`), which for a command of Gro's is the box's
   own steps. A program's `exit` calls the step the embedder
   gave (`RuntimeOptions::exit_step`; `host/exit.rs` has why), and a run that
-  grants `exit` without one fails before it starts. `fgro`'s step is
+  grants `exit` without one fails before it starts. The binary's step is
   `run::exit_now`, and `run::exit_code` is the one place a run's exit code
   is decided. A refusal by rule, or for a grant a handle lacks, fails the
   run caught or not, recorded, with the grant that would have allowed it
-  where one would (`loader/refused.rs`), from which `fgro` prints its hints. No in-process
+  where one would (`loader/refused.rs`), from which the binary prints its hints. No in-process
   test grants a step that returns.
 - A change to the seccomp allowlist reruns the census
   ([eval](../src/docs/eval.md#changing-the-allowlist)).
@@ -347,18 +348,18 @@ needs Landlock ABI 6, and `python3` for the seccomp filter that stands in
 for a kernel refusing the hand-off.
 A command of Gro's runs on the binary only from a snapshot build, in its
 box, so `tests/verb.rs`'s runs, `tests/verb_box/`, which attacks each
-wall from inside a boxed `fgro gen` and holds the refusals before the box
+wall from inside a boxed `gro gen` and holds the refusals before the box
 and the floor's fallback, and `tests/verb_differential.rs`, which holds
-commands' output to the Node Gro's
+commands' output to the Node gro's
 (`tests/fixtures/verb_differential/expected.json`, which `node oracle.js
 --write` there regenerates under Node) but for the declared differences
 each case names, run from `--verify`, ignored in a plain `cargo test`;
 they need Landlock ABI 6, `python3`, the checkout's `node_modules`, and a
-`node` on `PATH` that is no version manager's shim. `fgro run` runs in its
+`node` on `PATH` that is no version manager's shim. `gro run` runs in its
 box only from a snapshot build too, and in no box, after a note, from a
 plain one: `tests/run_boxed.rs` holds its box from inside, run from
 `--verify` but for the cases decided before the box, and the other suites
-that run `fgro run` run in both builds, the plain build's note dropped
+that run `gro run` run in both builds, the plain build's note dropped
 from what they read (`support::without_unboxed_note`), a case about the
 realm's own rules where the box changes what it measures (a temporary
 directory, a descriptor counted from outside) ignored in the snapshot

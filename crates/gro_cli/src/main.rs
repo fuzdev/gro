@@ -1,45 +1,45 @@
 //! `fgro`, as Cargo names the binary, which prints its name and ships as
 //! `gro`: Gro on its own JS runtime, beside the Node gro.
 //!
-//! - `fgro run <file> [<args...>]` runs an ES module (JS or TypeScript) from
+//! - `gro run <file> [<args...>]` runs an ES module (JS or TypeScript) from
 //!   disk until its event loop drains, every argument after the file the
 //!   script's (`cli::RunInvocation`), its entry resolved on the main thread
 //!   and the run started in the run's kernel box there, as a command of
 //!   Gro's is (`start`), or under `-A` in none; the reference is
 //!   `src/docs/run.md`
-//! - `fgro eval <module> [--driver -] [--export NAME] [--jit] [--timeout MS]
+//! - `gro eval <module> [--driver -] [--export NAME] [--jit] [--timeout MS]
 //!   [--graph]` evaluates a module to JSON data in a kernel box and prints
 //!   one envelope on stdout; the reference is `src/docs/eval.md`
-//! - `fgro --version` prints one line naming the version, the commit, the
+//! - `gro --version` prints one line naming the version, the commit, the
 //!   V8 version, and whether a snapshot is embedded (`version`)
-//! - `fgro --help` and `fgro help` print the binary's own help, its commands
+//! - `gro --help` and `gro help` print the binary's own help, its commands
 //!   and their descriptions
 //! - grant flags (`-A`, or any argument starting `--allow-`) before
 //!   `eval`, `--version`, `--help`, `help`, or an internal subcommand are
 //!   refused, exit 2, before anything reads the project, since none takes
-//!   one (`cli::parse`); before `run`, as in `fgro -A run x.ts`, the command
+//!   one (`cli::parse`); before `run`, as in `gro -A run x.ts`, the command
 //!   line is a command of Gro's, whose pre-pass refuses them, exit 2,
 //!   saying grant flags go after the command word
-//! - `fgro <command> [<args...>]`, for every other first argument, a flag,
+//! - `gro <command> [<args...>]`, for every other first argument, a flag,
 //!   a path, or `--` among them, but the grant flags refused above, and for
 //!   none, runs a command of Gro's (`gro check`, the listing): its
 //!   pre-pass (`verb::prepass`) decides on the main thread, before any
 //!   thread starts, whether it runs on the binary from a generated entry,
 //!   held to its closure's grants and the grant flags right after the
-//!   command word, or on the Node Gro the project installed, which it execs
+//!   command word, or on the Node gro the project installed, which it execs
 //!   after one line saying why (`verb::fallback`), or neither; a run on the
 //!   binary then starts in the run's kernel box, its steps taken on the
 //!   main thread in the order `start`'s module doc writes, or on a
 //!   kernel that can't hold the box, falls back as well; the reference is
 //!   `src/docs/runtime.md` (§Gro's workflow on the runtime)
 //!
-//! Every command but `eval` and the steps a command of Gro's or `fgro run`
+//! Every command but `eval` and the steps a command of Gro's or `gro run`
 //! takes before its runtime runs on one thread with
 //! [`gro_runtime::STACK_SIZE`] reserved, not on the main thread, so a debug
 //! build stays inside the stack tsv's TypeScript strip is sized for,
 //! whatever the platform's main thread has. `eval` keeps its process at one
 //! thread until it is confined; the order of its steps is
-//! `eval::confine_eval`'s, and a command of Gro's and `fgro run` keep it
+//! `eval::confine_eval`'s, and a command of Gro's and `gro run` keep it
 //! until the run's box is up.
 //!
 //! Exit codes, the same for `run` and `eval`: `0` success, `1` a run that
@@ -48,7 +48,7 @@
 //! An entry whose resolution fails reading the tree, on an I/O error or a
 //! symlink loop, exits `1`: no change to the command line fixes it. A
 //! program under `run` can exit with a code of its own, 0 to 255, by the
-//! exit host module (`run::exit_code` has the rules); `fgro run` exits `2`
+//! exit host module (`run::exit_code` has the rules); `gro run` exits `2`
 //! too when `GRO_FALLBACK` names no policy, when its project root, found
 //! by a `package.json` or a `node_modules` at or above the entry, is or
 //! holds the home directory, and when `GRO_FALLBACK=command` refuses a run
@@ -60,9 +60,9 @@
 //! `GRO_FALLBACK`'s value, a working directory with no project's
 //! `package.json`, a project's `package.json` or installed Gro's that can't
 //! be read, a fallback `GRO_FALLBACK=command` refuses, or a fallback with no
-//! installed or built Node Gro or no `node` to run it), `1` when the grants
+//! installed or built Node gro or no `node` to run it), `1` when the grants
 //! table or the working directory can't be read or `node` fails to start;
-//! and with the Node Gro's code when it falls back. Its box adds its own
+//! and with the Node gro's code when it falls back. Its box adds its own
 //! (`start`'s module doc has them): `2` for what the caller changes
 //! (`-A`, a socket on stdio, a directory a grant flag lists inside the
 //! project that leads out of it through a symlink, or through one into a
@@ -164,7 +164,7 @@ fn main_code() -> u8 {
         // runs here and starts its own
         Ok(Invocation::Eval(args)) => eval::eval(args),
         // its pre-pass and its box's steps run here, before any thread
-        // starts, and a fallback execs the Node Gro from here
+        // starts, and a fallback execs the Node gro from here
         Ok(Invocation::Verb(args)) => run::verb(&args),
         // its entry and its box's steps here, before any thread starts
         Ok(Invocation::Run(invocation)) => run::run_file(invocation),

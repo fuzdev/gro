@@ -1,6 +1,6 @@
 # eval
 
-> `fgro eval <module>` as built today: a module evaluated to JSON data in a box,
+> `gro eval <module>` as built today: a module evaluated to JSON data in a box,
 > the driver contract, the serializer's rules, the envelope, and the exit codes
 
 > **status**: built; the reference for the current binary
@@ -11,12 +11,12 @@
 ## Usage
 
 ```bash
-fgro eval <module>                      # serialize the module's default export
-fgro eval <module> --export NAME        # serialize another export
-fgro eval <module> --driver - < d.js    # call a driver read from stdin with the module's namespace
-fgro eval <module> --jit                # turn V8's JIT on, and with it WebAssembly
-fgro eval <module> --timeout 2000       # stop the eval after 2000 ms (default: 10000)
-fgro eval <module> --graph              # add the module graph the run loaded to the envelope
+gro eval <module>                       # serialize the module's default export
+gro eval <module> --export NAME         # serialize another export
+gro eval <module> --driver - < d.js     # call a driver read from stdin with the module's namespace
+gro eval <module> --jit                 # turn V8's JIT on, and with it WebAssembly
+gro eval <module> --timeout 2000        # stop the eval after 2000 ms (default: 10000)
+gro eval <module> --graph               # add the module graph the run loaded to the envelope
 ```
 
 The module is a `.js`, `.mjs`, `.ts`, or `.mts` file, relative to the working directory or absolute.
@@ -273,7 +273,7 @@ On top of the box, every module and `package.json` read is checked against the r
 a `package.json` served from the run's earlier read of it included.
 A module graph can reach past them: the resolver follows links the closure doesn't
 (one in a nested `node_modules`, or in a subdirectory's own `node_modules`)
-or drops (one to a directory holding the project or another package's directory, which `fgro run` follows),
+or drops (one to a directory holding the project or another package's directory, which `gro run` follows),
 and reads a `package.json` symlinked out of the roots at its real path.
 Such a read is refused, and the eval fails as `internal`, naming the path, whatever the code did with the error;
 the fix is to link the package's own directory directly into the project's `node_modules`, and to keep each `package.json` a file.
@@ -284,7 +284,7 @@ The allowlist comes from a census: what the runtime calls once the box is up, on
 To take one, in a scratch copy of the repo:
 
 1. Change the allowlist's mismatch action in `seccomp_filters` to `SeccompAction::Log` (`SECCOMP_RET_LOG`), allowing the candidate list, and build with `cargo xtask build`.
-2. Run the eval tests' fixtures and real projects' config modules through `fgro eval`, with and without `--jit` and `--graph`, and with a driver.
+2. Run the eval tests' fixtures and real projects' config modules through `gro eval`, with and without `--jit` and `--graph`, and with a driver.
 3. Read the kernel's audit records, `type=1326 ... syscall=N`, with `journalctl -k`.
    The printk rate limit drops records, shown as `kauditd_printk_skb: N callbacks suppressed`,
    so pause between runs.

@@ -1,6 +1,6 @@
 /**
  * The Gro CLI's body, which a root of the CLI calls with what it opened:
- * the Node Gro's entry, `invoke.ts`, and `binary_main`, the body of the binary's CLI root,
+ * the Node gro's entry, `invoke.ts`, and `binary_main`, the body of the binary's CLI root,
  * made for the entry the binary generates for a command.
  *
  * It splits off the grant flags, warning that they confine nothing, which is Node's case alone,

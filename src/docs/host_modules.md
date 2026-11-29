@@ -5,10 +5,10 @@
 > how to import them, hand them down, and what the Node implementation does and doesn't guarantee
 
 > **status**: every host module here exists as the Node implementation in Gro's npm package.
-> On `fgro` the host modules are designed as [builtin modules](glossary.md#builtin-module), resolved by the binary ahead of package lookup,
+> On the binary the host modules are designed as [builtin modules](glossary.md#builtin-module), resolved by the binary ahead of package lookup,
 > and [the table below](#the-modules) marks the ones built
-> (the others' specifiers are refused there as not on `fgro` yet, in any spelling, never loaded from the npm package; [on `fgro`](#the-process-modules-on-fgro));
-> everything else on this page is the Node implementation's, but the sections "on `fgro`" and [native requirements](#native-requirements), which are the runtime's
+> (the others' specifiers are refused there as not on the binary yet, in any spelling, never loaded from the npm package; [on the binary](#the-process-modules-on-the-binary));
+> everything else on this page is the Node implementation's, but the sections "on the binary" and [native requirements](#native-requirements), which are the runtime's
 > ([runtime](runtime.md) is the hub of the runtime's docs).
 
 Host modules are Gro's own modules under `@fuzdev/gro/*`.
@@ -17,10 +17,10 @@ and narrowing it means handing down a narrower handle.
 
 ## The modules
 
-Every host module, each `@fuzdev/gro/<module>`, and whether it's a builtin module on `fgro` yet.
-This table is the reference for what's on `fgro`.
+Every host module, each `@fuzdev/gro/<module>`, and whether it's a builtin module on the binary yet.
+This table is the reference for what's on the binary.
 
-| module               | what it reaches                         | on `fgro`                 |
+| module               | what it reaches                         | on the binary                 |
 | -------------------- | --------------------------------------- | ------------------------- |
 | `fs.ts`              | the filesystem, through handles         | built, the `fs` grant     |
 | `spawn.ts`           | programs, as child processes            | built, the `spawn` grant  |
@@ -43,7 +43,7 @@ This table is the reference for what's on `fgro`.
 | `net_error.ts`       | nothing: `net`'s error class            | built, no grant           |
 | `stdio_error.ts`     | nothing: the streams' error class       | built, no grant           |
 
-A module that isn't on `fgro` yet is refused there by its specifier, in either spelling, never loaded from the npm package.
+A module that isn't on the binary yet is refused there by its specifier, in either spelling, never loaded from the npm package.
 
 Each host module's errors are one class, exported by its error module with a guard, typed by `kind` and naming a target
 (`FsError`'s `path`, `SpawnError`'s `program`, the others' `target`).
@@ -65,12 +65,12 @@ import {fs} from '@fuzdev/gro/fs.ts';
 
 const src = fs.project.dir('src'); // a handle on `src/`, which must exist
 const text = await src.read_text_if_exists('notes.md'); // `null` when missing
-const out = await fs.open_dir(`${fs.project.path}/out`); // on `fgro`, the directory `--allow-write=out` grants
+const out = await fs.open_dir(`${fs.project.path}/out`); // on the binary, the directory `--allow-write=out` grants
 await out.write('notes.json', JSON.stringify({text}));
 ```
 
 - `fs.project` is the project directory, an `FsDir`
-  (on `fgro`, the entry's [project root](glossary.md#project-root); here the working directory, [a gap](#the-node-implementations-gaps)).
+  (on the binary, the entry's [project root](glossary.md#project-root); here the working directory, [a gap](#the-node-implementations-gaps)).
   `fs.open_dir(absolute_path)` opens another,
   and `fs.temp_dir()` makes a fresh one removed on `await using`.
 - `fs.real_path(absolute_path)` returns a path's real path, every symlink followed wherever it leads.
@@ -111,12 +111,12 @@ await out.write('notes.json', JSON.stringify({text}));
   whether a name beneath it exists (`create_new`'s `'exists'`, `mkdir`'s `already_exists`, a `remove` or `rename` of nothing),
   what kind it is (`is_a_directory`, `not_a_directory`, a trailing `/`, a symlink out as `outside_root`, a FIFO or device as `io_error`),
   whether a directory holds anything (`not_empty`), whether the process may change an entry (`permission_denied`),
-  where another filesystem or mount begins (a `rename`'s `io_error`), and, by the rule a `remove` or `rename` keeps on `fgro` ([fs on fgro](#fs-on-fgro)),
+  where another filesystem or mount begins (a `rename`'s `io_error`), and, by the rule a `remove` or `rename` keeps on the binary ([fs on the binary](#fs-on-the-binary)),
   which directories beneath it are the run's.
   Match one with `is_fs_error(error, kind?)`, which also recognizes one from another copy of Gro.
   Both live in `@fuzdev/gro/fs_error.ts`, apart from the host module,
   so code that only makes or matches an error imports no capability.
-  It's part of the host-module surface: on `fgro` it's a builtin module that grants nothing,
+  It's part of the host-module surface: on the binary it's a builtin module that grants nothing,
   so the builtin module and every importer share one `FsError` class.
   An error's `path` is the absolute path the op was asked for, or for `outside_root` the path as given,
   never a path a symlink led to.
@@ -155,11 +155,11 @@ await out.write('notes.json', JSON.stringify({text}));
 
 The module's TSDoc has each op's contract.
 
-### fs on fgro
+### fs on the binary
 
-On `fgro`, `@fuzdev/gro/fs.ts` is a builtin module with the Node module's members, each of the same `length`, its records and functions frozen.
-It needs the `fs` grant, which `fgro run` and `fgro <command>` give the project's own modules, `-A` every module,
-and its roots are the directories the run's flags grant ([run](run.md#usage)), and under `fgro <command>` its closure's too,
+On the binary, `@fuzdev/gro/fs.ts` is a builtin module with the Node module's members, each of the same `length`, its records and functions frozen.
+It needs the `fs` grant, which `gro run` and `gro <command>` give the project's own modules, `-A` every module,
+and its roots are the directories the run's flags grant ([run](run.md#usage)), and under `gro <command>` its closure's too,
 with, where the project's `node_modules` is a symlink the run's box follows to another checkout's, a read-only root there, under the link's own path,
 so a read through it isn't refused as a symlink leaving the project ([box](box.md#what-a-commands-box-admits)).
 Every member is built.
@@ -283,10 +283,10 @@ How each part is built is in the module docs of `crates/gro_runtime/src/host/fs.
   A disposal that fails rejects with an `FsError`, where the Node module rejects with Node's own error, and keeps the root, so a later one can try again.
   A directory never disposed of stays after the run, as on Node.
 - A kernel below Linux 5.6, which lacks `openat2`, fails every op alike with a plain `Error`.
-- `fs` lands before the [deny overlays](glossary.md#deny-overlays) and before `fgro run` has a kernel box,
+- `fs` lands before the [deny overlays](glossary.md#deny-overlays) and before `gro run` has a kernel box,
   so a program can read the project's `.env` files and any file inside a directory the run reads,
   and write under `.git` and `node_modules` inside a directory it writes.
-  In a run of `fgro <command>` the run's box refuses such a write at the kernel, outside the [tool directories](glossary.md#tool-directory) and what a grant flag names,
+  In a run of `gro <command>` the run's box refuses such a write at the kernel, outside the [tool directories](glossary.md#tool-directory) and what a grant flag names,
   as an `FsError` of kind `permission_denied` whose cause names where the box lets the command write and what stays read-only
   ([box](box.md#what-a-commands-box-admits)), and leaves the `.env` files readable.
 
@@ -299,7 +299,7 @@ Its results are sorted by path segment by segment, each compared by code point, 
 and a search lists in one order on every machine whatever its locale; `sort: false` leaves them in the order found:
 each directory's entries in `list`'s order, but sibling directories are searched concurrently,
 so the order across directories isn't fixed.
-It's a module of Gro's library, not a builtin, so `fgro` loads it from its own copy of Gro's library, granted nothing
+It's a module of Gro's library, not a builtin, so the binary loads it from its own copy of Gro's library, granted nothing
 ([resolver](resolver.md#gros-library)):
 it reaches only the handle it's given, through `stat` and `list`.
 Gro's own sweeps, like `gro format`'s, act on regular files only and skip a symlink, as tsv's walk does.
@@ -337,7 +337,7 @@ const result = await check.closed;
   and any other failure, like `not_executable`, still throws.
 - A program handle bounds which binary runs, not what it does: for most tools the arguments are code
   (`git -c core.sshCommand=…`, `node -e`, `ssh -o ProxyCommand=`, `find -exec`), and a tool reads its own config from the project and `HOME`,
-  so on `fgro` a spawn grant is bounded by the box around the child, built for a command of Gro's and `fgro run`, whose programs run each in a box of its own inside the run's,
+  so on the binary a spawn grant is bounded by the box around the child, built for a command of Gro's and `gro run`, whose programs run each in a box of its own inside the run's,
   and the policy diff is designed to show it that way ([box](box.md#the-box-for-runs-and-children)).
 - A bare name walks the host's `PATH` synchronously, absolute entries only, to the first regular executable.
   The child's own `PATH` lookups use the host `PATH` as it is, so a relative or empty entry in it resolves against the child's cwd,
@@ -390,7 +390,7 @@ const result = await check.closed;
   where a native binary is reached only through its pin's own path. A native binary runs at its pin, unchecked.
   The interpreter a `#!` line names is never pinned or confined: the kernel finds it at each exec,
   so a relative one resolves against the call's `cwd`, and a script beneath `program_in`'s handle can name one outside it;
-  on `fgro`, a script at a `node_modules/.bin` name runs under a `node` pinned with it instead ([spawn on fgro](#spawn-on-fgro)).
+  on the binary, a script at a `node_modules/.bin` name runs under a `node` pinned with it instead ([spawn on the binary](#spawn-on-the-binary)).
   `name` and `path` are for display; the pin itself is private, and `path` is the real path for a script too.
 - A file is pinned only when its first bytes are a format the kernel runs, else it's `not_executable`,
   an empty file included, since on Linux `execvp` hands any other file the kernel won't run to `/bin/sh`.
@@ -425,7 +425,7 @@ const result = await check.closed;
   A captured call that can't allocate memory for a stream kills the child and rejects with `RangeError` once it has ended.
   `not_found`, `not_executable`, `not_granted`, and `launch_failed` are the kinds,
   matched with `is_spawn_error(error, kind?)`. Both live in `@fuzdev/gro/spawn_error.ts`, apart from the host module,
-  so matching one grants nothing; on `fgro` it's designed as a builtin module that grants nothing, resolved beside `spawn`.
+  so matching one grants nothing; on the binary it's designed as a builtin module that grants nothing, resolved beside `spawn`.
 - `program.start(args, options?)` resolves to a `SpawnChild` once the child is running,
   its stdio set per stream with `stdio`, one of `'inherit'`, `'pipe'`, `'ignore'` for all or three in order,
   defaulting to `'inherit'`. A launch failure rejects with `launch_failed`, as for `run` and `out`.
@@ -529,26 +529,26 @@ so the pin and environment fixed at `program()` carry across restarts.
 
 The module's TSDoc has each op's contract.
 
-### spawn on fgro
+### spawn on the binary
 
-On `fgro`, `@fuzdev/gro/spawn.ts` is a builtin module with the Node module's members, each of the same `length`, its handles frozen,
-and `@fuzdev/gro/spawn_error.ts` is a grant-free one, `SpawnError` and `is_spawn_error` the runtime's own ([error classes](#error-classes-on-fgro)).
-`spawn` needs the `spawn` grant, which `fgro run --allow-run=` gives the project's own modules for the programs it names, `--allow-run-in=` for the programs found beneath the directories it names,
+On the binary, `@fuzdev/gro/spawn.ts` is a builtin module with the Node module's members, each of the same `length`, its handles frozen,
+and `@fuzdev/gro/spawn_error.ts` is a grant-free one, `SpawnError` and `is_spawn_error` the runtime's own ([error classes](#error-classes-on-the-binary)).
+`spawn` needs the `spawn` grant, which `gro run --allow-run=` gives the project's own modules for the programs it names, `--allow-run-in=` for the programs found beneath the directories it names,
 and `-A` gives every module for every program ([run](run.md#usage)).
-Under `fgro <command>` the project's own modules also get the programs its closure grants, each with the grants table's environment policy.
+Under `gro <command>` the project's own modules also get the programs its closure grants, each with the grants table's environment policy.
 Built: every member, the root and its narrowed roots, `program`, `find`, `program_in`, `find_in`, and `narrow`, program handles with their `name` and `path`,
 a program's `run`, `out`, `out_bytes`, and `start`, and a started child's `SpawnChild`, its `stdin`, and its output streams.
 Not built: a call's `signal` option, which, given, rejects with a plain `Error`.
 How it's built is in the module docs of `crates/gro_runtime/src/host/spawn.rs` and its children, `spawn/pins.rs`, `spawn/exec_roots.rs`, `spawn/launch.rs`, `spawn/watch.rs`, `spawn/start.rs`, and `spawn/child.rs`.
 
-- In `fgro run` each program runs in a kernel box of its own inside the run's ([box](box.md#fgro-run)), and reaches what that box holds:
+- In `gro run` each program runs in a kernel box of its own inside the run's ([box](box.md#gro-run)), and reaches what that box holds:
   most programs can be made to run code by their arguments or environment, a shell, git, and cargo among them,
   and the root's `env` values set any variable for a program, `LD_PRELOAD` and `PATH` among them.
-  Hand library code a narrowed root, which refuses `env` values. `fgro run -A`, and a run where the box can't go up, start programs in no box.
-- The run's root makes only the programs `--allow-run=` names, and in a run of `fgro <command>` those its closure grants, each by the name a program asks for, and any other name is `not_granted`, where Node's root makes any;
+  Hand library code a narrowed root, which refuses `env` values. `gro run -A`, and a run where the box can't go up, start programs in no box.
+- The run's root makes only the programs `--allow-run=` names, and in a run of `gro <command>` those its closure grants, each by the name a program asks for, and any other name is `not_granted`, where Node's root makes any;
   under `-A` it makes any, as Node's does.
 - Each granted name is pinned as the run starts, once the entry has resolved and before any module evaluates, by the Node module's rules,
-  a bare name walked on the `PATH` `fgro` read for children, a name holding `/` beneath the project's root,
+  a bare name walked on the `PATH` the binary read for children, a name holding `/` beneath the project's root,
   its first bytes read through a descriptor on the file it found, which a native binary's pin keeps to run by,
   while a script's keeps none and is run by the path it was found at:
   a call meets what the start found, a fault included, where Node resolves at the call.
@@ -577,30 +577,30 @@ How it's built is in the module docs of `crates/gro_runtime/src/host/spawn.rs` a
   a change within the filesystem clock's tick of the file's last change before its pin leaves the change time as pinned, and isn't seen;
   a script whose path now leads to another file is refused too, as on Node, where a native binary replaced at its path would run the new file.
   A granted name that finds nothing is no error until it's asked for, and then `find` returns `null`. Under `-A` a name is resolved when it's asked for, as on Node.
-- A child's environment is built when its handle is made, from what `fgro` read for children as the run started, never from the process:
+- A child's environment is built when its handle is made, from what the binary read for children as the run started, never from the process:
   the base set, then what `pass_env` names, then `env`'s values, and every `PATH` a child gets keeps only its absolute entries,
   the base set's, one `pass_env: 'all'` passes, and one `env` sets alike, where Node passes `PATH` as it is.
   A root lets `pass_env` name only what `--allow-run-env=` forwards: an exact name a pattern covers, a glob only within a glob the flag grants,
   and an exact name of the base set, which every child is given anyway.
   Anything else, `pass_env: 'all'` among it, is `not_granted`; under `-A` any variable passes, `'all'` included.
   `env`'s values are set at the run's root, as on Node, and a narrowed root refuses them.
-- A program the grants table grants takes the table's policy natively, when a run is started with it (`gro_runtime::ProgramGrant`; `fgro run`'s flags grant none):
-  granted `pass_env: 'all'`, it may be passed `'all'` with an `omit_env` leaving out at least the names the table's does, the whole environment `fgro` read then passed but those,
+- A program the grants table grants takes the table's policy natively, when a run is started with it (`gro_runtime::ProgramGrant`; `gro run`'s flags grant none):
+  granted `pass_env: 'all'`, it may be passed `'all'` with an `omit_env` leaving out at least the names the table's does, the whole environment the binary read then passed but those,
   or a list, whose child gets the base set and `LC_ALL=C` as every list's child does, on Node too, so long as it passes no name the table omits, by the base set, `LC_ALL`, a name, or a glob;
   granted a list, what the list names, as for a flag's program, the list being the table's joined by what `--allow-run-env=` forwards to that program, which the embedder joins as it makes the grant;
   and its `env` may set only the table's variables, each to the table's value, or fewer of them,
   though a value it leaves unset lets the host's own value of that variable through where `pass_env` passes it, the base set's `FORCE_COLOR` among them.
   A call asking for more is `not_granted`, with no hint, since no flag widens the table's policy, and the refusal names a variable but never a value.
   This bounds what the run's code can hand a child against code built to defeat it, a native check; a granted tool's arguments and config are still code,
-  and under `fgro run` in no box (`-A`, or where the box can't go up) it can read its parent's environment from `/proc`;
+  and under `gro run` in no box (`-A`, or where the box can't go up) it can read its parent's environment from `/proc`;
   in the run's box the run is not dumpable, so its tools can't, and each tool runs in a box of its own, so none reads another's ([box](box.md#a-box-for-each-tool)).
 - A child is started by `posix_spawn`, no code run between its fork and its exec: a native binary by its pin's descriptor, a script by its path,
   so a native child's process name, which `ps` and `pkill` read, is that descriptor's number, where Node's is the binary's name;
   its working directory by a descriptor too, the `cwd` handle's directory opened beneath its root, or the project's, opened as the run started,
-  and its environment exactly the program's. Every descriptor `fgro` inherited above stderr is marked close-on-exec as a run that grants a program starts,
+  and its environment exactly the program's. Every descriptor the binary inherited above stderr is marked close-on-exec as a run that grants a program starts,
   so a child is handed only stdin, stdout, and stderr, and its pipes are pipes, so a child reads `/dev/stdin` as a file.
   That run also raises its soft limit on open descriptors to the hard one, as Node does as it starts, and a child inherits the raised limit; a raise the kernel refuses leaves the limit as it was, as on Node.
-  A child inherits the signals `fgro` was started ignoring, as `nohup` leaves `SIGHUP`, and the launching thread's signal mask, the one `fgro` was started with,
+  A child inherits the signals the binary was started ignoring, as `nohup` leaves `SIGHUP`, and the launching thread's signal mask, the one the binary was started with,
   where Node's child starts with every signal at its default and none blocked; a launch that resets both in the child is designed, not built.
 - A captured child whose stdin isn't `'inherit'` leads a process group of its own, as on Node, but stays in the terminal's session, where Node's starts a new one:
   such a child that reads `/dev/tty` stops on `SIGTTIN` instead of failing the read, and an `out` with no `timeout_ms` waits for it.
@@ -660,7 +660,7 @@ if (args.includes('--fail')) set_exit_code(1);
 
 The running process is these modules, one per kind of authority, each exporting a binding of its name:
 
-| module               | exports                 | what it carries          | grant on `fgro` |
+| module               | exports                 | what it carries          | grant on the binary |
 | -------------------- | ----------------------- | ------------------------ | --------------- |
 | `env.ts`             | `env`                   | the environment, secrets | `env`           |
 | `args.ts`            | `args`                  | the run's inputs         | `args`          |
@@ -672,20 +672,20 @@ The running process is these modules, one per kind of authority, each exporting 
 | `pid.ts`             | `pid`                   | an observation           | none            |
 | `runtime_version.ts` | `runtime_version`       | an observation           | none            |
 
-The grants are the design; [the modules](#the-modules) marks which of these are on `fgro`.
+The grants are the design; [the modules](#the-modules) marks which of these are on the binary.
 
 Each is its own import, so a module's use of the process shows in its imports, as for `fs` and `spawn`:
 one that writes progress imports `stdout` without holding `stdin` or the environment,
-and on `fgro`, where there's no `process` global, each is its own grant ([the modules](#the-modules) marks which are built),
+and on the binary, where there's no `process` global, each is its own grant ([the modules](#the-modules) marks which are built),
 so a package can be accepted for one without the others.
 No module gathers them, since the loader checks a grant per module when the graph links.
-The observations need no grant on `fgro`: each is a value that reaches nothing, and what a package learns from one is little
+The observations need no grant on the binary: each is a value that reaches nothing, and what a package learns from one is little
 (the directory the run was started in, where its own `import.meta.url` is already its absolute path, the process's id, and the runtime's version),
 so the project's modules and a package's import them alike.
 They differ on what a reproducible run can allow (`cwd` can be virtualized, `pid` differs every run,
 `runtime_version` keys a cache), so each stays a module of its own, and an import of one is a static fact of the graph
 that a hermetic run is designed to act on when it links: virtualize `cwd`, keep `runtime_version`, refuse `pid`.
-None of that is built: under `fgro run` each is the real value.
+None of that is built: under `gro run` each is the real value.
 
 - `env` is an `Env`. `get(name)` returns the value or `undefined` when it's unset,
   and own names only, so `toString` is unset. `get_all()` returns a frozen null-prototype record of the variables,
@@ -698,7 +698,7 @@ None of that is built: under `fgro run` each is the real value.
   a holder of a narrowed handle sees the names it was given, and review can read them from the call.
   `spawn.narrow` refuses a `pass_env` glob for the same reason.
 - An `Env` is read-only and a snapshot taken when the module loads, the runtime's fixed environment.
-  A write to the global's `process.env` afterward changes nothing here, as on `fgro`, where there's no such write.
+  A write to the global's `process.env` afterward changes nothing here, as on the binary, where there's no such write.
   Spawned children keep reading the live environment when a `SpawnProgram` is made, since that's when the module reads it,
   and restoring a tool's write to `process.env` (as Gro does around `resolveConfig`) still goes through the global.
 - A value can be a secret. The module prints none, and its errors name a variable, never its value.
@@ -709,8 +709,8 @@ None of that is built: under `fgro run` each is the real value.
   With `node -e` the first argument is the first, and a script read from stdin as `-` keeps its arguments too.
 - `cwd()` is the working directory when the module loaded, checked as for `fs.project`,
   so importing the module throws in a removed directory or one whose path isn't UTF-8.
-  On `fgro` it's the directory `fgro` was started in, its real path with any symlink resolved, and in one whose path isn't UTF-8 the import succeeds and `cwd()` throws when called
-  (`fgro` doesn't start in a removed one).
+  On the binary it's the directory the binary was started in, its real path with any symlink resolved, and in one whose path isn't UTF-8 the import succeeds and `cwd()` throws when called
+  (the binary doesn't start in a removed one).
 - `exit(code?)` exits, and without a `code` uses what `set_exit_code` set, else `0`.
   `set_exit_code(code)` sets the code the process exits with when it ends on its own.
   A code is an integer from 0 to 255, anything else a `TypeError`, checked with no value of the caller's run,
@@ -739,26 +739,26 @@ None of that is built: under `fgro run` each is the real value.
   in `@fuzdev/gro/env_error.ts`; the streams' are `StdioError` (kind `io_error`, its `target` the stream),
   matched by `is_stdio_error(error, kind?)` in `@fuzdev/gro/stdio_error.ts`.
   Both error modules are apart from the host modules, so matching an error grants nothing;
-  on `fgro` each is a builtin module that grants nothing.
+  on the binary each is a builtin module that grants nothing.
   `args`, `exit`, and the observations throw only `TypeError`.
 
 Each module's TSDoc has its contract.
 
-### The process modules on fgro
+### The process modules on the binary
 
-On `fgro`, the process modules [the table](#the-modules) marks built are builtin modules, each exporting what its Node module does:
-`@fuzdev/gro/args.ts`, whose `args` is a frozen array of strings, the script's arguments, every one after the file `fgro run` was given, as written,
-or, under `fgro <command>`, the command line without its grant flags;
-`@fuzdev/gro/exit.ts`, whose `exit` ends the run and whose `set_exit_code` sets the code a run that ends on its own exits with ([below](#exit-on-fgro));
-`@fuzdev/gro/env.ts`, whose `env` reads the variables `--allow-env=` grants ([below](#env-on-fgro));
-`@fuzdev/gro/stdout.ts` and `@fuzdev/gro/stderr.ts`, whose handles write the process's standard output and error ([below](#stdout-and-stderr-on-fgro));
-`@fuzdev/gro/cwd.ts`, whose `cwd` is a frozen function returning the directory `fgro` was started in;
-`@fuzdev/gro/pid.ts`, whose `pid` is the `fgro` process's id;
-and `@fuzdev/gro/runtime_version.ts`, whose `runtime_version` is `fgro/<version>+<commit>`, where Node's is `node/<version>`.
-`@fuzdev/gro/env_error.ts`, the env module's errors, and `@fuzdev/gro/stdio_error.ts`, the streams', are too ([below](#error-classes-on-fgro)).
+On the binary, the process modules [the table](#the-modules) marks built are builtin modules, each exporting what its Node module does:
+`@fuzdev/gro/args.ts`, whose `args` is a frozen array of strings, the script's arguments, every one after the file `gro run` was given, as written,
+or, under `gro <command>`, the command line without its grant flags;
+`@fuzdev/gro/exit.ts`, whose `exit` ends the run and whose `set_exit_code` sets the code a run that ends on its own exits with ([below](#exit-on-the-binary));
+`@fuzdev/gro/env.ts`, whose `env` reads the variables `--allow-env=` grants ([below](#env-on-the-binary));
+`@fuzdev/gro/stdout.ts` and `@fuzdev/gro/stderr.ts`, whose handles write the process's standard output and error ([below](#stdout-and-stderr-on-the-binary));
+`@fuzdev/gro/cwd.ts`, whose `cwd` is a frozen function returning the directory the binary was started in;
+`@fuzdev/gro/pid.ts`, whose `pid` is the binary's process id;
+and `@fuzdev/gro/runtime_version.ts`, whose `runtime_version` is `gro/<version>+<commit>`, where Node's is `node/<version>`.
+`@fuzdev/gro/env_error.ts`, the env module's errors, and `@fuzdev/gro/stdio_error.ts`, the streams', are too ([below](#error-classes-on-the-binary)).
 A builtin module is no part of the startup snapshot: its exports are made natively, by a script that only asks the host for them,
 compiled and run when a run first imports the module,
-so a run that imports none pays for none, and `fgro eval`, which imports none, never does.
+so a run that imports none pays for none, and `gro eval`, which imports none, never does.
 That first import can come after user code has patched the intrinsics, so the script
 names no global but `undefined` and reads no property of an intrinsic, taking what it reads from references the runtime took before any user code ran,
 and code that patched `Object` or the prototypes before the import changes nothing the module holds and is never called by it
@@ -768,33 +768,33 @@ A set of cases run under both runtimes holds each builtin module's values to wha
 their shapes, property descriptors, and what throws, but where a case names a difference by design.
 
 The observations and the error modules need no grant: any module of a run imports them, a package's included,
-and under `fgro run` each is the real value, with no switch that fixes or refuses one yet.
+and under `gro run` each is the real value, with no switch that fixes or refuses one yet.
 
-`runtime_version` carries the commit the binary was built from, as `fgro --version` prints it,
+`runtime_version` carries the commit the binary was built from, as `gro --version` prints it,
 so that builds of different commits never share what a cache keys by the string:
 the full SHA, never a prefix of it, since the string is only compared, where a collision costs more than length does.
 It's written as semver writes build metadata, and it's a constant of the build, read from nothing when a run starts.
-A build whose working tree differed from its commit ends in `-dirty`, like `fgro/<version>+<commit>-dirty`,
+A build whose working tree differed from its commit ends in `-dirty`, like `gro/<version>+<commit>-dirty`,
 which names the commit, not the sources: two such builds of one commit read alike whatever each was built from,
 so a dirty build's `runtime_version` isn't an identity, and a cache it keys can be another build's.
 A build that embeds no commit, a plain `cargo build` or a `cargo xtask build` of a tree git can't read,
-is `fgro/<version>` alone, which every such build of that version shares, so it isn't an identity either.
+is `gro/<version>` alone, which every such build of that version shares, so it isn't an identity either.
 
-`args` needs the `args` grant, `exit` the `exit` grant, and `stdout` and `stderr` their own, each of which `fgro run` gives the project's own modules, and the import is checked when the graph links,
+`args` needs the `args` grant, `exit` the `exit` grant, and `stdout` and `stderr` their own, each of which `gro run` gives the project's own modules, and the import is checked when the graph links,
 for a static import and `import()` alike: a module of an installed or linked package is refused each for now,
 naming the package, until `-A` lifts that, which grants every module of the run each builtin module ([run](run.md#usage)),
 or the policy file's acceptance does (designed).
 So a dependency can't end the run on its own, though one the project hands `exit` to can call it, as with any handle.
-`fgro eval` imports no builtin module, the grant-free ones included ([eval](eval.md)),
+`gro eval` imports no builtin module, the grant-free ones included ([eval](eval.md)),
 and an `import()` in code compiled from a string is refused, whatever it names ([run](run.md#what-loads)).
 A builtin module's namespace has a `default` export of `undefined`, where a Node module has none.
 The other process modules are designed as builtin modules of their own, each with the grant its row above names;
-until each lands, its specifier is refused as not on `fgro` yet, in either spelling.
+until each lands, its specifier is refused as not on the binary yet, in either spelling.
 `@fuzdev/gro/process.ts` and `@fuzdev/gro/process_error.ts`, which Gro has none of, are refused in either spelling too,
 the message naming the modules to import instead ([resolver](resolver.md#builtin-modules)),
 so neither loads from an installed copy of the npm package.
 
-#### exit on fgro
+#### exit on the binary
 
 `exit(code?)` ends the process inside the call, as Node's `process.exit` does: no `finally` block runs, no queued job, no timer,
 and an error that was unwinding is never reported. What the console wrote before it is whole, since the console writes when it's called.
@@ -805,13 +805,13 @@ The host checks a code as the value it is, a number that is an integer from 0 to
 a string, a boxed number, a thenable, and an object with a `Symbol.toPrimitive` are each a `TypeError` with the Node module's message,
 the realm's own `TypeError` whatever the global of that name has become, and no property of the value is read.
 The code set is the run's state, kept by the host, not the module's.
-Nothing is flushed, because nothing is buffered: on `fgro` the console and the stream modules each write inline ([below](#stdout-and-stderr-on-fgro)).
-On Node, `exit` also runs the spawn module's child cleanup; on `fgro` it kills every child the run started and hasn't reaped,
-each group a child leads with it, before the embedder's step ends the process ([spawn on fgro](#spawn-on-fgro)).
+Nothing is flushed, because nothing is buffered: on the binary the console and the stream modules each write inline ([below](#stdout-and-stderr-on-the-binary)).
+On Node, `exit` also runs the spawn module's child cleanup; on the binary it kills every child the run started and hasn't reaped,
+each group a child leads with it, before the embedder's step ends the process ([spawn on the binary](#spawn-on-the-binary)).
 
-#### stdout and stderr on fgro
+#### stdout and stderr on the binary
 
-`stdout` needs the `stdout` grant and `stderr` the `stderr` grant, which `fgro run` gives the project's own modules, as it gives `args`,
+`stdout` needs the `stdout` grant and `stderr` the `stderr` grant, which `gro run` gives the project's own modules, as it gives `args`,
 and `-A` gives every module; a package is refused each otherwise, naming the package.
 The grant bounds raw writes to the stream, not the stream: the console isn't gated, and writes to the same descriptors from every module of a run, a package's included,
 so today the link-time check is a boundary on what imports the modules, not on what reaches the terminal.
@@ -833,16 +833,16 @@ A call on anything but the module's own handle rejects with a `TypeError`, as on
 `is_terminal` is the handle's own frozen data, asked of the OS once, when the run first imports the module, where Node's is a getter on the prototype that asks each time.
 A closed descriptor 1 or 2 is open on `/dev/null` by the time a run starts, so writes to it succeed and go nowhere.
 
-#### env on fgro
+#### env on the binary
 
-`env` needs the `env` grant, which `fgro run --allow-env=A,B` gives the project's own modules, for exactly those variables,
-and `fgro <command>` its closure's variables joined to the flag's,
+`env` needs the `env` grant, which `gro run --allow-env=A,B` gives the project's own modules, for exactly those variables,
+and `gro <command>` its closure's variables joined to the flag's,
 and `-A` gives every module, for every variable ([run](run.md#usage)); a package is refused it otherwise, as for `args`.
-`fgro` reads the granted variables once, as the run starts, so `env` is the environment then, fixed.
+The binary reads the granted variables once, as the run starts, so `env` is the environment then, fixed.
 The root `env` reads only the granted names, where Node's reads every variable: an unset one is `undefined`,
 and any other name throws `EnvError` `not_granted`, as a name outside a narrowed handle's set does on both runtimes,
 the error's message `not_granted: NAME`, never a value.
-`get_all()` is the handle's frozen null-prototype record of the variables it may read that are set, the same object each call, in the order `fgro` read them.
+`get_all()` is the handle's frozen null-prototype record of the variables it may read that are set, the same object each call, in the order the binary read them.
 `narrow(names)` checks each name in order, a name outside the receiver's set throwing `not_granted` at `narrow`, as on Node, before any `get`.
 
 A handle is the runtime's: an object it makes of the module's prototype, a frozen null-prototype record of one function per method,
@@ -860,9 +860,9 @@ A name refused `not_granted` fails the run, though the program caught the error,
 so a probe for a variable the run wasn't given can't pass as an unset one;
 one the root refused is named in the hint after the list, the `--allow-env=` that would grant it, when it's ASCII letters, digits, and `_`, and one a narrowed handle refused isn't.
 
-#### Error classes on fgro
+#### Error classes on the binary
 
-On `fgro` an error module's class and guard are the runtime's own, made the first time a run needs them, never at a start that doesn't,
+On the binary an error module's class and guard are the runtime's own, made the first time a run needs them, never at a start that doesn't,
 and held by the runtime, so the module exports the class its host module's operations throw.
 An instance is what the Node class's is: an `Error` (`Error.isError`, a stack, `structuredClone` and JSON as an `Error`'s),
 with its own `name`, `kind`, and target, and `cause` when the options give one, whose class and prototype are frozen
@@ -914,7 +914,7 @@ There's no bare `fetch` export, so a module using the network shows `net` in its
 - Only `http:` and `https:` are sent. `data:`, `blob:`, and every other scheme are `not_granted`, on the root handle too.
 - Errors are `NetError`, of kind `not_granted`, its `target` the refused `hostname:port` or scheme and never a whole URL, which can carry a token.
   Match one with `is_net_error(error, kind?)`, in `@fuzdev/gro/net_error.ts`, apart from the host module,
-  so matching one grants nothing; on `fgro` it's a builtin module that grants nothing, built ahead of `net`,
+  so matching one grants nothing; on the binary it's a builtin module that grants nothing, built ahead of `net`,
   so code that only makes or matches a `NetError` runs there.
   A network failure stays a `TypeError`, as from any `fetch`.
 - Redirects are the escape a host check has to close, so a handle follows them itself:
@@ -1007,11 +1007,11 @@ const streamed = hasher.finalize();
   and a key that isn't 32 bytes is a `RangeError`.
 - A hasher holds BLAKE3's state, not its input, and lives as long as it can be reached, with no call to end it.
   It's frozen, null-prototype, and its methods throw a `TypeError` called on any other object.
-- The module reaches nothing, so it needs no grant, and on `fgro` the project's modules and every package's import it alike.
+- The module reaches nothing, so it needs no grant, and on the binary the project's modules and every package's import it alike.
   `@fuzdev/blake3-wasm` maps its API onto it through its `gro` export condition, so code hashing through that package,
-  fuz_util's `hash_blake3` among it, runs unchanged on `fgro`.
+  fuz_util's `hash_blake3` among it, runs unchanged on the binary.
 
-On `fgro` the module is the native `blake3` crate's, and a hasher's state is the host's, dropped once the hasher is collected
+On the binary the module is the native `blake3` crate's, and a hasher's state is the host's, dropped once the hasher is collected
 and counted toward V8's external memory while it lives, so collections keep pace with it.
 Its functions, the hasher's methods among them, are the host's, so their source text is native code's,
 and a throw's stack starts at the caller, with no frame of the module's.
@@ -1053,14 +1053,14 @@ stack.is_ignored('dist/app.js', false);
   `is_ignored(path, is_dir)` matches a `/`-separated path relative to the root, `is_dir` marking a directory,
   so a pattern ending in `/` applies.
   Precedence is push order: a deeper layer pushed before a shallower one loses to it, where git would have the deeper one win,
-  and a debug build of `fgro` aborts on such a push (`tsv_ignore` asserts the order there).
+  and a debug build of the binary aborts on such a push (`tsv_ignore` asserts the order there).
   A stack lives as long as it can be reached, with no call to end it; it's frozen, null-prototype,
   and its methods throw a `TypeError` called on any other object.
-- The module reaches nothing, so it needs no grant, and on `fgro` the project's modules and every package's import it alike.
+- The module reaches nothing, so it needs no grant, and on the binary the project's modules and every package's import it alike.
   Gro's own modules format, read import requests, and match ignore files through it, never `@fuzdev/tsv`,
-  but for the Node loader's type strip, which `fgro` does natively.
+  but for the Node loader's type strip, which the binary does natively.
 
-On `fgro` the module is tsv's own crates, `tsv_ts`, `tsv_svelte`, `tsv_css`, and `tsv_ignore`, at the version of the Node package,
+On the binary the module is tsv's own crates, `tsv_ts`, `tsv_svelte`, `tsv_css`, and `tsv_ignore`, at the version of the Node package,
 and a stack's state is the host's, dropped once the stack is collected and counted toward V8's external memory
 by its size and its layers' text, not the rules parsed from it, with nothing subtracted for a pop;
 nothing bounds a stack's memory but the process's.
@@ -1106,7 +1106,7 @@ Its results are the Node module's, held to them by the differential cases on Gro
   so confinement applies to those.
   Every library module that reaches the filesystem takes an `FsPaths` or a narrow handle as a parameter,
   and only roots import `fs` and build one: the CLI's entry (`invoke.ts`),
-  the builtin tasks that declare no grants, in the bodies their task modules import when they run, and genfiles, while the [generated entry](glossary.md#generated-entry) of `fgro <command>` imports `fs` and hands it to `binary_main`, which builds the run's. The default config and Gro's plugins take theirs from the plugin context's `host`,
+  the builtin tasks that declare no grants, in the bodies their task modules import when they run, and genfiles, while the [generated entry](glossary.md#generated-entry) of `gro <command>` imports `fs` and hands it to `binary_main`, which builds the run's. The default config and Gro's plugins take theirs from the plugin context's `host`,
   which `gro dev` and `gro build` open ([plugin.md](plugin.md)), so loading the config imports none.
   A builtin whose task declares `grants` is no root: it imports no host module, as Gro's tasks are exported
   and a granted import would lend its grant to every importer,
@@ -1154,11 +1154,11 @@ Its results are the Node module's, held to them by the differential cases on Gro
   `internal/process_output.ts`, `pid.ts`, `runtime_version.ts`, `internal/cwd.ts`);
   and what runs in the loader's hooks or restores a tool's write, `svelte_config.ts`
   (`NODE_ENV`, `MODE`, and the cwd) and `sveltekit_shim_app_env_vars.ts` (the cwd).
-  `fgro` has no `process` global, so these move when Gro runs on it.
+  The binary has no `process` global, so these move when Gro runs on it.
 
-- Advisory grants, designed and not built, will count a `node:*` import on the Node Gro as the host module it corresponds to,
+- Advisory grants, designed and not built, will count a `node:*` import on the Node gro as the host module it corresponds to,
   and report one with no entry here as ambient.
-  `fgro` names the host module from this table when it refuses a Node built-in ([resolver](resolver.md#specifiers)):
+  The binary names the host module from this table when it refuses a Node built-in ([resolver](resolver.md#specifiers)):
 
   | Node builtin                                                               | host module      |
   | -------------------------------------------------------------------------- | ---------------- |
@@ -1288,8 +1288,8 @@ Gro's tooling, not the module, guards what it removes and writes:
   The first removal or emptying reads `$HOME`'s real path through `fs.real_path`,
   and a failure to read it, but for a missing `$HOME`, fails that removal and every later one
   through that `FsPaths` before it acts.
-  So on `fgro run`, building an `FsPaths` with `env.get('HOME')` takes `--allow-env=HOME`
-  (`fgro <command>` reads `HOME` natively and hands it to Gro's CLI),
+  So on `gro run`, building an `FsPaths` with `env.get('HOME')` takes `--allow-env=HOME`
+  (`gro <command>` reads `HOME` natively and hands it to Gro's CLI),
   and a confined removal through it takes `--allow-read` on `$HOME`, or on its nearest existing ancestor
   when it's missing: a `$HOME` outside every grant is refused, missing or not.
 - `gro clean` empties a symlinked `.gro/`'s target only when it holds the marker Gro writes
@@ -1511,7 +1511,7 @@ what can fail for a reason of the run's fails in what the module exports, as `cw
   (built for `remove` and `copy`).
 - Refuse, in the remove ops themselves, to remove `$HOME` and the working directory, each resolved by the host
   as the run starts, as the roots' rule already refuses the project's directory (designed). The read grant on `$HOME`
-  that `FsPaths`' guard takes on `fgro` goes only once its boundary stops resolving `$HOME` itself.
+  that `FsPaths`' guard takes on the binary goes only once its boundary stops resolving `$HOME` itself.
 - Check `write`'s data is a string or a `Uint8Array`, and mask its `mode` to `0o777`,
   refusing one that isn't an integer from `0` to `0o7777` with a `TypeError`, as the Node implementation does (built).
 - Read a link from its own descriptor, opened as a path only beneath the handle without following it,
@@ -1553,11 +1553,11 @@ what can fail for a reason of the run's fails in what the module exports, as `cw
 - Inherit only fds 0, 1, and 2 into the child (built: a run that grants a program marks every descriptor it inherited
   above stderr close-on-exec before anything runs, and what the runtime opens is close-on-exec already).
 - Confine the child with the run's kernel rules:
-  the project and the linked packages readable, writable only its own tool directories (a command's grants table names them, `fgro run` none), its own temporary directory, and what `--allow-run-write=` names for it, never the project root,
+  the project and the linked packages readable, writable only its own tool directories (a command's grants table names them, `gro run` none), its own temporary directory, and what `--allow-run-write=` names for it, never the project root,
   the network the run's own loopback (or, where user namespaces are restricted, no internet socket), and seccomp refusing unix sockets by path, nested user namespaces, and terminal input injection (`TIOCSTI`, `TIOCLINUX`)
-  ([box](box.md#what-a-commands-box-admits)) (built for a command of Gro's and `fgro run`, whose children start each in a box of its own inside the run's).
+  ([box](box.md#what-a-commands-box-admits)) (built for a command of Gro's and `gro run`, whose children start each in a box of its own inside the run's).
 - Keep the runtime's own environment and memory from a child that can read `/proc`:
-  the run marks itself not dumpable before its box goes up (built for a command of Gro's and `fgro run`, whose box reads `/proc` whole,
+  the run marks itself not dumpable before its box goes up (built for a command of Gro's and `gro run`, whose box reads `/proc` whole,
   refusing the environment, memory, and working directory of a process outside it, [box](box.md#what-a-commands-box-admits)).
 - Hand the child a `PATH` filtered to absolute entries (built).
 - Refuse a name or argument holding a NUL byte or a lone surrogate before it reaches the kernel (built).
@@ -1599,14 +1599,14 @@ what can fail for a reason of the run's fails in what the module exports, as `cw
 
 ### The process modules
 
-These hold for the process modules' builtins on `fgro` ([on `fgro`](#the-process-modules-on-fgro)).
+These hold for the process modules' builtins on the binary ([on the binary](#the-process-modules-on-the-binary)).
 
 - Hold no ambient environment. A grant names each variable, and `get` for a name outside the grants throws `not_granted`,
   `get_all` holding only the granted names that are set.
 - Refuse a name holding a NUL byte, a `=`, or a lone surrogate before it reaches the OS.
 - Make the environment fixed at startup, with no way for a run to change it.
 - Give `exit` the runtime's own path, so the spawn children are killed from it, and validate the code there too.
-  A script's exit code passes to the process verbatim, so `1` and `2` are shared with `fgro`'s own failures,
+  A script's exit code passes to the process verbatim, so `1` and `2` are shared with the binary's own failures,
   but for a `0` in a run that was refused an `import()` or a host function's call by rule, which exits 1 ([run](run.md#errors-and-exit-codes)).
 - Answer `is_terminal` by `isatty` on the descriptor, and report a broken pipe as `false` from `write` rather than a signal,
   ignoring `SIGPIPE`.

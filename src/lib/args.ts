@@ -8,7 +8,7 @@
  * `args` is no handle but a real array, frozen, so its prototype is the unfrozen `Array.prototype`
  * and awaiting it adopts a polluted `then`.
  *
- * This is the Node implementation, which runs on the Node Gro. Its gaps against
+ * This is the Node implementation, which runs on the Node gro. Its gaps against
  * the runtime's builtin, which it documents rather than the API weakening to match:
  *
  * - The global `process` stays, and any module can read `process.argv`.

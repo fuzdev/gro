@@ -3,9 +3,9 @@
 > The runtime's security model: authority by import with nothing ambient, grants and the policy file,
 > the three run kinds, what holds by construction and what by default, the threat model, imports or globals, and its open questions
 
-> **status**: the model as designed, part of it built. Built today: `fgro eval`'s box ([eval](eval.md#the-box)),
+> **status**: the model as designed, part of it built. Built today: `gro eval`'s box ([eval](eval.md#the-box)),
 > the omissions (no runtime namespace, no Node compat, no remote imports, no authority globals),
-> and for `fgro run` the link-time grant check by origin over the builtin modules built so far:
+> and for `gro run` the link-time grant check by origin over the builtin modules built so far:
 > the project's modules get `args`, `exit`, `stdout` and `stderr` (raw writes, beside the console, which no grant gates), `env` with the variables `--allow-env=` names, and `fs`, reading the project's tree
 > and the directories `--allow-read=` names, with a write scope on those `--allow-write=` names,
 > each scope carried by the handles made under it;
@@ -16,8 +16,8 @@
 > (a shell, git, and cargo among them), and the root's `env` values set any variable: hand library code a narrowed root, which refuses them;
 > an exec root that is also a write root runs whatever the run writes there, so a run granted both can write a program and run it, and holds what that program can reach;
 > and a refused `import()`, `env` name, `fs` reach, or `spawn` program fails the run, caught or not ([run](run.md#errors-and-exit-codes)).
-> `fgro run` runs in the run's kernel box, derived from its flags and its entry ([box](box.md#fgro-run)), and `fgro run -A` in none.
-> `fgro <command>` runs Gro's own commands under the same check, in the same box.
+> `gro run` runs in the run's kernel box, derived from its flags and its entry ([box](box.md#gro-run)), and `gro run -A` in none.
+> `gro <command>` runs Gro's own commands under the same check, in the same box.
 > Its grants are the command's closure, read natively and joined to the grant flags, and each program the closure grants gets the grants table's environment policy.
 > The tools that pass the whole environment (svelte-kit, vitest, eslint, svelte-check, tsc, and npm) run the project's code inside that box,
 > bounded by its rules rather than by the grants ([box](box.md#what-a-commands-box-admits)).
@@ -44,14 +44,14 @@ These terms carry this doc, and the [glossary](glossary.md) defines them and the
 - a **box** is the kernel rules one process is held in, with every program it starts:
   a coarsening of the grant set enforced as Linux kernel rules (Landlock, seccomp), under the runtime's own checks
   ([box](box.md) has that kernel layer),
-  built as `fgro eval`'s box and as the run's box, which every command of Gro's the binary runs starts in
+  built as `gro eval`'s box and as the run's box, which every command of Gro's the binary runs starts in
 
 ## Secure by default
 
 Code starts with nothing and gets only what it's granted.
-Confinement is the default, with no flag to turn it on; `-A` (the [escape hatch](glossary.md#escape-hatch), Deno's `--allow-all`, which `fgro` spells only `-A`) turns it off for `fgro run`.
-A command of Gro's the binary runs itself refuses `-A`, so its run is always boxed, and the Node Gro (`node_modules/.bin/gro`, or `./dist/gro.js` in Gro's own checkout) is the one unconfined way to run it
-(a command the binary leaves to Node passes `-A` to the Node Gro).
+Confinement is the default, with no flag to turn it on; `-A` (the [escape hatch](glossary.md#escape-hatch), Deno's `--allow-all`, which the binary spells only `-A`) turns it off for `gro run`.
+A command of Gro's the binary runs itself refuses `-A`, so its run is always boxed, and the Node gro (`node_modules/.bin/gro`, or `./dist/gro.js` in Gro's own checkout) is the one unconfined way to run it
+(a command the binary leaves to Node passes `-A` to the Node gro).
 Widening is a visible act, reviewed like a lockfile change.
 As designed, a run gets:
 
@@ -114,7 +114,7 @@ and a signed acceptance is designed for when it's needed
 
 As designed, every run is one of three kinds, derived from its grants and recorded in the policy file,
 so an entry that stops being hermetic is a reviewed diff;
-today `fgro eval` is the hermetic one and `fgro run` is confined, or unconfined under `-A`.
+today `gro eval` is the hermetic one and `gro run` is confined, or unconfined under `-A`.
 
 | kind       | network and spawn | clock and randomness | reads                         | replays |
 | ---------- | ----------------- | -------------------- | ----------------------------- | ------- |
@@ -122,7 +122,7 @@ today `fgro eval` is the hermetic one and `fgro run` is confined, or unconfined 
 | confined   | by grant          | real                 | by grant                      | no      |
 | unconfined | all (`-A`)        | real                 | all (`-A`)                    | no      |
 
-`fgro eval` is hermetic (with the gaps [eval](eval.md#the-graph) lists), as Gro's gen files are designed to be.
+`gro eval` is hermetic (with the gaps [eval](eval.md#the-graph) lists), as Gro's gen files are designed to be.
 A grant is always a grant of something specific, so granting individually,
 even a blanket network grant, keeps a run confined, with a wider reach shown in the diff.
 A net grant names hosts, or is a blanket grant.
@@ -174,7 +174,7 @@ and freezing the intrinsics, adopted for confined runs, isn't built ([open quest
 
 Security-first runtimes earned a reputation for friction,
 with flags on every run, prompts mid-execution, and `-A` as the habit that follows.
-Gro is designed to have none of those (today `fgro run` has no prompts and widens only by its one-run flags, which [run](run.md#usage) lists; the policy file isn't built).
+Gro is designed to have none of those (today `gro run` has no prompts and widens only by its one-run flags, which [run](run.md#usage) lists; the policy file isn't built).
 A normal run in a project has no flags, and code that only reads its project's files and writes its declared write roots has nothing to declare,
 and the one moment worth a human's attention, when the graph newly reaches the network,
 a process, or files outside the project, arrives as a diff with a copyable fix, never a prompt;
@@ -188,10 +188,10 @@ and no global carries authority, so a package that reaches the network only thro
 
 ## Threat model
 
-Built today: `fgro eval`'s box, the run's box for `fgro run` and `fgro <command>`, and for both the link-time grant check over the builtin modules built so far,
+Built today: `gro eval`'s box, the run's box for `gro run` and `gro <command>`, and for both the link-time grant check over the builtin modules built so far,
 each handle's scope, and the pinned programs.
-`fgro run -A` and `fgro run` where the box can't go up run in no box, so an engine exploit there isn't contained,
-and a command run on the Node Gro (`gro check` there, or a [fallback](glossary.md#fallback)) confines nothing.
+`gro run -A` and `gro run` where the box can't go up run in no box, so an engine exploit there isn't contained,
+and a command run on the Node gro (`gro check` there, or a [fallback](glossary.md#fallback)) confines nothing.
 The rest of this section is the model as designed, with what's built marked.
 
 ### Three kinds of protection
@@ -222,37 +222,37 @@ and whoever accepts the policy file.
 - Gro's own bug is caught first by guardrails, like a builtin's `host` and the test that holds what Gro's own modules may import,
   and then by whatever bounds the adversaries below.
 - Careless code, a dependency, task, genfile, or agent-written module that reaches further than it should without evading,
-  is refused at link time or at the call (built for `fgro run` and `fgro <command>`), its widening attributed in the policy diff (designed),
+  is refused at link time or at the call (built for `gro run` and `gro <command>`), its widening attributed in the policy diff (designed),
   and guardrails catch it too.
 - A dependency built to steal holds only what it's handed, since its origin is granted nothing unless accepted
-  (built for `fgro run` and `fgro <command>`, where a package is granted nothing short of `-A`).
+  (built for `gro run` and `gro <command>`, where a package is granted nothing short of `-A`).
   While the shared prototypes stay mutable it can patch one and catch a capability passing through project code,
   and then its bound is the invocation's whole grant set.
 - Deliberate code in the project holds the invocation's whole grant set.
-  The native checks and the box (built for `fgro run` and `fgro <command>`) bound it, and guardrails don't.
+  The native checks and the box (built for `gro run` and `gro <command>`) bound it, and guardrails don't.
 - A child process, whose arguments and config files are code, is bounded by its box:
-  under `fgro run` and `fgro <command>` a narrower box of its own inside the run's box (both built).
-- An engine exploit is bounded by the box of the process it lands in, built for `fgro eval`, `fgro run`, and `fgro <command>`,
-  so an exploit in `fgro run` reaches what its box reads (a project's root whole; of an entry in no project's directory, only what a flag names, beside the modules of its import graph held in memory) and writes.
+  under `gro run` and `gro <command>` a narrower box of its own inside the run's box (both built).
+- An engine exploit is bounded by the box of the process it lands in, built for `gro eval`, `gro run`, and `gro <command>`,
+  so an exploit in `gro run` reaches what its box reads (a project's root whole; of an entry in no project's directory, only what a flag names, beside the modules of its import graph held in memory) and writes.
 
 Under `gro <cmd>` on the binary (built, in the run's box), the invocation's grant set is the command's,
 the CLI's own grants, every builtin in the command's closure with its programs and variables, and the grant flags.
 Each builtin's `host` is cut from that set by the builtin's own grants, a guardrail against Gro's own mistakes.
-The project's code shares the realm. On the binary no project task runs (`gro task <path>` runs on the Node Gro),
+The project's code shares the realm. On the binary no project task runs (`gro task <path>` runs on the Node gro),
 but the config and genfiles run as the project's own modules, at its [origin](glossary.md#origin) by their paths, imported through the [generated entry](glossary.md#generated-entry), and import any host module the set holds,
 and a package they import, granted nothing itself, can patch a shared prototype a builtin's handles pass through,
 so that code holds the command's whole set ([task](task.md#a-builtins-host-and-grants)).
 The Node tools a command spawns, until they leave the loop at the distant end of the [roadmap](runtime.md#roadmap),
 and git, which runs a command a repository's own config names (`core.fsmonitor`, on `status`, `ls-files`, and `diff`),
 are held by the box, by paths and the network rather than the grant set,
-so the native checks' finer claims describe `fgro run` and a dependency's own graph,
+so the native checks' finer claims describe `gro run` and a dependency's own graph,
 and `gro check` is confined only as finely as the box ([box](box.md#what-a-commands-box-admits)).
 
 Code that must be treated as hostile belongs in WASM or a separate process, not under a looser grant.
 WASM runs with V8's JIT on, so against an engine exploit what's designed to hold it is the box, not the engine,
 and FFI is designed to load its library in a process of its own, as `gro eval` runs in one.
 The terminal is a channel too: confined output can carry escape sequences, so the host is designed to escape a run's own console output
-(a child's inherited terminal stays unescaped, and today `fgro` escapes none, [run](run.md#usage)) and never to print a grant diff inside a run's output
+(a child's inherited terminal stays unescaped, and today the binary escapes none, [run](run.md#usage)) and never to print a grant diff inside a run's output
 ([box](box.md#the-terminal)).
 
 ### The time-shifted write
@@ -279,14 +279,14 @@ and reaches as far as the next unconfined command that runs what it wrote.
 The first release of Gro on its runtime is for local and agent runs of the check commands
 (`check`, `test`, `typecheck`, `lint`, `format`, `gen`, and `sync`) on a Linux workstation,
 for people and agents running code they haven't vetted.
-Every other command, like `dev`, `build`, and `clean`, keeps running on the Node Gro, and so does `check --build`, which CI's workflows run,
+Every other command, like `dev`, `build`, and `clean`, keeps running on the Node gro, and so does `check --build`, which CI's workflows run,
 and install runs outside any run (built), so an asset one of those gives away isn't one the release protects.
-When the project's installed Gro is a different version from the binary's, the binary runs the project's Node Gro and says why (built).
+When the project's installed Gro is a different version from the binary's, the binary runs the project's Node gro and says why (built).
 The project's own files decide that fallback, so a project can leave the box by pinning another version.
 Where the kernel's Landlock is missing, off, or below its sixth ABI (Linux 6.12), or a seccomp filter refuses its calls, there's no box to start in,
-so the binary runs the Node Gro there too, and says why (built), and runs `fgro run` in no box, saying so (built):
+so the binary runs the Node gro there too, and says why (built), and runs `gro run` in no box, saying so (built):
 the host decides that fallback, not the command line or the project.
-`GRO_FALLBACK=command` refuses each, `fgro run` in no box on a build with no snapshot too, and every other fallback the project's files or the host decide, before anything runs (built), for an agent's sandbox to set:
+`GRO_FALLBACK=command` refuses each, `gro run` in no box on a build with no snapshot too, and every other fallback the project's files or the host decide, before anything runs (built), for an agent's sandbox to set:
 read from the process's environment alone, never the project's files, it's a [boundary](glossary.md#boundary) against a project pinning its way out
 and against a sandbox running unconfined because of the kernel it landed on,
 defeated only by unsetting it or by running the project's Gro another way (`node_modules/.bin/gro`, `./dist/gro.js` in Gro's own checkout, or a package script), each the user's choice.
@@ -304,14 +304,14 @@ and the network is a private one with only loopback, or, where unprivileged user
 Inside the box the per-builtin grants are guardrails.
 [box](box.md#what-a-commands-box-admits) has the box's exact rules, and [a box for each tool](box.md#a-box-for-each-tool) each tool's.
 
-`fgro run` makes the same claim for a script, on Linux with Landlock's sixth ABI and a snapshot build:
-every `fgro run` but `-A` runs in the run's kernel box (built), which reads the entry's project root
+`gro run` makes the same claim for a script, on Linux with Landlock's sixth ABI and a snapshot build:
+every `gro run` but `-A` runs in the run's kernel box (built), which reads the entry's project root
 (for an entry in no project, none of its directory but what a flag names, its import graph read before the box goes up),
 the directories its flags name, and the system's, and nothing else under the home directory but a `node_modules` the root links to in another checkout, the programs it pins, and, when it grants git, what git reads there;
 it writes only what `--allow-write=` and `--allow-run-write=` name and its private directory, opens no internet socket,
 and each program it grants runs in a narrower box of its own (built), writing only its own temporary directory and what `--allow-run-write=` names for it.
-Inside the box the run's native checks are boundaries against the run's own code; `gro run` on the Node Gro confines nothing.
-[box](box.md#fgro-run) has its rules.
+Inside the box the run's native checks are boundaries against the run's own code; `gro run` on the Node gro confines nothing.
+[box](box.md#gro-run) has its rules.
 
 The box is a boundary, the kernel's, against the project's code and tests, the tools and their children, and an engine exploit;
 the `note:` lines and refusals it prints are review signals, which the run's code can imitate.
@@ -349,26 +349,26 @@ What the release leaves is stated with it:
 - `--allow-read=` and `--allow-run-in=` widen every box, `--allow-write=` the run's box and Gro's grants but no tool's, and `--allow-run-write=` one tool's box and the run's alone,
   so `--allow-write=.git` lets Gro's own code write `.git`, and `--allow-run-write=git:.git` lets git,
   and a `node_modules` linked from another checkout is read there, by the box and by Gro's own code alike, gets no tool directory, and is written only by what a flag names there for its subject: a tool by `--allow-run-write=`, Gro's own code by `--allow-write=`
-- `-A` after a command word is refused, so the unconfined way to run a command is the Node Gro (`node_modules/.bin/gro`, or `./dist/gro.js` in Gro's own checkout), which confines nothing
-- `fgro run -A`, and `fgro run` where Landlock can't hold the box or the build has no snapshot, run in no box, the script bounded by the runtime's own checks alone and every program it's granted by nothing, which the latter says unless `GRO_FALLBACK=command` refuses it
+- `-A` after a command word is refused, so the unconfined way to run a command is the Node gro (`node_modules/.bin/gro`, or `./dist/gro.js` in Gro's own checkout), which confines nothing
+- `gro run -A`, and `gro run` where Landlock can't hold the box or the build has no snapshot, run in no box, the script bounded by the runtime's own checks alone and every program it's granted by nothing, which the latter says unless `GRO_FALLBACK=command` refuses it
 - an entry in no project loads only what its imports name by a string literal, an `import()` of a name built at run time, of a module no string literal names, needing `--allow-read=` naming its directory, which puts that directory in the box whole;
   and the graph is read by Gro's parser, so a module that parser reads differently from V8 fails to load, never loads more; an entry directly in the home directory loads any module under it that a string literal names, another checkout's among them
-- `fgro run --allow-write=.` writes the root's top-level entries as the run started, never `.git`, `node_modules`, another dot-entry, a symlink, or a new one, and an `fgro run` whose project root, found by a `package.json` or a `node_modules` at or above the entry, is or holds the home directory is refused
-- a project that pins another Gro version runs on the Node Gro, unboxed, unless `GRO_FALLBACK=command` is set
-- where Landlock is missing, off, or below its sixth ABI there's no box, and the binary runs the Node Gro, which confines nothing, and says why, unless `GRO_FALLBACK=command` is set, which refuses it
+- `gro run --allow-write=.` writes the root's top-level entries as the run started, never `.git`, `node_modules`, another dot-entry, a symlink, or a new one, and a `gro run` whose project root, found by a `package.json` or a `node_modules` at or above the entry, is or holds the home directory is refused
+- a project that pins another Gro version runs on the Node gro, unboxed, unless `GRO_FALLBACK=command` is set
+- where Landlock is missing, off, or below its sixth ABI there's no box, and the binary runs the Node gro, which confines nothing, and says why, unless `GRO_FALLBACK=command` is set, which refuses it
 - a `node` that's a script, like an asdf or nodenv shim, is refused before the box, and a native shim, like volta's, can't be told apart from `node` and fails inside it
 
 ### Outside the model
 
 - a process outside the run that can already rename or replace the project's root or what a grant flag names,
   since a flag's directory is held to the real path, identity, and nesting it had as the run started, the project's root to none
-  ([host modules](host_modules.md#fs-on-fgro)), and nothing more is claimed against such a process
+  ([host modules](host_modules.md#fs-on-the-binary)), and nothing more is claimed against such a process
 - a second run cooperating with the first
 - install time, since `npm install` and its scripts run outside any run
-- `-A`, the Node Gro run on its own (`node_modules/.bin/gro`, `./dist/gro.js` in Gro's own checkout, or a package script), and the named unconfined phases (Gro's `publish`, `deploy`, `commit`, and `changeset`),
+- `-A`, the Node gro run on its own (`node_modules/.bin/gro`, `./dist/gro.js` in Gro's own checkout, or a package script), and the named unconfined phases (Gro's `publish`, `deploy`, `commit`, and `changeset`),
   where `publish` and `deploy` run their build unconfined too
 - availability, since a confined run can spend CPU, memory, and descriptors, and fill its writable roots;
-  `fgro eval` caps its own, and a run in the run's box caps none ([box](box.md#resource-limits))
+  `gro eval` caps its own, and a run in the run's box caps none ([box](box.md#resource-limits))
 - macOS and Windows, since Linux is the design target and the box and every claim resting on it are Linux's,
   so on those anything past the runtime's own checks is outside the model
   until each gets a sandbox design of its own, never a translation of Linux's
@@ -400,7 +400,7 @@ There's no global `fetch` to fall back to: a free `fetch` is a `ReferenceError`,
 The net grant is inferred from the graph like a filesystem one, and the hosts it reaches are declared.
 Pure globals (`URL`, `TextEncoder`, streams, `console`) are always there,
 and the scoped checks inside a grant (a variable outside a handle's names, a path outside a root, a host not accepted) are the host's, at the call.
-An `import()` refused by rule, an ungranted host module's among them, fails an `fgro run` even when caught, and is listed after it
+An `import()` refused by rule, an ungranted host module's among them, fails a `gro run` even when caught, and is listed after it
 ([run](run.md#errors-and-exit-codes)), and so does a host function's `not_granted`, built for `env`, `fs`, and `spawn`, listed beside it, so a `try/catch` can't hide either;
 the other scoped checks are designed to do the same as their modules land.
 
@@ -436,7 +436,7 @@ and determinism is a property of the whole run,
 so they're set per run kind rather than granted.
 The working directory, the process's id, and the runtime's version are on that axis too, though they're imports
 (`cwd`, `pid`, and `runtime_version`, [host modules](host_modules.md#the-process-modules)): none reaches anything, so none takes a grant,
-and a package's module imports them as the project's does (built on `fgro`, [host modules](host_modules.md#the-modules)), while an import of one is a fact of the graph a run kind can act on (designed).
+and a package's module imports them as the project's does (built on the binary, [host modules](host_modules.md#the-modules)), while an import of one is a fact of the graph a run kind can act on (designed).
 
 ## Open questions
 
@@ -451,7 +451,7 @@ The design doesn't have every answer, and these are the ones it knows it's missi
 - **Keeping an agent out of the policy file.** Review, harness rules, and a push gate cover the
   normal case, and a signed acceptance that needs a person's presence is designed, built only if
   the measured widening rate makes its friction worth it.
-- **Replay needs deterministic scheduling.** `fgro eval` only loads modules, which ESM orders,
+- **Replay needs deterministic scheduling.** `gro eval` only loads modules, which ESM orders,
   but a hermetic run that awaits reads (a gen file, say) has them complete on the event loop in no fixed order,
   so it can resolve promises differently between runs.
   The host has to order completions for "replays exactly" to hold by construction,

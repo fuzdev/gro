@@ -44,7 +44,7 @@
  * Events and iterator results are frozen null-prototype records,
  * so a polluted `Object.prototype.then` is never consulted on the way to the reader.
  *
- * This is the Node implementation, which runs on the Node Gro, over chokidar's
+ * This is the Node implementation, which runs on the Node gro, over chokidar's
  * per-directory native backend, symlinks never followed. Its gaps against the runtime's
  * builtin, which it documents rather than the API weakening to match:
  *

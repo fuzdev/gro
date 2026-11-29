@@ -212,7 +212,7 @@ export default {
 } satisfies RawGroConfig;
 ```
 
-The config loads in every command, so on `fgro` each variable it reads takes `--allow-env=NAME` after the command word.
+The config loads in every command, so on the binary each variable it reads takes `--allow-env=NAME` after the command word.
 The config is hashed and never logged, and only the hash is stored.
 The hash hides only high-entropy values, so see
 [security considerations](config.md#security-considerations) before including secrets.

@@ -17,7 +17,7 @@ import { create_node_platform } from './internal/node_platform.ts';
 
 /*
 
-This module is the Node Gro CLI's entry, its composition root:
+This module is the Node gro CLI's entry, its composition root:
 the fs, env, spawn, and stream host modules, the project loader, and the platform enter here,
 and `gro_main` (`gro_main.ts`) runs what the CLI args name with them.
 Only the Node-only parts stay here: the listeners on the global `process`,

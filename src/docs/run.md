@@ -1,6 +1,6 @@
 # run
 
-> `fgro run <file>` as built today: what it loads, what the global scope holds,
+> `gro run <file>` as built today: what it loads, what the global scope holds,
 > how a run fails, and the exit codes
 
 > **status**: built; the reference for the current binary.
@@ -11,15 +11,15 @@
 ## Usage
 
 ```bash
-fgro run <file> [args...]   # a .js, .mjs, .ts, or .mts module, relative to the working directory or absolute
-fgro run --allow-env=HOME,NO_COLOR <file>   # the env host module, with these two variables
-fgro run --allow-read=../data --allow-write=out <file>   # fs reads ../data, and out/ is a write root
-fgro run --allow-temp <file>   # fs.temp_dir makes fresh directories under the OS's temporary directory
-fgro run --allow-run=git,cargo --allow-run-env='CARGO_*' <file>   # spawn makes these programs, each may be passed what CARGO_* covers when its pass_env names it
-fgro run --allow-write=target --allow-run-in=target <file>   # spawn.program_in runs what the run builds in target/
-fgro run --allow-run=cargo --allow-run-write=cargo:target <file>   # cargo writes target/ from a kernel box of its own
-fgro run -A <file>          # unconfined: every grant at its widest
-fgro --version              # the version, the git commit, the V8 version, and whether a startup snapshot is embedded
+gro run <file> [args...]   # a .js, .mjs, .ts, or .mts module, relative to the working directory or absolute
+gro run --allow-env=HOME,NO_COLOR <file>   # the env host module, with these two variables
+gro run --allow-read=../data --allow-write=out <file>   # fs reads ../data, and out/ is a write root
+gro run --allow-temp <file>   # fs.temp_dir makes fresh directories under the OS's temporary directory
+gro run --allow-run=git,cargo --allow-run-env='CARGO_*' <file>   # spawn makes these programs, each may be passed what CARGO_* covers when its pass_env names it
+gro run --allow-write=target --allow-run-in=target <file>   # spawn.program_in runs what the run builds in target/
+gro run --allow-run=cargo --allow-run-write=cargo:target <file>   # cargo writes target/ from a kernel box of its own
+gro run -A <file>          # unconfined: every grant at its widest
+gro --version              # the version, the git commit, the V8 version, and whether a startup snapshot is embedded
 ```
 
 `--version` prints one line, `gro <version> (commit <sha>, V8 <version>, snapshot)`.
@@ -39,7 +39,7 @@ with control characters, the line and paragraph separators, and format character
 so what follows a `=`, which could be a value, never reaches the terminal, and neither does a raw control character
 (a name `--allow-env=` or `--allow-run-env=` can't grant is echoed only for a `*`, escaped, and never when it holds a `=`;
 a name `--allow-run=` can't grant is a program's, echoed escaped).
-Arguments the command-line parser refuses before `run` reads its own, an unknown flag of `eval` or one after `fgro --version`, `--help`, or `help` among them, print as
+Arguments the command-line parser refuses before `run` reads its own, an unknown flag of `eval` or one after `gro --version`, `--help`, or `help` among them, print as
 `error: invalid arguments to gro eval: <the arguments>` (or `to gro:`) and `Run gro eval --help for more information.`,
 the first 16 arguments each printed by that rule and cut past 80 characters, then a count of the rest, and no other text, so the message doesn't say which argument was wrong;
 a file whose name starts with `-` goes after `--`.
@@ -48,8 +48,8 @@ every other first argument, a flag, a path, or `--` among them, and none, runs a
 but for grant flags (`-A`, or any argument starting `--allow-`) before one of the binary's own words but `run`:
 none of those words takes one, so they're refused before anything reads the project, exit 2, printing as
 ``error: -A comes before the command, and `gro eval` takes no grant flags``, the first flag printed by that rule.
-Before `run`, as in `fgro -A run x.ts`, the command line is a command of Gro's, whose pre-pass refuses them, exit 2,
-saying grant flags go after the command word, like `fgro run -A` ([box](box.md#how-it-goes-up)).
+Before `run`, as in `gro -A run x.ts`, the command line is a command of Gro's, whose pre-pass refuses them, exit 2,
+saying grant flags go after the command word, like `gro run -A` ([box](box.md#how-it-goes-up)).
 A run grants the project's own modules `args`, `exit`, `stdout`, `stderr`, and `fs`, whose root reads the project's tree and writes nothing,
 but for an entry in no project (no `package.json` at or above it but [type markers](glossary.md#type-marker), which only mark a module type), whose own directory is its root and which reads and writes it only as a flag names it
 (`--allow-read=.` from that directory, which a refusal there hints);
@@ -62,42 +62,42 @@ and these widen it, for that run only:
   held to the rule the module's `narrow` holds a name to: not empty, no NUL byte, no `=`, and no `*`, which names no glob.
   A bare `--allow-env`, an empty list, an empty name (`--allow-env=A,`), and a name breaking the rule are usage errors,
   a bare one never Deno's grant of every name.
-  `fgro` reads the granted variables once, as the run starts, and the runtime reads none of them;
+  The binary reads the granted variables once, as the run starts, and the runtime reads none of them;
   a value that isn't UTF-8 is read with U+FFFD in place of each invalid sequence, as Node reads one.
 - `--allow-read=a,/b` grants `@fuzdev/gro/fs.ts` reading these directories, and `--allow-write=a,/b` writing them,
   beside the project's root, which `fs` reads with neither (but an entry's in no project, above) and writes only when a directory holding it is written.
   Each is repeatable, its directories one set, a path relative to the working directory or absolute,
   and each must be a directory when the run starts, under `-A` too:
-  a path missing, a file, or one `fgro` can't look at is a usage error naming it as resolved, before anything runs.
+  a path missing, a file, or one the binary can't look at is a usage error naming it as resolved, before anything runs.
   One whose real path isn't its text resolved against the working directory, `.` and `..` read by their text, as a path through a symlink, is noted on stderr before the program runs:
   `note: --allow-read=<as typed> grants <real path>`, both escaped, since a path copied from a refusal is the program's text and can lead elsewhere through a symlink.
   Every symlink is noted, a symlinked home's included; the working directory is read as its real path, so a relative path through no symlink notes nothing. `-A` notes nothing.
-  `fs` opens each, by the real path it had as the run started, when the run first imports `fs`, and every op through one moved or replaced before then fails ([host modules](host_modules.md#fs-on-fgro)).
+  `fs` opens each, by the real path it had as the run started, when the run first imports `fs`, and every op through one moved or replaced before then fails ([host modules](host_modules.md#fs-on-the-binary)).
   A bare flag, an empty list, an empty path (`--allow-read=a,`), and a NUL byte are usage errors too, and a path holding a comma can't be listed.
   Write doesn't imply read: a directory only written is read by no read op, though `fs.open_dir`, `dir()`, and a write can still tell whether something is there,
   and a handle's `path`, its real path, where a directory symlink in it leads.
   A directory written inside one read is read too, and a handle reads and writes as the directory it was opened on, never more,
   so a program writes a granted directory through a handle `fs.open_dir` makes on it, never through `fs.project` or a handle made from it,
   unless the granted directory is the project's root, as with `--allow-write=.`, when `fs.project` and the handles made from it write the project (one holding the root, like `--allow-write=..` from it, is refused in the run's box, exit 2)
-  ([host modules](host_modules.md#fs-on-fgro) has how a handle carries its scope).
+  ([host modules](host_modules.md#fs-on-the-binary) has how a handle carries its scope).
 - `--allow-temp` grants `@fuzdev/gro/fs.ts`'s `temp_dir` making fresh directories under the OS's temporary directory,
   each a root the run reads and writes, added as the run goes, and nothing else of the temporary directory, which it neither reads nor writes.
   In the run's box each is made in the run's private directory there (`$TMPDIR/gro-<pid>-<start>/`), which `TMPDIR` names to the run,
   and one never disposed of stays until a later run that makes its own private directory sweeps it.
   It takes no value: `--allow-temp=` with anything after it is a usage error, its value never echoed.
-  `fgro` reads the temporary directory as Node's `os.tmpdir()` names it, the first of `TMPDIR`, `TMP`, and `TEMP` set and not empty, else `/tmp`,
+  The binary reads the temporary directory as Node's `os.tmpdir()` names it, the first of `TMPDIR`, `TMP`, and `TEMP` set and not empty, else `/tmp`,
   once as the run starts and only for a run that grants it, so a run that doesn't learns nothing of where it is,
   and holds it to its real path then, so a symlink a run makes on its way is refused, never followed
-  ([host modules](host_modules.md#fs-on-fgro) has the directory's lifecycle).
+  ([host modules](host_modules.md#fs-on-the-binary) has the directory's lifecycle).
 - `--allow-run=git,./bin/tool` grants `@fuzdev/gro/spawn.ts` to the project's modules, its root handle making programs of exactly those names.
   It's repeatable, the names of every one joined, and each is exact, as a program asks for it:
   a bare name is found on `PATH`, absolute entries only and never a `node_modules/.bin`, and a name holding `/` beneath the project's root.
   An empty list, an empty name, a NUL byte, a `*`, an absolute name, and one holding `/` that climbs above the project's root by `..` are usage errors, and so is a bare `--allow-run`.
-  `fgro` reads what a child may be given for a run that grants a program, once, as the run starts (`PATH`, `HOME`, `TMPDIR`, `TERM`, `NO_COLOR`, `FORCE_COLOR`, and what `--allow-run-env=` names),
-  and pins each name then, once the entry has resolved and before any module evaluates, to the file it finds and that file's real path ([host modules](host_modules.md#spawn-on-fgro)),
+  The binary reads what a child may be given for a run that grants a program, once, as the run starts (`PATH`, `HOME`, `TMPDIR`, `TERM`, `NO_COLOR`, `FORCE_COLOR`, and what `--allow-run-env=` names),
+  and pins each name then, once the entry has resolved and before any module evaluates, to the file it finds and that file's real path ([host modules](host_modules.md#spawn-on-the-binary)),
   a script at a `node_modules/.bin` name with the `node` it runs under, read from its `#!` line, which must name `node` through `/usr/bin/env`;
   a name that finds nothing is no error, and `find` returns `null` for it.
-  Each program runs in a kernel box of its own inside the run's ([box](box.md#fgro-run)), writing only a temporary directory of its own and what `--allow-run-write=` names for it,
+  Each program runs in a kernel box of its own inside the run's ([box](box.md#gro-run)), writing only a temporary directory of its own and what `--allow-run-write=` names for it,
   and reading what the run's box reads, git's home config among it only when `--allow-run=` names `git`,
   but an entry in no project's own directory, its working directory among it, which a program reads only as a flag names it (`--allow-read=.` from there).
   A program installed under the home directory reads its own files only as a flag names them: a rustup `cargo` needs `--allow-read=` naming `~/.rustup` and `~/.cargo` and `--allow-run-in=` naming its toolchain.
@@ -106,13 +106,13 @@ and these widen it, for that run only:
 - `--allow-run-in=target,../tools` grants `@fuzdev/gro/spawn.ts` to the project's modules with these directories as exec roots, listed as `--allow-read=` lists its own:
   `spawn.program_in(dir, name)` and `find_in` find a program beneath an fs handle's directory that lies beneath one, and refuse any other directory `not_granted`.
   Each is checked to be a directory as the run starts, then opened by its real path, beside the pins, and held to the directory it named then,
-  so one replaced between is refused ([host modules](host_modules.md#spawn-on-fgro)). A bare `--allow-run-in` is a usage error.
+  so one replaced between is refused ([host modules](host_modules.md#spawn-on-the-binary)). A bare `--allow-run-in` is a usage error.
   An exec root that is also a directory `--allow-write=` grants runs what the run writes there, so a run granted both can write a program and run it;
   a program found beneath one runs in a box of its own, as `--allow-run=`'s do.
 - `--allow-run-env=A,CARGO_*` lets the programs `--allow-run=` grants, and those found beneath what `--allow-run-in=` grants, be passed these variables, when a program's `pass_env` names them:
   each an exact name, or a `PREFIX_*` glob, which covers every name it starts and lets `pass_env` name a glob within it.
   It's repeatable, its names one set, and it's a usage error without `--allow-run=` or `--allow-run-in=`, bare, or naming what no variable can be named: an empty name, a NUL byte, a `=`, a `*` before a name's end, or `*` alone, which would pass every variable without saying so.
-  `fgro` reads each exact name by name, and the whole environment only when a glob is granted, keeping what a glob covers, so the runtime holds no variable it could pass no child;
+  The binary reads each exact name by name, and the whole environment only when a glob is granted, keeping what a glob covers, so the runtime holds no variable it could pass no child;
   a script reads none of them: the spawn module gives a child what its program's options name, and no member returns a value.
   A variable of the base set needs no grant: `pass_env` may name one exactly, since every child is given it.
 - `--allow-run-write=cargo:target,out` names one program `--allow-run=` grants, then `:`, then directories as `--allow-write=` lists them,
@@ -123,7 +123,7 @@ and these widen it, for that run only:
   for a program's name `--allow-run=` couldn't grant; for a directory as `--allow-write=` refuses one;
   without `--allow-run=`; and for a program no `--allow-run=` lists. Under `-A` it's checked, still beside `--allow-run=`, and adds nothing and says nothing.
 - `-A` runs unconfined, the one flag that grants beyond what it names: every builtin module to every module of the run, a package's included,
-  and every grant at its widest, so `env`'s root handle reads every variable `fgro` started with
+  and every grant at its widest, so `env`'s root handle reads every variable the binary started with
   (each whose name is UTF-8 and holds no `=`, each value read as `--allow-env=` reads one),
   and `spawn`'s root makes any program, found when it's asked for, as Node's does, passed any variable, `pass_env: 'all'` included.
   Names, directories, and `--allow-temp` given beside it are still checked, and add nothing: it makes temporary directories too.
@@ -137,13 +137,13 @@ User code can't read stdin (there is no `process` global, `Deno`, or `Bun`) and 
 it reads the filesystem only through `@fuzdev/gro/fs.ts`, beneath the project's root, the directories `--allow-read=` names, and those `fs.temp_dir` makes under `--allow-temp` (everything under `-A`),
 and writes only beneath the directories `--allow-write=` names and those `fs.temp_dir` makes under `--allow-temp`;
 it starts only the programs `--allow-run=` names and those found beneath what `--allow-run-in=` names, through `@fuzdev/gro/spawn.ts` (any under `-A`), and no module gives it the network.
-Those are the runtime's native checks. Under them the run's process runs in the run's kernel box ([box](box.md#fgro-run)), on Linux with Landlock at ABI 6 (Linux 6.12) or later and a snapshot build:
+Those are the runtime's native checks. Under them the run's process runs in the run's kernel box ([box](box.md#gro-run)), on Linux with Landlock at ABI 6 (Linux 6.12) or later and a snapshot build:
 it reads the project's root (of an entry's own directory in no project, only what a flag names), the directories the flags name, and the system's;
 it writes only what `--allow-write=` and `--allow-run-write=` name and its private directory, a flag naming the root writing the root's top-level entries as the run started but `.git`, `node_modules`, the dot-entries, and symlinks,
 so `--allow-write=.` writes neither `.git` nor a new top-level entry, and a write the box refuses names where it lets the run write;
 a run that starts no program stays in the host's network with every internet socket refused, and one that may start one takes a network namespace of its own, its loopback only;
 the process isn't dumpable, its `core` limit 0, and a run that fails after a program it started failed ends with a note naming the box's walls.
-An exploit of the engine lands in the box; what the box leaves open, `.env*` and every other secret in the readable tree among it, is [box](box.md#fgro-run)'s.
+An exploit of the engine lands in the box; what the box leaves open, `.env*` and every other secret in the readable tree among it, is [box](box.md#gro-run)'s.
 `-A` runs in no box, unconfined, and says nothing.
 Where the box can't go up, the kernel's Landlock missing, off, or below ABI 6, or a build with no snapshot, the run runs in no box after
 `note: gro run runs in no kernel box here, so only the runtime's own checks hold its grants: <why>`
@@ -153,9 +153,9 @@ with `, and the programs it starts run in no box of their own, writing wherever 
 A project root that is or holds the home directory, found by a `package.json` or a `node_modules` at or above the entry (a stray `~/package.json`), is refused before anything runs, short of `-A`, naming what made it the root;
 an entry in no project is never refused, its own directory read, by the run and by every program it starts, only as a flag names it.
 There are no resource limits, the JIT is on,
-and console output reaches the terminal unescaped: it's the program's own, and can imitate `fgro`'s lines, an `error:` or a `hint:` among them.
+and console output reaches the terminal unescaped: it's the program's own, and can imitate the binary's lines, an `error:` or a `hint:` among them.
 The vendored `deno_core` reads three diagnostic variables of its own, which a run in the box removes and a run in no box leaves in place
-(`fgro eval` clears its environment):
+(`gro eval` clears its environment):
 `DENO_STARTUP_PHASES` and `DENO_LOG_LAZY_LOAD` print startup timings and lazy loads to stderr,
 and `DENO_SNAPSHOT_IMPORT_GRAPH` names a file every module's imports are appended to, a write outside every grant,
 the process stopping when the file can't be opened.
@@ -167,8 +167,8 @@ A run that grants a program (`--allow-run=`, `--allow-run-in=`, or `-A`) raises 
 and each child inherits the raised limit; a raise the kernel refuses leaves the limit as it was and the run going, as on Node.
 Linux x86_64 only.
 A binary from `cargo xtask build` starts from its embedded snapshot and runs anywhere,
-while a plain `cargo build` runs only from its build tree, refuses every command of Gro's it would run in its box, which needs the snapshot, and runs `fgro run` in no box, saying so.
-The snapshot build is reproducible: a clean checkout of one commit, with the same toolchain (Rust's, and the system's C compiler and C library) and cargo home (whose registry paths the binary names), builds the same `fgro`, byte for byte, from any path.
+while a plain `cargo build` runs only from its build tree, refuses every command of Gro's it would run in its box, which needs the snapshot, and runs `gro run` in no box, saying so.
+The snapshot build is reproducible: a clean checkout of one commit, with the same toolchain (Rust's, and the system's C compiler and C library) and cargo home (whose registry paths the binary names), builds the same binary, byte for byte, from any path.
 The binary embeds the commit, so a dirty tree (a changed file, or an untracked one git doesn't ignore) builds other bytes, and so does one git can't read as its own checkout (outside git, or a copy inside another repo), which embeds none.
 
 ## What loads
@@ -194,22 +194,22 @@ The binary embeds the commit, so a dirty tree (a changed file, or an untracked o
   A package's module importing the project's own modules by name is refused too, so it can't reach the grant through one.
 - `@fuzdev/gro/exit.ts`, a builtin module granted to the project's own modules as `args` is, and refused to a package's the same way:
   `exit(code?)` ends the process inside the call, and `set_exit_code(code)` sets the code a run that ends on its own exits with
-  ([host modules](host_modules.md#exit-on-fgro)).
+  ([host modules](host_modules.md#exit-on-the-binary)).
 - `@fuzdev/gro/stdout.ts` and `@fuzdev/gro/stderr.ts`, builtin modules each granted to the project's own modules as `args` is, and refused to a package's the same way:
   `stdout` and `stderr`, whose `write(data)` writes a string or bytes whole before it returns, through the path the console writes by, so output keeps program order,
   resolving `false` when the reader has gone and rejecting with `StdioError` `io_error` for any other failure;
-  `console` isn't gated, so the grant bounds raw writes, not what reaches the terminal ([host modules](host_modules.md#stdout-and-stderr-on-fgro)).
+  `console` isn't gated, so the grant bounds raw writes, not what reaches the terminal ([host modules](host_modules.md#stdout-and-stderr-on-the-binary)).
 - `@fuzdev/gro/cwd.ts`, `@fuzdev/gro/pid.ts`, and `@fuzdev/gro/runtime_version.ts`, builtin modules that need no grant,
   so the project's modules and a package's import them alike:
-  `cwd()` is the directory `fgro` was started in, `pid` the process's id, and `runtime_version` the string `gro/<version>+<commit>`,
-  the commit as `--version` prints it, and `gro/<version>` alone in a build that embeds none ([host modules](host_modules.md#the-process-modules-on-fgro)).
+  `cwd()` is the directory the binary was started in, `pid` the process's id, and `runtime_version` the string `gro/<version>+<commit>`,
+  the commit as `--version` prints it, and `gro/<version>` alone in a build that embeds none ([host modules](host_modules.md#the-process-modules-on-the-binary)).
   In a working directory whose path isn't UTF-8, `cwd()` throws when it's called.
 - `@fuzdev/gro/env.ts`, a builtin module granted to the project's own modules only by `--allow-env=` (and to every module by `-A`):
   `env`, the root handle, reading only the variables the run was granted, and `env.narrow(names)`, a handle of a subset of its receiver's names;
   a name outside a handle's set throws `EnvError` `not_granted`, which fails the run caught or not
-  ([host modules](host_modules.md#env-on-fgro)).
+  ([host modules](host_modules.md#env-on-the-binary)).
 - `@fuzdev/gro/env_error.ts`, a builtin module that needs no grant: `EnvError` and `is_env_error`,
-  the class and guard the runtime makes ([host modules](host_modules.md#error-classes-on-fgro)).
+  the class and guard the runtime makes ([host modules](host_modules.md#error-classes-on-the-binary)).
 - `@fuzdev/gro/blake3.ts`, a builtin module that needs no grant: BLAKE3 over bytes by the native `blake3` crate,
   one-shot and by hashers whose state is the runtime's ([host modules](host_modules.md#blake3)).
 - `@fuzdev/gro/tsv.ts`, a builtin module that needs no grant: tsv's formatters, its import parse, and its ignore stacks,
@@ -218,17 +218,17 @@ The binary embeds the commit, so a dirty tree (a changed file, or an untracked o
   beneath the project's root, the directories the flags grant, and those `fs.temp_dir` makes under `--allow-temp`,
   a read refusing anything but a regular file at once; `fs.open_dir` or `fs.real_path` outside them rejects
   with `FsError` `not_granted`, which fails the run caught or not, and so does a read through a handle that doesn't read
-  or a write through one that doesn't write, while a handle's reach outside its directory is `outside_root`, which doesn't ([host modules](host_modules.md#fs-on-fgro)).
+  or a write through one that doesn't write, while a handle's reach outside its directory is `outside_root`, which doesn't ([host modules](host_modules.md#fs-on-the-binary)).
 - `@fuzdev/gro/fs_error.ts`, a builtin module that needs no grant: `FsError`, `is_fs_error`, and `is_own_fs_error`.
 - `@fuzdev/gro/spawn.ts`, a builtin module granted to the project's own modules only by `--allow-run=` and `--allow-run-in=` (and to every module by `-A`):
   `spawn`, the root handle, making program handles of the names it may, of programs beneath the exec roots, and narrower roots, a refusal throwing `SpawnError` `not_granted`, which fails the run caught or not;
-  a program's `run`, `out`, `out_bytes`, and `start` start its child, refused `launch_failed` when its file changed since it was pinned ([host modules](host_modules.md#spawn-on-fgro)).
+  a program's `run`, `out`, `out_bytes`, and `start` start its child, refused `launch_failed` when its file changed since it was pinned ([host modules](host_modules.md#spawn-on-the-binary)).
 - `@fuzdev/gro/spawn_error.ts`, a builtin module that needs no grant: `SpawnError` and `is_spawn_error`.
 - `@fuzdev/gro/stdio_error.ts` and `@fuzdev/gro/net_error.ts`, builtin modules that need no grant: `StdioError` and `is_stdio_error`, `NetError` and `is_net_error`.
-- A builtin module's `.js` spelling (`@fuzdev/gro/args.js`), the host modules not on `fgro` yet (`@fuzdev/gro/net.ts`, `watch`, and `stdin`, either spelling),
+- A builtin module's `.js` spelling (`@fuzdev/gro/args.js`), the host modules not on the binary yet (`@fuzdev/gro/net.ts`, `watch`, and `stdin`, either spelling),
   and `@fuzdev/gro/process.ts` and `process_error.ts`, which Gro has none of (either spelling),
   are refused ahead of package lookup, as is a respelling of these or of a builtin module's specifier (`@fuzdev/gro/arg%73.ts`),
-  naming the specifier to import, the modules to import instead, or that the module isn't on `fgro` yet,
+  naming the specifier to import, the modules to import instead, or that the module isn't on the binary yet,
   never loaded from the npm package's Node implementation.
 - Any other specifier of `@fuzdev/gro`, like `@fuzdev/gro/task_args.ts`, a module of Gro's library, which the binary carries:
   it loads from the binary's own copy, never from a package, at its `gro:` URL, granted no builtin module that needs a grant by its own imports, whatever the run grants,
@@ -274,7 +274,7 @@ The ECMAScript globals, including `Intl`, `Temporal`, and `WebAssembly`, plus th
 - `AbortController`, `AbortSignal`, `Event`, `EventTarget`, `CustomEvent`, `ErrorEvent`, `PromiseRejectionEvent`, `DOMException`
 
 Absent by design are the [authority globals](glossary.md#authority-globals), which would reach outside the run:
-`fetch` is `net.fetch` on the `net` host module (built as its Node implementation, a builtin module on `fgro` once `net` lands),
+`fetch` is `net.fetch` on the `net` host module (built as its Node implementation, a builtin module on the binary once `net` lands),
 `WebSocket` and `EventSource` would join it there when a consumer needs them,
 and any other web API that carries authority is an import too, if Gro implements it.
 Absent until a consumer needs them, with no grant involved, are `Headers`, `Request`, `Response`,
@@ -309,7 +309,7 @@ so the program's text, a message, a thrown value, or a stack it set, starts no l
 A frame's path prints percent-decoded, as does the position a strip's refusal or a syntax error names, so a directory with a space reads as it does on disk,
 and a frame is one line up to the next, so a line break in a module's file name is escaped in it,
 unless what follows it reads as a frame's start, as in a stack V8 formats.
-fgro applies no source maps, as Node doesn't by default, so a position always names the code that ran,
+The binary applies no source maps, as Node doesn't by default, so a position always names the code that ran,
 in a stack, a report, and a failed import's position alike (its vendored `deno_core` is patched to apply none).
 TypeScript needs none, since the type strip blanks types to whitespace,
 so every line and UTF-16 column is the source's.
@@ -372,7 +372,7 @@ Then `hint: add --allow-run-in naming the directory to grant what spawn refused`
 After them come the hints for `fs`, each once when a refusal needed it, in this order, each fixed text that names no path:
 `hint: add --allow-read naming the directory to grant what fs refused`, for a reach outside every root or a read through a handle that doesn't read;
 `hint: fs refused a symlink leaving its root (an absolute target, or a .. above the root, even one leading back in): make the link relative within its root, or open its target's directory by its own path with fs.open_dir`,
-for a reach that left every root holding its path through a symlink whose target leaves the root by its text ([host modules](host_modules.md#fs-on-fgro)),
+for a reach that left every root holding its path through a symlink whose target leaves the root by its text ([host modules](host_modules.md#fs-on-the-binary)),
 which a grant of the target's directory needn't let through, since a root holds a path by its text, not by where a link leads
 (a target in no root needs that grant before its directory opens, which a read refusal of it then hints);
 `hint: add --allow-write naming the directory to grant what fs refused, then open it with fs.open_dir and write through that handle`, for a write through a handle that doesn't write,
@@ -387,7 +387,7 @@ A copy is refused naming the path it writes, its `to`, and judged by it, so a co
 A walk opens the names before a `..` first, so `fs.real_path('/usr/../etc')` needs `/usr` granted as well as `/etc`.
 An fs refusal's `<need>` is the kind of grant it needed, in its hint's words:
 `a read`, `a symlink leaving its root`, `a write`, `what the run grants` (a handle to open), `a temporary directory`, or `what no grant allows`,
-for a `remove` or `rename`, through a handle that doesn't write, of a path that is, or holds, a root's directory by its text, which the rule keeping each root's directory in place refuses whatever the run grants ([host modules](host_modules.md#fs-on-fgro)),
+for a `remove` or `rename`, through a handle that doesn't write, of a path that is, or holds, a root's directory by its text, which the rule keeping each root's directory in place refuses whatever the run grants ([host modules](host_modules.md#fs-on-the-binary)),
 so a hint pairs with the listed refusals of its kind or with none listed, never with another kind's,
 and two refusals of one path that needed different kinds are two lines.
 The listed refusal names the path; a hint never does, since a path the program chose, shown back, can grant another directory than it names, through a symlink, or run something when pasted.
@@ -428,10 +428,10 @@ A command line that starts with none of the binary's own words (`run`, `eval`, `
 runs a command of Gro's but for the grant flags [usage](#usage) refuses before those words ([runtime](runtime.md#gros-workflow-on-the-runtime)).
 A command of Gro's runs in the run's kernel box and exits with Gro's code as a run does,
 `2` when it's refused before anything runs, `1` when it can't start or a step of its box fails,
-and the Node Gro's code when it falls back ([box](box.md#how-it-goes-up) lists each case).
+and the Node gro's code when it falls back ([box](box.md#how-it-goes-up) lists each case).
 
 An entry that fails to resolve on an I/O error or a symlink loop exits 1, not 2.
-A program's code passes as it is, so `1` and `2` are shared between the program and `fgro`'s own failures.
+A program's code passes as it is, so `1` and `2` are shared between the program and the binary's own failures.
 `exit` ends the process inside the call: no `finally` block runs, no queued job, no timer, and an error then unwinding isn't reported.
 An `import()` or a call refused by rule turns a `0` into `1` however the run ended, `exit(0)` included, and leaves any other code as it is,
 and its lines are printed before the process ends.

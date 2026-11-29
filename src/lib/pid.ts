@@ -1,7 +1,7 @@
 /**
  * The pid host module: the id of the running process, as an import rather than a global.
  *
- * This is the Node implementation, which runs on the Node Gro. Its gap against the runtime's
+ * This is the Node implementation, which runs on the Node gro. Its gap against the runtime's
  * builtin, which it documents rather than the API weakening to match: the global `process`
  * stays, and any module can read `process.pid`.
  *

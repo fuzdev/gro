@@ -6,7 +6,7 @@
  * importing this module throws in a removed or non-UTF-8 working directory, as `fs` does.
  * `cwd` is a frozen function taking no receiver.
  *
- * This is the Node implementation, which runs on the Node Gro. Its gap against the runtime's
+ * This is the Node implementation, which runs on the Node gro. Its gap against the runtime's
  * builtin, which it documents rather than the API weakening to match: the global `process`
  * stays, and any module can call `process.cwd` or `process.chdir`.
  *

@@ -14,8 +14,8 @@
  * to end it, and a hasher is frozen, null-prototype, and recognized by its methods, which throw
  * a `TypeError` called on any other object.
  *
- * This is the Node implementation, which runs on the Node Gro, over `@fuzdev/blake3-wasm`. On
- * `fgro` the module is the runtime's own, over the native `blake3` crate, and grant-free, so the
+ * This is the Node implementation, which runs on the Node gro, over `@fuzdev/blake3-wasm`. On
+ * the binary the module is the runtime's own, over the native `blake3` crate, and grant-free, so the
  * project and every package may import it. Its gap against the runtime's builtin, which it
  * documents rather than the API weakening to match: a hasher's state is in the WASM module's
  * memory, released when the hasher is collected, by the package's `FinalizationRegistry`.

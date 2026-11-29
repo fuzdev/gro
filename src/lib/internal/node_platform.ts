@@ -1,5 +1,5 @@
 /**
- * The Node Gro's `GroPlatform`, what its composition roots hand every task's run.
+ * The Node gro's `GroPlatform`, what its composition roots hand every task's run.
  *
  * Node-only: it finds Gro's package directory from this module's own URL.
  * Another root hands Gro its own.
@@ -45,7 +45,7 @@ export const load_gro_package = async (fs_paths: FsPaths, dir: string): Promise<
 };
 
 /**
- * Creates the Node Gro's platform, reading the running Gro's version,
+ * Creates the Node gro's platform, reading the running Gro's version,
  * with Vitest's module cache off, since its Vitest runs unconfined.
  * @param fs_paths - opens Gro's `package.json`
  */

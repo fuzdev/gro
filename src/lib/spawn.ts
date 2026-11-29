@@ -69,7 +69,7 @@
  * never per call. `pass_env: 'all'` is the hatch that hands over the host's whole environment,
  * as strong as `-A`, so use it only where a person chose it, and review it as such.
  * `omit_env` beside it leaves out exact names, case-sensitive and never a glob.
- * Under a command of Gro's on `fgro`, each launch then points the child's `TMPDIR`, its `TMP`
+ * Under a command of Gro's on the binary, each launch then points the child's `TMPDIR`, its `TMP`
  * and `TEMP` where it has them, and its XDG data, cache, and state variables into its own box's
  * temporary directory, over whatever `pass_env` and `env` gave them.
  *
@@ -94,7 +94,7 @@
  * and checked, so a getter can't change one between its check and its use. Only own
  * properties count as options, so a polluted `Object.prototype` can't set one on a plain `{}`.
  *
- * This is the Node implementation, which runs on the Node Gro. Its gaps against
+ * This is the Node implementation, which runs on the Node gro. Its gaps against
  * the runtime's builtin, which it documents rather than the API weakening to match:
  *
  * - A native binary's pin is a path, resolved then exec'd later by path: a file replaced at

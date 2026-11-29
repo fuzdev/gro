@@ -30,9 +30,9 @@ an unconfined run (`-A`) is the escape hatch when you need it.
 The runtime grew out of the loader Gro already uses to run tasks, config, and codegen,
 and makes a clean break from Node toward web standards.
 Its model, authority by import with nothing ambient, is why it's a new runtime and not Deno with other defaults.
-It's an in-progress design. Built so far: `fgro eval`'s kernel box,
-the kernel box every `fgro <command>` the binary runs itself, and every `fgro run` but `-A` where the box can go up, starts in (the project read-only but for the write roots, each program in a narrower box of its own),
-and the link-time grant check of `fgro run` and `fgro <command>`.
+It's an in-progress design. Built so far: `gro eval`'s kernel box,
+the kernel box every command of Gro's the binary runs itself, and every `gro run` but `-A` where the box can go up, starts in (the project read-only but for the write roots, each program in a narrower box of its own),
+and the link-time grant check of `gro run` and a command of Gro's.
 See [the runtime docs](/src/docs/runtime.md) for why it exists, the model in a page, the API, the grant flags, the design, and the roadmap;
 feedback is welcome in [discussions](https://github.com/fuzdev/gro/discussions).
 
@@ -80,8 +80,8 @@ AI disclosure: much of this codebase is LLM-generated with uneven human review.
   - builtin [tasks](/src/docs/tasks.md) list
 - [testing](/src/docs/test.md) with [`vitest`](https://github.com/vitest-dev/vitest)
 - [`gen`](/src/docs/gen.md) code generation
-- the experimental [runtime](/src/docs/runtime.md), what [`fgro run`](/src/docs/run.md), [`fgro eval`](/src/docs/eval.md),
-  and [`fgro <command>`](/src/docs/runtime.md#gros-workflow-on-the-runtime) do today,
+- the experimental [runtime](/src/docs/runtime.md), what the binary's [`gro run`](/src/docs/run.md), [`gro eval`](/src/docs/eval.md),
+  and [commands of Gro's](/src/docs/runtime.md#gros-workflow-on-the-runtime) do today,
   its [security model](/src/docs/authority.md) and the [box](/src/docs/box.md) under it,
   how it [resolves modules](/src/docs/resolver.md) and [strips types](/src/docs/typescript.md),
   and how it [compares](/src/docs/comparison.md) to Node, Deno, and Bun
@@ -269,9 +269,10 @@ gro build # from `../gro` on changes
 The Rust runtime in `crates/` ([docs](/src/docs/runtime.md)) builds on x86_64 Linux.
 Run `cargo xtask fetch-v8` before any plain cargo command, since every build links
 the pinned V8 archive it downloads and verifies.
-`cargo xtask build --release` builds `fgro` with its startup snapshot,
+`cargo xtask build --release` builds the binary, `target/gro_snapshot/release/fgro`, with its startup snapshot
+(the file is `fgro`, so it doesn't collide with a `gro` on `PATH`; it prints `gro`),
 `target/gro_snapshot/release/fgro run file.ts` runs a module,
-in a project `fgro check` runs a command of Gro's in its kernel box (an `fgro` from a plain `cargo build`, with no snapshot, refuses one),
+in a project `target/gro_snapshot/release/fgro check` runs a command of Gro's in its kernel box (a binary from a plain `cargo build`, with no snapshot, refuses one),
 and `cargo xtask check` runs every gate, the Rust and JS halves together.
 
 ## Credits 🐢<sub>🐢</sub><sub><sub>🐢</sub></sub>

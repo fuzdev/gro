@@ -9,12 +9,12 @@
  * Whether `escape_controls` escapes the code point `c`: a C0 or C1 control or DEL (Unicode's
  * `Cc`), the line or the paragraph separator (`Zl`, `Zp`), or a format character (`Cf`: the soft
  * hyphen, the zero-width characters, the byte order mark, every `Bidi_Control` character, the
- * tags, and the rest). The same set as `fgro`'s printer, so one run prints one way whichever side
+ * tags, and the rest). The same set as the binary's printer, so one run prints one way whichever side
  * prints.
  *
  * The `Cf` ranges are Unicode 17.0's (`DerivedGeneralCategory.txt`, the same since 15.0), kept by
  * hand rather than read from the engine's `\p{Cf}`, whose Unicode version moves with the engine's:
- * a format character a later version adds prints as it is until it's listed here and in `fgro`'s.
+ * a format character a later version adds prints as it is until it's listed here and in the binary's.
  */
 const is_escaped = (c: number): boolean =>
 	c < 0x20 ||

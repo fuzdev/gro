@@ -29,8 +29,8 @@
  * null-prototype, and recognized by its methods, which throw a `TypeError` called on any other
  * object, and lives as long as it can be reached, with no call to end it.
  *
- * This is the Node implementation, which runs on the Node Gro, over tsv's N-API binding,
- * `@fuzdev/tsv`. On `fgro` the module is the runtime's own, over tsv's crates, and grant-free, so
+ * This is the Node implementation, which runs on the Node gro, over tsv's N-API binding,
+ * `@fuzdev/tsv`. On the binary the module is the runtime's own, over tsv's crates, and grant-free, so
  * the project and every package may import it.
  *
  * @module

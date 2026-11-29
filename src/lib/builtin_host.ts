@@ -22,7 +22,7 @@ The root's project loader is the one every task and the project's modules load t
 so a builtin that loads the project's modules takes it from its `host` rather than importing Node's.
 
 The cut is a guardrail on either runtime, against a builtin's own mistakes, never a boundary.
-On the Node Gro `env` is narrowed and `programs` refuses a role the grants don't list,
+On the Node gro `env` is narrowed and `programs` refuses a role the grants don't list,
 but `fs_paths` is the root's whole `FsPaths`, and any module can still import a host module.
 On the binary the cut sits inside the run's grant set, the CLI's row and the grants of every builtin in the command's closure
 beside the grant flags. The project's code shares the realm, and though no project task runs there,

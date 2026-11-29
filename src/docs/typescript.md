@@ -3,7 +3,7 @@
 > How the runtime runs TypeScript: types stripped in process by tsv with every position preserved,
 > erasable syntax only, and what's refused
 
-> **status**: built; `fgro run` loads `.ts` and `.mts` this way.
+> **status**: built; `gro run` loads `.ts` and `.mts` this way.
 
 The runtime runs TypeScript by type stripping only.
 [tsv](https://github.com/fuzdev/tsv) blanks the types in process,

@@ -55,17 +55,17 @@ import { posix_join, posix_resolve } from './internal/posix_path.ts';
 
 /**
  * What the composition root hands every task's run beside its handles and project loader,
- * the parts of running tasks that differ between the Node Gro and the binary,
+ * the parts of running tasks that differ between the Node gro and the binary,
  * passed unchanged to nested tasks.
  */
 export interface GroPlatform {
 	/**
-	 * Creates the graph a top-level task's context holds, the Node Gro's `create_node_module_graph`.
+	 * Creates the graph a top-level task's context holds, the Node gro's `create_node_module_graph`.
 	 */
 	readonly create_module_graph: CreateModuleGraph;
 	/**
 	 * Loads the project's Svelte config, memoized, called only when a task or genfile reads it,
-	 * the Node Gro's `load_default_svelte_config`, which reads it through Vite.
+	 * the Node gro's `load_default_svelte_config`, which reads it through Vite.
 	 */
 	readonly load_svelte_config: () => Promise<ParsedSvelteConfig>;
 	/**
@@ -74,13 +74,13 @@ export interface GroPlatform {
 	readonly gro: GroPackage;
 	/**
 	 * The name the CLI runs as, which its builtins' listing tells a user to type:
-	 * `gro` for the Node Gro, the binary's own name on it.
+	 * `gro` for the Node gro, the binary's own name on it.
 	 */
 	readonly cli_name: string;
 	/**
 	 * Where `gro test` points Vitest's module cache, a directory only Vitest's box writes,
 	 * which no Vitest reads by default, or `null` to turn the cache off:
-	 * always on the Node Gro, whose Vitest runs unconfined,
+	 * always on the Node gro, whose Vitest runs unconfined,
 	 * and on the binary where Vitest's box is wider than the grants table's
 	 * or the run made no `node_modules/.vite/vitest`.
 	 */
