@@ -55,7 +55,7 @@ whose own `cause` is the error the failure came from, when there is one (Node's 
 where the module has nothing to add, the `cause` is that error, unchanged (an fs op's Node error, a stream's error);
 and an error with nothing to say beyond its kind and target has no `cause`, like `env`'s `not_granted`, a walk's `not_found` or `not_a_directory`, and `watch.dir` on a missing directory.
 So a program that prints `message` prints the same text wherever it runs, and one that shows a failure to a person prints the chain of causes too,
-as `format_error_detail` from `@fuzdev/gro/error_detail.ts` does: the message, then each cause's in parentheses, control characters escaped.
+as `format_error_detail` from `@fuzdev/gro/error_detail.ts` does: the message, then each cause's in parentheses, control and bidirectional formatting characters escaped (`@fuzdev/gro/escape_controls.ts`).
 Gro prints the chain when a task fails, a task or genfile module fails to import, a genfile fails, a deploy's build fails, an error goes uncaught, a program can't be started, a path can't be read, and in its warnings, after the stack where it prints one.
 
 ## fs

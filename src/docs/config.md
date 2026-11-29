@@ -46,7 +46,7 @@ const config: CreateGroConfig = async (cfg) => {
 export default config;
 ```
 
-The default export of a Gro config is `GroConfig | CreateGroConfig`:
+The default export of a Gro config is `RawGroConfig | CreateGroConfig`:
 
 ```ts
 export type CreateGroConfig = (base_config: GroConfig) => RawGroConfig | Promise<RawGroConfig>;
@@ -105,7 +105,9 @@ const config: CreateGroConfig = async (cfg) => {
 export default config;
 ```
 
-You can also export a config object and use `create_empty_gro_config` to get the defaults:
+You can also export a config object.
+It isn't merged with the default config: an option it leaves out takes its empty value, as `create_empty_gro_config` returns them,
+with no plugins, so a SvelteKit project's object config lists its plugins itself:
 
 ```ts
 import {create_empty_gro_config} from '@fuzdev/gro/gro_config.ts';
@@ -223,7 +225,7 @@ so `gro task ~/.cache/other/src` still finds its tasks,
 and any other path is given as its absolute id.
 
 By default, it uses the `SEARCH_EXCLUDER_DEFAULT` to exclude
-dot-prefixed directories, node_modules,
+dot-prefixed directories and files, node_modules,
 and SvelteKit's build and dist directories.
 
 ## `watch`
@@ -271,21 +273,18 @@ Use `build_cache_config` when your build also depends on:
 
 ```ts
 // gro.config.ts
-import type {GroConfig} from '@fuzdev/gro';
-import {readFileSync} from 'node:fs';
+import type {RawGroConfig} from '@fuzdev/gro';
+import {env} from '@fuzdev/gro/env.ts';
+import {fs} from '@fuzdev/gro/fs.ts';
 
 export default {
 	build_cache_config: {
 		// Environment variables that affect the build
-		api_endpoint: process.env.PUBLIC_API_URL,
-		analytics_key: process.env.PUBLIC_ANALYTICS_KEY,
-
-		// Runtime information (if build outputs vary by platform/arch)
-		platform: process.platform,
-		arch: process.arch,
+		api_endpoint: env.get('PUBLIC_API_URL'),
+		analytics_key: env.get('PUBLIC_ANALYTICS_KEY'),
 
 		// External data that influences the build
-		data_version: readFileSync('data/version.txt', 'utf-8'),
+		data_version: fs.project.read_text_sync('data/version.txt'),
 
 		// Feature flags
 		features: {
@@ -293,10 +292,12 @@ export default {
 			enable_beta_ui: false,
 		},
 	},
-} satisfies GroConfig;
+} satisfies RawGroConfig;
 ```
 
 Any change to these values will trigger a fresh build, even if source code hasn't changed.
+The config loads in every command, so on `fgro` each variable it reads takes `--allow-env=NAME` after the command word
+(`fgro check --allow-env=PUBLIC_API_URL,PUBLIC_ANALYTICS_KEY`), and there it has no global `process` and can't import a `node:` module.
 
 ### async function usage
 
@@ -304,20 +305,23 @@ For complex scenarios, you can provide an async function:
 
 ```ts
 // gro.config.ts
+import type {RawGroConfig} from '@fuzdev/gro';
+import {net} from '@fuzdev/gro/net.ts';
+
 export default {
 	build_cache_config: async () => {
-		const config_data = await fetch('https://api.fuz.dev/build-config').then((r) => r.json());
+		const config_data = await net.fetch('https://api.fuz.dev/build-config').then((r) => r.json());
 
 		return {
 			remote_config_version: config_data.version,
 			feature_flags: config_data.flags,
 		};
 	},
-} satisfies GroConfig;
+} satisfies RawGroConfig;
 ```
 
-On the [runtime](runtime.md) there's no global `fetch`:
-import `net` and call `net.fetch`, accepted for the host in the policy file.
+`fgro` has no global `fetch`, and its `net` module isn't built yet, so a config that fetches runs only on the Node Gro,
+there through `net.fetch` from `@fuzdev/gro/net.ts`. Accepting a host in the policy file is designed.
 
 ### security considerations
 
@@ -340,32 +344,18 @@ Be aware that these values may also appear in:
 The `build_cache_config` is hashed early during config normalization (in `load_gro_config(fs_paths, import_module, dir?)`),
 which then drops the raw value from the config, so plugins and tasks see only the hash.
 
-During the build:
-
-1. Checks if workspace has uncommitted changes (if dirty, skips cache entirely)
-2. Loads previous build's cache metadata from `.gro/build.json` (missing/corrupt = rebuild)
-3. Compares current git commit against cached commit (different = rebuild)
-4. Compares current config hash against cached config hash (different = rebuild)
-5. Compares the Gro version, runtime version, and installed-packages hash (different = rebuild)
-6. If cache key matches, validates output files haven't been modified
-7. If all checks pass, uses the cached build
-
-Every cache key component is checked, and if any changes, the cache is invalidated.
+During the build, a dirty workspace or `--force_build` skips the cache,
+and otherwise the build checks the config hash with the rest of the cache key and the outputs,
+as [validation process](build.md#validation-process) lists.
 
 ### common patterns
 
 ```ts
-// platform-specific builds
-build_cache_config: {
-  node: process.version,
-  platform: process.platform,
-  arch: process.arch,
-}
-
-// feature flags from environment
+// feature flags from environment, with `env` from `@fuzdev/gro/env.ts`,
+// on `fgro` `get_all` holds only the names granted (`--allow-env=FEATURE_A,FEATURE_B`), so an ungranted one is left out
 build_cache_config: () => ({
   features: Object.fromEntries(
-    Object.entries(process.env)
+    Object.entries(env.get_all())
       .filter(([k]) => k.startsWith('FEATURE_'))
   ),
 })

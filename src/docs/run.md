@@ -43,8 +43,13 @@ Arguments the command-line parser refuses before `run` reads its own, an unknown
 `error: invalid arguments to fgro eval: <the arguments>` (or `to fgro:`) and `Run fgro eval --help for more information.`,
 the first 16 arguments each printed by that rule and cut past 80 characters, then a count of the rest, and no other text, so the message doesn't say which argument was wrong;
 a file whose name starts with `-` goes after `--`.
-Grant flags before `eval`, `--version`, `--help`, or `help`, none of which takes one, print as
+The binary keeps `run`, `eval`, `--version`, `--help` and `help`, and the internal `make-snapshot` and `make-embed` as its own first arguments;
+every other first argument, a flag, a path, or `--` among them, and none, runs a command of Gro's ([runtime](runtime.md#gros-workflow-on-the-runtime)),
+but for grant flags (`-A`, or any argument starting `--allow-`) before one of the binary's own words but `run`:
+none of those words takes one, so they're refused before anything reads the project, exit 2, printing as
 ``error: -A comes before the command, and `fgro eval` takes no grant flags``, the first flag printed by that rule.
+Before `run`, as in `fgro -A run x.ts`, the command line is a command of Gro's, whose pre-pass refuses them, exit 2,
+saying grant flags go after the command word, like `fgro run -A` ([box](box.md#how-it-goes-up)).
 A run grants the project's own modules `args`, `exit`, `stdout`, `stderr`, and `fs`, whose root reads the project's tree and writes nothing,
 but for an entry in no project (no `package.json` at or above it but [type markers](glossary.md#type-marker), which only mark a module type), whose own directory is its root and which reads and writes it only as a flag names it
 (`--allow-read=.` from that directory, which a refusal there hints);
@@ -417,10 +422,11 @@ Whether a stream is colored is decided once per process, in order:
 | 0              | the module ran to completion with no code set, or called `exit()` with none set, or `--help` or `--version`                                                  |
 | the program's  | the code given to `exit(code)`, or the one `set_exit_code` set when the module then ran to completion or called `exit()` with none: an integer from 0 to 255 |
 | 1              | the module threw, rejected a promise no one handled, left a top-level `await` unsettled, an import failed to resolve, load, or strip, or the runtime failed to start, or a run that grants a program couldn't make ready to start one, whatever code `set_exit_code` set; or an `import()` was refused by one of gro's rules, or a call for a grant its handle lacks, caught or not, in a run that would have exited 0 |
-| 2              | `GRO_FALLBACK` naming no policy, a project root that is or holds the home directory, `GRO_FALLBACK=command` refusing a run in no kernel box, what the run's box refuses before anything runs ([box](box.md#how-it-goes-up)); a usage error (an unknown flag of `eval`, or one after `--version`, `--help`, or `help`, a flag before `run`'s file other than `--help`, `--allow-env=`, `--allow-read=`, `--allow-write=`, `--allow-temp`, `--allow-run=`, `--allow-run-in=`, `--allow-run-env=`, `--allow-run-write=`, or `-A`, a bare one of these or a name it can't grant, `--allow-temp` given a value, `--allow-run-env=` without `--allow-run=` or `--allow-run-in=`, `--allow-run-write=` naming no one program before its `:`, without `--allow-run=`, or naming a program no `--allow-run=` lists, a directory missing, no directory, or one that can't be looked at, no file, an extra argument to `eval`, a non-UTF-8 argument, the script's included, `--version` with a subcommand, a grant flag before `eval`, `--version`, `--help`, or `help`), or an entry that doesn't resolve (missing, the wrong extension, a `.js` file not under `"type": "module"`) |
+| 2              | `GRO_FALLBACK` naming no policy, a project root that is or holds the home directory, `GRO_FALLBACK=command` refusing a run in no kernel box, what the run's box refuses before anything runs ([box](box.md#how-it-goes-up)); a usage error (an unknown flag of `eval`, or one after `--version`, `--help`, or `help`, a flag before `run`'s file other than `--help`, `--allow-env=`, `--allow-read=`, `--allow-write=`, `--allow-temp`, `--allow-run=`, `--allow-run-in=`, `--allow-run-env=`, `--allow-run-write=`, or `-A`, a bare one of these or a name it can't grant, `--allow-temp` given a value, `--allow-run-env=` without `--allow-run=` or `--allow-run-in=`, `--allow-run-write=` naming no one program before its `:`, without `--allow-run=`, or naming a program no `--allow-run=` lists, a directory missing, no directory, or one that can't be looked at, no file, an extra argument to `eval`, a non-UTF-8 argument, the script's included, `--version` with a subcommand, a grant flag before `eval`, `--version`, `--help`, `help`, or an internal subcommand), or an entry that doesn't resolve (missing, the wrong extension, a `.js` file not under `"type": "module"`) |
 
-Every other first argument, a flag among them, and none run a command of Gro's, but grant flags before `eval`, `--version`, `--help`, or `help`, refused as above ([runtime](runtime.md#gros-workflow-on-the-runtime)),
-which runs in the run's kernel box and exits with Gro's code as a run does,
+A command line that starts with none of the binary's own words (`run`, `eval`, `--version`, `--help`, `help`, and the internal ones), an empty one included,
+runs a command of Gro's but for the grant flags [usage](#usage) refuses before those words ([runtime](runtime.md#gros-workflow-on-the-runtime)).
+A command of Gro's runs in the run's kernel box and exits with Gro's code as a run does,
 `2` when it's refused before anything runs, `1` when it can't start or a step of its box fails,
 and the Node Gro's code when it falls back ([box](box.md#how-it-goes-up) lists each case).
 

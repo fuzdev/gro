@@ -50,7 +50,7 @@ These terms carry this doc, and the [glossary](glossary.md) defines them and the
 
 Code starts with nothing and gets only what it's granted.
 Confinement is the default, with no flag to turn it on; `-A` (the [escape hatch](glossary.md#escape-hatch), Deno's `--allow-all`, which `fgro` spells only `-A`) turns it off for `fgro run`.
-A command of Gro's the binary runs itself refuses `-A`, so its run is always boxed, and the Node Gro (`node_modules/.bin/gro`) is the one unconfined way to run it
+A command of Gro's the binary runs itself refuses `-A`, so its run is always boxed, and the Node Gro (`node_modules/.bin/gro`, or `gro` in Gro's own checkout) is the one unconfined way to run it
 (a command the binary leaves to Node passes `-A` to the Node Gro).
 Widening is a visible act, reviewed like a lockfile change.
 As designed, a run gets:

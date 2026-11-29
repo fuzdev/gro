@@ -2,7 +2,8 @@
 //! subcommands, `run`'s arguments, which argh routes but never parses, the
 //! internal `make-snapshot` and `make-embed` names argh never sees, every
 //! other command line a command of gro's, which argh never sees either, and
-//! [`parse`], which reads them once into an [`Invocation`].
+//! [`parse`], which reads them once into an [`Invocation`], refusing grant
+//! flags before one of the binary's own words ([`BINARY_WORDS`]) but `run`.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;

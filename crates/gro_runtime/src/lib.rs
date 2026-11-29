@@ -19,8 +19,8 @@
 //! dropped, the runtime is torn down, and a process about to exit can
 //! forget it instead. A host module that buffers stdout or stderr must have
 //! it written before the runtime is handed back and before `exit` calls the
-//! embedder's step, since the embedder may end the process next; none does
-//! today: the console and the stdout and stderr host modules write inline,
+//! embedder's step, since the embedder may end the process next; none
+//! does: the console and the stdout and stderr host modules write inline,
 //! unbuffered, through one path (`host/stdio.rs`). A program
 //! granted the exit host module can end the run from inside a call, and
 //! since this crate doesn't end its embedder's

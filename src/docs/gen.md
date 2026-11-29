@@ -19,7 +19,7 @@ and whether or not it's a wise thing to do,
 `gro gen` can bring automation deeper into our code authoring workflows.
 
 By convention, `gro gen` looks through `src/`
-for any TypeScript files with `.gen.` in the file name,
+for any file with `.gen.` in its name,
 and it outputs a file stripped of `.gen.` to the same directory.
 The `*.gen.*` origin files export a `gen` function or config object with a `generate` function.
 More flexibility is available when needed including multiple custom output files.
@@ -83,7 +83,7 @@ gro gen --check # exits with error code 1 if anything is new or different; no-op
 gro gen src/foo # only the genfiles in src/foo, which must hold at least one
 ```
 
-A project with no genfiles in `src/` passes `gro gen` and `gro gen --check`, doing nothing.
+A project with a `src/` holding no genfiles passes `gro gen` and `gro gen --check`, doing nothing; one with no `src/` fails.
 
 ### generate arbitrary TypeScript
 
@@ -299,7 +299,7 @@ as they do for `files` or `patterns` that aren't arrays of strings.
 so an input or an imported module outside it doesn't trigger a rerun.
 Deleting a file never triggers one,
 and `gro dev` reads each gen file's `inputs` once, so an edit to them applies on restart.
-`gro gen` and `gro gen --check` always run every gen file.
+`gro gen` and `gro gen --check` always run every gen file they find, whatever changed.
 
 ### checking generated files
 

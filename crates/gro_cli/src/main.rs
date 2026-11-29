@@ -14,10 +14,14 @@
 //!   V8 version, and whether a snapshot is embedded (`version`)
 //! - `fgro --help` and `fgro help` print the binary's own help, its commands
 //!   and their descriptions
-//! - grant flags before `eval`, `--version`, `--help`, `help`, or an
-//!   internal subcommand are refused, since none takes one
-//!   (`cli::parse`); before `run`, the pre-pass refuses them
-//! - `fgro <command> [<args...>]`, for every other first argument and for
+//! - grant flags (`-A`, or any argument starting `--allow-`) before
+//!   `eval`, `--version`, `--help`, `help`, or an internal subcommand are
+//!   refused, exit 2, before anything reads the project, since none takes
+//!   one (`cli::parse`); before `run`, as in `fgro -A run x.ts`, the command
+//!   line is a command of Gro's, whose pre-pass refuses them, exit 2,
+//!   saying grant flags go after the command word
+//! - `fgro <command> [<args...>]`, for every other first argument, a flag,
+//!   a path, or `--` among them, but the grant flags refused above, and for
 //!   none, runs a command of Gro's (`gro check`, the listing): its
 //!   pre-pass (`verb::prepass`) decides on the main thread, before any
 //!   thread starts, whether it runs on the binary from a generated entry,

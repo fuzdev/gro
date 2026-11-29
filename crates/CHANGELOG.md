@@ -24,6 +24,7 @@ for Linux x86_64 only, built from source ([install](../src/docs/runtime.md#insta
   `-A` runs in no box and says nothing; where Landlock is below the box's floor, or the build has no snapshot, it runs in no box after a note saying so,
   which `GRO_FALLBACK=command` refuses, exit 2, and a `GRO_FALLBACK` naming no policy is refused, exit 2.
   There are no resource limits, the JIT is on, and console output reaches the terminal unescaped.
+  Every module lookup reads the file's real path from `/proc/self/fd`, so `fgro run`, `fgro eval`, and a command of Gro's need `/proc` mounted, `-A` included.
   - A program reaches the OS only through the builtin host modules, imports under `@fuzdev/gro/*` that the binary resolves ahead of package lookup,
     each with the exports and types of its Node module in the npm package.
     A run grants the ones that need a grant to the project's own modules only, `env` only under `--allow-env=` and `spawn` only under `--allow-run=` or `--allow-run-in=`:
@@ -104,16 +105,24 @@ for Linux x86_64 only, built from source ([install](../src/docs/runtime.md#insta
     then hints at the flag that would grant what was refused: `--allow-env=` with the names the project's grant lacked,
     `--allow-run=` and `--allow-run-env=` with the programs and variables, each a plain name, and for `fs` the flag alone (`--allow-read`, `--allow-write`, or `--allow-temp`) or the handle to open, never a path.
     An `import()` refused because nothing is there, like a missing optional dependency, or because a feature isn't supported, doesn't fail the run.
+  - A run whose uncaught error is V8's `ReferenceError` for a global a script ported from Node, Deno, or Bun reaches for (`process`, `require`, `Buffer`, `fetch`, and the like)
+    ends with a hint naming what stands for it.
   - Gro's library loads from the binary's own copy: any other `@fuzdev/gro` specifier (`@fuzdev/gro/task_args.ts`, `@fuzdev/gro` alone its `index.ts`)
     resolves to it at its `gro:lib/` URL, never to `node_modules` or a self-reference, holding no grant by its own imports, `-A` or not,
     and takes its packages from the project root's `node_modules` at the ranges of Gro's peer dependencies, refusing one missing or out of range naming the install that fixes it.
     `internal/` modules, the ones that run only on Node, and a path Gro has no module at are refused, naming the module;
     `fgro eval` holds no copy, so it refuses every one but the builtin modules.
+    In Gro's own checkout (a project whose `package.json` names `@fuzdev/gro`), a project module's relative, absolute, `file:`, or `#` import of a host module's own file in `src/lib`
+    resolves to that builtin, or the refusal of one not on `fgro` yet, as from Gro's library, decided by the path's text;
+    one with a query or a fragment, or ending in `/`, resolves on disk.
+    It is a resolution rule, not a protection: the builtin passes the same grant check when the graph links.
   - The host modules not on `fgro` yet are refused, never loaded from the npm package:
     `@fuzdev/gro/net.ts`, `watch.ts`, and `stdin.ts`.
     So is a builtin module's `.js` spelling (`@fuzdev/gro/args.js`), and a respelling of any of these or of a builtin module's specifier (`@fuzdev/gro/arg%73.ts`).
     So are `@fuzdev/gro/process.ts` and `@fuzdev/gro/process_error.ts`, which Gro doesn't have, either spelling,
     the refusal naming the modules to import instead.
+  - So is a `node:` specifier, and a bare one that is exactly a name Node resolves as its built-in (`fs`, `crypto`), ahead of any package lookup:
+    the refusal names Gro's host module for it where there is one, says when it isn't on `fgro` yet, and says when Gro has none.
   - An `import()` in code compiled from a string (`eval`, a `Function` constructor, a string timer) is refused,
     since V8 can share that code between the modules compiling the same string, so it has no importer whose grants could be checked.
   - Import attributes follow the language's rule: an attribute under any key but `type` is refused before anything resolves,
@@ -142,7 +151,9 @@ for Linux x86_64 only, built from source ([install](../src/docs/runtime.md#insta
 - `fgro --version` prints Gro's version, `package.json`'s, the commit it was built from, the V8 version,
   and that the startup snapshot is embedded.
 - `fgro --help` and `fgro help` print the binary's own help.
-- `fgro <command> [<args>]`, for every other first argument and for none, runs a command of Gro's
+- A grant flag (`-A`, or any argument starting `--allow-`) before `eval`, `--version`, `--help`, `help`, or an internal subcommand is refused before anything reads the project, exit 2: none of them takes one.
+  Before `run` the command line is a command of Gro's, whose pre-pass refuses the flag, exit 2, saying grant flags go after the command word.
+- `fgro <command> [<args>]`, for every other first argument (grant flags before one of the binary's own words but `run` aside) and for none, runs a command of Gro's
   (`fgro check`, `fgro gen --check`; bare `fgro` lists them, and `fgro -v` prints Gro's version)
   from Gro's own code embedded in the binary.
   Before any JS runs it reads the command's grants from the grants table it carries, joins the grant flags right after the command word,
@@ -184,4 +195,5 @@ for Linux x86_64 only, built from source ([install](../src/docs/runtime.md#insta
 
   A command left to Node (like `dev`, `build`, `clean`, an install, a project task, or `task`'s listing),
   or any command in a project that installed another version of Gro, runs the project's Node Gro after one `note:` line saying why;
+  in a project that installs no Gro such a command is refused, exit 2, naming the install, and in Gro's own checkout naming `gro`, its Node CLI.
   `GRO_FALLBACK=command` refuses a fallback the project's files or the host decide.

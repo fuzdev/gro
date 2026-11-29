@@ -199,17 +199,20 @@ use `build_cache_config` in `gro.config.ts` to invalidate the cache when they ch
 
 ```typescript
 // gro.config.ts
+import type {RawGroConfig} from '@fuzdev/gro';
+import {env} from '@fuzdev/gro/env.ts';
 import {fs} from '@fuzdev/gro/fs.ts';
 
 export default {
 	build_cache_config: {
-		api_endpoint: process.env.PUBLIC_API_URL,
+		api_endpoint: env.get('PUBLIC_API_URL'),
 		data_version: fs.project.read_text_sync('data/version.txt'),
 		features: {analytics: true, beta_ui: false},
 	},
-} satisfies GroConfig;
+} satisfies RawGroConfig;
 ```
 
+The config loads in every command, so on `fgro` each variable it reads takes `--allow-env=NAME` after the command word.
 The config is hashed and never logged, and only the hash is stored.
 The hash hides only high-entropy values, so see
 [security considerations](config.md#security-considerations) before including secrets.
@@ -227,15 +230,17 @@ Instead, include any plugin-specific cache factors in your `gro.config.ts`:
 
 ```ts
 // gro.config.ts
+import {env} from '@fuzdev/gro/env.ts';
+
 export default {
 	build_cache_config: {
 		my_plugin_version: '1.0.0', // plugin version affects cache
-		other_factor: process.env.MY_BUILD_FACTOR,
+		other_factor: env.get('MY_BUILD_FACTOR'),
 	},
 };
 ```
 
-See [`build.task.ts`](../lib/build.task.ts) for integration with the build pipeline.
+See [`internal/build_task_run.ts`](../lib/internal/build_task_run.ts) for integration with the build pipeline.
 
 ## cache implementation
 
@@ -248,37 +253,25 @@ by tracking git commits, optional user config, the Gro and runtime versions, and
 
 ```mermaid
 flowchart TD
-    Start([gro build]) --> Force{--force_build?}
-    Force -->|yes| Rebuild[skip cache, rebuild]
-    Force -->|no| Dirty{workspace clean?}
-
-    Dirty -->|no| Clean[Delete cache & outputs]
-    Clean --> Rebuild
-
-    Dirty -->|yes| Load{cache exists?}
-    Load -->|no| Rebuild
-    Load -->|yes| Keys{cache key<br/>matches?}
-
-    Keys -->|no| Rebuild
-    Keys -->|yes| Valid{files valid?}
-
-    Valid -->|no| Rebuild
+    Start([gro build]) --> Dirty{workspace clean?}
+    Dirty -->|no| Clean[delete cache & outputs]
+    Clean --> Build[run build]
+    Dirty -->|yes| Force{--force_build?}
+    Force -->|yes| Build
+    Force -->|no| Valid{cache exists, key matches,<br/>files valid?}
     Valid -->|yes| Skip[use cached build]
-
-    Rebuild --> Build[run build]
-    Build --> Verify{workspace<br/>status changed?}
-
-    Verify -->|yes| ThrowError[throw error]
-    Verify -->|no| Save{workspace<br/>still clean?}
-
-    Save -->|yes| Commit{git commit<br/>changed?}
-    Save -->|no| SkipSave[skip cache save]
-
+    Valid -->|no| Build
+    Build --> Started{started clean?}
+    Started -->|no| Done[done, cache not saved]
+    Started -->|yes| Changed{workspace changed?}
+    Changed -->|yes| AllowDirty{--allow_dirty?}
+    AllowDirty -->|no| ThrowError[throw error]
+    AllowDirty -->|yes| SkipSave[warn, skip save]
+    Changed -->|no| Commit{git commit changed?}
     Commit -->|yes| WarnSkip[warn, skip save]
     Commit -->|no| SaveCache[save cache]
-
     style Skip fill:#90EE90
-    style Rebuild fill:#FFB6C1
+    style Build fill:#FFB6C1
 ```
 
 ### cache storage

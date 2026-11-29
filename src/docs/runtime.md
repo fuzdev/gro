@@ -226,7 +226,7 @@ Each bullet marks what's built; anything unmarked past the omissions is designed
 - **A toolchain, grown by need.** Run and eval (built) and tasks come first,
   then serving (TCP, TLS, WebSocket) so fuz_app's TS backends run on it,
   a test runner, bundled dev and build, and types emitted from the binary.
-  tsv's formatter joins it as linked crates (today only its type strip is in `fgro`). Nothing lands before a consumer needs it.
+  tsv is linked in as crates (built): its type strip, and its formatters, import parse, and ignore stacks as the `tsv` builtin module ([host modules](host_modules.md#tsv)). Nothing lands before a consumer needs it.
 - **Embeddable** (designed). `gro_runtime` is a library other Rust binaries embed,
   with a registration API for their own host modules, and the `gro` binary is one embedder.
   The registration API is Gro's own, not deno_core's,
@@ -345,9 +345,9 @@ As designed, except where marked built:
   and reads into a [command's closure](glossary.md#commands-closure) before any JS runs
   (built; [task](task.md#a-builtins-host-and-grants)).
 - `fgro <command>` runs a command of Gro's on the binary (built, in the run's box):
-  every first argument but the binary's own (`run`, `eval`, `--version`, `--help` and `help`, and the internal `make-snapshot` and `make-embed`) is one,
-  but grant flags before one of the binary's own words, which are refused ([box](box.md#how-it-goes-up)),
-  bare `fgro` lists them, and `fgro -v` prints Gro's version while `fgro --version` keeps the binary's line.
+  the binary keeps `run`, `eval`, `--version`, `--help` and `help`, and the internal `make-snapshot` and `make-embed` for itself,
+  and [run](run.md#usage) says which first argument is which and where grant flags are refused;
+  bare `fgro` lists the commands, and `fgro -v` prints Gro's version while `fgro --version` keeps the binary's line.
   Its [pre-pass](glossary.md#pre-pass), the binary's native step before any thread starts, reads the command's closure,
   the grant flags after the command word, and the project at the working directory,
   which must hold a project's `package.json`.

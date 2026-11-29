@@ -24,6 +24,6 @@ const config: CreateGroConfig = async (cfg) => {
 export default config;
 ```
 
-In development (`gro dev`), spawns `vite dev` with watch mode.
+In development (`gro dev`), spawns `vite dev`, and with `gro dev --no-watch` does nothing.
 
 In production (`gro build`), runs `vite build`.

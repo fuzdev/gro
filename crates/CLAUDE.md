@@ -19,19 +19,21 @@ arm (a `cfg` on the architecture or the C library is fine).
   protocol (`eval/`), and the verb's pre-pass (`verb/`: the grants table
   `src/builtin_grants.json`, carried by `include_str!`, and a command's
   closure). Start at its `lib.rs`
-- `gro_cli` - the `fgro` binary (`run`, `eval`, `--version`, `--help` and
-  `help`, the internal `make-snapshot` and `make-embed`, and a command of
-  Gro's for every other first argument, bare `fgro` included); its `main.rs`
-  maps the commands to their docs. The name it prints, in help, hints,
+- `gro_cli` - the `fgro` binary: its own words `run`, `eval`, `--version`,
+  `--help` and `help`, and the internal `make-snapshot` and `make-embed`,
+  and the commands of Gro's; its `main.rs`'s module doc says which first
+  argument is which, and where grant flags are refused, and maps the
+  commands to their docs. The name it prints, in help, hints,
   errors, the version line, and `runtime_version`, is
   `gro_runtime::BINARY_NAME`, never a literal, and `main.rs` fails the
   build when the `[[bin]]` name differs from it; paths naming the built
   file (xtask, `gro_bench`, `CARGO_BIN_EXE_fgro`) name the file instead;
-  its `verb/` holds the verb's pre-pass (`prepass.rs`: the grant flags,
-  split as `fgro run` spells them, the closure's grants joined to theirs,
-  the generated entry, and why a command runs on the Node Gro, run
-  before any thread starts and holding no descriptor when it returns) and
-  the fallback's exec of the project's Node Gro; `src/start.rs` holds a run's
+  its `verb/` holds the verb's pre-pass (`grant_flags.rs`, the grant flags
+  split as `fgro run` spells them; `fallback.rs`, why a command runs on the
+  Node Gro and the exec of the project's Node Gro; `entry.rs`, the
+  generated entry; `prepass.rs`, the plan they make together, the
+  closure's grants joined to the flags', run before any thread starts and
+  holding no descriptor when it returns); `src/start.rs` holds a run's
   start in its box
 - `gro_sys` - the raw system calls the safe std API lacks (descriptors, the
   environment, `RLIMIT_DATA` and `RLIMIT_NOFILE`, a hard limit lowered, the
@@ -192,8 +194,10 @@ and the contracts no one module doc owns.
   `RunPrepared` → `RunPrepared::confine` → `RunConfined`), named
   `Confinement::Run`, which every command of Gro's and `fgro run` run in;
   or `Confinement::Unconfined` named by `fgro run` in no box (`-A`, or
-  where the box can't go up), `make-snapshot`, and unit tests. `engine::init_engine` takes a `Confinement` and returns an
-  `Engine`, which `run_main` and `make_snapshot` require;
+  where the box can't go up), `make-snapshot`, and unit tests.
+  `engine::init_engine` takes a `Confinement` and returns an `Engine`,
+  which `run_main`, `run_file_unboxed` (`fgro run` in no box), and
+  `make_snapshot` require;
   `init_eval_engine` takes an `EvalConfined` and returns the `EvalEngine`
   `eval::eval` requires; and `init_run_engine` takes a `RunConfined` and
   returns the `RunEngine` `run_generated` and `run_file` require, so a

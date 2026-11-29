@@ -31,7 +31,7 @@ Vite proxies API requests to the server through its own `server.proxy` config.
 ## options
 
 - `entry` - the server's entry module, relative to the project root
-- `env_file` - an env file whose vars the server gets, relative to the project root,
+- `env_file` - an env file whose vars the server gets, absolute or relative to the project root,
   default `.env.development`, `null` for none
 - `env` - vars over everything else, like `PORT` and `HOST`
 - `watch` - whether changes restart the server, default `true`

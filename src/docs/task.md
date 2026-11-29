@@ -699,8 +699,8 @@ because you can't change args in code you don't control.
 `gro run <path> ...rest` runs a TypeScript or JS file with Gro's loader, like `node`.
 Everything after the path goes to the script verbatim, including any `--`,
 so `gro run foo.ts --help` passes `--help` to the script, not to Gro.
-Before the path, `gro run` takes only `--help`, and any other flag is an error
-saying to put the script's flags after the path.
+Before the path, `gro run` takes only `--help` and the grant flags ([run a task](#run-a-task)),
+and any other flag is an error saying to put the script's flags after the path.
 Also like `node`, it prints no timings, and Gro exits with the script's exit code,
 or for a script killed by a signal, `128` plus the signal's number, like a shell (`143` for `SIGTERM`).
 `invoke_task('run', {_: [path, ...positionals], ...named})` serializes the named args

@@ -351,8 +351,8 @@ The binary takes the box's steps on its one thread, before V8 or any other threa
    ending, once the project is read, with the whole command on its Node Gro, or that it installs none
    (a project that can't be read is refused first, as for any command, `-A` before any command word but `run` or the binary's own included);
    before `run`, as in `fgro -A run x.ts`, the refusal says grant flags go after the command word, like `fgro run -A`;
-   and before a word of the binary's own (`eval`, `--version`, `help`, `--help`), which takes no grant flags,
-   any grant flag is refused before the pre-pass, reading no project, as ``-A comes before the command, and `fgro eval` takes no grant flags``.
+   and before a word of the binary's own (`eval`, `--version`, `help`, `--help`, or the internal `make-snapshot` and `make-embed`), which takes no grant flags,
+   any grant flag is refused before the pre-pass, reading no project, exit 2, as ``-A comes before the command, and `fgro eval` takes no grant flags``.
 2. It refuses what can't run boxed, before anything changes:
    a binary built without its snapshot, which would read its own sources from its build tree, exit 1,
    and `-A` after the command word, whose unconfined spelling is the Node Gro, exit 2, as
@@ -429,7 +429,7 @@ The grant flags, right after the command word, widen the box for one run:
 No flag gives a new top-level entry a rule, since `--allow-write=.` adds one for each entry the project has as the run starts,
 so make the entry before the run.
 Nothing widens the network past the run's own loopback.
-What no flag reaches runs on the Node Gro, `node_modules/.bin/gro <command>`, which confines nothing.
+What no flag reaches runs on the Node Gro, `node_modules/.bin/gro <command>`, or `gro <command>` in Gro's own checkout, which confines nothing.
 
 ### What it holds, and what it leaves
 

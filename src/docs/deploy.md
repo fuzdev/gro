@@ -48,7 +48,7 @@ gro deploy --dry
 gro deploy --reset
 ```
 
-Run `gro deploy --help` or see [`src/lib/deploy.task.ts`](/src/lib/deploy.task.ts) for the details.
+Run `gro deploy --help` or see [`src/lib/deploy.task.ts`](/src/lib/deploy.task.ts) for its args and [`src/lib/internal/deploy_task_run.ts`](/src/lib/internal/deploy_task_run.ts) for the details.
 
 For needs more advanced than pushing to a remote branch,
 projects can write their own task, like `src/lib/deploy.task.ts`,

@@ -7,7 +7,8 @@
 //! what each runtime decides for itself.
 //!
 //! [`init_engine`] returns an [`Engine`], the token every runtime start takes
-//! ([`crate::run_main`], [`crate::snapshot::make_snapshot`]). Only
+//! ([`crate::run_main`], [`crate::run_file_unboxed`],
+//! [`crate::snapshot::make_snapshot`]). Only
 //! [`init_engine`] makes one, so no runtime starts on an engine nobody
 //! chose, and the token names the options the engine has and its process's
 //! [`Confinement`]: the engine starts only once the process is confined or

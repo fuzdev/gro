@@ -44,9 +44,10 @@ errors and exit codes. Where it lives:
   `log_cli_error` and exits with `to_exit_code`. `invoke.ts` is the Node root: the
   `process` listeners, Node's `styleText` for fuz_util's `st`, and the exit's flush.
   `binary_main` (`binary_main.ts`, embedded) is the body of the binary's CLI root, made for the
-  entry the binary generates for a command to call with the granted host modules
-  (`BinaryMainDeps`), `HOME`, the binary's version, and an `import_url` that imports a project
-  module from the entry's origin; it builds the `FsPaths`, the project loader, and a platform
+  entry the binary generates for a command to call with its `BinaryMainDeps`: the granted host
+  modules, `HOME`, the binary's version, an `import_url` that imports a project module from the
+  entry's origin, the binary's name, the command line and its command on the project's Node Gro
+  as a refusal names them, and Vitest's module cache in the run's box; it builds the `FsPaths`, the project loader, and a platform
   whose module graph and Svelte config refuse naming the Node run, and sets the exit code from
   what `gro_main` throws
 - Grant flags - a run right after the command word (`gro check --allow-read=. --watch`),
@@ -100,7 +101,9 @@ errors and exit codes. Where it lives:
   ([docs](src/docs/task.md#a-builtins-host-and-grants))
 - Builtin loading - by name: `invoke_task` imports the generated `GRO_BUILTIN_TASK_IMPORTS`
   (`gro_builtin_task_imports.ts`, from the summaries genfile), a literal import per builtin,
-  never a path built from `import.meta.url`
+  never a path built from `import.meta.url`; a builtin that declares no grants keeps its body in
+  `internal/<name>_task_run.ts`, imported only when it runs, so reading its `Args` and summary
+  evaluates no Node-only code
 - The platform - what differs between the Node Gro and the binary, a `GroPlatform`
   (`invoke_task.ts`) the root passes as `invoke_task`'s `platform`, carried to every task it runs
 - The running Gro - the root finds it and passes it in the platform's `gro`, a `GroPackage`
@@ -325,11 +328,12 @@ box live there and in each crate's module docs.
 Crates (detail in [crates/CLAUDE.md](crates/CLAUDE.md#crates)):
 
 - `gro_runtime` - the JS host over a patched `deno_core`; start at its `lib.rs`
-- `gro_cli` - the `fgro` binary (`run`, `eval`, `--version`, `--help` and `help`, the internal
-  `make-snapshot` and `make-embed`, and every other first argument a command of Gro's,
-  like `fgro check`, run in the run's kernel box with every tool it starts
-  ([box](src/docs/box.md#what-a-commands-box-admits)); bare `fgro` lists them,
-  and `GRO_FALLBACK` governs a fallback)
+- `gro_cli` - the `fgro` binary: its own words `run`, `eval`, `--version`, `--help` and `help`,
+  and the internal `make-snapshot` and `make-embed`, and a command of Gro's, like `fgro check`,
+  run in the run's kernel box with every tool it starts
+  ([box](src/docs/box.md#what-a-commands-box-admits)); which first argument is which, and where
+  grant flags are refused, is `crates/gro_cli/src/main.rs`'s module doc; bare `fgro` lists the
+  commands, and `GRO_FALLBACK` governs a fallback
 - `gro_sys` - the raw system calls the safe std API lacks, behind a safe API
 - `gro_v8` - the V8 calls rusty_v8 exposes only as `unsafe`, behind a safe API
 - `gro_bench` - the measurement harness

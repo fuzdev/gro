@@ -34,7 +34,7 @@ npm login # and follow the instructions
 
 ## using changesets
 
-The [`gro publish` task](https://github.com/fuzdev/gro/blob/main/src/lib/publish.task.ts)
+The `gro publish` task ([its body](https://github.com/fuzdev/gro/blob/main/src/lib/internal/publish_task_run.ts))
 integrates with [Changesets](https://github.com/changesets/changesets)
 to publish packages to [npm](https://npmjs.com/). Internally the task calls both
 [`changeset version`](https://github.com/changesets/changesets/blob/main/packages/README.md#version)
@@ -60,6 +60,7 @@ gro changeset --help # view the args docs
 
 # `gro changeset` is equivalent to:
 changeset init # if needed -- prefix with `npx ` if installed only locally
+gro sync --install # without --install right after an init that installed the changelog package
 changeset
 git add .changeset/$FILE
 # with a message, `gro changeset "message"` writes the changeset itself, then commits and pushes if everything is staged

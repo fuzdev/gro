@@ -435,7 +435,7 @@ each module it resolved, each `package.json` a resolution read, and each path a 
 			"imports": [{"specifier": "@x/lib", "resolved": "linked:../lib/index.js", "reach": "static"}]
 		}
 	],
-	"consulted": [{"id": "project:package.json", "blake3": "…", "fields": ["keys", "type"]}],
+	"consulted": [{"id": "project:package.json", "blake3": "…", "fields": ["keys", "name", "type"]}],
 	"absent": ["project:src/node_modules/@x/lib", "project:src/package.json"],
 	"local": {
 		"project": "/abs/project",
