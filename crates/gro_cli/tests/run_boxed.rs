@@ -26,7 +26,9 @@ use std::io::BufRead as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-use support::{KillOnDrop, Scratch, UNBOXED_NOTE, fgro_command, file_url, own_filters, spawn};
+use support::{
+    KillOnDrop, Scratch, UNBOXED_NOTE, fgro_command, file_url, own_filters, shell_word, spawn,
+};
 
 /// The variables the run and its box read, cleared so the harness's own
 /// don't leak in.
@@ -387,9 +389,10 @@ fn an_entry_with_no_project_reads_only_what_a_flag_names() {
         };
         format!(
             "hint: {} is in no project (no package.json at or above the entry holds more than \
-             \"type\" or \"sideEffects\"), so the run {verb} it only as a flag grants: add \
-             {flag}={value} to grant what fs refused{rest}\n",
-            loose.display()
+             \"type\" or \"sideEffects\"), so the run {verb} it only as a flag grants: add {} \
+             to grant what fs refused{rest}\n",
+            loose.display(),
+            shell_word(&format!("{flag}={value}"))
         )
     };
     let (code, stdout, stderr) = run(in_scratch(&scratch, &loose, &["run", "read.mjs"]));
@@ -967,8 +970,9 @@ fn graph_hint(dir: &Path, flag: &str) -> String {
     format!(
         "hint: {} is in no project (no package.json at or above the entry holds more than \
          \"type\" or \"sideEffects\"), so the run loads only the import graph it read before \
-         it started: add --allow-read={flag} to load from disk there\n",
-        dir.display()
+         it started: add {} to load from disk there\n",
+        dir.display(),
+        shell_word(&format!("--allow-read={flag}"))
     )
 }
 

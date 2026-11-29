@@ -78,6 +78,33 @@ pub fn fixtures_frame_url(kind: &str) -> String {
     frame_url(&fixtures(kind).canonicalize().unwrap())
 }
 
+/// `argument` as `fgro`'s messages print a word of a command to run
+/// (`shell_quote` in `src/print.rs`): as it is when it's not empty, doesn't
+/// start with `=`, and holds only letters, digits, and `_ . / , : @ % + - =`,
+/// else in single quotes, each `'` written `'\''` and each `\` written
+/// `'\\'` outside them, so a hint naming a scratch path matches under any `TMPDIR`.
+/// It escapes no control character, which no scratch path holds.
+pub fn shell_word(argument: &str) -> String {
+    let plain = !argument.is_empty()
+        && !argument.starts_with('=')
+        && argument
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || b"_./,:@%+-=".contains(&byte));
+    if plain {
+        return argument.to_owned();
+    }
+    let mut quoted = String::from("'");
+    for c in argument.chars() {
+        match c {
+            '\'' => quoted.push_str("'\\''"),
+            '\\' => quoted.push_str("'\\\\'"),
+            c => quoted.push(c),
+        }
+    }
+    quoted.push('\'');
+    quoted
+}
+
 /// The `file:` URL of `path`, an absolute path, percent-encoded as the
 /// runtime's module URLs are, so a path holding a space, `%`, or `#` is
 /// spelled as an error's message, a specifier, and `import.meta.url`
