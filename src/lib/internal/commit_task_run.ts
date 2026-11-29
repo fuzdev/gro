@@ -17,6 +17,7 @@ export const run_commit_task = async ({ task_args }: TaskContext<Args>): Promise
 	// signs and pushes with whatever the user's git is set up with, so the whole environment
 	const git = to_git_program(spawn, { pass_env: 'all' });
 
+	// `Args` holds exactly one positional
 	const commit_result = await git.run(['commit', '-a', '-m', message!]);
 	if (!spawn_result_is_ok(commit_result)) {
 		throw new TaskError('`git commit` failed, so nothing was pushed');

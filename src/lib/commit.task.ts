@@ -7,9 +7,13 @@ import type { Task } from './task.ts';
 /** @nodocs */
 export const Args = s.object({
 	_: s.with_default_fn(
-		meta(s.array(s.string), {
-			description: 'the git commit message, the same as git commit -m or --message'
-		}),
+		s.pipe(
+			meta(s.array(s.string), {
+				description: 'the git commit message, the same as git commit -m or --message'
+			}),
+			s.min_length(1),
+			s.max_length(1)
+		),
 		() => []
 	),
 	origin: s.with_default(meta(GitOrigin, { description: 'git origin to commit to' }), 'origin')

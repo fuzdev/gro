@@ -1,6 +1,8 @@
 import { describe, test, assert, vi, beforeEach } from 'vitest';
+import { args_parse } from '@fuzdev/fuz_util/args.ts';
+import { format_issue } from '@fuzdev/fuz_schema/schema.ts';
 
-import { task as commit_task, type Args } from '#lib/commit.task.ts';
+import { task as commit_task, Args } from '#lib/commit.task.ts';
 import { TaskError } from '#lib/task_error.ts';
 
 import { create_mock_task_context } from './test_helpers.ts';
@@ -54,5 +56,24 @@ describe('gro commit', () => {
 		assert.instanceOf(error, TaskError);
 		assert.include(error.message, 'nothing was pushed');
 		assert.strictEqual(git_ops.git_push_to_create.mock.calls.length, 0);
+	});
+});
+
+describe('gro commit args', () => {
+	const issues = (positionals: Array<string>): Array<string> | null => {
+		const parsed = args_parse({ _: positionals }, Args);
+		return parsed.ok ? null : parsed.issues.map(format_issue);
+	};
+
+	test('takes exactly one message', () => {
+		assert.isNull(issues(['the message']));
+	});
+
+	test('refuses no message', () => {
+		assert.deepEqual(issues([]), ['_: expected length >= 1, received array']);
+	});
+
+	test('refuses an unquoted message, which would commit only its first word', () => {
+		assert.deepEqual(issues(['fix', 'the', 'bug']), ['_: expected length <= 1, received array']);
 	});
 });
