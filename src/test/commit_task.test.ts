@@ -73,6 +73,13 @@ describe('gro commit args', () => {
 		assert.deepEqual(issues([]), ['_: expected length >= 1, received array']);
 	});
 
+	test('refuses args with no positionals, as `invoke_task` passes when given none', () => {
+		const parsed = args_parse({}, Args);
+		assert.deepEqual(parsed.ok ? null : parsed.issues.map(format_issue), [
+			'_: expected array, received undefined'
+		]);
+	});
+
 	test('refuses an unquoted message, which would commit only its first word', () => {
 		assert.deepEqual(issues(['fix', 'the', 'bug']), ['_: expected length <= 1, received array']);
 	});
