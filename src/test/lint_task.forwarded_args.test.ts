@@ -7,6 +7,13 @@ import { get_mock_spawn } from './spawn_mocks.ts';
 
 vi.mock('#lib/spawn.ts', async () => (await import('./spawn_mocks.ts')).create_mock_spawn_module());
 
+// the project's SvelteKit sync state is the checkout's, which any `svelte-kit sync` running
+// beside the suite rewrites, so the sync step is stubbed out of these tests
+vi.mock('#lib/sveltekit_helpers.ts', async (import_original) => ({
+	...(await import_original<typeof import('#lib/sveltekit_helpers.ts')>()),
+	sveltekit_sync_if_obviously_needed: vi.fn(async () => {})
+}));
+
 afterEach(async () => {
 	(await get_mock_spawn()).reset();
 });

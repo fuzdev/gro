@@ -20,6 +20,13 @@ vi.mock('#lib/gen.ts', async (import_original) => ({
 	load_genfiles: vi.fn(async () => ({ ok: true, value: { modules: [] } }))
 }));
 
+// the project's SvelteKit sync state is the checkout's, which any `svelte-kit sync` running
+// beside the suite rewrites, so the sync step is stubbed out of these tests
+vi.mock('#lib/sveltekit_helpers.ts', async (import_original) => ({
+	...(await import_original<typeof import('#lib/sveltekit_helpers.ts')>()),
+	sveltekit_sync_if_obviously_needed: vi.fn(async () => {})
+}));
+
 vi.mock('#lib/run_gen.ts', () => ({
 	run_gen: vi.fn(async () => ({
 		results: [],
