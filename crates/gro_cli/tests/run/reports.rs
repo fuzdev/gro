@@ -1,6 +1,8 @@
 //! The report of an uncaught error or rejection: positions, escaping, causes,
 //! and stacks, and syntax errors in the entry or an import.
 
+use gro_runtime::BINARY_NAME;
+
 use crate::{fgro, fixtures, fixtures_frame_url, fixtures_url, run, run_in, temp_fixtures};
 
 // A top-level throw reads `Uncaught (in promise)` by design: evaluating a
@@ -374,27 +376,29 @@ fn an_uncaught_free_global_hints_at_what_stands_for_it() {
         run.stderr,
         format!(
             "error: Uncaught (in promise) ReferenceError: process is not defined\n    at \
-             {url}/process.js:1:13\nhint: fgro has no global 'process': Gro's process modules \
-             are imports, and fgro has '@fuzdev/gro/env.ts', '@fuzdev/gro/args.ts', \
-             '@fuzdev/gro/exit.ts', '@fuzdev/gro/stdout.ts', '@fuzdev/gro/stderr.ts', \
-             '@fuzdev/gro/cwd.ts', '@fuzdev/gro/pid.ts', and '@fuzdev/gro/runtime_version.ts'\n"
+             {url}/process.js:1:13\nhint: {BINARY_NAME} has no global 'process': Gro's process \
+             modules are imports, and {BINARY_NAME} has '@fuzdev/gro/env.ts', \
+             '@fuzdev/gro/args.ts', '@fuzdev/gro/exit.ts', '@fuzdev/gro/stdout.ts', \
+             '@fuzdev/gro/stderr.ts', '@fuzdev/gro/cwd.ts', '@fuzdev/gro/pid.ts', and \
+             '@fuzdev/gro/runtime_version.ts'\n"
         )
     );
     let run = run_in(&fixtures, "fetch.js");
     assert_eq!(run.code, 1);
     assert!(
-        run.stderr.ends_with(
-            ":2:7\nhint: fgro has no global 'fetch': the network is an import, net.fetch from \
-             '@fuzdev/gro/net.ts', which isn't on fgro yet\n"
-        ),
+        run.stderr.ends_with(&format!(
+            ":2:7\nhint: {BINARY_NAME} has no global 'fetch': the network is an import, net.fetch \
+             from '@fuzdev/gro/net.ts', which isn't on {BINARY_NAME} yet\n"
+        )),
         "{}",
         run.stderr
     );
     let run = run_in(&fixtures, "crypto.js");
     assert_eq!(run.code, 1);
     assert!(
-        run.stderr
-            .ends_with("\nhint: fgro has no global 'crypto' yet: Web Crypto isn't built on it\n"),
+        run.stderr.ends_with(&format!(
+            "\nhint: {BINARY_NAME} has no global 'crypto' yet: Web Crypto isn't built on it\n"
+        )),
         "{}",
         run.stderr
     );

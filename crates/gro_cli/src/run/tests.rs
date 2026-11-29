@@ -503,7 +503,7 @@ fn the_hints_name_env_s_variables_and_fs_s_kinds() {
 /// Each free global's hint says what stands for it, in one shape.
 #[test]
 fn each_free_global_s_hint_says_what_stands_for_it() {
-    use gro_runtime::FreeGlobal;
+    use gro_runtime::{BINARY_NAME, FreeGlobal};
 
     use super::free_global_hint;
 
@@ -513,26 +513,30 @@ fn each_free_global_s_hint_says_what_stands_for_it() {
     assert_eq!(
         hints,
         [
-            "hint: fgro has no global 'process': Gro's process modules are imports, and fgro \
-                 has '@fuzdev/gro/env.ts', '@fuzdev/gro/args.ts', '@fuzdev/gro/exit.ts', \
-                 '@fuzdev/gro/stdout.ts', '@fuzdev/gro/stderr.ts', '@fuzdev/gro/cwd.ts', \
-                 '@fuzdev/gro/pid.ts', and '@fuzdev/gro/runtime_version.ts'"
-                .to_owned(),
-            format!("hint: fgro has no global 'Deno': {host}"),
-            format!("hint: fgro has no global 'Bun': {host}"),
-            "hint: fgro has no global 'require': it loads ES modules only, so use import or \
-                 import()"
-                .to_owned(),
-            "hint: fgro has no global '__dirname': use import.meta.dirname".to_owned(),
-            "hint: fgro has no global '__filename': use import.meta.filename".to_owned(),
-            "hint: fgro has no global 'global': use globalThis".to_owned(),
-            "hint: fgro has no global 'Buffer': use Uint8Array, with TextEncoder and \
+            format!(
+                "hint: {BINARY_NAME} has no global 'process': Gro's process modules are imports, \
+                 and {BINARY_NAME} has '@fuzdev/gro/env.ts', '@fuzdev/gro/args.ts', \
+                 '@fuzdev/gro/exit.ts', '@fuzdev/gro/stdout.ts', '@fuzdev/gro/stderr.ts', \
+                 '@fuzdev/gro/cwd.ts', '@fuzdev/gro/pid.ts', and '@fuzdev/gro/runtime_version.ts'"
+            ),
+            format!("hint: {BINARY_NAME} has no global 'Deno': {host}"),
+            format!("hint: {BINARY_NAME} has no global 'Bun': {host}"),
+            format!(
+                "hint: {BINARY_NAME} has no global 'require': it loads ES modules only, so use \
+                 import or import()"
+            ),
+            format!("hint: {BINARY_NAME} has no global '__dirname': use import.meta.dirname"),
+            format!("hint: {BINARY_NAME} has no global '__filename': use import.meta.filename"),
+            format!("hint: {BINARY_NAME} has no global 'global': use globalThis"),
+            format!(
+                "hint: {BINARY_NAME} has no global 'Buffer': use Uint8Array, with TextEncoder and \
                  TextDecoder for text"
-                .to_owned(),
-            "hint: fgro has no global 'fetch': the network is an import, net.fetch from \
-                 '@fuzdev/gro/net.ts', which isn't on fgro yet"
-                .to_owned(),
-            "hint: fgro has no global 'crypto' yet: Web Crypto isn't built on it".to_owned(),
+            ),
+            format!(
+                "hint: {BINARY_NAME} has no global 'fetch': the network is an import, net.fetch \
+                 from '@fuzdev/gro/net.ts', which isn't on {BINARY_NAME} yet"
+            ),
+            format!("hint: {BINARY_NAME} has no global 'crypto' yet: Web Crypto isn't built on it"),
         ]
     );
 }

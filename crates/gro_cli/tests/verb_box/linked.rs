@@ -1,6 +1,8 @@
 //! A project whose `node_modules` links another checkout's: what the realm
 //! reads through the link, and what a write flag writes through it.
 
+use gro_runtime::BINARY_NAME;
+
 use crate::support::{Scratch, fgro_command};
 use crate::{CLEARED, FAKE_TOOL, checkout_node_modules, copy_tree, probed, run};
 
@@ -256,7 +258,7 @@ fn a_linked_node_modules_is_written_only_by_a_program_s_flag() {
         note,
         format!(
             "{link}no tool writes in it; that checkout's own commands run what a tool writes \
-             there, and this command's tools write there with: fgro check \
+             there, and this command's tools write there with: {BINARY_NAME} check \
              --allow-write={other_text} '--allow-run-write=svelte-kit:{other_text}' \
              '--allow-run-write=vitest:{other_text}' {args}"
         ),
@@ -282,10 +284,9 @@ fn a_linked_node_modules_is_written_only_by_a_program_s_flag() {
         note,
         format!(
             "{link}of the tools only vitest writes in it, where --allow-run-write= names; that \
-             checkout's own commands run what a tool writes there, and the rest of this \
-             command's tools write there with: fgro check \
-             --allow-run-write=vitest:{other_text} '--allow-run-write=svelte-kit:{other_text}' \
-             {args}"
+             checkout's own commands run what a tool writes there, and the rest of this command's \
+             tools write there with: {BINARY_NAME} check --allow-run-write=vitest:{other_text} \
+             '--allow-run-write=svelte-kit:{other_text}' {args}"
         ),
         "{output}"
     );

@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use gro_runtime::confine::plan::ToolDir;
 use gro_runtime::resolver::{InstalledPackage, ProjectPackage, ResolveErrorKind};
 use gro_runtime::verb::table::BuiltinGrantsTable;
-use gro_runtime::{EnvPattern, PassEnvGrant, ProgramGrant};
+use gro_runtime::{BINARY_NAME, EnvPattern, PassEnvGrant, ProgramGrant};
 
 use super::{
     NodeGro, ProjectReads, TableFault, VerbError, VerbFallback, VerbInputs, VerbPlan, VerbRun,
@@ -360,17 +360,23 @@ fn a_forwarded_section_turning_a_check_off_is_refused() {
     assert_eq!(refused.exit_code(), 2);
     assert_eq!(
         refused.to_string(),
-        "fgro check runs format and gen in check mode, writing no source, and the forwarded \
-         `-- gro format` and `-- gro gen` turn that check off, a write it never grants: run fgro \
-         format and fgro gen for the writes, or node_modules/.bin/gro check -- gro gen \
-         --no-check -- gro format --no-check on the project's Node gro, unconfined"
+        format!(
+            "{BINARY_NAME} check runs format and gen in check mode, writing no source, and the \
+             forwarded `-- gro format` and `-- gro gen` turn that check off, a write it never \
+             grants: run {BINARY_NAME} format and {BINARY_NAME} gen for the writes, or \
+             node_modules/.bin/gro check -- gro gen --no-check -- gro format --no-check on the \
+             project's Node gro, unconfined"
+        )
     );
     let one = planned(&["check", "--", "gro", "gen", "--no-check"]).unwrap_err();
     assert_eq!(
         one.to_string(),
-        "fgro check runs gen in check mode, writing no source, and the forwarded `-- gro gen` \
-         turns that check off, a write it never grants: run fgro gen for the writes, or \
-         node_modules/.bin/gro check -- gro gen --no-check on the project's Node gro, unconfined"
+        format!(
+            "{BINARY_NAME} check runs gen in check mode, writing no source, and the forwarded `-- \
+             gro gen` turns that check off, a write it never grants: run {BINARY_NAME} gen for \
+             the writes, or node_modules/.bin/gro check -- gro gen --no-check on the project's \
+             Node gro, unconfined"
+        )
     );
     assert_eq!(
         fallback(&["check", "--build", "--", "gro", "gen", "--no-check"]).command,
@@ -505,9 +511,11 @@ fn the_fallback_policy_refuses_what_the_project_s_files_decide() {
     let no_gro = plan_with(&["dev"], Env::default(), &table, &none).unwrap_err();
     assert_eq!(
         no_gro.to_string(),
-        "fgro dev runs on the Node gro, because `dev` declares no grants: it serves and watches \
-         the project with Vite and its plugins, and this project installs none: npm i -D \
-         @fuzdev/gro"
+        format!(
+            "{BINARY_NAME} dev runs on the Node gro, because `dev` declares no grants: it serves \
+             and watches the project with Vite and its plugins, and this project installs none: \
+             npm i -D @fuzdev/gro"
+        )
     );
     assert_eq!(no_gro.exit_code(), 2);
 }
@@ -562,7 +570,10 @@ fn the_root_holds_a_project_s_package_json() {
     assert!(matches!(none, VerbError::NoPackageJson { .. }));
     assert_eq!(
         none.to_string(),
-        "fgro check runs the project at the working directory, and /p holds no package.json"
+        format!(
+            "{BINARY_NAME} check runs the project at the working directory, and /p holds no \
+             package.json"
+        )
     );
     let no_project = Project {
         package: Ok(None),
@@ -576,12 +587,17 @@ fn the_root_holds_a_project_s_package_json() {
     // with no command word, a pointer to the binary's own help
     assert_eq!(
         message(&[]),
-        "fgro runs the project at the working directory, and /p holds no package.json; fgro \
-         --help lists the binary's own commands"
+        format!(
+            "{BINARY_NAME} runs the project at the working directory, and /p holds no \
+             package.json; {BINARY_NAME} --help lists the binary's own commands"
+        )
     );
     assert_eq!(
         message(&["--x=1", "check"]),
-        "fgro check runs the project at the working directory, and /p holds no package.json"
+        format!(
+            "{BINARY_NAME} check runs the project at the working directory, and /p holds no \
+             package.json"
+        )
     );
     assert!(message(&["src/a.task.ts"]).ends_with("own commands"));
     let marker = read(Ok(Some(package(true)))).unwrap_err();
@@ -784,7 +800,7 @@ fn a_run_write_flag_naming_no_one_program_is_refused() {
         assert_eq!(error.exit_code(), 2, "{error}");
         error.to_string()
     };
-    let bin = gro_runtime::BINARY_NAME;
+    let bin = BINARY_NAME;
     assert_eq!(
         refused(&["test", "--allow-run-write=vitests:src"]),
         format!(
@@ -849,8 +865,10 @@ fn a_command_with_flags_added_puts_them_after_its_grant_flags() {
     assert_eq!(run.grant_flags, ["--allow-env=A"]);
     let added = ["'--allow-run-write=vitest:/t'".to_owned()];
     assert_eq!(
-        binary_command_with(&run.cli_args, &run.grant_flags, &added).as_deref(),
-        Some("fgro test --allow-env=A '--allow-run-write=vitest:/t' 'a b' -- x")
+        binary_command_with(&run.cli_args, &run.grant_flags, &added),
+        Some(format!(
+            "{BINARY_NAME} test --allow-env=A '--allow-run-write=vitest:/t' 'a b' -- x"
+        ))
     );
     for cli_args in [&[][..], &["--help".to_owned()][..]] {
         assert_eq!(
@@ -929,7 +947,10 @@ fn a_message_names_the_project_s_node_gro() {
     };
     assert_eq!(
         refused(&["-A", "check"], &no_project).to_string(),
-        "fgro check runs the project at the working directory, and /p holds no package.json"
+        format!(
+            "{BINARY_NAME} check runs the project at the working directory, and /p holds no \
+             package.json"
+        )
     );
     // `run` takes `-A` after its word, which a flag's place says
     assert!(matches!(
@@ -940,8 +961,10 @@ fn a_message_names_the_project_s_node_gro() {
     let check_off = |project: &Project| {
         refused(&["check", "--", "gro", "gen", "--no-check"], project).to_string()
     };
-    let head = "fgro check runs gen in check mode, writing no source, and the forwarded `-- gro \
-                gen` turns that check off, a write it never grants: run fgro gen for the writes";
+    let head = format!(
+        "{BINARY_NAME} check runs gen in check mode, writing no source, and the forwarded `-- gro \
+         gen` turns that check off, a write it never grants: run {BINARY_NAME} gen for the writes"
+    );
     assert_eq!(
         check_off(&installed),
         format!(
@@ -965,16 +988,21 @@ fn a_message_names_the_project_s_node_gro() {
     assert!(matches!(none, VerbError::NoNodeGro { .. }), "{none}");
     assert_eq!(
         none.to_string(),
-        "fgro task runs on the Node gro, because a project task's grants are in no table, so \
-         the Node Gro runs it, and this project installs none: npm i -D @fuzdev/gro"
+        format!(
+            "{BINARY_NAME} task runs on the Node gro, because a project task's grants are in no \
+             table, so the Node Gro runs it, and this project installs none: npm i -D @fuzdev/gro"
+        )
     );
     let own = refused(&["task", "src/a.task.ts"], &gro);
     assert!(matches!(own, VerbError::GroCheckout { .. }), "{own}");
     assert_eq!(own.exit_code(), 2);
     assert_eq!(
         own.to_string(),
-        "fgro task runs on the Node gro, because a project task's grants are in no table, so \
-         the Node Gro runs it, and this is Gro's own checkout: gro task src/a.task.ts"
+        format!(
+            "{BINARY_NAME} task runs on the Node gro, because a project task's grants are in no \
+             table, so the Node Gro runs it, and this is Gro's own checkout: gro task \
+             src/a.task.ts"
+        )
     );
     assert!(matches!(
         plan_with(&["task"], Env::default(), &table, &checkout(Some(VERSION))),

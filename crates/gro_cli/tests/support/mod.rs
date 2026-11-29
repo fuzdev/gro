@@ -203,9 +203,13 @@ pub fn spawn_with_pid(mut command: Command, stdin: &[u8]) -> (u32, Output) {
 /// The note a plain build's `fgro run` prints first on stderr before it
 /// runs in no kernel box, its programs' clause aside, which `run_boxed.rs`
 /// holds it to.
-pub const UNBOXED_NOTE: &str = "note: fgro run runs in no kernel box, since this build has no \
-                                startup snapshot (cargo xtask build makes one), so only the \
-                                runtime's own checks hold its grants";
+pub fn unboxed_note() -> String {
+    format!(
+        "note: {} run runs in no kernel box, since this build has no startup snapshot (cargo \
+         xtask build makes one), so only the runtime's own checks hold its grants",
+        gro_runtime::BINARY_NAME
+    )
+}
 
 /// What an `unshare` of a user and network namespace, then its maps,
 /// does on this host with no check first, in a `python3` of its own, which
@@ -300,7 +304,7 @@ pub fn past_network_note(stderr: &str) -> String {
 }
 
 /// `stderr`, for a build with no snapshot, without the first line that
-/// is [`UNBOXED_NOTE`], with or without its programs' clause, ended by a
+/// is [`unboxed_note`], with or without its programs' clause, ended by a
 /// line feed or, on a terminal, a carriage return and one, so a case reads
 /// what the run printed in either build; as it is for the snapshot build,
 /// which prints none.
@@ -308,16 +312,16 @@ pub fn without_unboxed_note(stderr: Vec<u8>) -> Vec<u8> {
     if cfg!(feature = "snapshot") {
         return stderr;
     }
+    let note = unboxed_note();
     let spawning = format!(
-        "{UNBOXED_NOTE}, and the programs it starts run in no box of their own, writing wherever \
-         you can"
+        "{note}, and the programs it starts run in no box of their own, writing wherever you can"
     );
     let mut start = 0;
     for line in stderr.split_inclusive(|byte| *byte == b'\n') {
         let end = start + line.len();
         let bare = line.strip_suffix(b"\n").unwrap_or(line);
         let bare = bare.strip_suffix(b"\r").unwrap_or(bare);
-        if bare == UNBOXED_NOTE.as_bytes() || bare == spawning.as_bytes() {
+        if bare == note.as_bytes() || bare == spawning.as_bytes() {
             let mut kept = stderr[..start].to_vec();
             kept.extend_from_slice(&stderr[end..]);
             return kept;

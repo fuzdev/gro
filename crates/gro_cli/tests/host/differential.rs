@@ -6,6 +6,7 @@ use std::collections::BTreeSet;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
+use gro_runtime::BINARY_NAME;
 use gro_runtime::resolver::BUILTINS;
 use serde_json::Value;
 
@@ -89,6 +90,17 @@ struct Difference {
 /// is when it names the fixtures' directory.
 const CWD: &str = "{cwd}";
 
+/// What a difference's value is when it's the name the binary prints.
+const BINARY: &str = "{binary}";
+
+/// A difference's builtin value, [`BINARY`] read as [`BINARY_NAME`].
+fn named_binary(value: &Value) -> Value {
+    match value {
+        Value::String(text) if text == BINARY => Value::String(BINARY_NAME.to_owned()),
+        value => value.clone(),
+    }
+}
+
 /// The table's cases.
 fn cases() -> Vec<Case> {
     let text = |value: &Value| value.as_str().expect("a string").to_owned();
@@ -140,7 +152,7 @@ fn cases() -> Vec<Case> {
                 .iter()
                 .map(|difference| Difference {
                     at: text(&difference["at"]),
-                    fgro: difference["fgro"].clone(),
+                    fgro: named_binary(&difference["fgro"]),
                     why: text(&difference["why"]),
                 })
                 .collect(),

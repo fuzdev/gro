@@ -14,7 +14,8 @@
 //! rejection of `binary_main` fails the run.
 //!
 //! `tests/fixtures/verb/main_entry.ts` holds its text for a fixed `HOME`,
-//! version, command line, Node Gro, and module cache, which `cargo xtask check-js` typechecks
+//! version, command line, Node Gro, and module cache, the binary's name
+//! written `{binary}`, which `cargo xtask check-js` typechecks
 //! against Gro's types (`js/tsconfig.json`), so a change to
 //! `BinaryMainDeps` fails there until the text follows.
 
@@ -116,7 +117,7 @@ mod tests {
     use std::os::unix::ffi::OsStrExt as _;
     use std::path::Path;
 
-    use super::{js_string, main_entry};
+    use super::{BINARY_NAME, js_string, main_entry};
     use crate::verb::prepass::NodeGro;
 
     /// The fixture's `HOME`, version, and module cache, which no machine's
@@ -136,7 +137,9 @@ mod tests {
             "{}/tests/fixtures/verb/main_entry.ts",
             env!("CARGO_MANIFEST_DIR")
         );
-        let fixture = std::fs::read_to_string(&path).unwrap();
+        let fixture = std::fs::read_to_string(&path)
+            .unwrap()
+            .replace("{binary}", BINARY_NAME);
         let entry = main_entry(
             Some(FIXTURE_HOME),
             FIXTURE_VERSION,
@@ -152,7 +155,10 @@ mod tests {
         let entry = main_entry(None, "1.2.3", None, NodeGro::Installed, &[]);
         assert!(entry.contains("\thome: undefined,\n"), "{entry}");
         assert!(entry.contains("\tversion: '1.2.3',\n"), "{entry}");
-        assert!(entry.contains("\tcli_name: 'fgro',\n"), "{entry}");
+        assert!(
+            entry.contains(&format!("\tcli_name: '{BINARY_NAME}',\n")),
+            "{entry}"
+        );
     }
 
     /// No module cache, or one whose path isn't UTF-8, is `null`, which
@@ -194,7 +200,10 @@ mod tests {
             (NodeGro::Absent, "null"),
         ] {
             let entry = main_entry(None, "1.2.3", None, node_gro, &args(&FIXTURE_ARGS));
-            assert!(entry.contains("\tcommand_line: 'fgro gen',\n"), "{entry}");
+            assert!(
+                entry.contains(&format!("\tcommand_line: '{BINARY_NAME} gen',\n")),
+                "{entry}"
+            );
             assert!(
                 entry.contains(&format!("\tnode_command: {literal},\n")),
                 "{entry}"
@@ -215,7 +224,7 @@ mod tests {
             NodeGro::Installed,
             &args(&["g\u{7}en", "it's a\u{1b}b"]),
         );
-        let command_line = r"'fgro g\\u{7}en'";
+        let command_line = format!(r"'{BINARY_NAME} g\\u{{7}}en'");
         assert!(
             entry.contains(&format!("\tcommand_line: {command_line},\n")),
             "{entry}"
@@ -226,7 +235,10 @@ mod tests {
             "{entry}"
         );
         let listing = main_entry(None, "1.2.3", None, NodeGro::Checkout, &[]);
-        assert!(listing.contains("\tcommand_line: 'fgro',\n"), "{listing}");
+        assert!(
+            listing.contains(&format!("\tcommand_line: '{BINARY_NAME}',\n")),
+            "{listing}"
+        );
         assert!(listing.contains("\tnode_command: 'gro',\n"), "{listing}");
     }
 

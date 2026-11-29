@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 use url::Url;
 
 use super::{from_entry, importer, kind, ok, resolve, tree};
+use crate::BINARY_NAME;
 use crate::resolver::{
     BuiltinImporter, ConsultedFile, ModuleFormat, Origin, PackageField, PackageFields,
     ResolveErrorKind, Root, Roots, UrlFault, module_format, resolve_entry,
@@ -440,18 +441,21 @@ fn messages() {
         (
             "process",
             bare("process"),
-            ". Fix: import what you use from Gro's process modules, of which fgro has \
-             '@fuzdev/gro/env.ts', '@fuzdev/gro/args.ts', '@fuzdev/gro/exit.ts', \
-             '@fuzdev/gro/stdout.ts', '@fuzdev/gro/stderr.ts', '@fuzdev/gro/cwd.ts', \
-             '@fuzdev/gro/pid.ts', and '@fuzdev/gro/runtime_version.ts', or run this under Node"
-                .to_owned(),
+            format!(
+                ". Fix: import what you use from Gro's process modules, of which {BINARY_NAME} has \
+                 '@fuzdev/gro/env.ts', '@fuzdev/gro/args.ts', '@fuzdev/gro/exit.ts', \
+                 '@fuzdev/gro/stdout.ts', '@fuzdev/gro/stderr.ts', '@fuzdev/gro/cwd.ts', \
+                 '@fuzdev/gro/pid.ts', and '@fuzdev/gro/runtime_version.ts', or run this under \
+                 Node"
+            ),
         ),
         (
             "node:https",
             node.to_owned(),
-            ". Gro's host module for it, '@fuzdev/gro/net.ts', isn't on fgro yet. Fix: run this \
-             under Node"
-                .to_owned(),
+            format!(
+                ". Gro's host module for it, '@fuzdev/gro/net.ts', isn't on {BINARY_NAME} yet. \
+                 Fix: run this under Node"
+            ),
         ),
         (
             "path",

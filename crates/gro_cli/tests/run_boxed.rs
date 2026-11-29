@@ -26,8 +26,9 @@ use std::io::BufRead as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
+use gro_runtime::BINARY_NAME;
 use support::{
-    KillOnDrop, Scratch, UNBOXED_NOTE, fgro_command, file_url, own_filters, shell_word, spawn,
+    KillOnDrop, Scratch, fgro_command, file_url, own_filters, shell_word, spawn, unboxed_note,
 };
 
 /// The variables the run and its box read, cleared so the harness's own
@@ -133,11 +134,14 @@ fn private_dirs(scratch: &Scratch) -> Vec<String> {
 /// What a write the box refuses says to `fgro run`'s code, where it writes
 /// the project's root by a flag naming it, and starts a program, which
 /// gives it a temporary directory of its own.
-const WRITE_CAUSE: &str = "the run's kernel box lets fgro run write only to the top-level \
-                           entries the project had as it started (but .git, node_modules, the \
-                           dot-entries, symlinks) and a temporary directory of the run's; .git, \
-                           node_modules, the other dot-entries, and a new top-level entry stay \
-                           read-only";
+fn write_cause() -> String {
+    format!(
+        "the run's kernel box lets {BINARY_NAME} run write only to the top-level entries the \
+         project had as it started (but .git, node_modules, the dot-entries, symlinks) and a \
+         temporary directory of the run's; .git, node_modules, the other dot-entries, and a new \
+         top-level entry stay read-only"
+    )
+}
 
 /// From inside the box, a program the run starts reads nothing of the
 /// home directory, holds the run's seccomp filter on top of its launcher's,
@@ -196,7 +200,8 @@ for (const [name, path] of [['entry', 'src/b.txt'], ['git', '.git/hooks_x'], ['t
     assert_eq!(lines[2], "entry ok", "{stdout}");
     for (line, name) in [(lines[3], "git"), (lines[4], "top")] {
         assert!(
-            line.starts_with(&format!("{name} permission_denied ")) && line.contains(WRITE_CAUSE),
+            line.starts_with(&format!("{name} permission_denied "))
+                && line.contains(&write_cause()),
             "{line}"
         );
     }
@@ -550,7 +555,7 @@ fn a_root_that_is_or_holds_the_home_directory_is_refused() {
     assert_eq!(
         stderr,
         format!(
-            "error: fgro run's project root, {shown}, is your home directory, since \
+            "error: {BINARY_NAME} run's project root, {shown}, is your home directory, since \
              {shown}/package.json is the first package.json at or above the entry, and the run \
              reads its root whole: remove that package.json, or give the entry a project of its \
              own (a package.json beside it)\n"
@@ -560,7 +565,7 @@ fn a_root_that_is_or_holds_the_home_directory_is_refused() {
     assert_eq!(code, Some(2), "{stderr}");
     assert!(
         stderr.starts_with(&format!(
-            "error: fgro run's project root, {shown}, holds your home directory"
+            "error: {BINARY_NAME} run's project root, {shown}, holds your home directory"
         )),
         "{stderr}"
     );
@@ -614,8 +619,8 @@ fn below_the_floor_it_runs_in_no_box_unless_the_policy_refuses() {
     assert_eq!(
         stderr,
         format!(
-            "note: fgro run runs in no kernel box here, so only the runtime's own checks hold \
-             its grants: {why}\n"
+            "note: {BINARY_NAME} run runs in no kernel box here, so only the runtime's own checks \
+             hold its grants: {why}\n"
         )
     );
     let (code, _, stderr) = below(&["run", "--allow-run=true", "main.mjs"], Some("all"));
@@ -623,8 +628,8 @@ fn below_the_floor_it_runs_in_no_box_unless_the_policy_refuses() {
     assert_eq!(
         stderr,
         format!(
-            "note: fgro run runs in no kernel box here, so only the runtime's own checks hold \
-             its grants, and the programs it starts run in no box of their own, writing \
+            "note: {BINARY_NAME} run runs in no kernel box here, so only the runtime's own checks \
+             hold its grants, and the programs it starts run in no box of their own, writing \
              wherever you can: {why}\n"
         )
     );
@@ -633,8 +638,8 @@ fn below_the_floor_it_runs_in_no_box_unless_the_policy_refuses() {
     assert_eq!(
         stderr,
         format!(
-            "error: GRO_FALLBACK=command refuses running fgro run in no kernel box, where only \
-             the runtime's own checks hold its grants: {why}\n"
+            "error: GRO_FALLBACK=command refuses running {BINARY_NAME} run in no kernel box, where \
+             only the runtime's own checks hold its grants: {why}\n"
         )
     );
     let mut command = in_scratch(&scratch, &dir, &["run", "main.mjs"]);
@@ -923,9 +928,10 @@ fn a_build_with_no_snapshot_runs_in_no_box_saying_so() {
         .unwrap();
     assert_eq!(output.status.code(), Some(0));
     assert_eq!(String::from_utf8(output.stdout).unwrap(), "ran\n");
+    let note = unboxed_note();
     assert_eq!(
         String::from_utf8(output.stderr).unwrap(),
-        format!("{UNBOXED_NOTE}\n")
+        format!("{note}\n")
     );
     let output = in_scratch(&scratch, &dir, &["run", "--allow-run=true", "main.mjs"])
         .output()
@@ -933,8 +939,8 @@ fn a_build_with_no_snapshot_runs_in_no_box_saying_so() {
     assert_eq!(
         String::from_utf8(output.stderr).unwrap(),
         format!(
-            "{UNBOXED_NOTE}, and the programs it starts run in no box of their own, writing \
-             wherever you can\n"
+            "{note}, and the programs it starts run in no box of their own, writing wherever you \
+             can\n"
         )
     );
     let mut command = in_scratch(&scratch, &dir, &["run", "main.mjs"]);
@@ -943,9 +949,11 @@ fn a_build_with_no_snapshot_runs_in_no_box_saying_so() {
     assert_eq!(output.status.code(), Some(2));
     assert_eq!(
         String::from_utf8(output.stderr).unwrap(),
-        "error: GRO_FALLBACK=command refuses running fgro run in no kernel box, where only the \
-         runtime's own checks hold its grants: this build has no startup snapshot (cargo xtask \
-         build makes one)\n"
+        format!(
+            "error: GRO_FALLBACK=command refuses running {BINARY_NAME} run in no kernel box, where \
+             only the runtime's own checks hold its grants: this build has no startup snapshot \
+             (cargo xtask build makes one)\n"
+        )
     );
 }
 
@@ -1070,8 +1078,9 @@ fn an_entry_in_no_project_loads_only_its_import_graph() {
         "{stderr}"
     );
     assert!(
-        stderr.starts_with("note: fgro run runs in no kernel box here")
-            && stderr.ends_with(&refused),
+        stderr.starts_with(&format!(
+            "note: {BINARY_NAME} run runs in no kernel box here"
+        )) && stderr.ends_with(&refused),
         "{stderr}"
     );
 }
