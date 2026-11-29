@@ -41,6 +41,7 @@ mod cmd;
 mod error;
 #[cfg(test)]
 mod lints;
+mod owned_dir;
 mod reproducible;
 mod snapshot;
 mod v8_archive;

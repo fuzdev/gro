@@ -353,7 +353,7 @@ fn prepare_base(
     }
     let sha = base::resolve(root, &rev)?;
     let dir = base::base_dir(dir)?;
-    let lock = base::lock(&dir)?;
+    let lock = base::take(&dir)?;
     let built = base::build(root, &dir, &sha, &lock)?;
     *suite = base_suite(suite, fgro_names, &built.binary);
     // the toolchain the head's build ran: this process's, which
@@ -1035,5 +1035,85 @@ mod tests {
             paths: vec![PathBuf::from("suite.json")],
         };
         assert_eq!(bench_exit_code(other), 1);
+    }
+
+    /// An A/B refuses a base dir that isn't the bench's before anything
+    /// in it is written, removed, or checked out: a checkout named by
+    /// mistake, the same through a symlink, one whose `src` is a symlink to
+    /// it, and one holding a left lock beside a file of someone's.
+    #[test]
+    fn a_base_dir_not_the_bench_s_is_refused_before_anything_is_written() {
+        use std::os::unix::fs::symlink;
+        fn snapshot(dir: &Path, out: &mut Vec<String>) {
+            let mut entries: Vec<_> = fs::read_dir(dir).unwrap().flatten().collect();
+            entries.sort_by_key(fs::DirEntry::file_name);
+            for entry in entries {
+                let path = entry.path();
+                let meta = fs::symlink_metadata(&path).unwrap();
+                let mtime = meta.modified().unwrap();
+                if meta.file_type().is_symlink() {
+                    out.push(format!(
+                        "{} -> {:?} {mtime:?}",
+                        path.display(),
+                        fs::read_link(&path).unwrap()
+                    ));
+                } else if meta.is_dir() {
+                    out.push(format!("{}/ {mtime:?}", path.display()));
+                    snapshot(&path, out);
+                } else {
+                    out.push(format!(
+                        "{} {:?} {mtime:?}",
+                        path.display(),
+                        fs::read(&path).unwrap()
+                    ));
+                }
+            }
+        }
+        let base = std::env::temp_dir().join(format!("xtask_base_refused_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        // a checkout named by mistake, with uncommitted work and a stray lock
+        let checkout = base.join("checkout");
+        fs::create_dir_all(checkout.join("src/.git")).unwrap();
+        fs::write(checkout.join("src/.git/HEAD"), "ref: refs/heads/main\n").unwrap();
+        fs::write(checkout.join("src/work.rs"), "uncommitted").unwrap();
+        fs::write(checkout.join("lock"), "keep me").unwrap();
+        // a base dir that is a symlink to the checkout
+        let linked_dir = base.join("linked_dir");
+        symlink(&checkout, &linked_dir).unwrap();
+        // an unmarked dir whose src is a symlink to the checkout's src
+        let linked_src = base.join("linked_src");
+        fs::create_dir_all(&linked_src).unwrap();
+        symlink(checkout.join("src"), linked_src.join("src")).unwrap();
+        // an unmarked dir holding a left lock and one stray file
+        let stray = base.join("stray");
+        fs::create_dir_all(&stray).unwrap();
+        fs::write(stray.join("lock"), "4242\n").unwrap();
+        fs::write(stray.join("notes.txt"), "mine").unwrap();
+        let mut before = Vec::new();
+        snapshot(&base, &mut before);
+        let names = BTreeSet::from(["fgro".to_owned()]);
+        let mut suite: Suite = serde_json::from_str(
+            r#"{"name": "s", "version": 1, "samples": 2,
+                "runtimes": [{"name": "fgro", "program": "fgro"}],
+                "workloads": [{"name": "w", "script": "w.js"}]}"#,
+        )
+        .unwrap();
+        for dir in [&checkout, &linked_dir, &linked_src, &stray] {
+            let kind = RunKind::Ab {
+                rev: "HEAD".to_owned(),
+                dir: Some(dir.clone()),
+            };
+            let error = prepare_base(&root(), kind, &names, &mut suite)
+                .map(drop)
+                .unwrap_err();
+            let mut now = Vec::new();
+            snapshot(&base, &mut now);
+            assert_eq!(before, now, "{}: {error}", dir.display());
+            assert_eq!(error.exit_code(), EXIT_INPUT, "{}: {error}", dir.display());
+            // the base dir's own refusal, not an earlier step's
+            let owned = format!("bench failed: the base dir {} holds files (", dir.display());
+            assert!(error.to_string().starts_with(&owned), "{error}");
+        }
+        fs::remove_dir_all(&base).unwrap();
     }
 }

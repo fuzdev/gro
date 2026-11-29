@@ -74,7 +74,7 @@ use std::io;
 use std::path::{Component, Path, PathBuf};
 use std::process::Command;
 
-use gro_bench::lock::{DirLock, LOCK_FILE, LockError, LockIoError, try_lock_dir};
+use gro_bench::lock::{DirLock, LockError, LockIoError, try_lock_dir};
 use gro_bench::record::GitState;
 
 use crate::bench::base::{
@@ -82,6 +82,7 @@ use crate::bench::base::{
 };
 use crate::cmd::{Profile, StepResult, run};
 use crate::error::XtaskError;
+use crate::owned_dir::Owner;
 use crate::snapshot::{self, EMBED_FILE, Measurement, SNAPSHOT_FILES};
 
 /// Checks that the release `fgro` builds byte for byte from a second clone
@@ -315,27 +316,50 @@ fn real_path(path: &Path) -> PathBuf {
         .unwrap_or_else(|| path.to_owned())
 }
 
-/// The file that marks a directory as this check's own, the one kind whose
-/// `src` it removes.
+/// The file that marks a directory as this check's own.
 const MARKER: &str = ".check-reproducible";
 
 /// What [`MARKER`] holds, for whoever finds it.
 const MARKER_TEXT: &str = "This directory is `cargo xtask check-reproducible`'s: each run replaces \
                            its src/ with a fresh clone.\n";
 
+/// The check as a directory's owner ([`crate::owned_dir`]): the one kind
+/// of directory whose `src` it removes is one it marked, or one holding
+/// nothing to lose. Anything else is another's, or an earlier run's clone
+/// with no marker, and is left alone: the refusal names the directory to
+/// remove when it's the check's.
+const OWNER: Owner = Owner {
+    marker: MARKER,
+    marker_text: MARKER_TEXT,
+    foreign: |dir, others| {
+        XtaskError::reproducible_input(format!(
+            "{} holds files the check didn't make ({}) and no {MARKER}, so it isn't the check's to \
+             clone into; pass another --dir, or remove the directory if an earlier \
+             check-reproducible made it",
+            dir.display(),
+            others.join(", ")
+        ))
+    },
+    not_a_directory: |dir| {
+        XtaskError::reproducible_input(format!(
+            "the clone's directory {} isn't a directory",
+            dir.display()
+        ))
+    },
+};
+
 /// Takes `dir` as the check's own, returning its real path and its lock:
-/// refused unless [`owned`] says it may be, before the lock is taken (whose
+/// refused unless [`OWNER`] says it may be, before the lock is taken (whose
 /// file it would otherwise write over) and again once it's held; then its
 /// real path is read again, now that every part of it exists, so a symlink
 /// made in a missing part since [`work_dir`] read it can't move it into the
-/// checkout ([`real_dir`]); then marked ([`MARKER`]).
+/// checkout ([`real_dir`]); then marked.
 fn take(root: &Path, dir: &Path) -> Result<(PathBuf, DirLock), XtaskError> {
-    owned(dir)?;
+    OWNER.check(dir)?;
     let held = lock(dir)?;
     let real = real_dir(root, dir)?;
-    owned(&real)?;
-    let marker = real.join(MARKER);
-    fs::write(&marker, MARKER_TEXT).map_err(|error| XtaskError::io("write", &marker, error))?;
+    OWNER.check(&real)?;
+    OWNER.mark(&real)?;
     Ok((real, held))
 }
 
@@ -348,60 +372,9 @@ fn real_dir(root: &Path, dir: &Path) -> Result<PathBuf, XtaskError> {
     Ok(real)
 }
 
-/// Refuses `dir` unless the check may take it as its own: it's missing or
-/// empty, it holds the [`MARKER`] an earlier run wrote, or it holds nothing
-/// but a lock file as [`try_lock_dir`] leaves one (a process id, or
-/// nothing), which holds nothing to lose. Anything else is
-/// another's, or an earlier run's clone with no marker, and is left alone:
-/// the refusal names the directory to remove when it's the check's.
-fn owned(dir: &Path) -> StepResult {
-    let entries = match fs::read_dir(dir) {
-        Ok(entries) => entries,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
-        Err(error) if error.kind() == io::ErrorKind::NotADirectory => {
-            return Err(XtaskError::reproducible_input(format!(
-                "the clone's directory {} isn't a directory",
-                dir.display()
-            )));
-        }
-        Err(error) => {
-            return Err(XtaskError::io("read", dir, error));
-        }
-    };
-    if fs::symlink_metadata(dir.join(MARKER)).is_ok_and(|meta| meta.is_file()) {
-        return Ok(());
-    }
-    let mut others = Vec::new();
-    for entry in entries {
-        let entry = entry.map_err(|error| XtaskError::io("read", dir, error))?;
-        if !(entry.file_name() == LOCK_FILE && is_left_lock(&entry.path())) {
-            others.push(entry.file_name().to_string_lossy().into_owned());
-        }
-    }
-    if others.is_empty() {
-        return Ok(());
-    }
-    others.sort();
-    Err(XtaskError::reproducible_input(format!(
-        "{} holds files the check didn't make ({}) and no {MARKER}, so it isn't the check's to \
-         clone into; pass another --dir, or remove the directory if an earlier \
-         check-reproducible made it",
-        dir.display(),
-        others.join(", ")
-    )))
-}
-
-/// Whether `path` is a lock file as [`try_lock_dir`] leaves it: a regular
-/// file holding a process id, or nothing.
-fn is_left_lock(path: &Path) -> bool {
-    fs::symlink_metadata(path).is_ok_and(|meta| meta.is_file() && meta.len() <= 32)
-        && fs::read_to_string(path)
-            .is_ok_and(|text| text.trim().bytes().all(|byte| byte.is_ascii_digit()))
-}
-
 /// Refuses `dir`, the real path [`take`] returned, when it no longer is
 /// one: its real path is read again, so a symlink swapped in for one of its
-/// parents can't redirect a removal in it, and [`owned`] must still hold,
+/// parents can't redirect a removal in it, and [`OWNER`] must still take it,
 /// so a directory moved into its place is another's to keep.
 fn still_taken(dir: &Path) -> StepResult {
     let real = dir
@@ -415,7 +388,7 @@ fn still_taken(dir: &Path) -> StepResult {
             real.display()
         )));
     }
-    owned(dir)
+    OWNER.check(dir)
 }
 
 /// Removes the clone of a pass, `<dir>/src`, once [`still_taken`] holds of
@@ -744,6 +717,8 @@ fn region_of(file: &[u8], sections: &[Section], offset: usize) -> String {
 
 #[cfg(test)]
 mod tests {
+    use gro_bench::lock::LOCK_FILE;
+
     use super::*;
 
     /// A minimal ELF64 file: the header, two sections' bytes, the name
@@ -940,12 +915,14 @@ mod tests {
         );
         fs::remove_dir_all(&base).unwrap();
         assert_eq!(refused.exit_code(), crate::EXIT_INPUT);
-        let message = refused.to_string();
-        assert!(
-            message.contains("(lock, src) and no .check-reproducible")
-                && message
-                    .contains("remove the directory if an earlier check-reproducible made it"),
-            "{message}"
+        assert_eq!(
+            refused.to_string(),
+            format!(
+                "check-reproducible: {} holds files the check didn't make (lock, src) and no \
+                 .check-reproducible, so it isn't the check's to clone into; pass another --dir, \
+                 or remove the directory if an earlier check-reproducible made it",
+                foreign.display()
+            )
         );
         assert_eq!(kept, (true, "keep me".to_owned(), false));
         assert!(stranger_refused);

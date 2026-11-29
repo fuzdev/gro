@@ -24,7 +24,12 @@
 //! the same way in the clone, must match its pin when the pin is a version
 //! number ([`check_pin`]).
 //!
-//! An A/B holds an exclusive `flock` on `<base-dir>/lock` ([`lock`]) from the
+//! The base dir is the bench's only when it's missing, empty, holding
+//! nothing but a lock file an earlier run left, or marked by an earlier
+//! run's `.bench-base` ([`take`], by `check-reproducible`'s rule,
+//! [`crate::owned_dir`]); any other, a checkout named by mistake among
+//! them, is refused before anything in it is checked out, removed, or
+//! written. An A/B holds an exclusive `flock` on `<base-dir>/lock` from the
 //! build to the end of its run, so two A/Bs on one base dir can't check out
 //! under each other or replace a binary mid-run.
 //!
@@ -41,6 +46,7 @@ use gro_bench::lock::{DirLock, LockError, LockIoError, try_lock_dir};
 
 use crate::cmd::run;
 use crate::error::XtaskError;
+use crate::owned_dir::Owner;
 
 /// The variables the base build keeps from this process's environment; every
 /// other is cleared.
@@ -155,11 +161,52 @@ fn check_pin(rustc: &str, channel: &str) -> Option<bool> {
     })
 }
 
+/// The file that marks a directory as the bench's base dir.
+const MARKER: &str = ".bench-base";
+
+/// What [`MARKER`] holds, for whoever finds it.
+const MARKER_TEXT: &str = "This directory is `cargo xtask bench --base`'s: each run checks out a \
+                           revision in its src/ by force and replaces the binaries in its bin/.\n";
+
+/// The bench as its base dir's owner ([`crate::owned_dir`]).
+const OWNER: Owner = Owner {
+    marker: MARKER,
+    marker_text: MARKER_TEXT,
+    foreign: |dir, others| {
+        XtaskError::bench_input(format!(
+            "the base dir {} holds files ({}) and no {MARKER}, so the bench can't tell it's its \
+             own to check out and build in: pass another --base-dir, or, if an earlier bench \
+             --base made it, remove it, or mark it as the bench's with an empty {MARKER} file in \
+             it",
+            dir.display(),
+            others.join(", ")
+        ))
+    },
+    not_a_directory: |dir| {
+        XtaskError::bench_input(format!(
+            "the base dir {} isn't a directory; pass another --base-dir",
+            dir.display()
+        ))
+    },
+};
+
+/// Takes `dir` as the bench's base dir, returning its [`lock`]: refused
+/// unless [`OWNER`] says it may be, before the lock is taken, whose file it
+/// would otherwise write, and again once it's held; then marked, so the
+/// next run takes it as its own.
+pub fn take(dir: &Path) -> Result<DirLock, XtaskError> {
+    OWNER.check(dir)?;
+    let held = lock(dir)?;
+    OWNER.check(dir)?;
+    OWNER.mark(dir)?;
+    Ok(held)
+}
+
 /// Takes `<dir>/lock` without waiting, the lock an A/B holds on its base dir
 /// ([`gro_bench::lock`]), released when dropped or on any exit, writing this
 /// process's id into it for another's refusal to name. A lock another process
 /// holds is refused, naming the id it wrote.
-pub fn lock(dir: &Path) -> Result<DirLock, XtaskError> {
+fn lock(dir: &Path) -> Result<DirLock, XtaskError> {
     try_lock_dir(dir).map_err(|error| match error {
         LockError::Held { path, holder } => XtaskError::bench_input(format!(
             "the base dir {} is in use by process {} (it holds {}); wait for it, \
@@ -214,7 +261,7 @@ pub fn resolve(root: &Path, rev: &str) -> Result<String, XtaskError> {
 }
 
 /// Builds the release snapshot `fgro` at `sha` in `dir`'s clone, the caller
-/// holding `dir`'s [`lock`], and returns the copy of it under
+/// having taken `dir` ([`take`]), and returns the copy of it under
 /// `dir/bin/<sha>/fgro` with the toolchain that built it, refusing one off
 /// the revision's pin.
 pub fn build(root: &Path, dir: &Path, sha: &str, _lock: &DirLock) -> Result<BaseBuild, XtaskError> {
@@ -349,6 +396,8 @@ pub fn link_v8_archives(root: &Path, src: &Path) -> io::Result<()> {
 
 #[cfg(test)]
 mod tests {
+    use gro_bench::lock::LOCK_FILE;
+
     use super::*;
 
     #[test]
@@ -396,6 +445,107 @@ mod tests {
                 "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS",
                 "RUSTC",
             ]
+        );
+    }
+
+    /// The bench takes a base dir that's missing, empty, holding only the
+    /// lock an earlier run left, or marked, marking each, and refuses any
+    /// other before it writes anything there: not its marker, and not a
+    /// lock file over another's.
+    #[test]
+    fn only_a_base_dir_the_bench_owns_is_taken() {
+        let base = std::env::temp_dir().join(format!("xtask_base_owned_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let taken = |dir: &Path| take(dir).map(drop);
+        let marked = |dir: &Path| fs::read_to_string(dir.join(MARKER)).ok();
+        // missing, then empty, then holding the lock a run left
+        let missing = base.join("missing/dir");
+        let missing_taken =
+            taken(&missing).is_ok() && marked(&missing).as_deref() == Some(MARKER_TEXT);
+        let empty = base.join("empty");
+        fs::create_dir_all(&empty).unwrap();
+        let empty_taken = taken(&empty).is_ok() && marked(&empty).as_deref() == Some(MARKER_TEXT);
+        let left = base.join("left");
+        fs::create_dir_all(&left).unwrap();
+        fs::write(left.join(LOCK_FILE), "1234\n").unwrap();
+        let left_taken = taken(&left).is_ok() && marked(&left).as_deref() == Some(MARKER_TEXT);
+        // marked, by an earlier run or by hand, with a run's clone and binaries in it
+        let old = base.join("old");
+        fs::create_dir_all(old.join("src/.git")).unwrap();
+        fs::create_dir_all(old.join("bin")).unwrap();
+        fs::write(old.join(MARKER), "").unwrap();
+        let old_taken = taken(&old).is_ok() && marked(&old).as_deref() == Some(MARKER_TEXT);
+        // a checkout named by mistake, its lock file another's
+        let foreign = base.join("foreign");
+        fs::create_dir_all(foreign.join("src/.git")).unwrap();
+        fs::write(foreign.join("src/keep"), "x").unwrap();
+        fs::write(foreign.join(LOCK_FILE), "keep me").unwrap();
+        let refused = taken(&foreign).unwrap_err();
+        // a lock file no run left, and a marker that is a symlink
+        let stranger = base.join("stranger");
+        fs::create_dir_all(&stranger).unwrap();
+        fs::write(stranger.join(LOCK_FILE), "not a process id").unwrap();
+        let stranger_refused = taken(&stranger).is_err();
+        let marker_file = base.join("marker");
+        fs::write(&marker_file, MARKER_TEXT).unwrap();
+        let linked = base.join("linked");
+        fs::create_dir_all(linked.join("src")).unwrap();
+        std::os::unix::fs::symlink(&marker_file, linked.join(MARKER)).unwrap();
+        let linked_refused = taken(&linked).unwrap_err();
+        // the other's marker marks nothing for the bench
+        let reproducible = base.join("reproducible");
+        fs::create_dir_all(reproducible.join("src")).unwrap();
+        fs::write(reproducible.join(".check-reproducible"), "").unwrap();
+        let reproducible_refused = taken(&reproducible).is_err();
+        let file = base.join("file");
+        fs::write(&file, "").unwrap();
+        let not_a_dir = taken(&file).unwrap_err();
+        let kept = (
+            fs::read_to_string(foreign.join(LOCK_FILE)).unwrap(),
+            foreign.join("src/keep").is_file(),
+            foreign.join(MARKER).exists(),
+            stranger.join(MARKER).exists(),
+            reproducible.join(MARKER).exists(),
+            fs::read_to_string(&marker_file).unwrap(),
+        );
+        fs::remove_dir_all(&base).unwrap();
+        assert!(missing_taken && empty_taken && left_taken && old_taken);
+        assert_eq!(refused.exit_code(), crate::EXIT_INPUT);
+        assert_eq!(
+            refused.to_string(),
+            format!(
+                "bench failed: the base dir {} holds files (lock, src) and no .bench-base, so the \
+                 bench can't tell it's its own to check out and build in: pass another \
+                 --base-dir, or, if an earlier bench --base made it, remove it, or mark it as the \
+                 bench's with an empty .bench-base file in it",
+                foreign.display()
+            )
+        );
+        assert!(stranger_refused && reproducible_refused);
+        assert!(
+            linked_refused
+                .to_string()
+                .contains("(.bench-base, src) and no .bench-base"),
+            "{linked_refused}"
+        );
+        assert_eq!(not_a_dir.exit_code(), crate::EXIT_INPUT);
+        assert_eq!(
+            not_a_dir.to_string(),
+            format!(
+                "bench failed: the base dir {} isn't a directory; pass another --base-dir",
+                file.display()
+            )
+        );
+        assert_eq!(
+            kept,
+            (
+                "keep me".to_owned(),
+                true,
+                false,
+                false,
+                false,
+                MARKER_TEXT.to_owned()
+            )
         );
     }
 
