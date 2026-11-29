@@ -39,10 +39,10 @@ export const gen: Gen = async ({ origin_id }) => {
 
 	// Gro's own repo, the project this genfile runs in
 	const ctx = create_gen_doc_context(origin_id, fs_paths.project.path);
-	const { origin_dir, origin_base, root_path, base_dir, output_file_name, relative_dir } = ctx;
+	const { origin_dir, origin_base, base_dir, output_file_name, relative_dir } = ctx;
 
 	// TODO this is GitHub-specific
-	const root_link = create_root_link(root_path);
+	const root_link = create_root_link();
 
 	// TODO do we want to use absolute paths instead of relative paths,
 	// because GitHub works with them and it simplifies the code?

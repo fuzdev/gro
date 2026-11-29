@@ -44,10 +44,10 @@ export const gen: Gen = {
 		const fs_paths = create_fs_paths(fs, { cwd: cwd(), home: undefined });
 		// Gro's own repo, the project this genfile runs in
 		const ctx = create_gen_doc_context(origin_id, fs_paths.project.path);
-		const { origin_dir, origin_base, root_path, base_dir, output_file_name, relative_dir } = ctx;
+		const { origin_dir, origin_base, base_dir, output_file_name, relative_dir } = ctx;
 
 		// TODO this is GitHub-specific
-		const root_link = create_root_link(root_path);
+		const root_link = create_root_link();
 		const doc_files = await fs_paths.search_path(origin_dir);
 		const doc_paths: Array<string> = [];
 		for (const { path } of doc_files) {

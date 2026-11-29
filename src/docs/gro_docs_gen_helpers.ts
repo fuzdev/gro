@@ -16,7 +16,6 @@ export interface GenDocContext {
 	origin_id: string;
 	origin_dir: string;
 	origin_base: string;
-	root_path: string | undefined;
 	base_dir: string;
 	relative_path: string;
 	relative_dir: string;
@@ -29,7 +28,6 @@ export interface GenDocContext {
  */
 export const create_gen_doc_context = (origin_id: string, root: string): GenDocContext => {
 	const { source } = create_paths(root);
-	const root_path = parse_path_segments(root).at(-1);
 	const origin_dir = posix_dirname(origin_id);
 	const origin_base = posix_basename(origin_id);
 	const base_dir = source;
@@ -41,7 +39,6 @@ export const create_gen_doc_context = (origin_id: string, root: string): GenDocC
 		origin_id,
 		origin_dir,
 		origin_base,
-		root_path,
 		base_dir,
 		relative_path,
 		relative_dir,
@@ -50,9 +47,10 @@ export const create_gen_doc_context = (origin_id: string, root: string): GenDocC
 };
 
 /**
- * Creates a GitHub-specific root link.
+ * Creates a GitHub-specific link to the repo's root, named for the repo, not the checkout's
+ * directory, so a copy of the checkout generates the same docs.
  */
-export const create_root_link = (root_path: string | undefined): string => `[${root_path}](/../..)`;
+export const create_root_link = (): string => '[gro](/../..)';
 
 /**
  * Creates breadcrumb navigation for documentation pages.
