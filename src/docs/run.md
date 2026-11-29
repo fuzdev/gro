@@ -285,6 +285,10 @@ It's still extensible, so a program can install a global of its own, and a free 
 which the run's report follows with a hint naming the import ([below](#errors-and-exit-codes));
 the seal is designed ([authority](authority.md#by-construction-or-by-default)).
 
+`Math`'s transcendental functions (`tan`, `log`, `exp`, `sin`, `cos`, `atan`, `cbrt`, and the like) are the engine's correctly rounded ones,
+where Node's can be off by an ulp, so a result can differ from Node's in its last bit,
+and output that rounds such a value near a boundary, a genfile's under `gen --check` included, can differ between the binary and the Node gro.
+
 `import.meta` has `url`, `main`, `resolve` (one argument), `filename`, and `dirname`.
 `import.meta.resolve` runs the same strict resolver as an import,
 so unlike the web's it throws a `TypeError` for a file that's missing or refused.
