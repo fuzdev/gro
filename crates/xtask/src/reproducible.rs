@@ -80,7 +80,7 @@ use gro_bench::record::GitState;
 use crate::bench::base::{
     BASE_BUILD_ENV, clean_command, codegen_overrides, link_v8_archives, rustc_version,
 };
-use crate::cmd::{StepResult, run};
+use crate::cmd::{Profile, StepResult, run};
 use crate::error::XtaskError;
 use crate::snapshot::{self, EMBED_FILE, Measurement, SNAPSHOT_FILES};
 
@@ -109,7 +109,13 @@ pub fn check_reproducible(
     let (dir, _lock) = take(root, &dir)?;
 
     let target_dir = crate::check::fetch_v8(root)?;
-    let first = snapshot::build(root, &target_dir, true, Measurement::None, &BUILD_ENV)?;
+    let first = snapshot::build(
+        root,
+        &target_dir,
+        Profile::Release,
+        Measurement::None,
+        &BUILD_ENV,
+    )?;
     if first.commit != state.sha {
         return Err(XtaskError::Failed(format!(
             "the checkout moved during its build: it embeds `{}`, not `{}`",

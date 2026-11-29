@@ -54,6 +54,8 @@ use std::process::Command;
 
 use gro_bench::lock::{LockIoError, lock_dir_blocking};
 
+use crate::cmd::Profile;
+
 /// The `v8` crate version the archive belongs to.
 pub const VERSION: &str = "150.4.0";
 
@@ -100,15 +102,16 @@ pub enum ArchiveError {
     #[error(
         "{path} has SHA-256 {actual}, not the pinned {INFLATED_SHA256}: the v8 build script \
          copied another archive, and cargo won't recopy it on its own. Fix: \
-         `cargo clean -p v8{clean_flag}`, then rerun the xtask"
+         `cargo clean -p v8{clean_flags}`, then rerun the xtask"
     )]
     LinkedMismatch {
         /// The library copy.
         path: PathBuf,
         /// Its hash.
         actual: String,
-        /// The flag `cargo clean` needs for this profile.
-        clean_flag: &'static str,
+        /// The flags `cargo clean` needs for this profile, each after a
+        /// space.
+        clean_flags: String,
     },
     /// cargo didn't hand the xtask the pinned path.
     #[error(
@@ -325,8 +328,8 @@ fn linked_path(build_dir: &Path, dir: &str) -> PathBuf {
 ///
 /// Returns [`ArchiveError::LinkedMismatch`] with the remedy when it differs,
 /// and an I/O error when it's missing.
-pub fn verify_linked(build_dir: &Path, profile: &str) -> Result<(), ArchiveError> {
-    let path = linked_path(build_dir, profile);
+pub fn verify_linked(build_dir: &Path, profile: Profile) -> Result<(), ArchiveError> {
+    let path = linked_path(build_dir, profile.dir());
     if !path.is_file() {
         return Err(ArchiveError::Io {
             path,
@@ -343,11 +346,10 @@ pub fn verify_linked(build_dir: &Path, profile: &str) -> Result<(), ArchiveError
     Err(ArchiveError::LinkedMismatch {
         path,
         actual,
-        clean_flag: if profile == "release" {
-            " --release"
-        } else {
-            ""
-        },
+        clean_flags: profile
+            .cargo_args()
+            .iter()
+            .fold(String::new(), |flags, arg| flags + " " + arg),
     })
 }
 
@@ -502,21 +504,29 @@ mod tests {
     #[test]
     fn a_linked_library_off_the_pin_fails_with_the_remedy() {
         let dir = std::env::temp_dir().join(format!("xtask_verify_linked_{}", std::process::id()));
-        let lib = dir.join("release/gn_out/obj");
-        fs::create_dir_all(&lib).unwrap();
-        fs::write(lib.join("librusty_v8.a"), b"tampered").unwrap();
-        let error = verify_linked(&dir, "release").unwrap_err();
-        assert!(
-            matches!(error, ArchiveError::LinkedMismatch { .. }),
-            "{error}"
-        );
-        assert!(
-            error.to_string().contains("cargo clean -p v8 --release"),
-            "{error}"
-        );
+        fs::create_dir_all(&dir).unwrap();
         // a profile the build script never wrote is an error too, not a pass
-        let error = verify_linked(&dir, "debug").unwrap_err();
+        let error = verify_linked(&dir, Profile::Debug).unwrap_err();
         assert!(matches!(error, ArchiveError::Io { .. }), "{error}");
+        // each profile's remedy cleans that profile's copy
+        for (profile, remedy) in [
+            (Profile::Debug, "Fix: `cargo clean -p v8`, then"),
+            (Profile::Release, "Fix: `cargo clean -p v8 --release`, then"),
+            (
+                Profile::Profiling,
+                "Fix: `cargo clean -p v8 --profile profiling`, then",
+            ),
+        ] {
+            let lib = dir.join(profile.dir()).join("gn_out/obj");
+            fs::create_dir_all(&lib).unwrap();
+            fs::write(lib.join("librusty_v8.a"), b"tampered").unwrap();
+            let error = verify_linked(&dir, profile).unwrap_err();
+            assert!(
+                matches!(error, ArchiveError::LinkedMismatch { .. }),
+                "{error}"
+            );
+            assert!(error.to_string().contains(remedy), "{profile:?}: {error}");
+        }
         fs::remove_dir_all(&dir).unwrap();
     }
 

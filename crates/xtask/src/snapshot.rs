@@ -3,7 +3,9 @@
 //! cargo's target directory (`target/` unless `CARGO_TARGET_DIR` or
 //! `build.target-dir` moves it); the `v8` library copy it checks is under
 //! cargo's build directory, which `build.build-dir` may move apart
-//! ([`crate::cmd::CargoDirs`]).
+//! ([`crate::cmd::CargoDirs`]). `<profile>` is the build's
+//! ([`crate::cmd::Profile`]): `debug`, `release`, or `profiling`, of which
+//! `--verify` checks the first two ([`verify`]).
 //!
 //! 1. `cargo build -p gro_cli` builds the plain `fgro`, which runs
 //!    `fgro make-snapshot <target>/gro_snapshot/<profile>/`. That writes
@@ -76,7 +78,7 @@ use std::process::{Command, Output, Stdio};
 
 use gro_bench::record::GitState;
 
-use crate::cmd::{CargoDirs, StepResult, run};
+use crate::cmd::{CargoDirs, Profile, StepResult, run};
 use crate::error::XtaskError;
 
 /// Which build of the snapshot `fgro` to make: the plain one, or a
@@ -199,21 +201,19 @@ fn commit_value(state: &GitState) -> String {
 pub fn build(
     root: &Path,
     dirs: &CargoDirs,
-    release: bool,
+    profile: Profile,
     measurement: Measurement,
     cargo_env: &[(&str, &str)],
 ) -> Result<SnapshotBuild, XtaskError> {
-    let profile = if release { "release" } else { "debug" };
-    let profile_args: &[&str] = if release { &["--release"] } else { &[] };
-    let dir = dirs.target.join("gro_snapshot").join(profile);
+    let dir = dirs.target.join("gro_snapshot").join(profile.dir());
     let dir_arg = dir.display().to_string();
 
     let mut stage_one = vec!["build", "--locked", "-p", "gro_cli"];
-    stage_one.extend(profile_args);
+    stage_one.extend(profile.cargo_args());
     run(root, cargo_env, "cargo", &stage_one)?;
     // before stage one runs V8 code, and after the build that wrote the copy
     crate::check::verify_linked_step(&dirs.build, profile)?;
-    let plain = dirs.target.join(profile).join("fgro");
+    let plain = dirs.target.join(profile.dir()).join("fgro");
     let stamp = dir.join("stage_one.stamp");
     if snapshot_is_current(&dir, &stamp, &plain) {
         println!(
@@ -246,7 +246,7 @@ pub fn build(
         "--features",
         &features,
     ];
-    stage_two.extend(profile_args);
+    stage_two.extend(profile.cargo_args());
     // read last, so they name the tree this build compiles
     let version = package_version(root)?;
     let commit = commit(root);
@@ -257,12 +257,12 @@ pub fn build(
     ];
     stage_two_env.extend(cargo_env);
     run(root, &stage_two_env, "cargo", &stage_two)?;
-    let built = dirs.target.join(profile).join("fgro");
+    let built = dirs.target.join(profile.dir()).join("fgro");
     let linked = if let Some(feature) = measurement.feature() {
         let dir = dirs
             .target
             .join("gro_snapshot")
-            .join(format!("{profile}-{feature}"));
+            .join(format!("{}-{feature}", profile.dir()));
         fs::create_dir_all(&dir).map_err(|error| XtaskError::io("create", &dir, error))?;
         dir.join("fgro")
     } else {
@@ -347,10 +347,14 @@ const INTEGRATION_TESTS: [(Measurement, &[&str]); 3] = [
 /// test holds this one to the module it names.
 const RUNTIME_TESTS: &str = "runtime::tests::";
 
-/// Checks the snapshot `build`: the size budgets, that it reproduces its
-/// snapshot, clippy over the `snapshot` feature, the runtime's tests of its
-/// runtimes, the integration tests against the build, then the
-/// off-build-tree run.
+/// Checks the snapshot `build`, the debug one or, when `release`, the
+/// release one: the size budgets, that it reproduces its snapshot, clippy
+/// over the `snapshot` feature, the runtime's tests of its runtimes, the
+/// integration tests against the build, then the off-build-tree run. A
+/// `profiling` build has none of it: its binary keeps its symbols, past the
+/// executable's budgets by design, and ships nowhere, so the xtask refuses
+/// `--verify` beside `--profiling` rather than build every test a third
+/// time to hold a binary nothing runs but a profiler.
 pub fn verify(root: &Path, release: bool, build: &SnapshotBuild) -> StepResult {
     let binary = &build.binary;
     check_budgets(root, release, binary)?;

@@ -369,9 +369,11 @@ lists them).
 - `cargo xtask check` - the one local gate: `check-rust`, `check-js` (the
   JS/TS under `crates/`, which `gro check` doesn't reach), then `gro check`;
   CI runs the first two as jobs of their own
-- `cargo xtask build [--release] [--verify]` - the snapshot `fgro`, at
-  `<target>/gro_snapshot/<profile>/fgro`, with Gro's own code embedded and
-  `package.json`'s version stamped; a plain `cargo build` makes an
+- `cargo xtask build [--release | --profiling] [--verify]` - the snapshot
+  `fgro`, at `<target>/gro_snapshot/<profile>/fgro`, with Gro's own code
+  embedded and `package.json`'s version stamped; `--profiling` builds the
+  `profiling` profile, release with symbols and line tables, for profiling
+  by hand, which `--verify` doesn't take; a plain `cargo build` makes an
   `fgro` with no snapshot that runs only from its build tree, can't
   `eval` or run a command of Gro's in its box, and names Cargo's `0.0.0`
 - `cargo xtask check-reproducible` - two release builds and a clone, so

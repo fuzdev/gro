@@ -24,6 +24,39 @@ pub struct CargoDirs {
     pub build: PathBuf,
 }
 
+/// A cargo profile the xtask builds `fgro` with: the directory it builds
+/// into, beneath both of [`CargoDirs`], and the flags that name it to cargo.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Profile {
+    /// Cargo's `dev`, the tests' and `check`'s.
+    Debug,
+    /// The one that ships.
+    Release,
+    /// The workspace's `profiling`: `release` with symbols and line tables,
+    /// for profiling by hand, building into a directory of its own.
+    Profiling,
+}
+
+impl Profile {
+    /// Its directory beneath cargo's target and build directories.
+    pub const fn dir(self) -> &'static str {
+        match self {
+            Self::Debug => "debug",
+            Self::Release => "release",
+            Self::Profiling => "profiling",
+        }
+    }
+
+    /// The flags naming it to `cargo build`, `cargo test`, and `cargo clean`.
+    pub const fn cargo_args(self) -> &'static [&'static str] {
+        match self {
+            Self::Debug => &[],
+            Self::Release => &["--release"],
+            Self::Profiling => &["--profile", "profiling"],
+        }
+    }
+}
+
 /// Reads [`CargoDirs`] from `cargo metadata` in `root`.
 pub fn cargo_dirs(root: &Path) -> Result<CargoDirs, XtaskError> {
     let output = Command::new("cargo")

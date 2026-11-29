@@ -62,7 +62,7 @@ use gro_bench::run::{Measure, RunContext, run as run_suite};
 use gro_bench::suite::{Runtime, Suite};
 
 use crate::check::fetch_v8;
-use crate::cmd::{CargoDirs, StepResult};
+use crate::cmd::{CargoDirs, Profile, StepResult};
 use crate::error::XtaskError;
 use crate::snapshot::{self, Measurement};
 use crate::{Bench, REPORT};
@@ -426,7 +426,7 @@ fn measurement_build(
     fgro_names: &BTreeSet<String>,
     suite: &mut Suite,
 ) -> StepResult {
-    let built = snapshot::build(root, &release.dirs, true, measurement, &[])
+    let built = snapshot::build(root, &release.dirs, Profile::Release, measurement, &[])
         .map_err(XtaskError::in_bench_build)?
         .binary;
     if measurement == Measurement::Prices {
@@ -539,7 +539,7 @@ fn build_fgro(root: &Path, suite: &Suite, suite_dir: &Path) -> Result<Option<Rel
         return Ok(None);
     }
     let dirs = fetch_v8(root)?;
-    let built = snapshot::build(root, &dirs, true, Measurement::None, &[])
+    let built = snapshot::build(root, &dirs, Profile::Release, Measurement::None, &[])
         .map_err(XtaskError::in_bench_build)?
         .binary;
     let built = built.canonicalize().map_err(|error| {

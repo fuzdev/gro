@@ -6,9 +6,11 @@
 //!   ([`v8_archive`]); every cargo build links it through `RUSTY_V8_ARCHIVE`
 //!   in `.cargo/config.toml`, so a fresh checkout runs this (or any xtask
 //!   that builds) first
-//! - `build [--release] [--verify]` builds `fgro` with an embedded startup
-//!   snapshot and embed of Gro's own library, and `package.json`'s version,
-//!   at `<target>/gro_snapshot/<profile>/fgro` ([`snapshot`])
+//! - `build [--release | --profiling] [--verify]` builds `fgro` with an
+//!   embedded startup snapshot and embed of Gro's own library, and
+//!   `package.json`'s version, at `<target>/gro_snapshot/<profile>/fgro`
+//!   ([`snapshot`]); `--profiling` builds the workspace's `profiling`
+//!   profile, for profiling by hand, which `--verify` doesn't check
 //! - `check`, `check-rust`, `check-js`: the repo's gates ([`check`])
 //! - `check-reproducible [--dir <dir>]` builds the release `fgro` again in a
 //!   clone of the checkout's commit at another path and fails unless the two
@@ -50,6 +52,8 @@ use std::process::ExitCode;
 
 use argh::{EarlyExit, FromArgs};
 
+use cmd::Profile;
+use error::XtaskError;
 use snapshot::Measurement;
 
 /// The workspace root, two levels above this crate's manifest, canonicalized
@@ -135,11 +139,36 @@ struct Build {
     /// build the release profile
     #[argh(switch)]
     release: bool,
+    /// build the profiling profile: release with symbols and line tables,
+    /// for perf by hand (not with --release or --verify)
+    #[argh(switch)]
+    profiling: bool,
     /// run the integration tests, built with the snapshot and the
     /// dev-dependencies' testing features, and check that the result runs
     /// with its build tree hidden
     #[argh(switch)]
     verify: bool,
+}
+
+impl Build {
+    /// The profile the flags name, refusing those that don't combine:
+    /// `--release` and `--profiling` each name one, and `--verify` checks
+    /// the debug or the release build ([`snapshot::verify`]).
+    fn profile(&self) -> Result<Profile, XtaskError> {
+        match (self.release, self.profiling) {
+            (true, true) => Err(XtaskError::build_usage(
+                "--release and --profiling each name the profile to build: give one",
+            )),
+            (false, true) if self.verify => Err(XtaskError::build_usage(
+                "--verify checks the debug or the release build, not --profiling's, which keeps \
+                 its symbols for a profiler and ships nowhere: build --profiling without \
+                 --verify",
+            )),
+            (false, true) => Ok(Profile::Profiling),
+            (true, false) => Ok(Profile::Release),
+            (false, false) => Ok(Profile::Debug),
+        }
+    }
 }
 
 /// run the Rust gates, check the JS/TS under crates/, then run `gro check`
@@ -240,10 +269,11 @@ fn main() -> ExitCode {
         }
         Subcommand::FetchV8(FetchV8 {}) => check::fetch_v8(&root).map(|_| ()),
         Subcommand::VendorPatch(VendorPatch { name }) => vendor::write_patch(&root, &name),
-        Subcommand::Build(Build { release, verify }) => check::fetch_v8(&root).and_then(|dirs| {
-            let build = snapshot::build(&root, &dirs, release, Measurement::None, &[])?;
-            if verify {
-                snapshot::verify(&root, release, &build)?;
+        Subcommand::Build(build) => build.profile().and_then(|profile| {
+            let dirs = check::fetch_v8(&root)?;
+            let built = snapshot::build(&root, &dirs, profile, Measurement::None, &[])?;
+            if build.verify {
+                snapshot::verify(&root, profile == Profile::Release, &built)?;
             }
             Ok(())
         }),
@@ -292,6 +322,7 @@ mod tests {
         );
         assert!(parse_args(&args(&["bench", "s.json", "--phases"])).is_ok());
         assert!(parse_args(&args(&["build", "--release", "--verify"])).is_ok());
+        assert!(parse_args(&args(&["build", "--profiling"])).is_ok());
         assert!(parse_args(&args(&["fetch-v8"])).is_ok());
         assert!(parse_args(&args(&["check-js"])).is_ok());
         assert!(parse_args(&args(&["check-rust"])).is_ok());
@@ -311,5 +342,49 @@ mod tests {
             .expect("help exits early");
         assert_eq!(code, ExitCode::SUCCESS);
         assert!(parse_args(&[]).is_err());
+    }
+
+    /// The build's flags name one profile, `--verify` only the debug or
+    /// the release one, and a refusal exits 2 before anything builds.
+    #[test]
+    fn the_build_s_flags_name_one_profile() {
+        let profile = |args: &[&str]| {
+            let mut all = vec!["build"];
+            all.extend(args);
+            let Subcommand::Build(build) = Xtask::from_args(&["xtask"], &all).unwrap().command
+            else {
+                panic!("{all:?} isn't the build");
+            };
+            build.profile()
+        };
+        for (args, expected) in [
+            (&[][..], Profile::Debug),
+            (&["--verify"], Profile::Debug),
+            (&["--release"], Profile::Release),
+            (&["--release", "--verify"], Profile::Release),
+            (&["--profiling"], Profile::Profiling),
+        ] {
+            assert_eq!(profile(args).unwrap(), expected, "{args:?}");
+        }
+        for (args, refusal) in [
+            (
+                &["--release", "--profiling"][..],
+                "build: --release and --profiling each name the profile to build: give one",
+            ),
+            (
+                &["--release", "--profiling", "--verify"],
+                "build: --release and --profiling each name the profile to build: give one",
+            ),
+            (
+                &["--profiling", "--verify"],
+                "build: --verify checks the debug or the release build, not --profiling's, \
+                 which keeps its symbols for a profiler and ships nowhere: build --profiling \
+                 without --verify",
+            ),
+        ] {
+            let error = profile(args).unwrap_err();
+            assert_eq!(error.to_string(), refusal, "{args:?}");
+            assert_eq!(error.exit_code(), EXIT_INPUT, "{args:?}");
+        }
     }
 }

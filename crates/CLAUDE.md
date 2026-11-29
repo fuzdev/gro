@@ -410,3 +410,9 @@ suite on a quiet machine, after `cargo xtask build --release`:
 (or `suites/eval/suite.json`, or `suites/verb/suite.json`, whose Node row
 reads the checkout's built `dist/`). The perf rule's
 A/Bs run each of them (gro's root `CLAUDE.md`).
+To profile by hand (`perf record`, `perf report`, `perf annotate`),
+`cargo xtask build --profiling` builds the snapshot `fgro` under the
+workspace's `profiling` profile, the release build with its symbols and
+line tables, at `<target>/gro_snapshot/profiling/fgro`, its V8 library
+copy checked against the pin as `--release`'s is; `--verify` doesn't take
+it, since that binary ships nowhere.

@@ -25,7 +25,7 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use crate::cmd::{CargoDirs, StepResult, cargo_dirs, relative, run, run_program};
+use crate::cmd::{CargoDirs, Profile, StepResult, cargo_dirs, relative, run, run_program};
 use crate::error::XtaskError;
 use crate::snapshot::{self, Measurement};
 use crate::v8_archive;
@@ -49,7 +49,7 @@ pub fn fetch_v8(root: &Path) -> Result<CargoDirs, XtaskError> {
 
 /// Checks the V8 library copy the last build of `profile` left under
 /// `build_dir` against the pin, before anything runs V8 code.
-pub fn verify_linked_step(build_dir: &Path, profile: &str) -> StepResult {
+pub fn verify_linked_step(build_dir: &Path, profile: Profile) -> StepResult {
     v8_archive::verify_linked(build_dir, profile)?;
     println!("[xtask] the V8 library copy matches the pinned archive");
     Ok(())
@@ -102,7 +102,7 @@ pub fn check_rust(root: &Path) -> StepResult {
         ],
     )?;
     // the first build step; check the V8 library copy before the tests run V8 code
-    verify_linked_step(&dirs.build, "debug")?;
+    verify_linked_step(&dirs.build, Profile::Debug)?;
     run(
         root,
         &[],
@@ -137,7 +137,7 @@ pub fn check_rust(root: &Path) -> StepResult {
             "--document-private-items",
         ],
     )?;
-    let build = snapshot::build(root, &dirs, false, Measurement::None, &[])?;
+    let build = snapshot::build(root, &dirs, Profile::Debug, Measurement::None, &[])?;
     snapshot::verify(root, false, &build)
 }
 

@@ -68,6 +68,8 @@ pub enum XtaskError {
 /// names.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum InputStage {
+    /// The build's command line: flags that don't combine (`build: `).
+    BuildUsage,
     /// The bench's command line: flags that don't combine, or a flag's
     /// value (`bench: `).
     BenchUsage,
@@ -87,6 +89,7 @@ impl InputStage {
     /// The prefix a message refused here takes.
     const fn prefix(self) -> &'static str {
         match self {
+            Self::BuildUsage => "build: ",
             Self::BenchUsage => "bench: ",
             Self::BenchRun => "bench failed: ",
             Self::BenchReport => "bench report: ",
@@ -103,6 +106,14 @@ impl XtaskError {
             action,
             path: path.to_owned(),
             source,
+        }
+    }
+
+    /// A build command line refused with `message`.
+    pub fn build_usage(message: impl Into<String>) -> Self {
+        Self::Input {
+            stage: InputStage::BuildUsage,
+            message: message.into(),
         }
     }
 
