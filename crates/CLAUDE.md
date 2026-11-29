@@ -130,7 +130,7 @@ and the contracts no one module doc owns.
     to end at any call and to run again (`bootstrap.rs`'s module doc has the
     rules). An op a level calls must be safe to call again, and nothing checks
     that.
-  - `crates/gro_cli/tests/host.rs` imports every row in a realm of trapped
+  - `crates/gro_cli/tests/host/patched.rs` imports every row in a realm of trapped
     intrinsics and exercises everything it reaches with hostile arguments and
     receivers (its module doc; `tests/fixtures/host/patched/exercise.js`). A
     function it reaches fails until `patched/use.js` has an entry for it, and
@@ -178,7 +178,7 @@ and the contracts no one module doc owns.
   - A builtin declares no types: its types are its Node module's.
     `src/test/builtin_types.test.ts` holds the native members' table, as
     `tests/native_members.txt` pins it, to each row's Node module: names,
-    kinds, and arity. `crates/gro_cli/tests/host.rs` holds every row's values
+    kinds, and arity. `crates/gro_cli/tests/host/differential.rs` holds every row's values
     to what its Node module printed (`tests/fixtures/host/expected.json`,
     which `node oracle.js --write` there regenerates under Node).
   - The table also reserves specifiers it doesn't serve

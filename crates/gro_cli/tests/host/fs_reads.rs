@@ -1,0 +1,432 @@
+//! What no committed tree or Node run can show: a FIFO's read refused at
+//! once, reads held within a data cap and in memory once, a name that
+//! isn't UTF-8, and listings holding no descriptor.
+
+use std::time::Duration;
+
+use serde_json::Value;
+
+use crate::support::{self, Scratch, fgro_command, spawn, without_unboxed_note};
+
+/// The script [`fs_reads_refuse_a_fifo_at_once`] runs: each whole-file read
+/// of a FIFO no one writes to and of one a writer holds with bytes in it,
+/// their kinds as `stat` and a listing see them, as a JSON line.
+const FS_FIFOS: &str = "import { fs } from '@fuzdev/gro/fs.ts';
+const how = async (call) => {
+\ttry {
+\t\tconst value = await call();
+\t\treturn ['fulfilled', value instanceof Uint8Array ? Array.from(value) : value];
+\t} catch (error) {
+\t\treturn ['rejected', error.kind ?? null, String(error.cause?.message)];
+\t}
+};
+const ended = {};
+for (const name of ['fifo', 'held']) {
+\tended[name] = {
+\t\tread: await how(() => fs.project.read(name)),
+\t\tread_text: await how(() => fs.project.read_text(name)),
+\t\tread_if_exists: await how(() => fs.project.read_if_exists(name)),
+\t\tread_text_if_exists: await how(() => fs.project.read_text_if_exists(name)),
+\t\tread_text_sync: await how(async () => fs.project.read_text_sync(name)),
+\t\tthrough_a_link: await how(() => fs.project.read(`to_${name}`)),
+\t\tstat: await how(async () => (await fs.project.stat(name)).kind),
+\t};
+}
+const listed = [];
+for await (const entry of fs.project.list()) listed.push(entry);
+ended.listed = listed;
+console.log(JSON.stringify(ended));
+";
+
+/// No whole-file read waits on a FIFO or reads one: one with no writer,
+/// which the kernel would read as an empty file, and one a writer holds with
+/// bytes in it, whose read would take them and then fail with `EAGAIN`, are
+/// each refused at once as no regular file, `io_error`, through a symlink
+/// too; `stat` and a listing see each as `other`. Node's own reads wait on
+/// either until a writer closes it, which no differential case can show.
+#[test]
+fn fs_reads_refuse_a_fifo_at_once() {
+    let project = Scratch::new(
+        "fs_fifos",
+        &[
+            (
+                "package.json",
+                "{\"name\": \"fs_fifos\", \"type\": \"module\"}\n",
+            ),
+            ("main.js", FS_FIFOS),
+        ],
+    );
+    for name in ["fifo", "held"] {
+        let made = std::process::Command::new("mkfifo")
+            .arg(project.0.join(name))
+            .status()
+            .unwrap();
+        assert!(made.success());
+        std::os::unix::fs::symlink(name, project.0.join(format!("to_{name}"))).unwrap();
+    }
+    // a writer, and a reader, on `held`, which `O_RDWR` opens at once, with
+    // bytes in it
+    let mut held = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(project.0.join("held"))
+        .unwrap();
+    std::io::Write::write_all(&mut held, b"bytes").unwrap();
+    let mut command = fgro_command(&["run", "main.js"]);
+    command.env_clear().current_dir(&project.0);
+    let started = std::time::Instant::now();
+    let output = spawn(command, b"");
+    assert!(started.elapsed() < Duration::from_secs(20));
+    drop(held);
+    assert_eq!(
+        String::from_utf8(without_unboxed_note(output.stderr)).unwrap(),
+        ""
+    );
+    assert_eq!(output.status.code(), Some(0));
+    let ended: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let refused = |name: &str| {
+        let why = "not a regular file (a FIFO or a device), whose contents are neither read nor \
+                   written, since a read or a write of one could wait or never end";
+        serde_json::json!(["rejected", "io_error", why]).to_string() + name
+    };
+    for name in ["fifo", "held"] {
+        for read in [
+            "read",
+            "read_text",
+            "read_if_exists",
+            "read_text_if_exists",
+            "read_text_sync",
+            "through_a_link",
+        ] {
+            assert_eq!(
+                ended[name][read].to_string() + name,
+                refused(name),
+                "{name} {read}"
+            );
+        }
+        assert_eq!(
+            ended[name]["stat"],
+            serde_json::json!(["fulfilled", "other"])
+        );
+    }
+    let listed: Vec<(&str, &str)> = ended["listed"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| {
+            (
+                entry["name"].as_str().unwrap(),
+                entry["kind"].as_str().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        listed,
+        [
+            ("fifo", "other"),
+            ("held", "other"),
+            ("main.js", "file"),
+            ("package.json", "file"),
+            ("to_fifo", "symlink"),
+            ("to_held", "symlink"),
+        ]
+    );
+}
+
+/// The script [`fs_reads_dropped_stay_within_a_data_cap`] runs: reads of a
+/// 16 MiB file, each dropped, twice the bytes of the cap it runs under, the
+/// total printed.
+const FS_DROPPED_READS: &str = "import { fs } from '@fuzdev/gro/fs.ts';
+let total = 0;
+for (let i = 0; i < 128; i++) total += (await fs.project.read('large')).length;
+console.log(total);
+";
+
+/// A read's bytes are V8's own allocation, so its collector paces itself by
+/// them and frees the ones a program dropped: reads totaling 2 GiB, each
+/// dropped, run under a 1 GiB data cap (`RLIMIT_DATA`, util-linux's
+/// `prlimit`), more than half of which a run with the JIT reserves before
+/// any read. Bytes Rust allocated and handed over would pile up, V8 not
+/// knowing to collect them, and the read past the cap would end the
+/// process.
+#[test]
+fn fs_reads_dropped_stay_within_a_data_cap() {
+    let project = Scratch::new(
+        "fs_dropped_reads",
+        &[
+            (
+                "package.json",
+                "{\"name\": \"fs_dropped_reads\", \"type\": \"module\"}\n",
+            ),
+            ("main.js", FS_DROPPED_READS),
+        ],
+    );
+    std::fs::write(project.0.join("large"), vec![7u8; 16 << 20]).unwrap();
+    let cap = 1u64 << 30;
+    let mut prlimit = std::process::Command::new("prlimit");
+    prlimit.arg(format!("--data={cap}:{cap}"));
+    let mut command = support::wrapped_fgro_command(prlimit, &["run", "main.js"]);
+    command.env_clear().current_dir(&project.0);
+    let output = spawn(command, b"");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(0), "{stderr}");
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        format!("{}\n", 128u64 << 24)
+    );
+}
+
+/// A file read of the size it reports is in memory once, read straight into
+/// the buffer V8 allocated of that size, never copied: a read of a 256 MiB
+/// file peaks at less than 128 MiB more than the file (a start takes about
+/// 40 MiB), where a copy would hold it twice. The file is sparse, so it
+/// costs no disk, and its zeros are copied into the buffer all the same.
+/// The peak is the kernel's `ru_maxrss` from the reaping, which takes this
+/// test process's own if it's larger, as it isn't.
+#[test]
+fn fs_a_read_of_its_size_is_in_memory_once() {
+    let project = Scratch::new(
+        "fs_read_once",
+        &[
+            (
+                "package.json",
+                "{\"name\": \"fs_read_once\", \"type\": \"module\"}\n",
+            ),
+            (
+                "main.js",
+                "import { fs } from '@fuzdev/gro/fs.ts';\n\
+                 const bytes = await fs.project.read('large');\n\
+                 console.log(bytes.length, bytes.buffer.byteLength);\n",
+            ),
+        ],
+    );
+    let size: u64 = 256 << 20;
+    std::fs::File::create(project.0.join("large"))
+        .unwrap()
+        .set_len(size)
+        .unwrap();
+    let mut command = fgro_command(&["run", "main.js"]);
+    command
+        .env_clear()
+        .current_dir(&project.0)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped());
+    let mut child = command.spawn().unwrap();
+    let stdout = support::drain(child.stdout.take().unwrap());
+    let stderr = support::drain(child.stderr.take().unwrap());
+    let reaped = gro_sys::wait_child(child).unwrap();
+    let (stdout, stderr) = (stdout.join().unwrap(), stderr.join().unwrap());
+    assert_eq!(
+        reaped.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&stderr)
+    );
+    assert_eq!(
+        String::from_utf8(stdout).unwrap(),
+        format!("{size} {size}\n")
+    );
+    let bound = (size + (128 << 20)) >> 10;
+    assert!(
+        reaped.max_rss_kib < bound,
+        "peaked at {} KiB, past {bound} KiB",
+        reaped.max_rss_kib
+    );
+}
+
+/// The script [`fs_list_fails_on_a_name_that_is_not_utf8`] runs: a listing
+/// of a directory holding names that aren't UTF-8, and a read of a symlink
+/// whose target isn't, as a JSON line.
+const FS_NOT_UTF8: &str = "import { fs } from '@fuzdev/gro/fs.ts';
+const how = async (call) => {
+\ttry {
+\t\treturn ['fulfilled', await call()];
+\t} catch (error) {
+\t\treturn ['rejected', error.kind ?? null, error.path, String(error.cause?.message)];
+\t}
+};
+const listing = fs.project.list('bytes');
+console.log(JSON.stringify({
+\tfirst: await how(() => listing.next()),
+\tafter: await how(() => listing.next()),
+\tread_link: await how(() => fs.project.read_link('bytes_link')),
+\tthe_rest: await how(async () => {
+\t\tconst names = [];
+\t\tfor await (const entry of fs.project.list('ok')) names.push(entry.name);
+\t\treturn names;
+\t}),
+}));
+";
+
+/// A listing of a directory holding a name that isn't UTF-8 fails whole,
+/// at its first `next()`, before any entry, with `io_error` naming the
+/// directory, its cause the least such name by its bytes (`m\xe2\x82`,
+/// below `z\xfe\x80` and `\xff`), escaped, as the
+/// Node module's does, since no string names what the kernel would reach;
+/// the listing is done after; a symlink whose target isn't UTF-8 reads as
+/// `io_error` the same way. Git holds no such name, and a checkout of one
+/// fails where names are UTF-8 only, so the test makes them.
+#[test]
+fn fs_list_fails_on_a_name_that_is_not_utf8() {
+    use std::os::unix::ffi::OsStrExt as _;
+    let project = Scratch::new(
+        "fs_not_utf8",
+        &[
+            (
+                "package.json",
+                "{\"name\": \"fs_not_utf8\", \"type\": \"module\"}\n",
+            ),
+            ("main.js", FS_NOT_UTF8),
+            ("bytes/fine", ""),
+            ("ok/b", ""),
+            ("ok/a", ""),
+        ],
+    );
+    for name in [
+        &b"\xff"[..],
+        b"z\xfe\x80",
+        b"\xfe\x80",
+        b"y\xff",
+        b"\xc3",
+        b"m\xe2\x82",
+        b"\xf0\x9f",
+        b"zz\xff",
+    ] {
+        let path = project
+            .0
+            .join("bytes")
+            .join(std::ffi::OsStr::from_bytes(name));
+        std::fs::write(path, "").unwrap();
+    }
+    std::os::unix::fs::symlink(
+        std::ffi::OsStr::from_bytes(b"to\xff"),
+        project.0.join("bytes_link"),
+    )
+    .unwrap();
+    let mut command = fgro_command(&["run", "main.js"]);
+    command.env_clear().current_dir(&project.0);
+    let output = spawn(command, b"");
+    assert_eq!(
+        String::from_utf8(without_unboxed_note(output.stderr)).unwrap(),
+        ""
+    );
+    assert_eq!(output.status.code(), Some(0));
+    let ended: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let root = project.0.to_str().unwrap();
+    assert_eq!(
+        ended,
+        serde_json::json!({
+            "first": [
+                "rejected",
+                "io_error",
+                format!("{root}/bytes"),
+                format!("{root}/bytes holds an entry named m\\xe2\\x82, which isn't UTF-8"),
+            ],
+            "after": ["fulfilled", {"done": true}],
+            "read_link": [
+                "rejected",
+                "io_error",
+                format!("{root}/bytes_link"),
+                format!("{root}/bytes_link is a symlink to to\\xff, which isn't UTF-8"),
+            ],
+            "the_rest": ["fulfilled", ["a", "b"]],
+        })
+    );
+}
+
+/// The script [`fs_listings_hold_no_descriptor`] runs: once warmed, ready;
+/// then, once the test has counted its descriptors, listings ended every
+/// way and kept alive, so none is collected; then, once counted again, it
+/// ends.
+const FS_LISTINGS: &str = "import { fs } from '@fuzdev/gro/fs.ts';
+const wait = async (name) => {
+\tfor (let waited = 0; !fs.project.exists_sync(name); waited++) {
+\t\tif (waited > 3000) throw Error(`the test never made ${name}`);
+\t\tawait new Promise((resolve) => setTimeout(resolve, 10));
+\t}
+};
+for await (const entry of fs.project.list('dir')) void entry;
+await new Promise((resolve) => setTimeout(resolve, 1));
+console.log('ready');
+await wait('go');
+const kept = [];
+for (let i = 0; i < 500; i++) {
+\tconst abandoned = fs.project.list('dir');
+\tawait abandoned.next();
+\tconst returned = fs.project.list('dir');
+\tawait returned.next();
+\tawait returned.return();
+\tconst thrown = fs.project.list('dir');
+\tawait thrown.next();
+\tawait thrown.throw(Error('thrown in')).catch(() => {});
+\tconst broken = fs.project.list('dir');
+\tfor await (const entry of broken) {
+\t\tvoid entry;
+\t\tbreak;
+\t}
+\tconst failed = fs.project.list('missing');
+\tawait failed.next().catch(() => {});
+\tkept.push(abandoned, returned, thrown, broken, failed, fs.project.list('dir'));
+}
+console.log(`listed ${kept.length}`);
+await wait('done');
+";
+
+/// A listing holds no descriptor: its first `next()` reads the whole
+/// directory, its descriptor closed before the call settles, so listings
+/// abandoned after an entry, returned from, thrown into, broken out of,
+/// failed, and never started, each kept alive so nothing is collected,
+/// leave the process's descriptors as they were.
+#[test]
+#[cfg_attr(
+    feature = "snapshot",
+    ignore = "the run's box marks the run not dumpable, so its descriptors can't be counted from \
+              outside it; the plain build holds the realm's own rule"
+)]
+fn fs_listings_hold_no_descriptor() {
+    use std::io::BufRead as _;
+    let project = Scratch::new(
+        "fs_listings",
+        &[
+            (
+                "package.json",
+                "{\"name\": \"fs_listings\", \"type\": \"module\"}\n",
+            ),
+            ("main.js", FS_LISTINGS),
+            ("dir/a", ""),
+            ("dir/b", ""),
+        ],
+    );
+    let mut command = fgro_command(&["run", "main.js"]);
+    command
+        .env_clear()
+        .current_dir(&project.0)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped());
+    let mut child = command.spawn().unwrap();
+    let descriptors = |pid: u32| {
+        std::fs::read_dir(format!("/proc/{pid}/fd"))
+            .unwrap()
+            .count()
+    };
+    let mut stdout = std::io::BufReader::new(child.stdout.take().unwrap());
+    let mut line = String::new();
+    stdout.read_line(&mut line).unwrap();
+    assert_eq!(line, "ready\n");
+    let before = descriptors(child.id());
+    std::fs::write(project.0.join("go"), "").unwrap();
+    line.clear();
+    stdout.read_line(&mut line).unwrap();
+    assert_eq!(line, "listed 3000\n");
+    let after = descriptors(child.id());
+    std::fs::write(project.0.join("done"), "").unwrap();
+    let output = child.wait_with_output().unwrap();
+    assert_eq!(
+        String::from_utf8(without_unboxed_note(output.stderr)).unwrap(),
+        ""
+    );
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(after, before, "descriptors before and after the listings");
+}

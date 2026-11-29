@@ -1,0 +1,331 @@
+//! Each case of `tests/fixtures/host/cases.json` run under `fgro run` and
+//! held to what the Node implementation printed for it, `expected.json`,
+//! but for the differences it names.
+
+use std::collections::BTreeSet;
+use std::fmt::Write as _;
+use std::path::{Path, PathBuf};
+
+use gro_runtime::resolver::BUILTINS;
+use serde_json::Value;
+
+use crate::fixtures;
+use crate::support::{
+    fgro_command, past_network_note, run_may_start_a_program, spawn, without_unboxed_note,
+};
+
+/// A fixture file, parsed as JSON.
+fn read_json(file: &str) -> Value {
+    let path = fixtures().join(file);
+    let text = std::fs::read_to_string(&path).unwrap_or_else(|error| {
+        panic!(
+            "{}: {error}. `node tests/fixtures/host/oracle.js --write` writes expected.json",
+            path.display()
+        )
+    });
+    serde_json::from_str(&text).unwrap()
+}
+
+/// A case of the table: its name, its host module, the arguments it's run
+/// with, `fgro run`'s flags before the entry, the environment it's run in,
+/// which holds nothing else, a `{cwd}` in a value the fixtures' directory,
+/// the unix sockets that listen while it runs, by path relative to the
+/// fixtures, which git can't hold, the directory it
+/// writes in, the values that differ by design on `fgro`, and the lines
+/// `fgro` prints for what its rules refused, which fail the run there,
+/// where Node has no such rule.
+struct Case {
+    name: String,
+    module: String,
+    args: Vec<String>,
+    flags: Vec<String>,
+    env: Vec<(String, String)>,
+    sockets: Vec<String>,
+    scratch: Option<ScratchDir>,
+    differs: Vec<Difference>,
+    refused: Vec<String>,
+}
+
+/// A directory of the fixtures a case writes in, made empty but for its
+/// symlinks before the case runs and removed after, as the oracle makes
+/// it: its path relative to the fixtures, and each symlink's name and
+/// target.
+struct ScratchDir {
+    dir: String,
+    links: Vec<(String, String)>,
+}
+
+impl ScratchDir {
+    /// Makes the directory, beneath `fixtures`, empty but for its links.
+    fn make(&self, fixtures: &Path) {
+        let at = fixtures.join(&self.dir);
+        self.remove(fixtures);
+        std::fs::create_dir(&at).unwrap();
+        for (name, target) in &self.links {
+            std::os::unix::fs::symlink(target, at.join(name)).unwrap();
+        }
+    }
+
+    /// Removes the directory, beneath `fixtures`, and everything in it.
+    fn remove(&self, fixtures: &Path) {
+        let at = fixtures.join(&self.dir);
+        if std::fs::symlink_metadata(&at).is_ok() {
+            std::fs::remove_dir_all(&at).unwrap();
+        }
+    }
+}
+
+/// A value of a case's output that differs by design.
+struct Difference {
+    /// Where, a JSON pointer into the output.
+    at: String,
+    /// The builtin's value there.
+    fgro: Value,
+    /// Why it differs.
+    why: String,
+}
+
+/// What a case's argument, or a part of an environment variable's value,
+/// is when it names the fixtures' directory.
+const CWD: &str = "{cwd}";
+
+/// The table's cases.
+fn cases() -> Vec<Case> {
+    let text = |value: &Value| value.as_str().expect("a string").to_owned();
+    read_json("cases.json")
+        .as_array()
+        .expect("an array of cases")
+        .iter()
+        .map(|case| Case {
+            name: text(&case["name"]),
+            module: text(&case["module"]),
+            args: case["args"]
+                .as_array()
+                .expect("an array of arguments")
+                .iter()
+                .map(text)
+                .collect(),
+            flags: case["flags"]
+                .as_array()
+                .map(|flags| flags.iter().map(text).collect())
+                .unwrap_or_default(),
+            env: case["env"]
+                .as_object()
+                .map(|env| {
+                    env.iter()
+                        .map(|(name, value)| (name.clone(), text(value)))
+                        .collect()
+                })
+                .unwrap_or_default(),
+            refused: case["refused"]
+                .as_array()
+                .map(|lines| lines.iter().map(text).collect())
+                .unwrap_or_default(),
+            sockets: case["sockets"]
+                .as_array()
+                .map(|paths| paths.iter().map(text).collect())
+                .unwrap_or_default(),
+            scratch: case["scratch"].as_object().map(|scratch| ScratchDir {
+                dir: text(&scratch["dir"]),
+                links: scratch["links"]
+                    .as_object()
+                    .expect("an object of links")
+                    .iter()
+                    .map(|(name, target)| (name.clone(), text(target)))
+                    .collect(),
+            }),
+            differs: case["differs"]
+                .as_array()
+                .expect("an array of differences")
+                .iter()
+                .map(|difference| Difference {
+                    at: text(&difference["at"]),
+                    fgro: difference["fgro"].clone(),
+                    why: text(&difference["why"]),
+                })
+                .collect(),
+        })
+        .collect()
+}
+
+/// Sets the value at `pointer`, a JSON pointer, in `output`, adding the
+/// key when its parent, an object, lacks it.
+fn set_at(output: &mut Value, pointer: &str, value: Value) {
+    let (parent, key) = pointer.rsplit_once('/').expect("a JSON pointer");
+    let parent = output
+        .pointer_mut(parent)
+        .and_then(Value::as_object_mut)
+        .unwrap_or_else(|| panic!("no object at {parent}"));
+    parent.insert(key.to_owned(), value);
+}
+
+/// Every row of the builtin table has a case, every case an expectation
+/// and the reverse, and every difference names where, the builtin's value,
+/// and why, and is one: its value isn't Node's.
+#[test]
+fn every_builtin_has_a_case_and_every_difference_is_one() {
+    let cases = cases();
+    let expected = read_json("expected.json");
+    let modules: BTreeSet<String> = cases
+        .iter()
+        .map(|case| format!("@fuzdev/gro/{}.ts", case.module))
+        .collect();
+    let rows: BTreeSet<String> = BUILTINS
+        .iter()
+        .map(|builtin| builtin.specifier.to_owned())
+        .collect();
+    assert_eq!(modules, rows);
+    let names: BTreeSet<&str> = cases.iter().map(|case| case.name.as_str()).collect();
+    assert_eq!(names.len(), cases.len(), "a case's name is used twice");
+    let expectations: BTreeSet<&str> = expected
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect();
+    assert_eq!(names, expectations);
+    for case in &cases {
+        for difference in &case.differs {
+            assert!(
+                difference.at.starts_with('/') && !difference.why.is_empty(),
+                "{}",
+                case.name
+            );
+            assert_ne!(
+                expected[&case.name]["output"].pointer(&difference.at),
+                Some(&difference.fgro),
+                "{}: {} doesn't differ from Node's, so it isn't a difference",
+                case.name,
+                difference.at
+            );
+        }
+    }
+}
+
+/// Unix sockets listening at paths of the fixtures while held, each
+/// removed when dropped, as the oracle makes a case's.
+struct Sockets(Vec<(PathBuf, std::os::unix::net::UnixListener)>);
+
+impl Sockets {
+    /// A socket listening at each of `paths`, relative to `dir`, a socket an
+    /// earlier run left there removed first.
+    fn listen(dir: &Path, paths: &[String]) -> Self {
+        use std::os::unix::fs::FileTypeExt as _;
+        Self(
+            paths
+                .iter()
+                .map(|path| {
+                    let at = dir.join(path);
+                    if std::fs::symlink_metadata(&at).is_ok_and(|meta| meta.file_type().is_socket())
+                    {
+                        std::fs::remove_file(&at).unwrap();
+                    }
+                    let listener = std::os::unix::net::UnixListener::bind(&at)
+                        .unwrap_or_else(|error| panic!("{}: {error}", at.display()));
+                    (at, listener)
+                })
+                .collect(),
+        )
+    }
+}
+
+impl Drop for Sockets {
+    fn drop(&mut self) {
+        for (at, _) in &self.0 {
+            let _ = std::fs::remove_file(at);
+        }
+    }
+}
+
+/// Each case under `fgro run` with its flags, in an environment holding
+/// the case's and nothing else, with its sockets listening and its scratch
+/// directory made, exits with the
+/// code Node's did, prints nothing on stderr, and prints what Node's did but
+/// for the case's named differences; a case whose calls `fgro`'s rules
+/// refuse prints the refusals it names on stderr instead, and turns Node's 0
+/// into 1.
+#[test]
+fn each_case_matches_the_node_implementation_but_for_its_named_differences() {
+    let expected = read_json("expected.json");
+    let started_in = fixtures().canonicalize().unwrap();
+    for case in cases() {
+        let mut args = vec!["run"];
+        args.extend(case.flags.iter().map(String::as_str));
+        args.extend(["on_fgro.js", case.module.as_str()]);
+        args.extend(case.args.iter().map(|arg| {
+            if arg == CWD {
+                started_in.to_str().unwrap()
+            } else {
+                arg.as_str()
+            }
+        }));
+        let mut command = fgro_command(&args);
+        let cwd = started_in.to_str().unwrap();
+        command
+            .env_clear()
+            .envs(
+                case.env
+                    .iter()
+                    .map(|(name, value)| (name, value.replace(CWD, cwd))),
+            )
+            .current_dir(&started_in);
+        let sockets = Sockets::listen(&started_in, &case.sockets);
+        if let Some(scratch) = &case.scratch {
+            scratch.make(&started_in);
+        }
+        let output = spawn(command, b"");
+        if let Some(scratch) = &case.scratch {
+            scratch.remove(&started_in);
+        }
+        drop(sockets);
+        let stderr = String::from_utf8(without_unboxed_note(output.stderr)).unwrap();
+        let flags: Vec<&str> = case.flags.iter().map(String::as_str).collect();
+        let stderr = if run_may_start_a_program(&flags) {
+            past_network_note(&stderr)
+        } else {
+            stderr
+        };
+        let stdout = String::from_utf8(output.stdout).unwrap();
+        // the run's box makes its private directory in the temporary
+        // directory, which it refuses in the project, where this case has it
+        if cfg!(feature = "snapshot")
+            && let Some((_, temp)) = case.env.iter().find(|(name, _)| name == "TMPDIR")
+        {
+            assert_eq!(output.status.code(), Some(2), "{}: {stderr}", case.name);
+            assert_eq!(
+                stderr,
+                format!(
+                    "error: the kernel box makes the run's private directory in the OS's \
+                     temporary directory, and {} is inside the project, where the run could \
+                     write what later commands read: point TMPDIR outside the project\n",
+                    started_in.join(temp).display()
+                ),
+                "{}",
+                case.name
+            );
+            continue;
+        }
+        let mut refusals = String::new();
+        for line in &case.refused {
+            writeln!(refusals, "{line}").unwrap();
+        }
+        assert_eq!(stderr, refusals, "{}: {stdout}", case.name);
+        let node = &expected[&case.name];
+        let code = match node["code"].as_i64() {
+            Some(0) if !case.refused.is_empty() => Some(1),
+            code => code,
+        };
+        assert_eq!(output.status.code().map(i64::from), code, "{}", case.name);
+        let printed: Value = serde_json::from_str(&stdout)
+            .unwrap_or_else(|error| panic!("{}: {error}: {stdout}", case.name));
+        let mut held_to = node["output"].clone();
+        for difference in case.differs {
+            set_at(&mut held_to, &difference.at, difference.fgro);
+        }
+        assert_eq!(
+            printed, held_to,
+            "{}: fgro's output, then Node's with the case's differences",
+            case.name
+        );
+    }
+}

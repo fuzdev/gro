@@ -23,7 +23,7 @@ side and not the other fails, naming it:
 - each function and method of a `length` its declaration allows
 
 It holds names, kinds, and arity, never argument or result types: the differential cases
-(`crates/gro_cli/tests/host.rs` against what each Node module printed) hold what each member
+(`crates/gro_cli/tests/host/` against what each Node module printed) hold what each member
 does, the exact `length` of each function on both runtimes among it.
 
 A `length` is JS's: the parameters before the first with a default or the rest parameter. A
