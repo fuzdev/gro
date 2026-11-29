@@ -27,3 +27,10 @@ export const create_test_disknode = (id: string, contents: string | null = null)
 	dependents: new Map(),
 	dependencies: new Map()
 });
+
+/**
+ * `vi.waitFor`'s options for a change a test hands the Filer after `init`, whose processing
+ * nothing awaits: it polls the state the change leads to, with a deadline a loaded machine
+ * doesn't reach, where a fixed sleep fails once the machine outlasts it.
+ */
+export const PROCESSED_WAIT = { timeout: 4_000, interval: 5 };

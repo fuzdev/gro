@@ -41,16 +41,15 @@ import { join } from 'node:path';
 const dir = realpathSync(import.meta.dirname);
 const expected_path = join(dir, 'expected.json');
 
-// where every case runs, a copy of this directory, removed once the cases have run
-const temp = realpathSync(mkdtempSync(join(tmpdir(), 'gro_host_')));
-const work = join(temp, 'host');
-cpSync(dir, work, { recursive: true, verbatimSymlinks: true });
-
 /** @typedef {{name: string, module: string, args: Array<string>, env?: Record<string, string>, sockets?: Array<string>, scratch?: Scratch}} Case */
 /** @typedef {{dir: string, links: Record<string, string>}} Scratch */
 
 /** @type {Array<Case>} */
 const cases = JSON.parse(readFileSync(join(dir, 'cases.json'), 'utf8'));
+
+// where every case runs, a copy of this directory made below, removed however the run ends
+const temp = mkdtempSync(join(tmpdir(), 'gro_host_'));
+const work = join(realpathSync(temp), 'host');
 
 const mode = process.argv[2];
 
@@ -140,6 +139,7 @@ const run = async (test_case) => {
 /** @type {Record<string, unknown>} */
 const results = {};
 try {
+	cpSync(dir, work, { recursive: true, verbatimSymlinks: true });
 	for (const test_case of cases) {
 		const result = await run(test_case);
 		if (result !== undefined) results[test_case.name] = result;

@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import type { WatchNodeFs, WatcherChange } from '#lib/internal/watch_dir.ts';
 import { Filer, filter_dependents } from '#lib/internal/filer.ts';
 
-import { create_test_disknode } from './filer_test_helpers.ts';
+import { create_test_disknode, PROCESSED_WAIT } from './filer_test_helpers.ts';
 import { paths } from '../test_helpers.ts';
 
 const fixtures_dir = resolve(import.meta.dirname, '../fixtures');
@@ -208,7 +208,7 @@ test('an import of a missing file links once the file is added', async () => {
 		await writeFile(dep_path, 'export const dep = 1;\n');
 		assert.ok(on_change_callback);
 		on_change_callback({ type: 'add', path: dep_path, is_directory: false });
-		await new Promise((r) => setTimeout(r, 20));
+		await vi.waitFor(() => assert.ok(filer.get_by_id(dep_path)?.contents), PROCESSED_WAIT);
 
 		const dep = filer.get_by_id(dep_path);
 		assert.ok(dep);
@@ -616,10 +616,12 @@ test('an edit adding a path or subpath import of a file a bare import reached re
 
 			await writeFile(importer_path, `import 'pkg';\nimport '${added}';\n`);
 			on_change!({ type: 'update', path: importer_path, is_directory: false });
-			await new Promise((r) => setTimeout(r, 20));
-
 			const pkg_node = filer.get_by_id(join(real_pkg, 'index.js'));
-			assert.ok(pkg_node?.contents, `read after adding ${added}`);
+			await vi.waitFor(
+				() => assert.ok(pkg_node?.contents, `read after adding ${added}`),
+				PROCESSED_WAIT
+			);
+			assert.ok(pkg_node);
 			assert.ok(pkg_node.dependencies.has(join(real_pkg, 'other.js')));
 
 			await filer.close();

@@ -10,7 +10,7 @@ import { Filer, filter_dependents } from '#lib/internal/filer.ts';
 import type { Disknode } from '#lib/internal/disknode.ts';
 
 import { create_mock_logger, paths } from '../test_helpers.ts';
-import { create_test_disknode } from './filer_test_helpers.ts';
+import { create_test_disknode, PROCESSED_WAIT } from './filer_test_helpers.ts';
 
 const fixtures_dir = resolve(import.meta.dirname, '../fixtures');
 
@@ -326,15 +326,19 @@ test('an unexpected error processing a change is logged, and later changes proce
 		assert.ok(on_change_callback);
 		// `ENAMETOOLONG` is no missing file, so the read rethrows it
 		on_change_callback({ type: 'add', path: join(dir, 'x'.repeat(300)), is_directory: false });
-		await new Promise((r) => setTimeout(r, 20));
 		const errors = vi.mocked(log.error).mock.calls;
+		await vi.waitFor(() => assert.ok(errors.length > 0), PROCESSED_WAIT);
+		// a settle for the count, so a second log of the same failure has time to show
+		await new Promise((r) => setTimeout(r, 20));
 		assert.equal(errors.length, 1);
 		assert.equal(errors[0]![0], '[filer] failed to process changes');
 		assert.equal((errors[0]![1] as NodeJS.ErrnoException).code, 'ENAMETOOLONG');
 
 		on_change_callback({ type: 'add', path: file_path, is_directory: false });
-		await new Promise((r) => setTimeout(r, 20));
-		assert.equal(filer.get_by_id(file_path)?.contents, 'export const a = 1;\n');
+		await vi.waitFor(
+			() => assert.equal(filer.get_by_id(file_path)?.contents, 'export const a = 1;\n'),
+			PROCESSED_WAIT
+		);
 
 		await filer.close();
 	} finally {
@@ -398,9 +402,12 @@ test('after init, a change queued behind a failing one processes with no further
 		// no drain runs after init, so only the recheck after the failed run takes `a.ts`
 		on_change!({ type: 'add', path: join(dir, 'x'.repeat(300)), is_directory: false });
 		on_change!({ type: 'add', path: a_path, is_directory: false });
-		await new Promise((resolve) => setTimeout(resolve, 20));
-
-		assert.equal(filer.get_by_id(a_path)?.contents, 'export const a = 1;\n');
+		await vi.waitFor(
+			() => assert.equal(filer.get_by_id(a_path)?.contents, 'export const a = 1;\n'),
+			PROCESSED_WAIT
+		);
+		// a settle for the count, so a second log of the same failure has time to show
+		await new Promise((r) => setTimeout(r, 20));
 		assert.equal(vi.mocked(log.error).mock.calls.length, 1);
 
 		await filer.close();
@@ -459,6 +466,8 @@ test('an unexpected error processing a change goes to `console` with no log', as
 		await filer.init();
 		assert.ok(on_change_callback);
 		on_change_callback({ type: 'add', path: join(dir, 'x'.repeat(300)), is_directory: false });
+		await vi.waitFor(() => assert.ok(console_error.mock.calls.length > 0), PROCESSED_WAIT);
+		// a settle for the count, so a second log of the same failure has time to show
 		await new Promise((r) => setTimeout(r, 20));
 		assert.equal(console_error.mock.calls.length, 1);
 		assert.equal(console_error.mock.calls[0]![0], '[filer] failed to process changes');
@@ -612,11 +621,13 @@ test('a source that stops parsing warns and keeps its edges until it parses agai
 		// mid-edit, importing `c.ts` but not parsing
 		await writeFile(a_path, "import {b} from './b.ts';\nimport {c from './c.ts';\n");
 		on_change!({ type: 'update', path: a_path, is_directory: false });
-		await new Promise((resolve) => setTimeout(resolve, 20));
+		const warnings = vi.mocked(log.warn).mock.calls;
+		await vi.waitFor(() => assert.ok(warnings.length > 0), PROCESSED_WAIT);
+		// a settle for the count, so a second warning for the same parse has time to show
+		await new Promise((r) => setTimeout(r, 20));
 		assert.include(a.contents, './c.ts');
 		assert.deepEqual([...a.dependencies.keys()], [b_path]);
 		assert.ok(filer.get_by_id(b_path)?.dependents.has(a_path));
-		const warnings = vi.mocked(log.warn).mock.calls;
 		assert.equal(warnings.length, 1);
 		assert.equal(warnings[0]![0], '[filer] failed to parse imports');
 		assert.equal(warnings[0]![1], `${a_path}:2:11`);
@@ -625,8 +636,7 @@ test('a source that stops parsing warns and keeps its edges until it parses agai
 		// parsing again, with `b.ts` dropped
 		await writeFile(a_path, "import {c} from './c.ts';\n");
 		on_change!({ type: 'update', path: a_path, is_directory: false });
-		await new Promise((resolve) => setTimeout(resolve, 20));
-		assert.deepEqual([...a.dependencies.keys()], [c_path]);
+		await vi.waitFor(() => assert.deepEqual([...a.dependencies.keys()], [c_path]), PROCESSED_WAIT);
 		assert.ok(!filer.get_by_id(b_path)?.dependents.has(a_path));
 		assert.ok(filer.get_by_id(c_path)?.dependents.has(a_path));
 		assert.equal(warnings.length, 1);

@@ -92,20 +92,24 @@ const create_spawn = () => {
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /**
- * Makes each child's stop take 60ms, so a restart stays in flight while a later change's
- * timer fires and joins it.
+ * Holds each child's stop until the returned function releases them all, so a restart stays in
+ * flight while a later change's timer fires and joins it, however late a loaded machine runs it.
+ * @returns what releases every stop, held or later
  */
-const slow_stops = (mock: ReturnType<typeof create_spawn>['mock']): void => {
+const hold_stops = (mock: ReturnType<typeof create_spawn>['mock']): (() => void) => {
+	let release!: () => void;
+	const released = new Promise<void>((r) => (release = r));
 	const create = mock.create_child!;
 	mock.create_child = (call) => {
 		const child = create(call);
 		const dispose = child[Symbol.asyncDispose];
 		child[Symbol.asyncDispose] = async () => {
-			await wait(60);
+			await released;
 			await dispose();
 		};
 		return child;
 	};
+	return release;
 };
 
 const to_options = (
@@ -246,15 +250,17 @@ describe('start_watched_server', () => {
 
 	test('a restart that fails to launch after stop logs nothing', async () => {
 		const { mock, program } = create_spawn();
-		slow_stops(mock);
+		const release = hold_stops(mock);
 		const g = create_graph();
 		const log = create_mock_logger();
 		const server = await start_watched_server(to_options({ program, graph: g.graph, log }));
 		mock.start_error = () => new SpawnError('launch_failed', 'node');
 		g.emit({ type: 'update', id: DEP });
-		// the restart is in flight once it's announced, its slow stop holding it there
+		// the restart is in flight once it's announced, its held stop keeping it there
 		await until(() => vi.mocked(log.info).mock.calls.length === 1);
-		await server.stop();
+		const stopping = server.stop();
+		release();
+		await stopping;
 		// the stop queued behind the restart, so the restart's launch has failed by now
 		expect(mock.calls).toHaveLength(2);
 		expect(vi.mocked(log.error).mock.calls).toEqual([]);
@@ -304,13 +310,18 @@ describe('start_watched_server', () => {
 describe('start_watched_server restarts sharing one in flight', () => {
 	test('a crash after a shared restart is logged once', async () => {
 		const { mock, children, program } = create_spawn();
-		slow_stops(mock);
+		const release = hold_stops(mock);
 		const g = create_graph();
 		const log = create_mock_logger();
 		const server = await start_watched_server(to_options({ program, graph: g.graph, log }));
 		g.emit({ type: 'update', id: DEP });
-		await wait(30);
+		// the restart is in flight once it's announced, its held stop keeping it there
+		await until(() => vi.mocked(log.info).mock.calls.length === 1);
 		g.emit({ type: 'update', id: DEP });
+		// past the change's timer, set just after this wait's and with a far shorter delay, so it
+		// fired first, and the change has joined the restart in flight
+		await wait(100);
+		release();
 		await until(() => mock.calls.length === 2);
 		await wait(40);
 		expect(mock.calls).toHaveLength(2);
@@ -323,14 +334,19 @@ describe('start_watched_server restarts sharing one in flight', () => {
 
 	test('a shared restart that fails to launch is logged once', async () => {
 		const { mock, program } = create_spawn();
-		slow_stops(mock);
+		const release = hold_stops(mock);
 		const g = create_graph();
 		const log = create_mock_logger();
 		const server = await start_watched_server(to_options({ program, graph: g.graph, log }));
 		mock.start_error = () => new SpawnError('launch_failed', 'node');
 		g.emit({ type: 'update', id: DEP });
-		await wait(30);
+		// the restart is in flight once it's announced, its held stop keeping it there
+		await until(() => vi.mocked(log.info).mock.calls.length === 1);
 		g.emit({ type: 'update', id: DEP });
+		// past the change's timer, set just after this wait's and with a far shorter delay, so it
+		// fired first, and the change has joined the restart in flight
+		await wait(100);
+		release();
 		await until(() => (log.error as any).mock.calls.length >= 1);
 		await wait(40);
 		expect((log.error as any).mock.calls).toHaveLength(1);
@@ -342,13 +358,18 @@ describe('start_watched_server restarts sharing one in flight', () => {
 
 	test('a shared restart that succeeds logs one line, naming the change that began it', async () => {
 		const { mock, program } = create_spawn();
-		slow_stops(mock);
+		const release = hold_stops(mock);
 		const g = create_graph();
 		const log = create_mock_logger();
 		const server = await start_watched_server(to_options({ program, graph: g.graph, log }));
 		g.emit({ type: 'update', id: DEP });
-		await wait(30);
+		// the restart is in flight once it's announced, its held stop keeping it there
+		await until(() => vi.mocked(log.info).mock.calls.length === 1);
 		g.emit({ type: 'update', id: DEEP });
+		// past the change's timer, set just after this wait's and with a far shorter delay, so it
+		// fired first, and the change has joined the restart in flight
+		await wait(100);
+		release();
 		await until(() => mock.calls.length === 2);
 		await wait(40);
 		expect(mock.calls).toHaveLength(2);

@@ -289,13 +289,8 @@ describe('resolution', () => {
 	const tmpfs_unavailable = to_tmpfs_unavailable_reason();
 
 	test('a script whose link now leads to a file on another device with the same inode is refused', (ctx) => {
-		if (tmpfs_unavailable !== null) {
-			// a skip's note shows only in a verbose or one-file run, so the reason is also logged,
-			// which the default reporter shows
-			// eslint-disable-next-line no-console
-			console.warn(`skipped: ${tmpfs_unavailable}`);
-			ctx.skip(tmpfs_unavailable);
-		}
+		// the default reporter counts the skip, and a verbose run shows its note
+		if (tmpfs_unavailable !== null) ctx.skip(tmpfs_unavailable);
 		mkdirSync(join(sandbox.root, 'a'));
 		mkdirSync(join(sandbox.root, 'b'));
 		const module_url = new URL('../lib/spawn.ts', import.meta.url).href;

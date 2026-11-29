@@ -205,7 +205,9 @@ const run_tests = async () => {
 	}
 
 	// Test 12: An ESM file inside `node_modules` that statically imports a CJS sibling and
-	// reads `default` — the `ws/wrapper.mjs` pattern that regressed in PR #586. We mint
+	// reads its `default`, the pattern of `ws/wrapper.mjs`; Node synthesizes that `default` only
+	// when the sibling loads as CommonJS, so the resolve hook must not force `format: 'module'` on
+	// it. We mint
 	// the fixture into a `node_modules/` under the OS temp directory at test time so the path
 	// contains `/node_modules/` (which is what triggers the resolve hook's node_modules branch)
 	// without depending on any third-party package's internal layout or writing the project's.
