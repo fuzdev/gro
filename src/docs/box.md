@@ -207,7 +207,7 @@ anything else that keeps a rule from opening, like a symlink on its path, refuse
 - **System files:** `/usr` read and executed and `/etc` read, `/bin`, `/sbin`, `/lib`, `/lib32`, and `/lib64` only where they're real directories rather than links into `/usr`,
   and the devices `/dev/null` (read and written), `/dev/zero`, `/dev/urandom`, and `/dev/random`.
   The binary carries the set as data. No rule names the binary's own file.
-- **The grant flags** widen the box as they widen the realm:
+- **The grant flags** widen the box as they widen the realm, `--allow-run-write=` the box alone:
   `--allow-read=` reads a directory by its real path, `--allow-write=` reads and writes one (opened beneath `/` by its real path, with every symlink refused),
   `--allow-run-in=` reads and executes one, `--allow-run=` pins a program whose file is read and executed, and `--allow-temp` grants the run's temp directory.
   A write flag naming the project root, by any spelling, adds the same rule per top-level entry a write on the project gets.

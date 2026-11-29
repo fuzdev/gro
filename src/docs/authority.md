@@ -289,7 +289,7 @@ the host decides that fallback, not the command line or the project.
 `GRO_FALLBACK=command` refuses each, `fgro run` in no box on a build with no snapshot too, and every other fallback the project's files or the host decide, before anything runs (built), for an agent's sandbox to set:
 read from the process's environment alone, never the project's files, it's a [boundary](glossary.md#boundary) against a project pinning its way out
 and against a sandbox running unconfined because of the kernel it landed on,
-defeated only by unsetting it or by running the project's Gro another way (`node_modules/.bin/gro`, a package script), each the user's choice.
+defeated only by unsetting it or by running the project's Gro another way (`node_modules/.bin/gro`, `gro` in Gro's own checkout, or a package script), each the user's choice.
 `GRO_FALLBACK=all`, or unset, takes every fallback, and any other value is refused.
 Under `GRO_FALLBACK=command` a fallback the command line decides, like `dev` or a project task, still runs the project's installed Gro from its `dist`,
 which the project controls and which confines nothing.
@@ -349,7 +349,7 @@ What the release leaves is stated with it:
 - `--allow-read=` and `--allow-run-in=` widen every box, `--allow-write=` the run's box and Gro's grants but no tool's, and `--allow-run-write=` one tool's box and the run's alone,
   so `--allow-write=.git` lets Gro's own code write `.git`, and `--allow-run-write=git:.git` lets git,
   and a `node_modules` linked from another checkout is read there, by the box and by Gro's own code alike, gets no tool directory, and is written only by what a flag names there for its subject: a tool by `--allow-run-write=`, Gro's own code by `--allow-write=`
-- `-A` after a command word is refused, so the unconfined way to run a command is the Node Gro (`node_modules/.bin/gro`), which confines nothing
+- `-A` after a command word is refused, so the unconfined way to run a command is the Node Gro (`node_modules/.bin/gro`, or `gro` in Gro's own checkout), which confines nothing
 - `fgro run -A`, and `fgro run` where Landlock can't hold the box or the build has no snapshot, run in no box, the script bounded by the runtime's own checks alone and every program it's granted by nothing, which the latter says unless `GRO_FALLBACK=command` refuses it
 - an entry in no project loads only what its imports name by a string literal, an `import()` of a name built at run time, of a module no string literal names, needing `--allow-read=` naming its directory, which puts that directory in the box whole;
   and the graph is read by Gro's parser, so a module that parser reads differently from V8 fails to load, never loads more; an entry directly in the home directory loads any module under it that a string literal names, another checkout's among them
@@ -365,7 +365,7 @@ What the release leaves is stated with it:
   ([host modules](host_modules.md#fs-on-fgro)), and nothing more is claimed against such a process
 - a second run cooperating with the first
 - install time, since `npm install` and its scripts run outside any run
-- `-A`, the Node Gro run on its own (`node_modules/.bin/gro`, a package script), and the named unconfined phases (Gro's `publish`, `deploy`, `commit`, and `changeset`),
+- `-A`, the Node Gro run on its own (`node_modules/.bin/gro`, `gro` in Gro's own checkout, or a package script), and the named unconfined phases (Gro's `publish`, `deploy`, `commit`, and `changeset`),
   where `publish` and `deploy` run their build unconfined too
 - availability, since a confined run can spend CPU, memory, and descriptors, and fill its writable roots;
   `fgro eval` caps its own, and a run in the run's box caps none ([box](box.md#resource-limits))
