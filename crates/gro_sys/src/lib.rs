@@ -1701,7 +1701,14 @@ impl ForwardReservation {
 /// kernel delivers once the handler returns. Each of the three signals is
 /// blocked while the handler runs, so a second one, of the same number or
 /// another, waits for it rather than end the process mid-scan; one a
-/// thread of the process handles meanwhile does all of it again.
+/// thread of the process handles meanwhile does all of it again. A
+/// `SIGTERM` left pending that way behind a `SIGINT` or a `SIGHUP` would
+/// never be delivered, since the signal raised again is delivered first
+/// and ends the process, so the handler asks for the pending signals
+/// (`sigpending`) as it reaches the named children and sends them a
+/// `SIGTERM` when one is pending and the process doesn't ignore `SIGTERM`
+/// (the kernel holds an ignored signal pending all the same while it's
+/// blocked); one that arrives after that ask is not passed on.
 ///
 /// The handler run on any thread but the process's main one sends the
 /// signal on to the main thread (`tgkill`) and returns, so the main
@@ -1725,7 +1732,8 @@ impl ForwardReservation {
 ///
 /// The handler is async-signal-safe: it reads the ids from fixed arrays of
 /// atomics, and its calls are `kill`, `tgkill`, `nanosleep`,
-/// `clock_gettime`, `sigaction`, and `raise`. A signal the process ignores
+/// `clock_gettime`, `sigemptyset`, `sigpending`, `sigismember`,
+/// `sigaction`, and `raise`. A signal the process ignores
 /// (`SIG_IGN`, as `nohup` leaves `SIGHUP`) stays ignored, and installing
 /// again is harmless. A `SIGKILL` of this process still orphans the groups.
 ///
@@ -1777,9 +1785,10 @@ pub fn guard_children_on_signal() -> io::Result<()> {
 /// [`guard_children_on_signal`]'s handler: sets [`ENDING`], hands the
 /// signal on to the main thread from any other thread, else waits for the
 /// slots reserved, unless this thread holds one, kills each guarded group,
-/// sends a `SIGTERM` on to each named child, sets the signal's default
-/// back, and raises it again, which ends the process when the handler
-/// returns.
+/// sends a `SIGTERM` on to each named child, for a `SIGTERM` or one pending
+/// behind the signal and not ignored ([`term_pending`]), sets the signal's
+/// default back, and raises it again, which ends the process when the
+/// handler returns.
 #[expect(
     unsafe_code,
     reason = "a signal handler calls libc's async-signal-safe calls, which are `unsafe`"
@@ -1807,7 +1816,7 @@ extern "C" fn on_guarding_signal(signal: libc::c_int) {
             unsafe { libc::kill(-pgid, libc::SIGKILL) };
         }
     }
-    if signal == libc::SIGTERM {
+    if signal == libc::SIGTERM || term_pending() {
         for slot in &FORWARDED {
             let pid = slot.load(Ordering::SeqCst);
             // as above: a process above 1, never a group or every process
@@ -1827,6 +1836,33 @@ extern "C" fn on_guarding_signal(signal: libc::c_int) {
     // SAFETY: `raise` is async-signal-safe and takes an integer; the signal
     // stays blocked until the handler returns, then ends the process
     unsafe { libc::raise(signal) };
+}
+
+/// Whether a `SIGTERM` is pending for this thread or the process, blocked
+/// while the handler runs, and not ignored, which the kernel holds pending
+/// all the same while it's blocked; `false` when a call fails, so the
+/// handler goes on as for any other signal.
+#[expect(
+    unsafe_code,
+    reason = "std has no signal sets or `sigaction`, and libc's calls are `unsafe`"
+)]
+fn term_pending() -> bool {
+    // SAFETY: an all-zero `sigaction` is a valid value of the struct of
+    // integers and a signal set
+    let mut current: libc::sigaction = unsafe { std::mem::zeroed() };
+    // SAFETY: an all-zero `sigset_t` is a valid value of the array of
+    // integers it is
+    let mut pending: libc::sigset_t = unsafe { std::mem::zeroed() };
+    // SAFETY: `sigaction` with a null action, `sigemptyset`, `sigpending`,
+    // and `sigismember` are async-signal-safe and write or read only the
+    // live locals, the signal valid
+    unsafe {
+        libc::sigaction(libc::SIGTERM, std::ptr::null(), &raw mut current) == 0
+            && current.sa_sigaction != libc::SIG_IGN
+            && libc::sigemptyset(&raw mut pending) == 0
+            && libc::sigpending(&raw mut pending) == 0
+            && libc::sigismember(&raw const pending, libc::SIGTERM) == 1
+    }
 }
 
 /// Sends `signal` to the process's main thread, by `tgkill`, for the

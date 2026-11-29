@@ -14,9 +14,16 @@
 //! feature, a fourth has that thread signal itself (`signal_thread`), so the
 //! handler runs on it, mid-launch, and hands the signal on to the main
 //! thread, which waits for the arming as before.
+//! A fifth interrupts the child while a thread of its holds a guard
+//! reserved, and the thread, once the handler is waiting, sends the child a
+//! `SIGTERM`, left pending behind the `SIGINT`, before it frees the guard:
+//! the child dies by the `SIGINT`, and its named child gets the `SIGTERM`.
+//! With the `testing` feature, a sixth does the same with the child's
+//! `SIGTERM` ignored, the thread sending it to the main thread alone
+//! (`signal_thread`), and its named child doesn't get it.
 //! The handler leaves a signal the process inherits ignored as it is, so the
-//! child starts under `env --default-signal=INT --default-signal=TERM`, each
-//! at its default however the test was launched.
+//! child starts under `env`, `SIGINT` at its default and `SIGTERM` at the
+//! case's, however the test was launched.
 
 #![expect(clippy::unwrap_used, reason = "a test's setup and its failures panic")]
 
@@ -52,6 +59,13 @@ const IN_FLIGHT: &str = "a_launch_in_flight_is_waited_for_and_no_other_is_made";
 #[cfg(feature = "testing")]
 const HANDED_OFF: &str = "a_signal_on_the_launching_thread_is_handed_to_the_main_thread";
 
+/// The case of a `SIGTERM` pending behind the `SIGINT` being handled.
+const PENDING: &str = "a_sigterm_pending_behind_an_interrupt_is_passed_on";
+
+/// The case of a `SIGTERM` the child ignores, pending behind the `SIGINT`.
+#[cfg(feature = "testing")]
+const IGNORED: &str = "an_ignored_sigterm_pending_behind_an_interrupt_is_not_passed_on";
+
 fn main() {
     support::dispatch(
         || {
@@ -59,9 +73,23 @@ fn main() {
             parent_in_flight(IN_FLIGHT, "in_flight");
             #[cfg(feature = "testing")]
             parent_in_flight(HANDED_OFF, "handed_off");
+            parent_pending(PENDING, "pending", "--default-signal=TERM", true);
+            #[cfg(feature = "testing")]
+            parent_pending(IGNORED, "ignored", "--ignore-signal=TERM", false);
         },
         |case| match case {
             "in_flight" => child_in_flight(false),
+            // by the `kill` utility, whose handler, on the sending thread,
+            // the main one blocking it, hands it on to the main thread
+            "pending" => child_pending(|| signal("-TERM", &std::process::id().to_string())),
+            // to the main thread alone, which blocks it while the handler
+            // runs, so the kernel holds it pending rather than another
+            // thread taking it and discarding it
+            #[cfg(feature = "testing")]
+            "ignored" => child_pending(|| {
+                let pid = libc::pid_t::try_from(std::process::id()).unwrap();
+                gro_sys::signal_thread(pid, pid, libc::SIGTERM).unwrap();
+            }),
             #[cfg(feature = "testing")]
             "handed_off" => child_in_flight(true),
             _ => child(),
@@ -105,6 +133,67 @@ fn parent_in_flight(case: &str, arg: &str) {
         "the group armed while the handler waited",
     );
     println!("test {case} ... ok");
+}
+
+/// Interrupts the child of `case`, `arg` for it, started with `term` for
+/// its `SIGTERM`, once it reports its named child and a guard reserved,
+/// and checks that the child died by the `SIGINT`, after the `SIGTERM` its
+/// thread sent while the handler waited, and that the named child got that
+/// `SIGTERM` when `passed` says it's passed on.
+fn parent_pending(case: &str, arg: &str, term: &str, passed: bool) {
+    use std::io::Read as _;
+
+    let exe = std::env::current_exe().unwrap();
+    let mut child = Command::new("env")
+        .args(["--default-signal=INT", term])
+        .arg(&exe)
+        .args(["child", arg])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut stderr = child.stderr.take().unwrap();
+    let line = support::read_line_bounded(case, &mut child);
+    let named: u32 = line.trim_end().parse().unwrap();
+    signal("-INT", &child.id().to_string());
+    let status = support::wait_bounded(case, &mut child);
+    // the `SIGTERM`, if sent, was sent before the child died: a second is
+    // ample for the named child to be gone by it
+    let passed_on = await_gone_or_not(
+        named,
+        if passed {
+            DEADLINE
+        } else {
+            Duration::from_secs(1)
+        },
+    );
+    if !passed_on {
+        signal("-KILL", &named.to_string());
+    }
+    // read once the named child is gone, which holds the pipe's write end
+    let mut reported = String::new();
+    stderr.read_to_string(&mut reported).unwrap();
+    assert_eq!(status.signal(), Some(libc::SIGINT), "{case}: {status}");
+    assert_eq!(reported.trim_end(), "Ending sent", "{case}");
+    assert_eq!(
+        passed_on, passed,
+        "{case}: whether the named child {named} got the SIGTERM"
+    );
+    println!("test {case} ... ok");
+}
+
+/// Waits, at most `within`, for `pid` to be gone, returning whether it
+/// went.
+fn await_gone_or_not(pid: u32, within: Duration) -> bool {
+    let gone_by = Instant::now() + within;
+    while is_running(pid) {
+        if Instant::now() >= gone_by {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    true
 }
 
 /// The calling thread's id, from `/proc/thread-self`, which names it as
@@ -244,6 +333,51 @@ fn child_in_flight(self_signaled: bool) {
             .id();
         let _guard = held.arm(group).unwrap();
         eprintln!("{refused:?} {group}");
+        loop {
+            std::thread::park();
+        }
+    });
+    let mut line = String::new();
+    std::io::stdin().read_line(&mut line).unwrap();
+    unreachable!("the signal didn't end the child");
+}
+
+/// Installs the handler, names a child sharing its group for a `SIGTERM`,
+/// and, on a thread, reserves a guard and reports the named child; then
+/// reserves and frees another guard until one is refused, once the
+/// parent's `SIGINT` has begun the handler, which waits for the guard held,
+/// sends a `SIGTERM` by `send_term`, which leaves it pending on the main
+/// thread, and frees the guard held, reporting the refusal on stderr. The
+/// main thread waits on stdin, where the handler waits.
+fn child_pending(send_term: impl FnOnce() + Send + 'static) {
+    gro_sys::guard_children_on_signal().unwrap();
+    let forward = gro_sys::TermForward::reserve().unwrap();
+    // its `SIGTERM` at the default, where an ignored one this process
+    // inherited would stay ignored
+    let named = Command::new("env")
+        .args(["--default-signal=TERM", "sleep", "60"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .spawn()
+        .unwrap()
+        .id();
+    let _forward = forward.arm(named).unwrap();
+    std::thread::spawn(move || {
+        let held = gro_sys::GroupGuard::reserve().unwrap();
+        let mut stdout = std::io::stdout().lock();
+        writeln!(stdout, "{named}").unwrap();
+        stdout.flush().unwrap();
+        drop(stdout);
+        let refused = loop {
+            match gro_sys::GroupGuard::reserve() {
+                Ok(again) => drop(again),
+                Err(refused) => break refused,
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        };
+        send_term();
+        eprintln!("{refused:?} sent");
+        drop(held);
         loop {
             std::thread::park();
         }
