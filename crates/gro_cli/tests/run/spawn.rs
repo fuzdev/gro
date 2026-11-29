@@ -2,8 +2,9 @@
 //! bounded: what the run kills when it ends, by `exit`, an uncaught throw,
 //! or a signal, what a call kills at the drain bound, past its cap, and
 //! after a timeout's grace, the pin's checks at launch, the working
-//! directory a call names, a real `git`, and a herd of children up to the
-//! signal handler's cap. Each child writes its pid where the test reads
+//! directory a call names, a real `git`, a herd of children up to the
+//! signal handler's cap, and the descriptors a finished started child lets
+//! go. Each child writes its pid where the test reads
 //! it, and the test waits, bounded, for each process the run must have
 //! killed to be gone.
 
@@ -1004,6 +1005,45 @@ console.log(JSON.stringify({
         let pid: u32 = pid.as_str().unwrap().parse().unwrap();
         await_gone(pid, "a child stopped or a grandchild holding the pipe");
     }
+}
+
+/// A started child holds no descriptor once it has ended and been reaped,
+/// though its handle lives on: a run whose descriptors are capped well
+/// below its count of children starts each in turn, keeping every handle,
+/// and ends 0.
+#[test]
+fn a_finished_started_child_holds_no_descriptor() {
+    let fixtures = temp_fixtures(
+        "spawn_started_finished",
+        &[(
+            "main.js",
+            "import { spawn } from '@fuzdev/gro/spawn.ts';
+const sh = spawn.program('sh');
+const kept = [];
+for (let i = 0; i < 400; i++) {
+\tconst child = await sh.start(['-c', 'exit 0'], { stdio: 'ignore' });
+\tkept.push(child);
+\tconst closed = await child.closed;
+\tif (closed.kind !== 'exited' || closed.code !== 0) throw Error(JSON.stringify(closed));
+}
+console.log(kept.length);
+",
+        )],
+    );
+    let mut prlimit = std::process::Command::new("prlimit");
+    prlimit.arg("--nofile=256:256");
+    let mut command = support::wrapped_fgro_command(prlimit, &["run", "--allow-run=sh", "main.js"]);
+    command.current_dir(&fixtures.0);
+    let output = spawn(command, b"");
+    assert_eq!(
+        (
+            output.status.code(),
+            String::from_utf8(output.stdout).unwrap().as_str(),
+        ),
+        (Some(0), "400\n"),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
 }
 
 /// A herd of started children, each read whole as it runs, its stdin

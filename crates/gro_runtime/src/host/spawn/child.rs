@@ -45,7 +45,10 @@
 //!   its pid and its group's id stay its own while a signal may reach
 //!   them, then reaped once `closed` has settled and no grace is pending
 //!   (`watch.rs`). The run's table of children holds it until then, so the
-//!   kill at the run's end, the guards, and the drain bound cover it.
+//!   kill at the run's end, the guards, and the drain bound cover it. Its
+//!   pidfd is let go at the reap, its watch at the exit, so a reaped child
+//!   holds no descriptor of its process while a handle of it waits to be
+//!   collected.
 //!
 //! [`EXIT_DRAIN`]: super::watch::EXIT_DRAIN
 //! [`STOP_GRACE`]: super::watch::STOP_GRACE
@@ -114,8 +117,10 @@ pub struct StartedChild {
 struct ChildState {
     /// The child.
     held: Held,
-    /// Its pidfd, registered with the reactor.
-    exit: PidfdWatch,
+    /// Its pidfd, registered with the reactor, until it has exited: then
+    /// `None`, so once the child is reaped no descriptor of it is left,
+    /// though a handle of it lives on.
+    exit: Option<PidfdWatch>,
     /// How it ended, once it has, or why that's unknown.
     ended: Option<Result<Ended, String>>,
     /// Why the module stopped it.
@@ -326,7 +331,7 @@ impl Child {
         Self {
             state: Mutex::new(ChildState {
                 held,
-                exit,
+                exit: Some(exit),
                 ended: None,
                 stop: None,
                 stop_asked: false,
@@ -539,10 +544,14 @@ impl ChildState {
         if self.ended.is_some() {
             return false;
         }
-        let Poll::Ready(ready) = self.exit.poll_exited(cx) else {
+        let Some(exit) = &self.exit else {
             return false;
         };
-        let read = ready.and_then(|()| self.held.pidfd.ended());
+        let Poll::Ready(ready) = exit.poll_exited(cx) else {
+            return false;
+        };
+        self.exit = None;
+        let read = ready.and_then(|()| self.held.ended());
         let ended = match read {
             Ok(Some(ended)) => Ok(ended),
             // readable only once it has exited, so neither is expected:
@@ -693,7 +702,7 @@ impl Future for ChildTask {
             }
         }
         // settled, and no `SIGKILL` pending for its group: reaped
-        if state.closed && state.grace.is_none() && !state.held.done {
+        if state.closed && state.grace.is_none() && !state.held.done() {
             let _ = state.held.reap();
         }
         // its stdin was let go at the exit, which the reap follows
@@ -702,7 +711,7 @@ impl Future for ChildTask {
             .iter()
             .flatten()
             .any(|output| output.pipe.is_some());
-        if !state.held.done || reading {
+        if !state.held.done() || reading {
             return Poll::Pending;
         }
         state.waker = None;

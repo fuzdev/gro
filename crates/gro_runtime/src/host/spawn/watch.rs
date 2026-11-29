@@ -162,8 +162,10 @@ impl Guard {
 /// before.
 #[derive(Debug)]
 pub struct Held {
-    /// Its pidfd, which the table holds too.
-    pub(super) pidfd: Arc<Pidfd>,
+    /// Its pidfd, which the table holds too, until it's reaped, or
+    /// abandoned: `None` then, so dropping it kills nothing, and the
+    /// descriptor closes once no watch of it is left.
+    pidfd: Option<Arc<Pidfd>>,
     /// The group it leads, its pid, when it leads one.
     pub(super) group: Option<u32>,
     /// Its slot of the signal handler's tables, dropped before it's reaped.
@@ -172,8 +174,6 @@ pub struct Held {
     children: Arc<Children>,
     /// Its number in the table.
     id: u64,
-    /// Whether it's reaped, or abandoned, so dropping it kills nothing.
-    pub(super) done: bool,
     /// Whether the run signaled it, or its group, while it ran: a timeout,
     /// an abort, a stop, a program's own `kill`, so an end by that signal
     /// is the run's doing, not the child's failure; a signal to the group
@@ -192,47 +192,63 @@ impl Held {
     ) -> Self {
         let id = children.track(Arc::clone(&pidfd), group);
         Self {
-            pidfd,
+            pidfd: Some(pidfd),
             group,
             guard: Some(guard),
             children: Arc::clone(children),
             id,
-            done: false,
             signaled: AtomicBool::new(false),
         }
+    }
+
+    /// Whether it's reaped, or abandoned.
+    pub(super) const fn done(&self) -> bool {
+        self.pidfd.is_none()
+    }
+
+    /// How it ended, read from its pidfd without reaping it, `None` while
+    /// it runs; `ECHILD` once it's reaped.
+    pub(super) fn ended(&self) -> io::Result<Option<Ended>> {
+        self.pidfd.as_ref().map_or_else(
+            || Err(io::Error::from_raw_os_error(libc::ECHILD)),
+            |pidfd| pidfd.ended(),
+        )
     }
 
     /// Sends `signal` to the child, or to the group it leads, which its
     /// leader, not reaped, still holds; nothing once it's reaped, when the
     /// group's id may be another's. A failure is a child gone.
     pub(super) fn send(&self, signal: libc::c_int) {
-        if self.done {
+        let Some(pidfd) = &self.pidfd else {
             return;
-        }
+        };
         // a signal after it ended, to its group's members left, isn't how
         // it ended
-        if !matches!(self.pidfd.ended(), Ok(Some(_))) {
+        if !matches!(pidfd.ended(), Ok(Some(_))) {
             self.signaled.store(true, Ordering::Relaxed);
         }
         let _ = self.group.map_or_else(
-            || self.pidfd.send_signal(signal),
+            || pidfd.send_signal(signal),
             |pgid| gro_sys::signal_process_group(pgid, signal),
         );
     }
 
     /// Drops it from the table and from the signal handler's, then reaps
-    /// it, returning how it ended; once the handler has begun ending the
-    /// process, it waits for the child's end without reaping it, so the id
-    /// the handler may still signal stays the child's until the process
-    /// ends.
+    /// it, returning how it ended, and lets its pidfd go; once the handler
+    /// has begun ending the process, it waits for the child's end without
+    /// reaping it, so the id the handler may still signal stays the
+    /// child's until the process ends. `ECHILD` once it's reaped.
     pub(super) fn reap(&mut self) -> io::Result<Ended> {
+        let pidfd = self
+            .pidfd
+            .take()
+            .ok_or_else(|| io::Error::from_raw_os_error(libc::ECHILD))?;
         self.children.untrack(self.id);
         let freed = self.guard.take().is_none_or(Guard::release);
-        self.done = true;
         let ended = if freed {
-            self.pidfd.reap()
+            pidfd.reap()
         } else {
-            self.pidfd.wait_ended()
+            pidfd.wait_ended()
         };
         if !matches!(ended, Ok(Ended::Exited(0))) && !self.signaled.load(Ordering::Relaxed) {
             self.children.failed.store(true, Ordering::Relaxed);
@@ -257,26 +273,28 @@ impl Held {
     /// Kills it, through its pidfd alone unless it's known unreaped, which
     /// keeps the group's id its own, then reaps it.
     fn kill_and_reap(&mut self, unreaped: bool) -> io::Result<Ended> {
-        if !matches!(self.pidfd.ended(), Ok(Some(_))) {
+        if !matches!(self.ended(), Ok(Some(_))) {
             self.signaled.store(true, Ordering::Relaxed);
         }
         if unreaped {
             self.send(libc::SIGKILL);
         }
-        let _ = self.pidfd.send_signal(libc::SIGKILL);
+        if let Some(pidfd) = &self.pidfd {
+            let _ = pidfd.send_signal(libc::SIGKILL);
+        }
         self.reap()
     }
 }
 
 impl Drop for Held {
     fn drop(&mut self) {
-        if self.done {
+        let Some(pidfd) = &self.pidfd else {
             return;
-        }
+        };
         if let Some(pgid) = self.group {
             let _ = gro_sys::kill_process_group(pgid);
         }
-        let _ = self.pidfd.send_signal(libc::SIGKILL);
+        let _ = pidfd.send_signal(libc::SIGKILL);
         self.children.untrack(self.id);
     }
 }
@@ -610,7 +628,7 @@ impl Watch {
         match self.exit.poll_exited(cx) {
             Poll::Pending => false,
             Poll::Ready(ready) => {
-                let read = ready.and_then(|()| self.held.pidfd.ended());
+                let read = ready.and_then(|()| self.held.ended());
                 let ended = match read {
                     Ok(Some(ended)) => Ok(ended),
                     // readable only once it has exited, so neither is
@@ -705,11 +723,11 @@ impl Future for Watch {
                 break;
             }
         }
-        if this.settler.is_some() || (this.grace.is_some() && !this.held.done) {
+        if this.settler.is_some() || (this.grace.is_some() && !this.held.done()) {
             return Poll::Pending;
         }
         // settled, and no `SIGKILL` pending for its group: done with it
-        if !this.held.done {
+        if !this.held.done() {
             let _ = this.held.reap();
         }
         Poll::Ready(())
@@ -792,7 +810,11 @@ mod tests {
     #[test]
     fn a_reaped_child_s_group_is_never_signaled() {
         let (mut held, member) = held_leader_with_member();
-        held.pidfd.send_signal(libc::SIGKILL).unwrap();
+        held.pidfd
+            .as_ref()
+            .unwrap()
+            .send_signal(libc::SIGKILL)
+            .unwrap();
         held.reap().unwrap();
         held.send(libc::SIGKILL);
         std::thread::sleep(Duration::from_millis(100));
