@@ -610,14 +610,16 @@ mod confined {
                 // thread, whose id is its process's
                 println!(
                     "tgkill outside: {}",
-                    outcome(gro_sys::signal_thread(victim_id, victim_id, SIGCONT))
+                    outcome(gro_sys::signal::signal_thread(
+                        victim_id, victim_id, SIGCONT
+                    ))
                 );
                 // this process's own thread, the main one, whose id is the
                 // process's, with signal 0, which sends nothing
                 let own = i32::try_from(std::process::id()).unwrap();
                 println!(
                     "tgkill self: {}",
-                    outcome(gro_sys::signal_thread(own, own, 0))
+                    outcome(gro_sys::signal::signal_thread(own, own, 0))
                 );
             }
             "process" => {

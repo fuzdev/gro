@@ -74,7 +74,7 @@ use std::time::Duration;
 
 use deno_core::{OpState, v8};
 use gro_sys::child::{Ended, Pidfd, PidfdWatch};
-use gro_sys::{
+use gro_sys::signal::{
     FORWARDED_CHILDREN, ForwardReservation, GUARDED_GROUPS, GroupGuard, GroupReservation,
     TermForward, Unreserved,
 };
@@ -504,7 +504,7 @@ pub enum Unspawned {
     /// The kernel refuses the thread in the program's box a signal to the
     /// run's main thread, which the signal handler on that thread hands a
     /// signal ending the run on to, so none of the run's other children
-    /// would be killed (`gro_sys::check_hand_off`).
+    /// would be killed (`gro_sys::signal::check_hand_off`).
     #[error(
         "the kernel refuses its box's thread a signal to the run's main thread, which a signal \
          ending the run is handed on to, so a child started there could outlive the run: {0}"
@@ -545,7 +545,7 @@ fn with_causes(error: &dyn std::error::Error) -> String {
 /// the slot with its id. With no `program_box`, on the calling thread.
 /// Given one, on a thread of its own, which installs the box on itself
 /// first ([`ProgramBox::restrict_thread`]), checks that it may hand a
-/// signal on to the main thread (`gro_sys::check_hand_off`), starting
+/// signal on to the main thread (`gro_sys::signal::check_hand_off`), starting
 /// nothing where the kernel refuses it, then takes every step above
 /// itself, so the child starts in the box and the slot is made, armed, or
 /// freed on the thread that reserved it, then ends; the caller's thread
@@ -566,7 +566,7 @@ fn with_causes(error: &dyn std::error::Error) -> String {
 /// there could kill only that child; handed on, the main thread, in the
 /// run's domain, kills
 /// every guarded group and passes the `SIGTERM` on to every other child
-/// (`gro_sys::guard_children_on_signal`).
+/// (`gro_sys::signal::guard_children_on_signal`).
 ///
 /// Kind: a guardrail against Gro's own bug, and an availability measure
 /// (children outliving the run), not a security boundary. Its adversary
@@ -609,7 +609,7 @@ pub fn spawn_held(
                 program_box
                     .restrict_thread()
                     .map_err(Unspawned::Restricted)?;
-                gro_sys::check_hand_off().map_err(Unspawned::HandOffRefused)?;
+                gro_sys::signal::check_hand_off().map_err(Unspawned::HandOffRefused)?;
                 #[cfg(feature = "testing")]
                 testing::observe(LaunchStep::Restricted);
                 spawn_here(command, grouped)
@@ -1062,7 +1062,7 @@ pub(super) fn finish<'s>(
 
 #[cfg(test)]
 mod tests {
-    use gro_sys::{FORWARDED_CHILDREN, GUARDED_GROUPS, Unreserved};
+    use gro_sys::signal::{FORWARDED_CHILDREN, GUARDED_GROUPS, Unreserved};
 
     use super::{Unspawned, signal_name, unreserved_why};
     use crate::confine::ConfineError;

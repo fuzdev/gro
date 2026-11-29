@@ -1,0 +1,670 @@
+//! Kills the process groups a process spawned when a signal ends it, and
+//! passes a `SIGTERM` that ends it on to its children.
+//!
+//! [`GroupGuard`], [`TermForward`], and [`guard_children_on_signal`] kill
+//! the process groups a process spawned when a terminal's interrupt, a
+//! hangup, or a `SIGTERM` ends it, since a child in a group of its own
+//! doesn't get the terminal's signals, and pass a `SIGTERM` on to the
+//! children sharing its group, which a supervisor's `SIGTERM` of it alone
+//! wouldn't reach; [`check_hand_off`] asks whether the calling thread may
+//! hand the handler's signal on to the main thread, as a thread in a nested
+//! Landlock domain may only on some kernels.
+
+use std::io;
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, Ordering};
+
+use crate::positive_pid;
+
+/// The most process groups [`GroupGuard`]s guard at once.
+pub const GUARDED_GROUPS: usize = 1024;
+
+/// The most children [`TermForward`]s name at once.
+pub const FORWARDED_CHILDREN: usize = 1024;
+
+/// The signals [`guard_children_on_signal`] handles: the ones that end a
+/// process from a terminal (an interrupt, a hangup) or from a supervisor.
+const GUARDING_SIGNALS: [libc::c_int; 3] = [libc::SIGINT, libc::SIGTERM, libc::SIGHUP];
+
+/// What a slot reserved and not armed yet holds, which the handler waits
+/// on and never signals: neither it nor a free slot's 0 is above 1.
+const RESERVED: libc::pid_t = -1;
+
+/// How long the handler waits for the slots reserved as it began to be
+/// armed or freed, in nanoseconds: a launch arms its slot within
+/// microseconds of its child's start, so the bound only ends a wait for a
+/// thread that never resumes.
+const ARMING_WAIT_NS: u64 = 1_000_000_000;
+
+/// How long the handler sleeps between its looks at the slots reserved,
+/// in nanoseconds.
+const ARMING_POLL_NS: libc::c_long = 100_000;
+
+/// The groups guarded, a slot each, 0 when free; lock-free, so the signal
+/// handler reads them.
+static GUARDED: [AtomicI32; GUARDED_GROUPS] = [const { AtomicI32::new(0) }; GUARDED_GROUPS];
+
+/// The children a `SIGTERM` passes on to, a slot each, 0 when free;
+/// lock-free, so the signal handler reads them.
+static FORWARDED: [AtomicI32; FORWARDED_CHILDREN] =
+    [const { AtomicI32::new(0) }; FORWARDED_CHILDREN];
+
+/// Set by the handler as it begins, before it reads a slot, and never
+/// cleared, since the handler ends the process: from then no slot is
+/// reserved, and an id a slot frees isn't safe to free.
+static ENDING: AtomicBool = AtomicBool::new(false);
+
+thread_local! {
+    /// How many slots this thread holds reserved and not armed: the
+    /// handler, run on a thread that holds one, can't wait for it.
+    static RESERVING: AtomicU32 = const { AtomicU32::new(0) };
+}
+
+/// Why no slot of the handler's tables was reserved.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Unreserved {
+    /// Every slot is taken.
+    Full,
+    /// A signal the handler guards against is ending the process.
+    Ending,
+}
+
+/// A slot of one of the tables the handler reads, freed when dropped.
+#[derive(Debug)]
+struct Slot {
+    /// The table.
+    table: &'static [AtomicI32],
+    /// Its place in the table.
+    at: usize,
+}
+
+impl Slot {
+    /// Stores `id`, checked above 1.
+    fn store(&self, id: libc::pid_t) {
+        debug_assert!(id > 1, "{id}");
+        self.table[self.at].store(id, Ordering::SeqCst);
+    }
+
+    /// Frees the slot, returning whether the id it held is safe to free:
+    /// `false` once the handler has begun, since it may have read the id
+    /// and not signaled it yet, so the caller keeps the process holding
+    /// the id unreaped until the process ends.
+    fn release(self) -> bool {
+        drop(self);
+        // the handler sets `ENDING` before it reads a slot: either it reads
+        // this one freed, or this reads the flag set
+        !ENDING.load(Ordering::SeqCst)
+    }
+}
+
+impl Drop for Slot {
+    fn drop(&mut self) {
+        self.table[self.at].store(0, Ordering::SeqCst);
+    }
+}
+
+/// A slot reserved, on the thread that reserved it and no other, and not
+/// armed yet, counted in that thread's [`RESERVING`] while it lives; its
+/// slot is freed, then the count lowered, if it's dropped unarmed.
+#[derive(Debug)]
+struct Reservation {
+    /// The slot, holding [`RESERVED`]; dropped before `counted`.
+    slot: Slot,
+    /// Its place in the thread's count.
+    counted: Counted,
+}
+
+/// One slot reserved in the calling thread's [`RESERVING`], until dropped;
+/// neither `Send` nor `Sync`, so it's dropped on the thread it counts in.
+#[derive(Debug)]
+struct Counted(std::marker::PhantomData<*const ()>);
+
+impl Counted {
+    /// Raises the calling thread's count.
+    fn new() -> Self {
+        RESERVING.with(|count| count.fetch_add(1, Ordering::SeqCst));
+        Self(std::marker::PhantomData)
+    }
+}
+
+impl Drop for Counted {
+    fn drop(&mut self) {
+        RESERVING.with(|count| count.fetch_sub(1, Ordering::SeqCst));
+    }
+}
+
+impl Reservation {
+    /// The first free slot of `table`, reserved by a compare-and-swap, no
+    /// lock or system call.
+    ///
+    /// The thread's count is raised before the slot is taken, and the
+    /// flag read after: either the handler reads the slot reserved, and
+    /// waits for its arming, or this reads the flag set and backs out, so
+    /// no child is started once the handler has begun.
+    fn new(table: &'static [AtomicI32]) -> Result<Self, Unreserved> {
+        let counted = Counted::new();
+        let at = table
+            .iter()
+            .position(|slot| {
+                slot.compare_exchange(0, RESERVED, Ordering::SeqCst, Ordering::SeqCst)
+                    .is_ok()
+            })
+            .ok_or(Unreserved::Full)?;
+        let reservation = Self {
+            slot: Slot { table, at },
+            counted,
+        };
+        if ENDING.load(Ordering::SeqCst) {
+            return Err(Unreserved::Ending);
+        }
+        Ok(reservation)
+    }
+
+    /// The slot, holding `id`, a process's or a group's, or `EINVAL` for
+    /// an id past `pid_t` or not above 1, the slot freed.
+    fn arm(self, id: u32) -> io::Result<Slot> {
+        let Self { slot, counted } = self;
+        let Some(id) = positive_pid(id).ok().filter(|id| *id > 1) else {
+            // freed before the count falls, as a reservation's drop is
+            drop(slot);
+            drop(counted);
+            return Err(io::Error::from_raw_os_error(libc::EINVAL));
+        };
+        slot.store(id);
+        // armed before the count falls, so a handler on this thread never
+        // reads the count fallen and the slot still reserved
+        drop(counted);
+        Ok(slot)
+    }
+}
+
+/// A process group [`guard_children_on_signal`]'s handler kills, until
+/// released.
+///
+/// The group is a child spawned as the leader of its own
+/// (`CommandExt::process_group(0)`), and the kill happens once
+/// [`guard_children_on_signal`] is installed. A child in a group of its own
+/// isn't in the terminal's foreground group, so the terminal's interrupt
+/// never reaches it, and it would outlive its parent.
+///
+/// A guard is reserved before the child is spawned ([`GroupGuard::reserve`]),
+/// so a process that guards as many groups as it may refuses a spawn rather
+/// than run a child unguarded, and armed with the group's id once it's
+/// spawned ([`GroupReservation::arm`]). A signal that arrives between the two
+/// waits for the arming, so the group is killed, and once the handler has
+/// begun no reservation is made. Reserving and arming are each a
+/// compare-and-swap or a store, no lock or system call, cheap enough for a
+/// timed span.
+///
+/// The caller releases the guard before it reaps the child
+/// ([`GroupGuard::release`]), since the id is free for reuse after, and
+/// reaps it only when the release says it may.
+#[derive(Debug)]
+#[must_use = "the group is guarded only until the guard is released"]
+pub struct GroupGuard(Slot);
+
+/// A [`GroupGuard`] reserved and not armed yet, guarding nothing: armed
+/// ([`GroupReservation::arm`]) or dropped on the thread that reserved it.
+#[derive(Debug)]
+#[must_use = "a reservation guards nothing until it's armed"]
+pub struct GroupReservation(Reservation);
+
+impl GroupGuard {
+    /// A guard reserved, guarding nothing until it's armed.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Unreserved::Full`] when [`GUARDED_GROUPS`] are reserved
+    /// already, and [`Unreserved::Ending`] once the handler has begun.
+    pub fn reserve() -> Result<GroupReservation, Unreserved> {
+        Reservation::new(&GUARDED).map(GroupReservation)
+    }
+
+    /// Stops guarding the group, returning whether its id may be freed
+    /// now, its leader reaped: `false` once the handler has begun, which
+    /// may have read the id and not killed the group yet, so the caller
+    /// leaves the leader unreaped, holding the id, for the process's end.
+    pub fn release(self) -> bool {
+        self.0.release()
+    }
+}
+
+impl GroupReservation {
+    /// The guard of the group `pgid`.
+    ///
+    /// # Errors
+    ///
+    /// Returns `EINVAL`, the reservation freed, for an id past `pid_t` or
+    /// not above 1.
+    pub fn arm(self, pgid: u32) -> io::Result<GroupGuard> {
+        self.0.arm(pgid).map(GroupGuard)
+    }
+}
+
+/// Guards the process group `pgid` ([`GroupGuard`]), reserving and arming
+/// at once, for a caller that spawned the group already.
+///
+/// Returns `None`, guarding nothing, when no guard can be reserved, or for
+/// an id past `pid_t` or not above 1.
+pub fn guard_group(pgid: u32) -> Option<GroupGuard> {
+    GroupGuard::reserve().ok()?.arm(pgid).ok()
+}
+
+/// A child process [`guard_children_on_signal`]'s handler passes a
+/// `SIGTERM` on to, until released.
+///
+/// That is a child sharing this process's group,
+/// which a terminal's signals reach, but a supervisor's `SIGTERM` of this
+/// process alone doesn't. Reserved and armed as a [`GroupGuard`] is, and
+/// released before the child is reaped, which only a release that says it
+/// may allows, since its pid is free for reuse after.
+#[derive(Debug)]
+#[must_use = "the child is named only until the slot is released"]
+pub struct TermForward(Slot);
+
+/// A [`TermForward`] reserved and not armed yet, naming nothing: armed
+/// ([`ForwardReservation::arm`]) or dropped on the thread that reserved it.
+#[derive(Debug)]
+#[must_use = "a reservation names nothing until it's armed"]
+pub struct ForwardReservation(Reservation);
+
+impl TermForward {
+    /// A slot reserved, naming nothing until it's armed.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Unreserved::Full`] when [`FORWARDED_CHILDREN`] are
+    /// reserved already, and [`Unreserved::Ending`] once the handler has
+    /// begun.
+    pub fn reserve() -> Result<ForwardReservation, Unreserved> {
+        Reservation::new(&FORWARDED).map(ForwardReservation)
+    }
+
+    /// Stops naming the child, returning whether its pid may be freed now,
+    /// as [`GroupGuard::release`] does for a group.
+    pub fn release(self) -> bool {
+        self.0.release()
+    }
+}
+
+impl ForwardReservation {
+    /// The slot naming the child `pid`.
+    ///
+    /// # Errors
+    ///
+    /// Returns `EINVAL`, the reservation freed, for an id past `pid_t` or
+    /// not above 1.
+    pub fn arm(self, pid: u32) -> io::Result<TermForward> {
+        self.0.arm(pid).map(TermForward)
+    }
+}
+
+/// Installs a handler for `SIGINT`, `SIGTERM`, and `SIGHUP` that kills
+/// every group a [`GroupGuard`] guards and, for a `SIGTERM`, sends it on
+/// to every child a [`TermForward`] names.
+///
+/// Then the handler ends the process by the signal's default action, so
+/// its parent sees it killed by that signal.
+///
+/// As it begins, the handler sets a flag no reservation is made past, then
+/// waits, bounded, for every slot reserved before to be armed or freed, so
+/// a child started between its reservation and its arming is killed too;
+/// it sends each group `SIGKILL` and each named child `SIGTERM`, sets the
+/// signal's default action back, and raises the signal again, which the
+/// kernel delivers once the handler returns. Each of the three signals is
+/// blocked while the handler runs, so a second one, of the same number or
+/// another, waits for it rather than end the process mid-scan; one a
+/// thread of the process handles meanwhile does all of it again. A
+/// `SIGTERM` left pending that way behind a `SIGINT` or a `SIGHUP` would
+/// never be delivered, since the signal raised again is delivered first
+/// and ends the process, so the handler asks for the pending signals
+/// (`sigpending`) as it reaches the named children and sends them a
+/// `SIGTERM` when one is pending and the process doesn't ignore `SIGTERM`
+/// (the kernel holds an ignored signal pending all the same while it's
+/// blocked); one that arrives after that ask is not passed on.
+///
+/// The handler run on any thread but the process's main one sends the
+/// signal on to the main thread (`tgkill`) and returns, so the main
+/// thread's handler does the work, from the process's own domain: a
+/// thread mid-launch, holding a slot reserved and not armed, which it
+/// can't arm while the handler waits, goes on to arm it while the main
+/// thread's handler waits for it, and a thread the kernel lets signal
+/// less than the main thread may, as Landlock's signal scope narrows a
+/// thread that restricted itself to a domain nested in the process's
+/// (every process outside that domain refused, its own earlier children
+/// among them, each in a sibling domain of its own), has every child
+/// killed by the main thread, where on its own it could kill only its own
+/// child. That needs the main thread live, not blocking the three
+/// signals, not itself holding a reservation, and reachable by the
+/// `tgkill`, which Landlock allows between threads of one process on
+/// kernels that exempt a process's own threads from its signal scope
+/// ([`check_hand_off`] asks): where the hand-off fails the handler goes on
+/// where it runs, and where the main thread holds a reservation, its
+/// handler doesn't wait, and the child that slot is for, if started, isn't
+/// killed.
+///
+/// The handler is async-signal-safe: it reads the ids from fixed arrays of
+/// atomics, and its calls are `kill`, `tgkill`, `nanosleep`,
+/// `clock_gettime`, `sigemptyset`, `sigpending`, `sigismember`,
+/// `sigaction`, and `raise`. A signal the process ignores
+/// (`SIG_IGN`, as `nohup` leaves `SIGHUP`) stays ignored, and installing
+/// again is harmless. A `SIGKILL` of this process still orphans the groups.
+///
+/// # Errors
+///
+/// Returns `sigaction`'s error, which a valid signal and action never get.
+#[expect(
+    unsafe_code,
+    reason = "std installs no signal handler, and a libc call is `unsafe`"
+)]
+pub fn guard_children_on_signal() -> io::Result<()> {
+    let handler: extern "C" fn(libc::c_int) = on_guarding_signal;
+    for signal in GUARDING_SIGNALS {
+        // SAFETY: an all-zero `sigaction` is a valid value of the struct of
+        // integers and a signal set
+        let mut current: libc::sigaction = unsafe { std::mem::zeroed() };
+        // SAFETY: a null action only reads the current one, into a live local
+        // of the type `sigaction` expects
+        if unsafe { libc::sigaction(signal, std::ptr::null(), &raw mut current) } != 0 {
+            return Err(io::Error::last_os_error());
+        }
+        if current.sa_sigaction == libc::SIG_IGN {
+            continue;
+        }
+        // SAFETY: as above
+        let mut action: libc::sigaction = unsafe { std::mem::zeroed() };
+        action.sa_sigaction = handler as libc::sighandler_t;
+        // no `SA_RESETHAND`: a second signal during the scan waits for it,
+        // and the handler sets the default back itself before it raises
+        action.sa_flags = libc::SA_RESTART;
+        // SAFETY: `sigemptyset` and `sigaddset` write only the live local's
+        // signal set, each signal valid
+        unsafe {
+            libc::sigemptyset(&raw mut action.sa_mask);
+            for blocked in GUARDING_SIGNALS {
+                libc::sigaddset(&raw mut action.sa_mask, blocked);
+            }
+        }
+        // SAFETY: the action points at `on_guarding_signal`, an
+        // `extern "C" fn(c_int)` that lives as long as the process and is
+        // async-signal-safe; the old action isn't asked for
+        if unsafe { libc::sigaction(signal, &raw const action, std::ptr::null_mut()) } != 0 {
+            return Err(io::Error::last_os_error());
+        }
+    }
+    Ok(())
+}
+
+/// [`guard_children_on_signal`]'s handler: sets [`ENDING`], hands the
+/// signal on to the main thread from any other thread, else waits for the
+/// slots reserved, unless this thread holds one, kills each guarded group,
+/// sends a `SIGTERM` on to each named child, for a `SIGTERM` or one pending
+/// behind the signal and not ignored ([`term_pending`]), sets the signal's
+/// default back, and raises it again, which ends the process when the
+/// handler returns.
+#[expect(
+    unsafe_code,
+    reason = "a signal handler calls libc's async-signal-safe calls, which are `unsafe`"
+)]
+extern "C" fn on_guarding_signal(signal: libc::c_int) {
+    ENDING.store(true, Ordering::SeqCst);
+    if hand_off_to_main_thread(signal) {
+        return;
+    }
+    // a const-initialized thread local with no destructor, read without
+    // any lazy step, so reading it here is safe
+    let reserving = RESERVING
+        .try_with(|count| count.load(Ordering::SeqCst) > 0)
+        .unwrap_or(false);
+    if !reserving {
+        await_arming();
+    }
+    for slot in &GUARDED {
+        let pgid = slot.load(Ordering::SeqCst);
+        // a slot holds 0, `RESERVED`, or a group above 1, never a caller's
+        // group or every process
+        if pgid > 1 {
+            // SAFETY: `kill` is async-signal-safe and takes two integers,
+            // touching none of this process's memory
+            unsafe { libc::kill(-pgid, libc::SIGKILL) };
+        }
+    }
+    if signal == libc::SIGTERM || term_pending() {
+        for slot in &FORWARDED {
+            let pid = slot.load(Ordering::SeqCst);
+            // as above: a process above 1, never a group or every process
+            if pid > 1 {
+                // SAFETY: as above
+                unsafe { libc::kill(pid, libc::SIGTERM) };
+            }
+        }
+    }
+    // SAFETY: an all-zero `sigaction` is a valid value of the struct of
+    // integers and a signal set, and its handler is `SIG_DFL`, 0
+    let mut action: libc::sigaction = unsafe { std::mem::zeroed() };
+    action.sa_sigaction = libc::SIG_DFL;
+    // SAFETY: `sigaction` is async-signal-safe and reads only the live
+    // local; the old action isn't asked for
+    unsafe { libc::sigaction(signal, &raw const action, std::ptr::null_mut()) };
+    // SAFETY: `raise` is async-signal-safe and takes an integer; the signal
+    // stays blocked until the handler returns, then ends the process
+    unsafe { libc::raise(signal) };
+}
+
+/// Whether a `SIGTERM` is pending for this thread or the process, blocked
+/// while the handler runs, and not ignored, which the kernel holds pending
+/// all the same while it's blocked; `false` when a call fails, so the
+/// handler goes on as for any other signal.
+#[expect(
+    unsafe_code,
+    reason = "std has no signal sets or `sigaction`, and libc's calls are `unsafe`"
+)]
+fn term_pending() -> bool {
+    // SAFETY: an all-zero `sigaction` is a valid value of the struct of
+    // integers and a signal set
+    let mut current: libc::sigaction = unsafe { std::mem::zeroed() };
+    // SAFETY: an all-zero `sigset_t` is a valid value of the array of
+    // integers it is
+    let mut pending: libc::sigset_t = unsafe { std::mem::zeroed() };
+    // SAFETY: `sigaction` with a null action, `sigemptyset`, `sigpending`,
+    // and `sigismember` are async-signal-safe and write or read only the
+    // live locals, the signal valid
+    unsafe {
+        libc::sigaction(libc::SIGTERM, std::ptr::null(), &raw mut current) == 0
+            && current.sa_sigaction != libc::SIG_IGN
+            && libc::sigemptyset(&raw mut pending) == 0
+            && libc::sigpending(&raw mut pending) == 0
+            && libc::sigismember(&raw const pending, libc::SIGTERM) == 1
+    }
+}
+
+/// Sends `signal` to the process's main thread, by `tgkill`, for the
+/// handler on any other thread; `false` when this is the main thread, or
+/// the call failed, so the handler goes on here.
+#[expect(
+    unsafe_code,
+    reason = "std has no `gettid` or `tgkill`, and libc's calls are `unsafe`"
+)]
+fn hand_off_to_main_thread(signal: libc::c_int) -> bool {
+    // SAFETY: `getpid` and `gettid` are async-signal-safe and take nothing
+    let (pid, tid) = unsafe { (libc::getpid(), libc::syscall(libc::SYS_gettid)) };
+    if tid == libc::c_long::from(pid) {
+        return false;
+    }
+    // SAFETY: `tgkill` is async-signal-safe and takes three integers,
+    // touching none of this process's memory; the main thread's handler
+    // then runs, this one's signal blocked there until it returns
+    unsafe { libc::syscall(libc::SYS_tgkill, pid, pid, signal) == 0 }
+}
+
+/// Waits, at most [`ARMING_WAIT_NS`], for no slot of either table to be
+/// reserved and not armed: each such one is a launch on another thread
+/// between its reservation and its arming, which goes on while the handler
+/// waits, and no slot is reserved from now.
+#[expect(unsafe_code, reason = "`nanosleep` is a libc call, which is `unsafe`")]
+fn await_arming() {
+    let Some(deadline) = monotonic_ns().map(|now| now.saturating_add(ARMING_WAIT_NS)) else {
+        return;
+    };
+    let reserved = || {
+        GUARDED
+            .iter()
+            .chain(&FORWARDED)
+            .any(|slot| slot.load(Ordering::SeqCst) == RESERVED)
+    };
+    while reserved() && monotonic_ns().is_some_and(|now| now < deadline) {
+        let pause = libc::timespec {
+            tv_sec: 0,
+            tv_nsec: ARMING_POLL_NS,
+        };
+        // SAFETY: `nanosleep` is async-signal-safe and reads only the live
+        // local; the time left isn't asked for
+        unsafe { libc::nanosleep(&raw const pause, std::ptr::null_mut()) };
+    }
+}
+
+/// `CLOCK_MONOTONIC`'s time in nanoseconds, `None` should the call fail;
+/// async-signal-safe.
+#[expect(
+    unsafe_code,
+    reason = "std's clock isn't async-signal-safe, and a libc call is `unsafe`"
+)]
+fn monotonic_ns() -> Option<u64> {
+    let mut now = libc::timespec {
+        tv_sec: 0,
+        tv_nsec: 0,
+    };
+    // SAFETY: `clock_gettime` is async-signal-safe and writes only the live
+    // local, of the type it expects
+    if unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, &raw mut now) } != 0 {
+        return None;
+    }
+    let seconds = u64::try_from(now.tv_sec).ok()?;
+    let nanos = u64::try_from(now.tv_nsec).ok()?;
+    Some(seconds.saturating_mul(1_000_000_000).saturating_add(nanos))
+}
+
+/// Sends `signal` to the thread `tid` of the process `tgid`, by `tgkill`;
+/// a `signal` of 0 sends nothing and checks only that it could be sent.
+///
+/// For tests of a box, from inside it: std's `Child::kill` makes `kill`,
+/// which the box's seccomp allowlist refuses, so only this call reaches what
+/// Landlock's signal scope decides.
+///
+/// # Errors
+///
+/// Returns the call's error: `EPERM` when the signal may not be sent (a
+/// Landlock scope among the reasons), `ESRCH` when no such thread exists, or
+/// `EINVAL` for an invalid signal or a `tgid` or `tid` not above 0.
+#[cfg(feature = "testing")]
+pub fn signal_thread(tgid: libc::pid_t, tid: libc::pid_t, signal: libc::c_int) -> io::Result<()> {
+    tgkill(tgid, tid, signal)
+}
+
+/// Checks that the calling thread may hand a signal on to the process's
+/// main thread, as [`guard_children_on_signal`]'s handler does from any
+/// other thread: `tgkill` with no signal, which sends nothing.
+///
+/// A thread restricted to a Landlock domain nested in the process's may
+/// signal no process outside that domain, and only a kernel that exempts a
+/// process's own threads from that scope lets it signal the main thread.
+/// On one that doesn't, the handler on that thread can't hand off, kills
+/// what that thread's own domain holds alone, and ends the process, so a
+/// launch from such a thread checks first and starts nothing when this
+/// fails.
+///
+/// # Errors
+///
+/// Returns the call's error: `EPERM` when the kernel refuses the signal,
+/// Landlock's signal scope among the reasons.
+pub fn check_hand_off() -> io::Result<()> {
+    let pid = positive_pid(std::process::id())?;
+    tgkill(pid, pid, 0)
+}
+
+/// `tgkill(tgid, tid, signal)`.
+#[expect(
+    unsafe_code,
+    reason = "std has no `tgkill`, and a raw system call is `unsafe`"
+)]
+fn tgkill(tgid: libc::pid_t, tid: libc::pid_t, signal: libc::c_int) -> io::Result<()> {
+    // SAFETY: `tgkill` takes three integers and reads or writes none of this
+    // process's memory, so the call itself can't break memory safety; what a
+    // signal's handler then does is that handler's own concern, as with
+    // std's `Child::kill`
+    let result = unsafe { libc::syscall(libc::SYS_tgkill, tgid, tid, signal) };
+    if result == 0 {
+        Ok(())
+    } else {
+        Err(io::Error::last_os_error())
+    }
+}
+
+/// How many slots of the handler's tables the calling thread holds
+/// reserved and not armed, for tests that check a launch's steps are
+/// where they say.
+#[cfg(feature = "testing")]
+#[must_use]
+pub fn reserving_on_this_thread() -> u32 {
+    RESERVING.with(|count| count.load(Ordering::SeqCst))
+}
+
+#[cfg(test)]
+mod tests {
+    /// Each table's slots are reserved until it's full, then none is,
+    /// until one is freed; a slot reserved and not armed holds what the
+    /// handler waits on, counted in the thread's reservations until it's
+    /// armed or dropped, and an id not above 1 isn't armed, its slot freed.
+    /// No other test of this binary reserves a slot, so the counts are the
+    /// tables'.
+    #[test]
+    fn a_full_table_reserves_nothing_until_a_slot_is_freed() {
+        use super::{
+            FORWARDED, FORWARDED_CHILDREN, GUARDED, GUARDED_GROUPS, GroupGuard, RESERVED,
+            RESERVING, TermForward, Unreserved,
+        };
+        use std::sync::atomic::Ordering;
+
+        let reserving = || RESERVING.with(|count| count.load(Ordering::SeqCst));
+        let mut groups: Vec<_> = std::iter::from_fn(|| GroupGuard::reserve().ok()).collect();
+        assert_eq!(groups.len(), GUARDED_GROUPS);
+        assert_eq!(reserving(), u32::try_from(GUARDED_GROUPS).unwrap());
+        assert!(
+            GUARDED
+                .iter()
+                .all(|slot| slot.load(Ordering::SeqCst) == RESERVED)
+        );
+        assert_eq!(GroupGuard::reserve().unwrap_err(), Unreserved::Full);
+        assert!(groups.swap_remove(0).arm(1).is_err());
+        assert_eq!(GUARDED[0].load(Ordering::SeqCst), 0);
+        let guard = GroupGuard::reserve().unwrap().arm(4242).unwrap();
+        assert_eq!(GUARDED[0].load(Ordering::SeqCst), 4242);
+        assert_eq!(reserving(), u32::try_from(GUARDED_GROUPS - 1).unwrap());
+        assert_eq!(GroupGuard::reserve().unwrap_err(), Unreserved::Full);
+        assert!(guard.release());
+        assert_eq!(GUARDED[0].load(Ordering::SeqCst), 0);
+        drop(groups);
+        assert_eq!(reserving(), 0);
+        assert!(GUARDED.iter().all(|slot| slot.load(Ordering::SeqCst) == 0));
+
+        let named: Vec<_> = std::iter::from_fn(|| TermForward::reserve().ok()).collect();
+        assert_eq!(named.len(), FORWARDED_CHILDREN);
+        assert_eq!(TermForward::reserve().unwrap_err(), Unreserved::Full);
+        drop(named);
+        assert_eq!(reserving(), 0);
+        assert!(
+            FORWARDED
+                .iter()
+                .all(|slot| slot.load(Ordering::SeqCst) == 0)
+        );
+    }
+
+    /// A thread of a process in no Landlock domain may hand a signal on to
+    /// the main thread, whichever thread asks.
+    #[test]
+    fn any_thread_of_an_unconfined_process_may_hand_off() {
+        super::check_hand_off().unwrap();
+        std::thread::spawn(|| super::check_hand_off().unwrap())
+            .join()
+            .unwrap();
+    }
+}

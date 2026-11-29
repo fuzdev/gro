@@ -32,12 +32,12 @@
 //!
 //! A run that grants a program also changes the process at its first
 //! launch: it installs a handler for `SIGINT`, `SIGTERM`, and `SIGHUP`
-//! (`gro_sys::guard_children_on_signal`), process-wide, in place of any the
-//! embedder set (one the process ignores stays ignored), which kills the
-//! run's child groups, passes a `SIGTERM` on to its other children, and
-//! then ends the process by the signal's default action. The process
-//! itself is the embedder's to make ready before such a run starts, as
-//! [`RuntimeOptions::spawn_env`] says.
+//! (`gro_sys::signal::guard_children_on_signal`), process-wide, in place of
+//! any the embedder set (one the process ignores stays ignored), which
+//! kills the run's child groups, passes a `SIGTERM` on to its other
+//! children, and then ends the process by the signal's default action. The
+//! process itself is the embedder's to make ready before such a run starts,
+//! as [`RuntimeOptions::spawn_env`] says.
 //!
 //! - [`resolver`]: the strict ESM resolver, a pure module (relative and
 //!   absolute specifiers with mandatory extensions, and packages in

@@ -23,11 +23,12 @@
 //!
 //! A child in a group of its own doesn't get the terminal's signals, so the
 //! watchdog also guards each group it watches
-//! (`gro_sys::guard_group`), and [`Watchdog::start`] installs the handler
-//! that kills every guarded group when a Ctrl-C, a hangup, or a `SIGTERM`
-//! ends the run (`gro_sys::guard_children_on_signal`), the run then
-//! ending by that signal. A signal in the moment between a spawn and its
-//! guard misses that group, and a `SIGKILL` of the run orphans them all.
+//! (`gro_sys::signal::guard_group`), and [`Watchdog::start`] installs the
+//! handler that kills every guarded group when a Ctrl-C, a hangup, or a
+//! `SIGTERM` ends the run (`gro_sys::signal::guard_children_on_signal`),
+//! the run then ending by that signal. A signal in the moment between a
+//! spawn and its guard misses that group, and a `SIGKILL` of the run
+//! orphans them all.
 //!
 //! The kill names the group by its leader's id, which is free for reuse once
 //! the leader is reaped, and the watch is disarmed just after: a deadline
@@ -99,7 +100,7 @@ struct Watch<'a> {
     watchdog: &'a Watchdog,
     token: u64,
     /// Kills the group should a signal end the run, until dropped.
-    _guard: Option<gro_sys::GroupGuard>,
+    _guard: Option<gro_sys::signal::GroupGuard>,
 }
 
 impl Watchdog {
@@ -111,7 +112,7 @@ impl Watchdog {
     ///
     /// Fails when the handler can't be installed or the thread can't start.
     pub fn start(timeout: Duration) -> io::Result<Self> {
-        gro_sys::guard_children_on_signal()?;
+        gro_sys::signal::guard_children_on_signal()?;
         let shared = Arc::new(Shared {
             state: Mutex::new(State {
                 next: 0,
@@ -192,7 +193,7 @@ impl Watchdog {
             token,
             // a run waits on fewer groups at once than there are slots; one
             // past them goes unguarded
-            _guard: gro_sys::guard_group(pid),
+            _guard: gro_sys::signal::guard_group(pid),
         }
     }
 }

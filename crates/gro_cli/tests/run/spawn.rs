@@ -558,7 +558,7 @@ console.log(JSON.stringify({{
 \theld: settled.every((result) => result.kind === 'exited' && result.code === 3)
 }}));
 ",
-                cap = gro_sys::GUARDED_GROUPS
+                cap = gro_sys::signal::GUARDED_GROUPS
             ),
         )],
     );
@@ -575,7 +575,7 @@ console.log(JSON.stringify({{
                 "launch_failed",
                 format!(
                     "the run guards {} process groups, the most it holds at once",
-                    gro_sys::GUARDED_GROUPS
+                    gro_sys::signal::GUARDED_GROUPS
                 )
             ],
             "held": true,

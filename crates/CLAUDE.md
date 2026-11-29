@@ -41,14 +41,14 @@ arm (a `cfg` on the architecture or the C library is fine).
   thread count once settled, the default thread stack, a thread's stack
   start, `wait4`, a child held by its pidfd and waited on by tokio's
   reactor, in `child`, behind the `child` feature `gro_runtime` enables, so
-  `gro_bench` builds no tokio, process groups and the signal handler that
-  guards them, `_exit`, `access`, the filesystem calls confined beneath a
-  directory descriptor by `openat2`, in `beneath`, a private user and
-  network namespace entered, its loopback brought up and nested ones
+  `gro_bench` builds no tokio, process groups, the signal handler that
+  guards them, in `signal`, `_exit`, `access`, the filesystem calls confined
+  beneath a directory descriptor by `openat2`, in `beneath`, a private user
+  and network namespace entered, its loopback brought up and nested ones
   refused, in `namespace`, every capability dropped, in `capabilities`, the
   dumpable mark, a directory private to the process, held by a shared lock,
-  and the sweep of those whose processes are gone, in `private_dir`, and
-  an unbuffered write to a descriptor), each behind a safe API
+  and the sweep of those whose processes are gone, in `private_dir`, and an
+  unbuffered write to a descriptor), each behind a safe API
 - `gro_v8` - the V8 boundary: the calls rusty_v8 exposes only as `unsafe`,
   behind a safe API (eval's recording `ArrayBuffer` allocator,
   `record_array_buffers`, and `PendingArrayBuffer`, an `ArrayBuffer`'s bytes
@@ -238,11 +238,11 @@ and the contracts no one module doc owns.
   box's own short-lived thread, never splitting those across threads
   (`host/spawn/launch.rs`'s `spawn_held`), and the handler on any thread
   but the main one hands the signal to the main thread
-  (`gro_sys::guard_children_on_signal`), since a thread in a program's box
-  may signal its own child alone; the box's thread checks that hand-off
-  first (`gro_sys::check_hand_off`) and starts nothing where the kernel
-  refuses it. `gro_cli`'s `boxed_launch` injects signals between those
-  steps to hold them.
+  (`gro_sys::signal::guard_children_on_signal`), since a thread in a
+  program's box may signal its own child alone; the box's thread checks
+  that hand-off first (`gro_sys::signal::check_hand_off`) and starts
+  nothing where the kernel refuses it. `gro_cli`'s `boxed_launch` injects
+  signals between those steps to hold them.
 - One thread until the box: `gro eval` keeps its process single-threaded
   until it's confined, in the step order written once, in `confine_eval`'s
   doc in `crates/gro_cli/src/eval.rs`; the run's box takes its steps on one

@@ -379,14 +379,14 @@ impl SpawnRun {
 
     /// Installs, at the run's first launch, the signal handler that kills
     /// its groups and passes a `SIGTERM` on to its other children when a
-    /// signal ends the process (`gro_sys::guard_children_on_signal`).
+    /// signal ends the process (`gro_sys::signal::guard_children_on_signal`).
     ///
     /// # Errors
     ///
     /// Returns why it couldn't be installed.
     fn guard_on_signal(&self) -> Result<(), String> {
         if !self.guarded.get() {
-            gro_sys::guard_children_on_signal()
+            gro_sys::signal::guard_children_on_signal()
                 .map_err(|error| format!("its signal handler couldn't be installed: {error}"))?;
             self.guarded.set(true);
         }

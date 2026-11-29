@@ -493,7 +493,7 @@ fn boxed(scratch: &Path) -> (RunConfined, ProgramBox, ProgramBox) {
         .confine()
         .unwrap();
     gro_sys::child::default_child_signal().unwrap();
-    gro_sys::guard_children_on_signal().unwrap();
+    gro_sys::signal::guard_children_on_signal().unwrap();
     let programs = confined.take_program_rules().unwrap();
     let first = programs.program_box(ProgramWrites::NONE, 0).unwrap();
     let second = programs.program_box(ProgramWrites::NONE, 1).unwrap();
@@ -567,7 +567,7 @@ static PRINT_CHILDREN: AtomicBool = AtomicBool::new(false);
 /// thread, once, then holds a launch with its slot reserved for
 /// [`HOLD`], so the handler's wait for the arming is what kills its child.
 fn observe(step: LaunchStep) {
-    let reserving = gro_sys::reserving_on_this_thread();
+    let reserving = gro_sys::signal::reserving_on_this_thread();
     let expected = u32::from(matches!(
         step,
         LaunchStep::Reserved | LaunchStep::Spawned(_)
@@ -599,7 +599,7 @@ fn observe(step: LaunchStep) {
         Target::Caller => injection.caller.load(Ordering::SeqCst),
     };
     say("inject");
-    gro_sys::signal_thread(pid(), thread, SIGTERM).unwrap();
+    gro_sys::signal::signal_thread(pid(), thread, SIGTERM).unwrap();
     if matches!(at, After::Reserved | After::Spawned) {
         std::thread::sleep(HOLD);
     }

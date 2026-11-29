@@ -88,7 +88,7 @@ fn main() {
             #[cfg(feature = "testing")]
             "ignored" => child_pending(|| {
                 let pid = libc::pid_t::try_from(std::process::id()).unwrap();
-                gro_sys::signal_thread(pid, pid, libc::SIGTERM).unwrap();
+                gro_sys::signal::signal_thread(pid, pid, libc::SIGTERM).unwrap();
             }),
             #[cfg(feature = "testing")]
             "handed_off" => child_in_flight(true),
@@ -299,16 +299,16 @@ fn spawn_sleep(group: bool) -> u32 {
 /// the group on stderr. The main thread waits on stdin, where the handler
 /// waits for the arming.
 fn child_in_flight(self_signaled: bool) {
-    gro_sys::guard_children_on_signal().unwrap();
+    gro_sys::signal::guard_children_on_signal().unwrap();
     std::thread::spawn(move || {
-        let held = gro_sys::GroupGuard::reserve().unwrap();
+        let held = gro_sys::signal::GroupGuard::reserve().unwrap();
         let mut stdout = std::io::stdout().lock();
         writeln!(stdout, "reserved").unwrap();
         stdout.flush().unwrap();
         drop(stdout);
         if self_signaled {
             #[cfg(feature = "testing")]
-            gro_sys::signal_thread(
+            gro_sys::signal::signal_thread(
                 libc::pid_t::try_from(std::process::id()).unwrap(),
                 thread_id(),
                 libc::SIGTERM,
@@ -316,7 +316,7 @@ fn child_in_flight(self_signaled: bool) {
             .unwrap();
         }
         let refused = loop {
-            match gro_sys::GroupGuard::reserve() {
+            match gro_sys::signal::GroupGuard::reserve() {
                 Ok(again) => drop(again),
                 Err(refused) => break refused,
             }
@@ -350,8 +350,8 @@ fn child_in_flight(self_signaled: bool) {
 /// thread, and frees the guard held, reporting the refusal on stderr. The
 /// main thread waits on stdin, where the handler waits.
 fn child_pending(send_term: impl FnOnce() + Send + 'static) {
-    gro_sys::guard_children_on_signal().unwrap();
-    let forward = gro_sys::TermForward::reserve().unwrap();
+    gro_sys::signal::guard_children_on_signal().unwrap();
+    let forward = gro_sys::signal::TermForward::reserve().unwrap();
     // its `SIGTERM` at the default, where an ignored one this process
     // inherited would stay ignored
     let named = Command::new("env")
@@ -363,13 +363,13 @@ fn child_pending(send_term: impl FnOnce() + Send + 'static) {
         .id();
     let _forward = forward.arm(named).unwrap();
     std::thread::spawn(move || {
-        let held = gro_sys::GroupGuard::reserve().unwrap();
+        let held = gro_sys::signal::GroupGuard::reserve().unwrap();
         let mut stdout = std::io::stdout().lock();
         writeln!(stdout, "{named}").unwrap();
         stdout.flush().unwrap();
         drop(stdout);
         let refused = loop {
-            match gro_sys::GroupGuard::reserve() {
+            match gro_sys::signal::GroupGuard::reserve() {
                 Ok(again) => drop(again),
                 Err(refused) => break refused,
             }
@@ -391,12 +391,12 @@ fn child_pending(send_term: impl FnOnce() + Send + 'static) {
 /// names a child sharing its group for a `SIGTERM`, reports all three, and
 /// waits on stdin for the parent's signal.
 fn child() {
-    gro_sys::guard_children_on_signal().unwrap();
+    gro_sys::signal::guard_children_on_signal().unwrap();
     let guarded = spawn_sleep(true);
-    let _guard = gro_sys::guard_group(guarded).unwrap();
+    let _guard = gro_sys::signal::guard_group(guarded).unwrap();
     let released = spawn_sleep(true);
-    drop(gro_sys::guard_group(released).unwrap());
-    let forward = gro_sys::TermForward::reserve().unwrap();
+    drop(gro_sys::signal::guard_group(released).unwrap());
+    let forward = gro_sys::signal::TermForward::reserve().unwrap();
     let named = spawn_sleep(false);
     let _forward = forward.arm(named).unwrap();
     let mut stdout = std::io::stdout().lock();
