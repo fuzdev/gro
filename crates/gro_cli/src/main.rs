@@ -14,6 +14,9 @@
 //!   V8 version, and whether a snapshot is embedded (`version`)
 //! - `fgro --help` and `fgro help` print the binary's own help, its commands
 //!   and their descriptions
+//! - grant flags before `eval`, `--version`, `--help`, `help`, or an
+//!   internal subcommand are refused, since none takes one
+//!   (`cli::parse`); before `run`, the pre-pass refuses them
 //! - `fgro <command> [<args...>]`, for every other first argument and for
 //!   none, runs a command of Gro's (`gro check`, the listing): its
 //!   pre-pass (`verb::prepass`) decides on the main thread, before any
@@ -245,8 +248,8 @@ mod tests {
     }
 
     /// Every first argument but the binary's own commands, version, help,
-    /// and internal subcommands is a command of gro's, and so is none,
-    /// every argument kept as written.
+    /// and internal subcommands, and but grant flags before one of them, is a
+    /// command of gro's, and so is none, every argument kept as written.
     #[test]
     fn every_other_first_argument_is_a_command_of_gro_s() {
         let verb = |args: &[&str]| match cli::parse(args) {
@@ -263,7 +266,9 @@ mod tests {
             &["--allow-env=TOKEN=hunter2", "run", "a.js"],
             &["src/a.task.ts"],
             &["Run"],
-            &["-A", "eval"],
+            &["-A", "run", "a.js"],
+            &["-A", "--", "eval"],
+            &["-A", "-v", "eval"],
         ] {
             assert_eq!(verb(args), args, "{args:?}");
         }
@@ -278,6 +283,52 @@ mod tests {
         ] {
             assert!(
                 !matches!(cli::parse(args), Ok(Invocation::Verb(_))),
+                "{args:?}"
+            );
+        }
+    }
+
+    /// Grant flags before a word of the binary's own but `run` are refused,
+    /// the first flag named up to its first `=`, escaped, before anything
+    /// reads the project.
+    #[test]
+    fn a_grant_flag_before_a_word_of_the_binary_s_own_is_refused() {
+        for (args, flag, word) in [
+            (&["-A", "eval", "a.js"][..], "-A", "eval"),
+            (&["-A", "--version"], "-A", "--version"),
+            (&["-A", "help"], "-A", "help"),
+            (&["-A", "--help"], "-A", "--help"),
+            (&["-A", "make-snapshot", "dir"], "-A", "make-snapshot"),
+            (&["-A", "make-embed", "src", "dir"], "-A", "make-embed"),
+            (
+                &["--allow-read=.", "eval", "a.js"],
+                "--allow-read=…",
+                "eval",
+            ),
+            (
+                &["--allow-env=TOKEN=hunter2", "--version"],
+                "--allow-env=…",
+                "--version",
+            ),
+            (&["--allow-temp", "-A", "help"], "--allow-temp", "help"),
+            (
+                &["--allow-\u{1b}[2J", "eval", "a.js"],
+                "--allow-\\u{1b}[2J",
+                "eval",
+            ),
+        ] {
+            let error = cli::parse(args)
+                .err()
+                .unwrap_or_else(|| panic!("{args:?} is refused"));
+            assert_eq!(
+                (error.to_string(), error.exit_code()),
+                (
+                    format!(
+                        "{flag} comes before the command, and `{BINARY_NAME} {word}` takes no \
+                         grant flags"
+                    ),
+                    EXIT_USAGE
+                ),
                 "{args:?}"
             );
         }

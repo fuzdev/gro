@@ -43,6 +43,20 @@ pub enum CliError {
         /// The arguments, as printed.
         arguments: String,
     },
+    /// Grant flags before a word of the binary's own but `run`, none of
+    /// which takes one: the first flag, named up to its first `=`, escaped
+    /// ([`echo_argument`]), and the word, one of the binary's, which holds
+    /// nothing to escape.
+    #[error(
+        "{} comes before the command, and `{BINARY_NAME} {word}` takes no grant flags",
+        echo_argument(.flag)
+    )]
+    GrantFlagBeforeBinaryWord {
+        /// The first grant flag, as written.
+        flag: String,
+        /// The binary's word after the flags.
+        word: &'static str,
+    },
     /// `--version` came with a subcommand.
     #[error("--version takes no subcommand")]
     VersionWithCommand,
@@ -416,6 +430,7 @@ impl CliError {
             Self::Prices(_)
             | Self::NotUtf8(_)
             | Self::InvalidArguments { .. }
+            | Self::GrantFlagBeforeBinaryWord { .. }
             | Self::VersionWithCommand
             | Self::RunOption(_)
             | Self::RunNoFile

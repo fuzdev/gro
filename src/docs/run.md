@@ -43,6 +43,8 @@ Arguments the command-line parser refuses before `run` reads its own, an unknown
 `error: invalid arguments to fgro eval: <the arguments>` (or `to fgro:`) and `Run fgro eval --help for more information.`,
 the first 16 arguments each printed by that rule and cut past 80 characters, then a count of the rest, and no other text, so the message doesn't say which argument was wrong;
 a file whose name starts with `-` goes after `--`.
+Grant flags before `eval`, `--version`, `--help`, or `help`, none of which takes one, print as
+``error: -A comes before the command, and `fgro eval` takes no grant flags``, the first flag printed by that rule.
 A run grants the project's own modules `args`, `exit`, `stdout`, `stderr`, and `fs`, whose root reads the project's tree and writes nothing,
 but for an entry in no project (no `package.json` at or above it but [type markers](glossary.md#type-marker), which only mark a module type), whose own directory is its root and which reads and writes it only as a flag names it
 (`--allow-read=.` from that directory, which a refusal there hints);

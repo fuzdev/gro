@@ -346,6 +346,7 @@ As designed, except where marked built:
   (built; [task](task.md#a-builtins-host-and-grants)).
 - `fgro <command>` runs a command of Gro's on the binary (built, in the run's box):
   every first argument but the binary's own (`run`, `eval`, `--version`, `--help` and `help`, and the internal `make-snapshot` and `make-embed`) is one,
+  but grant flags before one of the binary's own words, which are refused ([box](box.md#how-it-goes-up)),
   bare `fgro` lists them, and `fgro -v` prints Gro's version while `fgro --version` keeps the binary's line.
   Its [pre-pass](glossary.md#pre-pass), the binary's native step before any thread starts, reads the command's closure,
   the grant flags after the command word, and the project at the working directory,

@@ -23,7 +23,7 @@ use thiserror::Error;
 
 use crate::cli::{
     ALLOW_ALL, ALLOW_RUN, ALLOW_RUN_ENV, ALLOW_RUN_IN, ALLOW_RUN_WRITE, ALLOW_TEMP, FlagDirs,
-    GrantFlag, GrantListError, ListFlag, RUN, RunGrant, RunGrantBuilder,
+    GrantFlag, GrantListError, ListFlag, RUN, RunGrant, RunGrantBuilder, is_grant_flag_like,
 };
 use crate::print::{echo_argument, escape_controls};
 
@@ -155,12 +155,6 @@ fn flag_names() -> String {
         .chain(ListFlag::ALL.map(ListFlag::spelled))
         .collect::<Vec<_>>()
         .join(", ")
-}
-
-/// Whether `arg` is spelled as a grant flag, `-A` or one starting
-/// `--allow-`, valid or not.
-fn is_grant_flag_like(arg: &str) -> bool {
-    arg == ALLOW_ALL || arg.starts_with("--allow-")
 }
 
 /// Splits the grant flags off `cli_args`, the args after the CLI's own

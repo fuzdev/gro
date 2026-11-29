@@ -84,7 +84,8 @@ const HELP_TRIGGERS: [&str; 2] = ["--help", "help"];
 /// The first arguments the binary keeps for itself: its commands, its
 /// version and help, and the internal subcommands. Every other first
 /// argument, a flag, a path, or `--` among them, and none at all, is a
-/// command of gro's ([`Invocation::Verb`]).
+/// command of gro's ([`Invocation::Verb`]), but grant flags before one of
+/// these words, which [`parse`] refuses.
 const BINARY_WORDS: [&str; 7] = [
     RUN,
     "eval",
@@ -1113,9 +1114,34 @@ fn internal_args<const N: usize>(
     Ok(paths.map(PathBuf::from))
 }
 
-/// Parses `args` (the program name excluded): a first argument that isn't
-/// one of [`BINARY_WORDS`], or none, is a command of gro's, its arguments
-/// kept as written for its pre-pass; `make-snapshot` and `make-embed` by
+/// The refusal of `args` when they start with grant flags and the first
+/// argument after them is a word of [`BINARY_WORDS`] but `run`, naming the
+/// first flag and that word: the binary's own commands, version, help, and
+/// internal subcommands take no grant flags. `run` takes them after its
+/// word, which the verb's pre-pass says.
+fn grant_flag_before_binary_word(args: &[&str]) -> Option<CliError> {
+    let flag = args.first().filter(|arg| is_grant_flag_like(arg))?;
+    let word = args.iter().find(|arg| !is_grant_flag_like(arg))?;
+    let word = BINARY_WORDS
+        .into_iter()
+        .find(|binary_word| binary_word == word && *binary_word != RUN)?;
+    Some(CliError::GrantFlagBeforeBinaryWord {
+        flag: (*flag).to_owned(),
+        word,
+    })
+}
+
+/// Whether `arg` is spelled as a grant flag, `-A` or one starting
+/// `--allow-`, valid or not.
+pub fn is_grant_flag_like(arg: &str) -> bool {
+    arg == ALLOW_ALL || arg.starts_with("--allow-")
+}
+
+/// Parses `args` (the program name excluded): grant flags before a word of
+/// [`BINARY_WORDS`] but `run` are refused, since none of those takes one; a
+/// first argument that isn't one of [`BINARY_WORDS`], or none, is a command
+/// of gro's, its arguments kept as written for its pre-pass, so grant flags
+/// before `run` are its to refuse; `make-snapshot` and `make-embed` by
 /// hand, so they stay out of `--help`; and everything else by argh, whose
 /// early exits are mapped by hand, since its `from_env` exits `1` on a
 /// usage error. Of argh's text only its help is printed, made of the
@@ -1129,6 +1155,9 @@ fn internal_args<const N: usize>(
 /// Returns the usage error the arguments make, run's and eval's checked
 /// arguments included ([`RunInvocation::check`], [`EvalInvocation::check`]).
 pub fn parse(args: &[&str]) -> Result<Invocation, CliError> {
+    if let Some(refused) = grant_flag_before_binary_word(args) {
+        return Err(refused);
+    }
     if args
         .first()
         .is_none_or(|first| !BINARY_WORDS.contains(first))
