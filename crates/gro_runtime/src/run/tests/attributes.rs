@@ -8,16 +8,16 @@
 use super::builtins::{ARGS, HOP, SELF_LINK, granted, run_files, run_linked};
 use crate::loader::graph::{FailureReason, Graph, LoadFailure, Reach, Reached};
 use crate::resolver::BUILTINS;
-use crate::test_support::never_exits;
+use crate::test_support::{file_url, never_exits};
 use crate::{RunError, RuntimeOptions};
 
 /// The refusal of an attribute under `key`, of `specifier` imported by the
 /// project's `importer`, as its message ends.
 fn key_refusal(graph: &Graph, specifier: &str, importer: &str, key: &str) -> String {
     format!(
-        "cannot import '{specifier}' from file://{}/{importer}: the import attribute '{key}' is \
+        "cannot import '{specifier}' from {}/{importer}: the import attribute '{key}' is \
          not supported; only 'type' is",
-        graph.roots().project().dir.display()
+        file_url(&graph.roots().project().dir)
     )
 }
 
@@ -138,9 +138,9 @@ fn a_static_import_with_another_key_is_refused_before_it_resolves() {
     let root = &graph.roots().project().dir;
     assert!(
         report.contains(&format!(
-            "cannot import 'self/args.js' from file://{}/node_modules/pkg/hopstatic.js: the \
+            "cannot import 'self/args.js' from {}/node_modules/pkg/hopstatic.js: the \
              import attribute 'x' is not supported; only 'type' is",
-            root.display()
+            file_url(root)
         )),
         "{report}"
     );
@@ -176,8 +176,8 @@ fn a_static_import_of_a_file_with_type_is_refused_when_it_loads() {
         let report = report.to_string();
         assert!(
             report.contains(&format!(
-                "cannot load file://{}/who.mjs: import attributes are not supported yet",
-                graph.roots().project().dir.display()
+                "cannot load {}/who.mjs: import attributes are not supported yet",
+                file_url(&graph.roots().project().dir)
             )),
             "{value}: {report}"
         );

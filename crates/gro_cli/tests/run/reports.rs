@@ -1,7 +1,7 @@
 //! The report of an uncaught error or rejection: positions, escaping, causes,
 //! and stacks, and syntax errors in the entry or an import.
 
-use crate::{fgro, fixtures, fixtures_url, run, run_in, temp_fixtures};
+use crate::{fgro, fixtures, fixtures_frame_url, fixtures_url, run, run_in, temp_fixtures};
 
 // A top-level throw reads `Uncaught (in promise)` by design: evaluating a
 // module settles a promise, and Deno prints the same.
@@ -10,7 +10,7 @@ fn uncaught_error_exits_1_with_positions() {
     let run = run("throw.js");
     assert_eq!(run.code, 1);
     assert!(run.stdout.is_empty());
-    let url = fixtures_url();
+    let url = fixtures_frame_url();
     assert_eq!(
         run.stderr,
         format!(
@@ -28,7 +28,7 @@ fn an_uncaught_error_s_report_escapes_each_line_whole() {
     let run = run("throw_controls.js");
     assert_eq!(run.code, 1);
     assert!(run.stdout.is_empty());
-    let url = fixtures_url();
+    let url = fixtures_frame_url();
     assert_eq!(
         run.stderr,
         format!(
@@ -74,14 +74,15 @@ fn a_failed_static_import_and_entry_print_escaped() {
 fn a_cause_s_message_breaks_before_a_frame() {
     let run = run("cause_strip.js");
     assert_eq!(run.code, 1);
-    let url = fixtures_url();
+    // the strip's position is the module's URL, the frames' URLs decoded
+    let (url, frame) = (fixtures_url(), fixtures_frame_url());
     assert_eq!(
         run.stderr,
         format!(
-            "error: Uncaught (in promise) Error: wrapped\n    at {url}/cause_strip.js:5:8\n\
+            "error: Uncaught (in promise) Error: wrapped\n    at {frame}/cause_strip.js:5:8\n\
              Caused by: TypeError: cannot strip an enum. Fix: use a union of literal types, \
              or an object with 'as const' (TypeScript's erasableSyntaxOnly option reports \
-             these)\n    at {url}/enum.ts:2:1\n    at async {url}/cause_strip.js:3:2\n"
+             these)\n    at {url}/enum.ts:2:1\n    at async {frame}/cause_strip.js:3:2\n"
         )
     );
 }
@@ -93,14 +94,14 @@ fn a_cause_s_message_breaks_before_a_frame() {
 fn an_uncaught_import_of_a_module_failing_its_strip_names_its_position_once() {
     let run = run("import_strip_uncaught.js");
     assert_eq!(run.code, 1);
-    let url = fixtures_url();
+    let (url, frame) = (fixtures_url(), fixtures_frame_url());
     assert_eq!(
         run.stderr,
         format!(
             "error: Uncaught (in promise) TypeError: cannot strip an enum. Fix: use a union of \
              literal types, or an object with 'as const' (TypeScript's erasableSyntaxOnly option \
              reports these)\n    at {url}/enum.ts:2:1\n    \
-             at async {url}/import_strip_uncaught.js:2:1\n"
+             at async {frame}/import_strip_uncaught.js:2:1\n"
         )
     );
 }
@@ -117,8 +118,8 @@ fn a_frame_whose_path_holds_a_line_break_prints_whole() {
     assert_eq!(
         run.stderr,
         format!(
-            "error: Uncaught (in promise) Error: odd\n    at file://{}/odd\\u{{a}}hint: x.js:1:7\n",
-            fixtures.0.display()
+            "error: Uncaught (in promise) Error: odd\n    at {}/odd\\u{{a}}hint: x.js:1:7\n",
+            fixtures.frame_url()
         )
     );
 }
@@ -131,7 +132,7 @@ fn unhandled_rejection_exits_1() {
         run.stderr,
         format!(
             "error: Uncaught (in promise) Error: rejected\n    at {}/reject.js:1:16\n",
-            fixtures_url()
+            fixtures_frame_url()
         )
     );
 }
@@ -143,7 +144,7 @@ fn error_in_a_timer_exits_1() {
     assert!(
         run.stderr.starts_with(&format!(
             "error: Uncaught TypeError: late\n    at {}/timer_throw.js:2:8\n",
-            fixtures_url()
+            fixtures_frame_url()
         )),
         "{}",
         run.stderr
@@ -180,7 +181,7 @@ fn syntax_error_in_an_import_has_the_importee_position() {
 fn causes_print_by_name_and_message() {
     let run = run("cause.js");
     assert_eq!(run.code, 1);
-    let url = fixtures_url();
+    let url = fixtures_frame_url();
     assert_eq!(
         run.stderr,
         format!(
@@ -196,7 +197,7 @@ fn causes_print_by_name_and_message() {
 fn a_cause_with_an_empty_name_prints_its_message_alone() {
     let run = run("cause_unnamed.js");
     assert_eq!(run.code, 1);
-    let url = fixtures_url();
+    let url = fixtures_frame_url();
     assert_eq!(
         run.stderr,
         format!(
@@ -210,7 +211,7 @@ fn a_cause_with_an_empty_name_prints_its_message_alone() {
 fn a_cyclic_cause_chain_ends_at_the_repeat() {
     let run = run("cause_cycle.js");
     assert_eq!(run.code, 1);
-    let url = fixtures_url();
+    let url = fixtures_frame_url();
     assert_eq!(
         run.stderr,
         format!(
@@ -225,7 +226,7 @@ fn a_cyclic_cause_chain_ends_at_the_repeat() {
 fn errors_made_at_one_site_all_print() {
     let run = run("cause_retry.js");
     assert_eq!(run.code, 1);
-    let url = fixtures_url();
+    let url = fixtures_frame_url();
     let frame = format!("\n    at {url}/cause_retry.js:2:37");
     assert_eq!(
         run.stderr,
@@ -277,7 +278,8 @@ fn reports_carry_their_stacks() {
         ],
     );
     // the reports print a module's URL percent-decoded, so as its path
-    let dir = format!("file://{}", fixtures.0.display());
+    let dir = fixtures.frame_url();
+    let url = fixtures.url();
     let cases = [
         (
             "async_nested.js",
@@ -291,7 +293,8 @@ fn reports_carry_their_stacks() {
         ),
         (
             "user_prepare.js",
-            format!("error: Uncaught (in promise) Error: x\n    at {dir}/user_prepare.js:2:22\n"),
+            // the frame read from the call sites kept on the error names the module's URL
+            format!("error: Uncaught (in promise) Error: x\n    at {url}/user_prepare.js:2:22\n"),
         ),
         (
             "atob.js",
@@ -364,7 +367,7 @@ fn an_uncaught_free_global_hints_at_what_stands_for_it() {
             ("other.js", "navigator.userAgent;\n"),
         ],
     );
-    let url = format!("file://{}", fixtures.0.display());
+    let url = fixtures.frame_url();
     let run = run_in(&fixtures, "process.js");
     assert_eq!(run.code, 1);
     assert_eq!(

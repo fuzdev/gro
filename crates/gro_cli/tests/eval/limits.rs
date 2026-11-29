@@ -49,7 +49,7 @@ fn a_module_past_its_byte_cap_fails_to_load() {
     for file in ["over.js", "over.ts"] {
         let run = eval(&[&scratch.path(file)]);
         run.assert_failed("link", 1);
-        let url = format!("file://{}", scratch.path(file));
+        let url = format!("{}/{file}", scratch.url());
         assert!(
             run.message().contains(&format!(
                 "cannot load {url}: the module is larger than 16 MiB, the cap on a module's \
@@ -64,11 +64,11 @@ fn a_module_past_its_byte_cap_fails_to_load() {
     run.assert_failed("link", 1);
     assert_eq!(
         run.envelope["error"]["specifier"],
-        format!("file://{}", scratch.path("over.js")).as_str()
+        format!("{}/over.js", scratch.url()).as_str()
     );
     assert_eq!(
         run.envelope["error"]["importer"],
-        format!("file://{}", scratch.path("importer.js")).as_str()
+        format!("{}/importer.js", scratch.url()).as_str()
     );
 }
 

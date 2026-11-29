@@ -1,7 +1,7 @@
 //! TypeScript runs stripped: positions, type-only imports, tsv's depth limits and
 //! the byte cap, and unloadable sources.
 
-use crate::{fixtures_url, run, run_in, temp_fixtures};
+use crate::{fixtures_frame_url, fixtures_url, run, run_in, temp_fixtures};
 
 #[test]
 fn typescript_import_runs_stripped() {
@@ -37,7 +37,7 @@ fn typescript_positions_are_the_source_positions() {
         run.stderr,
         format!(
             "error: Uncaught (in promise) Error: boom\n    at {}/throw.ts:2:22\n",
-            fixtures_url()
+            fixtures_frame_url()
         )
     );
 }
@@ -51,7 +51,7 @@ fn typescript_columns_count_utf16_units() {
         run.stderr,
         format!(
             "error: Uncaught (in promise) Error: astral\n    at {}/throw_astral.ts:2:38\n",
-            fixtures_url()
+            fixtures_frame_url()
         )
     );
 }
@@ -83,7 +83,7 @@ fn a_typescript_parse_error_has_its_position() {
             ("import_parse_error.js", "import './parse_error.ts';\n"),
         ],
     );
-    let url = format!("file://{}", fixtures.0.display());
+    let url = fixtures.url();
     for entry in ["parse_error.ts", "import_parse_error.js"] {
         let run = run_in(&fixtures, entry);
         assert_eq!(run.code, 1, "{entry}");
@@ -184,7 +184,7 @@ fn typescript_past_tsv_depth_limits_fails_to_load() {
             ("chain.js", &chained),
         ],
     );
-    let url = format!("file://{}", fixtures.0.display());
+    let url = fixtures.url();
     let run = run_in(&fixtures, "deep.ts");
     assert_eq!(run.code, 1, "{}", run.stderr);
     assert!(run.stdout.is_empty());
@@ -241,7 +241,7 @@ fn a_module_past_its_byte_cap_fails_to_load() {
     let run = run_in(&fixtures, "over.js");
     assert_eq!(run.code, 1, "{}", run.stderr);
     assert!(run.stdout.is_empty());
-    let url = format!("file://{}/over.js", fixtures.0.display());
+    let url = format!("{}/over.js", fixtures.url());
     assert!(
         run.stderr.starts_with(&format!(
             "error: cannot load {url}: the module is larger than 16 MiB, the cap on a module's \

@@ -354,6 +354,7 @@ fn fs_a_scope_a_root_grants_hints_the_handle_to_open() {
     let written = Scratch::new("fs_project_write_w", &[("sub/g.txt", "")]);
     let (read, write, open_dir) = ("a read", "a write", "what the run grants");
     let p = project.0.display();
+    let p_frame = project.frame_url();
     let w_sub = written.path("sub");
     let w = written.0.display().to_string();
     let run = |args: &[&str]| {
@@ -389,7 +390,7 @@ fn fs_a_scope_a_root_grants_hints_the_handle_to_open() {
             String::new(),
             format!(
                 "error: Uncaught (in promise) FsError: not_granted: {p}/dist/x\n    \
-                 at file://{p}/main.js:12:42\n{HINT_OPEN_DIR}\n"
+                 at {p_frame}/main.js:12:42\n{HINT_OPEN_DIR}\n"
             )
         )
     );

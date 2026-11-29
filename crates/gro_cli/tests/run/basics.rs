@@ -4,7 +4,9 @@
 use std::process::Stdio;
 
 use crate::support::{fgro_command, without_unboxed_note};
-use crate::{REFUSALS_FAIL, fixtures, fixtures_url, run, run_in, temp_fixtures};
+use crate::{
+    REFUSALS_FAIL, fixtures, fixtures_frame_url, fixtures_url, run, run_in, temp_fixtures,
+};
 
 #[test]
 fn console_writes_log_to_stdout_and_warn_and_error_to_stderr() {
@@ -25,7 +27,7 @@ fn console_trace_writes_its_stack_to_stderr() {
         run.stderr,
         format!(
             "Trace: trace 1\n    at {}/console_trace.js:1:9\n",
-            fixtures_url()
+            fixtures_frame_url()
         )
     );
 }
@@ -116,7 +118,7 @@ fn a_console_write_is_dropped_when_its_reader_left_and_throws_otherwise() {
         );
     let output = command.output().unwrap();
     assert_eq!(output.status.code(), Some(1));
-    let dir = format!("file://{}", fixtures.0.display());
+    let dir = fixtures.frame_url();
     let stderr = String::from_utf8(without_unboxed_note(output.stderr)).unwrap();
     assert!(
         stderr.starts_with(

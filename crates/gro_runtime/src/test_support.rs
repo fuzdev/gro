@@ -90,6 +90,13 @@ fn system_temp() -> PathBuf {
     temp
 }
 
+/// The `file:` URL of `path`, an absolute path, percent-encoded as a
+/// module's URL is, so a path holding a space, `%`, or `#` is spelled as an
+/// error's message spells it.
+pub fn file_url(path: &Path) -> String {
+    url::Url::from_file_path(path).unwrap().into()
+}
+
 /// A fresh directory for one test's files, removed on drop, so a test that
 /// panics, on its own thread or one it joins, leaves nothing behind. One of
 /// the same name a killed run left behind, under a pid since reused, is

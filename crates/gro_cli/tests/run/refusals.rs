@@ -4,9 +4,11 @@
 use std::process::{Command, Stdio};
 
 use crate::support;
-use crate::support::{spawn, wrapped_fgro_command};
+use crate::support::{frame_url, spawn, wrapped_fgro_command};
 
-use crate::{REFUSALS_FAIL, fixtures_url, run, run_in, run_with, temp_fixtures};
+use crate::{
+    REFUSALS_FAIL, fixtures_frame_url, fixtures_url, run, run_in, run_with, temp_fixtures,
+};
 
 /// The line `fgro run` prints for the refused `import()` of `ext:core/ops`
 /// by the module at `importer`.
@@ -51,20 +53,21 @@ fn a_caught_refusal_by_rule_fails_the_run_and_is_listed_once() {
 /// error thrown in a timer.
 #[test]
 fn a_caught_refusal_fails_the_run_however_it_ends() {
-    // each error's first lines, `<main>` standing for the entry's URL
+    // each error's first lines, `<frame>` standing for the entry as a call site's
+    // frame names it and `<main>` for its URL
     for (name, rest, stdout, error) in [
         ("completes", "console.log('done');\n", "done\n", ""),
         (
             "throws",
             "throw new Error('x');\n",
             "",
-            "error: Uncaught (in promise) Error: x\n    at <main>:4:7\n",
+            "error: Uncaught (in promise) Error: x\n    at <frame>:4:7\n",
         ),
         (
             "rejects",
             "Promise.reject(new Error('x'));\n",
             "",
-            "error: Uncaught (in promise) Error: x\n    at <main>:4:16\n",
+            "error: Uncaught (in promise) Error: x\n    at <frame>:4:16\n",
         ),
         (
             "unsettled",
@@ -76,7 +79,7 @@ fn a_caught_refusal_fails_the_run_however_it_ends() {
             "timer_throws",
             "console.log('before');\nsetTimeout(() => {\n\tthrow new Error('late');\n}, 1);\n",
             "before\n",
-            "error: Uncaught Error: late\n    at <main>:6:8\n",
+            "error: Uncaught Error: late\n    at <frame>:6:8\n",
         ),
     ] {
         for refused in [Refused::Import, Refused::Env] {
@@ -88,8 +91,9 @@ fn a_caught_refusal_fails_the_run_however_it_ends() {
             let run = run_with(&fixtures, &[REFUSED_ENV_GRANT], "main.js", &[]);
             assert_eq!(run.code, 1, "{name}: {}", run.stderr);
             assert_eq!(run.stdout, stdout, "{name}");
-            let main = format!("file://{}/main.js", fixtures.0.display());
-            let error = error.replace("<main>", &main);
+            let main = format!("{}/main.js", fixtures.url());
+            let frame = format!("{}/main.js", fixtures.frame_url());
+            let error = error.replace("<main>", &main).replace("<frame>", &frame);
             assert!(run.stderr.starts_with(&error), "{name}: {}", run.stderr);
             // after the error and its frames, the last line
             assert!(
@@ -165,7 +169,8 @@ fn the_exit_code_is_the_program_s_or_the_failure_s_and_a_refusal_fails_a_0() {
     const IMPORT: &str = "import {exit, set_exit_code} from '@fuzdev/gro/exit.ts';\n";
     // the program after its imports, the code it exits with, the code it
     // exits with when it was refused an `import()`, its stdout, and the
-    // start of its stderr, `<main>` standing for the entry's URL
+    // start of its stderr, `<frame>` standing for the entry as a call site's frame
+    // names it and `<main>` for its URL
     for (name, program, code, refused_code, stdout, error) in [
         // ran to completion
         ("completes", "console.log('done');\n", 0, 1, "done\n", ""),
@@ -268,7 +273,7 @@ fn the_exit_code_is_the_program_s_or_the_failure_s_and_a_refusal_fails_a_0() {
             1,
             1,
             "",
-            "error: Uncaught (in promise) Error: x\n    at <main>:",
+            "error: Uncaught (in promise) Error: x\n    at <frame>:",
         ),
         (
             "throws_set_0",
@@ -276,7 +281,7 @@ fn the_exit_code_is_the_program_s_or_the_failure_s_and_a_refusal_fails_a_0() {
             1,
             1,
             "",
-            "error: Uncaught (in promise) Error: x\n    at <main>:",
+            "error: Uncaught (in promise) Error: x\n    at <frame>:",
         ),
         (
             "rejects_set_7",
@@ -284,7 +289,7 @@ fn the_exit_code_is_the_program_s_or_the_failure_s_and_a_refusal_fails_a_0() {
             1,
             1,
             "",
-            "error: Uncaught (in promise) Error: x\n    at <main>:",
+            "error: Uncaught (in promise) Error: x\n    at <frame>:",
         ),
         (
             "unsettled_set_7",
@@ -300,7 +305,7 @@ fn the_exit_code_is_the_program_s_or_the_failure_s_and_a_refusal_fails_a_0() {
             1,
             1,
             "",
-            "error: Uncaught Error: late\n    at <main>:",
+            "error: Uncaught Error: late\n    at <frame>:",
         ),
         // a value that is no code ends nothing and sets nothing
         (
@@ -327,8 +332,9 @@ fn the_exit_code_is_the_program_s_or_the_failure_s_and_a_refusal_fails_a_0() {
             let run = run_with(&fixtures, &[REFUSED_ENV_GRANT], "main.js", &[]);
             assert_eq!(run.code, expected, "{name}: {}", run.stderr);
             assert_eq!(run.stdout, stdout, "{name}");
-            let main = format!("file://{}/main.js", fixtures.0.display());
-            let error = error.replace("<main>", &main);
+            let main = format!("{}/main.js", fixtures.url());
+            let frame = format!("{}/main.js", fixtures.frame_url());
+            let error = error.replace("<main>", &main).replace("<frame>", &frame);
             assert!(run.stderr.starts_with(&error), "{name}: {}", run.stderr);
             if refused == Refused::None {
                 if error.is_empty() {
@@ -355,7 +361,7 @@ fn a_refusal_nothing_awaited_is_listed_when_the_program_exits() {
                   setTimeout(() => exit(0), 5);\n";
     let fixtures = temp_fixtures("exit_refused_unawaited", &[("main.js", source)]);
     let run = run_in(&fixtures, "main.js");
-    let main = format!("file://{}/main.js", fixtures.0.display());
+    let main = format!("{}/main.js", fixtures.url());
     assert_eq!(run.code, 1, "{}", run.stderr);
     assert_eq!(run.stderr, format!("{}{REFUSALS_FAIL}", ext_refused(&main)));
 }
@@ -370,7 +376,7 @@ fn a_refusal_in_the_job_that_exits_is_listed() {
                   exit(0);\n";
     let fixtures = temp_fixtures("exit_refused_same_job", &[("main.js", source)]);
     let run = run_in(&fixtures, "main.js");
-    let main = format!("file://{}/main.js", fixtures.0.display());
+    let main = format!("{}/main.js", fixtures.url());
     assert_eq!(run.code, 1, "{}", run.stderr);
     assert_eq!(run.stderr, format!("{}{REFUSALS_FAIL}", ext_refused(&main)));
 }
@@ -393,7 +399,7 @@ fn an_import_still_loading_at_exit_is_abandoned_unrefused() {
         let fixtures = temp_fixtures("exit_import_loading", &files);
         let run = run_in(&fixtures, "main.js");
         assert_eq!(run.code, code, "{call}: {}", run.stderr);
-        let loads = format!("file://{}/loads.js", fixtures.0.display());
+        let loads = format!("{}/loads.js", fixtures.url());
         let listed = if code == 0 {
             String::new()
         } else {
@@ -433,7 +439,7 @@ fn a_package_is_refused_exit_and_ends_the_run_only_when_handed_it() {
         ),
     ];
     let fixtures = temp_fixtures("exit_package", &files);
-    let dep = format!("file://{}/node_modules/dep/index.js", fixtures.0.display());
+    let dep = format!("{}/node_modules/dep/index.js", fixtures.url());
     let refusal = format!(
         "cannot import '@fuzdev/gro/exit.ts' from {dep}: it needs the grant 'exit', which \
          package 'dep' isn't granted: only the project's own modules are granted host modules"
@@ -485,7 +491,7 @@ fn a_refusal_nothing_awaits_fails_the_run() {
             run.stderr,
             format!(
                 "{}{REFUSALS_FAIL}",
-                ext_refused(&format!("file://{}/main.js", fixtures.0.display()))
+                ext_refused(&format!("{}/main.js", fixtures.url()))
             ),
             "{name}"
         );
@@ -506,7 +512,7 @@ fn a_refusal_nothing_awaits_fails_the_run() {
         run.stderr,
         format!(
             "{}{REFUSALS_FAIL}",
-            ext_refused(&format!("file://{}/dep.js", fixtures.0.display()))
+            ext_refused(&format!("{}/dep.js", fixtures.url()))
         )
     );
 }
@@ -728,9 +734,9 @@ fn a_refusal_that_is_the_run_s_error_prints_once() {
         assert_eq!(run.stdout, "", "{name}");
         assert!(
             run.stderr.starts_with(&format!(
-                "{error} 'ext:core/ops' from file://{}/main.js: the scheme 'ext:' is not \
+                "{error} 'ext:core/ops' from {}/main.js: the scheme 'ext:' is not \
                  supported; only files on disk (file: URLs) load\n",
-                fixtures.0.display()
+                fixtures.url()
             )),
             "{name}: {}",
             run.stderr
@@ -836,7 +842,7 @@ fn refusals_past_the_listed_ones_are_counted_in_one_line() {
     let fixtures = temp_fixtures("refused_both", &[("main.js", &source)]);
     let run = run_with(&fixtures, &["--allow-env=A"], "main.js", &[]);
     assert_eq!(run.code, 1, "{}", run.stderr);
-    let main = format!("file://{}/main.js", fixtures.0.display());
+    let main = format!("{}/main.js", fixtures.url());
     let expected: String = (0..gro_runtime::MAX_LISTED_REFUSALS / 2)
         .map(|i| {
             format!(
@@ -873,11 +879,11 @@ fn a_long_refusal_is_listed_cut() {
     let run = run_in(&fixtures, "main.js");
     assert_eq!(run.code, 1, "{}", run.stderr);
     let whole = format!(
-        "cannot resolve 'data:,{}' from file://{}/main.js: it is a remote or inline specifier; \
+        "cannot resolve 'data:,{}' from {}/main.js: it is a remote or inline specifier; \
          only files on disk load. Fix: save the module into the project and import it by a \
          relative path",
         "a".repeat(1 << 20),
-        fixtures.0.display()
+        fixtures.url()
     );
     assert_eq!(
         run.stderr,
@@ -903,9 +909,10 @@ fn an_uncaught_refusal_is_the_error_and_a_caught_one_is_listed() {
             "error: Uncaught (in promise) TypeError: cannot resolve '@fuzdev/gro/args.js' from \
              {url}/import_refused_uncaught.js: it is the .js spelling of the builtin module \
              '@fuzdev/gro/args.ts', reserved so it never resolves to a package. Fix: import \
-             '@fuzdev/gro/args.ts'\n    at async {url}/import_refused_uncaught.js:5:1\n{}\
+             '@fuzdev/gro/args.ts'\n    at async {frame}/import_refused_uncaught.js:5:1\n{}\
              {REFUSALS_FAIL}",
-            ext_refused(&format!("{url}/import_refused_uncaught.js"))
+            ext_refused(&format!("{url}/import_refused_uncaught.js")),
+            frame = fixtures_frame_url(),
         )
     );
 }
@@ -928,11 +935,12 @@ await fs.project.remove('out');
     let run = run_with(&fixtures, &["--allow-write=out"], "main.js", &[]);
     assert_eq!(run.code, 1, "{}", run.stderr);
     let dir = fixtures.0.display();
+    let dir_frame = fixtures.frame_url();
     assert_eq!(
         run.stderr,
         format!(
             "error: Uncaught (in promise) FsError: not_granted: {dir}/out\n    \
-             at file://{dir}/main.js:5:18\n\
+             at {dir_frame}/main.js:5:18\n\
              error: fs refused what the run grants: not_granted: {dir}/out\n\
              error: fs refused what no grant allows: not_granted: {dir}/out\n\
              {REFUSALS_FAIL}\
@@ -968,11 +976,13 @@ await fs.project.remove('out');
     let run = run_with(&fixtures, &["--allow-write=out"], "main.js", &[]);
     assert_eq!(run.code, 1, "{}", run.stderr);
     let dir = fixtures.0.display();
+    let dir_url = fixtures.url();
+    let dir_frame = fixtures.frame_url();
     let imports = (0..gro_runtime::MAX_LISTED_REFUSALS - 1)
         .map(|i| {
             format!(
                 "error: import() refused: cannot resolve '@fuzdev/gro/args.js?{i}' from \
-                 file://{dir}/main.js: it is the .js spelling of the builtin module \
+                 {dir_url}/main.js: it is the .js spelling of the builtin module \
                  '@fuzdev/gro/args.ts', reserved so it never resolves to a package. Fix: import \
                  '@fuzdev/gro/args.ts'\n"
             )
@@ -983,7 +993,7 @@ await fs.project.remove('out');
         run.stderr,
         format!(
             "error: Uncaught (in promise) FsError: not_granted: {dir}/out\n    \
-             at file://{dir}/main.js:10:18\n\
+             at {dir_frame}/main.js:10:18\n\
              {imports}\
              error: fs refused what the run grants: not_granted: {dir}/out\n\
              error: 1 more refusal, not listed\n\
@@ -1085,11 +1095,11 @@ fn a_host_module_the_flags_dont_grant_names_its_flag() {
     assert_eq!(
         run.stderr,
         format!(
-            "error: import() refused: cannot import '@fuzdev/gro/spawn.ts' from file://{}/main.js: \
+            "error: import() refused: cannot import '@fuzdev/gro/spawn.ts' from {}/main.js: \
              it needs the grant 'spawn', which this run doesn't grant\n{REFUSALS_FAIL}\
              hint: add --allow-run naming each program the run starts, or --allow-run-in naming \
              a directory holding them, to grant the import of '@fuzdev/gro/spawn.ts'\n",
-            fixtures.0.display()
+            fixtures.url()
         )
     );
     let run = run_with(&fixtures, &["--allow-run=git"], "main.js", &[]);
@@ -1189,9 +1199,10 @@ fn an_uncaught_outside_root_a_root_grants_hints_at_open_dir() {
         run.stderr,
         format!(
             "error: Uncaught (in promise) FsError: outside_root: ../other/f.txt\n    at \
-             file://{dir}/climb.js:2:18\nCaused by: Error: ../other/f.txt climbs above {dir}\n    \
-             at file://{dir}/climb.js:2:18\n{hint}",
-            dir = proj.display()
+             {dir_frame}/climb.js:2:18\nCaused by: Error: ../other/f.txt climbs above {dir}\n    \
+             at {dir_frame}/climb.js:2:18\n{hint}",
+            dir = proj.display(),
+            dir_frame = frame_url(&proj),
         )
     );
     for (flags, file, hinted) in [

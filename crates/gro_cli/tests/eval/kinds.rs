@@ -5,7 +5,7 @@ use gro_runtime::BINARY_NAME;
 use serde_json::json;
 
 use crate::support::Scratch;
-use crate::{driven, eval, fixtures_url, spawn_eval};
+use crate::{driven, eval, fixtures_frame_url, fixtures_url, spawn_eval};
 
 #[test]
 #[cfg_attr(
@@ -118,11 +118,11 @@ fn a_grant_free_builtin_is_a_resolve_and_its_dynamic_import_eval_s_own_refusal()
             .map(|(file, source)| (file.as_str(), source.as_str())),
     );
     let scratch = Scratch::new("grant_free", &files);
-    let root = scratch.0.display();
+    let root_url = scratch.url();
     for (specifier, (file, _)) in grant_free.iter().zip(&sources) {
         let run = eval(&[&scratch.path(file)]);
         run.assert_failed("resolve", 1);
-        let importer = format!("file://{root}/{file}");
+        let importer = format!("{root_url}/{file}");
         assert_eq!(
             run.envelope["error"],
             json!({
@@ -152,7 +152,7 @@ fn a_grant_free_builtin_is_a_resolve_and_its_dynamic_import_eval_s_own_refusal()
         assert!(run.stderr.is_empty(), "{}", run.stderr);
     }
     let run = eval(&[&scratch.path("dynamic.js")]);
-    let importer = format!("file://{root}/dynamic.js");
+    let importer = format!("{root_url}/dynamic.js");
     let refusals: Vec<String> = specifiers
         .iter()
         .map(|specifier| {
@@ -238,7 +238,7 @@ fn a_throw_is_module_threw() {
         run.message(),
         format!(
             "Uncaught (in promise) Error: boom\n    at {}/throw.js:3:7",
-            fixtures_url()
+            fixtures_frame_url()
         )
     );
     // the driver's call throwing
@@ -302,7 +302,7 @@ fn late_work_runs_before_the_value_is_taken() {
         run.message(),
         format!(
             "Uncaught (in promise) Error: late\n    at {}/late.js:7:8",
-            fixtures_url()
+            fixtures_frame_url()
         )
     );
 }
@@ -394,7 +394,8 @@ fn no_source_map_applies() {
     assert_eq!(
         run.message(),
         format!(
-            "Uncaught (in promise) Error: mapped\n    at fail ({url}/mapped_lib.js:2:8)\n    at {url}/mapped.js:3:1"
+            "Uncaught (in promise) Error: mapped\n    at fail ({frame}/mapped_lib.js:2:8)\n    at {frame}/mapped.js:3:1",
+            frame = fixtures_frame_url(),
         )
     );
     let run = eval(&["import_attribute_mapped.js"]);
@@ -452,9 +453,10 @@ fn a_package_importing_the_project_by_name_is_a_resolve() {
     );
     std::os::unix::fs::symlink("..", scratch.0.join("node_modules/self")).unwrap();
     let root = scratch.0.display();
+    let root_url = scratch.url();
     eval(&[&scratch.path("own.js")]).assert_value(&json!({"same": true, "name": "app"}));
     let refusal = format!(
-        "cannot resolve 'self/config.js' from file://{root}/node_modules/pkg/hop.js: package \
+        "cannot resolve 'self/config.js' from {root_url}/node_modules/pkg/hop.js: package \
          'pkg' imports it by name, and it resolves to {root}/config.js, a module of the project \
          at {root}: a package can't import the project's own modules by name, since through one \
          it would reach the grants the project's modules hold"
@@ -507,13 +509,13 @@ fn a_reserved_specifier_is_a_resolve() {
             ),
         ],
     );
-    let root = scratch.0.display();
+    let root_url = scratch.url();
     let run = eval(&[&scratch.path("js_spelling.js")]);
     run.assert_failed("resolve", 1);
     assert_eq!(
         run.message(),
         format!(
-            "cannot resolve '@fuzdev/gro/args.js' from file://{root}/js_spelling.js: it is the \
+            "cannot resolve '@fuzdev/gro/args.js' from {root_url}/js_spelling.js: it is the \
              .js spelling of the builtin module '@fuzdev/gro/args.ts', reserved so it never \
              resolves to a package. Fix: import '@fuzdev/gro/args.ts'"
         )
@@ -521,7 +523,7 @@ fn a_reserved_specifier_is_a_resolve() {
     assert_eq!(run.envelope["error"]["specifier"], "@fuzdev/gro/args.js");
     eval(&[&scratch.path("where.js")]).assert_value(&json!({
         "message": format!(
-            "cannot resolve '@fuzdev/gro/net.ts' from file://{root}/where.js: it names Gro's host \
+            "cannot resolve '@fuzdev/gro/net.ts' from {root_url}/where.js: it names Gro's host \
              module '@fuzdev/gro/net.ts', which isn't on {BINARY_NAME} yet, and a host module's \
              specifier never resolves to a package. Fix: run this under Node with gro"
         )
@@ -531,7 +533,7 @@ fn a_reserved_specifier_is_a_resolve() {
     assert_eq!(
         run.message(),
         format!(
-            "cannot resolve '@fuzdev/gro/arg%73.ts' from file://{root}/respelled.js: it \
+            "cannot resolve '@fuzdev/gro/arg%73.ts' from {root_url}/respelled.js: it \
              respells the builtin module '@fuzdev/gro/args.ts', reserved so no spelling of it \
              resolves to a package. Fix: import '@fuzdev/gro/args.ts'"
         )
@@ -541,7 +543,7 @@ fn a_reserved_specifier_is_a_resolve() {
     run.assert_failed("resolve", 1);
     assert!(
         run.message().starts_with(&format!(
-            "cannot resolve '@fuzdev/gro/process.ts' from file://{root}/split.js: it names \
+            "cannot resolve '@fuzdev/gro/process.ts' from {root_url}/split.js: it names \
              '@fuzdev/gro/process.ts', which isn't one of Gro's modules: its members are modules \
              of their own, and its specifier never resolves to a package. Fix: import what you \
              use from '@fuzdev/gro/env.ts', '@fuzdev/gro/args.ts',"
@@ -551,7 +553,7 @@ fn a_reserved_specifier_is_a_resolve() {
     );
     eval(&[&scratch.path("where_respelled.js")]).assert_value(&json!({
         "message": format!(
-            "cannot resolve '@fuzdev/gro/net.js?.ts' from file://{root}/where_respelled.js: it \
+            "cannot resolve '@fuzdev/gro/net.js?.ts' from {root_url}/where_respelled.js: it \
              names Gro's host module '@fuzdev/gro/net.ts', which isn't on {BINARY_NAME} yet, and a \
              host module's specifier never resolves to a package. Fix: run this under Node with \
              gro"

@@ -12,7 +12,7 @@ use crate::engine::{EngineOptions, init_engine};
 use crate::loader::graph::{FailureReason, Graph, LoadFailure, Reach, Reached, Record, Recording};
 use crate::resolver::{BUILTINS, Origin, ResolveErrorKind};
 use crate::test_support::TestDir;
-use crate::test_support::{never_exits, run_authority};
+use crate::test_support::{file_url, never_exits, run_authority};
 use crate::{Authority, BINARY_NAME, RuntimeOptions, STACK_SIZE};
 
 pub(super) const ARGS: &str = "@fuzdev/gro/args.ts";
@@ -298,9 +298,9 @@ fn an_ungranted_import_is_refused_naming_the_grant() {
     let report = report.to_string();
     assert!(
         report.contains(&format!(
-            "cannot import '{ARGS}' from file://{}/main.mjs: it needs the grant 'args', \
+            "cannot import '{ARGS}' from {}/main.mjs: it needs the grant 'args', \
              which this run doesn't grant",
-            graph.roots().project().dir.display()
+            file_url(&graph.roots().project().dir)
         )),
         "{report}"
     );
@@ -448,10 +448,10 @@ for (const url of [import.meta.resolve('{ARGS}'), resolve()]) {{
     let report = report.to_string();
     assert!(
         report.contains(&format!(
-            "cannot import '{ARGS}' from file://{}/node_modules/dep/static.js: it needs the \
+            "cannot import '{ARGS}' from {}/node_modules/dep/static.js: it needs the \
              grant 'args', which package 'dep' isn't granted: only the project's own modules \
              are granted host modules",
-            graph.roots().project().dir.display()
+            file_url(&graph.roots().project().dir)
         )),
         "{report}"
     );
@@ -626,9 +626,9 @@ fn an_import_of_a_builtin_with_attributes_is_refused() {
         let report = report.to_string();
         assert!(
             report.contains(&format!(
-                "cannot import '{ARGS}' from file://{}/main.mjs: a builtin module takes no \
+                "cannot import '{ARGS}' from {}/main.mjs: a builtin module takes no \
                  import attributes",
-                graph.roots().project().dir.display()
+                file_url(&graph.roots().project().dir)
             )),
             "{case}: {report}"
         );
@@ -718,9 +718,9 @@ fn a_checkout_s_host_module_file_is_its_builtin_and_takes_no_attributes() {
         let report = report.to_string();
         assert!(
             report.contains(&format!(
-                "cannot import '{specifier}' from file://{}/main.mjs: a builtin module takes no \
+                "cannot import '{specifier}' from {}/main.mjs: a builtin module takes no \
                  import attributes",
-                graph.roots().project().dir.display()
+                file_url(&graph.roots().project().dir)
             )),
             "{case}: {report}"
         );
@@ -856,9 +856,10 @@ for (const reach of [hop, where]) {
     };
     let report = report.to_string();
     let root = graph.roots().project().dir.display().to_string();
+    let root_url = file_url(&graph.roots().project().dir);
     assert!(
         report.contains(&format!(
-            "cannot resolve 'self/args.js' from file://{root}/node_modules/pkg/hopstatic.js: \
+            "cannot resolve 'self/args.js' from {root_url}/node_modules/pkg/hopstatic.js: \
              package 'pkg' imports it by name, and it resolves to {root}/args.js, a module of the \
              project at {root}: a package can't import the project's own modules by name"
         )),
@@ -988,10 +989,10 @@ for (const [specifier, words] of cases) {
     let report = report.to_string();
     assert!(
         report.contains(&format!(
-            "cannot resolve '@fuzdev/gro/args.js' from file://{}/node_modules/dep/static.js: \
+            "cannot resolve '@fuzdev/gro/args.js' from {}/node_modules/dep/static.js: \
              it is the .js spelling of the builtin module '@fuzdev/gro/args.ts', reserved so \
              it never resolves to a package. Fix: import '@fuzdev/gro/args.ts'",
-            graph.roots().project().dir.display()
+            file_url(&graph.roots().project().dir)
         )),
         "{report}"
     );
@@ -1012,7 +1013,7 @@ for (const [specifier, words] of cases) {
     let report = report.to_string();
     assert!(
         report.contains(&format!(
-            "cannot resolve '@fuzdev/gro/process.ts' from file://{}/main.mjs: it names \
+            "cannot resolve '@fuzdev/gro/process.ts' from {}/main.mjs: it names \
              '@fuzdev/gro/process.ts', which isn't one of Gro's modules: its members are modules \
              of their own, and its specifier never resolves to a package. Fix: import what you \
              use from '@fuzdev/gro/env.ts', '@fuzdev/gro/args.ts', '@fuzdev/gro/exit.ts', \
@@ -1022,7 +1023,7 @@ for (const [specifier, words] of cases) {
              '@fuzdev/gro/stdout.ts', '@fuzdev/gro/stderr.ts', '@fuzdev/gro/cwd.ts', \
              '@fuzdev/gro/pid.ts', and '@fuzdev/gro/runtime_version.ts' are on {BINARY_NAME} \
              yet, so run code that uses the others under Node with gro",
-            graph.roots().project().dir.display()
+            file_url(&graph.roots().project().dir)
         )),
         "{report}"
     );
@@ -1117,10 +1118,10 @@ for (const neighbor of [await import('@fuzdev/gro/fs_paths.ts'), await load('@fu
         let report = report.to_string();
         assert!(
             report.contains(&format!(
-                "cannot resolve '@fuzdev/gro/arg%73.ts' from file://{}/{importer}: it respells \
+                "cannot resolve '@fuzdev/gro/arg%73.ts' from {}/{importer}: it respells \
                  the builtin module '@fuzdev/gro/args.ts', reserved so no spelling of it \
                  resolves to a package. Fix: import '@fuzdev/gro/args.ts'",
-                graph.roots().project().dir.display()
+                file_url(&graph.roots().project().dir)
             )),
             "{case}: {report}"
         );

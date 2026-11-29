@@ -72,11 +72,11 @@ fn allow_env_grants_the_named_variables_and_no_others() {
     assert_eq!(
         run.stderr,
         format!(
-            "error: cannot import '@fuzdev/gro/env.ts' from file://{}/main.js: it needs the grant \
+            "error: cannot import '@fuzdev/gro/env.ts' from {}/main.js: it needs the grant \
              'env', which this run doesn't grant\n\
              hint: add --allow-env naming each variable the run reads to grant the import of \
              '@fuzdev/gro/env.ts'\n",
-            fixtures.0.display()
+            fixtures.url()
         )
     );
 }
@@ -265,10 +265,10 @@ fn a_package_is_refused_env_unless_the_run_is_unconfined() {
     let run = run_with(&fixtures, &["--allow-env=GRO_A"], "main.js", &[]);
     assert_eq!(run.code, 1, "{}", run.stderr);
     let refusal = format!(
-        "cannot import '@fuzdev/gro/env.ts' from file://{}/node_modules/dep/index.js: it needs \
+        "cannot import '@fuzdev/gro/env.ts' from {}/node_modules/dep/index.js: it needs \
          the grant 'env', which package 'dep' isn't granted: only the project's own modules \
          are granted host modules\n",
-        fixtures.0.display()
+        fixtures.url()
     );
     assert_eq!(run.stdout, refusal);
     assert_eq!(
@@ -312,10 +312,10 @@ fn a_package_is_refused_args_while_the_project_imports_it() {
     let run = run_in(&fixtures, "main.js");
     assert_eq!(run.code, 1, "{}", run.stderr);
     let refusal = format!(
-        "cannot import '@fuzdev/gro/args.ts' from file://{}/node_modules/dep/index.js: it needs \
+        "cannot import '@fuzdev/gro/args.ts' from {}/node_modules/dep/index.js: it needs \
          the grant 'args', which package 'dep' isn't granted: only the project's own modules \
          are granted host modules\n",
-        fixtures.0.display()
+        fixtures.url()
     );
     assert_eq!(
         run.stdout,

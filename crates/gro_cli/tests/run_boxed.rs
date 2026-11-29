@@ -26,7 +26,7 @@ use std::io::BufRead as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-use support::{KillOnDrop, Scratch, UNBOXED_NOTE, fgro_command, own_filters, spawn};
+use support::{KillOnDrop, Scratch, UNBOXED_NOTE, fgro_command, file_url, own_filters, spawn};
 
 /// The variables the run and its box read, cleared so the harness's own
 /// don't leak in.
@@ -954,10 +954,10 @@ const REFUSALS_FAIL: &str =
 /// project's import graph, as `fgro run` prints it.
 fn outside_graph(module: &Path) -> String {
     format!(
-        "error: import() refused: cannot load file://{}: the entry is in no project, so the run \
+        "error: import() refused: cannot load {}: the entry is in no project, so the run \
          loads only the modules its imports name by a string literal, read before it started, \
          and this isn't one. Fix: add --allow-read= naming its directory\n",
-        module.display()
+        file_url(module)
     )
 }
 
@@ -1112,9 +1112,9 @@ fn an_entry_in_no_project_runs_the_modules_as_read_before_the_box() {
         (
             Some(0),
             format!(
-                "as read\nTypeError: cannot load file://{}: the file at its path isn't the one \
+                "as read\nTypeError: cannot load {}: the file at its path isn't the one \
                  the run read before it started, so it isn't loaded\n",
-                loose.join("sub/renamed.ts").display()
+                file_url(&loose.join("sub/renamed.ts"))
             )
         ),
         "{stderr}"
@@ -1231,8 +1231,8 @@ fn an_entry_in_no_project_s_graph_reads_what_v8_runs() {
             "error: Uncaught (in promise) TypeError: cannot parse the JS for its imports: \
              Nesting exceeds tsv's depth limit of 256 wire levels. Fix: add --allow-read= naming \
              the entry's directory, which loads it and what it imports from disk without that \
-             parse\n    at file://{}:1:",
-            loose.join("deep.mjs").display()
+             parse\n    at {}:1:",
+            file_url(&loose.join("deep.mjs"))
         )) && stderr.ends_with(&graph_hint(&loose, ".")),
         "{stderr}"
     );

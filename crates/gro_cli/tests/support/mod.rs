@@ -67,11 +67,30 @@ pub fn fixtures(kind: &str) -> PathBuf {
 }
 
 /// The `kind` fixtures directory as a `file:` URL prefix, as error positions
-/// name it, percent-encoded as the runtime's URLs are.
+/// name it ([`file_url`]).
 pub fn fixtures_url(kind: &str) -> String {
-    url::Url::from_file_path(fixtures(kind).canonicalize().unwrap())
-        .unwrap()
-        .into()
+    file_url(&fixtures(kind).canonicalize().unwrap())
+}
+
+/// The `kind` fixtures directory as a stack frame names it
+/// ([`frame_url`]).
+pub fn fixtures_frame_url(kind: &str) -> String {
+    frame_url(&fixtures(kind).canonicalize().unwrap())
+}
+
+/// The `file:` URL of `path`, an absolute path, percent-encoded as the
+/// runtime's module URLs are, so a path holding a space, `%`, or `#` is
+/// spelled as an error's message, a specifier, and `import.meta.url`
+/// spell it.
+pub fn file_url(path: &Path) -> String {
+    url::Url::from_file_path(path).unwrap().into()
+}
+
+/// `path`, an absolute path, as a stack frame names its module: the
+/// [`file_url`] percent-decoded, as `deno_core` prints a frame, which is
+/// `file://` then the path as it is.
+pub fn frame_url(path: &Path) -> String {
+    format!("file://{}", path.display())
 }
 
 /// `fgro` with `args`, as [`fgro_command_in`] sets it up.
@@ -490,6 +509,18 @@ impl Scratch {
             std::fs::write(path, content).unwrap();
         }
         Self(dir.canonicalize().unwrap())
+    }
+
+    /// The directory's `file:` URL ([`file_url`]), which a module's in it
+    /// extends by `/` and its relative path.
+    pub fn url(&self) -> String {
+        file_url(&self.0)
+    }
+
+    /// The directory as a stack frame names it ([`frame_url`]), which a
+    /// module's in it extends by `/` and its relative path.
+    pub fn frame_url(&self) -> String {
+        frame_url(&self.0)
     }
 
     /// The path of `file`, relative to the directory, as a string.

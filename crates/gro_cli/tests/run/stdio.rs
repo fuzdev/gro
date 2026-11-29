@@ -330,10 +330,10 @@ fn a_package_is_refused_the_streams_unless_the_run_is_unconfined() {
     assert_eq!(run.code, 1, "{}", run.stderr);
     let refusal = |name: &str| {
         format!(
-            "cannot import '@fuzdev/gro/{name}.ts' from file://{}/node_modules/dep/index.js: it \
+            "cannot import '@fuzdev/gro/{name}.ts' from {}/node_modules/dep/index.js: it \
              needs the grant '{name}', which package 'dep' isn't granted: only the project's own \
              modules are granted host modules\n",
-            fixtures.0.display()
+            fixtures.url()
         )
     };
     assert_eq!(

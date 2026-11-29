@@ -36,6 +36,10 @@ fn fixtures_url() -> String {
     support::fixtures_url("run")
 }
 
+fn fixtures_frame_url() -> String {
+    support::fixtures_frame_url("run")
+}
+
 /// Runs `fgro` with `args` from the fixtures directory, with stdout and stderr
 /// piped (never terminals) and no color variable set, so console output is
 /// uncolored.

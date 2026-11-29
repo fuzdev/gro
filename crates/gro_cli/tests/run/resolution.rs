@@ -146,9 +146,9 @@ fn an_ext_specifier_is_refused_to_a_static_import() {
         assert_eq!(run.stdout, "", "{specifier}");
         assert!(
             run.stderr.starts_with(&format!(
-                "error: cannot resolve '{specifier}' from file://{}/main.js: the scheme 'ext:' \
+                "error: cannot resolve '{specifier}' from {}/main.js: the scheme 'ext:' \
                  is not supported",
-                fixtures.0.display()
+                fixtures.url()
             )),
             "{specifier}: {}",
             run.stderr
@@ -183,9 +183,9 @@ fn an_ext_specifier_is_refused_to_import_and_import_meta_resolve() {
         .map(|specifier| {
             format!(
                 "error: import() refused: cannot resolve '{specifier}' from \
-                 file://{}/main.js: the scheme 'ext:' is not supported; only files on disk \
+                 {}/main.js: the scheme 'ext:' is not supported; only files on disk \
                  (file: URLs) load",
-                fixtures.0.display()
+                fixtures.url()
             )
         })
         .chain([REFUSALS_FAIL.trim_end().to_owned()])
@@ -410,10 +410,11 @@ fn packages_resolve_through_their_exports() {
     let run = run_in(&fixtures, "lonely.js");
     assert_eq!(run.code, 1);
     let root = root.display();
+    let root_url = fixtures.url();
     assert_eq!(
         run.stderr,
         format!(
-            "error: cannot resolve 'dep' from file://{root}/lonely_checkout/i.js: no package \
+            "error: cannot resolve 'dep' from {root_url}/lonely_checkout/i.js: no package \
              'dep' is installed: no node_modules/dep directory from the importer up to \
              {root}/lonely_checkout/package.json, which ends the search, as every package.json \
              outside node_modules does except one holding nothing but \"type\" and \
@@ -472,12 +473,13 @@ fn hash_imports_resolve_through_the_nearest_imports() {
     assert_eq!(run.code, 0, "{}", run.stderr);
     assert_eq!(run.stdout, "ab r dep internal true\n");
     let root = fixtures.0.display();
+    let root_url = fixtures.url();
     let run = run_in(&fixtures, "wrong_extension.ts");
     assert_eq!(run.code, 1);
     assert_eq!(
         run.stderr,
         format!(
-            "error: cannot resolve '#lib/a.js' from file://{root}/wrong_extension.ts: the \
+            "error: cannot resolve '#lib/a.js' from {root_url}/wrong_extension.ts: the \
              \"imports\" of {root}/package.json map it to {root}/src/lib/a.js: no such file, but \
              '#lib/a.ts' exists; write the real extension\n"
         )
@@ -487,7 +489,7 @@ fn hash_imports_resolve_through_the_nearest_imports() {
     assert_eq!(
         run.stderr,
         format!(
-            "error: cannot resolve '#dep' from file://{root}/to_package.js: the \"imports\" \
+            "error: cannot resolve '#dep' from {root_url}/to_package.js: the \"imports\" \
              target \"dep\" for '#dep' names a package or a builtin module, and a # specifier \
              maps only to a file in the directory of its package.json. Fix: import 'dep' by its \
              name\n"
@@ -498,7 +500,7 @@ fn hash_imports_resolve_through_the_nearest_imports() {
     assert_eq!(
         run.stderr,
         format!(
-            "error: cannot resolve '#lib/a.ts' from file://{root}/sub/hidden.js: a # specifier \
+            "error: cannot resolve '#lib/a.ts' from {root_url}/sub/hidden.js: a # specifier \
              resolves through the \"imports\" of the nearest package.json above its importer, \
              {root}/sub/package.json, which has none, and one in a subdirectory hides those \
              above it, as in Node. Fix: add the mapping to its \"imports\", or import the file \
@@ -531,12 +533,13 @@ fn package_refusals_name_the_reason_and_a_fix() {
         ],
     );
     let root = fixtures.0.display();
+    let root_url = fixtures.url();
     let run = run_in(&fixtures, "main_only.js");
     assert_eq!(run.code, 1);
     assert_eq!(
         run.stderr,
         format!(
-            "error: cannot resolve 'main_only' from file://{root}/main_only.js: \
+            "error: cannot resolve 'main_only' from {root_url}/main_only.js: \
              {root}/node_modules/main_only/package.json has no \"exports\" field, and only \
              \"exports\" is read (not \"main\" or \"module\"). Fix: use a version with an ESM \
              build, vendor an ESM bundle of it into the project, or run it under Node\n"
@@ -547,7 +550,7 @@ fn package_refusals_name_the_reason_and_a_fix() {
     assert_eq!(
         run.stderr,
         format!(
-            "error: cannot resolve 'commonjs' from file://{root}/commonjs.js: the package \
+            "error: cannot resolve 'commonjs' from {root_url}/commonjs.js: the package \
              exports it as {root}/node_modules/commonjs/i.js, which is CommonJS (no \"type\": \
              \"module\", not .mjs), and only ES modules load. Fix: use a version with an ESM \
              build, vendor an ESM bundle of it into the project, or run it under Node\n"
@@ -579,10 +582,11 @@ fn a_symlink_loop_is_named() {
     let run = run_in(&fixtures, "main.js");
     assert_eq!(run.code, 1);
     let root = root.display();
+    let root_url = fixtures.url();
     assert_eq!(
         run.stderr,
         format!(
-            "error: cannot resolve 'looped' from file://{root}/main.js: \
+            "error: cannot resolve 'looped' from {root_url}/main.js: \
              {root}/node_modules/looped leads into a symlink loop, so it names no file or \
              directory. Fix: remove the looping link, or point it at what it should name (for a \
              package, reinstall it)\n"
@@ -686,9 +690,10 @@ fn a_world_writable_directory_ends_every_walk() {
     );
     fixtures.set_mode("shared", 0o1777);
     let root = fixtures.0.display();
+    let root_url = fixtures.url();
     let no_project_root = |specifier: &str, file: &str| {
         format!(
-            "error: cannot resolve '{specifier}' from file://{root}/shared/loose/{file}: no \
+            "error: cannot resolve '{specifier}' from {root_url}/shared/loose/{file}: no \
              project root is above {root}/shared/loose: a bare specifier resolves only under a \
              package.json outside node_modules that holds more than \"type\" and \
              \"sideEffects\", and the search for one stopped at {root}/shared, which is \
@@ -728,10 +733,11 @@ fn a_world_writable_node_modules_is_refused() {
     assert_eq!(run.code, 1);
     assert_eq!(run.stdout, "");
     let root = fixtures.0.display();
+    let root_url = fixtures.url();
     assert_eq!(
         run.stderr,
         format!(
-            "error: cannot resolve 'foo' from file://{root}/main.ts: package 'foo' is found \
+            "error: cannot resolve 'foo' from {root_url}/main.ts: package 'foo' is found \
              through {root}/node_modules, which is world-writable, so nothing in it is read: any \
              user can plant or replace a package there. Fix: remove the directory's other-write \
              bit (chmod o-w), then reinstall the package\n"
@@ -809,6 +815,7 @@ fn imports_stay_inside_their_root() {
     )
     .unwrap();
     let root = root.display();
+    let root_url = fixtures.url();
     let refused = |file: &str, stderr: String| {
         let run = run_in(&fixtures, file);
         assert_eq!(run.code, 1, "{file}: {}", run.stderr);
@@ -819,7 +826,7 @@ fn imports_stay_inside_their_root() {
         "into_node_modules.ts",
         format!(
             "error: cannot resolve './node_modules/bar/internal/secret.mjs' from \
-             file://{root}/into_node_modules.ts: it resolves to \
+             {root_url}/into_node_modules.ts: it resolves to \
              {root}/node_modules/bar/internal/secret.mjs, inside node_modules below {root}, which \
              only a bare specifier reaches, through the package's \"exports\". Fix: import it by \
              name\n"
@@ -829,7 +836,7 @@ fn imports_stay_inside_their_root() {
         "sibling.ts",
         format!(
             "error: cannot resolve '../bar/internal/secret.mjs' from \
-             file://{root}/node_modules/foo/i.mjs: it resolves to \
+             {root_url}/node_modules/foo/i.mjs: it resolves to \
              {root}/node_modules/bar/internal/secret.mjs, outside package 'foo' at \
              {root}/node_modules/foo, and a package's relative and absolute specifiers resolve \
              only inside it, so the package reaches outside itself. Fix: use a version of the \
@@ -839,7 +846,7 @@ fn imports_stay_inside_their_root() {
     refused(
         "relative_first.ts",
         format!(
-            "error: cannot resolve 'lnk/x.ts' from file://{root}/relative_first.ts: \
+            "error: cannot resolve 'lnk/x.ts' from {root_url}/relative_first.ts: \
              {root}/packages/lnk/x.ts was resolved inside the project at {root}, and package \
              'lnk' at {root}/packages/lnk was then admitted around it, so its origin would depend \
              on the import order. Fix: import it by name ('lnk' or a subpath it exports) \
@@ -849,7 +856,7 @@ fn imports_stay_inside_their_root() {
     refused(
         "name_first.ts",
         format!(
-            "error: cannot resolve './packages/lnk/x.ts' from file://{root}/name_first.ts: it \
+            "error: cannot resolve './packages/lnk/x.ts' from {root_url}/name_first.ts: it \
              resolves to {root}/packages/lnk/x.ts, inside package 'lnk' at {root}/packages/lnk, \
              which only a bare specifier reaches, through its \"exports\". Fix: import it by name \
              ('lnk' or a subpath it exports)\n"
@@ -857,7 +864,7 @@ fn imports_stay_inside_their_root() {
     );
     let out = |importer: &str| {
         format!(
-            "error: cannot resolve 'foo/out.mjs' from file://{root}/{importer}: the package \
+            "error: cannot resolve 'foo/out.mjs' from {root_url}/{importer}: the package \
              exports it as {root}/node_modules/foo/out.mjs, which resolves to \
              {root}/elsewhere/evil.mjs, outside {root}/node_modules/foo, and an \"exports\" \
              target stays inside its package. Fix: use a version of the package whose \
@@ -870,14 +877,14 @@ fn imports_stay_inside_their_root() {
     // already holds would be a conflict
     let run = run_in(&fixtures, "meta_resolve_admits_nothing.ts");
     assert_eq!(run.code, 0, "{}", run.stderr);
-    assert_eq!(run.stdout, format!("x\nfile://{root}/packages/lnk/x.ts\n"));
+    assert_eq!(run.stdout, format!("x\n{root_url}/packages/lnk/x.ts\n"));
     // so what it returns for an installed package is a path into node_modules,
     // whose `import()` a rule refuses, which fails the run though it's caught
     let run = run_in(&fixtures, "meta_resolve.ts");
     assert_eq!(run.code, 1, "{}", run.stderr);
     let refusal = format!(
-        "cannot resolve 'file://{root}/node_modules/bar/i.mjs' from \
-         file://{root}/meta_resolve.ts: it resolves to {root}/node_modules/bar/i.mjs, inside \
+        "cannot resolve '{root_url}/node_modules/bar/i.mjs' from \
+         {root_url}/meta_resolve.ts: it resolves to {root}/node_modules/bar/i.mjs, inside \
          node_modules below {root}, which only a bare specifier reaches, through the package's \
          \"exports\". Fix: import it by name\n"
     );
@@ -916,10 +923,11 @@ fn an_entry_inside_node_modules_runs_as_its_package() {
     let run = run_in(&fixtures, "node_modules/foo/up.mjs");
     assert_eq!(run.code, 1);
     let root = fixtures.0.display();
+    let root_url = fixtures.url();
     assert_eq!(
         run.stderr,
         format!(
-            "error: cannot resolve '../../main.mjs' from file://{root}/node_modules/foo/up.mjs: \
+            "error: cannot resolve '../../main.mjs' from {root_url}/node_modules/foo/up.mjs: \
              it resolves to {root}/main.mjs, outside package 'foo' at {root}/node_modules/foo, \
              and a package's relative and absolute specifiers resolve only inside it, so the \
              package reaches outside itself. Fix: use a version of the package that doesn't\n"
@@ -957,6 +965,7 @@ fn a_node_modules_above_a_package_less_dir_is_never_searched() {
     assert_eq!(run.code, 1);
     assert_eq!(run.stdout, "");
     let root = fixtures.0.display();
+    let root_url = fixtures.url();
     let end = format!(
         "stopped at {}, which is world-writable, so nothing in it or above it is read",
         support::system_temp().display()
@@ -964,7 +973,7 @@ fn a_node_modules_above_a_package_less_dir_is_never_searched() {
     assert_eq!(
         run.stderr,
         format!(
-            "error: cannot resolve 'foo' from file://{root}/x/zap.ts: no project root is above \
+            "error: cannot resolve 'foo' from {root_url}/x/zap.ts: no project root is above \
              {root}/x: a bare specifier resolves only under a package.json outside node_modules \
              that holds more than \"type\" and \"sideEffects\", and the search for one {end}. \
              Fix: add a package.json at the project root, with the package installed in the \

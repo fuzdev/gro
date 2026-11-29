@@ -63,6 +63,10 @@ fn fixtures_url() -> String {
     support::fixtures_url("eval")
 }
 
+fn fixtures_frame_url() -> String {
+    support::fixtures_frame_url("eval")
+}
+
 /// An eval's exit code, its envelope parsed from stdout, and its stderr.
 struct Eval {
     code: i32,

@@ -11,7 +11,7 @@ use super::builtins::{HOP, SELF_LINK, granted, run_linked_outcome};
 use crate::confine::Confinement;
 use crate::engine::{EngineOptions, init_engine};
 use crate::test_support::TestDir;
-use crate::test_support::never_exits;
+use crate::test_support::{file_url, never_exits};
 use crate::{
     FsNeed, MAX_LISTED_MESSAGE, MAX_LISTED_REFUSALS, NeededGrant, Refusal, RefusedBy,
     RuntimeOptions, STACK_SIZE,
@@ -20,7 +20,7 @@ use crate::{
 /// Writes `files` and `links` (a path and its target, made a symlink) into
 /// a fresh project named for `name`, runs its `main.mjs` granted `args`
 /// as `fgro run` does, recording off, and returns the outcome with the
-/// project's directory.
+/// project directory's URL ([`file_url`]).
 fn run_project(name: &str, files: &[(&str, &str)], links: &[(&str, &str)]) -> (Ended, String) {
     let engine = init_engine(Confinement::Unconfined, &EngineOptions::default()).unwrap();
     let test_dir = TestDir::on_disk(&format!("refused_{name}"));
@@ -49,7 +49,7 @@ fn run_project(name: &str, files: &[(&str, &str)], links: &[(&str, &str)]) -> (E
         .unwrap()
         .join()
         .unwrap();
-    (outcome, dir.display().to_string())
+    (outcome, file_url(&dir))
 }
 
 /// Asserts `listed` holds one message per `expected`, in order, each
@@ -129,8 +129,8 @@ for (let i = 0; i < 3; i++) {
 fn a_caught_refusal_by_rule_is_listed_once() {
     let (outcome, dir) = run_project("caught", &classes(), &SELF_LINK);
     assert!(outcome.result.is_ok(), "{:?}", outcome.result);
-    let main = format!("file://{dir}/main.mjs");
-    let pkg = format!("file://{dir}/node_modules/pkg/probe.js");
+    let main = format!("{dir}/main.mjs");
+    let pkg = format!("{dir}/node_modules/pkg/probe.js");
     assert_listed(
         &outcome.refused.messages(),
         &[
@@ -176,9 +176,12 @@ fn the_refusals_are_listed_whatever_the_graph_records() {
         exit_step: Some(never_exits),
         ..RuntimeOptions::default()
     };
-    let (off, off_dir) = run_project("recording_off", &classes(), &SELF_LINK);
+    let (off, off_url) = run_project("recording_off", &classes(), &SELF_LINK);
+    let off_dir = url::Url::parse(&off_url).unwrap().to_file_path().unwrap();
+    let off_dir = off_dir.display().to_string();
     let (full, graph) =
         run_linked_outcome("refused_recording_full", &classes(), &SELF_LINK, options);
+    let full_url = file_url(&graph.roots().project().dir);
     let full_dir = graph.roots().project().dir.display().to_string();
     assert!(full.result.is_ok(), "{:?}", full.result);
     assert!(!graph.failures().is_empty());
@@ -186,7 +189,11 @@ fn the_refusals_are_listed_whatever_the_graph_records() {
         .refused
         .messages()
         .iter()
-        .map(|message| message.replace(&full_dir, &off_dir))
+        .map(|message| {
+            message
+                .replace(&full_url, &off_url)
+                .replace(&full_dir, &off_dir)
+        })
         .collect();
     assert_eq!(listed, off.refused.messages());
     assert_eq!(full.refused.unlisted, off.refused.unlisted);
@@ -223,9 +230,8 @@ export const probe = async () => {
     ];
     let (outcome, dir) = run_project("every_reason", &files, &[]);
     assert!(outcome.result.is_ok(), "{:?}", outcome.result);
-    let from_pkg = format!(
-        "cannot import '@fuzdev/gro/args.ts' from file://{dir}/node_modules/pkg/probe.js: "
-    );
+    let from_pkg =
+        format!("cannot import '@fuzdev/gro/args.ts' from {dir}/node_modules/pkg/probe.js: ");
     assert_listed(
         &outcome.refused.messages(),
         &[
@@ -274,9 +280,7 @@ fn an_uncaught_refusal_is_the_error_and_not_listed() {
         let listed = &outcome.refused.messages();
         assert_eq!(listed.len(), 1, "{name}: {listed:?}");
         assert!(
-            listed[0].starts_with(&format!(
-                "cannot resolve '{caught}' from file://{dir}/main.mjs: "
-            )),
+            listed[0].starts_with(&format!("cannot resolve '{caught}' from {dir}/main.mjs: ")),
             "{name}: {listed:?}"
         );
         assert_eq!(outcome.refused.unlisted, 0, "{name}");
@@ -329,7 +333,7 @@ throw {thrown};
         assert_listed(
             &outcome.refused.messages(),
             &[(
-                format!("cannot resolve 'ext:core/ops' from file://{dir}/main.mjs: "),
+                format!("cannot resolve 'ext:core/ops' from {dir}/main.mjs: "),
                 "the scheme 'ext:' is not supported",
             )],
         );
@@ -352,7 +356,7 @@ await attempt(() => import('@fuzdev/gro/args.js'));
     let expected: Vec<_> = (0..MAX_LISTED_REFUSALS)
         .map(|i| {
             (
-                format!("cannot resolve 'ext:{i}' from file://{dir}/main.mjs: "),
+                format!("cannot resolve 'ext:{i}' from {dir}/main.mjs: "),
                 "the scheme 'ext:' is not supported",
             )
         })
@@ -376,7 +380,7 @@ for (let i = 0; i < 2; i++) { try { await import(long); } catch {} }
     let (outcome, dir) = run_project("cut", &[("main.mjs", main)], &[]);
     assert!(outcome.result.is_ok(), "{:?}", outcome.result);
     let whole = format!(
-        "cannot resolve 'data:,{}' from file://{dir}/main.mjs: it is a remote or inline \
+        "cannot resolve 'data:,{}' from {dir}/main.mjs: it is a remote or inline \
          specifier; only files on disk load. Fix: save the module into the project and import it \
          by a relative path",
         "a".repeat(1 << 20)
@@ -412,7 +416,7 @@ fn a_refusal_in_a_graph_an_import_loads_is_listed() {
     assert_listed(
         &outcome.refused.messages(),
         &[(
-            format!("cannot resolve '@fuzdev/gro/args.js' from file://{dir}/dep.mjs: "),
+            format!("cannot resolve '@fuzdev/gro/args.js' from {dir}/dep.mjs: "),
             "it is the .js spelling of the builtin module",
         )],
     );
@@ -482,7 +486,7 @@ if (pid.length === 0 || !pid.every((settled) => settled.status === 'fulfilled' &
         .collect();
     let (outcome, dir) = run_project("short_of_stack", &files, &[]);
     assert!(outcome.result.is_ok(), "{:?}", outcome.result);
-    let pkg = format!("file://{dir}/node_modules/pkg/near.js");
+    let pkg = format!("{dir}/node_modules/pkg/near.js");
     assert_listed(
         &outcome.refused.messages(),
         &[(
