@@ -1376,7 +1376,7 @@ fn walls_note(run: &RunStart, rules: &[WallRule], plan: &BoxPlan, network: &RunN
     let (tools, tool, writer) = if run.is_file() {
         ("programs", "program", "the run's modules write")
     } else {
-        ("tools", "tool", "gro's own code writes")
+        ("tools", "tool", "Gro's own code writes")
     };
     format!(
         "note: {}'s {tools} each ran in a kernel box of their own inside the run's, which lets \

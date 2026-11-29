@@ -299,7 +299,7 @@ and a recursive `mkdir` or copy through a symlink on the way.
 When a run exits nonzero and a tool it started ended other than by exiting 0 (not by the run's own signal), the run ends with a `note:` line naming the box's network and writes, as in
 
 ```
-note: fgro test's tools each ran in a kernel box of their own inside the run's, which lets them reach no network but the run's own loopback and write only to a temporary directory of their own and to their own directories (svelte-kit: .svelte-kit, node_modules/$app, node_modules/.vite-temp; vitest: .svelte-kit/generated/dev, .svelte-kit/types, node_modules/.vite-temp, node_modules/.vite/vitest, src): a tool that hits a wall fails with EACCES, EXDEV, EPERM, or ENOSYS; --allow-run-write=<program>:<dirs> lets one of them (svelte-kit or vitest) write more, --allow-read= and --allow-run-in= widen every box, and --allow-write= widens only what gro's own code writes
+note: gro test's tools each ran in a kernel box of their own inside the run's, which lets them reach no network but the run's own loopback and write only to a temporary directory of their own and to their own directories (svelte-kit: .svelte-kit, node_modules/$app, node_modules/.vite-temp; vitest: .svelte-kit/generated/dev, .svelte-kit/types, node_modules/.vite-temp, node_modules/.vite/vitest, src): a tool that hits a wall fails with EACCES, EXDEV, EPERM, or ENOSYS; --allow-run-write=<program>:<dirs> lets one of them (svelte-kit or vitest) write more, --allow-read= and --allow-run-in= widen every box, and --allow-write= widens only what Gro's own code writes
 ```
 
 Both are built from the rules the box installed.
@@ -357,7 +357,7 @@ The binary takes the box's steps on its one thread, before V8 or any other threa
    a binary built without its snapshot, which would read its own sources from its build tree, exit 1,
    and `-A` after the command word, whose unconfined spelling is the Node Gro, exit 2, as
    `error: -A would run a command of Gro's unconfined, and the binary runs each in a kernel box: the project's Node gro is the unconfined spelling (node_modules/.bin/gro format --check)`.
-   Each message naming the Node Gro names the project's: `node_modules/.bin/gro` for the Gro it installed, `gro` in Gro's own checkout (its `package.json` names `@fuzdev/gro`), whose Node CLI, the global `gro`, runs its build once built,
+   Each message naming the Node Gro names the project's: `node_modules/.bin/gro` for the Gro it installed, `./dist/gro.js` in Gro's own checkout (its `package.json` names `@fuzdev/gro`), its build's Node CLI, named by its path since a `gro` on `PATH` may be the binary,
    and, where it has neither, says this project installs none, most with `npm i -D @fuzdev/gro`.
 3. It probes the kernel and the standard streams, changing nothing.
    Where the kernel's Landlock is missing, off, or below its sixth ABI, or a seccomp filter the process inherited refuses its calls, there's no box, so the command runs on the Node Gro after a `note:` line saying so, a fallback the host decides.
@@ -429,7 +429,7 @@ The grant flags, right after the command word, widen the box for one run:
 No flag gives a new top-level entry a rule, since `--allow-write=.` adds one for each entry the project has as the run starts,
 so make the entry before the run.
 Nothing widens the network past the run's own loopback.
-What no flag reaches runs on the Node Gro, `node_modules/.bin/gro <command>`, or `gro <command>` in Gro's own checkout, which confines nothing.
+What no flag reaches runs on the Node Gro, `node_modules/.bin/gro <command>`, or `./dist/gro.js <command>` in Gro's own checkout, which confines nothing.
 
 ### What it holds, and what it leaves
 

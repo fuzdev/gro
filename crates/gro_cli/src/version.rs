@@ -45,7 +45,7 @@ const COMMIT_SEPARATOR: u8 = b'+';
 
 /// The runtime's name and version, what a script reads as `runtime_version`
 /// from the `runtime_version` host module: [`BINARY_NAME`], `/`, and
-/// [`VERSION`], as `fgro/<version>`, followed in a build with a
+/// [`VERSION`], as `gro/<version>`, followed in a build with a
 /// [`COMMIT`] by `+` and the whole of it, the full SHA and its `-dirty`
 /// suffix as `--version` prints them, so builds of different
 /// commits never name themselves alike, which a cache keyed by the string
@@ -212,7 +212,7 @@ const fn copy_into(bytes: &mut [u8], at: usize, from: &[u8]) -> usize {
 }
 
 /// The `--version` line, [`BINARY_NAME`] and the rest:
-/// `fgro <version> (commit <sha>[-dirty], V8 <version>, snapshot)`, the
+/// `gro <version> (commit <sha>[-dirty], V8 <version>, snapshot)`, the
 /// version [`VERSION`], with `commit unknown` for a build without [`COMMIT`]
 /// and `no snapshot` for a build without one, and `, phases` before the parenthesis closes in a
 /// build that records phases (`gro_runtime::phases::ENABLED`), and

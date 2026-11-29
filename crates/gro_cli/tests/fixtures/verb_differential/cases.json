@@ -13,8 +13,7 @@
 			"args": [],
 			"differs": [
 				"linked_node_modules",
-				"logger_colors",
-				"cli_name"
+				"logger_colors"
 			]
 		},
 		{

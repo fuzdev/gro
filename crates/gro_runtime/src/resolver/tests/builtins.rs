@@ -563,21 +563,21 @@ fn a_reserved_specifier_is_refused_reading_nothing() {
                 Reserved::Unbuilt("@fuzdev/gro/net"),
                 "it names Gro's host module '@fuzdev/gro/net.ts', which isn't on {BINARY_NAME} \
                  yet, and a host module's specifier never resolves to a package. Fix: run this \
-                 under Node with gro",
+                 on the Node gro (npx @fuzdev/gro <args>)",
             ),
             (
                 "@fuzdev/gro/net.js",
                 Reserved::Unbuilt("@fuzdev/gro/net"),
                 "it names Gro's host module '@fuzdev/gro/net.ts', which isn't on {BINARY_NAME} \
                  yet, and a host module's specifier never resolves to a package. Fix: run this \
-                 under Node with gro",
+                 on the Node gro (npx @fuzdev/gro <args>)",
             ),
             (
                 "@fuzdev/gro/stdin.ts",
                 Reserved::Unbuilt("@fuzdev/gro/stdin"),
                 "it names Gro's host module '@fuzdev/gro/stdin.ts', which isn't on \
                  {BINARY_NAME} yet, and a host module's specifier never resolves to a package. \
-                 Fix: run this under Node with gro",
+                 Fix: run this on the Node gro (npx @fuzdev/gro <args>)",
             ),
             (
                 "@fuzdev/gro/process.ts",
@@ -591,7 +591,7 @@ fn a_reserved_specifier_is_refused_reading_nothing() {
                  '@fuzdev/gro/args.ts', '@fuzdev/gro/exit.ts', '@fuzdev/gro/stdout.ts', \
                  '@fuzdev/gro/stderr.ts', '@fuzdev/gro/cwd.ts', '@fuzdev/gro/pid.ts', and \
                  '@fuzdev/gro/runtime_version.ts' are on {BINARY_NAME} yet, so run code that uses \
-                 the others under Node with gro",
+                 the others on the Node gro (npx @fuzdev/gro <args>)",
             ),
             (
                 "@fuzdev/gro/process_error.js",

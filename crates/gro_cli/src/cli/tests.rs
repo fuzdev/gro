@@ -1011,7 +1011,7 @@ fn the_binary_s_help_names_a_command_of_gro_s() {
     };
     assert!(
         help.contains(&format!(
-            "Notes:\n  {BINARY_NAME} <command> runs a command of gro's, which {BINARY_NAME} \
+            "Notes:\n  {BINARY_NAME} <command> runs a command of Gro's, which {BINARY_NAME} \
                  alone lists"
         )),
         "{help}"

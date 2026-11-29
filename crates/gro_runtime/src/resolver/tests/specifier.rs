@@ -425,7 +425,8 @@ fn messages() {
              named '{package}', and there is no Node compat"
         )
     };
-    let fs = ". Fix: import '@fuzdev/gro/fs.ts', Gro's host module for it, or run this under Node";
+    let fs = ". Fix: import '@fuzdev/gro/fs.ts', Gro's host module for it, or run this on the \
+              Node gro (npx @fuzdev/gro <args>)";
     for (specifier, head, fix) in [
         ("node:fs", node.to_owned(), fs.to_owned()),
         ("node:fs/promises", node.to_owned(), fs.to_owned()),
@@ -434,8 +435,8 @@ fn messages() {
         (
             "node:child_process",
             node.to_owned(),
-            ". Fix: import '@fuzdev/gro/spawn.ts', Gro's host module for it, or run this under \
-             Node"
+            ". Fix: import '@fuzdev/gro/spawn.ts', Gro's host module for it, or run this on \
+             the Node gro (npx @fuzdev/gro <args>)"
                 .to_owned(),
         ),
         (
@@ -445,8 +446,8 @@ fn messages() {
                 ". Fix: import what you use from Gro's process modules, of which {BINARY_NAME} has \
                  '@fuzdev/gro/env.ts', '@fuzdev/gro/args.ts', '@fuzdev/gro/exit.ts', \
                  '@fuzdev/gro/stdout.ts', '@fuzdev/gro/stderr.ts', '@fuzdev/gro/cwd.ts', \
-                 '@fuzdev/gro/pid.ts', and '@fuzdev/gro/runtime_version.ts', or run this under \
-                 Node"
+                 '@fuzdev/gro/pid.ts', and '@fuzdev/gro/runtime_version.ts', or run this on \
+                 the Node gro (npx @fuzdev/gro <args>)"
             ),
         ),
         (
@@ -454,21 +455,21 @@ fn messages() {
             node.to_owned(),
             format!(
                 ". Gro's host module for it, '@fuzdev/gro/net.ts', isn't on {BINARY_NAME} yet. \
-                 Fix: run this under Node"
+                 Fix: run this on the Node gro (npx @fuzdev/gro <args>)"
             ),
         ),
         (
             "path",
             bare("path"),
             ", and Gro has no host module for it. Fix: use code that doesn't need it, or run \
-             this under Node"
+             this on the Node gro (npx @fuzdev/gro <args>)"
                 .to_owned(),
         ),
         (
             "node:test",
             node.to_owned(),
             ", and Gro has no host module for it. Fix: use code that doesn't need it, or run \
-             this under Node"
+             this on the Node gro (npx @fuzdev/gro <args>)"
                 .to_owned(),
         ),
     ] {
@@ -497,7 +498,10 @@ fn messages() {
     );
     assert!(message("./view.tsx").contains("JSX is not supported"));
     assert!(message("./types.d.ts").contains("a declaration file holds only types"));
-    assert!(message("./state.svelte.ts").contains("needs the Svelte compiler"));
+    assert!(message("./state.svelte.ts").ends_with(
+        "needs the Svelte compiler, which is not supported yet. Fix: run it on the Node gro \
+         (npx @fuzdev/gro <args>, like npx @fuzdev/gro test for a .svelte.test.ts)"
+    ));
     assert!(message("./data.json").ends_with(".js, .mjs, .ts, and .mts modules load"));
     assert_eq!(
         message("./..%2Fa.js"),
@@ -513,7 +517,8 @@ fn messages() {
 #[test]
 fn a_node_builtin_s_fix_is_for_its_importer() {
     let node = "a node: specifier names a Node built-in, and there is no Node compat";
-    let gro_source = ". Gro's own source is written for Node. Fix: run this under Node with gro";
+    let gro_source = ". Gro's own source is written for Node. Fix: run this on the Node gro \
+                      (npx @fuzdev/gro <args>)";
     let mut gro = tree();
     gro.files.insert(
         "/p/package.json",
@@ -576,7 +581,8 @@ fn a_node_builtin_s_fix_is_for_its_importer() {
             error.to_string(),
             format!(
                 "cannot resolve 'node:fs' from file:///p/main.js: {node}. Fix: use a version of \
-                 '@scope/uses_fs' that doesn't import it, or run this under Node"
+                 '@scope/uses_fs' that doesn't import it, or run this on the Node gro \
+                 (npx @fuzdev/gro <args>)"
             ),
         );
     }

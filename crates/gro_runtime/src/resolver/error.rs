@@ -9,7 +9,7 @@ use super::builtin::{GRO_PACKAGE, Reserved, UNBUILT_HOST_MODULES};
 use super::node_builtin::{BuiltinImporter, write_refusal};
 use super::roots::{Origin, Root};
 use super::tree::ReadRefusal;
-use crate::BINARY_NAME;
+use crate::{BINARY_NAME, ON_NODE_GRO};
 
 /// A specifier that didn't resolve.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -617,9 +617,10 @@ impl ResolveErrorKind {
 /// What every extension message lists as loading.
 const LOADING_EXTENSIONS: &str = ".js, .mjs, .ts, and .mts modules load";
 
-/// The fix for a package that can't load as an ES module.
+/// The fix for a package that can't load as an ES module, its last words
+/// [`ON_NODE_GRO`]'s.
 const PACKAGE_FIX: &str = "Fix: use a version with an ESM build, vendor an ESM bundle of it into \
-                           the project, or run it under Node";
+                           the project, or run it on the Node gro (npx @fuzdev/gro <args>)";
 
 /// The fix for an `"exports"` target whose real path leaves its package.
 const TARGET_FIX: &str = "Fix: use a version of the package whose \"exports\" stay inside it";
@@ -722,8 +723,8 @@ impl fmt::Display for ResolveErrorKind {
             Self::Reserved(Reserved::Unbuilt(stem)) => write!(
                 f,
                 "it names Gro's host module '{stem}.ts', which isn't on {BINARY_NAME} yet, and a \
-                 host module's specifier never resolves to a package. Fix: run this under Node \
-                 with gro"
+                 host module's specifier never resolves to a package. Fix: run this \
+                 {ON_NODE_GRO}"
             ),
             Self::Reserved(Reserved::Split(split)) => {
                 write!(
@@ -749,7 +750,7 @@ impl fmt::Display for ResolveErrorKind {
                     return write!(
                         f,
                         "; none of them is on {BINARY_NAME} yet, so run code that uses them \
-                         under Node with gro"
+                         {ON_NODE_GRO}"
                     );
                 }
                 f.write_str("; of these, only ")?;
@@ -757,8 +758,8 @@ impl fmt::Display for ResolveErrorKind {
                 let verb = if count == 1 { "is" } else { "are" };
                 write!(
                     f,
-                    " {verb} on {BINARY_NAME} yet, so run code that uses the others under Node \
-                     with gro"
+                    " {verb} on {BINARY_NAME} yet, so run code that uses the others \
+                     {ON_NODE_GRO}"
                 )
             }
             Self::GroModule { path, fault } => match fault {
@@ -766,7 +767,7 @@ impl fmt::Display for ResolveErrorKind {
                     f,
                     "it names Gro's module '{path}', which runs only on Node, so {BINARY_NAME} \
                      doesn't carry it, and a specifier of Gro's never resolves to a package. \
-                     Fix: run this under Node with gro"
+                     Fix: run this {ON_NODE_GRO}"
                 ),
                 GroModuleFault::Missing => write!(
                     f,
@@ -793,7 +794,7 @@ impl fmt::Display for ResolveErrorKind {
                     f,
                     "Gro's library imports the package '{name}', which Gro's package.json \
                      doesn't declare as a peer dependency, so no range says which of its \
-                     versions Gro works with. Fix: run this under Node with gro"
+                     versions Gro works with. Fix: run this {ON_NODE_GRO}"
                 ),
                 PeerFault::Missing {
                     range,
@@ -828,7 +829,7 @@ impl fmt::Display for ResolveErrorKind {
                     f,
                     "Gro's library imports the package '{name}', a peer dependency of Gro's at \
                      {range}, a range {BINARY_NAME} doesn't read, so its version can't be \
-                     checked. Fix: run this under Node with gro"
+                     checked. Fix: run this {ON_NODE_GRO}"
                 ),
             },
             Self::NoGroLibrary(None) => write!(
@@ -1208,8 +1209,8 @@ impl fmt::Display for ResolveErrorKind {
             ),
             Self::SvelteModule => f.write_str(
                 "a Svelte module (.svelte.ts, .svelte.js, or a name like .svelte.test.ts) needs \
-                 the Svelte compiler, which is not supported yet. Fix: run it with gro on Node \
-                 (gro test for a .svelte.test.ts)",
+                 the Svelte compiler, which is not supported yet. Fix: run it on the Node gro \
+                 (npx @fuzdev/gro <args>, like npx @fuzdev/gro test for a .svelte.test.ts)",
             ),
             Self::UnsupportedExtension(extension) => write!(
                 f,

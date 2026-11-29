@@ -22,7 +22,7 @@ fgro run -A <file>          # unconfined: every grant at its widest
 fgro --version              # the version, the git commit, the V8 version, and whether a startup snapshot is embedded
 ```
 
-`--version` prints one line, `fgro <version> (commit <sha>, V8 <version>, snapshot)`.
+`--version` prints one line, `gro <version> (commit <sha>, V8 <version>, snapshot)`.
 The version is Gro's, the `version` of its `package.json`, which `cargo xtask build` stamps,
 and a binary from a plain `cargo build` names Cargo's `0.0.0`, which never moves.
 The commit is the full SHA the binary was built from, with `-dirty` appended when the working tree differed from it,
@@ -40,14 +40,14 @@ so what follows a `=`, which could be a value, never reaches the terminal, and n
 (a name `--allow-env=` or `--allow-run-env=` can't grant is echoed only for a `*`, escaped, and never when it holds a `=`;
 a name `--allow-run=` can't grant is a program's, echoed escaped).
 Arguments the command-line parser refuses before `run` reads its own, an unknown flag of `eval` or one after `fgro --version`, `--help`, or `help` among them, print as
-`error: invalid arguments to fgro eval: <the arguments>` (or `to fgro:`) and `Run fgro eval --help for more information.`,
+`error: invalid arguments to gro eval: <the arguments>` (or `to gro:`) and `Run gro eval --help for more information.`,
 the first 16 arguments each printed by that rule and cut past 80 characters, then a count of the rest, and no other text, so the message doesn't say which argument was wrong;
 a file whose name starts with `-` goes after `--`.
 The binary keeps `run`, `eval`, `--version`, `--help` and `help`, and the internal `make-snapshot` and `make-embed` as its own first arguments;
 every other first argument, a flag, a path, or `--` among them, and none, runs a command of Gro's ([runtime](runtime.md#gros-workflow-on-the-runtime)),
 but for grant flags (`-A`, or any argument starting `--allow-`) before one of the binary's own words but `run`:
 none of those words takes one, so they're refused before anything reads the project, exit 2, printing as
-``error: -A comes before the command, and `fgro eval` takes no grant flags``, the first flag printed by that rule.
+``error: -A comes before the command, and `gro eval` takes no grant flags``, the first flag printed by that rule.
 Before `run`, as in `fgro -A run x.ts`, the command line is a command of Gro's, whose pre-pass refuses them, exit 2,
 saying grant flags go after the command word, like `fgro run -A` ([box](box.md#how-it-goes-up)).
 A run grants the project's own modules `args`, `exit`, `stdout`, `stderr`, and `fs`, whose root reads the project's tree and writes nothing,
@@ -146,8 +146,8 @@ the process isn't dumpable, its `core` limit 0, and a run that fails after a pro
 An exploit of the engine lands in the box; what the box leaves open, `.env*` and every other secret in the readable tree among it, is [box](box.md#fgro-run)'s.
 `-A` runs in no box, unconfined, and says nothing.
 Where the box can't go up, the kernel's Landlock missing, off, or below ABI 6, or a build with no snapshot, the run runs in no box after
-`note: fgro run runs in no kernel box here, so only the runtime's own checks hold its grants: <why>`
-(for a plain build, `note: fgro run runs in no kernel box, since this build has no startup snapshot (cargo xtask build makes one), so only the runtime's own checks hold its grants`),
+`note: gro run runs in no kernel box here, so only the runtime's own checks hold its grants: <why>`
+(for a plain build, `note: gro run runs in no kernel box, since this build has no startup snapshot (cargo xtask build makes one), so only the runtime's own checks hold its grants`),
 with `, and the programs it starts run in no box of their own, writing wherever you can` before the `: <why>` (at the end of the plain-build note) for a run that may start a program;
 `GRO_FALLBACK=command` refuses it instead, exit 2, and a `GRO_FALLBACK` naming no policy is refused before anything runs, as for a command of Gro's.
 A project root that is or holds the home directory, found by a `package.json` or a `node_modules` at or above the entry (a stray `~/package.json`), is refused before anything runs, short of `-A`, naming what made it the root;
@@ -201,8 +201,8 @@ The binary embeds the commit, so a dirty tree (a changed file, or an untracked o
   `console` isn't gated, so the grant bounds raw writes, not what reaches the terminal ([host modules](host_modules.md#stdout-and-stderr-on-fgro)).
 - `@fuzdev/gro/cwd.ts`, `@fuzdev/gro/pid.ts`, and `@fuzdev/gro/runtime_version.ts`, builtin modules that need no grant,
   so the project's modules and a package's import them alike:
-  `cwd()` is the directory `fgro` was started in, `pid` the process's id, and `runtime_version` the string `fgro/<version>+<commit>`,
-  the commit as `--version` prints it, and `fgro/<version>` alone in a build that embeds none ([host modules](host_modules.md#the-process-modules-on-fgro)).
+  `cwd()` is the directory `fgro` was started in, `pid` the process's id, and `runtime_version` the string `gro/<version>+<commit>`,
+  the commit as `--version` prints it, and `gro/<version>` alone in a build that embeds none ([host modules](host_modules.md#the-process-modules-on-fgro)).
   In a working directory whose path isn't UTF-8, `cwd()` throws when it's called.
 - `@fuzdev/gro/env.ts`, a builtin module granted to the project's own modules only by `--allow-env=` (and to every module by `-A`):
   `env`, the root handle, reading only the variables the run was granted, and `env.narrow(names)`, a handle of a subset of its receiver's names;
@@ -317,12 +317,12 @@ Bundled JS that carries a map (`//# sourceMappingURL=…`) shows positions in th
 A web API that fails with a `DOMException` throws one of its name, like `InvalidCharacterError` from `atob('!')`.
 An uncaught `ReferenceError` whose message is V8's for a free name, `<name> is not defined`, exactly,
 for a global a script ported from Node, Deno, or Bun reaches for, ends the report with one line in one shape,
-`hint: fgro has no global '<name>': <what stands for it>`:
+`hint: gro has no global '<name>': <what stands for it>`:
 the process modules for `process`, Gro's host modules for `Deno` and `Bun`,
 `import` for `require`, `import.meta.dirname` and `import.meta.filename` for `__dirname` and `__filename`,
 `globalThis` for `global`, `Uint8Array` with `TextEncoder` and `TextDecoder` for `Buffer`,
-and `net.fetch` from `@fuzdev/gro/net.ts` for `fetch`, saying it isn't on `fgro` yet;
-for `crypto` it reads `hint: fgro has no global 'crypto' yet: Web Crypto isn't built on it`.
+and `net.fetch` from `@fuzdev/gro/net.ts` for `fetch`, saying it isn't on `gro` yet;
+for `crypto` it reads `hint: gro has no global 'crypto' yet: Web Crypto isn't built on it`.
 It reads only the uncaught error's class and message, so a caught one prints none, nor does a `TypeError` like `globalThis.process.env`'s,
 and a program can print it by throwing that `ReferenceError` itself: a [review signal](glossary.md#review-signal).
 A module that fails to resolve, load, or strip prints its reason without `Uncaught`

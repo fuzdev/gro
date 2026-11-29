@@ -1022,7 +1022,7 @@ for (const [specifier, words] of cases) {
              these, only '@fuzdev/gro/env.ts', '@fuzdev/gro/args.ts', '@fuzdev/gro/exit.ts', \
              '@fuzdev/gro/stdout.ts', '@fuzdev/gro/stderr.ts', '@fuzdev/gro/cwd.ts', \
              '@fuzdev/gro/pid.ts', and '@fuzdev/gro/runtime_version.ts' are on {BINARY_NAME} \
-             yet, so run code that uses the others under Node with gro",
+             yet, so run code that uses the others on the Node gro (npx @fuzdev/gro <args>)",
             file_url(&graph.roots().project().dir)
         )),
         "{report}"

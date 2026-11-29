@@ -213,9 +213,9 @@ jobs:
           line=$(target/gro_snapshot/release/fgro --version)
           echo "$line"
           case "$line" in
-            "fgro $VERSION (commit $GITHUB_SHA, "*", snapshot)") ;;
+            "gro $VERSION (commit $GITHUB_SHA, "*", snapshot)") ;;
             *)
-              echo "::error::expected 'fgro $VERSION (commit $GITHUB_SHA, …, snapshot)'"
+              echo "::error::expected 'gro $VERSION (commit $GITHUB_SHA, …, snapshot)'"
               exit 1
               ;;
           esac
@@ -284,8 +284,8 @@ jobs:
             exit 1
           fi
 
-      # The file is built as `fgro`, the name the binary prints in its
-      # version line and messages, and attached as `gro`.
+      # The file is built as `fgro` and attached as `gro`, the name the
+      # binary prints in its version line and messages.
       - name: Stage the asset
         id: stage
         working-directory: ${{ env.BUILD_ROOT }}/gro

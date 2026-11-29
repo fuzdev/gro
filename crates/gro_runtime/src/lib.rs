@@ -191,16 +191,24 @@ pub use crate::runtime::SpentRuntime;
 /// run pays only for the stack it uses.
 pub const STACK_SIZE: usize = tsv_ts::STACK_SIZE;
 
-/// The name of the binary the runtime is built into, `fgro` while it's
-/// developed beside the Node `gro`.
+/// The name the binary the runtime is built into prints, `gro`.
 ///
 /// It's the one source of the name every message prints, the runtime's and
 /// its embedder's (`gro_cli`'s help, hints, version line, and
-/// `runtime_version`), and the name tests put in what they expect, so
-/// renaming the binary renames them all. A constant, not the name the process
-/// was invoked as: what it prints is the same however the file is renamed,
-/// linked, or spawned, and never bytes its caller chose.
-pub const BINARY_NAME: &str = "fgro";
+/// `runtime_version`), and the name tests put in what they expect. A
+/// constant, not the name the process was invoked as: what it prints is the
+/// same however the file is named (Cargo builds it as `fgro`, a release
+/// attaches it as `gro`), renamed, linked, or spawned, and never bytes its
+/// caller chose.
+pub const BINARY_NAME: &str = "gro";
+
+/// Where a fix sends code the binary can't run.
+///
+/// It names the Node gro by `npx` and Gro's package name, which runs the
+/// project's installed `node_modules/.bin/gro` ahead of the binary on `PATH`
+/// and can fetch nothing but Gro, for a message that doesn't know the
+/// command line.
+pub const ON_NODE_GRO: &str = "on the Node gro (npx @fuzdev/gro <args>)";
 
 /// The version string of the V8 the runtime embeds, as V8 reports it.
 pub fn v8_version() -> &'static str {
@@ -235,7 +243,7 @@ pub struct RuntimeOptions {
     /// args builtin's `args`, which needs the `args` grant.
     pub args: Vec<String>,
     /// The runtime's name and version, as the embedder names itself, like
-    /// `fgro/0.1.0`: data a script reads as `runtime_version`, from the
+    /// `gro/0.1.0`: data a script reads as `runtime_version`, from the
     /// builtin of that name, which needs no grant.
     pub runtime_version: String,
     /// The environment variables the env host module reads, as the

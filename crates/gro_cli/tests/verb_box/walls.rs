@@ -353,7 +353,7 @@ fn below_the_floor_the_host_decides_the_fallback() {
     assert_eq!(code, Some(2), "{stdout}{stderr}");
     assert_eq!(
         stderr,
-        "error: GRO_FALLBACK=command refuses running the project's own gro, which confines \
+        "error: GRO_FALLBACK=command refuses running the project's Node gro, which confines \
          nothing, in the kernel box's place: Landlock isn't available here (the kernel has none, \
          or a seccomp filter refuses its calls), which the kernel box needs at ABI 6 (Linux \
          6.12) or later. Run node_modules/.bin/gro check for the project's, unconfined\n"
@@ -525,7 +525,7 @@ fn a_failed_run_whose_tool_failed_names_the_walls() {
         assert!(
             note.ends_with(
                 ") write more, --allow-read= and --allow-run-in= widen every box, and \
-                 --allow-write= widens only what gro's own code writes"
+                 --allow-write= widens only what Gro's own code writes"
             ),
             "{stderr}"
         );

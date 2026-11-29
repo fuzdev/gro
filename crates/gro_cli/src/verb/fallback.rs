@@ -309,7 +309,7 @@ impl fmt::Display for FallbackReason {
             ),
             Self::Install => f.write_str("installing packages runs npm, which reaches the network"),
             Self::ProjectTask => {
-                f.write_str("a project task's grants are in no table, so the Node Gro runs it")
+                f.write_str("a project task's grants are in no table, so the Node gro runs it")
             }
             Self::TaskListing => f.write_str(
                 "`task` lists the project's tasks by importing each, and their grants are in no \

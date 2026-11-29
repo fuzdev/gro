@@ -525,7 +525,8 @@ fn a_reserved_specifier_is_a_resolve() {
         "message": format!(
             "cannot resolve '@fuzdev/gro/net.ts' from {root_url}/where.js: it names Gro's host \
              module '@fuzdev/gro/net.ts', which isn't on {BINARY_NAME} yet, and a host module's \
-             specifier never resolves to a package. Fix: run this under Node with gro"
+             specifier never resolves to a package. Fix: run this on the Node gro (npx @fuzdev/gro \
+             <args>)"
         )
     }));
     let run = eval(&[&scratch.path("respelled.js")]);
@@ -555,8 +556,8 @@ fn a_reserved_specifier_is_a_resolve() {
         "message": format!(
             "cannot resolve '@fuzdev/gro/net.js?.ts' from {root_url}/where_respelled.js: it \
              names Gro's host module '@fuzdev/gro/net.ts', which isn't on {BINARY_NAME} yet, and a \
-             host module's specifier never resolves to a package. Fix: run this under Node with \
-             gro"
+             host module's specifier never resolves to a package. Fix: run this on the Node gro \
+             (npx @fuzdev/gro <args>)"
         )
     }));
 }

@@ -190,7 +190,8 @@ fn what_gro_s_library_doesn_t_serve_is_refused_by_kind() {
         format!(
             "cannot resolve '@fuzdev/gro/invoke.ts' from file:///p/main.js: it names Gro's \
              module 'invoke.ts', which runs only on Node, so {} doesn't carry it, and a \
-             specifier of Gro's never resolves to a package. Fix: run this under Node with gro",
+             specifier of Gro's never resolves to a package. Fix: run this on the Node gro \
+             (npx @fuzdev/gro <args>)",
             crate::BINARY_NAME
         )
     );
@@ -615,9 +616,10 @@ fn an_embedded_module_s_package_is_a_peer_in_its_range() {
             fault: Box::new(PeerFault::Undeclared),
         }
     );
-    assert!(error.to_string().contains(
+    assert!(error.to_string().ends_with(
         "Gro's library imports the package 'other', which Gro's package.json doesn't declare as \
-         a peer dependency"
+         a peer dependency, so no range says which of its versions Gro works with. Fix: run this \
+         on the Node gro (npx @fuzdev/gro <args>)"
     ));
     let error =
         from_embedded(&watched.tree, &roots, "index.ts", "@fuzdev/fuz_util/log.ts").unwrap_err();
@@ -674,14 +676,22 @@ fn an_embedded_module_s_package_is_a_peer_in_its_range() {
     }
     // a range the build would have refused, in a copy made by hand
     let (tree, roots) = project_with("odd", Some("1.2.3"));
+    let error = from_embedded(&tree, &roots, "index.ts", "odd/x.js").unwrap_err();
     assert_eq!(
-        from_embedded(&tree, &roots, "index.ts", "odd/x.js")
-            .unwrap_err()
-            .kind,
+        error.kind,
         ResolveErrorKind::GroPeer {
             name: Box::from("odd"),
             fault: Box::new(PeerFault::UnreadRange(Box::from("~1.2.3"))),
         }
+    );
+    assert!(
+        error.to_string().ends_with(&format!(
+            "Gro's library imports the package 'odd', a peer dependency of Gro's at ~1.2.3, a \
+             range {} doesn't read, so its version can't be checked. Fix: run this on \
+             the Node gro (npx @fuzdev/gro <args>)",
+            crate::BINARY_NAME
+        )),
+        "{error}"
     );
 }
 

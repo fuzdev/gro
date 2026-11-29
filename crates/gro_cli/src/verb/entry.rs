@@ -196,7 +196,7 @@ mod tests {
                 NodeGro::Installed,
                 "'node_modules/.bin/gro gen src/lib/x.gen.ts'",
             ),
-            (NodeGro::Checkout, "'gro gen src/lib/x.gen.ts'"),
+            (NodeGro::Checkout, "'./dist/gro.js gen src/lib/x.gen.ts'"),
             (NodeGro::Absent, "null"),
         ] {
             let entry = main_entry(None, "1.2.3", None, node_gro, &args(&FIXTURE_ARGS));
@@ -239,7 +239,10 @@ mod tests {
             listing.contains(&format!("\tcommand_line: '{BINARY_NAME}',\n")),
             "{listing}"
         );
-        assert!(listing.contains("\tnode_command: 'gro',\n"), "{listing}");
+        assert!(
+            listing.contains("\tnode_command: './dist/gro.js',\n"),
+            "{listing}"
+        );
     }
 
     /// A value read from the environment stays one literal on one line,

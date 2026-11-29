@@ -76,7 +76,7 @@ fn a_program_s_directory_gro_s_code_would_write_is_refused() {
     assert_eq!(code, Some(2), "{stdout}{stderr}");
     assert!(
         stderr.ends_with(&format!(
-            "error: --allow-run-write=svelte-kit:.git/hooks would let gro's own code write \
+            "error: --allow-run-write=svelte-kit:.git/hooks would let Gro's own code write \
              .git/hooks as well, since {BINARY_NAME} gen writes the project and only the kernel \
              box keeps it out of .git, node_modules, and the dot-entries: add \
              --allow-write=.git/hooks to grant it to both\n"
@@ -115,7 +115,7 @@ fn a_program_s_directory_gro_s_code_would_write_is_refused() {
         &["gen", "--allow-run-write=svelte-kit:.git/hooks", "--check"],
     );
     assert_eq!(code, Some(0), "{stdout}{stderr}");
-    assert!(!stderr.contains("would let gro's own code"), "{stderr}");
+    assert!(!stderr.contains("would let Gro's own code"), "{stderr}");
 }
 
 /// A directory a command's grant flag lists inside the project by its text

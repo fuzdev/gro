@@ -252,7 +252,7 @@ fn a_fallback_is_refused_before_anything_runs() {
     let (code, stdout, stderr) = run(command);
     assert_eq!(code, Some(2), "{stdout}{stderr}");
     assert!(
-        stderr.starts_with("error: GRO_FALLBACK=command refuses running the project's own gro"),
+        stderr.starts_with("error: GRO_FALLBACK=command refuses running the project's Node gro"),
         "{stderr}"
     );
     assert!(!older.0.join("record.txt").exists());
@@ -431,14 +431,15 @@ fn gro_s_own_checkout_runs_its_source_under_node() {
     assert!(
         stderr.contains(
             "src/lib/node_reader.ts: a node: specifier names a Node built-in, and there is no Node \
-             compat. Gro's own source is written for Node. Fix: run this under Node with gro\n"
+             compat. Gro's own source is written for Node. Fix: run this on the Node gro (npx \
+             @fuzdev/gro <args>)\n"
         ),
         "{stdout}{stderr}"
     );
     assert!(
         stderr.ends_with(
             "hint: a Node built-in's import was refused in this run; the Node gro runs it, unconfined: \
-             gro gen src/lib --check\n"
+             ./dist/gro.js gen src/lib --check\n"
         ),
         "{stdout}{stderr}"
     );

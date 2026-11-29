@@ -1,5 +1,5 @@
-//! `fgro`: gro on its own JS runtime, the binary's name while it's developed
-//! beside the Node `gro`.
+//! `fgro`, as Cargo names the binary, which prints its name and ships as
+//! `gro`: Gro on its own JS runtime, beside the Node gro.
 //!
 //! - `fgro run <file> [<args...>]` runs an ES module (JS or TypeScript) from
 //!   disk until its event loop drains, every argument after the file the
@@ -114,7 +114,7 @@ mod version;
 
 use std::ffi::OsString;
 
-use gro_runtime::{BINARY_NAME, phases, prices};
+use gro_runtime::{phases, prices};
 
 use crate::cli::{Invocation, Task};
 use crate::embed::make_embed;
@@ -122,29 +122,6 @@ use crate::error::CliError;
 use crate::print::stdout_line;
 use crate::snapshot::make_snapshot;
 use crate::thread::run_on_sized_stack;
-
-// the file cargo builds is the binary every message names, so neither is
-// renamed without the other
-const _: () = assert!(
-    same_str(env!("CARGO_BIN_NAME"), BINARY_NAME),
-    "the binary's `[[bin]]` name is `gro_runtime::BINARY_NAME`"
-);
-
-/// Whether `a` and `b` are the same string, at compile time.
-const fn same_str(a: &str, b: &str) -> bool {
-    let (a, b) = (a.as_bytes(), b.as_bytes());
-    if a.len() != b.len() {
-        return false;
-    }
-    let mut i = 0;
-    while i < a.len() {
-        if a[i] != b[i] {
-            return false;
-        }
-        i += 1;
-    }
-    true
-}
 
 /// The caller must change the arguments before re-running.
 const EXIT_USAGE: u8 = 2;
@@ -237,6 +214,8 @@ fn run(task: &Task) -> u8 {
 
 #[cfg(test)]
 mod tests {
+    use gro_runtime::BINARY_NAME;
+
     use super::*;
 
     /// The exit code of `fgro` with `args`, eval's run as it would be: only

@@ -775,7 +775,7 @@ fn written_as(program: Option<&str>) -> String {
 }
 
 /// What a command of Gro's runs in its realm, as a message names it.
-pub const GRO_CODE: &str = "gro's own code";
+pub const GRO_CODE: &str = "Gro's own code";
 
 /// [`PlanRefusal::RealmWritesProgramDir`]'s message, naming `command` as
 /// what writes the project when the closure is the cause, or `the command`

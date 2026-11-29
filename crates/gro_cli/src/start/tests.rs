@@ -266,9 +266,10 @@ fn a_kernel_below_the_floor_falls_back_unless_the_policy_refuses() {
     assert_eq!(refused.exit_code(), EXIT_USAGE);
     assert_eq!(
         refused.to_string(),
-        "GRO_FALLBACK=command refuses running the project's own gro, which confines nothing, in \
-         the kernel box's place: the kernel's Landlock is ABI 5, below the ABI 6 (Linux 6.12) \
-         the kernel box needs. Run node_modules/.bin/gro check --watch for the project's, unconfined"
+        "GRO_FALLBACK=command refuses running the project's Node gro, which confines nothing, \
+         in the kernel box's place: the kernel's Landlock is ABI 5, below the ABI 6 (Linux \
+         6.12) the kernel box needs. Run node_modules/.bin/gro check --watch for the project's, \
+         unconfined"
     );
     let none = floor_fallback(
         run(FlagDirs::default(), false, FallbackPolicy::All, None),
@@ -305,9 +306,10 @@ fn a_kernel_below_the_floor_falls_back_unless_the_policy_refuses() {
         floor_fallback(checkout_run(FallbackPolicy::Command), reason.clone()).unwrap_err();
     assert_eq!(
         strict_checkout.to_string(),
-        "GRO_FALLBACK=command refuses running the project's own gro, which confines nothing, in \
-         the kernel box's place: the kernel's Landlock is ABI 5, below the ABI 6 (Linux 6.12) \
-         the kernel box needs. Run gro check --watch for the project's, unconfined"
+        "GRO_FALLBACK=command refuses running the project's Node gro, which confines nothing, \
+         in the kernel box's place: the kernel's Landlock is ABI 5, below the ABI 6 (Linux \
+         6.12) the kernel box needs. Run ./dist/gro.js check --watch for the project's, \
+         unconfined"
     );
     let checkout = floor_fallback(checkout_run(FallbackPolicy::All), reason).unwrap_err();
     assert!(
@@ -320,7 +322,7 @@ fn a_kernel_below_the_floor_falls_back_unless_the_policy_refuses() {
         format!(
             "{BINARY_NAME} check runs on the Node gro, because the kernel's Landlock is ABI 5, \
              below the ABI 6 (Linux 6.12) the kernel box needs, and this is Gro's own checkout: \
-             gro check --watch"
+             ./dist/gro.js check --watch"
         )
     );
 }
@@ -355,7 +357,7 @@ fn the_node_builtin_hint_names_the_project_s_node_gro() {
     );
     assert_eq!(
         node_builtin_hint(NodeGro::Checkout, &cli_args),
-        format!("{hint}: gro gen 'src/a b' --check")
+        format!("{hint}: ./dist/gro.js gen 'src/a b' --check")
     );
     assert_eq!(
         node_builtin_hint(NodeGro::Absent, &cli_args),
@@ -388,7 +390,7 @@ fn the_refusals_before_the_box_print_their_texts_and_codes() {
     assert_eq!(
         unconfined(NodeGro::Checkout),
         "-A would run a command of Gro's unconfined, and the binary runs each in a kernel box: \
-         the project's Node gro is the unconfined spelling (gro check)"
+         the project's Node gro is the unconfined spelling (./dist/gro.js check)"
     );
     assert_eq!(
         unconfined(NodeGro::Absent),
@@ -436,7 +438,7 @@ fn the_refusals_before_the_box_print_their_texts_and_codes() {
     assert_eq!(
         closure.to_string(),
         format!(
-            "--allow-run-write=svelte-kit:.git\\u{{1b}}[2J would let gro's own code write \
+            "--allow-run-write=svelte-kit:.git\\u{{1b}}[2J would let Gro's own code write \
              .git\\u{{1b}}[2J as well, since {BINARY_NAME} gen writes the project and only the \
              kernel box keeps it out of .git, node_modules, and the dot-entries: add \
              --allow-write=.git\\u{{1b}}[2J to grant it to both"
@@ -444,8 +446,8 @@ fn the_refusals_before_the_box_print_their_texts_and_codes() {
     );
     assert_eq!(
         corner(Some("test"), RootWriter::Flag("./".to_owned())).to_string(),
-        "--allow-run-write=svelte-kit:.git\\u{1b}[2J would let gro's own code write \
-         .git\\u{1b}[2J as well, since --allow-write=./ lets gro's own code write the project \
+        "--allow-run-write=svelte-kit:.git\\u{1b}[2J would let Gro's own code write \
+         .git\\u{1b}[2J as well, since --allow-write=./ lets Gro's own code write the project \
          and only the kernel box keeps it out of .git, node_modules, and the dot-entries: add \
          --allow-write=.git\\u{1b}[2J to grant it to both"
     );
@@ -651,7 +653,7 @@ fn the_wall_texts_follow_the_rules() {
              .svelte-kit): a tool that hits a wall fails with EACCES, EXDEV, EPERM, or ENOSYS; \
              --allow-run-write=<program>:<dirs> lets one of them (git or vitest) write more, \
              --allow-read= and --allow-run-in= widen every box, and --allow-write= widens only \
-             what gro's own code writes"
+             what Gro's own code writes"
         )
     );
     // write flags naming .git and the linked node_modules's checkout, and
@@ -773,7 +775,7 @@ fn the_wall_texts_follow_the_rules() {
              node_modules, /o; vitest: .svelte-kit/generated/dev, lib): a tool that hits a wall \
              fails with EACCES, EXDEV, EPERM, or ENOSYS; --allow-run-write=<program>:<dirs> lets \
              one of them (git or vitest) write more, --allow-read= and --allow-run-in= widen every \
-             box, and --allow-write= widens only what gro's own code writes"
+             box, and --allow-write= widens only what Gro's own code writes"
         )
     );
     // a lone program, and none
@@ -799,7 +801,7 @@ fn the_wall_texts_follow_the_rules() {
              run's, which lets them reach no network but the run's own loopback and write only \
              to a temporary directory of their own: a tool that hits a wall fails with EACCES, \
              EXDEV, EPERM, or ENOSYS; --allow-read= and --allow-run-in= widen every box, and \
-             --allow-write= widens only what gro's own code writes"
+             --allow-write= widens only what Gro's own code writes"
         )
     );
     let inet = super::walls_note(
@@ -948,7 +950,7 @@ fn a_held_temporary_directory_names_the_flag_that_holds_it() {
 
 /// `fgro run`'s file names the command `fgro run` in what the box says,
 /// its programs and the run's modules where a command of Gro's names its
-/// tools and gro's own code; its box reads git's files only where
+/// tools and Gro's own code; its box reads git's files only where
 /// `--allow-run=` grants git, beside an entry's own directory with no
 /// project's `package.json` at or above it, a root its programs read only
 /// as a flag names it.

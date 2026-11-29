@@ -25,9 +25,9 @@ arm (a `cfg` on the architecture or the C library is fine).
   argument is which, and where grant flags are refused, and maps the
   commands to their docs. The name it prints, in help, hints,
   errors, the version line, and `runtime_version`, is
-  `gro_runtime::BINARY_NAME`, never a literal, and `main.rs` fails the
-  build when the `[[bin]]` name differs from it; paths naming the built
-  file (xtask, `gro_bench`, `CARGO_BIN_EXE_fgro`) name the file instead;
+  `gro_runtime::BINARY_NAME`, never a literal, while the `[[bin]]` is
+  `fgro`; paths naming the built file (xtask, `gro_bench`,
+  `CARGO_BIN_EXE_fgro`) name the file instead;
   its `verb/` holds the verb's pre-pass (`grant_flags.rs`, the grant flags
   split as `fgro run` spells them; `fallback.rs`, why a command runs on the
   Node Gro and the exec of the project's Node Gro; `entry.rs`, the

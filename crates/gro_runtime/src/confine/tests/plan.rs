@@ -1642,7 +1642,7 @@ fn the_plan_refuses_a_run_write_flag_gro_s_code_would_write_through() {
     let refusal = corner(".git");
     assert_eq!(
         refusal.message(Some("fgro gen"), GRO_CODE),
-        "--allow-run-write=vitest:.git would let gro's own code write .git as well, since fgro \
+        "--allow-run-write=vitest:.git would let Gro's own code write .git as well, since fgro \
          gen writes the project and only the kernel box keeps it out of .git, node_modules, and \
          the dot-entries: add --allow-write=.git to grant it to both"
     );

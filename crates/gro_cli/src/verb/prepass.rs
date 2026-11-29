@@ -254,7 +254,7 @@ pub enum VerbError {
     /// `GRO_FALLBACK=command` refuses a fallback the project's files
     /// decide.
     #[error(
-        "GRO_FALLBACK=command refuses running the project's own gro, which its files pick: {}. \
+        "GRO_FALLBACK=command refuses running the project's Node gro, which its files pick: {}. \
          Install {GRO_PACKAGE}@{binary} to run this one, or run {} for the project's, \
          unconfined",
         joined_reasons(.reasons),
@@ -425,8 +425,8 @@ pub enum NodeGro {
     /// directory or a link.
     Installed,
     /// Gro's own checkout, its `package.json` naming Gro's package, which
-    /// installs none: its Node CLI is `gro`, the global one, which runs
-    /// the checkout's build once built.
+    /// installs none: its Node CLI is its own build's `./dist/gro.js`,
+    /// named by its path, since a `gro` on `PATH` may be the binary.
     Checkout,
     /// None: the project installs no Gro and isn't Gro's checkout.
     Absent,
@@ -522,7 +522,7 @@ fn strict_host(reason: &FallbackReason, node_gro: NodeGro, cli_args: &[String]) 
         },
         |command| {
             format!(
-                "GRO_FALLBACK=command refuses running the project's own gro, which confines \
+                "GRO_FALLBACK=command refuses running the project's Node gro, which confines \
                  nothing, in the kernel box's place: {reason}. Run {command} for the project's, \
                  unconfined"
             )
@@ -558,8 +558,10 @@ pub fn binary_command_with(
 /// The project's own Node Gro, as a command names it.
 const NODE_GRO: &str = "node_modules/.bin/gro";
 
-/// Gro's own checkout's Node CLI, as a command names it.
-const CHECKOUT_GRO: &str = "gro";
+/// Gro's own checkout's Node CLI, as a command names it: the build's
+/// `bin`, which runs by its shebang, and never a `gro` on `PATH`, which
+/// may be the binary.
+const CHECKOUT_GRO: &str = "./dist/gro.js";
 
 /// The install of Gro a project with no Node Gro is told to run.
 pub const INSTALL_GRO: &str = "npm i -D @fuzdev/gro";
@@ -580,7 +582,7 @@ pub fn command_of(cli_args: &[String]) -> Option<String> {
     command_word(cli_args).filter(|word| !is_task_path_input(word))
 }
 
-/// `fgro` and the command word, as a message names the command line.
+/// [`BINARY_NAME`] and the command word, as a message names the command line.
 pub fn command_line(command: Option<&str>) -> String {
     format!("{BINARY_NAME}{}", command_suffix(command))
 }

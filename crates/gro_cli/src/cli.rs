@@ -28,7 +28,7 @@ pub const MAKE_EMBED: &str = "make-embed";
 
 /// gro on its own JS runtime (experimental)
 #[derive(FromArgs)]
-#[argh(note = "{command_name} <command> runs a command of gro's, which {command_name} alone lists")]
+#[argh(note = "{command_name} <command> runs a command of Gro's, which {command_name} alone lists")]
 pub struct Args {
     /// print the version, the git commit it was built from, the V8 version,
     /// and whether a startup snapshot is embedded

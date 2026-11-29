@@ -22,6 +22,7 @@ use std::fmt;
 use super::builtin::{SPLIT_MODULES, find_builtin};
 use super::error::write_specifiers;
 use super::roots::{Origin, Root, Roots};
+use crate::ON_NODE_GRO;
 
 /// The names Node resolves bare as its built-in modules: `builtinModules`
 /// less the ones only `node:` names (`node:test`, `node:sqlite`, …) and the
@@ -183,34 +184,35 @@ pub(super) fn write_refusal(
     match importer {
         BuiltinImporter::Project => {}
         BuiltinImporter::GroSource => {
-            return f.write_str(
-                ". Gro's own source is written for Node. Fix: run this under Node with gro",
+            return write!(
+                f,
+                ". Gro's own source is written for Node. Fix: run this {ON_NODE_GRO}"
             );
         }
         BuiltinImporter::Package(package) => {
             return write!(
                 f,
-                ". Fix: use a version of '{package}' that doesn't import it, or run this under \
-                 Node"
+                ". Fix: use a version of '{package}' that doesn't import it, or run this \
+                 {ON_NODE_GRO}"
             );
         }
     }
     match counterpart(name) {
         Some(Counterpart::Module(specifier)) if find_builtin(specifier).is_some() => write!(
             f,
-            ". Fix: import '{specifier}', Gro's host module for it, or run this under Node"
+            ". Fix: import '{specifier}', Gro's host module for it, or run this {ON_NODE_GRO}"
         ),
         Some(Counterpart::Module(specifier)) => write!(
             f,
             ". Gro's host module for it, '{specifier}', isn't on {binary} yet. Fix: run this \
-             under Node"
+             {ON_NODE_GRO}"
         ),
         Some(Counterpart::ProcessModules) => {
             let (built, count) = process_modules();
             if built.is_empty() {
                 return write!(
                     f,
-                    ". Gro's process modules aren't on {binary} yet. Fix: run this under Node"
+                    ". Gro's process modules aren't on {binary} yet. Fix: run this {ON_NODE_GRO}"
                 );
             }
             f.write_str(". Fix: import what you use from Gro's process modules, ")?;
@@ -220,11 +222,12 @@ pub(super) fn write_refusal(
             } else {
                 write_specifiers(f, built.iter().copied(), built.len(), "or")?;
             }
-            f.write_str(", or run this under Node")
+            write!(f, ", or run this {ON_NODE_GRO}")
         }
-        None => f.write_str(
+        None => write!(
+            f,
             ", and Gro has no host module for it. Fix: use code that doesn't need it, or run \
-             this under Node",
+             this {ON_NODE_GRO}"
         ),
     }
 }

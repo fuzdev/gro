@@ -368,8 +368,7 @@ As designed, except where marked built:
   a differential test (`crates/gro_cli/tests/verb_differential.rs`) holds the binary's output for a set of commands to what the Node Gro prints,
   normalizing only the differences here that each case names.
   Gro's logger colors its output even under `NO_COLOR` or when piped.
-  `fgro --help` and `fgro help` print the binary's own help, where `gro --help` lists the builtins.
-  The builtins' listing, bare `fgro`, names the binary in its usage lines, `fgro [name]`, where the Node Gro's names `gro`.
+  `gro --help` and `gro help` print the binary's own help, where the Node gro's list the builtins.
   The console prints a string inside an array or object with double quotes, where Node's prints single ones,
   so a list Gro logs, like `gen`'s files, reads differently.
   A forwarded `-- gro <builtin>` section that turns off a `check`-marked step its command runs, like `fgro check -- gro gen --no-check`,
@@ -380,7 +379,7 @@ As designed, except where marked built:
   Another installed version falls back, so the two can differ when the installed Gro has the binary's version but not its code,
   like a build of a later commit before the version moves, or when the project installed no Gro, whose typecheck then finds no Gro types.
   A run that fails after the resolver refused a Node built-in, by a `node:` specifier or a bare name Node resolves as one, caught or not, ends with a hint naming the cause
-  and the whole command on the project's Node Gro, which confines nothing (`node_modules/.bin/gro`, or `gro` in Gro's own checkout, and the command line, its grant flags stripped),
+  and the whole command on the project's Node Gro, which confines nothing (`node_modules/.bin/gro`, or `./dist/gro.js` in Gro's own checkout, and the command line, its grant flags stripped),
   or, where the project has neither, that it installs none,
   a [review signal](glossary.md#review-signal) the run's code controls: project code can print it at will by catching a Node built-in's import and failing.
   The box adds its own differences, each a cost of holding the tools where it holds them.
@@ -395,7 +394,7 @@ As designed, except where marked built:
   replaces the process, running `node_modules/@fuzdev/gro/dist/invoke.js` with the command line as written
   and Gro's loader registered as the Node Gro registers it, `development` condition included unless `NODE_ENV` is `production`.
   The host's fallback names its reason, like
-  `note: fgro check runs on the Node gro in node_modules/@fuzdev/gro <version>, which confines nothing, because Landlock isn't available here (the kernel has none, or a seccomp filter refuses its calls), which the kernel box needs at ABI 6 (Linux 6.12) or later`.
+  `note: gro check runs on the Node gro in node_modules/@fuzdev/gro <version>, which confines nothing, because Landlock isn't available here (the kernel has none, or a seccomp filter refuses its calls), which the kernel box needs at ABI 6 (Linux 6.12) or later`.
   `GRO_FALLBACK` decides which fallbacks are refused ([authority](authority.md#what-the-first-release-is-for)).
   So a project's policy file is designed to hold its own tasks alone,
   and `gro check`, which spawns Node tools through Gro's own tasks, leaves the project nothing to declare for them.

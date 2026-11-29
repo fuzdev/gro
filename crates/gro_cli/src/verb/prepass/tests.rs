@@ -457,7 +457,7 @@ fn the_fallback_policy_refuses_what_the_project_s_files_decide() {
     assert_eq!(refused.exit_code(), 2);
     assert_eq!(
         refused.to_string(),
-        "GRO_FALLBACK=command refuses running the project's own gro, which its files pick: the \
+        "GRO_FALLBACK=command refuses running the project's Node gro, which its files pick: the \
          project installed @fuzdev/gro 1.2.2, and this is 1.2.3, so the project's own runs. \
          Install @fuzdev/gro@1.2.3 to run this one, or run node_modules/.bin/gro check for the \
          project's, unconfined"
@@ -931,7 +931,10 @@ fn a_message_names_the_project_s_node_gro() {
     );
     assert_eq!(
         all(&gro),
-        format!("{lift}: the project's Node gro is the unconfined spelling (gro check 'a b')")
+        format!(
+            "{lift}: the project's Node gro is the unconfined spelling (./dist/gro.js check 'a \
+             b')"
+        )
     );
     assert_eq!(
         all(&absent),
@@ -974,7 +977,10 @@ fn a_message_names_the_project_s_node_gro() {
     );
     assert_eq!(
         check_off(&gro),
-        format!("{head}, or gro check -- gro gen --no-check on the project's Node gro, unconfined")
+        format!(
+            "{head}, or ./dist/gro.js check -- gro gen --no-check on the project's Node gro, \
+             unconfined"
+        )
     );
     assert_eq!(
         check_off(&absent),
@@ -990,7 +996,7 @@ fn a_message_names_the_project_s_node_gro() {
         none.to_string(),
         format!(
             "{BINARY_NAME} task runs on the Node gro, because a project task's grants are in no \
-             table, so the Node Gro runs it, and this project installs none: npm i -D @fuzdev/gro"
+             table, so the Node gro runs it, and this project installs none: npm i -D @fuzdev/gro"
         )
     );
     let own = refused(&["task", "src/a.task.ts"], &gro);
@@ -1000,8 +1006,8 @@ fn a_message_names_the_project_s_node_gro() {
         own.to_string(),
         format!(
             "{BINARY_NAME} task runs on the Node gro, because a project task's grants are in no \
-             table, so the Node Gro runs it, and this is Gro's own checkout: gro task \
-             src/a.task.ts"
+             table, so the Node gro runs it, and this is Gro's own checkout: \
+             ./dist/gro.js task src/a.task.ts"
         )
     );
     assert!(matches!(
