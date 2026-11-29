@@ -18,7 +18,7 @@ import { format_error_detail } from '../error_detail.ts';
 /**
  * Runs `gro run`, the body `run.task.ts` imports when the task runs.
  */
-export const run_run_task = async ({ task_args, log }: TaskContext<Args>) => {
+export const run_run_task = async ({ task_args, log }: TaskContext<Args>): Promise<void> => {
 	const { _, ...named_args } = task_args;
 	const [path, ...positional_argv] = _;
 

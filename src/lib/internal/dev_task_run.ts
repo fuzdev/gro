@@ -12,7 +12,7 @@ import { resolve_gro_module_path } from './node_gro_module_path.ts';
 /**
  * Runs `gro dev`, the body `dev.task.ts` imports when the task runs.
  */
-export const run_dev_task = async (ctx: TaskContext<Args>) => {
+export const run_dev_task = async (ctx: TaskContext<Args>): Promise<void> => {
 	const { task_args, invoke_task, log } = ctx;
 	const { watch, sync, install } = task_args;
 
