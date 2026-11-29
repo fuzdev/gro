@@ -288,7 +288,8 @@ fn a_directory_made_world_writable_refuses_the_next_resolution() {
 /// format whose walk a loaded module skips.
 #[test]
 fn only_a_js_file_s_url_is_asked_whether_it_loaded() {
-    let tree = project();
+    let mut tree = project();
+    tree.files.insert("/p/src/lib/y.mjs", "");
     let importer = Url::from_file_path("/p/m.ts").unwrap();
     let roots = super::roots(&tree, &importer);
     let asked = RefCell::new(Vec::new());
@@ -299,6 +300,7 @@ fn only_a_js_file_s_url_is_asked_whether_it_loaded() {
     for specifier in [
         "./src/lib/main.ts",
         "#lib/main.ts",
+        "./src/lib/y.mjs",
         "./src/lib/x.js",
         "foo/x.js",
     ] {

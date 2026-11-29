@@ -428,7 +428,7 @@ fn recording_off_marks_only_a_js_file_s_load() {
             Roots::new(project.dir.clone()),
             recording,
         );
-        let paths = ["/a/x.ts", "/a/y.mjs", "/a/z.js"];
+        let paths = ["/a/x.ts", "/a/y.mjs", "/a/w", "/a/z.js"];
         for path in paths {
             graph.admit(&resolution(path, &project)).unwrap();
             graph.load(&Url::from_file_path(path).unwrap(), None);
@@ -440,7 +440,7 @@ fn recording_off_marks_only_a_js_file_s_load() {
                 .sourced
         });
         let full = recording.is_full();
-        assert_eq!(sourced, [full, full, true], "{recording:?}");
+        assert_eq!(sourced, [full, full, full, true], "{recording:?}");
     }
 }
 

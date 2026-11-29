@@ -167,14 +167,32 @@ fn a_checkout_s_other_paths_resolve_on_disk() {
             "{specifier}"
         );
     }
-    // a directory's path names no file, a host module's or any other
-    for specifier in ["./fs.ts/", "/p/src/lib/fs.ts/", "file:///p/src/lib/fs.ts/"] {
+    // a directory's path names no file, a host module's or any other; a
+    // trailing `\` is a URL's `/`
+    for specifier in [
+        "./fs.ts/",
+        "./fs.ts\\",
+        "/p/src/lib/fs.ts/",
+        "file:///p/src/lib/fs.ts/",
+    ] {
         let resolved = resolved_in(&tree, specifier, &genfile());
         assert!(
             matches!(resolved, Err(ResolveErrorKind::NoExtension { .. })),
             "{specifier}: {resolved:?}"
         );
     }
+    // a `#` specifier reaches a directory's path only by a trailing `\`
+    // (`#lib/fs.ts/` is refused as written), and the mapped URL, not its
+    // path, decides
+    let resolved = resolved_in(&tree, "#lib/fs.ts\\", &genfile());
+    assert!(
+        matches!(
+            &resolved,
+            Err(ResolveErrorKind::ImportTarget { error, .. })
+                if matches!(**error, ResolveErrorKind::NoExtension { .. })
+        ),
+        "{resolved:?}"
+    );
 }
 
 /// An unbuilt host module's file is refused as unbuilt, as from Gro's

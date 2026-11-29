@@ -684,3 +684,36 @@ fn an_embedded_module_s_package_is_a_peer_in_its_range() {
         }
     );
 }
+
+/// A package Gro's library imports asks whether its `.js` target loaded, as
+/// a project's import does, so a loaded module skips its walk.
+#[test]
+fn an_embedded_module_s_package_asks_whether_it_loaded() {
+    let (tree, roots) = project_with("dep", Some("1.0.0"));
+    let asked = RefCell::new(Vec::new());
+    let loaded = |url: &Url| {
+        asked.borrow_mut().push(url.path().to_owned());
+        false
+    };
+    let resolved = resolve_from_embedded(
+        &tree,
+        test_library(),
+        "dep/x.js",
+        &Url::parse("gro:lib/index.ts").unwrap(),
+        "index.ts",
+        &roots,
+        ResolveOptions {
+            loaded: &loaded,
+            ..ResolveOptions::default()
+        },
+    );
+    assert!(
+        matches!(
+            &resolved,
+            Ok(Resolved::Module(resolution))
+                if resolution.url.as_str() == "file:///p/node_modules/dep/x.js"
+        ),
+        "{resolved:?}"
+    );
+    assert_eq!(*asked.borrow(), ["/p/node_modules/dep/x.js"]);
+}
