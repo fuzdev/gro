@@ -47,7 +47,7 @@ const expected_path = join(dir, 'expected.json');
 /** @type {Array<Case>} */
 const cases = JSON.parse(readFileSync(join(dir, 'cases.json'), 'utf8'));
 
-// where every case runs, a copy of this directory made below, removed however the run ends
+// where every case runs, a copy of this directory made below, removed in the `finally` that runs the cases
 const temp = mkdtempSync(join(tmpdir(), 'gro_host_'));
 const work = join(realpathSync(temp), 'host');
 

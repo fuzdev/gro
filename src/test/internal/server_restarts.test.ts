@@ -356,7 +356,7 @@ describe('start_watched_server restarts sharing one in flight', () => {
 		await server.stop();
 	});
 
-	test('a shared restart that succeeds logs one line, naming the change that began it', async () => {
+	test('a shared restart that succeeds logs one line, naming the change that began it, and spends the one that joined', async () => {
 		const { mock, program } = create_spawn();
 		const release = hold_stops(mock);
 		const g = create_graph();
@@ -375,6 +375,13 @@ describe('start_watched_server restarts sharing one in flight', () => {
 		expect(mock.calls).toHaveLength(2);
 		expect((log.info as any).mock.calls).toEqual([
 			['[test] restarting server for update src/dep.ts']
+		]);
+		// the change that joined is spent with the restart it joined, so the next restart names its own
+		g.emit({ type: 'update', id: ENTRY });
+		await until(() => mock.calls.length === 3);
+		expect((log.info as any).mock.calls).toEqual([
+			['[test] restarting server for update src/dep.ts'],
+			['[test] restarting server for update src/server.ts']
 		]);
 		await server.stop();
 	});
