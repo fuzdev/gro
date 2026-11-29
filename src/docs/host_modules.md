@@ -608,8 +608,8 @@ How it's built is in the module docs of `crates/gro_runtime/src/host/spawn.rs` a
   so a group is killed by an id still its own: at the drain bound, past `max_bytes`, after a timeout's grace, and when the run ends.
   The run ends every child it launched and hasn't reaped, each group a child leads with it, when it calls `exit`, before the process ends,
   and when its event loop returns, whether it drained or an error ended it.
-  A `SIGINT`, `SIGTERM`, or `SIGHUP` that ends the run kills the groups first, and a `SIGTERM` is passed on to its children in its own group, as on Node,
-  unless a `SIGINT` or `SIGHUP` arriving with it ends the run first.
+  A `SIGINT`, `SIGTERM`, or `SIGHUP` that ends the run kills the groups first, and a `SIGTERM` is passed on to its children in its own group, as on Node;
+  a `SIGTERM` that arrives while a `SIGINT` or `SIGHUP` ends the run is passed on too, unless the run started with `SIGTERM` ignored or it comes once those children are reached.
   The signal's handler waits, for up to a second, for a launch between its child's start and the slot that names the child, so a signal during a burst of launches misses none that arms in time,
   and from the moment it begins every launch is `launch_failed`, its cause saying a signal is ending the run;
   a second signal during the handler waits for it, or runs it again on another thread, rather than end the run mid-way.
