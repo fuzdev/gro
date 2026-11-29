@@ -7,9 +7,14 @@
 # token:
 #
 # - `gate` (read-only, a sparse checkout of `package.json` and
-#   crates/CHANGELOG.md) refuses a tag that isn't `v` + `package.json`'s
-#   version, and ends the run green, skipping the rest, for a version without
-#   a `## <version>` section in crates/CHANGELOG.md, an npm-only publish.
+#   CHANGELOG.md) refuses a tag that isn't `v` + `package.json`'s version,
+#   and a version whose `## <version>` section in CHANGELOG.md, the one
+#   `gro publish` writes from the changesets, is missing or empty, then
+#   writes the Release notes from that section and uploads them as the
+#   `release-notes` artifact. Every `v*` tag releases a binary: the binary
+#   runs a project's commands only where its installed `@fuzdev/gro` is
+#   the binary's exact version, so a version with no binary would send every
+#   project that upgrades to it to the Node gro.
 # - `build` (read-only) builds the release `fgro` with its startup snapshot
 #   from fixed neutral paths, runs the snapshot build's checks (`--verify`),
 #   checks that no builder path outside the neutral prefix is in the binary,
@@ -17,15 +22,15 @@
 #   output. It installs Node and the locked npm dependencies for the checks'
 #   tests, and restores no cache, npm's or cargo's, so nothing an earlier run
 #   wrote reaches the released binary.
-# - `release` downloads the artifact, checks it against the build job's
-#   SHA-512, writes `SHA512SUMS`, attests every asset, and creates the Release
-#   with crates/CHANGELOG.md's section for the version as its notes. It holds
-#   the workflow's only write permissions and runs in the `release`
-#   environment, whose reviewers approve it.
+# - `release` downloads the artifacts, checks the binary against the build
+#   job's SHA-512, writes `SHA512SUMS`, attests every asset, and creates the
+#   Release with the gate's notes. It holds the workflow's only write
+#   permissions and runs in the `release` environment, whose reviewers
+#   approve it.
 #
-# A manual run (`workflow_dispatch`) is a rehearsal: the build job runs in
-# full, its checks included, and skips only the tag check, saying so; the
-# release job runs only on a tag push.
+# A manual run (`workflow_dispatch`) is a rehearsal: the gate and the build
+# job run in full, the notes and the build's checks included, skipping only
+# the tag check, saying so; the release job runs only on a tag push.
 #
 # Linux x86_64 only. The runner image sets the glibc floor: `ubuntu-24.04` has
 # glibc 2.39, so the binary doesn't run on Debian 12 or Ubuntu 22.04, which the
@@ -47,24 +52,19 @@ concurrency:
   group: release-${{ github.ref }}
 
 jobs:
-  # The tag, the version, and whether this version releases a binary, read
-  # from the tagged tree's `package.json` and crates/CHANGELOG.md alone, before
-  # anything builds: a tag that isn't `v` + `package.json`'s version fails; a
-  # version with no `## <version>` heading in the changelog releases no binary,
-  # so an npm-only publish ends here, green, with a notice, and `build` and
-  # `release` are skipped; a first- or second-level heading that begins
-  # with the version, bracketed or after a `v` or `V`, but isn't exactly
-  # `## <version>`, or an empty section, fails, so a release meant isn't
-  # skipped quietly or built to fail at its notes. A deeper heading naming
-  # the version is a section's own, never the release's. A manual run has
-  # no tag to check, says so, and builds whatever the changelog holds.
+  # The tag, the version, and the Release notes, read from the tagged tree's
+  # `package.json` and CHANGELOG.md alone, before anything builds: a tag that
+  # isn't `v` + `package.json`'s version fails, and so does a version whose
+  # `## <version>` section is missing or holds nothing but whitespace. The
+  # section runs to the next second-level heading, so its `### Minor
+  # Changes` and the like are its own. A manual run has no tag to check,
+  # says so, and checks the section and writes the notes all the same.
   gate:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
       contents: read
     outputs:
-      release: ${{ steps.gate.outputs.release }}
       version: ${{ steps.gate.outputs.version }}
     defaults:
       run:
@@ -77,10 +77,12 @@ jobs:
           persist-credentials: false
           sparse-checkout: |
             package.json
-            crates/CHANGELOG.md
+            CHANGELOG.md
           sparse-checkout-cone-mode: false
 
-      - name: Check the tag and whether the version releases a binary
+      # The changelog's `## <version>` section, its leading blank lines
+      # dropped, then the platform and the install steps.
+      - name: Check the tag and write the Release notes
         id: gate
         run: |
           version=$(jq -r '.version | strings' package.json)
@@ -91,33 +93,36 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
           if [ "$GITHUB_EVENT_NAME" != push ]; then
             echo "::notice::a $GITHUB_EVENT_NAME run on $GITHUB_REF has no tag: the tag check is skipped, not passed (package version $version)"
-            echo "release=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+          elif [ "$GITHUB_REF_NAME" != "v$version" ]; then
             echo "::error::the tag '$GITHUB_REF_NAME' isn't 'v' + package.json's version '$version'"
             exit 1
           fi
-          # the version as an extended regex, each of its metacharacters escaped
-          version_pattern=$(sed 's/[][\.*^$+?(){}|]/\\&/g' <<<"$version")
-          if grep -qxF -- "## $version" crates/CHANGELOG.md; then
-            section=$(awk -v heading="## $version" '$0 == heading { found = 1; next } found && /^## / { exit } found { print }' crates/CHANGELOG.md)
-            if ! grep -q '[^[:space:]]' <<<"$section"; then
-              echo "::error::crates/CHANGELOG.md's '## $version' section is empty"
-              exit 1
-            fi
-            echo "release=true" >> "$GITHUB_OUTPUT"
-          elif grep -qE -- "^##?[[:space:]]*\[?[vV]?${version_pattern}([^0-9A-Za-z.+-]|$)" crates/CHANGELOG.md; then
-            echo "::error::crates/CHANGELOG.md has a heading for $version that isn't exactly '## $version'"
+          mkdir -p "$RUNNER_TEMP/notes"
+          notes="$RUNNER_TEMP/notes/release_notes.md"
+          awk -v heading="## $version" '
+            $0 == heading { found = 1; next }
+            found && /^## / { exit }
+            found { print }
+          ' CHANGELOG.md | sed -e '/./,$!d' > "$notes"
+          if ! grep -q '[^[:space:]]' "$notes"; then
+            echo "::error::CHANGELOG.md has no '## $version' section, or it's empty: every version releases a binary, with that section as its notes"
             exit 1
-          else
-            echo "::notice::crates/CHANGELOG.md has no '## $version' section, so $GITHUB_REF_NAME releases no binary"
-            echo "release=false" >> "$GITHUB_OUTPUT"
           fi
+          {
+            echo
+            echo "Linux x86_64 only, built on Ubuntu 24.04, so it needs glibc 2.39 or later (not Debian 12 or Ubuntu 22.04), and Linux 6.12 or later for its kernel box."
+            echo "To verify and install it, see [install](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/src/docs/runtime.md#install)."
+          } >> "$notes"
+          cat "$notes"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-notes
+          path: ${{ runner.temp }}/notes/release_notes.md
+          if-no-files-found: error
 
   build:
     needs: gate
-    if: needs.gate.outputs.release == 'true'
     # Pinned, not ubuntu-latest: the image's glibc is the binary's floor.
     runs-on: ubuntu-24.04
     timeout-minutes: 120
@@ -304,8 +309,7 @@ jobs:
 
   release:
     needs: build
-    # A tag push only: a manual run stops after the build job, and an
-    # npm-only tag skips `build` at the gate, and this job with it.
+    # A tag push only: a manual run stops after the build job.
     if: github.event_name == 'push' && github.ref_type == 'tag'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -321,18 +325,17 @@ jobs:
       attestations: write # attest-build-provenance (store the attestation)
 
     steps:
-      # Only the changelog, for the notes. persist-credentials: false keeps the
-      # GITHUB_TOKEN out of .git/config (gh reads GH_TOKEN, not git config).
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
-        with:
-          persist-credentials: false
-          sparse-checkout: crates/CHANGELOG.md
-          sparse-checkout-cone-mode: false
-
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: gro
           path: ${{ runner.temp }}/assets
+
+      # The gate's notes, outside the assets directory, so they aren't attested
+      # or attached.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-notes
+          path: ${{ runner.temp }}/notes
 
       # The download must be the file the build job hashed, before anything
       # attests it. Then sha512sum's format, so `sha512sum -c SHA512SUMS`
@@ -349,28 +352,6 @@ jobs:
           fi
           sha512sum gro > SHA512SUMS
           cat SHA512SUMS
-
-      # The changelog's `## <version>` section, which must exist and say
-      # something, then the platform and the install steps.
-      - name: Release notes
-        run: |
-          version=${GITHUB_REF_NAME#v}
-          notes="$RUNNER_TEMP/release_notes.md"
-          awk -v heading="## $version" '
-            $0 == heading { found = 1; next }
-            found && /^## / { exit }
-            found { print }
-          ' crates/CHANGELOG.md | sed -e '/./,$!d' > "$notes"
-          if ! grep -q '[^[:space:]]' "$notes"; then
-            echo "::error::crates/CHANGELOG.md has no '## $version' section, or it's empty"
-            exit 1
-          fi
-          {
-            echo
-            echo "Linux x86_64 only, built on Ubuntu 24.04, so it needs glibc 2.39 or later (not Debian 12 or Ubuntu 22.04)."
-            echo "To verify and install it, see [install](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/src/docs/runtime.md#install)."
-          } >> "$notes"
-          cat "$notes"
 
       # A provenance attestation over every asset, the binary and SHA512SUMS,
       # so a download of either verifies with
@@ -400,5 +381,5 @@ jobs:
           gh release create "$GITHUB_REF_NAME" \
             "$RUNNER_TEMP/assets/gro" "$RUNNER_TEMP/assets/SHA512SUMS" \
             --verify-tag --title "gro $version" \
-            --notes-file "$RUNNER_TEMP/release_notes.md" \
+            --notes-file "$RUNNER_TEMP/notes/release_notes.md" \
             "${prerelease[@]}"

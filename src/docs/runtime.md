@@ -484,20 +484,22 @@ Maybe later or never:
 
 ## Install
 
-No binary release is attached yet, and `fgro` isn't released on its own:
+No binary release is attached yet, and the binary isn't released apart from the npm package:
 the first published version will be Gro running on this runtime ([roadmap](#roadmap)),
 the binary attached as `gro` to the GitHub Release of the npm package's own tag, `v<version>`, built on Ubuntu 24.04, so it needs glibc 2.39 or later.
 Until then, build it from source, for Linux x86_64 ([the README](../../README.md#develop)),
-and see [crates/CHANGELOG.md](../../crates/CHANGELOG.md) for what the binary built from `main` does;
-`fgro eval` needs Linux 6.12 or later too ([eval](eval.md#usage)),
-and below it `fgro <command>` runs the Node Gro instead ([Gro's workflow](#gros-workflow-on-the-runtime)).
+and see the pending [changesets](../../.changeset) for what the binary built from `main` does;
+`gro eval` needs Linux 6.12 or later too ([eval](eval.md#usage)),
+and below it a command of Gro's runs on the Node gro instead ([Gro's workflow](#gros-workflow-on-the-runtime)).
 
 ```bash
 cargo xtask build --release   # makes target/gro_snapshot/release/fgro, its startup snapshot and Gro's own code embedded
 ```
 
+The built file is `fgro`, so it never collides with a `gro` on `PATH` during development; it prints `gro`.
 Install it to a path you update deliberately, since a caller that pins the binary
 records the hash of that file.
+
 zap takes the binary by absolute path on every command that evaluates a config,
 from `ZAP_FGRO` or `--fgro` (under `sudo`, which resets the environment, only `--fgro`),
 and records its pin with `zap lock`, which hashes that binary (blake3)
