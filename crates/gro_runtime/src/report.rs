@@ -1,11 +1,12 @@
 //! Reports of a failed run: an uncaught error as its message and V8's frames.
 
 use std::error::Error as _;
-use std::fmt;
+use std::fmt::{self, Write as _};
 
 use deno_core::error::{CoreError, CoreErrorKind, JsError, JsStackFrame};
 
 use crate::RunError;
+use crate::stack::push_file_name;
 
 /// A failed run's report, as its lines.
 ///
@@ -39,12 +40,13 @@ impl Report {
     }
 
     /// Appends `text`, a message, as lines broken before each frame's `at`
-    /// in it, a break followed by spaces and `at `, and nowhere else.
+    /// in it, [`FRAME_BREAK`] as a stack breaks before one, and nowhere
+    /// else.
     fn push_message(&mut self, text: &str) {
         let mut line = String::new();
         for (index, part) in text.split('\n').enumerate() {
             if index > 0 {
-                if part.trim_start_matches(' ').starts_with("at ") {
+                if part.starts_with(&FRAME_BREAK[1..]) {
                     self.lines.push(std::mem::take(&mut line));
                 } else {
                     line.push('\n');
@@ -134,7 +136,7 @@ fn describe(error: &JsError) -> String {
 
 /// Appends the error's frames: those of its stack ([`push_stack`]), or when
 /// it has none (a syntax error's stack is its message alone), the location
-/// V8 reported for it.
+/// V8 reported for it ([`location`]).
 fn push_frames(report: &mut Report, error: &JsError) {
     let pushed = error.stack.as_deref().is_some_and(|stack| {
         push_stack(
@@ -143,14 +145,24 @@ fn push_frames(report: &mut Report, error: &JsError) {
             &header(error.name.as_deref(), error.message.as_deref()),
         )
     });
-    if !pushed
-        && let Some(location) = error
-            .frames
-            .first()
-            .and_then(JsStackFrame::maybe_format_location)
-    {
-        report.push(format!("    at {location}"));
+    if !pushed && let Some(line) = error.frames.first().and_then(location) {
+        report.push(line);
     }
+}
+
+/// A frame's location as its own line, `    at <file>:<line>:<column>`, its
+/// file name percent-decoded as V8's frames print theirs
+/// ([`push_file_name`]), or none when V8 left out a part of it.
+fn location(frame: &JsStackFrame) -> Option<String> {
+    let (Some(file_name), Some(line), Some(column)) =
+        (&frame.file_name, frame.line_number, frame.column_number)
+    else {
+        return None;
+    };
+    let mut text = String::from("    at ");
+    push_file_name(&mut text, file_name);
+    write!(text, ":{line}:{column}").unwrap_or_default();
+    Some(text)
 }
 
 /// What starts each frame of a stack V8 formatted, after the line before.
@@ -208,13 +220,14 @@ fn header(name: Option<&str>, message: Option<&str>) -> String {
 
 #[cfg(test)]
 mod tests {
-    use deno_core::error::JsError;
+    use deno_core::error::{JsError, JsStackFrame};
 
-    use super::{Report, describe, header, push_stack};
+    use super::{Report, describe, header, location, push_stack};
 
-    /// A message breaks into lines before each frame's `at`, spaces before
-    /// it or none, and its other line breaks stay inside its line, a
-    /// break before a tab or text merely starting with `at` among them.
+    /// A message breaks into lines before each frame's `at`, four spaces
+    /// before it as a stack's frames have, and its other line breaks stay
+    /// inside its line, a break before other spaces, none, a tab, or text
+    /// merely starting with `at` among them.
     #[test]
     fn a_message_breaks_only_before_a_frame() {
         let lines = |text: &str| {
@@ -226,8 +239,8 @@ mod tests {
         assert_eq!(lines(""), [""]);
         assert_eq!(lines("a\nhint: b\n"), ["a\nhint: b\n"]);
         assert_eq!(
-            lines("a\n    at x:1:2\nb\nat y\n\tat z\n  atom"),
-            ["a", "    at x:1:2\nb", "at y\n\tat z\n  atom"]
+            lines("a\n    at x:1:2\nb\nat y\n  at w\n\tat z\n  atom"),
+            ["a", "    at x:1:2\nb\nat y\n  at w\n\tat z\n  atom"]
         );
         let mut report = Report { lines: Vec::new() };
         report.push_message("m\n    at f");
@@ -330,5 +343,45 @@ mod tests {
             "#<Object>"
         );
         assert_eq!(describe(&error(None, None, "x")), "x");
+    }
+
+    /// A location V8 reported prints its file name percent-decoded, as a
+    /// frame's does, and none prints without each of its parts.
+    #[test]
+    fn a_location_prints_its_file_decoded() {
+        let frame = |file_name: Option<&str>, line_number: Option<i64>| JsStackFrame {
+            type_name: None,
+            function_name: None,
+            method_name: None,
+            file_name: file_name.map(str::to_owned),
+            line_number,
+            column_number: Some(9),
+            eval_origin: None,
+            is_top_level: None,
+            is_eval: false,
+            is_native: false,
+            is_constructor: false,
+            is_async: false,
+            is_promise_all: false,
+            is_wasm: false,
+            promise_index: None,
+        };
+        assert_eq!(
+            location(&frame(Some("file:///p/s%20p%23h%2525/a.js"), Some(1))).as_deref(),
+            Some("    at file:///p/s p#h%25/a.js:1:9")
+        );
+        assert_eq!(
+            location(&frame(Some("file:///p/a.js"), Some(2))).as_deref(),
+            Some("    at file:///p/a.js:2:9")
+        );
+        assert_eq!(location(&frame(None, Some(1))), None);
+        assert_eq!(location(&frame(Some("file:///p/a.js"), None)), None);
+        assert_eq!(
+            location(&JsStackFrame {
+                column_number: None,
+                ..frame(Some("file:///p/a.js"), Some(1))
+            }),
+            None
+        );
     }
 }

@@ -2,10 +2,13 @@
 //! fails the load with: its reason and position as data, and its message.
 //! Free of `deno_core` types.
 
+use std::fmt::Write as _;
+
 use tsv_ts::{ErrorKind, ErrorReport, Goal, Imports, StripError, UnsupportedConstruct};
 use url::Url;
 
 use super::graph::{Position, StripFailure};
+use crate::stack::push_file_name;
 
 /// A refused strip: why, where in the source, and the message the load fails
 /// with.
@@ -17,7 +20,8 @@ pub struct StripRefusal {
     /// column), when tsv reports a point.
     pub at: Option<Position>,
     /// The message: what was wrong, a fix for a refused construct, and the
-    /// position, `\n    at <url>:<line>:<column>`.
+    /// position, `\n    at <url>:<line>:<column>`, the URL percent-decoded
+    /// as a frame's is.
     pub message: String,
 }
 
@@ -85,7 +89,7 @@ pub fn js_module_imports(source: &str, url: &Url) -> Result<Imports, StripRefusa
         StripRefusal {
             failure,
             at: Some(at),
-            message: format!("{message}\n    at {url}:{}:{}", at.line, at.column),
+            message: message + &position_line(url, at),
         }
     })
 }
@@ -136,8 +140,18 @@ fn strip_refusal(error: &StripError, url: &Url) -> StripRefusal {
     StripRefusal {
         failure,
         at: Some(at),
-        message: format!("{message}\n    at {url}:{}:{}", at.line, at.column),
+        message: message + &position_line(url, at),
     }
+}
+
+/// The line a refusal's message ends with, naming its position as a V8 frame
+/// prints one, `\n    at <url>:<line>:<column>`, the URL percent-decoded
+/// ([`push_file_name`]), so a report spells the module as its frames do.
+fn position_line(url: &Url, at: Position) -> String {
+    let mut line = String::from("\n    at ");
+    push_file_name(&mut line, url.as_str());
+    write!(line, ":{}:{}", at.line, at.column).unwrap_or_default();
+    line
 }
 
 /// How to write a refused construct as TypeScript whose types strip away.
@@ -216,6 +230,29 @@ mod tests {
             strip("class C { constructor(private a: number) {} }")
                 .unwrap_err()
                 .starts_with("cannot strip a parameter property. Fix: declare the field")
+        );
+    }
+
+    /// The position's URL prints percent-decoded, as a V8 frame's does, in
+    /// a strip's refusal and in an import parse's.
+    #[test]
+    fn a_refusal_s_position_prints_its_url_decoded() {
+        let url = Url::parse("file:///p/s%20p%23h%2525/a.ts").unwrap();
+        let refusal = strip_module("enum E { A }\n", &url).unwrap_err();
+        assert!(
+            refusal
+                .message
+                .ends_with("\n    at file:///p/s p#h%25/a.ts:1:1"),
+            "{}",
+            refusal.message
+        );
+        let refusal = super::js_module_imports("let x = ;", &url).unwrap_err();
+        assert!(
+            refusal
+                .message
+                .ends_with("\n    at file:///p/s p#h%25/a.ts:1:9"),
+            "{}",
+            refusal.message
         );
     }
 

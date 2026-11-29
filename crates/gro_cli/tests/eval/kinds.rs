@@ -226,6 +226,39 @@ fn a_graph_that_does_not_link_is_a_link() {
     assert_eq!(run.envelope["error"]["at"], format!("{url}:1:1"));
 }
 
+/// A strip's position in the message, which a person reads, spells the
+/// module percent-decoded, as a frame does, while the fields a caller
+/// parses, `at` and `specifier`, keep its URL, which a decoded `#` would
+/// cut short.
+#[test]
+#[cfg_attr(
+    not(feature = "snapshot"),
+    ignore = "a confined eval needs a snapshot build"
+)]
+fn a_link_s_message_prints_its_position_decoded_and_its_fields_encoded() {
+    let scratch = Scratch::new(
+        "sp ace#hash%25",
+        &[
+            ("package.json", r#"{"name": "p", "type": "module"}"#),
+            ("enum.ts", "export enum Color {\n\tRed\n}\n"),
+        ],
+    );
+    let run = eval(&[&scratch.path("enum.ts")]);
+    run.assert_failed("link", 1);
+    let (url, frame) = (
+        format!("{}/enum.ts", scratch.url()),
+        format!("{}/enum.ts", scratch.frame_url()),
+    );
+    assert!(url.contains("sp%20ace%23hash%2525"), "{url}");
+    assert!(
+        run.message().ends_with(&format!("\n    at {frame}:1:1")),
+        "{}",
+        run.message()
+    );
+    assert_eq!(run.envelope["error"]["specifier"], url);
+    assert_eq!(run.envelope["error"]["at"], format!("{url}:1:1"));
+}
+
 #[test]
 #[cfg_attr(
     not(feature = "snapshot"),

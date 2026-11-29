@@ -76,15 +76,14 @@ fn a_failed_static_import_and_entry_print_escaped() {
 fn a_cause_s_message_breaks_before_a_frame() {
     let run = run("cause_strip.js");
     assert_eq!(run.code, 1);
-    // the strip's position is the module's URL, the frames' URLs decoded
-    let (url, frame) = (fixtures_url(), fixtures_frame_url());
+    let frame = fixtures_frame_url();
     assert_eq!(
         run.stderr,
         format!(
             "error: Uncaught (in promise) Error: wrapped\n    at {frame}/cause_strip.js:5:8\n\
              Caused by: TypeError: cannot strip an enum. Fix: use a union of literal types, \
              or an object with 'as const' (TypeScript's erasableSyntaxOnly option reports \
-             these)\n    at {url}/enum.ts:2:1\n    at async {frame}/cause_strip.js:3:2\n"
+             these)\n    at {frame}/enum.ts:2:1\n    at async {frame}/cause_strip.js:3:2\n"
         )
     );
 }
@@ -96,16 +95,68 @@ fn a_cause_s_message_breaks_before_a_frame() {
 fn an_uncaught_import_of_a_module_failing_its_strip_names_its_position_once() {
     let run = run("import_strip_uncaught.js");
     assert_eq!(run.code, 1);
-    let (url, frame) = (fixtures_url(), fixtures_frame_url());
+    let frame = fixtures_frame_url();
     assert_eq!(
         run.stderr,
         format!(
             "error: Uncaught (in promise) TypeError: cannot strip an enum. Fix: use a union of \
              literal types, or an object with 'as const' (TypeScript's erasableSyntaxOnly option \
-             reports these)\n    at {url}/enum.ts:2:1\n    \
+             reports these)\n    at {frame}/enum.ts:2:1\n    \
              at async {frame}/import_strip_uncaught.js:2:1\n"
         )
     );
+}
+
+/// Every position a report prints spells its module as V8's frames do,
+/// percent-decoded, under a directory whose name a URL encodes: a strip's
+/// refusal, in the entry, an import, and a cause, and a syntax error's
+/// location.
+#[test]
+fn a_report_s_own_positions_print_decoded_as_its_frames_do() {
+    let enum_ts = "export const before: number = 1;\nexport enum Color {\n\tRed\n}\n";
+    let fixtures = temp_fixtures(
+        "sp ace#hash%25",
+        &[
+            ("enum.ts", enum_ts),
+            ("import_enum.js", "import './enum.ts';\n"),
+            (
+                "cause_strip.js",
+                "try {\n\tawait import('./enum.ts');\n} catch (error) {\n\tthrow new \
+                 Error('wrapped', { cause: error });\n}\n",
+            ),
+            ("syntax_error.mjs", "const a = 1;\nconst b = ;\n"),
+            ("import_syntax_error.js", "import './syntax_error.mjs';\n"),
+        ],
+    );
+    let frame = fixtures.frame_url();
+    assert!(frame.contains("sp ace#hash%25"), "{frame}");
+    let refusal = "cannot strip an enum. Fix: use a union of literal types, or an object with \
+                   'as const' (TypeScript's erasableSyntaxOnly option reports these)";
+    let strip_report = format!("error: {refusal}\n    at {frame}/enum.ts:2:1\n");
+    let syntax_report = format!(
+        "error: Uncaught SyntaxError: Unexpected token ';'\n    at {frame}/syntax_error.mjs:2:11\n"
+    );
+    for (entry, expected) in [
+        ("enum.ts", strip_report.clone()),
+        ("import_enum.js", strip_report),
+        (
+            "cause_strip.js",
+            format!(
+                "error: Uncaught (in promise) Error: wrapped\n    at {frame}/cause_strip.js:4:8\n\
+                 Caused by: TypeError: {refusal}\n    at {frame}/enum.ts:2:1\n    \
+                 at async {frame}/cause_strip.js:2:2\n"
+            ),
+        ),
+        ("syntax_error.mjs", syntax_report.clone()),
+        ("import_syntax_error.js", syntax_report),
+    ] {
+        let run = run_in(&fixtures, entry);
+        assert_eq!(
+            (run.code, run.stderr.as_str()),
+            (1, expected.as_str()),
+            "{entry}"
+        );
+    }
 }
 
 /// A frame is one line up to the next, so a module whose file name holds
@@ -161,7 +212,7 @@ fn syntax_error_in_the_entry_has_its_position() {
         run.stderr,
         format!(
             "error: Uncaught SyntaxError: Unexpected token ';'\n    at {}/syntax_error.mjs:2:11\n",
-            fixtures_url()
+            fixtures_frame_url()
         )
     );
 }
@@ -174,7 +225,7 @@ fn syntax_error_in_an_import_has_the_importee_position() {
         run.stderr,
         format!(
             "error: Uncaught SyntaxError: Unexpected token ';'\n    at {}/syntax_error.mjs:2:11\n",
-            fixtures_url()
+            fixtures_frame_url()
         )
     );
 }

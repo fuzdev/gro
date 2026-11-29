@@ -28,7 +28,8 @@ use std::process::{Command, Stdio};
 
 use gro_runtime::BINARY_NAME;
 use support::{
-    KillOnDrop, Scratch, fgro_command, file_url, own_filters, shell_word, spawn, unboxed_note,
+    KillOnDrop, Scratch, fgro_command, file_url, frame_url, own_filters, shell_word, spawn,
+    unboxed_note,
 };
 
 /// The variables the run and its box read, cleared so the harness's own
@@ -1245,7 +1246,7 @@ fn an_entry_in_no_project_s_graph_reads_what_v8_runs() {
              Nesting exceeds tsv's depth limit of 256 wire levels. Fix: add --allow-read= naming \
              the entry's directory, which loads it and what it imports from disk without that \
              parse\n    at {}:1:",
-            file_url(&loose.join("deep.mjs"))
+            frame_url(&loose.join("deep.mjs"))
         )) && stderr.ends_with(&graph_hint(&loose, ".")),
         "{stderr}"
     );

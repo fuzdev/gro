@@ -1,7 +1,7 @@
 //! TypeScript runs stripped: positions, type-only imports, tsv's depth limits and
 //! the byte cap, and unloadable sources.
 
-use crate::{fixtures_frame_url, fixtures_url, run, run_in, temp_fixtures};
+use crate::{fixtures_frame_url, run, run_in, temp_fixtures};
 
 #[test]
 fn typescript_import_runs_stripped() {
@@ -69,7 +69,7 @@ fn an_enum_is_refused_with_its_position() {
             "error: cannot strip an enum. Fix: use a union of literal types, or an object with \
              'as const' (TypeScript's erasableSyntaxOnly option reports these)\n    at \
              {}/enum.ts:2:1\n",
-            fixtures_url()
+            fixtures_frame_url()
         )
     );
 }
@@ -83,7 +83,7 @@ fn a_typescript_parse_error_has_its_position() {
             ("import_parse_error.js", "import './parse_error.ts';\n"),
         ],
     );
-    let url = fixtures.url();
+    let url = fixtures.frame_url();
     for entry in ["parse_error.ts", "import_parse_error.js"] {
         let run = run_in(&fixtures, entry);
         assert_eq!(run.code, 1, "{entry}");
@@ -184,7 +184,7 @@ fn typescript_past_tsv_depth_limits_fails_to_load() {
             ("chain.js", &chained),
         ],
     );
-    let url = fixtures.url();
+    let url = fixtures.frame_url();
     let run = run_in(&fixtures, "deep.ts");
     assert_eq!(run.code, 1, "{}", run.stderr);
     assert!(run.stdout.is_empty());

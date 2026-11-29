@@ -376,7 +376,7 @@ fn push_location<'s>(
 /// working directory: a `file:` or `ext:` URL with no `%` in it prints as is,
 /// and the rest go through `deno_core`'s function, which percent-decodes them
 /// and shortens a long `data:` URL.
-fn push_file_name(text: &mut String, file_name: &str) {
+pub fn push_file_name(text: &mut String, file_name: &str) {
     if !file_name.contains('%')
         && (file_name.starts_with("file:///") || file_name.starts_with("ext:"))
     {
