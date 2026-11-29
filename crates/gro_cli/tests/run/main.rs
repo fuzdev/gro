@@ -84,9 +84,10 @@ fn run(file: &str) -> Run {
 /// A directory of its own for `files` (see [`Scratch`]), so sources that
 /// must not pass the format check (a parse error) or that it skips (`.tsx`,
 /// `.cts`) live outside the fixtures, under the system's temporary
-/// directory, which ends every walk up from them; the files under a
-/// project's `package.json` with `"type": "module"` unless they have their
-/// own, so the project's root is theirs.
+/// directory, beneath a world-writable directory of their own
+/// ([`Scratch::in_system_temp`]), which ends every walk up from them; the
+/// files under a project's `package.json` with `"type": "module"` unless
+/// they have their own, so the project's root is theirs.
 fn temp_fixtures(name: &str, files: &[(&str, &str)]) -> Scratch {
     let fixtures = Scratch::in_system_temp(name, files);
     let package_json = fixtures.0.join("package.json");

@@ -395,33 +395,22 @@ pub fn drain(mut pipe: impl Read + Send + 'static) -> JoinHandle<Vec<u8>> {
     })
 }
 
-/// The system's temporary directory, canonical, checked to be
-/// world-writable with no `package.json` at or above it, so every walk up
-/// from a file under it stops there, having found none.
+/// `/tmp`, canonical, checked to be world-writable with no `package.json`
+/// at or above it, so every walk up from a file under it stops there,
+/// having found none.
 ///
 /// # Panics
 ///
-/// Panics, naming `TMPDIR`, when it isn't, which the tests that expect the
-/// walks to stop there would fail on misleadingly.
-pub fn system_temp() -> PathBuf {
-    checked_temp(&std::env::temp_dir())
-}
-
-/// `dir`, a temporary directory, canonical, checked as [`system_temp`]
-/// checks the system's.
-///
-/// # Panics
-///
-/// Panics, naming `TMPDIR`, when it isn't world-writable or a
-/// `package.json` is at or above it.
-pub fn checked_temp(dir: &Path) -> PathBuf {
+/// Panics when it isn't, which the tests that expect the walks to stop
+/// there would fail on misleadingly.
+fn checked_tmp() -> PathBuf {
     use std::os::unix::fs::PermissionsExt as _;
-    let temp = dir.canonicalize().unwrap();
+    let temp = Path::new("/tmp").canonicalize().unwrap();
     let mode = std::fs::metadata(&temp).unwrap().permissions().mode();
     assert!(
         mode & 0o002 != 0,
-        "the temp dir {} (TMPDIR) isn't world-writable (mode {mode:o}), and the tests expect \
-         every walk up from their files to stop there. Set TMPDIR to one that is, like /tmp",
+        "{} isn't world-writable (mode {mode:o}), and the tests in it expect every walk up \
+         from their files to stop there",
         temp.display()
     );
     let package_json = temp
@@ -430,8 +419,8 @@ pub fn checked_temp(dir: &Path) -> PathBuf {
         .find(|package_json| package_json.exists());
     if let Some(package_json) = package_json {
         panic!(
-            "the temp dir {} (TMPDIR) is under a project: {} is at or above it, and the walks \
-             from the tests' files would read it. Set TMPDIR outside one",
+            "{} is under a project: {} is at or above it, and the walks from the tests' files \
+             would read it",
             temp.display(),
             package_json.display()
         );
@@ -446,8 +435,11 @@ pub fn checked_temp(dir: &Path) -> PathBuf {
 /// directory it makes has the mode `0o755`, whatever the umask, so none is
 /// world-writable, which would end every walk up from the files at it,
 /// unless a test makes it so.
+///
+/// The second field is the world-writable directory
+/// [`Scratch::in_system_temp`] made it in, removed with it.
 #[derive(Debug)]
-pub struct Scratch(pub PathBuf);
+pub struct Scratch(pub PathBuf, Option<PathBuf>);
 
 impl Scratch {
     /// `files`, each at its relative path, under the target's temporary
@@ -456,30 +448,38 @@ impl Scratch {
         Self::under(Path::new(env!("CARGO_TARGET_TMPDIR")), name, files)
     }
 
-    /// `files`, each at its relative path, under the system's temporary
-    /// directory, which is world-writable, so every walk up from the files
-    /// stops there ([`system_temp`]).
-    ///
-    /// # Panics
-    ///
-    /// Panics, naming `TMPDIR`, when the temp dir isn't world-writable or a
-    /// `package.json` is at or above it.
+    /// `files`, each at its relative path, in a directory beneath a
+    /// world-writable one of the test's own, named for the test under the
+    /// system's temporary directory and made with `/tmp`'s mode `0o1777`,
+    /// whatever the umask, so every walk up from the files stops at that
+    /// one ([`Scratch::walk_stop`]), having found nothing, wherever
+    /// `TMPDIR` sits: in a directory that isn't world-writable, or under a
+    /// project's `package.json`.
     pub fn in_system_temp(name: &str, files: &[(&str, &str)]) -> Self {
-        Self::under(&system_temp(), name, files)
+        let stop = std::env::temp_dir().join(format!(
+            "gro_cli_{}_{}_{name}",
+            env!("CARGO_CRATE_NAME"),
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&stop);
+        std::fs::create_dir_all(&stop).unwrap();
+        set_mode(&stop, 0o1777);
+        let mut scratch = Self::at(&stop.join("files"), files);
+        scratch.1 = Some(stop.canonicalize().unwrap());
+        scratch
     }
 
     /// `files`, each at its relative path, under `/tmp`, whatever `TMPDIR`
-    /// says, checked as [`system_temp`] checks the system's temporary
-    /// directory, in a directory named `gro_<name>_<pid>`, so a test whose
-    /// output holds the path keeps it short wherever it runs.
+    /// says, which is world-writable, so every walk up from the files stops
+    /// there ([`checked_tmp`]), in a directory named `gro_<name>_<pid>`, so
+    /// a test whose output holds the path keeps it short wherever it runs.
     ///
     /// # Panics
     ///
     /// Panics when `/tmp` isn't world-writable or a `package.json` is at or
     /// above it.
     pub fn in_tmp(name: &str, files: &[(&str, &str)]) -> Self {
-        let dir =
-            checked_temp(Path::new("/tmp")).join(format!("gro_{name}_{}", std::process::id()));
+        let dir = checked_tmp().join(format!("gro_{name}_{}", std::process::id()));
         Self::at(&dir, files)
     }
 
@@ -508,7 +508,17 @@ impl Scratch {
             }
             std::fs::write(path, content).unwrap();
         }
-        Self(dir.canonicalize().unwrap())
+        Self(dir.canonicalize().unwrap(), None)
+    }
+
+    /// The world-writable directory an [`Scratch::in_system_temp`] scratch
+    /// is made in, where every walk up from its files stops.
+    ///
+    /// # Panics
+    ///
+    /// Panics for a scratch made otherwise.
+    pub fn walk_stop(&self) -> &Path {
+        self.1.as_deref().unwrap()
     }
 
     /// The directory's `file:` URL ([`file_url`]), which a module's in it
@@ -560,7 +570,7 @@ impl Scratch {
 
 impl Drop for Scratch {
     fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
+        let _ = std::fs::remove_dir_all(self.1.as_ref().unwrap_or(&self.0));
     }
 }
 

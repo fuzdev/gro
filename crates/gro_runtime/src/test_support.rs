@@ -59,37 +59,6 @@ fn disk_test_dir(name: &str) -> PathBuf {
         .join(format!("gro_runtime_{}_{name}", std::process::id()))
 }
 
-/// The system's temporary directory, canonical, checked to be
-/// world-writable with no `package.json` at or above it.
-///
-/// # Panics
-///
-/// Panics, naming `TMPDIR`, when it isn't.
-fn system_temp() -> PathBuf {
-    use std::os::unix::fs::PermissionsExt as _;
-    let temp = std::env::temp_dir().canonicalize().unwrap();
-    let mode = std::fs::metadata(&temp).unwrap().permissions().mode();
-    assert!(
-        mode & 0o002 != 0,
-        "the temp dir {} (TMPDIR) isn't world-writable (mode {mode:o}), and the disk tests \
-         expect every walk up from their files to stop there. Set TMPDIR to one that is, like /tmp",
-        temp.display()
-    );
-    let package_json = temp
-        .ancestors()
-        .map(|dir| dir.join("package.json"))
-        .find(|package_json| package_json.exists());
-    if let Some(package_json) = package_json {
-        panic!(
-            "the temp dir {} (TMPDIR) is under a project: {} is at or above it, and the disk \
-             tests expect none. Set TMPDIR outside one",
-            temp.display(),
-            package_json.display()
-        );
-    }
-    temp
-}
-
 /// The `file:` URL of `path`, an absolute path, percent-encoded as a
 /// module's URL is, so a path holding a space, `%`, or `#` is spelled as an
 /// error's message spells it.
@@ -102,7 +71,12 @@ pub fn file_url(path: &Path) -> String {
 /// the same name a killed run left behind, under a pid since reused, is
 /// removed first.
 #[derive(Debug)]
-pub struct TestDir(PathBuf);
+pub struct TestDir {
+    path: PathBuf,
+    /// What the drop removes: the directory, or the world-writable one
+    /// [`TestDir::in_system_temp`] made it in.
+    removed: PathBuf,
+}
 
 impl TestDir {
     /// The directory [`disk_test_dir`] names, on the checkout's filesystem.
@@ -110,16 +84,21 @@ impl TestDir {
         Self::at(&disk_test_dir(name))
     }
 
-    /// A directory named for `name` under the system's temporary directory,
-    /// which is world-writable, so every walk up from it stops there.
-    ///
-    /// # Panics
-    ///
-    /// Panics, naming `TMPDIR`, when the temp dir isn't world-writable or a
-    /// `package.json` is at or above it, which the tests that expect every
-    /// walk to stop there, finding none, would fail on misleadingly.
+    /// A directory beneath a world-writable one of the test's own, named
+    /// for `name` under the system's temporary directory and made with
+    /// `/tmp`'s mode `0o1777`, whatever the umask, so every walk up from it
+    /// stops at that one, its parent, having found nothing, wherever
+    /// `TMPDIR` sits: in a directory that isn't world-writable, or under a
+    /// project's `package.json`.
     pub fn in_system_temp(name: &str) -> Self {
-        Self::at(&system_temp().join(format!("gro_runtime_{}_{name}", std::process::id())))
+        use std::os::unix::fs::PermissionsExt as _;
+        let stop = std::env::temp_dir().join(format!("gro_runtime_{}_{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&stop);
+        std::fs::create_dir_all(&stop).unwrap();
+        std::fs::set_permissions(&stop, std::fs::Permissions::from_mode(0o1777)).unwrap();
+        let mut dir = Self::at(&stop.join("files"));
+        dir.removed = stop.canonicalize().unwrap();
+        dir
     }
 
     /// A fresh directory at `dir` with the mode `0o755`, whatever the umask,
@@ -129,17 +108,21 @@ impl TestDir {
         let _ = std::fs::remove_dir_all(dir);
         std::fs::create_dir_all(dir).unwrap();
         std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o755)).unwrap();
-        Self(dir.canonicalize().unwrap())
+        let path = dir.canonicalize().unwrap();
+        Self {
+            removed: path.clone(),
+            path,
+        }
     }
 
     /// The directory's canonical path.
     pub fn path(&self) -> &Path {
-        &self.0
+        &self.path
     }
 }
 
 impl Drop for TestDir {
     fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
+        let _ = std::fs::remove_dir_all(&self.removed);
     }
 }

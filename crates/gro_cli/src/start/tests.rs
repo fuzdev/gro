@@ -956,9 +956,14 @@ fn a_held_temporary_directory_names_the_flag_that_holds_it() {
 fn a_file_s_run_names_fgro_run_and_reads_git_s_files_only_for_git() {
     use gro_runtime::confine::run::RunNetwork;
 
+    use std::os::unix::fs::PermissionsExt as _;
+
+    // world-writable, with `/tmp`'s mode, so the entry's walk up past the
+    // type marker stops at it wherever `TMPDIR` sits
     let dir = std::env::temp_dir().join(format!("gro_cli_start_file_{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("marker/b")).unwrap();
+    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o1777)).unwrap();
     std::fs::write(dir.join("marker/package.json"), "{\"type\": \"module\"}\n").unwrap();
     std::fs::write(dir.join("marker/b/x.mjs"), "").unwrap();
     let entry = gro_runtime::resolve_file_entry(Path::new("b/x.mjs"), &dir.join("marker")).unwrap();

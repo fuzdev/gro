@@ -64,8 +64,8 @@ fn a_full_stdout_fails_the_envelope_write_exiting_1() {
 
 /// Eval evaluates a project's own module: one inside `node_modules`, or one
 /// with no project root above it, is refused as a `resolve` exiting 2,
-/// named by its canonical path. The system's temporary directory is
-/// world-writable, so the walk from a directory in it stops there.
+/// named by its canonical path. The loose entry's scratch is made in a
+/// world-writable directory of its own, so the walk from it stops there.
 #[test]
 fn an_entry_no_project_owns_is_a_resolve_exiting_2() {
     let scratch = Scratch::new(

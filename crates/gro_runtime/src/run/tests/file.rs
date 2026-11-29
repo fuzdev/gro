@@ -20,8 +20,8 @@ fn write(dir: &Path, files: &[(&str, &str)]) {
 
 /// A project with a `package.json`, a module in it and one in a package it
 /// installed, a directory beside it with a type marker and no project's
-/// `package.json`, and an empty one, each in the system's temporary
-/// directory, which ends every walk up.
+/// `package.json`, and an empty one, each beneath the world-writable
+/// directory [`TestDir::in_system_temp`] makes, which ends every walk up.
 fn tree(name: &str) -> TestDir {
     let dir = TestDir::in_system_temp(&format!("file_entry_{name}"));
     write(

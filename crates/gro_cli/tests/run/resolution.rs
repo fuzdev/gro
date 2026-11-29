@@ -629,7 +629,7 @@ fn a_js_module_needs_type_module() {
             ("commonjs/c.js", "console.log('c');\n"),
         ],
     );
-    // the search stops at the temp dir, world-writable
+    // the search stops at the world-writable directory the fixtures are in
     let run = run_in(&fixtures, "a.js");
     assert_eq!(run.code, 2);
     let reason = format!(
@@ -637,7 +637,7 @@ fn a_js_module_needs_type_module() {
          above it is read (the format is never guessed from the code). Fix: rename the file to \
          .mjs, or move it under a package.json with \"type\": \"module\" in a directory that \
          isn't world-writable",
-        support::system_temp().display()
+        fixtures.walk_stop().display()
     );
     assert_eq!(
         run.stderr,
@@ -960,7 +960,7 @@ fn a_node_modules_above_a_package_less_dir_is_never_searched() {
             ("x/zap.ts", "import 'foo';\n"),
         ],
     );
-    // the search stops at the temp dir, world-writable
+    // the search stops at the world-writable directory the fixtures are in
     let run = run_in(&fixtures, "x/zap.ts");
     assert_eq!(run.code, 1);
     assert_eq!(run.stdout, "");
@@ -968,7 +968,7 @@ fn a_node_modules_above_a_package_less_dir_is_never_searched() {
     let root_url = fixtures.url();
     let end = format!(
         "stopped at {}, which is world-writable, so nothing in it or above it is read",
-        support::system_temp().display()
+        fixtures.walk_stop().display()
     );
     assert_eq!(
         run.stderr,
