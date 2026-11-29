@@ -2,8 +2,6 @@
 
 // @sync Node options to `gro_helpers.ts`
 
-import { join } from 'node:path';
-
 import { spawn_with_loader } from './gro_helpers.ts';
 import { resolve_gro_module_path } from './internal/node_gro_module_path.ts';
 import { args } from './args.ts';
@@ -13,6 +11,7 @@ import { stderr } from './stderr.ts';
 import { spawn } from './spawn.ts';
 import { is_spawn_error } from './spawn_error.ts';
 import { format_error_detail } from './error_detail.ts';
+import { is_task_error } from './task_error.ts';
 
 /*
 
@@ -25,11 +24,9 @@ where we're running Gro inside Gro's own repo for development.
 
 */
 
-const invoke_path = resolve_gro_module_path('invoke.js');
-
-const loader_path = join(invoke_path, '../loader.js');
-
 try {
+	const invoke_path = resolve_gro_module_path('invoke.js');
+	const loader_path = resolve_gro_module_path('loader.js');
 	// the CLI forwards the whole environment to the process that runs the task
 	const node = spawn.program('node', { pass_env: 'all' });
 	const spawned = await spawn_with_loader(
@@ -50,11 +47,16 @@ try {
 		);
 	}
 } catch (error) {
-	if (!is_spawn_error(error)) throw error;
-	// no stack, as this is a known failure before any task
-	const hint = is_spawn_error(error, 'not_found')
-		? ' (Gro needs `node` on an absolute PATH entry)'
-		: '';
-	await stderr.write(`${format_error_detail(error)}${hint}\n`);
+	// no stack, as each is a known failure before any task
+	if (is_task_error(error)) {
+		await stderr.write(`${error.message}\n`);
+	} else if (is_spawn_error(error)) {
+		const hint = is_spawn_error(error, 'not_found')
+			? ' (Gro needs `node` on an absolute PATH entry)'
+			: '';
+		await stderr.write(`${format_error_detail(error)}${hint}\n`);
+	} else {
+		throw error;
+	}
 	set_exit_code(1);
 }
