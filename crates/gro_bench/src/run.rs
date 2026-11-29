@@ -227,9 +227,7 @@ pub fn run(suite: &Suite, dir: &Path, context: RunContext) -> Result<RunRecord, 
         git: context.git,
         machine: context.machine,
         machine_quiet: context.machine_quiet,
-        collections: corpora
-            .map(|corpora| corpora.collections)
-            .unwrap_or_default(),
+        collections: corpora.map_or_default(|corpora| corpora.collections),
         projects: suite.project_pins(),
         packages: copies.packages,
         runtimes,

@@ -27,8 +27,7 @@ pub enum ModuleFormat {
 pub fn module_format(path: &Path) -> Result<ModuleFormat, ResolveErrorKind> {
     let name = path
         .file_name()
-        .map(|name| name.to_string_lossy())
-        .unwrap_or_default();
+        .map_or_default(|name| name.to_string_lossy());
     if [".d.ts", ".d.mts", ".d.cts"]
         .iter()
         .any(|suffix| name.ends_with(suffix))
@@ -40,8 +39,7 @@ pub fn module_format(path: &Path) -> Result<ModuleFormat, ResolveErrorKind> {
     }
     let extension = path
         .extension()
-        .map(|extension| extension.to_string_lossy())
-        .unwrap_or_default();
+        .map_or_default(|extension| extension.to_string_lossy());
     match &*extension {
         "js" | "mjs" => Ok(ModuleFormat::JavaScript),
         "ts" | "mts" => Ok(ModuleFormat::TypeScript),

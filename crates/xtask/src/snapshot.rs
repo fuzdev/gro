@@ -668,8 +668,7 @@ fn cargo_home() -> PathBuf {
     std::env::var_os("CARGO_HOME").map_or_else(
         || {
             std::env::var_os("HOME")
-                .map(PathBuf::from)
-                .unwrap_or_default()
+                .map_or_default(PathBuf::from)
                 .join(".cargo")
         },
         PathBuf::from,

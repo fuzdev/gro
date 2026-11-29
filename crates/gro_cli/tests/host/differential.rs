@@ -119,24 +119,18 @@ fn cases() -> Vec<Case> {
                 .collect(),
             flags: case["flags"]
                 .as_array()
-                .map(|flags| flags.iter().map(text).collect())
-                .unwrap_or_default(),
-            env: case["env"]
-                .as_object()
-                .map(|env| {
-                    env.iter()
-                        .map(|(name, value)| (name.clone(), text(value)))
-                        .collect()
-                })
-                .unwrap_or_default(),
+                .map_or_default(|flags| flags.iter().map(text).collect()),
+            env: case["env"].as_object().map_or_default(|env| {
+                env.iter()
+                    .map(|(name, value)| (name.clone(), text(value)))
+                    .collect()
+            }),
             refused: case["refused"]
                 .as_array()
-                .map(|lines| lines.iter().map(text).collect())
-                .unwrap_or_default(),
+                .map_or_default(|lines| lines.iter().map(text).collect()),
             sockets: case["sockets"]
                 .as_array()
-                .map(|paths| paths.iter().map(text).collect())
-                .unwrap_or_default(),
+                .map_or_default(|paths| paths.iter().map(text).collect()),
             scratch: case["scratch"].as_object().map(|scratch| ScratchDir {
                 dir: text(&scratch["dir"]),
                 links: scratch["links"]

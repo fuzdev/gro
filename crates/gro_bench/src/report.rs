@@ -469,8 +469,7 @@ fn write_phases(out: &mut String, latest: &RunRecord, previous: Option<&RunRecor
             .map(|phase| {
                 let before = other
                     .and_then(|other| other.phases.iter().find(|p| p.name == phase.name))
-                    .map(|p| format!(" ({:.3})", p.ns.stats.median / 1e6))
-                    .unwrap_or_default();
+                    .map_or_default(|p| format!(" ({:.3})", p.ns.stats.median / 1e6));
                 format!("{} {:.3}{before}", phase.name, phase.ns.stats.median / 1e6)
             })
             .collect();

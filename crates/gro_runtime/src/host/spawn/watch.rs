@@ -675,7 +675,7 @@ impl Watch {
         let mut taken = self
             .streams
             .iter_mut()
-            .map(|stream| stream.take().map(|stream| stream.bytes).unwrap_or_default());
+            .map(|stream| stream.take().map_or_default(|stream| stream.bytes));
         let stdout = taken.next().unwrap_or_default();
         let stderr = taken.next().unwrap_or_default();
         settler.settle(Outcome {

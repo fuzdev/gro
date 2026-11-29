@@ -465,15 +465,11 @@ fn each_case_prints_what_the_node_gro_printed() {
         // case whose run gets to its box declares the project's linked
         // `node_modules`, which the box notes
         let root_text = root.display().to_string();
-        let boxed = if starts_programs(case) && differs.contains(&Difference::LinkedNodeModules) {
-            Printed {
-                stderr: support::past_network_note(&printed.stderr),
-                ..printed.clone()
-            }
-        } else {
-            printed.clone()
+        let mut boxed = printed.clone();
+        if starts_programs(case) && differs.contains(&Difference::LinkedNodeModules) {
+            boxed.stderr = support::past_network_note(&printed.stderr);
         }
-        .map(|text| unwrap_root_arrays(text, &root_text));
+        let boxed = boxed.map(|text| unwrap_root_arrays(text, &root_text));
         let node = Printed::from_json(&expected[name]);
         let (actual, expected) = apply(&differs, &boxed, case, node, &version);
         let actual = actual.map(|text| normalize(text, &root_text, &version));

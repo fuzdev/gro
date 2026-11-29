@@ -189,7 +189,7 @@ pub(super) fn row_args(
         });
     }
     args.extend(tail);
-    let env = cold.map(|cold| cold.env.clone()).unwrap_or_default();
+    let env = cold.map_or_default(|cold| cold.env.clone());
     Ok((args, env))
 }
 
