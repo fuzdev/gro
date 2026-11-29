@@ -10,7 +10,7 @@ What is a `Task`? See [`task.md`](./task.md).
 - [changeset](../lib/changeset.task.ts) - call changeset with gro patterns
 - [check](../lib/check.task.ts) - check that everything is ready to commit
 - [clean](../lib/clean.task.ts) - remove build files, and optionally prune git branches
-- [commit](../lib/commit.task.ts) - commit and push to a new branch
+- [commit](../lib/commit.task.ts) - commit every tracked change and push the current branch, setting its upstream
 - [deploy](../lib/deploy.task.ts) - deploy to a branch
 - [dev](../lib/dev.task.ts) - start SvelteKit and other dev plugins
 - [format](../lib/format.task.ts) - format source files

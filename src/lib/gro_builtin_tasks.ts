@@ -52,7 +52,7 @@ export const GRO_BUILTIN_TASK_SUMMARIES: Record<keyof GroBuiltinTasks, string> =
 	changeset: 'call changeset with gro patterns',
 	check: 'check that everything is ready to commit',
 	clean: 'remove build files, and optionally prune git branches',
-	commit: 'commit and push to a new branch',
+	commit: 'commit every tracked change and push the current branch, setting its upstream',
 	deploy: 'deploy to a branch',
 	dev: 'start SvelteKit and other dev plugins',
 	format: 'format source files',

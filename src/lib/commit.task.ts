@@ -22,7 +22,7 @@ export type Args = s.Infer<typeof Args>;
 
 /** @nodocs */
 export const task: Task<Args> = {
-	summary: 'commit and push to a new branch',
+	summary: 'commit every tracked change and push the current branch, setting its upstream',
 	Args,
 	// its body loads only when it runs, so reading its summary and `Args` runs none of it
 	run: async (ctx): Promise<void> =>
