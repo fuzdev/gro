@@ -48,7 +48,7 @@ use super::builtin::{
     GRO_PACKAGE, HostModule, Reserved, find_builtin, find_host_module_file, find_reserved,
     gro_module_path,
 };
-use super::error::{GroModuleFault, PeerFault, ResolveError, ResolveErrorKind};
+use super::error::{GroModuleFault, NodeGroFix, PeerFault, ResolveError, ResolveErrorKind};
 use super::package::{parse_package_name, resolve_package};
 use super::roots::{Origin, Root, Roots};
 use super::semver::{Version, VersionRange};
@@ -118,11 +118,12 @@ impl EmbeddedModule {
 }
 
 /// What a specifier of Gro's package names, when `specifier` is one:
-/// `@fuzdev/gro` alone, or one past `@fuzdev/gro/`. The builtin table is
-/// asked first, by the caller.
+/// `@fuzdev/gro` alone, or one past `@fuzdev/gro/`, a refusal's fix
+/// naming `node_gro`. The builtin table is asked first, by the caller.
 pub(super) fn resolve_gro_package(
     library: GroLibrary<'_>,
     specifier: &str,
+    node_gro: NodeGroFix,
 ) -> Option<Result<Resolved, ResolveErrorKind>> {
     let path = if specifier == GRO_PACKAGE {
         PACKAGE_ENTRY
@@ -135,22 +136,27 @@ pub(super) fn resolve_gro_package(
             fault: GroModuleFault::Internal,
         }));
     }
-    Some(resolve_lib_path(library, path))
+    Some(resolve_lib_path(library, path, node_gro))
 }
 
 /// What the path `path` in `src/lib` names: a host module's builtin, or
 /// its refusal as unbuilt, else the run's copy of the module, else the
-/// refusal of a path the copy leaves out or doesn't have.
-fn resolve_lib_path(library: GroLibrary<'_>, path: &str) -> Result<Resolved, ResolveErrorKind> {
+/// refusal of a path the copy leaves out or doesn't have, a refusal's fix
+/// naming `node_gro`.
+fn resolve_lib_path(
+    library: GroLibrary<'_>,
+    path: &str,
+    node_gro: NodeGroFix,
+) -> Result<Resolved, ResolveErrorKind> {
     if let Some(module) = find_host_module_file(path) {
-        return to_host_module(module);
+        return to_host_module(module, node_gro);
     }
     let embed = library.map_err(|reason| ResolveErrorKind::NoGroLibrary(reason.map(Box::from)))?;
     if let Some(module) = find_embedded(embed, path) {
         return Ok(Resolved::Embedded(module));
     }
     let fault = if embed.is_left_out(path) {
-        GroModuleFault::NodeOnly
+        GroModuleFault::NodeOnly(node_gro)
     } else if path
         .strip_suffix(".js")
         .is_some_and(|stem| embed.get(&format!("{stem}.ts")).is_some())
@@ -196,10 +202,11 @@ pub fn resolve_from_embedded(
         importer: importer.to_string(),
         kind,
     };
+    let node_gro = NodeGroFix::of(roots);
     if specifier.starts_with("./") || specifier.starts_with("../") {
         let path = join_lib_path(importer_path, specifier)
             .ok_or_else(|| error(ResolveErrorKind::OutsideGroLibrary))?;
-        return resolve_lib_path(library, &path).map_err(error);
+        return resolve_lib_path(library, &path, node_gro).map_err(error);
     }
     if specifier.is_empty() {
         return Err(error(ResolveErrorKind::Empty));
@@ -215,9 +222,9 @@ pub fn resolve_from_embedded(
         return Ok(Resolved::Builtin(builtin));
     }
     if let Some(reserved) = find_reserved(specifier) {
-        return Err(error(ResolveErrorKind::Reserved(reserved)));
+        return Err(error(ResolveErrorKind::Reserved { reserved, node_gro }));
     }
-    if let Some(resolved) = resolve_gro_package(library, specifier) {
+    if let Some(resolved) = resolve_gro_package(library, specifier, node_gro) {
         return resolved.map_err(error);
     }
     let embed =
@@ -304,11 +311,17 @@ fn resolve_peer(
 }
 
 /// What a host module's file resolves to: its builtin, or its refusal as
-/// unbuilt.
-const fn to_host_module(module: HostModule) -> Result<Resolved, ResolveErrorKind> {
+/// unbuilt, its fix naming `node_gro`.
+const fn to_host_module(
+    module: HostModule,
+    node_gro: NodeGroFix,
+) -> Result<Resolved, ResolveErrorKind> {
     match module {
         HostModule::Builtin(builtin) => Ok(Resolved::Builtin(builtin)),
-        HostModule::Unbuilt(stem) => Err(ResolveErrorKind::Reserved(Reserved::Unbuilt(stem))),
+        HostModule::Unbuilt(stem) => Err(ResolveErrorKind::Reserved {
+            reserved: Reserved::Unbuilt(stem),
+            node_gro,
+        }),
     }
 }
 
@@ -355,7 +368,8 @@ pub(super) fn resolve_checkout_host_module(
         .ok()?
         .strip_prefix(CHECKOUT_LIB_DIR)
         .ok()?;
-    find_host_module_file(below.to_str()?).map(to_host_module)
+    find_host_module_file(below.to_str()?)
+        .map(|module| to_host_module(module, NodeGroFix::Checkout))
 }
 
 /// The path in `src/lib` that the relative `specifier` names from the

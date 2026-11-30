@@ -13,8 +13,9 @@ use super::builtins::{Watched, shadowed};
 use super::{TEST_EMBED_MODULES, resolve_any, resolve_gro, roots, test_library};
 use crate::resolver::test_tree::MemoryTree;
 use crate::resolver::{
-    BUILTINS, GroModuleFault, Origin, PeerFault, Reserved, ResolveError, ResolveErrorKind,
-    ResolveOptions, Resolved, Root, Roots, find_builtin, needs_gro_library, resolve_from_embedded,
+    BUILTINS, GroModuleFault, NodeGroFix, Origin, PeerFault, Reserved, ResolveError,
+    ResolveErrorKind, ResolveOptions, Resolved, Root, Roots, find_builtin, needs_gro_library,
+    resolve_from_embedded,
 };
 
 /// The project of [`shadowed`], named `@fuzdev/gro` and exporting every
@@ -102,7 +103,8 @@ fn a_specifier_of_gro_s_package_is_gro_s_library_reading_nothing() {
 
 /// What Gro's library doesn't serve is refused by kind, naming the module,
 /// reading nothing, and never falls through to a package: an internal
-/// module, though the library holds it; one left out to run on Node; a
+/// module, though the library holds it; one left out to run on Node, its
+/// fix naming the Node gro of the project, Gro's checkout or another; a
 /// `.js` spelling of a module it holds; and a path it has no module at.
 #[test]
 fn what_gro_s_library_doesn_t_serve_is_refused_by_kind() {
@@ -121,17 +123,17 @@ fn what_gro_s_library_doesn_t_serve_is_refused_by_kind() {
         (
             "@fuzdev/gro/invoke.ts",
             "invoke.ts",
-            GroModuleFault::NodeOnly,
+            GroModuleFault::NodeOnly(NodeGroFix::Checkout),
         ),
         (
             "@fuzdev/gro/library_load.ts",
             "library_load.ts",
-            GroModuleFault::NodeOnly,
+            GroModuleFault::NodeOnly(NodeGroFix::Checkout),
         ),
         (
             "@fuzdev/gro/build.task.ts",
             "build.task.ts",
-            GroModuleFault::NodeOnly,
+            GroModuleFault::NodeOnly(NodeGroFix::Checkout),
         ),
         (
             "@fuzdev/gro/task_args.js",
@@ -185,16 +187,31 @@ fn what_gro_s_library_doesn_t_serve_is_refused_by_kind() {
             .unwrap_err()
             .to_string()
     };
-    assert_eq!(
-        message("@fuzdev/gro/invoke.ts"),
+    // the fix names the checkout's Node gro in Gro's own checkout, as this
+    // project is, and the project's by npx in any other
+    let node_only = |fix| {
         format!(
             "cannot resolve '@fuzdev/gro/invoke.ts' from file:///p/main.js: it names Gro's \
              module 'invoke.ts', which runs only on Node, so {} doesn't carry it, and a \
              specifier of Gro's never resolves to a package. Fix: run this on the Node gro \
-             (npx @fuzdev/gro <args>)",
+             {fix}",
             crate::BINARY_NAME
         )
+    };
+    assert_eq!(
+        message("@fuzdev/gro/invoke.ts"),
+        node_only("from the checkout's root (./dist/gro.js <args>)")
     );
+    let other = roots.clone().with_gro_checkout(false);
+    let error = resolve_gro(&watched, "@fuzdev/gro/invoke.ts", &main, &other).unwrap_err();
+    assert_eq!(
+        error.kind,
+        ResolveErrorKind::GroModule {
+            path: Box::from("invoke.ts"),
+            fault: GroModuleFault::NodeOnly(NodeGroFix::Npx),
+        }
+    );
+    assert_eq!(error.to_string(), node_only("(npx @fuzdev/gro <args>)"));
     assert!(message("@fuzdev/gro/task_args.js").ends_with(
         "it is the .js spelling of Gro's module 'task_args.ts', and a specifier of Gro's \
              never resolves to a package. Fix: import '@fuzdev/gro/task_args.ts'"
@@ -242,7 +259,10 @@ fn without_a_copy_only_the_table_s_specifiers_resolve() {
             resolve_any(&watched, "@fuzdev/gro/net.ts", &importer, &roots)
                 .unwrap_err()
                 .kind,
-            ResolveErrorKind::Reserved(Reserved::Unbuilt("@fuzdev/gro/net"))
+            ResolveErrorKind::Reserved {
+                reserved: Reserved::Unbuilt("@fuzdev/gro/net"),
+                node_gro: NodeGroFix::Checkout
+            }
         );
     }
     assert_eq!(*watched.calls.borrow(), Vec::<PathBuf>::new());
@@ -316,7 +336,8 @@ fn from_embedded(
 
 /// An embedded module's relative specifiers resolve by their text inside
 /// Gro's `src/lib`, internal modules included, row first, so a host
-/// module's file is its builtin or refused as unbuilt; one past `src/lib`,
+/// module's file is its builtin or refused as unbuilt, its fix naming the
+/// Node gro of the project, Gro's checkout or another; one past `src/lib`,
 /// and every specifier that is neither relative nor bare, is refused,
 /// naming the specifier and the importer.
 #[test]
@@ -353,20 +374,52 @@ fn an_embedded_module_s_relative_specifiers_resolve_by_text() {
         from_embedded(tree, &roots, "index.ts", "./net.ts")
             .unwrap_err()
             .kind,
-        ResolveErrorKind::Reserved(Reserved::Unbuilt("@fuzdev/gro/net"))
+        ResolveErrorKind::Reserved {
+            reserved: Reserved::Unbuilt("@fuzdev/gro/net"),
+            node_gro: NodeGroFix::Checkout
+        }
     );
+    // outside Gro's checkout, a fix names the project's Node gro, by its
+    // relative specifiers and its bare ones alike
+    let other = roots.clone().with_gro_checkout(false);
+    for specifier in ["./net.ts", "@fuzdev/gro/net.ts"] {
+        assert_eq!(
+            from_embedded(tree, &other, "index.ts", specifier)
+                .unwrap_err()
+                .kind,
+            ResolveErrorKind::Reserved {
+                reserved: Reserved::Unbuilt("@fuzdev/gro/net"),
+                node_gro: NodeGroFix::Npx
+            },
+            "{specifier}"
+        );
+    }
+    for (roots, node_gro) in [(&roots, NodeGroFix::Checkout), (&other, NodeGroFix::Npx)] {
+        for specifier in ["./invoke.ts", "@fuzdev/gro/invoke.ts"] {
+            assert_eq!(
+                from_embedded(tree, roots, "index.ts", specifier)
+                    .unwrap_err()
+                    .kind,
+                ResolveErrorKind::GroModule {
+                    path: Box::from("invoke.ts"),
+                    fault: GroModuleFault::NodeOnly(node_gro)
+                },
+                "{specifier}"
+            );
+        }
+    }
     for (importer, specifier, path, fault) in [
         (
             "index.ts",
             "./invoke.ts",
             "invoke.ts",
-            GroModuleFault::NodeOnly,
+            GroModuleFault::NodeOnly(NodeGroFix::Checkout),
         ),
         (
             "dir/a.ts",
             "../build.task.ts",
             "build.task.ts",
-            GroModuleFault::NodeOnly,
+            GroModuleFault::NodeOnly(NodeGroFix::Checkout),
         ),
         ("dir/a.ts", "./b.ts", "dir/b.ts", GroModuleFault::Missing),
         (
@@ -452,7 +505,10 @@ fn an_embedded_module_s_bare_specifiers_are_the_table_gro_or_a_package() {
         from_embedded(tree, &roots, "index.ts", "@fuzdev/gro/args.js")
             .unwrap_err()
             .kind,
-        ResolveErrorKind::Reserved(Reserved::JsSpelling(&BUILTINS[0]))
+        ResolveErrorKind::Reserved {
+            reserved: Reserved::JsSpelling(&BUILTINS[0]),
+            node_gro: NodeGroFix::Checkout
+        }
     );
     assert_eq!(
         embedded_path(from_embedded(

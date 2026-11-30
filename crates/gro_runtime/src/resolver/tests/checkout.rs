@@ -13,7 +13,8 @@ use super::builtins::Watched;
 use super::{resolve_any, roots};
 use crate::resolver::test_tree::MemoryTree;
 use crate::resolver::{
-    Origin, PackageField, Reserved, ResolveErrorKind, Resolved, Root, find_builtin, resolve_entry,
+    NodeGroFix, Origin, PackageField, Reserved, ResolveErrorKind, Resolved, Root, find_builtin,
+    resolve_entry,
 };
 
 /// The `package.json` of Gro's checkout, its `#lib/*` mapping Gro's.
@@ -203,9 +204,10 @@ fn a_checkout_s_unbuilt_host_module_is_refused_as_unbuilt() {
     for specifier in ["./net.ts", "#lib/net.ts", "/p/src/lib/net.ts"] {
         assert_eq!(
             resolved_in(&tree, specifier, &genfile()),
-            Err(ResolveErrorKind::Reserved(Reserved::Unbuilt(
-                "@fuzdev/gro/net"
-            ))),
+            Err(ResolveErrorKind::Reserved {
+                reserved: Reserved::Unbuilt("@fuzdev/gro/net"),
+                node_gro: NodeGroFix::Checkout
+            }),
             "{specifier}"
         );
     }

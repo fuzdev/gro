@@ -7,9 +7,9 @@ use std::path::PathBuf;
 use super::CONDITIONS;
 use super::builtin::{GRO_PACKAGE, Reserved, UNBUILT_HOST_MODULES};
 use super::node_builtin::{BuiltinImporter, write_refusal};
-use super::roots::{Origin, Root};
+use super::roots::{Origin, Root, Roots};
 use super::tree::ReadRefusal;
-use crate::{BINARY_NAME, ON_NODE_GRO};
+use crate::{BINARY_NAME, CHECKOUT_GRO, ON_NODE_GRO};
 
 /// A specifier that didn't resolve.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -82,7 +82,12 @@ pub enum ResolveErrorKind {
     /// any of these or of a builtin module's. It's refused ahead of
     /// any package lookup, so it never resolves to a package, gro's own Node
     /// implementation included.
-    Reserved(Reserved),
+    Reserved {
+        /// What the table reserves it as.
+        reserved: Reserved,
+        /// The Node gro the fix of one not on gro yet sends it to.
+        node_gro: NodeGroFix,
+    },
     /// A specifier of Gro's package, or an embedded module's relative one,
     /// naming a module of Gro's library the run doesn't serve. Gro's
     /// package is gro's own, so such a specifier never resolves to a
@@ -415,12 +420,46 @@ pub enum PeerFault {
     UnreadRange(Box<str>),
 }
 
+/// The Node gro a fix sends code gro can't run to, as the fix names it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NodeGroFix {
+    /// The project's, by `npx` ([`ON_NODE_GRO`]).
+    Npx,
+    /// Gro's own checkout's ([`CHECKOUT_GRO`]), a path relative to the
+    /// checkout's root, which the fix says to run it from.
+    Checkout,
+}
+
+impl NodeGroFix {
+    /// The Node gro of a run with `roots`: the checkout's when the project
+    /// is Gro's own checkout ([`Roots::gro_checkout`]).
+    pub(super) const fn of(roots: &Roots) -> Self {
+        if roots.gro_checkout() {
+            Self::Checkout
+        } else {
+            Self::Npx
+        }
+    }
+}
+
+impl fmt::Display for NodeGroFix {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Npx => f.write_str(ON_NODE_GRO),
+            Self::Checkout => write!(
+                f,
+                "on the Node gro from the checkout's root ({CHECKOUT_GRO} <args>)"
+            ),
+        }
+    }
+}
+
 /// Why a module of Gro's library isn't served.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GroModuleFault {
     /// One of Gro's modules that run only on Node, which gro leaves
-    /// out of its copy.
-    NodeOnly,
+    /// out of its copy, with the Node gro its fix sends it to.
+    NodeOnly(NodeGroFix),
     /// No module of Gro's has the path.
     Missing,
     /// A module under `internal/`, which Gro's package doesn't export, as
@@ -554,7 +593,7 @@ impl ResolveErrorKind {
         match self {
             Self::Remote
             | Self::UnsupportedScheme(_)
-            | Self::Reserved(_)
+            | Self::Reserved { .. }
             | Self::InvalidUrl(UrlFault::EncodedSeparator(_) | UrlFault::EncodedNul(_))
             | Self::WorldWritablePackage { .. }
             | Self::InvalidTarget { .. }
@@ -617,10 +656,10 @@ impl ResolveErrorKind {
 /// What every extension message lists as loading.
 const LOADING_EXTENSIONS: &str = ".js, .mjs, .ts, and .mts modules load";
 
-/// The fix for a package that can't load as an ES module, its last words
-/// [`ON_NODE_GRO`]'s.
+/// The fix for a package that can't load as an ES module, up to the Node
+/// gro it ends by naming ([`ON_NODE_GRO`]).
 const PACKAGE_FIX: &str = "Fix: use a version with an ESM build, vendor an ESM bundle of it into \
-                           the project, or run it on the Node gro (npx @fuzdev/gro <args>)";
+                           the project, or run it";
 
 /// The fix for an `"exports"` target whose real path leaves its package.
 const TARGET_FIX: &str = "Fix: use a version of the package whose \"exports\" stay inside it";
@@ -708,25 +747,36 @@ impl fmt::Display for ResolveErrorKind {
                  and a # specifier maps only to a file in the directory of its package.json. Fix: \
                  import '{specifier}' by its name"
             ),
-            Self::Reserved(Reserved::JsSpelling(builtin)) => write!(
+            Self::Reserved {
+                reserved: Reserved::JsSpelling(builtin),
+                ..
+            } => write!(
                 f,
                 "it is the .js spelling of the builtin module '{}', reserved so it never \
                  resolves to a package. Fix: import '{0}'",
                 builtin.specifier
             ),
-            Self::Reserved(Reserved::Respelled(builtin)) => write!(
+            Self::Reserved {
+                reserved: Reserved::Respelled(builtin),
+                ..
+            } => write!(
                 f,
                 "it respells the builtin module '{}', reserved so no spelling of it resolves to \
                  a package. Fix: import '{0}'",
                 builtin.specifier
             ),
-            Self::Reserved(Reserved::Unbuilt(stem)) => write!(
+            Self::Reserved {
+                reserved: Reserved::Unbuilt(stem),
+                node_gro,
+            } => write!(
                 f,
                 "it names Gro's host module '{stem}.ts', which isn't on {BINARY_NAME} yet, and a \
-                 host module's specifier never resolves to a package. Fix: run this \
-                 {ON_NODE_GRO}"
+                 host module's specifier never resolves to a package. Fix: run this {node_gro}"
             ),
-            Self::Reserved(Reserved::Split(split)) => {
+            Self::Reserved {
+                reserved: Reserved::Split(split),
+                node_gro,
+            } => {
                 write!(
                     f,
                     "it names '{}.ts', which isn't one of Gro's modules: its members are modules \
@@ -750,7 +800,7 @@ impl fmt::Display for ResolveErrorKind {
                     return write!(
                         f,
                         "; none of them is on {BINARY_NAME} yet, so run code that uses them \
-                         {ON_NODE_GRO}"
+                         {node_gro}"
                     );
                 }
                 f.write_str("; of these, only ")?;
@@ -758,16 +808,15 @@ impl fmt::Display for ResolveErrorKind {
                 let verb = if count == 1 { "is" } else { "are" };
                 write!(
                     f,
-                    " {verb} on {BINARY_NAME} yet, so run code that uses the others \
-                     {ON_NODE_GRO}"
+                    " {verb} on {BINARY_NAME} yet, so run code that uses the others {node_gro}"
                 )
             }
             Self::GroModule { path, fault } => match fault {
-                GroModuleFault::NodeOnly => write!(
+                GroModuleFault::NodeOnly(node_gro) => write!(
                     f,
                     "it names Gro's module '{path}', which runs only on Node, so {BINARY_NAME} \
                      doesn't carry it, and a specifier of Gro's never resolves to a package. \
-                     Fix: run this {ON_NODE_GRO}"
+                     Fix: run this {node_gro}"
                 ),
                 GroModuleFault::Missing => write!(
                     f,
@@ -951,7 +1000,7 @@ impl fmt::Display for ResolveErrorKind {
             Self::NoExports(package_json) => write!(
                 f,
                 "{} has no \"exports\" field, and only \"exports\" is read (not \"main\" or \
-                 \"module\"). {PACKAGE_FIX}",
+                 \"module\"). {PACKAGE_FIX} {ON_NODE_GRO}",
                 package_json.display()
             ),
             Self::NotExported {
@@ -1064,7 +1113,8 @@ impl fmt::Display for ResolveErrorKind {
                     Self::NotModuleType { .. } | Self::NoTypeScope { stopped_at: None } => write!(
                         f,
                         "the package exports it as {path}, which is CommonJS (no \"type\": \
-                         \"module\", not .mjs), and only ES modules load. {PACKAGE_FIX}"
+                         \"module\", not .mjs), and only ES modules load. {PACKAGE_FIX} \
+                         {ON_NODE_GRO}"
                     ),
                     Self::OutsideRoot {
                         path: real, root, ..

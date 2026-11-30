@@ -7,7 +7,7 @@ use std::sync::LazyLock;
 use super::builtins::{granted, run_files, run_linked_outcome};
 use crate::embed::{Embed, EmbedContents, EmbedError, LoadEmbed, encode};
 use crate::loader::graph::{FailureReason, Record};
-use crate::resolver::{GroModuleFault, Origin, ResolveErrorKind, find_builtin};
+use crate::resolver::{GroModuleFault, NodeGroFix, Origin, ResolveErrorKind, find_builtin};
 use crate::test_support::never_exits;
 use crate::{Authority, RunError, RuntimeOptions};
 
@@ -301,7 +301,11 @@ fn a_gro_url_is_refused_from_source() {
 fn what_the_copy_doesn_t_serve_never_reaches_a_package() {
     for (case, embed, fault) in [
         ("none", None, None),
-        ("left_out", TEST_EMBED, Some(GroModuleFault::NodeOnly)),
+        (
+            "left_out",
+            TEST_EMBED,
+            Some(GroModuleFault::NodeOnly(NodeGroFix::Npx)),
+        ),
     ] {
         let specifier = if fault.is_some() {
             "@fuzdev/gro/invoke.ts"

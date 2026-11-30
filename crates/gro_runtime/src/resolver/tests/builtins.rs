@@ -13,9 +13,9 @@ use crate::BINARY_NAME;
 use crate::file_id::FileId;
 use crate::resolver::test_tree::MemoryTree;
 use crate::resolver::{
-    BUILTINS, Capability, Entry, HostModule, Origin, Reserved, ResolveErrorKind, Resolved, Root,
-    SPLIT_MODULES, SourceTree, UNBUILT_HOST_MODULES, find_builtin, find_host_module_file,
-    find_reserved, gro_module_path, host_modules,
+    BUILTINS, Capability, Entry, HostModule, NodeGroFix, Origin, Reserved, ResolveErrorKind,
+    Resolved, Root, SPLIT_MODULES, SourceTree, SplitModule, UNBUILT_HOST_MODULES, find_builtin,
+    find_host_module_file, find_reserved, gro_module_path, host_modules,
 };
 
 /// The table's rows, pinned: a row added, removed, or regranted fails here
@@ -506,6 +506,8 @@ fn a_host_module_is_found_by_its_file() {
 /// and from a package alike, with no lookup or read of any file: not the
 /// project's self-reference of that name (a project named `@fuzdev/gro`,
 /// as gro's own checkout is) nor the installed package that exports it.
+/// A fix that sends it to the Node gro names the checkout's in Gro's own
+/// checkout, and the project's by `npx` in any other project.
 #[test]
 fn a_reserved_specifier_is_refused_reading_nothing() {
     let mut files = shadowed().files;
@@ -563,21 +565,21 @@ fn a_reserved_specifier_is_refused_reading_nothing() {
                 Reserved::Unbuilt("@fuzdev/gro/net"),
                 "it names Gro's host module '@fuzdev/gro/net.ts', which isn't on {BINARY_NAME} \
                  yet, and a host module's specifier never resolves to a package. Fix: run this \
-                 on the Node gro (npx @fuzdev/gro <args>)",
+                 {NODE_GRO}",
             ),
             (
                 "@fuzdev/gro/net.js",
                 Reserved::Unbuilt("@fuzdev/gro/net"),
                 "it names Gro's host module '@fuzdev/gro/net.ts', which isn't on {BINARY_NAME} \
                  yet, and a host module's specifier never resolves to a package. Fix: run this \
-                 on the Node gro (npx @fuzdev/gro <args>)",
+                 {NODE_GRO}",
             ),
             (
                 "@fuzdev/gro/stdin.ts",
                 Reserved::Unbuilt("@fuzdev/gro/stdin"),
                 "it names Gro's host module '@fuzdev/gro/stdin.ts', which isn't on \
                  {BINARY_NAME} yet, and a host module's specifier never resolves to a package. \
-                 Fix: run this on the Node gro (npx @fuzdev/gro <args>)",
+                 Fix: run this {NODE_GRO}",
             ),
             (
                 "@fuzdev/gro/process.ts",
@@ -591,7 +593,7 @@ fn a_reserved_specifier_is_refused_reading_nothing() {
                  '@fuzdev/gro/args.ts', '@fuzdev/gro/exit.ts', '@fuzdev/gro/stdout.ts', \
                  '@fuzdev/gro/stderr.ts', '@fuzdev/gro/cwd.ts', '@fuzdev/gro/pid.ts', and \
                  '@fuzdev/gro/runtime_version.ts' are on {BINARY_NAME} yet, so run code that uses \
-                 the others on the Node gro (npx @fuzdev/gro <args>)",
+                 the others {NODE_GRO}",
             ),
             (
                 "@fuzdev/gro/process_error.js",
@@ -602,20 +604,37 @@ fn a_reserved_specifier_is_refused_reading_nothing() {
                  '@fuzdev/gro/stdio_error.ts'",
             ),
         ] {
-            let error = resolve_any(&watched, specifier, &importer, &roots).unwrap_err();
-            assert_eq!(
-                error.kind,
-                ResolveErrorKind::Reserved(reserved),
-                "{importer}"
-            );
-            assert!(error.kind.is_refusal());
-            assert_eq!(
-                error.to_string(),
-                format!(
-                    "cannot resolve '{specifier}' from {importer}: {}",
-                    message.replace("{BINARY_NAME}", BINARY_NAME)
-                )
-            );
+            // the fix names the checkout's Node gro in Gro's own checkout, as this
+            // project is, and the project's by npx in any other
+            for (roots, node_gro, on_node_gro) in [
+                (
+                    roots.clone(),
+                    NodeGroFix::Checkout,
+                    "on the Node gro from the checkout's root (./dist/gro.js <args>)",
+                ),
+                (
+                    roots.clone().with_gro_checkout(false),
+                    NodeGroFix::Npx,
+                    "on the Node gro (npx @fuzdev/gro <args>)",
+                ),
+            ] {
+                let error = resolve_any(&watched, specifier, &importer, &roots).unwrap_err();
+                assert_eq!(
+                    error.kind,
+                    ResolveErrorKind::Reserved { reserved, node_gro },
+                    "{importer}"
+                );
+                assert!(error.kind.is_refusal());
+                assert_eq!(
+                    error.to_string(),
+                    format!(
+                        "cannot resolve '{specifier}' from {importer}: {}",
+                        message
+                            .replace("{BINARY_NAME}", BINARY_NAME)
+                            .replace("{NODE_GRO}", on_node_gro)
+                    )
+                );
+            }
         }
     }
     assert_eq!(*watched.calls.borrow(), Vec::<PathBuf>::new());
@@ -714,7 +733,11 @@ fn a_respelled_specifier_is_reserved() {
         );
     }
     assert_eq!(
-        ResolveErrorKind::Reserved(Reserved::Respelled(args)).to_string(),
+        ResolveErrorKind::Reserved {
+            reserved: Reserved::Respelled(args),
+            node_gro: NodeGroFix::Npx
+        }
+        .to_string(),
         "it respells the builtin module '@fuzdev/gro/args.ts', reserved so no spelling of it \
          resolves to a package. Fix: import '@fuzdev/gro/args.ts'"
     );
@@ -737,6 +760,38 @@ fn a_respelled_specifier_is_reserved() {
         "other/f%73.ts",
     ] {
         assert_eq!(find_reserved(specifier), None, "{specifier:?}");
+    }
+}
+
+/// A module split only into modules not on gro yet sends code that uses
+/// them to the Node gro, the checkout's in Gro's own checkout and the
+/// project's by `npx` in any other.
+#[test]
+fn a_split_module_with_none_on_gro_names_the_node_gro() {
+    static UNBUILT_ONLY: SplitModule = SplitModule {
+        stem: "@fuzdev/gro/io",
+        modules: &["@fuzdev/gro/net.ts", "@fuzdev/gro/stdin.ts"],
+    };
+    for (node_gro, on_node_gro) in [
+        (
+            NodeGroFix::Checkout,
+            "on the Node gro from the checkout's root (./dist/gro.js <args>)",
+        ),
+        (NodeGroFix::Npx, "on the Node gro (npx @fuzdev/gro <args>)"),
+    ] {
+        assert_eq!(
+            ResolveErrorKind::Reserved {
+                reserved: Reserved::Split(&UNBUILT_ONLY),
+                node_gro,
+            }
+            .to_string(),
+            format!(
+                "it names '@fuzdev/gro/io.ts', which isn't one of Gro's modules: its members are \
+                 modules of their own, and its specifier never resolves to a package. Fix: \
+                 import what you use from '@fuzdev/gro/net.ts' or '@fuzdev/gro/stdin.ts'; none \
+                 of them is on {BINARY_NAME} yet, so run code that uses them {on_node_gro}"
+            )
+        );
     }
 }
 
@@ -788,7 +843,10 @@ fn a_respelled_specifier_is_refused_reading_nothing() {
             let error = resolve_any(&watched, specifier, &importer, &roots).unwrap_err();
             assert_eq!(
                 error.kind,
-                ResolveErrorKind::Reserved(reserved),
+                ResolveErrorKind::Reserved {
+                    reserved,
+                    node_gro: NodeGroFix::Checkout
+                },
                 "{specifier} from {importer}"
             );
         }

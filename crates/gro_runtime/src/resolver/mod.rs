@@ -113,8 +113,8 @@ pub use embedded::{EMBEDDED_URL_PREFIX, EmbeddedModule};
 pub(crate) use embedded::{GroLibrary, needs_gro_library, resolve_from_embedded};
 pub use entry::{EntryBound, normalize, resolve_entry, resolve_entry_with_bound};
 pub use error::{
-    GroModuleFault, MapField, PackageSearchBound, PeerFault, ResolveError, ResolveErrorKind,
-    TargetFault, UrlFault,
+    GroModuleFault, MapField, NodeGroFix, PackageSearchBound, PeerFault, ResolveError,
+    ResolveErrorKind, TargetFault, UrlFault,
 };
 pub(crate) use find::is_js;
 pub use format::{ModuleFormat, module_format};
@@ -369,11 +369,12 @@ pub(crate) fn resolve_from(
             if let Some(builtin) = find_builtin(specifier) {
                 return Ok(Resolved::Builtin(builtin));
             }
+            let node_gro = NodeGroFix::of(roots);
             if let Some(reserved) = find_reserved(specifier) {
-                return Err(error(ResolveErrorKind::Reserved(reserved)));
+                return Err(error(ResolveErrorKind::Reserved { reserved, node_gro }));
             }
             // ahead of the package lookup too: Gro's package is gro's own
-            if let Some(resolved) = resolve_gro_package(library, specifier) {
+            if let Some(resolved) = resolve_gro_package(library, specifier, node_gro) {
                 return resolved.map_err(error);
             }
             // only a bare specifier walks from the importer's path

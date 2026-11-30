@@ -10,7 +10,7 @@ use super::super::{Ended, RunError, run_recorded};
 use crate::confine::Confinement;
 use crate::engine::{EngineOptions, init_engine};
 use crate::loader::graph::{FailureReason, Graph, LoadFailure, Reach, Reached, Record, Recording};
-use crate::resolver::{BUILTINS, Origin, ResolveErrorKind};
+use crate::resolver::{BUILTINS, NodeGroFix, Origin, ResolveErrorKind};
 use crate::test_support::TestDir;
 use crate::test_support::{file_url, never_exits, run_authority};
 use crate::{Authority, BINARY_NAME, RuntimeOptions, STACK_SIZE};
@@ -961,9 +961,10 @@ for (const [specifier, words] of cases) {
             .flat_map(|(site, failures)| failures.iter().map(move |failure| (site, failure)))
             .map(|(site, failure)| (site.reached, failure.reason.clone()))
             .collect();
-        let reserved = FailureReason::Resolve(ResolveErrorKind::Reserved(
-            crate::resolver::Reserved::Unbuilt("@fuzdev/gro/net"),
-        ));
+        let reserved = FailureReason::Resolve(ResolveErrorKind::Reserved {
+            reserved: crate::resolver::Reserved::Unbuilt("@fuzdev/gro/net"),
+            node_gro: NodeGroFix::Npx,
+        });
         assert_eq!(reasons.len(), 4, "{case}: {reasons:?}");
         for (reached, reason) in reasons {
             assert!(

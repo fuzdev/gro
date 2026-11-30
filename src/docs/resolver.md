@@ -150,7 +150,7 @@ so a planted or stale install of Gro never runs as Gro, and nothing is read for 
 Refused, each naming the module and never looked up as a package:
 a module under `internal/`, which the package's `"exports"` null on Node too;
 one of Gro's modules that run only on Node (like `@fuzdev/gro/invoke.ts`, or `library_load.ts`, which reaches Node),
-which the binary doesn't carry, the fix to run it on the Node gro (`npx @fuzdev/gro <args>`);
+which gro doesn't carry, the fix to run it on the Node gro (`npx @fuzdev/gro <args>`, or in Gro's own checkout from its root `./dist/gro.js <args>`);
 the `.js` spelling of a module's `.ts` path (`@fuzdev/gro/task_args.js`), naming the one to import;
 and any other path, which names no module of Gro's (`@fuzdev/gro/task_args`).
 A run handed no copy of the library, as `gro eval`'s isn't, refuses every one but the builtin modules'.
