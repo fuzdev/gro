@@ -317,6 +317,15 @@ Errors print to stderr prefixed `error:`.
 An uncaught error prints `Uncaught Error: message`, read `Uncaught (in promise)` for a module's top-level throw
 or an unhandled rejection, then V8's frames as `at file:///path:line:column`,
 then each `cause` as `Caused by:` with its frames.
+An `AggregateError`'s members follow its frames, and a cause's its own, in the form `console.error` prints them, Node's:
+`{`, then `[errors]: [` with each member four spaces deeper, its frames, its `cause` as `[cause]:`, and its own members beneath it, then `]` and `}`,
+so no line of a member's text starts shallower than the member's first.
+The members print until 16 errors among them have, each member's `cause` and members counted and the whole report sharing the bound:
+a member that would pass it ends its list, the rest counted on a line of their own, `… (N more)`,
+where the console prints up to 100 members of each list and stops 2 deep.
+The console's other markers and details don't print: a repeated error prints once more without its members where the console marks it `[Circular *1]`,
+an empty list prints no `[errors]: []`, an error's own properties (a `code`) print nowhere,
+and a thrown value that is no error prints as V8 prints it, so a string member is unquoted and an object is `#<Object>`.
 Each line is escaped as a usage error's argument is ([above](#usage)), line breaks included,
 and a message breaks into lines only before a frame's start, four spaces and `at ` (a module that failed to strip names its position so),
 so the program's text, a message, a thrown value, or a stack it set, starts no line but a frame's.

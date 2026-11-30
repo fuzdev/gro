@@ -285,6 +285,28 @@ fn a_throw_is_module_threw() {
     );
 }
 
+/// A thrown `AggregateError`'s message holds its members in the form
+/// `gro run`'s report prints them, after its frames: each member, its
+/// frames, and its `cause`.
+#[test]
+#[cfg_attr(
+    not(feature = "snapshot"),
+    ignore = "a confined eval needs a snapshot build"
+)]
+fn a_thrown_aggregate_s_message_holds_its_members() {
+    let run = eval(&["aggregate.js"]);
+    run.assert_failed("module_threw", 1);
+    let url = format!("{}/aggregate.js", fixtures_frame_url());
+    assert_eq!(
+        run.message(),
+        format!(
+            "Uncaught (in promise) AggregateError: all\n    at {url}:3:7 {{\n  [errors]: [\n    \
+             Error: a\n        at {url}:2:18,\n    TypeError: b\n        at {url}:2:34 {{\n      \
+             [cause]: RangeError: c\n          at {url}:2:62\n    }}\n  ]\n}}"
+        )
+    );
+}
+
 #[test]
 #[cfg_attr(
     not(feature = "snapshot"),

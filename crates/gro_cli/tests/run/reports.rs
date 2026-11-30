@@ -244,6 +244,35 @@ fn causes_print_by_name_and_message() {
     );
 }
 
+/// An `AggregateError` prints its members after its frames in Node's form,
+/// as `console.error` prints it, each member's frames and `[cause]` deeper,
+/// so the report reads as the console does.
+#[test]
+fn an_aggregate_s_members_print_as_the_console_prints_them() {
+    let run = run("aggregate.js");
+    assert_eq!(run.code, 1);
+    let url = fixtures_frame_url();
+    let printed = format!(
+        "AggregateError: all
+    at {url}/aggregate.js:2:15 {{
+  [errors]: [
+    Error: a
+        at {url}/aggregate.js:1:18,
+    TypeError: b
+        at {url}/aggregate.js:1:34 {{
+      [cause]: RangeError: c
+          at {url}/aggregate.js:1:62
+    }}
+  ]
+}}
+"
+    );
+    assert_eq!(
+        run.stderr,
+        format!("{printed}error: Uncaught (in promise) {printed}")
+    );
+}
+
 /// A cause whose name is empty prints its message alone, as its stack
 /// starts.
 #[test]

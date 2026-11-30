@@ -39,6 +39,24 @@ impl Report {
         self.lines.push(line.into());
     }
 
+    /// Appends `text` as [`Self::push_message`] does, each line it makes
+    /// after `indent`, so a frame's `at` in it starts a line no shallower
+    /// than the text's own.
+    fn push_message_at(&mut self, indent: &str, text: &str) {
+        let start = self.lines.len();
+        self.push_message(text);
+        for line in &mut self.lines[start..] {
+            line.insert_str(0, indent);
+        }
+    }
+
+    /// Appends `text` to the last line.
+    fn end_last(&mut self, text: &str) {
+        if let Some(line) = self.lines.last_mut() {
+            line.push_str(text);
+        }
+    }
+
     /// Appends `text`, a message, as lines broken before each frame's `at`
     /// in it, [`FRAME_BREAK`] as a stack breaks before one, and nowhere
     /// else.
@@ -96,26 +114,130 @@ pub fn report(error: &CoreError) -> Report {
     report
 }
 
+/// The most errors a report prints among `AggregateError`s' members, a
+/// member and every error beneath it (its `cause`, its own members) each
+/// counted, so a report holds the text of few errors more than its cause
+/// chain's, however many members `deno_core` converted (up to 256), each
+/// with a stack as long as the program likes. It is the bound a usage
+/// error puts on the arguments it prints; the console's, 100 members,
+/// bounds one list, not the lists beneath it.
+const MAX_MEMBER_ERRORS: usize = 16;
+
 /// `Uncaught Error: message`, then V8's frames, each `at
-/// file:///path:line:column`, then each `cause` as `Caused by: Error: message`
-/// with its frames, each a line of the report. A module's top-level throw
-/// reads `Uncaught (in promise)`, since evaluating a module settles a
-/// promise. A cyclic chain prints its repeated error once more and ends
-/// there: `deno_core` converts the repeat without its `cause`, matching
-/// objects by identity. The report doesn't mark the repeat, because the
-/// converted errors are copies, and errors made at one site (a retry
-/// loop's) are equal by value without being the same object.
+/// file:///path:line:column`, then an `AggregateError`'s members
+/// ([`push_members`], up to [`MAX_MEMBER_ERRORS`] in all), then each
+/// `cause` as `Caused by: Error: message` with its frames and members, each
+/// a line of the report. A module's top-level throw reads `Uncaught (in
+/// promise)`, since evaluating a module settles a promise. A cyclic chain
+/// prints its repeated error once more and ends there: `deno_core` converts
+/// the repeat without its `cause` or members, matching objects by identity.
+/// The report doesn't mark the repeat, because the converted errors are
+/// copies, and errors made at one site (a retry loop's) are equal by value
+/// without being the same object.
 pub fn report_js(error: &JsError) -> Report {
     let mut report = Report { lines: Vec::new() };
+    let mut budget = MAX_MEMBER_ERRORS;
     report.push_message(&error.exception_message);
-    push_frames(&mut report, error);
+    push_frames(&mut report, error, "");
+    push_members(&mut report, error, "", &mut budget);
     let mut next = error.cause.as_deref();
     while let Some(cause) = next {
         report.push_message(&format!("Caused by: {}", describe(cause)));
-        push_frames(&mut report, cause);
+        push_frames(&mut report, cause, "");
+        push_members(&mut report, cause, "", &mut budget);
         next = cause.cause.as_deref();
     }
     report
+}
+
+/// The members `deno_core` converted of an `AggregateError`, none for one
+/// with no members, whose list it leaves unset, or any other error.
+fn members(error: &JsError) -> &[JsError] {
+    error.aggregated.as_deref().unwrap_or_default()
+}
+
+/// The errors [`push_inspected`] prints of `error`: itself, its `cause`'s,
+/// and its members'. `deno_core`'s bound on the depth it converts bounds
+/// the recursion.
+fn errors_in(error: &JsError) -> usize {
+    1 + error.cause.as_deref().map_or(0, errors_in)
+        + members(error).iter().map(errors_in).sum::<usize>()
+}
+
+/// Appends an `AggregateError`'s members as `console.error` prints them,
+/// Node's form: ` {` after its last line, then `[errors]: [`, each member
+/// as [`push_inspected`] prints it four spaces deeper, a comma after each
+/// but the last, then `]` and `}`, each line after `indent`, while
+/// `budget` holds each member's errors ([`push_member_list`]). A
+/// placeholder `deno_core` made for a member it couldn't read prints as its
+/// message.
+fn push_members(report: &mut Report, error: &JsError, indent: &str, budget: &mut usize) {
+    let members = members(error);
+    if members.is_empty() {
+        return;
+    }
+    report.end_last(" {");
+    push_member_list(report, members, indent, budget);
+    report.push(format!("{indent}}}"));
+}
+
+/// Appends `[errors]: [`, each of `members` four spaces deeper than
+/// `indent`, a comma after each but the last, then `]`, as two spaces
+/// deeper than `indent` as the braces holding them. A member prints only
+/// while `budget` holds all its errors ([`errors_in`]), which its printing
+/// takes from it, so a member that would pass the bound ends the list, the
+/// rest counted on a line of their own, `… (N more)`, the console's
+/// `... N more items`.
+fn push_member_list(report: &mut Report, members: &[JsError], indent: &str, budget: &mut usize) {
+    report.push(format!("{indent}  [errors]: ["));
+    let deeper = format!("{indent}    ");
+    for (index, member) in members.iter().enumerate() {
+        if errors_in(member) > *budget {
+            report.push(format!("{deeper}… ({} more)", members.len() - index));
+            break;
+        }
+        push_inspected(report, member, &deeper, "", budget);
+        if index + 1 < members.len() {
+            report.end_last(",");
+        }
+    }
+    report.push(format!("{indent}  ]"));
+}
+
+/// Appends `error` as `console.error` prints one inside another, Node's
+/// form: `label` and its header ([`describe`]), then its frames, each line
+/// after `indent`, then, when it has a `cause` or members, ` {` after its
+/// last line, `[cause]:` and the cause printed two spaces deeper, a comma
+/// before the members, its members ([`push_member_list`]), and `}`, each
+/// error printed taken from `budget`, which the caller checked holds them.
+/// Every line of a message is indented, so a frame its text forges reads
+/// as its own, never as an error's around it.
+fn push_inspected(
+    report: &mut Report,
+    error: &JsError,
+    indent: &str,
+    label: &str,
+    budget: &mut usize,
+) {
+    *budget = budget.saturating_sub(1);
+    report.push_message_at(indent, &format!("{label}{}", describe(error)));
+    push_frames(report, error, indent);
+    let members = members(error);
+    let cause = error.cause.as_deref();
+    if cause.is_none() && members.is_empty() {
+        return;
+    }
+    report.end_last(" {");
+    if let Some(cause) = cause {
+        push_inspected(report, cause, &format!("{indent}  "), "[cause]: ", budget);
+        if !members.is_empty() {
+            report.end_last(",");
+        }
+    }
+    if !members.is_empty() {
+        push_member_list(report, members, indent, budget);
+    }
+    report.push(format!("{indent}}}"));
 }
 
 /// An error object's [`header`], as its stack starts, else, for a thrown
@@ -134,19 +256,20 @@ fn describe(error: &JsError) -> String {
     }
 }
 
-/// Appends the error's frames: those of its stack ([`push_stack`]), or when
-/// it has none (a syntax error's stack is its message alone), the location
-/// V8 reported for it ([`location`]).
-fn push_frames(report: &mut Report, error: &JsError) {
+/// Appends the error's frames, each after `indent`: those of its stack
+/// ([`push_stack`]), or when it has none (a syntax error's stack is its
+/// message alone), the location V8 reported for it ([`location`]).
+fn push_frames(report: &mut Report, error: &JsError, indent: &str) {
     let pushed = error.stack.as_deref().is_some_and(|stack| {
         push_stack(
             report,
             stack,
             &header(error.name.as_deref(), error.message.as_deref()),
+            indent,
         )
     });
     if !pushed && let Some(line) = error.frames.first().and_then(location) {
-        report.push(line);
+        report.push(format!("{indent}{line}"));
     }
 }
 
@@ -169,7 +292,7 @@ fn location(frame: &JsStackFrame) -> Option<String> {
 const FRAME_BREAK: &str = "\n    at ";
 
 /// Appends the frames of `stack`, an error's, whose header V8 would format
-/// as `header`, returning whether it appended any.
+/// as `header`, each after `indent`, returning whether it appended any.
 ///
 /// A stack V8 formatted (`stack.rs`) is its header, then each frame after
 /// [`FRAME_BREAK`]. The header repeats the message, which the report has
@@ -178,7 +301,7 @@ const FRAME_BREAK: &str = "\n    at ";
 /// its line. A stack that doesn't start with the header (a program's own
 /// `.stack` or `Error.prepareStackTrace` text can start otherwise) gives
 /// its lines starting with `at`, and none of the rest.
-fn push_stack(report: &mut Report, stack: &str, header: &str) -> bool {
+fn push_stack(report: &mut Report, stack: &str, header: &str, indent: &str) -> bool {
     let mut pushed = false;
     match stack
         .strip_prefix(header)
@@ -186,7 +309,7 @@ fn push_stack(report: &mut Report, stack: &str, header: &str) -> bool {
     {
         Some(frames) => {
             for frame in frames.split(FRAME_BREAK).skip(1) {
-                report.push(format!("    at {frame}"));
+                report.push(format!("{indent}    at {frame}"));
                 pushed = true;
             }
         }
@@ -195,7 +318,7 @@ fn push_stack(report: &mut Report, stack: &str, header: &str) -> bool {
                 .lines()
                 .filter(|line| line.trim_start().starts_with("at "))
             {
-                report.push(frame);
+                report.push(format!("{indent}{frame}"));
                 pushed = true;
             }
         }
@@ -222,7 +345,7 @@ fn header(name: Option<&str>, message: Option<&str>) -> String {
 mod tests {
     use deno_core::error::{JsError, JsStackFrame};
 
-    use super::{Report, describe, header, location, push_stack};
+    use super::{MAX_MEMBER_ERRORS, Report, describe, header, location, push_stack, report_js};
 
     /// A message breaks into lines before each frame's `at`, four spaces
     /// before it as a stack's frames have, and its other line breaks stay
@@ -258,7 +381,7 @@ mod tests {
     fn a_stack_gives_its_frames_after_its_header() {
         let frames = |stack: &str, header: &str| {
             let mut report = Report { lines: Vec::new() };
-            let pushed = push_stack(&mut report, stack, header);
+            let pushed = push_stack(&mut report, stack, header, "");
             assert_eq!(pushed, !report.lines.is_empty(), "{stack}");
             report.lines
         };
@@ -383,5 +506,232 @@ mod tests {
             }),
             None
         );
+    }
+
+    /// An `AggregateError`'s members print after its frames in Node's form,
+    /// as `console.error` prints them: `{`, `[errors]: [`, each member four
+    /// spaces deeper with its frames, a comma after each but the last, a
+    /// member's `cause` as `[cause]:` two spaces deeper and its own members
+    /// deeper again, then `]` and `}`; a cause's members after its frames;
+    /// and an error with no members, or none `deno_core` read, prints none.
+    #[test]
+    fn an_aggregate_s_members_print_in_node_s_form() {
+        let error = |name: &str, message: &str, at: &str| JsError {
+            name: Some(name.to_owned()),
+            message: Some(message.to_owned()),
+            stack: Some(format!("{name}: {message}\n    at {at}")),
+            cause: None,
+            exception_message: format!("Uncaught {name}: {message}"),
+            frames: Vec::new(),
+            source_line: None,
+            source_line_frame_index: None,
+            aggregated: None,
+            additional_properties: Vec::new(),
+            stack_is_custom: false,
+        };
+        let inner = JsError {
+            aggregated: Some(vec![error("Error", "c", "f:5")]),
+            ..error("AggregateError", "nested", "f:4")
+        };
+        let caused = JsError {
+            cause: Some(Box::new(error("RangeError", "why", "f:3"))),
+            ..error("TypeError", "a", "f:2")
+        };
+        let both = JsError {
+            cause: Some(Box::new(error("Error", "because", "f:9"))),
+            aggregated: Some(vec![error("Error", "e", "f:10")]),
+            ..error("AggregateError", "both", "f:8")
+        };
+        let cause = JsError {
+            aggregated: Some(vec![error("Error", "d", "f:7")]),
+            ..error("AggregateError", "under", "f:6")
+        };
+        let outer = JsError {
+            aggregated: Some(vec![caused, inner, both]),
+            cause: Some(Box::new(cause)),
+            ..error("AggregateError", "all", "f:1")
+        };
+        assert_eq!(
+            report_js(&outer).lines(),
+            [
+                "Uncaught AggregateError: all",
+                "    at f:1 {",
+                "  [errors]: [",
+                "    TypeError: a",
+                "        at f:2 {",
+                "      [cause]: RangeError: why",
+                "          at f:3",
+                "    },",
+                "    AggregateError: nested",
+                "        at f:4 {",
+                "      [errors]: [",
+                "        Error: c",
+                "            at f:5",
+                "      ]",
+                "    },",
+                "    AggregateError: both",
+                "        at f:8 {",
+                "      [cause]: Error: because",
+                "          at f:9,",
+                "      [errors]: [",
+                "        Error: e",
+                "            at f:10",
+                "      ]",
+                "    }",
+                "  ]",
+                "}",
+                "Caused by: AggregateError: under",
+                "    at f:6 {",
+                "  [errors]: [",
+                "    Error: d",
+                "        at f:7",
+                "  ]",
+                "}",
+            ]
+        );
+        for aggregated in [None, Some(Vec::new())] {
+            let none = JsError {
+                aggregated,
+                ..error("AggregateError", "empty", "f:1")
+            };
+            assert_eq!(
+                report_js(&none).lines(),
+                ["Uncaught AggregateError: empty", "    at f:1"]
+            );
+        }
+    }
+
+    /// A member's message, or its cause's, that holds a frame's `at` breaks
+    /// there at its own depth, so the frame it forges reads as its own and
+    /// never as the aggregate's around it.
+    #[test]
+    fn a_member_s_message_forges_no_outer_frame() {
+        let error = |name: &str, message: &str, at: &str| JsError {
+            name: Some(name.to_owned()),
+            message: Some(message.to_owned()),
+            stack: Some(format!("{name}: {message}\n    at {at}")),
+            cause: None,
+            exception_message: format!("Uncaught {name}: {message}"),
+            frames: Vec::new(),
+            source_line: None,
+            source_line_frame_index: None,
+            aggregated: None,
+            additional_properties: Vec::new(),
+            stack_is_custom: false,
+        };
+        let forged = JsError {
+            aggregated: Some(vec![JsError {
+                cause: Some(Box::new(error("RangeError", "c\n    at forged:2", "f:3"))),
+                ..error("Error", "m\n    at forged:1", "f:2")
+            }]),
+            ..error("AggregateError", "all", "f:1")
+        };
+        assert_eq!(
+            report_js(&forged).lines(),
+            [
+                "Uncaught AggregateError: all",
+                "    at f:1 {",
+                "  [errors]: [",
+                "    Error: m",
+                "        at forged:1",
+                "        at f:2 {",
+                "      [cause]: RangeError: c",
+                "          at forged:2",
+                "          at f:3",
+                "    }",
+                "  ]",
+                "}",
+            ]
+        );
+    }
+
+    /// The members print until [`MAX_MEMBER_ERRORS`] errors among them
+    /// have, each member's cause and members counted, the report's whole
+    /// cause chain sharing the bound: a member that would pass it ends its
+    /// list, the rest counted on a line of their own at the members' depth.
+    #[test]
+    fn members_print_to_a_bound_and_count_the_rest() {
+        let error = |name: &str, message: &str| JsError {
+            name: Some(name.to_owned()),
+            message: Some(message.to_owned()),
+            stack: Some(format!("{name}: {message}\n    at f")),
+            cause: None,
+            exception_message: format!("Uncaught {name}: {message}"),
+            frames: Vec::new(),
+            source_line: None,
+            source_line_frame_index: None,
+            aggregated: None,
+            additional_properties: Vec::new(),
+            stack_is_custom: false,
+        };
+        let aggregate = |message: &str, count: usize| JsError {
+            aggregated: Some(
+                (0..count)
+                    .map(|index| error("Error", &index.to_string()))
+                    .collect(),
+            ),
+            ..error("AggregateError", message)
+        };
+        // `count` members `Error: 0` on, `indent` deep, each but the list's
+        // last followed by a comma
+        let listed = |lines: &mut Vec<String>, indent: &str, count: usize, last: bool| {
+            for index in 0..count {
+                lines.push(format!("{indent}Error: {index}"));
+                let comma = if last && index + 1 == count { "" } else { "," };
+                lines.push(format!("{indent}    at f{comma}"));
+            }
+        };
+
+        // a flat list past the bound
+        let mut wide = vec![
+            "Uncaught AggregateError: wide".to_owned(),
+            "    at f {".to_owned(),
+            "  [errors]: [".to_owned(),
+        ];
+        listed(&mut wide, "    ", MAX_MEMBER_ERRORS, false);
+        wide.extend(["    … (2 more)", "  ]", "}"].map(String::from));
+        assert_eq!(
+            report_js(&aggregate("wide", MAX_MEMBER_ERRORS + 2)).lines(),
+            wide
+        );
+
+        // a nested aggregate's errors all counted, a member that would pass
+        // the bound ending its list though a later one would fit, and the
+        // cause's members printing with what is left
+        let nested = MAX_MEMBER_ERRORS - 6;
+        let outer = JsError {
+            aggregated: Some(vec![
+                aggregate("a", nested),
+                aggregate("b", nested),
+                error("Error", "c"),
+            ]),
+            cause: Some(Box::new(aggregate("under", 6))),
+            ..error("AggregateError", "all")
+        };
+        let mut expected = vec![
+            "Uncaught AggregateError: all".to_owned(),
+            "    at f {".to_owned(),
+            "  [errors]: [".to_owned(),
+            "    AggregateError: a".to_owned(),
+            "        at f {".to_owned(),
+            "      [errors]: [".to_owned(),
+        ];
+        listed(&mut expected, "        ", nested, true);
+        expected.extend(
+            [
+                "      ]",
+                "    },",
+                "    … (2 more)",
+                "  ]",
+                "}",
+                "Caused by: AggregateError: under",
+                "    at f {",
+                "  [errors]: [",
+            ]
+            .map(String::from),
+        );
+        listed(&mut expected, "    ", 5, false);
+        expected.extend(["    … (1 more)", "  ]", "}"].map(String::from));
+        assert_eq!(report_js(&outer).lines(), expected);
     }
 }
