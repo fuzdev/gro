@@ -22,7 +22,7 @@ use std::fmt;
 use super::builtin::{SPLIT_MODULES, find_builtin};
 use super::error::write_specifiers;
 use super::roots::{Origin, Root, Roots};
-use crate::ON_NODE_GRO;
+use crate::{CHECKOUT_GRO, ON_NODE_GRO};
 
 /// The names Node resolves bare as its built-in modules: `builtinModules`
 /// less the ones only `node:` names (`node:test`, `node:sqlite`, …) and the
@@ -162,8 +162,9 @@ fn process_modules() -> (Vec<&'static str>, usize) {
 /// specifier or, when `bare`, by its bare name, and the fix for its
 /// `importer`: for the project's own module, the host module of Gro's for
 /// it, when there is one and it's on gro, that it isn't on
-/// gro yet, or that Gro has none; for Gro's own source, running it under
-/// Node; for a package's, another version of the package or Node.
+/// gro yet, or that Gro has none; for Gro's own source, running it on the
+/// checkout's Node gro ([`CHECKOUT_GRO`]); for a package's, another version
+/// of the package or the Node gro.
 pub(super) fn write_refusal(
     f: &mut fmt::Formatter<'_>,
     name: &str,
@@ -186,7 +187,8 @@ pub(super) fn write_refusal(
         BuiltinImporter::GroSource => {
             return write!(
                 f,
-                ". Gro's own source is written for Node. Fix: run this {ON_NODE_GRO}"
+                ". Gro's own source is written for Node. Fix: run this on the Node gro from the \
+                 checkout's root ({CHECKOUT_GRO} <args>)"
             );
         }
         BuiltinImporter::Package(package) => {

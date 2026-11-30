@@ -518,7 +518,7 @@ fn messages() {
 fn a_node_builtin_s_fix_is_for_its_importer() {
     let node = "a node: specifier names a Node built-in, and there is no Node compat";
     let gro_source = ". Gro's own source is written for Node. Fix: run this on the Node gro \
-                      (npx @fuzdev/gro <args>)";
+                      from the checkout's root (./dist/gro.js <args>)";
     let mut gro = tree();
     gro.files.insert(
         "/p/package.json",

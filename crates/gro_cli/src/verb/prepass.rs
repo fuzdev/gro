@@ -56,7 +56,7 @@ use gro_runtime::verb::closure::{
     ClosureFallback, CommandClosure, TASK_VERB, command_closure, command_word, is_task_path_input,
 };
 use gro_runtime::verb::table::{BuiltinGrantsTable, BuiltinProgramGrant, PassEnv};
-use gro_runtime::{BINARY_NAME, EnvPattern, PassEnvGrant, ProgramGrant};
+use gro_runtime::{BINARY_NAME, CHECKOUT_GRO, EnvPattern, PassEnvGrant, ProgramGrant};
 use thiserror::Error;
 
 use super::fallback::{FallbackPolicy, FallbackPolicyError, FallbackReason, fallback_reasons};
@@ -557,11 +557,6 @@ pub fn binary_command_with(
 
 /// The project's own Node gro, as a command names it.
 const NODE_GRO: &str = "node_modules/.bin/gro";
-
-/// Gro's own checkout's Node CLI, as a command names it: the build's
-/// `bin`, which runs by its shebang, and never a `gro` on `PATH`, which
-/// may be gro itself.
-const CHECKOUT_GRO: &str = "./dist/gro.js";
 
 /// The install of Gro a project with no Node gro is told to run.
 pub const INSTALL_GRO: &str = "npm i -D @fuzdev/gro";

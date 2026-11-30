@@ -431,8 +431,8 @@ fn gro_s_own_checkout_runs_its_source_under_node() {
     assert!(
         stderr.contains(
             "src/lib/node_reader.ts: a node: specifier names a Node built-in, and there is no Node \
-             compat. Gro's own source is written for Node. Fix: run this on the Node gro (npx \
-             @fuzdev/gro <args>)\n"
+             compat. Gro's own source is written for Node. Fix: run this on the Node gro \
+             from the checkout's root (./dist/gro.js <args>)\n"
         ),
         "{stdout}{stderr}"
     );

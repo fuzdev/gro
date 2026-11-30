@@ -210,6 +210,11 @@ pub const BINARY_NAME: &str = "gro";
 /// command line.
 pub const ON_NODE_GRO: &str = "on the Node gro (npx @fuzdev/gro <args>)";
 
+/// Gro's own checkout's Node CLI, as a command names it: the build's
+/// `bin`, which runs by its shebang, and never a `gro` on `PATH`, which
+/// may be gro itself.
+pub const CHECKOUT_GRO: &str = "./dist/gro.js";
+
 /// The version string of the V8 the runtime embeds, as V8 reports it.
 pub fn v8_version() -> &'static str {
     deno_core::v8::V8::get_version()
