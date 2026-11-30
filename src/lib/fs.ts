@@ -239,8 +239,9 @@ export interface FsReadDir {
 	 */
 	exists(path: string): Promise<boolean>;
 	/**
-	 * @returns the file's bytes, a view of a plain `ArrayBuffer`, never a `SharedArrayBuffer`,
-	 * so they pass where a `BufferSource` is taken, like Node's `crypto.subtle.digest`
+	 * @returns the file's bytes, spanning a plain `ArrayBuffer` of their own, never a
+	 * `SharedArrayBuffer`, so they pass where a `BufferSource` is taken, like Node's
+	 * `crypto.subtle.digest`, and their `buffer` holds nothing else
 	 */
 	read(path: string): Promise<Uint8Array<ArrayBuffer>>;
 	/**
@@ -454,9 +455,15 @@ const to_file_info = (s: Stats): FileInfo => ({
 	mode: s.mode & 0o7777
 });
 
-// a plain `Uint8Array` view of a Node `Buffer`, so code can't come to rely on `Buffer` methods
+// a plain `Uint8Array` of a Node `Buffer`'s bytes, so code can't come to rely on `Buffer` methods:
+// a view of the same memory when the `Buffer` spans its whole `ArrayBuffer`, else a copy, as when
+// Node 24 reads a file reporting size 0 (`/proc/self/status`, a FIFO) into its shared pool, or an
+// empty file or one holding less than its reported size (a sysfs file) into a larger buffer,
+// whose other bytes `.buffer` would expose
 const to_bytes = (buffer: Uint8Array<ArrayBuffer>): Uint8Array<ArrayBuffer> =>
-	new Uint8Array(buffer.buffer, buffer.byteOffset, buffer.byteLength);
+	buffer.byteOffset === 0 && buffer.byteLength === buffer.buffer.byteLength
+		? new Uint8Array(buffer.buffer)
+		: new Uint8Array(buffer);
 
 /**
  * A directory's real path and what a path must start with to be inside it.

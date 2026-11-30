@@ -115,6 +115,28 @@ describe('read and write', () => {
 		}
 	});
 
+	test('read and read_if_exists return bytes spanning a buffer of their own', async () => {
+		// a file reporting size 0, which Node 24 reads into its shared pool
+		const proc = await fs.open_dir('/proc/self');
+		const bytes = await proc.read('status');
+		const if_exists = await proc.read_if_exists('status');
+		assert.ok(if_exists);
+		for (const b of [bytes, if_exists]) {
+			assert.ok(b.byteLength > 0);
+			assert.strictEqual(b.byteOffset, 0);
+			assert.strictEqual(b.buffer.byteLength, b.byteLength);
+		}
+	});
+
+	test('reading an empty file returns no bytes, spanning a buffer of their own', async () => {
+		await dir.write('empty.txt', '');
+		for (const b of [await dir.read('empty.txt'), await dir.read_if_exists('empty.txt')]) {
+			assert.ok(b);
+			assert.strictEqual(b.byteLength, 0);
+			assert.strictEqual(b.buffer.byteLength, 0);
+		}
+	});
+
 	test('write replaces an existing file', async () => {
 		await dir.write('a.txt', 'one');
 		await dir.write('a.txt', 'two');
