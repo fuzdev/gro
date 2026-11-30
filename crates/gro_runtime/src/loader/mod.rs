@@ -170,6 +170,7 @@ use crate::resolver::{
     Conditions, DiskTree, EmbeddedModule, Origin, OutsideBoxFix, Resolution, ResolveErrorKind,
     Roots, SourceTree,
 };
+use crate::stack::shown_url;
 use boxed::{BoxCheck, Boxed};
 use graph::{
     Failure, FailureReason, Graph, LoadFailure, Position, Reach, Reached, Record, Recording,
@@ -654,7 +655,8 @@ impl Loader {
                 FailureReason::DynamicImport,
                 format!(
                     "cannot import '{specifier}' from {referrer}: import() is refused in eval, \
-                     whatever it names. Fix: import the module with a static import"
+                     whatever it names. Fix: import the module with a static import",
+                    referrer = shown_url(referrer),
                 ),
             );
             return Err(self.record_refused(specifier, Some(referrer), reached, None, refused));
@@ -686,7 +688,8 @@ impl Loader {
             FailureReason::Load(LoadFailure::UnsupportedAttribute),
             format!(
                 "cannot import '{specifier}' from {referrer}: the import attribute '{key}' is not \
-                 supported; only '{SUPPORTED_ATTRIBUTE}' is"
+                 supported; only '{SUPPORTED_ATTRIBUTE}' is",
+                referrer = shown_url(referrer),
             ),
         );
         Err(self.record_refused(
@@ -747,11 +750,17 @@ impl Loader {
         let result = match source {
             None => Err(Refused::new(
                 FailureReason::Load(LoadFailure::NeverResolved),
-                format!("cannot load {specifier}: it was never resolved"),
+                format!(
+                    "cannot load {specifier}: it was never resolved",
+                    specifier = shown_url(specifier.as_str())
+                ),
             )),
             Some(Source::Builtin) => Err(Refused::new(
                 FailureReason::Load(LoadFailure::NoLocalPath),
-                format!("cannot load {specifier}: a builtin has no file to load"),
+                format!(
+                    "cannot load {specifier}: a builtin has no file to load",
+                    specifier = shown_url(specifier.as_str())
+                ),
             )),
             Some(Source::Embedded(module)) => load_embedded(specifier, requested, module),
             Some(Source::Generated(source)) => load_generated(specifier, requested, source),

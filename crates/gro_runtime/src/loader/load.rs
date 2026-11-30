@@ -14,6 +14,7 @@ use crate::file_id::FileId;
 use crate::resolver::{
     self, EmbeddedModule, MAX_MODULE_SIZE, ModuleFormat, NodeGroFix, ReadRefusal,
 };
+use crate::stack::shown_url;
 
 /// A module's code, as V8 runs it: a JS module's bytes as read, or a
 /// TypeScript module's JS, its types stripped.
@@ -64,7 +65,10 @@ pub(super) fn check_requested(
     }
     Err(Refused::new(
         FailureReason::Load(LoadFailure::ModuleType),
-        format!("cannot load {specifier}: import attributes are not supported yet"),
+        format!(
+            "cannot load {specifier}: import attributes are not supported yet",
+            specifier = shown_url(specifier.as_str())
+        ),
     ))
 }
 
@@ -80,33 +84,46 @@ pub(super) fn read_module(
     let path = specifier.to_file_path().map_err(|()| {
         refused(
             LoadFailure::NoLocalPath,
-            format!("cannot load {specifier}: not a local file"),
+            format!(
+                "cannot load {specifier}: not a local file",
+                specifier = shown_url(specifier.as_str())
+            ),
         )
     })?;
     // the resolver read the same table by the same real path, so a refusal
     // here means the URL skipped it: the resolver's, made first, is the one
     // that names the importer's Node gro
     let format = resolver::module_format(&path, NodeGroFix::Npx).map_err(|kind| {
-        let message = format!("cannot load {specifier}: {kind}");
+        let message = format!(
+            "cannot load {specifier}: {kind}",
+            specifier = shown_url(specifier.as_str())
+        );
         refused(LoadFailure::Format(kind), message)
     })?;
     let io_error = |error: io::Error| match ReadRefusal::of(&error) {
         Some(ReadRefusal::OutsideBox(..)) => refused(
             LoadFailure::OutsideBox,
-            format!("cannot load {specifier}: {error}"),
+            format!(
+                "cannot load {specifier}: {error}",
+                specifier = shown_url(specifier.as_str())
+            ),
         ),
         Some(ReadRefusal::ReplacedSinceLookup) => refused(
             LoadFailure::ReplacedSinceLookup,
             format!(
                 "cannot load {specifier}: the file at its path is not the one resolved, so it \
-                 isn't loaded"
+                 isn't loaded",
+                specifier = shown_url(specifier.as_str()),
             ),
         ),
         // never a load's: only the record of a run's `package.json` reads
         // refuses the first, and only a read graph's tree the second
         Some(ReadRefusal::ReplacedSinceFirstRead | ReadRefusal::OutsideGraph(_)) | None => refused(
             LoadFailure::Read(error.kind()),
-            format!("failed to load {specifier}: {error}"),
+            format!(
+                "failed to load {specifier}: {error}",
+                specifier = shown_url(specifier.as_str())
+            ),
         ),
     };
     check(&path).map_err(io_error)?;
@@ -121,7 +138,8 @@ pub(super) fn read_module(
             format!(
                 "cannot load {specifier}: the module is larger than {} MiB, the cap on a \
                  module's source",
-                MAX_MODULE_SIZE >> 20
+                MAX_MODULE_SIZE >> 20,
+                specifier = shown_url(specifier.as_str()),
             ),
         )
     })?;
@@ -165,7 +183,10 @@ pub(super) fn load_generated(
     if *requested != RequestedModuleType::None {
         return Err(Refused::new(
             FailureReason::Load(LoadFailure::ModuleType),
-            format!("cannot load {specifier}: import attributes are not supported yet"),
+            format!(
+                "cannot load {specifier}: import attributes are not supported yet",
+                specifier = shown_url(specifier.as_str())
+            ),
         ));
     }
     let code = ModuleSourceCode::String(source.into());
@@ -187,7 +208,10 @@ pub(super) fn load_embedded(
     if *requested != RequestedModuleType::None {
         return Err(Refused::new(
             FailureReason::Load(LoadFailure::ModuleType),
-            format!("cannot load {specifier}: import attributes are not supported yet"),
+            format!(
+                "cannot load {specifier}: import attributes are not supported yet",
+                specifier = shown_url(specifier.as_str())
+            ),
         ));
     }
     let code = ModuleSourceCode::String(FastString::from_static(module.code));

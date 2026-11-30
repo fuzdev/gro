@@ -72,6 +72,30 @@ fn assert_no_builtin(loader: &Loader) {
     );
 }
 
+/// A grant's refusal names its importer percent-decoded, as a frame
+/// prints it.
+#[test]
+fn a_grant_s_refusal_names_its_importer_decoded() {
+    let mut tree = tree();
+    tree.files.insert("/p/sp ace/\u{fc}.ts", "");
+    let loader = loader(&tree, Some(Authority::default()));
+    let importer = loader
+        .resolve_reached(&tree, "./sp ace/\u{fc}.ts", MAIN, STATIC, false)
+        .unwrap();
+    assert_eq!(importer.as_str(), "file:///p/sp%20ace/%C3%BC.ts");
+    let error = loader
+        .resolve_reached(&tree, ARGS, importer.as_str(), STATIC, false)
+        .unwrap_err()
+        .to_string();
+    assert_eq!(
+        error,
+        format!(
+            "cannot import '{ARGS}' from file:///p/sp ace/\u{fc}.ts: it needs the grant \
+             'args', which this run doesn't grant"
+        )
+    );
+}
+
 /// With no authority, as eval's loader, nothing is granted, to the project
 /// or a package, by a static import or `import()`.
 #[test]

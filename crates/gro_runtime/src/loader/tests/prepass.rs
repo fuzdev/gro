@@ -393,3 +393,40 @@ fn the_walk_reads_nothing_past_the_project_s_directory() {
         "export const i = 2;\n"
     );
 }
+
+/// A refusal of a module the walk read and then lost, or never read, names
+/// it percent-decoded, as a frame prints it.
+#[test]
+fn a_served_refusal_names_its_module_decoded() {
+    let fixtures = DiskFixtures::new(
+        "prepass_decoded",
+        &[
+            ("main.ts", "await import('./sp ace/\u{fc}.js');\n"),
+            ("sp ace/\u{fc}.js", SOURCE),
+            ("sp ace/\u{fc}2.js", SOURCE),
+        ],
+    );
+    let main = fixtures.url("main.ts");
+    let loader = served(&fixtures, "main.ts", read(&fixtures, "main.ts"), &[]);
+    let shown = |file: &str| format!("file://{}", fixtures.path(file).display());
+    fixtures.replace("sp ace/\u{fc}.js", SOURCE);
+    let changed = resolve(&loader, "./sp ace/\u{fc}.js", &main, DYNAMIC).unwrap();
+    assert_eq!(
+        load_from(&loader, &changed, Reach::Dynamic, Some(&main)).unwrap_err(),
+        format!(
+            "cannot load {}: the file at its path isn't the one the run read before it \
+             started, so it isn't loaded",
+            shown("sp ace/\u{fc}.js")
+        )
+    );
+    let outside = resolve(&loader, "./sp ace/\u{fc}2.js", &main, DYNAMIC).unwrap();
+    assert_eq!(
+        load_from(&loader, &outside, Reach::Dynamic, Some(&main)).unwrap_err(),
+        format!(
+            "cannot load {}: the entry is in no project, so the run loads only the modules its \
+             imports name by a string literal, read before it started, and this isn't one. \
+             Fix: add --allow-read= naming its directory",
+            shown("sp ace/\u{fc}2.js")
+        )
+    );
+}

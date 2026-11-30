@@ -17,7 +17,8 @@ use crate::{BINARY_NAME, CHECKOUT_GRO, ON_NODE_GRO};
 pub struct ResolveError {
     /// The specifier as written.
     pub specifier: String,
-    /// The importing module's URL, or the working directory for an entry.
+    /// The importing module's URL as a frame prints it, percent-decoded
+    /// (`crate::stack::shown_url`), or the working directory for an entry.
     pub importer: String,
     /// Why it failed.
     pub kind: ResolveErrorKind,

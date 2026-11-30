@@ -386,7 +386,8 @@ a module refused at resolution, or one that isn't a project's own, exits 2 with 
   `at` is the JS path the serializer refused, or the `url:line:column` of a load failure;
   `specifier` and `importer` name the import that failed to resolve or load.
   Where `at`, `specifier`, or `importer` names a module by its URL, the URL is percent-encoded, for a program to parse,
-  while `message`, which a person reads, prints every position decoded, as a frame does ([run](run.md#errors-and-exit-codes)).
+  while `message`, which a person reads, prints every position and module it names decoded, as a frame does ([run](run.md#errors-and-exit-codes)),
+  so a caller escapes `message` before printing it, as it does stderr, since a file name's control characters reach it.
   `hint` is a fix, apart from the message, which stays the error's own report:
   `--jit` for `WebAssembly` not defined in a jitless eval and for a jitless `timeout`,
   that code generation from strings is off for an uncaught `EvalError`

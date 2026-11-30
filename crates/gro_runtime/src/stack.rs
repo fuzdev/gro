@@ -392,6 +392,15 @@ pub fn push_file_name(text: &mut String, file_name: &str) {
     }
 }
 
+/// `url` as [`push_file_name`] appends it, so a message that names a module
+/// spells it as the frames beside it do: a directory with a space reads as
+/// it does on disk.
+pub fn shown_url(url: &str) -> String {
+    let mut text = String::new();
+    push_file_name(&mut text, url);
+    text
+}
+
 /// Appends an eval origin as `deno_core`'s `format_eval_origin` does: its
 /// innermost location's file name formatted as a frame's is, the rest as V8
 /// wrote it.

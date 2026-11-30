@@ -82,6 +82,7 @@ use crate::resolver::{
     Conditions, DiskTree, Entry, ModuleFormat, OutsideBoxFix, ReadRefusal, Resolution,
     ResolveErrorKind, Roots, SourceTree,
 };
+use crate::stack::shown_url;
 
 /// An entry's import graph, read before its run started (`read_graph`):
 /// each module by its real path, each `package.json` its resolutions read,
@@ -419,7 +420,8 @@ fn outside_graph(specifier: &ModuleSpecifier) -> Refused {
         format!(
             "cannot load {specifier}: the entry is in no project, so the run loads only the \
              modules its imports name by a string literal, read before it started, and this \
-             isn't one. Fix: add --allow-read= naming its directory"
+             isn't one. Fix: add --allow-read= naming its directory",
+            specifier = shown_url(specifier.as_str()),
         ),
     )
 }
@@ -431,7 +433,8 @@ fn changed_since_graph(specifier: &ModuleSpecifier) -> Refused {
         FailureReason::Load(LoadFailure::ChangedSinceGraph),
         format!(
             "cannot load {specifier}: the file at its path isn't the one the run read before it \
-             started, so it isn't loaded"
+             started, so it isn't loaded",
+            specifier = shown_url(specifier.as_str()),
         ),
     )
 }

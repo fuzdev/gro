@@ -305,7 +305,7 @@ pub(crate) fn resolve_from(
     } = options;
     let error = |kind| ResolveError {
         specifier: specifier.to_owned(),
-        importer: importer.to_string(),
+        importer: crate::stack::shown_url(importer.as_str()),
         kind,
     };
     debug_assert!(

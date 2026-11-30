@@ -330,7 +330,7 @@ and a thrown value that is no error prints as V8 prints it, so a string member i
 Each line is escaped as a usage error's argument is ([above](#usage)), line breaks included,
 and a message breaks into lines only before a frame's start, four spaces and `at ` (a module that failed to strip names its position so),
 so the program's text, a message, a thrown value, or a stack it set, starts no line but a frame's.
-A frame's path prints percent-decoded, as does the position a strip's refusal or a syntax error names, so a directory with a space reads as it does on disk,
+A frame's path prints percent-decoded, as do the position a strip's refusal or a syntax error names and the module a failed import or load names, so a directory with a space reads as it does on disk,
 and a frame is one line up to the next, so a line break in a module's file name is escaped in it,
 unless what follows it reads as a frame's start, as in a stack V8 formats.
 `gro` applies no source maps, as Node doesn't by default, so a position always names the code that ran,

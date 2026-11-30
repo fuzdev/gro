@@ -199,7 +199,7 @@ pub fn resolve_from_embedded(
 ) -> Result<Resolved, ResolveError> {
     let error = |kind| ResolveError {
         specifier: specifier.to_owned(),
-        importer: importer.to_string(),
+        importer: crate::stack::shown_url(importer.as_str()),
         kind,
     };
     let node_gro = NodeGroFix::of(roots);

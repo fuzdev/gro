@@ -516,6 +516,26 @@ fn messages() {
     );
 }
 
+/// A message names its importer percent-decoded, as a frame prints its
+/// module: a space, a `#`, a `%`, and a non-ASCII name read as they do on
+/// disk, while the specifier is as written.
+#[test]
+fn a_message_names_its_importer_decoded() {
+    let mut tree = tree();
+    tree.files.insert("/p/sp ace#h%25/\u{fc}/main.js", "");
+    let importer = Url::from_file_path("/p/sp ace#h%25/\u{fc}/main.js").unwrap();
+    assert_eq!(
+        importer.as_str(),
+        "file:///p/sp%20ace%23h%2525/%C3%BC/main.js"
+    );
+    assert_eq!(
+        from_entry(&tree, "./a%20b.js", &importer)
+            .unwrap_err()
+            .to_string(),
+        "cannot resolve './a%20b.js' from file:///p/sp ace#h%25/\u{fc}/main.js: no such file"
+    );
+}
+
 /// A Node built-in's fix is for who imports it: Gro's own source, in a
 /// project whose `package.json` names Gro's package, found by the entry's
 /// walk or said by the roots, is written for Node; a package's module is

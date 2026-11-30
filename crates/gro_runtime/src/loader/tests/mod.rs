@@ -170,3 +170,61 @@ fn assert_replaced(loader: &Loader, url: &Url) {
         [&FailureReason::Load(LoadFailure::ReplacedSinceLookup)]
     );
 }
+
+/// A load's message names its module percent-decoded, as a frame prints
+/// it, a space, a `#`, a `%`, and a non-ASCII name read as they do on disk.
+#[test]
+fn a_load_s_message_names_its_module_decoded() {
+    let specifier = Url::from_file_path("/p/sp ace#h%25/\u{fc}.js").unwrap();
+    let refused = load::check_requested(&specifier, &RequestedModuleType::Json).unwrap_err();
+    assert_eq!(
+        refused.message,
+        "cannot load file:///p/sp ace#h%25/\u{fc}.js: import attributes are not supported yet"
+    );
+}
+
+/// An importer never resolved here, and a URL never resolved, are named
+/// percent-decoded, as a frame prints them.
+#[test]
+fn a_never_resolved_module_is_named_decoded() {
+    let tree = tree();
+    let loader = new_loader(&tree);
+    let error = loader
+        .resolve_reached(
+            &tree,
+            "./x.ts",
+            "file:///p/sp%20ace/%C3%BC.ts",
+            STATIC,
+            false,
+        )
+        .unwrap_err()
+        .to_string();
+    assert_eq!(
+        error,
+        "cannot resolve './x.ts': the importer 'file:///p/sp ace/\u{fc}.ts' was never resolved"
+    );
+    let never = Url::parse("file:///p/sp%20ace/%C3%BC.ts").unwrap();
+    assert_eq!(
+        load_disk(&loader, &never).unwrap_err(),
+        "cannot load file:///p/sp ace/\u{fc}.ts: it was never resolved"
+    );
+}
+
+/// Eval's refusal of an `import()` names its importer percent-decoded, as a
+/// frame prints it.
+#[test]
+fn eval_s_import_refusal_names_its_importer_decoded() {
+    let loader = new_loader(&tree()).with_rules(Rules {
+        refuse_dynamic_import: true,
+        ..Rules::default()
+    });
+    let error = loader
+        .refuse_by_rules("./x.ts", "file:///p/sp%20ace/%C3%BC.ts", Reach::Dynamic)
+        .unwrap_err()
+        .to_string();
+    assert_eq!(
+        error,
+        "cannot import './x.ts' from file:///p/sp ace/\u{fc}.ts: import() is refused in eval, \
+         whatever it names. Fix: import the module with a static import"
+    );
+}

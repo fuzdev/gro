@@ -10,6 +10,7 @@ use crate::Authority;
 use crate::resolver::{
     Builtin, EmbeddedModule, Origin, ResolveError, ResolveErrorKind, Resolved, SourceTree, UrlFault,
 };
+use crate::stack::shown_url;
 
 /// Resolves `specifier`, imported by the module at `referrer`, into `graph`,
 /// as [`Loader::resolve_reached`](super::Loader::resolve_reached) describes,
@@ -40,7 +41,10 @@ pub(super) fn resolve_into(
     let Some(resolved) = graph.resolve(tree, specifier, &importer) else {
         return Err(Refused::new(
             FailureReason::UnknownImporter,
-            format!("cannot resolve '{specifier}': the importer '{referrer}' was never resolved"),
+            format!(
+                "cannot resolve '{specifier}': the importer '{referrer}' was never resolved",
+                referrer = shown_url(referrer)
+            ),
         ));
     };
     let mut resolution = match resolved.map_err(refused)? {
@@ -50,8 +54,9 @@ pub(super) fn resolve_into(
             return Err(Refused::new(
                 FailureReason::Load(LoadFailure::BuiltinAttributes(builtin)),
                 format!(
-                    "cannot import '{specifier}' from {referrer}: a builtin module takes no \
-                     import attributes"
+                    "cannot import '{specifier}' from {}: a builtin module takes no import \
+                     attributes",
+                    shown_url(referrer)
                 ),
             ));
         }
@@ -70,7 +75,7 @@ pub(super) fn resolve_into(
     graph.admit(&resolution).map_err(|kind| {
         refused(ResolveError {
             specifier: specifier.to_owned(),
-            importer: referrer.to_owned(),
+            importer: shown_url(referrer),
             kind,
         })
     })?;
@@ -107,7 +112,10 @@ fn resolve_builtin(
     let Some(origin) = graph.origin(importer) else {
         return Err(Refused::new(
             FailureReason::UnknownImporter,
-            format!("cannot import '{specifier}': the importer '{importer}' was never resolved"),
+            format!(
+                "cannot import '{specifier}': the importer '{}' was never resolved",
+                shown_url(importer.as_str())
+            ),
         ));
     };
     if let Err(reason) = check_grant(authority, builtin, origin) {
@@ -116,7 +124,10 @@ fn resolve_builtin(
                 builtin,
                 origin: origin.clone(),
             },
-            format!("cannot import '{specifier}' from {importer}: {reason}"),
+            format!(
+                "cannot import '{specifier}' from {}: {reason}",
+                shown_url(importer.as_str())
+            ),
         ));
     }
     graph.admit_builtin(&url, builtin);
