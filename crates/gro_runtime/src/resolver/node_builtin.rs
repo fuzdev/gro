@@ -102,7 +102,7 @@ pub enum BuiltinImporter {
     Project,
     /// A module of the project when the project is Gro's own checkout
     /// ([`Roots::gro_checkout`]): Gro's source, written for Node, whose
-    /// host modules the binary serves itself.
+    /// host modules gro serves itself.
     GroSource,
     /// A module of an installed package, by the name it was imported by.
     Package(String),
@@ -143,7 +143,7 @@ fn counterpart(name: &str) -> Option<Counterpart> {
     }
 }
 
-/// The process modules on the binary, each by its `.ts` specifier, in
+/// The process modules on gro, each by its `.ts` specifier, in
 /// the table's order, and how many there are, built or not.
 fn process_modules() -> (Vec<&'static str>, usize) {
     let all = SPLIT_MODULES
@@ -161,8 +161,8 @@ fn process_modules() -> (Vec<&'static str>, usize) {
 /// Writes the refusal of the Node built-in `name`, named by a `node:`
 /// specifier or, when `bare`, by its bare name, and the fix for its
 /// `importer`: for the project's own module, the host module of Gro's for
-/// it, when there is one and it's on the binary, that it isn't on the
-/// binary yet, or that Gro has none; for Gro's own source, running it under
+/// it, when there is one and it's on gro, that it isn't on
+/// gro yet, or that Gro has none; for Gro's own source, running it under
 /// Node; for a package's, another version of the package or Node.
 pub(super) fn write_refusal(
     f: &mut fmt::Formatter<'_>,

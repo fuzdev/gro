@@ -10,11 +10,11 @@ use super::{
 };
 use crate::cli::{Invocation, RunInvocation, parse};
 
-/// No program granted by the table's policy, as `fgro run`'s flags grant
+/// No program granted by the table's policy, as `gro run`'s flags grant
 /// none.
 static NO_TABLE_PROGRAMS: BTreeMap<String, ProgramGrant> = BTreeMap::new();
 
-/// What `fgro run`'s flags, `run`, hand the run, as [`super::start_spec`]
+/// What `gro run`'s flags, `run`, hand the run, as [`super::start_spec`]
 /// hands a file's run: no table program, the resolver's conditions
 /// alone, and the env and spawn host modules only when a flag names
 /// something for them.
@@ -543,7 +543,7 @@ fn each_free_global_s_hint_says_what_stands_for_it() {
 
 /// A builtin module the run's grants lack the row of names the flag
 /// that grants it, first, once each, in the order each was needed,
-/// naming no name; a row `fgro run` always grants has no hint.
+/// naming no name; a row `gro run` always grants has no hint.
 #[test]
 fn the_module_hints_name_the_flag_first() {
     use gro_runtime::resolver::Capability;
@@ -781,7 +781,7 @@ fn a_flag_through_a_symlink_is_noted_with_its_real_path() {
 /// leads out of it through a symlink is refused, naming the flag as
 /// written and the real path to type instead; one leading through a
 /// symlink that stays inside is noted, as is one typed outside; and
-/// `fgro run` notes each, the path being the person's.
+/// `gro run` notes each, the path being the person's.
 #[test]
 fn a_command_s_directory_leading_out_of_the_project_is_refused() {
     use std::collections::{BTreeMap, BTreeSet};
@@ -875,7 +875,7 @@ fn a_command_s_directory_leading_out_of_the_project_is_refused() {
                 "{flag} {dir}"
             );
         }
-        // `fgro run` notes it
+        // `gro run` notes it
         let granted = granted_dirs(&flags(flag, "out"), &root, DirCheck::Noted).unwrap();
         assert_eq!(
             granted.notes,
@@ -936,7 +936,7 @@ impl Drop for RemovedOnDrop {
 /// through a link in a directory, a top-level link, a link into
 /// `node_modules`, and the project reached through a link outside it.
 /// The entry named outright is honored, by any spelling, as before; a
-/// link inside to an ordinary directory is noted; and `fgro run` notes
+/// link inside to an ordinary directory is noted; and `gro run` notes
 /// the link into the entry.
 #[test]
 fn a_command_s_directory_leading_into_an_unnamed_entry_is_refused() {
@@ -1031,7 +1031,7 @@ fn a_command_s_directory_leading_into_an_unnamed_entry_is_refused() {
                 root.join("src/lib").display()
             )]
         );
-        // `fgro run` notes the link into the entry
+        // `gro run` notes the link into the entry
         let granted = granted_dirs(&flags(flag, "src/fixtures"), &root, DirCheck::Noted).unwrap();
         assert_eq!(
             granted.notes,

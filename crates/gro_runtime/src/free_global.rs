@@ -1,5 +1,5 @@
 //! The globals a script ported from Node, Deno, or Bun commonly reaches
-//! for that `fgro` has none of, told from a run's uncaught error, so an
+//! for that `gro` has none of, told from a run's uncaught error, so an
 //! embedder can say what stands for one.
 //!
 //! Kind: a review signal the run's code controls. A program prints one by
@@ -9,7 +9,7 @@
 //! error's class and message, which the run reads already, and a caught
 //! one, or a `TypeError` from `globalThis.process.env`, tells nothing.
 
-/// A global `fgro` has none of, from the set a ported script commonly
+/// A global `gro` has none of, from the set a ported script commonly
 /// reaches for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FreeGlobal {

@@ -142,7 +142,7 @@ const to_path_first_hint = (
 	].join(' ')}\``;
 
 /**
- * The grant flags that take a list after `=`, as the binary reads them.
+ * The grant flags that take a list after `=`, as gro reads them.
  */
 const GRANT_FLAGS_LISTING: ReadonlySet<string> = new Set([
 	'--allow-env',

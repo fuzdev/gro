@@ -33,7 +33,7 @@ fn code_generation_from_strings_throws_in_both_modes() {
     eval(&["codegen.js", "--jit"]).assert_value(&thrown);
 }
 
-/// The locale is `en-US` whatever the host's, which `fgro run` would take.
+/// The locale is `en-US` whatever the host's, which `gro run` would take.
 #[test]
 #[cfg_attr(
     not(feature = "snapshot"),
@@ -81,7 +81,7 @@ fn every_web_global_works() {
 
 /// Every global name eval's code sees, pinned: jitless in
 /// `global_names_jitless.txt`, and with `--jit` in `global_names.txt`, which
-/// adds only `WebAssembly`. Each is `fgro run`'s list, `run/global_names.txt`,
+/// adds only `WebAssembly`. Each is `gro run`'s list, `run/global_names.txt`,
 /// without the timers, `Blob`, and `File`, which eval deletes (and jitless,
 /// without `WebAssembly`). To accept a change deliberately, rerun it with
 /// `UPDATE_FIXTURES=1`, which writes both values over their files, one name

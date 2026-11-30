@@ -364,19 +364,19 @@ export interface Fs {
 	/**
 	 * Opens a directory by absolute path.
 	 * @throws `TypeError` - for a relative path, or one holding a NUL byte or a lone surrogate
-	 * @throws `FsError` - `not_found`, `not_a_directory`; `not_granted` on the binary for a path
+	 * @throws `FsError` - `not_found`, `not_a_directory`; `not_granted` on gro for a path
 	 * outside the run's roots
 	 */
 	open_dir(path: string): Promise<FsDir>;
 	/**
 	 * The real path of an absolute path, every symlink followed, with `open_dir`'s reach:
-	 * on Node any absolute path, checked against no grant; on the binary a path inside the run's
+	 * on Node any absolute path, checked against no grant; on gro a path inside the run's
 	 * roots, its real path one inside them too. Beneath a handle a real path is the
 	 * handle's `path` and the confined walk, so handles have no such op.
 	 * A real path that isn't UTF-8 fails with `io_error`, since no string spells it.
 	 * @throws `TypeError` - for a relative path, or one holding a NUL byte or a lone surrogate
 	 * @throws `FsError` - `not_found`, also for a dangling symlink; `not_a_directory` for a path
-	 * through a file; `permission_denied`; `not_granted` on the binary for a path outside the run's
+	 * through a file; `permission_denied`; `not_granted` on gro for a path outside the run's
 	 * roots; `io_error` for a symlink loop or any other failure
 	 */
 	real_path(path: string): Promise<string>;
@@ -387,7 +387,7 @@ export interface Fs {
 	 * It names no other directory: a non-string, a `/`, or a NUL byte throws `TypeError`,
 	 * and `..` is only the name's start (`..` then six random characters).
 	 * @throws `TypeError` - for a prefix that isn't a string or holds a `/` or a NUL byte
-	 * @throws `FsError` - `not_granted` on the binary for a run started without `--allow-temp` or `-A`
+	 * @throws `FsError` - `not_granted` on gro for a run started without `--allow-temp` or `-A`
 	 */
 	temp_dir(prefix?: string): Promise<FsDir & AsyncDisposable>;
 }

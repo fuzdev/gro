@@ -15,7 +15,7 @@ use crate::cli::{FlagDirs, GrantListError, RunGrant};
 use crate::verb::fallback::FallbackReason;
 use crate::verb::grant_flags::GrantFlagsError;
 
-/// The binary's version in these tests, which no installed Gro's is unless
+/// `gro`'s version in these tests, which no installed Gro's is unless
 /// a test plants it.
 const VERSION: &str = "1.2.3";
 
@@ -93,7 +93,7 @@ fn plan_with(
 }
 
 /// The plan of `cli_args` on the carried table, in a project that installs
-/// the binary's own Gro.
+/// gro's own Gro.
 fn planned(cli_args: &[&str]) -> Result<VerbPlan, VerbError> {
     let table = BuiltinGrantsTable::carried().unwrap();
     plan_with(cli_args, Env::default(), &table, &project(Some(VERSION)))
@@ -303,7 +303,7 @@ fn the_flags_join_the_closure_s_grants() {
         ])
     );
     assert_eq!(check.programs["node_modules/.bin/vitest"], whole(&[]));
-    // a program only a flag grants takes the flag's grant, as `fgro run`'s
+    // a program only a flag grants takes the flag's grant, as `gro run`'s
     assert!(!check.programs.contains_key("cargo"));
     // a listed program the flags don't name gets none of their forwards
     let other = run(&["check", "--allow-run=cargo", "--allow-run-env=FOO"]);
@@ -317,8 +317,8 @@ fn the_flags_join_the_closure_s_grants() {
     assert_eq!(run(&["check", "-A"]).grant, RunGrant::All);
 }
 
-/// A flag's list is checked as `fgro run` checks it, only when the command
-/// runs on the binary: a fallback hands the command line to the Node Gro.
+/// A flag's list is checked as `gro run` checks it, only when the command
+/// runs on gro: a fallback hands the command line to the Node gro.
 #[test]
 fn a_flag_s_list_is_checked_for_a_run_alone() {
     assert!(matches!(
@@ -339,8 +339,8 @@ fn a_flag_s_list_is_checked_for_a_run_alone() {
 }
 
 /// A forwarded section turning off the check a `check` invoke runs with is
-/// refused before anything runs, naming the command on the Node Gro, its
-/// grant flags split off; one the Node Gro runs anyway falls back, and a
+/// refused before anything runs, naming the command on the Node gro, its
+/// grant flags split off; one the Node gro runs anyway falls back, and a
 /// command's own section decides its own check.
 #[test]
 fn a_forwarded_section_turning_a_check_off_is_refused() {
@@ -492,7 +492,7 @@ fn the_fallback_policy_refuses_what_the_project_s_files_decide() {
         plan_with(&["dev"], command, &table, &older),
         Err(VerbError::Strict { .. })
     ));
-    // the command's own reasons, and a run on the binary, pass
+    // the command's own reasons, and a run on gro, pass
     let current = project(Some(VERSION));
     assert!(matches!(
         plan_with(&["dev"], command, &table, &current),
@@ -502,7 +502,7 @@ fn the_fallback_policy_refuses_what_the_project_s_files_decide() {
         plan_with(&["check"], command, &table, &current),
         Ok(VerbPlan::Run(_))
     ));
-    // no Gro installed: the binary runs what it can, and refuses a fallback
+    // no Gro installed: gro runs what it can, and refuses a fallback
     let none = project(None);
     assert!(matches!(
         plan_with(&["check"], command, &table, &none),
@@ -584,7 +584,7 @@ fn the_root_holds_a_project_s_package_json() {
             .unwrap_err()
             .to_string()
     };
-    // with no command word, a pointer to the binary's own help
+    // with no command word, a pointer to gro's own help
     assert_eq!(
         message(&[]),
         format!(
@@ -612,7 +612,7 @@ fn the_root_holds_a_project_s_package_json() {
 }
 
 /// The `development` condition is matched unless `NODE_ENV` is
-/// `production`, and the run holds the binary's version and `HOME` the
+/// `production`, and the run holds gro's version and `HOME` the
 /// entry names.
 #[test]
 fn the_run_s_condition_and_entry() {
@@ -855,7 +855,7 @@ fn a_run_write_flag_naming_no_one_program_is_refused() {
     ));
 }
 
-/// A command line with flags added names the whole command on the binary,
+/// A command line with flags added names the whole command on gro,
 /// the added flags after its own grant flags and before its args, each
 /// other argument quoted as a shell reads it back; with no command word
 /// there's none.
@@ -891,7 +891,7 @@ fn checkout(gro: Option<&str>) -> Project {
     }
 }
 
-/// Each message naming the project's Node Gro names the one it has: the
+/// Each message naming the project's Node gro names the one it has: the
 /// Gro it installed, Gro's own checkout's CLI, or none, saying so; and the
 /// run carries which, with whether the project is Gro's checkout.
 #[test]

@@ -7,7 +7,7 @@ const REFUSED_WEB_CALLS: [&str; 3] = ["performance.now()", "new Blob()", "setTim
 
 /// What each refused op did, called through `Deno.core.ops` before the
 /// start removes it, whatever it's passed, and what each of
-/// [`REFUSED_WEB_CALLS`] did, in an eval runtime and in `fgro run`'s:
+/// [`REFUSED_WEB_CALLS`] did, in an eval runtime and in `gro run`'s:
 /// `ran`, or what it threw. An async op's stub returns its throw as a
 /// rejected promise, read once the microtasks have run.
 pub(super) fn refused_ops_results(start: Start) -> Value {
@@ -57,13 +57,13 @@ for (const [name, call] of Object.entries({{
 /// Fails unless `results`, [`refused_ops_results`]' of the runtimes
 /// `runtimes` describes, are that every refused op and each of
 /// [`REFUSED_WEB_CALLS`] threw the refusal in the eval runtime, and
-/// that the clock reads and the web calls ran in `fgro run`'s.
+/// that the clock reads and the web calls ran in `gro run`'s.
 fn assert_eval_refused(results: &Value, runtimes: &str) {
     let refusal = format!("Error: {}", bootstrap::REFUSED);
     for name in bootstrap::REFUSED_OPS.iter().chain(&REFUSED_WEB_CALLS) {
         assert_eq!(results["eval"][name], refusal.as_str(), "{name} {runtimes}");
     }
-    // the clock reads run in `fgro run`'s runtime, unrefused
+    // the clock reads run in `gro run`'s runtime, unrefused
     let ran = ["op_timer_now", "op_memory_usage"];
     for name in ran.iter().chain(&REFUSED_WEB_CALLS) {
         assert_eq!(results["run"][name], "ran", "{name} {runtimes}");
@@ -72,7 +72,7 @@ fn assert_eval_refused(results: &Value, runtimes: &str) {
 
 /// In an eval runtime, each refused op throws the refusal, and so does
 /// a web global whose own code calls one, before `determinism: deny`
-/// stands in front of it. In `fgro run`'s runtime the same ops run.
+/// stands in front of it. In `gro run`'s runtime the same ops run.
 /// From either start: the snapshot is made with every op as declared,
 /// and a runtime started from it calls its own implementation of each.
 #[test]
@@ -83,7 +83,7 @@ fn eval_refuses_the_refused_ops() {
 }
 
 /// The runtime eval starts (`start_eval_runtime`) has `determinism: deny`
-/// installed, and `fgro run`'s (`start_runtime`) hasn't: `Date.now()`,
+/// installed, and `gro run`'s (`start_runtime`) hasn't: `Date.now()`,
 /// which reads the clock through no op, throws the refusal in one and
 /// runs in the other. The start installs it, as the run's
 /// `Determinism` says, and the tests above build their runtimes a step
@@ -114,7 +114,7 @@ JSON.stringify(result)",
 
 /// On each of eval's engines, jitless and with the JIT, a runtime
 /// started from the snapshot refuses as it does on the engine
-/// `fgro run` sets up, which made the snapshot.
+/// `gro run` sets up, which made the snapshot.
 #[test]
 fn eval_refuses_the_refused_ops_on_its_engines() {
     for ((engine, _), results) in EVAL_ENGINES.iter().zip(&snapshot_results().eval) {

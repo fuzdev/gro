@@ -1,4 +1,4 @@
-//! The steps `fgro eval` takes on the main thread before it opens anything:
+//! The steps `gro eval` takes on the main thread before it opens anything:
 //! closing the inherited descriptors, clearing the environment, and capping
 //! memory.
 

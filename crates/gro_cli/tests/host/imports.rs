@@ -44,7 +44,7 @@ const FORCED_FILES: [&str; 5] = [
     "static_env_error.js",
 ];
 
-/// `fgro run` of `entry` in `project`, granted [`GRANT_ENV`] and
+/// `gro run` of `entry` in `project`, granted [`GRANT_ENV`] and
 /// [`GRANT_RUN`], in an empty environment: what it printed, parsed as
 /// JSON, once it exited `0` with nothing on stderr.
 fn run_printing(project: &Scratch, entry: &str) -> Value {

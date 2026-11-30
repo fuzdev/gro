@@ -1,12 +1,12 @@
-//! Why a command runs on the Node Gro instead of the binary: the closure's
-//! verdicts, the binary's policies, and the project's installed Gro, each
+//! Why a command runs on the Node gro instead of on gro: the closure's
+//! verdicts, gro's policies, and the project's installed Gro, each
 //! with the reason the fallback prints and who decided it; and the run of
-//! the Node Gro the project installed ([`exec_node_gro`]), which replaces
+//! the Node gro the project installed ([`exec_node_gro`]), which replaces
 //! the process after one line saying why.
 //!
 //! [`BUILTIN_ROWS`] holds one row per builtin of the grants table, and its
 //! test holds the two to each other: a builtin that declares no grants has
-//! its reason here, and one the binary leaves to Node by policy, though its
+//! its reason here, and one gro leaves to Node by policy, though its
 //! grants say what it reaches, says why.
 //!
 //! Kind: the fallback line is a review signal. A fallback the command line
@@ -24,9 +24,9 @@
 //!
 //! Kind of the strict mode: a boundary, a native check before anything
 //! runs, read from the process's environment alone, never the project's
-//! files. The adversary is a project that pins another Gro to leave the
-//! binary, or a host that would run the project's code unconfined where
-//! the box can't go up; the asset, what the binary confines. Unsetting the
+//! files. The adversary is a project that pins another Gro to leave
+//! gro, or a host that would run the project's code unconfined where
+//! the box can't go up; the asset, what gro confines. Unsetting the
 //! variable defeats it, and so does running the project's own Gro some
 //! other way (a package script's `gro`, `node_modules/.bin/gro`), each the
 //! user's choice, not the project's.
@@ -48,15 +48,15 @@ use super::prepass::{VerbFallback, command_line, joined_reasons};
 use crate::error::CliError;
 use crate::print::{escape_controls, stderr_line};
 
-/// The environment variable naming which fallbacks to the Node Gro the
-/// binary takes ([`FallbackPolicy`]).
+/// The environment variable naming which of gro's fallbacks to the
+/// Node gro it takes ([`FallbackPolicy`]).
 pub const GRO_FALLBACK: &str = "GRO_FALLBACK";
 
-/// Which fallbacks to the Node Gro the binary takes, as [`GRO_FALLBACK`]
+/// Which of gro's fallbacks to the Node gro it takes, as [`GRO_FALLBACK`]
 /// names them.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum FallbackPolicy {
-    /// `all`, and the variable unset: every fallback runs the Node Gro.
+    /// `all`, and the variable unset: every fallback runs the Node gro.
     #[default]
     All,
     /// `command`: only the fallbacks the command line decides; one the
@@ -103,15 +103,15 @@ pub struct FallbackPolicyError(pub String);
 /// What decides that a builtin runs where it does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BuiltinRow {
-    /// Its closure: it runs on the binary unless the closure says otherwise.
+    /// Its closure: it runs on gro unless the closure says otherwise.
     Closure,
-    /// It declares no grants, so it runs on the Node Gro, for this reason.
+    /// It declares no grants, so it runs on the Node gro, for this reason.
     Ungranted(&'static str),
-    /// The binary's policy runs it on the Node Gro, whatever its grants.
+    /// `gro`'s policy runs it on the Node gro, whatever its grants.
     Policy(Policy),
 }
 
-/// A builtin the binary runs on the Node Gro by policy.
+/// A builtin gro runs on the Node gro by policy.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Policy {
     /// `clean` removes top-level directories, which needs write access to the
@@ -231,16 +231,16 @@ impl fmt::Display for KernelLandlock {
     }
 }
 
-/// Why a command runs on the Node Gro.
+/// Why a command runs on the Node gro.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub enum FallbackReason {
-    /// The project's installed Gro is another version than the binary's,
+    /// The project's installed Gro is another version than gro's,
     /// so the project's own Gro runs, as it pins.
     VersionMismatch {
         /// The installed Gro's version, as its `package.json` gives it, or
         /// none.
         installed: Option<String>,
-        /// The binary's.
+        /// `gro`'s.
         binary: String,
     },
     /// A builtin the command runs declares no grants.
@@ -251,7 +251,7 @@ pub enum FallbackReason {
         /// holds has.
         why: Option<&'static str>,
     },
-    /// A builtin the command runs is the binary's policy to leave to Node.
+    /// A builtin the command runs is gro's policy to leave to Node.
     Policy(Policy),
     /// The command installs packages with npm, which reaches the network.
     Install,
@@ -279,7 +279,7 @@ impl FallbackReason {
         }
     }
 
-    /// Whether a strict mode refuses it rather than run the Node Gro: every
+    /// Whether a strict mode refuses it rather than run the Node gro: every
     /// fallback the command line didn't decide, the project's files' and
     /// the host's.
     pub const fn is_refused_when_strict(&self) -> bool {
@@ -320,9 +320,9 @@ impl fmt::Display for FallbackReason {
     }
 }
 
-/// Why the command whose closure is `closure` runs on the Node Gro, none
-/// when it runs on the binary: the project's installed Gro, `installed_gro`,
-/// when it's another version than `binary_version`, the binary's, then the
+/// Why the command whose closure is `closure` runs on the Node gro, none
+/// when it runs on gro: the project's installed Gro, `installed_gro`,
+/// when it's another version than `binary_version`, gro's, then the
 /// closure's verdicts and the policies of the builtins it runs, each once,
 /// those the project's files decide first.
 pub fn fallback_reasons(
@@ -369,19 +369,19 @@ fn builtin_row(name: &str) -> Option<BuiltinRow> {
         .find_map(|&(row_name, row)| (row_name == name).then_some(row))
 }
 
-/// The program the Node Gro runs on, found on `PATH`.
+/// The program the Node gro runs on, found on `PATH`.
 const NODE: &str = "node";
 
 /// Runs the command line `cli_args`, as written, grant flags included, on
-/// the Node Gro the project installed, as `fallback` planned: prints one
+/// the Node gro the project installed, as `fallback` planned: prints one
 /// line saying why ([`fallback_note`]), then replaces the process with
 /// `node`, found on `path` as a pin finds a bare name ([`find_on_path`]:
 /// absolute entries only, each `node_modules/.bin` one skipped), running
 /// the installed Gro's `dist/invoke.js` with its loader registered as the
-/// Node Gro registers it ([`loader_args`]), in the same working directory
+/// Node gro registers it ([`loader_args`]), in the same working directory
 /// and with the whole environment. Returns only when it can't.
 ///
-/// Kind: the line is a review signal; what runs is the Node Gro, which
+/// Kind: the line is a review signal; what runs is the Node gro, which
 /// confines nothing.
 pub fn exec_node_gro(
     fallback: &VerbFallback,
@@ -415,7 +415,7 @@ pub fn exec_node_gro(
     CliError::NodeGroExec { command, source }
 }
 
-/// The line a fallback prints before it runs the Node Gro: `note: fgro
+/// The line a fallback prints before it runs the Node gro: `note: gro
 /// <command> runs on the Node gro in node_modules/@fuzdev/gro <version>,
 /// which confines nothing, because <reason>[; and <reason>]`.
 pub fn fallback_note(fallback: &VerbFallback) -> String {
@@ -435,7 +435,7 @@ pub fn fallback_note(fallback: &VerbFallback) -> String {
     )
 }
 
-/// The `NODE_ENV` value under which the Node Gro's loader doesn't match the
+/// The `NODE_ENV` value under which the Node gro's loader doesn't match the
 /// `development` condition.
 const NODE_ENV_PRODUCTION: &[u8] = b"production";
 

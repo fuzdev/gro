@@ -158,7 +158,7 @@ const FIRST_INHERITED: libc::c_uint = 3;
 /// refused and something has asked for randomness (a `HashMap`'s keys).
 ///
 /// The function is safe, not `unsafe`, with the precondition documented
-/// rather than typed: its callers, the first step of `fgro eval` and the
+/// rather than typed: its callers, the first step of `gro eval` and the
 /// first step of the run's box (`gro_runtime::confine::run`'s
 /// `RunClosed::close_inherited`), are in crates that forbid `unsafe`. Before closing anything it reads the
 /// process's thread count from `/proc/self/status` and refuses unless it's
@@ -321,7 +321,7 @@ fn set_cloexec(fd: libc::c_int) -> io::Result<()> {
 ///
 /// The function is safe, not `unsafe`, with the precondition documented
 /// rather than typed, as [`close_inherited_fds`]'s: its one caller, in
-/// `fgro eval`, is in a crate that forbids `unsafe`. Changing the
+/// `gro eval`, is in a crate that forbids `unsafe`. Changing the
 /// environment races with any other thread that reads or writes it, so
 /// before changing anything it reads the process's thread count from
 /// `/proc/self/status` and refuses unless it's 1; a thread can only start

@@ -146,7 +146,7 @@ fn a_static_import_with_another_key_is_refused_before_it_resolves() {
     );
 }
 
-/// `fgro run`'s options: `args` granted.
+/// `gro run`'s options: `args` granted.
 fn granted_options() -> RuntimeOptions {
     RuntimeOptions {
         authority: granted(),

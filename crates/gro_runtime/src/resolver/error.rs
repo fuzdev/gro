@@ -85,7 +85,7 @@ pub enum ResolveErrorKind {
     Reserved(Reserved),
     /// A specifier of Gro's package, or an embedded module's relative one,
     /// naming a module of Gro's library the run doesn't serve. Gro's
-    /// package is the binary's own, so such a specifier never resolves to a
+    /// package is gro's own, so such a specifier never resolves to a
     /// package, Gro's Node copy included.
     GroModule {
         /// The module's path in Gro's `src/lib`, as the specifier names it.
@@ -418,7 +418,7 @@ pub enum PeerFault {
 /// Why a module of Gro's library isn't served.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GroModuleFault {
-    /// One of Gro's modules that run only on Node, which the binary leaves
+    /// One of Gro's modules that run only on Node, which gro leaves
     /// out of its copy.
     NodeOnly,
     /// No module of Gro's has the path.
@@ -544,11 +544,11 @@ impl ResolveErrorKind {
     /// Nothing there is a missing file or package, a module of Gro's the run
     /// doesn't serve, a peer of Gro's missing or out of its range, a
     /// malformed specifier or package,
-    /// a format or feature `fgro` doesn't load (a `.cts` file or a `.js` one
+    /// a format or feature `gro` doesn't load (a `.cts` file or a `.js` one
     /// outside `"type": "module"`, JSX, an unsupported extension, `node:`, a
     /// registry, a `#` specifier mapped to a package), or a failed read: the
     /// same for every importer, and what probing for an optional dependency
-    /// meets. A rule's refusal of an `import()` fails an `fgro run` even when
+    /// meets. A rule's refusal of an `import()` fails a `gro run` even when
     /// the program catches it.
     pub fn guards_a_boundary(&self) -> bool {
         match self {
@@ -735,7 +735,7 @@ impl fmt::Display for ResolveErrorKind {
                     split.stem
                 )?;
                 write_specifiers(f, split.modules.iter().copied(), split.modules.len(), "or")?;
-                // the ones refused on fgro, which the fix can't promise there
+                // the ones refused on gro, which the fix can't promise there
                 let is_unbuilt = |module: &str| {
                     module
                         .strip_suffix(".ts")

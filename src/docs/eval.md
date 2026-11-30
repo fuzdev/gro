@@ -3,7 +3,7 @@
 > `gro eval <module>` as built today: a module evaluated to JSON data in a box,
 > the driver contract, the serializer's rules, the envelope, and the exit codes
 
-> **status**: built; the reference for the current binary
+> **status**: built; the reference for gro as built
 > ([install](runtime.md#install) says how to build and install the binary,
 > and the [roadmap](runtime.md#roadmap) what comes later, like determinism modes beyond `deny`).
 > Eval loads modules as [run](run.md) does and sees the same globals, apart from what's below.

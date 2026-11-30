@@ -19,7 +19,7 @@ pub fn never_exits(exit: &Exit) -> ! {
     std::process::abort()
 }
 
-/// The authority `fgro run --allow-env=GRO_TEST_ENV
+/// The authority `gro run --allow-env=GRO_TEST_ENV
 /// --allow-run=gro_test_program` gives: `args`, `exit`, `stdout`,
 /// `stderr`, `env` for that one variable, which no test's environment sets,
 /// `fs`, the project's tree to read, and `spawn` for that one program,

@@ -261,7 +261,7 @@ fn op_gro_print(state: &OpState, #[string] message: &str, stderr: bool) -> Resul
 /// start reads it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Determinism {
-    /// `fgro run`'s: all of them, as the web platform has them.
+    /// `gro run`'s: all of them, as the web platform has them.
     Allowed,
     /// Eval's: `determinism: deny` installed, refusing them all.
     Denied,
@@ -444,7 +444,7 @@ deno_core::extension!(
 /// Whether a runtime's ops run as their extensions declare them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Ops {
-    /// Every op as declared: `fgro run`'s, and the snapshot's.
+    /// Every op as declared: `gro run`'s, and the snapshot's.
     Kept,
     /// The ops in [`REFUSED_OPS`] refused ([`refuse_ops`]): eval's.
     Refused,

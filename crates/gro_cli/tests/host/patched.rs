@@ -499,7 +499,7 @@ fn patched_tmp(project: &Scratch) -> PathBuf {
     PathBuf::from(format!("{}_tmp", project.0.display()))
 }
 
-/// `fgro run` of `entry` in `project`, granted [`GRANT_ENV`],
+/// `gro run` of `entry` in `project`, granted [`GRANT_ENV`],
 /// [`GRANT_WRITE`], [`GRANT_TEMP`], and [`GRANT_RUN`], given two
 /// arguments, in an environment holding only `GRO_PATCHED_SET`, `TMPDIR`,
 /// and a `PATH` of the project's `bin`: its exit code, what it reported,

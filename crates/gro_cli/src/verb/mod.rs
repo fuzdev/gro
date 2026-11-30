@@ -1,5 +1,5 @@
-//! The verb's pre-pass, `fgro`'s part of it: the command line's grant flags
-//! ([`grant_flags`]), why a command runs on the Node Gro ([`fallback`]),
+//! The verb's pre-pass, `gro`'s part of it: the command line's grant flags
+//! ([`grant_flags`]), why a command runs on the Node gro ([`fallback`]),
 //! the entry a run starts from ([`entry`]), and the plan they make together
 //! ([`prepass`]), which the run's start in its kernel box takes
 //! (`crate::start`), beside the closure and the grants table it reads

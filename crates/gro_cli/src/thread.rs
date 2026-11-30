@@ -1,4 +1,4 @@
-//! Threads with a stated stack: `fgro`'s work runs on one sized by
+//! Threads with a stated stack: `gro`'s work runs on one sized by
 //! [`STACK_SIZE`], never the platform's main thread.
 
 use gro_runtime::{BINARY_NAME, STACK_SIZE};

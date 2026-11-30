@@ -37,7 +37,7 @@ pub fn make_snapshot(dir: &Path) -> Result<(), CliError> {
         path: dir.to_owned(),
         source,
     })?;
-    // the engine `fgro run` sets up
+    // the engine `gro run` sets up
     let engine = init_engine(Confinement::Unconfined, &EngineOptions::default())?;
     // the xtask's stamp decides when to rerun
     gro_runtime::snapshot::make_snapshot(engine)?.write_to(dir)?;

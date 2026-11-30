@@ -12,7 +12,7 @@
 //!   one envelope on stdout; the reference is `src/docs/eval.md`
 //! - `gro --version` prints one line naming the version, the commit, the
 //!   V8 version, and whether a snapshot is embedded (`version`)
-//! - `gro --help` and `gro help` print the binary's own help, its commands
+//! - `gro --help` and `gro help` print gro's own help, its commands
 //!   and their descriptions
 //! - grant flags (`-A`, or any argument starting `--allow-`) before
 //!   `eval`, `--version`, `--help`, `help`, or an internal subcommand are
@@ -24,11 +24,11 @@
 //!   a path, or `--` among them, but the grant flags refused above, and for
 //!   none, runs a command of Gro's (`gro check`, the listing): its
 //!   pre-pass (`verb::prepass`) decides on the main thread, before any
-//!   thread starts, whether it runs on the binary from a generated entry,
+//!   thread starts, whether it runs on gro from a generated entry,
 //!   held to its closure's grants and the grant flags right after the
 //!   command word, or on the Node gro the project installed, which it execs
-//!   after one line saying why (`verb::fallback`), or neither; a run on the
-//!   binary then starts in the run's kernel box, its steps taken on the
+//!   after one line saying why (`verb::fallback`), or neither; a run on
+//!   gro then starts in the run's kernel box, its steps taken on the
 //!   main thread in the order `start`'s module doc writes, or on a
 //!   kernel that can't hold the box, falls back as well; the reference is
 //!   `src/docs/runtime.md` (§Gro's workflow on the runtime)
@@ -54,7 +54,7 @@
 //! holds the home directory, and when `GRO_FALLBACK=command` refuses a run
 //! in no kernel box, and its box adds the codes a command of Gro's box
 //! does. A command of Gro's
-//! exits as `run` does on the binary, its code Gro's; with `2` when its
+//! exits as `run` does on gro, its code Gro's; with `2` when its
 //! pre-pass refuses it (its grant flags, an `--allow-run-write=` naming a
 //! program the command may start by no name or by one two share,
 //! `GRO_FALLBACK`'s value, a working directory with no project's
@@ -79,7 +79,7 @@
 //!   `GRO_COMMIT`, and the version from `GRO_VERSION`; `cargo xtask build`
 //!   makes it in two stages, the first running the internal
 //!   `fgro make-snapshot <dir>` and `fgro make-embed <src> <dir>`.
-//!   Without it, `fgro` evaluates the runtime's sources at startup, reading
+//!   Without it, `gro` evaluates the runtime's sources at startup, reading
 //!   the web extensions' JS from the build tree, embeds no library but
 //!   makes its copy from the build tree's `src/` the first time a run needs
 //!   it (`embed::load_embed`), and names Cargo's version
@@ -218,7 +218,7 @@ mod tests {
 
     use super::*;
 
-    /// The exit code of `fgro` with `args`, eval's run as it would be: only
+    /// The exit code of `gro` with `args`, eval's run as it would be: only
     /// eval's usage errors, which return before it touches the process.
     fn code(args: &[&str]) -> u8 {
         match cli::parse(args) {
@@ -230,7 +230,7 @@ mod tests {
         }
     }
 
-    /// Every first argument but the binary's own commands, version, help,
+    /// Every first argument but gro's own commands, version, help,
     /// and internal subcommands is a command of gro's, and so is none, every
     /// argument kept as written; grant flags before one of those words but
     /// `run` are refused instead.
@@ -272,7 +272,7 @@ mod tests {
         }
     }
 
-    /// Grant flags before a word of the binary's own but `run` are refused,
+    /// Grant flags before a word of gro's own but `run` are refused,
     /// the first flag named up to its first `=`, escaped, before anything
     /// reads the project.
     #[test]

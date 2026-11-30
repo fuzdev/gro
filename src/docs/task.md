@@ -94,7 +94,7 @@ A `gro/` prefix, like `gro gro/check`, is an error naming the plain builtin.
 Flags go after the path: `gro task --a src/lib/foo.task.ts` is an error,
 since `--a` would take the path as its value.
 
-Grant flags, the binary's (`-A`, `--allow-temp`, and `--allow-env`, `--allow-read`,
+Grant flags, gro's (`-A`, `--allow-temp`, and `--allow-env`, `--allow-read`,
 `--allow-write`, `--allow-run`, `--allow-run-in`, `--allow-run-env`, and `--allow-run-write` with `=` and a list),
 go in a run right after the command word, before the task's own args or path:
 `gro check --allow-run-env=X --watch`, `gro task --allow-read=. src/lib/foo.task.ts`.
@@ -103,13 +103,13 @@ A `--help` may sit among them, as `gro run` takes it, and stays the command's:
 The Node gro takes the same grammar and confines nothing,
 so it runs the command without them and warns once, on stderr, that they have no effect.
 It checks only their spelling, not the names and directories they list,
-so `--allow-read=,`, whose empty entries the binary refuses, passes there.
-On the binary a command of Gro's refuses `-A` before the command word, and after it when the binary runs the command itself, since that run is always in the run's kernel box
+so `--allow-read=,`, whose empty entries gro refuses, passes there.
+On gro a command of Gro's refuses `-A` before the command word, and after it when gro runs the command itself, since that run is always in the run's kernel box
 (a command left to Node passes it to the Node gro),
 and refuses a write flag, or a directory `--allow-run-write=` names, naming a directory that holds the project root,
 and a directory any directory flag lists inside the project that leads out of it through a symlink, or through one into a dot-entry or `node_modules` it doesn't name
 ([box](box.md#what-a-commands-box-admits) has how the flags widen the box);
-`gro run -A <file>`, the binary's own run and not a command of Gro's, keeps it ([run](run.md#usage)).
+`gro run -A <file>`, gro's own run and not a command of Gro's, keeps it ([run](run.md#usage)).
 A grant flag before the command word, one in the run spelled `--allow-*` that's no grant flag,
 one with no list after its `=`, `--allow-temp` with a value,
 and `gro run` given `--allow-run-env` with neither `--allow-run` nor `--allow-run-in`, or `--allow-run-write` with no `--allow-run`, are usage errors;
@@ -240,7 +240,7 @@ so a module re-exporting the `task` carries them:
   `local` for the project's own install, `node_modules/.bin/<name>`, never one on `PATH`,
   its environment as `SpawnProgramOptions` has it, `pass_env`, `omit_env`, and `env`,
   and `write`, the [tool directories](glossary.md#tool-directory) it writes on its own (a `BuiltinToolDir`),
-  which the binary's box holds it to and which nothing reads on Node
+  which gro's box holds it to and which nothing reads on Node
 - `stdout`, `stderr` - that it writes to them
 - `project_modules` - that it loads the project's modules, like `gen`'s genfiles,
   which run as the project's code
@@ -249,7 +249,7 @@ so a module re-exporting the `task` carries them:
   so a [command's closure](glossary.md#commands-closure) holds the invoked builtin only when its args leave it on,
   like `check`'s `build: {when: 'build'}`, `sync: {when: 'install'}`, and `lint: {when: 'lint'}`, off by default, a plain `gro check` holding none of them,
   and its `test: {when: 'test'}`, on by default, so `gro check --no-test` holds no `test` and none of Vitest's grants
-  (the generated table records each builtin's boolean args with their defaults for the binary, which reads the command line before any JS runs);
+  (the generated table records each builtin's boolean args with their defaults for gro, which reads the command line before any JS runs);
   `check: true` marks an invoke run with its `check` arg set, writing no source, so the closure holds the invoked
   builtin, and the builtins it invokes in turn, without their writes to the project,
   like `check`'s `gen` and `format`, run with `check: true`,
@@ -267,7 +267,7 @@ declared in the genfile: reading the project and loading its config
 loading the config through it, and every command's closure holds it
 beside the grants of the builtins the command runs.
 The genfile writes both again as JSON, `src/builtin_grants.json`,
-for the binary to read natively, before any JS runs
+for gro to read natively, before any JS runs
 (`gro_runtime::verb` reads it into a command's closure, which `gro <command>` runs with, [runtime](runtime.md#gros-workflow-on-the-runtime)),
 the two renders held equal by a test.
 `run_task` cuts the root's handles by `GRO_BUILTIN_TASK_GRANTS` into the builtin's `host`,
@@ -295,10 +295,10 @@ A project task can import a host module itself, as every module can on Node.
 The cut above is a [guardrail](glossary.md#guardrail) on either runtime, against a builtin's own mistakes,
 never a boundary. On Node `env` is narrowed and `programs` refuses an ungranted role,
 but `fs_paths` is the root's whole `FsPaths`.
-On the binary (built, in the run's kernel box), a command runs under one grant set, its closure's,
+On gro (built, in the run's kernel box), a command runs under one grant set, its closure's,
 the CLI's row and the grants of every builtin the command invokes, directly or in turn, as its `invokes` mark them, beside the grant flags,
 and the cut gives each builtin its own part of that set.
-The project's code shares the realm. On the binary no project task runs (`gro task <path>` runs on the Node gro),
+The project's code shares the realm. On gro no project task runs (`gro task <path>` runs on the Node gro),
 but the config and genfiles run as the project's own modules, at its [origin](glossary.md#origin) by their paths, imported through the [generated entry](glossary.md#generated-entry), and import any host module the set holds,
 and a package they import, granted nothing itself, can patch a shared prototype a builtin's handles pass through,
 so that code holds the whole set, which only the native checks and the run's box bound
@@ -309,12 +309,12 @@ a guardrail against accidental prototype pollution widening a host,
 not against a module built to defeat it.
 
 The closure keeps an invoke's `check` mark whatever the command line forwards,
-so on the binary a forwarded section that turns off a check its command runs, like `gro check -- gro gen --no-check`,
+so on gro a forwarded section that turns off a check its command runs, like `gro check -- gro gen --no-check`,
 is refused before anything runs, exit 2, where the Node gro writes.
 A section counts where the command runs that step (not under `--no-gen`),
 the command's args and the section's are each their builtin's keys, none a boolean given a value, with no `--help`,
 and positionals follow the name only for a builtin that takes them (`gro gen src/lib`, never `gro check extra`), as Node runs the section only then.
-The refusal names the command that writes on the binary (`gro gen`) and the whole command on the Node gro.
+The refusal names the command that writes on gro (`gro gen`) and the whole command on the Node gro.
 A section whose values Node refuses by type, like `-- gro gen --no-check --root_dirs x`, is refused the same way, exit 2,
 where the Node gro fails the step's args, exit 1, writing nothing either way.
 

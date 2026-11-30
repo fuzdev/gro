@@ -1,6 +1,6 @@
 //! The box from inside a confined process: each case runs in a child, this
 //! binary run again with the case's name, which confines itself from its main
-//! thread, its only one, as `fgro eval` does, and prints what it then could
+//! thread, its only one, as `gro eval` does, and prints what it then could
 //! and couldn't do; the parent reads its exit status and output.
 //!
 //! The binary runs without libtest's harness, whose threads would refuse the
@@ -640,7 +640,7 @@ mod confined {
                 println!("spawn: {}", outcome(Command::new("/bin/true").status()));
                 // the process's limits can't be read or changed: the
                 // allowlist refuses `getrlimit`, `setrlimit`, and
-                // `prlimit64`, so the memory cap `fgro eval` sets before the
+                // `prlimit64`, so the memory cap `gro eval` sets before the
                 // box is never raised (`limit_data` reads before it sets)
                 println!(
                     "read data limit: {}",
@@ -756,7 +756,7 @@ mod confined {
         }
     }
 
-    /// Evaluates the project's module as `fgro eval` does: the pre-pass on a
+    /// Evaluates the project's module as `gro eval` does: the pre-pass on a
     /// joined thread, the box from this one, and the engine on a thread
     /// started after it, which then tries a read outside the box.
     fn eval(project: &Path, outside: &Path) {
@@ -783,7 +783,7 @@ mod confined {
             .join()
             .unwrap()
             .unwrap();
-        // the box from the pre-pass, as `fgro eval` installs it
+        // the box from the pre-pass, as `gro eval` installs it
         let (prepass, confined) = match prepass.confine() {
             Ok(confined) => {
                 println!("confined");

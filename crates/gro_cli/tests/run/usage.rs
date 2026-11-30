@@ -127,7 +127,7 @@ fn usage_errors_exit_2() {
     );
 }
 
-/// `--allow-run-write=` under `fgro run`: refused without `--allow-run=`,
+/// `--allow-run-write=` under `gro run`: refused without `--allow-run=`,
 /// and for a program no `--allow-run=` lists, before anything runs; given
 /// one, its directories are checked, the run otherwise unchanged, with no
 /// note of its own, since the program's box holds it to them

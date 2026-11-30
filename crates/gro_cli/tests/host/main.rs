@@ -1,5 +1,5 @@
 //! The builtin modules against their Node implementations: each case of
-//! `tests/fixtures/host/cases.json` run under `fgro run` and held to what
+//! `tests/fixtures/host/cases.json` run under `gro run` and held to what
 //! the Node implementation printed for it, `expected.json`, which
 //! `oracle.js` there writes under Node and Gro's own tests check against
 //! Node, so neither side needs the other's runtime. A value that differs

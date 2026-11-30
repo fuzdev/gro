@@ -17,7 +17,7 @@ use crate::{Authority, BINARY_NAME, RuntimeOptions, STACK_SIZE};
 
 pub(super) const ARGS: &str = "@fuzdev/gro/args.ts";
 
-/// `fgro run`'s authority (`run_authority`): `args`, `exit`, `env` for one
+/// `gro run`'s authority (`run_authority`): `args`, `exit`, `env` for one
 /// variable, and `fs`, the exit step one no program here reaches.
 pub(super) fn granted() -> Authority {
     run_authority()

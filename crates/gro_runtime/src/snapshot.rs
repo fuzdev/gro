@@ -67,11 +67,11 @@
 //! (`the_built_snapshot_refuses_the_refused_ops`) whose runtimes start from
 //! the snapshot the build embeds. A snapshot names an op's function by its
 //! place in the table of the process that made it, and a start reads the
-//! place in its own table, so that test sees what `fgro` would of an op the
+//! place in its own table, so that test sees what `gro` would of an op the
 //! snapshot encodes by another's place. The test binary is `gro_runtime`'s,
-//! not `fgro`: the release profile but for `panic = "abort"`, which cargo
+//! not `gro`: the release profile but for `panic = "abort"`, which cargo
 //! leaves off a test, over another crate graph, so what its link merges
-//! needn't be what `fgro`'s does.
+//! needn't be what `gro`'s does.
 
 use std::cell::RefCell;
 use std::fmt;

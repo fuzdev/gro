@@ -155,7 +155,7 @@ fn started_op_functions(mode: Mode) -> Vec<crate::snapshot::OpFunctions> {
 
 /// The runtime eval starts (`start_eval_runtime`) has the refusal as
 /// each refused op's function, slow only, and every other op's as
-/// `fgro run`'s (`start_runtime`) has them, where each refused op has
+/// `gro run`'s (`start_runtime`) has them, where each refused op has
 /// its own. Read from the started runtimes' ops, which no script
 /// reaches once a runtime has started: the tests that call the ops
 /// build their runtimes a step short of that.

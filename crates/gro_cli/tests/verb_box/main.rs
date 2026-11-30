@@ -1,4 +1,4 @@
-//! A command of Gro's in the run's kernel box, end to end: `fgro gen` on a
+//! A command of Gro's in the run's kernel box, end to end: `gro gen` on a
 //! project whose genfile changes a file's mode and times through the fs host
 //! module and runs a native program outside the system's directories,
 //! which only its pin's rule lets the box run, then runs a probe under
@@ -21,10 +21,10 @@
 //! network with every internet socket refused, and says so. Another filter,
 //! refusing `landlock_create_ruleset` as a kernel without Landlock does,
 //! forces the box's floor below, so the command falls back to the project's
-//! Node Gro (a `node` of the test's own that records how it was run) with
+//! Node gro (a `node` of the test's own that records how it was run) with
 //! the process as it started, a descriptor it inherited and its network
 //! unchanged, or is refused under `GRO_FALLBACK=command`. Then the refusals
-//! before the box: `-A`, and a socket on stdin. `fgro run`'s box is
+//! before the box: `-A`, and a socket on stdin. `gro run`'s box is
 //! `run_boxed.rs`'s.
 //!
 //! A command of Gro's runs in the box only from a snapshot build, so these
@@ -249,7 +249,7 @@ fn in_tree(mut command: Command, scratch: &Scratch) -> Command {
     command
 }
 
-/// `fgro gen` granting the probe, as [`in_tree`] sets it up.
+/// `gro gen` granting the probe, as [`in_tree`] sets it up.
 fn probe_args() -> Vec<String> {
     [
         "gen",

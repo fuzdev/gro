@@ -1,4 +1,4 @@
-//! `fgro run` end to end: the built binary on the scripts in
+//! `gro run` end to end: the built binary on the scripts in
 //! `tests/fixtures/run/`, run from that directory with a relative path.
 
 // clippy's test allowance covers `#[test]` functions, not their helpers
@@ -60,7 +60,7 @@ struct Run {
     stderr: String,
 }
 
-/// The line `fgro run` prints after the refusals it lists, or counts, on
+/// The line `gro run` prints after the refusals it lists, or counts, on
 /// every path a run ends by.
 const REFUSALS_FAIL: &str =
     "error: a refusal fails the run, whether or not the program caught it\n";

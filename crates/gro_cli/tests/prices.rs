@@ -300,7 +300,7 @@ for line in open("/proc/self/status").read().splitlines():
 #[cfg(feature = "prices")]
 const GONE_PRIVATE_DIR: &str = "tmp/gro-4194305-1";
 
-/// What the probe of a boxed `fgro gen`, with `off` as the switches,
+/// What the probe of a boxed `gro gen`, with `off` as the switches,
 /// printed, by name, and whether the gone run's private directory is still
 /// there after it.
 #[cfg(feature = "prices")]

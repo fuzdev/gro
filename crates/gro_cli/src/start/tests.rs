@@ -224,9 +224,9 @@ fn the_floor_s_refusal_names_the_kernel_s_landlock() {
     );
 }
 
-/// A kernel below the floor runs the project's Node Gro, saying why; under
-/// `GRO_FALLBACK=command` it's refused, naming the Node Gro's command; and
-/// with no Node Gro installed it's refused as any fallback is.
+/// A kernel below the floor runs the project's Node gro, saying why; under
+/// `GRO_FALLBACK=command` it's refused, naming the Node gro's command; and
+/// with no Node gro installed it's refused as any fallback is.
 #[test]
 fn a_kernel_below_the_floor_falls_back_unless_the_policy_refuses() {
     let gro = InstalledPackage {
@@ -285,7 +285,7 @@ fn a_kernel_below_the_floor_falls_back_unless_the_policy_refuses() {
              -D @fuzdev/gro"
         )
     );
-    // no Node Gro to name, strict or not
+    // no Node gro to name, strict or not
     let strict_none = floor_fallback(
         run(FlagDirs::default(), false, FallbackPolicy::Command, None),
         reason.clone(),
@@ -345,7 +345,7 @@ fn checkout_run(policy: FallbackPolicy) -> RunStart {
 }
 
 /// The hint after a refused Node built-in names the command on the
-/// project's Node Gro, or says the project installs none.
+/// project's Node gro, or says the project installs none.
 #[test]
 fn the_node_builtin_hint_names_the_project_s_node_gro() {
     let cli_args = ["gen".to_owned(), "src/a b".to_owned(), "--check".to_owned()];
@@ -365,7 +365,7 @@ fn the_node_builtin_hint_names_the_project_s_node_gro() {
     );
 }
 
-/// The refusals before the box: `-A` names the Node Gro's command, a build
+/// The refusals before the box: `-A` names the Node gro's command, a build
 /// with no snapshot says how to build one, and a refusal of the plan prints
 /// its paths escaped.
 #[test]
@@ -948,7 +948,7 @@ fn a_held_temporary_directory_names_the_flag_that_holds_it() {
     );
 }
 
-/// `fgro run`'s file names the command `fgro run` in what the box says,
+/// `gro run`'s file names the command `gro run` in what the box says,
 /// its programs and the run's modules where a command of Gro's names its
 /// tools and Gro's own code; its box reads git's files only where
 /// `--allow-run=` grants git, beside an entry's own directory with no

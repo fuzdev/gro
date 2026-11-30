@@ -1,7 +1,7 @@
 //! Tests for what fails a run, refused by rule, an `import()` or a host
 //! op's call refused for a grant: listed
 //! whether or not the program caught them, each once, the first few, with
-//! the graph recording off as `fgro run`'s is; a missing optional
+//! the graph recording off as `gro run`'s is; a missing optional
 //! dependency, an unsupported feature, a static import of the entry's
 //! graph, and an uncaught refusal, which the run's error already shows, are
 //! not.
@@ -19,7 +19,7 @@ use crate::{
 
 /// Writes `files` and `links` (a path and its target, made a symlink) into
 /// a fresh project named for `name`, runs its `main.mjs` granted `args`
-/// as `fgro run` does, recording off, and returns the outcome with the
+/// as `gro run` does, recording off, and returns the outcome with the
 /// project directory's URL ([`file_url`]).
 fn run_project(name: &str, files: &[(&str, &str)], links: &[(&str, &str)]) -> (Ended, String) {
     let engine = init_engine(Confinement::Unconfined, &EngineOptions::default()).unwrap();

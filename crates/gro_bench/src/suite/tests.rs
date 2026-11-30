@@ -742,7 +742,7 @@ fn the_prices_suite_is_valid() {
 }
 
 /// The verb's suites run the same commands on the same copy: the verb
-/// suite `fgro` beside the Node Gro, judged against it, and its prices
+/// suite `fgro` beside the Node gro, judged against it, and its prices
 /// suite `fgro` with each step of its box turned off.
 #[test]
 fn the_verb_suites_are_valid() {

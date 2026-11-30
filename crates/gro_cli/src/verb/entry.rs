@@ -1,20 +1,20 @@
-//! The entry the binary generates for one run of a command: the module a
+//! The entry gro generates for one run of a command: the module a
 //! verb's run starts from, held in memory and never written to disk.
 //!
 //! It imports the host modules every verb run grants (`fs`, `env`, `spawn`,
 //! `stdout`, `stderr`, `args`, and `exit` for `set_exit_code`), the
 //! grant-free `cwd`, and Gro's `binary_main`, and makes one call, handing it
 //! those, an `import_url` written here so a project module's `import()`
-//! runs from the entry, whose origin is the project's, `HOME` and the
-//! binary's version as string literals the binary read natively, the
-//! command line and its command on the project's Node Gro as a refusal
-//! names them, spelled here as the binary's own messages spell them, and
+//! runs from the entry, whose origin is the project's, `HOME` and
+//! gro's version as string literals it read natively, the
+//! command line and its command on the project's Node gro as a refusal
+//! names them, spelled here as gro's own messages spell them, and
 //! where the run's box gives Vitest its module cache, from the run's plan,
 //! each a string literal or `null`. It awaits the call at its top level, so a
 //! rejection of `binary_main` fails the run.
 //!
 //! `tests/fixtures/verb/main_entry.ts` holds its text for a fixed `HOME`,
-//! version, command line, Node Gro, and module cache, the binary's name
+//! version, command line, Node gro, and module cache, the binary's name
 //! written `{binary}`, which `cargo xtask check-js` typechecks
 //! against Gro's types (`js/tsconfig.json`), so a change to
 //! `BinaryMainDeps` fails there until the text follows.
@@ -26,15 +26,15 @@ use gro_runtime::BINARY_NAME;
 
 use super::prepass::{NodeGro, command_line, command_of};
 
-/// The entry's text: `home`, the `HOME` the binary read, `undefined` when
-/// it's unset, `version`, the binary's, the binary's name
+/// The entry's text: `home`, the `HOME` gro read, `undefined` when
+/// it's unset, `version`, gro's, the binary's name
 /// ([`BINARY_NAME`]), the command line `cli_args`, its grant flags split
 /// off, as a message names it ([`command_line`]), the command that runs it
 /// on `node_gro` ([`NodeGro::command`]), `null` when the project has none,
 /// and `vitest_module_cache`, where the run's box gives Vitest its module
 /// cache (`BoxPlan::vitest_module_cache`), `null` when it gives none or the
 /// path isn't UTF-8, which leaves the cache off, each written as a string
-/// literal ([`js_string`]). The two spellings are the binary's own, quoted
+/// literal ([`js_string`]). The two spellings are gro's own, quoted
 /// and escaped ([`crate::print::shell_quote`]), so Gro's code prints them
 /// as it's handed them and spells nothing itself.
 pub fn main_entry(
@@ -188,7 +188,7 @@ mod tests {
     }
 
     /// The command a refusal names is the command line on the project's
-    /// Node Gro, `null` where the project has none.
+    /// Node gro, `null` where the project has none.
     #[test]
     fn the_node_command_is_the_command_line_on_the_node_gro_or_null() {
         for (node_gro, literal) in [
@@ -211,7 +211,7 @@ mod tests {
         }
     }
 
-    /// The command line is spelled as the binary's own messages spell it:
+    /// The command line is spelled as gro's own messages spell it:
     /// an arg that isn't plain single-quoted, its `'` written `'\''`, and a
     /// control character, in the command word or an arg, escaped, so none
     /// reaches the terminal; the listing is the binary's name alone.

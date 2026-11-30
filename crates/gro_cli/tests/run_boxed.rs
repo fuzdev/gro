@@ -1,4 +1,4 @@
-//! `fgro run` in the run's kernel box, end to end: what a script and the
+//! `gro run` in the run's kernel box, end to end: what a script and the
 //! programs it's granted reach from inside it (a secret in the home
 //! directory, `.git`, a new top-level entry, a program's own directories and
 //! another program's temporary one, git's home files), where `fs.temp_dir`
@@ -12,7 +12,7 @@
 //! working directory below the root, and where the box can't go up: below
 //! the kernel's floor, a socket on stdin, and a build with no snapshot.
 //!
-//! `fgro run` runs in its box only from a snapshot build, so these run from
+//! `gro run` runs in its box only from a snapshot build, so these run from
 //! `cargo xtask build --verify` and are ignored in a plain `cargo test`, but
 //! for the plain build's own case and those decided before the box (an
 //! entry's own directory, a root holding the home directory), which run in
@@ -132,7 +132,7 @@ fn private_dirs(scratch: &Scratch) -> Vec<String> {
     made
 }
 
-/// What a write the box refuses says to `fgro run`'s code, where it writes
+/// What a write the box refuses says to `gro run`'s code, where it writes
 /// the project's root by a flag naming it, and starts a program, which
 /// gives it a temporary directory of its own.
 fn write_cause() -> String {
@@ -586,7 +586,7 @@ fn a_root_that_is_or_holds_the_home_directory_is_refused() {
     );
 }
 
-/// Below the box's Landlock floor `fgro run` runs in no box after a note
+/// Below the box's Landlock floor `gro run` runs in no box after a note
 /// saying so, its programs' clause where it may start one; under
 /// `GRO_FALLBACK=command` it's refused, and a `GRO_FALLBACK` naming no
 /// policy is refused wherever the box goes up.
@@ -910,7 +910,7 @@ fn only_a_run_that_may_start_a_program_takes_a_network_namespace() {
     }
 }
 
-/// A build with no snapshot runs `fgro run` in no box after a note saying
+/// A build with no snapshot runs `gro run` in no box after a note saying
 /// so, which the other cases' support strips, and `GRO_FALLBACK=command`
 /// refuses it.
 #[test]
@@ -963,7 +963,7 @@ const REFUSALS_FAIL: &str =
     "error: a refusal fails the run, whether or not the program caught it\n";
 
 /// The listed refusal of an `import()` of `module`, outside an entry in no
-/// project's import graph, as `fgro run` prints it.
+/// project's import graph, as `gro run` prints it.
 fn outside_graph(module: &Path) -> String {
     format!(
         "error: import() refused: cannot load {}: the entry is in no project, so the run \

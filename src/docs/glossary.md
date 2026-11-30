@@ -4,7 +4,7 @@
 
 > **status**: most of these describe the design, not the build.
 > [run](run.md) covers what's built, [authority](authority.md) states the model, and [runtime](runtime.md) marks the rest on its roadmap.
-> Where [the binary](#the-binary) and [the Node gro](#the-node-gro) differ, an entry says which one it means.
+> Where [gro](#gro) and [the Node gro](#the-node-gro) differ, an entry says which one it means.
 
 ## access manifest
 
@@ -40,14 +40,6 @@ Each is an import instead, if Gro implements it, like the network on the `net` [
 Every other web global is a [pure global](#pure-globals).
 Compare [host modules](#host-modules).
 
-## the binary
-
-Gro's own runtime, a Rust binary on V8 ([install](runtime.md#install)),
-built from `crates/` as `fgro`, a file name that keeps a development build apart from a `gro` on `PATH`.
-It runs `gro run`, `gro eval`, and a command of Gro's, each in a kernel [box](#box) where one can go up (`gro run -A` in none), and its messages call it plain `gro`.
-Where it and [the Node gro](#the-node-gro) differ, these docs say "the binary" for it,
-and a `gro` command they describe as boxed, granted, or refused runs on it.
-
 ## boundary
 
 A protection that holds against code built to defeat it, because it's a native check, a separate process, or the kernel,
@@ -60,13 +52,13 @@ each with what defeats it, like an engine exploit for the runtime's own checks (
 The kernel rules (Landlock and seccomp, and for a run a network namespace) a process is held in on Linux, with every program it starts:
 a coarsening of the grant set, installed from the process's one thread before V8 starts and inherited by every child process,
 which backs up the runtime's own checks rather than replacing them.
-Built for `gro eval` ([eval](eval.md#the-box)), for `gro run` ([box](box.md#gro-run)), and for every command of Gro's the binary runs, each program they start in a box of its own inside it
+Built for `gro eval` ([eval](eval.md#the-box)), for `gro run` ([box](box.md#gro-run)), and for every command of Gro's that gro runs, each program they start in a box of its own inside it
 ([box](box.md#what-a-commands-box-admits)).
 
 ## builtin module
 
-A [host module](#host-modules) the runtime implements itself, named by a bare specifier in the binary's builtin table,
-like `@fuzdev/gro/args.ts`; [host modules](host_modules.md#the-modules) lists the ones on the binary so far.
+A [host module](#host-modules) the runtime implements itself, named by a bare specifier in gro's builtin table,
+like `@fuzdev/gro/args.ts`; [host modules](host_modules.md#the-modules) lists the ones on gro so far.
 It resolves ahead of package lookup to its `builtin:` URL, which imports nothing when written as is,
 and its importer must be [granted](#grant) its host module's grant, when it needs one, checked when the graph links,
 while one that needs none (`cwd`, `pid`, `runtime_version`, `blake3`, `tsv`, and the error modules) is imported by any module of a run, a package's included;
@@ -83,7 +75,7 @@ as is the command itself under `--check` when an invoke anywhere marks it `check
 and the union of their grants with the CLI's own row,
 or why the command runs on the Node gro instead, like a builtin that declares no grants, an install, or a project task.
 The grant flags sit beside it.
-The binary reads it natively from the grants table it carries (`gro_runtime::verb`) for `gro <command>`,
+The runtime reads it natively from the grants table the binary carries (`gro_runtime::verb`) for `gro <command>`,
 as the [boundary](#boundary) for what grants a run of the command gets, the run held to it joined to the grant flags;
 what it can't bound is the union itself, which the command line chose.
 Not the [link closure](#link-closure). [task](task.md#a-builtins-host-and-grants) has the marks.
@@ -116,8 +108,8 @@ Always on, `-A` included: reads of a process's environment, memory, and command 
 the [box](#box) a command of Gro's runs in lets its tools read `/proc` and refuses only the environment, memory, and working directory of a process outside it,
 and each tool's own box inside it refuses those of every other tool and of the run.
 Designed ([authority](authority.md#secure-by-default), [host modules](host_modules.md#native-requirements));
-until they land, `fs` on the binary reads any file beneath a root that reads (`.env` included)
-and writes any beneath a root that writes (`.git` and `node_modules` included) ([host modules](host_modules.md#fs-on-the-binary));
+until they land, `fs` on gro reads any file beneath a root that reads (`.env` included)
+and writes any beneath a root that writes (`.git` and `node_modules` included) ([host modules](host_modules.md#fs-on-gro));
 in a run of `gro <command>` the run's [box](#box) refuses those writes at the kernel (outside its [tool directories](#tool-directory) and what a grant flag names), as it refuses writes under every dot-entry, and leaves `.env*` readable.
 
 ## determinism modes
@@ -145,21 +137,21 @@ the value, or an error with its kind, which a caller branches on.
 
 `-A` (Deno's `--allow-all`, which `gro run` spells only `-A`), which makes a run [unconfined](#unconfined):
 built on `gro run`, where it grants every builtin module to every module of the run, `env` with every variable, `fs` with every directory, `spawn` with any program.
-`gro <command>` refuses it before the command word, and after it for every command the binary runs itself, since that run is always boxed (a command left to Node passes it to the Node gro), so a command of Gro's runs unconfined only on the Node gro (`node_modules/.bin/gro`, or `./dist/gro.js` in Gro's own checkout).
+`gro <command>` refuses it before the command word, and after it for every command gro runs itself, since that run is always boxed (a command left to Node passes it to the Node gro), so a command of Gro's runs unconfined only on the Node gro (`node_modules/.bin/gro`, or `./dist/gro.js` in Gro's own checkout).
 It's the one flag that widens everything but the always-on [deny overlay](#deny-overlays) (designed), never a default; some grants are as strong (a child's whole environment) and are shown that way.
 Narrower ways to widen sit beside each default, like a blanket net grant and the JIT flag for `gro eval`.
 
 ## exec root
 
-A directory a run grants for `spawn.program_in` and `find_in`, beneath which they find a program to run: on the binary, one `gro run --allow-run-in=` names, opened as the run starts and held to the directory it named then ([host modules](host_modules.md#spawn-on-the-binary)).
+A directory a run grants for `spawn.program_in` and `find_in`, beneath which they find a program to run: on gro, one `gro run --allow-run-in=` names, opened as the run starts and held to the directory it named then ([host modules](host_modules.md#spawn-on-gro)).
 One may also be a [write root](#write-root), as a build's output directory is, so a run granted both runs what it writes there, and each is declared and reviewed as narrowly.
 In a run of `gro <command>` or `gro run` the run's box reads and executes beneath each one the grant flags name ([box](box.md#what-a-commands-box-admits)).
 
 ## fallback
 
-A command of Gro's that `gro <command>` runs on the Node gro the project installed instead of on the binary,
+A command of Gro's that `gro <command>` runs on the Node gro the project installed instead of running it itself,
 after one `note:` line saying why: its [command's closure](#commands-closure) holds a builtin that declares no grants, an install, or a project task,
-the command is `task` listing the project's tasks, the binary leaves a builtin to Node by policy (`clean`), the project installed another version of Gro,
+the command is `task` listing the project's tasks, gro leaves a builtin to Node by policy (`clean`), the project installed another version of Gro,
 or the kernel's Landlock is missing, off, or below its sixth ABI (Linux 6.12), or a seccomp filter refuses its calls, so the run's [box](#box) can't go up.
 Each reason is decided by the command line, by the project's files, or by the host, and `GRO_FALLBACK=command` refuses the last two kinds
 ([authority](authority.md#what-the-first-release-is-for)).
@@ -167,7 +159,7 @@ The line is a [review signal](#review-signal); what runs is the Node gro, which 
 
 ## generated entry
 
-The module a run of `gro <command>` starts from, which the binary generates and holds in memory at `gro:main`:
+The module a run of `gro <command>` starts from, which gro generates and holds in memory at `gro:main`:
 it imports the host modules the run grants and Gro's `binary_main`, at the project's [origin](#origin) with the working directory as its [project root](#project-root),
 and hands Gro's CLI what it imported ([runtime](runtime.md#gros-workflow-on-the-runtime)).
 
@@ -185,9 +177,18 @@ each module and `package.json` it read, by an id relative to the [project root](
 and each path it went past finding nothing there, so a cache can tell when any changes.
 [eval](eval.md#the-graph) has its fields.
 
+## gro
+
+Gro's own runtime, a Rust binary on V8 ([install](runtime.md#install)),
+built from `crates/` as `fgro`, a file name that keeps a development build apart from a `gro` on `PATH`.
+It runs `gro run`, `gro eval`, and a command of Gro's, each in a kernel [box](#box) where one can go up (`gro run -A` in none), and its messages call it `gro`.
+These docs call it gro, as `node` names Node, and say [the Node gro](#the-node-gro) for the other where which one runs matters;
+"the binary" means only the executable file (its size, what's embedded in it, building or installing it),
+and a `gro` command they describe as boxed, granted, or refused runs on gro.
+
 ## Gro's library
 
-The modules of Gro's own `src/lib` that run on the binary, which the binary carries, stripped of their types when it's built:
+The modules of Gro's own `src/lib` that run on gro, which the binary carries, stripped of their types when it's built:
 a specifier of `@fuzdev/gro` that isn't a [builtin module](#builtin-module)'s resolves to one, never to a package,
 at its `gro:lib/` URL, its [origin](#origin) holding no grant by its own imports,
 its packages taken from the project root's `node_modules` at the ranges of Gro's peer dependencies.
@@ -204,8 +205,8 @@ so the docs never describe one as bounding deliberate code ([authority](authorit
 
 A capability as a value, like the `net` handle, a directory handle, or a spawn handle for one executable.
 Handles are [narrowed](#narrowing) and passed down like any other argument.
-On the binary a directory handle carries a scope, whether it reads and whether it writes, its root's when made and never widened,
-and what an op through it may do is decided by that scope, never by the run's roots ([host modules](host_modules.md#fs-on-the-binary)).
+On gro a directory handle carries a scope, whether it reads and whether it writes, its root's when made and never widened,
+and what an op through it may do is decided by that scope, never by the run's roots ([host modules](host_modules.md#fs-on-gro)).
 
 ## handing
 
@@ -226,8 +227,8 @@ Designed; `gro eval` is the closest built thing to it, with the gaps [eval](eval
 The imports that reach the OS (fs, spawn, watch, net, and the process modules), Gro's own modules under `@fuzdev/gro/*`.
 Each is a visible edge in the import graph, so a run's host modules are [inferred](#inference).
 The running process is one module per kind of authority it carries (`env`, `args`, `exit`, `stdin`, `stdout`, `stderr`, `cwd`, `pid`, `runtime_version`),
-each its own grant on the binary but the observations (`cwd`, `pid`, `runtime_version`), which need none.
-[host modules](host_modules.md) is the reference, and its [table](host_modules.md#the-modules) marks the ones built on the binary.
+each its own grant on gro but the observations (`cwd`, `pid`, `runtime_version`), which need none.
+[host modules](host_modules.md) is the reference, and its [table](host_modules.md#the-modules) marks the ones built on gro.
 
 ## inference
 
@@ -268,7 +269,7 @@ like fewer hosts, one subdirectory, or read-only access.
 
 The npm package's CLI, `@fuzdev/gro`'s TypeScript on Node, also run as `gro`.
 It confines nothing: its `gro run` runs a file with Gro's loader on Node, unconfined ([tasks](tasks.md)).
-The binary runs a command on the project's Node gro when it can't run it itself, a [fallback](#fallback),
+The runtime runs a command on the project's Node gro when it can't run it itself, a [fallback](#fallback),
 and its messages name it "the Node gro".
 
 ## origin
@@ -290,9 +291,9 @@ or enters another root nested in it, and `"exports"` targets and self-references
 
 In `spawn`, what a granted program's name resolves to, held for the run:
 the file found (on `PATH` for a bare name, beneath the [project root](#project-root) for one holding `/`), its identity, and its real path,
-and on the binary for a native binary a descriptor on it, which it runs by; a script keeps none and runs by the path it was found at;
-on the binary, a script at a `node_modules/.bin` name runs instead under a `node` pinned with it, by its real path ([host modules](host_modules.md#spawn-on-the-binary)).
-On the binary a pin also holds the file's change time (`ctime`), checked with its identity as it launches,
+and on gro for a native binary a descriptor on it, which it runs by; a script keeps none and runs by the path it was found at;
+on gro, a script at a `node_modules/.bin` name runs instead under a `node` pinned with it, by its real path ([host modules](host_modules.md#spawn-on-gro)).
+On gro a pin also holds the file's change time (`ctime`), checked with its identity as it launches,
 so a later change on disk never changes which file a handle runs:
 a file replaced, removed, or made at its path since is never what it runs,
 and one rewritten in place, which keeps its identity, is refused, as is one whose mode, owner, or links changed,
@@ -301,7 +302,7 @@ On Node a script's pin holds its identity alone, so one rewritten in place runs 
 and a native binary replaced at its path runs the new file ([host modules](host_modules.md#the-node-implementations-gaps)).
 `gro run` pins each program `--allow-run=` names as the run starts, before any module evaluates, a name that finds nothing included,
 and `gro <command>` those and each program its [command's closure](#commands-closure) grants;
-under `-A`, and on Node, a name is pinned when a handle is made of it ([host modules](host_modules.md#spawn-on-the-binary)).
+under `-A`, and on Node, a name is pinned when a handle is made of it ([host modules](host_modules.md#spawn-on-gro)).
 It isn't a release binary's hash pin, the hash a caller checks the binary's file against ([eval](eval.md#the-envelope)).
 
 ## policy file
@@ -313,7 +314,7 @@ It names a spawn grant's programs, while each one's pin, a real path that differ
 
 ## pre-pass
 
-The binary's native step for `gro <command>`, taken before any thread starts and before any JS runs.
+The runtime's native step for `gro <command>`, taken before any thread starts and before any JS runs.
 It reads the [command's closure](#commands-closure), the grant flags after the command word, and the project at the working directory,
 decides any [fallback](#fallback) the command line or the project's files decide, and holds no descriptor when it returns
 ([box](box.md#how-it-goes-up)).
@@ -367,9 +368,9 @@ A module's root is the innermost admitted one above its real path,
 and a relative or absolute import resolves only inside its importer's root,
 never into `node_modules` below it or into another root nested in it.
 
-The `fs` host module's roots on the binary are another table: the directories a run reads or writes ([read and write roots](#write-root)),
+The `fs` host module's roots on gro are another table: the directories a run reads or writes ([read and write roots](#write-root)),
 each opened once and held by a descriptor, which every [handle](#handle) resolves beneath;
-the project root is the first, and a temporary directory `fs.temp_dir` makes joins as the run goes ([host modules](host_modules.md#fs-on-the-binary)).
+the project root is the first, and a temporary directory `fs.temp_dir` makes joins as the run goes ([host modules](host_modules.md#fs-on-gro)).
 
 ## run kinds
 
@@ -419,4 +420,4 @@ As designed, a project's are declared and accepted like any [grant](#grant) (`di
 In a run of `gro <command>` or `gro run` the run's [box](#box) sets them ([box](box.md#what-a-commands-box-admits));
 on `gro run` the realm's are each directory `--allow-write=` names, or `/` under `-A`, and each directory `fs.temp_dir` makes under `--allow-temp`, read and written, until it's disposed of,
 the box writing a flag naming the root only as its top-level entries as the run started, never `.git`, `node_modules`, another dot-entry, a symlink, or a new one.
-A read root is the same for reads. On the binary, each read or write root is one of the `fs` module's [roots](#root).
+A read root is the same for reads. On gro, each read or write root is one of the `fs` module's [roots](#root).

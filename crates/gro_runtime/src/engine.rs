@@ -51,7 +51,7 @@ use deno_core::v8;
 use crate::confine::run::RunConfined;
 use crate::confine::{Confinement, EvalConfined, Jit};
 
-/// The engine's process-wide options. The default is what `fgro run` uses:
+/// The engine's process-wide options. The default is what `gro run` uses:
 /// the JIT on, code generation from strings allowed, and ICU's own locale.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EngineOptions {

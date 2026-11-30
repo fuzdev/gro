@@ -1,12 +1,12 @@
-//! `fgro run` and a command of gro's on the binary: starts the engine and
-//! runs one module, `fgro run`'s file or the entry the verb's pre-pass
+//! `gro run` and a command of gro's on gro: starts the engine and
+//! runs one module, `gro run`'s file or the entry the verb's pre-pass
 //! generated, until its event loop drains or the program exits, printing
 //! its failure, then each `import()` and host function's call gro's rules
 //! refused, which fail the run too, and leaves the runtime as it is, since
 //! the process exits next. [`exit_code`] is the one place the run's exit
 //! code is decided, however the run ended.
 //!
-//! **`fgro run`** ([`run_file`]) resolves its entry on the main thread
+//! **`gro run`** ([`run_file`]) resolves its entry on the main thread
 //! before any thread starts, then runs it in the run's kernel box as a
 //! command of Gro's does (`start`), its programs each in a box of its own;
 //! under `-A`, or where the box can't go up, it runs in no box
@@ -15,22 +15,22 @@
 //! **A command of gro's** ([`verb`]) is planned on the main thread before
 //! any thread starts (`verb::prepass`), from the command line, the grants
 //! table, the project at the working directory, and `GRO_FALLBACK`,
-//! `NODE_ENV`, and `HOME`, read here once: it runs on the binary from its
+//! `NODE_ENV`, and `HOME`, read here once: it runs on gro from its
 //! generated entry in the run's kernel box, which its process enters on
 //! the main thread before the run's thread starts (`start`), so the
 //! project's code, the tools it grants, and an exploit of the engine are
-//! held to the box's walls; or it execs the Node Gro the project installed
+//! held to the box's walls; or it execs the Node gro the project installed
 //! (`verb::fallback`); or it's refused before anything runs.
 //!
 //! **What a run is handed.** `gro_runtime` reads no environment variable of
 //! its own but its features' (its module doc), so what a run takes from the
-//! process `fgro` reads once, as the run starts, and hands in through
+//! process `gro` reads once, as the run starts, and hands in through
 //! [`RuntimeOptions`] ([`runtime_options`]):
 //!
 //! - color, decided from the environment ([`color::console_options`]), as
 //!   `RuntimeOptions::console`;
 //! - the working directory, read here and passed beside the entry (a
-//!   verb's, the project's root its pre-pass read), and `fgro`'s own name
+//!   verb's, the project's root its pre-pass read), and `gro`'s own name
 //!   and version, as `RuntimeOptions::runtime_version`;
 //! - the variables `--allow-env=` grants (every variable under `-A`), read
 //!   through the [`Environment`] seam ([`env_vars`]), as
@@ -57,7 +57,7 @@
 //! The host asks the OS for the process's id, `pid`, when a run first
 //! imports the module. A run in no box leaves the process's environment
 //! as it was, so the vendored `deno_core` still reads its own diagnostic
-//! variables (`gro_runtime`'s module doc names them); `fgro eval` clears
+//! variables (`gro_runtime`'s module doc names them); `gro eval` clears
 //! it, and a run in the run's box removes those and points the temporary
 //! and `XDG_*` data, cache, and state directories into the run's private
 //! directory, where it has one, before it reads any of the above
@@ -112,14 +112,14 @@ enum Ended {
     /// The program called `exit`, with this code: the one it gave, else
     /// the one it had set, else 0.
     Exited(u8),
-    /// The run failed, with this code of `fgro`'s
+    /// The run failed, with this code of `gro`'s
     /// ([`CliError::exit_code`]): an uncaught error, an unhandled
     /// rejection, a top-level `await` nothing settled, a module that
     /// didn't load, an entry that didn't resolve.
     Failed(u8),
 }
 
-/// What a run is handed beside its entry: `fgro run`'s flags, or a verb's
+/// What a run is handed beside its entry: `gro run`'s flags, or a verb's
 /// plan.
 pub struct RunSpec<'a> {
     /// What the run grants by the flags' shape.
@@ -135,13 +135,13 @@ pub struct RunSpec<'a> {
     pub(crate) conditions: Conditions,
     /// Whether it's a verb's run: it grants the env and spawn host modules
     /// whatever names they hold, none included, since its entry imports
-    /// both, and a refusal of its flags names no `fgro run` help.
+    /// both, and a refusal of its flags names no `gro run` help.
     verb: bool,
 }
 
-/// What `run`, a run started in the box or `fgro run`'s in none, hands the
+/// What `run`, a run started in the box or `gro run`'s in none, hands the
 /// run: a command of Gro's when it starts from the entry one generates
-/// (`RunSpec::verb`); `fgro run`'s no table program, the resolver's
+/// (`RunSpec::verb`); `gro run`'s no table program, the resolver's
 /// conditions alone, and the env and spawn host modules only when a flag
 /// names something for them.
 pub fn start_spec(run: &RunStart) -> RunSpec<'_> {
@@ -160,7 +160,7 @@ pub fn start_spec(run: &RunStart) -> RunSpec<'_> {
 /// Runs the command of gro's `cli_args` names, the args after the
 /// binary's own path: plans it on the calling thread, the main one, before
 /// any thread starts ([`plan`]), then runs it in the run's box
-/// ([`run_boxed`]), or execs the Node Gro the project installed
+/// ([`run_boxed`]), or execs the Node gro the project installed
 /// ([`exec_node_gro`]), or prints why it can't run, returning the exit
 /// code.
 pub fn verb(cli_args: &[String]) -> u8 {
@@ -201,7 +201,7 @@ pub fn verb(cli_args: &[String]) -> u8 {
 }
 
 /// The variable that turns off the `development` condition when it's
-/// `production`, for a verb's run and the Node Gro alike.
+/// `production`, for a verb's run and the Node gro alike.
 pub const NODE_ENV: &str = "NODE_ENV";
 
 /// The project at `root`, read from the disk as resolution reads it.
@@ -220,7 +220,7 @@ impl ProjectReads for DiskProject<'_> {
     }
 }
 
-/// Runs `fgro run`'s module, `run.file` (a path relative to the working
+/// Runs `gro run`'s module, `run.file` (a path relative to the working
 /// directory, or absolute), on the main thread, before any thread starts:
 /// its entry resolved first, with the project root its walk finds; then
 /// under `-A` in no box, unconfined; else `GRO_FALLBACK`'s policy read,
@@ -327,7 +327,7 @@ fn home_root(entry: &FileEntry, home: Option<&OsStr>) -> Option<CliError> {
     })
 }
 
-/// Runs `run`, `fgro run`'s, in no kernel box, its `entry` resolved: under
+/// Runs `run`, `gro run`'s, in no kernel box, its `entry` resolved: under
 /// `-A`, unconfined, as the escape hatch is; or where the box can't go up,
 /// with only the runtime's native checks holding its grants, its programs
 /// in no box of their own. On a thread with [`STACK_SIZE`] reserved, the
@@ -405,7 +405,7 @@ pub struct Ending {
 ///
 /// Kind of the hint and the note: review signals the run's code controls,
 /// which can set the hint's flag by catching a Node built-in's import and then
-/// fail, steering the reader to the Node Gro, which confines nothing, and
+/// fail, steering the reader to the Node gro, which confines nothing, and
 /// the note's by starting a program that fails; it could print the same
 /// lines itself.
 pub fn finish(started: Result<RunOutcome, CliError>, ending: &Ending) -> u8 {
@@ -471,7 +471,7 @@ fn exit_now(exit: &Exit) -> ! {
 /// - A program's code passes as it is, 0 to 255: the one it gave `exit`, or
 ///   the one it set with `set_exit_code` when it then ran to completion or
 ///   called `exit` with none, else 0.
-/// - A run that failed exits with `fgro`'s code for the failure, whatever
+/// - A run that failed exits with `gro`'s code for the failure, whatever
 ///   the program set.
 /// - A refusal fails the run, whether or not the program caught it and
 ///   however the run ended, `exit(0)` included: it turns 0 into
@@ -488,7 +488,7 @@ const fn exit_code(ended: Ended, refused: bool) -> u8 {
     }
 }
 
-/// Starts the engine, named unconfined, and runs `fgro run`'s `entry`, in
+/// Starts the engine, named unconfined, and runs `gro run`'s `entry`, in
 /// `cwd`, as `spec` says, in no box, returning how the run ended.
 ///
 /// # Errors
@@ -551,8 +551,8 @@ pub enum DirCheck<'a> {
     /// refused when it leads out of the project, or into an entry the box
     /// leaves out that its text doesn't name.
     Project(&'a Path),
-    /// `fgro run`'s: noted, the path being the person's, and a directory
-    /// that isn't one names `fgro run`'s help.
+    /// `gro run`'s: noted, the path being the person's, and a directory
+    /// that isn't one names `gro run`'s help.
     Noted,
 }
 
@@ -608,13 +608,13 @@ pub struct Granted {
 /// dot-entry or `node_modules` its text doesn't name
 /// ([`into_unnamed_entry`]): a committed `src/fixtures -> ../.git` would
 /// turn one into a grant on `.git`, which the box otherwise leaves out.
-/// `fgro run` (`DirCheck::Noted`) notes both instead, the path being the
+/// `gro run` (`DirCheck::Noted`) notes both instead, the path being the
 /// person's.
 ///
 /// # Errors
 ///
 /// Returns [`CliError::NoDir`] for the first that's missing, isn't a
-/// directory, or can't be looked at, naming `fgro run`'s help when its
+/// directory, or can't be looked at, naming `gro run`'s help when its
 /// flags listed them; and, for a command of Gro's,
 /// [`CliError::LeavesProject`] for the first that leads out of the project
 /// through a symlink, and [`CliError::LinksIntoEntry`] for the first that
@@ -1090,7 +1090,7 @@ fn free_global_hint(global: FreeGlobal) -> String {
 /// The hint naming the flag that grants a builtin module needing
 /// `capability`, which the project imported and the run's grants lack:
 /// `--allow-env` for `env`, `--allow-run` or `--allow-run-in` for `spawn`,
-/// naming no name, since the import says none; none for the rows `fgro
+/// naming no name, since the import says none; none for the rows `gro
 /// run` grants the project whatever its flags.
 fn module_hint(capability: Capability) -> Option<String> {
     let flags = match capability {
@@ -1134,7 +1134,7 @@ fn hint_program(name: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b"._+-".contains(&b))
 }
 
-/// Where `fgro run` reads the environment variables it hands the runtime:
+/// Where `gro run` reads the environment variables it hands the runtime:
 /// the process's environment ([`ProcessEnvironment`]), or a test's.
 pub trait Environment {
     /// The value of the variable `name`, if it's set.

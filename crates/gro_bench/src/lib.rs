@@ -63,12 +63,12 @@
 //!   declares nothing (`tiny/`), with zap's driver and equal values
 //!   (`parity`); see [`prices`].
 //! - `verb`: a command of Gro's on the binary, `fgro` with no arguments (the
-//!   listing) and `fgro -v`, each in its kernel box, beside the Node Gro and
+//!   listing) and `fgro -v`, each in its kernel box, beside the Node gro and
 //!   judged against it, both run from the root of a copy of `fuz_util`'s
 //!   collection whose `node_modules` is laid out as a real install's: Gro's
 //!   peers the commands load, copied from the checkout's own `node_modules`,
 //!   beside stubs for the breadth of `fuz_util`'s. The Node row is the
-//!   process the Node Gro's launcher (`gro.js`) spawns, with the flags it
+//!   process the Node gro's launcher (`gro.js`) spawns, with the flags it
 //!   spawns it with: `node --import` the checkout's `dist/register.js`
 //!   (the launcher imports a `data:` module that registers the same
 //!   loader),

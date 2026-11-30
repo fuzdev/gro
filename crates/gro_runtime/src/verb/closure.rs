@@ -1,10 +1,10 @@
 //! A command's closure: the builtins a command line runs and the grants a
-//! run of it is held to, or why it can't run on the binary.
+//! run of it is held to, or why it can't run on gro.
 //!
 //! It's read from the grants table before any JS runs, the union of the
 //! builtins' grants with the CLI's own row.
 //!
-//! The rules are the Node Gro's, each step's (`src/lib/task_args.ts`,
+//! The rules are the Node gro's, each step's (`src/lib/task_args.ts`,
 //! `invoke_task.ts`, `run_task.ts`), and `command_closure.json` holds them to
 //! it (`src/test/command_closure_fixture.gen.ts` writes it from a reference
 //! closure, whose comment says where each rule comes from):
@@ -93,7 +93,7 @@ pub struct CommandClosure {
     pub builtins: BTreeSet<ClosureBuiltin>,
     /// The union of their grants and the CLI's own row.
     pub grants: ClosureGrants,
-    /// Why it runs on the Node Gro, if it does, by the closure's own rules;
+    /// Why it runs on the Node gro, if it does, by the closure's own rules;
     /// a policy's fallback is the caller's.
     pub fallback: BTreeSet<ClosureFallback>,
     /// The builtins an invoke marked `check` runs whose forwarded section,
@@ -141,7 +141,7 @@ pub struct ClosureProgram {
     pub grant: BuiltinProgramGrant,
 }
 
-/// Why a closure runs on the Node Gro.
+/// Why a closure runs on the Node gro.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub enum ClosureFallback {
     /// The builtin declares no grants, so nothing states what it reaches.

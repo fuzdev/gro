@@ -1,4 +1,4 @@
-//! Each case of `tests/fixtures/host/cases.json` run under `fgro run` and
+//! Each case of `tests/fixtures/host/cases.json` run under `gro run` and
 //! held to what the Node implementation printed for it, `expected.json`,
 //! but for the differences it names.
 
@@ -28,7 +28,7 @@ fn read_json(file: &str) -> Value {
 }
 
 /// A case of the table: its name, its host module, the arguments it's run
-/// with, `fgro run`'s flags before the entry, the environment it's run in,
+/// with, `gro run`'s flags before the entry, the environment it's run in,
 /// which holds nothing else, a `{cwd}` in a value the fixtures' directory,
 /// the unix sockets that listen while it runs, by path relative to the
 /// fixtures, which git can't hold, the directory it
@@ -90,7 +90,7 @@ struct Difference {
 /// is when it names the fixtures' directory.
 const CWD: &str = "{cwd}";
 
-/// What a difference's value is when it's the name the binary prints.
+/// What a difference's value is when it's the name gro prints.
 const BINARY: &str = "{binary}";
 
 /// A difference's builtin value, [`BINARY`] read as [`BINARY_NAME`].
@@ -243,7 +243,7 @@ impl Drop for Sockets {
     }
 }
 
-/// Each case under `fgro run` with its flags, in an environment holding
+/// Each case under `gro run` with its flags, in an environment holding
 /// the case's and nothing else, with its sockets listening and its scratch
 /// directory made, exits with the
 /// code Node's did, prints nothing on stderr, and prints what Node's did but

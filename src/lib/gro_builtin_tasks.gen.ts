@@ -38,10 +38,10 @@ export const cli_grants = {
 /**
  * The args a builtin's `Args` holds, by name: a boolean's default, `null` for any other arg,
  * or `null` for a builtin with no `Args`, whose args Node passes unparsed.
- * The binary reads a command line against it as `args_parse` would:
+ * `gro` reads a command line against it as `args_parse` would:
  * a key it doesn't hold or a boolean given a value refused, a `no-` dual synced
  * only where both are booleans, and a `when` invoke's arg defaulted when the command line sets nothing.
- * @throws Error for a boolean with no plain default, or an arg with aliases, which the binary doesn't read
+ * @throws Error for a boolean with no plain default, or an arg with aliases, which gro doesn't read
  */
 const to_args_record = (
 	name: string,
@@ -70,7 +70,7 @@ const to_args_record = (
 
 /**
  * Renders the CLI's own grants and each builtin's, `null` for one that declares none,
- * as JSON for the binary to read natively before any JS runs, the same data as
+ * as JSON for gro to read natively before any JS runs, the same data as
  * `GRO_CLI_GRANTS` and `GRO_BUILTIN_TASK_GRANTS` in the same order, the builtins sorted by name,
  * and each builtin's args (`to_args_record`).
  */

@@ -295,7 +295,7 @@ const OUT_OF_REACH_BACKSTOP: &str = "the eval's heap stopped growing under the p
                                      limit of 256 MiB, below the 800 MiB its cap of 512 MiB \
                                      needs with the engine beside it, so the process exited";
 
-/// The process's memory cap, which `fgro eval` sets on itself: an
+/// The process's memory cap, which `gro eval` sets on itself: an
 /// `ArrayBuffer` its size can't be made, and the failed allocation, which the
 /// isolate's allocator records before V8 runs the near-heap-limit callback
 /// as though the heap were full, stops the run as `memory`, not `heap`,
@@ -345,7 +345,7 @@ fn the_memory_cap_fails_the_eval_as_memory() {
 /// A caller's lower limit that still leaves the heap room for its cap, and
 /// the engine room beside it (`gro_runtime`'s 800 MiB jitless, 1312 MiB with
 /// the JIT), keeps a heap stopped at its cap `heap`: 1536 MiB, well above
-/// either, as under `fgro eval`'s own 2 GiB.
+/// either, as under `gro eval`'s own 2 GiB.
 #[test]
 #[cfg_attr(
     not(feature = "snapshot"),

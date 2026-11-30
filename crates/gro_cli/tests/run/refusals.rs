@@ -10,7 +10,7 @@ use crate::{
     REFUSALS_FAIL, fixtures_frame_url, fixtures_url, run, run_in, run_with, temp_fixtures,
 };
 
-/// The line `fgro run` prints for the refused `import()` of `ext:core/ops`
+/// The line `gro run` prints for the refused `import()` of `ext:core/ops`
 /// by the module at `importer`.
 fn ext_refused(importer: &str) -> String {
     format!(

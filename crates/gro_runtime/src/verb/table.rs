@@ -211,7 +211,7 @@ pub enum TableError {
     },
 }
 
-/// `src/builtin_grants.json` as the binary reads it.
+/// `src/builtin_grants.json` as gro reads it.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct TableJson {
@@ -286,7 +286,7 @@ pub struct BuiltinProgramGrant {
     #[serde(default, deserialize_with = "not_null")]
     pub env: Option<BTreeMap<String, String>>,
     /// The tool directories it writes on its own, each by the path the TS
-    /// `BuiltinToolDir` spells, a path the binary knows no tool directory
+    /// `BuiltinToolDir` spells, a path gro knows no tool directory
     /// by refused with the table.
     #[serde(default)]
     pub write: Vec<ToolDir>,
@@ -477,7 +477,7 @@ mod tests {
             r#"{"a": {"programs": {"x_cli": {"name": "x", "pass_env": null}}}}"#,
             r#"{"a": {"programs": {"x_cli": {"name": "x", "omit_env": null}}}}"#,
             r#"{"a": {"programs": {"x_cli": {"name": "x", "env": null}}}}"#,
-            // a tool directory is one the binary knows, by its path
+            // a tool directory is one gro knows, by its path
             r#"{"a": {"programs": {"x_cli": {"name": "x", "write": null}}}}"#,
             r#"{"a": {"programs": {"x_cli": {"name": "x", "write": ".svelte-kit"}}}}"#,
             r#"{"a": {"programs": {"x_cli": {"name": "x", "write": [".fuz/cache"]}}}}"#,

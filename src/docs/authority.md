@@ -44,14 +44,14 @@ These terms carry this doc, and the [glossary](glossary.md) defines them and the
 - a **box** is the kernel rules one process is held in, with every program it starts:
   a coarsening of the grant set enforced as Linux kernel rules (Landlock, seccomp), under the runtime's own checks
   ([box](box.md) has that kernel layer),
-  built as `gro eval`'s box and as the run's box, which every command of Gro's the binary runs starts in
+  built as `gro eval`'s box and as the run's box, which every command of Gro's that gro runs starts in
 
 ## Secure by default
 
 Code starts with nothing and gets only what it's granted.
-Confinement is the default, with no flag to turn it on; `-A` (the [escape hatch](glossary.md#escape-hatch), Deno's `--allow-all`, which the binary spells only `-A`) turns it off for `gro run`.
-A command of Gro's the binary runs itself refuses `-A`, so its run is always boxed, and the Node gro (`node_modules/.bin/gro`, or `./dist/gro.js` in Gro's own checkout) is the one unconfined way to run it
-(a command the binary leaves to Node passes `-A` to the Node gro).
+Confinement is the default, with no flag to turn it on; `-A` (the [escape hatch](glossary.md#escape-hatch), Deno's `--allow-all`, which gro spells only `-A`) turns it off for `gro run`.
+A command of Gro's that gro runs itself refuses `-A`, so its run is always boxed, and the Node gro (`node_modules/.bin/gro`, or `./dist/gro.js` in Gro's own checkout) is the one unconfined way to run it
+(a command gro leaves to Node passes `-A` to the Node gro).
 Widening is a visible act, reviewed like a lockfile change.
 As designed, a run gets:
 
@@ -235,10 +235,10 @@ and whoever accepts the policy file.
 - An engine exploit is bounded by the box of the process it lands in, built for `gro eval`, `gro run`, and `gro <command>`,
   so an exploit in `gro run` reaches what its box reads (a project's root whole; of an entry in no project's directory, only what a flag names, beside the modules of its import graph held in memory) and writes.
 
-Under `gro <cmd>` on the binary (built, in the run's box), the invocation's grant set is the command's,
+Under `gro <cmd>` on gro (built, in the run's box), the invocation's grant set is the command's,
 the CLI's own grants, every builtin in the command's closure with its programs and variables, and the grant flags.
 Each builtin's `host` is cut from that set by the builtin's own grants, a guardrail against Gro's own mistakes.
-The project's code shares the realm. On the binary no project task runs (`gro task <path>` runs on the Node gro),
+The project's code shares the realm. On gro no project task runs (`gro task <path>` runs on the Node gro),
 but the config and genfiles run as the project's own modules, at its [origin](glossary.md#origin) by their paths, imported through the [generated entry](glossary.md#generated-entry), and import any host module the set holds,
 and a package they import, granted nothing itself, can patch a shared prototype a builtin's handles pass through,
 so that code holds the command's whole set ([task](task.md#a-builtins-host-and-grants)).
@@ -252,7 +252,7 @@ Code that must be treated as hostile belongs in WASM or a separate process, not 
 WASM runs with V8's JIT on, so against an engine exploit what's designed to hold it is the box, not the engine,
 and FFI is designed to load its library in a process of its own, as `gro eval` runs in one.
 The terminal is a channel too: confined output can carry escape sequences, so the host is designed to escape a run's own console output
-(a child's inherited terminal stays unescaped, and today the binary escapes none, [run](run.md#usage)) and never to print a grant diff inside a run's output
+(a child's inherited terminal stays unescaped, and today gro escapes none, [run](run.md#usage)) and never to print a grant diff inside a run's output
 ([box](box.md#the-terminal)).
 
 ### The time-shifted write
@@ -265,7 +265,7 @@ It runs `gen` and `format` with `--check`, and verifies the install and `package
 ([task](task.md#a-builtins-host-and-grants)).
 `gro gen --check` and `gro format --check` write none either.
 On Node that's what Gro's own code does, not a protection, since the config, a genfile, or a test it runs can write anything your user can.
-On the binary the `check` marks are data the box takes its write roots from.
+On gro the `check` marks are data the box takes its write roots from.
 The [command's closure](glossary.md#commands-closure), read natively before any JS runs,
 drops the writes on the project of `check`'s `gen` and `format`, and of a `gen --check` or `format --check` run on its own,
 so in the project a boxed `check` writes only its tools' own [tool directories](glossary.md#tool-directory), like `.svelte-kit` and the ones tools write in `node_modules`,
@@ -281,10 +281,10 @@ The first release of Gro on its runtime is for local and agent runs of the check
 for people and agents running code they haven't vetted.
 Every other command, like `dev`, `build`, and `clean`, keeps running on the Node gro, and so does `check --build`, which CI's workflows run,
 and install runs outside any run (built), so an asset one of those gives away isn't one the release protects.
-When the project's installed Gro is a different version from the binary's, the binary runs the project's Node gro and says why (built).
+When the project's installed Gro is a different version from gro's, gro runs the project's Node gro and says why (built).
 The project's own files decide that fallback, so a project can leave the box by pinning another version.
 Where the kernel's Landlock is missing, off, or below its sixth ABI (Linux 6.12), or a seccomp filter refuses its calls, there's no box to start in,
-so the binary runs the Node gro there too, and says why (built), and runs `gro run` in no box, saying so (built):
+so gro runs the Node gro there too, and says why (built), and runs `gro run` in no box, saying so (built):
 the host decides that fallback, not the command line or the project.
 `GRO_FALLBACK=command` refuses each, `gro run` in no box on a build with no snapshot too, and every other fallback the project's files or the host decide, before anything runs (built), for an agent's sandbox to set:
 read from the process's environment alone, never the project's files, it's a [boundary](glossary.md#boundary) against a project pinning its way out
@@ -296,7 +296,7 @@ which the project controls and which confines nothing.
 The `note:` line a fallback prints is a [review signal](glossary.md#review-signal), which the project's author controls.
 
 What the release claims, on Linux with Landlock's sixth ABI:
-every command of Gro's that the binary runs runs in a kernel [box](glossary.md#box) (built),
+every command of Gro's that gro runs runs in a kernel [box](glossary.md#box) (built),
 covering Gro's code, the project's config and genfiles, and the tools it spawns, which inherit it,
 and each tool it spawns runs in a narrower box of its own inside it (built), writing only its own directories and what `--allow-run-write=` names for it.
 The project is read-only but for the command's write roots, nothing under the home directory is readable but the project's own trees, what git reads there, the programs the run pins, and what a grant flag names,
@@ -340,7 +340,7 @@ What the release leaves is stated with it:
   (svelte-check's and Vitest's `.svelte-kit/generated/dev`, the `node_modules/.vite-temp` of `svelte-kit`, svelte-check, and Vitest),
   and `svelte-kit` writes all of `.svelte-kit` and `node_modules/$app`;
   a test can write Vitest's own directories, which a dev server already running picks up,
-  and its module cache there, whose code later `test` and `check` runs on the binary execute in Vitest's box until the lockfile changes;
+  and its module cache there, whose code later `test` and `check` runs on gro execute in Vitest's box until the lockfile changes;
   and the project's config and genfiles run in every tool
 - a directory `--allow-run-write=` names for a tool is written by everything that tool runs, its config, its plugins, and for a test runner the tests;
   code in the run can start that tool with arguments of its own;
@@ -355,14 +355,14 @@ What the release leaves is stated with it:
   and the graph is read by Gro's parser, so a module that parser reads differently from V8 fails to load, never loads more; an entry directly in the home directory loads any module under it that a string literal names, another checkout's among them
 - `gro run --allow-write=.` writes the root's top-level entries as the run started, never `.git`, `node_modules`, another dot-entry, a symlink, or a new one, and a `gro run` whose project root, found by a `package.json` or a `node_modules` at or above the entry, is or holds the home directory is refused
 - a project that pins another Gro version runs on the Node gro, unboxed, unless `GRO_FALLBACK=command` is set
-- where Landlock is missing, off, or below its sixth ABI there's no box, and the binary runs the Node gro, which confines nothing, and says why, unless `GRO_FALLBACK=command` is set, which refuses it
+- where Landlock is missing, off, or below its sixth ABI there's no box, and gro runs the Node gro, which confines nothing, and says why, unless `GRO_FALLBACK=command` is set, which refuses it
 - a `node` that's a script, like an asdf or nodenv shim, is refused before the box, and a native shim, like volta's, can't be told apart from `node` and fails inside it
 
 ### Outside the model
 
 - a process outside the run that can already rename or replace the project's root or what a grant flag names,
   since a flag's directory is held to the real path, identity, and nesting it had as the run started, the project's root to none
-  ([host modules](host_modules.md#fs-on-the-binary)), and nothing more is claimed against such a process
+  ([host modules](host_modules.md#fs-on-gro)), and nothing more is claimed against such a process
 - a second run cooperating with the first
 - install time, since `npm install` and its scripts run outside any run
 - `-A`, the Node gro run on its own (`node_modules/.bin/gro`, `./dist/gro.js` in Gro's own checkout, or a package script), and the named unconfined phases (Gro's `publish`, `deploy`, `commit`, and `changeset`),
@@ -436,7 +436,7 @@ and determinism is a property of the whole run,
 so they're set per run kind rather than granted.
 The working directory, the process's id, and the runtime's version are on that axis too, though they're imports
 (`cwd`, `pid`, and `runtime_version`, [host modules](host_modules.md#the-process-modules)): none reaches anything, so none takes a grant,
-and a package's module imports them as the project's does (built on the binary, [host modules](host_modules.md#the-modules)), while an import of one is a fact of the graph a run kind can act on (designed).
+and a package's module imports them as the project's does (built on gro, [host modules](host_modules.md#the-modules)), while an import of one is a fact of the graph a run kind can act on (designed).
 
 ## Open questions
 

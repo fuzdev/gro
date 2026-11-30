@@ -185,7 +185,7 @@ pub struct BoxInputs {
     /// Whether the run may start git, whose home config and the project's
     /// git directories outside the root the box then reads: every run of a
     /// command of Gro's that may start a program, whose tools run git, and
-    /// an `fgro run` whose `--allow-run=` names `git`.
+    /// a `gro run` whose `--allow-run=` names `git`.
     pub git: bool,
 }
 
@@ -211,7 +211,7 @@ pub enum ProgramFile {
 }
 
 /// One of the grant flags that list directories: the command line's
-/// (`fgro run`'s and a command of Gro's alike) and the box's plan's.
+/// (`gro run`'s and a command of Gro's alike) and the box's plan's.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum DirFlag {
     /// `--allow-read`.
@@ -748,10 +748,10 @@ pub enum RootWriter {
 }
 
 impl PlanRefusal {
-    /// The refusal's message, naming `command` (`fgro gen`, as a message
+    /// The refusal's message, naming `command` (`gro gen`, as a message
     /// names the command line) where it names the command that writes the
     /// project, and `realm` as what runs in the run's realm (`gro's own
-    /// code` for a command of Gro's, `the run's own code` for `fgro run`),
+    /// code` for a command of Gro's, `the run's own code` for `gro run`),
     /// else as its `Display` prints it.
     pub fn message(&self, command: Option<&str>, realm: &str) -> String {
         match self {
@@ -1121,7 +1121,7 @@ impl BoxPlan {
     /// the command again with the flags that let the rest of the command's
     /// tools write their directories there, each quoted for a shell, or how
     /// one writes there when it can name none. `command` renders the command
-    /// line, `fgro` and its command word first, with the flags it's given,
+    /// line, `gro` and its command word first, with the flags it's given,
     /// already quoted, after its own grant flags, the command's own args
     /// after them, so a paste can't put a flag where the command reads it
     /// as an arg; none when the command line has no command word.

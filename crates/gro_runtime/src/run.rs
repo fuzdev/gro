@@ -291,7 +291,7 @@ impl RunOutcome {
 /// the event loop until no work is left, on the engine `engine` names.
 ///
 /// `cwd` is the working directory, an absolute path. It is an input, not
-/// read from the process, so an embedder decides it; `fgro` passes its own.
+/// read from the process, so an embedder decides it; `gro` passes its own.
 /// The entry resolves from it, and the cwd host module's `cwd` returns it
 /// as given, when its path is UTF-8.
 ///
@@ -312,7 +312,7 @@ impl RunOutcome {
 /// nested or chained past them fails to load, with a message naming the
 /// limit, and every module within them strips in 2 MiB of stack in a release
 /// build and 16 MiB in a debug one. Call this on a thread reserving
-/// [`STACK_SIZE`](crate::STACK_SIZE), as `fgro` does
+/// [`STACK_SIZE`](crate::STACK_SIZE), as `gro` does
 /// (`std::thread::Builder::stack_size`), not on the main thread, whose stack
 /// the kernel sizes by `RLIMIT_STACK` (commonly 8 MiB): below
 /// tsv's contract, a module within the limits can still overflow the stack,

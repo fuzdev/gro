@@ -1,7 +1,7 @@
 //! A run started in the run's kernel box: the steps its process takes on
 //! the main thread, its only one, from the run its front end hands over
 //! ([`RunStart`], which a command of Gro's builds from its pre-pass's plan
-//! and `fgro run` from its flags and its entry, resolved) to the box going
+//! and `gro run` from its flags and its entry, resolved) to the box going
 //! up, then its run on a thread of its own ([`run_boxed`]).
 //!
 //! The order, written once here; each step that changes the process takes
@@ -10,17 +10,17 @@
 //! 1. A build with no snapshot can't hold the box: started from source,
 //!    the runtime reads `deno_web`'s JS and makes Gro's library from the
 //!    build tree, which no rule of the box admits. A command of Gro's is
-//!    refused; `fgro run` runs in no box after a note saying so, or is
+//!    refused; `gro run` runs in no box after a note saying so, or is
 //!    refused under `GRO_FALLBACK=command`.
-//! 2. `-A` is refused, naming the project's Node Gro, the unconfined
-//!    spelling: no box holds it. `fgro run -A` never gets here: it runs
+//! 2. `-A` is refused, naming the project's Node gro, the unconfined
+//!    spelling: no box holds it. `gro run -A` never gets here: it runs
 //!    unconfined, in no box.
 //! 3. The probes that change nothing: the kernel's Landlock held to the
 //!    box's floor (`probe_floor`), where a kernel below it is a fallback
 //!    the host decides, refused under `GRO_FALLBACK=command`: a command of
-//!    Gro's execs the project's Node Gro here ([`floor_fallback`]), as the
+//!    Gro's execs the project's Node gro here ([`floor_fallback`]), as the
 //!    pre-pass's fallbacks exec it, with the process as it started, and
-//!    `fgro run` runs in no box after a note saying so; then stdin,
+//!    `gro run` runs in no box after a note saying so; then stdin,
 //!    stdout, and stderr held to what the box allows (`check_stdio`).
 //! 4. The inherited descriptors closed: the first change, after which
 //!    nothing execs in place of the run.
@@ -35,9 +35,9 @@
 //!    working directory, of which, for a command of Gro's, one inside the
 //!    project that leads out of it through a symlink, or through one into an
 //!    entry the box leaves out that it doesn't name, is refused, and for
-//!    `fgro run` noted; those `--allow-run-write=` lists the box's alone;
+//!    `gro run` noted; those `--allow-run-write=` lists the box's alone;
 //!    and the programs the run grants, pinned ([`RunPins::pin`]) beneath
-//!    the project's root; then `fgro run`'s entry prepared
+//!    the project's root; then `gro run`'s entry prepared
 //!    (`FileEntry::prepare`): for an entry with no project's `package.json`
 //!    at or above it, its import graph read, on a thread with tsv's stack
 //!    reserved, joined before the next step, which its loader serves, so
@@ -50,7 +50,7 @@
 //! 10. What the box names made: the run's private directory, where it has
 //!     one, refused when the OS's temporary directory lies in a project,
 //!     since it would be an entry the box lets the run write and later
-//!     commands read (an `fgro run` entry with no project's `package.json`
+//!     commands read (a `gro run` entry with no project's `package.json`
 //!     at or above it has no project, so none is refused there), and, for a
 //!     run that starts a program, when a rule of the plan a program's box
 //!     would take holds it, since every program would read the others'
@@ -74,7 +74,7 @@
 //!     ([`StartEntry`]) on a [`RunEngine`](gro_runtime::engine::RunEngine),
 //!     the engine only a box makes: a command of Gro's generated entry
 //!     names where the plan gives Vitest its module cache
-//!     (`BoxPlan::vitest_module_cache`), and `fgro run`'s file, resolved
+//!     (`BoxPlan::vitest_module_cache`), and `gro run`'s file, resolved
 //!     and prepared before the box.
 //!
 //! A priced build (`gro_runtime::prices`) can leave out step 6's namespace,
@@ -101,7 +101,7 @@
 //! directory in the project or held by a rule a program's box would take,
 //! and every path planted where the box opens a rule or makes a tool
 //! directory; `1` for a command of Gro's on a build with no snapshot and a
-//! step that failed. A fallback exits with the Node Gro's code, and a run
+//! step that failed. A fallback exits with the Node gro's code, and a run
 //! in no box with its own.
 //!
 //! Kinds: the box is a boundary, the kernel's, against the project's code
@@ -112,7 +112,7 @@
 //! (`gro_runtime::confine::run`, `gro_runtime::confine::plan`). The order's
 //! tokens and the engine's are guardrails against gro's own bug, held by
 //! the compiler. The floor's fallback is the host deciding to run the Node
-//! Gro, which confines nothing, or `fgro run` in no box, which only the
+//! Gro, which confines nothing, or `gro run` in no box, which only the
 //! runtime's native checks hold: its note is a review signal, and
 //! `GRO_FALLBACK=command` refusing it a boundary, a native check before
 //! anything runs. Every note and refusal here is a review signal the run's
@@ -167,12 +167,12 @@ use crate::{EXIT_FAILURE, EXIT_PANIC, EXIT_USAGE};
 
 /// A run to start in the run's kernel box ([`run_boxed`]), as its front end
 /// hands it over: a command of Gro's builds one from its pre-pass's plan
-/// (`VerbRun`), and `fgro run` from its flags and its entry, resolved.
+/// (`VerbRun`), and `gro run` from its flags and its entry, resolved.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RunStart {
     /// The args the run's args host module hands its code: a command of
     /// Gro's command line without its grant flags, the command word first,
-    /// which a message names the command by, or `fgro run`'s script's
+    /// which a message names the command by, or `gro run`'s script's
     /// arguments.
     pub cli_args: Vec<String>,
     /// The grant flags, as written, in order, for a message that names
@@ -215,9 +215,9 @@ pub struct RunStart {
     /// Which fallbacks `GRO_FALLBACK` takes, for one the host decides once
     /// the run's box is probed ([`floor_fallback`]).
     pub policy: FallbackPolicy,
-    /// The Gro the project installed, at the binary's version, if it
+    /// The Gro the project installed, at gro's version, if it
     /// installed one: what runs in a command of Gro's place on a host that
-    /// can't hold the box. `fgro run` runs in no box there instead.
+    /// can't hold the box. `gro run` runs in no box there instead.
     pub gro: Option<InstalledPackage>,
     /// The entry the run starts from.
     pub entry: StartEntry,
@@ -228,28 +228,28 @@ pub struct RunStart {
 pub enum StartEntry {
     /// The entry a command of Gro's generates ([`main_entry`]), made once
     /// the box's plan says where Vitest's module cache is, from `HOME`, if
-    /// it's set, and the binary's version, which it names.
+    /// it's set, and gro's version, which it names.
     Generated {
         /// `HOME`, if it's set.
         home: Option<String>,
-        /// The binary's version.
+        /// `gro`'s version.
         version: String,
-        /// The project's Node Gro, which a message and the entry name.
+        /// The project's Node gro, which a message and the entry name.
         node_gro: NodeGro,
         /// Whether the project is Gro's own checkout, which the entry's
         /// roots say.
         gro_checkout: bool,
     },
-    /// `fgro run`'s file, resolved before the box, with the roots its
+    /// `gro run`'s file, resolved before the box, with the roots its
     /// graph starts with.
     File(Box<FileEntry>),
 }
 
-/// What runs in `fgro run`'s realm, as a message names it.
+/// What runs in `gro run`'s realm, as a message names it.
 const RUN_CODE: &str = "the run's own code";
 
 impl RunStart {
-    /// The project's Node Gro, a command of Gro's names: `fgro run`'s is
+    /// The project's Node gro, a command of Gro's names: `gro run`'s is
     /// none, since it starts no command of Gro's.
     pub const fn node_gro(&self) -> NodeGro {
         match self.entry {
@@ -259,7 +259,7 @@ impl RunStart {
     }
 
     /// Whether the project of a command of Gro's is Gro's own checkout;
-    /// `fgro run`'s entry's roots say so for its own.
+    /// `gro run`'s entry's roots say so for its own.
     pub const fn gro_checkout(&self) -> bool {
         match self.entry {
             StartEntry::Generated { gro_checkout, .. } => gro_checkout,
@@ -267,7 +267,7 @@ impl RunStart {
         }
     }
 
-    /// Whether it's `fgro run`'s.
+    /// Whether it's `gro run`'s.
     const fn is_file(&self) -> bool {
         matches!(self.entry, StartEntry::File(_))
     }
@@ -281,7 +281,7 @@ impl RunStart {
 
     /// The command word a message naming the command that writes the
     /// project names: a command of Gro's, none for the listing or
-    /// `fgro run`.
+    /// `gro run`.
     fn command(&self) -> Option<String> {
         match self.entry {
             StartEntry::Generated { .. } => command_of(&self.cli_args),
@@ -289,7 +289,7 @@ impl RunStart {
         }
     }
 
-    /// The command as a message names it: `fgro run`, or a command of
+    /// The command as a message names it: `gro run`, or a command of
     /// Gro's command line ([`command_line`]).
     fn named(&self) -> String {
         match self.entry {
@@ -320,7 +320,7 @@ impl RunStart {
     }
 }
 
-/// The program whose home config the box reads for `fgro run` only when
+/// The program whose home config the box reads for `gro run` only when
 /// `--allow-run=` names it.
 const GIT: &str = "git";
 
@@ -352,7 +352,7 @@ pub enum BoxStartError {
     Unconfined {
         /// The command line, its grant flags split off.
         cli_args: Vec<String>,
-        /// The project's Node Gro.
+        /// The project's Node gro.
         node_gro: NodeGro,
     },
     /// A step of the box refused, or failed, before it went up.
@@ -614,7 +614,7 @@ fn with_causes(error: &dyn std::error::Error) -> String {
 /// Runs `run` in the run's box, in the order the [module doc](self)
 /// writes, returning the exit code; or where the box can't go up, for a
 /// command of Gro's on a kernel below the box's floor, execs the project's
-/// Node Gro over `cli_args`, the command line as written, and for `fgro
+/// Node gro over `cli_args`, the command line as written, and for `gro
 /// run` runs in no box ([`unboxed`]).
 pub fn run_boxed(run: RunStart, cli_args: &[String]) -> u8 {
     let environment = ProcessEnvironment;
@@ -633,8 +633,8 @@ pub fn run_boxed(run: RunStart, cli_args: &[String]) -> u8 {
 }
 
 /// Where the box can't go up, `why`: a command of Gro's on a kernel below
-/// the floor execs the project's Node Gro over `cli_args` or is refused
-/// ([`floor_fallback`]), and on a build with no snapshot is refused; `fgro
+/// the floor execs the project's Node gro over `cli_args` or is refused
+/// ([`floor_fallback`]), and on a build with no snapshot is refused; `gro
 /// run` is refused under `GRO_FALLBACK=command`, else runs in no box after
 /// a note saying so ([`unboxed_note`]), returning the exit code.
 fn unboxed(
@@ -675,7 +675,7 @@ fn unboxed(
     }
 }
 
-/// The note `fgro run` prints before it runs in no kernel box, `why`, and
+/// The note `gro run` prints before it runs in no kernel box, `why`, and
 /// for a run that `spawns`, that its programs run in no box either.
 ///
 /// Kind: a review signal; the runtime's native checks are what hold.
@@ -750,7 +750,7 @@ enum BoxedEntry {
     /// A command of Gro's generated entry's text, with where the box gives
     /// Vitest its module cache (`BoxPlan::vitest_module_cache`).
     Generated(String),
-    /// `fgro run`'s file, resolved and prepared before the box.
+    /// `gro run`'s file, resolved and prepared before the box.
     File(Box<PreparedEntry>),
 }
 
@@ -854,7 +854,7 @@ fn boxed(
     })?;
     phases::mark(Phase::Plan);
     if let Some(note) = plan.note(|flags| {
-        // `fgro run`'s file starts no program a pasted flag would name
+        // `gro run`'s file starts no program a pasted flag would name
         (!run.is_file())
             .then(|| binary_command_with(&run.cli_args, &run.grant_flags, flags))
             .flatten()
@@ -966,7 +966,7 @@ fn boxed(
     })
 }
 
-/// `entry`, `fgro run`'s, made ready to run under `authority`, its packages
+/// `entry`, `gro run`'s, made ready to run under `authority`, its packages
 /// matching `conditions` ([`FileEntry::prepare`]): an entry in no project's
 /// import graph read, on a thread with tsv's stack reserved, joined before
 /// the next step, so the process has one thread again when the box goes up.
@@ -1403,7 +1403,7 @@ fn run_on_thread(run: &RunStart, boxed: Boxed) -> u8 {
     let root = run.root.clone();
     let cwd = run.cwd.clone();
     let gro_checkout = run.gro_checkout();
-    // a command of Gro's names the Node Gro for a Node built-in, and `fgro
+    // a command of Gro's names the Node gro for a Node built-in, and `gro
     // run` the flag naming an entry's own directory with no project
     let ending = match &entry {
         BoxedEntry::Generated(_) => Ending {
@@ -1451,7 +1451,7 @@ fn run_on_thread(run: &RunStart, boxed: Boxed) -> u8 {
 
 /// The hint a command of Gro's prints when it failed after the resolver
 /// refused a Node built-in in it: the command line `cli_args` on the
-/// project's Node Gro, `node_gro`, or that the project installs none.
+/// project's Node gro, `node_gro`, or that the project installs none.
 fn node_builtin_hint(node_gro: NodeGro, cli_args: &[String]) -> String {
     let hint = "hint: a Node built-in's import was refused in this run; the Node gro runs it, \
                 unconfined";

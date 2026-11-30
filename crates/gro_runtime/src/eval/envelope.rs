@@ -1,4 +1,4 @@
-//! The envelope: the one JSON object `fgro eval` writes, success or failure.
+//! The envelope: the one JSON object `gro eval` writes, success or failure.
 
 use std::io::{self, Write};
 
@@ -27,7 +27,7 @@ pub const TSV_REV: &str = "2c9119cd2773de89299cdf077fed0c8d40995ead";
 /// which a test checks; [`TSV_REV`] moves with it.
 pub const TSV_VERSION: &str = "0.8.1";
 
-/// What `fgro eval` wrote: the runtime and entry, the value or the error, and
+/// What `gro eval` wrote: the runtime and entry, the value or the error, and
 /// what the run tried to reach and was refused.
 #[derive(Debug, Clone)]
 pub struct Envelope {
@@ -81,7 +81,7 @@ impl GraphField {
 /// every field, so none identifies one.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct RuntimeInfo {
-    /// The binary's version.
+    /// `gro`'s version.
     pub version: String,
     /// The git commit it was built from, unset when the build embedded none.
     pub commit: Option<String>,
@@ -96,7 +96,7 @@ pub struct RuntimeInfo {
 }
 
 impl RuntimeInfo {
-    /// The runtime of the binary at `version`, built from `commit` (a
+    /// The runtime of gro at `version`, built from `commit` (a
     /// SHA, with `-dirty` appended when the working tree differed), or from
     /// no known commit.
     pub fn new(version: &str, commit: Option<&str>) -> Self {
@@ -424,14 +424,14 @@ impl Write for Counter {
 /// for each byte they keep (a control character's `\u` escape), with the
 /// note naming each one's length, under 2 MiB in all, so a failure cut fits
 /// the envelope's cap with what's left of it: what the run can't make, the
-/// `runtime` and `entry` the caller passed, which `fgro` bounds by its
+/// `runtime` and `entry` the caller passed, which `gro` bounds by its
 /// command line (each argument at the kernel's 128 KiB).
 pub(super) const MAX_TEXT_KEPT: usize = 64 << 10;
 
 const _: () = assert!(5 * 6 * (MAX_TEXT_KEPT + 32) < MAX_ENVELOPE_SIZE / 32);
 
 /// Brings `envelope`, when its text would pass `max` bytes, back under it as
-/// far as dropping and cutting can, which at `fgro`'s sizes always does
+/// far as dropping and cutting can, which at `gro`'s sizes always does
 /// ([`MAX_TEXT_KEPT`]). A value is replaced with a small `serialize` failure
 /// naming the size. A failure keeps its kind: its `access` and graph are
 /// dropped (`null`, as in the out-of-memory backstop's envelope), and if it's

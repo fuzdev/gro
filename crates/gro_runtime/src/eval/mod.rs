@@ -1,4 +1,4 @@
-//! `fgro eval`: one module evaluated to JSON data, written into one
+//! `gro eval`: one module evaluated to JSON data, written into one
 //! [`Envelope`] that reports the value or the kind of failure.
 //!
 //! The protocol, its determinism, limits, serializer, envelope, and error
@@ -24,7 +24,7 @@
 //! [`EvalOptions::graph`], the envelope carries the run's graph
 //! ([`GraphDump`], `dump.rs`); without it, nothing is kept for one.
 //!
-//! Each eval's runtime starts from the same snapshot as `fgro run`'s and is
+//! Each eval's runtime starts from the same snapshot as `gro run`'s and is
 //! made eval's per run, never in the snapshot: the bootstrap's `deny`
 //! (`js/bootstrap.js`) before the driver or any module runs, and beneath it
 //! the op middleware's refusals (`bootstrap::REFUSED_OPS`). An error's kind
@@ -129,7 +129,7 @@ pub struct EvalOptions {
     /// Whether the JIT is on, which [`engine_options`] the engine must have
     /// and the box is installed for ([`Prepass::confine`]).
     pub jit: Jit,
-    /// The snapshot to start from, as for `fgro run`.
+    /// The snapshot to start from, as for `gro run`.
     pub snapshot: Option<StartupSnapshot>,
     /// The runtime the envelope reports.
     pub runtime: RuntimeInfo,
@@ -159,7 +159,7 @@ pub struct EvalOptions {
 ///
 /// The eval's runtime comes back with it, once one was made: dropped, it is
 /// torn down, and a process about to exit can
-/// [`forget`](SpentRuntime::forget) it instead, as `fgro` does.
+/// [`forget`](SpentRuntime::forget) it instead, as `gro` does.
 ///
 /// The engine is a confined one, so there is no eval outside the box: one
 /// confined to another box than the prepass's, or started with no snapshot,

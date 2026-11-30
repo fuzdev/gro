@@ -122,7 +122,7 @@ fn a_program_s_directory_gro_s_code_would_write_is_refused() {
 /// that leads out of it through a symlink is refused, exit 2, before the
 /// box and before anything is made, for each directory flag, and so is one
 /// leading through a symlink into `.git`, which it doesn't name; one leading
-/// through a symlink that stays inside is noted and runs; and `fgro run`
+/// through a symlink that stays inside is noted and runs; and `gro run`
 /// notes the one leading out, the path being the person's.
 #[test]
 #[cfg_attr(

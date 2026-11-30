@@ -1,10 +1,10 @@
 /**
  * The Gro CLI's body, which a root of the CLI calls with what it opened:
- * the Node gro's entry, `invoke.ts`, and `binary_main`, the body of the binary's CLI root,
- * made for the entry the binary generates for a command.
+ * the Node gro's entry, `invoke.ts`, and `binary_main`, the body of gro's CLI root,
+ * made for the entry gro generates for a command.
  *
  * It splits off the grant flags, warning that they confine nothing, which is Node's case alone,
- * since on the binary the pre-pass splits them off before any JS runs,
+ * since on gro the pre-pass splits them off before any JS runs,
  * then parses the CLI args, loads the project's config, and invokes what the args name,
  * the CLI's primary concept, a task; to learn more about them, see `src/docs/task.md`.
  * It imports no host module itself, reads nothing of the process itself,

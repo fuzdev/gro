@@ -42,7 +42,7 @@ fn a_package_is_not_found_past_the_project_root() {
     );
 }
 
-/// A specifier of Gro's package loads the binary's own copy of Gro's
+/// A specifier of Gro's package loads gro's own copy of Gro's
 /// library, at its `gro:` URL, `@fuzdev/gro` alone its `index.ts`, though
 /// no `@fuzdev/gro` is installed: a plain build makes its copy from the
 /// checkout it was built from, a snapshot build holds its own.
@@ -984,7 +984,7 @@ fn a_node_modules_above_a_package_less_dir_is_never_searched() {
     );
 }
 
-/// `fgro run` resolves a module inside a `node_modules` that is a symlink
+/// `gro run` resolves a module inside a `node_modules` that is a symlink
 /// into another checkout within that `node_modules`, the checkout's own
 /// `package.json` a project's, a type marker, or none, an ancestor's above
 /// it: a package's sibling resolves, and a package installed only above

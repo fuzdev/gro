@@ -47,11 +47,11 @@ pub const PHASES_HEADER: &str = "gro_phases 1";
 ///
 /// Each phase's span runs from the mark before it (or the entry) to its
 /// own, so it holds everything in between, not only its namesake; each
-/// variant's doc says what that is in `fgro`. A failed run stops marking
+/// variant's doc says what that is in `gro`. A failed run stops marking
 /// where it failed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Phase {
-    /// `fgro eval`, from the entry: parsing the arguments, closing the
+    /// `gro eval`, from the entry: parsing the arguments, closing the
     /// inherited descriptors, creating the phases file, reading the working
     /// directory and the stdin driver, then the pre-pass on a thread of its
     /// own (the entry resolved, the box's roots found and opened) and the
@@ -72,17 +72,17 @@ pub enum Phase {
     /// private directories of runs gone swept from the OS's temporary
     /// directory.
     Sweep,
-    /// `fgro eval`'s snapshot check and its box installed: Landlock and
+    /// `gro eval`'s snapshot check and its box installed: Landlock and
     /// seccomp. A command of Gro's private and tool directories made, its
     /// environment set, its options read, and its box's rules opened, then
     /// installed: Landlock and the denylist.
     Confine,
-    /// V8's process-wide setup (`engine::init_engine`). In `fgro run`, from
+    /// V8's process-wide setup (`engine::init_engine`). In `gro run`, from
     /// the entry, so also parsing the arguments and starting the sized
     /// thread; in eval, also starting the thread that evaluates; in a
     /// command of Gro's, also starting the sized thread the box made.
     Engine,
-    /// The runtime made: in `fgro run`, the entry resolved and the loader
+    /// The runtime made: in `gro run`, the entry resolved and the loader
     /// set up; in eval, the engine and options checked, the out-of-memory
     /// backstop set, and the loader set up; then, in both, the tokio
     /// runtime, and the isolate and extensions from the snapshot when there
@@ -99,7 +99,7 @@ pub enum Phase {
     /// The entry's module graph loaded: resolved, read, stripped, compiled,
     /// and instantiated.
     Load,
-    /// The entry evaluated: in `fgro run`, its evaluation and the event loop
+    /// The entry evaluated: in `gro run`, its evaluation and the event loop
     /// drained; in eval, its evaluation settled and the value made, by the
     /// driver's call or the export read.
     Evaluate,
@@ -109,14 +109,14 @@ pub enum Phase {
     Drain,
     /// The run or the eval over and its runtime handed back to the
     /// embedder, which tears it down by dropping it or, about to exit,
-    /// forgets it, as `fgro` does.
+    /// forgets it, as `gro` does.
     Teardown,
     /// Eval's envelope finished: the graph's access, its dump, the box
     /// checks, and the cap.
     Envelope,
     /// Eval's evaluating thread joined and the envelope written to stdout.
     Write,
-    /// The embedder about to return from its entry: in `fgro run`, the
+    /// The embedder about to return from its entry: in `gro run`, the
     /// result mapped and the sized thread joined.
     Exit,
 }

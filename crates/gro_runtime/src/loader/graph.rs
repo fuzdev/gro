@@ -261,7 +261,7 @@ impl FailureReason {
     /// import attributes, an `import()` in code compiled from a string, an
     /// importer the graph never resolved, eval's rules, and the resolver's
     /// refusals by rule ([`ResolveErrorKind::guards_a_boundary`]). Such a
-    /// refusal of an `import()` fails an `fgro run` whether or not the
+    /// refusal of an `import()` fails a `gro run` whether or not the
     /// program caught it, so a `try`/`catch` can't hide a probe for
     /// authority, while probing for an optional dependency or a feature
     /// doesn't.

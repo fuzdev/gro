@@ -291,7 +291,7 @@ fn the_box_refuses_internet_sockets_where_the_namespace_is_refused() {
     assert_ne!(probed["bind_loopback"], "ok", "{output}");
 }
 
-/// A project that installs `@fuzdev/gro` at the binary's version, built.
+/// A project that installs `@fuzdev/gro` at gro's version, built.
 fn planted_project(name: &str) -> Scratch {
     let package = format!(r#"{{"name": "@fuzdev/gro", "version": "{}"}}"#, version());
     Scratch::new(
@@ -315,9 +315,9 @@ fn fake_node_dir() -> PathBuf {
 }
 
 /// Below the box's Landlock floor, the host decides the fallback: the
-/// command runs on the project's Node Gro, saying why, with the process as
+/// command runs on the project's Node gro, saying why, with the process as
 /// it started, its inherited descriptor open and its network the host's;
-/// `GRO_FALLBACK=command` refuses it, naming the Node Gro's command.
+/// `GRO_FALLBACK=command` refuses it, naming the Node gro's command.
 #[test]
 #[cfg_attr(
     not(feature = "snapshot"),
@@ -382,7 +382,7 @@ fn below_the_floor_the_host_decides_the_fallback() {
 }
 
 /// `-A` after a command word is refused before anything runs, naming the
-/// Node Gro's command, the unconfined spelling, or that the project, which
+/// Node gro's command, the unconfined spelling, or that the project, which
 /// links a `node_modules` with no Gro, installs none.
 #[test]
 #[cfg_attr(

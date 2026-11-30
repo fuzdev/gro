@@ -1,10 +1,10 @@
 # box
 
 > The box, the kernel layer under the runtime's own checks: what Landlock and seccomp each hold and can't,
-> the one namespace the box takes, the box a command of Gro's and `gro run` run in on the binary and the one each tool runs in inside it, the terminal as a channel, and resource limits
+> the one namespace the box takes, the box a command of Gro's and `gro run` run in on gro and the one each tool runs in inside it, the terminal as a channel, and resource limits
 
 > **status**: `gro eval`'s box is built ([eval](eval.md#the-box) has its exact walls),
-> and so is the run's box, which every command of Gro's the binary runs starts in, `gro check` and `gro gen` among them
+> and so is the run's box, which every command of Gro's that gro runs starts in, `gro check` and `gro gen` among them
 > ([below](#what-a-commands-box-admits) has its exact walls).
 > So is `gro run`'s, the same box derived from its flags and its entry ([below](#gro-run)); `gro run -A` runs in none.
 > Each tool the run starts runs in a narrower box of its own inside the run's,
@@ -87,16 +87,16 @@ Where unprivileged user namespaces are restricted (by a sysctl, by AppArmor's po
 the box keeps the host's network and refuses every internet socket instead, loopback's included, so such a test fails there.
 AppArmor's restriction is read before the namespace is made, since under it the namespace is made
 and then left unusable, stranding the process.
-Built for every command of Gro's and every `gro run` the binary runs that may start a program;
+Built for every command of Gro's and every `gro run` on gro that may start a program;
 one that starts none stays in the host's network with every internet socket refused, its realm having no socket of its own to bind, and says nothing.
 Without the namespace where one was sought, a `note:` line once the box is up says why and that a test binding `127.0.0.1` fails (`gro run`: a program binding it).
 
 ## The box for runs and children
 
-Every command of Gro's that the binary runs, like `gro check` or `gro gen`, starts in the run's box (built):
+Every command of Gro's that gro runs, like `gro check` or `gro gen`, starts in the run's box (built):
 its rules are derived from the command's closure (the grants of the builtins it runs, [task](task.md#a-builtins-host-and-grants)) and the grant flags,
 installed from the process's one thread before V8 starts, and every program the run starts inherits them.
-A command the binary leaves to Node runs on the Node gro, which confines nothing ([fallback](glossary.md#fallback)).
+A command gro leaves to Node runs on the Node gro, which confines nothing ([fallback](glossary.md#fallback)).
 `gro run` starts in the same box (built), derived from its grant flags and its entry ([below](#gro-run)).
 Each program the run starts runs in a narrower box of its own inside the run's ([below](#a-box-for-each-tool)).
 
@@ -165,7 +165,7 @@ anything else that keeps a rule from opening, like a symlink on its path, refuse
   nor fuz_css's `.fuz/cache`, whose entries a later `dev` or `build` trusts, though Vitest's dev server writes it as it scans the project:
   fuz_css skips a refused cache write quietly.
   Vitest's default module cache, `node_modules/.vitest-cache`, is no tool's:
-  on the binary, where Vitest's box is the grants table's alone, Vitest keeps its module cache in its own directory, where no Vitest reads it by default ([test](test.md#vitests-module-cache)),
+  on gro, where Vitest's box is the grants table's alone, Vitest keeps its module cache in its own directory, where no Vitest reads it by default ([test](test.md#vitests-module-cache)),
   and code a test writes there runs in later `test` and `check` runs, in Vitest's box.
 
   No tool makes a symlink or FIFO in a tool directory, even its own, or moves or links an entry in from another directory,
@@ -342,22 +342,22 @@ an exploit of the engine under an entry in no project reads the modules of the i
 
 ### How it goes up
 
-The binary takes the box's steps on its one thread, before V8 or any other thread starts, in an order that keeps a fallback an unchanged process:
+`gro` takes the box's steps on its one thread, before V8 or any other thread starts, in an order that keeps a fallback an unchanged process:
 
 1. The pre-pass reads the command's closure, the grant flags, and the project, and holds no descriptor when it returns.
    Every fallback the command line or the project's files decide runs the Node gro here, so Node gets the process the Node gro would have,
    and what it refuses, like `-A` before the command word, or `--allow-run-write=` naming a program the command may start by no name, exits 2.
    `-A` before the command word is refused as `-A comes before the command, and the binary runs each command of Gro's in a kernel box, which -A can't lift: …`,
    ending, once the project is read, with the whole command on its Node gro, or that it installs none
-   (a project that can't be read is refused first, as for any command, `-A` before any command word but `run` or the binary's own included);
+   (a project that can't be read is refused first, as for any command, `-A` before any command word but `run` or gro's own included);
    before `run`, as in `gro -A run x.ts`, the refusal says grant flags go after the command word, like `gro run -A`;
-   and before a word of the binary's own (`eval`, `--version`, `help`, `--help`, or the internal `make-snapshot` and `make-embed`), which takes no grant flags,
+   and before a word of gro's own (`eval`, `--version`, `help`, `--help`, or the internal `make-snapshot` and `make-embed`), which takes no grant flags,
    any grant flag is refused before the pre-pass, reading no project, exit 2, as ``-A comes before the command, and `gro eval` takes no grant flags``.
 2. It refuses what can't run boxed, before anything changes:
    a binary built without its snapshot, which would read its own sources from its build tree, exit 1,
    and `-A` after the command word, whose unconfined spelling is the Node gro, exit 2, as
    `error: -A would run a command of Gro's unconfined, and the binary runs each in a kernel box: the project's Node gro is the unconfined spelling (node_modules/.bin/gro format --check)`.
-   Each message naming the Node gro names the project's: `node_modules/.bin/gro` for the Gro it installed, `./dist/gro.js` in Gro's own checkout (its `package.json` names `@fuzdev/gro`), its build's Node CLI, which runs only in a built checkout (with no `dist/`, the shell finds nothing to run, exit 127), named by its path since a `gro` on `PATH` may be the binary,
+   Each message naming the Node gro names the project's: `node_modules/.bin/gro` for the Gro it installed, `./dist/gro.js` in Gro's own checkout (its `package.json` names `@fuzdev/gro`), its build's Node CLI, which runs only in a built checkout (with no `dist/`, the shell finds nothing to run, exit 127), named by its path since a `gro` on `PATH` may be gro rather than a Node gro,
    and, where it has neither, says this project installs none, most with `npm i -D @fuzdev/gro`.
 3. It probes the kernel and the standard streams, changing nothing.
    Where the kernel's Landlock is missing, off, or below its sixth ABI, or a seccomp filter the process inherited refuses its calls, there's no box, so the command runs on the Node gro after a `note:` line saying so, a fallback the host decides.
@@ -388,7 +388,7 @@ From the first change on, a path planted where the box opens a rule or makes a t
 and a step that fails ends the run, exit 1.
 A program that preloads a library starting a thread (`LD_PRELOAD`) can leave the process with more than one, which the box refuses, naming the count, exit 1.
 
-So a command of Gro's on the binary exits with Gro's code as a run does, and `2` when it's refused before anything runs:
+So a command of Gro's on gro exits with Gro's code as a run does, and `2` when it's refused before anything runs:
 
 - its grant flags, `-A` before or after the command word among them
 - a write flag or a program's write directory naming a directory that holds the project root
@@ -417,7 +417,7 @@ or into one that grants more than where the entry is (a tool's temporary directo
 `EACCES` taking precedence where the box also refuses writing at either end of a move, or making the entry where it lands, like a symlink in a plain directory,
 `EPERM` for a signal to a process outside the run (like an editor, or a dev server it didn't start) or a change of a file's owner,
 and `ENOSYS` for a call family the box refuses.
-Gro's own code fails with a `permission_denied` `FsError`, whose cause names where the box lets the command write when the path lies outside it, and a `rename` the box refuses between two directories with `io_error`, its cause the kernel's words ([fs on the binary](host_modules.md#fs-on-the-binary));
+Gro's own code fails with a `permission_denied` `FsError`, whose cause names where the box lets the command write when the path lies outside it, and a `rename` the box refuses between two directories with `io_error`, its cause the kernel's words ([fs on gro](host_modules.md#fs-on-gro));
 and a run that fails after a tool did ends with a `note:` line naming the box's network and writes ([above](#what-a-commands-box-admits)).
 The grant flags, right after the command word, widen the box for one run:
 

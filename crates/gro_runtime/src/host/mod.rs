@@ -76,7 +76,7 @@ const CWD_NOT_UTF8: &str = "the working directory's path isn't UTF-8, so Gro can
 const NO_ERROR_CLASSES: &str = "this runtime was started without the run's error classes";
 
 /// What the native members make of the run, put in the runtime's
-/// `OpState` with the run's [`Authority`](crate::Authority) when `fgro
+/// `OpState` with the run's [`Authority`](crate::Authority) when `gro
 /// run`'s runtime starts: data the embedder gives, none of it read from the
 /// process here.
 #[derive(Debug, Clone, Default)]

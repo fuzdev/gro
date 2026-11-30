@@ -255,7 +255,7 @@ export const gen = async () => {
 };
 ";
 
-/// `fgro gen <flags>` in a fresh project: its `package.json`
+/// `gro gen <flags>` in a fresh project: its `package.json`
 /// `package_json`, `files` beside it, an `out` directory, the genfile
 /// `genfile` (`VICTIM` the path of a file outside the project, which no
 /// write may reach), a temporary directory of its own, and the packages
@@ -333,7 +333,7 @@ fn assert_probed(probed: &BTreeMap<String, String>, expected: &[(&str, &str)], o
 }
 
 /// `--allow-write=` on a tool directory writes it plain, as
-/// `--allow-run-write=` does: a genfile under `fgro gen` makes no symlink
+/// `--allow-run-write=` does: a genfile under `gro gen` makes no symlink
 /// there, where it still makes one in a directory the flag names elsewhere.
 #[test]
 #[cfg_attr(
@@ -466,7 +466,7 @@ fn a_write_flag_on_a_tool_directory_s_path_writes_it_plain_by_whole_names() {
     assert!(project.join(".svelte-kit2/a/n").exists(), "{output}");
 }
 
-/// `fgro test` gives vitest its module cache in its own tool directory, by
+/// `gro test` gives vitest its module cache in its own tool directory, by
 /// absolute path, which vitest's box lets it make; a grant flag widening
 /// vitest's box, `--allow-read=`, `--allow-run=` of a program the table
 /// doesn't grant, or `--allow-run-write=vitest:`, turns the cache off

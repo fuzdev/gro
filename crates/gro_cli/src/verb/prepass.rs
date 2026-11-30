@@ -1,4 +1,4 @@
-//! The verb's pre-pass: what a command line of Gro's does on the binary,
+//! The verb's pre-pass: what a command line of Gro's does on gro,
 //! decided before any thread starts and before any JS runs.
 //!
 //! [`plan`] reads the command line, the values the caller read from the
@@ -9,12 +9,12 @@
 //!    else when it names none;
 //! 2. the grant flags split off ([`split_grant_flags`]), but for `-A`
 //!    before the command word, refused once the project is read, naming
-//!    its Node Gro ([`VerbError::AllBeforeCommand`]);
+//!    its Node gro ([`VerbError::AllBeforeCommand`]);
 //! 3. the project's root, the working directory, which must hold a
 //!    `package.json` that isn't a type marker, and the Gro it installed,
-//!    which with its name gives its Node Gro ([`NodeGro`]);
+//!    which with its name gives its Node gro ([`NodeGro`]);
 //! 4. the command's closure (`gro_runtime::verb::closure`), and why it runs
-//!    on the Node Gro, if it does ([`fallback_reasons`]), with the project's
+//!    on the Node gro, if it does ([`fallback_reasons`]), with the project's
 //!    installed Gro: a fallback the policy refuses is refused, one with no
 //!    installed Gro to run is too, Gro's own checkout's naming its Node
 //!    CLI, and any other is the plan
@@ -24,15 +24,15 @@
 //!    ([`VerbError::CheckTurnedOff`]), since the closure holds that builtin
 //!    to its reads where Node runs it writing;
 //! 6. else the run's grants, the closure's unioned with the flags', each
-//!    flag's list checked as `fgro run` checks its own ([`to_run_grant`]),
+//!    flag's list checked as `gro run` checks its own ([`to_run_grant`]),
 //!    each closure program granted by the table's policy under the name
 //!    Gro's TS asks for it by ([`table_programs`]), each program
 //!    `--allow-run-write=` names resolved to one the run grants
 //!    ([`resolve_run_writes`]), and what the entry names beside the box's
-//!    plan (`HOME` and the binary's version): [`VerbPlan::Run`].
+//!    plan (`HOME` and gro's version): [`VerbPlan::Run`].
 //!
 //! A flag's list is checked only for a run: a fallback passes the command
-//! line to the Node Gro as written, which takes the flags and warns.
+//! line to the Node gro as written, which takes the flags and warns.
 //!
 //! Kinds: the grants a run gets are a boundary, held natively from the
 //! run's first module, computed before any project code runs (the closure's
@@ -43,7 +43,7 @@
 //! forwarded section turning a check off, which keeps the command from
 //! failing at its first write where Node writes (the closure's reads bound
 //! it either way); `GRO_FALLBACK`'s policy is
-//! [`FallbackPolicy`]'s. Each message naming the project's Node Gro is a
+//! [`FallbackPolicy`]'s. Each message naming the project's Node gro is a
 //! review signal, spelled by [`NodeGro`] from what the project's files say.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -72,7 +72,7 @@ use crate::{EXIT_FAILURE, EXIT_USAGE};
 const LOCAL_BIN_DIR: &str = "node_modules/.bin";
 
 /// The `NODE_ENV` value under which a run doesn't match the `development`
-/// condition, as the Node Gro's loader decides it.
+/// condition, as the Node gro's loader decides it.
 const NODE_ENV_PRODUCTION: &str = "production";
 
 /// What [`plan`] takes from the process, read once by the caller.
@@ -86,8 +86,8 @@ pub struct VerbInputs<'a> {
     pub node_env: Option<&'a OsStr>,
     /// `HOME`, if it's set.
     pub home: Option<&'a OsStr>,
-    /// The binary's version, which the project's installed Gro must be to
-    /// run on the binary.
+    /// `gro`'s version, which the project's installed Gro must be to
+    /// run on gro.
     pub binary_version: &'a str,
     /// The working directory, a real path: the project's root.
     pub root: &'a Path,
@@ -111,16 +111,16 @@ pub trait ProjectReads {
     fn installed_gro(&self) -> Result<Option<InstalledPackage>, ResolveErrorKind>;
 }
 
-/// What a command line does on the binary.
+/// What a command line does on gro.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum VerbPlan {
-    /// It runs on the binary.
+    /// It runs on gro.
     Run(Box<VerbRun>),
-    /// It runs on the Node Gro the project installed.
+    /// It runs on the Node gro the project installed.
     Fallback(VerbFallback),
 }
 
-/// A command's run on the binary.
+/// A command's run on gro.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VerbRun {
     /// The command line without its grant flags, the args the run's args
@@ -156,11 +156,11 @@ pub struct VerbRun {
     /// Which fallbacks `GRO_FALLBACK` takes, for one the host decides once
     /// the run's box is probed ([`floor_fallback`]).
     pub policy: FallbackPolicy,
-    /// The Gro the project installed, at the binary's version, if it
-    /// installed one: what runs in the binary's place on a host that can't
+    /// The Gro the project installed, at gro's version, if it
+    /// installed one: what runs in gro's place on a host that can't
     /// hold the box.
     pub gro: Option<InstalledPackage>,
-    /// The project's Node Gro, which a message names.
+    /// The project's Node gro, which a message names.
     pub node_gro: NodeGro,
     /// Whether the project is Gro's own checkout, which the entry's roots
     /// say.
@@ -179,11 +179,11 @@ pub struct VerbRun {
     /// `HOME`, if it's set, which the entry names
     /// (`super::entry::main_entry`).
     pub home: Option<String>,
-    /// The binary's version, which the entry names.
+    /// `gro`'s version, which the entry names.
     pub version: String,
 }
 
-/// A command's run on the Node Gro the project installed.
+/// A command's run on the Node gro the project installed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VerbFallback {
     /// The command word, none for the listing.
@@ -194,7 +194,7 @@ pub struct VerbFallback {
     pub gro: InstalledPackage,
 }
 
-/// Why a command line can't run, on the binary or the Node Gro, before
+/// Why a command line can't run, on gro or the Node gro, before
 /// anything runs.
 #[derive(Debug, Error)]
 pub enum VerbError {
@@ -204,7 +204,7 @@ pub enum VerbError {
     /// The grant flags are refused.
     #[error(transparent)]
     GrantFlags(#[from] GrantFlagsError),
-    /// `-A` before the command word of a command the binary runs in its
+    /// `-A` before the command word of a command gro runs in its
     /// box, refused with the spelling that runs it unconfined.
     #[error("{refused}: {}", unconfined_spelling(*.node_gro, .cli_args))]
     AllBeforeCommand {
@@ -213,7 +213,7 @@ pub enum VerbError {
         /// The command line without the grant flags before the command
         /// word.
         cli_args: Vec<String>,
-        /// The project's Node Gro.
+        /// The project's Node gro.
         node_gro: NodeGro,
     },
     /// The working directory holds no `package.json`.
@@ -263,9 +263,9 @@ pub enum VerbError {
     Strict {
         /// The command line, its grant flags split off.
         cli_args: Vec<String>,
-        /// Why it would run on the Node Gro.
+        /// Why it would run on the Node gro.
         reasons: Vec<FallbackReason>,
-        /// The binary's version.
+        /// `gro`'s version.
         binary: String,
     },
     /// `GRO_FALLBACK=command` refuses a fallback the host decides.
@@ -275,10 +275,10 @@ pub enum VerbError {
         cli_args: Vec<String>,
         /// Why the box can't go up.
         reason: FallbackReason,
-        /// The project's Node Gro.
+        /// The project's Node gro.
         node_gro: NodeGro,
     },
-    /// The command runs on the Node Gro, and the project installed none.
+    /// The command runs on the Node gro, and the project installed none.
     #[error(
         "{} runs on the Node gro, because {}, and this project installs none: {INSTALL_GRO}",
         command_line(.command.as_deref()),
@@ -287,10 +287,10 @@ pub enum VerbError {
     NoNodeGro {
         /// The command word, none for the listing.
         command: Option<String>,
-        /// Why it would run on the Node Gro.
+        /// Why it would run on the Node gro.
         reasons: Vec<FallbackReason>,
     },
-    /// The command runs on the Node Gro, and the project is Gro's own
+    /// The command runs on the Node gro, and the project is Gro's own
     /// checkout, which installs none: its Node CLI runs it.
     #[error(
         "{} runs on the Node gro, because {}, and this is Gro's own checkout: {}",
@@ -301,7 +301,7 @@ pub enum VerbError {
     GroCheckout {
         /// The command word, none for the listing.
         command: Option<String>,
-        /// Why it would run on the Node Gro.
+        /// Why it would run on the Node gro.
         reasons: Vec<FallbackReason>,
         /// The command line, its grant flags split off.
         cli_args: Vec<String>,
@@ -326,7 +326,7 @@ pub enum VerbError {
         builtins: Vec<String>,
         /// The command line, its grant flags split off.
         cli_args: Vec<String>,
-        /// The project's Node Gro.
+        /// The project's Node gro.
         node_gro: NodeGro,
     },
     /// `--allow-run-write=` names a program the command may start by no
@@ -413,9 +413,9 @@ impl VerbError {
     }
 }
 
-/// The project's own Node Gro, which runs a command of Gro's unconfined,
+/// The project's own Node gro, which runs a command of Gro's unconfined,
 /// as a message names it, decided by the project's files: the Gro it
-/// installed first, as the Node Gro picks one.
+/// installed first, as the Node gro picks one.
 ///
 /// Kind: what each message names is a review signal. The project's files
 /// decide it, and every spelling runs the project's own code, unconfined.
@@ -426,7 +426,7 @@ pub enum NodeGro {
     Installed,
     /// Gro's own checkout, its `package.json` naming Gro's package, which
     /// installs none: its Node CLI is its own build's `./dist/gro.js`,
-    /// named by its path, since a `gro` on `PATH` may be the binary.
+    /// named by its path, since a `gro` on `PATH` may be gro itself.
     Checkout,
     /// None: the project installs no Gro and isn't Gro's checkout.
     Absent,
@@ -530,7 +530,7 @@ fn strict_host(reason: &FallbackReason, node_gro: NodeGro, cli_args: &[String]) 
     )
 }
 
-/// The command line `cli_args` on the binary with its grant flags
+/// The command line `cli_args` on gro with its grant flags
 /// `grant_flags` and then `added`, flags already quoted for a shell, right
 /// after its command word, every other argument as a shell reads it back
 /// ([`shell_quote`]): the whole command a message tells someone to run
@@ -555,19 +555,19 @@ pub fn binary_command_with(
     )
 }
 
-/// The project's own Node Gro, as a command names it.
+/// The project's own Node gro, as a command names it.
 const NODE_GRO: &str = "node_modules/.bin/gro";
 
 /// Gro's own checkout's Node CLI, as a command names it: the build's
 /// `bin`, which runs by its shebang, and never a `gro` on `PATH`, which
-/// may be the binary.
+/// may be gro itself.
 const CHECKOUT_GRO: &str = "./dist/gro.js";
 
-/// The install of Gro a project with no Node Gro is told to run.
+/// The install of Gro a project with no Node gro is told to run.
 pub const INSTALL_GRO: &str = "npm i -D @fuzdev/gro";
 
 /// What a refusal adds when there's no command word, the listing, which
-/// the bare binary runs: a pointer to the binary's own commands.
+/// a bare `gro` runs: a pointer to gro's own commands.
 fn help_pointer(command: Option<&str>) -> String {
     command.map_or_else(
         || format!("; {BINARY_NAME} --help lists the binary's own commands"),
@@ -623,7 +623,7 @@ pub fn joined_reasons(reasons: &[FallbackReason]) -> String {
         .join("; and ")
 }
 
-/// What the command line `inputs.cli_args` does on the binary, read from
+/// What the command line `inputs.cli_args` does on gro, read from
 /// `table`, the project's files read through `reads`.
 ///
 /// # Errors
@@ -762,7 +762,7 @@ struct Project {
 }
 
 impl Project {
-    /// Its Node Gro.
+    /// Its Node gro.
     const fn node_gro(&self) -> NodeGro {
         NodeGro::of(self.gro_checkout, self.installed.is_some())
     }
@@ -809,7 +809,7 @@ fn read_project(
     })
 }
 
-/// The refusal of a command that runs on the Node Gro, for `reasons`, in a
+/// The refusal of a command that runs on the Node gro, for `reasons`, in a
 /// project that installed none: Gro's own checkout, when `gro_checkout`,
 /// names its Node CLI over `cli_args`; any other, the install.
 fn no_node_gro(
@@ -860,7 +860,7 @@ impl From<VerbRun> for RunStart {
     }
 }
 
-/// What runs in the binary's place for `run` when the host can't hold the
+/// What runs in gro's place for `run` when the host can't hold the
 /// run's box, `reason` saying why: the project's installed Gro, run as a
 /// fallback is ([`VerbPlan::Fallback`]).
 ///

@@ -34,7 +34,7 @@ pub const MAX_RSS_KIB: u64 = 3 << 19;
 /// `gro_runtime::prices`'s, read only with its feature.
 pub const PRICES_OFF_ENV: &str = "GRO_PRICES_OFF";
 
-/// The variables `fgro run` decides color from, all of them, so a test sets
+/// The variables `gro run` decides color from, all of them, so a test sets
 /// what it needs and the harness's own environment (Claude Code's
 /// `CLAUDECODE`, a CI's `FORCE_COLOR`) doesn't leak in; eval reads none.
 pub const COLOR_VARS: [&str; 5] = [
@@ -200,7 +200,7 @@ pub fn spawn_with_pid(mut command: Command, stdin: &[u8]) -> (u32, Output) {
     (child.id(), output)
 }
 
-/// The note a plain build's `fgro run` prints first on stderr before it
+/// The note a plain build's `gro run` prints first on stderr before it
 /// runs in no kernel box, its programs' clause aside, which `run_boxed.rs`
 /// holds it to.
 pub fn unboxed_note() -> String {
@@ -269,7 +269,7 @@ pub fn run_takes_a_network_namespace() -> bool {
 /// the host refuses its box a network namespace, before the cause.
 pub const NETWORK_NOTE: &str = "note: no network namespace here (";
 
-/// Whether `fgro run` with the grant flags `flags` may start a program in
+/// Whether `gro run` with the grant flags `flags` may start a program in
 /// its box, so takes a network namespace or prints [`NETWORK_NOTE`]: one
 /// granted by `--allow-run=` or `--allow-run-in=`, without `-A`, which
 /// runs in no box.

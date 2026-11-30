@@ -98,7 +98,7 @@ const MAP: &str = "eyJ2ZXJzaW9uIjozLCJzb3VyY2VzIjpbIm9yaWdpbmFsLnRzIl0sIm5hbWVzI
 
 /// The modules beside the cases': inline source maps in each comment form
 /// (`//#`, `//@`, and `/*# */`, one mid-file with code after it), and one
-/// naming an external map, none of which fgro applies.
+/// naming an external map, none of which gro applies.
 fn mapped_modules() -> [(&'static str, String); 5] {
     let url = format!("data:application/json;base64,{MAP}");
     [
@@ -313,7 +313,7 @@ fn stacks_are_formatted_as_pinned() {
         "Error: eval\n    at eval (eval at make ({url}/cases.js:"
     )));
     assert_eq!(find("Error: no frames"), "Error: no frames");
-    // fgro applies no source map, whatever the comment's form or place
+    // gro applies no source map, whatever the comment's form or place
     for (header, at) in [
         ("Error: mapped\n", "mapped.js:1:"),
         ("Error: mapped mid\n", "mapped_mid.js:1:"),

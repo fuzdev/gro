@@ -1,14 +1,14 @@
 //! End-to-end tests of a command of gro's on `fgro`: its routing, a run on
 //! the binary from the generated entry with its closure's grants, the
-//! fallback to the Node Gro the project installed, and the refusals before
-//! anything runs. A run on the binary starts in the run's kernel box, which
+//! fallback to the Node gro the project installed, and the refusals before
+//! anything runs. A run on gro starts in the run's kernel box, which
 //! only a snapshot build does, so those tests run from `cargo xtask build
 //! --verify`, and a plain build's refusal is held here instead; the box's
 //! walls are `verb_box`'s.
 //!
-//! A project that runs on the binary links the checkout's `node_modules`
+//! A project that runs on gro links the checkout's `node_modules`
 //! whole, where Gro's embedded library finds its peers. One that falls back
-//! plants its own `@fuzdev/gro` at the binary's version, and finds on
+//! plants its own `@fuzdev/gro` at gro's version, and finds on
 //! `PATH` a committed `node` that records what it was run with.
 
 #![expect(clippy::unwrap_used, reason = "a test's setup fails by panicking")]
@@ -66,7 +66,7 @@ fn run(command: Command) -> (Option<i32>, String, String) {
 }
 
 /// Bare `fgro` lists gro's commands through the embed, `-v` prints gro's
-/// version, and `--version` keeps the binary's own line.
+/// version, and `--version` keeps gro's own line.
 #[test]
 #[cfg_attr(
     not(feature = "snapshot"),
@@ -96,7 +96,7 @@ fn every_first_argument_but_the_binary_s_own_is_a_command_of_gro_s() {
 
 /// `format --check` reads the project with no write, and fails on a file
 /// it would format; the grant flags never reach gro's args, where the
-/// Node Gro would warn of them.
+/// Node gro would warn of them.
 #[test]
 #[cfg_attr(
     not(feature = "snapshot"),
@@ -199,7 +199,7 @@ fn planted_fgro(project: &Scratch, args: &[&str]) -> Command {
     command
 }
 
-/// A command the binary leaves to Node execs `node` from `PATH` over the
+/// A command gro leaves to Node execs `node` from `PATH` over the
 /// installed Gro's `dist/invoke.js` with its loader registered, the
 /// command line as written, grant flags included, in the same directory
 /// and with the whole environment, after one line saying why.
@@ -323,7 +323,7 @@ fn a_fallback_skips_a_node_the_project_plants() {
 }
 
 /// A command's run matches the `development` condition unless `NODE_ENV`
-/// is `production`, as the Node Gro's loader does, and `fgro run` never
+/// is `production`, as the Node gro's loader does, and `gro run` never
 /// does.
 #[test]
 #[cfg_attr(
@@ -360,7 +360,7 @@ fn a_command_s_run_matches_the_development_condition() {
 
 /// A run that fails after a Node built-in was refused, caught or not, a
 /// bare name Node resolves as one included, says how to run the command on
-/// the Node Gro, or that the project installs none, as this one, which
+/// the Node gro, or that the project installs none, as this one, which
 /// links a `node_modules` with no Gro, does; one that fails otherwise
 /// doesn't.
 #[test]
@@ -487,7 +487,7 @@ fn gro_s_own_checkout_imports_a_host_module_s_file_as_its_builtin() {
     }
 }
 
-/// A flag's directory refused under a command of gro's names no `fgro run`
+/// A flag's directory refused under a command of gro's names no `gro run`
 /// help, and the command word is the closure's, past a flag before it.
 #[test]
 #[cfg_attr(
@@ -518,7 +518,7 @@ fn a_command_s_refusals_name_the_command() {
 
 /// The `node:` hint follows only a failed command of Gro's: a run that
 /// refused a `node:` specifier and still passed prints none, and so does
-/// `fgro run`, which has no Node Gro to name.
+/// `gro run`, which has no Node gro to name.
 #[test]
 #[cfg_attr(
     not(feature = "snapshot"),

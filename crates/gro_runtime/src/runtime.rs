@@ -23,10 +23,10 @@ use crate::snapshot::StartupSnapshot;
 use crate::stack;
 use crate::{Authority, ConsoleOptions, StartError, eval};
 
-/// What kind of runtime to build: `fgro run`'s, or eval's.
+/// What kind of runtime to build: `gro run`'s, or eval's.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
-    /// `fgro run`'s: V8's own heap limits, the timers, the clock, and
+    /// `gro run`'s: V8's own heap limits, the timers, the clock, and
     /// every op.
     Run,
     /// Eval's: the heap capped at `eval::HEAP_LIMIT`, `Atomics.wait`
@@ -72,7 +72,7 @@ impl SpentRuntime {
 
     /// Leaves the runtime as it is and never tears it down: its memory
     /// and threads stay until the process exits. For a process about to
-    /// exit, as `fgro` is after a run or an eval; one that goes on running
+    /// exit, as `gro` is after a run or an eval; one that goes on running
     /// drops it instead.
     pub const fn forget(self) {
         std::mem::forget(self);
@@ -93,7 +93,7 @@ impl Drop for SpentRuntime {
     }
 }
 
-/// What `fgro run`'s native members read, put in the runtime's `OpState`
+/// What `gro run`'s native members read, put in the runtime's `OpState`
 /// before anything runs: the run's authority, which every native member
 /// and the host op check first, the run's data the members make, and the
 /// step `exit` ends the process by. The default grants nothing.
@@ -108,7 +108,7 @@ pub struct HostState {
     pub exit_step: Option<ExitStep>,
 }
 
-/// Starts `fgro run`'s runtime over `loader` from `snapshot` when there is
+/// Starts `gro run`'s runtime over `loader` from `snapshot` when there is
 /// one, its native members holding `host` and the loader's record of refusals,
 /// and runs the bootstrap's per-run steps with the console as `console`
 /// says, returning why either failed. Must run inside a tokio runtime,
@@ -157,7 +157,7 @@ pub fn start_runtime(
     start(runtime, console, Mode::Run).map_err(StartError::Runtime)
 }
 
-/// Starts eval's runtime as [`start_runtime`] starts `fgro run`'s, built as
+/// Starts eval's runtime as [`start_runtime`] starts `gro run`'s, built as
 /// [`Mode::Eval`] says, its array buffers allocated by an allocator that
 /// records whether its latest allocation failed, returned with the
 /// runtime. It takes no authority: eval's host op and any native member

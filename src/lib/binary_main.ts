@@ -1,10 +1,10 @@
 /**
- * The body of the binary's CLI root, as `invoke.ts` is the Node gro's: made for the entry the
+ * The body of gro's CLI root, as `invoke.ts` is the Node gro's: made for the entry the
  * binary generates for a command to call with the host modules every command's run grants.
  *
  * Such an entry imports those rows and this module and makes one call. This module is Gro's
  * embedded code, whose origin holds no grant, so it imports no granted host module itself:
- * it builds the `FsPaths`, the project loader, and the binary's `GroPlatform` from what the entry
+ * it builds the `FsPaths`, the project loader, and gro's `GroPlatform` from what the entry
  * hands it, runs `gro_main`, and reports what that throws with `log_cli_error`, setting the
  * exit code from `to_exit_code` rather than exiting, so the run ends on its own, leaving the
  * binary to print its own report after.
@@ -24,8 +24,8 @@ import type { ModuleGraph } from './module_graph.ts';
 import { to_file_url } from './internal/posix_path.ts';
 
 /**
- * What the binary's generated entry hands `binary_main`: the host modules it imported, as they
- * export them, and the values the binary read natively, written into the entry's text.
+ * What gro's generated entry hands `binary_main`: the host modules it imported, as they
+ * export them, and the values gro read natively, written into the entry's text.
  * It mixes data with capabilities on purpose, as `GroMainDeps` does: the entry builds the
  * whole set for one run, and splitting it would add a parameter and separate nothing.
  */
@@ -69,7 +69,7 @@ export interface BinaryMainDeps {
 	 */
 	readonly import_url: (url: string) => Promise<Record<string, any>>;
 	/**
-	 * `HOME`, which the binary reads and the `FsPaths` refuse to remove, absent when it's unset.
+	 * `HOME`, which gro reads and the `FsPaths` refuse to remove, absent when it's unset.
 	 */
 	readonly home: string | undefined;
 	/**
@@ -81,14 +81,14 @@ export interface BinaryMainDeps {
 	 */
 	readonly cli_name: string;
 	/**
-	 * The command line as a refusal of what only the Node gro has names it, the binary's name and
-	 * its command word, spelled and escaped by the binary.
+	 * The command line as a refusal of what only the Node gro has names it, gro's name and
+	 * its command word, spelled and escaped by gro.
 	 */
 	readonly command_line: string;
 	/**
 	 * The command that runs the command line on the project's Node gro, which such a refusal tells
 	 * a user to run: its program, `node_modules/.bin/gro` for the Gro the project installed or
-	 * `./dist/gro.js` in Gro's own checkout, and each arg, quoted and escaped by the binary as its own
+	 * `./dist/gro.js` in Gro's own checkout, and each arg, quoted and escaped by gro as its own
 	 * messages spell a command, so this module spells nothing; `null` when the project has none.
 	 */
 	readonly node_command: string | null;
@@ -101,7 +101,7 @@ export interface BinaryMainDeps {
 }
 
 /**
- * Runs the Gro CLI on `deps.args` with what the binary's entry hands it, reporting a failure
+ * Runs the Gro CLI on `deps.args` with what gro's entry hands it, reporting a failure
  * and setting the exit code from it.
  * @throws only when reading what `gro_main` threw throws, as from an `exit_code` getter that throws,
  * which leaves the entry's rejection to fail the run
@@ -131,9 +131,9 @@ export const binary_main = async (deps: BinaryMainDeps): Promise<void> => {
 /**
  * The binary's platform: the running Gro has no package directory, and the module graph and the
  * Svelte config, read through Node's machinery, refuse naming the command and its Node run, each
- * as the binary spelled it.
- * @param version - the binary's version
- * @param cli_name - the binary's name
+ * as gro spelled it.
+ * @param version - gro's version
+ * @param cli_name - the name gro prints
  * @param command_line - the command line as the refusals name it
  * @param node_command - the command that runs it on the project's Node gro, `null` when it has none
  * @param vitest_module_cache - where the run's box gives Vitest its module cache, if anywhere

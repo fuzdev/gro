@@ -34,7 +34,7 @@ pub const EMBEDDED_LIB: Option<&[u8]> = None;
 #[cfg(not(feature = "snapshot"))]
 const BUILD_SRC: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../src");
 
-/// Gro's library for a run, the `gro_runtime::embed::LoadEmbed` `fgro`
+/// Gro's library for a run, the `gro_runtime::embed::LoadEmbed` `gro`
 /// hands the runtime, which calls it the first time the run names the
 /// library: the blob this binary embeds, decoded; or, for a build that
 /// embeds none, the one the checkout's `src/` it was built from makes now,

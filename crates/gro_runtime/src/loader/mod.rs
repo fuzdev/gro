@@ -111,7 +111,7 @@
 //! ([`ResolveErrorKind::ReadOutsideBox`],
 //! [`LoadFailure::OutsideBox`]).
 //!
-//! With a read graph ([`Loader::with_read_graph`]), as `fgro run` gives an
+//! With a read graph ([`Loader::with_read_graph`]), as `gro run` gives an
 //! entry with no project's `package.json` at or above it in a confined
 //! run, every module and `package.json` read before the run started is
 //! served from that read by its identity, never read again, and any other
@@ -246,7 +246,7 @@ pub struct Loader {
 }
 
 /// What a loader refuses beyond the resolver's rules, fixed when it is made.
-/// The default refuses nothing more, as `fgro run` loads.
+/// The default refuses nothing more, as `gro run` loads.
 #[derive(Debug, Clone, Default)]
 pub struct Rules {
     /// Refuses every `import()`, whatever its specifier, before resolving

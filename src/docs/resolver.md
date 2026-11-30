@@ -56,7 +56,7 @@ A linked package's real path has no `node_modules` in it, so only its admission 
   and a module of Gro's own checkout (the project's `package.json` names `@fuzdev/gro`), whose source is written for Node, to run on the Node gro;
   the project's own module is told Gro's host module for it where there is one, by the advisory table in [host modules](host_modules.md#where-to-import-them)
   (`@fuzdev/gro/fs.ts` for `node:fs`, `@fuzdev/gro/spawn.ts` for `node:child_process`, the process modules for `node:process`),
-  that the module isn't on the binary yet where it isn't (`node:net` and the rest of the network's),
+  that the module isn't on gro yet where it isn't (`node:net` and the rest of the network's),
   and that Gro has none where it has none.
   A name only `node:` reaches, like `test`, and a subpath that names no built-in, like `punycode/`, resolve as packages, as in Node.
   Like a missing package, the refusal doesn't fail a run that catches it.
@@ -95,17 +95,17 @@ That's the nearest one, as in Node, so a `package.json` in a subdirectory, a typ
 
 ## Builtin modules
 
-A bare specifier in the builtin table names a [builtin module](glossary.md#builtin-module), a host module the binary implements:
+A bare specifier in the builtin table names a [builtin module](glossary.md#builtin-module), a host module gro implements:
 like `@fuzdev/gro/args.ts` ([host modules](host_modules.md#the-modules) lists the ones built).
 The table is checked before any package lookup, matching the specifier exactly,
 so a builtin module reads no `package.json` and wins over an installed package or a self-reference of that name;
-the `.js` spelling of a builtin module's specifier (`@fuzdev/gro/args.js`), and the specifier of a host module not built on the binary yet
+the `.js` spelling of a builtin module's specifier (`@fuzdev/gro/args.js`), and the specifier of a host module not built on gro yet
 (like `@fuzdev/gro/net.ts`, each one [host modules](host_modules.md#the-modules) marks not yet,
 with its `.js` spelling), are refused the same way, naming the one to import
-or that the module isn't on the binary yet, never looked up as a package, so none of them changes meaning when its builtin module lands.
+or that the module isn't on gro yet, never looked up as a package, so none of them changes meaning when its builtin module lands.
 `@fuzdev/gro/process.ts` and `@fuzdev/gro/process_error.ts`, each with its `.js` spelling, are refused the same way:
 Gro has neither, since their members are modules of their own, and the refusal names those modules
-(the process modules, or `env_error.ts` and `stdio_error.ts`), saying which of them the binary has so far.
+(the process modules, or `env_error.ts` and `stdio_error.ts`), saying which of them gro has so far.
 So is a respelling of any of these or of a builtin module's specifier, one whose subpath a package's `"exports"` would turn into the same path
 (percent-encoding as in `@fuzdev/gro/arg%73.ts`, a query or fragment as in `@fuzdev/gro/fs.js?.ts`, a tab or line break):
 the resolver reads its subpath as URL parsing and the path's decoding do, whatever patterns the installed package has.
@@ -140,7 +140,7 @@ A source-phase import of a builtin module (`import source`, `import.source()`) i
 
 ## Gro's library
 
-Gro's package is the binary's own: the binary carries Gro's library, the modules of Gro's `src/lib` that run on it,
+Gro's package is gro's own: the binary carries Gro's library, the modules of Gro's `src/lib` that run on it,
 stripped of their types when the binary was built (a plain `cargo build` makes its copy from its build tree when a run first needs it),
 and a specifier of `@fuzdev/gro`
 that isn't a [builtin module](#builtin-modules)'s or reserved resolves to its module there, from the project and a package alike,
@@ -158,7 +158,7 @@ A run handed no copy of the library, as `gro eval`'s isn't, refuses every one bu
 Gro's own checkout (the project's `package.json` names `@fuzdev/gro`) runs its source the same way:
 a module of the project's that names a host module's own file in the checkout's `src/lib`
 by a relative, absolute, `file:`, or `#` specifier (`./fs.ts`, `#lib/fs.ts`) gets that builtin module,
-or the refusal of one not on the binary yet, so the Node implementation never loads there either.
+or the refusal of one not on gro yet, so the Node implementation never loads there either.
 It's decided by the path's text, reading nothing for it; a path with a query or fragment or ending in `/`, any other file,
 and a package's module resolve on disk as everywhere else.
 It's a resolution rule, not a protection: a project that claims the name gains only the builtin module
@@ -191,7 +191,7 @@ Any other specifier (absolute, a URL, a `#` specifier) is refused.
 Otherwise the resolver follows Node's algorithm, held to it by a differential:
 Node resolves the cases in `crates/gro_runtime/tests/fixtures/resolution/cases.json` to `expected.json` there
 (`node oracle.js --write`, checked by Gro's own tests under Node), and the resolver's test resolves each the same,
-but a case where the binary departs by design, which declares why and what the binary does instead: the refusal, or the URL it resolves to.
+but a case where gro departs by design, which declares why and what gro does instead: the refusal, or the URL it resolves to.
 Where it departs, it departs on purpose. Most departures refuse what Node loads;
 the condition set can pick another target than Node's, and `.ts` inside `node_modules` loads where Node refuses it:
 
@@ -314,7 +314,7 @@ the condition set can pick another target than Node's, and `.ts` inside `node_mo
 - **A scoped name with an empty, `.`, or `..` segment is refused,** where Node accepts it.
 - **No other condition matches** but `development` in a run of `gro <command>` (above): not `node`, `module-sync`, or `require` (Node's), nor `browser` or `svelte`,
   so where a target lists `node` or `module-sync` ahead of `gro`, `import`, and `default`, or `gro` ahead of Node's,
-  the binary picks another file than Node does;
+  gro picks another file than Node does;
   the set grows only by a decision.
 - **A pattern's match can't hide a `..` behind a tab or a line break** (`.\t.`), which URL parsing drops,
   where Node substitutes it unchecked and loads what it names outside the package.

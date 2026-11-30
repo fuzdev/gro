@@ -1,4 +1,4 @@
-//! `fgro eval`: the main thread's path to the box, then the evaluation on a
+//! `gro eval`: the main thread's path to the box, then the evaluation on a
 //! thread of its own, and the envelope written to stdout.
 
 use std::fs::File;
@@ -24,7 +24,7 @@ use crate::thread::{Joined, on_sized_thread};
 use crate::version::{COMMIT, VERSION};
 use crate::{EXIT_FAILURE, EXIT_PANIC, EXIT_USAGE};
 
-/// Runs `fgro eval` on the main thread: [`confine_eval`], then evaluates on
+/// Runs `gro eval` on the main thread: [`confine_eval`], then evaluates on
 /// eval's engine on another thread, and prints the envelope to stdout,
 /// returning the exit code. The flags were checked as they were parsed.
 pub fn eval(args: EvalInvocation) -> u8 {

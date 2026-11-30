@@ -412,7 +412,7 @@ fn the_hints_name_the_fix() {
     );
 }
 
-/// fgro applies no source map: a throw in a module with an inline map, and a
+/// gro applies no source map: a throw in a module with an inline map, and a
 /// failed import's position in one, are at the positions in the code that
 /// ran, never the map's (`original.ts:10:5`).
 #[test]
@@ -503,7 +503,7 @@ fn a_package_importing_the_project_by_name_is_a_resolve() {
 }
 
 /// A specifier the builtin table reserves, or a respelling of one or of a
-/// builtin's, is a `resolve`, with the message `fgro run` gives, ahead of
+/// builtin's, is a `resolve`, with the message `gro run` gives, ahead of
 /// eval's refusal of every builtin module, and `import.meta.resolve` of one
 /// throws it. (Eval refuses every `import()` before it resolves.)
 #[test]

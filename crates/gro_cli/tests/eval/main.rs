@@ -1,4 +1,4 @@
-//! `fgro eval` end to end: the built binary on the modules in
+//! `gro eval` end to end: the built binary on the modules in
 //! `tests/fixtures/eval/`, run from that directory with a relative path, a
 //! driver from `tests/fixtures/eval/drivers/` piped to stdin when a test
 //! names one.
@@ -45,7 +45,7 @@ fn long_timeout() -> String {
 /// Held by every test whose child takes much of the machine's memory (a heap
 /// filled to the cap, an array buffer of a gibibyte, the process's memory
 /// cap reached), so no two such children run at once, across tests as
-/// within one: the binary's tests run in parallel, beside whatever else
+/// within one: gro's tests run in parallel, beside whatever else
 /// loads the machine.
 static MEMORY_HEAVY: Mutex<()> = Mutex::new(());
 
@@ -117,7 +117,7 @@ struct Output {
     stderr: String,
 }
 
-/// Runs `fgro eval` with `args` from the fixtures directory, `driver`'s
+/// Runs `gro eval` with `args` from the fixtures directory, `driver`'s
 /// file piped to stdin when given (stdin is empty otherwise), with `env`
 /// set, `TZ=UTC` unless `env` sets it, and every color variable cleared
 /// otherwise.

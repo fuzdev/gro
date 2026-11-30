@@ -19,7 +19,7 @@ See [task args forwarding](./task.md#task-args-forwarding).
 > Vitest has native TypeScript support and excellent performance.
 
 > Where it's going: Vitest stays until the [runtime](runtime.md) ships its own test runner near the Node exit,
-> running meanwhile as a subprocess, on the binary in a kernel box of its own ([box](box.md#a-box-for-each-tool)).
+> running meanwhile as a subprocess, on gro in a kernel box of its own ([box](box.md#a-box-for-each-tool)).
 
 Like other tasks, use `--help` to see the args info:
 
@@ -64,8 +64,8 @@ Gro supports Vitest 5, the range `^5` of its `vitest` peer dependency.
 In a SvelteKit project `gro test` runs `svelte-kit sync` before Vitest, as `gro typecheck` does,
 and `gro check` turns that off with `--no-sync` once its typecheck has synced.
 SvelteKit's plugin in Vitest then finds the tsconfig and types it generates in `node_modules/$app` current,
-so Vitest writes nothing in `node_modules/$app`, which on the binary only `svelte-kit` writes ([box](box.md#what-a-commands-box-admits)).
-`gro test --no-sync` skips the sync, so on the binary Vitest is refused where it would have to write `$app`:
+so Vitest writes nothing in `node_modules/$app`, which on gro only `svelte-kit` writes ([box](box.md#what-a-commands-box-admits)).
+`gro test --no-sync` skips the sync, so on gro Vitest is refused where it would have to write `$app`:
 on a tree never synced, or whose tsconfig there is stale, the tests fail to start,
 and where only the route types there are stale, Vitest prints one EACCES line and the tests run.
 
@@ -77,12 +77,12 @@ and runs a cached module's code as read in every later run that reads the cache,
 until the module's source, the config, or the lockfile changes,
 so code a test wrote into the cache runs in the next Vitest run that reads it.
 
-On the binary, `gro test` and `gro check`'s test step give Vitest `--fsModuleCachePath=` naming `node_modules/.vite/vitest/boxed-module-cache`, by absolute path,
+On gro, `gro test` and `gro check`'s test step give Vitest `--fsModuleCachePath=` naming `node_modules/.vite/vitest/boxed-module-cache`, by absolute path,
 inside Vitest's own tool directory, which only Vitest's box writes ([box](box.md#what-a-commands-box-admits)),
 when Vitest's box is the grants table's alone:
 the project's own `node_modules`, not a linked one, no `--allow-read=`, `--allow-run-in=`, or `--allow-run-write=vitest:` widening it, and no `--allow-run=` naming a program other than the command's own from the grants table, by its name in the run, like `node_modules/.bin/vitest`.
 Otherwise, and always on the Node gro, they pass `--fsModuleCache=false`, turning the cache off.
-Code a test writes into the cache runs in every later `test` or `check` on the binary that keeps it, in Vitest's box with its own directories to write,
+Code a test writes into the cache runs in every later `test` or `check` on gro that keeps it, in Vitest's box with its own directories to write,
 until the lockfile changes, even after the test is gone; `rm -r node_modules/.vite/vitest/boxed-module-cache` clears it.
 A run given one of those flags never reads it, so code planted there never gains that run's flags.
 No Vitest reads it unless told to, but nothing stops an unconfined Vitest pointed at it, by a flag or a config, from running what's there.

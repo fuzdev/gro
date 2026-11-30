@@ -43,9 +43,9 @@ errors and exit codes. Where it lives:
   grants, held by every command's closure), and calls `invoke_cli`; the root reports what it throws with
   `log_cli_error` and exits with `to_exit_code`. `invoke.ts` is the Node root: the
   `process` listeners, Node's `styleText` for fuz_util's `st`, and the exit's flush.
-  `binary_main` (`binary_main.ts`, embedded) is the body of the binary's CLI root, made for the
-  entry the binary generates for a command to call with its `BinaryMainDeps`: the granted host
-  modules, `HOME`, the binary's version, an `import_url` that imports a project module from the
+  `binary_main` (`binary_main.ts`, embedded) is the body of gro's CLI root, made for the
+  entry gro generates for a command to call with its `BinaryMainDeps`: the granted host
+  modules, `HOME`, gro's version, an `import_url` that imports a project module from the
   entry's origin, the binary's name, the command line and its command on the project's Node gro
   as a refusal names them, and Vitest's module cache in the run's box; it builds the `FsPaths`, the project loader, and a platform
   whose module graph and Svelte config refuse naming the Node run, and sets the exit code from
@@ -91,12 +91,12 @@ errors and exit codes. Where it lives:
 - Builtin host - a builtin declares its `task.grants` (`BuiltinTaskGrants` in
   `builtin_host.ts`: fs, env, programs, `stdout`, `stderr`, `project_modules`, and the
   builtins it `invokes`, a program grant's `write` naming the tool directories the
-  binary's box holds it to); the summaries genfile emits them as
+  tool's box on gro holds it to); the summaries genfile emits them as
   `GRO_BUILTIN_TASK_GRANTS` and, with the CLI's row, as `src/builtin_grants.json`, which
   `gro_runtime::verb` reads into a command's closure; the root's `BuiltinHostRoot` rides
   `InvokeTaskOptions` as `host_root`, and `run_task` cuts it by them
-  (`create_builtin_host`) into a `BuiltinTaskContext`'s `host`, a guardrail on Node and
-  the binary alike, never a boundary; `check` verifies the install and `package.json`
+  (`create_builtin_host`) into a `BuiltinTaskContext`'s `host`, a guardrail on the Node gro
+  and gro alike, never a boundary; `check` verifies the install and `package.json`
   without writing them in `npm_install_check.ts`
   ([docs](src/docs/task.md#a-builtins-host-and-grants))
 - Builtin loading - by name: `invoke_task` imports the generated `GRO_BUILTIN_TASK_IMPORTS`
@@ -104,7 +104,7 @@ errors and exit codes. Where it lives:
   never a path built from `import.meta.url`; a builtin that declares no grants keeps its body in
   `internal/<name>_task_run.ts`, imported only when it runs, so reading its `Args` and summary
   evaluates no Node-only code
-- The platform - what differs between the Node gro and the binary, a `GroPlatform`
+- The platform - what differs between the Node gro and gro, a `GroPlatform`
   (`invoke_task.ts`) the root passes as `invoke_task`'s `platform`, carried to every task it runs
 - The running Gro - the root finds it and passes it in the platform's `gro`, a `GroPackage`
   (`package_json.ts`: its version and package directory, `null` off disk), every task's
@@ -333,7 +333,7 @@ Crates (detail in [crates/CLAUDE.md](crates/CLAUDE.md#crates)):
   and the internal `make-snapshot` and `make-embed`, and a command of Gro's, like `gro check`,
   run in the run's kernel box with every tool it starts
   ([box](src/docs/box.md#what-a-commands-box-admits)); which first argument is which, and where
-  grant flags are refused, is `crates/gro_cli/src/main.rs`'s module doc; the bare binary lists the
+  grant flags are refused, is `crates/gro_cli/src/main.rs`'s module doc; a bare `gro` lists the
   commands, and `GRO_FALLBACK` governs a fallback
 - `gro_sys` - the raw system calls the safe std API lacks, behind a safe API
 - `gro_v8` - the V8 calls rusty_v8 exposes only as `unsafe`, behind a safe API
@@ -442,7 +442,7 @@ Key utilities:
 - Errors: `error_detail.ts`, `format_error_detail` (a message and its chain of causes) and
   `format_error_causes` (the chain alone, after a stack), grant-free, how Gro and its users print
   a host module's error, whose `message` is only `kind: target`; `escape_controls.ts`, the escaper
-  it and `print_path` share for control, separator, and format characters, the set the binary's
+  it and `print_path` share for control, separator, and format characters, the set gro's
   printer escapes
 - Spawn: `spawn.ts`, the spawn host module, `program`/`find`/`program_in`/`find_in`/`narrow`
   making pinned `SpawnProgram` handles with an explicit environment; `spawn_error.ts`, its
@@ -455,14 +455,14 @@ Key utilities:
   (`to_install_programs(spawn)` at a root)
 - Hashing: `blake3.ts`, the blake3 host module, BLAKE3 over bytes, `hash` and hashers from
   `create_hasher`, `create_keyed_hasher`, `create_derive_key_hasher`, over `@fuzdev/blake3-wasm`
-  on Node and the native crate on the binary, grant-free ([docs](src/docs/host_modules.md#blake3))
+  on Node and the native crate on gro, grant-free ([docs](src/docs/host_modules.md#blake3))
 - tsv: `tsv.ts`, the tsv host module, `format_typescript`, `format_svelte`, `format_css`,
   `parse_imports_typescript`, `parse_imports_svelte`, and `create_ignore_stack`, over `@fuzdev/tsv`
-  on Node and tsv's crates on the binary, grant-free; Gro's modules import it, never `@fuzdev/tsv`,
+  on Node and tsv's crates on gro, grant-free; Gro's modules import it, never `@fuzdev/tsv`,
   but the Node loader's type strip ([docs](src/docs/host_modules.md#tsv))
 - Network: `net.ts`, the net host module, `net.fetch` and `narrow` bound to hosts, following redirects itself so each `Location` is checked; `net_error.ts`, its `NetError` and `is_net_error`, grant-free ([docs](src/docs/host_modules.md#net))
 - Watch: `watch.ts`, the watch host module, `watch.dir(handle, {recursive, signal, max_pending})` resolving, once the watch is in place, to a `Watcher`, an async iterable of `add`/`update`/`delete`/`rescan` events with paths relative to the handle, symlinks never followed, buffered to `max_pending`, over chokidar imported on first call and apart from the Filer's `internal/watch_dir.ts`; its errors are `FsError` ([docs](src/docs/host_modules.md#watch))
-- Package modules: the library modules that can load as a package on the binary (`fs_paths.ts`, `git.ts`,
+- Package modules: the library modules that can load as a package on gro (`fs_paths.ts`, `git.ts`,
   `task.ts`, `paths.ts`, `modules.ts`, and the rest of `PACKAGE_MODULES`), where `src/lib`'s
   relative imports of its host modules would load the Node files: their static closure holds no
   `node:` builtin and no host module's Node file, beside the grant-free error modules,

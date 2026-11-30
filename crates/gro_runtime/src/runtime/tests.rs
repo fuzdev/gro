@@ -54,12 +54,12 @@ const SNAPSHOT_START: &str = "GRO_RUNTIME_TEST_SNAPSHOT_START";
 const RESULTS_MARK: &str = "snapshot_child results: ";
 
 /// The variable naming the engine a [`snapshot_child`]'s process sets
-/// up, one of [`EVAL_ENGINES`]' names: unset, the one `fgro run` does,
+/// up, one of [`EVAL_ENGINES`]' names: unset, the one `gro run` does,
 /// as in a test process's own run.
 const ENGINE: &str = "GRO_RUNTIME_TEST_ENGINE";
 
-/// Eval's engines, as [`ENGINE`] names them: jitless, as `fgro eval`
-/// runs, and with the JIT, as `fgro eval --jit` does. An engine is its
+/// Eval's engines, as [`ENGINE`] names them: jitless, as `gro eval`
+/// runs, and with the JIT, as `gro eval --jit` does. An engine is its
 /// process's, so each has a child of its own.
 const EVAL_ENGINES: [(&str, Jit); 2] = [("eval_jitless", Jit::Off), ("eval_jit", Jit::On)];
 
@@ -234,7 +234,7 @@ fn probed(name: &str, start: Start) -> Value {
 /// What [`snapshot_child`] saw of runtimes started from the snapshot
 /// this build's extensions make.
 struct SnapshotResults {
-    /// Every probe's results, by name, on the engine `fgro run` sets up.
+    /// Every probe's results, by name, on the engine `gro run` sets up.
     run: Value,
     /// [`eval_engine_results`], on each of [`EVAL_ENGINES`] in their
     /// order.
@@ -263,7 +263,7 @@ fn eval_engine_results(file: &Path, engine: &str) -> Value {
 }
 
 /// What a [`snapshot_child`] printed, run on the snapshot at `file` and
-/// the engine `engine` names, the one `fgro run` sets up with none: its
+/// the engine `engine` names, the one `gro run` sets up with none: its
 /// probes' results, by name.
 fn snapshot_child_results(file: &Path, engine: Option<&str>) -> Value {
     let mut env = vec![(SNAPSHOT_START, file.as_os_str())];
@@ -281,7 +281,7 @@ fn snapshot_child_results(file: &Path, engine: Option<&str>) -> Value {
 /// process's own run: the probes on runtimes started from the snapshot
 /// [`SNAPSHOT_START`] names, the only runtimes of its process, on the
 /// engine [`ENGINE`] names, their results printed as one line of JSON.
-/// On the engine `fgro run` sets up it runs every probe, and on one of
+/// On the engine `gro run` sets up it runs every probe, and on one of
 /// eval's only [`EVAL_ENGINE_PROBE`].
 #[test]
 fn snapshot_child() {

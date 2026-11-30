@@ -8,7 +8,7 @@ use super::{
 };
 use crate::error::CliError;
 
-/// What `parse` makes of `fgro run`'s arguments, in a form to compare.
+/// What `parse` makes of `gro run`'s arguments, in a form to compare.
 #[derive(Debug, PartialEq)]
 enum Run {
     /// The file, then the script's arguments.
@@ -78,7 +78,7 @@ fn run_outcome(args: &[&str]) -> Run {
     }
 }
 
-/// What `fgro run` with `args` (after `run`) grants.
+/// What `gro run` with `args` (after `run`) grants.
 fn grant(args: &[&str]) -> RunGrant {
     let args = [&["run"][..], args].concat();
     match parse(&args) {
@@ -758,8 +758,8 @@ fn the_grant_options_usage_errors_echo_no_value() {
     );
 }
 
-/// `fgro run --help`, written by hand, reads as argh writes the other
-/// commands' help, and `fgro --help` lists `run` first, as described
+/// `gro run --help`, written by hand, reads as argh writes the other
+/// commands' help, and `gro --help` lists `run` first, as described
 /// there.
 #[test]
 fn run_s_help_reads_as_argh_s() {
@@ -1003,7 +1003,7 @@ fn a_refusal_by_argh_is_made_of_the_arguments() {
     assert!(message(&["--version", &long]).contains(&format!("--{}\u{2026}\n", "y".repeat(78))));
 }
 
-/// The binary's help names a command of gro's in its notes.
+/// `gro`'s help names a command of gro's in its notes.
 #[test]
 fn the_binary_s_help_names_a_command_of_gro_s() {
     let Ok(Invocation::Sized(Task::Help(help))) = parse(&["--help"]) else {

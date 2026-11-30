@@ -1,5 +1,5 @@
 //! The console's color, decided from the environment and each stream: the
-//! one place `fgro` reads a color input. The runtime takes the decision as
+//! one place `gro` reads a color input. The runtime takes the decision as
 //! `ConsoleOptions` and reads no environment itself.
 
 use std::ffi::OsString;
@@ -65,7 +65,7 @@ impl ColorEnv {
     }
 }
 
-/// The console options for `fgro run`: [`color_env`]'s rule over the process
+/// The console options for `gro run`: [`color_env`]'s rule over the process
 /// environment, deciding per stream, each stream asked whether it's a
 /// terminal only when the environment leaves it to the stream; every level
 /// writes to its default stream.

@@ -10,7 +10,7 @@ use crate::{RunError, RuntimeOptions, StartError};
 
 const EXIT: &str = "@fuzdev/gro/exit.ts";
 
-/// A run granted as `fgro run` grants, whose exit step no program here
+/// A run granted as `gro run` grants, whose exit step no program here
 /// reaches: every call of `exit` is given a value that is no code.
 fn granted() -> RuntimeOptions {
     RuntimeOptions {

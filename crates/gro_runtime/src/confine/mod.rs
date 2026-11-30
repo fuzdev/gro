@@ -17,10 +17,10 @@
 //!   off ([`Jit`]), which the box records and the engine is checked against.
 //!
 //! The run's ends in [`run::RunConfined`], made only by
-//! [`run::RunPrepared::confine`], the box every command of Gro's and `fgro run` run in
+//! [`run::RunPrepared::confine`], the box every command of Gro's and `gro run` run in
 //! (`gro_cli`'s `start`). [`Confinement`] names one of the two, or
 //! [`Confinement::Unconfined`]: named by the caller, for a process that
-//! holds no box (`fgro run` in none, the snapshot builder, and tests).
+//! holds no box (`gro run` in none, the snapshot builder, and tests).
 //!
 //! The rest of this doc is eval's box; [`run`]'s module doc has the run's.
 //! A box must hold every thread the process has, so it is installed while
@@ -128,7 +128,7 @@ use rules::{BoxRules, open_real_dir};
 /// it and a file only itself.
 ///
 /// Eval's box: the project's directory first, then each link closure root.
-/// The reads made before an `fgro run` entry in no project's box goes up
+/// The reads made before a `gro run` entry in no project's box goes up
 /// (`loader::prepass`): its directory, the type markers above it, and the
 /// directories `--allow-read=` names.
 #[derive(Debug, Clone, PartialEq, Eq)]

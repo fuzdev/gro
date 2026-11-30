@@ -1,9 +1,9 @@
-//! The command line's shape: the argh types for `fgro`'s flags and
+//! The command line's shape: the argh types for `gro`'s flags and
 //! subcommands, `run`'s arguments, which argh routes but never parses, the
 //! internal `make-snapshot` and `make-embed` names argh never sees, every
 //! other command line a command of gro's, which argh never sees either, and
 //! [`parse`], which reads them once into an [`Invocation`], refusing grant
-//! flags before one of the binary's own words ([`BINARY_WORDS`]) but `run`.
+//! flags before one of gro's own words ([`BINARY_WORDS`]) but `run`.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
@@ -45,17 +45,17 @@ pub enum Command {
     Eval(EvalArgs),
 }
 
-/// `fgro run`'s arguments, every one after `run` as written, which argh
+/// `gro run`'s arguments, every one after `run` as written, which argh
 /// routes here without parsing them: an argument starting with `-` that
 /// follows the file is the script's, where argh would read it as an option of
-/// fgro's. [`RunInvocation::check`] parses them.
+/// gro's. [`RunInvocation::check`] parses them.
 pub struct RunArgs {
     args: Vec<String>,
 }
 
 impl FromArgs for RunArgs {
     /// Takes `args` as they are, argh's help trigger included when `help` or
-    /// `--help` came before `run` (`fgro help run`): argh puts `help` first.
+    /// `--help` came before `run` (`gro help run`): argh puts `help` first.
     fn from_args(_command_name: &[&str], args: &[&str]) -> Result<Self, EarlyExit> {
         Ok(Self {
             args: args.iter().map(|&arg| arg.to_owned()).collect(),
@@ -74,7 +74,7 @@ impl SubCommand for RunArgs {
 /// `run`'s name.
 pub const RUN: &str = "run";
 
-/// `run`'s description, in `fgro --help`'s list of commands and at the top of
+/// `run`'s description, in `gro --help`'s list of commands and at the top of
 /// its own help.
 const RUN_DESCRIPTION: &str = "run an ES module (.js, .mjs, .ts, or .mts) from disk";
 
@@ -82,7 +82,7 @@ const RUN_DESCRIPTION: &str = "run an ES module (.js, .mjs, .ts, or .mts) from d
 /// triggers, the same for every command.
 const HELP_TRIGGERS: [&str; 2] = ["--help", "help"];
 
-/// The first arguments the binary keeps for itself: its commands, its
+/// The first arguments gro keeps for itself: its commands, its
 /// version and help, and the internal subcommands. Every other first
 /// argument, a flag, a path, or `--` among them, and none at all, is a
 /// command of gro's ([`Invocation::Verb`]), but grant flags before one of
@@ -203,7 +203,7 @@ impl std::fmt::Display for ListFlag {
 }
 
 /// A grant flag as it's spelled, what it lists not yet read: the spelling
-/// `fgro run` takes before its file and the verb right after its command
+/// `gro run` takes before its file and the verb right after its command
 /// word, one grammar for both.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GrantFlag<'a> {
@@ -243,7 +243,7 @@ impl<'a> GrantFlag<'a> {
     }
 }
 
-/// `fgro run --help`, laid out as argh lays out the other commands' help.
+/// `gro run --help`, laid out as argh lays out the other commands' help.
 fn run_help() -> String {
     [
         &format!(
@@ -365,7 +365,7 @@ pub struct FlagDirs {
     pub run_write: BTreeMap<String, BTreeSet<String>>,
 }
 
-/// `fgro run`'s arguments, checked.
+/// `gro run`'s arguments, checked.
 pub struct RunInvocation {
     /// The module to run: relative to the working directory, or absolute.
     pub file: PathBuf,
@@ -378,7 +378,7 @@ pub struct RunInvocation {
 }
 
 impl RunInvocation {
-    /// What `args` ask for. fgro's own options are read up to the first
+    /// What `args` ask for. gro's own options are read up to the first
     /// argument that doesn't start with `-`, or the one after a bare `--`:
     /// that is the file, and every later argument is the script's, as
     /// written. The options are the help trigger (`--help`, or `help` as
@@ -450,7 +450,7 @@ impl RunInvocation {
 }
 
 /// The grant flags read one at a time into what they grant, each checked
-/// as it's added: the one reading of a grant list, `fgro run`'s flags
+/// as it's added: the one reading of a grant list, `gro run`'s flags
 /// before its file and the verb's after its command word
 /// (`verb::grant_flags::to_run_grant`) alike.
 #[derive(Debug, Default)]
@@ -521,14 +521,14 @@ impl RunGrantBuilder {
     /// Whether `--allow-run-env=` listed variables with neither
     /// `--allow-run=` nor `--allow-run-in=` listing anything, so no
     /// program the flags grant is passed them: a usage error where the
-    /// flags alone grant programs, as `fgro run`'s do.
+    /// flags alone grant programs, as `gro run`'s do.
     pub fn run_env_alone(&self) -> bool {
         !self.run_env.is_empty() && self.run.is_empty() && self.dirs.run_in.is_empty()
     }
 
     /// Whether `--allow-run-write=` named a program with `--allow-run=`
     /// listing none, so no program the flags grant writes what it names: a
-    /// usage error where the flags alone grant programs, as `fgro run`'s
+    /// usage error where the flags alone grant programs, as `gro run`'s
     /// do.
     pub fn run_write_alone(&self) -> bool {
         !self.dirs.run_write.is_empty() && self.run.is_empty()
@@ -536,7 +536,7 @@ impl RunGrantBuilder {
 
     /// The first program `--allow-run-write=` names, as written, that no
     /// `--allow-run=` lists: a usage error where the flags alone grant
-    /// programs, as `fgro run`'s do.
+    /// programs, as `gro run`'s do.
     pub fn run_write_ungranted(&self) -> Option<&str> {
         self.dirs
             .run_write
@@ -562,7 +562,7 @@ impl RunGrantBuilder {
 }
 
 /// Why a grant flag's list is refused, as [`RunGrantBuilder::add`] checks
-/// it: `fgro run`'s usage error ([`CliError::GrantList`]), which adds its
+/// it: `gro run`'s usage error ([`CliError::GrantList`]), which adds its
 /// help's hint, and the verb's ([`GrantFlagsError::List`]), which doesn't.
 ///
 /// [`GrantFlagsError::List`]: crate::verb::grant_flags::GrantFlagsError::List
@@ -999,7 +999,7 @@ pub struct EvalArgs {
 /// The `--driver` value that reads the driver from stdin, the only one so far.
 pub const DRIVER_STDIN: &str = "-";
 
-/// `fgro eval`'s arguments, checked.
+/// `gro eval`'s arguments, checked.
 pub struct EvalInvocation {
     /// The module to evaluate: relative to the working directory, or
     /// absolute.
@@ -1064,12 +1064,12 @@ impl EvalInvocation {
 
 /// What the arguments ask for, parsed once.
 pub enum Invocation {
-    /// `fgro eval`, which confines its process and so runs on the main
+    /// `gro eval`, which confines its process and so runs on the main
     /// thread.
     Eval(EvalInvocation),
     /// A command of gro's, every argument as written: its pre-pass and its
     /// box's steps run on the main thread before any thread starts, then
-    /// it runs on a thread with a stated stack, or on the Node Gro.
+    /// it runs on a thread with a stated stack, or on the Node gro.
     Verb(Vec<String>),
     /// `run <file> [<args...>]`: its entry resolved and its box's steps
     /// taken on the main thread before any thread starts, then it runs on a
@@ -1083,7 +1083,7 @@ pub enum Invocation {
 pub enum Task {
     /// `--version`.
     Version,
-    /// `--help`, of `fgro` or a subcommand: argh's text, for stdout.
+    /// `--help`, of `gro` or a subcommand: argh's text, for stdout.
     Help(String),
     /// `make-snapshot <dir>`.
     MakeSnapshot(PathBuf),
@@ -1117,7 +1117,7 @@ fn internal_args<const N: usize>(
 
 /// The refusal of `args` when they start with grant flags and the first
 /// argument after them is a word of [`BINARY_WORDS`] but `run`, naming the
-/// first flag and that word: the binary's own commands, version, help, and
+/// first flag and that word: gro's own commands, version, help, and
 /// internal subcommands take no grant flags. `run` takes them after its
 /// word, which the verb's pre-pass says.
 fn grant_flag_before_binary_word(args: &[&str]) -> Option<CliError> {
@@ -1184,8 +1184,8 @@ pub fn parse(args: &[&str]) -> Result<Invocation, CliError> {
             version: true,
             command: Some(_),
         }) => Err(CliError::VersionWithCommand),
-        // argh sees a first argument that names a command or a flag of the
-        // binary's, so it never parses to nothing; were it to, the
+        // argh sees a first argument that names a command or a flag of
+        // gro's, so it never parses to nothing; were it to, the
         // arguments would be a command of gro's, as none at all are
         Ok(Args {
             version: false,

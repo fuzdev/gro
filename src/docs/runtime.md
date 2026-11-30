@@ -4,7 +4,7 @@
 > why it exists, the model in a page, the design, and the roadmap
 
 > **status**: experimental, with the direction settled and the design in progress.
-> Built today, for x86_64 Linux alone (its crates refuse to compile for another OS), as the `gro` binary, beside the Node gro:
+> Built today, for x86_64 Linux alone (its crates refuse to compile for another OS), as `gro`, beside the Node gro:
 >
 > - `gro run <file>` runs a JS or TypeScript module from disk on V8, using Deno's libraries,
 >   with strict resolution and origin containment, in a kernel box with every program it starts ([run](run.md))
@@ -54,9 +54,11 @@ Its primary verb is `gro run <file>`,
 which runs one module graph with no ambient authority,
 reaching nothing the graph didn't import or the policy file didn't accept.
 `gro eval` is its confined one-shot sibling, evaluating a module to data.
-Until the binary replaces the npm package, the TypeScript version keeps working on Node beside it, and both run as `gro`,
-so these docs say "the binary" or "the Node gro" where which one runs matters,
-and a `gro` command they describe as boxed, granted, or refused runs on the binary.
+`gro` names this runtime, as `node` names Node.
+Until it replaces the npm package's TypeScript version, that version keeps working on Node beside it, and both run as `gro`,
+so these docs say gro for the runtime and "the Node gro" for the TypeScript version where which one runs matters;
+"the binary" is only the executable file (its size, what's embedded in it, building or installing it),
+and a `gro` command they describe as boxed, granted, or refused runs on gro, never on the Node gro.
 
 It starts with `gro eval`, then runs Gro's own workflow (tasks, gen, and config,
 [below](#gros-workflow-on-the-runtime)),
@@ -129,9 +131,9 @@ any language compiled to it (see [polyglot confinement](#what-the-design-opens-u
   one realm shares its prototypes, so attribution catches overreach and the box bounds the deliberate
   ([threat model](authority.md#threat-model)).
 
-Of all this, the omissions are built (the binary has no runtime namespace, no Node compat, no remote imports, and no authority globals),
+Of all this, the omissions are built (gro has no runtime namespace, no Node compat, no remote imports, and no authority globals),
 `gro eval`'s box is built, the link-time grant check is built, over the builtin modules [host modules](host_modules.md#the-modules) marks built, which are its only host APIs,
-the grant flags [run](run.md#usage) lists are built, the run's box is built for every command of Gro's and every `gro run` but `-A` on the binary where the box can go up,
+the grant flags [run](run.md#usage) lists are built, the run's box is built for every command of Gro's and every `gro run` but `-A`, on gro where the box can go up,
 and the rest of the host modules, the other grant flags, the policy file, and the seal are designed.
 
 ## Design
@@ -167,9 +169,9 @@ Each bullet marks what's built; anything unmarked past the omissions is designed
 
 - **Web standards, not Node compat.** The API is designed as the
   [WinterTC minimum common API](https://min-common-api.proposal.wintertc.org/)
-  (today the binary has the subset [run](run.md#the-global-scope) lists)
+  (today gro has the subset [run](run.md#the-global-scope) lists)
   plus a small set of Gro's own host modules
-  (fs, spawn, watch, net, and the process modules; built today as their Node implementation, and on the binary only the ones
+  (fs, spawn, watch, net, and the process modules; built today as their Node implementation, and on gro only the ones
   [host modules](host_modules.md#the-modules) marks built),
   each an explicit import.
   The running process is one module per kind of authority it carries,
@@ -208,7 +210,7 @@ Each bullet marks what's built; anything unmarked past the omissions is designed
   with named exceptions ([authority](authority.md#imports-or-globals) has the trade-off and the how-to).
 - **A kernel box.** On Linux a coarsening of the grant set also becomes kernel rules for the whole invocation,
   installed before V8 starts a thread and inherited by every child process.
-  Installed for `gro eval`, as a fixed box with no grants to enforce yet, and for every command of Gro's on the binary, as the run's box,
+  Installed for `gro eval`, as a fixed box with no grants to enforce yet, and for every command of Gro's on gro, as the run's box,
   derived from the command's closure and the grant flags, with each tool it starts in a box of its own inside it, and for `gro run`, derived from its flags and its entry
   ([eval](eval.md#the-box) has eval's exact walls; [box](box.md) has what each layer holds, the one namespace the box takes, and the run's walls).
 - **Native code: first-party crates linked in, WASM as the portable path, FFI as a grant.**
@@ -225,17 +227,17 @@ Each bullet marks what's built; anything unmarked past the omissions is designed
   shown in the policy diff as leaving the runtime's checks, with the box still around the process.
 - **A toolchain, grown by need.** Run and eval (built) and tasks come first,
   then serving (TCP, TLS, WebSocket) so fuz_app's TS backends run on it,
-  a test runner, bundled dev and build, and types emitted from the binary.
+  a test runner, bundled dev and build, and types emitted by gro.
   tsv is linked in as crates (built): its type strip, and its formatters, import parse, and ignore stacks as the `tsv` builtin module ([host modules](host_modules.md#tsv)). Nothing lands before a consumer needs it.
 - **Embeddable** (designed). `gro_runtime` is a library other Rust binaries embed,
-  with a registration API for their own host modules, and the `gro` binary is one embedder.
+  with a registration API for their own host modules, and `gro` is one embedder.
   The registration API is Gro's own, not deno_core's,
   so embedders don't break as the core underneath is rewritten.
   Grants are a constructor argument, so an embedder is confined without flags.
-  The crates publish when the binary replaces the npm package.
-- **One global binary, pinned per project** (designed). A project declares a compatible range under
-  `engines.gro` in `package.json`, and the binary will fail hard outside it.
-  Svelte, Vite, and SvelteKit stay the project's own dependencies, so the binary owns Gro,
+  The crates publish when gro replaces the Node gro.
+- **One global gro, pinned per project** (designed). A project declares a compatible range under
+  `engines.gro` in `package.json`, and gro will fail hard outside it.
+  Svelte, Vite, and SvelteKit stay the project's own dependencies, so gro carries Gro itself,
   never the project's compiler or framework.
 - **Startup.** A snapshot of the host (built) and lazy host init,
   built for the builtin modules: a module's script is outside the snapshot, compiled and run when a run first imports its module,
@@ -269,7 +271,7 @@ The rest, like the kernel box, no prompts, and deterministic runs,
 are defaults Deno could adopt without breaking anyone, and Gro's design turns them on;
 with Deno in maintenance until its end of life in October 2027 ([Why](#why)), we don't expect them to land there.
 Gro's checks are, like Deno's, in-process checks, and the difference there is where authority enters;
-under them `gro run` and a command of Gro's on the binary run in the kernel's box, each program they start in a narrower one.
+under them `gro run` and a command of Gro's on gro run in the kernel's box, each program they start in a narrower one.
 
 ## What the design opens up
 
@@ -328,7 +330,7 @@ As designed, except where marked built:
 
 - `gro task <path>` is the workflow layer that carries the original TS Gro API forward,
   running project tasks by full path for explicit resolution,
-  while the builtins stay first-class subcommands (`gro check`, `gro dev`) (built on the Node gro, and on the binary for a command that needs no [fallback](glossary.md#fallback)).
+  while the builtins stay first-class subcommands (`gro check`, `gro dev`) (built on the Node gro, and on gro for a command that needs no [fallback](glossary.md#fallback)).
 - A task runs under the union of what the invocation reaches,
   its own graph plus the tasks it invokes by a literal name (`invoke_task`), since every task holds the shared context (config, `invoke_task`).
   Each builtin's `host` is cut from that union by its own grants, a [guardrail](glossary.md#guardrail) against Gro's own mistakes,
@@ -344,18 +346,18 @@ As designed, except where marked built:
 - The builtins' grants live in Gro: each builtin's `task.grants`, generated into a table the binary carries
   and reads into a [command's closure](glossary.md#commands-closure) before any JS runs
   (built; [task](task.md#a-builtins-host-and-grants)).
-- `gro <command>` runs a command of Gro's on the binary (built, in the run's box):
-  the binary keeps `run`, `eval`, `--version`, `--help` and `help`, and the internal `make-snapshot` and `make-embed` for itself,
+- `gro <command>` runs a command of Gro's (built, in the run's box):
+  gro keeps `run`, `eval`, `--version`, `--help` and `help`, and the internal `make-snapshot` and `make-embed` for itself,
   and [run](run.md#usage) says which first argument is which and where grant flags are refused;
-  the bare binary lists the commands, and `gro -v` prints Gro's version while `gro --version` keeps the binary's line.
-  Its [pre-pass](glossary.md#pre-pass), the binary's native step before any thread starts, reads the command's closure,
+  a bare `gro` lists the commands, and `gro -v` prints Gro's version while `gro --version` keeps gro's own line.
+  Its [pre-pass](glossary.md#pre-pass), gro's native step before any thread starts, reads the command's closure,
   the grant flags after the command word, and the project at the working directory,
   which must hold a project's `package.json`.
   The command exits as a run does, its code Gro's, `2` when its pre-pass refuses it, and the Node gro's when it falls back
   ([box](box.md#how-it-goes-up) has every case).
   The project must also install, in their ranges, the peer dependencies of Gro's that its embedded code imports,
   since those resolve from the project's `node_modules` ([resolver](resolver.md#gros-library)),
-  so in a project that installed none even the bare binary fails, naming the fix.
+  so in a project that installed none even a bare `gro` fails, naming the fix.
   The command then runs Gro's CLI from an entry it generates at `gro:main`, the project's origin,
   with the closure's grants joined to the flags' and packages matching the `development` condition unless `NODE_ENV` is `production`.
   It runs in the run's kernel box, which its pre-pass and the steps before V8 put up ([box](box.md#how-it-goes-up)),
@@ -364,17 +366,17 @@ As designed, except where marked built:
   under `check`, `test`, `typecheck`, `lint`, and `gen --check` the project is read-only to every process in the run but for each tool's own tool directories,
   `format --check`, which starts no tool, writes nothing at all,
   and `gen`, `format`, and `sync` write the project's top-level entries but `.git`, `node_modules`, and the other dot-entries.
-  The declared differences from the Node gro follow, first those of the binary, then those of the box;
-  a differential test (`crates/gro_cli/tests/verb_differential.rs`) holds the binary's output for a set of commands to what the Node gro prints,
+  The declared differences from the Node gro follow, first those of gro itself, then those of the box;
+  a differential test (`crates/gro_cli/tests/verb_differential.rs`) holds gro's output for a set of commands to what the Node gro prints,
   normalizing only the differences here that each case names.
   Gro's logger colors its output even under `NO_COLOR` or when piped.
-  `gro --help` and `gro help` print the binary's own help, where the Node gro's list the builtins.
+  `gro --help` and `gro help` print gro's own help, where the Node gro's list the builtins.
   The console prints a string inside an array or object with double quotes, where Node's prints single ones,
   so a list Gro logs, like `gen`'s files, reads differently.
   A forwarded `-- gro <builtin>` section that turns off a `check`-marked step its command runs, like `gro check -- gro gen --no-check`,
   is refused before anything runs, exit 2, where the Node gro writes ([task](task.md#a-builtins-host-and-grants) has when a section counts).
   Gro's `library_load.ts`, which reaches Node's builtins, isn't in the binary's embedded code, so a genfile that imports it, like a library's API docs genfile, fails to load, the error naming the Node gro;
-  and `sveltekit_tsconfig_is_unsynced` fails on the binary, since it reads `tsconfig.json` through TypeScript, whose package has no `"exports"` and is CommonJS, both refused ([resolver](resolver.md#specifiers)).
+  and `sveltekit_tsconfig_is_unsynced` fails on gro, since it reads `tsconfig.json` through TypeScript, whose package has no `"exports"` and is CommonJS, both refused ([resolver](resolver.md#specifiers)).
   A project's typecheck reads the types of the Gro it installed while the command runs the binary's embedded code.
   Another installed version falls back, so the two can differ when the installed Gro has the binary's version but not its code,
   like a build of a later commit before the version moves, or when the project installed no Gro, whose typecheck then finds no Gro types.
@@ -387,7 +389,7 @@ As designed, except where marked built:
   writes only its own directories, executes nothing in the project outside `node_modules`, and can't attach to, signal, or read the environment of a process outside the run;
   a write outside the command's write roots fails at the kernel where the Node gro writes it, and some setups the box can't hold, like a `node` that's a version manager's script, are refused before it goes up, exit 2
   ([box](box.md#what-a-commands-box-admits) has each rule, and [how it goes up](box.md#how-it-goes-up) each refusal).
-- A command the binary leaves to Node, like `dev`, `build`, `clean`, `check --build`, a project task, or `task`'s listing,
+- A command gro leaves to Node, like `dev`, `build`, `clean`, `check --build`, a project task, or `task`'s listing,
   or one in a project that installed another version of Gro, or any command where Landlock is missing, off, below its sixth ABI (Linux 6.12), or refused by a seccomp filter, which can't put up the box,
   runs on the Node gro the project installed (built):
   one `note:` line says why, then `node`, found on `PATH` by its absolute entries with `node_modules/.bin` ones skipped,
@@ -437,7 +439,7 @@ where the host modules and grants land with their first consumer.
 - [ ] the host modules (fs, spawn, watch, net, and the process modules), the grants
       (built so far: the link-time check, the modules [host modules](host_modules.md#the-modules) marks built, and the flags [run](run.md#usage) lists),
       and the policy file, enforced, with the box under every run and its children
-      (built for every command of Gro's and every `gro run` but `-A` on the binary where the box can go up, each program in a box of its own inside it,
+      (built for every command of Gro's and every `gro run` but `-A`, on gro where the box can go up, each program in a box of its own inside it,
       [box](box.md#the-box-for-runs-and-children)), landing with Gro on Gro
 - [x] each tool in a box of its own inside the run's, writing only the directories the grants table names for it
       ([box](box.md#a-box-for-each-tool))
@@ -446,8 +448,8 @@ where the host modules and grants land with their first consumer.
       which the caller of `gro eval` verifies before every spawn
       (no binary release is attached yet, and the binary isn't released apart from the npm package)
 - [ ] macOS and Windows builds, each with its own sandbox design
-- [ ] binary-only, where the binary replaces the npm package's CLI, the npm package carries types, and the crates publish
-- [ ] serving and types from the binary, so fuz_app's server side runs on Gro
+- [ ] binary-only, where gro replaces the Node gro's CLI, the npm package carries types, and the crates publish
+- [ ] serving and types from gro, so fuz_app's server side runs on Gro
 
 ### Gro's workflow
 
@@ -488,7 +490,7 @@ No binary release is attached yet, and the binary isn't released apart from the 
 the first published version will be Gro running on this runtime ([roadmap](#roadmap)),
 the binary attached as `gro` to the GitHub Release of the npm package's own tag, `v<version>`, built on Ubuntu 24.04, so it needs glibc 2.39 or later.
 Until then, build it from source, for Linux x86_64 ([the README](../../README.md#develop)),
-and see the pending [changesets](../../.changeset) for what the binary built from `main` does;
+and see the pending [changesets](../../.changeset) for what gro built from `main` does;
 `gro eval` needs Linux 6.12 or later too ([eval](eval.md#usage)),
 and below it a command of Gro's runs on the Node gro instead ([Gro's workflow](#gros-workflow-on-the-runtime)).
 

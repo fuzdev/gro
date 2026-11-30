@@ -1,4 +1,4 @@
-//! `CliError`: every failure of `fgro`'s commands but eval's, which writes
+//! `CliError`: every failure of `gro`'s commands but eval's, which writes
 //! its own as an envelope, with its exit code, printed in one place.
 
 use std::ffi::OsString;
@@ -20,7 +20,7 @@ use crate::verb::fallback::KernelLandlock;
 use crate::verb::prepass::{VerbError, command_line};
 use crate::{EXIT_FAILURE, EXIT_USAGE};
 
-/// Why `fgro` failed, outside eval's envelope.
+/// Why `gro` failed, outside eval's envelope.
 #[derive(Debug, Error)]
 pub enum CliError {
     /// A priced build's switches name a default there is none of.
@@ -43,9 +43,9 @@ pub enum CliError {
         /// The arguments, as printed.
         arguments: String,
     },
-    /// Grant flags before a word of the binary's own but `run`, none of
+    /// Grant flags before a word of gro's own but `run`, none of
     /// which takes one: the first flag, named up to its first `=`, escaped
-    /// ([`echo_argument`]), and the word, one of the binary's, which holds
+    /// ([`echo_argument`]), and the word, one of gro's, which holds
     /// nothing to escape.
     #[error(
         "{} comes before the command, and `{BINARY_NAME} {word}` takes no grant flags",
@@ -54,7 +54,7 @@ pub enum CliError {
     GrantFlagBeforeBinaryWord {
         /// The first grant flag, as written.
         flag: String,
-        /// The binary's word after the flags.
+        /// `gro`'s word after the flags.
         word: &'static str,
     },
     /// `--version` came with a subcommand.
@@ -75,7 +75,7 @@ pub enum CliError {
         bin = BINARY_NAME
     )]
     RunNoFile,
-    /// A grant flag's list refused, checked as `fgro run` reads its flags.
+    /// A grant flag's list refused, checked as `gro run` reads its flags.
     #[error("{0}\nRun {bin} run --help for more information.", bin = BINARY_NAME)]
     GrantList(#[from] GrantListError),
     /// `run --allow-run-env=` without `--allow-run=` or `--allow-run-in=`,
@@ -160,7 +160,7 @@ pub enum CliError {
     /// A directory `--allow-read=`, `--allow-write=`, `--allow-run-in=`, or
     /// `--allow-run-write=` lists isn't one as the run starts: missing,
     /// something else, or unreadable. Its path is named as resolved against the working
-    /// directory, escaped. `fgro run`'s help is named for its flags, and
+    /// directory, escaped. `gro run`'s help is named for its flags, and
     /// none for a command of Gro's, whose flags no help lists.
     #[error(
         "a {flag} directory {}: {}{}{}",
@@ -187,7 +187,7 @@ pub enum CliError {
         path: PathBuf,
         /// What's wrong with it.
         fault: DirFault,
-        /// Whether `fgro run`'s flags listed it, so its help is named.
+        /// Whether `gro run`'s flags listed it, so its help is named.
         run_help: bool,
     },
     /// `eval --timeout 0`.
@@ -258,7 +258,7 @@ pub enum CliError {
     /// failing the run.
     #[error("failed to make ready to start programs: {0}")]
     SpawnReady(#[source] std::io::Error),
-    /// A command of gro's can't run, on the binary or the Node Gro, as its
+    /// A command of gro's can't run, on gro or the Node gro, as its
     /// pre-pass decided before anything ran.
     #[error(transparent)]
     Verb(#[from] VerbError),
@@ -269,7 +269,7 @@ pub enum CliError {
     /// hold against.
     #[error("the grants table this binary carries can't be read: {0}")]
     Table(#[source] TableError),
-    /// A command runs on the Node Gro, and its installed package has no
+    /// A command runs on the Node gro, and its installed package has no
     /// `dist/invoke.js` to run.
     #[error(
         "{} runs on the Node gro, and {} is missing: the installed {GRO_PACKAGE} isn't built",
@@ -282,7 +282,7 @@ pub enum CliError {
         /// The missing file.
         path: PathBuf,
     },
-    /// A command runs on the Node Gro, and no `PATH` entry outside a
+    /// A command runs on the Node gro, and no `PATH` entry outside a
     /// `node_modules/.bin` holds `node` it may run.
     #[error(
         "{} runs on the Node gro, and no PATH entry outside a node_modules/.bin holds node{}",
@@ -303,7 +303,7 @@ pub enum CliError {
         /// Why.
         source: std::io::Error,
     },
-    /// `fgro run`'s project root is or holds the home directory, found by a
+    /// `gro run`'s project root is or holds the home directory, found by a
     /// `package.json` or a `node_modules` at or above the entry, so the run
     /// would read all of the home directory.
     #[error("{}", home_root_message(root, *holds, found))]
@@ -315,13 +315,13 @@ pub enum CliError {
         /// What made it the root.
         found: HomeRootBy,
     },
-    /// `GRO_FALLBACK=command` refuses running `fgro run` in no kernel box.
+    /// `GRO_FALLBACK=command` refuses running `gro run` in no kernel box.
     #[error(
         "GRO_FALLBACK=command refuses running {BINARY_NAME} {RUN} in no kernel box, where only \
          the runtime's own checks hold its grants: {0}"
     )]
     StrictUnboxed(Unboxed),
-    /// `fgro run`'s module failed, printed as [`run_failure`] prints it.
+    /// `gro run`'s module failed, printed as [`run_failure`] prints it.
     #[error("{}", run_failure(.0))]
     Run(#[from] RunError),
     /// Output couldn't be written to stdout (a closed pipe, a full disk).
@@ -329,7 +329,7 @@ pub enum CliError {
     Stdout(#[source] std::io::Error),
 }
 
-/// What made an `fgro run`'s project root the directory it is.
+/// What made a `gro run`'s project root the directory it is.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum HomeRootBy {
     /// The first project's `package.json` at or above the entry, by its
@@ -340,7 +340,7 @@ pub enum HomeRootBy {
     NodeModules(PathBuf),
 }
 
-/// Why `fgro run` runs in no kernel box.
+/// Why `gro run` runs in no kernel box.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Unboxed {
     /// The kernel's Landlock is below the box's floor.
@@ -387,7 +387,7 @@ fn home_root_message(root: &std::path::Path, holds: bool, found: &HomeRootBy) ->
     )
 }
 
-/// `error` as `fgro` prints it: a report, which can hold any text the
+/// `error` as `gro` prints it: a report, which can hold any text the
 /// program chose, each of its lines escaped whole, its line breaks included
 /// ([`escape_controls`]), so its only breaks are the report's own; an entry
 /// that didn't resolve escaped as a directory a flag names is; and a

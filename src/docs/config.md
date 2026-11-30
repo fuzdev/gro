@@ -296,7 +296,7 @@ export default {
 ```
 
 Any change to these values will trigger a fresh build, even if source code hasn't changed.
-The config loads in every command, so on the binary each variable it reads takes `--allow-env=NAME` after the command word
+The config loads in every command, so on gro each variable it reads takes `--allow-env=NAME` after the command word
 (`gro check --allow-env=PUBLIC_API_URL,PUBLIC_ANALYTICS_KEY`), and there it has no global `process` and can't import a `node:` module.
 
 ### async function usage
@@ -320,7 +320,7 @@ export default {
 } satisfies RawGroConfig;
 ```
 
-The binary has no global `fetch`, and its `net` module isn't built yet, so a config that fetches runs only on the Node gro,
+`gro` has no global `fetch`, and its `net` module isn't built yet, so a config that fetches runs only on the Node gro,
 there through `net.fetch` from `@fuzdev/gro/net.ts`. Accepting a host in the policy file is designed.
 
 ### security considerations
@@ -352,7 +352,7 @@ as [validation process](build.md#validation-process) lists.
 
 ```ts
 // feature flags from environment, with `env` from `@fuzdev/gro/env.ts`,
-// on the binary `get_all` holds only the names granted (`--allow-env=FEATURE_A,FEATURE_B`), so an ungranted one is left out
+// on gro `get_all` holds only the names granted (`--allow-env=FEATURE_A,FEATURE_B`), so an ungranted one is left out
 build_cache_config: () => ({
   features: Object.fromEntries(
     Object.entries(env.get_all())

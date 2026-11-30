@@ -3,14 +3,14 @@
 //! `tests/fixtures/verb/grant_flags.json`, which that function writes.
 //!
 //! The flags are the run of them right after the command word, spelled as
-//! `fgro run` spells them before its file ([`GrantFlag`]), one grammar for
+//! `gro run` spells them before its file ([`GrantFlag`]), one grammar for
 //! both. Only their spelling is checked here: what each lists is the
-//! grant's to check, as `fgro run` checks it. Anything after the run is the
+//! grant's to check, as `gro run` checks it. Anything after the run is the
 //! command's, so a flag spelled `--allow-*` there is a task's arg, and
 //! everything from the first `--` is forwarded as written. A `--help` in the
-//! run is kept for the command, as `fgro run` takes it among its flags.
+//! run is kept for the command, as `gro run` takes it among its flags.
 //! What the flags list is read and checked by [`to_run_grant`], through the
-//! reader `fgro run`'s flags go through ([`RunGrantBuilder`]).
+//! reader `gro run`'s flags go through ([`RunGrantBuilder`]).
 //!
 //! Kind: the native parse of the trusted command line: it refuses a slip (a
 //! misplaced or misspelled flag) rather than let it quietly become a task's
@@ -71,8 +71,8 @@ fn refuses_all(flag: &str, command: Option<&str>) -> bool {
 pub enum GrantFlagsError {
     /// A grant flag before the command word, where it would be the CLI's
     /// arg, or Gro's. `-A` is named apart: right after the command word it
-    /// is refused too, for every command the binary runs in its box, the
-    /// project's Node Gro being the unconfined spelling.
+    /// is refused too, for every command gro runs in its box, the
+    /// project's Node gro being the unconfined spelling.
     #[error(
         "{}",
         before_command(.flag, .command.as_deref())
@@ -84,7 +84,7 @@ pub enum GrantFlagsError {
         /// hint puts first, or none.
         command: Option<String>,
         /// The command line without the grant flags before the command
-        /// word, which the refusal of `-A` names on the Node Gro.
+        /// word, which the refusal of `-A` names on the Node gro.
         rest: Vec<String>,
     },
     /// `--allow-temp` given a value.
@@ -126,7 +126,7 @@ pub enum GrantFlagsError {
          {RUN_TASK_NAME}` was given no {ALLOW_RUN}"
     )]
     RunWriteWithoutRun,
-    /// A flag's list refused, as `fgro run` refuses it, without its help's
+    /// A flag's list refused, as `gro run` refuses it, without its help's
     /// hint.
     #[error(transparent)]
     List(#[from] GrantListError),
@@ -135,7 +135,7 @@ pub enum GrantFlagsError {
 impl GrantFlagsError {
     /// The command line without the grant flags before the command word,
     /// when this refuses `-A` before a command of Gro's, which the
-    /// refusal names on the Node Gro.
+    /// refusal names on the Node gro.
     pub fn all_before_command(&self) -> Option<&[String]> {
         match self {
             Self::BeforeCommand {
@@ -257,7 +257,7 @@ pub fn split_grant_flags(cli_args: &[String]) -> Result<GrantFlagsSplit, GrantFl
 }
 
 /// What `grant_flags`, the flags [`split_grant_flags`] split off, grant,
-/// and the directories they list, each read and checked as `fgro run`
+/// and the directories they list, each read and checked as `gro run`
 /// reads and checks its own ([`RunGrantBuilder`]). `--allow-run-env=` is
 /// taken alone: the split refuses it so for `run`, and it forwards to the
 /// programs a command's closure grants by a list. So is
@@ -266,7 +266,7 @@ pub fn split_grant_flags(cli_args: &[String]) -> Result<GrantFlagsSplit, GrantFl
 ///
 /// # Errors
 ///
-/// Returns [`GrantFlagsError::List`] for the first flag whose list `fgro
+/// Returns [`GrantFlagsError::List`] for the first flag whose list `gro
 /// run` refuses, and [`GrantFlagsError::NoGrantFlag`] for an argument
 /// that's no grant flag, which no split leaves.
 pub fn to_run_grant(grant_flags: &[String]) -> Result<(RunGrant, FlagDirs), GrantFlagsError> {
@@ -441,7 +441,7 @@ mod tests {
         ));
     }
 
-    /// The verb's grant flags are read by `fgro run`'s reader once the
+    /// The verb's grant flags are read by `gro run`'s reader once the
     /// split leaves them: a list it refuses is refused, though the split
     /// passed its spelling; a flag given twice joins one set; `-A` grants
     /// everything beside it; and `--allow-run-env=` is taken alone.

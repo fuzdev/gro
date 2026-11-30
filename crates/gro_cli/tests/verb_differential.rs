@@ -7,13 +7,13 @@
 //! version, and each duration. Where the binary differs by design, the
 //! case's `differs` names each declared difference, a line of
 //! `src/docs/runtime.md`'s list ([`Difference`]), and only those normalize
-//! the binary's output, each required to change it, so a difference that's
+//! gro's output, each required to change it, so a difference that's
 //! gone fails here until its declaration goes too; a difference that
-//! replaces Node's output holds the binary's to the case's `binary`.
+//! replaces Node's output holds gro's to the case's `binary`.
 //! Everything else, the exit code and both streams, is equal, and no case's
-//! run on the binary changes the project.
+//! run on gro changes the project.
 //!
-//! A command of Gro's runs on the binary only from a snapshot build, so this
+//! A command of Gro's runs on gro only from a snapshot build, so this
 //! runs from `cargo xtask build --verify` (CI's rust job, in its "Check"
 //! step) and is ignored in a plain `cargo test`. It needs Landlock ABI 6,
 //! the checkout's `node_modules` (`npm ci`), which each project links whole,
@@ -43,7 +43,7 @@ use gro_runtime::BINARY_NAME;
 use serde_json::Value;
 use support::{Scratch, fgro_command, spawn, version};
 
-/// The length of a string at which Node's console, and the binary's, break
+/// The length of a string at which Node's console, and gro's, break
 /// an inspected array holding it onto lines of their own.
 const WRAP_BOUND: usize = 66;
 
@@ -126,7 +126,7 @@ enum Difference {
     /// quotes, where Node's prints single ones": an inspected array's
     /// strings requoted.
     ConsoleQuotes,
-    /// "`fgro --version` prints the binary's own line": held to its shape,
+    /// "`gro --version` prints gro's own line": held to its shape,
     /// in Node's place.
     BinaryVersion,
     /// "A forwarded section that turns off a check its command runs ... is
@@ -174,7 +174,7 @@ fn normalize(text: &str, root: &str, version: &str) -> String {
 /// string, `root` or a path under it, `[\n  '<root>/…'\n]`, on one line,
 /// `[ '<root>/…' ]`, as the console prints it when the string is shorter than
 /// [`WRAP_BOUND`]: the oracle's reading of the Node gro's output, here before
-/// a difference requotes the binary's, so either quote is read.
+/// a difference requotes gro's, so either quote is read.
 fn unwrap_root_arrays(text: &str, root: &str) -> String {
     const OPEN: &str = "[\n  ";
     const CLOSE: &str = "\n]";
@@ -300,7 +300,7 @@ fn requote_inspected(text: &str) -> String {
     out
 }
 
-/// What the binary's run of a case printed, `printed`, with the differences
+/// What gro's run of a case printed, `printed`, with the differences
 /// `differs` declares applied, and what to hold it to: the Node gro's
 /// `expected`, or, for a difference that replaces it, the output the case
 /// gives. Each difference that normalizes must change the output it's
@@ -391,7 +391,7 @@ fn files_under(dir: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
     files
 }
 
-/// Each case on the binary prints what the Node gro printed, but for its
+/// Each case on gro prints what the Node gro printed, but for its
 /// declared differences, and changes nothing in the project.
 #[test]
 #[cfg_attr(

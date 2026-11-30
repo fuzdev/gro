@@ -93,7 +93,7 @@
 //!   (`observe_launch_steps`, `LaunchStep`), so a test outside the crate
 //!   launches in a program's box and signals a launch's threads between two
 //!   of its steps
-//! - [`eval`]: `fgro eval`'s protocol: a module evaluated to JSON data, with
+//! - [`eval`]: `gro eval`'s protocol: a module evaluated to JSON data, with
 //!   an optional driver module, the clock and randomness denied and the heap
 //!   and time limited, written by a strict host serializer into one
 //!   envelope that reports success or the kind of failure
@@ -111,8 +111,8 @@
 //! printed to stderr) and its import graph file (`DENO_SNAPSHOT_IMPORT_GRAPH`,
 //! which it appends every module's imports to), and ICU's locale. So an
 //! embedder that wants none read clears its environment before it starts a
-//! thread, as `fgro eval` does and `fgro run` in no box doesn't; a run in
-//! `fgro`'s kernel box removes those three.
+//! thread, as `gro eval` does and `gro run` in no box doesn't; a run in
+//! `gro`'s kernel box removes those three.
 //!
 //! Without a [`RuntimeOptions::snapshot`], the runtime starts from source:
 //! `deno_web`'s JS is read from its crate's path on the build machine, so such
@@ -202,7 +202,7 @@ pub const STACK_SIZE: usize = tsv_ts::STACK_SIZE;
 /// caller chose.
 pub const BINARY_NAME: &str = "gro";
 
-/// Where a fix sends code the binary can't run.
+/// Where a fix sends code gro can't run.
 ///
 /// It names the Node gro by `npx` and Gro's package name, which runs the
 /// project's installed `node_modules/.bin/gro` ahead of the binary on `PATH`
@@ -229,7 +229,7 @@ pub struct RuntimeOptions {
     pub embed: Option<embed::LoadEmbed>,
     /// The conditions the run's packages' `"exports"` and `"imports"`
     /// match: the resolver's, and `development` when the embedder adds it,
-    /// as `fgro`'s verb does unless `NODE_ENV` is `production`. The default
+    /// as `gro`'s verb does unless `NODE_ENV` is `production`. The default
     /// adds none.
     pub conditions: resolver::Conditions,
     /// The snapshot to start from, made by [`snapshot::make_snapshot`] from
@@ -286,7 +286,7 @@ pub struct RuntimeOptions {
     /// passes no more than those: none for a run that grants no program.
     ///
     /// An embedder that runs a program granting one makes its process
-    /// ready first, as `fgro` does, since the runtime changes no
+    /// ready first, as `gro` does, since the runtime changes no
     /// process-wide state but the signal handler it installs at the first
     /// launch (the crate's doc): `SIGCHLD` at its default where it was
     /// inherited ignored (`gro_sys::child::default_child_signal`), or the
@@ -349,7 +349,7 @@ pub struct ConsoleOptions {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum ConsoleRouting {
     /// `log`, `info`, and `debug` to stdout; `warn`, `error`, and `trace` to
-    /// stderr, as `fgro run` writes.
+    /// stderr, as `gro run` writes.
     #[default]
     ByLevel,
     /// Every level to stderr, leaving stdout to the host.
@@ -572,7 +572,7 @@ pub struct ExecRootGrant {
 /// drop the table's.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ProgramGrant {
-    /// A program `fgro run`'s flags grant: its `pass_env` may name what
+    /// A program `gro run`'s flags grant: its `pass_env` may name what
     /// `--allow-run-env=` forwards, never `'all'`, and its `env` may set
     /// any value.
     Flag {

@@ -21,7 +21,7 @@
 //!   `file:` or `ext:` one. It applies no source map. It hands the error to
 //!   `deno_core`'s callback when the program sets `Error.prepareStackTrace`.
 //!
-//! fgro applies no source maps, as Node doesn't by default: a position names
+//! gro applies no source maps, as Node doesn't by default: a position names
 //! the code that ran. TypeScript needs none, since the type strip leaves every
 //! line and UTF-16 column where it was; bundled JS shows positions in the
 //! bundle. The vendored `deno_core` is patched so its `SourceMapper` keeps no

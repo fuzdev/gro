@@ -6,7 +6,7 @@
 //! always `false`, so a default build reads no such variable and keeps every
 //! default. The binary that ships never enables it; the `prices` suite
 //! of `cargo xtask bench` builds a binary that does, and its `--version` says
-//! so (`fgro`'s `, prices`).
+//! so (`gro`'s `, prices`).
 //!
 //! With it, the environment variable [`PRICES_OFF_ENV`] names the defaults to
 //! turn off, comma-separated by their names ([`EvalDefault::name`],
@@ -131,7 +131,7 @@ impl EvalDefault {
 }
 
 /// One step of a command's box a priced build can turn off, named by what
-/// it keeps (`gro_runtime::confine::run`'s steps, and the sweep `fgro`
+/// it keeps (`gro_runtime::confine::run`'s steps, and the sweep `gro`
 /// takes between them).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RunDefault {

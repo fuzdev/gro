@@ -152,7 +152,7 @@ pub const DEVELOPMENT_CONDITION: &str = "development";
 /// The conditions one run's resolutions match.
 ///
 /// They're [`CONDITIONS`], and [`DEVELOPMENT_CONDITION`] when it's set. The
-/// default adds none, as `fgro run` and eval resolve; the embedder decides
+/// default adds none, as `gro run` and eval resolve; the embedder decides
 /// it per run ([`RuntimeOptions::conditions`](crate::RuntimeOptions::conditions)).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Conditions {
@@ -372,7 +372,7 @@ pub(crate) fn resolve_from(
             if let Some(reserved) = find_reserved(specifier) {
                 return Err(error(ResolveErrorKind::Reserved(reserved)));
             }
-            // ahead of the package lookup too: Gro's package is the binary's own
+            // ahead of the package lookup too: Gro's package is gro's own
             if let Some(resolved) = resolve_gro_package(library, specifier) {
                 return resolved.map_err(error);
             }

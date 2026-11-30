@@ -18,7 +18,7 @@
 //!   the out-of-memory handler: [`oom_backstop`] writes the envelope
 //!   prepared before the run ([`set_backstop`]) and exits the process with
 //!   code 1.
-//! - **The process's memory.** `fgro eval` caps the process's data segment at
+//! - **The process's memory.** `gro eval` caps the process's data segment at
 //!   [`MEMORY_LIMIT`] before it starts a thread, which bounds what the heap's
 //!   cap doesn't: an array buffer's bytes, the copies a module's parse and the
 //!   envelope make, every thread's stack. Past it, an allocation fails: an
@@ -88,7 +88,7 @@ pub const HEAP_LIMIT: usize = 512 << 20;
 
 /// The cap on the process's data segment, `RLIMIT_DATA`, in bytes: 2 GiB.
 ///
-/// `fgro eval` sets it, soft and hard alike, before it starts any thread,
+/// `gro eval` sets it, soft and hard alike, before it starts any thread,
 /// so it bounds every allocation the process makes after, outside the heap
 /// as well as in it: an array buffer's bytes, the source and parse of the
 /// largest module the loader takes, the serializer's copies of the largest
@@ -119,7 +119,7 @@ pub const MEMORY_LIMIT: u64 = 2 << 30;
 /// The most stack a thread started without a size of its own gets, in bytes:
 /// 8 MiB, what glibc gives one under the common 8 MiB `RLIMIT_STACK`.
 ///
-/// `fgro eval` lowers the process's default to it before it starts any
+/// `gro eval` lowers the process's default to it before it starts any
 /// thread, and never raises it: a smaller default, under a smaller
 /// `RLIMIT_STACK` or glibc's own under an unlimited one, stands. V8's
 /// platform workers start with no size, and glibc would size each by the
@@ -301,7 +301,7 @@ const ENGINE_MEMORY: u64 = 256 << 20;
 /// most 1251 MiB, under [`heap_room`]'s 1312.
 const JIT_MEMORY: u64 = 512 << 20;
 
-// the cap `fgro eval` sets leaves the heap room to reach its own, with the JIT
+// the cap `gro eval` sets leaves the heap room to reach its own, with the JIT
 const _: () = assert!(MEMORY_LIMIT >= heap_room(Jit::On));
 
 /// What stopped a heap that can grow no more, as the near-heap-limit
@@ -571,7 +571,7 @@ mod tests {
         assert_eq!(exhaustion(true, HeapReach::Unreachable), Stop::Memory);
     }
 
-    /// The heap's cap is in reach under `fgro eval`'s own cap, jitless or
+    /// The heap's cap is in reach under `gro eval`'s own cap, jitless or
     /// with the JIT, and out of it under a limit well below the cap and its
     /// engine; a limit between the two rooms reaches jitless only. Each
     /// limit sits well clear of the edge it's on the side of.

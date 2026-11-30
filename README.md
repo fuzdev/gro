@@ -31,7 +31,7 @@ The runtime grew out of the loader Gro already uses to run tasks, config, and co
 and makes a clean break from Node toward web standards.
 Its model, authority by import with nothing ambient, is why it's a new runtime and not Deno with other defaults.
 It's an in-progress design. Built so far: `gro eval`'s kernel box,
-the kernel box every command of Gro's the binary runs itself, and every `gro run` but `-A` where the box can go up, starts in (the project read-only but for the write roots, each program in a narrower box of its own),
+the kernel box every command of Gro's that gro runs itself, and every `gro run` but `-A` where the box can go up, starts in (the project read-only but for the write roots, each program in a narrower box of its own),
 and the link-time grant check of `gro run` and a command of Gro's.
 See [the runtime docs](/src/docs/runtime.md) for why it exists, the model in a page, the API, the grant flags, the design, and the roadmap;
 feedback is welcome in [discussions](https://github.com/fuzdev/gro/discussions).
@@ -80,7 +80,7 @@ AI disclosure: much of this codebase is LLM-generated with uneven human review.
   - builtin [tasks](/src/docs/tasks.md) list
 - [testing](/src/docs/test.md) with [`vitest`](https://github.com/vitest-dev/vitest)
 - [`gen`](/src/docs/gen.md) code generation
-- the experimental [runtime](/src/docs/runtime.md), what the binary's [`gro run`](/src/docs/run.md), [`gro eval`](/src/docs/eval.md),
+- the experimental [runtime](/src/docs/runtime.md), what its [`gro run`](/src/docs/run.md), [`gro eval`](/src/docs/eval.md),
   and [commands of Gro's](/src/docs/runtime.md#gros-workflow-on-the-runtime) do today,
   its [security model](/src/docs/authority.md) and the [box](/src/docs/box.md) under it,
   how it [resolves modules](/src/docs/resolver.md) and [strips types](/src/docs/typescript.md),
