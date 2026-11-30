@@ -239,6 +239,8 @@ pub fn bench(root: &Path, args: Bench) -> StepResult {
         .unwrap_or_else(|| Path::new("."));
     let mut suite = load_suite(&suite_path, samples)?;
     let kind = requested.for_suite(&suite)?;
+    // before the head's release build, so a wrong --base-dir is refused first
+    let base_target = base_target(&kind)?;
     let release = build_fgro(root, &suite, suite_dir)?;
     let fgro_names: BTreeSet<String> = suite
         .runtimes
@@ -251,7 +253,7 @@ pub fn bench(root: &Path, args: Bench) -> StepResult {
         // beside the release binary, as `cargo xtask build` writes it
         .map(|release| release.binary.with_file_name("snapshot.bin"));
     let measure = measure_for(root, &kind, release.as_ref(), &fgro_names, &mut suite)?;
-    let base = prepare_base(root, kind, &fgro_names, &mut suite)?;
+    let base = prepare_base(root, base_target, &fgro_names, &mut suite)?;
     let git = GitState::read(root, &history)?;
     let context = RunContext {
         git,
@@ -334,16 +336,37 @@ fn measure_for(
     })
 }
 
-/// For an A/B, builds the base at its revision and replaces `suite` with
-/// the A/B's ([`base_suite`]), returning what it compares against; `None`
-/// for any other run.
+/// An A/B's revision and base dir.
+struct BaseTarget {
+    rev: String,
+    dir: PathBuf,
+}
+
+/// For an A/B, its revision and base dir, the dir refused unless it's one
+/// the bench may take ([`base::check`]), before anything is built or
+/// written; `None` for any other run.
+fn base_target(kind: &RunKind) -> Result<Option<BaseTarget>, XtaskError> {
+    let RunKind::Ab { rev, dir } = kind else {
+        return Ok(None);
+    };
+    let dir = base::base_dir(dir.clone())?;
+    base::check(&dir)?;
+    Ok(Some(BaseTarget {
+        rev: rev.clone(),
+        dir,
+    }))
+}
+
+/// For an A/B, `target`, builds the base at its revision and replaces
+/// `suite` with the A/B's ([`base_suite`]), returning what it compares
+/// against; `None` for any other run.
 fn prepare_base(
     root: &Path,
-    kind: RunKind,
+    target: Option<BaseTarget>,
     fgro_names: &BTreeSet<String>,
     suite: &mut Suite,
 ) -> Result<Option<BaseRun>, XtaskError> {
-    let RunKind::Ab { rev, dir } = kind else {
+    let Some(BaseTarget { rev, dir }) = target else {
         return Ok(None);
     };
     if fgro_names.is_empty() {
@@ -352,7 +375,6 @@ fn prepare_base(
         ));
     }
     let sha = base::resolve(root, &rev)?;
-    let dir = base::base_dir(dir)?;
     let lock = base::take(&dir)?;
     let built = base::build(root, &dir, &sha, &lock)?;
     *suite = base_suite(suite, fgro_names, &built.binary);
@@ -1040,7 +1062,9 @@ mod tests {
     /// An A/B refuses a base dir that isn't the bench's before anything
     /// in it is written, removed, or checked out: a checkout named by
     /// mistake, the same through a symlink, one whose `src` is a symlink to
-    /// it, and one holding a left lock beside a file of someone's.
+    /// it, and one holding a left lock beside a file of someone's. Its
+    /// first check is the target's, which the bench runs before the head's
+    /// release build, and taking the dir checks again.
     #[test]
     fn a_base_dir_not_the_bench_s_is_refused_before_anything_is_written() {
         use std::os::unix::fs::symlink;
@@ -1103,16 +1127,24 @@ mod tests {
                 rev: "HEAD".to_owned(),
                 dir: Some(dir.clone()),
             };
-            let error = prepare_base(&root(), kind, &names, &mut suite)
-                .map(drop)
-                .unwrap_err();
-            let mut now = Vec::new();
-            snapshot(&base, &mut now);
-            assert_eq!(before, now, "{}: {error}", dir.display());
-            assert_eq!(error.exit_code(), EXIT_INPUT, "{}: {error}", dir.display());
-            // the base dir's own refusal, not an earlier step's
-            let owned = format!("bench failed: the base dir {} holds files (", dir.display());
-            assert!(error.to_string().starts_with(&owned), "{error}");
+            let target = || BaseTarget {
+                rev: "HEAD".to_owned(),
+                dir: dir.clone(),
+            };
+            for error in [
+                base_target(&kind).map(drop).unwrap_err(),
+                prepare_base(&root(), Some(target()), &names, &mut suite)
+                    .map(drop)
+                    .unwrap_err(),
+            ] {
+                let mut now = Vec::new();
+                snapshot(&base, &mut now);
+                assert_eq!(before, now, "{}: {error}", dir.display());
+                assert_eq!(error.exit_code(), EXIT_INPUT, "{}: {error}", dir.display());
+                // the base dir's own refusal, not an earlier step's
+                let owned = format!("bench failed: the base dir {} holds files (", dir.display());
+                assert!(error.to_string().starts_with(&owned), "{error}");
+            }
         }
         fs::remove_dir_all(&base).unwrap();
     }

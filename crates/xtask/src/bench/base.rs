@@ -44,7 +44,7 @@ use std::process::Command;
 
 use gro_bench::lock::{DirLock, LockError, LockIoError, try_lock_dir};
 
-use crate::cmd::run;
+use crate::cmd::{StepResult, run};
 use crate::error::XtaskError;
 use crate::owned_dir::Owner;
 
@@ -189,6 +189,14 @@ const OWNER: Owner = Owner {
         ))
     },
 };
+
+/// Refuses `dir` unless it's one the bench may take as its base dir
+/// ([`OWNER`]), reading it and writing nothing: the check [`take`] makes
+/// first, for a caller to make before work that would be wasted on a dir
+/// it can't take.
+pub fn check(dir: &Path) -> StepResult {
+    OWNER.check(dir)
+}
 
 /// Takes `dir` as the bench's base dir, returning its [`lock`]: refused
 /// unless [`OWNER`] says it may be, before the lock is taken, whose file it
