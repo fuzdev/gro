@@ -279,17 +279,17 @@
 					"is_error": true,
 					"string": "EnvError: not_granted: GRO_B"
 				},
-				"why": "fgro's root handle holds the names --allow-env grants, where Node's holds every variable"
+				"why": "gro's root handle holds the names --allow-env grants, where Node's holds every variable"
 			},
 			{
 				"at": "/all/keys",
 				"fgro": ["GRO_A", "GRO_EMPTY"],
-				"why": "fgro's root handle holds the names --allow-env grants, where Node's holds every variable"
+				"why": "gro's root handle holds the names --allow-env grants, where Node's holds every variable"
 			},
 			{
 				"at": "/all_values",
 				"fgro": {"GRO_A": "1", "GRO_EMPTY": ""},
-				"why": "fgro's root handle holds the names --allow-env grants, where Node's holds every variable"
+				"why": "gro's root handle holds the names --allow-env grants, where Node's holds every variable"
 			}
 		]
 	},
@@ -390,7 +390,7 @@
 			{
 				"at": "/runtime",
 				"fgro": "{binary}",
-				"why": "runtime_version names the runtime that runs the process, node/<version> on Node and fgro/<version> on fgro, with +<commit> after it in a build that has one"
+				"why": "runtime_version names the runtime that runs the process, node/<version> on Node and gro/<version> on gro, with +<commit> after it in a build that has one"
 			}
 		]
 	},
@@ -659,12 +659,12 @@
 			{
 				"at": "/missing/rejected/kind",
 				"fgro": "not_granted",
-				"why": "fgro reads only beneath the run's roots, the project's alone without a flag, so a directory outside them is not_granted, also when nothing is there, which fails the run"
+				"why": "gro reads only beneath the run's roots, the project's alone without a flag, so a directory outside them is not_granted, also when nothing is there, which fails the run"
 			},
 			{
 				"at": "/missing/rejected/message",
 				"fgro": "not_granted: /no_such_directory_of_the_fixtures",
-				"why": "fgro reads only beneath the run's roots, the project's alone without a flag, so a directory outside them is not_granted, also when nothing is there, which fails the run"
+				"why": "gro reads only beneath the run's roots, the project's alone without a flag, so a directory outside them is not_granted, also when nothing is there, which fails the run"
 			}
 		]
 	},
@@ -803,7 +803,7 @@
 						"to_sub (symlink)"
 					]
 				},
-				"why": "a recursive mkdir on fgro makes each directory by its name and passes only a directory, a symlink followed, so a dangling link on the way is not_a_directory, where the Node module's confinement resolves the link to the path it names and makes that"
+				"why": "a recursive mkdir on gro makes each directory by its name and passes only a directory, a symlink followed, so a dangling link on the way is not_a_directory, where the Node module's confinement resolves the link to the path it names and makes that"
 			}
 		]
 	},
@@ -1374,21 +1374,21 @@
 				"fgro": {
 					"threw": {"class": "SpawnError", "message": "not_granted: tool", "kind": "not_granted", "program": "tool", "cause": "tool isn't granted GRO_B to be passed: --allow-run-env names what a program may be passed"}
 				},
-				"why": "fgro's root passes a granted program only the variables --allow-run-env forwards to it, a glob only within one it grants, and the whole environment only under -A, where Node's passes any"
+				"why": "gro's root passes a granted program only the variables --allow-run-env forwards to it, a glob only within one it grants, and the whole environment only under -A, where Node's passes any"
 			},
 			{
 				"at": "/ungranted glob",
 				"fgro": {
 					"threw": {"class": "SpawnError", "message": "not_granted: tool", "kind": "not_granted", "program": "tool", "cause": "tool isn't granted GRO_* to be passed: --allow-run-env names what a program may be passed"}
 				},
-				"why": "fgro's root passes a granted program only the variables --allow-run-env forwards to it, a glob only within one it grants, and the whole environment only under -A, where Node's passes any"
+				"why": "gro's root passes a granted program only the variables --allow-run-env forwards to it, a glob only within one it grants, and the whole environment only under -A, where Node's passes any"
 			},
 			{
 				"at": "/all",
 				"fgro": {
 					"threw": {"class": "SpawnError", "message": "not_granted: tool", "kind": "not_granted", "program": "tool", "cause": "tool can't be passed the whole environment: only a run granted everything passes it"}
 				},
-				"why": "fgro's root passes a granted program only the variables --allow-run-env forwards to it, a glob only within one it grants, and the whole environment only under -A, where Node's passes any"
+				"why": "gro's root passes a granted program only the variables --allow-run-env forwards to it, a glob only within one it grants, and the whole environment only under -A, where Node's passes any"
 			}
 		]
 	},
@@ -1405,49 +1405,49 @@
 				"fgro": {
 					"threw": {"class": "SpawnError", "message": "not_granted: elf", "kind": "not_granted", "program": "elf", "cause": "elf isn't a program the run grants"}
 				},
-				"why": "fgro's root makes only the programs --allow-run grants, where Node's makes any"
+				"why": "gro's root makes only the programs --allow-run grants, where Node's makes any"
 			},
 			{
 				"at": "/program/elf/find",
 				"fgro": {
 					"threw": {"class": "SpawnError", "message": "not_granted: elf", "kind": "not_granted", "program": "elf", "cause": "elf isn't a program the run grants"}
 				},
-				"why": "fgro's root makes only the programs --allow-run grants, where Node's makes any"
+				"why": "gro's root makes only the programs --allow-run grants, where Node's makes any"
 			},
 			{
 				"at": "/program/.~1spawn~1bin~1elf/program",
 				"fgro": {
 					"threw": {"class": "SpawnError", "message": "not_granted: ./spawn/bin/elf", "kind": "not_granted", "program": "./spawn/bin/elf", "cause": "./spawn/bin/elf isn't a program the run grants"}
 				},
-				"why": "fgro's root makes only the programs --allow-run grants, where Node's makes any"
+				"why": "gro's root makes only the programs --allow-run grants, where Node's makes any"
 			},
 			{
 				"at": "/program/.~1spawn~1bin~1elf/find",
 				"fgro": {
 					"threw": {"class": "SpawnError", "message": "not_granted: ./spawn/bin/elf", "kind": "not_granted", "program": "./spawn/bin/elf", "cause": "./spawn/bin/elf isn't a program the run grants"}
 				},
-				"why": "fgro's root makes only the programs --allow-run grants, where Node's makes any"
+				"why": "gro's root makes only the programs --allow-run grants, where Node's makes any"
 			},
 			{
 				"at": "/program/sh/program",
 				"fgro": {
 					"threw": {"class": "SpawnError", "message": "not_granted: sh", "kind": "not_granted", "program": "sh", "cause": "sh isn't a program the run grants"}
 				},
-				"why": "fgro's root makes only the programs --allow-run grants, where Node's makes any"
+				"why": "gro's root makes only the programs --allow-run grants, where Node's makes any"
 			},
 			{
 				"at": "/program/sh/find",
 				"fgro": {
 					"threw": {"class": "SpawnError", "message": "not_granted: sh", "kind": "not_granted", "program": "sh", "cause": "sh isn't a program the run grants"}
 				},
-				"why": "fgro's root makes only the programs --allow-run grants, where Node's makes any"
+				"why": "gro's root makes only the programs --allow-run grants, where Node's makes any"
 			},
 			{
 				"at": "/narrow",
 				"fgro": {
 					"threw": {"class": "SpawnError", "message": "not_granted: elf", "kind": "not_granted", "program": "elf", "cause": "elf isn't a program the run grants"}
 				},
-				"why": "fgro's root narrows only to the programs --allow-run grants, where Node's narrows to any"
+				"why": "gro's root narrows only to the programs --allow-run grants, where Node's narrows to any"
 			}
 		]
 	},
@@ -1461,27 +1461,27 @@
 			{
 				"at": "/run/real_time/fulfilled/fields",
 				"fgro": {"kind": "signaled", "signal": "SIGRTMIN+1", "signal_number": 35},
-				"why": "fgro reports a child a real-time signal killed as signaled, by the signal's place after SIGRTMIN, where Node reports it as exited 0"
+				"why": "gro reports a child a real-time signal killed as signaled, by the signal's place after SIGRTMIN, where Node reports it as exited 0"
 			},
 			{
 				"at": "/run/real_time/fulfilled/keys",
 				"fgro": ["kind", "signal", "signal_number"],
-				"why": "fgro reports a child a real-time signal killed as signaled, where Node reports it as exited 0"
+				"why": "gro reports a child a real-time signal killed as signaled, where Node reports it as exited 0"
 			},
 			{
 				"at": "/run/timed_out_real_time/fulfilled/fields",
 				"fgro": {"kind": "timed_out", "code": null, "signal": "SIGRTMIN+1", "signal_number": 35},
-				"why": "fgro reports a stopped child a real-time signal killed by the signal, where Node reports it as code 0 and no signal"
+				"why": "gro reports a stopped child a real-time signal killed by the signal, where Node reports it as code 0 and no signal"
 			},
 			{
 				"at": "/out/vars/fulfilled/fields/stdout",
 				"fgro": "PATH={project}/spawn/nm/node_modules/.bin:{project}/spawn/dir:{project}/spawn/bin/:/usr/bin:/bin;HOME=unset;LC_ALL=C;GRO_A=unset;GRO_B=unset;GRO_P_X=unset;GRO_SECRET=unset;",
-				"why": "fgro hands a child a PATH of its absolute entries only, so an empty or relative one can't name the child's working directory"
+				"why": "gro hands a child a PATH of its absolute entries only, so an empty or relative one can't name the child's working directory"
 			},
 			{
 				"at": "/out/vars_given/fulfilled/fields/stdout",
 				"fgro": "PATH=/usr/bin:/bin;LC_ALL=C;GRO_A=a;GRO_B=unset;GRO_P_X=x;GRO_SET=set;",
-				"why": "fgro keeps only the absolute entries of any PATH a child is handed, one `env` sets included"
+				"why": "gro keeps only the absolute entries of any PATH a child is handed, one `env` sets included"
 			}
 		]
 	},
@@ -1515,7 +1515,7 @@
 				"fgro": {
 					"threw": {"class": "SpawnError", "message": "not_granted: tool", "kind": "not_granted", "program": "tool", "cause": "tool isn't granted GRO_A to be passed: --allow-run-env names what a program may be passed"}
 				},
-				"why": "fgro passes a program found beneath an exec root only the variables --allow-run-env forwards, as it passes a granted program, where Node's passes any"
+				"why": "gro passes a program found beneath an exec root only the variables --allow-run-env forwards, as it passes a granted program, where Node's passes any"
 			}
 		]
 	},
@@ -1532,7 +1532,7 @@
 				"fgro": {
 					"threw": {"class": "SpawnError", "message": "not_granted: ./spawn/bin/tool", "kind": "not_granted", "program": "./spawn/bin/tool", "cause": "./spawn/bin/tool beneath {project} is in no exec root the run grants"}
 				},
-				"why": "fgro's root finds a program beneath a directory only within an exec root --allow-run-in grants, where Node's finds one beneath any"
+				"why": "gro's root finds a program beneath a directory only within an exec root --allow-run-in grants, where Node's finds one beneath any"
 			},
 			{
 				"at": "/above",

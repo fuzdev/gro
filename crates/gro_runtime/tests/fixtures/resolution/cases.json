@@ -168,19 +168,19 @@
 			"importer": "src/main.mjs",
 			"specifier": "#cond_node",
 			"fgro_url": "src/lib/a.js",
-			"departure": "fgro matches the conditions gro, import, and default, not Node's node and module-sync"
+			"departure": "gro matches the conditions gro, import, and default, not Node's node and module-sync"
 		},
 		{
 			"importer": "src/main.mjs",
 			"specifier": "#cond_gro",
 			"fgro_url": "src/lib/b.js",
-			"departure": "fgro matches the conditions gro, import, and default, not Node's node and module-sync"
+			"departure": "gro matches the conditions gro, import, and default, not Node's node and module-sync"
 		},
 		{
 			"importer": "src/main.mjs",
 			"specifier": "#cond_sync",
 			"fgro_url": "src/lib/a.js",
-			"departure": "fgro matches the conditions gro, import, and default, not Node's node and module-sync"
+			"departure": "gro matches the conditions gro, import, and default, not Node's node and module-sync"
 		},
 		{ "importer": "inner/probe.mjs", "specifier": "#here" },
 		{
