@@ -209,7 +209,7 @@ fn extensions() {
     ] {
         assert_eq!(
             kind(specifier),
-            ResolveErrorKind::SvelteModule,
+            ResolveErrorKind::SvelteModule(NodeGroFix::Npx),
             "{specifier}"
         );
     }
@@ -223,7 +223,7 @@ fn extensions() {
 
 #[test]
 fn formats() {
-    let format = |name: &str| module_format(Path::new(name));
+    let format = |name: &str| module_format(Path::new(name), NodeGroFix::Npx);
     assert_eq!(format("/p/a.js"), Ok(ModuleFormat::JavaScript));
     assert_eq!(format("/p/a.mjs"), Ok(ModuleFormat::JavaScript));
     assert_eq!(format("/p/a.ts"), Ok(ModuleFormat::TypeScript));
@@ -239,7 +239,11 @@ fn formats() {
         "/p/.svelte.ts",
         "/p/a.svelte.svelte.ts",
     ] {
-        assert_eq!(format(name), Err(ResolveErrorKind::SvelteModule), "{name}");
+        assert_eq!(
+            format(name),
+            Err(ResolveErrorKind::SvelteModule(NodeGroFix::Npx)),
+            "{name}"
+        );
     }
     // outside it, so plain TypeScript
     assert_eq!(format("/p/a.svelte.mts"), Ok(ModuleFormat::TypeScript));
@@ -249,7 +253,7 @@ fn formats() {
     assert_eq!(format("/p/a.d.ts"), Err(ResolveErrorKind::Declaration));
     assert_eq!(
         format("/p/a.svelte.js"),
-        Err(ResolveErrorKind::SvelteModule)
+        Err(ResolveErrorKind::SvelteModule(NodeGroFix::Npx))
     );
     assert_eq!(
         format("/p/a.svelte"),

@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use super::error::ResolveErrorKind;
+use super::error::{NodeGroFix, ResolveErrorKind};
 use super::format::module_format;
 use super::tree::{Entry, SourceTree};
 use super::walk::{Consulted, PackageJson, Walk, lookup, package_scope};
@@ -17,10 +17,12 @@ const SUGGESTED_EXTENSIONS: [&str; 4] = ["ts", "js", "mjs", "mts"];
 /// Returns its real path and its identity. `hint` is the specifier for the
 /// messages' suggestions, unset for a target whose path doesn't end in the
 /// specifier's text (a package's), whose messages name the path instead.
+/// `node_gro` is the Node gro a refusal's fix names.
 pub(super) fn find_module(
     tree: &impl SourceTree,
     path: &Path,
     hint: Option<&str>,
+    node_gro: NodeGroFix,
     check: impl FnOnce(&Path) -> Result<(), ResolveErrorKind>,
 ) -> Result<(PathBuf, FileId), ResolveErrorKind> {
     let trailing_slash = path.as_os_str().as_encoded_bytes().ends_with(b"/");
@@ -65,7 +67,7 @@ pub(super) fn find_module(
 
     check(&real_path)?;
     // format by the real file's name, which a symlink can change, as the loader reads it
-    module_format(&real_path)?;
+    module_format(&real_path, node_gro)?;
     Ok((real_path, id))
 }
 

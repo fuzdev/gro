@@ -656,10 +656,11 @@ fn the_wall_texts_follow_the_rules() {
             "note: {BINARY_NAME} check's tools each ran in a kernel box of their own inside the \
              run's, which lets them reach no network but the run's own loopback and write only \
              to a temporary directory of their own and to their own directories (svelte-kit: \
-             .svelte-kit): a tool that hits a wall fails with EACCES, EXDEV, EPERM, or ENOSYS; \
+             .svelte-kit): a tool that hits a wall fails with EACCES, EXDEV, EPERM, or ENOSYS, \
+             or finds no network (ENETUNREACH, or EAI_AGAIN for a host name); \
              --allow-run-write=<program>:<dirs> lets one of them (git or vitest) write more, \
-             --allow-read= and --allow-run-in= widen every box, and --allow-write= widens only \
-             what Gro's own code writes"
+             --allow-read=, --allow-run=, and --allow-run-in= widen every box, and --allow-write= \
+             widens only what Gro's own code writes"
         )
     );
     // write flags naming .git and the linked node_modules's checkout, and
@@ -779,9 +780,10 @@ fn the_wall_texts_follow_the_rules() {
              top-level entries the project had as it started (but .git, node_modules, the \
              dot-entries, symlinks), .git; svelte-kit: .svelte-kit; vi\\u{{1b}}[2Jtest: \
              node_modules, /o; vitest: .svelte-kit/generated/dev, lib): a tool that hits a wall \
-             fails with EACCES, EXDEV, EPERM, or ENOSYS; --allow-run-write=<program>:<dirs> lets \
-             one of them (git or vitest) write more, --allow-read= and --allow-run-in= widen every \
-             box, and --allow-write= widens only what Gro's own code writes"
+             fails with EACCES, EXDEV, EPERM, or ENOSYS, or finds no network (ENETUNREACH, or \
+             EAI_AGAIN for a host name); --allow-run-write=<program>:<dirs> lets one of them \
+             (git or vitest) write more, --allow-read=, --allow-run=, and --allow-run-in= widen \
+             every box, and --allow-write= widens only what Gro's own code writes"
         )
     );
     // a lone program, and none
@@ -806,7 +808,8 @@ fn the_wall_texts_follow_the_rules() {
             "note: {BINARY_NAME} check's tools each ran in a kernel box of their own inside the \
              run's, which lets them reach no network but the run's own loopback and write only \
              to a temporary directory of their own: a tool that hits a wall fails with EACCES, \
-             EXDEV, EPERM, or ENOSYS; --allow-read= and --allow-run-in= widen every box, and \
+             EXDEV, EPERM, or ENOSYS, or finds no network (ENETUNREACH, or EAI_AGAIN for a host \
+             name); --allow-read=, --allow-run=, and --allow-run-in= widen every box, and \
              --allow-write= widens only what Gro's own code writes"
         )
     );
@@ -819,8 +822,13 @@ fn the_wall_texts_follow_the_rules() {
             errno: None,
         },
     );
+    // the host's network refuses the socket itself, with EPERM, so no
+    // ENETUNREACH is named
     assert!(
-        inet.contains("which lets them reach no network and write nothing: a tool"),
+        inet.contains(
+            "which lets them reach no network and write nothing: a tool that hits a wall fails \
+             with EACCES, EXDEV, EPERM, or ENOSYS; --allow-run-write="
+        ),
         "{inet}"
     );
 }
@@ -1035,10 +1043,11 @@ fn a_file_s_run_names_fgro_run_and_reads_git_s_files_only_for_git() {
             "note: {BINARY_NAME} run's programs each ran in a kernel box of their own inside the \
              run's, which lets them reach no network but the run's own loopback and write only \
              to a temporary directory of their own and to their own directories (cargo: \
-             target): a program that hits a wall fails with EACCES, EXDEV, EPERM, or ENOSYS; \
+             target): a program that hits a wall fails with EACCES, EXDEV, EPERM, or ENOSYS, or \
+             finds no network (ENETUNREACH, or EAI_AGAIN for a host name); \
              --allow-run-write=<program>:<dirs> lets one of them (cargo) write more, \
-             --allow-read= and --allow-run-in= widen every box, and --allow-write= widens only \
-             what the run's modules write"
+             --allow-read=, --allow-run=, and --allow-run-in= widen every box, and \
+             --allow-write= widens only what the run's modules write"
         )
     );
     assert_eq!(

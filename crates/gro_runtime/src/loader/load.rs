@@ -11,7 +11,9 @@ use super::Refused;
 use super::graph::{FailureReason, LoadFailure, Loaded, Recording};
 use super::strip::{StripRefusal, strip_module};
 use crate::file_id::FileId;
-use crate::resolver::{self, EmbeddedModule, MAX_MODULE_SIZE, ModuleFormat, ReadRefusal};
+use crate::resolver::{
+    self, EmbeddedModule, MAX_MODULE_SIZE, ModuleFormat, NodeGroFix, ReadRefusal,
+};
 
 /// A module's code, as V8 runs it: a JS module's bytes as read, or a
 /// TypeScript module's JS, its types stripped.
@@ -81,13 +83,15 @@ pub(super) fn read_module(
             format!("cannot load {specifier}: not a local file"),
         )
     })?;
-    // the resolver read the same table, so a refusal here means the URL skipped it
-    let format = resolver::module_format(&path).map_err(|kind| {
+    // the resolver read the same table by the same real path, so a refusal
+    // here means the URL skipped it: the resolver's, made first, is the one
+    // that names the importer's Node gro
+    let format = resolver::module_format(&path, NodeGroFix::Npx).map_err(|kind| {
         let message = format!("cannot load {specifier}: {kind}");
         refused(LoadFailure::Format(kind), message)
     })?;
     let io_error = |error: io::Error| match ReadRefusal::of(&error) {
-        Some(ReadRefusal::OutsideBox(_)) => refused(
+        Some(ReadRefusal::OutsideBox(..)) => refused(
             LoadFailure::OutsideBox,
             format!("cannot load {specifier}: {error}"),
         ),

@@ -1359,7 +1359,8 @@ fn an_entry_in_no_project_reads_no_package_linked_from_outside_its_directory() {
         assert_eq!((code, stdout.as_str()), (Some(1), ""), "{entry} {stderr}");
         assert!(
             stderr.contains(&format!(
-                "cannot read {}: it lies outside the box's roots",
+                "cannot read {}: it lies outside the box's roots. Fix: add --allow-read= naming \
+                 its directory",
                 json.display()
             )) && !stderr.contains("hint:"),
             "{entry} {stderr}"
@@ -1380,7 +1381,8 @@ fn an_entry_in_no_project_reads_no_package_linked_from_outside_its_directory() {
     assert_eq!((code, stdout.as_str()), (Some(1), ""), "{stderr}");
     assert!(
         stderr.contains(&format!(
-            "{} lies outside the box's roots, so it isn't read",
+            "{} lies outside the box's roots, so it isn't read. Fix: add --allow-read= naming its \
+             directory",
             module.display()
         )) && !stderr.contains("hint:"),
         "{stderr}"

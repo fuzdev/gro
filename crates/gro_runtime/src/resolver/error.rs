@@ -8,7 +8,7 @@ use super::CONDITIONS;
 use super::builtin::{GRO_PACKAGE, Reserved, UNBUILT_HOST_MODULES};
 use super::node_builtin::{BuiltinImporter, write_refusal};
 use super::roots::{Origin, Root, Roots};
-use super::tree::ReadRefusal;
+use super::tree::{OutsideBoxFix, ReadRefusal};
 use crate::{BINARY_NAME, CHECKOUT_GRO, ON_NODE_GRO};
 
 /// A specifier that didn't resolve.
@@ -299,8 +299,8 @@ pub enum ResolveErrorKind {
     /// `.svelte.` in it that ends in `.js` or `.ts`, the rule
     /// vite-plugin-svelte compiles by default (`.svelte.ts`,
     /// `.svelte.test.ts`). `.svelte.mts` is outside it, so it loads as
-    /// TypeScript.
-    SvelteModule,
+    /// TypeScript. Its fix names the Node gro.
+    SvelteModule(NodeGroFix),
     /// An extension that isn't loaded as a module.
     UnsupportedExtension(String),
     /// The module's real path is outside the root it must stay inside: the
@@ -390,8 +390,8 @@ pub enum ResolveErrorKind {
     /// ([`ReadRefusal::ReplacedSinceLookup`]).
     ReadReplacedSinceLookup(PathBuf),
     /// A file a resolution read lies outside the box the reads are confined
-    /// to ([`ReadRefusal::OutsideBox`]).
-    ReadOutsideBox(PathBuf),
+    /// to ([`ReadRefusal::OutsideBox`]), with what would let it through.
+    ReadOutsideBox(PathBuf, OutsideBoxFix),
     /// A file a resolution read is none the run read before it started for
     /// an entry in no project, and no directory its loader reads from disk
     /// holds it ([`ReadRefusal::OutsideGraph`]).
@@ -440,7 +440,7 @@ pub enum NodeGroFix {
 impl NodeGroFix {
     /// The Node gro of a run with `roots`: the checkout's when the project
     /// is Gro's own checkout ([`Roots::gro_checkout`]).
-    pub(super) const fn of(roots: &Roots) -> Self {
+    pub(crate) const fn of(roots: &Roots) -> Self {
         if roots.gro_checkout() {
             Self::Checkout
         } else {
@@ -571,7 +571,7 @@ impl ResolveErrorKind {
                 | Self::SymlinkLoop(_)
                 | Self::ReadReplacedSinceFirstRead(_)
                 | Self::ReadReplacedSinceLookup(_)
-                | Self::ReadOutsideBox(_)
+                | Self::ReadOutsideBox(..)
                 | Self::ReadOutsideGraph(_)
                 | Self::InvalidUrl(UrlFault::ImporterNoLocalPath)
         )
@@ -613,7 +613,7 @@ impl ResolveErrorKind {
             | Self::GroImportsProject { .. }
             | Self::InNoPackage(_)
             | Self::RootConflict { .. }
-            | Self::ReadOutsideBox(_)
+            | Self::ReadOutsideBox(..)
             | Self::ReadOutsideGraph(_) => true,
             Self::Target { error, .. } | Self::ImportTarget { error, .. } => {
                 error.guards_a_boundary()
@@ -650,7 +650,7 @@ impl ResolveErrorKind {
             | Self::NoTypeScope { .. }
             | Self::Jsx
             | Self::Declaration
-            | Self::SvelteModule
+            | Self::SvelteModule(_)
             | Self::UnsupportedExtension(_)
             | Self::SymlinkLoop(_)
             | Self::Io { .. }
@@ -1271,11 +1271,18 @@ impl fmt::Display for ResolveErrorKind {
                 "a declaration file holds only types, with no code to run. \
                  Fix: import the module it declares, or use 'import type' for its types",
             ),
-            Self::SvelteModule => f.write_str(
-                "a Svelte module (.svelte.ts, .svelte.js, or a name like .svelte.test.ts) needs \
-                 the Svelte compiler, which is not supported yet. Fix: run it on the Node gro \
-                 (npx @fuzdev/gro <args>, like npx @fuzdev/gro test for a .svelte.test.ts)",
-            ),
+            Self::SvelteModule(node_gro) => {
+                let (from, command) = match node_gro {
+                    NodeGroFix::Npx => ("", "npx @fuzdev/gro"),
+                    NodeGroFix::Checkout => (" from the checkout's root", CHECKOUT_GRO),
+                };
+                write!(
+                    f,
+                    "a Svelte module (.svelte.ts, .svelte.js, or a name like .svelte.test.ts) \
+                     needs the Svelte compiler, which is not supported yet. Fix: run it on the \
+                     Node gro{from} ({command} <args>, like {command} test for a .svelte.test.ts)"
+                )
+            }
             Self::UnsupportedExtension(extension) => write!(
                 f,
                 "the extension '.{extension}' does not load as a module; {LOADING_EXTENSIONS}"
@@ -1393,9 +1400,9 @@ impl fmt::Display for ResolveErrorKind {
                 path.display(),
                 ReadRefusal::ReplacedSinceLookup
             ),
-            Self::ReadOutsideBox(path) => write!(
+            Self::ReadOutsideBox(path, fix) => write!(
                 f,
-                "cannot read {}: it lies outside the box's roots",
+                "cannot read {}: it lies outside the box's roots{fix}",
                 path.display(),
             ),
             Self::ReadOutsideGraph(path) => write!(

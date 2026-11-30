@@ -423,7 +423,7 @@ mod tests {
     use crate::loader::graph::{Loaded, Recording};
     use crate::loader::reads::{Reads, RecordingTree};
     use crate::resolver::test_tree::MemoryTree;
-    use crate::resolver::{self, module_format};
+    use crate::resolver::{self, NodeGroFix, module_format};
 
     /// A test's `'static` string.
     fn leak(text: String) -> &'static str {
@@ -493,7 +493,7 @@ mod tests {
             graph.load(
                 url,
                 Some(Loaded {
-                    format: module_format(&path).unwrap(),
+                    format: module_format(&path, NodeGroFix::Npx).unwrap(),
                     hash: blake3::hash(content.as_bytes()),
                 }),
             );

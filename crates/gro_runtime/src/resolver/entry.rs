@@ -5,7 +5,7 @@ use std::path::{Component, Path, PathBuf};
 use url::Url;
 
 use super::Resolution;
-use super::error::{ResolveError, ResolveErrorKind, UrlFault};
+use super::error::{NodeGroFix, ResolveError, ResolveErrorKind, UrlFault};
 use super::find::{check_type, find_module};
 use super::package::parse_package_name;
 use super::roots::{Origin, Root, Roots};
@@ -92,8 +92,17 @@ pub fn resolve_entry_with_bound(
         return Err(error(ResolveErrorKind::InvalidUrl(UrlFault::NotAbsolute)));
     }
     let mut consulted = Consulted::default();
+    // the entry's roots are found from a module that loads, so a refusal by
+    // its name finds them only then, for the Node gro its fix names
     let (real_path, file_id) =
-        find_module(tree, &path, Some(&specifier), |_| Ok(())).map_err(error)?;
+        find_module(tree, &path, Some(&specifier), NodeGroFix::Npx, |_| Ok(()))
+            .map_err(|kind| match kind {
+                ResolveErrorKind::SvelteModule(_) => {
+                    ResolveErrorKind::SvelteModule(entry_node_gro(tree, &path))
+                }
+                kind => kind,
+            })
+            .map_err(error)?;
     check_type(tree, &real_path, None, &mut consulted).map_err(error)?;
     let (roots, root, bound) = entry_roots(tree, &real_path, &mut consulted).map_err(error)?;
     let url = Url::from_file_path(&real_path)
@@ -105,6 +114,13 @@ pub fn resolve_entry_with_bound(
         files_consulted: consulted.into_files(),
     };
     Ok((resolution, roots, bound))
+}
+
+/// The Node gro a fix for the entry at `path` names, by the roots its graph
+/// would start with: the checkout's in Gro's own checkout.
+fn entry_node_gro(tree: &impl SourceTree, path: &Path) -> NodeGroFix {
+    entry_roots(tree, path, &mut Consulted::default())
+        .map_or(NodeGroFix::Npx, |(roots, ..)| NodeGroFix::of(&roots))
 }
 
 /// The roots a graph whose entry is the module at `real_path` starts with,

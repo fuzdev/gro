@@ -1349,9 +1349,15 @@ fn denied_write_cause(run: &RunStart, rules: &[WallRule], writes_root: bool) -> 
 /// Kind: a review signal the run's code can print as well, and set off by
 /// starting a program that fails.
 fn walls_note(run: &RunStart, rules: &[WallRule], plan: &BoxPlan, network: &RunNetwork) -> String {
-    let network = match network {
-        RunNetwork::Namespace => "reach no network but the run's own loopback",
-        RunNetwork::InetRefused { .. } | RunNetwork::Host => "reach no network",
+    // in the run's own namespace a socket is made and finds no route, and
+    // a host name finds no resolver, which a tool's lookup reports first;
+    // in the host's, the denylist refuses the socket itself, with `EPERM`
+    let (network, unreachable) = match network {
+        RunNetwork::Namespace => (
+            "reach no network but the run's own loopback",
+            ", or finds no network (ENETUNREACH, or EAI_AGAIN for a host name)",
+        ),
+        RunNetwork::InetRefused { .. } | RunNetwork::Host => ("reach no network", ""),
     };
     let names: Vec<String> = run
         .may_start
@@ -1381,8 +1387,8 @@ fn walls_note(run: &RunStart, rules: &[WallRule], plan: &BoxPlan, network: &RunN
     format!(
         "note: {}'s {tools} each ran in a kernel box of their own inside the run's, which lets \
          them {network} and {}: a {tool} that hits a wall fails with EACCES, EXDEV, EPERM, or \
-         ENOSYS; {run_write}--allow-read= and --allow-run-in= widen every box, and \
-         --allow-write= widens only what {writer}",
+         ENOSYS{unreachable}; {run_write}--allow-read=, --allow-run=, and --allow-run-in= widen \
+         every box, and --allow-write= widens only what {writer}",
         run.named(),
         tools_writes_clause(&run.root, rules, plan)
     )

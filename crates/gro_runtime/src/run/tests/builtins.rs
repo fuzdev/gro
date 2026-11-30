@@ -753,6 +753,57 @@ if (hash.args !== args) throw new Error('not the same builtin');
     }
 }
 
+/// In Gro's own checkout, a Svelte module a module imports, by a path or a
+/// `#` specifier, fails the run with the fix naming the checkout's Node
+/// gro: the resolver's line, made before the loader reads the same real
+/// path.
+#[test]
+fn a_checkout_s_imported_svelte_module_names_the_checkout_s_node_gro() {
+    let line = ResolveErrorKind::SvelteModule(NodeGroFix::Checkout).to_string();
+    // each case's line names the module before the reason: the importer
+    // for a path, the file the `"imports"` map it to for a `#` specifier
+    for (case, specifier, file, named) in [
+        (
+            "path",
+            "./src/test/a.svelte.test.ts",
+            "src/test/a.svelte.test.ts",
+            "main.mjs",
+        ),
+        (
+            "hash",
+            "#lib/a.svelte.ts",
+            "src/lib/a.svelte.ts",
+            "src/lib/a.svelte.ts",
+        ),
+    ] {
+        let main = format!("import '{specifier}';\n");
+        let mut files = CHECKOUT.to_vec();
+        files.push((file, ""));
+        files.push(("main.mjs", &main));
+        let (result, graph) = run_files(
+            &format!("checkout_svelte_{case}"),
+            &files,
+            RuntimeOptions::default(),
+        );
+        let Err(RunError::Uncaught(report)) = result else {
+            panic!("{case}: {result:?}");
+        };
+        let report = report.to_string();
+        assert!(
+            report.contains(&format!(
+                "cannot resolve '{specifier}' from {}/main.mjs: ",
+                file_url(&graph.roots().project().dir)
+            )),
+            "{case}: {report}"
+        );
+        assert!(
+            report.contains(&format!("{named}: {line}")),
+            "{case}: {report}"
+        );
+        assert!(!report.contains("npx"), "{case}: {report}");
+    }
+}
+
 /// The project, exporting `args.js`, which imports `args`, and linked
 /// into its own `node_modules` as `self`; and `pkg`, whose modules import
 /// `args.js` by that name: `hop.js` through `import()` and

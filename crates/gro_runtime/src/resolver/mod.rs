@@ -124,7 +124,8 @@ pub use project::{InstalledPackage, ProjectPackage, read_installed_package, read
 pub use roots::{Origin, Root, Roots};
 pub(crate) use tree::read_checked;
 pub use tree::{
-    DiskTree, Entry, MAX_MODULE_SIZE, MAX_PACKAGE_JSON_SIZE, ReadRefusal, SourceTree, Stamp,
+    DiskTree, Entry, MAX_MODULE_SIZE, MAX_PACKAGE_JSON_SIZE, OutsideBoxFix, ReadRefusal,
+    SourceTree, Stamp,
 };
 
 use std::path::{Path, PathBuf};
@@ -345,14 +346,20 @@ pub(crate) fn resolve_from(
                     root: importer_root.dir.clone(),
                 }));
             }
-            let found = find_module(tree, &path, Some(specifier), |real| {
-                contain(
-                    real,
-                    &importer_root.dir,
-                    importer_root.installed_name(),
-                    roots,
-                )
-            })
+            let found = find_module(
+                tree,
+                &path,
+                Some(specifier),
+                NodeGroFix::of(roots),
+                |real| {
+                    contain(
+                        real,
+                        &importer_root.dir,
+                        importer_root.installed_name(),
+                        roots,
+                    )
+                },
+            )
             .map_err(error)?;
             let module = Module {
                 found,
@@ -491,7 +498,7 @@ fn find_target(
         }
         contain(real, &package.root.dir, name, roots)
     };
-    let found = match find_module(tree, &path, hint, check) {
+    let found = match find_module(tree, &path, hint, NodeGroFix::of(roots), check) {
         Ok(found) => found,
         // the tree's failure, not the target's
         Err(kind) if !kind.is_refusal() => return Err(kind),

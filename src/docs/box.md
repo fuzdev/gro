@@ -231,7 +231,7 @@ anything else that keeps a rule from opening, like a symlink on its path, refuse
   a program's directory under a dot-entry or `node_modules` is refused, exit 2, unless `--allow-write=` names it too,
   since the box alone keeps gro's code out of those.
   So is one holding the project root, and for a command that may start a program one holding the OS temporary directory.
-  Only the program it names writes there: `--allow-read=` and `--allow-run-in=` widen every program's box, `--allow-write=` none of them,
+  Only the program it names writes there: `--allow-read=`, `--allow-run=`, and `--allow-run-in=` widen every program's box, `--allow-write=` none of them,
   so a tool's own write, like a test updating its snapshots or `eslint --fix`, takes `--allow-run-write=`.
 - **A `node_modules` that's a symlink**, as agent worktrees and scratch copies make, is followed only to another checkout's:
   a directory named `node_modules` outside the project, neither inside it nor holding it.
@@ -299,7 +299,7 @@ and a recursive `mkdir` or copy through a symlink on the way.
 When a run exits nonzero and a tool it started ended other than by exiting 0 (not by the run's own signal), the run ends with a `note:` line naming the box's network and writes, as in
 
 ```
-note: gro test's tools each ran in a kernel box of their own inside the run's, which lets them reach no network but the run's own loopback and write only to a temporary directory of their own and to their own directories (svelte-kit: .svelte-kit, node_modules/$app, node_modules/.vite-temp; vitest: .svelte-kit/generated/dev, .svelte-kit/types, node_modules/.vite-temp, node_modules/.vite/vitest, src): a tool that hits a wall fails with EACCES, EXDEV, EPERM, or ENOSYS; --allow-run-write=<program>:<dirs> lets one of them (svelte-kit or vitest) write more, --allow-read= and --allow-run-in= widen every box, and --allow-write= widens only what Gro's own code writes
+note: gro test's tools each ran in a kernel box of their own inside the run's, which lets them reach no network but the run's own loopback and write only to a temporary directory of their own and to their own directories (svelte-kit: .svelte-kit, node_modules/$app, node_modules/.vite-temp; vitest: .svelte-kit/generated/dev, .svelte-kit/types, node_modules/.vite-temp, node_modules/.vite/vitest, src): a tool that hits a wall fails with EACCES, EXDEV, EPERM, or ENOSYS, or finds no network (ENETUNREACH, or EAI_AGAIN for a host name); --allow-run-write=<program>:<dirs> lets one of them (svelte-kit or vitest) write more, --allow-read=, --allow-run=, and --allow-run-in= widen every box, and --allow-write= widens only what Gro's own code writes
 ```
 
 Both are built from the rules the box installed.
@@ -307,7 +307,7 @@ The cause names tool and flag directories: it leaves out the directories `--allo
 and names the top-level entries only where gro's code writes the project.
 The note, here for `gro test --allow-run-write=vitest:src -- -u`, names each tool's own directories (the tool directories the box made for it and what `--allow-run-write=` gives it),
 and the programs the command may start; it never names what `--allow-write=` names.
-In the host's network the note's clause reads "reach no network".
+In the host's network the note's clause reads "reach no network", and it names no `ENETUNREACH`, since the run's denylist refuses the socket itself, with `EPERM`.
 Both are review signals, which the run's code can print as well.
 
 ### `gro run`
@@ -316,7 +316,7 @@ Both are review signals, which the run's code can print as well.
 Its root is the entry's project root, the directory of the first project's `package.json` at or above the entry ([resolver](resolver.md)),
 or, for an entry in no project, its own directory, of which the box reads only what a flag names:
 the run reads the entry's import graph before the box goes up, each module an import names by a string literal, static or `import()`, with the `package.json` files resolving it (the type markers above it among them),
-reading nothing outside that directory but those type markers and what `--allow-read=` names, so no package a project nested there links from elsewhere,
+reading nothing outside that directory but those type markers and what `--allow-read=` names, so no package a project nested there links from elsewhere, whose refusal names `--allow-read=` for its directory as the fix,
 and its loader serves those bytes by each file's identity, never reading the directory again;
 a module outside that graph, an `import()` of a name built at run time or a file that appeared since, loads only from a directory `--allow-read=` names.
 The flags widen it as a command's grant flags do: a write flag naming the root gets the root's top-level entries as the run started, but `.git`, `node_modules`, the dot-entries, and symlinks,

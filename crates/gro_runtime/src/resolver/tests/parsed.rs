@@ -11,7 +11,7 @@ use crate::file_id::FileId;
 use crate::resolver::parsed::SETTLED;
 use crate::resolver::walk::{Consulted, read_package_json};
 use crate::resolver::{
-    Entry, ParsedPackages, Parsing, ReadRefusal, ResolveErrorKind, SourceTree, Stamp,
+    Entry, OutsideBoxFix, ParsedPackages, Parsing, ReadRefusal, ResolveErrorKind, SourceTree, Stamp,
 };
 
 /// `/p` and its `package.json`, whose identity and stamp the test sets,
@@ -86,7 +86,7 @@ impl SourceTree for Stamped {
 
     fn check_read(&self, path: &Path) -> io::Result<()> {
         if self.refused.get() {
-            return Err(ReadRefusal::OutsideBox(path.to_owned()).into());
+            return Err(ReadRefusal::OutsideBox(path.to_owned(), OutsideBoxFix::NoFlag).into());
         }
         Ok(())
     }
@@ -182,9 +182,10 @@ fn a_kept_parse_is_checked_as_a_read_is() {
     tree.refused.set(true);
     assert_eq!(
         tree.read(&parsed),
-        Err(ResolveErrorKind::ReadOutsideBox(PathBuf::from(
-            "/p/package.json"
-        )))
+        Err(ResolveErrorKind::ReadOutsideBox(
+            PathBuf::from("/p/package.json"),
+            OutsideBoxFix::NoFlag
+        ))
     );
     assert_eq!(tree.reads.get(), 1);
 }

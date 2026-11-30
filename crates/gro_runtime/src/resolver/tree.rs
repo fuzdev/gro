@@ -1,6 +1,7 @@
 //! The filesystem as resolution reads it: [`SourceTree`] and its disk
 //! implementation.
 
+use std::fmt;
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -43,9 +44,10 @@ pub enum ReadRefusal {
     #[error("the file at its path is not the one looked up, so it isn't read")]
     ReplacedSinceLookup,
     /// The path lies outside the box the reads are confined to
-    /// ([`SourceTree::check_read`]), so it isn't read.
-    #[error("{} lies outside the box's roots, so it isn't read", .0.display())]
-    OutsideBox(PathBuf),
+    /// ([`SourceTree::check_read`]), so it isn't read, with what would let
+    /// it through.
+    #[error("{} lies outside the box's roots, so it isn't read{}", .0.display(), .1)]
+    OutsideBox(PathBuf, OutsideBoxFix),
     /// The path is no file the run read before it started for an entry in
     /// no project, and no directory the run's loader reads from disk holds
     /// it, so it isn't read (`loader::prepass`).
@@ -54,6 +56,26 @@ pub enum ReadRefusal {
         .0.display()
     )]
     OutsideGraph(PathBuf),
+}
+
+/// What lets a read the box refused for lying outside its roots through, as
+/// the refusal names it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OutsideBoxFix {
+    /// Nothing the run is given: eval's box, which takes no grant flag.
+    NoFlag,
+    /// A directory `--allow-read=` names holding it, which widens the reads
+    /// of `gro run`'s entry in no project before the run starts.
+    AllowRead,
+}
+
+impl fmt::Display for OutsideBoxFix {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NoFlag => Ok(()),
+            Self::AllowRead => f.write_str(". Fix: add --allow-read= naming its directory"),
+        }
+    }
 }
 
 impl ReadRefusal {
@@ -71,7 +93,7 @@ impl From<ReadRefusal> for io::Error {
             ReadRefusal::ReplacedSinceFirstRead | ReadRefusal::ReplacedSinceLookup => {
                 io::ErrorKind::Other
             }
-            ReadRefusal::OutsideBox(_) | ReadRefusal::OutsideGraph(_) => {
+            ReadRefusal::OutsideBox(..) | ReadRefusal::OutsideGraph(_) => {
                 io::ErrorKind::PermissionDenied
             }
         };

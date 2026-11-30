@@ -167,7 +167,8 @@ use crate::confine::BoxRoots;
 use crate::embed::LoadEmbed;
 use crate::file_id::FileId;
 use crate::resolver::{
-    Conditions, DiskTree, EmbeddedModule, Origin, Resolution, ResolveErrorKind, Roots, SourceTree,
+    Conditions, DiskTree, EmbeddedModule, Origin, OutsideBoxFix, Resolution, ResolveErrorKind,
+    Roots, SourceTree,
 };
 use boxed::{BoxCheck, Boxed};
 use graph::{
@@ -334,7 +335,7 @@ impl Loader {
             refused: RefCell::default(),
             refuse_dynamic_import: false,
             driver: None,
-            box_check: BoxCheck::default(),
+            box_check: BoxCheck::new(None, OutsideBoxFix::NoFlag),
             served: None,
             authority: None,
             headroom: Headroom::default(),
@@ -408,7 +409,8 @@ impl Loader {
         Self {
             refuse_dynamic_import,
             driver,
-            box_check: BoxCheck::new(box_roots),
+            // eval's box, the only one `Rules` sets, takes no grant flag
+            box_check: BoxCheck::new(box_roots, OutsideBoxFix::NoFlag),
             ..self
         }
     }

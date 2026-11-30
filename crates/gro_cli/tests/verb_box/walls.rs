@@ -515,19 +515,26 @@ fn a_failed_run_whose_tool_failed_names_the_walls() {
             "{stderr}"
         );
         // the project's node_modules linked, so no tool directory
+        // the run's own namespace finds no route, where the host's network
+        // refuses the socket itself, with EPERM
+        let unreachable = if note.contains("reach no network but the run's own loopback") {
+            ", or finds no network (ENETUNREACH, or EAI_AGAIN for a host name)"
+        } else {
+            ""
+        };
         assert!(
-            note.contains(
+            note.contains(&format!(
                 " and write only to a temporary directory of their own: a tool that hits a wall \
-                 fails with EACCES, EXDEV, EPERM, or ENOSYS; --allow-run-write=<program>:<dirs> \
-                 lets one of them ("
-            ),
+                 fails with EACCES, EXDEV, EPERM, or ENOSYS{unreachable}; \
+                 --allow-run-write=<program>:<dirs> lets one of them ("
+            )),
             "{stderr}"
         );
         assert!(note.contains("python3"), "{stderr}");
         assert!(
             note.ends_with(
-                ") write more, --allow-read= and --allow-run-in= widen every box, and \
-                 --allow-write= widens only what Gro's own code writes"
+                ") write more, --allow-read=, --allow-run=, and --allow-run-in= widen every \
+                 box, and --allow-write= widens only what Gro's own code writes"
             ),
             "{stderr}"
         );

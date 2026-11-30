@@ -7,25 +7,29 @@ use std::path::{Path, PathBuf};
 
 use crate::confine::BoxRoots;
 use crate::file_id::FileId;
-use crate::resolver::{Entry, ParsedPackages, ReadRefusal, SourceTree};
+use crate::resolver::{Entry, OutsideBoxFix, ParsedPackages, ReadRefusal, SourceTree};
 
 /// The roots of the box a loader's reads are confined to, if any, and the
 /// first read it refused. Apart from the loader's graph, so a check made
 /// while the graph is borrowed touches nothing of it.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub(super) struct BoxCheck {
     /// The box's roots: a module or a `package.json` whose real path lies
     /// under none of them isn't read. Unset, every read is admitted.
     roots: Option<BoxRoots>,
+    /// What lets a refused read through, as its refusal names it.
+    fix: OutsideBoxFix,
     /// The first read refused for lying outside `roots`.
     breach: OnceCell<PathBuf>,
 }
 
 impl BoxCheck {
-    /// A check against `roots`, admitting every read when unset.
-    pub(super) const fn new(roots: Option<BoxRoots>) -> Self {
+    /// A check against `roots`, admitting every read when unset, whose
+    /// refusals name `fix`.
+    pub(super) const fn new(roots: Option<BoxRoots>, fix: OutsideBoxFix) -> Self {
         Self {
             roots,
+            fix,
             breach: OnceCell::new(),
         }
     }
@@ -41,7 +45,7 @@ impl BoxCheck {
         match &self.roots {
             Some(roots) if !roots.holds(path) => {
                 self.breach.get_or_init(|| path.to_owned());
-                Err(ReadRefusal::OutsideBox(path.to_owned()).into())
+                Err(ReadRefusal::OutsideBox(path.to_owned(), self.fix).into())
             }
             _ => Ok(()),
         }

@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use super::error::ResolveErrorKind;
+use super::error::{NodeGroFix, ResolveErrorKind};
 
 /// How a module's source becomes the JS V8 evaluates.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -19,12 +19,13 @@ pub enum ModuleFormat {
 ///
 /// The compound names (`.d.ts`, `.svelte.ts`, `.svelte.test.ts`) are checked
 /// before the last extension. A `.js` file's `"type"` is checked at
-/// resolution, not here.
+/// resolution, not here. `node_gro` is the Node gro a Svelte module's fix
+/// names.
 ///
 /// # Errors
 ///
 /// Returns the reason the file doesn't load as a module.
-pub fn module_format(path: &Path) -> Result<ModuleFormat, ResolveErrorKind> {
+pub fn module_format(path: &Path, node_gro: NodeGroFix) -> Result<ModuleFormat, ResolveErrorKind> {
     let name = path
         .file_name()
         .map_or_default(|name| name.to_string_lossy());
@@ -35,7 +36,7 @@ pub fn module_format(path: &Path) -> Result<ModuleFormat, ResolveErrorKind> {
         return Err(ResolveErrorKind::Declaration);
     }
     if is_svelte_module(&name) {
-        return Err(ResolveErrorKind::SvelteModule);
+        return Err(ResolveErrorKind::SvelteModule(node_gro));
     }
     let extension = path
         .extension()

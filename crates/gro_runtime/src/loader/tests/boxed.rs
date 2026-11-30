@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::confine::BoxRoots;
-use crate::resolver::ResolveErrorKind;
+use crate::resolver::{OutsideBoxFix, ResolveErrorKind};
 
 /// A loader over `/p/main.ts` in `tree`, its reads checked against the
 /// box `roots`.
@@ -41,12 +41,18 @@ fn a_read_outside_the_box_is_a_breach() {
     let outside = boxed_loader(&tree, &["/p"]);
     assert!(resolve(&outside, "bar").is_ok());
     assert_eq!(outside.breach(), None);
-    resolve(&outside, "ext").unwrap_err();
+    // eval's box takes no grant flag, so its refusal names no fix
+    let error = resolve(&outside, "ext").unwrap_err().to_string();
+    assert!(
+        error.ends_with("cannot read /q/ext/package.json: it lies outside the box's roots"),
+        "{error}"
+    );
     assert_failed(
         &graph(&outside),
         "ext",
         &FailureReason::Resolve(ResolveErrorKind::ReadOutsideBox(
             "/q/ext/package.json".into(),
+            OutsideBoxFix::NoFlag,
         )),
     );
     assert_eq!(outside.breach(), Some(Path::new("/q/ext/package.json")));
@@ -88,7 +94,10 @@ fn a_read_the_prepass_kept_is_checked_against_the_box() {
     assert_failed(
         &graph(&loader),
         "bar",
-        &FailureReason::Resolve(ResolveErrorKind::ReadOutsideBox("/q/pkg.json".into())),
+        &FailureReason::Resolve(ResolveErrorKind::ReadOutsideBox(
+            "/q/pkg.json".into(),
+            OutsideBoxFix::NoFlag,
+        )),
     );
     assert_eq!(loader.breach(), Some(Path::new("/q/pkg.json")));
 }

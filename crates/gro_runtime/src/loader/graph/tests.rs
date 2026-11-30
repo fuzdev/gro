@@ -4,8 +4,8 @@
 
 use super::*;
 use crate::resolver::{
-    BUILTINS, BuiltinImporter, MapField, NodeGroFix, Origin, PackageField, PackageFields, Reserved,
-    SPLIT_MODULES, TargetFault, UrlFault,
+    BUILTINS, BuiltinImporter, MapField, NodeGroFix, Origin, OutsideBoxFix, PackageField,
+    PackageFields, Reserved, SPLIT_MODULES, TargetFault, UrlFault,
 };
 
 fn package(dir: &str, name: &str) -> Root {
@@ -531,7 +531,10 @@ fn the_refusals_by_rule_are_the_ones_that_guard_the_run() {
             recorded: Box::new(package("/a", "p")),
             admitted: Box::new(package("/a", "q")),
         }),
-        FailureReason::Resolve(ResolveErrorKind::ReadOutsideBox(path())),
+        FailureReason::Resolve(ResolveErrorKind::ReadOutsideBox(
+            path(),
+            OutsideBoxFix::NoFlag,
+        )),
         // the loads that can't happen, each one that skipped resolution
         FailureReason::Load(LoadFailure::NoLocalPath),
         FailureReason::Load(LoadFailure::Format(ResolveErrorKind::Remote)),

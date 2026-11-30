@@ -274,3 +274,50 @@ fn the_entry_records_its_project_s_name() {
         );
     }
 }
+
+/// A Svelte module's fix names the checkout's Node gro in Gro's checkout,
+/// imported or run as the entry, as a reserved specifier's does, and
+/// `npx` in any other project.
+#[test]
+fn a_svelte_module_s_fix_names_the_checkout_s_node_gro() {
+    let svelte = |package_json| {
+        let mut tree = checkout(package_json);
+        tree.files.insert("/p/src/test/a.svelte.test.ts", "");
+        tree
+    };
+    let other = r#"{"name": "p", "type": "module"}"#;
+    for (package_json, node_gro) in [
+        (GRO_PACKAGE_JSON, NodeGroFix::Checkout),
+        (other, NodeGroFix::Npx),
+    ] {
+        let tree = svelte(package_json);
+        assert_eq!(
+            resolved_in(&tree, "../test/a.svelte.test.ts", &genfile()),
+            Err(ResolveErrorKind::SvelteModule(node_gro)),
+            "{package_json}"
+        );
+        let entry = resolve_entry(
+            &tree,
+            Path::new("src/test/a.svelte.test.ts"),
+            Path::new("/p"),
+        )
+        .unwrap_err();
+        assert_eq!(
+            entry.kind,
+            ResolveErrorKind::SvelteModule(node_gro),
+            "{package_json}"
+        );
+    }
+    assert_eq!(
+        ResolveErrorKind::SvelteModule(NodeGroFix::Checkout).to_string(),
+        "a Svelte module (.svelte.ts, .svelte.js, or a name like .svelte.test.ts) needs the \
+         Svelte compiler, which is not supported yet. Fix: run it on the Node gro from the \
+         checkout's root (./dist/gro.js <args>, like ./dist/gro.js test for a .svelte.test.ts)"
+    );
+    assert_eq!(
+        ResolveErrorKind::SvelteModule(NodeGroFix::Npx).to_string(),
+        "a Svelte module (.svelte.ts, .svelte.js, or a name like .svelte.test.ts) needs the \
+         Svelte compiler, which is not supported yet. Fix: run it on the Node gro (npx \
+         @fuzdev/gro <args>, like npx @fuzdev/gro test for a .svelte.test.ts)"
+    );
+}

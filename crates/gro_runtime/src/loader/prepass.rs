@@ -79,8 +79,8 @@ use super::strip::{js_module_imports, strip_module_with_imports};
 use crate::confine::BoxRoots;
 use crate::file_id::FileId;
 use crate::resolver::{
-    Conditions, DiskTree, Entry, ModuleFormat, ReadRefusal, Resolution, ResolveErrorKind, Roots,
-    SourceTree,
+    Conditions, DiskTree, Entry, ModuleFormat, OutsideBoxFix, ReadRefusal, Resolution,
+    ResolveErrorKind, Roots, SourceTree,
 };
 
 /// An entry's import graph, read before its run started (`read_graph`):
@@ -153,7 +153,10 @@ pub fn read_graph(
     recording: Recording,
     read: &[PathBuf],
 ) -> ReadGraph {
-    let reach = BoxCheck::new(Some(walk_reach(entry, &roots.project().dir, read)));
+    let reach = BoxCheck::new(
+        Some(walk_reach(entry, &roots.project().dir, read)),
+        OutsideBoxFix::AllowRead,
+    );
     let recorder = Recorder::default();
     let tree = Boxed {
         check: &reach,

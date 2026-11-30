@@ -364,7 +364,8 @@ fn the_walk_reads_nothing_past_the_project_s_directory() {
         let error = resolve(&loader, "pkg", &importer, STATIC).unwrap_err();
         assert!(
             error.ends_with(&format!(
-                "cannot read {}: it lies outside the box's roots",
+                "cannot read {}: it lies outside the box's roots. Fix: add --allow-read= naming \
+                 its directory",
                 json.display()
             )),
             "{nested}: {error}"
