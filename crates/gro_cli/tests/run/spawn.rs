@@ -1206,39 +1206,45 @@ console.log(JSON.stringify({
 
 /// A disposal's grace outlasts `closed`: a group whose leader died of the
 /// `SIGTERM`, leaving a member that ignores it with no pipe of the child's,
-/// settles at once, and the member is killed with the group once the grace
-/// has passed, the leader held unreaped until then.
+/// settles at once, the member still alive when the disposal settles, read
+/// from its `/proc` entry rather than by a clock, and the member is killed
+/// with the group once the grace has passed, the leader held unreaped until
+/// then.
 #[test]
 fn a_started_group_s_grace_outlasts_its_closed() {
     let fixtures = temp_fixtures(
         "spawn_started_grace",
         &[(
             "main.js",
-            "import { spawn } from '@fuzdev/gro/spawn.ts';
+            "import { fs } from '@fuzdev/gro/fs.ts';
+import { spawn } from '@fuzdev/gro/spawn.ts';
+const proc = await fs.open_dir('/proc');
 const sh = spawn.program('sh');
-const child = await sh.start(['-c', '(trap \"\" TERM; exec sleep 30 >/dev/null 2>&1) & echo $! >&2; sleep 30'], {
+// the member prints its id once it ignores the SIGTERM
+const member = \"trap '' TERM; echo $$ >&2; exec sleep 30 >/dev/null 2>&1\";
+const child = await sh.start(['-c', 'sh -c \"$0\" & sleep 30', member], {
 \tstdio: ['ignore', 'ignore', 'pipe']
 });
-const pid = (await child.stderr[Symbol.asyncIterator]().next()).value;
-const started = Date.now();
+const pid = new TextDecoder().decode((await child.stderr[Symbol.asyncIterator]().next()).value).trim();
+/** The member's state letter from its `stat`, `null` once it's gone. */
+const state = async () => (await proc.read_text_if_exists(`${pid}/stat`))?.split(') ')[1]?.[0] ?? null;
 await child[Symbol.asyncDispose]();
-const disposed = Date.now() - started;
+const disposed = await state();
 await new Promise((resolve) => setTimeout(resolve, 3000));
-console.log(JSON.stringify({
-\tclosed: (await child.closed).signal,
-\tat_once: disposed < 1000,
-\tpid: new TextDecoder().decode(pid).trim()
-}));
+console.log(JSON.stringify({ closed: (await child.closed).signal, disposed, pid }));
 ",
         )],
     );
-    let mut command = fgro_command(&["run", "--allow-run=sh", "main.js"]);
+    let mut command = fgro_command(&["run", "--allow-run=sh", "--allow-read=/proc", "main.js"]);
     command.current_dir(&fixtures.0);
     let output = spawn(command, b"");
     assert_eq!(output.status.code(), Some(0), "{output:?}");
     let printed: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(printed["closed"], serde_json::json!("SIGTERM"));
-    assert_eq!(printed["at_once"], serde_json::json!(true));
+    // alive, not a zombie, when the disposal settled: a disposal that waited
+    // out the grace would find it killed
+    let disposed = printed["disposed"].as_str().unwrap_or_default();
+    assert!(matches!(disposed, "S" | "R" | "D"), "{printed}");
     let pid: u32 = printed["pid"].as_str().unwrap().parse().unwrap();
     // gone before the run ended: the grace's kill, not the run's end
     let running = is_running(pid);

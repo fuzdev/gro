@@ -398,7 +398,7 @@ fn files_under(dir: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
 #[test]
 #[cfg_attr(
     not(feature = "snapshot"),
-    ignore = "a command of Gro's runs on the binary only from a snapshot build"
+    ignore = "a command of Gro's runs on gro only from a snapshot build"
 )]
 fn each_case_prints_what_the_node_gro_printed() {
     let fixture = read_json("cases.json");

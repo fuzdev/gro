@@ -346,7 +346,7 @@ observing each launch's steps, so its cases signal a launch's threads
 between two of them and herd launches under signals from outside; it
 needs Landlock ABI 6, and `python3` for the seccomp filter that stands in
 for a kernel refusing the hand-off.
-A command of Gro's runs on the binary only from a snapshot build, in its
+A command of Gro's runs on gro only from a snapshot build, in its
 box, so `tests/verb.rs`'s runs, `tests/verb_box/`, which attacks each
 wall from inside a boxed `gro gen` and holds the refusals before the box
 and the floor's fallback, and `tests/verb_differential.rs`, which holds

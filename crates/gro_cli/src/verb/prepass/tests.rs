@@ -102,7 +102,7 @@ fn planned(cli_args: &[&str]) -> Result<VerbPlan, VerbError> {
 fn run(cli_args: &[&str]) -> VerbRun {
     match planned(cli_args) {
         Ok(VerbPlan::Run(run)) => *run,
-        other => panic!("{cli_args:?} runs on the binary: {other:?}"),
+        other => panic!("{cli_args:?} runs on gro: {other:?}"),
     }
 }
 
@@ -425,11 +425,11 @@ fn a_command_falls_back_for_its_closure_and_its_policies() {
 /// A command line asking a builtin for its help alone, `--help` among its
 /// direct args, that falls back only for reasons that don't change what
 /// printing the help runs, a builtin with no grants, `clean`'s policy, or
-/// an install, runs on the binary under the CLI's row alone: it reads the
+/// an install, runs on gro under the CLI's row alone: it reads the
 /// project, writes nothing, and starts no program, whatever the builtin's
 /// own grants (`clean`'s write on the root). Every other shape keeps its
 /// path: another installed Gro, `task`, a forwarded section, a `help`
-/// turned off or given a value, and a builtin that runs on the binary, with
+/// turned off or given a value, and a builtin that runs on gro, with
 /// its own closure.
 #[test]
 fn a_builtin_s_help_runs_under_the_cli_s_row() {
@@ -519,7 +519,7 @@ fn a_builtin_s_help_runs_under_the_cli_s_row() {
         plan_with(&["build", "--help"], Env::default(), &table, &project(None)),
         Ok(VerbPlan::Run(_))
     ));
-    // a builtin that runs on the binary keeps its own closure for its help
+    // a builtin that runs on gro keeps its own closure for its help
     assert_eq!(run(&["format", "--help"]).dirs, dirs(&["."], &["."]));
     assert!(!run(&["check", "--help"]).programs.is_empty());
 }

@@ -62,7 +62,7 @@
 //!   variant per default turned off, on the eval fixture and a config that
 //!   declares nothing (`tiny/`), with zap's driver and equal values
 //!   (`parity`); see [`prices`].
-//! - `verb`: a command of Gro's on the binary, `fgro` with no arguments (the
+//! - `verb`: a command of Gro's on gro, `fgro` with no arguments (the
 //!   listing) and `fgro -v`, each in its kernel box, beside the Node gro and
 //!   judged against it, both run from the root of a copy of `fuz_util`'s
 //!   collection whose `node_modules` is laid out as a real install's: Gro's

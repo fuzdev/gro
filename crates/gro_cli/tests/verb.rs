@@ -70,7 +70,7 @@ fn run(command: Command) -> (Option<i32>, String, String) {
 #[test]
 #[cfg_attr(
     not(feature = "snapshot"),
-    ignore = "a command of Gro's runs on the binary only from a snapshot build"
+    ignore = "a command of Gro's runs on gro only from a snapshot build"
 )]
 fn every_first_argument_but_the_binary_s_own_is_a_command_of_gro_s() {
     let project = linked_project("verb_routing", &[]);
@@ -100,7 +100,7 @@ fn every_first_argument_but_the_binary_s_own_is_a_command_of_gro_s() {
 #[test]
 #[cfg_attr(
     not(feature = "snapshot"),
-    ignore = "a command of Gro's runs on the binary only from a snapshot build"
+    ignore = "a command of Gro's runs on gro only from a snapshot build"
 )]
 fn format_check_runs_on_the_binary() {
     let project = linked_project("verb_format", &[("src/lib/a.ts", "export const a = 1;\n")]);
@@ -126,7 +126,7 @@ fn format_check_runs_on_the_binary() {
 #[test]
 #[cfg_attr(
     not(feature = "snapshot"),
-    ignore = "a command of Gro's runs on the binary only from a snapshot build"
+    ignore = "a command of Gro's runs on gro only from a snapshot build"
 )]
 fn gen_check_holds_a_genfile_to_reads() {
     let genfile = "import { fs } from '@fuzdev/gro/fs.ts';\n\
@@ -328,7 +328,7 @@ fn a_fallback_skips_a_node_the_project_plants() {
 #[test]
 #[cfg_attr(
     not(feature = "snapshot"),
-    ignore = "a command of Gro's runs on the binary only from a snapshot build"
+    ignore = "a command of Gro's runs on gro only from a snapshot build"
 )]
 fn a_command_s_run_matches_the_development_condition() {
     let package = r##"{"name": "p", "type": "module", "imports": {"#c": {"development": "./dev.js", "default": "./prod.js"}}}"##;
@@ -366,7 +366,7 @@ fn a_command_s_run_matches_the_development_condition() {
 #[test]
 #[cfg_attr(
     not(feature = "snapshot"),
-    ignore = "a command of Gro's runs on the binary only from a snapshot build"
+    ignore = "a command of Gro's runs on gro only from a snapshot build"
 )]
 fn a_refused_node_builtin_hints_at_the_node_gro() {
     let genfile = "export const gen = async () => {\n\
@@ -402,7 +402,7 @@ fn a_refused_node_builtin_hints_at_the_node_gro() {
 #[test]
 #[cfg_attr(
     not(feature = "snapshot"),
-    ignore = "a command of Gro's runs on the binary only from a snapshot build"
+    ignore = "a command of Gro's runs on gro only from a snapshot build"
 )]
 fn gro_s_own_checkout_runs_its_source_under_node() {
     let project = Scratch::new(
@@ -451,7 +451,7 @@ fn gro_s_own_checkout_runs_its_source_under_node() {
 #[test]
 #[cfg_attr(
     not(feature = "snapshot"),
-    ignore = "a command of Gro's runs on the binary only from a snapshot build"
+    ignore = "a command of Gro's runs on gro only from a snapshot build"
 )]
 fn gro_s_own_checkout_imports_a_host_module_s_file_as_its_builtin() {
     let project = Scratch::new(
@@ -492,7 +492,7 @@ fn gro_s_own_checkout_imports_a_host_module_s_file_as_its_builtin() {
 #[test]
 #[cfg_attr(
     not(feature = "snapshot"),
-    ignore = "a command of Gro's runs on the binary only from a snapshot build"
+    ignore = "a command of Gro's runs on gro only from a snapshot build"
 )]
 fn a_command_s_refusals_name_the_command() {
     let project = linked_project("verb_refusals", &[]);
@@ -522,7 +522,7 @@ fn a_command_s_refusals_name_the_command() {
 #[test]
 #[cfg_attr(
     not(feature = "snapshot"),
-    ignore = "a command of Gro's runs on the binary only from a snapshot build"
+    ignore = "a command of Gro's runs on gro only from a snapshot build"
 )]
 fn the_node_hint_follows_only_a_failed_command() {
     let config = "try { await import('node:fs'); } catch {}\n\
