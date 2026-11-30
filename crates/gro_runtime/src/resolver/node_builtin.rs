@@ -104,15 +104,24 @@ pub enum BuiltinImporter {
     /// ([`Roots::gro_checkout`]): Gro's source, written for Node, whose
     /// host modules gro serves itself.
     GroSource,
-    /// A module of an installed package, by the name it was imported by.
-    Package(String),
+    /// A module of an installed package, by the name it was imported by,
+    /// with the Node gro the fix names.
+    Package {
+        /// The name the package was imported by.
+        name: String,
+        /// The Node gro the fix names.
+        node_gro: NodeGroFix,
+    },
 }
 
 impl BuiltinImporter {
     /// Who a module inside `root`, one of `roots`, is.
     pub(super) fn of(root: &Root, roots: &Roots) -> Self {
         match &root.origin {
-            Origin::Package { name, .. } => Self::Package(name.clone()),
+            Origin::Package { name, .. } => Self::Package {
+                name: name.clone(),
+                node_gro: NodeGroFix::of(roots),
+            },
             // no root has the embedded origin, whose modules resolve elsewhere
             Origin::Project | Origin::Embedded if roots.gro_checkout() => Self::GroSource,
             Origin::Project | Origin::Embedded => Self::Project,
@@ -164,7 +173,7 @@ fn process_modules() -> (Vec<&'static str>, usize) {
 /// it, when there is one and it's on gro, that it isn't on
 /// gro yet, or that Gro has none; for Gro's own source, running it on the
 /// checkout's Node gro ([`NodeGroFix::Checkout`]); for a package's, another
-/// version of the package or the Node gro.
+/// version of the package or the Node gro its importer names.
 pub(super) fn write_refusal(
     f: &mut fmt::Formatter<'_>,
     name: &str,
@@ -191,11 +200,10 @@ pub(super) fn write_refusal(
                 NodeGroFix::Checkout
             );
         }
-        BuiltinImporter::Package(package) => {
+        BuiltinImporter::Package { name, node_gro } => {
             return write!(
                 f,
-                ". Fix: use a version of '{package}' that doesn't import it, or run this \
-                 {ON_NODE_GRO}"
+                ". Fix: use a version of '{name}' that doesn't import it, or run this {node_gro}"
             );
         }
     }

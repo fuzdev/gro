@@ -4,7 +4,7 @@ use url::Url;
 
 use super::{from_entry, importer, kind, ok, resolve, tree};
 use crate::resolver::{
-    BuiltinImporter, ConsultedFile, ModuleFormat, Origin, PackageField, PackageFields,
+    BuiltinImporter, ConsultedFile, ModuleFormat, NodeGroFix, Origin, PackageField, PackageFields,
     ResolveErrorKind, Root, Roots, UrlFault, module_format, resolve_entry,
 };
 use crate::{BINARY_NAME, ON_NODE_GRO};
@@ -576,7 +576,10 @@ fn a_node_builtin_s_fix_is_for_its_importer() {
             ResolveErrorKind::NodeBuiltin {
                 name: "fs".to_owned(),
                 bare: false,
-                importer: BuiltinImporter::Package("@scope/uses_fs".to_owned()),
+                importer: BuiltinImporter::Package {
+                    name: "@scope/uses_fs".to_owned(),
+                    node_gro: NodeGroFix::Npx,
+                },
             }
         );
         assert_eq!(
@@ -598,8 +601,9 @@ fn a_node_builtin_s_fix_is_for_its_importer() {
     ));
 }
 
-/// In Gro's own checkout, a package's module still gets the package's fix:
-/// the checkout's flag speaks only for the project's own modules.
+/// In Gro's own checkout, a package's module still gets the package's fix,
+/// whose Node gro is the checkout's: `npx @fuzdev/gro` doesn't name the
+/// checkout's own CLI.
 #[test]
 fn a_package_s_node_builtin_in_gro_s_checkout_is_the_package_s() {
     let mut roots = Roots::new(PathBuf::from("/")).with_gro_checkout(true);
@@ -611,17 +615,38 @@ fn a_package_s_node_builtin_in_gro_s_checkout_is_the_package_s() {
             linked: false,
         },
     });
-    for specifier in ["node:fs", "fs"] {
+    for (specifier, refusal) in [
+        (
+            "node:fs",
+            "a node: specifier names a Node built-in, and there is no Node compat",
+        ),
+        (
+            "fs",
+            "it names the Node built-in 'node:fs', which Node resolves ahead of any package \
+             named 'fs', and there is no Node compat",
+        ),
+    ] {
         let error = resolve(&tree(), specifier, &importer(), &roots).unwrap_err();
         assert!(
             matches!(
                 &error.kind,
                 ResolveErrorKind::NodeBuiltin {
-                    importer: BuiltinImporter::Package(name),
+                    importer: BuiltinImporter::Package {
+                        name,
+                        node_gro: NodeGroFix::Checkout,
+                    },
                     ..
                 } if name == "uses_fs"
             ),
             "{specifier}: {error:?}"
+        );
+        assert_eq!(
+            error.to_string(),
+            format!(
+                "cannot resolve '{specifier}' from file:///p/main.js: {refusal}. Fix: use a \
+                 version of 'uses_fs' that doesn't import it, or run this on the Node gro from \
+                 the checkout's root (./dist/gro.js <args>)"
+            ),
         );
     }
 }

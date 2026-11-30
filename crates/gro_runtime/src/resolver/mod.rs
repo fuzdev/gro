@@ -410,7 +410,11 @@ pub(crate) fn resolve_from(
                 roots,
                 consulted,
                 loaded,
-                |path, error| ResolveErrorKind::Target { path, error },
+                |path, error| ResolveErrorKind::Target {
+                    path,
+                    error,
+                    node_gro,
+                },
             )
             .map(Resolved::Module)
             .map_err(error)

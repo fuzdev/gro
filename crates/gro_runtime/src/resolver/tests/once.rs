@@ -13,7 +13,8 @@ use super::from_entry;
 use crate::file_id::FileId;
 use crate::resolver::test_tree::MemoryTree;
 use crate::resolver::{
-    Entry, Resolution, ResolveErrorKind, ResolveOptions, Resolved, SourceTree, resolve_from,
+    Entry, NodeGroFix, Resolution, ResolveErrorKind, ResolveOptions, Resolved, SourceTree,
+    resolve_from,
 };
 
 /// What a resolution asked of its tree.
@@ -227,6 +228,7 @@ fn a_target_s_type_is_its_nearest_package_json_s() {
     assert_eq!(
         from_entry(&tree, "foo/cjs.js", &importer).unwrap_err().kind,
         ResolveErrorKind::Target {
+            node_gro: NodeGroFix::Npx,
             path: PathBuf::from("/p/node_modules/foo/dist/cjs/c.js"),
             error: Box::new(ResolveErrorKind::NotModuleType {
                 package_json: PathBuf::from("/p/node_modules/foo/dist/cjs/package.json"),
@@ -236,6 +238,7 @@ fn a_target_s_type_is_its_nearest_package_json_s() {
     assert_eq!(
         from_entry(&tree, "untyped", &importer).unwrap_err().kind,
         ResolveErrorKind::Target {
+            node_gro: NodeGroFix::Npx,
             path: PathBuf::from("/p/node_modules/untyped/i.js"),
             error: Box::new(ResolveErrorKind::NotModuleType {
                 package_json: PathBuf::from("/p/node_modules/untyped/package.json"),
@@ -274,6 +277,7 @@ fn a_directory_made_world_writable_refuses_the_next_resolution() {
             _ => assert_eq!(
                 error.kind,
                 ResolveErrorKind::Target {
+                    node_gro: NodeGroFix::Npx,
                     path: PathBuf::from("/p/node_modules/foo/dist/x.js"),
                     error: Box::new(ResolveErrorKind::NoTypeScope {
                         stopped_at: Some(PathBuf::from(dir)),

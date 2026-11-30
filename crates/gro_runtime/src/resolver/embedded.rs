@@ -305,7 +305,11 @@ fn resolve_peer(
         roots,
         consulted,
         loaded,
-        |path, error| ResolveErrorKind::Target { path, error },
+        |path, error| ResolveErrorKind::Target {
+            path,
+            error,
+            node_gro: NodeGroFix::of(roots),
+        },
     )
     .map(Resolved::Module)
 }

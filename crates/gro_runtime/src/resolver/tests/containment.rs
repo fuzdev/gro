@@ -6,7 +6,7 @@ use url::Url;
 use super::{from_entry, resolve, roots};
 use crate::resolver::test_tree::MemoryTree;
 use crate::resolver::{
-    ConsultedFile, Origin, PackageField, PackageFields, ResolveErrorKind, Root, Roots,
+    ConsultedFile, NodeGroFix, Origin, PackageField, PackageFields, ResolveErrorKind, Root, Roots,
     resolve_entry, written_into_node_modules,
 };
 
@@ -254,6 +254,7 @@ fn an_exports_target_stays_inside_its_package() {
         assert_eq!(
             from_entry(&tree, specifier, &main).unwrap_err().kind,
             ResolveErrorKind::Target {
+                node_gro: NodeGroFix::Npx,
                 path: PathBuf::from(path),
                 error: Box::new(error),
             },
@@ -308,6 +309,7 @@ fn a_self_reference_stays_inside_its_scope_and_root() {
             .unwrap_err()
             .kind,
         ResolveErrorKind::Target {
+            node_gro: NodeGroFix::Npx,
             path: PathBuf::from("/p/node_modules/foo/out.mjs"),
             error: Box::new(ResolveErrorKind::OutsideRoot {
                 path: PathBuf::from("/elsewhere/evil.mjs"),
@@ -353,6 +355,7 @@ fn a_self_reference_stays_inside_its_scope_and_root() {
             .unwrap_err()
             .kind,
         ResolveErrorKind::Target {
+            node_gro: NodeGroFix::Npx,
             path: PathBuf::from("/p/main.ts"),
             error: Box::new(ResolveErrorKind::OutsideRoot {
                 path: PathBuf::from("/p/main.ts"),
@@ -390,6 +393,7 @@ fn a_self_reference_stays_inside_its_package_directory() {
         .unwrap_err()
         .kind,
         ResolveErrorKind::Target {
+            node_gro: NodeGroFix::Npx,
             path: PathBuf::from("/p/sub/a.mjs"),
             error: Box::new(ResolveErrorKind::OutsideRoot {
                 path: PathBuf::from("/p/main.ts"),
@@ -422,6 +426,7 @@ fn a_self_reference_stays_inside_its_package_directory() {
             .unwrap_err()
             .kind,
         ResolveErrorKind::Target {
+            node_gro: NodeGroFix::Npx,
             path: PathBuf::from("/p/node_modules/foo/sub/a.mjs"),
             error: Box::new(ResolveErrorKind::OutsideRoot {
                 path: PathBuf::from("/p/node_modules/foo/own.mjs"),
@@ -715,6 +720,7 @@ fn an_exports_target_under_a_linked_directory_is_checked_on_its_real_path() {
     assert_eq!(
         from_entry(&tree, "foo/out.mjs", &main).unwrap_err().kind,
         ResolveErrorKind::Target {
+            node_gro: NodeGroFix::Npx,
             path: PathBuf::from("/p/node_modules/foo/ext/i.mjs"),
             error: Box::new(ResolveErrorKind::OutsideRoot {
                 path: PathBuf::from("/elsewhere/i.mjs"),

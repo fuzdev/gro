@@ -185,7 +185,12 @@ pub enum ResolveErrorKind {
         reason: String,
     },
     /// A package whose `package.json` has no `"exports"`, or `null`.
-    NoExports(PathBuf),
+    NoExports {
+        /// The package's `package.json`.
+        package_json: PathBuf,
+        /// The Node gro the fix names.
+        node_gro: NodeGroFix,
+    },
     /// The subpath matches no `"exports"` key, or its target is `null`.
     NotExported {
         /// The subpath, `.` or `./…`.
@@ -239,6 +244,8 @@ pub enum ResolveErrorKind {
         path: PathBuf,
         /// Why it doesn't load.
         error: Box<Self>,
+        /// The Node gro the fix names when `path` isn't an ES module.
+        node_gro: NodeGroFix,
     },
     /// The `"imports"` of `package_json` map a `#` specifier to `path`, and
     /// loading it fails with `error`.
@@ -632,7 +639,7 @@ impl ResolveErrorKind {
             | Self::PackageNotFound { .. }
             | Self::NoPackageJson(_)
             | Self::InvalidPackageJson { .. }
-            | Self::NoExports(_)
+            | Self::NoExports { .. }
             | Self::NotExported { .. }
             | Self::NoMatchingCondition { .. }
             | Self::NoExtension { .. }
@@ -657,7 +664,7 @@ impl ResolveErrorKind {
 const LOADING_EXTENSIONS: &str = ".js, .mjs, .ts, and .mts modules load";
 
 /// The fix for a package that can't load as an ES module, up to the Node
-/// gro it ends by naming ([`ON_NODE_GRO`]).
+/// gro it ends by naming ([`NodeGroFix`]).
 const PACKAGE_FIX: &str = "Fix: use a version with an ESM build, vendor an ESM bundle of it into \
                            the project, or run it";
 
@@ -997,10 +1004,13 @@ impl fmt::Display for ResolveErrorKind {
                 "{} is not a valid package.json: {reason}. Fix: correct it, or reinstall the package",
                 path.display()
             ),
-            Self::NoExports(package_json) => write!(
+            Self::NoExports {
+                package_json,
+                node_gro,
+            } => write!(
                 f,
                 "{} has no \"exports\" field, and only \"exports\" is read (not \"main\" or \
-                 \"module\"). {PACKAGE_FIX} {ON_NODE_GRO}",
+                 \"module\"). {PACKAGE_FIX} {node_gro}",
                 package_json.display()
             ),
             Self::NotExported {
@@ -1100,7 +1110,11 @@ impl fmt::Display for ResolveErrorKind {
                  out of the directory of its package.json, and a pattern never substitutes those. \
                  Fix: import the module by its plain path"
             ),
-            Self::Target { path, error } => {
+            Self::Target {
+                path,
+                error,
+                node_gro,
+            } => {
                 let path = path.display();
                 match &**error {
                     Self::NotFound { ts_sibling } => {
@@ -1114,7 +1128,7 @@ impl fmt::Display for ResolveErrorKind {
                         f,
                         "the package exports it as {path}, which is CommonJS (no \"type\": \
                          \"module\", not .mjs), and only ES modules load. {PACKAGE_FIX} \
-                         {ON_NODE_GRO}"
+                         {node_gro}"
                     ),
                     Self::OutsideRoot {
                         path: real, root, ..

@@ -537,6 +537,7 @@ fn the_refusals_by_rule_are_the_ones_that_guard_the_run() {
         FailureReason::Load(LoadFailure::Format(ResolveErrorKind::Remote)),
         // an `"exports"` or `"imports"` target by what refused it
         FailureReason::Resolve(ResolveErrorKind::Target {
+            node_gro: NodeGroFix::Npx,
             path: path(),
             error: Box::new(ResolveErrorKind::IntoNodeModules {
                 path: path(),
@@ -584,6 +585,7 @@ fn the_refusals_by_rule_are_the_ones_that_guard_the_run() {
             url::ParseError::EmptyHost,
         ))),
         FailureReason::Resolve(ResolveErrorKind::Target {
+            node_gro: NodeGroFix::Npx,
             path: path(),
             error: Box::new(ResolveErrorKind::NotFound { ts_sibling: None }),
         }),

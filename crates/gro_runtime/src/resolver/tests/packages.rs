@@ -258,3 +258,39 @@ fn package_messages() {
     assert!(message("no_package").contains("has no package.json"));
     assert!(message("empty_exports").contains("(its \"exports\" are empty)"));
 }
+
+/// In Gro's own checkout, where `npx @fuzdev/gro` doesn't name the
+/// checkout's own CLI, a package that can't load as an ES module is sent to
+/// the checkout's Node gro, from its root.
+#[test]
+fn a_package_s_esm_fix_in_gro_s_checkout_names_its_node_gro() {
+    let mut tree = packages();
+    tree.files.insert(
+        "/w/proj/package.json",
+        r#"{"name": "@fuzdev/gro", "type": "module"}"#,
+    );
+    let importer = Url::parse("file:///w/proj/main.js").unwrap();
+    let message = |specifier| {
+        from_entry(&tree, specifier, &importer)
+            .unwrap_err()
+            .kind
+            .to_string()
+    };
+    let fix = "Fix: use a version with an ESM build, vendor an ESM bundle of it into the \
+               project, or run it on the Node gro from the checkout's root (./dist/gro.js \
+               <args>)";
+    assert_eq!(
+        message("no_exports"),
+        format!(
+            "/w/proj/node_modules/no_exports/package.json has no \"exports\" field, and only \
+             \"exports\" is read (not \"main\" or \"module\"). {fix}"
+        )
+    );
+    assert_eq!(
+        message("cjs"),
+        format!(
+            "the package exports it as /w/proj/node_modules/cjs/i.js, which is CommonJS (no \
+             \"type\": \"module\", not .mjs), and only ES modules load. {fix}"
+        )
+    );
+}

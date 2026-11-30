@@ -629,6 +629,46 @@ fn project_with(name: &str, version: Option<&str>) -> (MemoryTree, Roots) {
     (tree, roots)
 }
 
+/// A peer of Gro's that isn't an ES module is refused with the package's fix,
+/// whose Node gro is the checkout's in Gro's own checkout, where `npx
+/// @fuzdev/gro` doesn't name the checkout's CLI, and `npx`'s elsewhere.
+#[test]
+fn an_embedded_module_s_common_js_peer_names_the_project_s_node_gro() {
+    for (project, node_gro) in [
+        ("app", "on the Node gro (npx @fuzdev/gro <args>)"),
+        (
+            "@fuzdev/gro",
+            "on the Node gro from the checkout's root (./dist/gro.js <args>)",
+        ),
+    ] {
+        let package_json = format!(r#"{{"name": "{project}", "type": "module"}}"#);
+        let tree = MemoryTree {
+            files: BTreeMap::from([
+                ("/p/package.json", &*Box::leak(package_json.into())),
+                ("/p/main.js", ""),
+                (
+                    "/p/node_modules/dep/package.json",
+                    r#"{"name": "dep", "version": "1.0.0", "exports": {"./x.js": "./x.js"}}"#,
+                ),
+                ("/p/node_modules/dep/x.js", ""),
+            ]),
+            ..MemoryTree::default()
+        };
+        let roots = roots(&tree, &Url::parse("file:///p/main.js").unwrap());
+        let error = from_embedded(&tree, &roots, "index.ts", "dep/x.js").unwrap_err();
+        assert_eq!(
+            error.kind.to_string(),
+            format!(
+                "the package exports it as /p/node_modules/dep/x.js, which is CommonJS (no \
+                 \"type\": \"module\", not .mjs), and only ES modules load. Fix: use a version \
+                 with an ESM build, vendor an ESM bundle of it into the project, or run it \
+                 {node_gro}"
+            ),
+            "{project}"
+        );
+    }
+}
+
 /// A package Gro's library imports is one of Gro's peers at a version in
 /// the range it declares: one in the range loads; one Gro doesn't declare
 /// is refused before anything is read; one the project doesn't install,

@@ -52,7 +52,7 @@ A linked package's real path has no `node_modules` in it, so only its admission 
 - **No Node built-ins:** a `node:` specifier is refused, and so is a bare specifier that is exactly a name Node resolves as its built-in
   (`fs`, `fs/promises`, `crypto`, …: `builtinModules` less the names only `node:` reaches and the internals starting with `_`),
   ahead of any package lookup, as Node resolves one ahead of `node_modules`, so a package installed under such a name never stands in for the built-in.
-  The refusal's fix is for its importer: a package's module is told to use a version of the package that doesn't import it, or the Node gro (`npx @fuzdev/gro <args>`),
+  The refusal's fix is for its importer: a package's module is told to use a version of the package that doesn't import it, or the Node gro (`npx @fuzdev/gro <args>`, or in Gro's own checkout from its root `./dist/gro.js <args>`),
   and a module of Gro's own checkout (the project's `package.json` names `@fuzdev/gro`), whose source is written for Node, to run on the checkout's Node gro from its root (`./dist/gro.js <args>`);
   the project's own module is told Gro's host module for it where there is one, by the advisory table in [host modules](host_modules.md#where-to-import-them)
   (`@fuzdev/gro/fs.ts` for `node:fs`, `@fuzdev/gro/spawn.ts` for `node:child_process`, the process modules for `node:process`),

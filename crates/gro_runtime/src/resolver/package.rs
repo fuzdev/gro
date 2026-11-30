@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use url::Url;
 
 use super::Conditions;
-use super::error::{PackageSearchBound, ResolveErrorKind};
+use super::error::{NodeGroFix, PackageSearchBound, ResolveErrorKind};
 use super::exports::{resolve_exports, resolve_imports};
 use super::roots::{Origin, Root, Roots};
 use super::tree::{Entry, SourceTree};
@@ -182,7 +182,10 @@ pub(super) fn resolve_package(
         read_package_json(tree, &root)?.ok_or(ResolveErrorKind::NoPackageJson(package_dir))?;
     let exports = package_json
         .exports(consulted)
-        .ok_or_else(|| ResolveErrorKind::NoExports(package_json.path.clone()))?;
+        .ok_or_else(|| ResolveErrorKind::NoExports {
+            package_json: package_json.path.clone(),
+            node_gro: NodeGroFix::of(roots),
+        })?;
     let url = resolve_exports(&root, &package_json.path, exports, &subpath, conditions)?;
     // one directory under two names keeps its first admission's origin
     let origin = roots.get(&root).map_or_else(
