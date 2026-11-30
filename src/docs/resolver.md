@@ -154,6 +154,8 @@ which gro doesn't carry, the fix to run it on the Node gro (`npx @fuzdev/gro <ar
 the `.js` spelling of a module's `.ts` path (`@fuzdev/gro/task_args.js`), naming the one to import;
 and any other path, which names no module of Gro's (`@fuzdev/gro/task_args`).
 A run handed no copy of the library, as `gro eval`'s isn't, refuses every one but the builtin modules'.
+Each of these refusals, and a peer's below, is one of gro's rules, as a reserved specifier's is, never an optional dependency to probe for,
+so an `import()` refused so fails a `gro run` even when the program catches it ([run](run.md#errors-and-exit-codes)).
 
 Gro's own checkout (the project's `package.json` names `@fuzdev/gro`) runs its source the same way:
 a module of the project's that names a host module's own file in the checkout's `src/lib`

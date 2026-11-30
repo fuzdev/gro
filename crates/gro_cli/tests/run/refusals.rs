@@ -521,11 +521,13 @@ fn a_refusal_nothing_awaits_fails_the_run() {
 /// exit 1, listed once: a path that leaves its root, the project's or a
 /// package's, or enters `node_modules` or an admitted package's root, an
 /// encoded separator or NUL, a remote or inline specifier, a host module's
-/// reserved name, a builtin with attributes or that a package isn't
-/// granted, a package's import of the project, an `"exports"` target or a
-/// pattern's match that leaves its package, a package admitted around a
-/// module already resolved, and a package found through a world-writable
-/// directory. A missing file beside them leaves the run's exit 0.
+/// reserved name, a module of Gro's the run doesn't serve, run only on
+/// Node or missing, a peer of Gro's the project doesn't install, a builtin
+/// with attributes or that a package isn't granted, a package's import of
+/// the project, an `"exports"` target or a pattern's match that leaves its
+/// package, a package admitted around a module already resolved, and a
+/// package found through a world-writable directory. A missing file beside
+/// them leaves the run's exit 0.
 #[test]
 fn each_rule_s_refusal_of_a_caught_import_fails_the_run() {
     let caught = |import: &str| {
@@ -535,7 +537,7 @@ fn each_rule_s_refusal_of_a_caught_import_fails_the_run() {
     let package_catches =
         |import: &str| format!("try {{\n\tawait import({import});\n}} catch {{}}\n");
     let through = |module: &str| format!("await import('{module}');\nconsole.log('done');\n");
-    let cases: [(&str, String, &str); 15] = [
+    let cases: [(&str, String, &str); 18] = [
         ("outside_root.js", caught("'../outside.mjs'"), ", outside "),
         (
             "into_node_modules.js",
@@ -566,6 +568,22 @@ fn each_rule_s_refusal_of_a_caught_import_fails_the_run() {
             "reserved.js",
             caught("'@fuzdev/gro/net.ts'"),
             "it names Gro's host module",
+        ),
+        (
+            "gro_node_only.js",
+            caught("'@fuzdev/gro/invoke.ts'"),
+            "which runs only on Node",
+        ),
+        (
+            "gro_missing.js",
+            caught("'@fuzdev/gro/nothing.ts'"),
+            "Gro has no module 'nothing.ts'",
+        ),
+        // the project installs none of Gro's peers
+        (
+            "gro_peer.js",
+            caught("'@fuzdev/gro/task_args.ts'"),
+            "a peer dependency of Gro's",
         ),
         (
             "builtin_attributes.js",

@@ -176,7 +176,8 @@ fn what_gro_s_library_doesn_t_serve_is_refused_by_kind() {
                 },
                 "{specifier} from {importer}"
             );
-            assert!(!error.kind.guards_a_boundary(), "{specifier}");
+            // a rule's refusal, which fails a run caught or not
+            assert!(error.kind.guards_a_boundary(), "{specifier}");
             assert!(error.kind.is_refusal(), "{specifier}");
         }
     }
@@ -757,7 +758,7 @@ fn an_embedded_module_s_package_is_a_peer_in_its_range() {
             },
             "{version:?}"
         );
-        assert!(!error.kind.guards_a_boundary());
+        assert!(error.kind.guards_a_boundary());
         let installs = version.map_or_else(
             || "it with no version".to_owned(),
             |version| format!("version {version}"),

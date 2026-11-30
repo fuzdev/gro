@@ -4,8 +4,8 @@
 
 use super::*;
 use crate::resolver::{
-    BUILTINS, BuiltinImporter, MapField, NodeGroFix, Origin, OutsideBoxFix, PackageField,
-    PackageFields, Reserved, SPLIT_MODULES, TargetFault, UrlFault,
+    BUILTINS, BuiltinImporter, GroModuleFault, MapField, NodeGroFix, Origin, OutsideBoxFix,
+    PackageField, PackageFields, PeerFault, Reserved, SPLIT_MODULES, TargetFault, UrlFault,
 };
 
 fn package(dir: &str, name: &str) -> Root {
@@ -535,6 +535,20 @@ fn the_refusals_by_rule_are_the_ones_that_guard_the_run() {
             path(),
             OutsideBoxFix::NoFlag,
         )),
+        // what the run serves of Gro's package, gro's own
+        FailureReason::Resolve(ResolveErrorKind::GroModule {
+            path: "task_args.ts?x".into(),
+            fault: GroModuleFault::Missing,
+        }),
+        FailureReason::Resolve(ResolveErrorKind::GroModule {
+            path: "gro_main.ts".into(),
+            fault: GroModuleFault::NodeOnly(NodeGroFix::Npx),
+        }),
+        FailureReason::Resolve(ResolveErrorKind::GroPeer {
+            name: "dep".into(),
+            fault: Box::new(PeerFault::Undeclared),
+        }),
+        FailureReason::Resolve(ResolveErrorKind::NoGroLibrary(None)),
         // the loads that can't happen, each one that skipped resolution
         FailureReason::Load(LoadFailure::NoLocalPath),
         FailureReason::Load(LoadFailure::Format(ResolveErrorKind::Remote)),

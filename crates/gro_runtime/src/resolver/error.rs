@@ -585,12 +585,15 @@ impl ResolveErrorKind {
     /// world-writable directory, a path or `"exports"` target that leaves its
     /// root or crosses into another's, a package's import of the project, a
     /// module of Gro's library reaching outside it or importing the project
-    /// by name, a module whose origin is unclear, or a read outside the box or
-    /// outside the files an entry in no project's run read before it started.
-    /// Nothing there is a missing file or package, a module of Gro's the run
-    /// doesn't serve, a peer of Gro's missing or out of its range, a
-    /// malformed specifier or package,
-    /// a format or feature `gro` doesn't load (a `.cts` file or a `.js` one
+    /// by name, a specifier of Gro's naming a module the run doesn't serve
+    /// or a peer of Gro's missing or out of its range, or one in a run that
+    /// holds no copy of Gro's library, a module whose origin is unclear, or a
+    /// read outside the box or outside the files an entry in no project's run
+    /// read before it started. Gro's package is gro's own, so what a run
+    /// serves of it, like what the builtin table reserves, is one of gro's
+    /// rules, never an optional dependency to probe for. Nothing there is a
+    /// missing file or package, a malformed specifier or package, a format
+    /// or feature `gro` doesn't load (a `.cts` file or a `.js` one
     /// outside `"type": "module"`, JSX, an unsupported extension, `node:`, a
     /// registry, a `#` specifier mapped to a package), or a failed read: the
     /// same for every importer, and what probing for an optional dependency
@@ -611,6 +614,9 @@ impl ResolveErrorKind {
             | Self::PackageImportsProject { .. }
             | Self::OutsideGroLibrary
             | Self::GroImportsProject { .. }
+            | Self::GroModule { .. }
+            | Self::GroPeer { .. }
+            | Self::NoGroLibrary(_)
             | Self::InNoPackage(_)
             | Self::RootConflict { .. }
             | Self::ReadOutsideBox(..)
@@ -624,9 +630,6 @@ impl ResolveErrorKind {
             | Self::NoImportScope { .. }
             | Self::ImportNotDefined { .. }
             | Self::ImportsPackage { .. }
-            | Self::GroModule { .. }
-            | Self::GroPeer { .. }
-            | Self::NoGroLibrary(_)
             | Self::Empty
             | Self::InvalidUrl(
                 UrlFault::Join(_)
