@@ -345,8 +345,9 @@ struct BaseTarget {
 
 /// For an A/B, its revision, the commit it names in the checkout at `root`
 /// ([`base::resolve`]), and its base dir, the dir refused unless it's one the
-/// bench may take ([`base::check`]) and the revision unless it names a
-/// commit, before anything is built or written; `None` for any other run.
+/// bench may take ([`base::check`]), the revision unless it names a commit,
+/// and the dir's clone unless it holds that commit ([`base::check_clone`]),
+/// before anything is built or written; `None` for any other run.
 fn base_target(root: &Path, kind: &RunKind) -> Result<Option<BaseTarget>, XtaskError> {
     let RunKind::Ab { rev, dir } = kind else {
         return Ok(None);
@@ -354,6 +355,7 @@ fn base_target(root: &Path, kind: &RunKind) -> Result<Option<BaseTarget>, XtaskE
     let dir = base::base_dir(dir.clone())?;
     base::check(&dir)?;
     let sha = base::resolve(root, rev)?;
+    base::check_clone(root, &dir, rev, &sha)?;
     Ok(Some(BaseTarget {
         rev: rev.clone(),
         sha,
@@ -1177,5 +1179,138 @@ mod tests {
         );
         assert_eq!(fs::read_dir(&base).unwrap().count(), 0);
         fs::remove_dir_all(&base).unwrap();
+    }
+
+    /// An A/B refuses a base dir whose clone lacks the commit `--base`
+    /// names, one made from another checkout, at the target's check, which
+    /// the bench runs before the head's release build, and writes nothing in
+    /// it; a clone of the checkout passes.
+    #[test]
+    fn a_base_clone_without_the_commit_is_refused_by_the_target() {
+        let base = std::env::temp_dir().join(format!("xtask_base_clone_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let git = |dir: &Path, args: &[&str]| {
+            let status = Command::new("git")
+                .arg("-C")
+                .arg(dir)
+                .args(args)
+                .status()
+                .unwrap();
+            assert!(status.success(), "git {args:?}");
+        };
+        // a base dir an earlier run marked, its clone made from another checkout
+        let other = base.join("other");
+        fs::create_dir_all(&other).unwrap();
+        fs::write(other.join(".bench-base"), "").unwrap();
+        git(&other, &["init", "--quiet", "src"]);
+        let head = |dir: &Path| fs::read(dir.join("src/.git/HEAD")).unwrap();
+        let before = (
+            head(&other),
+            fs::read_dir(other.join("src")).unwrap().count(),
+        );
+        let kind = |dir: &Path| RunKind::Ab {
+            rev: "HEAD".to_owned(),
+            dir: Some(dir.to_path_buf()),
+        };
+        let error = base_target(&root(), &kind(&other)).map(drop).unwrap_err();
+        let sha = base::resolve(&root(), "HEAD").unwrap();
+        assert_eq!(error.exit_code(), EXIT_INPUT, "{error}");
+        assert_eq!(
+            error.to_string(),
+            format!(
+                "bench failed: the base dir's clone {} has no commit {sha} (--base HEAD): \
+                 remove it for the bench to clone {} again, or pass another --base-dir",
+                other.join("src").display(),
+                root().display()
+            )
+        );
+        let after = (
+            head(&other),
+            fs::read_dir(other.join("src")).unwrap().count(),
+        );
+        assert_eq!(before, after);
+        // a clone of the checkout, as the bench makes it
+        let own = base.join("own");
+        fs::create_dir_all(&own).unwrap();
+        fs::write(own.join(".bench-base"), "").unwrap();
+        let root_arg = root().display().to_string();
+        git(
+            &own,
+            &[
+                "clone",
+                "--quiet",
+                "--shared",
+                "--no-checkout",
+                &root_arg,
+                "src",
+            ],
+        );
+        let target = base_target(&root(), &kind(&own)).unwrap().unwrap();
+        assert_eq!(target.sha, sha);
+        fs::remove_dir_all(&base).unwrap();
+    }
+
+    /// An A/B passes a base dir without a clone at the target's check,
+    /// missing or marked and empty: the build makes the clone.
+    #[test]
+    fn a_base_dir_without_a_clone_passes_the_target() {
+        let base = std::env::temp_dir().join(format!("xtask_base_fresh_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let marked = base.join("marked");
+        fs::create_dir_all(&marked).unwrap();
+        fs::write(marked.join(".bench-base"), "").unwrap();
+        for dir in [base.join("absent"), marked] {
+            let kind = RunKind::Ab {
+                rev: "HEAD".to_owned(),
+                dir: Some(dir.clone()),
+            };
+            match base_target(&root(), &kind) {
+                Ok(Some(_)) => {}
+                Ok(None) => panic!("{}: no target", dir.display()),
+                Err(error) => panic!("{}: {error}", dir.display()),
+            }
+        }
+        fs::remove_dir_all(&base).unwrap();
+    }
+
+    /// An A/B refuses a base dir whose clone's `.git` is no repository,
+    /// never passed by a repository holding the commit that git would find
+    /// above it.
+    #[test]
+    fn a_base_clone_that_is_no_repository_is_refused() {
+        let base = std::env::temp_dir().join(format!("xtask_base_no_repo_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        fs::create_dir_all(&base).unwrap();
+        // the base dir sits inside a clone of the checkout, which holds the commit
+        let status = Command::new("git")
+            .arg("-C")
+            .arg(&base)
+            .args(["clone", "--quiet", "--shared", "--no-checkout"])
+            .arg(root())
+            .arg("enclosing")
+            .status()
+            .unwrap();
+        assert!(status.success());
+        let dir = base.join("enclosing/bench_base");
+        fs::create_dir_all(dir.join("src/.git")).unwrap();
+        fs::write(dir.join(".bench-base"), "").unwrap();
+        let kind = RunKind::Ab {
+            rev: "HEAD".to_owned(),
+            dir: Some(dir.clone()),
+        };
+        let result = base_target(&root(), &kind).map(drop);
+        fs::remove_dir_all(&base).unwrap();
+        let error = result.unwrap_err();
+        let sha = base::resolve(&root(), "HEAD").unwrap();
+        assert_eq!(error.exit_code(), EXIT_INPUT, "{error}");
+        assert_eq!(
+            error.to_string(),
+            format!(
+                "bench failed: the base dir's clone {} has no commit {sha} (--base HEAD): \
+                 remove it for the bench to clone {} again, or pass another --base-dir",
+                dir.join("src").display(),
+                root().display()
+            )
+        );
     }
 }

@@ -29,9 +29,11 @@
 //! run's `.bench-base` ([`take`], by `check-reproducible`'s rule,
 //! [`crate::owned_dir`]); any other, a checkout named by mistake among
 //! them, is refused before anything in it is checked out, removed, or
-//! written. An A/B holds an exclusive `flock` on `<base-dir>/lock` from the
-//! build to the end of its run, so two A/Bs on one base dir can't check out
-//! under each other or replace a binary mid-run.
+//! written, and so is a clone lacking the revision's commit, as one made
+//! from another checkout lacks it ([`check_clone`]). An A/B holds an
+//! exclusive `flock` on `<base-dir>/lock` from the build to the end of its
+//! run, so two A/Bs on one base dir can't check out under each other or
+//! replace a binary mid-run.
 //!
 //! The clone is made under a temporary name beside `src` and renamed into
 //! place once it's complete, so a clone cut off midway is never taken for
@@ -266,6 +268,41 @@ pub fn resolve(root: &Path, rev: &str) -> Result<String, XtaskError> {
         )));
     }
     Ok(sha)
+}
+
+/// Refuses `dir`'s clone, when it has one, unless it holds the commit
+/// `sha` that `--base <rev>` names in the checkout at `root`, reading it and
+/// writing nothing. The clone reads the objects of the checkout it was made
+/// from, so one made from another checkout lacks this one's commits, and
+/// [`build`] would fail at its checkout. The clone is named by its own
+/// `.git`, so one that is no repository is refused, never passed by a
+/// repository git would find above it. A dir without a clone passes:
+/// [`build`] makes one from `root`.
+pub fn check_clone(root: &Path, dir: &Path, rev: &str, sha: &str) -> StepResult {
+    let src = dir.join("src");
+    if !src.join(".git").exists() {
+        return Ok(());
+    }
+    let status = Command::new("git")
+        .arg("--git-dir")
+        .arg(src.join(".git"))
+        .args(["cat-file", "-e", "--end-of-options"])
+        .arg(format!("{sha}^{{commit}}"))
+        .stderr(std::process::Stdio::null())
+        .status()
+        .map_err(|source| XtaskError::Spawn {
+            display: "git".to_owned(),
+            source,
+        })?;
+    if !status.success() {
+        return Err(XtaskError::bench_input(format!(
+            "the base dir's clone {} has no commit {sha} (--base {rev}): remove it for the bench \
+             to clone {} again, or pass another --base-dir",
+            src.display(),
+            root.display()
+        )));
+    }
+    Ok(())
 }
 
 /// Builds the release snapshot `fgro` at `sha` in `dir`'s clone, the caller

@@ -349,7 +349,7 @@ fn apply(
                         && actual.stdout.ends_with(")\n")
                         && actual.stdout.lines().count() == 1
                         && actual.stderr.is_empty(),
-                    "the binary's version line: {actual:?}"
+                    "gro's version line: {actual:?}"
                 );
                 expected = actual.clone();
             }
@@ -361,7 +361,7 @@ fn apply(
         if !difference.replaces() {
             assert_ne!(
                 before, actual,
-                "{difference:?} is declared for {} and didn't change the binary's output",
+                "{difference:?} is declared for {} and didn't change gro's output",
                 case["name"]
             );
         }
@@ -476,14 +476,14 @@ fn each_case_prints_what_the_node_gro_printed() {
         let expected = expected.map(|text| normalize(text, &root_text, &version));
         assert_eq!(
             actual, expected,
-            "{name}: the binary's output, its declared differences applied, isn't the Node gro's \
+            "{name}: gro's output, its declared differences applied, isn't the Node gro's \
              (`expected.json`, which `node oracle.js --write` regenerates); as printed: \
              {printed:?}"
         );
         assert_eq!(
             files_under(&root),
             before,
-            "{name}: the binary's run changed the project"
+            "{name}: gro's run changed the project"
         );
     }
 }
