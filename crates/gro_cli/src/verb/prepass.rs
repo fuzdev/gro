@@ -25,7 +25,8 @@
 //!    to its reads where Node runs it writing;
 //! 6. else the run's grants, the closure's unioned with the flags', each
 //!    flag's list checked as `gro run` checks its own ([`to_run_grant`]),
-//!    each closure program granted by the table's policy under the name
+//!    `--allow-run-env=` refused where no flag grants a program
+//!    ([`VerbError::RunEnvNoProgram`]), each closure program granted by the table's policy under the name
 //!    Gro's TS asks for it by ([`table_programs`]), each program
 //!    `--allow-run-write=` names resolved to one the run grants
 //!    ([`resolve_run_writes`]), and what the entry names beside the box's
@@ -61,7 +62,7 @@ use thiserror::Error;
 
 use super::fallback::{FallbackPolicy, FallbackPolicyError, FallbackReason, fallback_reasons};
 use super::grant_flags::{GrantFlagsError, split_grant_flags, to_run_grant};
-use crate::cli::{FlagDirs, RunGrant};
+use crate::cli::{ALLOW_RUN, ALLOW_RUN_ENV, ALLOW_RUN_IN, FlagDirs, RunGrant};
 use crate::print::{escape_controls, shell_quote};
 use crate::start::{RunStart, StartEntry};
 use crate::{EXIT_FAILURE, EXIT_USAGE};
@@ -329,6 +330,21 @@ pub enum VerbError {
         /// The project's Node gro.
         node_gro: NodeGro,
     },
+    /// `--allow-run-env=` on a command whose flags grant no program, by
+    /// `--allow-run=` or `--allow-run-in=`, so nothing is passed what it
+    /// forwards: a program the closure alone grants takes the table's
+    /// policy, which the flag joins only for a program `--allow-run=` names
+    /// too ([`table_programs`]). `gro run`'s split refuses it so before
+    /// anything is read ([`GrantFlagsError::RunEnvWithoutRun`]).
+    #[error(
+        "{ALLOW_RUN_ENV} passes variables to the programs {ALLOW_RUN} or {ALLOW_RUN_IN} grants, \
+         and `{}` was given neither",
+        command_line(.command.as_deref())
+    )]
+    RunEnvNoProgram {
+        /// The command word, none for the listing.
+        command: Option<String>,
+    },
     /// `--allow-run-write=` names a program the command may start by no
     /// name, the program echoed, escaped: a program's name, never a value.
     #[error(
@@ -405,6 +421,7 @@ impl VerbError {
             | Self::Strict { .. }
             | Self::StrictHost { .. }
             | Self::CheckTurnedOff { .. }
+            | Self::RunEnvNoProgram { .. }
             | Self::RunWriteNoProgram { .. }
             | Self::RunWriteAmbiguous { .. }
             | Self::NoNodeGro { .. }
@@ -689,6 +706,13 @@ pub fn plan(
         });
     }
     let (grant, flags) = to_run_grant(&split.grant_flags)?;
+    if let RunGrant::Named { run, run_env, .. } = &grant
+        && !run_env.is_empty()
+        && run.is_empty()
+        && flags.run_in.is_empty()
+    {
+        return Err(VerbError::RunEnvNoProgram { command });
+    }
     let mut dirs = flags.clone();
     let no_flags = (BTreeSet::new(), BTreeSet::new());
     let (flag_programs, forwards) = match &grant {

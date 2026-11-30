@@ -187,7 +187,7 @@ export interface CliGrantFlags {
 
 /**
  * Splits the grant flags off the CLI args: the run of them right after the command word,
- * like `gro check --allow-run-env=X --watch` or `gro task --allow-read=. src/x.task.ts`,
+ * like `gro check --allow-run=git --allow-run-env='GIT_*' --watch` or `gro task --allow-read=. src/x.task.ts`,
  * the grammar of `gro run`, which enforces them.
  * A `--help` in the run is kept for the command, as `gro run` takes it among its flags,
  * so `gro run --help --allow-read=. x.ts` splits off the grant and asks for `run`'s help,

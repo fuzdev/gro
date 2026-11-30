@@ -855,6 +855,39 @@ fn a_run_write_flag_naming_no_one_program_is_refused() {
     ));
 }
 
+/// `--allow-run-env=` on a command whose flags grant no program is refused
+/// once the closure is known, exit 2, as `gro run`'s split refuses it, a
+/// program the closure alone grants included, which the flag forwards
+/// nothing to; a program `--allow-run=` or `--allow-run-in=` grants lets it
+/// through, and a fallback passes it as written.
+#[test]
+fn a_run_env_flag_with_no_program_granted_is_refused() {
+    let bin = BINARY_NAME;
+    for command in ["gen", "format", "check"] {
+        let error = planned(&[command, "--allow-run-env=X"]).unwrap_err();
+        assert!(
+            matches!(&error, VerbError::RunEnvNoProgram { command: Some(word) } if word == command),
+            "{error}"
+        );
+        assert_eq!(error.exit_code(), 2, "{error}");
+        assert_eq!(
+            error.to_string(),
+            format!(
+                "--allow-run-env passes variables to the programs --allow-run or --allow-run-in \
+                 grants, and `{bin} {command}` was given neither"
+            )
+        );
+    }
+    assert!(planned(&["gen", "--allow-run-env=X", "--allow-run=git"]).is_ok());
+    assert!(planned(&["gen", "--allow-run-env=X", "--allow-run-in=d"]).is_ok());
+    assert!(planned(&["gen", "--allow-env=X"]).is_ok());
+    assert!(planned(&["check", "--allow-run-env=X", "--allow-run=git"]).is_ok());
+    assert!(matches!(
+        planned(&["dev", "--allow-run-env=X"]),
+        Ok(VerbPlan::Fallback(_))
+    ));
+}
+
 /// A command line with flags added names the whole command on gro,
 /// the added flags after its own grant flags and before its args, each
 /// other argument quoted as a shell reads it back; with no command word
