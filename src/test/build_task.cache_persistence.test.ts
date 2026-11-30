@@ -4,6 +4,7 @@ import { task as build_task } from '#lib/build.task.ts';
 
 import { create_mock_build_task_context, create_mock_plugins } from './build_task_test_helpers.ts';
 import { MOCK_BUILD_CACHE_DEPENDENCIES } from './build_cache_dependencies_mocks.ts';
+import { MOCK_BUILD_CACHE_CONFIG_HASH } from './test_helpers.ts';
 import { get_mock_project, to_mock_listing } from './fs_mocks.ts';
 import { git_ops } from './git_mocks.ts';
 
@@ -103,8 +104,11 @@ describe('build_task cache persistence', () => {
 				log: ctx.log,
 				git: expect.objectContaining({ name: 'git' })
 			},
-			ctx.config,
-			{ dependencies: MOCK_BUILD_CACHE_DEPENDENCIES, git_commit: 'abc123' }
+			{
+				build_cache_config_hash: MOCK_BUILD_CACHE_CONFIG_HASH,
+				dependencies: MOCK_BUILD_CACHE_DEPENDENCIES,
+				git_commit: 'abc123'
+			}
 		);
 
 		// Should run full plugin lifecycle
@@ -119,8 +123,8 @@ describe('build_task cache persistence', () => {
 				log: ctx.log,
 				git: expect.objectContaining({ name: 'git' })
 			},
-			ctx.config,
 			{
+				build_cache_config_hash: MOCK_BUILD_CACHE_CONFIG_HASH,
 				dependencies: MOCK_BUILD_CACHE_DEPENDENCIES,
 				git_commit: 'abc123',
 				build_dirs: undefined // build_dirs not pre-discovered in clean workspace path
@@ -134,6 +138,56 @@ describe('build_task cache persistence', () => {
 			},
 			mock_metadata
 		);
+	});
+
+	test('checks and saves with the one hash a single `load_build_cache_config_hash` call loads', async () => {
+		const { git_check_clean_workspace, git_current_commit_hash } = git_ops;
+		const { is_build_cache_valid, create_build_cache_metadata } = vi.mocked(
+			await import('#lib/build_cache.ts')
+		);
+		const { Plugins } = vi.mocked(await import('#lib/plugin.ts'));
+		const mock_plugins = create_mock_plugins();
+		vi.mocked(Plugins.create).mockResolvedValue(mock_plugins as any);
+
+		vi.mocked(git_check_clean_workspace).mockResolvedValue(null);
+		vi.mocked(is_build_cache_valid).mockResolvedValue(false);
+		vi.mocked(git_current_commit_hash).mockResolvedValue('abc123');
+
+		const load_build_cache_config_hash = vi.fn(() => Promise.resolve('loaded_once'));
+		const ctx = create_mock_build_task_context({}, { load_build_cache_config_hash });
+
+		await build_task.run(ctx);
+
+		expect(load_build_cache_config_hash).toHaveBeenCalledTimes(1);
+		expect(is_build_cache_valid.mock.calls[0]![1].build_cache_config_hash).toBe('loaded_once');
+		expect(create_build_cache_metadata.mock.calls[0]![1].build_cache_config_hash).toBe(
+			'loaded_once'
+		);
+		// loaded before any plugin runs
+		expect(load_build_cache_config_hash.mock.invocationCallOrder[0]).toBeLessThan(
+			mock_plugins.setup.mock.invocationCallOrder[0]!
+		);
+	});
+
+	test('loads the config hash on a dirty build too, which its rejection fails', async () => {
+		const { git_check_clean_workspace } = git_ops;
+		const { is_build_cache_valid } = vi.mocked(await import('#lib/build_cache.ts'));
+		const { list } = await get_mock_project();
+		const { Plugins } = vi.mocked(await import('#lib/plugin.ts'));
+		const mock_plugins = create_mock_plugins();
+		vi.mocked(Plugins.create).mockResolvedValue(mock_plugins as any);
+
+		vi.mocked(git_check_clean_workspace).mockResolvedValue('Modified files:\n  src/foo.ts');
+		vi.mocked(list).mockImplementation(() => to_mock_listing([]));
+
+		const load_build_cache_config_hash = vi.fn(() => Promise.reject(Error('refused')));
+		const ctx = create_mock_build_task_context({}, { load_build_cache_config_hash });
+
+		await expect(build_task.run(ctx)).rejects.toThrow('refused');
+
+		expect(load_build_cache_config_hash).toHaveBeenCalledTimes(1);
+		expect(is_build_cache_valid).not.toHaveBeenCalled();
+		expect(mock_plugins.setup).not.toHaveBeenCalled();
 	});
 
 	test('saves cache when force_build with clean workspace', async () => {
@@ -162,6 +216,10 @@ describe('build_task cache persistence', () => {
 
 		await build_task.run(ctx);
 
+		// a forced build loads the config hash too, and saves it
+		expect(create_build_cache_metadata.mock.calls[0]![1].build_cache_config_hash).toBe(
+			MOCK_BUILD_CACHE_CONFIG_HASH
+		);
 		// Should save cache after successful build (workspace is clean)
 		expect(save_build_cache_metadata).toHaveBeenCalledWith(
 			{
@@ -234,8 +292,8 @@ describe('build_task cache persistence', () => {
 				log: ctx.log,
 				git: expect.objectContaining({ name: 'git' })
 			},
-			ctx.config,
 			{
+				build_cache_config_hash: MOCK_BUILD_CACHE_CONFIG_HASH,
 				dependencies: MOCK_BUILD_CACHE_DEPENDENCIES,
 				git_commit: 'abc123',
 				build_dirs: undefined // build_dirs is not pre-discovered in clean path
@@ -284,8 +342,8 @@ describe('build_task cache persistence', () => {
 				log: ctx.log,
 				git: expect.objectContaining({ name: 'git' })
 			},
-			ctx.config,
 			{
+				build_cache_config_hash: MOCK_BUILD_CACHE_CONFIG_HASH,
 				dependencies: MOCK_BUILD_CACHE_DEPENDENCIES,
 				git_commit: null, // null git commit
 				build_dirs: undefined // build_dirs not pre-discovered in clean workspace path

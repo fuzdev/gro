@@ -5,7 +5,6 @@ import type { Logger } from '@fuzdev/fuz_util/log.ts';
 import { map_concurrent } from '@fuzdev/fuz_util/async.ts';
 import { hash_blake3 } from '@fuzdev/fuz_util/hash_blake3.ts';
 
-import type { GroConfig } from './gro_config.ts';
 import { SVELTEKIT_BUILD_DIRNAME, SVELTEKIT_DIST_DIRNAME, GRO_DIRNAME } from './constants.ts';
 import type { BuildCacheDependencies } from './build_cache_dependencies.ts';
 import { posix_join, posix_normalize } from './internal/posix_path.ts';
@@ -48,9 +47,14 @@ export interface BuildCacheSaveDeps {
 export interface BuildCacheDeps extends BuildCacheKeyDeps, BuildCacheSaveDeps {}
 
 /**
- * The inputs to the build cache key beside the config.
+ * The inputs to the build cache key.
  */
 export interface BuildCacheKeyOptions {
+	/**
+	 * The hash of the config's `build_cache_config`, from `GroConfig.load_build_cache_config_hash`,
+	 * loaded once by the caller so one build checks and saves the same value.
+	 */
+	build_cache_config_hash: string;
 	/**
 	 * The Gro and Node versions and the installed-package hash, loaded once by the caller
 	 * (`load_build_cache_dependencies`) so one build checks and saves the same values.
@@ -125,12 +129,10 @@ export interface BuildCacheKey extends BuildCacheDependencies {
  * This determines whether a cached build can be reused.
  *
  * @param deps - `log` is warned without a git commit, and `git` reads the commit when none is given
- * @param config - Gro config (`build_cache_config_hash` is already computed during config load)
  */
 export const compute_build_cache_key = async (
 	{ git, log }: BuildCacheKeyDeps,
-	config: GroConfig,
-	{ dependencies: deps, git_commit }: BuildCacheKeyOptions
+	{ build_cache_config_hash, dependencies: deps, git_commit }: BuildCacheKeyOptions
 ): Promise<BuildCacheKey> => {
 	const commit = git_commit !== undefined ? git_commit : await git_current_commit_hash(git);
 	if (!commit) {
@@ -144,8 +146,7 @@ export const compute_build_cache_key = async (
 
 	return {
 		git_commit: commit,
-		// already computed during config normalization
-		build_cache_config_hash: config.build_cache_config_hash,
+		build_cache_config_hash,
 		gro_version: deps.gro_version,
 		runtime_version: deps.runtime_version,
 		package_lock_hash: deps.package_lock_hash
@@ -273,12 +274,9 @@ export const validate_build_cache = async (
 /**
  * Main function to check if the build cache is valid.
  * Returns true if the cached build can be used, false if a fresh build is needed.
- *
- * @param config - Gro config
  */
 export const is_build_cache_valid = async (
 	{ fs_paths, log, git }: BuildCacheDeps,
-	config: GroConfig,
 	options: BuildCacheKeyOptions
 ): Promise<boolean> => {
 	// Load existing metadata
@@ -289,7 +287,7 @@ export const is_build_cache_valid = async (
 	}
 
 	// Compute current cache key
-	const current = await compute_build_cache_key({ git, log }, config, options);
+	const current = await compute_build_cache_key({ git, log }, options);
 
 	// with no commit nothing ties the outputs to the source, so they can't be reused
 	if (current.git_commit === null) {
@@ -459,15 +457,12 @@ export const discover_build_output_dirs = async (fs_paths: FsPaths): Promise<Arr
 /**
  * Creates build cache metadata after a successful build.
  * Automatically discovers all build output directories (build/, dist/, dist_*).
- *
- * @param config - Gro config
  */
 export const create_build_cache_metadata = async (
 	{ fs_paths, log, git }: BuildCacheDeps,
-	config: GroConfig,
 	{ build_dirs, ...key_options }: BuildCacheMetadataOptions
 ): Promise<BuildCacheMetadata> => {
-	const cache_key = await compute_build_cache_key({ git, log }, config, key_options);
+	const cache_key = await compute_build_cache_key({ git, log }, key_options);
 	const dirs = build_dirs ?? (await discover_build_output_dirs(fs_paths));
 	const outputs = await collect_build_outputs(fs_paths, dirs);
 

@@ -217,9 +217,9 @@ and `CreateGroConfig`, the default config's project detection, and each option
 (`map_package_json` and the `internal/` null-exports rule, `search_filters`,
 `watch`, `build_cache_config`). Where it lives:
 
-- Types and loading - `gro_config.ts` (`cook_gro_config` hashes
-  `build_cache_config` and drops the raw value; `load_gro_config` loads and
-  cooks)
+- Types and loading - `gro_config.ts` (`cook_gro_config` moves
+  `build_cache_config` into `load_build_cache_config_hash`, which a build
+  calls once, and drops the raw value; `load_gro_config` loads and cooks)
 - Default config - `gro.config.default.ts`; detection is deferred until `dev`
   or `build` creates plugins (`has_sveltekit_app` / `has_sveltekit_library` in
   `sveltekit_helpers.ts`)

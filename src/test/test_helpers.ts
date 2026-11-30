@@ -3,10 +3,8 @@ import { join, resolve } from 'node:path';
 import { assert, vi } from 'vitest';
 import type { Logger } from '@fuzdev/fuz_util/log.ts';
 import type { Timings } from '@fuzdev/fuz_util/timings.ts';
-import { json_stringify_deterministic } from '@fuzdev/fuz_util/json.ts';
-import { hash_blake3 } from '@fuzdev/fuz_util/hash_blake3.ts';
 
-import type { GroConfig } from '#lib/gro_config.ts';
+import { EMPTY_BUILD_CACHE_CONFIG_HASH, type GroConfig } from '#lib/gro_config.ts';
 import { create_paths } from '#lib/paths.ts';
 import type { ModuleGraph } from '#lib/module_graph.ts';
 import { load_default_svelte_config, type ParsedSvelteConfig } from '#lib/svelte_config.ts';
@@ -170,38 +168,17 @@ export const create_mock_logger = (): Logger =>
 
 /**
  * Creates a mock Gro config for testing.
- * Note: build_cache_config in overrides will be hashed during creation.
  */
 export const create_mock_config = async (
-	overrides: Partial<GroConfig> & {
-		build_cache_config?:
-			Record<string, unknown> | (() => Record<string, unknown> | Promise<Record<string, unknown>>);
-	} = {}
-): Promise<GroConfig> => {
-	// Extract and hash build_cache_config if provided
-	const { build_cache_config, ...rest } = overrides;
-	let build_cache_config_hash: string;
-
-	if (!build_cache_config) {
-		build_cache_config_hash = hash_blake3('');
-	} else {
-		// Resolve if it's a function
-		const resolved =
-			typeof build_cache_config === 'function' ? await build_cache_config() : build_cache_config;
-
-		// Hash the JSON representation with deterministic key ordering
-		build_cache_config_hash = hash_blake3(json_stringify_deterministic(resolved));
-	}
-
-	return {
-		plugins: () => [],
-		map_package_json: null,
-		search_filters: [],
-		watch: { dir: paths.source, filter: null },
-		build_cache_config_hash,
-		...(rest as Partial<GroConfig>)
-	};
-};
+	overrides: Partial<GroConfig> = {}
+): Promise<GroConfig> => ({
+	plugins: () => [],
+	map_package_json: null,
+	search_filters: [],
+	watch: { dir: paths.source, filter: null },
+	load_build_cache_config_hash: () => Promise.resolve(EMPTY_BUILD_CACHE_CONFIG_HASH),
+	...overrides
+});
 
 export const TEST_TIMEOUT_MD = 20_000;
 
@@ -238,9 +215,14 @@ export const create_mock_svelte_config = (): ParsedSvelteConfig =>
 	}) as ParsedSvelteConfig;
 
 /**
+ * The hash the config of `create_mock_task_context` loads for `build_cache_config`.
+ */
+export const MOCK_BUILD_CACHE_CONFIG_HASH = 'test_hash';
+
+/**
  * Creates a mock TaskContext for testing.
  * Combines all the mock helpers into a complete task context.
- * Uses a synchronous config with a default hash for simplicity.
+ * Its config's `load_build_cache_config_hash` resolves to `MOCK_BUILD_CACHE_CONFIG_HASH`.
  *
  * @param args - Args to use in the context (can be partial if defaults are provided)
  * @param config_overrides - Partial config to override defaults
@@ -256,7 +238,7 @@ export const create_mock_task_context = <TArgs extends object = any>(
 		plugins: () => [],
 		map_package_json: null,
 		search_filters: [],
-		build_cache_config_hash: 'test_hash',
+		load_build_cache_config_hash: () => Promise.resolve(MOCK_BUILD_CACHE_CONFIG_HASH),
 		...config_overrides
 	} as GroConfig,
 	svelte_config: Promise.resolve(create_mock_svelte_config()),

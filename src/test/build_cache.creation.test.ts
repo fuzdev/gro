@@ -2,7 +2,7 @@ import { describe, test, expect, vi, beforeEach } from 'vitest';
 
 import { BUILD_CACHE_VERSION, create_build_cache_metadata } from '#lib/build_cache.ts';
 
-import { create_mock_logger, create_mock_config } from './test_helpers.ts';
+import { create_mock_logger } from './test_helpers.ts';
 import { MOCK_BUILD_CACHE_DEPENDENCIES } from './build_cache_dependencies_mocks.ts';
 import { create_mock_project_fs_paths, mock_tree } from './fs_mocks.ts';
 import { create_mock_git_program, git_ops } from './git_mocks.ts';
@@ -29,12 +29,16 @@ describe('create_build_cache_metadata', () => {
 		vi.mocked(git_current_commit_hash).mockResolvedValue('abc123');
 		vi.mocked(hash_blake3).mockReturnValue('hash123');
 
-		const config = await create_mock_config();
+		const build_cache_config_hash = 'hash123';
 		const log = create_mock_logger();
 
-		const result = await create_build_cache_metadata({ fs_paths, log, git }, config, {
-			dependencies
-		});
+		const result = await create_build_cache_metadata(
+			{ fs_paths, log, git },
+			{
+				build_cache_config_hash,
+				dependencies
+			}
+		);
 
 		expect(result).toMatchObject({
 			version: BUILD_CACHE_VERSION,
@@ -58,22 +62,26 @@ describe('create_build_cache_metadata', () => {
 		let hash_count = 0;
 		vi.mocked(hash_blake3).mockImplementation(() => `hash${++hash_count}`);
 
-		const config = await create_mock_config();
+		const build_cache_config_hash = 'config_hash';
 		const log = create_mock_logger();
 
-		const result = await create_build_cache_metadata({ fs_paths, log, git }, config, {
-			dependencies
-		});
+		const result = await create_build_cache_metadata(
+			{ fs_paths, log, git },
+			{
+				build_cache_config_hash,
+				dependencies
+			}
+		);
 
 		expect(result.outputs).toHaveLength(2);
 		expect(result.outputs[0]).toMatchObject({
 			path: 'build/bundle.js',
-			hash: 'hash2', // hash1 is for config hash
+			hash: 'hash1',
 			size: 1024
 		});
 		expect(result.outputs[1]).toMatchObject({
 			path: 'build/index.html',
-			hash: 'hash3',
+			hash: 'hash2',
 			size: 1024
 		});
 	});
@@ -94,12 +102,16 @@ describe('create_build_cache_metadata', () => {
 		let hash_count = 0;
 		vi.mocked(hash_blake3).mockImplementation(() => `hash${++hash_count}`);
 
-		const config = await create_mock_config();
+		const build_cache_config_hash = 'config_hash';
 		const log = create_mock_logger();
 
-		const result = await create_build_cache_metadata({ fs_paths, log, git }, config, {
-			dependencies
-		});
+		const result = await create_build_cache_metadata(
+			{ fs_paths, log, git },
+			{
+				build_cache_config_hash,
+				dependencies
+			}
+		);
 
 		// Should have files from all three directories
 		expect(result.outputs.map((o) => o.path)).toEqual([
@@ -117,12 +129,16 @@ describe('create_build_cache_metadata', () => {
 		mock_tree(fs_paths.project, { 'build/': '' });
 		vi.mocked(hash_blake3).mockReturnValue('hash123');
 
-		const config = await create_mock_config();
+		const build_cache_config_hash = 'hash123';
 		const log = create_mock_logger();
 
-		const result = await create_build_cache_metadata({ fs_paths, log, git }, config, {
-			dependencies
-		});
+		const result = await create_build_cache_metadata(
+			{ fs_paths, log, git },
+			{
+				build_cache_config_hash,
+				dependencies
+			}
+		);
 
 		// Should succeed with empty outputs
 		expect(result.outputs).toEqual([]);
@@ -139,12 +155,16 @@ describe('create_build_cache_metadata', () => {
 		});
 		vi.mocked(hash_blake3).mockReturnValue('deep_hash');
 
-		const config = await create_mock_config();
+		const build_cache_config_hash = 'deep_hash';
 		const log = create_mock_logger();
 
-		const result = await create_build_cache_metadata({ fs_paths, log, git }, config, {
-			dependencies
-		});
+		const result = await create_build_cache_metadata(
+			{ fs_paths, log, git },
+			{
+				build_cache_config_hash,
+				dependencies
+			}
+		);
 
 		// Should find the deeply nested file
 		expect(result.outputs).toHaveLength(1);
@@ -164,12 +184,16 @@ describe('create_build_cache_metadata', () => {
 		let hash_count = 0;
 		vi.mocked(hash_blake3).mockImplementation(() => `hash${++hash_count}`);
 
-		const config = await create_mock_config();
+		const build_cache_config_hash = 'config_hash';
 		const log = create_mock_logger();
 
-		const result = await create_build_cache_metadata({ fs_paths, log, git }, config, {
-			dependencies
-		});
+		const result = await create_build_cache_metadata(
+			{ fs_paths, log, git },
+			{
+				build_cache_config_hash,
+				dependencies
+			}
+		);
 
 		// Should hash all 15 files in parallel
 		expect(result.outputs).toHaveLength(15);
@@ -186,12 +210,16 @@ describe('create_build_cache_metadata', () => {
 		vi.mocked(git_current_commit_hash).mockResolvedValue(null);
 		vi.mocked(hash_blake3).mockReturnValue('hash123');
 
-		const config = await create_mock_config();
+		const build_cache_config_hash = 'hash123';
 		const log = create_mock_logger();
 
-		const result = await create_build_cache_metadata({ fs_paths, log, git }, config, {
-			dependencies
-		});
+		const result = await create_build_cache_metadata(
+			{ fs_paths, log, git },
+			{
+				build_cache_config_hash,
+				dependencies
+			}
+		);
 
 		// Should have null git commit
 		expect(result.git_commit).toBeNull();
@@ -209,14 +237,18 @@ describe('create_build_cache_metadata', () => {
 		mock_tree(project, { 'custom_out/app.js': '', 'build/other.js': '' });
 		vi.mocked(hash_blake3).mockReturnValue('hash_val');
 
-		const config = await create_mock_config();
+		const build_cache_config_hash = 'hash_val';
 		const log = create_mock_logger();
 
-		const result = await create_build_cache_metadata({ fs_paths, log, git }, config, {
-			dependencies,
-			git_commit: 'abc123',
-			build_dirs: ['custom_out']
-		});
+		const result = await create_build_cache_metadata(
+			{ fs_paths, log, git },
+			{
+				build_cache_config_hash,
+				dependencies,
+				git_commit: 'abc123',
+				build_dirs: ['custom_out']
+			}
+		);
 
 		expect(result.outputs).toHaveLength(1);
 		expect(result.outputs[0]!.path).toBe('custom_out/app.js');
@@ -231,17 +263,16 @@ describe('create_build_cache_metadata', () => {
 		vi.mocked(git_current_commit_hash).mockResolvedValue('abc123');
 		vi.mocked(hash_blake3).mockReturnValue('custom_config_hash');
 
-		const config = await create_mock_config({
-			build_cache_config: {
-				api_endpoint: 'https://api.fuz.dev',
-				feature_flags: { experimental: true }
-			}
-		});
+		const build_cache_config_hash = 'custom_config_hash';
 		const log = create_mock_logger();
 
-		const result = await create_build_cache_metadata({ fs_paths, log, git }, config, {
-			dependencies
-		});
+		const result = await create_build_cache_metadata(
+			{ fs_paths, log, git },
+			{
+				build_cache_config_hash,
+				dependencies
+			}
+		);
 
 		// Should include the hashed config
 		expect(result.build_cache_config_hash).toBe('custom_config_hash');

@@ -56,7 +56,7 @@ export interface GroConfig extends RawGroConfig {
 	plugins: PluginsCreateConfig;
 	map_package_json: PackageJsonMapper | null;
 	search_filters: Array<PathFilter>;
-	build_cache_config_hash: string;
+	load_build_cache_config_hash: () => Promise<string>;
 	watch: WatchOptions;
 }
 
@@ -296,12 +296,19 @@ export default {
 ```
 
 Any change to these values will trigger a fresh build, even if source code hasn't changed.
-The config loads in every command, so on gro each variable it reads takes `--allow-env=NAME` after the command word
+A static object's expressions evaluate when the config module loads, which is every command,
+so on gro each variable it reads takes `--allow-env=NAME` after the command word
 (`gro check --allow-env=PUBLIC_API_URL,PUBLIC_ANALYTICS_KEY`), and there it has no global `process` and can't import a `node:` module.
+To read inputs only when they're needed, use a function (below):
+it runs only during a build (`gro build` and the commands that invoke it), and `build` runs on the Node gro.
 
 ### async function usage
 
-For complex scenarios, you can provide an async function:
+For complex scenarios, or to read inputs only during a build, you can provide an async function.
+Gro calls it once per build, before the build's plugins run, and in no command that doesn't build
+(`gro build` and the commands that invoke it: `check --build`, `publish`, `deploy`),
+so a function that reads the environment or the filesystem outside the project
+costs nothing and needs no grant on `gro check`, `gro test`, or any other command that doesn't build:
 
 ```ts
 // gro.config.ts
@@ -341,18 +348,22 @@ Be aware that these values may also appear in:
 
 ### how it works
 
-The `build_cache_config` is hashed early during config normalization (in `load_gro_config(fs_paths, import_module, dir?)`),
-which then drops the raw value from the config, so plugins and tasks see only the hash.
+Config normalization (in `load_gro_config(fs_paths, import_module, dir?)`) neither calls nor hashes
+the `build_cache_config`: it moves the value into `GroConfig.load_build_cache_config_hash`
+and drops the raw value from the config, so plugins and tasks never see it.
 
-During the build, a dirty workspace or `--force_build` skips the cache,
+Every build calls `load_build_cache_config_hash` once, before its plugins run,
+whether or not it then checks the cache, so a function that throws fails the build.
+The first call resolves the function, hashes the result, and keeps the promise,
+so the cache check and the save after the build compare the same hash.
+A dirty workspace or `--force_build` skips the check,
 and otherwise the build checks the config hash with the rest of the cache key and the outputs,
 as [validation process](build.md#validation-process) lists.
 
 ### common patterns
 
 ```ts
-// feature flags from environment, with `env` from `@fuzdev/gro/env.ts`,
-// on gro `get_all` holds only the names granted (`--allow-env=FEATURE_A,FEATURE_B`), so an ungranted one is left out
+// feature flags from environment, with `env` from `@fuzdev/gro/env.ts`
 build_cache_config: () => ({
   features: Object.fromEntries(
     Object.entries(env.get_all())
@@ -368,4 +379,4 @@ build_cache_config: async () => ({
 })
 ```
 
-> ⚠️ keep resolution fast - async functions are called on every build
+> ⚠️ keep resolution fast - async functions are called once on every build

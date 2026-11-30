@@ -8,7 +8,7 @@ import {
 import type { BuildCacheDependencies } from '#lib/build_cache_dependencies.ts';
 
 import { create_mock_build_cache_metadata } from './build_cache_test_helpers.ts';
-import { create_mock_logger, create_mock_config } from './test_helpers.ts';
+import { create_mock_logger } from './test_helpers.ts';
 import { MOCK_BUILD_CACHE_DEPENDENCIES } from './build_cache_dependencies_mocks.ts';
 import { create_mock_project_fs_paths } from './fs_mocks.ts';
 import { create_mock_git_program, git_ops } from './git_mocks.ts';
@@ -41,10 +41,13 @@ describe('is_build_cache_valid', () => {
 		vi.mocked(git_current_commit_hash).mockResolvedValue('abc123');
 		vi.mocked(hash_blake3).mockReturnValue('jkl012');
 
-		const config = await create_mock_config();
+		const build_cache_config_hash = 'jkl012';
 		const log = create_mock_logger();
 
-		const result = await is_build_cache_valid({ fs_paths, log, git }, config, { dependencies });
+		const result = await is_build_cache_valid(
+			{ fs_paths, log, git },
+			{ build_cache_config_hash, dependencies }
+		);
 
 		expect(result).toBe(true);
 		expect(log.info).toHaveBeenCalledWith(
@@ -58,10 +61,13 @@ describe('is_build_cache_valid', () => {
 
 		vi.mocked(read_text_if_exists).mockResolvedValue(null);
 
-		const config = await create_mock_config();
+		const build_cache_config_hash = 'jkl012';
 		const log = create_mock_logger();
 
-		const result = await is_build_cache_valid({ fs_paths, log, git }, config, { dependencies });
+		const result = await is_build_cache_valid(
+			{ fs_paths, log, git },
+			{ build_cache_config_hash, dependencies }
+		);
 
 		expect(result).toBe(false);
 		expect(log.debug).toHaveBeenCalledWith('No build cache metadata found');
@@ -76,10 +82,13 @@ describe('is_build_cache_valid', () => {
 		vi.mocked(read_text_if_exists).mockResolvedValue(JSON.stringify(metadata));
 		vi.mocked(git_current_commit_hash).mockResolvedValue('new_commit');
 
-		const config = await create_mock_config();
+		const build_cache_config_hash = 'jkl012';
 		const log = create_mock_logger();
 
-		const result = await is_build_cache_valid({ fs_paths, log, git }, config, { dependencies });
+		const result = await is_build_cache_valid(
+			{ fs_paths, log, git },
+			{ build_cache_config_hash, dependencies }
+		);
 
 		expect(result).toBe(false);
 		expect(log.debug).toHaveBeenCalledWith('Build cache invalid: git commit changed');
@@ -98,13 +107,17 @@ describe('is_build_cache_valid', () => {
 		vi.mocked(read_text_if_exists).mockResolvedValue(JSON.stringify(metadata));
 		vi.mocked(hash_blake3).mockReturnValue('jkl012');
 
-		const config = await create_mock_config();
+		const build_cache_config_hash = 'jkl012';
 		const log = create_mock_logger();
 
-		const result = await is_build_cache_valid({ fs_paths, log, git }, config, {
-			dependencies,
-			git_commit: 'precomputed_abc'
-		});
+		const result = await is_build_cache_valid(
+			{ fs_paths, log, git },
+			{
+				build_cache_config_hash,
+				dependencies,
+				git_commit: 'precomputed_abc'
+			}
+		);
 
 		expect(result).toBe(true);
 		expect(git_current_commit_hash).not.toHaveBeenCalled();
@@ -116,13 +129,17 @@ describe('is_build_cache_valid', () => {
 		const metadata = create_mock_build_cache_metadata({ git_commit: null });
 		vi.mocked(read_text_if_exists).mockResolvedValue(JSON.stringify(metadata));
 
-		const config = await create_mock_config();
+		const build_cache_config_hash = 'jkl012';
 		const log = create_mock_logger();
 
-		const result = await is_build_cache_valid({ fs_paths, log, git }, config, {
-			dependencies,
-			git_commit: null
-		});
+		const result = await is_build_cache_valid(
+			{ fs_paths, log, git },
+			{
+				build_cache_config_hash,
+				dependencies,
+				git_commit: null
+			}
+		);
 
 		expect(result).toBe(false);
 		expect(log.debug).toHaveBeenCalledWith('Build cache invalid: no git commit');
@@ -142,12 +159,13 @@ describe('is_build_cache_valid', () => {
 		vi.mocked(git_current_commit_hash).mockResolvedValue('abc123');
 		vi.mocked(hash_blake3).mockReturnValue('new_config_hash');
 
-		const config = await create_mock_config({
-			build_cache_config: { changed: true }
-		});
+		const build_cache_config_hash = 'new_config_hash';
 		const log = create_mock_logger();
 
-		const result = await is_build_cache_valid({ fs_paths, log, git }, config, { dependencies });
+		const result = await is_build_cache_valid(
+			{ fs_paths, log, git },
+			{ build_cache_config_hash, dependencies }
+		);
 
 		expect(result).toBe(false);
 		expect(log.debug).toHaveBeenCalledWith('Build cache invalid: build_cache_config changed');
@@ -183,12 +201,16 @@ describe('is_build_cache_valid', () => {
 			vi.mocked(git_current_commit_hash).mockResolvedValue('abc123');
 			vi.mocked(hash_blake3).mockReturnValue('jkl012');
 
-			const config = await create_mock_config();
+			const build_cache_config_hash = 'jkl012';
 			const log = create_mock_logger();
 
-			const result = await is_build_cache_valid({ fs_paths, log, git }, config, {
-				dependencies: { ...MOCK_BUILD_CACHE_DEPENDENCIES, ...changed }
-			});
+			const result = await is_build_cache_valid(
+				{ fs_paths, log, git },
+				{
+					build_cache_config_hash,
+					dependencies: { ...MOCK_BUILD_CACHE_DEPENDENCIES, ...changed }
+				}
+			);
 
 			expect(result).toBe(false);
 			expect(log.debug).toHaveBeenCalledWith(message);
@@ -206,12 +228,16 @@ describe('is_build_cache_valid', () => {
 		vi.mocked(git_current_commit_hash).mockResolvedValue('abc123');
 		vi.mocked(hash_blake3).mockReturnValue('jkl012');
 
-		const config = await create_mock_config();
+		const build_cache_config_hash = 'jkl012';
 		const log = create_mock_logger();
 
-		const result = await is_build_cache_valid({ fs_paths, log, git }, config, {
-			dependencies: { ...MOCK_BUILD_CACHE_DEPENDENCIES, package_lock_hash: null }
-		});
+		const result = await is_build_cache_valid(
+			{ fs_paths, log, git },
+			{
+				build_cache_config_hash,
+				dependencies: { ...MOCK_BUILD_CACHE_DEPENDENCIES, package_lock_hash: null }
+			}
+		);
 
 		expect(result).toBe(true);
 	});

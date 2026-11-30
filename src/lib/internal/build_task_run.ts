@@ -57,12 +57,16 @@ export const run_build_task = async (ctx: TaskContext<Args>): Promise<void> => {
 	}
 
 	// Batch git calls upfront for performance (spawning processes is expensive),
-	// and load the dependency key components once so the check and the save agree
-	const [workspace_status, initial_commit, cache_dependencies] = await Promise.all([
-		git_check_clean_workspace(git),
-		git_current_commit_hash(git),
-		load_build_cache_dependencies(fs_paths, gro.version, runtime_version)
-	]);
+	// and load the key components once so the check and the save agree;
+	// the config's hash loads on every build, before any plugin runs,
+	// so a broken `build_cache_config` fails a dirty or forced build too
+	const [workspace_status, initial_commit, cache_dependencies, build_cache_config_hash] =
+		await Promise.all([
+			git_check_clean_workspace(git),
+			git_current_commit_hash(git),
+			load_build_cache_dependencies(fs_paths, gro.version, runtime_version),
+			config.load_build_cache_config_hash()
+		]);
 	const workspace_dirty = !!workspace_status;
 
 	// Discover build output directories once to avoid redundant filesystem scans
@@ -70,7 +74,8 @@ export const run_build_task = async (ctx: TaskContext<Args>): Promise<void> => {
 
 	// Check build cache unless force_build is set or workspace is dirty
 	if (!workspace_dirty && !force_build) {
-		const cache_valid = await is_build_cache_valid(cache_deps, config, {
+		const cache_valid = await is_build_cache_valid(cache_deps, {
+			build_cache_config_hash,
 			dependencies: cache_dependencies,
 			git_commit: initial_commit
 		});
@@ -156,7 +161,8 @@ export const run_build_task = async (ctx: TaskContext<Args>): Promise<void> => {
 			);
 		} else {
 			// Commit is stable - safe to save cache
-			const metadata = await create_build_cache_metadata(cache_deps, config, {
+			const metadata = await create_build_cache_metadata(cache_deps, {
+				build_cache_config_hash,
 				dependencies: cache_dependencies,
 				git_commit: initial_commit,
 				build_dirs

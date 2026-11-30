@@ -6,6 +6,7 @@ import { fs } from '#lib/fs.ts';
 
 import { create_mock_build_task_context, create_mock_plugins } from './build_task_test_helpers.ts';
 import { MOCK_BUILD_CACHE_DEPENDENCIES } from './build_cache_dependencies_mocks.ts';
+import { MOCK_BUILD_CACHE_CONFIG_HASH } from './test_helpers.ts';
 import { git_ops } from './git_mocks.ts';
 
 // Mock dependencies
@@ -127,8 +128,11 @@ describe('build_task optimization', () => {
 				log: ctx.log,
 				git: expect.objectContaining({ name: 'git' })
 			},
-			ctx.config,
-			{ dependencies: MOCK_BUILD_CACHE_DEPENDENCIES, git_commit: 'abc123' } // pre-computed git commit
+			{
+				build_cache_config_hash: MOCK_BUILD_CACHE_CONFIG_HASH,
+				dependencies: MOCK_BUILD_CACHE_DEPENDENCIES,
+				git_commit: 'abc123'
+			} // pre-computed git commit
 		);
 
 		// create_build_cache_metadata should receive pre-computed commit
@@ -138,8 +142,8 @@ describe('build_task optimization', () => {
 				log: ctx.log,
 				git: expect.objectContaining({ name: 'git' })
 			},
-			ctx.config,
 			{
+				build_cache_config_hash: MOCK_BUILD_CACHE_CONFIG_HASH,
 				dependencies: MOCK_BUILD_CACHE_DEPENDENCIES,
 				git_commit: 'abc123', // pre-computed git commit
 				build_dirs: undefined // build_dirs not pre-discovered in clean workspace path

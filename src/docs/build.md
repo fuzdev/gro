@@ -212,7 +212,10 @@ export default {
 } satisfies RawGroConfig;
 ```
 
-The config loads in every command, so on gro each variable it reads takes `--allow-env=NAME` after the command word.
+A static object's expressions evaluate when the config loads, which is every command,
+so on gro each variable it reads takes `--allow-env=NAME` after the command word;
+a function form runs only during a build
+(see [async function usage](config.md#async-function-usage)).
 The config is hashed and never logged, and only the hash is stored.
 The hash hides only high-entropy values, so see
 [security considerations](config.md#security-considerations) before including secrets.
@@ -224,7 +227,8 @@ See [config.md](config.md#build_cache_config) for more details on `build_cache_c
 
 To influence the cache, plugins should contribute configuration
 in `gro.config.ts` before config normalization.
-Since `build_cache_config` is hashed during config load, plugins running later cannot modify it.
+Since config normalization moves `build_cache_config` out of the config
+and the build hashes it before any plugin runs, plugins cannot modify it.
 
 Instead, include any plugin-specific cache factors in your `gro.config.ts`:
 

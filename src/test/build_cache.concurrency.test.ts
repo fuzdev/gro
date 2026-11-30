@@ -3,7 +3,7 @@ import { describe, test, expect, vi, beforeEach } from 'vitest';
 import { is_build_cache_valid, save_build_cache_metadata } from '#lib/build_cache.ts';
 
 import { create_mock_build_cache_metadata } from './build_cache_test_helpers.ts';
-import { create_mock_logger, create_mock_config } from './test_helpers.ts';
+import { create_mock_logger } from './test_helpers.ts';
 import { MOCK_BUILD_CACHE_DEPENDENCIES } from './build_cache_dependencies_mocks.ts';
 import { create_mock_project_fs_paths } from './fs_mocks.ts';
 import { create_mock_git_program, git_ops } from './git_mocks.ts';
@@ -27,7 +27,6 @@ describe('race condition: cache file modification during validation', () => {
 		const { git_current_commit_hash } = git_ops;
 		const { hash_blake3 } = await import('@fuzdev/fuz_util/hash_blake3.ts');
 
-		// hash_blake3 mock returns 'hash123', so config's build_cache_config_hash will be 'hash123'
 		const initial_metadata = create_mock_build_cache_metadata({
 			git_commit: 'abc123',
 			build_cache_config_hash: 'hash123'
@@ -47,12 +46,15 @@ describe('race condition: cache file modification during validation', () => {
 		vi.mocked(git_current_commit_hash).mockResolvedValue('abc123');
 		vi.mocked(hash_blake3).mockReturnValue('hash123');
 
-		const config = await create_mock_config();
+		const build_cache_config_hash = 'hash123';
 		const log = create_mock_logger();
 
 		// Metadata is loaded once and used throughout validation,
 		// so later file modifications don't affect the result
-		const result = await is_build_cache_valid({ fs_paths, log, git }, config, { dependencies });
+		const result = await is_build_cache_valid(
+			{ fs_paths, log, git },
+			{ build_cache_config_hash, dependencies }
+		);
 
 		// initial metadata matches current git commit, so cache is valid
 		expect(result).toBe(true);
@@ -86,7 +88,6 @@ describe('race condition: cache file modification during validation', () => {
 		const { git_current_commit_hash } = git_ops;
 		const { hash_blake3 } = await import('@fuzdev/fuz_util/hash_blake3.ts');
 
-		// hash_blake3 mock returns 'hash123', so config's build_cache_config_hash will be 'hash123'
 		const metadata = create_mock_build_cache_metadata({
 			git_commit: 'abc123',
 			build_cache_config_hash: 'hash123'
@@ -96,14 +97,14 @@ describe('race condition: cache file modification during validation', () => {
 		vi.mocked(git_current_commit_hash).mockResolvedValue('abc123');
 		vi.mocked(hash_blake3).mockReturnValue('hash123');
 
-		const config = await create_mock_config();
+		const build_cache_config_hash = 'hash123';
 		const log = create_mock_logger();
 
 		// multiple concurrent validations should all succeed
 		const validations = await Promise.all([
-			is_build_cache_valid({ fs_paths, log, git }, config, { dependencies }),
-			is_build_cache_valid({ fs_paths, log, git }, config, { dependencies }),
-			is_build_cache_valid({ fs_paths, log, git }, config, { dependencies })
+			is_build_cache_valid({ fs_paths, log, git }, { build_cache_config_hash, dependencies }),
+			is_build_cache_valid({ fs_paths, log, git }, { build_cache_config_hash, dependencies }),
+			is_build_cache_valid({ fs_paths, log, git }, { build_cache_config_hash, dependencies })
 		]);
 
 		// all validations should return true since metadata matches

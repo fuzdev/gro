@@ -89,24 +89,24 @@ test('EMPTY_BUILD_CACHE_CONFIG_HASH matches hash of empty string', () => {
 	expect(EMPTY_BUILD_CACHE_CONFIG_HASH).toBe(computed_hash);
 });
 
-test('create_empty_gro_config watches the relative `src/`, which cooking resolves against the root', async () => {
+test('create_empty_gro_config watches the relative `src/`, which cooking resolves against the root', () => {
 	const empty = create_empty_gro_config();
 	assert.strictEqual(empty.watch.dir, 'src/');
 	// a root apart from the working directory, so a cook that reads the process fails
 	const root = '/gro_config_test/project';
-	assert.strictEqual((await cook_gro_config(empty, root)).watch.dir, root + '/src');
-	assert.strictEqual((await cook_gro_config({}, root)).watch.dir, root + '/src');
+	assert.strictEqual(cook_gro_config(empty, root).watch.dir, root + '/src');
+	assert.strictEqual(cook_gro_config({}, root).watch.dir, root + '/src');
 });
 
-test('cook_gro_config defaults each `watch` field and resolves a relative `dir`', async () => {
-	const defaults = await cook_gro_config({}, paths.root);
+test('cook_gro_config defaults each `watch` field and resolves a relative `dir`', () => {
+	const defaults = cook_gro_config({}, paths.root);
 	expect(defaults.watch).toEqual({ dir: resolve(paths.source), filter: null });
 
 	const filter = (path: string) => !path.endsWith('.md');
-	const with_filter = await cook_gro_config({ watch: { filter } }, paths.root);
+	const with_filter = cook_gro_config({ watch: { filter } }, paths.root);
 	expect(with_filter.watch).toEqual({ dir: resolve(paths.source), filter });
 
-	const with_dir = await cook_gro_config({ watch: { dir: 'lib/' } }, paths.root);
+	const with_dir = cook_gro_config({ watch: { dir: 'lib/' } }, paths.root);
 	expect(with_dir.watch).toEqual({ dir: resolve('lib'), filter: null });
 });
 
@@ -117,27 +117,122 @@ test('cook_gro_config hashes `build_cache_config` as deterministic JSON and drop
 		{ a: '1', m: '2', z: '3' }
 	]) {
 		const raw = { build_cache_config };
-		const cooked = await cook_gro_config(raw, paths.root);
-		expect(cooked.build_cache_config_hash).toBe(expected);
+		const cooked = cook_gro_config(raw, paths.root);
+		expect(await cooked.load_build_cache_config_hash()).toBe(expected);
 		expect('build_cache_config' in raw).toBe(false);
+		expect('build_cache_config' in cooked).toBe(false);
 	}
 });
 
+test('cook_gro_config keeps the hash of a known `build_cache_config` byte for byte', async () => {
+	// the key stored in `.gro/build.json`, so a change here invalidates every existing cache
+	const cooked = cook_gro_config(
+		{
+			build_cache_config: {
+				target: 'x86_64-unknown-linux-musl',
+				features: ['a', 'b'],
+				spine: true
+			}
+		},
+		paths.root
+	);
+	expect(await cooked.load_build_cache_config_hash()).toBe(
+		'74dea89551f075188e60bf2c51a36e949de0e4c5bde5e7ad456fad12d41dd07d'
+	);
+});
+
 test('cook_gro_config hashes what a `build_cache_config` function resolves to', async () => {
-	const cooked = await cook_gro_config(
+	const cooked = cook_gro_config(
 		{
 			build_cache_config: async () => ({ feature_flag: true })
 		},
 		paths.root
 	);
-	expect(cooked.build_cache_config_hash).toBe(
+	expect(await cooked.load_build_cache_config_hash()).toBe(
 		hash_blake3(json_stringify_deterministic({ feature_flag: true }))
 	);
 });
 
+test('cook_gro_config neither calls a `build_cache_config` function nor reads an object', async () => {
+	let calls = 0;
+	const fn_config = cook_gro_config(
+		{
+			build_cache_config: () => {
+				calls++;
+				throw Error('refused');
+			}
+		},
+		paths.root
+	);
+	let reads = 0;
+	const obj_config = cook_gro_config(
+		{
+			build_cache_config: {
+				get value() {
+					reads++;
+					return 'read';
+				}
+			}
+		},
+		paths.root
+	);
+	expect(calls).toBe(0);
+	expect(reads).toBe(0);
+
+	// the failure surfaces only where the hash loads
+	await expect(fn_config.load_build_cache_config_hash()).rejects.toThrow('refused');
+	expect(calls).toBe(1);
+	expect(await obj_config.load_build_cache_config_hash()).toBe(
+		hash_blake3(json_stringify_deterministic({ value: 'read' }))
+	);
+	expect(reads).toBe(1);
+});
+
+test('`load_build_cache_config_hash` calls the function once across awaits', async () => {
+	let calls = 0;
+	const cooked = cook_gro_config(
+		{
+			build_cache_config: async () => {
+				calls++;
+				await Promise.resolve();
+				return { call: calls };
+			}
+		},
+		paths.root
+	);
+	const [first, second] = await Promise.all([
+		cooked.load_build_cache_config_hash(),
+		cooked.load_build_cache_config_hash()
+	]);
+	const third = await cooked.load_build_cache_config_hash();
+	expect(calls).toBe(1);
+	expect(first).toBe(hash_blake3(json_stringify_deterministic({ call: 1 })));
+	expect(second).toBe(first);
+	expect(third).toBe(first);
+});
+
+test('`load_build_cache_config_hash` keeps a rejection, calling the function once', async () => {
+	let calls = 0;
+	const cooked = cook_gro_config(
+		{
+			build_cache_config: () => {
+				calls++;
+				throw Error('refused');
+			}
+		},
+		paths.root
+	);
+	await expect(cooked.load_build_cache_config_hash()).rejects.toThrow('refused');
+	await expect(cooked.load_build_cache_config_hash()).rejects.toThrow('refused');
+	expect(calls).toBe(1);
+});
+
 test('cook_gro_config without `build_cache_config` has the empty hash', async () => {
-	const cooked = await cook_gro_config({}, paths.root);
-	expect(cooked.build_cache_config_hash).toBe(EMPTY_BUILD_CACHE_CONFIG_HASH);
+	const cooked = cook_gro_config({}, paths.root);
+	expect(await cooked.load_build_cache_config_hash()).toBe(EMPTY_BUILD_CACHE_CONFIG_HASH);
+	expect(await create_empty_gro_config().load_build_cache_config_hash()).toBe(
+		EMPTY_BUILD_CACHE_CONFIG_HASH
+	);
 });
 
 test('load_gro_config imports the config through `import_module`', async () => {

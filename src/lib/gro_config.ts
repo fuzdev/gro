@@ -53,12 +53,16 @@ export interface GroConfig extends RawGroConfig {
 	 */
 	search_filters: Array<PathFilter>;
 	/**
-	 * BLAKE3 hash of the user's `build_cache_config` from `gro.config.ts`, as deterministic JSON.
-	 * This is computed during config normalization, which then drops the raw value from the config.
-	 * If no `build_cache_config` was provided, this is the hash of an empty string.
+	 * Resolves the user's `build_cache_config` from `gro.config.ts` and returns its BLAKE3 hash
+	 * as deterministic JSON, the hash of an empty string when none was provided.
+	 * Gro calls it only in a build, once, before its plugins run,
+	 * so a function form runs on no other command.
+	 * The first call's promise is kept, so every later call in the run gets the same hash
+	 * and the function runs at most once.
+	 * Config normalization holds the raw value only in this closure, dropping it from the config.
 	 * @see `RawGroConfig.build_cache_config`
 	 */
-	build_cache_config_hash: string;
+	load_build_cache_config_hash: () => Promise<string>;
 	/**
 	 * What the task context's `graph` watches.
 	 * Defaults to `src/` with no filter.
@@ -80,8 +84,8 @@ export interface RawGroConfig {
 	search_filters?: PathFilter | Array<PathFilter> | null;
 	/**
 	 * Optional object defining custom build inputs for cache invalidation.
-	 * This value is hashed during config normalization and used to detect
-	 * when builds need to be regenerated due to non-source changes.
+	 * A build hashes this value for its cache key, to detect
+	 * when it needs to regenerate outputs due to non-source changes.
 	 *
 	 * Use cases:
 	 * - Environment variables baked into build: `{api_url: process.env.PUBLIC_API_URL}`
@@ -89,6 +93,8 @@ export interface RawGroConfig {
 	 * - Build feature flags: `{enable_analytics: true}`
 	 *
 	 * Can be a static object or an async function that returns an object.
+	 * A function runs only during a build, once per build.
+	 * A static object's expressions evaluate when the config module loads, on every command.
 	 *
 	 * Gro stores only an unkeyed hash of the value in `.gro/build.json` and never logs the raw value.
 	 * The hash hides only high-entropy values: when every value in the object is short or
@@ -115,7 +121,7 @@ export const create_empty_gro_config = (): GroConfig => ({
 	plugins: () => [],
 	map_package_json: identity,
 	search_filters: [(id) => !SEARCH_EXCLUDER_DEFAULT.test(id)],
-	build_cache_config_hash: EMPTY_BUILD_CACHE_CONFIG_HASH,
+	load_build_cache_config_hash: () => Promise.resolve(EMPTY_BUILD_CACHE_CONFIG_HASH),
 	watch: { dir: SOURCE_DIR, filter: null }
 });
 
@@ -139,13 +145,11 @@ export const SEARCH_EXCLUDER_DEFAULT = new RegExp(
 /**
  * Transforms a `RawGroConfig` to the more strict `GroConfig`.
  * This allows users to provide a more relaxed config.
- * Hashes the `build_cache_config` and drops the raw value from the config.
+ * Moves the `build_cache_config` into `load_build_cache_config_hash`, without calling or hashing it,
+ * and drops the raw value from the config.
  * @param root - the absolute project root a relative `watch.dir` resolves against
  */
-export const cook_gro_config = async (
-	raw_config: RawGroConfig,
-	root: string
-): Promise<GroConfig> => {
+export const cook_gro_config = (raw_config: RawGroConfig, root: string): GroConfig => {
 	const empty_config = create_empty_gro_config();
 
 	// All of the raw config properties are optional,
@@ -158,19 +162,10 @@ export const cook_gro_config = async (
 		watch
 	} = raw_config;
 
-	// hash build_cache_config and drop the raw value, so it isn't passed around with the config
-	let build_cache_config_hash: string;
-	if (!build_cache_config) {
-		build_cache_config_hash = EMPTY_BUILD_CACHE_CONFIG_HASH;
-	} else {
-		// Resolve if it's a function
-		const resolved =
-			typeof build_cache_config === 'function' ? await build_cache_config() : build_cache_config;
-
-		// Hash the JSON representation with deterministic key ordering
-		// through the blake3 host module, the native hash on the runtime
-		build_cache_config_hash = to_hex(hash(to_bytes(json_stringify_deterministic(resolved))));
-	}
+	// the raw value lives on only in the closure, so it isn't passed around with the config
+	const load_build_cache_config_hash = build_cache_config
+		? to_build_cache_config_hash_loader(build_cache_config)
+		: empty_config.load_build_cache_config_hash;
 
 	// `delete` drops the reference, it doesn't scrub memory
 	delete (raw_config as any).build_cache_config;
@@ -183,12 +178,34 @@ export const cook_gro_config = async (
 			: search_filters
 				? [search_filters]
 				: [],
-		build_cache_config_hash,
+		load_build_cache_config_hash,
 		watch: {
 			dir: posix_resolve(root, watch?.dir ?? empty_config.watch.dir),
 			filter: watch?.filter ?? empty_config.watch.filter
 		}
 	};
+};
+
+/**
+ * A memoized `load_build_cache_config_hash` over `build_cache_config`:
+ * the first call resolves and hashes it, and every call returns that one promise,
+ * a rejection included.
+ */
+const to_build_cache_config_hash_loader = (
+	build_cache_config: NonNullable<RawGroConfig['build_cache_config']>
+): (() => Promise<string>) => {
+	let hashed: Promise<string> | undefined;
+	return () => (hashed ??= hash_build_cache_config(build_cache_config));
+};
+
+const hash_build_cache_config = async (
+	build_cache_config: NonNullable<RawGroConfig['build_cache_config']>
+): Promise<string> => {
+	const resolved =
+		typeof build_cache_config === 'function' ? await build_cache_config() : build_cache_config;
+	// the JSON with deterministic key ordering,
+	// hashed through the blake3 host module, the native hash on the runtime
+	return to_hex(hash(to_bytes(json_stringify_deterministic(resolved))));
 };
 
 export interface GroConfigModule {
@@ -210,7 +227,7 @@ export const load_gro_config = async (
 	dir: string = fs_paths.project.path
 ): Promise<GroConfig> => {
 	const root = fs_paths.project.path;
-	const default_config = await cook_gro_config(
+	const default_config = cook_gro_config(
 		await create_default_config(create_empty_gro_config()),
 		root
 	);
@@ -239,7 +256,7 @@ export const load_gro_config = async (
 
 	validate_gro_config_module(config_module, config_path);
 
-	return await cook_gro_config(
+	return cook_gro_config(
 		typeof config_module.default === 'function'
 			? await config_module.default(default_config)
 			: config_module.default,
