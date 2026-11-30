@@ -239,8 +239,8 @@ pub fn bench(root: &Path, args: Bench) -> StepResult {
         .unwrap_or_else(|| Path::new("."));
     let mut suite = load_suite(&suite_path, samples)?;
     let kind = requested.for_suite(&suite)?;
-    // before the head's release build, so a wrong --base-dir is refused first
-    let base_target = base_target(&kind)?;
+    // before the head's release build, so a wrong --base or --base-dir is refused first
+    let base_target = base_target(root, &kind)?;
     let release = build_fgro(root, &suite, suite_dir)?;
     let fgro_names: BTreeSet<String> = suite
         .runtimes
@@ -336,23 +336,27 @@ fn measure_for(
     })
 }
 
-/// An A/B's revision and base dir.
+/// An A/B's revision, the commit it names, and its base dir.
 struct BaseTarget {
     rev: String,
+    sha: String,
     dir: PathBuf,
 }
 
-/// For an A/B, its revision and base dir, the dir refused unless it's one
-/// the bench may take ([`base::check`]), before anything is built or
-/// written; `None` for any other run.
-fn base_target(kind: &RunKind) -> Result<Option<BaseTarget>, XtaskError> {
+/// For an A/B, its revision, the commit it names in the checkout at `root`
+/// ([`base::resolve`]), and its base dir, the dir refused unless it's one the
+/// bench may take ([`base::check`]) and the revision unless it names a
+/// commit, before anything is built or written; `None` for any other run.
+fn base_target(root: &Path, kind: &RunKind) -> Result<Option<BaseTarget>, XtaskError> {
     let RunKind::Ab { rev, dir } = kind else {
         return Ok(None);
     };
     let dir = base::base_dir(dir.clone())?;
     base::check(&dir)?;
+    let sha = base::resolve(root, rev)?;
     Ok(Some(BaseTarget {
         rev: rev.clone(),
+        sha,
         dir,
     }))
 }
@@ -366,7 +370,7 @@ fn prepare_base(
     fgro_names: &BTreeSet<String>,
     suite: &mut Suite,
 ) -> Result<Option<BaseRun>, XtaskError> {
-    let Some(BaseTarget { rev, dir }) = target else {
+    let Some(BaseTarget { rev, sha, dir }) = target else {
         return Ok(None);
     };
     if fgro_names.is_empty() {
@@ -374,7 +378,6 @@ fn prepare_base(
             "--base compares fgro builds, and the suite runs no fgro",
         ));
     }
-    let sha = base::resolve(root, &rev)?;
     let lock = base::take(&dir)?;
     let built = base::build(root, &dir, &sha, &lock)?;
     *suite = base_suite(suite, fgro_names, &built.binary);
@@ -1129,10 +1132,11 @@ mod tests {
             };
             let target = || BaseTarget {
                 rev: "HEAD".to_owned(),
+                sha: "0".repeat(40),
                 dir: dir.clone(),
             };
             for error in [
-                base_target(&kind).map(drop).unwrap_err(),
+                base_target(&root(), &kind).map(drop).unwrap_err(),
                 prepare_base(&root(), Some(target()), &names, &mut suite)
                     .map(drop)
                     .unwrap_err(),
@@ -1146,6 +1150,32 @@ mod tests {
                 assert!(error.to_string().starts_with(&owned), "{error}");
             }
         }
+        fs::remove_dir_all(&base).unwrap();
+    }
+
+    /// An A/B refuses a `--base` that names no commit at the target's
+    /// check, which the bench runs before the head's release build, and
+    /// writes nothing in its base dir.
+    #[test]
+    fn a_base_naming_no_commit_is_refused_by_the_target() {
+        let base = std::env::temp_dir().join(format!("xtask_base_no_rev_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        fs::create_dir_all(&base).unwrap();
+        let rev = "refs/heads/xtask-no-such-branch";
+        let kind = RunKind::Ab {
+            rev: rev.to_owned(),
+            dir: Some(base.clone()),
+        };
+        let error = base_target(&root(), &kind).map(drop).unwrap_err();
+        assert_eq!(error.exit_code(), EXIT_INPUT, "{error}");
+        assert_eq!(
+            error.to_string(),
+            format!(
+                "bench: --base {rev} names no commit in {}",
+                root().display()
+            )
+        );
+        assert_eq!(fs::read_dir(&base).unwrap().count(), 0);
         fs::remove_dir_all(&base).unwrap();
     }
 }
