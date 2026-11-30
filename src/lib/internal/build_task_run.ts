@@ -2,7 +2,9 @@ import { styleText as st } from 'node:util';
 
 import type { TaskContext } from '../task.ts';
 import { type Args, GIT_SHORT_HASH_LENGTH } from '../build.task.ts';
-import { TaskError } from '../task_error.ts';
+import { TaskError, is_reported_error, is_task_error } from '../task_error.ts';
+import { format_error_detail } from '../error_detail.ts';
+import { GRO_CONFIG_FILENAME } from '../constants.ts';
 import { Plugins, to_plugin_context, type PluginHost } from '../plugin.ts';
 import { clean_fs } from '../clean_fs.ts';
 import {
@@ -65,7 +67,15 @@ export const run_build_task = async (ctx: TaskContext<Args>): Promise<void> => {
 			git_check_clean_workspace(git),
 			git_current_commit_hash(git),
 			load_build_cache_dependencies(fs_paths, gro.version, runtime_version),
-			config.load_build_cache_config_hash()
+			config.load_build_cache_config_hash().catch((error: unknown) => {
+				// the project's config failed, not the install, so the reason names it,
+				// and the stack, which names the config's frame, is logged as for any unexpected error
+				if (!is_task_error(error) && !is_reported_error(error)) log.error(error);
+				throw new TaskError(
+					`\`build_cache_config\` in \`${GRO_CONFIG_FILENAME}\` failed: ${format_error_detail(error)}`,
+					{ cause: error, exit_code: is_task_error(error) ? error.exit_code : undefined }
+				);
+			})
 		]);
 	const workspace_dirty = !!workspace_status;
 

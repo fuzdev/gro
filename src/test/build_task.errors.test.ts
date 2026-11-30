@@ -1,6 +1,8 @@
-import { describe, test, expect, vi, beforeEach, afterEach } from 'vitest';
+import { assert, describe, test, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { task as build_task } from '#lib/build.task.ts';
+import { cook_gro_config } from '#lib/gro_config.ts';
+import { TaskError } from '#lib/task_error.ts';
 
 import { create_mock_build_task_context, create_mock_plugins } from './build_task_test_helpers.ts';
 import { get_mock_project, to_mock_listing } from './fs_mocks.ts';
@@ -105,5 +107,61 @@ describe('build_task error handling', () => {
 
 		// Should throw - cache validation errors are fatal
 		await expect(build_task.run(ctx)).rejects.toThrow('Failed to read cache file');
+	});
+
+	test('a throwing `build_cache_config` fails with a reason naming it, its stack logged', async () => {
+		const { git_check_clean_workspace } = git_ops;
+		vi.mocked(git_check_clean_workspace).mockResolvedValue(null);
+
+		const refused = new Error('refused');
+		const { load_build_cache_config_hash } = cook_gro_config(
+			{
+				build_cache_config: () => {
+					throw refused;
+				}
+			},
+			'/p'
+		);
+		const ctx = create_mock_build_task_context({}, { load_build_cache_config_hash });
+
+		let error: unknown = null;
+		try {
+			await build_task.run(ctx);
+		} catch (e) {
+			error = e;
+		}
+		// a task error's message is the reason the CLI prints
+		assert.instanceOf(error, TaskError);
+		assert.strictEqual(error.message, '`build_cache_config` in `gro.config.ts` failed: refused');
+		assert.strictEqual(error.cause, refused);
+		expect(ctx.log.error).toHaveBeenCalledWith(refused);
+	});
+
+	test('a `TaskError` thrown by `build_cache_config` keeps its exit code, its stack not logged', async () => {
+		const { git_check_clean_workspace } = git_ops;
+		vi.mocked(git_check_clean_workspace).mockResolvedValue(null);
+
+		const refused = new TaskError('refused', { exit_code: 3 });
+		const { load_build_cache_config_hash } = cook_gro_config(
+			{
+				build_cache_config: () => {
+					throw refused;
+				}
+			},
+			'/p'
+		);
+		const ctx = create_mock_build_task_context({}, { load_build_cache_config_hash });
+
+		let error: unknown = null;
+		try {
+			await build_task.run(ctx);
+		} catch (e) {
+			error = e;
+		}
+		assert.instanceOf(error, TaskError);
+		assert.strictEqual(error.message, '`build_cache_config` in `gro.config.ts` failed: refused');
+		assert.strictEqual(error.exit_code, 3);
+		assert.strictEqual(error.cause, refused);
+		expect(ctx.log.error).not.toHaveBeenCalledWith(refused);
 	});
 });
