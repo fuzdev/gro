@@ -2,15 +2,20 @@
 	"description": "Sorts every file of `src/lib` for the binary's embed of Gro's own code: the modules it takes, and the ones it leaves out, by group, each group with its reason. Paths are relative to `src/lib`, each list sorted.",
 	"embedded": [
 		"binary_main.ts",
+		"build.task.ts",
 		"builtin_host.ts",
 		"changelog.ts",
+		"changeset.task.ts",
 		"changeset_helpers.ts",
 		"check.task.ts",
 		"child_process_logging.ts",
 		"clean.task.ts",
 		"clean_fs.ts",
 		"cli.ts",
+		"commit.task.ts",
 		"constants.ts",
+		"deploy.task.ts",
+		"dev.task.ts",
 		"dist_rewrite_imports.ts",
 		"env_declarations.ts",
 		"env_files.ts",
@@ -61,7 +66,10 @@
 		"package_json.ts",
 		"paths.ts",
 		"plugin.ts",
+		"publish.task.ts",
+		"reinstall.task.ts",
 		"release.task.ts",
+		"run.task.ts",
 		"run_gen.ts",
 		"run_task.ts",
 		"spawn_restartable.ts",
@@ -75,6 +83,7 @@
 		"task_registry.ts",
 		"test.task.ts",
 		"typecheck.task.ts",
+		"upgrade.task.ts",
 		"vitest_helpers.ts"
 	],
 	"excluded": {
@@ -142,14 +151,9 @@
 				"svelte_config.ts"
 			]
 		},
-		"node_builtin_tasks": {
-			"reason": "The builtin tasks with no grants and their bodies; the bodies import their host modules, so they run only on the Node gro. Each task module imports its body only when it runs, so reading its summary and `Args` evaluates none of it.",
+		"node_builtin_task_bodies": {
+			"reason": "The bodies of the builtin tasks with no grants, which import their host modules, so they run only on the Node gro. Each task module is embedded and imports its body only when it runs, so reading its summary and `Args`, as its `--help` does, evaluates none of it.",
 			"modules": [
-				"build.task.ts",
-				"changeset.task.ts",
-				"commit.task.ts",
-				"deploy.task.ts",
-				"dev.task.ts",
 				"internal/build_task_run.ts",
 				"internal/changeset_task_run.ts",
 				"internal/commit_task_run.ts",
@@ -158,11 +162,7 @@
 				"internal/publish_task_run.ts",
 				"internal/reinstall_task_run.ts",
 				"internal/run_task_run.ts",
-				"internal/upgrade_task_run.ts",
-				"publish.task.ts",
-				"reinstall.task.ts",
-				"run.task.ts",
-				"upgrade.task.ts"
+				"internal/upgrade_task_run.ts"
 			]
 		},
 		"genfiles": {

@@ -300,6 +300,8 @@ but `fs_paths` is the root's whole `FsPaths`.
 On gro (built, in the run's kernel box), a command runs under one grant set, its closure's,
 the CLI's row and the grants of every builtin the command invokes, directly or in turn, as its `invokes` mark them, beside the grant flags,
 and the cut gives each builtin its own part of that set.
+A builtin's help that would otherwise run on the Node gro for what the builtin is or for an install, like `gro build --help`, `gro clean --help`, or `gro sync --install --help`,
+runs under the CLI's row alone, as printing it runs none of the builtin.
 The project's code shares the realm. On gro no project task runs (`gro task <path>` runs on the Node gro),
 but the config and genfiles run as the project's own modules, at its [origin](glossary.md#origin) by their paths, imported through the [generated entry](glossary.md#generated-entry), and import any host module the set holds,
 and a package they import, granted nothing itself, can patch a shared prototype a builtin's handles pass through,

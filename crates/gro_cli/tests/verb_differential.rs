@@ -105,10 +105,12 @@ impl Printed {
     }
 }
 
-/// Whether `case`'s command may start a program: `check`'s and `gen`'s,
-/// whose closures grant one (svelte-kit).
+/// Whether `case`'s command may start a program, as its `starts_programs`
+/// declares: one whose closure grants a program (svelte-kit), which the
+/// box's notes name, where the command word alone doesn't say, since a
+/// builtin's help runs under the CLI's row, which grants none.
 fn starts_programs(case: &Value) -> bool {
-    matches!(case["args"][0].as_str(), Some("check" | "gen"))
+    case["starts_programs"].as_bool().unwrap_or(false)
 }
 
 /// A declared difference of gro from the Node gro, each a line of

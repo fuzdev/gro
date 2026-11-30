@@ -14,6 +14,71 @@
 		"stdout": "[gro] v{version}\n",
 		"stderr": ""
 	},
+	"build_help": {
+		"code": 0,
+		"stdout": "[build] invoking build\n[build] → build build the project\n[build] build help \n\ngro build: build the project\n \nno-sync      boolean  false  opt out of gro sync \nno-gen       boolean  false  opt out of gro gen \nno-install   boolean  false  opt out of installing packages before building \nforce_build  boolean  false  force a fresh build, ignoring the cache \nallow_dirty  boolean  false  skip the post-build dirty workspace check \n\n[build] ✓ build\n┆debug┆ [build] {ms} ← run task build\n[build] 🕒 {ms}\n",
+		"stderr": ""
+	},
+	"changeset_help": {
+		"code": 0,
+		"stdout": "[changeset] invoking changeset\n[changeset] → changeset call changeset with gro patterns\n[changeset] changeset help \n\ngro changeset: call changeset with gro patterns\n \n[...args]  Array<string>                        []                           the message for the changeset and commit \nminor      boolean                              false                        bump the minor version \nmajor      boolean                              false                        bump the major version \ndir        string                               '.changeset'                 changeset dir \naccess     \"restricted\" | \"public\" | undefined  undefined                    changeset 'access' config value, the default depends on package.json#private \nchangelog  string                               '@changesets/changelog-git'  changelog dep package name, used as changeset's \"changelog\" config \nno-dep     boolean                              false                        opt out of installing the changelog package \norigin     string                               'origin'                     git origin to deploy to \n\n[changeset] ✓ changeset\n┆debug┆ [changeset] {ms} ← run task changeset\n[changeset] 🕒 {ms}\n",
+		"stderr": ""
+	},
+	"clean_help": {
+		"code": 0,
+		"stdout": "[clean] invoking clean\n[clean] → clean remove build files, and optionally prune git branches\n[clean] clean help \n\ngro clean: remove build files, and optionally prune git branches\n \nbuild_dist   boolean  false     delete only the `dist_*` plugin output directories, keeping `.gro/` \nsveltekit    boolean  false     delete the SvelteKit directory and Vite cache \nnodemodules  boolean  false     delete the node_modules directory \ngit          boolean  false     run \"git remote prune\" to delete local branches referencing nonexistent remote branches \ngit_origin   string   'origin'  the origin to \"git remote prune\" \n\n[clean] ✓ clean\n┆debug┆ [clean] {ms} ← run task clean\n[clean] 🕒 {ms}\n",
+		"stderr": ""
+	},
+	"commit_help": {
+		"code": 0,
+		"stdout": "[commit] invoking commit\n[commit] → commit commit every tracked change and push the current branch, setting its upstream\n[commit] commit help \n\ngro commit: commit every tracked change and push the current branch, setting its upstream\n \n[...args]  Array<string>  undefined  the git commit message, the same as git commit -m or --message \norigin     string         'origin'   git origin to commit to \n\n[commit] ✓ commit\n┆debug┆ [commit] {ms} ← run task commit\n[commit] 🕒 {ms}\n",
+		"stderr": ""
+	},
+	"deploy_help": {
+		"code": 0,
+		"stdout": "[deploy] invoking deploy\n[deploy] → deploy deploy to a branch\n[deploy] deploy help \n\ngro deploy: deploy to a branch\n \nsource       string   'main'         git source branch to build and deploy from \ntarget       string   'deploy'       git target branch to deploy to \norigin       string   'origin'       git origin to deploy to \ndeploy_dir   string   '.gro/deploy'  the deploy output directory \nbuild_dir    string   'build'        the SvelteKit build directory \ndry          boolean  false          build and prepare to deploy without actually deploying \nforce        boolean  false          caution!! destroys the target branch both locally and remotely \ndangerous    boolean  false          caution!! enables destruction of branches like main and master \nreset        boolean  false          if true, resets the target branch back to the first commit before deploying \nno-build     boolean  false          opt out of building \nno-sync      boolean  false          opt out of gro sync in build \nno-gen       boolean  false          opt out of gro gen in build \nno-install   boolean  false          opt out of installing packages before building \nforce_build  boolean  false          force a fresh build, ignoring the cache \nno-pull      boolean  false          opt out of git pull \n\n[deploy] ✓ deploy\n┆debug┆ [deploy] {ms} ← run task deploy\n[deploy] 🕒 {ms}\n",
+		"stderr": ""
+	},
+	"dev_help": {
+		"code": 0,
+		"stdout": "[dev] invoking dev\n[dev] → dev start SvelteKit and other dev plugins\n[dev] dev help \n\ngro dev: start SvelteKit and other dev plugins\n \nno-watch   boolean  false  opt out of running a long-lived process to watch files and rebuild on changes \nno-sync    boolean  false  opt out of gro sync \ninstall    boolean  false  opt into installing packages \n\n[dev] ✓ dev\n┆debug┆ [dev] {ms} ← run task dev\n[dev] 🕒 {ms}\n",
+		"stderr": ""
+	},
+	"publish_help": {
+		"code": 0,
+		"stdout": "[publish] invoking publish\n[publish] → publish bump version, publish to the configured registry, and git push\n[publish] publish help \n\ngro publish: bump version, publish to the configured registry, and git push\n \nbranch              string   'main'          branch to publish from \norigin              string   'origin'        git origin to publish from \nchangelog           string   'CHANGELOG.md'  file name and path of the changelog \npreserve_changelog  boolean  false           opt out of linkifying and formatting the changelog from @changesets/changelog-git \noptional            boolean  false           exit gracefully if there are no changesets \ndry                 boolean  false           build and prepare to publish without actually publishing \nno-check            boolean  false           opt out of checking before publishing \nno-build            boolean  false           opt out of building \nno-pull             boolean  false           opt out of git pull \nno-sync             boolean  false           opt out of gro sync \nno-install          boolean  false           opt out of installing packages before publishing \nforce_build         boolean  false           force a fresh build, ignoring the cache \n\n[publish] ✓ publish\n┆debug┆ [publish] {ms} ← run task publish\n[publish] 🕒 {ms}\n",
+		"stderr": ""
+	},
+	"reinstall_help": {
+		"code": 0,
+		"stdout": "[reinstall] invoking reinstall\n[reinstall] → reinstall refreshes package-lock.json with the latest and cleanest deps\n[reinstall] reinstall help \n\ngro reinstall: refreshes package-lock.json with the latest and cleanest deps\n \nthis task has no args \n\n[reinstall] ✓ reinstall\n┆debug┆ [reinstall] {ms} ← run task reinstall\n[reinstall] 🕒 {ms}\n",
+		"stderr": ""
+	},
+	"release_help": {
+		"code": 0,
+		"stdout": "[release] invoking release\n[release] → release publish and deploy\n[release] release help \n\ngro release: publish and deploy\n \ndry          boolean  false  build and prepare without actually publishing or deploying \nno-check     boolean  false  opt out of checking before publishing \nno-build     boolean  false  opt out of building \nno-pull      boolean  false  opt out of git pull \nno-sync      boolean  false  opt out of gro sync \nno-install   boolean  false  opt out of installing packages \nno-gen       boolean  false  opt out of gro gen in deploy build \nforce_build  boolean  false  force a fresh build, ignoring the cache \n\n[release] ✓ release\n┆debug┆ [release] {ms} ← run task release\n[release] 🕒 {ms}\n",
+		"stderr": ""
+	},
+	"upgrade_help": {
+		"code": 0,
+		"stdout": "[upgrade] invoking upgrade\n[upgrade] → upgrade upgrade deps\n[upgrade] upgrade help \n\ngro upgrade: upgrade deps\n \n[...args]            Array<string>           []                   names of deps to exclude from the upgrade \nonly                 string | Array<string>  []                   names of deps to include in the upgrade \norigin               string                  'origin'             git origin to pull from before upgrading \nforce                boolean                 false                if true, passes --force to the package manager install \nno-pull              boolean                 false                opt out of git pull \ndelete_node_modules  boolean                 false                if true, deletes node_modules before upgrading \nnode_modules_path    string                  'node_modules'       path to modules directory to delete \ndelete_lockfile      boolean                 false                if true, deletes the lockfile before upgrading \nlockfile_path        string                  'package-lock.json'  path to the lockfile to delete \ndry                  boolean                 false                if true, print out the planned upgrades \n\n[upgrade] ✓ upgrade\n┆debug┆ [upgrade] {ms} ← run task upgrade\n[upgrade] 🕒 {ms}\n",
+		"stderr": ""
+	},
+	"check_build_help": {
+		"code": 0,
+		"stdout": "[check] invoking check\n[check] → check check that everything is ready to commit\n[check] check help \n\ngro check: check that everything is ready to commit\n \nno-typecheck     boolean  false  opt out of typechecking \nno-test          boolean  false  opt out of running tests \nno-gen           boolean  false  opt out of gen check \nno-format        boolean  false  opt out of format check \nno-package_json  boolean  false  opt out of package.json check \nlint             boolean  false  opt into linting \nno-build         boolean  true   opt out of building \nforce_build      boolean  false  force a fresh build, ignoring the cache \nno-lockfile      boolean  false  opt out of checking the install against package-lock.json \ninstall          boolean  false  opt into installing packages first, with gro sync \nworkspace        boolean  false  ensure a clean git workspace, useful for CI, also skipping --install \n\n[check] ✓ check\n┆debug┆ [check] {ms} ← run task check\n[check] 🕒 {ms}\n",
+		"stderr": ""
+	},
+	"check_install_help": {
+		"code": 0,
+		"stdout": "[check] invoking check\n[check] → check check that everything is ready to commit\n[check] check help \n\ngro check: check that everything is ready to commit\n \nno-typecheck     boolean  false  opt out of typechecking \nno-test          boolean  false  opt out of running tests \nno-gen           boolean  false  opt out of gen check \nno-format        boolean  false  opt out of format check \nno-package_json  boolean  false  opt out of package.json check \nlint             boolean  false  opt into linting \nno-build         boolean  true   opt out of building \nforce_build      boolean  false  force a fresh build, ignoring the cache \nno-lockfile      boolean  false  opt out of checking the install against package-lock.json \ninstall          boolean  false  opt into installing packages first, with gro sync \nworkspace        boolean  false  ensure a clean git workspace, useful for CI, also skipping --install \n\n[check] ✓ check\n┆debug┆ [check] {ms} ← run task check\n[check] 🕒 {ms}\n",
+		"stderr": ""
+	},
+	"sync_install_help": {
+		"code": 0,
+		"stdout": "[sync] invoking sync\n[sync] → sync optionally install packages, sync SvelteKit, update `package.json`, and run `gro gen`\n[sync] sync help \n\ngro sync: optionally install packages, sync SvelteKit, update `package.json`, and run `gro gen`\n \nno-sveltekit     boolean  false  opt out of svelte-kit sync \nno-package_json  boolean  false  opt out of package.json sync \nno-gen           boolean  false  opt out of running gen \ninstall          boolean  false  opt into installing packages \n\n[sync] ✓ sync\n┆debug┆ [sync] {ms} ← run task sync\n[sync] 🕒 {ms}\n",
+		"stderr": ""
+	},
 	"format_check": {
 		"code": 0,
 		"stdout": "[format] invoking format\n[format] → format format source files\n[format] ✓ format\n┆debug┆ [format] {ms} ← run task format\n[format] 🕒 {ms}\n",

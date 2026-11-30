@@ -479,7 +479,7 @@ Key utilities:
   [resolver](src/docs/resolver.md#gros-library)), sorts every file of `src/lib` into the
   modules it takes and the ones it leaves out, by group, each group with its reason: the host
   modules and their error modules (the runtime's builtins), the Node roots, the Node loader and its
-  `$app` shims, the Node-only machinery, the builtins with no grants and their bodies, the genfiles, and the library
+  `$app` shims, the Node-only machinery, the bodies of the builtins with no grants, the genfiles, and the library
   modules that still reach Node. `src/test/package_module_closure.test.ts` fails on a file in no
   list, and holds that each embedded module's static closure reaches no `node:` builtin, no granted
   host module, and no file the embed leaves out, linking only the grant-free host modules and error

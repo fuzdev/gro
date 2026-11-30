@@ -153,6 +153,7 @@ A command of Gro's that `gro <command>` runs on the Node gro the project install
 after one `note:` line saying why: its [command's closure](#commands-closure) holds a builtin that declares no grants, an install, or a project task,
 the command is `task` listing the project's tasks, gro leaves a builtin to Node by policy (`clean`), the project installed another version of Gro,
 or the kernel's Landlock is missing, off, or below its sixth ABI (Linux 6.12), or a seccomp filter refuses its calls, so the run's [box](#box) can't go up.
+A builtin's help, like `gro build --help` or `gro sync --install --help`, isn't a fallback when only the builtins the command runs or an install would make it one: it runs on gro under the CLI's row alone.
 Each reason is decided by the command line, by the project's files, or by the host, and `GRO_FALLBACK=command` refuses the last two kinds
 ([authority](authority.md#what-the-first-release-is-for)).
 The line is a [review signal](#review-signal); what runs is the Node gro, which confines nothing.

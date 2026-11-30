@@ -41,6 +41,12 @@
 //!   command's args with the `npm_cli` program in the closure
 //!   ([`ClosureFallback::Install`]).
 //!
+//! A command line that asks a builtin for its help alone ([`asks_help`])
+//! runs none of the builtin's code on Node, which prints the help from its
+//! `Args` before it parses them, so where the builtin's closure would leave
+//! it to Node, the caller may run it under the CLI's row alone
+//! ([`cli_row_closure`]), the listing's.
+//!
 //! The closure reads each builtin's args as the table records them, a
 //! boolean's default or `null`, so it reads a boolean's value and whether a
 //! forwarded section's keys are the invoked builtin's, never a non-boolean
@@ -84,6 +90,9 @@ const INSTALL_ARG: &str = "install";
 
 /// The arg that runs a check-capable command in check mode.
 const CHECK_ARG: &str = "check";
+
+/// The arg that asks a builtin for its help.
+const HELP_ARG: &str = "help";
 
 /// A command line's closure.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -177,8 +186,7 @@ impl ClosureGrants {
 /// The closure of the command line `cli_args`, the args after the CLI's own
 /// path with the grant flags split off, read from `table`.
 pub fn command_closure(table: &BuiltinGrantsTable, cli_args: &[String]) -> CommandClosure {
-    let mut closure = CommandClosure::default();
-    closure.grants.add(&table.cli, false);
+    let mut closure = cli_row_closure(table);
     match to_command(cli_args) {
         Command::None => {}
         Command::ProjectTask => {
@@ -207,6 +215,34 @@ pub fn command_closure(table: &BuiltinGrantsTable, cli_args: &[String]) -> Comma
         }
     }
     closure
+}
+
+/// The closure of a command line that runs no builtin, the listing's: the
+/// CLI's own row of `table` alone, reading the project and loading its
+/// modules, writing nothing and starting no program.
+pub fn cli_row_closure(table: &BuiltinGrantsTable) -> CommandClosure {
+    let mut closure = CommandClosure::default();
+    closure.grants.add(&table.cli, false);
+    closure
+}
+
+/// Whether `cli_args` ask the builtin their command word names for its help
+/// alone, as Node answers it.
+///
+/// `cli_args` are the args after the CLI's own path with the grant flags
+/// split off. They ask with no `--` anywhere, so nothing is forwarded, and
+/// `help` set `true` last among the direct args, a bare `--help`, which
+/// `run_task` reads before it parses the args, printing the help from the
+/// builtin's `Args` and running none of the builtin. A `help` given a value
+/// or turned off (`--help=1`, `--help --no-help`) isn't asked: Node reads
+/// its truthiness, which the closure doesn't.
+pub fn asks_help(cli_args: &[String]) -> bool {
+    if cli_args.iter().any(|arg| arg == "--") {
+        return false;
+    }
+    let direct = parse_argv(cli_args);
+    first_positional(&direct).is_some_and(|word| word != TASK_VERB)
+        && direct.keys.flag(HELP_ARG, None)
 }
 
 /// Adds the builtin `name` to `closure`, in check mode or not, and the
@@ -366,7 +402,10 @@ pub fn is_task_path_input(input: &str) -> bool {
 mod tests {
     use std::collections::BTreeSet;
 
-    use super::{ClosureBuiltin, ClosureFallback, CommandClosure, command_closure};
+    use super::{
+        ClosureBuiltin, ClosureFallback, CommandClosure, asks_help, cli_row_closure,
+        command_closure,
+    };
     use crate::verb::table::{BuiltinGrantsTable, test_args};
 
     /// A table of `builtins`, the JSON of each builtin's row by name, its CLI
@@ -716,6 +755,55 @@ mod tests {
             closure(&table, &["u"]).fallback,
             BTreeSet::from([ungranted])
         );
+    }
+
+    #[test]
+    fn a_bare_help_among_the_direct_args_asks_for_the_help_alone() {
+        let asks = |cli_args: &[&str]| {
+            asks_help(
+                &cli_args
+                    .iter()
+                    .map(|&arg| arg.to_owned())
+                    .collect::<Vec<_>>(),
+            )
+        };
+        for cli_args in [
+            &["a", "--help"][..],
+            &["--help", "--x=1", "a"],
+            &["a", "--x", "y", "--help", "-z"],
+            &["a", "--no-help", "--help"],
+            &["--x=1", "a", "--help"],
+        ] {
+            assert!(asks(cli_args), "{cli_args:?}");
+        }
+        for cli_args in [
+            // no command word, or `task`'s listing or project task
+            &["--help"][..],
+            &["task", "--help"],
+            &["task", "src/a.task.ts", "--help"],
+            // a forwarded section, before or after it
+            &["a", "--help", "--"],
+            &["a", "--help", "--", "gro", "b"],
+            &["a", "--", "gro", "a", "--help"],
+            // turned off, or given a value Node reads by its truthiness
+            &["a", "--help", "--no-help"],
+            &["a", "--help=1"],
+            &["a", "--help", "x", "--help=true"],
+            // a word after it is its value, the first naming no command
+            &["--help", "a"],
+            &["a", "--help", "y"],
+            &["a"],
+            &["a", "-h"],
+        ] {
+            assert!(!asks(cli_args), "{cli_args:?}");
+        }
+    }
+
+    #[test]
+    fn the_cli_row_s_closure_is_the_listing_s() {
+        let table = table(CHAIN);
+        assert_eq!(cli_row_closure(&table), closure(&table, &[]));
+        assert_eq!(cli_row_closure(&table).grants.read, set(&["."]));
     }
 
     #[test]

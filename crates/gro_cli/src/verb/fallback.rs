@@ -279,6 +279,18 @@ impl FallbackReason {
         }
     }
 
+    /// Whether it doesn't change what printing a builtin's help runs: it
+    /// names what a builtin the command runs is (one with no grants, or one
+    /// gro leaves to Node by policy) or what it would do when it runs (an
+    /// install), and a command line that asks a builtin for its help runs
+    /// none of it.
+    pub const fn is_moot_for_help(&self) -> bool {
+        matches!(
+            self,
+            Self::Ungranted { .. } | Self::Policy(_) | Self::Install
+        )
+    }
+
     /// Whether a strict mode refuses it rather than run the Node gro: every
     /// fallback the command line didn't decide, the project's files' and
     /// the host's.

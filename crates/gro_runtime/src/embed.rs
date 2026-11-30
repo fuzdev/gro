@@ -244,7 +244,7 @@ struct ExcludedJson {
     node_roots: GroupJson,
     node_loader: GroupJson,
     node_only: GroupJson,
-    node_builtin_tasks: GroupJson,
+    node_builtin_task_bodies: GroupJson,
     genfiles: GroupJson,
     reaches_node: GroupJson,
 }
@@ -257,7 +257,7 @@ impl ExcludedJson {
             &self.node_roots,
             &self.node_loader,
             &self.node_only,
-            &self.node_builtin_tasks,
+            &self.node_builtin_task_bodies,
             &self.genfiles,
             &self.reaches_node,
         ]
@@ -1108,7 +1108,7 @@ mod tests {
                 "node_roots": group(&[]),
                 "node_loader": group(&[]),
                 "node_only": group(left_out),
-                "node_builtin_tasks": group(&[]),
+                "node_builtin_task_bodies": group(&[]),
                 "genfiles": group(&[]),
                 "reaches_node": group(&[]),
             }
@@ -1244,7 +1244,7 @@ mod tests {
         let group = serde_json::json!({"reason": "r", "modules": []});
         let groups = serde_json::json!({
             "host_modules": group, "node_roots": group, "node_loader": group,
-            "node_only": group, "node_builtin_tasks": group, "genfiles": group,
+            "node_only": group, "node_builtin_task_bodies": group, "genfiles": group,
             "reaches_node": group,
         });
         let whole = serde_json::json!({"description": "d", "embedded": [], "excluded": groups});
@@ -1278,9 +1278,16 @@ mod tests {
         );
         assert!(!left_out.is_empty());
         assert_eq!(embed.left_out().collect::<Vec<_>>(), left_out);
-        for path in ["invoke.ts", "loader.ts", "library_load.ts", "build.task.ts"] {
+        for path in [
+            "invoke.ts",
+            "loader.ts",
+            "library_load.ts",
+            "internal/build_task_run.ts",
+        ] {
             assert!(embed.is_left_out(path), "{path}");
         }
+        // a builtin with no grants is embedded, its body left out
+        assert!(!embed.is_left_out("build.task.ts"));
         // the package's own peers, each read
         assert_eq!(
             embed

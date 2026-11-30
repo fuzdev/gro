@@ -281,6 +281,7 @@ The first release of Gro on its runtime is for local and agent runs of the check
 for people and agents running code they haven't vetted.
 Every other command, like `dev`, `build`, and `clean`, keeps running on the Node gro, and so does `check --build`, which CI's workflows run,
 and install runs outside any run (built), so an asset one of those gives away isn't one the release protects.
+The help of one of those commands, like `gro build --help`, `gro check --build --help`, or `gro sync --install --help`, runs in the box under the CLI's row alone (built).
 When the project's installed Gro is a different version from gro's, gro runs the project's Node gro and says why (built).
 The project's own files decide that fallback, so a project can leave the box by pinning another version.
 Where the kernel's Landlock is missing, off, or below its sixth ABI (Linux 6.12), or a seccomp filter refuses its calls, there's no box to start in,

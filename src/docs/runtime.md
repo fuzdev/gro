@@ -398,6 +398,9 @@ As designed, except where marked built:
   The host's fallback names its reason, like
   `note: gro check runs on the Node gro in node_modules/@fuzdev/gro <version>, which confines nothing, because Landlock isn't available here (the kernel has none, or a seccomp filter refuses its calls), which the kernel box needs at ABI 6 (Linux 6.12) or later`.
   `GRO_FALLBACK` decides which fallbacks are refused ([authority](authority.md#what-the-first-release-is-for)).
+  A builtin's help, a bare `--help` among the command's own args with nothing forwarded, like `gro build --help` or `gro sync --install --help`,
+  runs on gro where only the builtins the command runs or an install would leave it to Node, under the CLI's row alone,
+  reading the project and writing nothing, since the Node gro prints it from the builtin's `Args` and runs none of the builtin, its install included (built).
   So a project's policy file is designed to hold its own tasks alone,
   and `gro check`, which spawns Node tools through Gro's own tasks, leaves the project nothing to declare for them.
 

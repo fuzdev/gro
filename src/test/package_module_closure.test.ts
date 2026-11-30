@@ -28,10 +28,11 @@ and no host module's Node file, beside the grant-free error modules.
 A module freed for the runtime joins `PACKAGE_MODULES`.
 
 Each builtin is an entry of its own, imported by name from `GRO_BUILTIN_TASK_IMPORTS`,
-so no closure here follows that table into the builtins it imports:
-a builtin with grants is embedded, and one with none in the embed's `node_builtin_tasks` group
-with its body, which its task module imports only when it runs, so the task module loads
-no `node:` builtin and no host module, and a genfile reads its summary and `Args` on gro.
+so no closure here follows that table into the builtins it imports: every builtin's task module
+is embedded, and the body of one with no grants is in the embed's `node_builtin_task_bodies` group,
+its task module's one `import()`, run only when the task runs, which it never does on gro,
+so the task module loads no `node:` builtin and no host module, and its summary and `Args`
+(a genfile's read, its `--help`) load on gro.
 
 A builtin task takes what it reaches from its `host`, so the root's handles are all it holds:
 the closure of each one in `BUILTIN_TASKS` reaches no `node:` builtin and no granted
@@ -65,7 +66,7 @@ const EmbedSort = s.object({
 		node_roots: EmbedGroup,
 		node_loader: EmbedGroup,
 		node_only: EmbedGroup,
-		node_builtin_tasks: EmbedGroup,
+		node_builtin_task_bodies: EmbedGroup,
 		genfiles: EmbedGroup,
 		reaches_node: EmbedGroup
 	})
@@ -141,6 +142,9 @@ const BUILTIN_TASKS = Object.entries(GRO_BUILTIN_TASK_GRANTS)
 const UNGRANTED_BUILTINS = Object.entries(GRO_BUILTIN_TASK_GRANTS)
 	.filter(([, grants]) => grants === null)
 	.map(([name]) => name);
+
+// their task modules, embedded, each importing its body only when it runs
+const UNGRANTED_TASK_MODULES = UNGRANTED_BUILTINS.map((name) => name + '.task.ts');
 
 // the table of the builtins' literal imports, whose imports no closure here follows
 const BUILTIN_TASK_IMPORTS_ID = join(paths.lib, 'gro_builtin_task_imports.ts');
@@ -478,15 +482,12 @@ describe('the embed', () => {
 		}
 	});
 
-	test('excludes the builtins with no grants and their bodies, and embeds the rest', () => {
+	test('excludes the bodies of the builtins with no grants, and embeds every task module', () => {
 		assert.deepEqual(
-			EMBED.excluded.node_builtin_tasks.modules,
-			UNGRANTED_BUILTINS.flatMap((name) => [
-				name + '.task.ts',
-				`internal/${name}_task_run.ts`
-			]).sort()
+			EMBED.excluded.node_builtin_task_bodies.modules,
+			UNGRANTED_BUILTINS.map((name) => `internal/${name}_task_run.ts`).sort()
 		);
-		assert.includeMembers(EMBED.embedded, BUILTIN_TASKS);
+		assert.includeMembers(EMBED.embedded, [...BUILTIN_TASKS, ...UNGRANTED_TASK_MODULES]);
 	});
 
 	for (const name of UNGRANTED_BUILTINS) {
@@ -528,8 +529,10 @@ describe('the embed', () => {
 	});
 
 	for (const name of EMBED.embedded) {
+		// an ungranted builtin's body, its one `import()`, is left out, as the test above holds
+		const dynamic = !UNGRANTED_TASK_MODULES.includes(name);
 		test(`${name} reaches no \`node:\` builtin, granted host module, or file the embed leaves out`, () => {
-			assert.deepEqual(to_closure_violations(join(paths.lib, name), EMBED_RULES), []);
+			assert.deepEqual(to_closure_violations(join(paths.lib, name), EMBED_RULES, dynamic), []);
 		});
 
 		// the grant-free host modules and their error modules are builtins on the runtime,

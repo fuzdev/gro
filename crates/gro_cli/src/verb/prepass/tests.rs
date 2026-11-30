@@ -422,6 +422,108 @@ fn a_command_falls_back_for_its_closure_and_its_policies() {
     );
 }
 
+/// A command line asking a builtin for its help alone, `--help` among its
+/// direct args, that falls back only for reasons that don't change what
+/// printing the help runs, a builtin with no grants, `clean`'s policy, or
+/// an install, runs on the binary under the CLI's row alone: it reads the
+/// project, writes nothing, and starts no program, whatever the builtin's
+/// own grants (`clean`'s write on the root). Every other shape keeps its
+/// path: another installed Gro, `task`, a forwarded section, a `help`
+/// turned off or given a value, and a builtin that runs on the binary, with
+/// its own closure.
+#[test]
+fn a_builtin_s_help_runs_under_the_cli_s_row() {
+    let table = BuiltinGrantsTable::carried().unwrap();
+    let cli_row = |run: &VerbRun| {
+        assert_eq!(run.grant, named(&[], &[]), "{:?}", run.cli_args);
+        assert_eq!(run.dirs, dirs(&["."], &[]), "{:?}", run.cli_args);
+        assert!(run.programs.is_empty() && run.tools.is_empty() && !run.writes_root);
+    };
+    for builtin in [
+        "build",
+        "changeset",
+        "clean",
+        "commit",
+        "deploy",
+        "dev",
+        "publish",
+        "reinstall",
+        "release",
+        "upgrade",
+    ] {
+        assert!(
+            !fallback(&[builtin]).reasons.is_empty(),
+            "{builtin} falls back"
+        );
+        let help = run(&[builtin, "--help"]);
+        cli_row(&help);
+        assert_eq!(help.cli_args, [builtin, "--help"]);
+    }
+    // `clean`'s own closure writes the root, which its help doesn't get
+    let clean = gro_runtime::verb::closure::command_closure(&table, &["clean".to_owned()]);
+    assert!(clean.grants.write.contains("."));
+    // the help after other direct args, a later `--help` winning, and grant flags joining
+    cli_row(&run(&["--x=1", "dev", "--nope", "--help"]));
+    cli_row(&run(&["build", "--no-help", "--help"]));
+    cli_row(&run(&["check", "--build", "--help"]));
+    // an install acts only when the builtin runs, which its help doesn't
+    for cli_args in [
+        &["sync", "--install", "--help"][..],
+        &["check", "--install", "--help"],
+        &["check", "--install", "--build", "--help"],
+    ] {
+        assert!(
+            fallback(&cli_args[..cli_args.len() - 1])
+                .reasons
+                .contains(&FallbackReason::Install),
+            "{cli_args:?}"
+        );
+        cli_row(&run(cli_args));
+    }
+    let flagged = run(&["build", "--allow-read=/srv", "--help"]);
+    assert_eq!(flagged.dirs, dirs(&[".", "/srv"], &[]));
+    assert_eq!(flagged.grant_flags, ["--allow-read=/srv"]);
+    // in Gro's own checkout, which installs no Node gro
+    let in_checkout = match plan_with(
+        &["build", "--help"],
+        Env::default(),
+        &table,
+        &checkout(None),
+    ) {
+        Ok(VerbPlan::Run(run)) => *run,
+        other => panic!("help runs in the checkout: {other:?}"),
+    };
+    cli_row(&in_checkout);
+    // every other shape keeps its path
+    for cli_args in [
+        &["build", "--help", "--no-help"][..],
+        &["build", "--help=1"],
+        &["build", "--help", "--"],
+        &["build", "--help", "--", "gro", "build"],
+        &["build", "--", "gro", "build", "--help"],
+        &["sync", "--install", "--help", "--"],
+        &["sync", "--install", "--help=1"],
+        &["task", "--help"],
+        &["task", "src/a.task.ts", "--help"],
+    ] {
+        fallback(cli_args);
+    }
+    let older = project(Some("1.2.2"));
+    let Ok(VerbPlan::Fallback(mismatch)) =
+        plan_with(&["build", "--help"], Env::default(), &table, &older)
+    else {
+        panic!("another version falls back for help too");
+    };
+    assert_eq!(mismatch.reasons.len(), 2);
+    assert!(matches!(
+        plan_with(&["build", "--help"], Env::default(), &table, &project(None)),
+        Ok(VerbPlan::Run(_))
+    ));
+    // a builtin that runs on the binary keeps its own closure for its help
+    assert_eq!(run(&["format", "--help"]).dirs, dirs(&["."], &["."]));
+    assert!(!run(&["check", "--help"]).programs.is_empty());
+}
+
 /// Another installed Gro falls back, decided by the project's files, which
 /// `GRO_FALLBACK=command` refuses, and only those; a command with no Gro
 /// installed to fall back to is refused.

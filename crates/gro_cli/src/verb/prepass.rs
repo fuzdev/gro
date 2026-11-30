@@ -18,7 +18,13 @@
 //!    installed Gro: a fallback the policy refuses is refused, one with no
 //!    installed Gro to run is too, Gro's own checkout's naming its Node
 //!    CLI, and any other is the plan
-//!    ([`VerbPlan::Fallback`]);
+//!    ([`VerbPlan::Fallback`]), but for a command line that asks a builtin
+//!    for its help alone (`asks_help`) and falls back only for reasons
+//!    that don't change what printing it runs
+//!    ([`FallbackReason::is_moot_for_help`]), which runs on gro under the
+//!    CLI's row alone (`cli_row_closure`), reading the project and writing
+//!    nothing, since Node prints the help from the builtin's `Args` and
+//!    runs none of it, an install included;
 //! 5. else a forwarded section that turns off the check of a builtin an
 //!    invoke marked `check` runs is refused
 //!    ([`VerbError::CheckTurnedOff`]), since the closure holds that builtin
@@ -54,7 +60,8 @@ use std::path::{Path, PathBuf};
 use gro_runtime::confine::plan::{ToolDir, ToolWrites};
 use gro_runtime::resolver::{GRO_PACKAGE, InstalledPackage, ProjectPackage, ResolveErrorKind};
 use gro_runtime::verb::closure::{
-    ClosureFallback, CommandClosure, TASK_VERB, command_closure, command_word, is_task_path_input,
+    ClosureFallback, CommandClosure, TASK_VERB, asks_help, cli_row_closure, command_closure,
+    command_word, is_task_path_input,
 };
 use gro_runtime::verb::table::{BuiltinGrantsTable, BuiltinProgramGrant, PassEnv};
 use gro_runtime::{BINARY_NAME, CHECKOUT_GRO, EnvPattern, PassEnvGrant, ProgramGrant};
@@ -672,13 +679,21 @@ pub fn plan(
         gro_checkout,
         installed,
     } = project;
-    let closure = command_closure(table, &split.cli_args);
+    let mut closure = command_closure(table, &split.cli_args);
     let mut reasons = fallback_reasons(&closure, installed.as_ref(), inputs.binary_version);
     if command.as_deref() == Some(TASK_VERB)
         && !closure.fallback.contains(&ClosureFallback::ProjectTask)
     {
         reasons.push(FallbackReason::TaskListing);
         reasons.sort();
+    }
+    // the help runs none of what these reasons would fall back for
+    if !reasons.is_empty()
+        && reasons.iter().all(FallbackReason::is_moot_for_help)
+        && asks_help(&split.cli_args)
+    {
+        closure = cli_row_closure(table);
+        reasons.clear();
     }
     if !reasons.is_empty() {
         if policy.refuses(&reasons) {
