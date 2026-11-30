@@ -4010,7 +4010,35 @@
 						"a proxy",
 						[
 							"TypeError",
-							"format options must be an object"
+							"format options must be an object, not a proxy"
+						]
+					],
+					[
+						"a proxy whose traps throw",
+						[
+							"TypeError",
+							"format options must be an object, not a proxy"
+						]
+					],
+					[
+						"a proxy of an array",
+						[
+							"TypeError",
+							"format options must be an object, not a proxy"
+						]
+					],
+					[
+						"a proxy of a function",
+						[
+							"TypeError",
+							"format options must be an object, not a proxy"
+						]
+					],
+					[
+						"a revoked proxy",
+						[
+							"TypeError",
+							"format options must be an object, not a proxy"
 						]
 					],
 					[
@@ -4316,7 +4344,35 @@
 						"a proxy",
 						[
 							"TypeError",
-							"format options must be an object"
+							"format options must be an object, not a proxy"
+						]
+					],
+					[
+						"a proxy whose traps throw",
+						[
+							"TypeError",
+							"format options must be an object, not a proxy"
+						]
+					],
+					[
+						"a proxy of an array",
+						[
+							"TypeError",
+							"format options must be an object, not a proxy"
+						]
+					],
+					[
+						"a proxy of a function",
+						[
+							"TypeError",
+							"format options must be an object, not a proxy"
+						]
+					],
+					[
+						"a revoked proxy",
+						[
+							"TypeError",
+							"format options must be an object, not a proxy"
 						]
 					],
 					[
@@ -4631,7 +4687,35 @@
 						"a proxy",
 						[
 							"TypeError",
-							"format options must be an object"
+							"format options must be an object, not a proxy"
+						]
+					],
+					[
+						"a proxy whose traps throw",
+						[
+							"TypeError",
+							"format options must be an object, not a proxy"
+						]
+					],
+					[
+						"a proxy of an array",
+						[
+							"TypeError",
+							"format options must be an object, not a proxy"
+						]
+					],
+					[
+						"a proxy of a function",
+						[
+							"TypeError",
+							"format options must be an object, not a proxy"
+						]
+					],
+					[
+						"a revoked proxy",
+						[
+							"TypeError",
+							"format options must be an object, not a proxy"
 						]
 					],
 					[
@@ -4946,7 +5030,35 @@
 						"a proxy",
 						[
 							"TypeError",
-							"imports options must be an object"
+							"imports options must be an object, not a proxy"
+						]
+					],
+					[
+						"a proxy whose traps throw",
+						[
+							"TypeError",
+							"imports options must be an object, not a proxy"
+						]
+					],
+					[
+						"a proxy of an array",
+						[
+							"TypeError",
+							"imports options must be an object, not a proxy"
+						]
+					],
+					[
+						"a proxy of a function",
+						[
+							"TypeError",
+							"imports options must be an object, not a proxy"
+						]
+					],
+					[
+						"a revoked proxy",
+						[
+							"TypeError",
+							"imports options must be an object, not a proxy"
 						]
 					],
 					[
@@ -5252,7 +5364,35 @@
 						"a proxy",
 						[
 							"TypeError",
-							"imports options must be an object"
+							"imports options must be an object, not a proxy"
+						]
+					],
+					[
+						"a proxy whose traps throw",
+						[
+							"TypeError",
+							"imports options must be an object, not a proxy"
+						]
+					],
+					[
+						"a proxy of an array",
+						[
+							"TypeError",
+							"imports options must be an object, not a proxy"
+						]
+					],
+					[
+						"a proxy of a function",
+						[
+							"TypeError",
+							"imports options must be an object, not a proxy"
+						]
+					],
+					[
+						"a revoked proxy",
+						[
+							"TypeError",
+							"imports options must be an object, not a proxy"
 						]
 					],
 					[

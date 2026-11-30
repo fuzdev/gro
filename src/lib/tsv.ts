@@ -16,9 +16,9 @@
  * string or isn't well-formed UTF-16, and options that aren't an object, name a key the
  * function doesn't take, or hold a `sourceType` that isn't `'script'` or `'module'`, a key
  * TypeScript's functions alone take. Options are read as data, so no code of a caller's runs: a
- * proxy is refused as options that aren't an object, and a `sourceType` that is a getter by a
- * text of Gro's own. With no `sourceType`, TypeScript is
- * read as a module, retried as a script when that fails to parse; a set one is exact.
+ * proxy, revoked or not, and a `sourceType` that is a getter are refused by texts of Gro's own.
+ * With no `sourceType`, TypeScript is read as a module, retried as a script when that fails to
+ * parse; a set one is exact.
  *
  * An ignore stack matches paths, relative to a root and `/`-separated, against gitignore-style
  * layers, each anchored at a directory relative to the same root (`''` the root itself) and
@@ -230,7 +230,9 @@ const read_options = (
 	typescript: boolean
 ): TsvSourceType | undefined => {
 	if (options === undefined || options === null) return undefined;
-	if (typeof options !== 'object' || isArray(options) || isProxy(options)) {
+	// first: `isArray` reads through a proxy to its target, and throws for a revoked one
+	if (isProxy(options)) throw new TypeError(`${noun} options must be an object, not a proxy`);
+	if (typeof options !== 'object' || isArray(options)) {
 		throw new TypeError(`${noun} options must be an object`);
 	}
 	let source_type: TsvSourceType | undefined;

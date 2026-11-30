@@ -12,8 +12,8 @@
 //! the function doesn't take is refused, and so is a `sourceType` that is a
 //! getter, which isn't run. The refusals are `TypeError`s of tsv's own
 //! texts, the names a message quotes escaped and cut as tsv's options
-//! reader does ([`quote`]), but for the getter's, which is Gro's, and a
-//! proxy's, refused as options that aren't an object. An ignore stack's paths and patterns are
+//! reader does ([`quote`]), but for the getter's and a proxy's, revoked or
+//! not, which are Gro's. An ignore stack's paths and patterns are
 //! strings, each lone surrogate read as U+FFFD, as the binding reads them.
 //!
 //! A source tsv can't format or parse is a result, `{ok: false, error}`,
@@ -441,9 +441,16 @@ fn read_options(
     if options.is_null_or_undefined() {
         return Ok(None);
     }
+    if options.is_proxy() {
+        throw_type_error(
+            scope,
+            &format!("{noun} options must be an object, not a proxy"),
+        );
+        return Err(Thrown);
+    }
     let object = v8::Local::<v8::Object>::try_from(options)
         .ok()
-        .filter(|_| !options.is_function() && !options.is_array() && !options.is_proxy());
+        .filter(|_| !options.is_function() && !options.is_array());
     let Some(object) = object else {
         throw_type_error(scope, &format!("{noun} options must be an object"));
         return Err(Thrown);

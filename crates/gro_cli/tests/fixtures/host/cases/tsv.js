@@ -85,6 +85,13 @@ const SOURCES = {
 	}
 };
 
+/** A proxy of an object, revoked. */
+const revoked_proxy = () => {
+	const { proxy, revoke } = Proxy.revocable({}, {});
+	revoke();
+	return proxy;
+};
+
 /** Options each function is given: a value, and what it is. */
 const OPTIONS = () => {
 	/** @type {Array<[string, unknown]>} */
@@ -101,6 +108,23 @@ const OPTIONS = () => {
 		['an array', []],
 		['a function', () => {}],
 		['a proxy', new Proxy({}, {})],
+		[
+			'a proxy whose traps throw',
+			new Proxy(
+				{},
+				{
+					ownKeys() {
+						throw new Error('ownKeys ran');
+					},
+					getOwnPropertyDescriptor() {
+						throw new Error('getOwnPropertyDescriptor ran');
+					}
+				}
+			)
+		],
+		['a proxy of an array', new Proxy([], {})],
+		['a proxy of a function', new Proxy(() => {}, {})],
+		['a revoked proxy', revoked_proxy()],
 		['a boxed string', new String('x')],
 		['a date', new Date(0)],
 		['a map', new Map([['sourceType', 'script']])],
