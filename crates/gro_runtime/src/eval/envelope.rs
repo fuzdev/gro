@@ -13,7 +13,7 @@ use crate::resolver::Resolution;
 /// The envelope's protocol version, its first field. It moves with any change
 /// to the envelope that a reader must know about: its shape, or a value a
 /// closed set takes, such as a new error kind.
-pub const EVAL_PROTOCOL: u32 = 2;
+pub const EVAL_PROTOCOL: u32 = 3;
 
 /// The `deno_core` version the runtime is built on, as `Cargo.lock` pins it,
 /// which a test checks.
@@ -82,7 +82,7 @@ impl GraphField {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct RuntimeInfo {
     /// The binary's version.
-    pub fgro_version: String,
+    pub version: String,
     /// The git commit it was built from, unset when the build embedded none.
     pub commit: Option<String>,
     /// Whether the working tree differed from the commit, unset with it.
@@ -96,10 +96,10 @@ pub struct RuntimeInfo {
 }
 
 impl RuntimeInfo {
-    /// The runtime of the binary at `fgro_version`, built from `commit` (a
+    /// The runtime of the binary at `version`, built from `commit` (a
     /// SHA, with `-dirty` appended when the working tree differed), or from
     /// no known commit.
-    pub fn new(fgro_version: &str, commit: Option<&str>) -> Self {
+    pub fn new(version: &str, commit: Option<&str>) -> Self {
         let (commit, dirty) = commit.map_or((None, None), |commit| {
             commit.strip_suffix("-dirty").map_or_else(
                 || (Some(commit.to_owned()), Some(false)),
@@ -107,7 +107,7 @@ impl RuntimeInfo {
             )
         });
         Self {
-            fgro_version: fgro_version.to_owned(),
+            version: version.to_owned(),
             commit,
             dirty,
             v8: crate::v8_version().to_owned(),
@@ -504,7 +504,7 @@ mod tests {
     fn envelope(result: Result<String, EvalError>) -> Envelope {
         Envelope {
             runtime: RuntimeInfo {
-                fgro_version: "1.2.3".to_owned(),
+                version: "1.2.3".to_owned(),
                 commit: None,
                 dirty: None,
                 v8: "9.9".to_owned(),
@@ -535,7 +535,7 @@ mod tests {
         assert_eq!(
             ok,
             concat!(
-                r#"{"eval_protocol":2,"ok":true,"runtime":{"fgro_version":"1.2.3","commit":null,"#,
+                r#"{"eval_protocol":3,"ok":true,"runtime":{"version":"1.2.3","commit":null,"#,
                 r#""dirty":null,"v8":"9.9","deno_core":"0.1.0","tsv_rev":"abc"},"entry":"#,
                 r#"{"id":"/p/main.ts","export":"default","driver_blake3":null},"value":"#,
                 r#"{"a":[1,"x"]},"access":{"dynamic":[{"specifier":"./x.js","#,

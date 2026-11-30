@@ -357,10 +357,10 @@ a module refused at resolution, or one that isn't a project's own, exits 2 with 
 
 ```json
 {
-	"eval_protocol": 2,
+	"eval_protocol": 3,
 	"ok": true,
 	"runtime": {
-		"fgro_version": "…",
+		"version": "…",
 		"commit": "…",
 		"dirty": false,
 		"v8": "…",
@@ -373,11 +373,11 @@ a module refused at resolution, or one that isn't a project's own, exits 2 with 
 }
 ```
 
-- `eval_protocol` is `2`; it changes with any change to the envelope a reader must know about, such as a new field or a new error kind,
+- `eval_protocol` is `3`; it changes with any change to the envelope a reader must know about, such as a new field or a new error kind,
   and a reader refuses a protocol it doesn't know.
 - `runtime` is for display: two binaries can report the same fields,
   so a caller that pins the binary hashes the file itself.
-  `fgro_version` is the version `--version` prints ([run](run.md)).
+  `version` is the version `--version` prints ([run](run.md)).
   `commit` and `dirty` are null for a build that embedded no commit.
 - `entry.id` is the module's canonical path, or the path as given when it didn't resolve.
   `export` is null with a driver, and `driver_blake3` is the BLAKE3 of the driver's bytes, in hex, or null.

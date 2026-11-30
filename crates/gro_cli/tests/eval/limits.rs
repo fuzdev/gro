@@ -211,7 +211,7 @@ fn the_heap_cap_fails_the_eval_as_heap() {
             id.to_str().unwrap(),
             "{args:?}"
         );
-        assert_eq!(run.envelope["eval_protocol"], 2);
+        assert_eq!(run.envelope["eval_protocol"], 3);
     }
 }
 

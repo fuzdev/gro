@@ -351,7 +351,7 @@ fn a_deep_value_serializes_through_a_garbage_collection() {
     // nested past what `serde_json` parses, so checked as text
     let run = spawn_eval(&["deep_gc.js"], None, &[]);
     assert_eq!(run.code, 0, "{}\n{}", run.stdout, run.stderr);
-    assert!(run.stdout.starts_with(r#"{"eval_protocol":2,"ok":true,"#));
+    assert!(run.stdout.starts_with(r#"{"eval_protocol":3,"ok":true,"#));
     let value = format!(
         "{}[{}]{}",
         "[".repeat(995),

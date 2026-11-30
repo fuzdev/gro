@@ -501,12 +501,12 @@ Install it to a path you update deliberately, since a caller that pins the binar
 records the hash of that file.
 
 zap takes the binary by absolute path on every command that evaluates a config,
-from `ZAP_FGRO` or `--fgro` (under `sudo`, which resets the environment, only `--fgro`),
+from `ZAP_GRO` or `--gro` (under `sudo`, which resets the environment, only `--gro`),
 and records its pin with `zap lock`, which hashes that binary (blake3)
 and writes the hash to the project's `zap.lock`:
 
 ```bash
 install -D -m 755 target/gro_snapshot/release/fgro ~/.zap/bin/fgro
-export ZAP_FGRO="$HOME/.zap/bin/fgro"   # bash / zsh; in fish: set -gx ZAP_FGRO ~/.zap/bin/fgro
+export ZAP_GRO="$HOME/.zap/bin/fgro"   # bash / zsh; in fish: set -gx ZAP_GRO ~/.zap/bin/fgro
 zap lock   # in the zap project's directory
 ```
