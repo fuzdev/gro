@@ -1,9 +1,9 @@
 //! Console output, the global names, the clock, the event loop and output that ends
-//! whole, and a sibling import.
+//! whole, a sibling import, and `structuredClone` held to Node's.
 
-use std::process::Stdio;
+use std::process::{Command, Stdio};
 
-use crate::support::{fgro_command, without_unboxed_note};
+use crate::support::{fgro_command, spawn, without_unboxed_note, wrapped_fgro_command};
 use crate::{
     REFUSALS_FAIL, fgro_with_env, fixtures, fixtures_frame_url, fixtures_url, run, run_in,
     temp_fixtures,
@@ -313,6 +313,132 @@ fn every_web_global_works() {
     assert_eq!(run.stderr, "");
     let expected = std::fs::read_to_string(fixtures().join("web_surface.txt")).unwrap();
     assert_eq!(run.stdout, expected);
+}
+
+/// The lines of `structured_clone.txt`, what Node prints for
+/// `structured_clone.js`, that gro prints otherwise, by design, with gro's:
+/// the options' errors in `deno_web`'s words; a `ReadableStream` refused as
+/// not transferable, since only a `MessageChannel`, which gro lacks, could
+/// carry one; an item after a buffer V8 can't detach checked first,
+/// since nothing short of transferring a buffer tells whether it can be; a
+/// listed buffer the value's own code moved elsewhere while it serialized
+/// refused, since a clone holding it would share its bytes, where Node
+/// clones an empty buffer, or, for a buffer the value doesn't hold, returns
+/// as though it weren't listed; and a value's own or inherited method under
+/// `deno_core`'s host-object brand failing the clone, where Node clones the
+/// object without it.
+const STRUCTURED_CLONE_DIFFERS: &[(&str, &str)] = &[
+    (
+        "bad_stream",
+        "DOMException DataCloneError: Found invalid value in transferList. | 8 false",
+    ),
+    (
+        "bad_not_an_object",
+        "TypeError TypeError: Failed to execute 'structuredClone': 'transfer' of \
+         'StructuredSerializeOptions' (Argument 2), index 1 is not an object | 8 false",
+    ),
+    (
+        "bad_wasm_memory_then_object",
+        "DOMException DataCloneError: Found invalid value in transferList.",
+    ),
+    (
+        "detached_while_serializing",
+        "DOMException DataCloneError: An ArrayBuffer is detached and could not be cloned. | 8 true",
+    ),
+    (
+        "detached_by_a_nested_clone",
+        "DOMException DataCloneError: An ArrayBuffer is detached and could not be cloned. | 8 true",
+    ),
+    (
+        "detached_while_serializing_not_in_value",
+        "DOMException DataCloneError: An ArrayBuffer is detached and could not be cloned. | 8 \
+         true 8 false",
+    ),
+    (
+        "detached_by_a_nested_clone_not_in_value",
+        "DOMException DataCloneError: An ArrayBuffer is detached and could not be cloned. | 8 \
+         true 8 false",
+    ),
+    (
+        "forged_host_object",
+        "RangeError RangeError: could not deserialize value",
+    ),
+    (
+        "forged_host_object_with_transfer",
+        "RangeError RangeError: could not deserialize value | 0",
+    ),
+    (
+        "options_string",
+        "TypeError TypeError: Failed to execute 'structuredClone': Argument 2 can not be \
+         converted to a dictionary",
+    ),
+    (
+        "transfer_null",
+        "TypeError TypeError: Failed to execute 'structuredClone': 'transfer' of \
+         'StructuredSerializeOptions' (Argument 2) can not be converted to sequence.",
+    ),
+    (
+        "transfer_number",
+        "TypeError TypeError: Failed to execute 'structuredClone': 'transfer' of \
+         'StructuredSerializeOptions' (Argument 2) can not be converted to sequence.",
+    ),
+    (
+        "no_value",
+        "TypeError TypeError: Failed to execute 'structuredClone': 1 argument required, but \
+         only 0 present",
+    ),
+];
+
+/// `structuredClone` as Node's, but for [`STRUCTURED_CLONE_DIFFERS`]: a
+/// transfer detaches what it moves, a view's buffer and a nested one
+/// included, and the clone holds the bytes; a bad transfer list or a value
+/// that fails to clone leaves every buffer attached, with Node's error; a
+/// `SharedArrayBuffer` clones as one sharing its memory; and no forged
+/// host-object brand ends the process.
+#[test]
+fn structured_clone_is_nodes_but_where_it_says() {
+    let run = run("structured_clone.js");
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert_eq!(run.stderr, "");
+    let node = std::fs::read_to_string(fixtures().join("structured_clone.txt")).unwrap();
+    let mut expected = String::new();
+    let mut differs_used = 0;
+    for line in node.lines() {
+        let (name, _) = line.split_once('=').unwrap();
+        let differs = STRUCTURED_CLONE_DIFFERS
+            .iter()
+            .find(|(differs, _)| *differs == name);
+        let line = match differs {
+            Some((_, gro)) => {
+                differs_used += 1;
+                format!("{name}={gro}")
+            }
+            None => line.to_owned(),
+        };
+        expected.push_str(&line);
+        expected.push('\n');
+    }
+    assert_eq!(differs_used, STRUCTURED_CLONE_DIFFERS.len());
+    assert_eq!(run.stdout, expected);
+}
+
+/// A clone that fails keeps none of the buffers it was handed: failed clones
+/// of 6 GiB of buffers, an `ArrayBuffer` in the transfer list and a
+/// `SharedArrayBuffer` in the value, with a transfer list and without, each
+/// buffer dropped after, run under a 1 GiB data cap (`RLIMIT_DATA`,
+/// util-linux's `prlimit`). A buffer a failed clone kept for a
+/// deserialization that never comes would pile up and end the process.
+#[test]
+fn failed_structured_clones_stay_within_a_data_cap() {
+    let cap = 1u64 << 30;
+    let mut prlimit = Command::new("prlimit");
+    prlimit.arg(format!("--data={cap}:{cap}"));
+    let mut command = wrapped_fgro_command(prlimit, &["run", "structured_clone_failed.js"]);
+    command.current_dir(fixtures());
+    let output = spawn(command, b"");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(0), "{}: {stderr}", output.status);
+    assert_eq!(String::from_utf8(output.stdout).unwrap(), "192\n");
 }
 
 /// The time origin is set per process, so two runs differ, and it agrees with

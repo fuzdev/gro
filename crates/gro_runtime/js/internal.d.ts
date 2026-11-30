@@ -7,6 +7,15 @@ declare module 'ext:core/mod.js' {
 		loadExtScript: (specifier: string) => any;
 		/** Registers how to build the error an op raises with the class name `class_name`. */
 		registerErrorBuilder: (class_name: string, build: (message: string) => Error) => void;
+		/** Whether `value` is an `ArrayBuffer`, never a `SharedArrayBuffer` or a proxy of one. */
+		isArrayBuffer: (value: unknown) => value is ArrayBuffer;
+	};
+	/** The intrinsics as the realm had them before any user code ran. */
+	export const primordials: {
+		/** `ArrayBuffer.prototype.detached`'s getter, called on `buffer`. */
+		ArrayBufferPrototypeGetDetached: (buffer: ArrayBuffer) => boolean;
+		SafeSet: SetConstructor;
+		SymbolIterator: typeof Symbol.iterator;
 	};
 }
 

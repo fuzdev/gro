@@ -290,14 +290,19 @@ the seal is designed ([authority](authority.md#by-construction-or-by-default)).
 where Node's can be off by an ulp, so a result can differ from Node's in its last bit,
 and output that rounds such a value near a boundary, a genfile's under `gen --check` included, can differ between gro and the Node gro.
 
-`structuredClone` reads only its value, never its options, so its `transfer` list detaches nothing:
-an `ArrayBuffer` the list names stays usable in the caller, where Node detaches it,
-and a list Node refuses (an item that isn't transferable, a duplicate, a detached buffer, or a value that isn't a list) is no error.
-An `ArrayBuffer`, typed array, or `DataView` passed as the value itself is copied on its own:
-its buffer, when resizable, clones as a fixed-length one, where Node's clone stays resizable,
-and when detached throws a `TypeError`, where Node throws a `DataCloneError`;
-nested in another value, both behave as on Node.
-A `SharedArrayBuffer` anywhere in the value throws an `Error`, where Node's clone shares its memory.
+`structuredClone` transfers as Node does: each `ArrayBuffer` its `transfer` list names moves into the clone and is detached in the caller,
+and a `SharedArrayBuffer` in the value clones as one sharing its memory.
+A list Node refuses (an item that isn't an `ArrayBuffer`, a detached buffer, a duplicate) throws Node's `DataCloneError` before anything is serialized,
+and a value that fails to clone throws with every buffer still attached.
+A listed buffer that the value's own code moves elsewhere while it's serialized (a getter calling its `transfer()`) throws a `DataCloneError`,
+where Node clones an empty buffer in its place, or, for a buffer the value doesn't hold, returns as though it weren't listed.
+An object's property keyed `Symbol.for('Deno.core.hostObject')`, its own or inherited, is read as `deno_core`'s host-object hook (on a plain object, a class's instance, or an error), where Node clones the object without it:
+a method's result is rebuilt by its `type`, so the clone fails (a `RangeError`, or a `DataCloneError` with the method's message when it throws) or, for the type `'DOMException'`, holds a `DOMException`,
+and a buffer the list moved is lost with it; any other value there fails with a `DataCloneError`.
+An item only a `MessageChannel` could carry, such as a `ReadableStream`, is refused as not transferable, where Node transfers it.
+A buffer V8 can't detach (a `WebAssembly.Memory`'s) is refused as on Node, but only once the rest of the list has passed,
+so a list holding one and a later bad item throws the later item's error, where Node throws the buffer's.
+Options that aren't a dictionary, a `transfer` that isn't a list or holds a primitive, and a call with no value throw a `TypeError` as on Node, worded otherwise.
 
 `import.meta` has `url`, `main`, `resolve` (one argument), `filename`, and `dirname`.
 `import.meta.resolve` runs the same strict resolver as an import,

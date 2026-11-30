@@ -8,7 +8,7 @@
 	"events": "e,detail",
 	"error_event": 3,
 	"rejection_event": "why",
-	"structured_clone": "8 8 true DataCloneError",
+	"structured_clone": "8 0 true DataCloneError",
 	"timers": "undefined undefined Error",
 	"microtask": "ran",
 	"abort": "why true true",

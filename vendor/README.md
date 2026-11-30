@@ -53,9 +53,11 @@ sources make the same blob, byte for byte, in every process and checkout. It
 also turns off source maps, makes one internal key public for gro's
 prepare-stack-trace callback, refuses a source-phase import of a synthetic
 module, hands the loader an `import()`'s attributes, builds one module per
-synthetic module's specifier, gives each op's function addresses, and
-registers the task queue's waker before it checks the queue (the sections
-after the snapshot's).
+synthetic module's specifier, gives each op's function addresses,
+registers the task queue's waker before it checks the queue, and leaves a
+failed structured clone's buffers where they were and a forged host
+object's clone failing rather than aborting (the sections after the
+snapshot's).
 `cargo xtask build --verify` checks it, remaking the snapshot with the built
 `fgro` and comparing.
 
@@ -228,6 +230,54 @@ it checks drops this hunk. `gro_runtime`'s
 holds it; the ignored stress test races the window itself.
 
 Reportable upstream: yes, as a lost wakeup.
+
+### A structured clone that fails
+
+Given a shared-array-buffer store, as gro's runtime is, `op_serialize`
+put each transferred `ArrayBuffer`'s backing store in the store and
+detached the buffer after `write_value` whether or not that succeeded, and
+neither it nor `op_structured_clone` took back what it had put in the
+store when the serialization failed or returned early, a
+`SharedArrayBuffer`'s included, which `get_shared_array_buffer_id` puts
+there while `write_value` runs. A clone whose value failed to clone (a
+function in it) left the caller's buffers detached, and any clone that
+failed or returned early (a function in the value, a bad item later in
+the transfer list) left their bytes in the store, never freed while the
+runtime lived. A listed buffer that the value's own code moved elsewhere
+while `write_value` ran (a getter calling `transfer()`) was still written
+as transferred, so the clone shared its bytes with the moved copy. And
+`read_host_object` cast whatever the deserializers held for a host
+object's type to a function, which panicked, aborting the process, on a
+type with none: a cloned value's own or inherited method under the
+host-object brand, `Symbol.for('Deno.core.hostObject')`, makes one.
+
+- `ops_builtin_v8.rs`, `SerializeDeserialize`: a new field,
+  `inserted_ids`, the ids a serialization puts in the store; `None` where
+  nothing is put there (`op_deserialize`, `serialize_broadcast`,
+  `deserialize_broadcast`, and `op_structured_clone`'s deserializer)
+- `ops_builtin_v8.rs`, `get_shared_array_buffer_id`: records each
+  `SharedArrayBuffer`'s id in `inserted_ids`
+- `ops_builtin_v8.rs`, `InsertedIds`, added: those ids with the store,
+  each taken back out of the store when it's dropped, unless kept
+- `ops_builtin_v8.rs`, `op_serialize`: records each transferred buffer's
+  id, detaches the buffers only once `write_value` succeeded, and keeps
+  the ids then, for the deserialization to take; it refuses a buffer V8
+  can't detach with a `DataCloneError` of Node's text, where it threw a
+  `TypeError`, and a listed buffer detached while `write_value` ran with
+  a `DataCloneError` of V8's text for a detached buffer, where Node
+  clones an empty buffer, or, for a buffer the value doesn't hold, returns
+  as though it weren't listed
+- `ops_builtin_v8.rs`, `read_host_object`: a type with no deserializing
+  function returns no object, which fails the deserialization (deno_core's
+  `RangeError` "could not deserialize value"), where it panicked
+- `ops_builtin_v8.rs`, `op_structured_clone`: takes back, when it returns,
+  any id its deserialization didn't take
+
+`gro_cli`'s `failed_structured_clones_stay_within_a_data_cap` and
+`structured_clone_is_nodes_but_where_it_says` hold it.
+
+Reportable upstream: yes, as a lost buffer, a leak, a shared transfer,
+and a panic; the `DataCloneError`, Node's class, is a policy of gro's.
 
 ## Upgrading a vendored crate
 

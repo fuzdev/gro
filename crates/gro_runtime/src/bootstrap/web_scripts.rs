@@ -179,12 +179,13 @@ fn the_walk_follows_the_scripts_a_script_names() {
     for specifier in [
         "ext:deno_web/01_console.js",
         "ext:deno_web/00_infra.js",
-        "ext:deno_web/13_message_port.js",
-        "ext:deno_webidl/00_webidl.js",
+        "ext:deno_web/02_structured_clone.js",
     ] {
         assert!(loadable.contains_key(specifier), "{specifier}");
     }
-    assert!(!BOOTSTRAP.contains("13_message_port.js"));
+    for unnamed in ["00_infra.js", "02_structured_clone.js"] {
+        assert!(!BOOTSTRAP.contains(unnamed), "{unnamed}");
+    }
     assert!(loadable.len() < declared_scripts().len());
 }
 

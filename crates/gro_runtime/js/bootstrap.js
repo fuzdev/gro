@@ -14,25 +14,27 @@
 //
 // This file must stay 7-bit ASCII: the build fails otherwise.
 
-import { core } from 'ext:core/mod.js';
+import { core, primordials } from 'ext:core/mod.js';
 import { op_gro_color, op_gro_console_stderr, op_gro_deny, op_gro_print } from 'ext:core/ops';
 
 const load = core.loadExtScript;
+const { ArrayBufferPrototypeGetDetached, SafeSet, SymbolIterator } = primordials;
 
 const console_ns = load('ext:deno_web/01_console.js');
 const url_ns = load('ext:deno_web/00_url.js');
 const url_pattern_ns = load('ext:deno_web/01_urlpattern.js');
 const dom_exception_ns = load('ext:deno_web/01_dom_exception.js');
 const event_ns = load('ext:deno_web/02_event.js');
-const structured_clone_ns = load('ext:deno_web/02_structured_clone.js');
 const timers_ns = load('ext:deno_web/02_timers.js');
 const abort_signal_ns = load('ext:deno_web/03_abort_signal.js');
 const base64_ns = load('ext:deno_web/05_base64.js');
 const streams_ns = load('ext:deno_web/06_streams.js');
 const text_encoding_ns = load('ext:deno_web/08_text_encoding.js');
 const file_ns = load('ext:deno_web/09_file.js');
+const message_port_ns = load('ext:deno_web/13_message_port.js');
 const compression_ns = load('ext:deno_web/14_compression.js');
 const performance_ns = load('ext:deno_web/15_performance.js');
+const webidl = load('ext:deno_webidl/00_webidl.js');
 
 // the run's console options, read from the host by `gro_start` when each run
 // starts; the snapshot carries only these placeholders, never a run's answer
@@ -47,6 +49,76 @@ console_ns.setNoColorFns(
 	() => !(all_to_stderr ? color_stderr : color_stdout),
 	() => !color_stderr
 );
+
+// `structuredClone` with its transfer list checked before anything is
+// serialized: deno_web's checks the list only after, so a bad item threw
+// with the buffers before it already moved out. Each item is checked in
+// order, as Node checks it, with Node's error: anything but an `ArrayBuffer`
+// (a `SharedArrayBuffer`, a view, a `ReadableStream`, which only a
+// `MessageChannel` could carry), a detached buffer, a buffer listed twice. A
+// buffer V8 can't detach (a `WebAssembly.Memory`'s) is refused by
+// deno_core's serialization, before it reads the value. deno_web reads the
+// list again from an iterable over the checked items, so a patched
+// `Array.prototype[Symbol.iterator]` neither sees that read nor changes the
+// list; an index accessor on `Array.prototype`, like a forged host-object
+// brand, still changes what deno_web reads. Fidelity with Node for a run's
+// mistakes, not a boundary against deliberate code: the buffers are the
+// run's own.
+const convert_options = webidl.converters.StructuredSerializeOptions;
+const transfer_message_port = message_port_ns.structuredClone;
+
+/**
+ * An iterable over `items` whose iteration reads nothing the run can patch.
+ * @param {Array<unknown>} items
+ */
+const iterate_checked = (items) => ({
+	[SymbolIterator]: () => {
+		let i = 0;
+		return {
+			next: () =>
+				i < items.length ? { value: items[i++], done: false } : { value: undefined, done: true }
+		};
+	}
+});
+
+/**
+ * @param {unknown} value
+ * @param {unknown} [options]
+ */
+function structuredClone(value, options) {
+	if (options === undefined) {
+		return arguments.length === 0 ? transfer_message_port() : transfer_message_port(value);
+	}
+	const { transfer } = convert_options(
+		options,
+		"Failed to execute 'structuredClone'",
+		'Argument 2'
+	);
+	const seen = new SafeSet();
+	for (let i = 0; i < transfer.length; i++) {
+		const item = transfer[i];
+		if (!core.isArrayBuffer(item)) {
+			throw new dom_exception_ns.DOMException(
+				'Found invalid value in transferList.',
+				'DataCloneError'
+			);
+		}
+		if (ArrayBufferPrototypeGetDetached(item)) {
+			throw new dom_exception_ns.DOMException(
+				'Cannot transfer object of unsupported type.',
+				'DataCloneError'
+			);
+		}
+		if (seen.has(item)) {
+			throw new dom_exception_ns.DOMException(
+				'Transfer list contains duplicate ArrayBuffer',
+				'DataCloneError'
+			);
+		}
+		seen.add(item);
+	}
+	return transfer_message_port(value, { transfer: iterate_checked(transfer) });
+}
 
 /** @type {Record<string, unknown>} */
 const globals = {
@@ -68,7 +140,7 @@ const globals = {
 	ErrorEvent: event_ns.ErrorEvent,
 	PromiseRejectionEvent: event_ns.PromiseRejectionEvent,
 
-	structuredClone: structured_clone_ns.structuredClone,
+	structuredClone,
 
 	setTimeout: timers_ns.setTimeout,
 	clearTimeout: timers_ns.clearTimeout,
@@ -129,9 +201,11 @@ for (const [name, value] of Object.entries(globals)) {
 // error from the class name the op gives, and a `DOMException<name>` class with
 // no builder reaches JS as `undefined`. The list is every such class deno_web's
 // ops raise (`atob`'s `InvalidCharacterError` among them) and deno_core's own
-// (`OperationError`, from structured serialization); each builds the
+// (`OperationError`, from structured serialization, and `DataCloneError`, from
+// gro's patch of it); each builds the
 // `DOMException` of that name, as Deno's runtime registers them.
 for (const name of [
+	'DataCloneError',
 	'IndexSizeError',
 	'InvalidCharacterError',
 	'InvalidStateError',

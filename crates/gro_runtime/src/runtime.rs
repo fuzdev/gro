@@ -3,7 +3,7 @@
 
 use std::rc::Rc;
 
-use deno_core::{JsRuntime, v8};
+use deno_core::{JsRuntime, SharedArrayBufferStore, v8};
 use gro_v8::ArrayBufferRecord;
 
 use crate::bootstrap::{self, Determinism, Ops};
@@ -242,6 +242,11 @@ fn new_runtime(
         // backing script included, and the start removes `Deno`
         skip_op_registration: snapshot.is_some(),
         create_params,
+        // where `structuredClone` keeps an `ArrayBuffer` it transfers, or a
+        // `SharedArrayBuffer` it shares, between serializing the value and
+        // reading it back: with none, `deno_core` copies a buffer it's asked to
+        // transfer and leaves it attached, and refuses a shared one
+        shared_array_buffer_store: Some(SharedArrayBufferStore::default()),
         ..Default::default()
     })
     .map_err(|error| report(&error))?;
