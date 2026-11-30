@@ -21,13 +21,13 @@ interface BinaryRun {
 }
 
 /**
- * Runs `binary_main` in a fresh project as the binary's entry would, the host's handles
+ * Runs `binary_main` in a fresh project as gro's entry would, the host's handles
  * throwing on use, recording the exit codes it sets and the URLs it imports.
  * @param project - the project's files by path, written before the run
  * @param import_url - stands in for the entry's `import()`
  * @param dir_name - the project directory's name, beneath a temp directory
- * @param node_command - the command on the project's Node Gro the binary spelled, `null` for none
- * @param command_line - the command line as the binary spelled it
+ * @param node_command - the command on the project's Node gro that gro spelled, `null` for none
+ * @param command_line - the command line as gro spelled it
  */
 const run = async (
 	args: Array<string>,
@@ -91,7 +91,7 @@ test('a failure is reported with no stack and sets the exit code from it, never 
 	assert.notInclude(String(error.mock.calls[0]![0]), 'at ');
 });
 
-test('a run that succeeds sets no exit code, and names the binary as the running Gro', async () => {
+test('a run that succeeds sets no exit code, and names gro as the running Gro', async () => {
 	const { info } = silence_logs();
 	const { exit_codes } = await run(['--version'], {}, () => Promise.reject(Error('no import')));
 	assert.deepEqual(exit_codes, []);
@@ -121,7 +121,7 @@ test("the project loader imports a module by its file URL, a path's `#`, `?`, an
 	assert.deepEqual(urls, [expected]);
 });
 
-// the binary spells the command line, quoting each arg and escaping its control characters, and
+// gro spells the command line, quoting each arg and escaping its control characters, and
 // the refusal prints what it's handed, never its own spelling: neither the args' raw ESC nor
 // `cli_name`, which the handed command line doesn't hold
 const node_runs: Array<[string | null, string]> = [
@@ -151,7 +151,7 @@ for (const [node_command, node_run] of node_runs) {
 		};
 		const task_module = {
 			task: {
-				summary: 'reads what the binary has none of',
+				summary: 'reads what gro has none of',
 				run: async (ctx: TaskContext) => {
 					contexts.push(ctx);
 					await settle(ctx.graph.modules());

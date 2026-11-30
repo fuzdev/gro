@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 use url::Url;
 
 use super::{from_entry, package, packages};
+use crate::ON_NODE_GRO;
 use crate::resolver::{
     ConsultedFile, Origin, PackageField, PackageFields, PackageSearchBound, ResolveErrorKind,
 };
@@ -197,10 +198,11 @@ fn package_messages() {
     );
     assert_eq!(
         message("no_exports"),
-        "/w/proj/node_modules/no_exports/package.json has no \"exports\" field, and only \
-         \"exports\" is read (not \"main\" or \"module\"). Fix: use a version with an ESM \
-         build, vendor an ESM bundle of it into the project, or run it on the Node gro \
-         (npx @fuzdev/gro <args>)"
+        format!(
+            "/w/proj/node_modules/no_exports/package.json has no \"exports\" field, and only \
+             \"exports\" is read (not \"main\" or \"module\"). Fix: use a version with an ESM \
+             build, vendor an ESM bundle of it into the project, or run it {ON_NODE_GRO}"
+        )
     );
     assert_eq!(
         message("@scope/pkg/y.mjs"),
@@ -226,10 +228,12 @@ fn package_messages() {
     );
     assert_eq!(
         message("cjs"),
-        "the package exports it as /w/proj/node_modules/cjs/i.js, which is CommonJS (no \
-         \"type\": \"module\", not .mjs), and only ES modules load. Fix: use a version with \
-         an ESM build, vendor an ESM bundle of it into the project, or run it on the Node gro \
-         (npx @fuzdev/gro <args>)"
+        format!(
+            "the package exports it as /w/proj/node_modules/cjs/i.js, which is CommonJS (no \
+             \"type\": \"module\", not .mjs), and only ES modules load. Fix: use a version \
+             with an ESM build, vendor an ESM bundle of it into the project, or run it \
+             {ON_NODE_GRO}"
+        )
     );
     assert_eq!(
         message("t/no_extension"),

@@ -129,7 +129,7 @@ export const binary_main = async (deps: BinaryMainDeps): Promise<void> => {
 };
 
 /**
- * The binary's platform: the running Gro has no package directory, and the module graph and the
+ * gro's platform: the running Gro has no package directory, and the module graph and the
  * Svelte config, read through Node's machinery, refuse naming the command and its Node run, each
  * as gro spelled it.
  * @param version - gro's version

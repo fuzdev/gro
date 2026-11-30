@@ -127,7 +127,7 @@ const EMBED_LOAD_READS: ReadonlyMap<string, ReadonlyArray<string>> = new Map([
 	['invoke_task.ts', ['env', 'process']],
 	// and through `invoke_task.ts`, the CLI's body
 	['gro_main.ts', ['env', 'process']],
-	// and through `gro_main.ts`, the body of the binary's root
+	// and through `gro_main.ts`, the body of gro's root
 	['binary_main.ts', ['env', 'process']]
 ]);
 
@@ -705,7 +705,7 @@ describe("the CLI entry's closure", () => {
 		);
 	});
 
-	// what the binary's entry calls, where a relative import of a host module is its builtin:
+	// what gro's entry calls, where a relative import of a host module is its builtin:
 	// it reaches no `node:` builtin and only the grant-free host modules
 	test('the CLI body, `gro_main.ts`, reaches Node only through the grant-free host modules', () => {
 		const grant_free = GRANT_FREE_HOST_MODULES.map((id) => relative(paths.root, id) + ' <- ');

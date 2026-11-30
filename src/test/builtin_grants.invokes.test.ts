@@ -40,11 +40,11 @@ test("`check`'s closure holds `build` only under `--build`, which it defaults of
 });
 
 test('the args a native closure reads by spelling are booleans with no alias', async () => {
-	// the binary reads a command's `when` args, `install`, and a check-capable command's `check`
+	// gro reads a command's `when` args, `install`, and a check-capable command's `check`
 	// from the command line by their spelling (`--build`, `--no-build`), with the defaults the grants
 	// table records, never through `Args`,
 	// so an alias on either side of a pair, or a non-boolean arg, would make it disagree with Node
-	// whether `name`'s closure can hold `npm_cli`, through any invoke, where the binary reads
+	// whether `name`'s closure can hold `npm_cli`, through any invoke, where gro reads
 	// `install` from the command line and its default isn't read
 	const reaches_npm = (name: string, seen: Set<string> = new Set()): boolean => {
 		const grants = GRO_BUILTIN_TASK_GRANTS[name as keyof typeof GRO_BUILTIN_TASK_GRANTS];
@@ -63,7 +63,7 @@ test('the args a native closure reads by spelling are booleans with no alias', a
 	}
 	let checked = 0;
 	for (const [task_name, grants] of Object.entries(GRO_BUILTIN_TASK_GRANTS)) {
-		// a builtin with no grants runs on the Node Gro, its args never read natively
+		// a builtin with no grants runs on the Node gro, its args never read natively
 		if (!grants) continue;
 		const read_by_spelling: Set<string> = new Set(reaches_npm(task_name) ? ['install'] : []);
 		for (const invoke of Object.values(grants.invokes ?? {})) {

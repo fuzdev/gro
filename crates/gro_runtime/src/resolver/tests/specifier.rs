@@ -3,11 +3,11 @@ use std::path::{Path, PathBuf};
 use url::Url;
 
 use super::{from_entry, importer, kind, ok, resolve, tree};
-use crate::BINARY_NAME;
 use crate::resolver::{
     BuiltinImporter, ConsultedFile, ModuleFormat, Origin, PackageField, PackageFields,
     ResolveErrorKind, Root, Roots, UrlFault, module_format, resolve_entry,
 };
+use crate::{BINARY_NAME, ON_NODE_GRO};
 
 #[test]
 fn relative() {
@@ -498,10 +498,12 @@ fn messages() {
     );
     assert!(message("./view.tsx").contains("JSX is not supported"));
     assert!(message("./types.d.ts").contains("a declaration file holds only types"));
-    assert!(message("./state.svelte.ts").ends_with(
-        "needs the Svelte compiler, which is not supported yet. Fix: run it on the Node gro \
-         (npx @fuzdev/gro <args>, like npx @fuzdev/gro test for a .svelte.test.ts)"
-    ));
+    // the fix is `ON_NODE_GRO`'s, an example inside its parentheses
+    let on_node_gro = ON_NODE_GRO.strip_suffix(')').unwrap();
+    assert!(message("./state.svelte.ts").ends_with(&format!(
+        "needs the Svelte compiler, which is not supported yet. Fix: run it {on_node_gro}, like \
+         npx @fuzdev/gro test for a .svelte.test.ts)"
+    )));
     assert!(message("./data.json").ends_with(".js, .mjs, .ts, and .mts modules load"));
     assert_eq!(
         message("./..%2Fa.js"),

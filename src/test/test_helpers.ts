@@ -58,7 +58,7 @@ export const TEST_GRO_PACKAGE: GroPackage = Object.freeze({
 });
 
 /**
- * The platform a test's tasks run with, the Node Gro's but for `TEST_GRO_PACKAGE`.
+ * The platform a test's tasks run with, the Node gro's but for `TEST_GRO_PACKAGE`.
  */
 export const create_test_platform = (): GroPlatform => ({
 	create_module_graph: create_node_module_graph,
@@ -91,7 +91,7 @@ export interface MockBuiltinContextOptions {
 	stderr?: ProcessOutput;
 	fs_paths?: FsPaths;
 	/**
-	 * The platform's `vitest_module_cache`, by default `null`, as on the Node Gro.
+	 * The platform's `vitest_module_cache`, by default `null`, as on the Node gro.
 	 */
 	vitest_module_cache?: string | null;
 }

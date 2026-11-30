@@ -9,13 +9,13 @@ import { paths } from './test_helpers.ts';
 
 The Node half of the verb's differential (`crates/gro_cli/tests/fixtures/verb_differential`):
 each case of `cases.json` run under this Node by the Node gro in `src/lib`, checked against the
-committed `expected.json`, which the binary's own test holds `fgro <command>` to. A change to what
+committed `expected.json`, which the Rust half holds `fgro <command>` to. A change to what
 the Node gro prints for a case fails here until the file is regenerated, and the regenerated file
-then fails the binary where it hasn't followed or declared the difference.
+then fails gro where it hasn't followed or declared the difference.
 
 The oracle runs under a temp directory padded past the length at which the console breaks an
 inspected array onto lines of their own (66 characters), so every run reads the broken form of the
-arrays holding a project's root, which the oracle reads on one line, as the binary's test does.
+arrays holding a project's root, which the oracle reads on one line, as the Rust half does.
 
 */
 

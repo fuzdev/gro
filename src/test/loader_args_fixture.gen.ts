@@ -3,9 +3,9 @@ import { spawn_with_loader_args } from '#lib/gro_helpers.ts';
 
 /*
 
-Writes the fixture the binary's twin of `spawn_with_loader_args` is held to:
+Writes the fixture gro's twin of `spawn_with_loader_args` is held to:
 each case's loader path, invoke path, args, and `NODE_ENV`, and the Node args the function
-makes of them, which the binary's fallback runs the Node gro with.
+makes of them, which gro's fallback runs the Node gro with.
 The cases are here and the results are the function's, so the fixture is never edited by hand,
 and `gro gen --check` fails when the function moves until it's regenerated,
 the twin's test then failing where it hasn't followed.

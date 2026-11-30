@@ -4,7 +4,7 @@ import { is_task_error } from '#lib/task_error.ts';
 
 /*
 
-Writes the fixture the binary's twin of `to_grant_flags` is held to:
+Writes the fixture gro's twin of `to_grant_flags` is held to:
 each case's CLI args, the args after the CLI's own path, and what `to_grant_flags` makes of them,
 the split or the refusal. The cases are here and the results are `to_grant_flags`'s,
 so the fixture is never edited by hand, and `gro gen --check` fails when the function moves
@@ -131,7 +131,7 @@ const CASES: Array<GrantFlagsCase> = [
 		name: 'run_write_repeated',
 		argv: ['check', '--allow-run-write=vitest:src', '--allow-run-write=eslint:src,test']
 	},
-	// the program and directories aren't read here, the binary's to check
+	// the program and directories aren't read here, gro's to check
 	{ name: 'run_write_unread', argv: ['test', '--allow-run-write=src'] },
 	{
 		name: 'run_write_without_value',

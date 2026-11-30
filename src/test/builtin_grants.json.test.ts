@@ -8,7 +8,7 @@ import { paths } from './test_helpers.ts';
 
 /*
 
-`src/builtin_grants.json` is the grants table as the binary reads it, natively,
+`src/builtin_grants.json` is the grants table as gro reads it, natively,
 written by the same genfile as `GRO_CLI_GRANTS` and `GRO_BUILTIN_TASK_GRANTS`,
 so `gro gen --check` holds each file to its render and this holds the two renders to each other.
 

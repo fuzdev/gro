@@ -29,7 +29,7 @@ afterEach(async () => {
 // the flag turning off Vitest's module cache, passed unless a forwarded flag names it
 const CACHE_OFF = '--fsModuleCache=false';
 
-// the directory a platform names for Vitest's module cache, as the binary's box gives one
+// the directory a platform names for Vitest's module cache, as gro's box gives one
 const CACHE = '/p/node_modules/.vite/vitest/boxed-module-cache';
 const CACHE_AT = `--fsModuleCachePath=${CACHE}`;
 
