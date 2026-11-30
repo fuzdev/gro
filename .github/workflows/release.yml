@@ -1,7 +1,7 @@
-# Releases Gro's Rust runtime binary, built in crates/ as `fgro`, as a GitHub
+# Releases gro, Gro's own runtime, built in crates/ as `fgro`, as a GitHub
 # Release asset named `gro`, on the npm package's own release tag,
-# `v<version>`. The binary names the npm package's version, `package.json`'s,
-# which `cargo xtask build` stamps (Cargo's stays `0.0.0`).
+# `v<version>`. Its version line names the npm package's version,
+# `package.json`'s, which `cargo xtask build` stamps (Cargo's stays `0.0.0`).
 #
 # Three jobs, so the job that runs build scripts and tests never holds a write
 # token:
@@ -11,10 +11,10 @@
 #   and a version whose `## <version>` section in CHANGELOG.md, the one
 #   `gro publish` writes from the changesets, is missing or empty, then
 #   writes the Release notes from that section and uploads them as the
-#   `release-notes` artifact. Every `v*` tag releases a binary: the binary
-#   runs a project's commands only where its installed `@fuzdev/gro` is
-#   the binary's exact version, so a version with no binary would send every
-#   project that upgrades to it to the Node gro.
+#   `release-notes` artifact. Every `v*` tag releases a binary: gro runs a
+#   project's commands only where its installed `@fuzdev/gro` is gro's exact
+#   version, so a version with no binary would send every project that
+#   upgrades to it to the Node gro.
 # - `build` (read-only) builds the release `fgro` with its startup snapshot
 #   from fixed neutral paths, runs the snapshot build's checks (`--verify`),
 #   checks that no builder path outside the neutral prefix is in the binary,
@@ -211,7 +211,7 @@ jobs:
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           cargo xtask build --release --verify
 
-      # The binary names this version and the built commit, with a clean tree.
+      # The version line names this version and the built commit, with a clean tree.
       - name: Check the version line
         working-directory: ${{ env.BUILD_ROOT }}/gro
         run: |
