@@ -41,7 +41,7 @@ export const create_paths = (root_dir: string): Paths => {
 
 /**
  * A path relative to the project root, like `src/foo/bar/baz.ts` for
- * `/home/me/app/src/foo/bar/baz.ts`, `./` for the root itself.
+ * `/srv/app/src/foo/bar/baz.ts`, `./` for the root itself.
  * @param id - an absolute path, or one relative to `root`
  * @param root - the absolute project root
  */
