@@ -99,13 +99,32 @@ jobs:
           fi
           mkdir -p "$RUNNER_TEMP/notes"
           notes="$RUNNER_TEMP/notes/release_notes.md"
-          awk -v heading="## $version" '
-            $0 == heading { found = 1; next }
-            found && /^## / { exit }
+          # the section ends at the next `## ` outside a fenced block and needs a list item:
+          # a fence opens on a run of three or more backticks or tildes indented at most three
+          # spaces, and closes on a run of the same character at least as long with nothing after;
+          # the job's `shell: bash` runs this with `-eo pipefail`, so awk's exit reaches the `if`
+          if ! awk -v heading="## $version" '
+            {
+              line = $0
+              sub(/^ ? ? ?/, "", line)
+              char = substr(line, 1, 1)
+              run = 0
+              if (char == "`" || char == "~") while (substr(line, run + 1, 1) == char) run++
+              in_fence = fence_run > 0
+              # the info string of a backtick fence holds no backtick ("```a`b" is inline code)
+              if (run >= 3 && !in_fence && !(char == "`" && index(substr(line, run + 1), "`")))
+                { fence_char = char; fence_run = run }
+              else if (in_fence && run >= fence_run && char == fence_char &&
+                substr(line, run + 1) ~ /^[ \t]*$/) fence_run = 0
+            }
+            !in_fence && $0 == heading { found = 1; next }
+            found && !in_fence && /^## / { exit }
+            found && !in_fence && /^ ? ? ?([-*+]|[0-9]+[.)])([ \t]|$)/ { items = 1 }
             found { print }
-          ' CHANGELOG.md | sed -e '/./,$!d' > "$notes"
-          if ! grep -q '[^[:space:]]' "$notes"; then
-            echo "::error::CHANGELOG.md has no '## $version' section, or it's empty: every version releases a binary, with that section as its notes"
+            # a fence still open at the end hid every later heading, so the section has no end
+            END { exit !items || fence_run > 0 }
+          ' CHANGELOG.md | sed -e '/./,$!d' > "$notes"; then
+            echo "::error::CHANGELOG.md has no '## $version' section, or it has no list item or a code fence never closed: every version releases a binary, with that section as its notes"
             exit 1
           fi
           {
