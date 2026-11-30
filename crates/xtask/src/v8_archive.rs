@@ -17,20 +17,21 @@
 //!   are cleaned (`cargo clean -p v8`, every profile) so the next build
 //!   recopies and relinks, and the archive is fetched again.
 //! - [`verify_linked`] is a stale-copy check: it hashes the library copy the
-//!   `v8` build script last wrote (`<build>/<profile>/gn_out/obj/librusty_v8.a`),
-//!   which other build units of `v8` share, so it can't tell which copy a given
-//!   binary linked.
+//!   `v8` build script last wrote, which other build units of `v8` share, so
+//!   it can't tell which copy a given binary linked. The copy is
+//!   `<build>/<profile>/build/gn_out/obj/librusty_v8.a` under cargo's build
+//!   directory ([`linked_path`] says how the build script arrives there).
 //! - [`heal_missing_copies`] runs before the xtask's first build. The `v8` rlib
-//!   bundles the library, so binaries link without the copy, but a target
-//!   directory can hold `v8`'s build outputs without it: a manual prune, or a
-//!   CI cache that restores only `build/`, `deps/`, and `.fingerprint/`, so on
-//!   CI it fires on every cache hit, at the cost of rebuilding `v8` and what
-//!   depends on it. Since nothing reruns the build script then, for each
-//!   profile the workspace builds whose copy is missing while a `v8` build
-//!   script output is present, it cleans that profile's `v8` outputs
-//!   (`cargo clean -p v8 --profile <profile>`), so the next build recopies
-//!   and relinks. A target with no `v8` outputs is left alone, and a copy
-//!   still missing after the build fails [`verify_linked`].
+//!   bundles the library, so binaries link without the copy, but a build
+//!   directory can hold a finished run of `v8`'s build script without the
+//!   copy: a manual prune, or a CI cache that restores the build units but
+//!   not the copy beside them. Since nothing reruns the build script then,
+//!   for each profile the workspace builds whose copy is missing beside a
+//!   finished run, it cleans that profile's `v8` outputs
+//!   (`cargo clean -p v8 --profile <profile>`), at the cost of rebuilding
+//!   `v8` and what depends on it, so the next build recopies and relinks. A
+//!   profile with no finished run is left alone, and a copy still missing
+//!   after the build fails [`verify_linked`].
 //!
 //! What's left: a plain cargo build against a bad file at the path, with the
 //! file then fixed by hand before any xtask runs, isn't detectable here; a
@@ -67,8 +68,7 @@ pub const FILE_NAME: &str = "librusty_v8_simdutf_release_x86_64-unknown-linux-gn
 pub const SHA256: &str = "f48762ca10d1f1fc605a441c5ae430ec8ce1e9e80f14d78fbc42cb878c30b476";
 
 /// The SHA-256 of the static library inflated from it, as the `v8` build
-/// script writes it to `<build>/<profile>/gn_out/obj/librusty_v8.a`, under
-/// cargo's build directory.
+/// script writes it ([`linked_path`]).
 pub const INFLATED_SHA256: &str =
     "8c65c63246328268277bbc87e2a32128dd07f54c6e5438ac68e5b44e0b855a75";
 
@@ -297,25 +297,30 @@ pub fn heal_missing_copies(root: &Path, build_dir: &Path) -> Result<(), ArchiveE
 }
 
 /// Whether the library copy for the profile directory `dir` is missing while
-/// a `v8` build script output (`<dir>/build/v8-*/output`) is present: cargo
-/// counts that build script as done and won't rerun it to write the copy.
+/// a finished run of the `v8` build script is recorded there
+/// (`<dir>/build/v8/<hash>/run/stdout`, the output cargo replays): cargo
+/// counts that run as done and won't rerun it to write the copy.
 fn copy_is_missing(build_dir: &Path, dir: &str) -> bool {
     if linked_path(build_dir, dir).is_file() {
         return false;
     }
-    let Ok(entries) = fs::read_dir(build_dir.join(dir).join("build")) else {
+    let Ok(units) = fs::read_dir(build_dir.join(dir).join("build/v8")) else {
         return false;
     };
-    entries.flatten().any(|entry| {
-        entry.file_name().to_string_lossy().starts_with("v8-")
-            && entry.path().join("output").is_file()
-    })
+    units
+        .flatten()
+        .any(|unit| unit.path().join("run/stdout").is_file())
 }
 
 /// The library copy the `v8` build script writes for the profile directory
-/// `dir`.
+/// `dir`. The script's `build_dir()` is three parents above its `OUT_DIR`,
+/// which cargo makes `<dir>/build/v8/<hash>/out`, and it copies the archive
+/// to `gn_out/obj/librusty_v8.a` there. Cargo also records each run's
+/// `OUT_DIR` (`run/root-output`), but as an absolute path it doesn't rewrite
+/// when a build directory is moved or copied, so it would name the original's
+/// copy.
 fn linked_path(build_dir: &Path, dir: &str) -> PathBuf {
-    build_dir.join(dir).join("gn_out/obj/librusty_v8.a")
+    build_dir.join(dir).join("build/gn_out/obj/librusty_v8.a")
 }
 
 /// Checks the library copy the `v8` build script last wrote for `profile`
@@ -517,7 +522,7 @@ mod tests {
                 "Fix: `cargo clean -p v8 --profile profiling`, then",
             ),
         ] {
-            let lib = dir.join(profile.dir()).join("gn_out/obj");
+            let lib = dir.join(profile.dir()).join("build/gn_out/obj");
             fs::create_dir_all(&lib).unwrap();
             fs::write(lib.join("librusty_v8.a"), b"tampered").unwrap();
             let error = verify_linked(&dir, profile).unwrap_err();
@@ -534,18 +539,20 @@ mod tests {
     fn a_missing_copy_needs_healing_only_after_a_v8_build() {
         let dir = std::env::temp_dir().join(format!("xtask_copy_missing_{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
-        // a fresh target: nothing to heal, the first build writes the copy
+        // a fresh build directory: nothing to heal, the first build writes the copy
         assert!(!copy_is_missing(&dir, "debug"));
         let build = dir.join("debug/build");
-        fs::create_dir_all(build.join("v8-0123/out")).unwrap();
-        fs::create_dir_all(build.join("other-0123")).unwrap();
-        fs::write(build.join("other-0123/output"), b"").unwrap();
-        // the build script's own compile, not yet run
+        // the build script's own compile, and its run not yet finished
+        fs::create_dir_all(build.join("v8/0123/out")).unwrap();
+        fs::create_dir_all(build.join("v8/4567/run")).unwrap();
+        // another package's finished run
+        fs::create_dir_all(build.join("other/0123/run")).unwrap();
+        fs::write(build.join("other/0123/run/stdout"), b"").unwrap();
         assert!(!copy_is_missing(&dir, "debug"));
-        fs::write(build.join("v8-0123/output"), b"").unwrap();
+        fs::write(build.join("v8/4567/run/stdout"), b"").unwrap();
         assert!(copy_is_missing(&dir, "debug"));
         assert!(!copy_is_missing(&dir, "release"));
-        let lib = dir.join("debug/gn_out/obj");
+        let lib = build.join("gn_out/obj");
         fs::create_dir_all(&lib).unwrap();
         fs::write(lib.join("librusty_v8.a"), b"").unwrap();
         assert!(!copy_is_missing(&dir, "debug"));
