@@ -613,9 +613,9 @@ mod tests {
     /// Each table's slots are reserved until it's full, then none is,
     /// until one is freed; a slot reserved and not armed holds what the
     /// handler waits on, counted in the thread's reservations until it's
-    /// armed or dropped, and an id not above 1 isn't armed, its slot freed.
-    /// No other test of this binary reserves a slot, so the counts are the
-    /// tables'.
+    /// armed or dropped, and an id not above 1 isn't armed, its slot freed,
+    /// nor guarded ([`super::guard_group`]), past `pid_t` either. No other
+    /// test of this binary reserves a slot, so the counts are the tables'.
     #[test]
     fn a_full_table_reserves_nothing_until_a_slot_is_freed() {
         use super::{
@@ -645,6 +645,14 @@ mod tests {
         drop(groups);
         assert_eq!(reserving(), 0);
         assert!(GUARDED.iter().all(|slot| slot.load(Ordering::SeqCst) == 0));
+        for pgid in [0, 1, u32::MAX] {
+            assert!(super::guard_group(pgid).is_none(), "{pgid}");
+            assert_eq!(reserving(), 0, "{pgid}");
+            assert!(
+                GUARDED.iter().all(|slot| slot.load(Ordering::SeqCst) == 0),
+                "{pgid}"
+            );
+        }
 
         let named: Vec<_> = std::iter::from_fn(|| TermForward::reserve().ok()).collect();
         assert_eq!(named.len(), FORWARDED_CHILDREN);

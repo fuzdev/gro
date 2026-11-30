@@ -1763,13 +1763,13 @@ mod tests {
     }
 
     /// An id past `pid_t`, or one that would name the caller's group or
-    /// every process, is refused, and guards nothing.
+    /// every process, is refused. That it guards nothing is the signal
+    /// tables' test's, the one test of this binary that reserves a slot.
     #[test]
     fn a_group_id_not_above_1_is_refused() {
         for pid in [0, 1, u32::MAX] {
             let error = super::kill_process_group(pid).unwrap_err();
             assert_eq!(error.raw_os_error(), Some(libc::EINVAL), "{pid}");
-            assert!(super::signal::guard_group(pid).is_none(), "{pid}");
         }
     }
 

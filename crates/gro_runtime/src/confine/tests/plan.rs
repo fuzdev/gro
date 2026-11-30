@@ -516,6 +516,7 @@ fn a_run_write_flag_in_a_tool_directory_writes_plain() {
                 (".svelte-kit/generated", "/p/.svelte-kit/generated"),
                 ("node_modules", "/p/node_modules"),
                 (".svelte-kit2", "/p/.svelte-kit2"),
+                (".svelte-ki", "/p/.svelte-ki"),
                 ("src", "/p/src"),
                 ("/elsewhere", "/elsewhere"),
             ],
@@ -527,6 +528,7 @@ fn a_run_write_flag_in_a_tool_directory_writes_plain() {
             "/ p/.svelte-kit/generated rp req RunWrite(0)",
             "/ p/node_modules rp req RunWrite(0)",
             "/ p/.svelte-kit2 rw req RunWrite(0)",
+            "/ p/.svelte-ki rw req RunWrite(0)",
             "/ p/src rw req RunWrite(0)",
             "/ elsewhere rw req RunWrite(0)",
         ]
@@ -587,6 +589,7 @@ fn both_write_flags_write_a_tool_directory_plain() {
             "/p/node_modules/.vite",
         ),
         (DirFlag::Write, ".svelte-kit2", "/p/.svelte-kit2"),
+        (DirFlag::Write, ".svelte-ki", "/p/.svelte-ki"),
         (DirFlag::Write, "src", "/p/src"),
     ]);
     none_writes.programs = vec![ProgramFile::Direct {
@@ -615,6 +618,7 @@ fn both_write_flags_write_a_tool_directory_plain() {
             "/ p/node_modules/.vite-temp rp req Flag(Write)",
             "/ p/node_modules/.vite rp req Flag(Write)",
             "/ p/.svelte-kit2 rw req Flag(Write)",
+            "/ p/.svelte-ki rw req Flag(Write)",
             "/ p/src rw req Flag(Write)",
             "/ p/.svelte-kit rp req RunWrite(0)",
             "/ p/out rw req RunWrite(0)",

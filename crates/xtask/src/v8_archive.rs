@@ -545,6 +545,8 @@ mod tests {
         // the build script's own compile, and its run not yet finished
         fs::create_dir_all(build.join("v8/0123/out")).unwrap();
         fs::create_dir_all(build.join("v8/4567/run")).unwrap();
+        // the lock cargo keeps beside the units, no unit of its own
+        fs::write(build.join("v8/v8.fslock"), b"").unwrap();
         // another package's finished run
         fs::create_dir_all(build.join("other/0123/run")).unwrap();
         fs::write(build.join("other/0123/run/stdout"), b"").unwrap();
