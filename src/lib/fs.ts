@@ -238,15 +238,19 @@ export interface FsReadDir {
 	 * Whether an entry is at `path`, following a final symlink.
 	 */
 	exists(path: string): Promise<boolean>;
-	read(path: string): Promise<Uint8Array>;
+	/**
+	 * @returns the file's bytes, a view of a plain `ArrayBuffer`, never a `SharedArrayBuffer`,
+	 * so they pass where a `BufferSource` is taken, like Node's `crypto.subtle.digest`
+	 */
+	read(path: string): Promise<Uint8Array<ArrayBuffer>>;
 	/**
 	 * Reads a file as UTF-8.
 	 */
 	read_text(path: string): Promise<string>;
 	/**
-	 * @returns the file's bytes, or `null` when nothing is at `path`
+	 * @returns the file's bytes as `read` returns them, or `null` when nothing is at `path`
 	 */
-	read_if_exists(path: string): Promise<Uint8Array | null>;
+	read_if_exists(path: string): Promise<Uint8Array<ArrayBuffer> | null>;
 	/**
 	 * @returns the file's UTF-8 text, or `null` when nothing is at `path`
 	 */
@@ -451,7 +455,7 @@ const to_file_info = (s: Stats): FileInfo => ({
 });
 
 // a plain `Uint8Array` view of a Node `Buffer`, so code can't come to rely on `Buffer` methods
-const to_bytes = (buffer: Uint8Array): Uint8Array =>
+const to_bytes = (buffer: Uint8Array<ArrayBuffer>): Uint8Array<ArrayBuffer> =>
 	new Uint8Array(buffer.buffer, buffer.byteOffset, buffer.byteLength);
 
 /**
@@ -1045,7 +1049,7 @@ class NodeFsReadDir implements FsReadDir {
 		return (await stat_beneath(this.#root, path)) !== null;
 	}
 
-	async read(path: string): Promise<Uint8Array> {
+	async read(path: string): Promise<Uint8Array<ArrayBuffer>> {
 		const lexical = to_lexical_path(this.#root, path);
 		try {
 			const target = await confine(this.#root, path, lexical, true);
@@ -1065,7 +1069,7 @@ class NodeFsReadDir implements FsReadDir {
 		}
 	}
 
-	async read_if_exists(path: string): Promise<Uint8Array | null> {
+	async read_if_exists(path: string): Promise<Uint8Array<ArrayBuffer> | null> {
 		const lexical = to_lexical_path(this.#root, path);
 		try {
 			const target = await confine(this.#root, path, lexical, true, true);

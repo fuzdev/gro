@@ -210,7 +210,7 @@ How each part is built is in the module docs of `crates/gro_runtime/src/host/fs.
   A regular file is read to its end, never trusting the size it reports to end it (a `/proc` file reports 0),
   and one longer than `2 ** 31 - 1` bytes, the most Node's `readFile` reads, or that reports more, is `io_error`,
   a size past it refused before a byte is read, as on Node.
-- `read` and `read_if_exists` resolve with a `Uint8Array` of a buffer of its own, which the program owns.
+- `read` and `read_if_exists` resolve with a `Uint8Array` of a plain `ArrayBuffer` of its own, which the program owns.
   A buffer V8 can't allocate, after collecting all it can, ends the process as out of memory, and so does `read_text`'s,
   where the Node module's read rejects with `io_error`, its cause Node's `RangeError` (`ERR_MEMORY_ALLOCATION_FAILED`).
   `read_text` decodes as Node's does: each malformed sequence a U+FFFD, a BOM kept.

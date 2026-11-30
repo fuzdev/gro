@@ -13760,6 +13760,7 @@
 			},
 			"own_bytes": {
 				"distinct": true,
+				"buffer_kind": "[object ArrayBuffer]",
 				"whole_buffer": true,
 				"second": [
 					97,

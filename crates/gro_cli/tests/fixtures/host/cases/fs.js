@@ -360,6 +360,8 @@ const SCENARIOS = {
 		first[0] = 0;
 		ended.own_bytes = {
 			distinct: first.buffer !== second.buffer,
+			// a plain `ArrayBuffer`, never a shared one, as the module's types say
+			buffer_kind: Object.prototype.toString.call(first.buffer),
 			whole_buffer: first.byteOffset === 0 && first.buffer.byteLength === first.length,
 			second: Array.from(second)
 		};

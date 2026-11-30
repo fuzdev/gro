@@ -104,6 +104,17 @@ describe('read and write', () => {
 		assert.ok(!Buffer.isBuffer(bytes));
 	});
 
+	test('read and read_if_exists return a view of a plain `ArrayBuffer`, never a shared one', async () => {
+		await dir.write('a.txt', 'hi');
+		// the annotations pin the public types, which a `BufferSource` parameter needs
+		const bytes: Uint8Array<ArrayBuffer> = await dir.read('a.txt');
+		const if_exists: Uint8Array<ArrayBuffer> | null = await dir.read_if_exists('a.txt');
+		assert.ok(if_exists);
+		for (const b of [bytes, if_exists]) {
+			assert.strictEqual(Object.prototype.toString.call(b.buffer), '[object ArrayBuffer]');
+		}
+	});
+
 	test('write replaces an existing file', async () => {
 		await dir.write('a.txt', 'one');
 		await dir.write('a.txt', 'two');
