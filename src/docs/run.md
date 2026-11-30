@@ -323,7 +323,7 @@ so no line of a member's text starts shallower than the member's first.
 The members print until 16 errors among them have, each member's `cause` and members counted and the whole report sharing the bound:
 a member that would pass it ends its list, the rest counted on a line of their own, `… (N more)`,
 where the console prints up to 100 members of each list and stops 2 deep.
-The console's other markers and details don't print: a repeated error prints once more without its members where the console marks it `[Circular *1]`,
+The console's other markers and details don't print: a repeated error prints once more without its `cause` or members where the console marks it `[Circular *1]`,
 an empty list prints no `[errors]: []`, an error's own properties (a `code`) print nowhere,
 and a thrown value that is no error prints as V8 prints it, so a string member is unquoted and an object is `#<Object>`.
 Each line is escaped as a usage error's argument is ([above](#usage)), line breaks included,
@@ -352,7 +352,7 @@ A module that fails to resolve, load, or strip prints its reason without `Uncaug
 (`error: cannot resolve '…' from …`), and a refused TypeScript construct names itself, a fix, and its position.
 A dynamic `import()` of such a module rejects with an error the code can catch, a `TypeError` with the `code` `'ERR_MODULE_NOT_FOUND'`,
 an I/O failure reading the resolved file's included.
-When one of gro's rules refused it (an ungranted builtin module, a builtin module with import attributes,
+When gro refused it by one of these rules (an ungranted builtin module, a builtin module with import attributes,
 a package's import of the project, a reserved specifier, a specifier of Gro's naming a module the run doesn't serve or a peer of Gro's the project lacks or installs out of its range, a path leaving its root or reaching into `node_modules`,
 a refused scheme like `ext:` or `data:`, code compiled from a string),
 the run fails, exiting 1 where it would have exited 0, whether or not the program caught the refusal, so a `try/catch` can't hide a probe for authority or take a path on gro the program wouldn't take on Node,
