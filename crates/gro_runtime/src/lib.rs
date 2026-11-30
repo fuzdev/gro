@@ -205,7 +205,7 @@ pub const BINARY_NAME: &str = "gro";
 /// Where a fix sends code gro can't run.
 ///
 /// It names the Node gro by `npx` and Gro's package name, which runs the
-/// project's installed `node_modules/.bin/gro` ahead of the binary on `PATH`
+/// project's installed `node_modules/.bin/gro` ahead of gro on `PATH`
 /// and can fetch nothing but Gro, for a message that doesn't know the
 /// command line.
 pub const ON_NODE_GRO: &str = "on the Node gro (npx @fuzdev/gro <args>)";

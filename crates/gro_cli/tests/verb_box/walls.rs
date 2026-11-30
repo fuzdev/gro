@@ -398,9 +398,11 @@ fn a_command_s_minus_a_is_refused() {
     assert_eq!(code, Some(2), "{stdout}{stderr}");
     assert_eq!(
         stderr,
-        "error: -A would run a command of Gro's unconfined, and the binary runs each in a kernel \
-         box: the Node gro is the unconfined spelling, and this project installs none: npm i -D \
-         @fuzdev/gro\n"
+        format!(
+            "error: -A would run a command of Gro's unconfined, and {BINARY_NAME} runs each in a \
+             kernel box: the Node gro is the unconfined spelling, and this project installs none: \
+             npm i -D @fuzdev/gro\n"
+        )
     );
 }
 

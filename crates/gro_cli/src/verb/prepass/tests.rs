@@ -589,7 +589,7 @@ fn the_root_holds_a_project_s_package_json() {
         message(&[]),
         format!(
             "{BINARY_NAME} runs the project at the working directory, and /p holds no \
-             package.json; {BINARY_NAME} --help lists the binary's own commands"
+             package.json; {BINARY_NAME} --help lists its own commands"
         )
     );
     assert_eq!(
@@ -913,8 +913,10 @@ fn a_message_names_the_project_s_node_gro() {
         assert_eq!(error.exit_code(), 2);
         error.to_string()
     };
-    let lift = "-A comes before the command, and the binary runs each command of Gro's in a \
-                kernel box, which -A can't lift";
+    let lift = format!(
+        "-A comes before the command, and {BINARY_NAME} runs each command of Gro's in a kernel box, \
+         which -A can't lift"
+    );
     assert_eq!(
         all(&installed),
         format!(

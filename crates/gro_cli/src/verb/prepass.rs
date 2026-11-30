@@ -570,7 +570,7 @@ pub const INSTALL_GRO: &str = "npm i -D @fuzdev/gro";
 /// a bare `gro` runs: a pointer to gro's own commands.
 fn help_pointer(command: Option<&str>) -> String {
     command.map_or_else(
-        || format!("; {BINARY_NAME} --help lists the binary's own commands"),
+        || format!("; {BINARY_NAME} --help lists its own commands"),
         |_| String::new(),
     )
 }

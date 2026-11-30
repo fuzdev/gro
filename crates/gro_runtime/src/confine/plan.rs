@@ -668,7 +668,10 @@ pub enum Skip {
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum PlanRefusal {
     /// `-A`, which no box holds.
-    #[error("-A would run a command of Gro's unconfined, and the binary runs each in a kernel box")]
+    #[error(
+        "-A would run a command of Gro's unconfined, and {} runs each in a kernel box",
+        crate::BINARY_NAME
+    )]
     Unconfined,
     /// A write flag, or a directory `--allow-run-write=` lists, names a
     /// directory that holds the project's root.

@@ -347,7 +347,7 @@ an exploit of the engine under an entry in no project reads the modules of the i
 1. The pre-pass reads the command's closure, the grant flags, and the project, and holds no descriptor when it returns.
    Every fallback the command line or the project's files decide runs the Node gro here, so Node gets the process the Node gro would have,
    and what it refuses, like `-A` before the command word, or `--allow-run-write=` naming a program the command may start by no name, exits 2.
-   `-A` before the command word is refused as `-A comes before the command, and the binary runs each command of Gro's in a kernel box, which -A can't lift: …`,
+   `-A` before the command word is refused as `-A comes before the command, and gro runs each command of Gro's in a kernel box, which -A can't lift: …`,
    ending, once the project is read, with the whole command on its Node gro, or that it installs none
    (a project that can't be read is refused first, as for any command, `-A` before any command word but `run` or gro's own included);
    before `run`, as in `gro -A run x.ts`, the refusal says grant flags go after the command word, like `gro run -A`;
@@ -356,7 +356,7 @@ an exploit of the engine under an entry in no project reads the modules of the i
 2. It refuses what can't run boxed, before anything changes:
    a binary built without its snapshot, which would read its own sources from its build tree, exit 1,
    and `-A` after the command word, whose unconfined spelling is the Node gro, exit 2, as
-   `error: -A would run a command of Gro's unconfined, and the binary runs each in a kernel box: the project's Node gro is the unconfined spelling (node_modules/.bin/gro format --check)`.
+   `error: -A would run a command of Gro's unconfined, and gro runs each in a kernel box: the project's Node gro is the unconfined spelling (node_modules/.bin/gro format --check)`.
    Each message naming the Node gro names the project's: `node_modules/.bin/gro` for the Gro it installed, `./dist/gro.js` in Gro's own checkout (its `package.json` names `@fuzdev/gro`), its build's Node CLI, which runs only in a built checkout (with no `dist/`, the shell finds nothing to run, exit 127), named by its path since a `gro` on `PATH` may be gro rather than a Node gro,
    and, where it has neither, says this project installs none, most with `npm i -D @fuzdev/gro`.
 3. It probes the kernel and the standard streams, changing nothing.

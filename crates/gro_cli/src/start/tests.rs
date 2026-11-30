@@ -377,8 +377,10 @@ fn the_refusals_before_the_box_print_their_texts_and_codes() {
     assert_eq!(unconfined.exit_code(), EXIT_USAGE);
     assert_eq!(
         unconfined.to_string(),
-        "-A would run a command of Gro's unconfined, and the binary runs each in a kernel box: \
-         the project's Node gro is the unconfined spelling (node_modules/.bin/gro check 'a b')"
+        format!(
+            "-A would run a command of Gro's unconfined, and {BINARY_NAME} runs each in a kernel box: \
+             the project's Node gro is the unconfined spelling (node_modules/.bin/gro check 'a b')"
+        )
     );
     let unconfined = |node_gro| {
         BoxStartError::Unconfined {
@@ -389,14 +391,18 @@ fn the_refusals_before_the_box_print_their_texts_and_codes() {
     };
     assert_eq!(
         unconfined(NodeGro::Checkout),
-        "-A would run a command of Gro's unconfined, and the binary runs each in a kernel box: \
-         the project's Node gro is the unconfined spelling (./dist/gro.js check)"
+        format!(
+            "-A would run a command of Gro's unconfined, and {BINARY_NAME} runs each in a kernel box: \
+             the project's Node gro is the unconfined spelling (./dist/gro.js check)"
+        )
     );
     assert_eq!(
         unconfined(NodeGro::Absent),
-        "-A would run a command of Gro's unconfined, and the binary runs each in a kernel box: \
-         the Node gro is the unconfined spelling, and this project installs none: npm i -D \
-         @fuzdev/gro"
+        format!(
+            "-A would run a command of Gro's unconfined, and {BINARY_NAME} runs each in a kernel box: \
+             the Node gro is the unconfined spelling, and this project installs none: npm i -D \
+             @fuzdev/gro"
+        )
     );
     let unbuilt = BoxStartError::NoSnapshot {
         command: Some("check".to_owned()),

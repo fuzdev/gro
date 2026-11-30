@@ -45,9 +45,10 @@ pub struct GrantFlagsSplit {
 /// `-A` after its word.
 fn before_command(flag: &str, command: Option<&str>) -> String {
     if refuses_all(flag, command) {
-        "-A comes before the command, and the binary runs each command of Gro's in a kernel box, \
-         which -A can't lift"
-            .to_owned()
+        format!(
+            "-A comes before the command, and {BINARY_NAME} runs each command of Gro's in a kernel \
+             box, which -A can't lift"
+        )
     } else {
         let command = command.map_or_else(|| "<command>".into(), escape_controls);
         format!(
@@ -363,8 +364,10 @@ mod tests {
         );
         // the pre-pass names the spelling that runs unconfined, once it has
         // read the project
-        let lift = "-A comes before the command, and the binary runs each command of Gro's in a \
-                    kernel box, which -A can't lift";
+        let lift = format!(
+            "-A comes before the command, and {BINARY_NAME} runs each command of Gro's in a kernel \
+             box, which -A can't lift"
+        );
         assert_eq!(refused(&["-A"]), lift);
         assert_eq!(refused(&["-A", "check"]), lift);
         // the whole command line, the grant flags before the command word dropped

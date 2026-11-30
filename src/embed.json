@@ -104,7 +104,7 @@
 			]
 		},
 		"node_roots": {
-			"reason": "The Node Gro's composition roots, which open the host modules and pass them down: the CLI's entry, and the launcher that hands off to a project's own install. The binary has its own entry.",
+			"reason": "The Node gro's composition roots, which open the host modules and pass them down: the CLI's entry, and the launcher that hands off to a project's own install. `gro` has its own entry.",
 			"modules": [
 				"gro.ts",
 				"invoke.ts"
@@ -125,7 +125,7 @@
 			]
 		},
 		"node_only": {
-			"reason": "Machinery only the Node Gro runs, which the runtime replaces rather than loads: the checked working directory and the streams behind the Node host modules, the CLI's process listeners, the running Gro's module paths, Node's project loader and platform, the Svelte config read through Vite, and the Node module graph with the Filer family.",
+			"reason": "Machinery only the Node gro runs, which the runtime replaces rather than loads: the checked working directory and the streams behind the Node host modules, the CLI's process listeners, the running Node gro's module paths, Node's project loader and platform, the Svelte config read through Vite, and the Node module graph with the Filer family.",
 			"modules": [
 				"internal/cwd.ts",
 				"internal/disknode.ts",
@@ -143,7 +143,7 @@
 			]
 		},
 		"node_builtin_tasks": {
-			"reason": "The builtin tasks with no grants and their bodies; the bodies import their host modules, so they run only on the Node Gro. Each task module imports its body only when it runs, so reading its summary and `Args` evaluates none of it.",
+			"reason": "The builtin tasks with no grants and their bodies; the bodies import their host modules, so they run only on the Node gro. Each task module imports its body only when it runs, so reading its summary and `Args` evaluates none of it.",
 			"modules": [
 				"build.task.ts",
 				"changeset.task.ts",
