@@ -30,10 +30,14 @@
 //! [`crate::owned_dir`]); any other, a checkout named by mistake among
 //! them, is refused before anything in it is checked out, removed, or
 //! written, and so is a clone lacking the revision's commit, as one made
-//! from another checkout lacks it ([`check_clone`]). An A/B holds an
-//! exclusive `flock` on `<base-dir>/lock` from the build to the end of its
-//! run, so two A/Bs on one base dir can't check out under each other or
-//! replace a binary mid-run.
+//! from another checkout lacks it, or a clone that is a symlink or whose
+//! `.git` is no directory, whose forced checkout would write the tree it
+//! links to or the repository its `.git` names ([`check_clone`]). Its git
+//! commands inherit no `GIT_*` variable, any of which could point git at
+//! another repository or its objects ([`crate::cmd::git_command`]). An A/B
+//! holds an exclusive `flock` on `<base-dir>/lock` from the build to the end
+//! of its run, so two A/Bs on one base dir can't check out under each other
+//! or replace a binary mid-run.
 //!
 //! The clone is made under a temporary name beside `src` and renamed into
 //! place once it's complete, so a clone cut off midway is never taken for
@@ -46,7 +50,7 @@ use std::process::Command;
 
 use gro_bench::lock::{DirLock, LockError, LockIoError, try_lock_dir};
 
-use crate::cmd::{StepResult, run};
+use crate::cmd::{StepResult, git_command, run_git};
 use crate::error::XtaskError;
 use crate::owned_dir::Owner;
 
@@ -250,7 +254,7 @@ pub fn base_dir(given: Option<PathBuf>) -> Result<PathBuf, XtaskError> {
 
 /// The commit `rev` names in the checkout at `root`.
 pub fn resolve(root: &Path, rev: &str) -> Result<String, XtaskError> {
-    let output = Command::new("git")
+    let output = git_command()
         .arg("-C")
         .arg(root)
         .args(["rev-parse", "--verify", "--quiet", "--end-of-options"])
@@ -276,16 +280,40 @@ pub fn resolve(root: &Path, rev: &str) -> Result<String, XtaskError> {
 /// from, so one made from another checkout lacks this one's commits, and
 /// [`build`] would fail at its checkout. The clone is named by its own
 /// `.git`, so one that is no repository is refused, never passed by a
-/// repository git would find above it. A dir without a clone passes:
-/// [`build`] makes one from `root`.
+/// repository git would find above it. A clone that is a symlink, or whose
+/// `.git` exists but is no directory (a symlink, or a `gitdir:` file), is
+/// refused before git runs there, since the forced checkout [`build`] runs
+/// in it would write the tree it links to or the repository its `.git`
+/// names, a checkout of gro's among them; `git clone` makes `.git` a
+/// directory, so no clone the bench made is refused. A dir without a clone
+/// passes: [`build`] makes one from `root`.
 pub fn check_clone(root: &Path, dir: &Path, rev: &str, sha: &str) -> StepResult {
     let src = dir.join("src");
-    if !src.join(".git").exists() {
+    if fs::symlink_metadata(&src).is_ok_and(|metadata| metadata.file_type().is_symlink()) {
+        return Err(XtaskError::bench_input(format!(
+            "the base dir's clone {} is a symlink, and the bench's forced checkout there would \
+             write the tree it links to: remove the link for the bench to clone {} again, or \
+             pass another --base-dir",
+            src.display(),
+            root.display()
+        )));
+    }
+    let git_dir = src.join(".git");
+    if fs::symlink_metadata(&git_dir).is_ok_and(|metadata| !metadata.is_dir()) {
+        return Err(XtaskError::bench_input(format!(
+            "the base dir's clone's .git {} is no directory, and the bench's forced checkout \
+             there would write the repository it names: remove the clone for the bench to \
+             clone {} again, or pass another --base-dir",
+            git_dir.display(),
+            root.display()
+        )));
+    }
+    if !git_dir.exists() {
         return Ok(());
     }
-    let status = Command::new("git")
+    let status = git_command()
         .arg("--git-dir")
-        .arg(src.join(".git"))
+        .arg(&git_dir)
         .args(["cat-file", "-e", "--end-of-options"])
         .arg(format!("{sha}^{{commit}}"))
         .stderr(std::process::Stdio::null())
@@ -313,42 +341,8 @@ pub fn build(root: &Path, dir: &Path, sha: &str, _lock: &DirLock) -> Result<Base
     let failed = |what: &str, error: &dyn std::fmt::Display| {
         XtaskError::Failed(format!("the base build failed to {what}: {error}"))
     };
-    let src = dir.join("src");
-    let root_arg = root.display().to_string();
+    let src = check_out(root, dir, sha)?;
     let src_arg = src.display().to_string();
-    if !src.join(".git").exists() {
-        // cloned under another name and renamed whole, so `src` is never a
-        // clone cut off midway
-        let partial = dir.join("src.partial");
-        match fs::remove_dir_all(&partial) {
-            Err(error) if error.kind() != io::ErrorKind::NotFound => {
-                return Err(failed("remove an earlier partial clone", &error));
-            }
-            _ => {}
-        }
-        fs::create_dir_all(dir).map_err(|error| failed("create its directory", &error))?;
-        run(
-            dir,
-            &[],
-            "git",
-            &[
-                "clone",
-                "--quiet",
-                "--shared",
-                "--no-checkout",
-                &root_arg,
-                &partial.display().to_string(),
-            ],
-        )?;
-        fs::rename(&partial, &src).map_err(|error| failed("move its clone into place", &error))?;
-    }
-    // the shared clone reads the checkout's objects, so any commit of it checks out
-    run(
-        &src,
-        &[],
-        "git",
-        &["checkout", "--quiet", "--force", "--detach", sha],
-    )?;
     link_v8_archives(root, &src).map_err(|error| failed("link the V8 archives", &error))?;
     // from a cleared environment, so the revision's own toolchain pin and
     // cargo config decide the build
@@ -405,6 +399,42 @@ pub fn build(root: &Path, dir: &Path, sha: &str, _lock: &DirLock) -> Result<Base
     })
 }
 
+/// Checks out `sha` in `dir`'s clone, `dir/src`, cloning the checkout at
+/// `root` there first when it has none, and returns the clone's path.
+fn check_out(root: &Path, dir: &Path, sha: &str) -> Result<PathBuf, XtaskError> {
+    let failed = |what: &str, error: &dyn std::fmt::Display| {
+        XtaskError::Failed(format!("the base build failed to {what}: {error}"))
+    };
+    let src = dir.join("src");
+    if !src.join(".git").exists() {
+        // cloned under another name and renamed whole, so `src` is never a
+        // clone cut off midway
+        let partial = dir.join("src.partial");
+        match fs::remove_dir_all(&partial) {
+            Err(error) if error.kind() != io::ErrorKind::NotFound => {
+                return Err(failed("remove an earlier partial clone", &error));
+            }
+            _ => {}
+        }
+        fs::create_dir_all(dir).map_err(|error| failed("create its directory", &error))?;
+        run_git(
+            dir,
+            &[
+                "clone",
+                "--quiet",
+                "--shared",
+                "--no-checkout",
+                &root.display().to_string(),
+                &partial.display().to_string(),
+            ],
+        )?;
+        fs::rename(&partial, &src).map_err(|error| failed("move its clone into place", &error))?;
+    }
+    // the shared clone reads the checkout's objects, so any commit of it checks out
+    run_git(&src, &["checkout", "--quiet", "--force", "--detach", sha])?;
+    Ok(src)
+}
+
 /// Links each V8 archive under the checkout's `target/rusty_v8/` into the
 /// clone's, where its `.cargo/config.toml` looks, when the clone lacks it, so
 /// its build reuses the archive (the revision's own `fetch-v8` verifies it,
@@ -444,6 +474,110 @@ mod tests {
     use gro_bench::lock::LOCK_FILE;
 
     use super::*;
+
+    /// The variables the parent of [`git_in_a_child`] sets, each naming
+    /// nothing, so a git command inheriting one fails.
+    const OVERRIDES_SET: [&str; 4] = [
+        "GIT_DIR",
+        "GIT_COMMON_DIR",
+        "GIT_OBJECT_DIRECTORY",
+        "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    ];
+
+    /// The variable naming the scratch directory [`git_in_a_child`] works
+    /// in, set only by its parent.
+    const CHILD_DIR: &str = "XTASK_BENCH_GIT_CHILD";
+
+    /// The bench's git commands, resolving a revision, checking a clone for
+    /// its commit, cloning, and checking out, ignore `GIT_DIR`,
+    /// `GIT_COMMON_DIR`, and the object directories this process's
+    /// environment names: run in a child of this test binary with each set to
+    /// a path naming nothing, they work in the repositories their working
+    /// directories and flags name.
+    #[test]
+    fn the_bench_s_git_ignores_the_variables_that_redirect_it() {
+        let scratch =
+            std::env::temp_dir().join(format!("xtask_base_git_env_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&scratch);
+        let origin = scratch.join("origin");
+        fs::create_dir_all(&origin).unwrap();
+        fs::write(origin.join("file.txt"), "committed\n").unwrap();
+        let git = |args: &[&str]| {
+            let status = git_command()
+                .args([
+                    "-c",
+                    "user.name=xtask",
+                    "-c",
+                    "user.email=xtask@localhost",
+                    "-c",
+                    "commit.gpgsign=false",
+                ])
+                .args(args)
+                .current_dir(&origin)
+                .status()
+                .unwrap();
+            assert!(status.success(), "git {args:?}");
+        };
+        git(&["init", "--quiet"]);
+        git(&["add", "file.txt"]);
+        git(&["commit", "--quiet", "-m", "base"]);
+        let mut child = Command::new(std::env::current_exe().unwrap());
+        child
+            .args([
+                "--exact",
+                "bench::base::tests::git_in_a_child",
+                "--include-ignored",
+                "--nocapture",
+            ])
+            .env(CHILD_DIR, &scratch);
+        for name in OVERRIDES_SET {
+            child.env(name, scratch.join("nothing"));
+        }
+        // a variable no list names, which git writes a file for
+        child.env("GIT_TRACE", scratch.join("trace"));
+        let output = child.output().unwrap();
+        let printed = format!(
+            "{}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert!(output.status.success(), "{printed}");
+        assert!(printed.contains("1 passed"), "{printed}");
+        assert!(!scratch.join("trace").exists());
+        fs::remove_dir_all(&scratch).unwrap();
+    }
+
+    /// [`the_bench_s_git_ignores_the_variables_that_redirect_it`]'s child.
+    #[test]
+    #[ignore = "run by the_bench_s_git_ignores_the_variables_that_redirect_it in a child"]
+    fn git_in_a_child() {
+        let Some(scratch) = std::env::var_os(CHILD_DIR).map(PathBuf::from) else {
+            return;
+        };
+        for name in OVERRIDES_SET {
+            assert!(std::env::var_os(name).is_some(), "{name}");
+        }
+        let removed: Vec<_> = git_command()
+            .get_envs()
+            .filter(|(_, value)| value.is_none())
+            .map(|(name, _)| name.to_owned())
+            .collect();
+        for (name, _) in std::env::vars_os() {
+            if name.as_encoded_bytes().starts_with(b"GIT_") {
+                assert!(removed.contains(&name), "{name:?}");
+            }
+        }
+        let origin = scratch.join("origin");
+        let dir = scratch.join("bench_base");
+        let sha = resolve(&origin, "HEAD").unwrap();
+        check_clone(&origin, &dir, "HEAD", &sha).unwrap();
+        let src = check_out(&origin, &dir, &sha).unwrap();
+        assert_eq!(
+            fs::read_to_string(src.join("file.txt")).unwrap(),
+            "committed\n"
+        );
+        check_clone(&origin, &dir, "HEAD", &sha).unwrap();
+    }
 
     #[test]
     fn reads_the_pinned_channel() {

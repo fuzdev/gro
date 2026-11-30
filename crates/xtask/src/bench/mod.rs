@@ -1250,6 +1250,125 @@ mod tests {
         fs::remove_dir_all(&base).unwrap();
     }
 
+    /// An A/B refuses a marked base dir whose clone is a symlink, at the
+    /// target's check, before git runs there, even where the link names a
+    /// clone holding the commit, whose forced checkout would write the tree
+    /// it links to.
+    #[test]
+    fn a_base_clone_that_is_a_symlink_is_refused_by_the_target() {
+        let base = std::env::temp_dir().join(format!("xtask_base_linked_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        fs::create_dir_all(&base).unwrap();
+        let status = Command::new("git")
+            .arg("-C")
+            .arg(&base)
+            .args(["clone", "--quiet", "--shared", "--no-checkout"])
+            .arg(root())
+            .arg("elsewhere")
+            .status()
+            .unwrap();
+        assert!(status.success());
+        let dir = base.join("linked");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join(".bench-base"), "").unwrap();
+        std::os::unix::fs::symlink(base.join("elsewhere"), dir.join("src")).unwrap();
+        let listed = || fs::read_dir(base.join("elsewhere")).unwrap().count();
+        let before = listed();
+        let kind = RunKind::Ab {
+            rev: "HEAD".to_owned(),
+            dir: Some(dir.clone()),
+        };
+        let error = base_target(&root(), &kind).map(drop).unwrap_err();
+        assert_eq!(error.exit_code(), EXIT_INPUT, "{error}");
+        assert_eq!(
+            error.to_string(),
+            format!(
+                "bench failed: the base dir's clone {} is a symlink, and the bench's forced \
+                 checkout there would write the tree it links to: remove the link for the bench \
+                 to clone {} again, or pass another --base-dir",
+                dir.join("src").display(),
+                root().display()
+            )
+        );
+        assert_eq!(listed(), before);
+        fs::remove_dir_all(&base).unwrap();
+    }
+
+    /// An A/B refuses a marked base dir whose clone's `.git` is a symlink to
+    /// a repository holding the commit, at the target's check, before git
+    /// runs there, and writes nothing in that repository.
+    #[test]
+    fn a_base_clone_whose_git_is_a_symlink_is_refused_by_the_target() {
+        check_linked_git_is_refused("symlink", |git_dir, src| {
+            std::os::unix::fs::symlink(git_dir, src.join(".git")).unwrap();
+        });
+    }
+
+    /// An A/B refuses a marked base dir whose clone's `.git` is a `gitdir:`
+    /// file naming a repository holding the commit, at the target's check,
+    /// before git runs there, and writes nothing in that repository.
+    #[test]
+    fn a_base_clone_whose_git_is_a_gitdir_file_is_refused_by_the_target() {
+        check_linked_git_is_refused("gitdir_file", |git_dir, src| {
+            fs::write(src.join(".git"), format!("gitdir: {}\n", git_dir.display())).unwrap();
+        });
+    }
+
+    /// Makes a clone of the checkout holding the commit, links a marked base
+    /// dir's `src/.git` to its `.git` by `link`, and checks the target
+    /// refuses it, leaving the clone's `.git` as it was.
+    fn check_linked_git_is_refused(name: &str, link: impl FnOnce(&Path, &Path)) {
+        let base = std::env::temp_dir().join(format!(
+            "xtask_base_linked_git_{name}_{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&base);
+        fs::create_dir_all(&base).unwrap();
+        let status = Command::new("git")
+            .arg("-C")
+            .arg(&base)
+            .args(["clone", "--quiet", "--shared", "--no-checkout"])
+            .arg(root())
+            .arg("elsewhere")
+            .status()
+            .unwrap();
+        assert!(status.success());
+        let git_dir = base.join("elsewhere/.git");
+        let dir = base.join("linked");
+        fs::create_dir_all(dir.join("src")).unwrap();
+        fs::write(dir.join(".bench-base"), "").unwrap();
+        link(&git_dir, &dir.join("src"));
+        let state = || {
+            let mut entries: Vec<_> = fs::read_dir(&git_dir)
+                .unwrap()
+                .map(|entry| entry.unwrap().file_name())
+                .collect();
+            entries.sort();
+            (fs::read(git_dir.join("HEAD")).unwrap(), entries)
+        };
+        let before = state();
+        let kind = RunKind::Ab {
+            rev: "HEAD".to_owned(),
+            dir: Some(dir.clone()),
+        };
+        let result = base_target(&root(), &kind).map(drop);
+        let after = state();
+        fs::remove_dir_all(&base).unwrap();
+        let error = result.unwrap_err();
+        assert_eq!(error.exit_code(), EXIT_INPUT, "{error}");
+        assert_eq!(
+            error.to_string(),
+            format!(
+                "bench failed: the base dir's clone's .git {} is no directory, and the bench's \
+                 forced checkout there would write the repository it names: remove the clone for \
+                 the bench to clone {} again, or pass another --base-dir",
+                dir.join("src/.git").display(),
+                root().display()
+            )
+        );
+        assert_eq!(after, before);
+    }
+
     /// An A/B passes a base dir without a clone at the target's check,
     /// missing or marked and empty: the build makes the clone.
     #[test]

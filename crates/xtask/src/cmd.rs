@@ -90,9 +90,32 @@ pub fn cargo_dirs(root: &Path) -> Result<CargoDirs, XtaskError> {
     })
 }
 
+/// A `git` command (found on `PATH`) inheriting no variable of this
+/// process's environment whose name starts with `GIT_`, so it works in the
+/// repository its working directory or its own flags name: `GIT_DIR`,
+/// `GIT_COMMON_DIR`, `GIT_OBJECT_DIRECTORY`, `GIT_INDEX_FILE`, and the config
+/// variables, among others, would each point it at another repository or
+/// change what it does there. A caller sets what its command needs after.
+pub fn git_command() -> Command {
+    let mut command = Command::new("git");
+    for (name, _) in std::env::vars_os() {
+        if name.as_encoded_bytes().starts_with(b"GIT_") {
+            command.env_remove(name);
+        }
+    }
+    command
+}
+
 /// Runs `program` (found on `PATH`) from `root`.
 pub fn run(root: &Path, env: &[(&str, &str)], program: &str, args: &[&str]) -> StepResult {
     run_program(root, env, Path::new(program), program, args)
+}
+
+/// Runs `git` from `root` as [`run`] does, by [`git_command`].
+pub fn run_git(root: &Path, args: &[&str]) -> StepResult {
+    let mut command = git_command();
+    command.args(args).current_dir(root);
+    run_command(&mut command, "git", &[], args)
 }
 
 /// Runs `program` from `root`, printing the command (with `display` as the
@@ -118,21 +141,33 @@ pub fn run_program_to(
     args: &[&str],
     stdout: Stdio,
 ) -> StepResult {
+    let mut command = Command::new(program);
+    command
+        .args(args)
+        .envs(env.iter().copied())
+        .current_dir(root)
+        .stdout(stdout);
+    run_command(&mut command, display, env, args)
+}
+
+/// Prints `command` as `display`, after the `env` it sets, with its `args`,
+/// then runs it, failing with [`XtaskError::StepFailed`] when it exits
+/// unsuccessfully.
+fn run_command(
+    command: &mut Command,
+    display: &str,
+    env: &[(&str, &str)],
+    args: &[&str],
+) -> StepResult {
     print!("\n[xtask] ");
     for (key, value) in env {
         print!("{key}='{value}' ");
     }
     println!("{display} {}", args.join(" "));
-    let status = Command::new(program)
-        .args(args)
-        .envs(env.iter().copied())
-        .current_dir(root)
-        .stdout(stdout)
-        .status()
-        .map_err(|source| XtaskError::Spawn {
-            display: display.to_owned(),
-            source,
-        })?;
+    let status = command.status().map_err(|source| XtaskError::Spawn {
+        display: display.to_owned(),
+        source,
+    })?;
     if status.success() {
         return Ok(());
     }

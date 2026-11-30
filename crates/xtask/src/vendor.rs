@@ -28,7 +28,7 @@ use std::process::{Command, Stdio};
 
 use gro_bench::lock::{DirLock, LockIoError, lock_dir_blocking};
 
-use crate::cmd::StepResult;
+use crate::cmd::{StepResult, git_command};
 use crate::error::XtaskError;
 
 /// A vendored crate, as `vendor/` and `vendor/README.md` describe it.
@@ -291,22 +291,7 @@ pub fn write_patch(root: &Path, name: &str) -> StepResult {
     // git names the scratch repository explicitly and inherits nothing that
     // could point it at another, such as gro's own index
     let git = |args: &[&str]| {
-        let mut command = Command::new("git");
-        for variable in [
-            "GIT_DIR",
-            "GIT_WORK_TREE",
-            "GIT_INDEX_FILE",
-            "GIT_OBJECT_DIRECTORY",
-            "GIT_ALTERNATE_OBJECT_DIRECTORIES",
-            "GIT_CEILING_DIRECTORIES",
-            "GIT_CONFIG",
-            "GIT_CONFIG_PARAMETERS",
-            "GIT_CONFIG_COUNT",
-            "GIT_EXTERNAL_DIFF",
-            "GIT_DIFF_OPTS",
-        ] {
-            command.env_remove(variable);
-        }
+        let mut command = git_command();
         command
             .args(args)
             .current_dir(&extracted)
