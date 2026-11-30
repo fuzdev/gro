@@ -1,0 +1,1371 @@
+{
+	"default": {
+		"code": 0,
+		"stdout": "[clean] invoking clean\n[clean] → clean remove build files, and optionally prune git branches\n[clean] ✓ clean\n┆debug┆ [clean] {ms} ← run task clean\n[clean] 🕒 {ms}\n",
+		"stderr": "",
+		"after": [
+			{
+				"path": "home",
+				"kind": "dir"
+			},
+			{
+				"path": "p",
+				"kind": "dir"
+			},
+			{
+				"path": "p/.svelte-kit",
+				"kind": "dir"
+			},
+			{
+				"path": "p/.svelte-kit/f",
+				"kind": "file",
+				"content": "x\n"
+			},
+			{
+				"path": "p/build",
+				"kind": "dir"
+			},
+			{
+				"path": "p/build/f",
+				"kind": "file",
+				"content": "x\n"
+			},
+			{
+				"path": "p/dist",
+				"kind": "dir"
+			},
+			{
+				"path": "p/dist/f",
+				"kind": "file",
+				"content": "x\n"
+			},
+			{
+				"path": "p/node_modules",
+				"kind": "dir"
+			},
+			{
+				"path": "p/node_modules/.vite",
+				"kind": "dir"
+			},
+			{
+				"path": "p/node_modules/.vite/deps",
+				"kind": "dir"
+			},
+			{
+				"path": "p/node_modules/.vite/deps/m",
+				"kind": "file",
+				"content": "x\n"
+			},
+			{
+				"path": "p/node_modules/dep",
+				"kind": "dir"
+			},
+			{
+				"path": "p/node_modules/dep/f",
+				"kind": "file",
+				"content": "x\n"
+			},
+			{
+				"path": "p/package.json",
+				"kind": "file",
+				"content": "{\"name\": \"p\", \"type\": \"module\"}\n"
+			},
+			{
+				"path": "p/src",
+				"kind": "dir"
+			},
+			{
+				"path": "p/src/a.ts",
+				"kind": "file",
+				"content": "export const a = 1;\n"
+			}
+		]
+	},
+	"sveltekit": {
+		"code": 0,
+		"stdout": "[clean] invoking clean\n[clean] → clean remove build files, and optionally prune git branches\n[clean] ✓ clean\n┆debug┆ [clean] {ms} ← run task clean\n[clean] 🕒 {ms}\n",
+		"stderr": "",
+		"after": [
+			{
+				"path": "home",
+				"kind": "dir"
+			},
+			{
+				"path": "p",
+				"kind": "dir"
+			},
+			{
+				"path": "p/node_modules",
+				"kind": "dir"
+			},
+			{
+				"path": "p/node_modules/dep",
+				"kind": "dir"
+			},
+			{
+				"path": "p/node_modules/dep/f",
+				"kind": "file",
+				"content": "x\n"
+			},
+			{
+				"path": "p/package.json",
+				"kind": "file",
+				"content": "{\"name\": \"p\", \"type\": \"module\"}\n"
+			},
+			{
+				"path": "p/src",
+				"kind": "dir"
+			},
+			{
+				"path": "p/src/a.ts",
+				"kind": "file",
+				"content": "export const a = 1;\n"
+			}
+		]
+	},
+	"no_sveltekit": {
+		"code": 0,
+		"stdout": "[clean] invoking clean\n[clean] → clean remove build files, and optionally prune git branches\n[clean] ✓ clean\n┆debug┆ [clean] {ms} ← run task clean\n[clean] 🕒 {ms}\n",
+		"stderr": "",
+		"after": [
+			{
+				"path": "home",
+				"kind": "dir"
+			},
+			{
+				"path": "p",
+				"kind": "dir"
+			},
+			{
+				"path": "p/.svelte-kit",
+				"kind": "dir"
+			},
+			{
+				"path": "p/.svelte-kit/f",
+				"kind": "file",
+				"content": "x\n"
+			},
+			{
+				"path": "p/build",
+				"kind": "dir"
+			},
+			{
+				"path": "p/build/f",
+				"kind": "file",
+				"content": "x\n"
+			},
+			{
+				"path": "p/dist",
+				"kind": "dir"
+			},
+			{
+				"path": "p/dist/f",
+				"kind": "file",
+				"content": "x\n"
+			},
+			{
+				"path": "p/node_modules",
+				"kind": "dir"
+			},
+			{
+				"path": "p/node_modules/.vite",
+				"kind": "dir"
+			},
+			{
+				"path": "p/node_modules/.vite/deps",
+				"kind": "dir"
+			},
+			{
+				"path": "p/node_modules/.vite/deps/m",
+				"kind": "file",
+				"content": "x\n"
+			},
+			{
+				"path": "p/node_modules/dep",
+				"kind": "dir"
+			},
+			{
+				"path": "p/node_modules/dep/f",
+				"kind": "file",
+				"content": "x\n"
+			},
+			{
+				"path": "p/package.json",
+				"kind": "file",
+				"content": "{\"name\": \"p\", \"type\": \"module\"}\n"
+			},
+			{
+				"path": "p/src",
+				"kind": "dir"
+			},
+			{
+				"path": "p/src/a.ts",
+				"kind": "file",
+				"content": "export const a = 1;\n"
+			}
+		]
+	},
+	"build_dist": {
+		"code": 0,
+		"stdout": "[clean] invoking clean\n[clean] → clean remove build files, and optionally prune git branches\n[clean] ✓ clean\n┆debug┆ [clean] {ms} ← run task clean\n[clean] 🕒 {ms}\n",
+		"stderr": "",
+		"after": [
+			{
+				"path": "home",
+				"kind": "dir"
+			},
+			{
+				"path": "p",
+				"kind": "dir"
+			},
+			{
+				"path": "p/.gro",
+				"kind": "dir"
+			},
+			{
+				"path": "p/.gro/.gro_marker",
+				"kind": "file",
+				"content": "old\n"
+			},
+			{
+				"path": "p/.gro/sub",
+				"kind": "dir"
+			},
+			{
+				"path": "p/.gro/sub/f",
+				"kind": "file",
+				"content": "x\n"
+			},
+			{
+				"path": "p/.svelte-kit",
+				"kind": "dir"
+			},
+			{
+				"path": "p/.svelte-kit/f",
+				"kind": "file",
+				"content": "x\n"
+			},
+			{
+				"path": "p/build",
+				"kind": "dir"
+			},
+			{
+				"path": "p/build/f",
+				"kind": "file",
+				"content": "x\n"
+			},
+			{
+				"path": "p/dist",
+				"kind": "dir"
+			},
+			{
+				"path": "p/dist/f",
+				"kind": "file",
+				"content": "x\n"
+			},
+			{
+				"path": "p/node_modules",
+				"kind": "dir"
+			},
+			{
+				"path": "p/node_modules/.vite",
+				"kind": "dir"
+			},
+			{
+				"path": "p/node_modules/.vite/deps",
+				"kind": "dir"
+			},
+			{
+				"path": "p/node_modules/.vite/deps/m",
+				"kind": "file",
+				"content": "x\n"
+			},
+			{
+				"path": "p/node_modules/dep",
+				"kind": "dir"
+			},
+			{
+				"path": "p/node_modules/dep/f",
+				"kind": "file",
+				"content": "x\n"
+			},
+			{
+				"path": "p/package.json",
+				"kind": "file",
+				"content": "{\"name\": \"p\", \"type\": \"module\"}\n"
+			},
+			{
+				"path": "p/src",
+				"kind": "dir"
+			},
+			{
+				"path": "p/src/a.ts",
+				"kind": "file",
+				"content": "export const a = 1;\n"
+			}
+		]
+	},
+	"nodemodules": {
+		"code": 0,
+		"stdout": "[clean] invoking clean\n[clean] → clean remove build files, and optionally prune git branches\n[clean] ✓ clean\n┆debug┆ [clean] {ms} ← run task clean\n[clean] 🕒 {ms}\n",
+		"stderr": "",
+		"after": [
+			{
+				"path": "home",
+				"kind": "dir"
+			},
+			{
+				"path": "p",
+				"kind": "dir"
+			},
+			{
+				"path": "p/.svelte-kit",
+				"kind": "dir"
+			},
+			{
+				"path": "p/.svelte-kit/f",
+				"kind": "file",
+				"content": "x\n"
+			},
+			{
+				"path": "p/build",
+				"kind": "dir"
+			},
+			{
+				"path": "p/build/f",
+				"kind": "file",
+				"content": "x\n"
+			},
+			{
+				"path": "p/dist",
+				"kind": "dir"
+			},
+			{
+				"path": "p/dist/f",
+				"kind": "file",
+				"content": "x\n"
+			},
+			{
+				"path": "p/package.json",
+				"kind": "file",
+				"content": "{\"name\": \"p\", \"type\": \"module\"}\n"
+			},
+			{
+				"path": "p/src",
+				"kind": "dir"
+			},
+			{
+				"path": "p/src/a.ts",
+				"kind": "file",
+				"content": "export const a = 1;\n"
+			}
+		]
+	},
+	"forwarded": {
+		"code": 0,
+		"stdout": "[clean] invoking clean\n[clean] → clean remove build files, and optionally prune git branches\n[clean] ✓ clean\n┆debug┆ [clean] {ms} ← run task clean\n[clean] 🕒 {ms}\n",
+		"stderr": "",
+		"after": [
+			{
+				"path": "home",
+				"kind": "dir"
+			},
+			{
+				"path": "p",
+				"kind": "dir"
+			},
+			{
+				"path": "p/.svelte-kit",
+				"kind": "dir"
+			},
+			{
+				"path": "p/.svelte-kit/f",
+				"kind": "file",
+				"content": "x\n"
+			},
+			{
+				"path": "p/build",
+				"kind": "dir"
+			},
+			{
+				"path": "p/build/f",
+				"kind": "file",
+				"content": "x\n"
+			},
+			{
+				"path": "p/dist",
+				"kind": "dir"
+			},
+			{
+				"path": "p/dist/f",
+				"kind": "file",
+				"content": "x\n"
+			},
+			{
+				"path": "p/node_modules",
+				"kind": "dir"
+			},
+			{
+				"path": "p/node_modules/.vite",
+				"kind": "dir"
+			},
+			{
+				"path": "p/node_modules/.vite/deps",
+				"kind": "dir"
+			},
+			{
+				"path": "p/node_modules/.vite/deps/m",
+				"kind": "file",
+				"content": "x\n"
+			},
+			{
+				"path": "p/node_modules/dep",
+				"kind": "dir"
+			},
+			{
+				"path": "p/node_modules/dep/f",
+				"kind": "file",
+				"content": "x\n"
+			},
+			{
+				"path": "p/package.json",
+				"kind": "file",
+				"content": "{\"name\": \"p\", \"type\": \"module\"}\n"
+			},
+			{
+				"path": "p/src",
+				"kind": "dir"
+			},
+			{
+				"path": "p/src/a.ts",
+				"kind": "file",
+				"content": "export const a = 1;\n"
+			}
+		]
+	},
+	"empty_project": {
+		"code": 0,
+		"stdout": "[clean] invoking clean\n[clean] → clean remove build files, and optionally prune git branches\n[clean] ✓ clean\n┆debug┆ [clean] {ms} ← run task clean\n[clean] 🕒 {ms}\n",
+		"stderr": "",
+		"after": [
+			{
+				"path": "home",
+				"kind": "dir"
+			},
+			{
+				"path": "p",
+				"kind": "dir"
+			},
+			{
+				"path": "p/package.json",
+				"kind": "file",
+				"content": "{\"name\": \"p\", \"type\": \"module\"}\n"
+			}
+		]
+	},
+	"dist_kinds": {
+		"code": 0,
+		"stdout": "[clean] invoking clean\n[clean] → clean remove build files, and optionally prune git branches\n[clean] ✓ clean\n┆debug┆ [clean] {ms} ← run task clean\n[clean] 🕒 {ms}\n",
+		"stderr": "",
+		"after": [
+			{
+				"path": "home",
+				"kind": "dir"
+			},
+			{
+				"path": "outside",
+				"kind": "dir"
+			},
+			{
+				"path": "outside/d",
+				"kind": "dir"
+			},
+			{
+				"path": "outside/d/keep",
+				"kind": "file",
+				"content": "x\n"
+			},
+			{
+				"path": "outside/f",
+				"kind": "file",
+				"content": "x\n"
+			},
+			{
+				"path": "p",
+				"kind": "dir"
+			},
+			{
+				"path": "p/dist_dangling",
+				"kind": "link",
+				"target": "{scratch}/outside/none"
+			},
+			{
+				"path": "p/dist_file",
+				"kind": "file",
+				"content": "x\n"
+			},
+			{
+				"path": "p/dist_link_file",
+				"kind": "link",
+				"target": "{scratch}/outside/f"
+			},
+			{
+				"path": "p/dist_loop",
+				"kind": "link",
+				"target": "dist_loop"
+			},
+			{
+				"path": "p/package.json",
+				"kind": "file",
+				"content": "{\"name\": \"p\", \"type\": \"module\"}\n"
+			}
+		]
+	},
+	"gro_unmarked": {
+		"code": 0,
+		"stdout": "[clean] invoking clean\n[clean] → clean remove build files, and optionally prune git branches\n[clean] ✓ clean\n┆debug┆ [clean] {ms} ← run task clean\n[clean] 🕒 {ms}\n",
+		"stderr": "⚑warn⚑ [clean] unlinking {scratch}/p/.gro, which points at {scratch}/outside/g, without emptying it: it has no `.gro_marker`, so Gro didn't create it - Gro marks a `.gro/` target only when it creates it, so link `.gro/` to a path that does not exist yet, like a fresh one on a tmpfs\n",
+		"after": [
+			{
+				"path": "home",
+				"kind": "dir"
+			},
+			{
+				"path": "outside",
+				"kind": "dir"
+			},
+			{
+				"path": "outside/g",
+				"kind": "dir"
+			},
+			{
+				"path": "outside/g/keep",
+				"kind": "file",
+				"content": "x\n"
+			},
+			{
+				"path": "p",
+				"kind": "dir"
+			},
+			{
+				"path": "p/package.json",
+				"kind": "file",
+				"content": "{\"name\": \"p\", \"type\": \"module\"}\n"
+			}
+		]
+	},
+	"gro_marked": {
+		"code": 0,
+		"stdout": "[clean] invoking clean\n[clean] → clean remove build files, and optionally prune git branches\n[clean] ✓ clean\n┆debug┆ [clean] {ms} ← run task clean\n[clean] 🕒 {ms}\n",
+		"stderr": "",
+		"after": [
+			{
+				"path": "home",
+				"kind": "dir"
+			},
+			{
+				"path": "outside",
+				"kind": "dir"
+			},
+			{
+				"path": "outside/d",
+				"kind": "dir"
+			},
+			{
+				"path": "outside/d/keep",
+				"kind": "file",
+				"content": "x\n"
+			},
+			{
+				"path": "outside/g",
+				"kind": "dir"
+			},
+			{
+				"path": "outside/g/.gro_marker",
+				"kind": "file",
+				"content": "Gro made this directory as a `.gro/`, and `gro clean` empties it.\n"
+			},
+			{
+				"path": "p",
+				"kind": "dir"
+			},
+			{
+				"path": "p/.gro",
+				"kind": "link",
+				"target": "{scratch}/outside/g"
+			},
+			{
+				"path": "p/package.json",
+				"kind": "file",
+				"content": "{\"name\": \"p\", \"type\": \"module\"}\n"
+			}
+		]
+	},
+	"gro_marked_relative": {
+		"code": 0,
+		"stdout": "[clean] invoking clean\n[clean] → clean remove build files, and optionally prune git branches\n[clean] ✓ clean\n┆debug┆ [clean] {ms} ← run task clean\n[clean] 🕒 {ms}\n",
+		"stderr": "",
+		"after": [
+			{
+				"path": "home",
+				"kind": "dir"
+			},
+			{
+				"path": "outside",
+				"kind": "dir"
+			},
+			{
+				"path": "outside/g",
+				"kind": "dir"
+			},
+			{
+				"path": "outside/g/.gro_marker",
+				"kind": "file",
+				"content": "Gro made this directory as a `.gro/`, and `gro clean` empties it.\n"
+			},
+			{
+				"path": "p",
+				"kind": "dir"
+			},
+			{
+				"path": "p/.gro",
+				"kind": "link",
+				"target": "../outside/g"
+			},
+			{
+				"path": "p/package.json",
+				"kind": "file",
+				"content": "{\"name\": \"p\", \"type\": \"module\"}\n"
+			}
+		]
+	},
+	"gro_dangling": {
+		"code": 0,
+		"stdout": "[clean] invoking clean\n[clean] → clean remove build files, and optionally prune git branches\n[clean] ✓ clean\n┆debug┆ [clean] {ms} ← run task clean\n[clean] 🕒 {ms}\n",
+		"stderr": "",
+		"after": [
+			{
+				"path": "home",
+				"kind": "dir"
+			},
+			{
+				"path": "p",
+				"kind": "dir"
+			},
+			{
+				"path": "p/.gro",
+				"kind": "link",
+				"target": "{scratch}/outside/gone"
+			},
+			{
+				"path": "p/package.json",
+				"kind": "file",
+				"content": "{\"name\": \"p\", \"type\": \"module\"}\n"
+			}
+		]
+	},
+	"gro_inner": {
+		"code": 0,
+		"stdout": "[clean] invoking clean\n[clean] → clean remove build files, and optionally prune git branches\n[clean] ✓ clean\n┆debug┆ [clean] {ms} ← run task clean\n[clean] 🕒 {ms}\n",
+		"stderr": "",
+		"after": [
+			{
+				"path": "home",
+				"kind": "dir"
+			},
+			{
+				"path": "p",
+				"kind": "dir"
+			},
+			{
+				"path": "p/inner",
+				"kind": "dir"
+			},
+			{
+				"path": "p/inner/.gro_marker",
+				"kind": "file",
+				"content": "x\n"
+			},
+			{
+				"path": "p/inner/f",
+				"kind": "file",
+				"content": "x\n"
+			},
+			{
+				"path": "p/package.json",
+				"kind": "file",
+				"content": "{\"name\": \"p\", \"type\": \"module\"}\n"
+			}
+		]
+	},
+	"gro_project": {
+		"code": 0,
+		"stdout": "[clean] invoking clean\n[clean] → clean remove build files, and optionally prune git branches\n[clean] ✓ clean\n┆debug┆ [clean] {ms} ← run task clean\n[clean] 🕒 {ms}\n",
+		"stderr": "",
+		"after": [
+			{
+				"path": "home",
+				"kind": "dir"
+			},
+			{
+				"path": "p",
+				"kind": "dir"
+			},
+			{
+				"path": "p/.gro_marker",
+				"kind": "file",
+				"content": "x\n"
+			},
+			{
+				"path": "p/f",
+				"kind": "file",
+				"content": "x\n"
+			},
+			{
+				"path": "p/package.json",
+				"kind": "file",
+				"content": "{\"name\": \"p\", \"type\": \"module\"}\n"
+			}
+		]
+	},
+	"gro_in_git": {
+		"code": 0,
+		"stdout": "[clean] invoking clean\n[clean] → clean remove build files, and optionally prune git branches\n[clean] ✓ clean\n┆debug┆ [clean] {ms} ← run task clean\n[clean] 🕒 {ms}\n",
+		"stderr": "⚑warn⚑ [clean] unlinking {scratch}/p/.gro, which points at {scratch}/outside/repo/g, without emptying it: it is inside a git work tree, where its marker could be a committed file - link `.gro/` to a path outside any git work tree\n",
+		"after": [
+			{
+				"path": "home",
+				"kind": "dir"
+			},
+			{
+				"path": "outside",
+				"kind": "dir"
+			},
+			{
+				"path": "outside/repo",
+				"kind": "dir"
+			},
+			{
+				"path": "outside/repo/.git",
+				"kind": "dir"
+			},
+			{
+				"path": "outside/repo/g",
+				"kind": "dir"
+			},
+			{
+				"path": "outside/repo/g/.gro_marker",
+				"kind": "file",
+				"content": "x\n"
+			},
+			{
+				"path": "outside/repo/g/f",
+				"kind": "file",
+				"content": "x\n"
+			},
+			{
+				"path": "p",
+				"kind": "dir"
+			},
+			{
+				"path": "p/package.json",
+				"kind": "file",
+				"content": "{\"name\": \"p\", \"type\": \"module\"}\n"
+			}
+		]
+	},
+	"gro_in_git_file": {
+		"code": 0,
+		"stdout": "[clean] invoking clean\n[clean] → clean remove build files, and optionally prune git branches\n[clean] ✓ clean\n┆debug┆ [clean] {ms} ← run task clean\n[clean] 🕒 {ms}\n",
+		"stderr": "⚑warn⚑ [clean] unlinking {scratch}/p/.gro, which points at {scratch}/outside/repo/g, without emptying it: it is inside a git work tree, where its marker could be a committed file - link `.gro/` to a path outside any git work tree\n",
+		"after": [
+			{
+				"path": "home",
+				"kind": "dir"
+			},
+			{
+				"path": "outside",
+				"kind": "dir"
+			},
+			{
+				"path": "outside/repo",
+				"kind": "dir"
+			},
+			{
+				"path": "outside/repo/.git",
+				"kind": "file",
+				"content": "gitdir: elsewhere\n"
+			},
+			{
+				"path": "outside/repo/g",
+				"kind": "dir"
+			},
+			{
+				"path": "outside/repo/g/.gro_marker",
+				"kind": "file",
+				"content": "x\n"
+			},
+			{
+				"path": "outside/repo/g/f",
+				"kind": "file",
+				"content": "x\n"
+			},
+			{
+				"path": "p",
+				"kind": "dir"
+			},
+			{
+				"path": "p/package.json",
+				"kind": "file",
+				"content": "{\"name\": \"p\", \"type\": \"module\"}\n"
+			}
+		]
+	},
+	"gro_home": {
+		"code": 1,
+		"stdout": "[clean] invoking clean\n[clean] → clean remove build files, and optionally prune git branches\n[clean] 🞩 clean\n",
+		"stderr": "🞩error🞩 [clean] Task clean failed.\n🞩error🞩 [clean] FsError: io_error: {scratch}/p/.gro {\n  kind: 'io_error',\n  path: '{scratch}/p/.gro',\n  [cause]: Error: {scratch}/home (from {scratch}/p/.gro) is the project, the working directory, the home directory, or one of their ancestors, which can't be emptied\n}\n",
+		"after": [
+			{
+				"path": "home",
+				"kind": "dir"
+			},
+			{
+				"path": "home/.gro_marker",
+				"kind": "file",
+				"content": "x\n"
+			},
+			{
+				"path": "home/f",
+				"kind": "file",
+				"content": "x\n"
+			},
+			{
+				"path": "p",
+				"kind": "dir"
+			},
+			{
+				"path": "p/.gro",
+				"kind": "link",
+				"target": "{scratch}/home"
+			},
+			{
+				"path": "p/package.json",
+				"kind": "file",
+				"content": "{\"name\": \"p\", \"type\": \"module\"}\n"
+			}
+		]
+	},
+	"gro_ancestor": {
+		"code": 1,
+		"stdout": "[clean] invoking clean\n[clean] → clean remove build files, and optionally prune git branches\n[clean] 🞩 clean\n",
+		"stderr": "🞩error🞩 [clean] Task clean failed.\n🞩error🞩 [clean] FsError: io_error: {scratch}/p/.gro {\n  kind: 'io_error',\n  path: '{scratch}/p/.gro',\n  [cause]: Error: {scratch} (from {scratch}/p/.gro) is the project, the working directory, the home directory, or one of their ancestors, which can't be emptied\n}\n",
+		"after": [
+			{
+				"path": ".gro_marker",
+				"kind": "file",
+				"content": "x\n"
+			},
+			{
+				"path": "home",
+				"kind": "dir"
+			},
+			{
+				"path": "p",
+				"kind": "dir"
+			},
+			{
+				"path": "p/.gro",
+				"kind": "link",
+				"target": "{scratch}"
+			},
+			{
+				"path": "p/package.json",
+				"kind": "file",
+				"content": "{\"name\": \"p\", \"type\": \"module\"}\n"
+			}
+		]
+	},
+	"gro_file": {
+		"code": 0,
+		"stdout": "[clean] invoking clean\n[clean] → clean remove build files, and optionally prune git branches\n[clean] ✓ clean\n┆debug┆ [clean] {ms} ← run task clean\n[clean] 🕒 {ms}\n",
+		"stderr": "",
+		"after": [
+			{
+				"path": "home",
+				"kind": "dir"
+			},
+			{
+				"path": "p",
+				"kind": "dir"
+			},
+			{
+				"path": "p/package.json",
+				"kind": "file",
+				"content": "{\"name\": \"p\", \"type\": \"module\"}\n"
+			}
+		]
+	},
+	"gro_link_file": {
+		"code": 0,
+		"stdout": "[clean] invoking clean\n[clean] → clean remove build files, and optionally prune git branches\n[clean] ✓ clean\n┆debug┆ [clean] {ms} ← run task clean\n[clean] 🕒 {ms}\n",
+		"stderr": "",
+		"after": [
+			{
+				"path": "home",
+				"kind": "dir"
+			},
+			{
+				"path": "outside",
+				"kind": "dir"
+			},
+			{
+				"path": "outside/f",
+				"kind": "file",
+				"content": "x\n"
+			},
+			{
+				"path": "p",
+				"kind": "dir"
+			},
+			{
+				"path": "p/package.json",
+				"kind": "file",
+				"content": "{\"name\": \"p\", \"type\": \"module\"}\n"
+			}
+		]
+	},
+	"gro_loop": {
+		"code": 0,
+		"stdout": "[clean] invoking clean\n[clean] → clean remove build files, and optionally prune git branches\n[clean] ✓ clean\n┆debug┆ [clean] {ms} ← run task clean\n[clean] 🕒 {ms}\n",
+		"stderr": "",
+		"after": [
+			{
+				"path": "home",
+				"kind": "dir"
+			},
+			{
+				"path": "p",
+				"kind": "dir"
+			},
+			{
+				"path": "p/package.json",
+				"kind": "file",
+				"content": "{\"name\": \"p\", \"type\": \"module\"}\n"
+			}
+		]
+	},
+	"gro_marker_link": {
+		"code": 0,
+		"stdout": "[clean] invoking clean\n[clean] → clean remove build files, and optionally prune git branches\n[clean] ✓ clean\n┆debug┆ [clean] {ms} ← run task clean\n[clean] 🕒 {ms}\n",
+		"stderr": "⚑warn⚑ [clean] unlinking {scratch}/p/.gro, which points at {scratch}/outside/g, without emptying it: it has no `.gro_marker`, so Gro didn't create it - Gro marks a `.gro/` target only when it creates it, so link `.gro/` to a path that does not exist yet, like a fresh one on a tmpfs\n",
+		"after": [
+			{
+				"path": "home",
+				"kind": "dir"
+			},
+			{
+				"path": "outside",
+				"kind": "dir"
+			},
+			{
+				"path": "outside/g",
+				"kind": "dir"
+			},
+			{
+				"path": "outside/g/.gro_marker",
+				"kind": "link",
+				"target": "{scratch}/outside/t"
+			},
+			{
+				"path": "outside/t",
+				"kind": "file",
+				"content": "x\n"
+			},
+			{
+				"path": "p",
+				"kind": "dir"
+			},
+			{
+				"path": "p/package.json",
+				"kind": "file",
+				"content": "{\"name\": \"p\", \"type\": \"module\"}\n"
+			}
+		]
+	},
+	"gro_marker_dir": {
+		"code": 0,
+		"stdout": "[clean] invoking clean\n[clean] → clean remove build files, and optionally prune git branches\n[clean] ✓ clean\n┆debug┆ [clean] {ms} ← run task clean\n[clean] 🕒 {ms}\n",
+		"stderr": "⚑warn⚑ [clean] unlinking {scratch}/p/.gro, which points at {scratch}/outside/g, without emptying it: it has no `.gro_marker`, so Gro didn't create it - Gro marks a `.gro/` target only when it creates it, so link `.gro/` to a path that does not exist yet, like a fresh one on a tmpfs\n",
+		"after": [
+			{
+				"path": "home",
+				"kind": "dir"
+			},
+			{
+				"path": "outside",
+				"kind": "dir"
+			},
+			{
+				"path": "outside/g",
+				"kind": "dir"
+			},
+			{
+				"path": "outside/g/.gro_marker",
+				"kind": "dir"
+			},
+			{
+				"path": "outside/g/f",
+				"kind": "file",
+				"content": "x\n"
+			},
+			{
+				"path": "p",
+				"kind": "dir"
+			},
+			{
+				"path": "p/package.json",
+				"kind": "file",
+				"content": "{\"name\": \"p\", \"type\": \"module\"}\n"
+			}
+		]
+	},
+	"gro_dir_inner_link": {
+		"code": 0,
+		"stdout": "[clean] invoking clean\n[clean] → clean remove build files, and optionally prune git branches\n[clean] ✓ clean\n┆debug┆ [clean] {ms} ← run task clean\n[clean] 🕒 {ms}\n",
+		"stderr": "",
+		"after": [
+			{
+				"path": "home",
+				"kind": "dir"
+			},
+			{
+				"path": "outside",
+				"kind": "dir"
+			},
+			{
+				"path": "outside/d",
+				"kind": "dir"
+			},
+			{
+				"path": "outside/d/keep",
+				"kind": "file",
+				"content": "x\n"
+			},
+			{
+				"path": "p",
+				"kind": "dir"
+			},
+			{
+				"path": "p/package.json",
+				"kind": "file",
+				"content": "{\"name\": \"p\", \"type\": \"module\"}\n"
+			}
+		]
+	},
+	"sveltekit_links": {
+		"code": 0,
+		"stdout": "[clean] invoking clean\n[clean] → clean remove build files, and optionally prune git branches\n[clean] ✓ clean\n┆debug┆ [clean] {ms} ← run task clean\n[clean] 🕒 {ms}\n",
+		"stderr": "",
+		"after": [
+			{
+				"path": "home",
+				"kind": "dir"
+			},
+			{
+				"path": "outside",
+				"kind": "dir"
+			},
+			{
+				"path": "outside/b",
+				"kind": "dir"
+			},
+			{
+				"path": "outside/b/k",
+				"kind": "file",
+				"content": "x\n"
+			},
+			{
+				"path": "outside/k",
+				"kind": "dir"
+			},
+			{
+				"path": "outside/k/k",
+				"kind": "file",
+				"content": "x\n"
+			},
+			{
+				"path": "outside/t",
+				"kind": "dir"
+			},
+			{
+				"path": "outside/t/k",
+				"kind": "file",
+				"content": "x\n"
+			},
+			{
+				"path": "p",
+				"kind": "dir"
+			},
+			{
+				"path": "p/package.json",
+				"kind": "file",
+				"content": "{\"name\": \"p\", \"type\": \"module\"}\n"
+			}
+		]
+	},
+	"linked_node_modules_sveltekit": {
+		"code": 0,
+		"stdout": "[clean] invoking clean\n[clean] → clean remove build files, and optionally prune git branches\n[clean] ✓ clean\n┆debug┆ [clean] {ms} ← run task clean\n[clean] 🕒 {ms}\n",
+		"stderr": "",
+		"after": [
+			{
+				"path": "home",
+				"kind": "dir"
+			},
+			{
+				"path": "outside",
+				"kind": "dir"
+			},
+			{
+				"path": "outside/nm",
+				"kind": "dir"
+			},
+			{
+				"path": "outside/nm/dep",
+				"kind": "dir"
+			},
+			{
+				"path": "outside/nm/dep/f",
+				"kind": "file",
+				"content": "x\n"
+			},
+			{
+				"path": "p",
+				"kind": "dir"
+			},
+			{
+				"path": "p/node_modules",
+				"kind": "link",
+				"target": "{scratch}/outside/nm"
+			},
+			{
+				"path": "p/package.json",
+				"kind": "file",
+				"content": "{\"name\": \"p\", \"type\": \"module\"}\n"
+			}
+		]
+	},
+	"linked_node_modules_nodemodules": {
+		"code": 0,
+		"stdout": "[clean] invoking clean\n[clean] → clean remove build files, and optionally prune git branches\n[clean] ✓ clean\n┆debug┆ [clean] {ms} ← run task clean\n[clean] 🕒 {ms}\n",
+		"stderr": "",
+		"after": [
+			{
+				"path": "home",
+				"kind": "dir"
+			},
+			{
+				"path": "outside",
+				"kind": "dir"
+			},
+			{
+				"path": "outside/nm",
+				"kind": "dir"
+			},
+			{
+				"path": "outside/nm/.vite",
+				"kind": "dir"
+			},
+			{
+				"path": "outside/nm/dep",
+				"kind": "file",
+				"content": "x\n"
+			},
+			{
+				"path": "p",
+				"kind": "dir"
+			},
+			{
+				"path": "p/package.json",
+				"kind": "file",
+				"content": "{\"name\": \"p\", \"type\": \"module\"}\n"
+			}
+		]
+	},
+	"broken_config": {
+		"code": 1,
+		"stdout": "",
+		"stderr": "🞩error🞩 [unhandledRejection] Error: boom\n",
+		"after": [
+			{
+				"path": "home",
+				"kind": "dir"
+			},
+			{
+				"path": "p",
+				"kind": "dir"
+			},
+			{
+				"path": "p/.gro",
+				"kind": "dir"
+			},
+			{
+				"path": "p/.gro/.gro_marker",
+				"kind": "file",
+				"content": "old\n"
+			},
+			{
+				"path": "p/.gro/sub",
+				"kind": "dir"
+			},
+			{
+				"path": "p/.gro/sub/f",
+				"kind": "file",
+				"content": "x\n"
+			},
+			{
+				"path": "p/dist",
+				"kind": "dir"
+			},
+			{
+				"path": "p/dist/f",
+				"kind": "file",
+				"content": "x\n"
+			},
+			{
+				"path": "p/gro.config.ts",
+				"kind": "file",
+				"content": "throw new Error(\"boom\")\n"
+			},
+			{
+				"path": "p/package.json",
+				"kind": "file",
+				"content": "{\"name\": \"p\", \"type\": \"module\"}\n"
+			}
+		]
+	},
+	"grant_flag": {
+		"code": 0,
+		"stdout": "[clean] invoking clean\n[clean] → clean remove build files, and optionally prune git branches\n[clean] ✓ clean\n┆debug┆ [clean] {ms} ← run task clean\n[clean] 🕒 {ms}\n",
+		"stderr": "grant flags have no effect on the Node gro, which confines nothing: `--allow-read=.`\n",
+		"after": [
+			{
+				"path": "home",
+				"kind": "dir"
+			},
+			{
+				"path": "p",
+				"kind": "dir"
+			},
+			{
+				"path": "p/dist",
+				"kind": "dir"
+			},
+			{
+				"path": "p/dist/f",
+				"kind": "file",
+				"content": "x\n"
+			},
+			{
+				"path": "p/package.json",
+				"kind": "file",
+				"content": "{\"name\": \"p\", \"type\": \"module\"}\n"
+			}
+		]
+	},
+	"unknown": {
+		"code": 1,
+		"stdout": "[clean] invoking clean\n[clean] → clean remove build files, and optionally prune git branches\n[clean] 🞩 clean\n",
+		"stderr": "🞩error🞩 [clean] Failed task args validation for task 'clean':\nfoo: expected no unknown keys, received boolean\n",
+		"after": [
+			{
+				"path": "home",
+				"kind": "dir"
+			},
+			{
+				"path": "p",
+				"kind": "dir"
+			},
+			{
+				"path": "p/.gro",
+				"kind": "dir"
+			},
+			{
+				"path": "p/.gro/.gro_marker",
+				"kind": "file",
+				"content": "old\n"
+			},
+			{
+				"path": "p/.gro/sub",
+				"kind": "dir"
+			},
+			{
+				"path": "p/.gro/sub/f",
+				"kind": "file",
+				"content": "x\n"
+			},
+			{
+				"path": "p/dist",
+				"kind": "dir"
+			},
+			{
+				"path": "p/dist/f",
+				"kind": "file",
+				"content": "x\n"
+			},
+			{
+				"path": "p/package.json",
+				"kind": "file",
+				"content": "{\"name\": \"p\", \"type\": \"module\"}\n"
+			}
+		]
+	},
+	"positional": {
+		"code": 1,
+		"stdout": "[clean] invoking clean\n[clean] → clean remove build files, and optionally prune git branches\n[clean] 🞩 clean\n",
+		"stderr": "🞩error🞩 [clean] Failed task args validation for task 'clean':\n_: expected no unknown keys, received array\n",
+		"after": [
+			{
+				"path": "home",
+				"kind": "dir"
+			},
+			{
+				"path": "p",
+				"kind": "dir"
+			},
+			{
+				"path": "p/.gro",
+				"kind": "dir"
+			},
+			{
+				"path": "p/.gro/.gro_marker",
+				"kind": "file",
+				"content": "old\n"
+			},
+			{
+				"path": "p/.gro/sub",
+				"kind": "dir"
+			},
+			{
+				"path": "p/.gro/sub/f",
+				"kind": "file",
+				"content": "x\n"
+			},
+			{
+				"path": "p/dist",
+				"kind": "dir"
+			},
+			{
+				"path": "p/dist/f",
+				"kind": "file",
+				"content": "x\n"
+			},
+			{
+				"path": "p/package.json",
+				"kind": "file",
+				"content": "{\"name\": \"p\", \"type\": \"module\"}\n"
+			}
+		]
+	}
+}

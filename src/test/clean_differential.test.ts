@@ -1,0 +1,25 @@
+import { test, assert, vi } from 'vitest';
+import { spawnSync } from 'node:child_process';
+import { join } from 'node:path';
+import { paths } from './test_helpers.ts';
+
+/*
+
+The Node half of `gro clean`'s differential (`crates/gro_cli/tests/fixtures/clean_differential`):
+each case of `cases.json`, a planted tree with links into the project, beyond it, and to its home
+directory, run under this Node by the Node gro in `src/lib`, its exit code, output, and the tree
+after it checked against the committed `expected.json`. A change to what the Node gro's clean
+removes, keeps, or prints for a case fails here until the file is regenerated and its diff read.
+
+*/
+
+vi.setConfig({ testTimeout: 120_000 });
+
+const ORACLE = join(paths.root, 'crates/gro_cli/tests/fixtures/clean_differential/oracle.js');
+
+test("the Node gro's clean does what the clean differential cases expect", () => {
+	const { status, stdout, stderr } = spawnSync(process.execPath, [ORACLE, '--check'], {
+		encoding: 'utf8'
+	});
+	assert.strictEqual(status, 0, stderr || stdout);
+});

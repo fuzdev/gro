@@ -1,0 +1,1006 @@
+{
+	"description": "`gro clean`'s differential: each case's `tree` made in a fresh scratch directory, `{scratch}` in a link's target its path, the project `p` with `project`'s files written over it, an `outside` area beyond it, and `home`, the run's `HOME`; each case's command line run in `p`, the run's environment `PATH` and `HOME` alone, by the Node gro (`oracle.js`, which writes to `expected.json` its exit code, stdout, stderr, and the whole scratch tree after it, each entry's path, kind, link target, and a file's text) and to be held by gro's clean alike. A tree entry is a `dir`, a `file` with its `content`, or a `link` with its `target`, each path relative to the scratch directory, its parents made as directories; outputs have the scratch directory as `{scratch}`, gro's version as `{version}`, each duration as `{ms}`, and no stack frame.",
+	"project": {
+		"package.json": "{\"name\": \"p\", \"type\": \"module\"}\n"
+	},
+	"cases": [
+		{
+			"name": "default",
+			"args": [
+				"clean"
+			],
+			"tree": [
+				{
+					"dir": "p/.gro/sub"
+				},
+				{
+					"file": "p/.gro/sub/f",
+					"content": "x\n"
+				},
+				{
+					"file": "p/.gro/.gro_marker",
+					"content": "old\n"
+				},
+				{
+					"dir": "p/dist_a"
+				},
+				{
+					"file": "p/dist_a/f",
+					"content": "x\n"
+				},
+				{
+					"dir": "p/build"
+				},
+				{
+					"file": "p/build/f",
+					"content": "x\n"
+				},
+				{
+					"dir": "p/dist"
+				},
+				{
+					"file": "p/dist/f",
+					"content": "x\n"
+				},
+				{
+					"dir": "p/.svelte-kit"
+				},
+				{
+					"file": "p/.svelte-kit/f",
+					"content": "x\n"
+				},
+				{
+					"dir": "p/node_modules/.vite/deps"
+				},
+				{
+					"file": "p/node_modules/.vite/deps/m",
+					"content": "x\n"
+				},
+				{
+					"dir": "p/node_modules/dep"
+				},
+				{
+					"file": "p/node_modules/dep/f",
+					"content": "x\n"
+				},
+				{
+					"dir": "p/src"
+				},
+				{
+					"file": "p/src/a.ts",
+					"content": "export const a = 1;\n"
+				}
+			]
+		},
+		{
+			"name": "sveltekit",
+			"args": [
+				"clean",
+				"--sveltekit"
+			],
+			"tree": [
+				{
+					"dir": "p/.gro/sub"
+				},
+				{
+					"file": "p/.gro/sub/f",
+					"content": "x\n"
+				},
+				{
+					"file": "p/.gro/.gro_marker",
+					"content": "old\n"
+				},
+				{
+					"dir": "p/dist_a"
+				},
+				{
+					"file": "p/dist_a/f",
+					"content": "x\n"
+				},
+				{
+					"dir": "p/build"
+				},
+				{
+					"file": "p/build/f",
+					"content": "x\n"
+				},
+				{
+					"dir": "p/dist"
+				},
+				{
+					"file": "p/dist/f",
+					"content": "x\n"
+				},
+				{
+					"dir": "p/.svelte-kit"
+				},
+				{
+					"file": "p/.svelte-kit/f",
+					"content": "x\n"
+				},
+				{
+					"dir": "p/node_modules/.vite/deps"
+				},
+				{
+					"file": "p/node_modules/.vite/deps/m",
+					"content": "x\n"
+				},
+				{
+					"dir": "p/node_modules/dep"
+				},
+				{
+					"file": "p/node_modules/dep/f",
+					"content": "x\n"
+				},
+				{
+					"dir": "p/src"
+				},
+				{
+					"file": "p/src/a.ts",
+					"content": "export const a = 1;\n"
+				}
+			]
+		},
+		{
+			"name": "no_sveltekit",
+			"args": [
+				"clean",
+				"--no-sveltekit"
+			],
+			"tree": [
+				{
+					"dir": "p/.gro/sub"
+				},
+				{
+					"file": "p/.gro/sub/f",
+					"content": "x\n"
+				},
+				{
+					"file": "p/.gro/.gro_marker",
+					"content": "old\n"
+				},
+				{
+					"dir": "p/dist_a"
+				},
+				{
+					"file": "p/dist_a/f",
+					"content": "x\n"
+				},
+				{
+					"dir": "p/build"
+				},
+				{
+					"file": "p/build/f",
+					"content": "x\n"
+				},
+				{
+					"dir": "p/dist"
+				},
+				{
+					"file": "p/dist/f",
+					"content": "x\n"
+				},
+				{
+					"dir": "p/.svelte-kit"
+				},
+				{
+					"file": "p/.svelte-kit/f",
+					"content": "x\n"
+				},
+				{
+					"dir": "p/node_modules/.vite/deps"
+				},
+				{
+					"file": "p/node_modules/.vite/deps/m",
+					"content": "x\n"
+				},
+				{
+					"dir": "p/node_modules/dep"
+				},
+				{
+					"file": "p/node_modules/dep/f",
+					"content": "x\n"
+				},
+				{
+					"dir": "p/src"
+				},
+				{
+					"file": "p/src/a.ts",
+					"content": "export const a = 1;\n"
+				}
+			]
+		},
+		{
+			"name": "build_dist",
+			"args": [
+				"clean",
+				"--build_dist"
+			],
+			"tree": [
+				{
+					"dir": "p/.gro/sub"
+				},
+				{
+					"file": "p/.gro/sub/f",
+					"content": "x\n"
+				},
+				{
+					"file": "p/.gro/.gro_marker",
+					"content": "old\n"
+				},
+				{
+					"dir": "p/dist_a"
+				},
+				{
+					"file": "p/dist_a/f",
+					"content": "x\n"
+				},
+				{
+					"dir": "p/build"
+				},
+				{
+					"file": "p/build/f",
+					"content": "x\n"
+				},
+				{
+					"dir": "p/dist"
+				},
+				{
+					"file": "p/dist/f",
+					"content": "x\n"
+				},
+				{
+					"dir": "p/.svelte-kit"
+				},
+				{
+					"file": "p/.svelte-kit/f",
+					"content": "x\n"
+				},
+				{
+					"dir": "p/node_modules/.vite/deps"
+				},
+				{
+					"file": "p/node_modules/.vite/deps/m",
+					"content": "x\n"
+				},
+				{
+					"dir": "p/node_modules/dep"
+				},
+				{
+					"file": "p/node_modules/dep/f",
+					"content": "x\n"
+				},
+				{
+					"dir": "p/src"
+				},
+				{
+					"file": "p/src/a.ts",
+					"content": "export const a = 1;\n"
+				}
+			]
+		},
+		{
+			"name": "nodemodules",
+			"args": [
+				"clean",
+				"--nodemodules"
+			],
+			"tree": [
+				{
+					"dir": "p/.gro/sub"
+				},
+				{
+					"file": "p/.gro/sub/f",
+					"content": "x\n"
+				},
+				{
+					"file": "p/.gro/.gro_marker",
+					"content": "old\n"
+				},
+				{
+					"dir": "p/dist_a"
+				},
+				{
+					"file": "p/dist_a/f",
+					"content": "x\n"
+				},
+				{
+					"dir": "p/build"
+				},
+				{
+					"file": "p/build/f",
+					"content": "x\n"
+				},
+				{
+					"dir": "p/dist"
+				},
+				{
+					"file": "p/dist/f",
+					"content": "x\n"
+				},
+				{
+					"dir": "p/.svelte-kit"
+				},
+				{
+					"file": "p/.svelte-kit/f",
+					"content": "x\n"
+				},
+				{
+					"dir": "p/node_modules/.vite/deps"
+				},
+				{
+					"file": "p/node_modules/.vite/deps/m",
+					"content": "x\n"
+				},
+				{
+					"dir": "p/node_modules/dep"
+				},
+				{
+					"file": "p/node_modules/dep/f",
+					"content": "x\n"
+				},
+				{
+					"dir": "p/src"
+				},
+				{
+					"file": "p/src/a.ts",
+					"content": "export const a = 1;\n"
+				}
+			]
+		},
+		{
+			"name": "forwarded",
+			"args": [
+				"clean",
+				"--",
+				"vite",
+				"--x"
+			],
+			"tree": [
+				{
+					"dir": "p/.gro/sub"
+				},
+				{
+					"file": "p/.gro/sub/f",
+					"content": "x\n"
+				},
+				{
+					"file": "p/.gro/.gro_marker",
+					"content": "old\n"
+				},
+				{
+					"dir": "p/dist_a"
+				},
+				{
+					"file": "p/dist_a/f",
+					"content": "x\n"
+				},
+				{
+					"dir": "p/build"
+				},
+				{
+					"file": "p/build/f",
+					"content": "x\n"
+				},
+				{
+					"dir": "p/dist"
+				},
+				{
+					"file": "p/dist/f",
+					"content": "x\n"
+				},
+				{
+					"dir": "p/.svelte-kit"
+				},
+				{
+					"file": "p/.svelte-kit/f",
+					"content": "x\n"
+				},
+				{
+					"dir": "p/node_modules/.vite/deps"
+				},
+				{
+					"file": "p/node_modules/.vite/deps/m",
+					"content": "x\n"
+				},
+				{
+					"dir": "p/node_modules/dep"
+				},
+				{
+					"file": "p/node_modules/dep/f",
+					"content": "x\n"
+				},
+				{
+					"dir": "p/src"
+				},
+				{
+					"file": "p/src/a.ts",
+					"content": "export const a = 1;\n"
+				}
+			]
+		},
+		{
+			"name": "empty_project",
+			"args": [
+				"clean",
+				"--sveltekit"
+			],
+			"tree": []
+		},
+		{
+			"name": "dist_kinds",
+			"args": [
+				"clean",
+				"--build_dist"
+			],
+			"tree": [
+				{
+					"dir": "p/dist_a/x"
+				},
+				{
+					"file": "p/dist_a/x/f",
+					"content": "x\n"
+				},
+				{
+					"dir": "outside/d"
+				},
+				{
+					"file": "outside/d/keep",
+					"content": "x\n"
+				},
+				{
+					"file": "outside/f",
+					"content": "x\n"
+				},
+				{
+					"link": "p/dist_link_dir",
+					"target": "{scratch}/outside/d"
+				},
+				{
+					"link": "p/dist_link_file",
+					"target": "{scratch}/outside/f"
+				},
+				{
+					"file": "p/dist_file",
+					"content": "x\n"
+				},
+				{
+					"link": "p/dist_dangling",
+					"target": "{scratch}/outside/none"
+				},
+				{
+					"link": "p/dist_inner",
+					"target": "dist_a"
+				},
+				{
+					"link": "p/dist_loop",
+					"target": "dist_loop"
+				}
+			]
+		},
+		{
+			"name": "gro_unmarked",
+			"args": [
+				"clean"
+			],
+			"tree": [
+				{
+					"dir": "outside/g"
+				},
+				{
+					"file": "outside/g/keep",
+					"content": "x\n"
+				},
+				{
+					"link": "p/.gro",
+					"target": "{scratch}/outside/g"
+				}
+			]
+		},
+		{
+			"name": "gro_marked",
+			"args": [
+				"clean"
+			],
+			"tree": [
+				{
+					"dir": "outside/g/sub"
+				},
+				{
+					"file": "outside/g/sub/f",
+					"content": "x\n"
+				},
+				{
+					"file": "outside/g/.gro_marker",
+					"content": "old\n"
+				},
+				{
+					"dir": "outside/d"
+				},
+				{
+					"file": "outside/d/keep",
+					"content": "x\n"
+				},
+				{
+					"link": "outside/g/l",
+					"target": "{scratch}/outside/d"
+				},
+				{
+					"link": "p/.gro",
+					"target": "{scratch}/outside/g"
+				}
+			]
+		},
+		{
+			"name": "gro_marked_relative",
+			"args": [
+				"clean"
+			],
+			"tree": [
+				{
+					"dir": "outside/g"
+				},
+				{
+					"file": "outside/g/f",
+					"content": "x\n"
+				},
+				{
+					"file": "outside/g/.gro_marker",
+					"content": "x\n"
+				},
+				{
+					"link": "p/.gro",
+					"target": "../outside/g"
+				}
+			]
+		},
+		{
+			"name": "gro_dangling",
+			"args": [
+				"clean"
+			],
+			"tree": [
+				{
+					"link": "p/.gro",
+					"target": "{scratch}/outside/gone"
+				}
+			]
+		},
+		{
+			"name": "gro_inner",
+			"args": [
+				"clean"
+			],
+			"tree": [
+				{
+					"dir": "p/inner"
+				},
+				{
+					"file": "p/inner/f",
+					"content": "x\n"
+				},
+				{
+					"file": "p/inner/.gro_marker",
+					"content": "x\n"
+				},
+				{
+					"link": "p/.gro",
+					"target": "inner"
+				}
+			]
+		},
+		{
+			"name": "gro_project",
+			"args": [
+				"clean"
+			],
+			"tree": [
+				{
+					"file": "p/.gro_marker",
+					"content": "x\n"
+				},
+				{
+					"file": "p/f",
+					"content": "x\n"
+				},
+				{
+					"link": "p/.gro",
+					"target": "."
+				}
+			]
+		},
+		{
+			"name": "gro_in_git",
+			"args": [
+				"clean"
+			],
+			"tree": [
+				{
+					"dir": "outside/repo/.git"
+				},
+				{
+					"dir": "outside/repo/g"
+				},
+				{
+					"file": "outside/repo/g/.gro_marker",
+					"content": "x\n"
+				},
+				{
+					"file": "outside/repo/g/f",
+					"content": "x\n"
+				},
+				{
+					"link": "p/.gro",
+					"target": "{scratch}/outside/repo/g"
+				}
+			]
+		},
+		{
+			"name": "gro_in_git_file",
+			"args": [
+				"clean"
+			],
+			"tree": [
+				{
+					"file": "outside/repo/.git",
+					"content": "gitdir: elsewhere\n"
+				},
+				{
+					"dir": "outside/repo/g"
+				},
+				{
+					"file": "outside/repo/g/.gro_marker",
+					"content": "x\n"
+				},
+				{
+					"file": "outside/repo/g/f",
+					"content": "x\n"
+				},
+				{
+					"link": "p/.gro",
+					"target": "{scratch}/outside/repo/g"
+				}
+			]
+		},
+		{
+			"name": "gro_home",
+			"args": [
+				"clean"
+			],
+			"tree": [
+				{
+					"file": "home/.gro_marker",
+					"content": "x\n"
+				},
+				{
+					"file": "home/f",
+					"content": "x\n"
+				},
+				{
+					"link": "p/.gro",
+					"target": "{scratch}/home"
+				}
+			]
+		},
+		{
+			"name": "gro_ancestor",
+			"args": [
+				"clean"
+			],
+			"tree": [
+				{
+					"file": ".gro_marker",
+					"content": "x\n"
+				},
+				{
+					"link": "p/.gro",
+					"target": "{scratch}"
+				}
+			]
+		},
+		{
+			"name": "gro_file",
+			"args": [
+				"clean"
+			],
+			"tree": [
+				{
+					"file": "p/.gro",
+					"content": "x\n"
+				}
+			]
+		},
+		{
+			"name": "gro_link_file",
+			"args": [
+				"clean"
+			],
+			"tree": [
+				{
+					"file": "outside/f",
+					"content": "x\n"
+				},
+				{
+					"link": "p/.gro",
+					"target": "{scratch}/outside/f"
+				}
+			]
+		},
+		{
+			"name": "gro_loop",
+			"args": [
+				"clean"
+			],
+			"tree": [
+				{
+					"link": "p/.gro",
+					"target": ".gro"
+				}
+			]
+		},
+		{
+			"name": "gro_marker_link",
+			"args": [
+				"clean"
+			],
+			"tree": [
+				{
+					"dir": "outside/g"
+				},
+				{
+					"file": "outside/t",
+					"content": "x\n"
+				},
+				{
+					"link": "outside/g/.gro_marker",
+					"target": "{scratch}/outside/t"
+				},
+				{
+					"link": "p/.gro",
+					"target": "{scratch}/outside/g"
+				}
+			]
+		},
+		{
+			"name": "gro_marker_dir",
+			"args": [
+				"clean"
+			],
+			"tree": [
+				{
+					"dir": "outside/g/.gro_marker"
+				},
+				{
+					"file": "outside/g/f",
+					"content": "x\n"
+				},
+				{
+					"link": "p/.gro",
+					"target": "{scratch}/outside/g"
+				}
+			]
+		},
+		{
+			"name": "gro_dir_inner_link",
+			"args": [
+				"clean"
+			],
+			"tree": [
+				{
+					"dir": "p/.gro"
+				},
+				{
+					"dir": "outside/d"
+				},
+				{
+					"file": "outside/d/keep",
+					"content": "x\n"
+				},
+				{
+					"link": "p/.gro/l",
+					"target": "{scratch}/outside/d"
+				}
+			]
+		},
+		{
+			"name": "sveltekit_links",
+			"args": [
+				"clean",
+				"--sveltekit"
+			],
+			"tree": [
+				{
+					"dir": "outside/b"
+				},
+				{
+					"file": "outside/b/k",
+					"content": "x\n"
+				},
+				{
+					"dir": "outside/k"
+				},
+				{
+					"file": "outside/k/k",
+					"content": "x\n"
+				},
+				{
+					"dir": "outside/t"
+				},
+				{
+					"file": "outside/t/k",
+					"content": "x\n"
+				},
+				{
+					"link": "p/build",
+					"target": "{scratch}/outside/b"
+				},
+				{
+					"link": "p/.svelte-kit",
+					"target": "{scratch}/outside/k"
+				},
+				{
+					"link": "p/dist",
+					"target": "{scratch}/outside/t"
+				}
+			]
+		},
+		{
+			"name": "linked_node_modules_sveltekit",
+			"args": [
+				"clean",
+				"--sveltekit"
+			],
+			"tree": [
+				{
+					"dir": "outside/nm/.vite/deps"
+				},
+				{
+					"file": "outside/nm/.vite/deps/m",
+					"content": "x\n"
+				},
+				{
+					"dir": "outside/nm/dep"
+				},
+				{
+					"file": "outside/nm/dep/f",
+					"content": "x\n"
+				},
+				{
+					"link": "p/node_modules",
+					"target": "{scratch}/outside/nm"
+				}
+			]
+		},
+		{
+			"name": "linked_node_modules_nodemodules",
+			"args": [
+				"clean",
+				"--nodemodules"
+			],
+			"tree": [
+				{
+					"dir": "outside/nm/.vite"
+				},
+				{
+					"file": "outside/nm/dep",
+					"content": "x\n"
+				},
+				{
+					"link": "p/node_modules",
+					"target": "{scratch}/outside/nm"
+				}
+			]
+		},
+		{
+			"name": "broken_config",
+			"args": [
+				"clean"
+			],
+			"tree": [
+				{
+					"dir": "p/.gro/sub"
+				},
+				{
+					"file": "p/.gro/sub/f",
+					"content": "x\n"
+				},
+				{
+					"file": "p/.gro/.gro_marker",
+					"content": "old\n"
+				},
+				{
+					"dir": "p/dist"
+				},
+				{
+					"file": "p/dist/f",
+					"content": "x\n"
+				},
+				{
+					"file": "p/gro.config.ts",
+					"content": "throw new Error(\"boom\")\n"
+				}
+			]
+		},
+		{
+			"name": "grant_flag",
+			"args": [
+				"clean",
+				"--allow-read=."
+			],
+			"tree": [
+				{
+					"dir": "p/.gro/sub"
+				},
+				{
+					"file": "p/.gro/sub/f",
+					"content": "x\n"
+				},
+				{
+					"file": "p/.gro/.gro_marker",
+					"content": "old\n"
+				},
+				{
+					"dir": "p/dist"
+				},
+				{
+					"file": "p/dist/f",
+					"content": "x\n"
+				}
+			]
+		},
+		{
+			"name": "unknown",
+			"args": [
+				"clean",
+				"--foo"
+			],
+			"tree": [
+				{
+					"dir": "p/.gro/sub"
+				},
+				{
+					"file": "p/.gro/sub/f",
+					"content": "x\n"
+				},
+				{
+					"file": "p/.gro/.gro_marker",
+					"content": "old\n"
+				},
+				{
+					"dir": "p/dist"
+				},
+				{
+					"file": "p/dist/f",
+					"content": "x\n"
+				}
+			]
+		},
+		{
+			"name": "positional",
+			"args": [
+				"clean",
+				"foo"
+			],
+			"tree": [
+				{
+					"dir": "p/.gro/sub"
+				},
+				{
+					"file": "p/.gro/sub/f",
+					"content": "x\n"
+				},
+				{
+					"file": "p/.gro/.gro_marker",
+					"content": "old\n"
+				},
+				{
+					"dir": "p/dist"
+				},
+				{
+					"file": "p/dist/f",
+					"content": "x\n"
+				}
+			]
+		}
+	]
+}
