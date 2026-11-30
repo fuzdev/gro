@@ -2,7 +2,7 @@
 // this Node on the Node implementation in `src/lib`, and writes what each prints to
 // `expected.json` (`node oracle.js --write`) or checks the file against it
 // (`node oracle.js --check`, exit 1 naming what differs). `expected.json` is never edited by
-// hand: the `fgro` tests hold each builtin module to it, but where a case's `differs` names a
+// hand: gro's tests hold each builtin module to it, but where a case's `differs` names a
 // value that differs by design.
 //
 // A case is a scenario in `cases/` named for its host module, run in a fresh process started
@@ -10,15 +10,15 @@
 // what a case writes never lands in the checkout, with the case's arguments, a `{cwd}` among
 // them replaced by that copy, and an environment holding the case's `env` and nothing else,
 // never the developer's, each `{cwd}` in a value replaced by that copy too. It prints one line
-// of JSON and nothing on stderr. Its `flags` are `fgro run`'s, the grants it runs with, and its
-// `refused` the lines `fgro` prints for what its rules refuse, neither of which Node has. Its
+// of JSON and nothing on stderr. Its `flags` are `gro run`'s, the grants it runs with, and its
+// `refused` the lines gro prints for what its rules refuse, neither of which Node has. Its
 // `sockets` are paths, relative to the directory it starts in, where a unix socket listens while
-// it runs, made by its runner here and by `fgro`'s tests alike, since git holds no socket. Its
-// `scratch` is a directory, relative to that one, that its runner here and `fgro`'s tests alike
+// it runs, made by its runner here and by gro's tests alike, since git holds no socket. Its
+// `scratch` is a directory, relative to that one, that its runner here and gro's tests alike
 // make empty before it runs, but for the symlinks its `links` name, by name with their targets,
 // and remove after, so a case that writes starts from the same tree on both.
 //
-// A kernel box that refuses unix sockets, like the one `fgro test` runs its tools in, refuses
+// A kernel box that refuses unix sockets, like the one `gro test` runs its tools in, refuses
 // making a case's socket with `EPERM`; `--check` skips that case there, naming it, and checks the
 // rest, while `--write` never skips one.
 

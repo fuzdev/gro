@@ -1,5 +1,5 @@
-//! End-to-end tests of a command of gro's on `fgro`: its routing, a run on
-//! the binary from the generated entry with its closure's grants, the
+//! End-to-end tests of a command of Gro's on gro: its routing, a run on
+//! gro from the generated entry with its closure's grants, the
 //! fallback to the Node gro the project installed, and the refusals before
 //! anything runs. A run on gro starts in the run's kernel box, which
 //! only a snapshot build does, so those tests run from `cargo xtask build
@@ -65,7 +65,7 @@ fn run(command: Command) -> (Option<i32>, String, String) {
     )
 }
 
-/// Bare `fgro` lists gro's commands through the embed, `-v` prints gro's
+/// Bare `gro` lists gro's commands through the embed, `-v` prints gro's
 /// version, and `--version` keeps gro's own line.
 #[test]
 #[cfg_attr(
@@ -148,7 +148,7 @@ fn gen_check_holds_a_genfile_to_reads() {
 }
 
 /// A build with no snapshot refuses a command of Gro's that would run on
-/// the binary, before anything runs: started from source, the runtime
+/// gro, before anything runs: started from source, the runtime
 /// reads its JS from the build tree, which the run's box doesn't admit.
 #[cfg(not(feature = "snapshot"))]
 #[test]

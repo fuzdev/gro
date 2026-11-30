@@ -92,7 +92,7 @@ const outcome = async (/** @type {() => unknown} */ call) => {
 
 /**
  * How `call` ended, an error shown by its class alone: a refused receiver's message is the
- * engine's on Node, where a private field's read refuses it, and the host's on fgro.
+ * engine's on Node, where a private field's read refuses it, and the host's on gro.
  */
 const class_outcome = async (/** @type {() => unknown} */ call) => {
 	const ended = /** @type {Record<string, any>} */ (await outcome(call));
@@ -504,7 +504,7 @@ const SCENARIOS = {
 			lone_surrogate: () => fs.open_dir(`${root}/\uD800`)
 		});
 	},
-	// a directory outside every root the run reads: refused on fgro, also when nothing is
+	// a directory outside every root the run reads: refused on gro, also when nothing is
 	// there, where Node opens what's there
 	open_dir_outside: async (ns) => {
 		const { fs } = ns;

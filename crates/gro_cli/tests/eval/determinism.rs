@@ -341,7 +341,7 @@ fn a_zone_at_utcs_offset_or_an_unset_tz_is_refused() {
     command.env_remove("TZ");
     let output = spawn(command, None);
     // the namespaces are the case's setup, which a host may refuse (a
-    // sysctl, AppArmor, a container's seccomp filter) before fgro starts:
+    // sysctl, AppArmor, a container's seccomp filter) before gro starts:
     // the case fails naming that, not as an eval that wasn't refused
     assert!(
         !(output.stdout.is_empty()

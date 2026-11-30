@@ -8,7 +8,7 @@ use crate::{REFUSALS_FAIL, fixtures, run_in, run_with, runtime_version, temp_fix
 
 /// `--allow-env=` gives the project's modules `@fuzdev/gro/env.ts`, whose
 /// root reads exactly the names granted, an unset one as `undefined`, from
-/// the environment `fgro` started with; a name outside them throws
+/// the environment gro started with; a name outside them throws
 /// `EnvError` `not_granted`, naming it and no value, and so does one
 /// outside a narrowed handle's set, each refusal failing the run though
 /// the program caught it. Without the flag the import is refused when the
@@ -328,8 +328,8 @@ fn a_package_is_refused_args_while_the_project_imports_it() {
 }
 
 /// The script reads the observations with no grant: `cwd()` is the
-/// directory `fgro` was started in, `pid` the id of the `fgro` process, and
-/// `runtime_version` the binary's name and version, with the commit of a
+/// directory gro was started in, `pid` the id of the gro process, and
+/// `runtime_version` gro's name and version, with the commit of a
 /// build that has one.
 #[test]
 fn the_script_reads_the_observations() {

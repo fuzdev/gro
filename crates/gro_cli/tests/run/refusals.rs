@@ -20,7 +20,7 @@ fn ext_refused(importer: &str) -> String {
 }
 
 /// An `import()` refused by rule fails the run though the program caught
-/// it: exit 1, and the refusal on stderr in the binary's error voice,
+/// it: exit 1, and the refusal on stderr in gro's error voice,
 /// uncolored, once however often it's retried, in the order each first
 /// happened; probing for what isn't there, or for an attribute that isn't
 /// supported, prints nothing, and stdout is the program's.
@@ -1005,7 +1005,7 @@ await fs.project.remove('out');
 }
 
 /// A run killed by a signal after its program caught a refusal by rule
-/// ends by the signal, never exit 0, and prints nothing. `fgro` keeps the
+/// ends by the signal, never exit 0, and prints nothing. gro keeps the
 /// signal dispositions it inherits, and a run that inherits a signal ignored
 /// (from a shell's `&` without job control, or `nohup`) runs on, so the
 /// run starts under `env --default-signal`, both at their defaults however

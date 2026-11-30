@@ -912,7 +912,7 @@ const SHADOW: [(&str, &str); 7] = [
 /// A reserved specifier never reaches the installed package, from the
 /// project or a package, by `import()`, `import.meta.resolve`, or a static
 /// import, granted or not, each refusal naming what to import or that the
-/// module isn't on `fgro` yet: a builtin's `.js` spelling, an unbuilt host
+/// module isn't on gro yet: a builtin's `.js` spelling, an unbuilt host
 /// module's either spelling, and a split module's either spelling.
 #[test]
 fn a_reserved_specifier_is_refused_ahead_of_the_package() {

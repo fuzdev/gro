@@ -107,7 +107,7 @@ fn option(option: &str) -> Run {
     Run::Option(option.to_owned())
 }
 
-/// `run` reads fgro's options up to the file, the first argument not
+/// `run` reads gro's options up to the file, the first argument not
 /// starting with `-` or the one after `--`, and passes every later
 /// argument to the script as written.
 #[test]
@@ -117,7 +117,7 @@ fn run_parses_its_options_up_to_the_file() {
         // the file alone, and the file with the script's arguments
         (&["run", "a.js"], runs("a.js", &[])),
         (&["run", "a.js", "b.js", "c"], runs("a.js", &["b.js", "c"])),
-        // arguments that look like fgro's options are the script's
+        // arguments that look like gro's options are the script's
         (
             &[
                 "run",
@@ -130,7 +130,7 @@ fn run_parses_its_options_up_to_the_file() {
             ],
             runs("a.js", &["--help", "--x", "-A", "--allow-env=A", "help"]),
         ),
-        // `--` before the file ends fgro's options, after it is the script's
+        // `--` before the file ends gro's options, after it is the script's
         (&["run", "--", "-a.js"], runs("-a.js", &[])),
         (&["run", "--", "--"], runs("--", &[])),
         (&["run", "--", "help"], runs("help", &[])),

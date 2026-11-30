@@ -6,10 +6,10 @@
 //! runtime.
 //!
 //! A case Node resolves resolves to the same URL, relative to the tree,
-//! unless its `departure` says why `fgro` differs by design: it refuses the
+//! unless its `departure` says why gro differs by design: it refuses the
 //! case, or resolves it to the other URL the case's `fgro_url` names. A case
 //! Node refuses is refused too. Either refusal is the kind the case's `fgro`
-//! names, and a case `fgro` resolves names none. The names the resolver
+//! names, and a case gro resolves names none. The names the resolver
 //! refuses as Node's built-ins are the cases' `node_builtins`, which the
 //! oracle holds to the `builtinModules` of the Node it runs under.
 

@@ -355,7 +355,7 @@ fn reports_carry_their_stacks() {
                 "error: Uncaught (in promise) InvalidCharacterError: Failed to decode base64\n    at atob (ext:deno_web/05_base64.js:21:12)\n    at decode ({dir}/atob.js:1:21)\n    at {dir}/atob.js:2:1\n"
             ),
         ),
-        // the map would place `fail` at original.ts:10:5; fgro applies none
+        // the map would place `fail` at original.ts:10:5; gro applies none
         (
             "mapped.js",
             format!(

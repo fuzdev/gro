@@ -78,7 +78,7 @@ pub fn fixtures_frame_url(kind: &str) -> String {
     frame_url(&fixtures(kind).canonicalize().unwrap())
 }
 
-/// `argument` as `fgro`'s messages print a word of a command to run
+/// `argument` as gro's messages print a word of a command to run
 /// (`shell_quote` in `src/print.rs`): as it is when it's not empty, doesn't
 /// start with `=`, and holds only letters, digits, and `_ . / , : @ % + - =`,
 /// else in single quotes, each `'` written `'\''` and each `\` written

@@ -223,7 +223,7 @@ fn non_utf8_argument_is_a_usage_error() {
     }
 }
 
-/// Every argument after the file is the script's, fgro's own spellings
+/// Every argument after the file is the script's, gro's own spellings
 /// included, so the run is the file's whatever follows it.
 #[test]
 fn arguments_after_the_file_are_the_script_s() {

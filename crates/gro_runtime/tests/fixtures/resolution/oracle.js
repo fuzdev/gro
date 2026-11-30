@@ -2,8 +2,8 @@
 // fresh temporary directory, resolves each case's specifier from its importer under this Node,
 // and writes what Node gave to `expected.json` (`node oracle.js --write`) or checks the file
 // against it (`node oracle.js --check`, exit 1 naming what differs). `expected.json` is never
-// edited by hand: the resolver's own test builds the same tree and holds `fgro`'s resolution
-// to it, but where a case's `departure` says why `fgro` refuses what Node resolves or resolves
+// edited by hand: the resolver's own test builds the same tree and holds gro's resolution
+// to it, but where a case's `departure` says why gro refuses what Node resolves or resolves
 // it to the URL the case's `fgro_url` names.
 //
 // Each importer is a module made in the tree that resolves a specifier with

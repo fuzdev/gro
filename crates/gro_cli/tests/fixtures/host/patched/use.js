@@ -44,7 +44,7 @@ const ABOVE = '..';
 
 /**
  * A handle on `w`, the directory the run writes in its working directory, made before the
- * realm is armed: the writes built on fgro are exercised through it as well as `fs.project`,
+ * realm is armed: the writes built on gro are exercised through it as well as `fs.project`,
  * which doesn't write.
  */
 const written = await namespace_of('@fuzdev/gro/fs.ts').fs.open_dir(
@@ -199,7 +199,7 @@ const EXERCISES = new Map([
 	['@fuzdev/gro/fs.ts fs.project.set_times', [[ABOVE, { mtime_ms: 0 }]]],
 	['@fuzdev/gro/fs.ts fs.project.set_mode', [[ABOVE, 0o644]]],
 	['@fuzdev/gro/fs.ts fs.project.symlink', [[ABOVE, 'x']]],
-	// each write built on fgro through `written`, a handle on a directory the run writes, with
+	// each write built on gro through `written`, a handle on a directory the run writes, with
 	// data and options, so a hostile one in their place is read: a file written, made new, a
 	// directory made, a file renamed, a missing file and a directory removed, a file's times and
 	// mode set, a link made, and a file copied and a tree copied into itself, refused
@@ -373,7 +373,7 @@ exerciser.exercise(
 	DEPTH
 );
 
-// the writes built on fgro, through a handle that writes, each reached as it would be through
+// the writes built on gro, through a handle that writes, each reached as it would be through
 // `fs.project`, and nothing past them
 const written_prototype = Object.getPrototypeOf(written);
 for (const name of [

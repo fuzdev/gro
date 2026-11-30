@@ -453,8 +453,9 @@ impl NodeGro {
     }
 
     /// The command that runs the command line `cli_args`, its grant flags
-    /// split off, on it: its program and each argument as a shell reads it
-    /// back ([`shell_quote`]), so a message names the whole command, a
+    /// split off, on it: its program and each argument quoted as a shell
+    /// reads it back but for a character `escape_controls` escapes, which prints escaped
+    /// ([`shell_quote`]), so a message names the whole command, a
     /// check's `--check` included, and never another. None when there's
     /// none.
     pub fn command(self, cli_args: &[String]) -> Option<String> {
@@ -462,7 +463,8 @@ impl NodeGro {
     }
 }
 
-/// `program` and each of `cli_args` as a shell reads it back.
+/// `program` and each of `cli_args` quoted as a shell reads it back but for
+/// a control character, which prints escaped ([`shell_quote`]).
 fn gro_command(program: &str, cli_args: &[String]) -> String {
     std::iter::once(program.to_owned())
         .chain(cli_args.iter().map(|arg| shell_quote(arg)))
@@ -532,7 +534,8 @@ fn strict_host(reason: &FallbackReason, node_gro: NodeGro, cli_args: &[String]) 
 
 /// The command line `cli_args` on gro with its grant flags
 /// `grant_flags` and then `added`, flags already quoted for a shell, right
-/// after its command word, every other argument as a shell reads it back
+/// after its command word, every other argument quoted as a shell reads it
+/// back but for a character `escape_controls` escapes, which prints escaped
 /// ([`shell_quote`]): the whole command a message tells someone to run
 /// with flags added, so a paste can't put one where the command reads it
 /// as an arg. None with no command word for grant flags to follow.

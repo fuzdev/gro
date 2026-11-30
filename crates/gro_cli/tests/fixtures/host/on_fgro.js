@@ -1,4 +1,4 @@
-// A case under `fgro run`, on the builtin module: `fgro run on_fgro.js <module> [args...]`.
+// A case under `gro run`, on the builtin module: `gro run on_fgro.js <module> [args...]`.
 
 import { args } from '@fuzdev/gro/args.ts';
 

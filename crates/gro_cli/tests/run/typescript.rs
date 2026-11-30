@@ -253,7 +253,7 @@ fn a_module_past_its_byte_cap_fails_to_load() {
 }
 
 /// Within tsv's depth limits, deep TypeScript strips and runs as the same JS
-/// does, on `fgro`'s sized thread whatever the build profile.
+/// does, on gro's sized thread whatever the build profile.
 #[test]
 fn deep_typescript_within_the_limits_runs_as_the_same_js_does() {
     // the deepest parens the nesting limit admits, the statement taking a level

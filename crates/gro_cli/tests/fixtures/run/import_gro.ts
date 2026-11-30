@@ -1,4 +1,4 @@
-// Gro's library, loaded from the binary's own copy at its `gro:` URL, never a package
+// Gro's library, loaded from gro's own copy at its `gro:` URL, never a package
 import { TaskError, is_task_error } from '@fuzdev/gro/task_error.ts';
 import * as gro from '@fuzdev/gro';
 

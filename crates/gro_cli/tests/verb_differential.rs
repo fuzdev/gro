@@ -1,10 +1,10 @@
 //! The verb's differential: each case of
-//! `tests/fixtures/verb_differential/cases.json` run by `fgro` and held to
+//! `tests/fixtures/verb_differential/cases.json` run by gro and held to
 //! what the Node gro printed for it, `expected.json`, which `oracle.js`
 //! there writes under Node and Gro's own tests check against Node
 //! (`src/test/verb_differential.test.ts`), so neither side needs the other's
 //! runtime. Both outputs are normalized alike, the project's root, gro's
-//! version, and each duration. Where the binary differs by design, the
+//! version, and each duration. Where gro differs by design, the
 //! case's `differs` names each declared difference, a line of
 //! `src/docs/runtime.md`'s list ([`Difference`]), and only those normalize
 //! gro's output, each required to change it, so a difference that's
@@ -111,7 +111,7 @@ fn starts_programs(case: &Value) -> bool {
     matches!(case["args"][0].as_str(), Some("check" | "gen"))
 }
 
-/// A declared difference of the binary from the Node gro, each a line of
+/// A declared difference of gro from the Node gro, each a line of
 /// `src/docs/runtime.md`'s list, by the name a case's `differs` gives it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Difference {

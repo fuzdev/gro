@@ -142,7 +142,7 @@ fn commit() -> Option<&'static str> {
 }
 
 /// What a script run by the binary under test reads as `runtime_version`:
-/// the binary's name, `/`, the version, then `+` and [`commit`] when the build
+/// gro's name, `/`, the version, then `+` and [`commit`] when the build
 /// has one.
 fn runtime_version() -> String {
     let version = version();

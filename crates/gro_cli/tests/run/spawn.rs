@@ -583,8 +583,8 @@ console.log(JSON.stringify({{
     );
 }
 
-/// A run that grants a program hands its child no descriptor `fgro`
-/// inherited above stderr, and reads how its child ended though `fgro` was
+/// A run that grants a program hands its child no descriptor gro
+/// inherited above stderr, and reads how its child ended though gro was
 /// started with `SIGCHLD` ignored, which would have the kernel reap the
 /// child itself.
 #[test]

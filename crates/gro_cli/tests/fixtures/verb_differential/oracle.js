@@ -2,7 +2,7 @@
 // Node gro in `src/lib`, launched as `spawn_with_loader_args` launches it, and writes what each
 // printed to `expected.json` (`node oracle.js --write`) or checks the file against it
 // (`node oracle.js --check`, exit 1 naming what differs). `expected.json` is never edited by hand:
-// `tests/verb_differential.rs` holds `fgro` to it, but where a case's `differs` names a declared
+// `tests/verb_differential.rs` holds gro to it, but where a case's `differs` names a declared
 // difference.
 //
 // A case runs in a fresh copy of the project, its `files` written over it, beside a
@@ -12,7 +12,7 @@
 // own, so a one-string array holding the root is laid out by the root's length alone, and is read
 // on one line whatever the length (`unwrap_root_arrays`). Its environment
 // holds `PATH`, for the tools' `node`, and a `HOME` that's an empty directory of its own, never
-// the developer's. What it printed is normalized as the binary's test normalizes it: the
+// the developer's. What it printed is normalized as gro's test normalizes it: the
 // project's root as `{root}`, gro's version as `{version}`, and each duration as `{ms}`.
 //
 // Node 26 deprecates `module.register()`, which the Node gro's launch calls, and warns on every

@@ -8,7 +8,7 @@
 //! top-level file, and above the root; read a file in the home directory
 //! beside git's config there; reach a listener of the test's on the host's
 //! loopback, and bind one of its own; signal a process outside the box;
-//! read the environment of `fgro`, its parent; and its own seccomp and
+//! read the environment of gro, its parent; and its own seccomp and
 //! `no_new_privs` marks, and the environment the box set (the temporary
 //! and `XDG_*` directories pointed into the run's private directory, the
 //! vendored `deno_core`'s variables removed). The genfile's own write of a

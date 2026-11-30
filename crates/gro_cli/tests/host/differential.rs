@@ -32,8 +32,8 @@ fn read_json(file: &str) -> Value {
 /// which holds nothing else, a `{cwd}` in a value the fixtures' directory,
 /// the unix sockets that listen while it runs, by path relative to the
 /// fixtures, which git can't hold, the directory it
-/// writes in, the values that differ by design on `fgro`, and the lines
-/// `fgro` prints for what its rules refused, which fail the run there,
+/// writes in, the values that differ by design on gro, and the lines
+/// gro prints for what its rules refused, which fail the run there,
 /// where Node has no such rule.
 struct Case {
     name: String,
@@ -247,7 +247,7 @@ impl Drop for Sockets {
 /// the case's and nothing else, with its sockets listening and its scratch
 /// directory made, exits with the
 /// code Node's did, prints nothing on stderr, and prints what Node's did but
-/// for the case's named differences; a case whose calls `fgro`'s rules
+/// for the case's named differences; a case whose calls gro's rules
 /// refuse prints the refusals it names on stderr instead, and turns Node's 0
 /// into 1.
 #[test]

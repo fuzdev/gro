@@ -96,7 +96,7 @@ fn a_run_granting_exit_needs_a_step() {
 }
 
 /// A run that fails still carries the code its program set, which the
-/// embedder is free to ignore, as `fgro` does.
+/// embedder is free to ignore, as gro does.
 #[test]
 fn a_failed_run_carries_the_code_set() {
     let source = format!(
