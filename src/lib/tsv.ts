@@ -195,8 +195,9 @@ const read_source = (source: unknown, noun: Noun): string => {
 		);
 	}
 	if (!source.isWellFormed()) {
+		const offset = lone_surrogate_offset(source);
 		throw new TypeError(
-			`${noun} source must be well-formed UTF-16 (a lone surrogate at offset ${lone_surrogate_offset(source)})`
+			`${noun} source must be well-formed UTF-16 (a lone surrogate at offset ${offset})`
 		);
 	}
 	return source;
@@ -416,7 +417,8 @@ class NodeIgnoreStack implements TsvIgnoreStack {
 	}
 }
 
-// frozen, null-prototype, so a polluted `Object.prototype.then` can't make `await` adopt a forged value
+// frozen, null-prototype, so a polluted `Object.prototype.then` can't make `await` adopt
+// a forged value
 setPrototypeOf(NodeIgnoreStack.prototype, null);
 freeze_methods(NodeIgnoreStack.prototype);
 freeze(NodeIgnoreStack);
