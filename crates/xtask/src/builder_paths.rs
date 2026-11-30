@@ -1,8 +1,11 @@
-//! The text the binary carries from the checkout, held free of the fixed
-//! roots the release workflow's "Check for builder paths" step refuses in
-//! the binary ([`DENIED_ROOTS`]), so a doc comment or a string naming one
-//! fails `cargo xtask check-rust` rather than a release tag's build, which
-//! ships the npm package with no binary.
+//! The text the binary carries from the checkout, held free of the roots
+//! the release workflow's "Check for builder paths" step refuses in the
+//! binary ([`roots`]): its fixed ones ([`DENIED_ROOTS`]), the runner's
+//! directories it reads from the environment ([`RUNNER_DIRS`]), read here
+//! where they're set, and the hosted runners' tool cache
+//! ([`HOSTED_TOOL_CACHE`]), refused wherever the scan runs, so a doc comment
+//! or a string naming one fails `cargo xtask check-rust` rather than a
+//! release tag's build, which ships the npm package with no binary.
 //!
 //! What it reads:
 //!
@@ -23,10 +26,14 @@
 //! doesn't see: what the binary takes from outside the
 //! checkout (the registry's `deno_web` and `deno_webidl` scripts, the
 //! dependencies' panic locations), Rust's own string literals, or the
-//! paths a build writes in, which the release step's runner-specific roots
-//! cover. `package.json`'s peers, which the embed carries too, are names and
+//! paths a build writes in. A runner directory the release reads from an
+//! environment variable this scan's environment doesn't set, or sets
+//! otherwise, it doesn't see either: on GitHub's hosted runners each is
+//! under `/home/` but the tool cache, [`HOSTED_TOOL_CACHE`].
+//! `package.json`'s peers, which the embed carries too, are names and
 //! ranges the resolver's `semver` reads, never a path.
 
+use std::ffi::OsString;
 use std::fs;
 use std::path::Path;
 
@@ -36,6 +43,20 @@ use crate::error::XtaskError;
 /// The fixed roots `release.yml`'s "Check for builder paths" step refuses
 /// in the binary, beside the runner's own directories.
 pub const DENIED_ROOTS: [&str; 5] = ["/home/", "/Users/", "/root/", "/.cargo/", "/.rustup/"];
+
+/// The environment variables naming the runner's own directories the
+/// release step refuses in the binary, each where it's set and not `/`.
+pub const RUNNER_DIRS: [&str; 4] = [
+    "HOME",
+    "GITHUB_WORKSPACE",
+    "RUNNER_TEMP",
+    "RUNNER_TOOL_CACHE",
+];
+
+/// `RUNNER_TOOL_CACHE` on GitHub's hosted runners, where the release
+/// builds: the one runner directory there outside `/home/`, refused
+/// wherever the scan runs, so one without the variable set refuses it too.
+pub const HOSTED_TOOL_CACHE: &str = "/opt/hostedtoolcache/";
 
 /// The checkout's files the binary carries as text, beside the embed's
 /// modules, relative to the root.
@@ -60,8 +81,33 @@ const SORT_FILE: &str = "src/embed.json";
 const HOST_MODULES: &str = "host_modules";
 
 /// Fails naming each file and line, or module path, that holds a root of
-/// [`DENIED_ROOTS`] in the text the binary carries.
+/// [`roots`] in the text the binary carries.
 pub fn check(root: &Path) -> StepResult {
+    scan(root, &roots(|name| std::env::var_os(name)))
+}
+
+/// The roots the release step refuses, as the scan finds them: each of
+/// [`DENIED_ROOTS`], [`HOSTED_TOOL_CACHE`], and each directory of
+/// [`RUNNER_DIRS`] that `var` reads, as the step spells it, one trailing
+/// `/` dropped and one added, none for an unset or empty one or for `/`,
+/// nor for one that isn't UTF-8, which no checkout text can name.
+pub fn roots(var: impl Fn(&str) -> Option<OsString>) -> Vec<String> {
+    let mut roots: Vec<String> = DENIED_ROOTS.map(str::to_owned).into();
+    roots.push(HOSTED_TOOL_CACHE.to_owned());
+    for name in RUNNER_DIRS {
+        let Some(dir) = var(name).and_then(|dir| dir.into_string().ok()) else {
+            continue;
+        };
+        let dir = dir.strip_suffix('/').unwrap_or(&dir);
+        if !dir.is_empty() {
+            roots.push(format!("{dir}/"));
+        }
+    }
+    roots
+}
+
+/// [`check`] of the checkout at `root` against `roots`.
+fn scan(root: &Path, roots: &[String]) -> StepResult {
     let sort_path = root.join(SORT_FILE);
     let read =
         |path: &Path| fs::read_to_string(path).map_err(|error| XtaskError::io("read", path, error));
@@ -80,7 +126,7 @@ pub fn check(root: &Path) -> StepResult {
 
     let mut found = Vec::new();
     for path in embedded.iter().chain(&left_out) {
-        for denied in roots_in(path) {
+        for denied in roots_in(roots, path) {
             found.push(format!("src/lib/{path} (its path): {denied}"));
         }
     }
@@ -89,7 +135,7 @@ pub fn check(root: &Path) -> StepResult {
         .map(|path| format!("src/lib/{path}"))
         .chain(CARRIED.iter().map(|&file| file.to_owned()));
     for file in files {
-        found.extend(hits(&file, &read(&root.join(&file))?));
+        found.extend(hits(roots, &file, &read(&root.join(&file))?));
     }
     if !found.is_empty() {
         return Err(XtaskError::builder_paths(format!(
@@ -111,20 +157,21 @@ fn paths_in<'a>(list: &'a serde_json::Value, name: &str) -> Result<Vec<&'a str>,
         .collect()
 }
 
-/// Each root of [`DENIED_ROOTS`] in `text`.
-fn roots_in(text: &str) -> impl Iterator<Item = &'static str> {
-    DENIED_ROOTS
-        .into_iter()
+/// Each of `roots` in `text`.
+fn roots_in<'a>(roots: &'a [String], text: &'a str) -> impl Iterator<Item = &'a str> {
+    roots
+        .iter()
+        .map(String::as_str)
         .filter(move |denied| text.contains(denied))
 }
 
-/// Each line of `file`'s `text` holding a root of [`DENIED_ROOTS`], as
-/// `file:line: root`, one entry per root.
-fn hits(file: &str, text: &str) -> Vec<String> {
+/// Each line of `file`'s `text` holding one of `roots`, as `file:line:
+/// root`, one entry per root.
+fn hits(roots: &[String], file: &str, text: &str) -> Vec<String> {
     text.lines()
         .zip(1..)
         .flat_map(|(line, number)| {
-            roots_in(line).map(move |denied| format!("{file}:{number}: {denied}"))
+            roots_in(roots, line).map(move |denied| format!("{file}:{number}: {denied}"))
         })
         .collect()
 }
@@ -133,27 +180,105 @@ fn hits(file: &str, text: &str) -> Vec<String> {
 mod tests {
     use super::*;
 
+    /// The roots with no runner directory set.
+    fn fixed() -> Vec<String> {
+        roots(|_| None)
+    }
+
     #[test]
     fn a_line_holding_a_root_is_named_by_file_line_and_root() {
         let text = "/**\n * like `/home/me/app/src/foo.ts`, `./` for the root\n */\n";
         assert_eq!(
-            hits("src/lib/paths.ts", text),
+            hits(&fixed(), "src/lib/paths.ts", text),
             ["src/lib/paths.ts:2: /home/"]
         );
         assert_eq!(
-            hits("a.js", "x\n'/root/.cargo/bin' and '/Users/me'\n"),
+            hits(&fixed(), "a.js", "x\n'/root/.cargo/bin' and '/Users/me'\n"),
             ["a.js:2: /Users/", "a.js:2: /root/", "a.js:2: /.cargo/"]
         );
     }
 
     #[test]
     fn every_root_is_found_and_a_neutral_one_passes() {
-        for denied in DENIED_ROOTS {
+        let fixed = fixed();
+        assert_eq!(fixed.len(), DENIED_ROOTS.len() + 1);
+        for denied in DENIED_ROOTS.into_iter().chain([HOSTED_TOOL_CACHE]) {
             let text = format!("const p = 'x{denied}y';");
-            assert_eq!(hits("a.ts", &text), [format!("a.ts:1: {denied}")]);
+            assert_eq!(hits(&fixed, "a.ts", &text), [format!("a.ts:1: {denied}")]);
         }
-        let neutral = "`/srv/app/src/foo.ts`, ~/dev, /build/cargo/registry, home/x, /rootless/";
-        assert!(hits("a.ts", neutral).is_empty());
+        let neutral = "`/srv/app/src/foo.ts`, ~/dev, /build/cargo/registry, home/x, /rootless/, \
+                       /opt/hostedtoolcache, /opt/tools/";
+        assert!(hits(&fixed, "a.ts", neutral).is_empty());
+    }
+
+    /// Each runner directory set, as the release step spells it: one
+    /// trailing `/` dropped and one added, none for an unset, empty, `/`,
+    /// or non-UTF-8 one, after the fixed roots and the hosted tool cache.
+    #[test]
+    fn the_runner_s_directories_are_read_from_the_environment() {
+        use std::os::unix::ffi::OsStringExt as _;
+        let set = |values: [(&'static str, OsString); 4]| {
+            roots(move |name| {
+                values
+                    .iter()
+                    .find(|(set, _)| *set == name)
+                    .map(|(_, value)| value.clone())
+            })
+        };
+        let mut expected = fixed();
+        expected.extend(["/w/home/".to_owned(), "//".to_owned(), "/tc//".to_owned()]);
+        assert_eq!(
+            set([
+                ("HOME", "/w/home".into()),
+                ("GITHUB_WORKSPACE", "".into()),
+                ("RUNNER_TEMP", "//".into()),
+                ("RUNNER_TOOL_CACHE", "/tc//".into()),
+            ]),
+            expected
+        );
+        let mut expected = fixed();
+        expected.extend(["/ws/".to_owned(), "/t/".to_owned()]);
+        assert_eq!(
+            set([
+                ("HOME", OsString::from_vec(b"/h\xff".to_vec())),
+                ("GITHUB_WORKSPACE", "/ws".into()),
+                ("RUNNER_TEMP", "/t/".into()),
+                ("RUNNER_TOOL_CACHE", "/".into()),
+            ]),
+            expected
+        );
+    }
+
+    /// The scan reads the process's environment: its `HOME` is refused as
+    /// a root of its own, beside `/home/` where it lies beneath. A `HOME`
+    /// that is unset, not UTF-8, or `/` names no root, so the case skips.
+    #[test]
+    fn the_check_reads_the_runner_s_directories_from_its_environment() {
+        let Some(home) = std::env::var("HOME").ok().and_then(|home| {
+            let home = home.strip_suffix('/').unwrap_or(&home);
+            (!home.is_empty()).then(|| home.to_owned())
+        }) else {
+            eprintln!("skipped: HOME names no root");
+            return;
+        };
+        let root =
+            std::env::temp_dir().join(format!("xtask_builder_paths_env_{}", std::process::id()));
+        let write = |file: &str, text: &str| {
+            let path = root.join(file);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, text).unwrap();
+        };
+        write(SORT_FILE, r#"{"embedded": ["a.ts"], "excluded": {}}"#);
+        write("src/lib/a.ts", &format!("// {home}/x\n"));
+        for file in CARRIED {
+            write(file, "\n");
+        }
+        let error = check(&root).unwrap_err().to_string();
+        fs::remove_dir_all(&root).unwrap();
+        assert!(
+            error.contains(&format!("\n  src/lib/a.ts:1: {home}/")),
+            "{error}"
+        );
     }
 
     /// The check reads each embedded module and carried file and the path of
@@ -186,7 +311,14 @@ mod tests {
         for file in CARRIED {
             write(file, "a\nb\n'/.rustup/x'\n");
         }
-        let error = check(&root).unwrap_err();
+        // a runner directory, and the hosted runners' tool cache, with none set
+        write("src/lib/b.ts", "// /tc/x\n/opt/hostedtoolcache/node\n");
+        let roots = {
+            let mut roots = fixed();
+            roots.push("/tc/".to_owned());
+            roots
+        };
+        let error = scan(&root, &roots).unwrap_err();
         assert_eq!(error.exit_code(), crate::EXIT_INPUT);
         let carried = CARRIED
             .map(|file| format!("\n  {file}:3: /.rustup/"))
@@ -196,10 +328,13 @@ mod tests {
             format!(
                 "builder paths: text the binary carries holds a root the release refuses in it:\n  \
                  src/lib/internal/root/n.ts (its path): /root/\n  \
-                 src/lib/a.ts:2: /home/{carried}"
+                 src/lib/a.ts:2: /home/\n  \
+                 src/lib/b.ts:1: /tc/\n  \
+                 src/lib/b.ts:2: /opt/hostedtoolcache/{carried}"
             )
         );
         write("src/lib/a.ts", "// like /srv/app\n");
+        write("src/lib/b.ts", "export const b = 1;\n");
         for file in CARRIED {
             write(file, "\n");
         }
@@ -207,22 +342,33 @@ mod tests {
             SORT_FILE,
             r#"{"embedded": ["a.ts", "b.ts"], "excluded": {"host_modules": {"modules": ["x/home/fs.ts"]}}}"#,
         );
-        assert!(check(&root).is_ok());
+        assert!(scan(&root, &roots).is_ok());
         fs::remove_dir_all(&root).unwrap();
     }
 
     /// The roots are the ones `release.yml`'s step refuses, its fixed
-    /// array, so the two can't drift.
+    /// array and the runner directories it reads, in its order, so the two
+    /// can't drift.
     #[test]
     fn the_roots_are_the_release_steps() {
         let release = include_str!("../../../.github/workflows/release.yml");
-        let line = release
-            .lines()
-            .map(str::trim)
-            .find_map(|line| line.strip_prefix("roots=("))
-            .and_then(|rest| rest.strip_suffix(')'))
-            .expect("release.yml's builder-path step declares its `roots=(…)`");
-        assert_eq!(line.split_whitespace().collect::<Vec<_>>(), DENIED_ROOTS);
+        let line = |prefix: &str, suffix: &str| {
+            release
+                .lines()
+                .map(str::trim)
+                .find_map(|line| line.strip_prefix(prefix))
+                .and_then(|rest| rest.strip_suffix(suffix))
+                .unwrap_or_else(|| panic!("release.yml's builder-path step has a `{prefix}` line"))
+        };
+        assert_eq!(
+            line("roots=(", ")").split_whitespace().collect::<Vec<_>>(),
+            DENIED_ROOTS
+        );
+        let dirs: Vec<_> = line("for dir in ", "; do")
+            .split_whitespace()
+            .map(|dir| dir.trim_matches('"').trim_start_matches('$'))
+            .collect();
+        assert_eq!(dirs, RUNNER_DIRS);
     }
 
     /// Each `deno_core` source the snapshot runs, as `jsruntime.rs` names

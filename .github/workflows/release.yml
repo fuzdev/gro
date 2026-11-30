@@ -230,10 +230,12 @@ jobs:
       # tool cache. Each occurrence of a denied root is found by byte offset,
       # so paths stored back to back, with no separator, are each seen; one is
       # excused only where it's part of the prefix itself (never on this
-      # runner, where the prefix holds none of them). The fixed roots are
+      # runner, where the prefix holds none of them). The roots are
       # `crates/xtask/src/builder_paths.rs`'s too, the scan of the text the
       # binary carries from the checkout that `cargo xtask check-rust` runs,
-      # so the check workflow names the file and line on a push, before a tag.
+      # the runner's directories where its environment sets them and the
+      # hosted runners' tool cache wherever it runs, so the check workflow
+      # names the file and line on a push, before a tag.
       #
       # The prefix itself stays in the binary: in the dependencies' panic
       # locations under `cargo/registry/src/` and `cargo/git/checkouts/`, which
