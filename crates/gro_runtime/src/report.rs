@@ -156,21 +156,12 @@ fn members(error: &JsError) -> &[JsError] {
     error.aggregated.as_deref().unwrap_or_default()
 }
 
-/// The errors [`push_inspected`] prints of `error`: itself, its `cause`'s,
-/// and its members'. `deno_core`'s bound on the depth it converts bounds
-/// the recursion.
-fn errors_in(error: &JsError) -> usize {
-    1 + error.cause.as_deref().map_or(0, errors_in)
-        + members(error).iter().map(errors_in).sum::<usize>()
-}
-
 /// Appends an `AggregateError`'s members as `console.error` prints them,
 /// Node's form: ` {` after its last line, then `[errors]: [`, each member
 /// as [`push_inspected`] prints it four spaces deeper, a comma after each
 /// but the last, then `]` and `}`, each line after `indent`, while
-/// `budget` holds each member's errors ([`push_member_list`]). A
-/// placeholder `deno_core` made for a member it couldn't read prints as its
-/// message.
+/// `budget` remains ([`push_member_list`]). A placeholder `deno_core` made
+/// for a member it couldn't read prints as its message.
 fn push_members(report: &mut Report, error: &JsError, indent: &str, budget: &mut usize) {
     let members = members(error);
     if members.is_empty() {
@@ -183,23 +174,27 @@ fn push_members(report: &mut Report, error: &JsError, indent: &str, budget: &mut
 
 /// Appends `[errors]: [`, each of `members` four spaces deeper than
 /// `indent`, a comma after each but the last, then `]`, as two spaces
-/// deeper than `indent` as the braces holding them. A member prints only
-/// while `budget` holds all its errors ([`errors_in`]), which its printing
-/// takes from it, so a member that would pass the bound ends the list, the
-/// rest counted on a line of their own, `… (N more)`, the console's
-/// `... N more items`.
+/// deeper than `indent` as the braces holding them. As many members print
+/// as `budget` has errors left, each printed taking one, and each keeping
+/// one for every member after it that prints, so what lies beneath a
+/// member (its `cause`, its own members) spends only what the members
+/// after it leave; the members past those are counted on a line of their
+/// own, `… (N more)`, the console's `... N more items`.
 fn push_member_list(report: &mut Report, members: &[JsError], indent: &str, budget: &mut usize) {
     report.push(format!("{indent}  [errors]: ["));
     let deeper = format!("{indent}    ");
-    for (index, member) in members.iter().enumerate() {
-        if errors_in(member) > *budget {
-            report.push(format!("{deeper}… ({} more)", members.len() - index));
-            break;
-        }
-        push_inspected(report, member, &deeper, "", budget);
+    let shown = members.len().min(*budget);
+    for (index, member) in members[..shown].iter().enumerate() {
+        let kept = shown - index - 1;
+        let mut share = *budget - kept;
+        push_inspected(report, member, &deeper, "", &mut share);
+        *budget = share + kept;
         if index + 1 < members.len() {
             report.end_last(",");
         }
+    }
+    if shown < members.len() {
+        report.push(format!("{deeper}… ({} more)", members.len() - shown));
     }
     report.push(format!("{indent}  ]"));
 }
@@ -208,8 +203,10 @@ fn push_member_list(report: &mut Report, members: &[JsError], indent: &str, budg
 /// form: `label` and its header ([`describe`]), then its frames, each line
 /// after `indent`, then, when it has a `cause` or members, ` {` after its
 /// last line, `[cause]:` and the cause printed two spaces deeper, a comma
-/// before the members, its members ([`push_member_list`]), and `}`, each
-/// error printed taken from `budget`, which the caller checked holds them.
+/// before the members, its members ([`push_member_list`]), and `}`. It
+/// takes one error from `budget`, which the caller checked holds one, and
+/// its cause prints while one is left beside one for each member that
+/// prints, else as `[cause]: … (N more)`, counting the causes of its chain.
 /// Every line of a message is indented, so a frame its text forges reads
 /// as its own, never as an error's around it.
 fn push_inspected(
@@ -229,7 +226,16 @@ fn push_inspected(
     }
     report.end_last(" {");
     if let Some(cause) = cause {
-        push_inspected(report, cause, &format!("{indent}  "), "[cause]: ", budget);
+        let deeper = format!("{indent}  ");
+        if *budget > 0 {
+            let kept = members.len().min(*budget - 1);
+            let mut share = *budget - kept;
+            push_inspected(report, cause, &deeper, "[cause]: ", &mut share);
+            *budget = share + kept;
+        } else {
+            let causes = std::iter::successors(Some(cause), |cause| cause.cause.as_deref()).count();
+            report.push(format!("{deeper}[cause]: … ({causes} more)"));
+        }
         if !members.is_empty() {
             report.end_last(",");
         }
@@ -645,10 +651,13 @@ mod tests {
         );
     }
 
-    /// The members print until [`MAX_MEMBER_ERRORS`] errors among them
-    /// have, each member's cause and members counted, the report's whole
-    /// cause chain sharing the bound: a member that would pass it ends its
-    /// list, the rest counted on a line of their own at the members' depth.
+    /// The members print while [`MAX_MEMBER_ERRORS`] errors remain to
+    /// print, each member's cause and members counted, the report's whole
+    /// cause chain sharing the bound, and each member keeping one error for
+    /// every member after it that prints: what lies beneath a member past
+    /// what it leaves is cut, each list it cuts counting the rest on a line
+    /// of its own, and a cause it cuts counting the causes of its chain, so
+    /// a member over the bound still prints, and later members with it.
     #[test]
     fn members_print_to_a_bound_and_count_the_rest() {
         let error = |name: &str, message: &str| JsError {
@@ -681,13 +690,16 @@ mod tests {
                 lines.push(format!("{indent}    at f{comma}"));
             }
         };
+        let start = |message: &str| {
+            vec![
+                format!("Uncaught AggregateError: {message}"),
+                "    at f {".to_owned(),
+                "  [errors]: [".to_owned(),
+            ]
+        };
 
         // a flat list past the bound
-        let mut wide = vec![
-            "Uncaught AggregateError: wide".to_owned(),
-            "    at f {".to_owned(),
-            "  [errors]: [".to_owned(),
-        ];
+        let mut wide = start("wide");
         listed(&mut wide, "    ", MAX_MEMBER_ERRORS, false);
         wide.extend(["    … (2 more)", "  ]", "}"].map(String::from));
         assert_eq!(
@@ -695,9 +707,9 @@ mod tests {
             wide
         );
 
-        // a nested aggregate's errors all counted, a member that would pass
-        // the bound ending its list though a later one would fit, and the
-        // cause's members printing with what is left
+        // a nested aggregate's errors all counted, one over what is left
+        // cutting its own list and leaving one for the member after it, and
+        // the cause's members counted with nothing left
         let nested = MAX_MEMBER_ERRORS - 6;
         let outer = JsError {
             aggregated: Some(vec![
@@ -708,30 +720,128 @@ mod tests {
             cause: Some(Box::new(aggregate("under", 6))),
             ..error("AggregateError", "all")
         };
-        let mut expected = vec![
-            "Uncaught AggregateError: all".to_owned(),
-            "    at f {".to_owned(),
-            "  [errors]: [".to_owned(),
-            "    AggregateError: a".to_owned(),
-            "        at f {".to_owned(),
-            "      [errors]: [".to_owned(),
-        ];
+        let mut expected = start("all");
+        expected.extend(
+            [
+                "    AggregateError: a",
+                "        at f {",
+                "      [errors]: [",
+            ]
+            .map(String::from),
+        );
         listed(&mut expected, "        ", nested, true);
         expected.extend(
             [
                 "      ]",
                 "    },",
-                "    … (2 more)",
+                "    AggregateError: b",
+                "        at f {",
+                "      [errors]: [",
+            ]
+            .map(String::from),
+        );
+        listed(&mut expected, "        ", 3, false);
+        expected.extend(
+            [
+                "        … (7 more)",
+                "      ]",
+                "    },",
+                "    Error: c",
+                "        at f",
                 "  ]",
                 "}",
                 "Caused by: AggregateError: under",
                 "    at f {",
                 "  [errors]: [",
+                "    … (6 more)",
+                "  ]",
+                "}",
             ]
             .map(String::from),
         );
-        listed(&mut expected, "    ", 5, false);
-        expected.extend(["    … (1 more)", "  ]", "}"].map(String::from));
+        assert_eq!(report_js(&outer).lines(), expected);
+
+        // a member's cause chain past the bound, its causes printing two
+        // spaces deeper each until the member after it is all that is left
+        let chain = (1..20).fold(error("Error", "c0"), |cause, index| JsError {
+            cause: Some(Box::new(cause)),
+            ..error("Error", &format!("c{index}"))
+        });
+        let outer = JsError {
+            aggregated: Some(vec![chain, error("Error", "last")]),
+            ..error("AggregateError", "chain")
+        };
+        let mut expected = start("chain");
+        let printed = MAX_MEMBER_ERRORS - 1;
+        for depth in 0..printed {
+            let indent = format!("    {}", "  ".repeat(depth));
+            let label = if depth == 0 { "" } else { "[cause]: " };
+            expected.push(format!("{indent}{label}Error: c{}", 19 - depth));
+            expected.push(format!("{indent}    at f {{"));
+        }
+        expected.push(format!(
+            "    {}[cause]: … ({} more)",
+            "  ".repeat(printed),
+            20 - printed
+        ));
+        for depth in (0..printed).rev() {
+            let comma = if depth == 0 { "," } else { "" };
+            expected.push(format!("    {}}}{comma}", "  ".repeat(depth)));
+        }
+        expected.extend(["    Error: last", "        at f", "  ]", "}"].map(String::from));
+        assert_eq!(report_js(&outer).lines(), expected);
+
+        // a member with a cause and members, its cause keeping one error for
+        // the first member and cutting its own cause
+        let filler = MAX_MEMBER_ERRORS - 5;
+        let mixed = JsError {
+            cause: Some(Box::new(JsError {
+                cause: Some(Box::new(error("Error", "root"))),
+                ..error("Error", "why")
+            })),
+            ..aggregate("mixed", 5)
+        };
+        let outer = JsError {
+            aggregated: Some(vec![
+                aggregate("filler", filler),
+                mixed,
+                error("Error", "last"),
+            ]),
+            ..error("AggregateError", "all")
+        };
+        let mut expected = start("all");
+        expected.extend(
+            [
+                "    AggregateError: filler",
+                "        at f {",
+                "      [errors]: [",
+            ]
+            .map(String::from),
+        );
+        listed(&mut expected, "        ", filler, true);
+        expected.extend(
+            [
+                "      ]",
+                "    },",
+                "    AggregateError: mixed",
+                "        at f {",
+                "      [cause]: Error: why",
+                "          at f {",
+                "        [cause]: … (1 more)",
+                "      },",
+                "      [errors]: [",
+                "        Error: 0",
+                "            at f,",
+                "        … (4 more)",
+                "      ]",
+                "    },",
+                "    Error: last",
+                "        at f",
+                "  ]",
+                "}",
+            ]
+            .map(String::from),
+        );
         assert_eq!(report_js(&outer).lines(), expected);
     }
 }

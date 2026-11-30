@@ -320,9 +320,10 @@ then each `cause` as `Caused by:` with its frames.
 An `AggregateError`'s members follow its frames, and a cause's its own, in the form `console.error` prints them, Node's:
 `{`, then `[errors]: [` with each member four spaces deeper, its frames, its `cause` as `[cause]:`, and its own members beneath it, then `]` and `}`,
 so no line of a member's text starts shallower than the member's first.
-The members print until 16 errors among them have, each member's `cause` and members counted and the whole report sharing the bound:
-a member that would pass it ends its list, the rest counted on a line of their own, `… (N more)`,
-where the console prints up to 100 members of each list and stops 2 deep.
+The members print while any of 16 errors remain to print, each member's `cause` and members counted and the whole report sharing the bound,
+each member keeping one error for every member after it that prints, so a member that would pass the bound still prints, cut beneath:
+a list it cuts counts the rest on a line of its own, `… (N more)`, and a `cause` it cuts counts its chain's causes, `[cause]: … (N more)`.
+The console instead prints up to 100 members of each list and stops 2 deep.
 The console's other markers and details don't print: a repeated error prints once more without its `cause` or members where the console marks it `[Circular *1]`,
 an empty list prints no `[errors]: []`, an error's own properties (a `code`) print nowhere,
 and a thrown value that is no error prints as V8 prints it, so a string member is unquoted and an object is `#<Object>`.
