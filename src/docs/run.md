@@ -289,6 +289,15 @@ the seal is designed ([authority](authority.md#by-construction-or-by-default)).
 where Node's can be off by an ulp, so a result can differ from Node's in its last bit,
 and output that rounds such a value near a boundary, a genfile's under `gen --check` included, can differ between gro and the Node gro.
 
+`structuredClone` reads only its value, never its options, so its `transfer` list detaches nothing:
+an `ArrayBuffer` the list names stays usable in the caller, where Node detaches it,
+and a list Node refuses (an item that isn't transferable, a duplicate, a detached buffer, or a value that isn't a list) is no error.
+An `ArrayBuffer`, typed array, or `DataView` passed as the value itself is copied on its own:
+its buffer, when resizable, clones as a fixed-length one, where Node's clone stays resizable,
+and when detached throws a `TypeError`, where Node throws a `DataCloneError`;
+nested in another value, both behave as on Node.
+A `SharedArrayBuffer` anywhere in the value throws an `Error`, where Node's clone shares its memory.
+
 `import.meta` has `url`, `main`, `resolve` (one argument), `filename`, and `dirname`.
 `import.meta.resolve` runs the same strict resolver as an import,
 so unlike the web's it throws a `TypeError` for a file that's missing or refused.
