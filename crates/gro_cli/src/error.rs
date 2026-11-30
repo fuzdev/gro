@@ -75,6 +75,12 @@ pub enum CliError {
         bin = BINARY_NAME
     )]
     RunNoFile,
+    /// `eval` without a module.
+    #[error(
+        "a module to evaluate is required\nRun {bin} eval --help for more information.",
+        bin = BINARY_NAME
+    )]
+    EvalNoModule,
     /// A grant flag's list refused, checked as `gro run` reads its flags.
     #[error("{0}\nRun {bin} run --help for more information.", bin = BINARY_NAME)]
     GrantList(#[from] GrantListError),
@@ -434,6 +440,7 @@ impl CliError {
             | Self::VersionWithCommand
             | Self::RunOption(_)
             | Self::RunNoFile
+            | Self::EvalNoModule
             | Self::GrantList(_)
             | Self::AllowRunEnvAlone
             | Self::AllowRunWriteAlone

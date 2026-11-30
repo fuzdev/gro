@@ -6,6 +6,7 @@ use super::{
     DirFlagFault, EnvFlagFault, FlagDirs, GrantListError, Invocation, ListFlag, RUN_DESCRIPTION,
     RunEnvFlagFault, RunFlagFault, RunGrant, Task, parse, run_help,
 };
+use crate::EXIT_USAGE;
 use crate::error::CliError;
 
 /// What `parse` makes of `gro run`'s arguments, in a form to compare.
@@ -638,7 +639,7 @@ fn the_directory_flags_list_their_directories() {
 fn the_grant_options_usage_errors_echo_no_value() {
     let message = |args: &[&str]| match parse(&[&["run"][..], args].concat()) {
         Err(error) => {
-            assert_eq!(error.exit_code(), crate::EXIT_USAGE, "{args:?}");
+            assert_eq!(error.exit_code(), EXIT_USAGE, "{args:?}");
             error.to_string()
         }
         Ok(_) => panic!("{args:?} is a usage error"),
@@ -934,6 +935,49 @@ fn a_refused_argument_list_prints_no_value_and_no_raw_control() {
             message.chars().count() <= bound,
             "{round}: {}",
             message.len()
+        );
+    }
+}
+
+/// `eval` with no module says one is required, whatever options come with
+/// it, as `run` with no file does; an option missing its value, a second
+/// module, or an option `eval` doesn't take is still argh's refusal.
+#[test]
+fn eval_with_no_module_says_one_is_required() {
+    let required = format!(
+        "a module to evaluate is required\nRun {BINARY_NAME} eval --help for more information."
+    );
+    for args in [
+        &["eval"][..],
+        &["eval", "--jit"],
+        &["eval", "--driver", "-"],
+        &["eval", "--export", "x", "--graph"],
+        &["eval", "--timeout", "5"],
+        &["eval", "--"],
+    ] {
+        match parse(args) {
+            Err(error @ CliError::EvalNoModule) => {
+                assert_eq!(error.to_string(), required, "{args:?}");
+                assert_eq!(error.exit_code(), EXIT_USAGE, "{args:?}");
+            }
+            Err(error) => panic!("{args:?}: {error}"),
+            Ok(_) => panic!("{args:?} parsed"),
+        }
+    }
+    for args in [
+        &["eval", "--driver"][..],
+        &["eval", "--timeout"],
+        &["eval", "--timeout", "x"],
+        &["eval", "a.js", "b.js"],
+        &["eval", "a.js", "--driver"],
+        &["eval", "a.js", "--export"],
+        &["eval", "--driver", "-", "a.js", "--export"],
+        &["eval", "--unknown"],
+        &["--version", "eval"],
+    ] {
+        assert!(
+            matches!(parse(args), Err(CliError::InvalidArguments { .. })),
+            "{args:?}"
         );
     }
 }

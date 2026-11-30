@@ -1205,12 +1205,28 @@ pub fn parse(args: &[&str]) -> Result<Invocation, CliError> {
             output,
             status: Ok(()),
         }) => Ok(Invocation::Sized(Task::Help(output))),
+        Err(EarlyExit {
+            status: Err(()), ..
+        }) if eval_lacks_only_its_module(args) => Err(CliError::EvalNoModule),
         // argh's text for a refusal can carry any part of an argument, so
         // the error is made of the arguments themselves
         Err(EarlyExit {
             status: Err(()), ..
         }) => Err(invalid_arguments(args)),
     }
+}
+
+/// Whether `args`, which argh refused, are `eval`'s with no module and
+/// nothing else wrong: with a module added right after `eval` they parse,
+/// so an option missing its value, which the added module can't fill, and
+/// a module already given, which makes it a second one, both still fail.
+fn eval_lacks_only_its_module(args: &[&str]) -> bool {
+    if args.first() != Some(&"eval") {
+        return false;
+    }
+    let mut with_module = args.to_vec();
+    with_module.insert(1, "module.js");
+    Args::from_args(&[BINARY_NAME], &with_module).is_ok()
 }
 
 /// The most arguments [`invalid_arguments`] shows; past these it counts
