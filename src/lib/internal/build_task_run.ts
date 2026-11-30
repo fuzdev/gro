@@ -1,4 +1,5 @@
 import { styleText as st } from 'node:util';
+import type { Logger } from '@fuzdev/fuz_util/log.ts';
 
 import type { TaskContext } from '../task.ts';
 import { type Args, GIT_SHORT_HASH_LENGTH } from '../build.task.ts';
@@ -39,6 +40,59 @@ const format_commit_hash = (hash: string | null): string =>
 	hash?.slice(0, GIT_SHORT_HASH_LENGTH) ?? '[none]';
 
 /**
+ * The error `gro build` fails with when the calls it starts with reject, once all have settled.
+ * The config's failure becomes a `TaskError` naming the config, with the exit code of a
+ * `TaskError` the config threw, thrown alone or joined with the others in one `TaskError` that
+ * lists each, its `cause` an `AggregateError` of every failure. Without the config's, the first
+ * failure in the list is thrown as is, for the task runner to report as when it fails alone.
+ * A stack is logged here for each unexpected error the thrown one won't print: every one when
+ * the config failed (the config's names its frame), otherwise each but the first.
+ * @param results - the other calls' results, in the order they're listed on failure
+ * @param config_hash_result - the config hash's result, listed last
+ * @param log - logs the stacks
+ */
+const to_setup_error = (
+	results: Array<PromiseSettledResult<unknown>>,
+	config_hash_result: PromiseSettledResult<string>,
+	log: Logger
+): unknown => {
+	const failures: Array<unknown> = [];
+	for (const result of results) {
+		if (result.status === 'rejected') failures.push(result.reason);
+	}
+	if (config_hash_result.status !== 'rejected') {
+		for (const failure of failures.slice(1)) {
+			if (is_unexpected_error(failure)) log.error(failure);
+		}
+		return failures[0];
+	}
+	for (const failure of failures) {
+		if (is_unexpected_error(failure)) log.error(failure);
+	}
+	const error: unknown = config_hash_result.reason;
+	if (is_unexpected_error(error)) log.error(error);
+	// the only one that can name an exit code, a `TaskError` the config threw
+	const exit_code = is_task_error(error) ? error.exit_code : undefined;
+	// the project's config failed, not the install, so the reason names it
+	const config_failure = new TaskError(
+		`\`build_cache_config\` in \`${GRO_CONFIG_FILENAME}\` failed: ${format_error_detail(error)}`,
+		{ cause: error, exit_code }
+	);
+	if (failures.length === 0) return config_failure;
+	failures.push(config_failure);
+	return new TaskError(
+		`\`gro build\` failed before building:\n${failures
+			.map((failure) => (is_task_error(failure) ? failure.message : format_error_detail(failure)))
+			.join('\n')}`,
+		{ cause: new AggregateError(failures), exit_code }
+	);
+};
+
+// an error the task runner would print with its stack
+const is_unexpected_error = (error: unknown): boolean =>
+	!is_task_error(error) && !is_reported_error(error);
+
+/**
  * Runs `gro build`, the body `build.task.ts` imports when the task runs.
  */
 export const run_build_task = async (ctx: TaskContext<Args>): Promise<void> => {
@@ -61,22 +115,31 @@ export const run_build_task = async (ctx: TaskContext<Args>): Promise<void> => {
 	// Batch git calls upfront for performance (spawning processes is expensive),
 	// and load the key components once so the check and the save agree;
 	// the config's hash loads on every build, before any plugin runs,
-	// so a broken `build_cache_config` fails a dirty or forced build too
-	const [workspace_status, initial_commit, cache_dependencies, build_cache_config_hash] =
-		await Promise.all([
+	// so a broken `build_cache_config` fails a dirty or forced build too.
+	// Each settles first, so a config failure is reported with any others.
+	const [workspace_result, commit_result, dependencies_result, config_hash_result] =
+		await Promise.allSettled([
 			git_check_clean_workspace(git),
 			git_current_commit_hash(git),
 			load_build_cache_dependencies(fs_paths, gro.version, runtime_version),
-			config.load_build_cache_config_hash().catch((error: unknown) => {
-				// the project's config failed, not the install, so the reason names it,
-				// and the stack, which names the config's frame, is logged as for any unexpected error
-				if (!is_task_error(error) && !is_reported_error(error)) log.error(error);
-				throw new TaskError(
-					`\`build_cache_config\` in \`${GRO_CONFIG_FILENAME}\` failed: ${format_error_detail(error)}`,
-					{ cause: error, exit_code: is_task_error(error) ? error.exit_code : undefined }
-				);
-			})
+			config.load_build_cache_config_hash()
 		]);
+	if (
+		workspace_result.status === 'rejected' ||
+		commit_result.status === 'rejected' ||
+		dependencies_result.status === 'rejected' ||
+		config_hash_result.status === 'rejected'
+	) {
+		throw to_setup_error(
+			[workspace_result, commit_result, dependencies_result],
+			config_hash_result,
+			log
+		);
+	}
+	const workspace_status = workspace_result.value;
+	const initial_commit = commit_result.value;
+	const cache_dependencies = dependencies_result.value;
+	const build_cache_config_hash = config_hash_result.value;
 	const workspace_dirty = !!workspace_status;
 
 	// Discover build output directories once to avoid redundant filesystem scans

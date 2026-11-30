@@ -2,7 +2,7 @@ import { assert, describe, test, expect, vi, beforeEach, afterEach } from 'vites
 
 import { task as build_task } from '#lib/build.task.ts';
 import { cook_gro_config } from '#lib/gro_config.ts';
-import { TaskError } from '#lib/task_error.ts';
+import { ReportedError, TaskError } from '#lib/task_error.ts';
 
 import { create_mock_build_task_context, create_mock_plugins } from './build_task_test_helpers.ts';
 import { get_mock_project, to_mock_listing } from './fs_mocks.ts';
@@ -67,13 +67,15 @@ describe('build_task error handling', () => {
 	test('handles git command failures gracefully', async () => {
 		const { git_check_clean_workspace } = git_ops;
 
-		// Git command throws an error
-		vi.mocked(git_check_clean_workspace).mockRejectedValue(new Error('git command not found'));
+		// Git command throws an error, once, so no later call can throw it in the setup's place
+		const not_found = new Error('git command not found');
+		vi.mocked(git_check_clean_workspace).mockRejectedValueOnce(not_found);
 
 		const ctx = create_mock_build_task_context();
 
-		// Should throw - git errors are fatal
-		await expect(build_task.run(ctx)).rejects.toThrow('git command not found');
+		// Should throw - git errors are fatal, thrown as is for the task runner to report its stack
+		await expect(build_task.run(ctx)).rejects.toBe(not_found);
+		expect(ctx.log.error).not.toHaveBeenCalled();
 	});
 
 	test('handles file system errors during cache deletion', async () => {
@@ -163,5 +165,163 @@ describe('build_task error handling', () => {
 		assert.strictEqual(error.exit_code, 3);
 		assert.strictEqual(error.cause, refused);
 		expect(ctx.log.error).not.toHaveBeenCalledWith(refused);
+	});
+
+	test('failures of several with the config settle before one report, each listed, each stack logged once', async () => {
+		const { git_check_clean_workspace } = git_ops;
+		// git rejects first, and the config only after
+		const broke = new Error('git broke');
+		vi.mocked(git_check_clean_workspace).mockRejectedValue(broke);
+		const refused = new Error('refused');
+		const load_build_cache_config_hash = (): Promise<string> =>
+			new Promise((_resolve, reject) => setTimeout(() => reject(refused), 10));
+		const ctx = create_mock_build_task_context({}, { load_build_cache_config_hash });
+
+		let error: unknown = null;
+		try {
+			await build_task.run(ctx);
+		} catch (e) {
+			error = e;
+		}
+		assert.instanceOf(error, TaskError);
+		assert.strictEqual(
+			error.message,
+			'`gro build` failed before building:\ngit broke\n' +
+				'`build_cache_config` in `gro.config.ts` failed: refused'
+		);
+		assert.strictEqual(error.exit_code, undefined);
+		assert.instanceOf(error.cause, AggregateError);
+		const [git_failure, config_failure] = error.cause.errors;
+		assert.strictEqual(git_failure, broke);
+		assert.instanceOf(config_failure, TaskError);
+		assert.strictEqual(config_failure.cause, refused);
+		// each unexpected error's stack, as the `TaskError` prints none
+		expect(ctx.log.error).toHaveBeenCalledTimes(2);
+		expect(ctx.log.error).toHaveBeenNthCalledWith(1, broke);
+		expect(ctx.log.error).toHaveBeenNthCalledWith(2, refused);
+	});
+
+	test('failures of several with the config keep its exit code, no `TaskError` stack logged', async () => {
+		const { git_check_clean_workspace } = git_ops;
+		vi.mocked(git_check_clean_workspace).mockRejectedValue(new TaskError('git status failed'));
+		const refused = new TaskError('refused', { exit_code: 3 });
+		const load_build_cache_config_hash = (): Promise<string> => Promise.reject(refused);
+		const ctx = create_mock_build_task_context({}, { load_build_cache_config_hash });
+
+		let error: unknown = null;
+		try {
+			await build_task.run(ctx);
+		} catch (e) {
+			error = e;
+		}
+		assert.instanceOf(error, TaskError);
+		assert.strictEqual(
+			error.message,
+			'`gro build` failed before building:\ngit status failed\n' +
+				'`build_cache_config` in `gro.config.ts` failed: refused'
+		);
+		assert.strictEqual(error.exit_code, 3);
+		expect(ctx.log.error).not.toHaveBeenCalled();
+	});
+
+	test('a lone failure of the commit read or the cache inputs is thrown as is, nothing logged', async () => {
+		const { git_check_clean_workspace, git_current_commit_hash } = git_ops;
+		vi.mocked(git_check_clean_workspace).mockResolvedValue(null);
+		const { load_build_cache_dependencies } = vi.mocked(
+			await import('#lib/build_cache_dependencies.ts')
+		);
+
+		const no_commit = new Error('no commit');
+		vi.mocked(git_current_commit_hash).mockRejectedValueOnce(no_commit);
+		const ctx = create_mock_build_task_context();
+		await expect(build_task.run(ctx)).rejects.toBe(no_commit);
+		expect(ctx.log.error).not.toHaveBeenCalled();
+
+		const no_lock = new Error('no lock');
+		load_build_cache_dependencies.mockRejectedValueOnce(no_lock);
+		const ctx2 = create_mock_build_task_context();
+		await expect(build_task.run(ctx2)).rejects.toBe(no_lock);
+		expect(ctx2.log.error).not.toHaveBeenCalled();
+	});
+
+	test('failures of several with the config log no stack of a failure already reported', async () => {
+		const { git_check_clean_workspace } = git_ops;
+		vi.mocked(git_check_clean_workspace).mockRejectedValue(new ReportedError('reported'));
+		const refused = new Error('refused');
+		const load_build_cache_config_hash = (): Promise<string> => Promise.reject(refused);
+		const ctx = create_mock_build_task_context({}, { load_build_cache_config_hash });
+
+		await expect(build_task.run(ctx)).rejects.toThrow('`gro build` failed before building:');
+		expect(ctx.log.error).toHaveBeenCalledTimes(1);
+		expect(ctx.log.error).toHaveBeenCalledWith(refused);
+	});
+
+	test('failures of several without the config throw the first listed as is, logging the other stacks', async () => {
+		const { git_check_clean_workspace, git_current_commit_hash } = git_ops;
+		const { load_build_cache_dependencies } = vi.mocked(
+			await import('#lib/build_cache_dependencies.ts')
+		);
+		// the first listed rejects last, so the list's order decides, not the settling order
+		const status_failed = new Error('git status failed');
+		vi.mocked(git_check_clean_workspace).mockImplementation(
+			() => new Promise((_resolve, reject) => setTimeout(() => reject(status_failed), 10))
+		);
+		const no_commit = new Error('no commit');
+		vi.mocked(git_current_commit_hash).mockRejectedValueOnce(no_commit);
+		const no_lock = new Error('no lock');
+		load_build_cache_dependencies.mockRejectedValueOnce(no_lock);
+		const ctx = create_mock_build_task_context();
+
+		await expect(build_task.run(ctx)).rejects.toBe(status_failed);
+		expect(ctx.log.error).toHaveBeenCalledTimes(2);
+		expect(ctx.log.error).toHaveBeenNthCalledWith(1, no_commit);
+		expect(ctx.log.error).toHaveBeenNthCalledWith(2, no_lock);
+	});
+
+	test('failures of several without the config log no stack of a `TaskError` or a reported one', async () => {
+		const { git_check_clean_workspace, git_current_commit_hash } = git_ops;
+		const { load_build_cache_dependencies } = vi.mocked(
+			await import('#lib/build_cache_dependencies.ts')
+		);
+		const status_failed = new TaskError('git status failed');
+		vi.mocked(git_check_clean_workspace).mockRejectedValue(status_failed);
+		vi.mocked(git_current_commit_hash).mockRejectedValueOnce(new TaskError('no commit'));
+		load_build_cache_dependencies.mockRejectedValueOnce(new ReportedError('reported'));
+		const ctx = create_mock_build_task_context();
+
+		await expect(build_task.run(ctx)).rejects.toBe(status_failed);
+		expect(ctx.log.error).not.toHaveBeenCalled();
+	});
+
+	test('failures of several with the config list an unexpected one with its causes', async () => {
+		const { git_check_clean_workspace } = git_ops;
+		const broke = new Error('git broke', { cause: new Error('EAGAIN') });
+		vi.mocked(git_check_clean_workspace).mockRejectedValue(broke);
+		const load_build_cache_config_hash = (): Promise<string> =>
+			Promise.reject(new TaskError('refused'));
+		const ctx = create_mock_build_task_context({}, { load_build_cache_config_hash });
+
+		await expect(build_task.run(ctx)).rejects.toThrow(
+			'`gro build` failed before building:\ngit broke (EAGAIN)\n'
+		);
+	});
+
+	test("failures of several with the config take no exit code but the config's", async () => {
+		const { git_check_clean_workspace } = git_ops;
+		vi.mocked(git_check_clean_workspace).mockRejectedValue(
+			new TaskError('git status failed', { exit_code: 5 })
+		);
+		const load_build_cache_config_hash = (): Promise<string> =>
+			Promise.reject(new Error('refused'));
+		const ctx = create_mock_build_task_context({}, { load_build_cache_config_hash });
+
+		let error: unknown = null;
+		try {
+			await build_task.run(ctx);
+		} catch (e) {
+			error = e;
+		}
+		assert.instanceOf(error, TaskError);
+		assert.strictEqual(error.exit_code, undefined);
 	});
 });
