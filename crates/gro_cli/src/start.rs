@@ -1351,13 +1351,17 @@ fn denied_write_cause(run: &RunStart, rules: &[WallRule], writes_root: bool) -> 
 fn walls_note(run: &RunStart, rules: &[WallRule], plan: &BoxPlan, network: &RunNetwork) -> String {
     // in the run's own namespace a socket is made and finds no route, and
     // a host name finds no resolver, which a tool's lookup reports first;
-    // in the host's, the denylist refuses the socket itself, with `EPERM`
+    // in the host's, the denylist refuses the socket itself, with `EPERM`,
+    // which a lookup reports as no resolver too
     let (network, unreachable) = match network {
         RunNetwork::Namespace => (
             "reach no network but the run's own loopback",
             ", or finds no network (ENETUNREACH, or EAI_AGAIN for a host name)",
         ),
-        RunNetwork::InetRefused { .. } | RunNetwork::Host => ("reach no network", ""),
+        RunNetwork::InetRefused { .. } | RunNetwork::Host => (
+            "reach no network",
+            ", or finds no network (EAI_AGAIN for a host name)",
+        ),
     };
     let names: Vec<String> = run
         .may_start

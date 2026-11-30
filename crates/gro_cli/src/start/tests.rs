@@ -823,13 +823,23 @@ fn the_wall_texts_follow_the_rules() {
         },
     );
     // the host's network refuses the socket itself, with EPERM, so no
-    // ENETUNREACH is named
+    // ENETUNREACH is named, and a lookup finds no resolver
     assert!(
         inet.contains(
             "which lets them reach no network and write nothing: a tool that hits a wall fails \
-             with EACCES, EXDEV, EPERM, or ENOSYS; --allow-run-write="
+             with EACCES, EXDEV, EPERM, or ENOSYS, or finds no network (EAI_AGAIN for a host \
+             name); --allow-run-write="
         ),
         "{inet}"
+    );
+    assert_eq!(
+        super::walls_note(
+            &check,
+            &[wall("/p", RuleSource::Project, false)],
+            &found,
+            &RunNetwork::Host
+        ),
+        inet
     );
 }
 

@@ -516,11 +516,12 @@ fn a_failed_run_whose_tool_failed_names_the_walls() {
         );
         // the project's node_modules linked, so no tool directory
         // the run's own namespace finds no route, where the host's network
-        // refuses the socket itself, with EPERM
+        // refuses the socket itself, with EPERM; a lookup finds no resolver
+        // in either
         let unreachable = if note.contains("reach no network but the run's own loopback") {
             ", or finds no network (ENETUNREACH, or EAI_AGAIN for a host name)"
         } else {
-            ""
+            ", or finds no network (EAI_AGAIN for a host name)"
         };
         assert!(
             note.contains(&format!(

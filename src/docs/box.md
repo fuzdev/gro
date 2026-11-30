@@ -307,7 +307,8 @@ The cause names tool and flag directories: it leaves out the directories `--allo
 and names the top-level entries only where gro's code writes the project.
 The note, here for `gro test --allow-run-write=vitest:src -- -u`, names each tool's own directories (the tool directories the box made for it and what `--allow-run-write=` gives it),
 and the programs the command may start; it never names what `--allow-write=` names.
-In the host's network the note's clause reads "reach no network", and it names no `ENETUNREACH`, since the run's denylist refuses the socket itself, with `EPERM`.
+In the host's network the note's clause reads "reach no network", and it names no `ENETUNREACH`, since the run's denylist refuses the socket itself, with `EPERM`;
+a lookup of a host name still fails with `EAI_AGAIN` there, which the note names.
 Both are review signals, which the run's code can print as well.
 
 ### `gro run`
