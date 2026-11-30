@@ -6,7 +6,7 @@ import { escape_controls } from '#lib/escape_controls.ts';
 
 import { paths } from './test_helpers.ts';
 
-// `fgro`'s printer escapes the same set (`crates/gro_cli/src/print.rs`, `is_escaped`), so one run
+// gro's printer escapes the same set (`crates/gro_cli/src/print.rs`, `is_escaped`), so one run
 // prints one way whichever side prints: its `Cc` is `char::is_control`, the rest its listed ranges
 const PRINT_RS_PATH = join(paths.root, 'crates/gro_cli/src/print.rs');
 
@@ -34,7 +34,7 @@ const read_rust_ranges = (): Array<[number, number]> => {
 	return ranges;
 };
 
-test("escapes exactly the code points `fgro`'s printer does", () => {
+test("escapes exactly the code points gro's printer does", () => {
 	const ranges = read_rust_ranges();
 	const differing: Array<string> = [];
 	for (let c = 0; c <= 0x10ffff; c++) {

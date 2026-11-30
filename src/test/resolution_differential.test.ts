@@ -7,7 +7,7 @@ import { paths } from './test_helpers.ts';
 
 The Node half of the resolver's differential cases (`crates/gro_runtime/tests/fixtures/resolution`):
 each case of `cases.json` resolved under this Node, checked against the committed
-`expected.json`, which the runtime's resolver test holds `fgro` to. A Node that resolves a case
+`expected.json`, which the runtime's resolver test holds gro to. A Node that resolves a case
 otherwise fails here until the file is regenerated, and the regenerated file then fails the
 resolver where it hasn't followed or declared the departure.
 

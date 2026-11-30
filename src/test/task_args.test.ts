@@ -726,7 +726,7 @@ describe('to_grant_flags', () => {
 		).toEqual(['--allow-run=git', '--allow-run-in=bin', '--allow-run-env=X']);
 	});
 
-	test('steps past a `--help` in the run, keeping it for the command, as `fgro run` does', () => {
+	test('steps past a `--help` in the run, keeping it for the command, as `gro run` does', () => {
 		expect(to_grant_flags('run --help --allow-read=. x.ts --a'.split(' '))).toEqual({
 			grant_flags: ['--allow-read=.'],
 			cli_args: ['run', '--help', 'x.ts', '--a']

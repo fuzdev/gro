@@ -31,13 +31,13 @@ Each builtin is an entry of its own, imported by name from `GRO_BUILTIN_TASK_IMP
 so no closure here follows that table into the builtins it imports:
 a builtin with grants is embedded, and one with none in the embed's `node_builtin_tasks` group
 with its body, which its task module imports only when it runs, so the task module loads
-no `node:` builtin and no host module, and a genfile reads its summary and `Args` on `fgro`.
+no `node:` builtin and no host module, and a genfile reads its summary and `Args` on gro.
 
 A builtin task takes what it reaches from its `host`, so the root's handles are all it holds:
 the closure of each one in `BUILTIN_TASKS` reaches no `node:` builtin and no granted
 host module, neither Node's project loader nor its module graph,
 and no package outside `BUILTIN_TASK_PACKAGES`.
-The grant-free host modules, the ones `fgro` builds with no grant, lend no authority,
+The grant-free host modules, the ones gro builds with no grant, lend no authority,
 so a builtin may reach them.
 The closure is the static and dynamic `import`s the import parse sees, so a CommonJS file's
 `require` is invisible to it: a package is listed with what of it the parse can't see.
@@ -180,7 +180,7 @@ const ERROR_MODULES = [
 	'spawn_error.ts',
 	'stdio_error.ts'
 ].map((name) => join(paths.lib, name));
-// the host modules `fgro` builds with no grant, the rows the resolver's table marks `None`
+// the host modules gro builds with no grant, the rows the resolver's table marks `None`
 const GRANT_FREE_HOST_MODULES = [
 	'cwd.ts',
 	'pid.ts',
@@ -188,7 +188,7 @@ const GRANT_FREE_HOST_MODULES = [
 	'blake3.ts',
 	'tsv.ts'
 ].map((name) => join(paths.lib, name));
-// the host modules that carry a grant on `fgro`, or will
+// the host modules that carry a grant on gro, or will
 const GRANTED_HOST_MODULES = [
 	'args.ts',
 	'env.ts',

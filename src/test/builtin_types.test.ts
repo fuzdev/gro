@@ -342,17 +342,17 @@ const allows = (theirs: string, what: string): boolean => {
  * How the table's members of a row differ from its Node module's, each naming the member:
  * one on one side only, or of another kind or `length`.
  */
-const compare_members = (fgro: Members, node: Members): Array<string> => {
+const compare_members = (gro: Members, node: Members): Array<string> => {
 	const differences: Array<string> = [];
-	for (const [key, what] of fgro) {
+	for (const [key, what] of gro) {
 		const theirs = node.get(key);
-		if (theirs === undefined) differences.push(`${key} (${what}) is on fgro only`);
+		if (theirs === undefined) differences.push(`${key} (${what}) is on gro only`);
 		else if (!allows(theirs, what)) {
-			differences.push(`${key} is ${what} on fgro, ${theirs} on Node`);
+			differences.push(`${key} is ${what} on gro, ${theirs} on Node`);
 		}
 	}
 	for (const [key, what] of node) {
-		if (!fgro.has(key)) differences.push(`${key} (${what}) is on Node only`);
+		if (!gro.has(key)) differences.push(`${key} (${what}) is on Node only`);
 	}
 	return differences;
 };
@@ -370,9 +370,9 @@ const differences_of = (
 	pinned = read_pinned(),
 	replaced: Record<string, string> = {}
 ): Array<string> => {
-	const fgro = read_pinned_members(pinned).get(row.specifier) ?? new Map();
-	const node = read_node_members(create_program(rows, replaced), row, to_kind_names(fgro, row));
-	return compare_members(fgro, node);
+	const gro = read_pinned_members(pinned).get(row.specifier) ?? new Map();
+	const node = read_node_members(create_program(rows, replaced), row, to_kind_names(gro, row));
+	return compare_members(gro, node);
 };
 
 describe('the builtin table', () => {
@@ -410,11 +410,11 @@ describe('a mismatch fails, naming the member', () => {
 
 	/**
 	 * Asserts the differences of `name` are exactly `expected` once `from` in the pinned table
-	 * (`fgro`) or the Node module's source (`node`) is `to`.
+	 * (`gro`) or the Node module's source (`node`) is `to`.
 	 */
 	const assert_differences = (
 		name: string,
-		side: 'fgro' | 'node',
+		side: 'gro' | 'node',
 		from: string,
 		to: string,
 		expected: Array<string>
@@ -422,11 +422,11 @@ describe('a mismatch fails, naming the member', () => {
 		const row = find_row(name);
 		const pinned = read_pinned();
 		const source = readFileSync(join(paths.lib, `${name}.ts`), 'utf8');
-		const text = side === 'fgro' ? pinned : source;
+		const text = side === 'gro' ? pinned : source;
 		assert.include(text, from, 'the text to mutate is there');
 		const mutated = text.replace(from, to);
 		const differences =
-			side === 'fgro'
+			side === 'gro'
 				? differences_of(row, mutated)
 				: differences_of(row, pinned, { [name]: mutated });
 		assert.deepEqual(differences, expected, `${name}: ${from} as ${to}`);
@@ -435,11 +435,11 @@ describe('a mismatch fails, naming the member', () => {
 	test('a member on one side only', () => {
 		assert_differences(
 			'cwd',
-			'fgro',
+			'gro',
 			'@fuzdev/gro/cwd.ts cwd export length 0 grant-free\n',
 			'@fuzdev/gro/cwd.ts cwd export length 0 grant-free\n' +
 				'@fuzdev/gro/cwd.ts extra export data grant-free\n',
-			['export extra (data) is on fgro only']
+			['export extra (data) is on gro only']
 		);
 		assert_differences(
 			'cwd',
@@ -455,7 +455,7 @@ describe('a mismatch fails, naming the member', () => {
 		// a method on one side only
 		assert_differences(
 			'env',
-			'fgro',
+			'gro',
 			'@fuzdev/gro/env.ts narrow method of @fuzdev/gro/env.ts#Env length 1 grant env throws EnvError\n',
 			'',
 			['method of @fuzdev/gro/env.ts#Env narrow (function 1) is on Node only']
@@ -471,33 +471,33 @@ describe('a mismatch fails, naming the member', () => {
 
 	test('a kind of handle on one side only', () => {
 		// a kind the table names that the Node module has no interface of, and the interface
-		assert_differences('blake3', 'fgro', '#Blake3Hasher length 1', '#Blake3Hashing length 1', [
-			'method of @fuzdev/gro/blake3.ts#Blake3Hashing update (function 1) is on fgro only',
+		assert_differences('blake3', 'gro', '#Blake3Hasher length 1', '#Blake3Hashing length 1', [
+			'method of @fuzdev/gro/blake3.ts#Blake3Hashing update (function 1) is on gro only',
 			'method of @fuzdev/gro/blake3.ts#Blake3Hasher update (function 1) is on Node only'
 		]);
 		// a kind of TypeScript's own is found by its name, and one of a name its lib lacks is none
 		const listing = '@fuzdev/gro/fs.ts#AsyncIterableIterator';
 		assert_differences(
 			'fs',
-			'fgro',
+			'gro',
 			`[Symbol.asyncIterator] method of ${listing} length 0`,
 			`[Symbol.asyncIterator] method of ${listing}s length 0`,
 			[
-				`method of ${listing}s [Symbol.asyncIterator] (function 0) is on fgro only`,
+				`method of ${listing}s [Symbol.asyncIterator] (function 0) is on gro only`,
 				`method of ${listing} [Symbol.asyncIterator] (function 0) is on Node only`
 			]
 		);
 		// its members are held as the module's are, an optional method's among them
 		assert_differences(
 			'fs',
-			'fgro',
+			'gro',
 			`next method of ${listing} length 0`,
 			`next method of ${listing} length 1`,
-			[`method of ${listing} next is function 1 on fgro, function 0 on Node`]
+			[`method of ${listing} next is function 1 on gro, function 0 on Node`]
 		);
 		assert_differences(
 			'fs',
-			'fgro',
+			'gro',
 			`@fuzdev/gro/fs.ts return method of ${listing} length 1 async grant fs\n`,
 			'',
 			[`method of ${listing} return (function 0..1) is on Node only`]
@@ -511,9 +511,9 @@ describe('a mismatch fails, naming the member', () => {
 			'export const stderr: ProcessOutput',
 			'export const stderr: Pick<ProcessOutput, "write">',
 			[
-				`export stderr is handle ${output} on fgro, data on Node`,
-				`method of ${output} write (function 1) is on fgro only`,
-				`data of ${output} is_terminal (data) is on fgro only`
+				`export stderr is handle ${output} on gro, data on Node`,
+				`method of ${output} write (function 1) is on gro only`,
+				`data of ${output} is_terminal (data) is on gro only`
 			]
 		);
 	});
@@ -521,10 +521,10 @@ describe('a mismatch fails, naming the member', () => {
 	test('a length changed', () => {
 		assert_differences(
 			'exit',
-			'fgro',
+			'gro',
 			'set_exit_code export length 1',
 			'set_exit_code export length 2',
-			['export set_exit_code is function 2 on fgro, function 1 on Node']
+			['export set_exit_code is function 2 on gro, function 1 on Node']
 		);
 		// a default ends the length, as in JS; an optional parameter doesn't
 		assert_differences(
@@ -532,14 +532,14 @@ describe('a mismatch fails, naming the member', () => {
 			'node',
 			'export const set_exit_code = (code: number): void',
 			'export const set_exit_code = (code: number = 0): void',
-			['export set_exit_code is function 1 on fgro, function 0 on Node']
+			['export set_exit_code is function 1 on gro, function 0 on Node']
 		);
 		assert_differences(
 			'env_error',
 			'node',
 			'(error: unknown, kind?: EnvErrorKind)',
 			'(error: unknown, ...kind: Array<EnvErrorKind>)',
-			['export is_env_error is function 2 on fgro, function 1 on Node']
+			['export is_env_error is function 2 on gro, function 1 on Node']
 		);
 		// a method's
 		assert_differences(
@@ -548,7 +548,7 @@ describe('a mismatch fails, naming the member', () => {
 			'\tupdate(data: Uint8Array): void;\n',
 			'\tupdate(data: Uint8Array, more: number): void;\n',
 			[
-				'method of @fuzdev/gro/blake3.ts#Blake3Hasher update is function 1 on fgro, function 2 on Node'
+				'method of @fuzdev/gro/blake3.ts#Blake3Hasher update is function 1 on gro, function 2 on Node'
 			]
 		);
 	});
@@ -574,7 +574,7 @@ describe('a mismatch fails, naming the member', () => {
 				blake3: source
 			}),
 			[
-				'method of @fuzdev/gro/blake3.ts#Blake3Hasher update is function 3 on fgro, function 1..2 on Node'
+				'method of @fuzdev/gro/blake3.ts#Blake3Hasher update is function 3 on gro, function 1..2 on Node'
 			]
 		);
 	});
@@ -598,7 +598,7 @@ describe('a mismatch fails, naming the member', () => {
 		// a field each handle holds, and a datum of a record kind that is a handle of a kind
 		assert_differences(
 			'fs',
-			'fgro',
+			'gro',
 			'@fuzdev/gro/fs.ts path data of @fuzdev/gro/fs.ts#FsReadDir data grant fs\n',
 			'',
 			['data of @fuzdev/gro/fs.ts#FsReadDir path (data) is on Node only']
@@ -609,7 +609,7 @@ describe('a mismatch fails, naming the member', () => {
 			'\treadonly project: FsDir;\n',
 			'\treadonly project: FsReadDir;\n',
 			[
-				'data of @fuzdev/gro/fs.ts#Fs project is handle @fuzdev/gro/fs.ts#FsDir on fgro, handle @fuzdev/gro/fs.ts#FsReadDir on Node'
+				'data of @fuzdev/gro/fs.ts#Fs project is handle @fuzdev/gro/fs.ts#FsDir on gro, handle @fuzdev/gro/fs.ts#FsReadDir on Node'
 			]
 		);
 	});
@@ -617,31 +617,31 @@ describe('a mismatch fails, naming the member', () => {
 	test('a kind changed', () => {
 		assert_differences(
 			'env',
-			'fgro',
+			'gro',
 			'env export handle @fuzdev/gro/env.ts#Env',
 			'env export data',
-			['export env is data on fgro, handle @fuzdev/gro/env.ts#Env on Node']
+			['export env is data on gro, handle @fuzdev/gro/env.ts#Env on Node']
 		);
 		assert_differences(
 			'env_error',
-			'fgro',
+			'gro',
 			'EnvError export class EnvError',
 			'EnvError export data',
-			['export EnvError is data on fgro, class on Node']
+			['export EnvError is data on gro, class on Node']
 		);
 		assert_differences(
 			'pid',
 			'node',
 			'export const pid: number = globalThis.process.pid;',
 			'export const pid = (): number => globalThis.process.pid;',
-			['export pid is data on fgro, function 0 on Node']
+			['export pid is data on gro, function 0 on Node']
 		);
 		assert_differences(
 			'cwd',
 			'node',
 			'export const cwd = (): string => checked_cwd;',
 			'export const cwd: string = checked_cwd;',
-			['export cwd is function 0 on fgro, data on Node']
+			['export cwd is function 0 on gro, data on Node']
 		);
 	});
 });
