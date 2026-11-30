@@ -83,6 +83,9 @@ pub enum InputStage {
     /// `check-reproducible`: a checkout or an environment the check can't
     /// hold to its claim (`check-reproducible: `).
     Reproducible,
+    /// The text the binary carries, holding a root the release refuses
+    /// (`builder paths: `).
+    BuilderPaths,
 }
 
 impl InputStage {
@@ -95,6 +98,7 @@ impl InputStage {
             Self::BenchReport => "bench report: ",
             Self::Vendor => "vendor: ",
             Self::Reproducible => "check-reproducible: ",
+            Self::BuilderPaths => "builder paths: ",
         }
     }
 }
@@ -147,6 +151,15 @@ impl XtaskError {
     pub fn reproducible_input(message: impl Into<String>) -> Self {
         Self::Input {
             stage: InputStage::Reproducible,
+            message: message.into(),
+        }
+    }
+
+    /// The text the binary carries, refused with `message` for the builder
+    /// paths it holds.
+    pub fn builder_paths(message: impl Into<String>) -> Self {
+        Self::Input {
+            stage: InputStage::BuilderPaths,
             message: message.into(),
         }
     }

@@ -113,7 +113,9 @@ jobs:
           cargo test --locked --workspace --test run_box
 
       # The Rust gates as `cargo xtask check` runs them, in one command: the
-      # pinned V8 archive (fetched, SHA-256 verified), the vendored crates
+      # text the binary carries scanned for the roots the release workflow's
+      # builder-path check refuses, so one fails here rather than at a tag,
+      # the pinned V8 archive (fetched, SHA-256 verified), the vendored crates
       # (each its published crate, fetched and verified, plus its patch), fmt,
       # clippy, the V8 library copy checked before the tests run V8 code, test,
       # doc, and fgro with an embedded startup snapshot, verified by remaking

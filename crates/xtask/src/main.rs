@@ -27,8 +27,9 @@
 //! a crossed budget, a bench's input, which
 //! `gro_bench::error::BenchError::is_input_error` lists, and a vendored crate
 //! that isn't its published crate plus its patch, or that `vendor/README.md`
-//! doesn't describe, and a checkout or environment `check-reproducible` can't
-//! hold to its claim); `1` anything else
+//! doesn't describe, a checkout or environment `check-reproducible` can't
+//! hold to its claim, and a builder path in the text the binary carries);
+//! `1` anything else
 //! (an artifact or linked checkout changing mid-run, a failed read or write,
 //! a failed fetch, two builds that differ). A program a step ran exits with
 //! its own code. Each failure ([`error::XtaskError`], whose `exit_code` is the full mapping)
@@ -36,6 +37,7 @@
 //! bench run records nothing.
 
 mod bench;
+mod builder_paths;
 mod check;
 mod cmd;
 mod error;
@@ -95,8 +97,8 @@ enum Subcommand {
     Bench(Bench),
 }
 
-/// fetch V8, run the Rust gates, and build and verify the snapshot fgro, the
-/// steps of `check` that need no Node
+/// scan for builder paths, fetch V8, run the Rust gates, and build and verify
+/// the snapshot fgro, the steps of `check` that need no Node
 #[derive(FromArgs)]
 #[argh(subcommand, name = "check-rust")]
 struct CheckRust {}

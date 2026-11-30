@@ -7,8 +7,11 @@
 //! job, which has no V8 build). The steps live here only, and CI's jobs run
 //! these commands rather than repeating them:
 //!
-//! 1. the V8 archive, as `fetch-v8`, and the vendored crates, each its
-//!    published crate plus its patch ([`crate::vendor::check`])
+//! 1. the text the binary carries from the checkout, holding none of the
+//!    roots the release's builder-path check refuses
+//!    ([`crate::builder_paths`]), the V8 archive, as `fetch-v8`, and the
+//!    vendored crates, each its published crate plus its patch
+//!    ([`crate::vendor::check`])
 //! 2. the Rust gates: `cargo fmt`, `cargo clippy` (again with the `phases`
 //!    and `prices` features on `gro_runtime` and `gro_cli`), `cargo test`
 //!    (again for `gro_runtime`'s unit tests with the features), and
@@ -61,9 +64,11 @@ pub fn check(root: &Path) -> StepResult {
     run(root, &[], "gro", &["check"])
 }
 
-/// The Rust half of [`check`]: the V8 archive, the Rust gates, and the
-/// snapshot build with its verification.
+/// The Rust half of [`check`]: the builder-path scan, the V8 archive, the
+/// Rust gates, and the snapshot build with its verification.
 pub fn check_rust(root: &Path) -> StepResult {
+    // first: it reads only the checkout, so it fails before anything downloads or builds
+    crate::builder_paths::check(root)?;
     let dirs = fetch_v8(root)?;
     crate::vendor::check(root)?;
     run(root, &[], "cargo", &["fmt", "--all", "--check"])?;
