@@ -289,7 +289,8 @@ export interface FsDir extends FsReadDir {
 	readonly(): FsReadDir;
 	/**
 	 * Writes a file, replacing one that exists, or with `create_new` only creating one.
-	 * `data` is a string, written as UTF-8, or a `Uint8Array`, else a `TypeError`.
+	 * `data` is a string, written as UTF-8, or a `Uint8Array`, else a `TypeError`,
+	 * as is a view of a detached buffer, refused before the file is opened.
 	 * @returns with `create_new`, `'created'`, or `'exists'` when an entry was already there
 	 */
 	write(
@@ -573,14 +574,20 @@ const to_write_mode = (mode: unknown): number => {
 	return mode & 0o777;
 };
 
+const DETACHED = "fs can't write a view of a detached buffer";
+
 /**
- * Checks `write`'s data, a string or a `Uint8Array`, as the runtime's builtin does,
+ * `write`'s data, a string or a `Uint8Array`, checked as the runtime's builtin does,
  * by a brand check no prototype can answer, so no other view or object reaches `writeFile`.
+ * A view of a detached buffer is refused, since `writeFile` would empty the file with it,
+ * and a view is copied now, as the builtin copies it, so a detach or a change while the write
+ * runs changes nothing written; one a resize left out of its buffer's bounds is empty.
  */
-const assert_write_data = (data: unknown): void => {
-	if (typeof data !== 'string' && !is_uint8_array(data)) {
-		throw new TypeError('fs write data is a string or a Uint8Array');
-	}
+const to_write_data = (data: unknown): string | Uint8Array => {
+	if (typeof data === 'string') return data;
+	if (!is_uint8_array(data)) throw new TypeError('fs write data is a string or a Uint8Array');
+	if ((data.buffer as ArrayBuffer).detached) throw new TypeError(DETACHED);
+	return data.byteLength === 0 ? new Uint8Array(0) : new Uint8Array(data);
 };
 
 /**
@@ -1216,13 +1223,13 @@ class NodeFsDir extends NodeFsReadDir implements FsDir {
 		options?: FsWriteOptions
 	): Promise<'created' | 'exists' | void> {
 		const lexical = to_lexical_path(this.#root, path);
-		assert_write_data(data);
+		const bytes = to_write_data(data);
 		const create_new = options?.create_new ?? false;
 		const requested_mode = options?.mode;
 		const mode = requested_mode === undefined ? undefined : to_write_mode(requested_mode);
 		try {
 			const target = await confine(this.#root, path, lexical, true);
-			await writeFile(to_op_path(target, lexical), data, {
+			await writeFile(to_op_path(target, lexical), bytes, {
 				flag: create_new ? 'wx' : 'w',
 				mode
 			});

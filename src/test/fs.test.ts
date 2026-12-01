@@ -212,6 +212,50 @@ describe('read and write', () => {
 		assert.deepEqual(readdirSync(sandbox.root), []);
 	});
 
+	test('a view of a detached buffer is a `TypeError`, leaving the file and creating nothing', async () => {
+		writeFileSync(join(sandbox.root, 'a.txt'), 'kept');
+		const whole = new Uint8Array([1, 2, 3]);
+		const part = new Uint8Array([1, 2, 3]).subarray(1);
+		whole.buffer.transfer();
+		part.buffer.transfer();
+		for (const [what, data] of [
+			['a whole view', whole],
+			['a view of part', part]
+		] as const) {
+			for (const create_new of [false, true]) {
+				for (const name of ['a.txt', 'new.txt']) {
+					const label = `${what}, ${name}, create_new ${create_new}`;
+					try {
+						await dir.write(name, data, { create_new });
+						assert.fail(`expected a TypeError for ${label}`);
+					} catch (error) {
+						assert.instanceOf(error, TypeError, label);
+						assert.strictEqual(error.message, "fs can't write a view of a detached buffer", label);
+					}
+				}
+			}
+		}
+		assert.deepEqual(readdirSync(sandbox.root), ['a.txt']);
+		assert.strictEqual(readFileSync(join(sandbox.root, 'a.txt'), 'utf8'), 'kept');
+	});
+
+	test('a view detached or changed after `write` is called writes the bytes it held then', async () => {
+		writeFileSync(join(sandbox.root, 'a.txt'), 'kept');
+		for (const create_new of [false, true]) {
+			const name = create_new ? 'new.txt' : 'a.txt';
+			const detached = new Uint8Array([97, 98]);
+			const written = dir.write(name, detached, { create_new });
+			detached.buffer.transfer();
+			await written;
+			assert.strictEqual(readFileSync(join(sandbox.root, name), 'utf8'), 'ab', name);
+		}
+		const changed = new Uint8Array([97, 98]);
+		const written = dir.write('a.txt', changed);
+		changed[0] = 122;
+		await written;
+		assert.strictEqual(readFileSync(join(sandbox.root, 'a.txt'), 'utf8'), 'ab');
+	});
+
 	test('write takes a `Uint8Array` of any kind, a `Buffer` and a view of part of a buffer among them', async () => {
 		await dir.write('buffer.txt', Buffer.from('ab'));
 		await dir.write('part.txt', new Uint8Array([0, 99, 100, 0]).subarray(1, 3));

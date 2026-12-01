@@ -233,6 +233,7 @@ How each part is built is in the module docs of `crates/gro_runtime/src/host/fs.
 - An option given through a getter or a proxy is a `TypeError`, since an op runs no code of a caller's,
   and so is a time of `set_times`' given so; `times` that isn't an object reads no time, a `TypeError` naming `mtime_ms`, where the Node module's message is the engine's.
 - `write` takes a string, written as UTF-8 with each lone surrogate a U+FFFD, or a `Uint8Array`, else a `TypeError`, as on Node.
+  A view of a detached buffer is a `TypeError` too, and a view is copied when `write` is called, so a later change to its buffer doesn't reach the file.
   It follows a final symlink beneath the handle, as on Node, a dangling one making its target,
   and never waits on its target, refusing anything but a regular file:
   a directory is `is_a_directory`, as on Node, and a FIFO or a device is `io_error`, where the Node module waits on a FIFO's reader and writes to a device.
@@ -417,6 +418,7 @@ const result = await check.closed;
   A `Uint8Array` is sent to the child through a pipe that then closes, at once for empty data.
   It's bytes only, since a string would collide with the mode names, so text goes through a `TextEncoder`.
   It's copied when the option is read, and written while the output is read, so input and output past a pipe's buffer can't deadlock.
+  A view of a detached buffer is a `TypeError`.
   A child that exits or closes its stdin before reading it all ends the write without an error, and the result stands.
   The cap, `timeout_ms`, and `signal` end the call mid-write as they do any other.
 - A result is `{kind: 'exited', code}` or `{kind: 'signaled', signal, signal_number}`, so a non-zero exit is a value.
