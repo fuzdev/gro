@@ -10,6 +10,7 @@ use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
 
 use gro_bench::error::BenchError;
+use gro_bench::git::git_command;
 use gro_bench::project::project_blake3;
 use gro_bench::record::{GitState, Machine, MachineQuiet, Mode, RunRecord};
 use gro_bench::run::{Measure, RunContext, run};
@@ -498,7 +499,7 @@ fn the_correctness_run_checks_stdout_and_parity() {
 /// Runs `git -C dir` with `args`, with a throwaway identity and no signing,
 /// and returns its trimmed stdout.
 fn git(dir: &Path, args: &[&str]) -> String {
-    let output = std::process::Command::new("git")
+    let output = git_command()
         .arg("-C")
         .arg(dir)
         .args([

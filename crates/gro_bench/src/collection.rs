@@ -25,7 +25,7 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 
 use crate::error::BenchError;
-use crate::git::{git_command, git_output, read_command};
+use crate::git::{git_command_line, git_output, read_command};
 use crate::suite::is_plain_relative;
 
 /// One file of a collection's tree.
@@ -153,7 +153,7 @@ fn parse_tree(listing: &[u8]) -> Result<Vec<TreeFile>, (PathBuf, String)> {
 /// Reads each file's blob with one `git cat-file --batch`, in order.
 fn read_blobs(corpora: &Path, files: &[TreeFile]) -> Result<Vec<Vec<u8>>, BenchError> {
     let args = ["cat-file", "--batch"];
-    let command = git_command(corpora, &args);
+    let command = git_command_line(corpora, &args);
     let failed = |source| BenchError::Spawn {
         command: command.clone(),
         source,

@@ -34,7 +34,7 @@
 //! `.git` is no directory, whose forced checkout would write the tree it
 //! links to or the repository its `.git` names ([`check_clone`]). Its git
 //! commands inherit no `GIT_*` variable, any of which could point git at
-//! another repository or its objects ([`crate::cmd::git_command`]). An A/B
+//! another repository or its objects ([`git_command`]). An A/B
 //! holds an exclusive `flock` on `<base-dir>/lock` from the build to the end
 //! of its run, so two A/Bs on one base dir can't check out under each other
 //! or replace a binary mid-run.
@@ -48,9 +48,10 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use gro_bench::git::git_command;
 use gro_bench::lock::{DirLock, LockError, LockIoError, try_lock_dir};
 
-use crate::cmd::{StepResult, git_command, run_git};
+use crate::cmd::{StepResult, run_git};
 use crate::error::XtaskError;
 use crate::owned_dir::Owner;
 

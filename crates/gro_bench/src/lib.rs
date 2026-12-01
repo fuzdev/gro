@@ -27,7 +27,9 @@
 //! - [`watchdog`]: the deadline on each process of a runtime a run spawns
 //! - [`lock`]: the exclusive lock a run holds on its work directory
 //! - [`stats`]: MAD-cleaned statistics
-//! - [`git`]: the git reads behind the record: each checkout's state
+//! - [`git`]: the git reads behind the record, each checkout's state, and
+//!   the `git` command inheriting no `GIT_*` variable that xtask's git calls
+//!   are built on
 //! - [`record`]: the run record, one JSON line per run in an append-only
 //!   history
 //! - [`summary`]: what a run prints after its samples: the summary, the

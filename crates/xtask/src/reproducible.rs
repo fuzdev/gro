@@ -21,7 +21,9 @@
 //!    outside the checkout, since cargo reads the `.cargo/config.toml` of
 //!    every directory above the one it runs in: `git init`, then a fetch of
 //!    the one commit at depth 1 from the checkout, so the clone holds that
-//!    commit and no other history, checked out detached. The checkout's V8
+//!    commit and no other history, checked out detached, by git commands
+//!    that inherit no `GIT_*` variable ([`gro_bench::git::git_command`]),
+//!    any of which could point them at another repository. The checkout's V8
 //!    archives are linked into its `target/rusty_v8/`, so nothing downloads.
 //!    The directory is one the check owns ([`take`]): it removes an earlier
 //!    clone only from a directory it marked as its own.
@@ -80,7 +82,7 @@ use gro_bench::record::GitState;
 use crate::bench::base::{
     BASE_BUILD_ENV, clean_command, codegen_overrides, link_v8_archives, rustc_version,
 };
-use crate::cmd::{Profile, StepResult, run};
+use crate::cmd::{Profile, StepResult, run_git};
 use crate::error::XtaskError;
 use crate::owned_dir::Owner;
 use crate::snapshot::{self, EMBED_FILE, Measurement, SNAPSHOT_FILES};
@@ -494,20 +496,10 @@ fn clone(
     }
     fs::create_dir_all(&src).map_err(|error| XtaskError::io("create", &src, error))?;
     let root_arg = root.display().to_string();
-    run(&src, &[], "git", &["init", "--quiet"])?;
+    run_git(&src, &["init", "--quiet"])?;
     // a fetch from a path honors --depth, and git serves a commit by its id
-    run(
-        &src,
-        &[],
-        "git",
-        &["fetch", "--quiet", "--depth", "1", &root_arg, sha],
-    )?;
-    run(
-        &src,
-        &[],
-        "git",
-        &["checkout", "--quiet", "--detach", "FETCH_HEAD"],
-    )?;
+    run_git(&src, &["fetch", "--quiet", "--depth", "1", &root_arg, sha])?;
+    run_git(&src, &["checkout", "--quiet", "--detach", "FETCH_HEAD"])?;
     link_v8_archives(root, &src)
         .map_err(|error| XtaskError::io("link the V8 archives into", &src, error))?;
     Ok(src)
@@ -717,6 +709,7 @@ fn region_of(file: &[u8], sections: &[Section], offset: usize) -> String {
 
 #[cfg(test)]
 mod tests {
+    use gro_bench::git::git_command;
     use gro_bench::lock::LOCK_FILE;
 
     use super::*;
@@ -1384,5 +1377,102 @@ mod tests {
             "{refused}"
         );
         assert_eq!(beside.unwrap(), dir.join("not_yet/either"));
+    }
+
+    /// The variables the parent of [`clone_in_a_child`] sets, each naming
+    /// nothing, so a git command inheriting one works elsewhere or fails.
+    const CLONE_OVERRIDES: [&str; 4] = [
+        "GIT_DIR",
+        "GIT_COMMON_DIR",
+        "GIT_OBJECT_DIRECTORY",
+        "GIT_INDEX_FILE",
+    ];
+
+    /// The variable naming the scratch directory [`clone_in_a_child`] works
+    /// in, set only by its parent.
+    const CLONE_CHILD_DIR: &str = "XTASK_REPRODUCIBLE_CLONE_CHILD";
+
+    /// The clone's git commands inherit no `GIT_*` variable: run in a child
+    /// of this test binary with `GIT_DIR` and its kin naming nothing, the
+    /// clone is a checkout of its own at `src`, and git writes no trace.
+    #[test]
+    fn the_clone_s_git_ignores_the_variables_that_redirect_it() {
+        let scratch =
+            std::env::temp_dir().join(format!("xtask_reproducible_git_env_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&scratch);
+        let origin = scratch.join("origin");
+        fs::create_dir_all(&origin).unwrap();
+        fs::write(origin.join("file.txt"), "committed\n").unwrap();
+        let git = |args: &[&str]| {
+            let status = git_command()
+                .args([
+                    "-c",
+                    "user.name=xtask",
+                    "-c",
+                    "user.email=xtask@localhost",
+                    "-c",
+                    "commit.gpgsign=false",
+                ])
+                .args(args)
+                .current_dir(&origin)
+                .status()
+                .unwrap();
+            assert!(status.success(), "git {args:?}");
+        };
+        git(&["init", "--quiet"]);
+        git(&["add", "file.txt"]);
+        git(&["commit", "--quiet", "-m", "base"]);
+        let mut child = Command::new(std::env::current_exe().unwrap());
+        child
+            .args([
+                "--exact",
+                "reproducible::tests::clone_in_a_child",
+                "--include-ignored",
+                "--nocapture",
+            ])
+            .env(CLONE_CHILD_DIR, &scratch);
+        for name in CLONE_OVERRIDES {
+            child.env(name, scratch.join("nothing"));
+        }
+        // a variable no list names, which git writes a file for
+        child.env("GIT_TRACE", scratch.join("trace"));
+        let output = child.output().unwrap();
+        let printed = format!(
+            "{}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let (traced, redirected) = (
+            scratch.join("trace").exists(),
+            scratch.join("nothing").exists(),
+        );
+        fs::remove_dir_all(&scratch).unwrap();
+        assert!(output.status.success(), "{printed}");
+        assert!(printed.contains("1 passed"), "{printed}");
+        assert_eq!((traced, redirected), (false, false));
+    }
+
+    /// [`the_clone_s_git_ignores_the_variables_that_redirect_it`]'s child.
+    #[test]
+    #[ignore = "run by the_clone_s_git_ignores_the_variables_that_redirect_it in a child"]
+    fn clone_in_a_child() {
+        let Some(scratch) = std::env::var_os(CLONE_CHILD_DIR).map(PathBuf::from) else {
+            return;
+        };
+        for name in CLONE_OVERRIDES {
+            assert!(std::env::var_os(name).is_some(), "{name}");
+        }
+        let origin = scratch.join("origin");
+        let sha = GitState::read(&origin, &origin.join("history"))
+            .unwrap()
+            .sha;
+        let (dir, _held) = take(&origin, &scratch.join("dir")).unwrap();
+        let src = clone(&origin, &dir, &sha, &[]).unwrap();
+        assert!(src.join(".git").is_dir());
+        assert_eq!(
+            fs::read_to_string(src.join("file.txt")).unwrap(),
+            "committed\n"
+        );
+        assert_eq!(GitState::read(&src, &src.join("history")).unwrap().sha, sha);
     }
 }

@@ -230,7 +230,7 @@ pub fn read_corpora_collection(path: &Path, name: &str) -> Result<String, BenchE
 /// name is ever read as another.
 pub(crate) fn git(root: &Path, args: &[&str]) -> Result<String, BenchError> {
     String::from_utf8(git_output(root, args)?).map_err(|error| BenchError::Spawn {
-        command: git_command(root, args),
+        command: git_command_line(root, args),
         source: io::Error::new(io::ErrorKind::InvalidData, error),
     })
 }
@@ -238,7 +238,7 @@ pub(crate) fn git(root: &Path, args: &[&str]) -> Result<String, BenchError> {
 /// Runs `git -C root` with `args` and returns its stdout's bytes, failing
 /// when it can't run or exits unsuccessfully.
 pub(crate) fn git_output(root: &Path, args: &[&str]) -> Result<Vec<u8>, BenchError> {
-    let command = git_command(root, args);
+    let command = git_command_line(root, args);
     let output = read_command(root, args)
         .stderr(Stdio::inherit())
         .output()
@@ -255,10 +255,28 @@ pub(crate) fn git_output(root: &Path, args: &[&str]) -> Result<Vec<u8>, BenchErr
     Ok(output.stdout)
 }
 
-/// A `git` read of the checkout at `root`, stdin on the null device, set up
-/// so the read is of the objects and writes nothing.
-pub(crate) fn read_command(root: &Path, args: &[&str]) -> Command {
+/// A `git` command (found on `PATH`) inheriting no `GIT_*` variable.
+///
+/// It inherits no variable of this process's environment whose name starts
+/// with `GIT_`, so it works in the repository its working directory or its
+/// own flags name: `GIT_DIR`, `GIT_COMMON_DIR`, `GIT_OBJECT_DIRECTORY`,
+/// `GIT_INDEX_FILE`, and the config variables, among others, would each
+/// point it at another repository or change what it does there. A caller
+/// sets what its command needs after.
+pub fn git_command() -> Command {
     let mut command = Command::new("git");
+    for (name, _) in std::env::vars_os() {
+        if name.as_encoded_bytes().starts_with(b"GIT_") {
+            command.env_remove(name);
+        }
+    }
+    command
+}
+
+/// A `git` read of the checkout at `root`, by [`git_command`], stdin on the
+/// null device, set up so the read is of the objects and writes nothing.
+pub(crate) fn read_command(root: &Path, args: &[&str]) -> Command {
+    let mut command = git_command();
     command
         .arg("-C")
         .arg(root)
@@ -272,7 +290,7 @@ pub(crate) fn read_command(root: &Path, args: &[&str]) -> Command {
 }
 
 /// The command line a git read names in its errors.
-pub(crate) fn git_command(root: &Path, args: &[&str]) -> String {
+pub(crate) fn git_command_line(root: &Path, args: &[&str]) -> String {
     format!("git -C {} {}", root.display(), args.join(" "))
 }
 
@@ -543,5 +561,65 @@ mod tests {
         let state = GitState::read(&root, &root.join("../x.jsonl")).unwrap();
         fs::remove_dir_all(&base).unwrap();
         assert!(state.dirty);
+    }
+
+    /// The variables naming the checkout [`git_reads_in_a_child`] reads and
+    /// the commit it expects there, set only by its parent.
+    const CHILD_ROOT: &str = "GRO_BENCH_GIT_CHILD_ROOT";
+    const CHILD_SHA: &str = "GRO_BENCH_GIT_CHILD_SHA";
+
+    /// A read inherits no `GIT_*` variable: run in a child of this test
+    /// binary whose `GIT_DIR` and `GIT_WORK_TREE` name another checkout, it
+    /// reads the checkout it names, where a plain `git` reads the other one.
+    #[test]
+    fn a_read_ignores_the_variables_that_redirect_git() {
+        let (base, root) = git_checkout("gro_bench_git_env");
+        let (decoy_base, decoy) = git_checkout("gro_bench_git_env_decoy");
+        commit(&decoy, &["--allow-empty"], "decoy");
+        let sha = git(&root, &["rev-parse", "HEAD"]).unwrap();
+        let output = Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "git::tests::git_reads_in_a_child",
+                "--include-ignored",
+                "--nocapture",
+            ])
+            .env(CHILD_ROOT, &root)
+            .env(CHILD_SHA, sha.trim())
+            .env("GIT_DIR", decoy.join(".git"))
+            .env("GIT_WORK_TREE", &decoy)
+            .output()
+            .unwrap();
+        fs::remove_dir_all(&base).unwrap();
+        fs::remove_dir_all(&decoy_base).unwrap();
+        let printed = format!(
+            "{}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert!(output.status.success(), "{printed}");
+        assert!(printed.contains("1 passed"), "{printed}");
+    }
+
+    /// [`a_read_ignores_the_variables_that_redirect_git`]'s child.
+    #[test]
+    #[ignore = "run by a_read_ignores_the_variables_that_redirect_git in a child"]
+    fn git_reads_in_a_child() {
+        let (Some(root), Some(sha)) = (std::env::var_os(CHILD_ROOT), std::env::var(CHILD_SHA).ok())
+        else {
+            return;
+        };
+        let root = PathBuf::from(root);
+        // the variables redirect a plain `git`
+        let plain = Command::new("git")
+            .arg("-C")
+            .arg(&root)
+            .args(["rev-parse", "HEAD"])
+            .output()
+            .unwrap();
+        assert!(plain.status.success());
+        assert_ne!(String::from_utf8_lossy(&plain.stdout).trim(), sha);
+        assert_eq!(git(&root, &["rev-parse", "HEAD"]).unwrap().trim(), sha);
+        assert_eq!(CheckoutState::read(&root).unwrap().sha, sha);
     }
 }

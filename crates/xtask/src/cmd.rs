@@ -4,6 +4,8 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
+use gro_bench::git::git_command;
+
 use crate::error::XtaskError;
 
 /// A step's result: a failure is what `cargo xtask` prints and exits with.
@@ -88,22 +90,6 @@ pub fn cargo_dirs(root: &Path) -> Result<CargoDirs, XtaskError> {
         target: dir("target_directory")?,
         build: dir("build_directory")?,
     })
-}
-
-/// A `git` command (found on `PATH`) inheriting no variable of this
-/// process's environment whose name starts with `GIT_`, so it works in the
-/// repository its working directory or its own flags name: `GIT_DIR`,
-/// `GIT_COMMON_DIR`, `GIT_OBJECT_DIRECTORY`, `GIT_INDEX_FILE`, and the config
-/// variables, among others, would each point it at another repository or
-/// change what it does there. A caller sets what its command needs after.
-pub fn git_command() -> Command {
-    let mut command = Command::new("git");
-    for (name, _) in std::env::vars_os() {
-        if name.as_encoded_bytes().starts_with(b"GIT_") {
-            command.env_remove(name);
-        }
-    }
-    command
 }
 
 /// Runs `program` (found on `PATH`) from `root`.

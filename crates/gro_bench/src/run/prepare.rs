@@ -7,13 +7,13 @@ use std::ffi::OsString;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
 use super::command::{Program, RowCommand, resolve_program, row_args};
 use super::sample::Sampler;
 use crate::collection::materialize;
 use crate::error::BenchError;
-use crate::git::{git_command, read_corpora_collection};
+use crate::git::{git_command, git_command_line, read_corpora_collection};
 use crate::phases::PHASES_FILE_ENV;
 use crate::project::{materialize_project, resolve_packages, write_node_modules};
 use crate::suite::{FileArg, Suite, Tail};
@@ -334,14 +334,9 @@ fn materialize_collections(
 /// of the caller's, so the commit is the same on every machine.
 fn commit_copy(root: &Path) -> Result<(), BenchError> {
     let run = |args: &[&str]| {
-        let mut command = Command::new("git");
         // a caller's `GIT_DIR`, `GIT_INDEX_FILE`, or `GIT_AUTHOR_NAME` would
         // move the repository or the commit
-        for (name, _) in std::env::vars_os() {
-            if name.as_encoded_bytes().starts_with(b"GIT_") {
-                command.env_remove(name);
-            }
-        }
+        let mut command = git_command();
         command
             .arg("-C")
             .arg(root)
@@ -364,7 +359,7 @@ fn commit_copy(root: &Path) -> Result<(), BenchError> {
             .env("GIT_COMMITTER_DATE", "2000-01-01T00:00:00Z")
             .stdin(Stdio::null())
             .stdout(Stdio::null());
-        let line = git_command(root, args);
+        let line = git_command_line(root, args);
         let status = command.status().map_err(|source| BenchError::Spawn {
             command: line.clone(),
             source,

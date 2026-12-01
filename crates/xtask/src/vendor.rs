@@ -26,9 +26,10 @@ use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
+use gro_bench::git::git_command;
 use gro_bench::lock::{DirLock, LockIoError, lock_dir_blocking};
 
-use crate::cmd::{StepResult, git_command};
+use crate::cmd::StepResult;
 use crate::error::XtaskError;
 
 /// A vendored crate, as `vendor/` and `vendor/README.md` describe it.

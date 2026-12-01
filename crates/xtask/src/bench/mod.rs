@@ -710,6 +710,8 @@ fn history_path(root: &Path, history: Option<PathBuf>) -> io::Result<PathBuf> {
 
 #[cfg(test)]
 mod tests {
+    use gro_bench::git::git_command;
+
     use super::*;
     use crate::{EXIT_INPUT, root};
 
@@ -1190,7 +1192,7 @@ mod tests {
         let base = std::env::temp_dir().join(format!("xtask_base_clone_{}", std::process::id()));
         let _ = fs::remove_dir_all(&base);
         let git = |dir: &Path, args: &[&str]| {
-            let status = Command::new("git")
+            let status = git_command()
                 .arg("-C")
                 .arg(dir)
                 .args(args)
@@ -1259,7 +1261,7 @@ mod tests {
         let base = std::env::temp_dir().join(format!("xtask_base_linked_{}", std::process::id()));
         let _ = fs::remove_dir_all(&base);
         fs::create_dir_all(&base).unwrap();
-        let status = Command::new("git")
+        let status = git_command()
             .arg("-C")
             .arg(&base)
             .args(["clone", "--quiet", "--shared", "--no-checkout"])
@@ -1324,7 +1326,7 @@ mod tests {
         ));
         let _ = fs::remove_dir_all(&base);
         fs::create_dir_all(&base).unwrap();
-        let status = Command::new("git")
+        let status = git_command()
             .arg("-C")
             .arg(&base)
             .args(["clone", "--quiet", "--shared", "--no-checkout"])
@@ -1401,7 +1403,7 @@ mod tests {
         let _ = fs::remove_dir_all(&base);
         fs::create_dir_all(&base).unwrap();
         // the base dir sits inside a clone of the checkout, which holds the commit
-        let status = Command::new("git")
+        let status = git_command()
             .arg("-C")
             .arg(&base)
             .args(["clone", "--quiet", "--shared", "--no-checkout"])
