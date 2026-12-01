@@ -14,6 +14,8 @@ import { create_mock_logger } from '../test_helpers.ts';
 A real `node` running a tiny server over a real module graph. The server listens on port 0 and
 writes `<pid>.json` with its port and the message it imports into the status dir once listening,
 so the test reads each start by pid, and polls with a deadline rather than sleeping.
+It answers with its pid and message, since the kernel can give a freed port to the next server
+that listens on port 0, this test's or any other process's, so an answer alone doesn't say whose it is.
 
 */
 
@@ -23,7 +25,7 @@ const SERVER = `import { createServer } from 'node:http';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { message } from './dep.ts';
-const server = createServer((_req, res) => res.end(message));
+const server = createServer((_req, res) => res.end(JSON.stringify({ pid: process.pid, message })));
 server.listen(0, '127.0.0.1', () => {
 	const address = server.address();
 	const port = typeof address === 'object' && address ? address.port : 0;
@@ -82,8 +84,23 @@ const is_pid_running = (pid: number): boolean => {
 	}
 };
 
-const fetch_text = async (port: number): Promise<string> =>
-	(await fetch(`http://127.0.0.1:${port}/`)).text();
+/**
+ * The message the server of `start` answers on its port, `null` when the connection is refused
+ * or fails, or another server answers.
+ * @throws when the port is held but nothing answers, as by a listener that outlived its server
+ */
+const fetch_message = async (start: Start): Promise<string | null> => {
+	try {
+		const response = await fetch(`http://127.0.0.1:${start.port}/`, {
+			signal: AbortSignal.timeout(2000)
+		});
+		const { pid, message } = (await response.json()) as { pid?: unknown; message: string };
+		return pid === start.pid ? message : null;
+	} catch (error) {
+		if (error instanceof DOMException && error.name === 'TimeoutError') throw error;
+		return null;
+	}
+};
 
 const start = async (project: Awaited<ReturnType<typeof create_project>>) => {
 	const graph = create_node_module_graph({ watch: { dir: project.src, filter: null } });
@@ -116,14 +133,14 @@ describe('start_watched_server over a real node and module graph', () => {
 
 		const [first] = await wait_for_starts(project.status, 1);
 		pids.push(first!.pid);
-		expect(await fetch_text(first!.port)).toBe('one');
+		expect(await fetch_message(first!)).toBe('one');
 
 		await writeFile(join(project.src, 'dep.ts'), to_dep('two'));
 		const starts = await wait_for_starts(project.status, 2);
 		const second = starts.find((s) => s.pid !== first!.pid)!;
 		pids.push(second.pid);
 		expect(second.message).toBe('two');
-		expect(await fetch_text(second.port)).toBe('two');
+		expect(await fetch_message(second)).toBe('two');
 		// the restart waited for the old server to exit
 		expect(is_pid_running(first!.pid)).toBe(false);
 
@@ -144,7 +161,7 @@ describe('start_watched_server over a real node and module graph', () => {
 
 		await server.stop();
 		expect(is_pid_running(second.pid)).toBe(false);
-		await expect(fetch_text(second.port)).rejects.toThrow();
+		expect(await fetch_message(second)).toBeNull();
 	});
 
 	test('a broken edit exits the server, and fixing it brings the server back', async () => {
@@ -170,7 +187,7 @@ describe('start_watched_server over a real node and module graph', () => {
 		const starts = await wait_for_starts(project.status, 2);
 		const fixed = starts.find((s) => s.pid !== first!.pid)!;
 		pids.push(fixed.pid);
-		expect(await fetch_text(fixed.port)).toBe('fixed');
+		expect(await fetch_message(fixed)).toBe('fixed');
 
 		await server.stop();
 		expect(is_pid_running(fixed.pid)).toBe(false);
@@ -191,13 +208,14 @@ describe('start_watched_server over a real node that ignores SIGTERM', () => {
 
 		const [first] = await wait_for_starts(project.status, 1);
 		pids.push(first!.pid);
+		expect(await fetch_message(first!)).toBe('one');
 		await writeFile(join(project.src, 'dep.ts'), to_dep('two'));
 		const starts = await wait_for_starts(project.status, 2);
 		const second = starts.find((s) => s.pid !== first!.pid)!;
 		pids.push(second.pid);
 		// the next start waited out the grace and its `SIGKILL`, which reached the server
 		expect(is_pid_running(first!.pid)).toBe(false);
-		await expect(fetch_text(first!.port)).rejects.toThrow();
-		expect(await fetch_text(second.port)).toBe('two');
+		expect(await fetch_message(first!)).toBeNull();
+		expect(await fetch_message(second)).toBe('two');
 	}, 15_000);
 });
