@@ -3,6 +3,7 @@ import { spawn as node_spawn, spawnSync } from 'node:child_process';
 import { closeSync, openSync } from 'node:fs';
 
 import { to_check_handles_body, to_lib_url, use_fixture_runner } from './host_fixture_helpers.ts';
+import { SPAWN_SYNC_BOUNDS } from './test_helpers.ts';
 
 vi.setConfig({ testTimeout: 30_000 });
 
@@ -78,6 +79,7 @@ describe('stdout and stderr', () => {
 			const fd = openSync('/dev/null', 'r');
 			try {
 				const { status, stderr } = spawnSync(process.execPath, [write_fixture(body)], {
+					...SPAWN_SYNC_BOUNDS,
 					cwd: runner.sandbox.root,
 					env: {},
 					stdio: ['ignore', fd, 'pipe'],

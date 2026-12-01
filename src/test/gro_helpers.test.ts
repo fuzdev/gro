@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import { spawn_with_loader_args } from '#lib/gro_helpers.ts';
+import { SPAWN_SYNC_BOUNDS } from './test_helpers.ts';
 
 const DATA_URL_PREFIX = 'data:text/javascript,';
 
@@ -59,7 +60,7 @@ describe('spawn_with_loader_args', () => {
 		const result = spawnSync(
 			process.execPath,
 			spawn_with_loader_args(loader_path, script_path, [], 'production'),
-			{ encoding: 'utf8', env: { PATH: '/usr/bin:/bin' }, timeout: 30_000 }
+			{ ...SPAWN_SYNC_BOUNDS, encoding: 'utf8', env: { PATH: '/usr/bin:/bin' }, timeout: 30_000 }
 		);
 		assert.strictEqual(result.status, 0, result.stderr);
 		assert.strictEqual(result.stdout.trim(), 'loaded by the loader');

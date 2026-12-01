@@ -6,7 +6,7 @@ import { join } from 'node:path';
 
 import { spawn_with_loader_args } from '#lib/gro_helpers.ts';
 
-import { LOADER_SOURCE_PATH } from './test_helpers.ts';
+import { LOADER_SOURCE_PATH, SPAWN_SYNC_BOUNDS } from './test_helpers.ts';
 
 /*
 
@@ -55,7 +55,13 @@ test('a text import is exactly the file, never evaluated', () => {
 	const result = spawnSync(
 		process.execPath,
 		spawn_with_loader_args(LOADER_SOURCE_PATH, script, [], undefined),
-		{ encoding: 'utf8', env: { PATH: '/usr/bin:/bin' }, maxBuffer: 1 << 26, timeout: 60_000 }
+		{
+			...SPAWN_SYNC_BOUNDS,
+			encoding: 'utf8',
+			env: { PATH: '/usr/bin:/bin' },
+			maxBuffer: 1 << 26,
+			timeout: 60_000
+		}
 	);
 	assert.strictEqual(result.status, 0, result.stderr);
 	const { texts, ran } = JSON.parse(result.stdout) as { texts: Array<string>; ran: boolean };

@@ -4,7 +4,7 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { create_fs_sandbox, remove_fs_sandbox, type FsSandbox } from './fs_test_helpers.ts';
-import { paths } from './test_helpers.ts';
+import { paths, SPAWN_SYNC_BOUNDS } from './test_helpers.ts';
 
 /*
 
@@ -72,6 +72,7 @@ export const use_fixture_runner = (header: string): FixtureRunner => {
 
 	const run_node = (args: Array<string>, options: FixtureRunOptions = {}): FixtureResult => {
 		const { status, stdout, stderr } = spawnSync(process.execPath, args, {
+			...SPAWN_SYNC_BOUNDS,
 			cwd: sandbox.root,
 			env: options.env ?? {},
 			input: options.input ?? '',

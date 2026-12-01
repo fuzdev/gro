@@ -429,6 +429,7 @@ const run_failing_task = async (
 	const dir = await create_project(prefix);
 	await writeFile(join(dir, 'fails.task.ts'), source);
 	const result = spawnSync(process.execPath, invoke_args(['task', 'fails.task.ts']), {
+		...SPAWN_SYNC_BOUNDS,
 		cwd: dir,
 		env: cli_env(),
 		stdio,

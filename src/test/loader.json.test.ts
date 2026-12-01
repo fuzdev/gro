@@ -6,7 +6,7 @@ import { join } from 'node:path';
 
 import { spawn_with_loader_args } from '#lib/gro_helpers.ts';
 
-import { LOADER_SOURCE_PATH } from './test_helpers.ts';
+import { LOADER_SOURCE_PATH, SPAWN_SYNC_BOUNDS } from './test_helpers.ts';
 
 /*
 
@@ -52,7 +52,13 @@ test('a JSON import loads from the project and from a package, whatever the exte
 	const result = spawnSync(
 		process.execPath,
 		spawn_with_loader_args(LOADER_SOURCE_PATH, script, [], undefined),
-		{ cwd: dir, encoding: 'utf8', env: { PATH: '/usr/bin:/bin' }, timeout: 60_000 }
+		{
+			...SPAWN_SYNC_BOUNDS,
+			cwd: dir,
+			encoding: 'utf8',
+			env: { PATH: '/usr/bin:/bin' },
+			timeout: 60_000
+		}
 	);
 	assert.strictEqual(result.status, 0, result.stderr);
 	assert.deepEqual(JSON.parse(result.stdout), [
