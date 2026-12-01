@@ -1,6 +1,7 @@
-import { plural, strip_end } from '@fuzdev/fuz_util/string.ts';
+import { strip_end } from '@fuzdev/fuz_util/string.ts';
 import type { Logger } from '@fuzdev/fuz_util/log.ts';
 import { st } from '@fuzdev/fuz_util/print.ts';
+import { to_error_message } from '@fuzdev/fuz_util/error.ts';
 import * as s from '@fuzdev/fuz_schema/schema.ts';
 import { PackageJson, PackageJsonExports } from '@fuzdev/fuz_util/package_json.ts';
 
@@ -19,6 +20,8 @@ import { GITHUB_REPO_MATCHER } from './github.ts';
 import { posix_join } from './internal/posix_path.ts';
 import { is_fs_error } from './fs_error.ts';
 import type { FsPaths } from './fs_paths.ts';
+import { print_path } from './paths.ts';
+import { TaskError } from './task_error.ts';
 
 export type PackageJsonMapper = (
 	package_json: PackageJson
@@ -34,7 +37,7 @@ export const PACKAGE_JSON_EMPTY: PackageJson = { name: '', version: '' };
  * @param cache - keyed by `dir` as given
  * @param parse - whether to validate it against the `PackageJson` schema
  * @param log - logs a failure to load, other than a missing file
- * @throws when `parse` and the loaded JSON fails the schema
+ * @throws `TaskError` - when `parse` and the loaded JSON fails the schema
  */
 export const package_json_load = async (
 	fs_paths: FsPaths,
@@ -51,12 +54,12 @@ export const package_json_load = async (
 		package_json = JSON.parse(await package_json_load_contents(fs_paths, dir));
 	} catch (error) {
 		if (!is_fs_error(error, 'not_found')) {
-			log?.error(st('yellow', `Failed to load package.json in ${dir}`), error);
+			log?.error(st('yellow', `Failed to load ${print_package_json_path(fs_paths, dir)}`), error);
 		}
 		return PACKAGE_JSON_EMPTY;
 	}
 	if (parse) {
-		package_json = parse_package_json(PackageJson, package_json);
+		package_json = parse_package_json_file(fs_paths, dir, package_json);
 	} else if (typeof package_json !== 'object' || package_json === null) {
 		return PACKAGE_JSON_EMPTY; // valid JSON that callers still read fields from
 	}
@@ -67,28 +70,51 @@ export const package_json_load = async (
 };
 
 /**
+ * What `package_json_sync` found, for its caller to report.
+ */
+export interface PackageJsonSyncResult {
+	/**
+	 * The updated `package.json` when it changed, otherwise the one the sync loaded,
+	 * on which it sets a library's regenerated `exports` before mapping, so when
+	 * `map_package_json` returns `null` this holds those `exports`, though nothing writes them.
+	 */
+	package_json: PackageJson | null;
+	/**
+	 * Whether the file's contents differ from what the sync makes of it.
+	 */
+	changed: boolean;
+	/**
+	 * Whether the `exports` differ, so a change with this `false` is to other fields or formatting.
+	 */
+	exports_changed: boolean;
+}
+
+/**
  * Updates the `exports` of a SvelteKit library's `package.json` from the files in its lib directory,
  * then applies `map_package_json`, writing only when the contents change.
+ * The caller reports the outcome, since only it knows whether anything was written.
  * @param fs_paths - opens `package.json`, the lib directory, and the directories the paths name
  * @param map_package_json - maps the updated `package.json`, or returns `null` to leave it unchanged
- * @param log - logs the outcome
  * @param write - when `false`, reports whether it would change without writing
  * @param dir - the directory holding `package.json`, absolute or relative to the project;
  * defaults to the project of `fs_paths`
  * @param exports_dir - the directory whose files become the `exports`, relative to the project
  * (not to `dir`), defaults to `LIB_PATH`; the library check also reads the project's lib directory
+ * @throws `TaskError` - when `package.json` isn't valid JSON or fails the schema
  */
 export const package_json_sync = async (
 	fs_paths: FsPaths,
 	map_package_json: PackageJsonMapper,
-	log: Logger,
 	write = true,
 	dir: string = fs_paths.project.path,
 	exports_dir?: string
-): Promise<{ package_json: PackageJson | null; changed: boolean }> => {
+): Promise<PackageJsonSyncResult> => {
+	let original_exports: string | undefined;
 	const updated = await package_json_update(
 		fs_paths,
-		async (package_json) => {
+		async (package_json, original_json) => {
+			// the file's own, since the schema reads some, like `{}`, as none
+			original_exports = JSON.stringify((original_json as { exports?: unknown }).exports);
 			if ((await has_sveltekit_library(fs_paths, package_json)).ok) {
 				const exported_files = await fs_paths.search_path(exports_dir ?? LIB_PATH);
 				package_json.exports = package_json_to_exports(exported_files.map((f) => f.path));
@@ -99,18 +125,11 @@ export const package_json_sync = async (
 		dir,
 		write
 	);
-
-	const exports_count =
-		updated.changed && updated.package_json?.exports
-			? Object.keys(updated.package_json.exports).length
-			: 0;
-	log.info(
-		updated.changed
-			? `updated package.json exports with ${exports_count} total export${plural(exports_count)}`
-			: 'no changes to exports in package.json'
-	);
-
-	return updated;
+	return {
+		...updated,
+		exports_changed:
+			updated.changed && JSON.stringify(updated.package_json?.exports) !== original_exports
+	};
 };
 
 /**
@@ -163,19 +182,35 @@ export const package_json_serialize = (package_json: PackageJson): string =>
 /**
  * Updates the `package.json` in `dir`. Writes to the filesystem only when contents change.
  * @param fs_paths - opens the file
- * @param update - maps the loaded JSON, or returns `null` to leave it unchanged
+ * @param update - maps the loaded `package.json`, or returns `null` to leave it unchanged;
+ * its second argument is the file's JSON as read, before the schema parsed it,
+ * which shares its nested objects with the first, so mutating one in place,
+ * like `package_json.exports['.']`, changes the other too
  * @param dir - absolute, or relative to the project; defaults to the project of `fs_paths`
  * @param write - when `false`, reports whether it would change without writing
+ * @throws `TaskError` - when `package.json` isn't valid JSON or fails the schema
  */
 export const package_json_update = async (
 	fs_paths: FsPaths,
-	update: (package_json: PackageJson) => PackageJson | null | Promise<PackageJson | null>,
+	update: (
+		package_json: PackageJson,
+		original_json: unknown
+	) => PackageJson | null | Promise<PackageJson | null>,
 	dir: string = fs_paths.project.path,
 	write = true
 ): Promise<{ package_json: PackageJson | null; changed: boolean }> => {
 	const original_contents = await package_json_load_contents(fs_paths, dir);
-	const original = JSON.parse(original_contents);
-	const updated = await update(original);
+	let original_json: unknown;
+	try {
+		original_json = JSON.parse(original_contents);
+	} catch (error) {
+		throw new TaskError(
+			`${print_package_json_path(fs_paths, dir)} isn't valid JSON: ${to_error_message(error)}`,
+			{ cause: error }
+		);
+	}
+	const original = parse_package_json_file(fs_paths, dir, original_json);
+	const updated = await update(original, original_json);
 	if (updated === null) {
 		return { package_json: original, changed: false };
 	}
@@ -302,11 +337,38 @@ export const package_json_parse_repo_url = (
 	return { owner: owner!, repo: repo! };
 };
 
+// the `package.json` in `dir` for display, relative to the project
+const print_package_json_path = (fs_paths: FsPaths, dir: string): string =>
+	print_path(posix_join(dir, PACKAGE_JSON_FILENAME), fs_paths.project.path);
+
+/**
+ * Parses the JSON of the `package.json` in `dir` as `parse_package_json` does,
+ * refusing one that fails the schema as the project's own mistake, naming the file.
+ * @throws `TaskError` - when `value` fails the schema
+ */
+const parse_package_json_file = (fs_paths: FsPaths, dir: string, value: unknown): PackageJson => {
+	const parsed = s.parse(PackageJson, value);
+	if (!parsed.ok) {
+		const error = new s.SchemaError(parsed.issues);
+		throw new TaskError(
+			`${print_package_json_path(fs_paths, dir)} fails the package.json schema:\n${error.message}`,
+			{ cause: error }
+		);
+	}
+	return to_original_key_order(parsed.value, value);
+};
+
 /**
  * Parses a `PackageJson` object but preserves the order of the original keys.
  */
-const parse_package_json = (schema: typeof PackageJson, value: any): PackageJson => {
-	const parsed = parse_or_throw_formatted_error(PACKAGE_JSON_FILENAME, schema, value);
+const parse_package_json = (schema: typeof PackageJson, value: any): PackageJson =>
+	to_original_key_order(
+		parse_or_throw_formatted_error(PACKAGE_JSON_FILENAME, schema, value),
+		value
+	);
+
+// `parsed` with its keys in the order `value`, what it was parsed from, has them
+const to_original_key_order = (parsed: PackageJson, value: any): PackageJson => {
 	const keys = Object.keys(value);
 	return Object.fromEntries(
 		Object.entries(parsed).sort(([a], [b]) => keys.indexOf(a) - keys.indexOf(b))

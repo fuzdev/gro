@@ -1,12 +1,14 @@
 import { describe, test, assert, vi, beforeEach } from 'vitest';
 
-import { task as sync_task, type Args } from '#lib/sync.task.ts';
+import { run_sync, task as sync_task, type Args } from '#lib/sync.task.ts';
 import type { BuiltinTaskContext } from '#lib/builtin_host.ts';
 import type { ProcessOutput } from '#lib/stdout.ts';
 import type { SpawnProgram } from '#lib/spawn.ts';
+import type { PackageJson } from '@fuzdev/fuz_util/package_json.ts';
 import { TaskError } from '#lib/task_error.ts';
 
-import { create_mock_builtin_context } from './test_helpers.ts';
+import { create_mock_builtin_context, create_mock_logger } from './test_helpers.ts';
+import { create_mock_fs_dir, create_mock_project_fs_paths, mock_tree } from './fs_mocks.ts';
 
 vi.mock('#lib/sveltekit_helpers.ts', async (import_original) => ({
 	...(await import_original<typeof import('#lib/sveltekit_helpers.ts')>()),
@@ -160,5 +162,61 @@ describe('sync_task SvelteKit detection', () => {
 		await sync_task.run(await create_mock_sync_task_context({ sveltekit: false }));
 
 		assert.strictEqual(sveltekit_sync.mock.calls.length, 0);
+	});
+});
+
+describe('sync_task package.json', () => {
+	const sync = async (
+		contents: string,
+		map_package_json: (p: PackageJson) => PackageJson
+	): Promise<{ infos: Array<unknown>; writes: number }> => {
+		const project = create_mock_fs_dir('/project');
+		mock_tree(project, { 'package.json': contents });
+		project.write.mockResolvedValue(undefined);
+		const log = create_mock_logger();
+		await run_sync(
+			{ sveltekit: false, package_json: true, gen: false, install: false } as Args,
+			{ map_package_json, gro_dir: null },
+			{
+				fs_paths: create_mock_project_fs_paths(project),
+				programs: {} as never,
+				stderr,
+				invoke_task: vi.fn(),
+				log
+			}
+		);
+		return {
+			infos: vi.mocked(log.info).mock.calls.map((c) => c[0]),
+			writes: project.write.mock.calls.length
+		};
+	};
+	const SYNCED = '{\n  "name": "a",\n  "version": "1.0.0"\n}\n';
+
+	test('says an unchanged package.json is up to date, writing nothing', async () => {
+		assert.deepEqual(await sync(SYNCED, (p) => p), {
+			infos: ['package.json is up to date'],
+			writes: 0
+		});
+	});
+
+	test('reports a write that leaves the exports as one, not as an update of the exports', async () => {
+		// formatting alone
+		assert.deepEqual(await sync('{"name": "a", "version": "1.0.0"}', (p) => p), {
+			infos: ['updated package.json, its exports unchanged'],
+			writes: 1
+		});
+		// another field
+		assert.deepEqual(await sync(SYNCED, (p) => ({ ...p, description: 'b' })), {
+			infos: ['updated package.json, its exports unchanged'],
+			writes: 1
+		});
+	});
+
+	test('reports a write of the exports with their count', async () => {
+		const exports = { './package.json': './package.json', './a.js': './a.js' };
+		assert.deepEqual(await sync(SYNCED, (p) => ({ ...p, exports })), {
+			infos: ['updated package.json exports with 2 total exports'],
+			writes: 1
+		});
 	});
 });

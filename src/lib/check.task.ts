@@ -243,9 +243,13 @@ export const run_check = async (
 	}
 
 	if (package_json && map_package_json) {
-		const { changed } = await package_json_sync(fs_paths, map_package_json, log, false);
+		const { changed, exports_changed } = await package_json_sync(fs_paths, map_package_json, false);
 		if (changed) {
-			throw new TaskError('package.json is out of date, run `gro sync` to update it');
+			throw new TaskError(
+				exports_changed
+					? "package.json's exports are out of date, run `gro sync` to update them"
+					: 'package.json is out of date, run `gro sync` to update it'
+			);
 		} else {
 			log.info('check passed for package.json');
 		}

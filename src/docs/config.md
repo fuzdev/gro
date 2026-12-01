@@ -146,6 +146,8 @@ and `package.json` automations.
 When the `map_package_json` config value is truthy,
 `gro sync` writes to the root `package.json` on the filesystem with a mapped version.
 To opt out, configure `map_package_json` to `null` or return `null` from it.
+A `package.json` that isn't valid JSON or fails the schema is refused, naming the file,
+before the hook runs, so even a hook that returns `null` doesn't let it through.
 
 > `gro check` fails when the mapped `package.json` differs from the one on disk,
 > naming `gro sync` to update it, and doesn't write it.

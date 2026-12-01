@@ -1,0 +1,7 @@
+---
+'@fuzdev/gro': minor
+---
+
+fix: `gro check` no longer logs `updated package.json exports with … total exports` for a `package.json` it only compared, and fails a drift of the exports with `` package.json's exports are out of date, run `gro sync` to update them ``, any other drift (other fields, formatting) keeping `` package.json is out of date, run `gro sync` to update it ``; `gro sync` reports `package.json is up to date`, `updated package.json, its exports unchanged`, or `updated package.json exports with N total exports` by what it wrote. A `package.json` that isn't valid JSON or fails the schema refuses `gro sync` and `package_json_update` with a `TaskError` naming the file, `./package.json isn't valid JSON: …` or `./package.json fails the package.json schema:` and its issues, one per line, the `SyntaxError` or `SchemaError` as its `cause`, where it failed with an unexpected error's stack; `package_json_load` with `parse` refuses one failing the schema the same way, and its log of a file it can't load names the file relative to the project
+
+**breaking** `package_json_sync` takes no `log` (its parameters are now `fs_paths, map_package_json, write, dir, exports_dir`) and returns a `PackageJsonSyncResult`, whose `exports_changed` says whether the `exports` differ, for the caller to report; `package_json_update` validates the file against the schema before calling `update`, so a mapper is no longer handed a `package.json` that fails it, and passes `update` the file's JSON as read, before the schema, as a second argument

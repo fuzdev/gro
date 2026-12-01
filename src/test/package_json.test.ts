@@ -1,4 +1,4 @@
-import { describe, test, expect, assert } from 'vitest';
+import { describe, test, expect, assert, vi } from 'vitest';
 import { stripVTControlCharacters } from 'node:util';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -15,6 +15,7 @@ import {
 	package_json_to_exports,
 	package_json_update
 } from '#lib/package_json.ts';
+import { TaskError } from '#lib/task_error.ts';
 import {
 	create_fs_sandbox,
 	create_project_fs_paths,
@@ -118,8 +119,9 @@ describe('package_json_sync', () => {
 		try {
 			write_library(sandbox.root);
 			const fs_paths = await create_project_fs_paths(sandbox.root);
-			const { changed } = await package_json_sync(fs_paths, (p) => p, create_mock_logger());
+			const { changed, exports_changed } = await package_json_sync(fs_paths, (p) => p);
 			assert.ok(changed);
+			assert.ok(exports_changed);
 			const written = JSON.parse(readFileSync(join(sandbox.root, 'package.json'), 'utf8'));
 			assert.deepEqual(Object.keys(written.exports), [
 				'./package.json',
@@ -129,8 +131,9 @@ describe('package_json_sync', () => {
 				'./*.svelte'
 			]);
 			// synced, so a second run changes nothing
-			const again = await package_json_sync(fs_paths, (p) => p, create_mock_logger());
+			const again = await package_json_sync(fs_paths, (p) => p);
 			assert.ok(!again.changed);
+			assert.ok(!again.exports_changed);
 		} finally {
 			remove_fs_sandbox(sandbox);
 		}
@@ -142,8 +145,9 @@ describe('package_json_sync', () => {
 			write_library(sandbox.root);
 			const before = readFileSync(join(sandbox.root, 'package.json'), 'utf8');
 			const fs_paths = await create_project_fs_paths(sandbox.root);
-			const { changed } = await package_json_sync(fs_paths, (p) => p, create_mock_logger(), false);
+			const { changed, exports_changed } = await package_json_sync(fs_paths, (p) => p, false);
 			assert.ok(changed);
+			assert.ok(exports_changed);
 			assert.strictEqual(readFileSync(join(sandbox.root, 'package.json'), 'utf8'), before);
 		} finally {
 			remove_fs_sandbox(sandbox);
@@ -155,18 +159,141 @@ describe('package_json_sync', () => {
 		try {
 			write_library(sandbox.root, { '@sveltejs/kit': '2' });
 			const fs_paths = await create_project_fs_paths(sandbox.root);
-			const { changed } = await package_json_sync(
-				fs_paths,
-				(p) => ({ ...p, description: 'mapped' }),
-				create_mock_logger()
-			);
+			const { changed, exports_changed } = await package_json_sync(fs_paths, (p) => ({
+				...p,
+				description: 'mapped'
+			}));
 			assert.ok(changed);
+			assert.ok(!exports_changed);
 			const written = JSON.parse(readFileSync(join(sandbox.root, 'package.json'), 'utf8'));
 			assert.strictEqual(written.exports, undefined);
 			assert.strictEqual(written.description, 'mapped');
 		} finally {
 			remove_fs_sandbox(sandbox);
 		}
+	});
+
+	test('reports a change of formatting alone as one that leaves the exports', async () => {
+		const project = create_mock_fs_dir('/project');
+		// `exports` as the sync writes them, the file indented with tabs
+		const exports = { './package.json': './package.json' };
+		mock_tree(project, {
+			'package.json': JSON.stringify({ name: 'a', version: '1.0.0', exports }, null, '\t') + '\n'
+		});
+		const { changed, exports_changed } = await package_json_sync(
+			create_mock_project_fs_paths(project),
+			(p) => p,
+			false
+		);
+		assert.ok(changed);
+		assert.ok(!exports_changed);
+		assert.strictEqual(project.write.mock.calls.length, 0);
+	});
+
+	test('reports the removal of an empty `exports` as a change of the exports', async () => {
+		const project = create_mock_fs_dir('/project');
+		// the schema reads `{}` as no `exports`, so the sync drops the key
+		mock_tree(project, {
+			'package.json': '{\n  "name": "a",\n  "version": "1.0.0",\n  "exports": {}\n}\n'
+		});
+		project.write.mockResolvedValue(undefined);
+		const { changed, exports_changed } = await package_json_sync(
+			create_mock_project_fs_paths(project),
+			(p) => p
+		);
+		assert.ok(changed);
+		assert.ok(exports_changed);
+		assert.strictEqual(
+			project.write.mock.calls[0]![1],
+			'{\n  "name": "a",\n  "version": "1.0.0"\n}\n'
+		);
+	});
+});
+
+describe('a package.json that is malformed or fails the schema', () => {
+	const to_error = async (run: () => Promise<unknown>): Promise<TaskError> => {
+		try {
+			await run();
+		} catch (error) {
+			assert(error instanceof TaskError);
+			return error;
+		}
+		assert.fail('expected a TaskError');
+	};
+
+	test('`package_json_update` refuses invalid JSON, naming the file', async () => {
+		const project = create_mock_fs_dir('/project');
+		mock_tree(project, { 'sub/package.json': '{"name": "a",' });
+		const error = await to_error(() =>
+			package_json_update(create_mock_project_fs_paths(project), (p) => p, 'sub')
+		);
+		assert.match(
+			stripVTControlCharacters(error.message),
+			/^\.\/sub\/package\.json isn't valid JSON: \S/
+		);
+		assert(error.cause instanceof SyntaxError);
+		assert.strictEqual(project.write.mock.calls.length, 0);
+	});
+
+	test('`package_json_update` refuses JSON failing the schema before mapping it', async () => {
+		const project = create_mock_fs_dir('/project');
+		mock_tree(project, { 'package.json': '{"version": 1}' });
+		const update = vi.fn((p: PackageJson) => p);
+		const error = await to_error(() =>
+			package_json_update(create_mock_project_fs_paths(project), update)
+		);
+		assert.strictEqual(
+			stripVTControlCharacters(error.message),
+			'./package.json fails the package.json schema:\n' +
+				'name: expected string, received undefined\n' +
+				'version: expected string, received number'
+		);
+		assert(error.cause instanceof s.SchemaError);
+		assert.strictEqual(update.mock.calls.length, 0);
+	});
+
+	test('`package_json_sync` refuses both, writing nothing', async () => {
+		for (const contents of ['not json', '[]']) {
+			const project = create_mock_fs_dir('/project');
+			mock_tree(project, { 'package.json': contents });
+			const error = await to_error(() =>
+				package_json_sync(create_mock_project_fs_paths(project), (p) => p)
+			);
+			assert.include(stripVTControlCharacters(error.message), './package.json ');
+			assert.strictEqual(project.write.mock.calls.length, 0);
+		}
+	});
+
+	test('`package_json_load` with `parse` refuses one failing the schema, naming the file', async () => {
+		const project = create_mock_fs_dir('/project');
+		mock_tree(project, { 'sub/package.json': '{"name": 1}' });
+		const error = await to_error(() =>
+			package_json_load(create_mock_project_fs_paths(project), 'sub')
+		);
+		assert.strictEqual(
+			stripVTControlCharacters(error.message),
+			'./sub/package.json fails the package.json schema:\nname: expected string, received number'
+		);
+	});
+
+	test('`package_json_load` logs invalid JSON naming the file and returns the empty package.json', async () => {
+		const project = create_mock_fs_dir('/project');
+		mock_tree(project, { 'sub/package.json': '{' });
+		const log = create_mock_logger();
+		const package_json = await package_json_load(
+			create_mock_project_fs_paths(project),
+			'sub',
+			undefined,
+			true,
+			log
+		);
+		assert.strictEqual(package_json, PACKAGE_JSON_EMPTY);
+		const calls = vi.mocked(log.error).mock.calls;
+		assert.strictEqual(calls.length, 1);
+		assert.strictEqual(
+			stripVTControlCharacters(String(calls[0]![0])),
+			'Failed to load ./sub/package.json'
+		);
 	});
 });
 

@@ -136,6 +136,31 @@ test('a drifted `package.json` fails `check` naming `gro sync`, and nothing writ
 	assert.strictEqual(readFileSync(join(dir, 'package.json'), 'utf8'), PACKAGE_JSON);
 });
 
+test('a drift of the exports fails `check` naming them, and nothing claims a write', async () => {
+	const dir = create_project('1.0.0');
+	const { error, log } = await run(
+		dir,
+		{ package_json: true },
+		{ map_package_json: (package_json) => ({ ...package_json, exports: { '.': './a.js' } }) }
+	);
+	assert(is_task_error(error));
+	assert.strictEqual(
+		error.message,
+		"package.json's exports are out of date, run `gro sync` to update them"
+	);
+	assert.deepEqual(to_infos(log), []);
+	assert.strictEqual(readFileSync(join(dir, 'package.json'), 'utf8'), PACKAGE_JSON);
+});
+
+test('a drift of formatting alone fails `check` without naming the exports', async () => {
+	const dir = create_project('1.0.0');
+	writeFileSync(join(dir, 'package.json'), JSON.stringify(JSON.parse(PACKAGE_JSON), null, '\t'));
+	const { error, log } = await run(dir, { package_json: true }, { map_package_json: (p) => p });
+	assert(is_task_error(error));
+	assert.strictEqual(error.message, 'package.json is out of date, run `gro sync` to update it');
+	assert.deepEqual(to_infos(log), []);
+});
+
 test('`check` skips a linked package with an info note naming it', async () => {
 	const dir = create_project('1.0.0');
 	rmSync(join(dir, 'node_modules/a'), { recursive: true });

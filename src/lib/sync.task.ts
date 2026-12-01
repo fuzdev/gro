@@ -1,8 +1,9 @@
 import * as s from '@fuzdev/fuz_schema/schema.ts';
 import { meta } from '@fuzdev/fuz_schema/meta.ts';
 import type { Logger } from '@fuzdev/fuz_util/log.ts';
+import { plural } from '@fuzdev/fuz_util/string.ts';
 
-import { package_json_sync } from './package_json.ts';
+import { package_json_sync, type PackageJsonSyncResult } from './package_json.ts';
 import {
 	project_has_sveltekit_app,
 	SVELTEKIT_CLI_GRANT,
@@ -95,7 +96,7 @@ export interface SyncDeps {
  * Installs packages, syncs SvelteKit and `package.json`, and runs gen, each optional,
  * `gro sync`'s body.
  * @param args - the task's parsed args
- * @param options - the config's `map_package_json`
+ * @param options - the config's `map_package_json` and the running Gro's package directory
  * @param deps - the project's boundary, the programs, stderr, the nested `gen`, and the log
  */
 export const run_sync = async (args: Args, options: SyncOptions, deps: SyncDeps): Promise<void> => {
@@ -119,10 +120,22 @@ export const run_sync = async (args: Args, options: SyncOptions, deps: SyncDeps)
 	}
 
 	if (package_json && map_package_json) {
-		await package_json_sync(fs_paths, map_package_json, log);
+		const synced = await package_json_sync(fs_paths, map_package_json);
+		log.info(to_package_json_synced_message(synced));
 	}
 
 	if (gen) {
 		await invoke_task('gen');
 	}
+};
+
+/**
+ * What `gro sync` reports of its write of `package.json`, worded from what changed.
+ * @param synced - what `package_json_sync` found, having written it
+ */
+const to_package_json_synced_message = (synced: PackageJsonSyncResult): string => {
+	if (!synced.changed) return 'package.json is up to date';
+	if (!synced.exports_changed) return 'updated package.json, its exports unchanged';
+	const count = synced.package_json?.exports ? Object.keys(synced.package_json.exports).length : 0;
+	return `updated package.json exports with ${count} total export${plural(count)}`;
 };
