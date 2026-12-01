@@ -108,16 +108,15 @@ fn resolve_builtin(
     let Reached::Import(reach) = reached else {
         return Ok(url);
     };
-    // `graph.resolve` resolved from it, so the importer is a recorded module
-    let Some(origin) = graph.origin(importer) else {
-        return Err(Refused::new(
-            FailureReason::UnknownImporter,
-            format!(
-                "cannot import '{specifier}': the importer '{}' was never resolved",
-                shown_url(importer.as_str())
-            ),
-        ));
-    };
+    #[expect(
+        clippy::expect_used,
+        reason = "`resolve_into`'s `Graph::resolve` resolved from the importer, nothing is \
+                  recorded since, and both it and `Graph::origin` answer for exactly a module's, \
+                  a generated entry's, and an embedded module's record"
+    )]
+    let origin = graph
+        .origin(importer)
+        .expect("the importer `Graph::resolve` resolved from has an origin");
     if let Err(reason) = check_grant(authority, builtin, origin) {
         return Err(Refused::new(
             FailureReason::NotGranted {
