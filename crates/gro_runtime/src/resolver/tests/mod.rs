@@ -380,7 +380,12 @@ pub(super) fn packages() -> MemoryTree {
                 "./g.mjs": [null, {"default": "./g.mjs"}],
                 "./h.mjs": {"import": null, "default": "./h.mjs"},
                 "./i.mjs": ["i.mjs", null], "./j.mjs": {"browser": "./j.mjs"},
-                "./k.mjs": "k.mjs", "./l.mjs": ["l.mjs", "./l.mjs"]}}"#,
+                "./k.mjs": "k.mjs", "./l.mjs": ["l.mjs", "./l.mjs"],
+                "./dir/": "./dir/", "./m*n*": "./m.mjs", "./p/*": "./a.mjs"}}"#,
+        ),
+        (
+            "/w/proj/node_modules/dot_keys/package.json",
+            r#"{"exports": {".*": "./a.mjs", ".foo": "./a.mjs", ".q*": "./a.mjs"}}"#,
         ),
         (
             "/w/proj/node_modules/browser_only/package.json",

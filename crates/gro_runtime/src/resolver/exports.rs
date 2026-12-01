@@ -91,10 +91,11 @@ pub(super) fn resolve_exports(
     .ok_or_else(not_exported)
 }
 
-/// The keys of `entries` that `conditions` resolve to a URL, which a
-/// not-exported message lists: a key whose target is `null`, reaches a
+/// The keys of `entries` that a subpath can select and `conditions` resolve
+/// to a URL, which a not-exported message lists: a key [`select_entry`]
+/// never picks ([`is_selectable`]), or whose target is `null`, reaches a
 /// `null` before a URL under `conditions`, or holds only conditions they
-/// don't match or targets that are invalid isn't one this run imports.
+/// don't match or targets that are invalid, isn't one this run imports.
 fn exported_keys(
     root: &Path,
     package_json: &Path,
@@ -107,6 +108,9 @@ fn exported_keys(
     entries
         .iter()
         .filter(|(key, target)| {
+            if !is_selectable(key) {
+                return false;
+            }
             let context = TargetContext {
                 field: MapField::Exports,
                 root: &root,
@@ -262,12 +266,11 @@ fn select_entry<'a>(
     }
     let mut best: Option<(&str, &Value, &str)> = None;
     for &(key, target) in entries {
-        let Some(star) = key.find('*') else {
+        let Some(star) = pattern_star(key) else {
             continue;
         };
         let (prefix, trailer) = (&key[..star], &key[star + 1..]);
-        if key.rfind('*') == Some(star)
-            && subpath.len() >= key.len()
+        if subpath.len() >= key.len()
             && subpath.starts_with(prefix)
             && subpath.ends_with(trailer)
             && best.is_none_or(|(best, _, _)| pattern_key_compare(best, key).is_gt())
@@ -276,6 +279,27 @@ fn select_entry<'a>(
         }
     }
     best.map(|(key, target, matched)| (key, target, Some(matched)))
+}
+
+/// Where `key`'s `*` is when it is a pattern, which has exactly one.
+fn pattern_star(key: &str) -> Option<usize> {
+    let star = key.find('*')?;
+    (key.rfind('*') == Some(star)).then_some(star)
+}
+
+/// Whether [`select_entry`] can pick the `"exports"` key `key` for some
+/// subpath, which is `.` or starts with `./`: the exact key `.`, an exact
+/// key starting with `./` that doesn't end in `/`, or a pattern whose part
+/// before its one `*` is `.` or starts with `./`. A key ending in `/` with
+/// no `*` (the folder mappings Node dropped), one with more than one `*`,
+/// and one like `.foo` or `.foo*` map nothing, as in Node.
+fn is_selectable(key: &str) -> bool {
+    let reached = |prefix: &str| prefix == "." || prefix.starts_with("./");
+    if key.contains('*') {
+        pattern_star(key).is_some_and(|star| reached(&key[..star]))
+    } else {
+        reached(key) && !key.ends_with('/')
+    }
 }
 
 /// Node's `PATTERN_KEY_COMPARE`: `Greater` when `b` is the more specific

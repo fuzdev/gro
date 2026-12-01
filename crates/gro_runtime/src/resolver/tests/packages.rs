@@ -184,7 +184,7 @@ fn package_messages() {
     assert!(message("t/empty_conditions").starts_with(
         "subpath './empty_conditions' is not exported by \
          /w/proj/node_modules/t/package.json (exports under this run's conditions: ., ./dir, \
-         ./dir_slash, ./no_extension, ./missing, ./ts, ./empty_segment, ./fall, ./two/*/*, \
+         ./dir_slash, ./no_extension, ./missing, ./ts, ./empty_segment, ./fall, \
          ./array_invalid_first, ./array_missing_first, ./array_null_first, ./array_object, \
          ./order, ./import, ./types, "
     ));
@@ -295,18 +295,33 @@ fn package_messages() {
     assert_eq!(
         message("null_keys/d.mjs"),
         "subpath './d.mjs' is not exported by /w/proj/node_modules/null_keys/package.json \
-         (exports under this run's conditions: ./a.mjs, ./g.mjs, ./l.mjs). Fix: import an \
-         exported subpath, or add one to the package's \"exports\""
+         (exports under this run's conditions: ./a.mjs, ./g.mjs, ./l.mjs, ./p/*). Fix: import \
+         an exported subpath, or add one to the package's \"exports\""
     );
+    // a key no subpath selects is never listed: one ending in `/` with no
+    // `*`, and one with two `*`s, which selects nothing even for a subpath
+    // spelling its ends (`./mXn*`); a pattern with one `*` is
     for (specifier, subpath) in [
         ("null_keys/h.mjs", "./h.mjs"),
         ("null_keys/i.mjs", "./i.mjs"),
+        ("null_keys/dir/", "./dir/"),
+        ("null_keys/dir/x.mjs", "./dir/x.mjs"),
+        ("null_keys/mXnY", "./mXnY"),
+        ("null_keys/mXn*", "./mXn*"),
     ] {
         assert!(message(specifier).starts_with(&format!(
             "subpath '{subpath}' is not exported by /w/proj/node_modules/null_keys/package.json \
-             (exports under this run's conditions: ./a.mjs, ./g.mjs, ./l.mjs)"
+             (exports under this run's conditions: ./a.mjs, ./g.mjs, ./l.mjs, ./p/*)"
         )));
     }
+    // a subpath is `.` or starts with `./`, so `.*` selects every other
+    // subpath, as in Node, and `.foo` and `.q*` none
+    assert_eq!(
+        message("dot_keys"),
+        "subpath '.' is not exported by /w/proj/node_modules/dot_keys/package.json (exports \
+         under this run's conditions: .*). Fix: import an exported subpath, or add one to the \
+         package's \"exports\""
+    );
     assert_eq!(
         message("browser_only/b.mjs"),
         "subpath './b.mjs' is not exported by /w/proj/node_modules/browser_only/package.json \
