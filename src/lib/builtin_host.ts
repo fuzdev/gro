@@ -73,7 +73,8 @@ export interface BuiltinProgramGrant {
 	/**
 	 * The tool directories the program writes on its own, each made a write root of its box
 	 * on gro when the project declares the dependency that writes it,
-	 * so the program writes them and no other program's;
+	 * so the program's box writes them and no tool directory beyond them
+	 * but by an `--allow-run-write=` that covers it;
 	 * nothing reads it on Node, where no box holds a program.
 	 */
 	readonly write?: ReadonlyArray<BuiltinToolDir>;

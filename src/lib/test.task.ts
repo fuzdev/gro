@@ -51,7 +51,8 @@ const grants = {
 	fs: { read: ['.'] },
 	programs: {
 		// syncs SvelteKit's files before vitest, which then finds them current
-		// and writes nothing of `node_modules/$app`, which only `svelte-kit` writes
+		// and writes nothing of `node_modules/$app`, which on gro no tool's box but `svelte-kit`'s
+		// writes, short of an `--allow-run-write=` that covers it
 		sveltekit_cli: SVELTEKIT_CLI_GRANT,
 		vitest_cli: {
 			name: VITEST_CLI,
@@ -119,7 +120,8 @@ export interface TestDeps {
  * A SvelteKit project is synced first, as `gro typecheck` syncs it, unless `sync` is off,
  * as `gro check` turns it off after its typecheck has synced:
  * SvelteKit's plugin in vitest then finds its tsconfig and types in `node_modules/$app` current
- * and writes nothing there, which only `svelte-kit` writes, since a later typecheck, `dev`, `build`,
+ * and writes nothing there, which on gro no tool's box but `svelte-kit`'s writes,
+ * short of an `--allow-run-write=` that covers it, since a later typecheck, `dev`, `build`,
  * and the editor trust what's there.
  * @param args - the task's parsed args
  * @param options - the forwarded args and where Vitest's module cache is
