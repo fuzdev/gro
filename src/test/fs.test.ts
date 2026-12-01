@@ -115,6 +115,16 @@ describe('read and write', () => {
 		}
 	});
 
+	test("a regular file's read is its bytes, spanning a buffer of their own", async () => {
+		await dir.write('a.txt', 'hello');
+		for (const b of [await dir.read('a.txt'), await dir.read_if_exists('a.txt')]) {
+			assert.ok(b);
+			assert.deepEqual([...b], [...Buffer.from('hello')]);
+			assert.strictEqual(b.byteOffset, 0);
+			assert.strictEqual(b.buffer.byteLength, b.byteLength);
+		}
+	});
+
 	test('read and read_if_exists return bytes spanning a buffer of their own', async () => {
 		// a file reporting size 0, which Node 24 reads into its shared pool
 		const proc = await fs.open_dir('/proc/self');
