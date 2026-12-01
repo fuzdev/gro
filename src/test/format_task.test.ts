@@ -45,6 +45,7 @@ test("`format`'s `run` takes its boundary from its `host`", async () => {
 	vi.mocked(format_directory).mockClear();
 	await task.run({
 		task_args: { check: false },
+		implicit_rest_args: [],
 		config: { search_filters: [] },
 		log: create_mock_logger(),
 		host: { fs_paths }
@@ -57,9 +58,35 @@ test("`format`'s `run` filters by its config's `search_filters`", async () => {
 	vi.mocked(format_directory).mockClear();
 	await task.run({
 		task_args: { check: true },
+		implicit_rest_args: [],
 		config: { search_filters },
 		log: create_mock_logger(),
 		host: { fs_paths: create_mock_fs_paths() }
 	} as unknown as BuiltinTaskContext<Args, typeof task.grants>);
 	assert.strictEqual(vi.mocked(format_directory).mock.calls[0]![1].filter, search_filters);
+});
+
+test("`format`'s `run` refuses the section after a bare `--` rather than drop it", async () => {
+	vi.mocked(format_directory).mockClear();
+	for (const implicit_rest_args of [['--check'], ['src/a.ts'], ['eslint', '--fix']]) {
+		const error = await Promise.resolve()
+			.then(() =>
+				task.run({
+					task_args: { check: false },
+					implicit_rest_args,
+					config: { search_filters: [] },
+					log: create_mock_logger(),
+					host: { fs_paths: create_mock_fs_paths() }
+				} as unknown as BuiltinTaskContext<Args, typeof task.grants>)
+			)
+			.catch((e: unknown) => e);
+		assert.instanceOf(error, TaskError);
+		assert.strictEqual(
+			error.message,
+			`\`gro format\` reads nothing after \`--\`, so it refuses \`-- ${implicit_rest_args.join(' ')}\` ` +
+				'rather than drop it: its own args go before the `--`'
+		);
+	}
+	// nothing was formatted, so a dropped `--check` never became a write
+	assert.strictEqual(vi.mocked(format_directory).mock.calls.length, 0);
 });

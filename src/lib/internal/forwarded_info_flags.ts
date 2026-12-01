@@ -8,6 +8,10 @@ It's a guardrail against slips, not a complete check: only the exact forms are r
 so a deliberate spelling (`--help=x`, a bundle like `-hv`, tsc's `-?`) still reaches the tool.
 It lives under `internal/` because it's no API: each builtin calls it where it reads its section.
 
+A builtin that reads no section, and has a flag making it only check, refuses the section the CLI
+gives it after a bare `--`, which it would otherwise drop: `gro format -- --check` would format
+the project, not check it.
+
 */
 
 /**
@@ -37,4 +41,24 @@ export const assert_no_forwarded_info_flag = (
 				`so the step could pass without one - run \`${tool} ${flag}\` directly`
 		);
 	}
+};
+
+/**
+ * Refuses a nonempty `implicit_rest_args` for a builtin that reads no section after `--`,
+ * so its own args written there are refused rather than dropped.
+ * A `gro` section never reaches it: the one naming this task merges into its args, and any other is dropped.
+ * @param task_name - the builtin's name, named in the message
+ * @param implicit_rest_args - the task context's, the CLI's first section,
+ *   empty for a task another task invokes
+ * @throws `TaskError` naming the section and where the task's own args go
+ */
+export const assert_no_implicit_rest_args = (
+	task_name: string,
+	implicit_rest_args: ReadonlyArray<string>
+): void => {
+	if (!implicit_rest_args.length) return;
+	throw new TaskError(
+		`\`gro ${task_name}\` reads nothing after \`--\`, so it refuses ` +
+			`\`-- ${implicit_rest_args.join(' ')}\` rather than drop it: its own args go before the \`--\``
+	);
 };

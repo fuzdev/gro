@@ -7,6 +7,7 @@ import type { FsPaths } from './fs_paths.ts';
 import type { GroConfig } from './gro_config.ts';
 import { create_paths } from './paths.ts';
 import { TaskError } from './task_error.ts';
+import { assert_no_implicit_rest_args } from './internal/forwarded_info_flags.ts';
 import type { BuiltinTask, BuiltinTaskGrants } from './builtin_host.ts';
 
 /** @nodocs */
@@ -29,12 +30,14 @@ export const task: BuiltinTask<Args, typeof grants> = {
 	summary: 'format source files',
 	Args,
 	grants,
-	run: ({ task_args, config, log, host }) =>
-		run_format(
+	run: ({ task_args, implicit_rest_args, config, log, host }) => {
+		assert_no_implicit_rest_args('format', implicit_rest_args);
+		return run_format(
 			task_args,
 			{ search_filters: config.search_filters },
 			{ fs_paths: host.fs_paths, log }
-		)
+		);
+	}
 };
 
 /**

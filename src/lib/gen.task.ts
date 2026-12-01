@@ -12,6 +12,7 @@ import { format_file } from './format_file.ts';
 import { print_path } from './paths.ts';
 import { log_error_reasons } from './task_logging.ts';
 import { append_error_causes, print_error_with_causes } from './internal/error_report.ts';
+import { assert_no_implicit_rest_args } from './internal/forwarded_info_flags.ts';
 import {
 	write_gen_results,
 	analyze_gen_results,
@@ -65,8 +66,9 @@ export const task: BuiltinTask<Args, typeof grants> = {
 	summary: 'run code generation scripts',
 	Args,
 	grants,
-	run: (ctx) =>
-		run_gen_task(
+	run: (ctx) => {
+		assert_no_implicit_rest_args('gen', ctx.implicit_rest_args);
+		return run_gen_task(
 			ctx.task_args,
 			{ config: ctx.config },
 			{
@@ -77,7 +79,8 @@ export const task: BuiltinTask<Args, typeof grants> = {
 				log: ctx.log,
 				timings: ctx.timings
 			}
-		)
+		);
+	}
 };
 
 /**

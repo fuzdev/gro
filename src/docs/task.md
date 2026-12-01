@@ -683,6 +683,10 @@ The CLI gives the task it invokes that section as its context's `implicit_rest_a
 A task another task invokes gets none, unless the invoking task passes one
 as `invoke_task`'s `implicit_rest_args` option, and a direct call to the exported `invoke_task`
 gets what its `InvokeTaskOptions` pass.
+`format` and `gen` read no section, and refuse the first one rather than drop it,
+since their own `--check` written there would be lost and the run would write:
+`gro format -- --check` fails naming `-- --check`, and `gro format --check`
+or `gro format -- gro format --check` checks.
 
 There's one special case for task args forwarding: running Gro tasks.
 If `gro` is the command following a `--`, the args after the task are parsed and forwarded to it:

@@ -8,6 +8,7 @@ import { run_gen } from '#lib/run_gen.ts';
 import { format_file } from '#lib/format_file.ts';
 import { cwd } from '#lib/cwd.ts';
 import type { BuiltinTaskContext } from '#lib/builtin_host.ts';
+import { is_task_error } from '#lib/task_error.ts';
 import { fs } from '#lib/fs.ts';
 import { create_fs_paths } from '#lib/fs_paths.ts';
 
@@ -83,4 +84,29 @@ test("`gen`'s `run` reads its context's `svelte_config` only when a genfile does
 
 test("`gen`'s `root_dirs` default to the working directory", () => {
 	assert.deepEqual(s.parse_or_throw(Args, {}).root_dirs, [cwd()]);
+});
+
+test("`gen`'s `run` refuses the section after a bare `--` rather than drop it", async () => {
+	vi.mocked(run_gen).mockClear();
+	vi.mocked(load_genfiles).mockClear();
+	const ctx = {
+		...create_mock_task_context<Args>({ _: ['src'], root_dirs: [process.cwd()], check: false }),
+		implicit_rest_args: ['--check'],
+		host: {
+			fs_paths: create_fs_paths(fs, to_fs_paths_options()),
+			import_module: vi.fn()
+		}
+	} as unknown as BuiltinTaskContext<Args, typeof task.grants>;
+	const error = await Promise.resolve()
+		.then(() => task.run(ctx))
+		.catch((e: unknown) => e);
+	assert.ok(is_task_error(error));
+	assert.strictEqual(
+		error.message,
+		'`gro gen` reads nothing after `--`, so it refuses `-- --check` rather than drop it: ' +
+			'its own args go before the `--`'
+	);
+	// no genfile loaded or ran, so a dropped `--check` never became a write
+	assert.strictEqual(vi.mocked(load_genfiles).mock.calls.length, 0);
+	assert.strictEqual(vi.mocked(run_gen).mock.calls.length, 0);
 });
