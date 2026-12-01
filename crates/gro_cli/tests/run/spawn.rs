@@ -2,7 +2,8 @@
 //! bounded: what the run kills when it ends, by `exit`, an uncaught throw,
 //! or a signal, what a call kills at the drain bound, past its cap, and
 //! after a timeout's grace, the pin's checks at launch, the working
-//! directory a call names, a real `git`, a herd of children up to the
+//! directory a call names, a real `git`, `stdin` data in a view of a
+//! detached buffer refused before a launch, a herd of children up to the
 //! signal handler's cap, and the descriptors a finished started child lets
 //! go. Each child writes its pid where the test reads
 //! it, and the test waits, bounded, for each process the run must have
@@ -524,6 +525,51 @@ console.log(JSON.stringify([status.stdout, add.code, commit.code, commit.stderr,
             "",
             "first\n"
         ])
+    );
+}
+
+/// `out` and `out_bytes` refuse `stdin` data in a view of a detached
+/// buffer with a `TypeError` before anything launches, where Node's own
+/// spawn sends nothing; a live view is sent whole.
+#[test]
+fn stdin_data_in_a_view_of_a_detached_buffer_is_refused() {
+    let fixtures = temp_fixtures(
+        "spawn_detached_stdin",
+        &[(
+            "main.js",
+            "import { spawn } from '@fuzdev/gro/spawn.ts';
+const cat = spawn.program('cat');
+const detached = new Uint8Array([104, 105]);
+detached.buffer.transfer();
+const how = async (call) => {
+\ttry {
+\t\tconst result = await call();
+\t\treturn ['fulfilled', result.code, result.stdout];
+\t} catch (error) {
+\t\treturn ['rejected', error.constructor.name, error.message];
+\t}
+};
+console.log(JSON.stringify([
+\tawait how(() => cat.out([], { stdin: detached })),
+\tawait how(() => cat.out_bytes([], { stdin: detached })),
+\tawait how(() => cat.out([], { stdin: new Uint8Array([104, 105]) })),
+]));
+",
+        )],
+    );
+    let mut command = fgro_command(&["run", "--allow-run=cat", "main.js"]);
+    command.current_dir(&fixtures.0);
+    let output = spawn(command, b"");
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    let printed: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let refused = serde_json::json!([
+        "rejected",
+        "TypeError",
+        "stdin can't write a view of a detached buffer"
+    ]);
+    assert_eq!(
+        printed,
+        serde_json::json!([refused, refused, ["fulfilled", 0, "hi"]])
     );
 }
 

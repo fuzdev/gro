@@ -7,7 +7,9 @@
 //! element its own data and text), the options (an object, each field its
 //! own data: `cwd`, an fs directory handle, `timeout_ms`, and, for a
 //! captured call, `max_bytes` and `stdin`), each a `TypeError` for what
-//! isn't one. `signal` isn't built: given, it's a plain `Error`.
+//! isn't one, and for a `stdin` that's a view of a detached buffer, whose
+//! message is the host's own where the Node module's is V8's. `signal`
+//! isn't built: given, it's a plain `Error`.
 //!
 //! Then the launch, on the isolate's thread, before the call returns its
 //! promise, so a launch that fails rejects it, `launch_failed`:
@@ -94,7 +96,7 @@ use crate::host::error_class::DeclaredFamily;
 use crate::host::fs::{HandleDirFault, open_handle_dir};
 use crate::host::handle::{FS_READ_DIR, SPAWN_PROGRAM};
 use crate::host::later::{self, Deferred};
-use crate::host::{name, own_data, string, throw_range_error};
+use crate::host::{is_detached, name, own_data, string, throw_range_error};
 
 /// The most bytes a captured call keeps of each stream by default, the
 /// Node module's `DEFAULT_MAX_BYTES`.
@@ -376,6 +378,11 @@ pub(super) fn read_call_options(
                 let view = v8::Local::<v8::Uint8Array>::try_from(stdin).map_err(|_| {
                     Failure::Type("`stdin` is 'inherit', 'ignore', or a `Uint8Array`".to_owned())
                 })?;
+                if is_detached(scope, view) {
+                    return Err(Failure::Type(
+                        "stdin can't write a view of a detached buffer".to_owned(),
+                    ));
+                }
                 // a copy, as the Node module's, so a later change to the
                 // array changes nothing sent
                 let mut data = vec![0; view.byte_length()];

@@ -9,13 +9,15 @@
 //! ([`Op::check`]).
 //!
 //! `write` takes a string, written as UTF-8 with each lone surrogate a
-//! U+FFFD, as Node writes one, or a `Uint8Array`, a `TypeError` otherwise;
-//! the bytes are copied out of V8's heap before the call, which owns them,
-//! so a write's bytes are in memory twice while it runs. It opens its
-//! target beneath the handle without waiting, a final symlink followed
-//! beneath it, and refuses anything but a regular file by the opened
-//! descriptor before a byte is written ([`sys::write`]): a directory is
-//! `is_a_directory`, and a FIFO or a device `io_error`, where the Node
+//! U+FFFD, as Node writes one, or a `Uint8Array`, a `TypeError` otherwise,
+//! and for a view of a detached buffer, before its target is opened, as the
+//! Node module's, where Node's own `writeFile` empties the file and writes
+//! nothing; the bytes are copied out of V8's heap before the call, which
+//! owns them, so a write's bytes are in memory twice while it runs. It
+//! opens its target beneath the handle without waiting, a final symlink
+//! followed beneath it, and refuses anything but a regular file by the
+//! opened descriptor before a byte is written ([`sys::write`]): a directory
+//! is `is_a_directory`, and a FIFO or a device `io_error`, where the Node
 //! module's write would wait on a FIFO or write to a device. The file is
 //! emptied as it opens, before the write, so a write that fails can leave
 //! it empty or short, as Node's `writeFile` can.
@@ -71,6 +73,7 @@ use super::{
 };
 use crate::host::error_class::DeclaredFamily;
 use crate::host::handle::FS_DIR;
+use crate::host::is_detached;
 use crate::host::string;
 use crate::host::utf16_of;
 
@@ -148,8 +151,9 @@ pub fn write<'s>(
 
 /// `data` as the bytes `write` writes: a string as UTF-8, each lone
 /// surrogate a U+FFFD, or a `Uint8Array`'s bytes, copied, so the write owns
-/// them; a `TypeError` for anything else, read without running any of its
-/// code.
+/// them; a `TypeError` for a view of a detached buffer, before anything is
+/// opened or truncated, and for anything else, read without running any of
+/// its code.
 fn data_bytes(
     scope: &v8::PinScope<'_, '_>,
     data: v8::Local<'_, v8::Value>,
@@ -158,6 +162,11 @@ fn data_bytes(
         return Ok(text.to_rust_string_lossy(scope).into_bytes());
     }
     if let Ok(view) = v8::Local::<v8::Uint8Array>::try_from(data) {
+        if is_detached(scope, view) {
+            return Err(Failure::Type(
+                "fs can't write a view of a detached buffer".to_owned(),
+            ));
+        }
         let mut bytes = vec![0; view.byte_length()];
         let copied = view.copy_contents(&mut bytes);
         bytes.truncate(copied);

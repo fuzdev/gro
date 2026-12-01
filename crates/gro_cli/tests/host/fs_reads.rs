@@ -1,6 +1,7 @@
 //! What no committed tree or Node run can show: a FIFO's read refused at
 //! once, reads held within a data cap and in memory once, a name that
-//! isn't UTF-8, and listings holding no descriptor.
+//! isn't UTF-8, listings holding no descriptor, and a write of a view of a
+//! detached buffer refused before its target is opened.
 
 use std::time::Duration;
 
@@ -429,4 +430,74 @@ fn fs_listings_hold_no_descriptor() {
     );
     assert_eq!(output.status.code(), Some(0));
     assert_eq!(after, before, "descriptors before and after the listings");
+}
+
+/// The script [`fs_write_refuses_a_view_of_a_detached_buffer`] runs: a
+/// write of a detached view over a file and to a new one, then one of a
+/// live view, and what each file holds after, as a JSON line; each in a
+/// directory of the project's, where the run's box lets a write make a
+/// file, as it doesn't at the project's top.
+const FS_DETACHED: &str = "import { fs } from '@fuzdev/gro/fs.ts';
+const how = async (call) => {
+\ttry {
+\t\treturn ['fulfilled', await call()];
+\t} catch (error) {
+\t\treturn ['rejected', error.constructor.name, error.message];
+\t}
+};
+const detached = new Uint8Array([1, 2]);
+detached.buffer.transfer();
+console.log(JSON.stringify({
+\tover: await how(() => fs.project.write('out/kept.txt', detached)),
+\tnew: await how(() => fs.project.write('out/new.txt', detached)),
+\tlive: await how(() => fs.project.write('out/live.txt', new Uint8Array([104, 105]))),
+\tkept: await fs.project.read_text('out/kept.txt'),
+\tnew_exists: await fs.project.exists('out/new.txt'),
+\tlive_text: await fs.project.read_text('out/live.txt'),
+}));
+";
+
+/// A write of a view of a detached buffer is a `TypeError` before its
+/// target is opened, so a file there keeps its bytes and none is made,
+/// where Node's write empties the file and writes nothing; a live view
+/// writes its bytes.
+#[test]
+fn fs_write_refuses_a_view_of_a_detached_buffer() {
+    let project = Scratch::new(
+        "fs_detached",
+        &[
+            (
+                "package.json",
+                "{\"name\": \"fs_detached\", \"type\": \"module\"}\n",
+            ),
+            ("main.js", FS_DETACHED),
+            ("out/kept.txt", "kept"),
+        ],
+    );
+    let root = project.0.display().to_string();
+    let mut command = fgro_command(&["run", &format!("--allow-write={root}"), "main.js"]);
+    command.env_clear().current_dir(&project.0);
+    let output = spawn(command, b"");
+    assert_eq!(
+        String::from_utf8(without_unboxed_note(output.stderr)).unwrap(),
+        ""
+    );
+    assert_eq!(output.status.code(), Some(0));
+    let refused = serde_json::json!([
+        "rejected",
+        "TypeError",
+        "fs can't write a view of a detached buffer"
+    ]);
+    let ended: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(
+        ended,
+        serde_json::json!({
+            "over": refused,
+            "new": refused,
+            "live": ["fulfilled", null],
+            "kept": "kept",
+            "new_exists": false,
+            "live_text": "hi",
+        })
+    );
 }

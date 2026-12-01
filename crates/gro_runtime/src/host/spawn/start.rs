@@ -59,7 +59,8 @@ const NOT_A_SIGNAL: &str = "a signal is one of the `SpawnSignal` names";
 /// names, which no handle the host made meets.
 const NO_CHILD: &str = "this spawn handle names no child the run holds";
 
-/// What stdin's `write` refuses its data for, the Node module's messages.
+/// What stdin's `write` refuses its data for: the Node module's messages,
+/// but for a view of a detached buffer, where the Node module's is V8's.
 const MESSAGES: ChunkMessages = ChunkMessages {
     not_data: "stdin data is a string or a `Uint8Array`",
     not_well_formed: "stdin data isn't well-formed Unicode",
@@ -432,8 +433,10 @@ pub fn dispose<'s>(
 /// `stdin.write(data)` called on `receiver`: `data`, a string as UTF-8 or
 /// a `Uint8Array`, copied now ([`read_chunk`]), written in order, the
 /// promise settled `true` once the pipe took it, or `false` when it went
-/// nowhere; a `TypeError` rejection for data that's neither, or a view of
-/// a detached buffer, as the Node module's.
+/// nowhere; a `TypeError` rejection for data that's neither, as the Node
+/// module's, and for a view of a detached buffer, whose message is the
+/// host's own where the Node module's is V8's, and which is refused after
+/// `close` too, where the Node module settles `false` before it copies.
 pub fn write<'s>(
     state: &OpState,
     scope: &v8::PinScope<'s, '_>,
