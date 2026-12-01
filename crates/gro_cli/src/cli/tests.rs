@@ -742,8 +742,8 @@ fn the_grant_options_usage_errors_echo_no_value() {
     assert_eq!(
         message(&["--allow-run-env=A", "a.js"]),
         format!(
-            "--allow-run-env lets the programs --allow-run and --allow-run-in grant be passed \
-                 variables, and neither grants one{help}"
+            "--allow-run-env passes variables to the programs --allow-run or --allow-run-in \
+                 grants, and `{BINARY_NAME} run` was given neither{help}"
         )
     );
     assert_eq!(

@@ -93,6 +93,8 @@
 //!   (`observe_launch_steps`, `LaunchStep`), so a test outside the crate
 //!   launches in a program's box and signals a launch's threads between two
 //!   of its steps
+//! - [`error_chain`]: an error's message with its causes, for a message
+//!   that carries an error no print site walks
 //! - [`eval`]: `gro eval`'s protocol: a module evaluated to JSON data, with
 //!   an optional driver module, the clock and randomness denied and the heap
 //!   and time limited, written by a strict host serializer into one
@@ -136,6 +138,7 @@ mod bootstrap;
 pub mod confine;
 pub mod embed;
 pub mod engine;
+pub mod error_chain;
 pub mod eval;
 pub mod file_id;
 mod free_global;

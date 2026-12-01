@@ -149,8 +149,8 @@ fn run_checks_a_program_s_write_flag() {
             Some(2),
             String::new(),
             format!(
-                "error: --allow-run-write lets a program --allow-run grants write, and no \
-                 --allow-run grants one\n{help}"
+                "error: --allow-run-write lets a program --allow-run grants write, and \
+                 `{BINARY_NAME} run` was given no --allow-run\n{help}"
             )
         )
     );

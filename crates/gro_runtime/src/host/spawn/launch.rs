@@ -89,6 +89,7 @@ use super::{
 };
 use crate::BINARY_NAME;
 use crate::confine::program::{ProgramBox, ProgramBoxError, REDIRECTED, Redirect};
+use crate::error_chain::with_causes;
 use crate::host::error_class::DeclaredFamily;
 use crate::host::fs::{HandleDirFault, open_handle_dir};
 use crate::host::handle::{FS_READ_DIR, SPAWN_PROGRAM};
@@ -522,18 +523,6 @@ pub enum Unspawned {
     /// Its slot couldn't be armed; it was killed and reaped.
     #[error("its slot of the signal handler's tables couldn't be armed: {0}")]
     Arm(std::io::Error),
-}
-
-/// `error`'s message, then each of its causes', joined by `: `.
-fn with_causes(error: &dyn std::error::Error) -> String {
-    let mut text = error.to_string();
-    let mut cause = error.source();
-    while let Some(next) = cause {
-        text.push_str(": ");
-        text.push_str(&next.to_string());
-        cause = next.source();
-    }
-    text
 }
 
 /// Starts `command`, held by its pidfd and guarded, in `program_box` when

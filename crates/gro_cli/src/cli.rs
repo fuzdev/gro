@@ -131,6 +131,29 @@ pub const ALLOW_RUN_WRITE: &str = "--allow-run-write";
 /// The option that runs unconfined, every grant at its widest.
 pub const ALLOW_ALL: &str = "-A";
 
+/// The refusal of `--allow-run-env` given to `command_line` (`gro run`,
+/// say) with neither `--allow-run` nor `--allow-run-in`, which grant the
+/// only programs it passes variables to: one wording for `gro run`'s own
+/// flags, the verb's split of them, and the pre-pass of a command of Gro's,
+/// in the TS split's words.
+pub fn run_env_without_run(command_line: &str) -> String {
+    format!(
+        "{ALLOW_RUN_ENV} passes variables to the programs {ALLOW_RUN} or {ALLOW_RUN_IN} grants, \
+         and `{command_line}` was given neither"
+    )
+}
+
+/// The refusal of `--allow-run-write` given to `command_line` with no
+/// `--allow-run`, which grants the only programs it lets write: one wording
+/// for `gro run`'s own flags and the verb's split of them, in the TS
+/// split's words.
+pub fn run_write_without_run(command_line: &str) -> String {
+    format!(
+        "{ALLOW_RUN_WRITE} lets a program {ALLOW_RUN} grants write, and `{command_line}` was \
+         given no {ALLOW_RUN}"
+    )
+}
+
 /// A grant flag that lists what it grants after `=`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ListFlag {
@@ -1027,9 +1050,9 @@ impl EvalInvocation {
     ///
     /// # Errors
     ///
-    /// Returns the usage error: a `--timeout` of 0, `--export` with a
-    /// driver, or a `--driver` other than [`DRIVER_STDIN`], checked in that
-    /// order.
+    /// Returns the usage error: a `--timeout` of 0, then a `--driver` other
+    /// than [`DRIVER_STDIN`], with or without `--export`, then `--export`
+    /// with the [`DRIVER_STDIN`] driver.
     fn check(args: EvalArgs) -> Result<Self, CliError> {
         let EvalArgs {
             module,

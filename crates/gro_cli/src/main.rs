@@ -417,6 +417,22 @@ mod tests {
                 EXIT_USAGE
             )
         );
+        // a driver path is refused before an export is, in either order
+        for args in [
+            &["eval", "a.js", "--driver", "d.js", "--export", "x"][..],
+            &["eval", "a.js", "--export", "x", "--driver", "d.js"],
+        ] {
+            assert_eq!(
+                message(args),
+                (
+                    "--driver takes `-`, to read the driver from stdin, not \"d.js\": a driver \
+                     from a file isn't supported yet"
+                        .to_owned(),
+                    EXIT_USAGE
+                ),
+                "{args:?}"
+            );
+        }
         assert_eq!(
             message(&["run", "--allow-net=.", "a.js"]),
             (

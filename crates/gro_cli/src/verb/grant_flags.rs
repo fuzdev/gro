@@ -22,8 +22,8 @@ use gro_runtime::verb::closure::{RUN_TASK_NAME, is_task_path_input};
 use thiserror::Error;
 
 use crate::cli::{
-    ALLOW_ALL, ALLOW_RUN, ALLOW_RUN_ENV, ALLOW_RUN_IN, ALLOW_RUN_WRITE, ALLOW_TEMP, FlagDirs,
-    GrantFlag, GrantListError, ListFlag, RUN, RunGrant, RunGrantBuilder, is_grant_flag_like,
+    ALLOW_ALL, ALLOW_TEMP, FlagDirs, GrantFlag, GrantListError, ListFlag, RUN, RunGrant,
+    RunGrantBuilder, is_grant_flag_like, run_env_without_run, run_write_without_run,
 };
 use crate::print::{echo_argument, escape_controls};
 
@@ -115,17 +115,11 @@ pub enum GrantFlagsError {
     },
     /// `run` given `--allow-run-env` with neither `--allow-run` nor
     /// `--allow-run-in`, whose programs alone it passes variables to.
-    #[error(
-        "{ALLOW_RUN_ENV} passes variables to the programs {ALLOW_RUN} or {ALLOW_RUN_IN} grants, \
-         and `{BINARY_NAME} {RUN_TASK_NAME}` was given neither"
-    )]
+    #[error("{}", run_env_without_run(&format!("{BINARY_NAME} {RUN_TASK_NAME}")))]
     RunEnvWithoutRun,
     /// `run` given `--allow-run-write` with no `--allow-run`, whose
     /// programs alone it lets write.
-    #[error(
-        "{ALLOW_RUN_WRITE} lets a program {ALLOW_RUN} grants write, and `{BINARY_NAME} \
-         {RUN_TASK_NAME}` was given no {ALLOW_RUN}"
-    )]
+    #[error("{}", run_write_without_run(&format!("{BINARY_NAME} {RUN_TASK_NAME}")))]
     RunWriteWithoutRun,
     /// A flag's list refused, as `gro run` refuses it, without its help's
     /// hint.

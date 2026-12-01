@@ -110,6 +110,7 @@ use super::ConfineError;
 use super::landlock::{self, TcpWall};
 use super::plan::{DirFlag, RuleSource, ToolDirs, holds};
 use super::rules::{InstalledRule, Kind, Rights};
+use crate::error_chain::with_causes;
 
 /// What a program's box writes beyond its own temporary directory: its
 /// write set, which `program_rights` reads beside each rule's source.
@@ -445,18 +446,6 @@ impl ProgramBoxes {
             })
             .clone()
     }
-}
-
-/// `error`'s message, then each of its causes', joined by `: `.
-fn with_causes(error: &dyn std::error::Error) -> String {
-    let mut text = error.to_string();
-    let mut cause = error.source();
-    while let Some(next) = cause {
-        text.push_str(": ");
-        text.push_str(&next.to_string());
-        cause = next.source();
-    }
-    text
 }
 
 /// Makes the directory `name` in `parent`, by `mkdirat`, any entry there

@@ -136,6 +136,7 @@ use gro_runtime::confine::run::{
 };
 use gro_runtime::confine::tool_dirs::ToolDirError;
 use gro_runtime::engine::{EngineOptions, init_run_engine};
+use gro_runtime::error_chain::with_causes;
 use gro_runtime::file_id::FileId;
 use gro_runtime::phases::{self, Phase};
 use gro_runtime::prices::{self, RunDefault};
@@ -597,18 +598,6 @@ fn temp_held_message(
              holds it, so each could read the others' temporary directories there: {elsewhere}"
         ),
     }
-}
-
-/// `error`'s message, then each of its causes', joined by `: `.
-fn with_causes(error: &dyn std::error::Error) -> String {
-    let mut text = error.to_string();
-    let mut cause = error.source();
-    while let Some(next) = cause {
-        text.push_str(": ");
-        text.push_str(&next.to_string());
-        cause = next.source();
-    }
-    text
 }
 
 /// Runs `run` in the run's box, in the order the [module doc](self)

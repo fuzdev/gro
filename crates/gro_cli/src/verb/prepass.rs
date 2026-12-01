@@ -32,8 +32,9 @@
 //! 6. else the run's grants, the closure's unioned with the flags', each
 //!    flag's list checked as `gro run` checks its own ([`to_run_grant`]),
 //!    `--allow-run-env=` refused where no flag grants a program
-//!    ([`VerbError::RunEnvNoProgram`]), each closure program granted by the table's policy under the name
-//!    Gro's TS asks for it by ([`table_programs`]), each program
+//!    ([`VerbError::RunEnvNoProgram`]), each closure program granted by the
+//!    table's policy under the name Gro's TS asks for it by
+//!    ([`table_programs`]), each program
 //!    `--allow-run-write=` names resolved to one the run grants
 //!    ([`resolve_run_writes`]), and what the entry names beside the box's
 //!    plan (`HOME` and gro's version): [`VerbPlan::Run`].
@@ -69,7 +70,7 @@ use thiserror::Error;
 
 use super::fallback::{FallbackPolicy, FallbackPolicyError, FallbackReason, fallback_reasons};
 use super::grant_flags::{GrantFlagsError, split_grant_flags, to_run_grant};
-use crate::cli::{ALLOW_RUN, ALLOW_RUN_ENV, ALLOW_RUN_IN, FlagDirs, RunGrant};
+use crate::cli::{FlagDirs, RunGrant, run_env_without_run};
 use crate::print::{escape_controls, shell_quote};
 use crate::start::{RunStart, StartEntry};
 use crate::{EXIT_FAILURE, EXIT_USAGE};
@@ -343,11 +344,7 @@ pub enum VerbError {
     /// policy, which the flag joins only for a program `--allow-run=` names
     /// too ([`table_programs`]). `gro run`'s split refuses it so before
     /// anything is read ([`GrantFlagsError::RunEnvWithoutRun`]).
-    #[error(
-        "{ALLOW_RUN_ENV} passes variables to the programs {ALLOW_RUN} or {ALLOW_RUN_IN} grants, \
-         and `{}` was given neither",
-        command_line(.command.as_deref())
-    )]
+    #[error("{}", run_env_without_run(&command_line(.command.as_deref())))]
     RunEnvNoProgram {
         /// The command word, none for the listing.
         command: Option<String>,

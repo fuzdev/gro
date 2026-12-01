@@ -13,7 +13,10 @@ use gro_runtime::verb::table::TableError;
 use gro_runtime::{BINARY_NAME, RunError};
 use thiserror::Error;
 
-use crate::cli::{ALLOW_RUN, ALLOW_RUN_WRITE, GrantListError, ListFlag, RUN};
+use crate::cli::{
+    ALLOW_RUN, ALLOW_RUN_WRITE, GrantListError, ListFlag, RUN, run_env_without_run,
+    run_write_without_run,
+};
 use crate::print::{echo_argument, escape_controls, stderr_line};
 use crate::start::BoxStartError;
 use crate::verb::fallback::KernelLandlock;
@@ -87,18 +90,15 @@ pub enum CliError {
     /// `run --allow-run-env=` without `--allow-run=` or `--allow-run-in=`,
     /// which grant no program to pass a variable to.
     #[error(
-        "--allow-run-env lets the programs --allow-run and --allow-run-in grant be passed \
-         variables, and neither grants one\n\
-         Run {bin} run --help for more information.",
-        bin = BINARY_NAME
+        "{}\nRun {BINARY_NAME} {RUN} --help for more information.",
+        run_env_without_run(&format!("{BINARY_NAME} {RUN}"))
     )]
     AllowRunEnvAlone,
     /// `run --allow-run-write=` without `--allow-run=`, which grants no
     /// program to write what it names.
     #[error(
-        "{ALLOW_RUN_WRITE} lets a program {ALLOW_RUN} grants write, and no {ALLOW_RUN} grants \
-         one\n\
-         Run {BINARY_NAME} {RUN} --help for more information."
+        "{}\nRun {BINARY_NAME} {RUN} --help for more information.",
+        run_write_without_run(&format!("{BINARY_NAME} {RUN}"))
     )]
     AllowRunWriteAlone,
     /// `run --allow-run-write=` naming a program no `--allow-run=` lists,

@@ -161,7 +161,7 @@ impl BuiltinGrantsTable {
 pub enum TableError {
     /// It isn't the table's shape: not JSON, a field missing or unknown, or
     /// a value of another type, a mark other than `true` among them.
-    #[error("the grants table isn't the TS table's shape")]
+    #[error("the grants table isn't the TS table's shape: {0}")]
     Json(#[source] serde_json::Error),
     /// The CLI's own row invokes a builtin, which no step before a task
     /// does.
@@ -493,6 +493,12 @@ mod tests {
             BuiltinGrantsTable::parse(r#"{"cli": {}, "builtins": {}, "args": {}}"#),
             Err(TableError::Json(_))
         ));
+        // the refusal prints serde's reason
+        let refusal = table(r#"{"a": {"net": true}}"#).unwrap_err().to_string();
+        assert!(
+            refusal.starts_with("the grants table isn't the TS table's shape: unknown field `net`"),
+            "{refusal}"
+        );
         // the args are a boolean's default or `null`, or `null` for a builtin with no `Args`
         assert!(table_with_args(r#"{"a": {}}"#, r#"{"a": null}"#).is_ok());
         assert!(table_with_args(r#"{"a": {}}"#, r#"{"a": {"b": null, "c": true}}"#).is_ok());
