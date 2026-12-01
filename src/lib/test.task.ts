@@ -2,7 +2,7 @@ import * as s from '@fuzdev/fuz_schema/schema.ts';
 import { meta } from '@fuzdev/fuz_schema/meta.ts';
 import type { Logger } from '@fuzdev/fuz_util/log.ts';
 
-import { has_forwarded_flag, to_forwarded_argv } from './task_args.ts';
+import { has_forwarded_flag, to_forwarded_argv } from './forwarded_args.ts';
 import { assert_no_forwarded_info_flag } from './internal/forwarded_info_flags.ts';
 import { spawn_cli, spawn_result_is_ok, to_spawn_result_message } from './cli.ts';
 import { VITEST_CLI } from './constants.ts';

@@ -5,8 +5,9 @@
 //! builtins' grants with the CLI's own row.
 //!
 //! The rules are the Node gro's, each step's (`src/lib/task_args.ts`,
-//! `invoke_task.ts`, `run_task.ts`), and `command_closure.json` holds them to
-//! it (`src/test/command_closure_fixture.gen.ts` writes it from a reference
+//! `forwarded_args.ts`, `invoke_task.ts`, `run_task.ts`), and
+//! `command_closure.json` holds them to it
+//! (`src/test/command_closure_fixture.gen.ts` writes it from a reference
 //! closure, whose comment says where each rule comes from):
 //!
 //! - The CLI's own row always.

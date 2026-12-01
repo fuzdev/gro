@@ -2,7 +2,8 @@ import { basename, dirname, resolve } from 'node:path';
 
 import type { TaskContext } from '../task.ts';
 import type { Args } from '../upgrade.task.ts';
-import { to_forwarded_argv, to_raw_rest_args } from '../task_args.ts';
+import { to_raw_rest_args } from '../task_args.ts';
+import { to_forwarded_argv } from '../forwarded_args.ts';
 import { args } from '../args.ts';
 import { stderr } from '../stderr.ts';
 import { find_cli, spawn_cli, spawn_result_is_ok, to_spawn_result_message } from '../cli.ts';

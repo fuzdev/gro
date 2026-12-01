@@ -63,7 +63,7 @@ errors and exit codes. Where it lives:
   the project's tasks under `src/` to read their summaries
 - Args forwarding - `to_forwarded_argv` (verbatim, never parsed and
   reserialized) and `has_forwarded_flag` (a forwarded flag replaces a task's
-  own) in `task_args.ts`; `invoke_cli` passes the task it invokes its first section
+  own) in `forwarded_args.ts`; `invoke_cli` passes the task it invokes its first section
   after `--` (`to_implicit_rest_args`) as its `TaskContext`'s `implicit_rest_args`, which
   a task it invokes gets only when its `invoke_task` passes one, and it refuses a section
   starting with a flag that the builtin it invokes wouldn't read (`to_unread_flag_sections`)
@@ -407,7 +407,7 @@ config); the verb's also copies Gro's peers from the checkout's own
 
 Core systems (src/lib/):
 
-- CLI and task invocation: `gro.ts`, `invoke.ts`, `gro_main.ts`, `binary_main.ts`, `task_args.ts`, `task.ts`,
+- CLI and task invocation: `gro.ts`, `invoke.ts`, `gro_main.ts`, `binary_main.ts`, `task_args.ts`, `forwarded_args.ts`, `task.ts`,
   `task_registry.ts`, `invoke_task.ts`, `run_task.ts`
 - Gen input paths: `input_path.ts`
 - Code generation: `gen.ts`, `gen.task.ts`, `run_gen.ts`, `gen_helpers.ts`

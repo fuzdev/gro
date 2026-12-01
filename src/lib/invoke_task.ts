@@ -4,14 +4,13 @@ import type { PathId } from '@fuzdev/fuz_util/path.ts';
 import { print_ms, print_timings, st } from '@fuzdev/fuz_util/print.ts';
 import { create_stopwatch, Timings } from '@fuzdev/fuz_util/timings.ts';
 
+import { RUN_TASK_NAME, type CliTaskArgs } from './task_args.ts';
 import {
 	merge_forwarded_args,
-	RUN_TASK_NAME,
 	to_forwarded_args,
 	to_implicit_rest_args,
-	to_unread_flag_sections,
-	type CliTaskArgs
-} from './task_args.ts';
+	to_unread_flag_sections
+} from './forwarded_args.ts';
 import { run_task } from './run_task.ts';
 import {
 	is_builtin_task_name,

@@ -22,7 +22,8 @@ import {
 import type { Spawn } from '#lib/spawn.ts';
 import type { ProcessOutput } from '#lib/stdout.ts';
 import type { FsPaths } from '#lib/fs_paths.ts';
-import { to_implicit_rest_args, to_raw_rest_args, to_task_args } from '#lib/task_args.ts';
+import { to_raw_rest_args, to_task_args } from '#lib/task_args.ts';
+import { to_implicit_rest_args } from '#lib/forwarded_args.ts';
 import type { GroPlatform } from '#lib/invoke_task.ts';
 import type { GroPackage } from '#lib/package_json.ts';
 import { create_node_module_graph } from '#lib/module_graph_node.ts';
