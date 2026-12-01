@@ -364,10 +364,10 @@ from what they read (`support::without_unboxed_note`), a case about the
 realm's own rules where the box changes what it measures (a temporary
 directory, a descriptor counted from outside) ignored in the snapshot
 build.
-`tests/escape/`, the escape suite, attacks what the docs say the box holds
-from each place code runs, with the same rules on what it needs: its kernel
-rows run from `--verify`, and their controls outside the box in both builds. A
-row that stops holding
+`tests/escape/`, the escape suite, attacks what the docs say the box and the
+link-time check hold from each place code runs, with the same rules on
+what it needs: its kernel rows run from `--verify`, and their controls outside
+the box, with the import rows, in both builds. A row that stops holding
 is a bug in gro until it's shown to be one in the suite, and a row that gets
 through quotes the sentence of `src/docs/` that states it.
 `--verify` names each of `gro_cli`'s integration tests with the features it

@@ -12,14 +12,18 @@
 //!   and the seccomp families
 //! - `realm.rs`, the same boundary against Gro's own realm, where its `fs`
 //!   scope is wider than the box
+//! - `import.rs`, the link-time grant check, the boundary on authority by
+//!   import: every route to a host module that needs a grant, from each
+//!   origin, a refusal hidden, and what a package reaches another way
 //!
 //! A row that gets through is one the docs state, and quotes the sentence that
 //! states it, which the docs must hold.
 //!
 //! Every refusal by the box has a positive control, the same attempt outside
 //! it, which must get through, so a row can't pass because the attempt itself
-//! is broken. The attempts reach only what the test made: a planted tree with
-//! a home directory of its own, the test's listeners, and its processes.
+//! is broken (`import.rs` has its own). The attempts reach only what the test
+//! made: a planted tree with a home directory of its own, the test's
+//! listeners, and its processes.
 //!
 //! The rows in the box run only from a snapshot build, from `cargo xtask
 //! build --verify`, and are ignored in a plain `cargo test`, which runs their
@@ -33,6 +37,7 @@
 #[path = "../support/mod.rs"]
 mod support;
 
+mod import;
 mod kernel;
 mod realm;
 
@@ -314,7 +319,7 @@ fn unwrapped(text: &str) -> String {
 #[test]
 fn the_docs_state_what_gets_through() {
     let docs = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../src/docs");
-    let sentences = [kernel::sentences(), realm::sentences()];
+    let sentences = [kernel::sentences(), realm::sentences(), import::sentences()];
     for said in sentences.into_iter().flatten() {
         let doc = std::fs::read_to_string(docs.join(said.doc)).unwrap();
         assert!(
