@@ -90,14 +90,15 @@ export interface UpgradeDeps {
 }
 
 /**
- * `gro upgrade`'s body: refuses a bad `--only` or path to delete before anything is pulled
- * or deleted, then pulls, deletes, installs, and syncs, each as its args say.
+ * `gro upgrade`'s body: refuses a path to delete before anything is pulled or deleted,
+ * and a bad `--only` after the pull and before anything is deleted,
+ * then deletes, installs, and syncs, each as its args say.
  * @param args - the task's parsed args
  * @param options - npm's forwarded args
  * @param deps - the project's boundary, git, npm, the new process's sync, and the log
- * @throws `TaskError` - when rest args and `--only` are both given, when `--only` names a dep
- * `package.json` doesn't declare, checked again after the pull, and when a path to delete
- * resolves outside the project
+ * @throws `TaskError` - when rest args and `--only` are both given, when a path to delete
+ * resolves outside the project, and when `--only` names a dep `package.json` doesn't declare,
+ * read after the pull when there is one
  */
 export const run_upgrade = async (
 	args: Args,
@@ -123,23 +124,7 @@ export const run_upgrade = async (
 		throw new TaskError('Cannot call `gro upgrade` with both rest args and --only.');
 	}
 
-	const select_deps = async (): Promise<Array<PackageJsonDep>> => {
-		const all_deps = package_json_extract_dependencies(await package_json_load(fs_paths));
-		const selected = only.length
-			? all_deps.filter((d) => only.includes(d.name))
-			: all_deps.filter((d) => !_.includes(d.name));
-		if (only.length && only.length !== selected.length) {
-			throw new TaskError(
-				`Some deps to upgrade were not found: ${only
-					.filter((o) => !selected.find((d) => d.name === o))
-					.join(', ')}`
-			);
-		}
-		return selected;
-	};
-
 	// refused before the pull and the deletes, which nothing undoes
-	let upgraded_deps = await select_deps();
 	const node_modules_entry = delete_node_modules
 		? await to_project_entry(fs_paths, node_modules_path, '--node_modules_path')
 		: null;
@@ -148,10 +133,20 @@ export const run_upgrade = async (
 		: null;
 
 	// TODO maybe a different task that pulls and does other things, like `gro ready`
-	if (pull && !dry) {
-		await deps.git_pull(origin);
-		// the pull may have changed `package.json`
-		upgraded_deps = await select_deps();
+	if (pull && !dry) await deps.git_pull(origin);
+
+	// checked against `package.json` as the pull leaves it, which may declare a dep `--only` names,
+	// and before the deletes
+	const all_deps = package_json_extract_dependencies(await package_json_load(fs_paths));
+	const upgraded_deps = only.length
+		? all_deps.filter((d) => only.includes(d.name))
+		: all_deps.filter((d) => !_.includes(d.name));
+	if (only.length && only.length !== upgraded_deps.length) {
+		throw new TaskError(
+			`Some deps to upgrade were not found: ${only
+				.filter((o) => !upgraded_deps.find((d) => d.name === o))
+				.join(', ')}`
+		);
 	}
 
 	if (node_modules_entry !== null) {

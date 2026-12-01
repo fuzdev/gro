@@ -61,12 +61,47 @@ const upgrade = async (deps: UpgradeDeps, args: Record<string, unknown>): Promis
 const DESTRUCTIVE = { pull: true, delete_node_modules: true, delete_lockfile: true };
 
 describe('run_upgrade', () => {
-	test('refuses an `--only` naming an undeclared dep before pulling or deleting', async () => {
+	test('refuses an `--only` naming an undeclared dep after pulling, before deleting', async () => {
 		const { deps, calls } = create_upgrade();
 		const error = await upgrade(deps, { ...DESTRUCTIVE, only: ['a', 'c'] });
 		assert(is_task_error(error));
 		assert.strictEqual(error.message, 'Some deps to upgrade were not found: c');
-		assert.deepEqual(calls, []);
+		assert.deepEqual(calls, [['git_pull', 'origin']]);
+	});
+
+	test('refuses an `--only` naming an undeclared dep before anything, with no pull or a dry run', async () => {
+		for (const args of [
+			{ ...DESTRUCTIVE, pull: false },
+			{ ...DESTRUCTIVE, dry: true }
+		]) {
+			const { deps, calls } = create_upgrade();
+			const error = await upgrade(deps, { ...args, only: ['a', 'c'] });
+			assert(is_task_error(error));
+			assert.strictEqual(error.message, 'Some deps to upgrade were not found: c');
+			assert.deepEqual(calls, []);
+		}
+	});
+
+	test('upgrades an `--only` dep the pull added', async () => {
+		const { deps, calls, project } = create_upgrade(
+			JSON.stringify({ name: 'p', version: '0.0.0', dependencies: { a: '^1.0.0' } })
+		);
+		vi.mocked(deps.git_pull).mockImplementation(async (origin) => {
+			calls.push(['git_pull', origin]);
+			mock_tree(project, { 'package.json': PACKAGE_JSON });
+			project.remove.mockImplementation(async (path: string) => {
+				calls.push(['remove', path]);
+			});
+		});
+		assert.strictEqual(await upgrade(deps, { ...DESTRUCTIVE, only: 'b' }), null);
+		assert.deepEqual(calls, [
+			['git_pull', 'origin'],
+			['remove', 'node_modules'],
+			['remove', 'package-lock.json'],
+			['install', { install_args: ['b@latest'], heal_cache: true }],
+			['install', {}],
+			['sync']
+		]);
 	});
 
 	test('refuses an `--only` naming a dep the pull removed, before deleting', async () => {
