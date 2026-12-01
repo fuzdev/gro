@@ -1,15 +1,16 @@
 //! End-to-end tests of a command of Gro's on gro: its routing, a run on
 //! gro from the generated entry with its closure's grants, the
-//! fallback to the Node gro the project installed, and the refusals before
-//! anything runs. A run on gro starts in the run's kernel box, which
-//! only a snapshot build does, so those tests run from `cargo xtask build
-//! --verify`, and a plain build's refusal is held here instead; the box's
-//! walls are `verb_box`'s.
+//! fallback to the Node gro the project installed or Gro's own checkout's
+//! build, and the refusals before anything runs. A run on gro starts in the
+//! run's kernel box, which only a snapshot build does, so those tests run
+//! from `cargo xtask build --verify`, and a plain build's refusal is held
+//! here instead; the box's walls are `verb_box`'s.
 //!
 //! A project that runs on gro links the checkout's `node_modules`
 //! whole, where Gro's embedded library finds its peers. One that falls back
-//! plants its own `@fuzdev/gro` at gro's version, and finds on
-//! `PATH` a committed `node` that records what it was run with.
+//! plants its own `@fuzdev/gro` at gro's version, or is a checkout of Gro
+//! with a stub build, and finds on `PATH` a committed `node` that records
+//! what it was run with.
 
 #![expect(clippy::unwrap_used, reason = "a test's setup fails by panicking")]
 
@@ -272,7 +273,10 @@ fn a_fallback_is_refused_before_anything_runs() {
     let unbuilt = planted_project("verb_unbuilt", &version(), false);
     let (code, _, stderr) = run(planted_fgro(&unbuilt, &["dev"]));
     assert_eq!(code, Some(2), "{stderr}");
-    assert!(stderr.contains("dist/invoke.js is missing"), "{stderr}");
+    assert!(
+        stderr.ends_with("dist/invoke.js is missing: the installed @fuzdev/gro isn't built\n"),
+        "{stderr}"
+    );
     assert!(!unbuilt.0.join("record.txt").exists());
     let none = Scratch::new("verb_no_gro", &[("package.json", "{\"name\": \"p\"}")]);
     let (code, _, stderr) = run(fgro_in(&none.0, &["dev"]));
@@ -281,6 +285,95 @@ fn a_fallback_is_refused_before_anything_runs() {
         stderr.ends_with("this project installs none: npm i -D @fuzdev/gro\n"),
         "{stderr}"
     );
+}
+
+/// A checkout of Gro, its `package.json` naming Gro's package at another
+/// version than gro's, with `dist/invoke.js` and `dist/loader.js` when
+/// `built`.
+fn checkout_project(name: &str, built: bool) -> Scratch {
+    let mut files = vec![(
+        "package.json",
+        r#"{"name": "@fuzdev/gro", "version": "0.0.1-other", "type": "module"}"#,
+    )];
+    if built {
+        files.push(("dist/invoke.js", "throw 1;\n"));
+        files.push(("dist/loader.js", "throw 1;\n"));
+    }
+    Scratch::new(name, &files)
+}
+
+/// In Gro's own checkout, which installs no Gro, a fallback execs `node`
+/// over the checkout's own `dist/invoke.js` with its `dist/loader.js`
+/// registered, as for an installed Gro, after one line naming the build,
+/// under `GRO_FALLBACK=command` too, whatever the checkout's version.
+#[test]
+fn a_fallback_in_gro_s_own_checkout_execs_its_build() {
+    let project = checkout_project("verb_checkout_fallback", true);
+    let loader = project.0.join("dist/loader.js");
+    let invoke = project.0.join("dist/invoke.js");
+    for policy in [None, Some("command")] {
+        let mut command = planted_fgro(&project, &["task", "src/a b.task.ts", "--allow-read=."]);
+        if let Some(policy) = policy {
+            command.env("GRO_FALLBACK", policy);
+        }
+        let (code, stdout, stderr) = run(command);
+        assert_eq!(code, Some(7), "{policy:?}: {stdout}{stderr}");
+        assert_eq!(
+            stderr,
+            format!(
+                "note: {BINARY_NAME} task runs on the Node gro in ./dist, this checkout's own \
+                 build, which confines nothing, because a project task's grants are in no table, \
+                 so the Node gro runs it\n"
+            )
+        );
+        let record = std::fs::read_to_string(project.0.join("record.txt")).unwrap();
+        let lines: Vec<&str> = record.lines().collect();
+        assert_eq!(lines[0], "--import");
+        // the loader's file URL, its `/` encoded as `encodeURIComponent` does
+        assert!(
+            lines[1].contains(&loader.to_str().unwrap().replace('/', "%2F")),
+            "{record}"
+        );
+        assert_eq!(
+            lines[2..],
+            [
+                "--experimental-import-meta-resolve",
+                "-C",
+                "development",
+                invoke.to_str().unwrap(),
+                "task",
+                "src/a b.task.ts",
+                "--allow-read=.",
+                project.0.to_str().unwrap(),
+            ],
+            "{policy:?}"
+        );
+        std::fs::remove_file(project.0.join("record.txt")).unwrap();
+    }
+}
+
+/// In Gro's own checkout with no build, or a partial one, a fallback is
+/// refused before anything runs, naming the missing file and the build.
+#[test]
+fn a_fallback_in_an_unbuilt_checkout_is_refused() {
+    let project = checkout_project("verb_checkout_unbuilt", false);
+    let refusal = |file: &str| {
+        format!(
+            "error: {BINARY_NAME} dev runs on the Node gro, and {} is missing: this checkout of \
+             @fuzdev/gro isn't built. Build it with npm i and npm run bootstrap, which also \
+             links the global Node gro to this checkout\n",
+            project.0.join("dist").join(file).display()
+        )
+    };
+    let (code, _, stderr) = run(planted_fgro(&project, &["dev"]));
+    assert_eq!(code, Some(2), "{stderr}");
+    assert_eq!(stderr, refusal("invoke.js"));
+    std::fs::create_dir_all(project.0.join("dist")).unwrap();
+    std::fs::write(project.0.join("dist/invoke.js"), "").unwrap();
+    let (code, _, stderr) = run(planted_fgro(&project, &["dev"]));
+    assert_eq!(code, Some(2), "{stderr}");
+    assert_eq!(stderr, refusal("loader.js"));
+    assert!(!project.0.join("record.txt").exists());
 }
 
 /// The working directory is the project's root: one with no

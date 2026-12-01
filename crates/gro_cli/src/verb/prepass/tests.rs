@@ -8,8 +8,8 @@ use gro_runtime::verb::table::BuiltinGrantsTable;
 use gro_runtime::{BINARY_NAME, EnvPattern, PassEnvGrant, ProgramGrant};
 
 use super::{
-    NodeGro, ProjectReads, TableFault, VerbError, VerbFallback, VerbInputs, VerbPlan, VerbRun,
-    binary_command_with, plan,
+    FallbackGro, NodeGro, ProjectReads, TableFault, VerbError, VerbFallback, VerbInputs, VerbPlan,
+    VerbRun, binary_command_with, plan,
 };
 use crate::cli::{FlagDirs, GrantListError, RunGrant};
 use crate::verb::fallback::FallbackReason;
@@ -415,7 +415,7 @@ fn a_command_falls_back_for_its_closure_and_its_policies() {
     assert_eq!(reasons(&["task", "--help"]), [FallbackReason::TaskListing]);
     let dev = fallback(&["dev"]);
     assert_eq!(dev.command.as_deref(), Some("dev"));
-    assert_eq!(dev.gro, gro_at(VERSION));
+    assert_eq!(dev.gro, FallbackGro::Installed(gro_at(VERSION)));
     assert_eq!(
         FallbackReason::TaskListing.to_string(),
         "`task` lists the project's tasks by importing each, and their grants are in no table"
@@ -1136,17 +1136,6 @@ fn a_message_names_the_project_s_node_gro() {
              table, so the Node gro runs it, and this project installs none: npm i -D @fuzdev/gro"
         )
     );
-    let own = refused(&["task", "src/a.task.ts"], &gro);
-    assert!(matches!(own, VerbError::GroCheckout { .. }), "{own}");
-    assert_eq!(own.exit_code(), 2);
-    assert_eq!(
-        own.to_string(),
-        format!(
-            "{BINARY_NAME} task runs on the Node gro, because a project task's grants are in no \
-             table, so the Node gro runs it, and this is Gro's own checkout: \
-             ./dist/gro.js task src/a.task.ts"
-        )
-    );
     assert!(matches!(
         plan_with(&["task"], Env::default(), &table, &checkout(Some(VERSION))),
         Ok(VerbPlan::Fallback(_))
@@ -1160,4 +1149,73 @@ fn a_message_names_the_project_s_node_gro() {
     assert_eq!(run_in(&checkout(Some(VERSION))), (NodeGro::Installed, true));
     assert_eq!(run_in(&gro), (NodeGro::Checkout, true));
     assert_eq!(run_in(&absent), (NodeGro::Absent, false));
+}
+
+/// In Gro's own checkout, which installs no Gro, a fallback runs the
+/// checkout's own build, rooted at the project's root, whatever the
+/// checkout's `dist/` holds, which the exec checks; under
+/// `GRO_FALLBACK=command` too, since the command line decides it, and no
+/// version reason applies. A Gro the checkout installed runs first, its
+/// version still checked; any other project with none is refused.
+#[test]
+fn a_fallback_in_gro_s_own_checkout_runs_its_build() {
+    let table = BuiltinGrantsTable::carried().unwrap();
+    let fallback_in = |cli_args: &[&str], env: Env<'_>, project: &Project| match plan_with(
+        cli_args, env, &table, project,
+    ) {
+        Ok(VerbPlan::Fallback(fallback)) => fallback,
+        other => panic!("{cli_args:?} falls back: {other:?}"),
+    };
+    let strict = Env {
+        fallback: Some("command"),
+        ..Env::default()
+    };
+    let own = FallbackGro::Checkout(PathBuf::from(ROOT));
+    assert_eq!(own.dist(), Path::new("/p/dist"));
+    for env in [Env::default(), strict] {
+        for (cli_args, reasons) in [
+            (
+                &["task", "src/a.task.ts"][..],
+                vec![FallbackReason::ProjectTask],
+            ),
+            (&["task"], vec![FallbackReason::TaskListing]),
+            (&["publish"], fallback(&["publish"]).reasons),
+            (&["dev", "--x"], fallback(&["dev"]).reasons),
+        ] {
+            assert_eq!(
+                fallback_in(cli_args, env, &checkout(None)),
+                VerbFallback {
+                    command: super::command_of(
+                        &cli_args
+                            .iter()
+                            .map(|&arg| arg.to_owned())
+                            .collect::<Vec<_>>()
+                    ),
+                    reasons,
+                    gro: own.clone(),
+                },
+                "{cli_args:?}"
+            );
+        }
+    }
+    // a command with no reason still runs on gro
+    assert!(matches!(
+        plan_with(&["check"], strict, &table, &checkout(None)),
+        Ok(VerbPlan::Run(_))
+    ));
+    // the Gro it installed runs first, and its version is still the project's files'
+    let installed = fallback_in(&["dev"], Env::default(), &checkout(Some(VERSION)));
+    assert_eq!(installed.gro, FallbackGro::Installed(gro_at(VERSION)));
+    assert_eq!(
+        installed.gro.dist(),
+        Path::new("/p/node_modules/@fuzdev/gro/dist")
+    );
+    assert!(matches!(
+        plan_with(&["dev"], strict, &table, &checkout(Some("0.0.1"))),
+        Err(VerbError::Strict { .. })
+    ));
+    // a project with none, not the checkout, is refused
+    let none = plan_with(&["dev"], strict, &table, &project(None)).unwrap_err();
+    assert!(matches!(none, VerbError::NoNodeGro { .. }), "{none}");
+    assert_eq!(none.exit_code(), 2);
 }

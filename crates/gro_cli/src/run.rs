@@ -19,7 +19,7 @@
 //! generated entry in the run's kernel box, which its process enters on
 //! the main thread before the run's thread starts (`start`), so the
 //! project's code, the tools it grants, and an exploit of the engine are
-//! held to the box's walls; or it execs the Node gro the project installed
+//! held to the box's walls; or it execs the project's Node gro
 //! (`verb::fallback`); or it's refused before anything runs.
 //!
 //! **What a run is handed.** `gro_runtime` reads no environment variable of
@@ -160,7 +160,7 @@ pub fn start_spec(run: &RunStart) -> RunSpec<'_> {
 /// Runs the command of gro's `cli_args` names, the args after the
 /// binary's own path: plans it on the calling thread, the main one, before
 /// any thread starts ([`plan`]), then runs it in the run's box
-/// ([`run_boxed`]), or execs the Node gro the project installed
+/// ([`run_boxed`]), or execs the project's Node gro
 /// ([`exec_node_gro`]), or prints why it can't run, returning the exit
 /// code.
 pub fn verb(cli_args: &[String]) -> u8 {

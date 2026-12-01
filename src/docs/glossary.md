@@ -149,7 +149,7 @@ In a run of `gro <command>` or `gro run` the run's box reads and executes beneat
 
 ## fallback
 
-A command of Gro's that `gro <command>` runs on the Node gro the project installed instead of running it itself,
+A command of Gro's that `gro <command>` runs on the Node gro the project installed, or Gro's own checkout's build, instead of running it itself,
 after one `note:` line saying why: its [command's closure](#commands-closure) holds a builtin that declares no grants, an install, or a project task,
 the command is `task` listing the project's tasks, gro leaves a builtin to Node by policy (`clean`), the project installed another version of Gro,
 or the kernel's Landlock is missing, off, or below its sixth ABI (Linux 6.12), or a seccomp filter refuses its calls, so the run's [box](#box) can't go up.

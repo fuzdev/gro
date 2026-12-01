@@ -288,6 +288,22 @@ pub enum CliError {
         /// The missing file.
         path: PathBuf,
     },
+    /// A command runs on the Node gro in Gro's own checkout, and its build
+    /// has no `dist/invoke.js` or `dist/loader.js` to run: the checkout is
+    /// unbuilt, or partly built.
+    #[error(
+        "{} runs on the Node gro, and {} is missing: this checkout of {GRO_PACKAGE} isn't built. \
+         Build it with npm i and npm run bootstrap, which also links the global Node gro to this \
+         checkout",
+        command_line(.command.as_deref()),
+        escape_controls(&.path.to_string_lossy())
+    )]
+    CheckoutUnbuilt {
+        /// The command word, none for the listing.
+        command: Option<String>,
+        /// The missing file.
+        path: PathBuf,
+    },
     /// A command runs on the Node gro, and no `PATH` entry outside a
     /// `node_modules/.bin` holds `node` it may run.
     #[error(
@@ -454,6 +470,7 @@ impl CliError {
             | Self::InternalUsage(..)
             | Self::InternalFlag(..)
             | Self::NodeGroUnbuilt { .. }
+            | Self::CheckoutUnbuilt { .. }
             | Self::RootHoldsHome { .. }
             | Self::StrictUnboxed(_)
             | Self::NoNode { .. } => EXIT_USAGE,

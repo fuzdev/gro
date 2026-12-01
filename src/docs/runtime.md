@@ -395,6 +395,9 @@ As designed, except where marked built:
   one `note:` line says why, then `node`, found on `PATH` by its absolute entries with `node_modules/.bin` ones skipped,
   replaces the process, running `node_modules/@fuzdev/gro/dist/invoke.js` with the command line as written
   and Gro's loader registered as the Node gro registers it, `development` condition included unless `NODE_ENV` is `production`.
+  In Gro's own checkout (its `package.json` names `@fuzdev/gro`), which installs no Gro, it runs the checkout's own build the same way,
+  `dist/invoke.js` with `dist/loader.js` registered, its version the checkout's, the note naming it (`… on the Node gro in ./dist, this checkout's own build, which confines nothing, …`);
+  with that build missing, it's refused, exit 2, naming the missing file and `npm i` and `npm run bootstrap`, which build it (built).
   The host's fallback names its reason, like
   `note: gro check runs on the Node gro in node_modules/@fuzdev/gro <version>, which confines nothing, because Landlock isn't available here (the kernel has none, or a seccomp filter refuses its calls), which the kernel box needs at ABI 6 (Linux 6.12) or later`.
   `GRO_FALLBACK` decides which fallbacks are refused ([authority](authority.md#what-the-first-release-is-for)).

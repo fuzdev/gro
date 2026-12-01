@@ -1,8 +1,9 @@
 //! Why a command runs on the Node gro instead of on gro: the closure's
 //! verdicts, gro's policies, and the project's installed Gro, each
 //! with the reason the fallback prints and who decided it; and the run of
-//! the Node gro the project installed ([`exec_node_gro`]), which replaces
-//! the process after one line saying why.
+//! the project's Node gro ([`exec_node_gro`]), the Gro it installed or Gro's
+//! own checkout's build, which replaces the process after one line saying
+//! why.
 //!
 //! [`BUILTIN_ROWS`] holds one row per builtin of the grants table, and its
 //! test holds the two to each other: a builtin that declares no grants has
@@ -20,7 +21,11 @@
 //! So each reason says who decided it, and a strict mode refuses every
 //! fallback the command line didn't decide
 //! ([`FallbackReason::is_refused_when_strict`]), `GRO_FALLBACK=command`
-//! ([`FallbackPolicy`]).
+//! ([`FallbackPolicy`]). Which Node gro runs a fallback is the project's
+//! files' to say either way ([`FallbackGro`]), and none adds a reason of its
+//! own: Gro's own checkout's build runs a fallback the command line decided
+//! under the strict mode as an installed Gro at gro's version does, and
+//! both run the project's code unconfined.
 //!
 //! Kind of the strict mode: a boundary, a native check before anything
 //! runs, read from the process's environment alone, never the project's
@@ -44,7 +49,7 @@ use gro_runtime::resolver::{GRO_PACKAGE, InstalledPackage};
 use gro_runtime::verb::closure::{ClosureFallback, CommandClosure};
 use thiserror::Error;
 
-use super::prepass::{VerbFallback, command_line, joined_reasons};
+use super::prepass::{FallbackGro, VerbFallback, command_line, joined_reasons};
 use crate::error::CliError;
 use crate::print::{escape_controls, stderr_line};
 use crate::run::is_production;
@@ -386,13 +391,15 @@ fn builtin_row(name: &str) -> Option<BuiltinRow> {
 const NODE: &str = "node";
 
 /// Runs the command line `cli_args`, as written, grant flags included, on
-/// the Node gro the project installed, as `fallback` planned: prints one
-/// line saying why ([`fallback_note`]), then replaces the process with
-/// `node`, found on `path` as a pin finds a bare name ([`find_on_path`]:
-/// absolute entries only, each `node_modules/.bin` one skipped), running
-/// the installed Gro's `dist/invoke.js` with its loader registered as the
-/// Node gro registers it ([`loader_args`]), in the same working directory
-/// and with the whole environment. Returns only when it can't.
+/// the project's Node gro, as `fallback` planned: prints one line saying
+/// why ([`fallback_note`]), then replaces the process with `node`, found on
+/// `path` as a pin finds a bare name ([`find_on_path`]: absolute entries
+/// only, each `node_modules/.bin` one skipped), running the Node gro's
+/// `dist/invoke.js` with its `dist/loader.js` registered as the Node gro
+/// registers it ([`loader_args`]), in the same working directory and with
+/// the whole environment. An installed Gro with no `dist/invoke.js` is
+/// refused before anything runs, and so is Gro's own checkout with either
+/// file missing, naming its build. Returns only when it can't.
 ///
 /// Kind: the line is a review signal; what runs is the Node gro, which
 /// confines nothing.
@@ -403,13 +410,25 @@ pub fn exec_node_gro(
     node_env: Option<&OsStr>,
 ) -> CliError {
     let command = fallback.command.clone();
-    let dist = fallback.gro.root.join("dist");
-    let invoke = dist.join("invoke.js");
-    if !invoke.is_file() {
-        return CliError::NodeGroUnbuilt {
-            command,
-            path: invoke,
-        };
+    let dist = fallback.gro.dist();
+    let (invoke, loader) = (dist.join("invoke.js"), dist.join("loader.js"));
+    match fallback.gro {
+        FallbackGro::Installed(_) if !invoke.is_file() => {
+            return CliError::NodeGroUnbuilt {
+                command,
+                path: invoke,
+            };
+        }
+        // a checkout's build can be cut short, leaving one without the other
+        FallbackGro::Checkout(_) => {
+            if let Some(path) = [&invoke, &loader].into_iter().find(|path| !path.is_file()) {
+                return CliError::CheckoutUnbuilt {
+                    command,
+                    path: path.clone(),
+                };
+            }
+        }
+        FallbackGro::Installed(_) => {}
     }
     let path = path.map(OsStr::to_string_lossy);
     let node = match find_on_path(NODE, path.as_deref()) {
@@ -423,26 +442,32 @@ pub fn exec_node_gro(
         }
     };
     stderr_line(fallback_note(fallback));
-    let args = loader_args(&dist.join("loader.js"), &invoke, cli_args, node_env);
+    let args = loader_args(&loader, &invoke, cli_args, node_env);
     let source = Command::new(node).args(args).exec();
     CliError::NodeGroExec { command, source }
 }
 
 /// The line a fallback prints before it runs the Node gro: `note: gro
 /// <command> runs on the Node gro in node_modules/@fuzdev/gro <version>,
-/// which confines nothing, because <reason>[; and <reason>]`.
+/// which confines nothing, because <reason>[; and <reason>]`, or in Gro's
+/// own checkout `… on the Node gro in ./dist, this checkout's own build,
+/// which confines nothing, …`.
 pub fn fallback_note(fallback: &VerbFallback) -> String {
-    let version = fallback
-        .gro
-        .version
-        .as_deref()
-        .filter(|version| !version.is_empty())
-        .map_or_else(String::new, |version| {
-            format!(" {}", escape_controls(version))
-        });
+    let gro = match &fallback.gro {
+        FallbackGro::Installed(installed) => {
+            let version = installed
+                .version
+                .as_deref()
+                .filter(|version| !version.is_empty())
+                .map_or_else(String::new, |version| {
+                    format!(" {}", escape_controls(version))
+                });
+            format!("node_modules/{GRO_PACKAGE}{version}")
+        }
+        FallbackGro::Checkout(_) => "./dist, this checkout's own build".to_owned(),
+    };
     format!(
-        "note: {} runs on the Node gro in node_modules/{GRO_PACKAGE}{version}, which confines \
-         nothing, because {}",
+        "note: {} runs on the Node gro in {gro}, which confines nothing, because {}",
         command_line(fallback.command.as_deref()),
         joined_reasons(&fallback.reasons)
     )
@@ -620,24 +645,37 @@ mod tests {
     }
 
     /// The note names the installed version escaped, as the project wrote
-    /// it, and leaves out an empty one.
+    /// it, and leaves out an empty one; in Gro's own checkout, it names the
+    /// checkout's own build.
     #[test]
     fn the_note_escapes_the_installed_version() {
+        use gro_runtime::BINARY_NAME;
         use gro_runtime::resolver::InstalledPackage;
 
         use super::fallback_note;
-        use crate::verb::prepass::VerbFallback;
+        use crate::verb::prepass::{FallbackGro, VerbFallback};
 
-        let note = |version: &str| {
+        let note_on = |gro| {
             fallback_note(&VerbFallback {
                 command: Some("dev".to_owned()),
                 reasons: vec![FallbackReason::Install],
-                gro: InstalledPackage {
-                    root: PathBuf::from("/p/node_modules/@fuzdev/gro"),
-                    version: Some(version.to_owned()),
-                },
+                gro,
             })
         };
+        let note = |version: &str| {
+            note_on(FallbackGro::Installed(InstalledPackage {
+                root: PathBuf::from("/p/node_modules/@fuzdev/gro"),
+                version: Some(version.to_owned()),
+            }))
+        };
+        assert_eq!(
+            note_on(FallbackGro::Checkout(PathBuf::from("/p"))),
+            format!(
+                "note: {BINARY_NAME} dev runs on the Node gro in ./dist, this checkout's own \
+                 build, which confines nothing, because installing packages runs npm, which \
+                 reaches the network"
+            )
+        );
         let hostile = note("1.0.0\u{1b}[2J\r");
         assert!(
             hostile.contains("@fuzdev/gro 1.0.0\\u{1b}[2J\\u{d}, which confines nothing"),

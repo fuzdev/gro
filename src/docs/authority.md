@@ -292,7 +292,7 @@ read from the process's environment alone, never the project's files, it's a [bo
 and against a sandbox running unconfined because of the kernel it landed on,
 defeated only by unsetting it or by running the project's Gro another way (`node_modules/.bin/gro`, `./dist/gro.js` in Gro's own checkout, or a package script), each the user's choice.
 `GRO_FALLBACK=all`, or unset, takes every fallback, and any other value is refused.
-Under `GRO_FALLBACK=command` a fallback the command line decides, like `dev` or a project task, still runs the project's installed Gro from its `dist`,
+Under `GRO_FALLBACK=command` a fallback the command line decides, like `dev` or a project task, still runs the project's installed Gro from its `dist`, or in Gro's own checkout the checkout's own `dist`,
 which the project controls and which confines nothing.
 The `note:` line a fallback prints is a [review signal](glossary.md#review-signal), which the project's author controls.
 

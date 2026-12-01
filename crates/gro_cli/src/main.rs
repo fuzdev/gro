@@ -26,7 +26,8 @@
 //!   pre-pass (`verb::prepass`) decides on the main thread, before any
 //!   thread starts, whether it runs on gro from a generated entry,
 //!   held to its closure's grants and the grant flags right after the
-//!   command word, or on the Node gro the project installed, which it execs
+//!   command word, or on the project's Node gro (the Gro it installed, or
+//!   Gro's own checkout's build), which it execs
 //!   after one line saying why (`verb::fallback`), or neither; a run on
 //!   gro then starts in the run's kernel box, its steps taken on the
 //!   main thread in the order `start`'s module doc writes, or on a

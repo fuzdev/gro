@@ -14,7 +14,7 @@ use super::{BoxStartError, RunStart, StartEntry, TempHolder, box_inputs, node_bu
 use crate::cli::{FlagDirs, RunGrant};
 use crate::run::Environment;
 use crate::verb::fallback::{FallbackPolicy, FallbackReason, KernelLandlock, fallback_note};
-use crate::verb::prepass::{NodeGro, VerbError, VerbRun, floor_fallback};
+use crate::verb::prepass::{FallbackGro, NodeGro, VerbError, VerbRun, floor_fallback};
 use crate::{EXIT_FAILURE, EXIT_USAGE};
 
 /// An environment of the test's own.
@@ -224,9 +224,10 @@ fn the_floor_s_refusal_names_the_kernel_s_landlock() {
     );
 }
 
-/// A kernel below the floor runs the project's Node gro, saying why; under
-/// `GRO_FALLBACK=command` it's refused, naming the Node gro's command; and
-/// with no Node gro installed it's refused as any fallback is.
+/// A kernel below the floor runs the project's Node gro, saying why, Gro's
+/// own checkout's build in the checkout; under `GRO_FALLBACK=command` it's
+/// refused, naming the Node gro's command; and with no Node gro it's
+/// refused as any fallback is.
 #[test]
 fn a_kernel_below_the_floor_falls_back_unless_the_policy_refuses() {
     let gro = InstalledPackage {
@@ -311,18 +312,15 @@ fn a_kernel_below_the_floor_falls_back_unless_the_policy_refuses() {
          6.12) the kernel box needs. Run ./dist/gro.js check --watch for the project's, \
          unconfined"
     );
-    let checkout = floor_fallback(checkout_run(FallbackPolicy::All), reason).unwrap_err();
-    assert!(
-        matches!(checkout, VerbError::GroCheckout { .. }),
-        "{checkout}"
-    );
-    assert_eq!(checkout.exit_code(), EXIT_USAGE);
+    // and runs its own build
+    let checkout = floor_fallback(checkout_run(FallbackPolicy::All), reason).unwrap();
+    assert_eq!(checkout.gro, FallbackGro::Checkout(PathBuf::from("/p")));
     assert_eq!(
-        checkout.to_string(),
+        fallback_note(&checkout),
         format!(
-            "{BINARY_NAME} check runs on the Node gro, because the kernel's Landlock is ABI 5, \
-             below the ABI 6 (Linux 6.12) the kernel box needs, and this is Gro's own checkout: \
-             ./dist/gro.js check --watch"
+            "note: {BINARY_NAME} check runs on the Node gro in ./dist, this checkout's own build, \
+             which confines nothing, because the kernel's Landlock is ABI 5, below the ABI 6 \
+             (Linux 6.12) the kernel box needs"
         )
     );
 }

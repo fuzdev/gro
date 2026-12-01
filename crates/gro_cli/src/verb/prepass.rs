@@ -16,9 +16,10 @@
 //! 4. the command's closure (`gro_runtime::verb::closure`), and why it runs
 //!    on the Node gro, if it does ([`fallback_reasons`]), with the project's
 //!    installed Gro: a fallback the policy refuses is refused, one with no
-//!    installed Gro to run is too, Gro's own checkout's naming its Node
-//!    CLI, and any other is the plan
-//!    ([`VerbPlan::Fallback`]), but for a command line that asks a builtin
+//!    Node gro to run is too, and any other is the plan
+//!    ([`VerbPlan::Fallback`]) on the Gro the project installed, or in
+//!    Gro's own checkout, which installs none, on the checkout's own build
+//!    ([`FallbackGro`]), but for a command line that asks a builtin
 //!    for its help alone (`asks_help`) and falls back only for reasons
 //!    that don't change what printing it runs
 //!    ([`FallbackReason::is_moot_for_help`]), which runs on gro under the
@@ -122,7 +123,7 @@ pub trait ProjectReads {
 pub enum VerbPlan {
     /// It runs on gro.
     Run(Box<VerbRun>),
-    /// It runs on the Node gro the project installed.
+    /// It runs on the project's Node gro.
     Fallback(VerbFallback),
 }
 
@@ -189,15 +190,52 @@ pub struct VerbRun {
     pub version: String,
 }
 
-/// A command's run on the Node gro the project installed.
+/// A command's run on the project's Node gro.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VerbFallback {
     /// The command word, none for the listing.
     pub command: Option<String>,
     /// Why, each once, in the order [`fallback_reasons`] gives.
     pub reasons: Vec<FallbackReason>,
-    /// The installed Gro.
-    pub gro: InstalledPackage,
+    /// The Node gro that runs it.
+    pub gro: FallbackGro,
+}
+
+/// The Node gro a fallback runs, which [`NodeGro`] names in a message:
+/// the Gro the project installed, or, in Gro's own checkout, which installs
+/// none, the checkout's own build.
+///
+/// Kind: which one runs is the project's files' to say, as the Node gro
+/// picks one; either runs the project's code unconfined, so it bounds
+/// nothing, and the fallback's line naming it is a review signal.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FallbackGro {
+    /// The Gro the project installed.
+    Installed(InstalledPackage),
+    /// Gro's own checkout, whose root this is: its build in `dist/`, which
+    /// is the checkout's own version, so no version mismatch applies.
+    Checkout(PathBuf),
+}
+
+impl FallbackGro {
+    /// The Node gro the project at `root` has, the Gro it `installed`
+    /// first, then Gro's own checkout's build when `gro_checkout`; none
+    /// for any other.
+    fn of(installed: Option<InstalledPackage>, gro_checkout: bool, root: &Path) -> Option<Self> {
+        match (installed, gro_checkout) {
+            (Some(installed), _) => Some(Self::Installed(installed)),
+            (None, true) => Some(Self::Checkout(root.to_owned())),
+            (None, false) => None,
+        }
+    }
+
+    /// The directory of its build, which holds `invoke.js` and `loader.js`.
+    pub fn dist(&self) -> PathBuf {
+        match self {
+            Self::Installed(installed) => installed.root.join("dist"),
+            Self::Checkout(root) => root.join("dist"),
+        }
+    }
 }
 
 /// Why a command line can't run, on gro or the Node gro, before
@@ -284,7 +322,8 @@ pub enum VerbError {
         /// The project's Node gro.
         node_gro: NodeGro,
     },
-    /// The command runs on the Node gro, and the project installed none.
+    /// The command runs on the Node gro, and the project installed none and
+    /// isn't Gro's own checkout.
     #[error(
         "{} runs on the Node gro, because {}, and this project installs none: {INSTALL_GRO}",
         command_line(.command.as_deref()),
@@ -295,22 +334,6 @@ pub enum VerbError {
         command: Option<String>,
         /// Why it would run on the Node gro.
         reasons: Vec<FallbackReason>,
-    },
-    /// The command runs on the Node gro, and the project is Gro's own
-    /// checkout, which installs none: its Node CLI runs it.
-    #[error(
-        "{} runs on the Node gro, because {}, and this is Gro's own checkout: {}",
-        command_line(.command.as_deref()),
-        joined_reasons(.reasons),
-        checkout_gro_command(.cli_args)
-    )]
-    GroCheckout {
-        /// The command word, none for the listing.
-        command: Option<String>,
-        /// Why it would run on the Node gro.
-        reasons: Vec<FallbackReason>,
-        /// The command line, its grant flags split off.
-        cli_args: Vec<String>,
     },
     /// A forwarded section turns off the check of a builtin an invoke
     /// marked `check` runs, a write the command's closure never grants.
@@ -431,8 +454,7 @@ impl VerbError {
             | Self::RunEnvNoProgram { .. }
             | Self::RunWriteNoProgram { .. }
             | Self::RunWriteAmbiguous { .. }
-            | Self::NoNodeGro { .. }
-            | Self::GroCheckout { .. } => EXIT_USAGE,
+            | Self::NoNodeGro { .. } => EXIT_USAGE,
         }
     }
 }
@@ -500,12 +522,6 @@ fn gro_command(program: &str, cli_args: &[String]) -> String {
 /// ([`NodeGro::Installed`]), which a refusal of a version mismatch names.
 fn installed_gro_command(cli_args: &[String]) -> String {
     gro_command(NODE_GRO, cli_args)
-}
-
-/// The command that runs `cli_args` on Gro's own checkout's Node CLI
-/// ([`NodeGro::Checkout`]).
-fn checkout_gro_command(cli_args: &[String]) -> String {
-    gro_command(CHECKOUT_GRO, cli_args)
 }
 
 /// What a refusal of `-A` names as the way to run `cli_args` unconfined:
@@ -683,8 +699,8 @@ pub fn plan(
                 binary: inputs.binary_version.to_owned(),
             });
         }
-        let Some(gro) = installed else {
-            return Err(no_node_gro(command, reasons, gro_checkout, split.cli_args));
+        let Some(gro) = FallbackGro::of(installed, gro_checkout, inputs.root) else {
+            return Err(VerbError::NoNodeGro { command, reasons });
         };
         return Ok(VerbPlan::Fallback(VerbFallback {
             command,
@@ -826,26 +842,6 @@ fn read_project(
     })
 }
 
-/// The refusal of a command that runs on the Node gro, for `reasons`, in a
-/// project that installed none: Gro's own checkout, when `gro_checkout`,
-/// names its Node CLI over `cli_args`; any other, the install.
-fn no_node_gro(
-    command: Option<String>,
-    reasons: Vec<FallbackReason>,
-    gro_checkout: bool,
-    cli_args: Vec<String>,
-) -> VerbError {
-    if gro_checkout {
-        VerbError::GroCheckout {
-            command,
-            reasons,
-            cli_args,
-        }
-    } else {
-        VerbError::NoNodeGro { command, reasons }
-    }
-}
-
 impl From<VerbRun> for RunStart {
     /// The run's start in its box: the working directory the project's
     /// root, and the entry generated.
@@ -878,15 +874,14 @@ impl From<VerbRun> for RunStart {
 }
 
 /// What runs in gro's place for `run` when the host can't hold the
-/// run's box, `reason` saying why: the project's installed Gro, run as a
-/// fallback is ([`VerbPlan::Fallback`]).
+/// run's box, `reason` saying why: the project's Node gro ([`FallbackGro`]),
+/// run as a fallback is ([`VerbPlan::Fallback`]).
 ///
 /// # Errors
 ///
 /// Returns [`VerbError::StrictHost`] when `GRO_FALLBACK=command` refuses a
 /// fallback the host decides, and [`VerbError::NoNodeGro`] when the
-/// project installed no Gro, [`VerbError::GroCheckout`] in Gro's own
-/// checkout.
+/// project installed no Gro and isn't Gro's own checkout.
 pub fn floor_fallback(run: RunStart, reason: FallbackReason) -> Result<VerbFallback, VerbError> {
     if run.policy.refuses(std::slice::from_ref(&reason)) {
         return Err(VerbError::StrictHost {
@@ -898,8 +893,8 @@ pub fn floor_fallback(run: RunStart, reason: FallbackReason) -> Result<VerbFallb
     let command = command_of(&run.cli_args);
     let reasons = vec![reason];
     let gro_checkout = run.gro_checkout();
-    let Some(gro) = run.gro else {
-        return Err(no_node_gro(command, reasons, gro_checkout, run.cli_args));
+    let Some(gro) = FallbackGro::of(run.gro, gro_checkout, &run.root) else {
+        return Err(VerbError::NoNodeGro { command, reasons });
     };
     Ok(VerbFallback {
         command,
