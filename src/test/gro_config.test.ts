@@ -1,4 +1,5 @@
 import { test, expect, assert } from 'vitest';
+import { stripVTControlCharacters } from 'node:util';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -334,5 +335,66 @@ test("load_gro_config names the build when the config's import misses a module i
 		}
 	} finally {
 		await rm(dir, { recursive: true });
+	}
+});
+
+test('load_gro_config refuses a default export that is no config, naming the config file', async () => {
+	const dir = await mkdtemp(join(tmpdir(), 'gro_load_config_invalid_'));
+	try {
+		await writeFile(join(dir, 'gro.config.ts'), "throw Error('read by the fake, never run');\n");
+		const fs_paths = await create_project_fs_paths(dir);
+		const refusal = async (module: Record<string, unknown>): Promise<string> => {
+			const error = await load_gro_config(fs_paths, () => Promise.resolve(module)).then(
+				() => null,
+				(e: unknown) => e
+			);
+			assert.ok(is_task_error(error), JSON.stringify(module));
+			return stripVTControlCharacters(error.message);
+		};
+		const cases: Array<[label: string, module: Record<string, unknown>, expected: string]> = [
+			[
+				'none',
+				{},
+				"./gro.config.ts's default export is undefined, expected a config object or a function returning one"
+			],
+			[
+				'null',
+				{ default: null },
+				"./gro.config.ts's default export is null, expected a config object or a function returning one"
+			],
+			[
+				'a string',
+				{ default: 'a' },
+				"./gro.config.ts's default export is a string, expected a config object or a function returning one"
+			],
+			[
+				'an array',
+				{ default: [] },
+				"./gro.config.ts's default export is an array, expected a config object or a function returning one"
+			],
+			[
+				'a function returning nothing',
+				{ default: () => undefined },
+				"./gro.config.ts's default export returned undefined, expected a config object"
+			],
+			[
+				'an async function returning null',
+				{ default: () => Promise.resolve(null) },
+				"./gro.config.ts's default export returned null, expected a config object"
+			],
+			[
+				'a function returning a number',
+				{ default: () => 1 },
+				"./gro.config.ts's default export returned a number, expected a config object"
+			]
+		];
+		for (const [label, module, expected] of cases) {
+			assert.strictEqual(await refusal(module), expected, label);
+		}
+		// an empty object is a config, all defaults
+		const config = await load_gro_config(fs_paths, () => Promise.resolve({ default: () => ({}) }));
+		assert.strictEqual(config.search_filters.length, 1);
+	} finally {
+		await rm(dir, { recursive: true, force: true });
 	}
 });

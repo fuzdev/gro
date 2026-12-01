@@ -9,6 +9,7 @@ import { hash } from './blake3.ts';
 import type { FsPaths } from './fs_paths.ts';
 import type { ImportModule } from './modules.ts';
 import { TaskError } from './task_error.ts';
+import { print_path } from './paths.ts';
 import {
 	GRO_CONFIG_FILENAME,
 	NODE_MODULES_DIRNAME,
@@ -88,8 +89,10 @@ export interface RawGroConfig {
 	 * when it needs to regenerate outputs due to non-source changes.
 	 *
 	 * Use cases:
-	 * - Environment variables baked into build: `{api_url: process.env.PUBLIC_API_URL}`
-	 * - External data files: `{data: fs.readFileSync('data.json', 'utf-8')}`
+	 * - Environment variables baked into build: `{api_url: env.get('PUBLIC_API_URL')}`,
+	 *   with `env` from the env host module, `@fuzdev/gro/env.ts`
+	 * - External data files: `{data: fs.project.read_text_sync('data.json')}`,
+	 *   with `fs` from the fs host module, `@fuzdev/gro/fs.ts`
 	 * - Build feature flags: `{enable_analytics: true}`
 	 *
 	 * Can be a static object or an async function that returns an object.
@@ -219,7 +222,8 @@ export interface GroConfigModule {
  * @param dir - the directory holding `gro.config.ts`, defaults to the project of `fs_paths`
  * @throws `TaskError` - when loading the config fails on a module missing from the project's
  * own `dist/`, as for a config that imports its own package by name before a build,
- * naming the fix
+ * naming the fix, and when its default export isn't a config object or a function,
+ * or the function returns no config object, naming the config file
  */
 export const load_gro_config = async (
 	fs_paths: FsPaths,
@@ -254,14 +258,19 @@ export const load_gro_config = async (
 		);
 	}
 
-	validate_gro_config_module(config_module, config_path);
+	validate_gro_config_module(config_module, config_path, root);
 
-	return cook_gro_config(
-		typeof config_module.default === 'function'
-			? await config_module.default(default_config)
-			: config_module.default,
-		root
-	);
+	if (typeof config_module.default !== 'function') {
+		return cook_gro_config(config_module.default, root);
+	}
+	const created: unknown = await config_module.default(default_config);
+	if (!is_config_object(created)) {
+		throw new TaskError(
+			`${print_path(config_path, root)}'s default export returned ${describe_value(created)}, ` +
+				'expected a config object'
+		);
+	}
+	return cook_gro_config(created, root);
 };
 
 /**
@@ -282,16 +291,36 @@ const to_missing_dist_module = (error: unknown, root: string): string | null => 
 	}
 };
 
+/**
+ * Asserts that a loaded `gro.config.ts` default-exports a config object or a function.
+ * @param config_module - the module's namespace
+ * @param config_path - the config file, absolute or relative to `root`
+ * @param root - the absolute project root, which the refusal names the file relative to
+ * @throws `TaskError` - when the default export is neither, naming the file
+ */
 export const validate_gro_config_module: (
 	config_module: any,
-	config_path: string
-) => asserts config_module is GroConfigModule = (config_module, config_path) => {
+	config_path: string,
+	root: string
+) => asserts config_module is GroConfigModule = (config_module, config_path, root) => {
 	const config = config_module.default;
-	if (!config) {
-		throw Error(`Invalid Gro config module at ${config_path}: expected a default export`);
-	} else if (!(typeof config === 'function' || typeof config === 'object')) {
-		throw Error(
-			`Invalid Gro config module at ${config_path}: the default export must be a function or object`
+	if (!(typeof config === 'function' || is_config_object(config))) {
+		throw new TaskError(
+			`${print_path(config_path, root)}'s default export is ${describe_value(config)}, ` +
+				'expected a config object or a function returning one'
 		);
 	}
 };
+
+const is_config_object = (value: unknown): value is RawGroConfig =>
+	typeof value === 'object' && value !== null && !Array.isArray(value);
+
+// what a refusal calls a value that isn't a config, naming no contents
+const describe_value = (value: unknown): string =>
+	value === undefined
+		? 'undefined'
+		: value === null
+			? 'null'
+			: Array.isArray(value)
+				? 'an array'
+				: `a ${typeof value}`;
