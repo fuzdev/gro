@@ -647,6 +647,37 @@ describe('timeout_ms and signal', () => {
 		assert.strictEqual(result.kind, 'timed_out');
 	});
 
+	test('a stop calls the timers and `process.kill` copied at load, not a later patch', async () => {
+		const program = program_of('slow', 'exec sleep 100');
+		// a distinct timeout picks this call's timer out of any other code's
+		const timeout_ms = 137;
+		const original_set_timeout = globalThis.setTimeout;
+		const original_kill = process.kill;
+		let patched_timeouts = 0;
+		let patched_kills = 0;
+		globalThis.setTimeout = ((handler: any, ms?: number, ...rest: Array<any>) => {
+			if (ms === timeout_ms) patched_timeouts++;
+			return original_set_timeout(handler, ms, ...rest);
+		}) as typeof setTimeout;
+		process.kill = (pid: number, signal?: string | number) => {
+			patched_kills++;
+			return original_kill.call(process, pid, signal);
+		};
+		let result: any;
+		try {
+			// captured with nothing inherited, so the child leads a group and the stop reaches it
+			// through `process.kill`
+			result = await program.out([], { timeout_ms });
+		} finally {
+			globalThis.setTimeout = original_set_timeout;
+			process.kill = original_kill;
+		}
+		assert.strictEqual(result.kind, 'timed_out');
+		assert.strictEqual(result.signal, 'SIGTERM');
+		assert.strictEqual(patched_timeouts, 0);
+		assert.strictEqual(patched_kills, 0);
+	});
+
 	// a stop sent only once the child reports its trap is set, which a timer can't wait for
 	const out_stopped_when_ready = (program: SpawnProgram, ready: string): Promise<any> => {
 		const controller = new AbortController();

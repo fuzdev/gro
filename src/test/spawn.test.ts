@@ -5,6 +5,8 @@ import { join } from 'node:path';
 import { fs } from '#lib/fs.ts';
 import { spawn, type SpawnProgram } from '#lib/spawn.ts';
 import { SpawnError, is_spawn_error } from '#lib/spawn_error.ts';
+import { OutputFeed } from '#lib/internal/spawn_capture.ts';
+import { ChildWatch } from '#lib/internal/spawn_children.ts';
 import {
 	create_fs_sandbox,
 	create_removed_dir,
@@ -465,6 +467,31 @@ describe('handles', () => {
 		assert.throws(() => {
 			(bytes_output as any).stdout = new Uint8Array();
 		}, TypeError);
+	});
+
+	test('the internal classes a handle calls are frozen, so an import by path patches nothing', () => {
+		for (const internal_class of [ChildWatch, OutputFeed] as Array<any>) {
+			const proto = internal_class.prototype;
+			assert.ok(Object.isFrozen(internal_class), internal_class.name);
+			assert.ok(Object.isFrozen(proto), internal_class.name);
+			for (const key of Reflect.ownKeys(proto)) {
+				const { value } = Object.getOwnPropertyDescriptor(proto, key)!;
+				if (typeof value === 'function') assert.ok(Object.isFrozen(value), String(key));
+			}
+			const original = proto.constructor;
+			assert.throws(() => {
+				proto.constructor = function patched() {};
+			}, TypeError);
+			assert.throws(() => {
+				internal_class.patched = true;
+			}, TypeError);
+			assert.strictEqual(proto.constructor, original);
+		}
+		const original_arm = ChildWatch.prototype.arm;
+		assert.throws(() => {
+			(ChildWatch.prototype as any).arm = () => {};
+		}, TypeError);
+		assert.strictEqual(ChildWatch.prototype.arm, original_arm);
 	});
 
 	test('results have no prototype, so no thenable or species trick reaches them', async () => {
