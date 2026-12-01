@@ -10,14 +10,15 @@ use deno_core::{
 use super::Refused;
 use super::graph::{FailureReason, LoadFailure, Loaded, Recording};
 use super::strip::{StripRefusal, strip_module};
+use crate::BOM;
 use crate::file_id::FileId;
 use crate::resolver::{
     self, EmbeddedModule, MAX_MODULE_SIZE, ModuleFormat, NodeGroFix, ReadRefusal,
 };
 use crate::stack::shown_url;
 
-/// A module's code, as V8 runs it: a JS module's bytes as read, or a
-/// TypeScript module's JS, its types stripped.
+/// A module's code, as V8 runs it: a JS module's bytes as read, less a
+/// leading byte order mark, or a TypeScript module's JS, its types stripped.
 #[derive(Debug, Clone)]
 pub(super) enum Code {
     /// A JS module's bytes, which V8 decodes.
@@ -38,16 +39,12 @@ pub(super) fn load(
     check: impl FnOnce(&Path) -> io::Result<()>,
 ) -> Result<(ModuleSource, Option<Loaded>), Refused> {
     check_requested(specifier, requested)?;
-    let (format, bytes) = read_module(specifier, file_id, check)?;
-    // the bytes read, which V8 runs as is or stripped
-    let loaded = recording.is_full().then(|| Loaded {
-        format,
-        hash: blake3::hash(&bytes),
-    });
+    let ModuleRead { format, code, hash } = read_module(specifier, file_id, recording, check)?;
+    let loaded = hash.map(|hash| Loaded { format, hash });
     let code = match format {
-        ModuleFormat::JavaScript => Code::Bytes(bytes),
+        ModuleFormat::JavaScript => Code::Bytes(code),
         ModuleFormat::TypeScript => {
-            Code::Stripped(strip_module(&decoded(bytes), specifier).map_err(strip_refused)?)
+            Code::Stripped(strip_module(&decoded(code), specifier).map_err(strip_refused)?)
         }
     };
     Ok((module_source(specifier, code), loaded))
@@ -72,14 +69,29 @@ pub(super) fn check_requested(
     ))
 }
 
+/// A module's file as read.
+#[derive(Debug)]
+pub(super) struct ModuleRead {
+    /// Its format.
+    pub(super) format: ModuleFormat,
+    /// The bytes read, a leading UTF-8 byte order mark dropped, as Node
+    /// drops it, so a `#!` line after one is read as one and line 1's
+    /// columns are Node's.
+    pub(super) code: Vec<u8>,
+    /// The BLAKE3 hash of the bytes read, the mark included, for a graph
+    /// recording in full: the file's bytes.
+    pub(super) hash: Option<blake3::Hash>,
+}
+
 /// Reads the module at `specifier`, the file `file_id` names, once `check`
-/// allows its path, returning its format and the bytes read, never past
-/// [`MAX_MODULE_SIZE`].
+/// allows its path, never past [`MAX_MODULE_SIZE`], hashing the bytes read
+/// when `recording` is full.
 pub(super) fn read_module(
     specifier: &ModuleSpecifier,
     file_id: FileId,
+    recording: Recording,
     check: impl FnOnce(&Path) -> io::Result<()>,
-) -> Result<(ModuleFormat, Vec<u8>), Refused> {
+) -> Result<ModuleRead, Refused> {
     let refused = |failure, message| Refused::new(FailureReason::Load(failure), message);
     let path = specifier.to_file_path().map_err(|()| {
         refused(
@@ -121,7 +133,7 @@ pub(super) fn read_module(
         Some(ReadRefusal::ReplacedSinceFirstRead | ReadRefusal::OutsideGraph(_)) | None => refused(
             LoadFailure::Read(error.kind()),
             format!(
-                "failed to load {specifier}: {error}",
+                "cannot load {specifier}: {error}",
                 specifier = shown_url(specifier.as_str())
             ),
         ),
@@ -143,7 +155,12 @@ pub(super) fn read_module(
             ),
         )
     })?;
-    Ok((format, bytes))
+    let hash = recording.is_full().then(|| blake3::hash(&bytes));
+    let mut code = bytes;
+    if code.starts_with(BOM) {
+        code.drain(..BOM.len());
+    }
+    Ok(ModuleRead { format, code, hash })
 }
 
 /// `bytes` as text, invalid UTF-8 read as U+FFFD, as V8 decodes a JS
@@ -180,15 +197,7 @@ pub(super) fn load_generated(
     requested: &RequestedModuleType,
     source: String,
 ) -> Result<(ModuleSource, Option<Loaded>), Refused> {
-    if *requested != RequestedModuleType::None {
-        return Err(Refused::new(
-            FailureReason::Load(LoadFailure::ModuleType),
-            format!(
-                "cannot load {specifier}: import attributes are not supported yet",
-                specifier = shown_url(specifier.as_str())
-            ),
-        ));
-    }
+    check_requested(specifier, requested)?;
     let code = ModuleSourceCode::String(source.into());
     Ok((
         ModuleSource::new(ModuleType::JavaScript, code, specifier, None),
@@ -205,15 +214,7 @@ pub(super) fn load_embedded(
     requested: &RequestedModuleType,
     module: EmbeddedModule,
 ) -> Result<(ModuleSource, Option<Loaded>), Refused> {
-    if *requested != RequestedModuleType::None {
-        return Err(Refused::new(
-            FailureReason::Load(LoadFailure::ModuleType),
-            format!(
-                "cannot load {specifier}: import attributes are not supported yet",
-                specifier = shown_url(specifier.as_str())
-            ),
-        ));
-    }
+    check_requested(specifier, requested)?;
     let code = ModuleSourceCode::String(FastString::from_static(module.code));
     Ok((
         ModuleSource::new(ModuleType::JavaScript, code, specifier, None),

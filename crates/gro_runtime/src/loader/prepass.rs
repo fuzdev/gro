@@ -72,7 +72,7 @@ use super::Refused;
 use super::boxed::{BoxCheck, Boxed};
 use super::graph::{FailureReason, Graph, LoadFailure, Loaded, Reach, Reached, Record, Recording};
 use super::load::{
-    Code, check_requested, decoded, load, module_source, read_module, strip_refused,
+    Code, ModuleRead, check_requested, decoded, load, module_source, read_module, strip_refused,
 };
 use super::resolve::resolve_into;
 use super::strip::{js_module_imports, strip_module_with_imports};
@@ -236,11 +236,14 @@ fn read_one(
     reach: &BoxCheck,
     recording: Recording,
 ) -> (Result<ReadCode, Refused>, Vec<(String, Reach)>) {
-    let (format, bytes) = match read_module(url, id, |path| reach.check_read(path)) {
+    let ModuleRead {
+        format,
+        code: bytes,
+        hash,
+    } = match read_module(url, id, recording, |path| reach.check_read(path)) {
         Ok(read) => read,
         Err(refused) => return (Err(refused), Vec::new()),
     };
-    let hash = recording.is_full().then(|| blake3::hash(&bytes));
     match format {
         ModuleFormat::TypeScript => {
             let source = decoded(bytes);

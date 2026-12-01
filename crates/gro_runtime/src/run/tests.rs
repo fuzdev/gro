@@ -275,7 +275,12 @@ fn a_dynamic_import_failing_to_read_rejects_with_a_type_error() {
 \tawait import('./unreadable.mjs');
 \tthrow new Error('the unreadable module loaded');
 } catch (error) {
-\tif (!(error instanceof TypeError) || !String(error.message).includes('failed to load')) {
+\tconst message = String(error.message);
+\tif (
+\t\t!(error instanceof TypeError) ||
+\t\t!message.startsWith('cannot load ') ||
+\t\t!message.includes('unreadable.mjs: Permission denied')
+\t) {
 \t\tthrow new Error(`not a TypeError: ${error}`);
 \t}
 }

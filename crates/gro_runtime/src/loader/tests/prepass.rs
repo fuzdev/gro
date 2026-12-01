@@ -430,3 +430,29 @@ fn a_served_refusal_names_its_module_decoded() {
         )
     );
 }
+
+/// A module the walk read is served without a leading byte order mark, as
+/// one loaded from disk is, and its imports are followed past the mark.
+#[test]
+fn the_walk_serves_a_module_without_its_byte_order_mark() {
+    let fixtures = DiskFixtures::new(
+        "prepass_bom",
+        &[
+            ("main.ts", "import './a.js';\n"),
+            ("a.js", "\u{FEFF}import './b.ts';\n"),
+            ("b.ts", "\u{FEFF}export const b: number = 1;\n"),
+        ],
+    );
+    let main = fixtures.url("main.ts");
+    let graph = read(&fixtures, "main.ts");
+    assert_eq!(modules(&fixtures, &graph), ["a.js", "b.ts", "main.ts"]);
+    let loader = served(&fixtures, "main.ts", graph, &[]);
+    let a = resolve(&loader, "./a.js", &main, STATIC).unwrap();
+    assert_eq!(
+        load_from(&loader, &a, Reach::Static, Some(&main)).unwrap(),
+        "import './b.ts';\n"
+    );
+    let b = resolve(&loader, "./b.ts", &a, STATIC).unwrap();
+    let stripped = load_from(&loader, &b, Reach::Static, Some(&a)).unwrap();
+    assert!(stripped.starts_with("export const b"), "{stripped:?}");
+}

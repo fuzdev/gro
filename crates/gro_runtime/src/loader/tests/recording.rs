@@ -427,6 +427,34 @@ fn a_load_records_its_format_and_hash() {
     assert!(graph.failures().is_empty());
 }
 
+/// A leading byte order mark is dropped from what V8 runs, a JS module's
+/// bytes and a TypeScript module's before the strip, and kept in the hash,
+/// the file's bytes.
+#[test]
+fn a_byte_order_mark_is_dropped_after_the_hash() {
+    let typed = format!("\u{FEFF}{TYPED}");
+    let source = format!("\u{FEFF}{SOURCE}");
+    let fixtures = DiskFixtures::new(
+        "bom",
+        &[("main.ts", ""), ("a.ts", &typed), ("b.js", &source)],
+    );
+    let main = fixtures.url("main.ts");
+    let loader = fixtures.loader("main.ts");
+    let a = loader
+        .resolve_reached(&DiskTree, "./a.ts", main.as_str(), STATIC, false)
+        .unwrap();
+    let b = loader
+        .resolve_reached(&DiskTree, "./b.js", main.as_str(), STATIC, false)
+        .unwrap();
+    let stripped = load_disk(&loader, &a).unwrap();
+    assert!(stripped.starts_with("export const a"), "{stripped:?}");
+    assert_eq!(load_disk(&loader, &b).unwrap(), SOURCE);
+    let graph = graph(&loader);
+    let hash = |url: &Url| graph.records()[url].module().unwrap().loaded.unwrap().hash;
+    assert_eq!(hash(&a), blake3::hash(typed.as_bytes()));
+    assert_eq!(hash(&b), blake3::hash(source.as_bytes()));
+}
+
 /// Recording off, the loader resolves, admits, and loads as it does in
 /// full, and refuses the same, but records no load, edge, consulted file,
 /// or failure.

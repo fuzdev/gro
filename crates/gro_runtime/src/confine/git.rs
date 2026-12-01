@@ -84,6 +84,8 @@ use std::ffi::OsStr;
 use std::os::unix::ffi::OsStrExt as _;
 use std::path::{Path, PathBuf};
 
+use crate::BOM;
+
 /// How deep includes of includes are followed, as git's own limit.
 const MAX_INCLUDE_DEPTH: usize = 10;
 
@@ -98,9 +100,6 @@ const GIT_HOME_DEFAULTS: [&str; 2] = ["ignore", "attributes"];
 /// `/dev/null`'s device number, a character device's, which git reads as an
 /// empty file.
 const DEV_NULL: u64 = libc::makedev(1, 3);
-
-/// The UTF-8 byte order mark git skips at a config's start.
-const BOM: &[u8] = b"\xef\xbb\xbf";
 
 /// Why git's config or directories can't be read for the box.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]

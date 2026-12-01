@@ -342,6 +342,8 @@ unless what follows it reads as a frame's start, as in a stack V8 formats.
 in a stack, a report, and a failed import's position alike (its vendored `deno_core` is patched to apply none).
 TypeScript needs none, since the type strip blanks types to whitespace,
 so every line and UTF-16 column is the source's.
+A module's leading byte order mark is dropped before V8 parses it, as Node drops it,
+so a `#!` line after one is read as one, and line 1's columns count from after it, as Node's do.
 Bundled JS that carries a map (`//# sourceMappingURL=…`) shows positions in the bundle.
 A web API that fails with a `DOMException` throws one of its name, like `InvalidCharacterError` from `atob('!')`.
 An uncaught `ReferenceError` whose message is V8's for a free name, `<name> is not defined`, exactly,

@@ -218,6 +218,10 @@ pub const ON_NODE_GRO: &str = "on the Node gro (npx @fuzdev/gro <args>)";
 /// may be gro itself.
 pub const CHECKOUT_GRO: &str = "./dist/gro.js";
 
+/// The UTF-8 encoding of U+FEFF, the byte order mark, which a module's
+/// source and git's config may start with.
+pub(crate) const BOM: &[u8] = b"\xef\xbb\xbf";
+
 /// The version string of the V8 the runtime embeds, as V8 reports it.
 pub fn v8_version() -> &'static str {
     deno_core::v8::V8::get_version()

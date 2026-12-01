@@ -1,5 +1,5 @@
-//! TypeScript runs stripped: positions, type-only imports, tsv's depth limits and
-//! the byte cap, and unloadable sources.
+//! TypeScript runs stripped: positions, a byte order mark, type-only imports,
+//! tsv's depth limits and the byte cap, and unloadable sources.
 
 use crate::{fixtures_frame_url, run, run_in, temp_fixtures};
 
@@ -54,6 +54,48 @@ fn typescript_columns_count_utf16_units() {
             fixtures_frame_url()
         )
     );
+}
+
+/// A leading byte order mark is dropped before V8 parses, as Node drops it,
+/// from a JS module and a TypeScript one alike: a `#!` line after it is read
+/// as one, and line 1's columns are Node's, counted from after the mark.
+#[test]
+fn a_byte_order_mark_is_dropped_as_node_drops_it() {
+    let fixtures = temp_fixtures(
+        "bom",
+        &[
+            (
+                "bang.mjs",
+                "\u{FEFF}#!/usr/bin/env node\nconsole.log('js');\n",
+            ),
+            (
+                "bang.ts",
+                "\u{FEFF}#!/usr/bin/env node\nconst a: string = 'ts';\nconsole.log(a);\n",
+            ),
+            ("throw.mjs", "\u{FEFF}throw new Error('js');\n"),
+            (
+                "throw.ts",
+                "\u{FEFF}const a: number = 1; throw new Error('ts');\n",
+            ),
+        ],
+    );
+    let url = fixtures.frame_url();
+    for (file, out) in [("bang.mjs", "js\n"), ("bang.ts", "ts\n")] {
+        let run = run_in(&fixtures, file);
+        assert_eq!(run.code, 0, "{file}: {}", run.stderr);
+        assert_eq!(run.stdout, out);
+    }
+    // Node 24 prints the same frames
+    for (file, message, column) in [("throw.mjs", "js", 7), ("throw.ts", "ts", 28)] {
+        let run = run_in(&fixtures, file);
+        assert_eq!(run.code, 1);
+        assert_eq!(
+            run.stderr,
+            format!(
+                "error: Uncaught (in promise) Error: {message}\n    at {url}/{file}:1:{column}\n"
+            )
+        );
+    }
 }
 
 /// TypeScript with runtime semantics is refused, not transformed: a program

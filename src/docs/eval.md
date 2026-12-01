@@ -465,7 +465,7 @@ Every array is sorted, so the dump is a function of what was read, not of the or
 | `graph_version`      | `2`; it changes with any change to the dump a reader must know about, such as a new field, id prefix, origin, format, reach, or consulted field |
 | `roots`              | the module the graph loads from: the entry alone (the driver, which has no file, is named by `entry.driver_blake3`)           |
 | `modules`            | each module the run resolved, by id                                                                                            |
-| `modules[].blake3`   | the BLAKE3 of the bytes read for it, before any type strip, in hex; `null` if it didn't load, which only a failed run leaves |
+| `modules[].blake3`   | the BLAKE3 of the bytes read for it, a leading byte order mark included and before any type strip, in hex; `null` if it didn't load, which only a failed run leaves |
 | `modules[].origin`   | `{"kind": "project"}`, or `{"kind": "package", name, version, linked}`: the name it was first imported by, its `package.json` `"version"` (`null` when that isn't a string), and whether its real root is outside every `node_modules` |
 | `modules[].format`   | `javascript`, run as read, or `typescript`, stripped of its types; `null` if it didn't load                                     |
 | `modules[].imports`  | each import of it that resolved, `{specifier, resolved, reach}`, by specifier then reach: the specifier as written, the id of the module it resolved to, and `static` or `dynamic` (eval refuses every `import()` before resolving it, so none is `dynamic` yet) |
