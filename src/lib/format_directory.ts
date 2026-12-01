@@ -4,13 +4,13 @@ import type { PathFilter } from '@fuzdev/fuz_util/path.ts';
 
 import { GRO_CONFIG_FILENAME, VITE_CONFIG_FILENAMES } from './constants.ts';
 import { format_file } from './format_file.ts';
-import { to_search_filters_relative } from './paths.ts';
+import { print_path, to_search_filters_relative } from './paths.ts';
 import type { FsDir } from './fs.ts';
-import { is_fs_error } from './fs_error.ts';
+import { is_fs_error, type FsError } from './fs_error.ts';
 import { fs_search } from './fs_search.ts';
 import { create_ignore_stack } from './tsv.ts';
 import type { FsPaths } from './fs_paths.ts';
-import { format_error_detail } from './error_detail.ts';
+import { format_error_causes, format_error_detail } from './error_detail.ts';
 import { glob_to_matcher } from './internal/glob.ts';
 import { TaskError } from './task_error.ts';
 import { escape_controls } from './escape_controls.ts';
@@ -124,6 +124,8 @@ export interface FormatDirectoryOptions {
  *
  * Files the formatter rejects (e.g. a syntax error), or that can't be read,
  * are reported and fail the run in both modes rather than being silently skipped.
+ * A directory that can't be listed while finding the files, one a default sweep reaches
+ * included, fails the run before any file is formatted.
  * A default root file the project lacks, or that's a symlink, is skipped.
  *
  * This is separated from `./format_file` so modules that only need directory
@@ -132,7 +134,8 @@ export interface FormatDirectoryOptions {
  * @param fs_paths - opens the swept directories, the patterns' files, and the ignore files,
  * each directory once, its files read and written beneath its handle
  * @throws `TaskError` - naming each of `patterns` that finds no file to format, before any is
- * formatted, and a glob it refuses
+ * formatted, a glob it refuses, and a path it can't read while finding the files, with the
+ * OS's detail
  */
 export const format_directory = async (
 	fs_paths: FsPaths,
@@ -150,7 +153,9 @@ export const format_directory = async (
 			? collect_glob_files(fs_paths, patterns, filter, root)
 			: collect_source_files(fs_paths, dir, filter, root),
 		read_format_ignore(fs_paths, root)
-	]);
+	]).catch((error: unknown) => {
+		throw to_unreadable_refusal(error, posix_resolve(fs_paths.project.path, root));
+	});
 	const files = collected.filter((file) => !is_ignored(file.id));
 
 	const formatted: Array<string> = [];
@@ -195,6 +200,24 @@ export const format_directory = async (
 	}
 
 	return { ok: errored.length === 0 && (!check || formatted.length === 0), formatted, errored };
+};
+
+/**
+ * A refusal naming the path a filesystem failure names, for a directory listed, a path opened,
+ * or an ignore file read while finding the files to format, so a run that would format less
+ * than it was asked fails with the path and the OS's detail, never in silence or with a stack;
+ * any other error is returned as it is.
+ * @param root - the absolute project root the path prints relative to
+ */
+const to_unreadable_refusal = (error: unknown, root: string): unknown => {
+	if (!is_fs_error(error)) return error;
+	const causes = format_error_causes(error);
+	return new TaskError(
+		`cannot read ${print_path(error.path, root)} to find the files to format: ` +
+			error.kind +
+			(causes === null ? '' : ` (${causes})`),
+		{ cause: error }
+	);
 };
 
 /**
@@ -279,7 +302,20 @@ const collect_glob_files = async (
 	// a directory names no file, so it's read as a glob, and one finding nothing gets a hint
 	const directories: Set<string> = new Set();
 	for (const pattern of patterns) {
-		const literal = await open_file(fs_paths, pattern);
+		// a pattern with glob syntax that can't be opened as a file, beneath a directory this
+		// user can't search: the glob's search lists that directory, whose failure names it,
+		// and a search that never reaches it, as past a symlink it skips, refuses the pattern
+		let denied: FsError | null = null;
+		let literal: FormatFile | 'directory' | null;
+		try {
+			literal = await open_file(fs_paths, pattern);
+		} catch (error) {
+			if (!is_fs_error(error, 'permission_denied') || !GLOB_MAGIC_MATCHER.test(pattern)) {
+				throw error;
+			}
+			denied = error;
+			literal = null;
+		}
 		if (literal === 'directory') {
 			directories.add(pattern);
 		} else if (literal !== null) {
@@ -292,6 +328,7 @@ const collect_glob_files = async (
 			continue;
 		}
 		const found = await search_glob(fs_paths, pattern, filter, root);
+		if (denied !== null) throw denied;
 		if (!found?.length) {
 			unmatched.push(pattern);
 			continue;

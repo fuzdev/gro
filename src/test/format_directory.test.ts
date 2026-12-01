@@ -739,7 +739,9 @@ describe('patterns that find no file to format', () => {
 						patterns: [join(root, 'src/held/**')],
 						root
 					})
-				).rejects.toThrow('permission_denied');
+				).rejects.toThrow(
+					'cannot read ./src/held/locked to find the files to format: permission_denied'
+				);
 			} finally {
 				chmodSync(join(root, 'src/held/locked'), 0o755);
 			}
@@ -778,6 +780,96 @@ describe('patterns that find no file to format', () => {
 		} finally {
 			rmSync(empty, { recursive: true, force: true });
 		}
+	});
+});
+
+describe.skipIf(process.getuid?.() === 0)('a path format_directory cannot read', () => {
+	const unformatted = 'const  x=1\n';
+	// the path printed relative to the root, as `print_path` prints it
+	const refusal = (path: string, syscall: string) =>
+		`cannot read ${path[0] === '.' ? path : './' + path} to find the files to format: ` +
+		`permission_denied (EACCES: permission denied, ${syscall} '${join(root, path)}')`;
+	// unformatted beside the unreadable directory, so a run that wrote before refusing shows it
+	const format = async (patterns?: Array<string>) =>
+		format_directory(await create_project_fs_paths(root), {
+			log: create_mock_logger(),
+			dir: join(root, 'src'),
+			filter: create_empty_gro_config().search_filters,
+			patterns,
+			root
+		});
+	const refused = async (patterns?: Array<string>): Promise<string> => {
+		const error = await format(patterns).then(
+			() => expect.fail('expected a refusal'),
+			(e: unknown) => e
+		);
+		expect(error).toBeInstanceOf(TaskError);
+		expect(readFileSync(join(root, 'src/lib/fix.ts'), 'utf8')).toBe(unformatted);
+		return (error as TaskError).message;
+	};
+	const with_mode_0 = async (path: string, fn: () => Promise<void>): Promise<void> => {
+		chmodSync(join(root, path), 0);
+		try {
+			await fn();
+		} finally {
+			chmodSync(join(root, path), 0o755);
+		}
+	};
+
+	beforeEach(() => {
+		mkdirSync(join(root, 'src/locked'));
+		writeFileSync(join(root, 'src/locked/a.ts'), unformatted);
+		writeFileSync(join(root, 'src/lib/fix.ts'), unformatted);
+	});
+
+	test('refuses naming the directory, a default sweep or a glob reaching it, before formatting any', async () => {
+		await with_mode_0('src/locked', async () => {
+			for (const patterns of [
+				undefined,
+				['src/**'],
+				['src/*/*.ts'],
+				['src/locked/**'],
+				['src/locked/*.ts'],
+				['src/lib/fix.ts', 'src/locked/**']
+			]) {
+				expect(await refused(patterns)).toBe(refusal('src/locked', 'opendir'));
+			}
+		});
+	});
+
+	test('refuses naming a file beneath it, which it cannot open', async () => {
+		await with_mode_0('src/locked', async () => {
+			expect(await refused(['src/locked/a.ts'])).toBe(refusal('src/locked/a.ts', 'realpath'));
+		});
+	});
+
+	test('refuses naming a file a glob names through a symlink it cannot search', async () => {
+		// the search skips the symlink, so a sibling the glob reads would match in its place
+		mkdirSync(join(root, 'held'));
+		writeFileSync(join(root, 'held/a.ts'), unformatted);
+		symlinkSync('../held', join(root, 'src/[x]'));
+		mkdirSync(join(root, 'src/x'));
+		writeFileSync(join(root, 'src/x/a.ts'), 'const x = 1;\n');
+		await with_mode_0('held', async () => {
+			expect(await refused(['src/[x]/a.ts'])).toBe(refusal('src/[x]/a.ts', 'realpath'));
+		});
+	});
+
+	test('refuses naming an ignore file it cannot read', async () => {
+		writeFileSync(join(root, '.formatignore'), 'locked/\n');
+		await with_mode_0('.formatignore', async () => {
+			expect(await refused()).toBe(refusal('.formatignore', 'open'));
+		});
+	});
+
+	test('formats around a directory the search filters skip, never listing it', async () => {
+		mkdirSync(join(root, 'src/.held'));
+		await with_mode_0('src/.held', async () => {
+			const result = await format();
+			expect(result.ok).toBe(true);
+			expect(result.formatted).toContain(join(root, 'src/lib/fix.ts'));
+			expect(result.formatted).toContain(join(root, 'src/locked/a.ts'));
+		});
 	});
 });
 
