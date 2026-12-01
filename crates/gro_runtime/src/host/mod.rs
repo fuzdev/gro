@@ -232,28 +232,37 @@ fn read_chunk(
     messages: &ChunkMessages,
 ) -> Result<Vec<u8>, &'static str> {
     if let Ok(text) = v8::Local::<v8::String>::try_from(data) {
-        let mut units = vec![0; text.length()];
-        text.write_v2(scope, 0, &mut units, v8::WriteFlags::empty());
-        return String::from_utf16(&units)
+        return String::from_utf16(&utf16_of(scope, text))
             .map(String::into_bytes)
             .map_err(|_| messages.not_well_formed);
     }
     let Ok(view) = v8::Local::<v8::Uint8Array>::try_from(data) else {
         return Err(messages.not_data);
     };
-    // a view with no buffer yet holds its bytes on V8's heap and can't
-    // have been detached; asking for its buffer would make one
-    if view.has_buffer()
-        && view
-            .buffer(scope)
-            .is_some_and(|buffer| buffer.was_detached())
-    {
+    if is_detached(scope, view) {
         return Err(messages.detached);
     }
     let mut bytes = vec![0; view.byte_length()];
     let copied = view.copy_contents(&mut bytes);
     bytes.truncate(copied);
     Ok(bytes)
+}
+
+/// Whether `view`'s buffer was detached. A view with no buffer yet holds
+/// its bytes on V8's heap and can't have been detached, and its buffer
+/// isn't asked for, which would make one.
+fn is_detached(scope: &v8::PinScope<'_, '_>, view: v8::Local<'_, v8::Uint8Array>) -> bool {
+    view.has_buffer()
+        && view
+            .buffer(scope)
+            .is_some_and(|buffer| buffer.was_detached())
+}
+
+/// The UTF-16 code units of `string`.
+fn utf16_of(scope: &v8::PinScope<'_, '_>, string: v8::Local<'_, v8::String>) -> Vec<u16> {
+    let mut units = vec![0; string.length()];
+    string.write_v2(scope, 0, &mut units, v8::WriteFlags::empty());
+    units
 }
 
 /// A read that threw, its exception pending.

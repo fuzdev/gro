@@ -99,6 +99,7 @@ use super::error_class::{DeclaredFamily, ErrorClasses};
 use super::handle::{self, FS_READ_DIR, HandleKind, SPAWN, SPAWN_PROGRAM};
 use super::{
     HostData, NO_ERROR_CLASSES, name, native, own_data, string, throw_error, throw_type_error,
+    utf16_of,
 };
 use crate::confine::plan::ProgramFile;
 use crate::confine::program::{ProgramBox, ProgramBoxes, ProgramRules, ProgramWrites};
@@ -1029,7 +1030,7 @@ fn checked_text(
     let Ok(text) = v8::Local::<v8::String>::try_from(value) else {
         return Err(Failure::Type(format!("{what} must be a string")));
     };
-    let units = units(scope, text);
+    let units = utf16_of(scope, text);
     if units.contains(&0) {
         return Err(Failure::Type(format!("{what} holds a NUL byte")));
     }
@@ -1049,7 +1050,7 @@ fn env_name(
     let Ok(text) = v8::Local::<v8::String>::try_from(value) else {
         return Err(Failure::Type(format!("{what} must be a string")));
     };
-    let units = units(scope, text);
+    let units = utf16_of(scope, text);
     let message = if units.is_empty() {
         "is empty"
     } else if units.contains(&0) {
@@ -1062,13 +1063,6 @@ fn env_name(
         }
     };
     Err(Failure::Type(format!("{what} {message}")))
-}
-
-/// The UTF-16 code units of `text`.
-fn units(scope: &v8::PinScope<'_, '_>, text: v8::Local<'_, v8::String>) -> Vec<u16> {
-    let mut units = vec![0; text.length()];
-    text.write_v2(scope, 0, &mut units, v8::WriteFlags::empty());
-    units
 }
 
 /// `value` as an array, when it's one and no proxy.

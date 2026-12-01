@@ -72,6 +72,7 @@ use super::{
 use crate::host::error_class::DeclaredFamily;
 use crate::host::handle::FS_DIR;
 use crate::host::string;
+use crate::host::utf16_of;
 
 /// The permission bits a file `write` makes gets when its options name
 /// none, less the process's umask, as Node's `writeFile` makes one.
@@ -511,8 +512,7 @@ fn link_target(
     let Ok(text) = v8::Local::<v8::String>::try_from(value) else {
         return Err(Failure::Type("fs symlink targets are strings".to_owned()));
     };
-    let mut units = vec![0; text.length()];
-    text.write_v2(scope, 0, &mut units, v8::WriteFlags::empty());
+    let units = utf16_of(scope, text);
     if units.is_empty() {
         return Err(Failure::Type("fs symlink targets are not empty".to_owned()));
     }

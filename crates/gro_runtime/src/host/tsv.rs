@@ -54,7 +54,7 @@ use tsv_ignore::{IgnoreStack, PathKind};
 use tsv_ts::{Error, Goal, Imports};
 
 use super::handle::{self, NativeTable, TSV_IGNORE_STACK};
-use super::{Thrown, native, own_data, string, throw_error, throw_type_error};
+use super::{Thrown, native, own_data, string, throw_error, throw_type_error, utf16_of};
 
 /// What a stack's method called on anything but a stack throws.
 pub const NOT_A_STACK: &str =
@@ -390,13 +390,6 @@ fn read_source(
         },
         Some,
     )
-}
-
-/// The UTF-16 code units of `string`.
-fn utf16_of(scope: &v8::PinScope<'_, '_>, string: v8::Local<'_, v8::String>) -> Vec<u16> {
-    let mut units = vec![0; string.length()];
-    string.write_v2(scope, 0, &mut units, v8::WriteFlags::empty());
-    units
 }
 
 /// The offset of the first lone surrogate in `units`, or their length when

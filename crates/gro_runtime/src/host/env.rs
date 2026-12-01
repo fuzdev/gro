@@ -27,7 +27,7 @@ use deno_core::{OpState, v8};
 
 use super::error_class::{DeclaredFamily, ErrorClasses};
 use super::handle::{self, ENV_HANDLE};
-use super::{HostData, native, own_data, string, throw_error, throw_type_error};
+use super::{HostData, native, own_data, string, throw_error, throw_type_error, utf16_of};
 use crate::loader::RefusalLog;
 use crate::loader::refused::{NOT_GRANTED, NotGranted};
 use crate::{Authority, EnvNameFault, Grants, env_name_fault};
@@ -299,8 +299,7 @@ fn check_name<'s>(
         throw_type_error(scope, &format!("{what} must be a string"));
         return None;
     };
-    let mut units = vec![0; name.length()];
-    name.write_v2(scope, 0, &mut units, v8::WriteFlags::empty());
+    let units = utf16_of(scope, name);
     // a lone surrogate decodes as U+FFFD, which keeps an empty name empty
     // and a NUL a NUL, the two faults checked before well-formedness
     let (text, well_formed) = String::from_utf16(&units).map_or_else(

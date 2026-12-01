@@ -87,7 +87,7 @@ use gro_sys::beneath::FileKind;
 
 use super::error_class::{DeclaredFamily, ErrorClasses};
 use super::handle::{self, HandleKind};
-use super::{HostData, NO_ERROR_CLASSES, name, string, throw_error, throw_type_error};
+use super::{HostData, NO_ERROR_CLASSES, name, string, throw_error, throw_type_error, utf16_of};
 use crate::loader::RefusalLog;
 use crate::loader::refused::{NOT_GRANTED, NotGranted};
 use crate::{Authority, FsNeed};
@@ -884,8 +884,7 @@ fn path_text(
     let Ok(text) = v8::Local::<v8::String>::try_from(value) else {
         return Err(Failure::Type("fs paths are strings".to_owned()));
     };
-    let mut units = vec![0; text.length()];
-    text.write_v2(scope, 0, &mut units, v8::WriteFlags::empty());
+    let units = utf16_of(scope, text);
     if units.contains(&0) {
         return Err(Failure::Type("fs paths hold no NUL byte".to_owned()));
     }

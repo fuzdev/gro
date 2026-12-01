@@ -33,7 +33,7 @@ use std::rc::Rc;
 use deno_core::{OpState, v8};
 
 use super::handle::{self, BLAKE3_HASHER, NativeTable};
-use super::{native, throw_error, throw_range_error, throw_type_error};
+use super::{is_detached, native, throw_error, throw_range_error, throw_type_error};
 
 /// What a member throws for bytes that aren't a `Uint8Array`.
 pub const NOT_BYTES: &str = "blake3 hashes a Uint8Array";
@@ -229,13 +229,7 @@ fn bytes<'s>(
         throw_type_error(scope, message);
         return None;
     };
-    // a view with no buffer yet holds its bytes on V8's heap and can't
-    // have been detached; asking for its buffer would make one
-    if bytes.has_buffer()
-        && bytes
-            .buffer(scope)
-            .is_some_and(|buffer| buffer.was_detached())
-    {
+    if is_detached(scope, bytes) {
         throw_type_error(scope, DETACHED);
         return None;
     }
