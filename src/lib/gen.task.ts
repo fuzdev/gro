@@ -51,6 +51,9 @@ export type Args = s.Infer<typeof Args>;
 const grants = {
 	// reads the genfiles and their inputs, and writes what they generate
 	fs: { read: ['.'], write: ['.'] },
+	// for the genfiles, each a composition root that builds its `FsPaths` with the home directory,
+	// as `gen_task_registry`'s genfile does
+	env: ['HOME'],
 	// loads the genfiles, which run as the project's code
 	project_modules: true,
 	programs: {

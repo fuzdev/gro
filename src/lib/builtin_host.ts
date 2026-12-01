@@ -113,7 +113,7 @@ export interface BuiltinFsGrant {
 export interface BuiltinTaskGrants {
 	readonly fs?: BuiltinFsGrant;
 	/**
-	 * The environment variables the task reads, exact names.
+	 * The environment variables the task reads, or the project modules it loads, exact names.
 	 */
 	readonly env?: ReadonlyArray<string>;
 	readonly programs?: Readonly<Record<string, BuiltinProgramGrant>>;

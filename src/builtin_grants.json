@@ -104,6 +104,9 @@
 					"."
 				]
 			},
+			"env": [
+				"HOME"
+			],
 			"project_modules": true,
 			"programs": {
 				"sveltekit_cli": {

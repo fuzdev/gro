@@ -60,3 +60,9 @@ test("the args are each builtin's `Args`, a boolean's default or `null`", async 
 	const check = args.check!;
 	assert.include(check, { test: true, 'no-test': false, gen: true, build: false });
 });
+
+test('`gen` grants `HOME`, which a genfile building its `FsPaths` reads, as gro reads the table', () => {
+	const { builtins } = read_json() as { builtins: Record<string, { env?: Array<string> }> };
+	assert.deepEqual(builtins.gen!.env, ['HOME']);
+	assert.deepEqual(GRO_BUILTIN_TASK_GRANTS.gen!.env, ['HOME']);
+});

@@ -145,6 +145,8 @@ export interface GenContext {
 taken from its `host` ([task.md](task.md#a-builtins-host-and-grants)).
 A genfile is the project's code, and its context has no `invoke_task`:
 a genfile generates, and a task that needs another task runs it.
+On gro a genfile runs under the command's grants, so beside the project `gen` grants `HOME`,
+which a genfile building its `FsPaths` reads, as [`gen_task_registry`'s](task.md#types-for-invoke_task) does.
 
 ### generate other filetypes
 

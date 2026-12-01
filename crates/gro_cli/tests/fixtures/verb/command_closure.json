@@ -94,7 +94,9 @@
 					],
 					"write": []
 				},
-				"env": [],
+				"env": [
+					"HOME"
+				],
 				"programs": [
 					{
 						"role": "sveltekit_cli",
@@ -136,7 +138,9 @@
 						"."
 					]
 				},
-				"env": [],
+				"env": [
+					"HOME"
+				],
 				"programs": [
 					{
 						"role": "sveltekit_cli",
@@ -241,7 +245,9 @@
 						"."
 					]
 				},
-				"env": [],
+				"env": [
+					"HOME"
+				],
 				"programs": [
 					{
 						"role": "sveltekit_cli",
@@ -283,7 +289,9 @@
 					],
 					"write": []
 				},
-				"env": [],
+				"env": [
+					"HOME"
+				],
 				"programs": [
 					{
 						"role": "sveltekit_cli",
@@ -327,7 +335,9 @@
 					],
 					"write": []
 				},
-				"env": [],
+				"env": [
+					"HOME"
+				],
 				"programs": [
 					{
 						"role": "sveltekit_cli",
@@ -374,7 +384,9 @@
 						"."
 					]
 				},
-				"env": [],
+				"env": [
+					"HOME"
+				],
 				"programs": [
 					{
 						"role": "sveltekit_cli",
@@ -449,7 +461,8 @@
 					"write": []
 				},
 				"env": [
-					"CI"
+					"CI",
+					"HOME"
 				],
 				"programs": [
 					{
@@ -552,7 +565,8 @@
 					"write": []
 				},
 				"env": [
-					"CI"
+					"CI",
+					"HOME"
 				],
 				"programs": [
 					{
@@ -656,7 +670,8 @@
 					"write": []
 				},
 				"env": [
-					"CI"
+					"CI",
+					"HOME"
 				],
 				"programs": [
 					{
@@ -756,7 +771,8 @@
 					"write": []
 				},
 				"env": [
-					"CI"
+					"CI",
+					"HOME"
 				],
 				"programs": [
 					{
@@ -860,7 +876,8 @@
 					"write": []
 				},
 				"env": [
-					"CI"
+					"CI",
+					"HOME"
 				],
 				"programs": [
 					{
@@ -974,7 +991,8 @@
 					]
 				},
 				"env": [
-					"CI"
+					"CI",
+					"HOME"
 				],
 				"programs": [
 					{
@@ -1102,7 +1120,8 @@
 					]
 				},
 				"env": [
-					"CI"
+					"CI",
+					"HOME"
 				],
 				"programs": [
 					{
@@ -1226,7 +1245,8 @@
 					"write": []
 				},
 				"env": [
-					"CI"
+					"CI",
+					"HOME"
 				],
 				"programs": [
 					{
@@ -1334,7 +1354,8 @@
 					"write": []
 				},
 				"env": [
-					"CI"
+					"CI",
+					"HOME"
 				],
 				"programs": [
 					{
@@ -1437,7 +1458,8 @@
 					"write": []
 				},
 				"env": [
-					"CI"
+					"CI",
+					"HOME"
 				],
 				"programs": [
 					{
@@ -1548,7 +1570,8 @@
 					"write": []
 				},
 				"env": [
-					"CI"
+					"CI",
+					"HOME"
 				],
 				"programs": [
 					{
@@ -1658,7 +1681,8 @@
 					"write": []
 				},
 				"env": [
-					"CI"
+					"CI",
+					"HOME"
 				],
 				"programs": [
 					{
@@ -1764,7 +1788,8 @@
 					"write": []
 				},
 				"env": [
-					"CI"
+					"CI",
+					"HOME"
 				],
 				"programs": [
 					{
@@ -1866,7 +1891,8 @@
 					"write": []
 				},
 				"env": [
-					"CI"
+					"CI",
+					"HOME"
 				],
 				"programs": [
 					{
@@ -1970,7 +1996,8 @@
 					"write": []
 				},
 				"env": [
-					"CI"
+					"CI",
+					"HOME"
 				],
 				"programs": [
 					{
@@ -2077,7 +2104,8 @@
 					"write": []
 				},
 				"env": [
-					"CI"
+					"CI",
+					"HOME"
 				],
 				"programs": [
 					{
@@ -2179,7 +2207,8 @@
 					"write": []
 				},
 				"env": [
-					"CI"
+					"CI",
+					"HOME"
 				],
 				"programs": [
 					{
@@ -2282,7 +2311,8 @@
 					"write": []
 				},
 				"env": [
-					"CI"
+					"CI",
+					"HOME"
 				],
 				"programs": [
 					{
@@ -2478,7 +2508,9 @@
 						"."
 					]
 				},
-				"env": [],
+				"env": [
+					"HOME"
+				],
 				"programs": [
 					{
 						"role": "sveltekit_cli",
@@ -2523,7 +2555,9 @@
 					],
 					"write": []
 				},
-				"env": [],
+				"env": [
+					"HOME"
+				],
 				"programs": [
 					{
 						"role": "sveltekit_cli",
@@ -2623,7 +2657,8 @@
 					"write": []
 				},
 				"env": [
-					"CI"
+					"CI",
+					"HOME"
 				],
 				"programs": [
 					{
@@ -2720,7 +2755,8 @@
 					"write": []
 				},
 				"env": [
-					"CI"
+					"CI",
+					"HOME"
 				],
 				"programs": [
 					{
@@ -2808,7 +2844,8 @@
 					"write": []
 				},
 				"env": [
-					"CI"
+					"CI",
+					"HOME"
 				],
 				"programs": [
 					{
@@ -2917,7 +2954,8 @@
 					"write": []
 				},
 				"env": [
-					"CI"
+					"CI",
+					"HOME"
 				],
 				"programs": [
 					{
@@ -3017,7 +3055,8 @@
 					"write": []
 				},
 				"env": [
-					"CI"
+					"CI",
+					"HOME"
 				],
 				"programs": [
 					{
@@ -3113,7 +3152,8 @@
 					"write": []
 				},
 				"env": [
-					"CI"
+					"CI",
+					"HOME"
 				],
 				"programs": [
 					{
@@ -3201,7 +3241,8 @@
 					"write": []
 				},
 				"env": [
-					"CI"
+					"CI",
+					"HOME"
 				],
 				"programs": [
 					{
@@ -3292,7 +3333,8 @@
 					"write": []
 				},
 				"env": [
-					"CI"
+					"CI",
+					"HOME"
 				],
 				"programs": [
 					{
@@ -3404,7 +3446,8 @@
 					"write": []
 				},
 				"env": [
-					"CI"
+					"CI",
+					"HOME"
 				],
 				"programs": [
 					{
@@ -3510,7 +3553,8 @@
 					"write": []
 				},
 				"env": [
-					"CI"
+					"CI",
+					"HOME"
 				],
 				"programs": [
 					{
@@ -3667,7 +3711,8 @@
 					"write": []
 				},
 				"env": [
-					"CI"
+					"CI",
+					"HOME"
 				],
 				"programs": [
 					{
@@ -3772,7 +3817,8 @@
 					"write": []
 				},
 				"env": [
-					"CI"
+					"CI",
+					"HOME"
 				],
 				"programs": [
 					{
@@ -3876,7 +3922,8 @@
 					"write": []
 				},
 				"env": [
-					"CI"
+					"CI",
+					"HOME"
 				],
 				"programs": [
 					{
@@ -3963,7 +4010,9 @@
 						"."
 					]
 				},
-				"env": [],
+				"env": [
+					"HOME"
+				],
 				"programs": [
 					{
 						"role": "npm_cli",
@@ -4020,7 +4069,9 @@
 						"."
 					]
 				},
-				"env": [],
+				"env": [
+					"HOME"
+				],
 				"programs": [
 					{
 						"role": "npm_cli",
@@ -4084,7 +4135,9 @@
 						"."
 					]
 				},
-				"env": [],
+				"env": [
+					"HOME"
+				],
 				"programs": [
 					{
 						"role": "npm_cli",
@@ -4594,7 +4647,8 @@
 					"write": []
 				},
 				"env": [
-					"CI"
+					"CI",
+					"HOME"
 				],
 				"programs": [
 					{
@@ -4709,7 +4763,8 @@
 					]
 				},
 				"env": [
-					"CI"
+					"CI",
+					"HOME"
 				],
 				"programs": [
 					{
@@ -4829,7 +4884,8 @@
 					"write": []
 				},
 				"env": [
-					"CI"
+					"CI",
+					"HOME"
 				],
 				"programs": [
 					{

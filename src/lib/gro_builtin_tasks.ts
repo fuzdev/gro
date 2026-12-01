@@ -124,6 +124,7 @@ export const GRO_BUILTIN_TASK_GRANTS: Record<keyof GroBuiltinTasks, BuiltinTaskG
 		format: { fs: { read: ['.'], write: ['.'] } },
 		gen: {
 			fs: { read: ['.'], write: ['.'] },
+			env: ['HOME'],
 			project_modules: true,
 			programs: {
 				sveltekit_cli: {

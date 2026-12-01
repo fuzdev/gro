@@ -148,6 +148,47 @@ fn gen_check_holds_a_genfile_to_reads() {
     assert!(project.0.join("src/lib/wrote.txt").exists());
 }
 
+/// A genfile reads `HOME`, which `gen` grants, in the box of `gen --check`,
+/// and no variable its grants leave out.
+#[test]
+#[cfg_attr(
+    not(feature = "snapshot"),
+    ignore = "a command of Gro's runs on gro only from a snapshot build"
+)]
+fn gen_check_reads_home_and_no_other_variable() {
+    let genfile = |name: &str| {
+        format!(
+            "import {{ env }} from '@fuzdev/gro/env.ts';\n\
+             export const gen = () => `// ${{typeof env.get('{name}')}}\\n`;\n"
+        )
+    };
+    let project = linked_project(
+        "verb_gen_home",
+        &[
+            ("src/lib/h.gen.ts", genfile("HOME").as_str()),
+            ("src/lib/h.ts", "// string\n"),
+        ],
+    );
+    let check = || {
+        let mut command = fgro_in(&project.0, &["gen", "--check"]);
+        command.env("GRO_TEST_OTHER", "x");
+        run(command)
+    };
+    let (code, stdout, stderr) = check();
+    assert_eq!(code, Some(0), "{stdout}{stderr}");
+    std::fs::write(
+        project.0.join("src/lib/h.gen.ts"),
+        genfile("GRO_TEST_OTHER"),
+    )
+    .unwrap();
+    let (code, stdout, stderr) = check();
+    assert_eq!(code, Some(1), "{stdout}{stderr}");
+    assert!(
+        stderr.contains("not_granted: GRO_TEST_OTHER"),
+        "{stdout}{stderr}"
+    );
+}
+
 /// A build with no snapshot refuses a command of Gro's that would run on
 /// gro, before anything runs: started from source, the runtime
 /// reads its JS from the build tree, which the run's box doesn't admit.

@@ -208,7 +208,7 @@ fn a_command_runs_with_its_closure_s_grants() {
     assert_eq!(check.programs, expected);
     let mut run_names = tools.to_vec();
     run_names.push("git");
-    assert_eq!(check.grant, named(&["CI"], &run_names));
+    assert_eq!(check.grant, named(&["CI", "HOME"], &run_names));
     // each program writes the tool directories its table entry names, and
     // one that writes none is no tool of the box's
     let written = |run: &VerbRun| -> Vec<(String, String, Vec<&'static str>)> {
@@ -281,7 +281,7 @@ fn the_flags_join_the_closure_s_grants() {
     else {
         panic!("confined");
     };
-    assert_eq!(*env, set(&["CI", "X"]));
+    assert_eq!(*env, set(&["CI", "HOME", "X"]));
     assert!(*temp);
     assert!(
         run_names.contains("cargo")
