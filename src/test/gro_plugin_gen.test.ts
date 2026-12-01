@@ -209,15 +209,59 @@ test('a gen run that throws logs the error, and the queue keeps working', async 
 	assert.equal(vi.mocked(log.error).mock.calls.length, 1);
 });
 
-test('a gen run that exits non-zero with watch logs nothing fatal and the queue keeps working', async () => {
+test('a gen run that exits non-zero with watch warns, and the queue keeps working', async () => {
 	const mock = spawn;
 	mock.result = { kind: 'exited', code: 1 };
 	const { graph, change } = create_graph();
-	await setup(graph, { flush_debounce_delay: 0 });
+	const log = await setup(graph, { flush_debounce_delay: 0 });
 	await change(GENFILE);
 	await vi.waitFor(() => assert.equal(mock.calls.length, 1));
+	await vi.waitFor(() =>
+		assert.deepEqual(vi.mocked(log.warn).mock.calls, [
+			[`[gen] \`gro gen\` for ${GENFILE} failed: code 1`]
+		])
+	);
 	await change(GENFILE);
 	await vi.waitFor(() => assert.equal(mock.calls.length, 2));
+	await vi.waitFor(() => assert.equal(vi.mocked(log.warn).mock.calls.length, 2));
+	assert.equal(vi.mocked(log.error).mock.calls.length, 0);
+});
+
+test('a gen run that exits zero with watch warns of nothing', async () => {
+	const mock = spawn;
+	const { graph, change } = create_graph();
+	const log = await setup(graph, { flush_debounce_delay: 0 });
+	await change(GENFILE);
+	await vi.waitFor(() => assert.equal(mock.calls.length, 1));
+	await wait(0);
+	assert.equal(vi.mocked(log.warn).mock.calls.length, 0);
+});
+
+test('with watch and no `gro` found, a change warns naming the genfiles, and the queue keeps working', async () => {
+	const mock = spawn;
+	mock.available = () => false;
+	const other = '/p/src/c.gen.ts';
+	const { graph, change } = create_graph();
+	graph.modules = () => Promise.resolve([GENFILE, other]);
+	// a window far wider than the two changes take, so one flush takes both
+	const log = await setup(graph, { flush_debounce_delay: 300 });
+	await change(GENFILE);
+	await change(other);
+	await vi.waitFor(() =>
+		assert.deepEqual(vi.mocked(log.warn).mock.calls, [
+			[
+				'[gen] found no `gro` in `node_modules/.bin` or on `PATH`, so gen did not run for',
+				`${GENFILE}, ${other}`
+			]
+		])
+	);
+	assert.deepEqual(mock.finds, ['node_modules/.bin/gro', 'gro']);
+	assert.equal(mock.calls.length, 0);
+
+	mock.available = (name) => name.startsWith('node_modules/.bin/');
+	await change(GENFILE);
+	await vi.waitFor(() => assert.equal(mock.calls.length, 1));
+	assert.equal(vi.mocked(log.warn).mock.calls.length, 1);
 });
 
 const setup_no_watch = async (

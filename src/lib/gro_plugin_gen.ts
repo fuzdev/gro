@@ -1,23 +1,37 @@
 import { UnreachableError } from '@fuzdev/fuz_util/error.ts';
 import { EMPTY_OBJECT } from '@fuzdev/fuz_util/object.ts';
 import { throttle } from '@fuzdev/fuz_util/throttle.ts';
+import type { Logger } from '@fuzdev/fuz_util/log.ts';
 
 import type { Plugin } from './plugin.ts';
 import type { ModuleGraph } from './module_graph.ts';
 import { create_paths } from './paths.ts';
 import { find_genfiles, is_gen_path } from './gen.ts';
 import { should_trigger_gen } from './gen_helpers.ts';
-import { find_cli, spawn_cli } from './cli.ts';
+import { find_cli, spawn_cli, spawn_result_is_ok, to_spawn_result_message } from './cli.ts';
 import type { Spawn } from './spawn.ts';
 
 const FLUSH_DEBOUNCE_DELAY = 500;
 
 /**
- * Spawns `gro gen` for `files`, a new process so an edited genfile isn't read from the module cache.
+ * Spawns `gro gen` for `files`, a new process so an edited genfile isn't read from the module cache,
+ * warning when no Gro is found or the run fails, since nothing else reports the files as stale.
  */
-const spawn_gen = async (spawn: Spawn, files: Array<string>): Promise<void> => {
+const spawn_gen = async (spawn: Spawn, files: Array<string>, log: Logger): Promise<void> => {
 	const gro = find_cli(spawn, 'gro', { pass_env: 'all' });
-	if (gro) await spawn_cli(gro, ['gen', ...files]);
+	if (!gro) {
+		log.warn(
+			'[gen] found no `gro` in `node_modules/.bin` or on `PATH`, so gen did not run for',
+			files.join(', ')
+		);
+		return;
+	}
+	const result = await spawn_cli(gro, ['gen', ...files]);
+	if (!spawn_result_is_ok(result)) {
+		log.warn(
+			`[gen] \`gro gen\` for ${files.join(', ')} failed: ${to_spawn_result_message(result)}`
+		);
+	}
 };
 
 /**
@@ -80,7 +94,7 @@ export const gro_plugin_gen = ({
 					queued_files.clear();
 					// a file queued while this runs opens the throttle's next window, which takes it
 					try {
-						await spawn_gen(spawn, files);
+						await spawn_gen(spawn, files, log);
 					} catch (error) {
 						// nothing awaits the flush, and a dev server shouldn't die to a broken `.bin/gro`
 						log.error('[gen] failed to run gen', error);
