@@ -647,7 +647,7 @@ describe('timeout_ms and signal', () => {
 		assert.strictEqual(result.kind, 'timed_out');
 	});
 
-	test('a stop calls the timers and `process.kill` copied at load, not a later patch', async () => {
+	test('a stop calls the timers and `process.kill` copied at load, not a later patch, its timeout, grace, and drain', async () => {
 		const program = program_of('slow', 'exec sleep 100');
 		// a distinct timeout picks this call's timer out of any other code's
 		const timeout_ms = 137;
@@ -655,8 +655,16 @@ describe('timeout_ms and signal', () => {
 		const original_kill = process.kill;
 		let patched_timeouts = 0;
 		let patched_kills = 0;
+		// the stop arms the grace timer and the child's exit the drain timer, each called from
+		// the module that watches children, which a stack names whatever the timer's delay
+		const patched_watch_timers: Array<string> = [];
+		// the module the stacks are searched for, so a rename fails here rather than pass in silence
+		const watch_module = 'internal/spawn_children.ts';
+		assert.ok(existsSync(join(paths.lib, watch_module)), watch_module);
 		globalThis.setTimeout = ((handler: any, ms?: number, ...rest: Array<any>) => {
 			if (ms === timeout_ms) patched_timeouts++;
+			const stack = new Error().stack ?? '';
+			if (stack.includes('/' + watch_module)) patched_watch_timers.push(stack);
 			return original_set_timeout(handler, ms, ...rest);
 		}) as typeof setTimeout;
 		process.kill = (pid: number, signal?: string | number) => {
@@ -675,6 +683,7 @@ describe('timeout_ms and signal', () => {
 		assert.strictEqual(result.kind, 'timed_out');
 		assert.strictEqual(result.signal, 'SIGTERM');
 		assert.strictEqual(patched_timeouts, 0);
+		assert.deepEqual(patched_watch_timers, []);
 		assert.strictEqual(patched_kills, 0);
 	});
 
