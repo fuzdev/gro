@@ -846,6 +846,55 @@ fn git_s_home_files_are_read_only_for_git() {
     assert_eq!((code, stdout.as_str()), (Some(0), "1 true\n"), "{stderr}");
 }
 
+/// Git granted runs where gro was given `GIT_CONFIG_GLOBAL` or
+/// `XDG_CONFIG_HOME` and git isn't: git then reads its default home files,
+/// `~/.gitconfig` and `~/.config/git/ignore`, which the box reads too, so
+/// `git config --list` reads the default config and `git status` runs.
+#[test]
+#[cfg_attr(
+    not(feature = "snapshot"),
+    ignore = "fgro run runs in its box only from a snapshot build"
+)]
+fn git_runs_with_either_variable_set_in_gro_s_environment() {
+    let scratch = project(
+        "run_boxed_git_variables",
+        &[
+            (
+                "project/git.mjs",
+                "import {spawn} from '@fuzdev/gro/spawn.ts';\n\
+                 const git = spawn.program('git');\n\
+                 const list = await git.out(['config', '--list']);\n\
+                 const status = await git.out(['status', '--porcelain']);\n\
+                 console.log(list.code, list.stdout.includes('user.name=boxed'), status.code);\n",
+            ),
+            ("home/.config/git/ignore", "ignored\n"),
+            (
+                "global/config",
+                "[user]\n\temail = global@example.invalid\n",
+            ),
+            ("xdg/git/config", "[user]\n\temail = xdg@example.invalid\n"),
+        ],
+    );
+    let dir = scratch.0.join("project");
+    let mut init = Command::new("git");
+    init.args(["init", "-q"]);
+    in_env(&mut init, &scratch, &dir);
+    assert!(init.status().unwrap().success());
+    for (name, value) in [
+        ("GIT_CONFIG_GLOBAL", "global/config"),
+        ("XDG_CONFIG_HOME", "xdg"),
+    ] {
+        let mut command = in_scratch(&scratch, &dir, &["run", "--allow-run=git", "git.mjs"]);
+        command.env(name, scratch.0.join(value));
+        let (code, stdout, stderr) = run(command);
+        assert_eq!(
+            (code, stdout.as_str()),
+            (Some(0), "0 true 0\n"),
+            "{name}: {stderr}"
+        );
+    }
+}
+
 /// A run that starts no program stays in the host's network, saying
 /// nothing; one that may start one takes a namespace of its own where the
 /// host allows it, saying nothing, and otherwise stays in the host's

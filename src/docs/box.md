@@ -120,14 +120,16 @@ anything else that keeps a rule from opening, like a symlink on its path, refuse
   the system files below, and `/proc`, as its own item below says.
   A command that may start a program also reads each program it pins, by its real file (for a `node_modules/.bin` script, the `node` it runs under),
   and what git reads outside the project, each that exists, by its real path:
-  - git's global config, `~/.gitconfig` and `config` in git's directory, `$XDG_CONFIG_HOME/git` or `~/.config/git`,
-    or, when `GIT_CONFIG_GLOBAL` is set, the file it names in their place;
-    `ignore` and `attributes` in git's directory;
+  - git's global config, `~/.gitconfig` and `config` in git's directory, `~/.config/git`;
+    when `XDG_CONFIG_HOME` is set to an absolute path, `config` in `$XDG_CONFIG_HOME/git` too, and when `GIT_CONFIG_GLOBAL` is set, the file it names too,
+    since a program the run starts is given neither variable unless it's passed on, and git then reads its defaults,
+    so with either set a default config the box can't read refuses a run that may start git, as it does with neither set;
+    `ignore` and `attributes` in each of git's directories;
     and the files those configs include (`include.path`, and `includeIf.<condition>.path` whatever its condition)
     and name as `core.excludesFile` and `core.attributesFile`, read from the configs as git reads them.
     A dotfile manager often links these, so each is read where it really is;
     nothing inside the project's repository, or reached through it, is granted this way, so the project can't plant a path here.
-    Git's credential store (`~/.git-credentials`, or `credentials` in git's directory) stays unreadable unless your own git config names it as one of those files,
+    Git's credential store (`~/.git-credentials`, or `credentials` in git's directories) stays unreadable unless your own git config names it as one of those files,
     and any credential or token kept in the config files themselves is readable.
   - git's own directories when they sit outside the project: a linked worktree's git directory and the common one it shares,
     a submodule's git directory, or the `.git` of a repository the project sits inside, the worktree's and the submodule's each held to lead back to this checkout.

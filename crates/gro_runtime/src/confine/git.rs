@@ -6,7 +6,12 @@
 //! `~/.gitconfig` and `config` in its directory under `XDG_CONFIG_HOME`
 //! (or `~/.config`); with it set, the file it names alone. Beside those,
 //! git reads `ignore` and `attributes` in that directory, the defaults of
-//! `core.excludesFile` and `core.attributesFile`. Each config file is read
+//! `core.excludesFile` and `core.attributesFile`. A program the run starts
+//! is given neither variable unless it's passed on, and git then reads its
+//! defaults, so either set adds them: what's read is the file
+//! `GIT_CONFIG_GLOBAL` names, `~/.gitconfig`, and `config`, `ignore`, and
+//! `attributes` in each of git's directories, `$XDG_CONFIG_HOME/git` and
+//! `~/.config/git`, each once by its real path. Each config file is read
 //! here as git reads it (the grammar below), following `include.path` and
 //! `includeIf.<condition>.path` (whatever the condition, since a read rule
 //! costs nothing where git doesn't read) to `MAX_INCLUDE_DEPTH`, and taking
@@ -93,8 +98,8 @@ const MAX_INCLUDE_DEPTH: usize = 10;
 /// planted link to `/dev/zero` can't exhaust memory before the box.
 const MAX_READ: u64 = 1 << 20;
 
-/// What git reads in its home config directory beside `config`, the
-/// defaults of `core.excludesFile` and `core.attributesFile`.
+/// What git reads in each of its home config directories beside `config`,
+/// the defaults of `core.excludesFile` and `core.attributesFile`.
 const GIT_HOME_DEFAULTS: [&str; 2] = ["ignore", "attributes"];
 
 /// `/dev/null`'s device number, a character device's, which git reads as an
@@ -133,30 +138,32 @@ pub(super) struct GitHomeInputs<'a> {
 /// Returns the first [`GitFault`]: a config the reader refuses, an
 /// include beyond `MAX_INCLUDE_DEPTH`, or a named path that is a directory.
 pub(super) fn home_files(home: &GitHomeInputs<'_>) -> Result<Vec<PathBuf>, GitFault> {
-    let config_home = home
+    // git's config directories: `XDG_CONFIG_HOME`'s when it's set, and
+    // `~/.config`'s, which a program reads when the variable doesn't reach it
+    let config_dirs: Vec<PathBuf> = home
         .xdg_config_home
         .map(Path::to_owned)
-        .or_else(|| home.home.map(|home| home.join(".config")))
-        .map(|dir| dir.join("git"));
-    let configs: Vec<PathBuf> = home.config_global.map_or_else(
-        || {
-            home.home
-                .map(|home| home.join(".gitconfig"))
-                .into_iter()
-                .chain(config_home.iter().map(|dir| dir.join("config")))
-                .collect()
-        },
-        |global| vec![home.top.join(global)],
-    );
+        .into_iter()
+        .chain(home.home.map(|home| home.join(".config")))
+        .map(|dir| dir.join("git"))
+        .collect();
+    // `GIT_CONFIG_GLOBAL`'s file, then git's defaults, which a program
+    // reads when the variable doesn't reach it
+    let configs = home
+        .config_global
+        .map(|global| home.top.join(global))
+        .into_iter()
+        .chain(home.home.map(|home| home.join(".gitconfig")))
+        .chain(config_dirs.iter().map(|dir| dir.join("config")));
     let mut found = Found {
         top: home.top,
         files: Vec::new(),
     };
-    for config in &configs {
-        read_config(config, home, 0, &mut found)?;
+    for config in configs {
+        read_config(&config, home, 0, &mut found)?;
     }
-    for name in GIT_HOME_DEFAULTS {
-        if let Some(dir) = &config_home {
+    for dir in &config_dirs {
+        for name in GIT_HOME_DEFAULTS {
             found.add_file(&dir.join(name))?;
         }
     }

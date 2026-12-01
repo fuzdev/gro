@@ -227,10 +227,12 @@ fn a_symlinked_node_modules_is_read_where_it_leads() {
 /// Git's home config is read by real path: `~/.gitconfig` through a
 /// dotfile manager's symlink, `config` and the defaults `ignore` and
 /// `attributes` in its directory under `~/.config` but never
-/// `credentials`, `XDG_CONFIG_HOME`'s in its place when it's set; with
-/// `GIT_CONFIG_GLOBAL` set, its target, relative to the repository's top,
-/// and the defaults alone, one in the project needing no rule of its own;
-/// one missing, or a symlink leading nowhere, is none.
+/// `credentials`; with `XDG_CONFIG_HOME` set, its directory's beside
+/// those, once where it is `~/.config`; with `GIT_CONFIG_GLOBAL` set, its
+/// target, relative to the repository's top, beside them all, one in the
+/// project needing no rule of its own, since a program given neither
+/// variable reads git's defaults; one missing, or a symlink leading
+/// nowhere, is none.
 #[test]
 fn git_s_home_config_is_read_by_real_path() {
     let scratch = Scratch::new("facts_git");
@@ -249,43 +251,71 @@ fn git_s_home_config_is_read_by_real_path() {
         empty(&format!("w/home/.config/git/{file}"));
     }
     scratch.dir("w/xdg/git");
-    empty("w/xdg/git/attributes");
+    for file in ["config", "attributes", "credentials"] {
+        empty(&format!("w/xdg/git/{file}"));
+    }
     empty("w/project/global");
     empty("w/global");
     let base = git_inputs(&project, &home);
     let real = |path: &str| scratch.path().join(path);
-    assert_eq!(
-        BoxFacts::read(&base).unwrap().git_home,
-        [
-            real("w/dotfiles/gitconfig"),
-            real("w/home/.config/git/config"),
-            real("w/home/.config/git/ignore"),
-        ]
-    );
+    let defaults = [
+        real("w/dotfiles/gitconfig"),
+        real("w/home/.config/git/config"),
+        real("w/home/.config/git/ignore"),
+    ];
+    assert_eq!(BoxFacts::read(&base).unwrap().git_home, defaults);
     let xdg = BoxInputs {
         xdg_config_home: Some(real("w/xdg")),
         ..base.clone()
     };
     assert_eq!(
         BoxFacts::read(&xdg).unwrap().git_home,
-        [real("w/dotfiles/gitconfig"), real("w/xdg/git/attributes")]
+        [
+            real("w/dotfiles/gitconfig"),
+            real("w/xdg/git/config"),
+            real("w/home/.config/git/config"),
+            real("w/xdg/git/attributes"),
+            real("w/home/.config/git/ignore"),
+        ]
     );
+    let xdg_at_default = BoxInputs {
+        xdg_config_home: Some(real("w/home/.config")),
+        ..base.clone()
+    };
+    assert_eq!(BoxFacts::read(&xdg_at_default).unwrap().git_home, defaults);
     let global = BoxInputs {
         git_config_global: Some(real("w/global")),
         ..base.clone()
     };
     assert_eq!(
         BoxFacts::read(&global).unwrap().git_home,
-        [real("w/global"), real("w/home/.config/git/ignore")]
+        [
+            real("w/global"),
+            real("w/dotfiles/gitconfig"),
+            real("w/home/.config/git/config"),
+            real("w/home/.config/git/ignore"),
+        ]
+    );
+    let both = BoxInputs {
+        xdg_config_home: Some(real("w/xdg")),
+        ..global
+    };
+    assert_eq!(
+        BoxFacts::read(&both).unwrap().git_home,
+        [
+            real("w/global"),
+            real("w/dotfiles/gitconfig"),
+            real("w/xdg/git/config"),
+            real("w/home/.config/git/config"),
+            real("w/xdg/git/attributes"),
+            real("w/home/.config/git/ignore"),
+        ]
     );
     let in_project = BoxInputs {
         git_config_global: Some("global".into()),
         ..base.clone()
     };
-    assert_eq!(
-        BoxFacts::read(&in_project).unwrap().git_home,
-        [real("w/home/.config/git/ignore")]
-    );
+    assert_eq!(BoxFacts::read(&in_project).unwrap().git_home, defaults);
     std::fs::remove_file(real("w/dotfiles/gitconfig")).unwrap();
     let dangling = BoxInputs {
         git_config_global: Some(real("w/missing")),
@@ -293,7 +323,10 @@ fn git_s_home_config_is_read_by_real_path() {
     };
     assert_eq!(
         BoxFacts::read(&dangling).unwrap().git_home,
-        [real("w/home/.config/git/ignore")]
+        [
+            real("w/home/.config/git/config"),
+            real("w/home/.config/git/ignore"),
+        ]
     );
     assert_eq!(
         BoxFacts::read(&base).unwrap().git_home,
@@ -302,6 +335,59 @@ fn git_s_home_config_is_read_by_real_path() {
             real("w/home/.config/git/ignore"),
         ]
     );
+}
+
+/// With either variable set, git's default home configs are read as
+/// every config is, so an include of `~/.gitconfig`'s is followed, and a
+/// `~/.gitconfig` or a `~/.config/git/config` the reader refuses refuses
+/// the run's facts, as it does with neither set.
+#[test]
+fn git_s_default_home_config_is_read_with_either_variable_set() {
+    let scratch = Scratch::new("facts_git_defaults");
+    let project = scratch.dir("w/project");
+    let home = scratch.dir("w/home");
+    scratch.dir("w/home/.config/git");
+    scratch.dir("w/xdg/git");
+    let write = |path: &str, text: &str| std::fs::write(scratch.path().join(path), text).unwrap();
+    write("w/home/.gitconfig", "[include]\n\tpath = ~/included\n");
+    write("w/home/included", "");
+    write("w/global", "");
+    let real = |path: &str| scratch.path().join(path);
+    let global = BoxInputs {
+        git_config_global: Some(real("w/global")),
+        ..git_inputs(&project, &home)
+    };
+    let xdg = BoxInputs {
+        xdg_config_home: Some(real("w/xdg")),
+        ..git_inputs(&project, &home)
+    };
+    let facts = BoxFacts::read(&global).unwrap();
+    assert_eq!(facts.git_fault, None);
+    assert_eq!(
+        facts.git_home,
+        [
+            real("w/global"),
+            real("w/home/.gitconfig"),
+            real("w/home/included"),
+        ]
+    );
+    let facts = BoxFacts::read(&xdg).unwrap();
+    assert_eq!(facts.git_fault, None);
+    assert_eq!(
+        facts.git_home,
+        [real("w/home/.gitconfig"), real("w/home/included")]
+    );
+    write("w/home/.gitconfig", "[include]\n\tpath = ~other/x\n");
+    for inputs in [&global, &xdg] {
+        let fault = BoxFacts::read(inputs).unwrap().git_fault.unwrap();
+        assert_eq!(fault.path, real("w/home/.gitconfig"));
+    }
+    write("w/home/.gitconfig", "");
+    write("w/home/.config/git/config", "[bad\n");
+    for inputs in [&global, &xdg] {
+        let fault = BoxFacts::read(inputs).unwrap().git_fault.unwrap();
+        assert_eq!(fault.path, real("w/home/.config/git/config"));
+    }
 }
 
 /// The files git's home config names are read by real path: an include
