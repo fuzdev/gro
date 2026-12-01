@@ -47,6 +47,7 @@ use thiserror::Error;
 use super::prepass::{VerbFallback, command_line, joined_reasons};
 use crate::error::CliError;
 use crate::print::{escape_controls, stderr_line};
+use crate::run::is_production;
 
 /// The environment variable naming which of gro's fallbacks to the
 /// Node gro it takes ([`FallbackPolicy`]).
@@ -447,10 +448,6 @@ pub fn fallback_note(fallback: &VerbFallback) -> String {
     )
 }
 
-/// The `NODE_ENV` value under which the Node gro's loader doesn't match the
-/// `development` condition.
-const NODE_ENV_PRODUCTION: &[u8] = b"production";
-
 /// The Node args that run `invoke_path` with `argv` after it, with the
 /// loader at `loader_path` registered: the twin of Gro's
 /// `spawn_with_loader_args` (`src/lib/gro_helpers.ts`), held to
@@ -467,7 +464,7 @@ pub fn loader_args(
         register_loader_url(loader_path).into(),
         "--experimental-import-meta-resolve".into(),
     ];
-    if node_env.is_none_or(|node_env| node_env.as_bytes() != NODE_ENV_PRODUCTION) {
+    if !is_production(node_env) {
         args.extend(["-C".into(), "development".into()]);
     }
     args.push(invoke_path.into());

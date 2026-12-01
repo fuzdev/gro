@@ -150,7 +150,7 @@ use thiserror::Error;
 
 use crate::cli::{FlagDirs, RUN, RunGrant};
 use crate::error::{CliError, Unboxed};
-use crate::print::{escape_controls, stderr_line};
+use crate::print::{Conjunction, escape_controls, prose_list, stderr_line};
 use crate::run::{
     DirCheck, Ending, Environment, NODE_ENV, ProcessEnvironment, authority, entry_dir_flag, finish,
     granted_dirs, grants_programs, real_temp_dir, run_unboxed, runtime_options, start_spec,
@@ -654,12 +654,9 @@ fn unboxed(
         (StartEntry::File(_), why) if run.policy == FallbackPolicy::Command => {
             CliError::StrictUnboxed(why).report()
         }
-        (StartEntry::File(_), why) => {
+        (StartEntry::File(entry), why) => {
             stderr_line(unboxed_note(why, grants_programs(&run.grant, &run.dirs)));
-            let StartEntry::File(entry) = run.entry.clone() else {
-                return EXIT_FAILURE;
-            };
-            run_unboxed(&run, *entry)
+            run_unboxed(&run, (**entry).clone())
         }
     }
 }
@@ -1137,16 +1134,6 @@ fn wall_rules(confined: &RunConfined) -> Vec<WallRule> {
         .collect()
 }
 
-/// `items` joined for prose: `a`, `a and b`, `a, b, and c`.
-pub fn listed(items: &[String]) -> String {
-    match items {
-        [] => String::new(),
-        [one] => one.clone(),
-        [first, second] => format!("{first} and {second}"),
-        [rest @ .., last] => format!("{}, and {last}", rest.join(", ")),
-    }
-}
-
 /// `path` as a message names it: beneath `root` where it's there, else
 /// whole, escaped.
 fn shown(root: &Path, path: &Path) -> String {
@@ -1181,7 +1168,7 @@ fn writes_clause(root: &Path, rules: &[WallRule], writes_root: bool) -> String {
     if named.is_empty() {
         "write nothing".to_owned()
     } else {
-        format!("write only to {}", listed(&named))
+        format!("write only to {}", prose_list(&named, Conjunction::And))
     }
 }
 
@@ -1300,7 +1287,7 @@ fn read_only_clause(root: &Path, rules: &[WallRule]) -> String {
     }
     kept.push("the other dot-entries".to_owned());
     kept.push("a new top-level entry".to_owned());
-    format!("{} stay read-only", listed(&kept))
+    format!("{} stay read-only", prose_list(&kept, Conjunction::And))
 }
 
 /// What a write through the fs host module that the kernel refuses gains,
@@ -1359,18 +1346,13 @@ fn walls_note(run: &RunStart, rules: &[WallRule], plan: &BoxPlan, network: &RunN
         .collect();
     // a program found beneath an exec root has no name the flag takes, so
     // a run that may start no other names none
-    let run_write = match names.as_slice() {
-        [] => String::new(),
-        [one] => {
-            format!("--allow-run-write=<program>:<dirs> lets one of them ({one}) write more, ")
-        }
-        [first, second] => format!(
-            "--allow-run-write=<program>:<dirs> lets one of them ({first} or {second}) write more, "
-        ),
-        [rest @ .., last] => format!(
-            "--allow-run-write=<program>:<dirs> lets one of them ({}, or {last}) write more, ",
-            rest.join(", ")
-        ),
+    let run_write = if names.is_empty() {
+        String::new()
+    } else {
+        format!(
+            "--allow-run-write=<program>:<dirs> lets one of them ({}) write more, ",
+            prose_list(&names, Conjunction::Or)
+        )
     };
     let (tools, tool, writer) = if run.is_file() {
         ("programs", "program", "the run's modules write")

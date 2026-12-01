@@ -71,7 +71,8 @@ use thiserror::Error;
 use super::fallback::{FallbackPolicy, FallbackPolicyError, FallbackReason, fallback_reasons};
 use super::grant_flags::{GrantFlagsError, split_grant_flags, to_run_grant};
 use crate::cli::{FlagDirs, RunGrant, run_env_without_run};
-use crate::print::{escape_controls, shell_quote};
+use crate::print::{Conjunction, escape_controls, prose_list, shell_quote};
+use crate::run::is_production;
 use crate::start::{RunStart, StartEntry};
 use crate::{EXIT_FAILURE, EXIT_USAGE};
 
@@ -79,10 +80,6 @@ use crate::{EXIT_FAILURE, EXIT_USAGE};
 /// program of the grants table is named under, as Gro's TS names it
 /// (`to_local_cli_path`).
 const LOCAL_BIN_DIR: &str = "node_modules/.bin";
-
-/// The `NODE_ENV` value under which a run doesn't match the `development`
-/// condition, as the Node gro's loader decides it.
-const NODE_ENV_PRODUCTION: &str = "production";
 
 /// What [`plan`] takes from the process, read once by the caller.
 #[derive(Debug, Clone, Copy)]
@@ -321,10 +318,16 @@ pub enum VerbError {
         "{} runs {} in check mode, writing no source, and the forwarded {} {} that check off, a \
          write it never grants: run {} for the writes{}",
         command_line(.command.as_deref()),
-        and_list(.builtins.iter().cloned()),
-        and_list(.builtins.iter().map(|name| format!("`-- gro {name}`"))),
+        prose_list(.builtins, Conjunction::And),
+        prose_list(
+            &.builtins.iter().map(|name| format!("`-- gro {name}`")).collect::<Vec<_>>(),
+            Conjunction::And
+        ),
         if .builtins.len() == 1 { "turns" } else { "turn" },
-        and_list(.builtins.iter().map(|name| command_line(Some(name)))),
+        prose_list(
+            &.builtins.iter().map(|name| command_line(Some(name))).collect::<Vec<_>>(),
+            Conjunction::And
+        ),
         check_turned_off_spelling(*.node_gro, .cli_args)
     )]
     CheckTurnedOff {
@@ -358,7 +361,7 @@ pub enum VerbError {
         if .may_start.is_empty() {
             String::new()
         } else {
-            format!(" by that name: it may start {}", prose_list(.may_start))
+            format!(" by that name: it may start {}", prose_list(.may_start, Conjunction::And))
         }
     )]
     RunWriteNoProgram {
@@ -613,26 +616,6 @@ fn command_suffix(command: Option<&str>) -> String {
     })
 }
 
-/// `items` joined as a list, `and` before the last.
-fn and_list(items: impl Iterator<Item = String>) -> String {
-    let items: Vec<String> = items.collect();
-    match items.split_last() {
-        Some((last, [])) => last.clone(),
-        Some((last, rest)) => format!("{} and {last}", rest.join(", ")),
-        None => String::new(),
-    }
-}
-
-/// `items` joined for prose: `a`, `a and b`, `a, b, and c`.
-fn prose_list(items: &[String]) -> String {
-    match items {
-        [] => String::new(),
-        [one] => one.clone(),
-        [first, second] => format!("{first} and {second}"),
-        [rest @ .., last] => format!("{}, and {last}", rest.join(", ")),
-    }
-}
-
 /// `reasons` joined as one clause, `; and ` between them.
 pub fn joined_reasons(reasons: &[FallbackReason]) -> String {
     reasons
@@ -777,7 +760,7 @@ pub fn plan(
         programs,
         run_writes,
         may_start,
-        development: inputs.node_env != Some(OsStr::new(NODE_ENV_PRODUCTION)),
+        development: !is_production(inputs.node_env),
         home,
         version: inputs.binary_version.to_owned(),
     })))

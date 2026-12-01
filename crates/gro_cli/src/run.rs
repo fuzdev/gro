@@ -93,9 +93,9 @@ use crate::cli::{
 use crate::color;
 use crate::embed::load_embed;
 use crate::error::{CliError, DirFault, HomeRootBy};
-use crate::print::{escape_controls, shell_quote, stderr_line};
+use crate::print::{Conjunction, escape_controls, prose_list, shell_quote, stderr_line};
 use crate::snapshot::STARTUP_SNAPSHOT;
-use crate::start::{BoxStartError, RunStart, StartEntry, listed, run_boxed};
+use crate::start::{BoxStartError, RunStart, StartEntry, run_boxed};
 use crate::thread::{Joined, on_sized_thread};
 use crate::verb::fallback::{FallbackPolicy, GRO_FALLBACK, exec_node_gro};
 use crate::verb::prepass::{ProjectReads, VerbInputs, VerbPlan, plan};
@@ -203,6 +203,13 @@ pub fn verb(cli_args: &[String]) -> u8 {
 /// The variable that turns off the `development` condition when it's
 /// `production`, for a verb's run and the Node gro alike.
 pub const NODE_ENV: &str = "NODE_ENV";
+
+/// Whether `node_env`, [`NODE_ENV`]'s value if it's set, is `production`,
+/// under which neither a verb's run nor the Node gro's loader matches the
+/// `development` condition.
+pub fn is_production(node_env: Option<&OsStr>) -> bool {
+    node_env == Some(OsStr::new("production"))
+}
 
 /// The project at `root`, read from the disk as resolution reads it.
 struct DiskProject<'a> {
@@ -1082,7 +1089,7 @@ fn free_global_hint(global: FreeGlobal) -> String {
                 .collect();
             format!(
                 "Gro's process modules are imports, and {BINARY_NAME} has {}",
-                listed(&built)
+                prose_list(&built, Conjunction::And)
             )
         }
         FreeGlobal::Deno | FreeGlobal::Bun => "a run reaches the system through Gro's host \
