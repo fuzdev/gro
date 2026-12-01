@@ -13,6 +13,7 @@ import type { FsPaths } from './fs_paths.ts';
 import { format_error_detail } from './error_detail.ts';
 import { glob_to_matcher } from './internal/glob.ts';
 import { TaskError } from './task_error.ts';
+import { escape_controls } from './escape_controls.ts';
 import { posix_join, posix_relative, posix_resolve } from './internal/posix_path.ts';
 
 /**
@@ -21,7 +22,9 @@ import { posix_join, posix_relative, posix_resolve } from './internal/posix_path
  * output), but `gro format` leaves json files untouched, since whole-value
  * reserialization diverges from other tools (e.g. array wrapping).
  */
-const FORMATTABLE_MATCHER = /\.(ts|mts|cts|js|mjs|cjs|svelte|css)$/;
+const FORMATTABLE_EXTENSIONS = ['ts', 'mts', 'cts', 'js', 'mjs', 'cjs', 'svelte', 'css'];
+
+const FORMATTABLE_MATCHER = new RegExp(`\\.(${FORMATTABLE_EXTENSIONS.join('|')})$`);
 
 /**
  * Root-level files formatted alongside the root's `src/`.
@@ -97,6 +100,9 @@ export interface FormatDirectoryOptions {
 	 * the rest of a glob matches case-sensitively, on every OS. A glob resolves lexically,
 	 * a wildcard segment's following `..` cancelling it, so one whose `..` climbs above its
 	 * leading literal directory, which it searches from, is refused.
+	 * A pattern that finds no file to format, a missing path, a file of another type,
+	 * or a glob matching none, fails the run naming it, so a mistyped pattern can't pass a check
+	 * having checked nothing; a file the ignore file skips still counts as found.
 	 */
 	patterns?: Array<string>;
 	/**
@@ -125,6 +131,8 @@ export interface FormatDirectoryOptions {
  *
  * @param fs_paths - opens the swept directories, the patterns' files, and the ignore files,
  * each directory once, its files read and written beneath its handle
+ * @throws `TaskError` - naming each of `patterns` that finds no file to format, before any is
+ * formatted, and a glob it refuses
  */
 export const format_directory = async (
 	fs_paths: FsPaths,
@@ -170,18 +178,18 @@ export const format_directory = async (
 
 	// `map_concurrent` completes in nondeterministic order; sort for stable output.
 	formatted.sort();
-	errored.sort((a, b) => a.id.localeCompare(b.id));
+	errored.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 
 	if (check && formatted.length) {
 		log.error(`${formatted.length} file(s) need formatting:`);
-		for (const id of formatted) log.error(`  ${id}`);
+		for (const id of formatted) log.error(`  ${escape_controls(id)}`);
 	}
 	if (errored.length) {
 		log.error(`${errored.length} file(s) could not be formatted:`);
 		for (const { id, error } of errored) {
 			// an fs failure prints its cause, the OS's detail; a format error's message is its whole report
 			log.error(
-				`  ${id}: ${is_fs_error(error) ? format_error_detail(error) : error instanceof Error ? error.message : String(error)}`
+				`  ${escape_controls(id)}: ${is_fs_error(error) ? format_error_detail(error) : error instanceof Error ? error.message : String(error)}`
 			);
 		}
 	}
@@ -266,66 +274,176 @@ const collect_glob_files = async (
 	root: string
 ): Promise<Array<FormatFile>> => {
 	const files: Map<string, FormatFile> = new Map();
-	const project = fs_paths.project.path;
+	// a pattern someone named that finds nothing fails the run, so a typo can't pass a check
+	const unmatched: Array<string> = [];
+	// a directory names no file, so it's read as a glob, and one finding nothing gets a hint
+	const directories: Set<string> = new Set();
 	for (const pattern of patterns) {
 		const literal = await open_file(fs_paths, pattern);
-		if (literal !== null) {
-			if (FORMATTABLE_MATCHER.test(literal.id) && !files.has(literal.id)) {
-				files.set(literal.id, literal);
-			}
+		if (literal === 'directory') {
+			directories.add(pattern);
+		} else if (literal !== null) {
+			if (!FORMATTABLE_MATCHER.test(literal.id)) unmatched.push(pattern);
+			else if (!files.has(literal.id)) files.set(literal.id, literal);
 			continue;
 		}
-		if (!GLOB_MAGIC_MATCHER.test(pattern)) continue; // names no file
-		const { base_dir, rest } = to_glob_parts(pattern, project);
-		const opened = await fs_paths.open_dir_path(base_dir);
-		if (opened === null) continue;
-		// only the segments after the base directory are glob syntax: the base, the project's path
-		// and the pattern's leading literal directories, is opened through the filesystem,
-		// so a brace or bracket in a directory's name is never read as a glob
-		const beneath = posix_relative(base_dir, posix_resolve(project, pattern));
-		// the pattern resolves lexically, `*/..` cancelling, so one can climb above its base,
-		// where the search never looks, matching nothing in silence
-		if (beneath === '..' || beneath.startsWith('../')) {
-			const base_label = posix_relative(project, base_dir) || '.';
-			throw new TaskError(
-				`the glob \`${pattern}\` climbs with \`..\` above \`${base_label}\`, ` +
-					'the directory before its first wildcard, which it searches from, ' +
-					'so it could match nothing there: name the directory it reaches instead'
-			);
+		if (!GLOB_MAGIC_MATCHER.test(pattern)) {
+			unmatched.push(pattern); // names no file
+			continue;
 		}
-		const matches = glob_to_matcher(beneath, { written: pattern });
-		const unbounded = rest.some((segment) => segment.includes('**'));
-		const base_prefix = base_dir === '/' ? '/' : base_dir + '/';
-		// a directory at the depth of the pattern's last segment can hold no match
-		const depth_filter: PathFilter = (id, is_directory) =>
-			unbounded || !is_directory || id.slice(base_prefix.length).split('/').length < rest.length;
-		const found = await fs_search(opened.dir, {
-			path: opened.path,
-			id_dir: base_dir,
-			filter: [
-				depth_filter,
-				...to_search_filters_relative(filter, posix_resolve(project, root), base_dir)
-			],
-			file_filter: (id) => FORMATTABLE_MATCHER.test(id) && matches(id.slice(base_prefix.length))
-		});
-		for (const f of found) {
-			if (f.kind === 'file' && !files.has(f.id)) {
-				files.set(f.id, { id: f.id, dir: opened.dir, path: join_beneath(opened.path, f.path) });
-			}
+		const found = await search_glob(fs_paths, pattern, filter, root);
+		if (!found?.length) {
+			unmatched.push(pattern);
+			continue;
 		}
+		for (const f of found) if (!files.has(f.id)) files.set(f.id, f);
+	}
+	if (unmatched.length) {
+		throw new TaskError(
+			`no file to format matches ${unmatched.map((p) => '`' + escape_controls(p) + '`').join(', ')}: ` +
+				'a pattern names a file with an extension gro formats ' +
+				`(${FORMATTABLE_EXTENSIONS.map((e) => '`.' + e + '`').join(', ')}) ` +
+				"or is a glob matching one in a directory `search_filters` doesn't skip" +
+				(await to_directory_hint(
+					fs_paths,
+					unmatched.filter((p) => directories.has(p)),
+					filter,
+					root
+				))
+		);
 	}
 	return Array.from(files.values());
 };
 
 /**
- * Opens the file a path names, its symlinks followed,
- * or `null` when nothing or something other than a file is there.
+ * Searches for the regular files a glob matches that gro formats, from its leading literal
+ * directory, skipping what `filter` skips, as `collect_glob_files` reads a pattern with glob syntax.
+ * @param first - stop at the first match: every entry after it is skipped, so a directory
+ * already queued is listed but nothing beneath it entered; a symlink that matches stops it too,
+ * so a search can stop having found no regular file, which a caller reads as none found
+ * @returns the files found, or `null` when the leading literal directory is none
+ * @throws `TaskError` - when the glob's `..` climbs above its leading literal directory
+ * @throws `FsError` - when a listing fails
  */
-const open_file = async (fs_paths: FsPaths, path: string): Promise<FormatFile | null> => {
+const search_glob = async (
+	fs_paths: FsPaths,
+	pattern: string,
+	filter: PathFilter | Array<PathFilter> | undefined,
+	root: string,
+	first = false
+): Promise<Array<FormatFile> | null> => {
+	const project = fs_paths.project.path;
+	const { base_dir, rest } = to_glob_parts(pattern, project);
+	const opened = await fs_paths.open_dir_path(base_dir);
+	if (opened === null) return null;
+	// only the segments after the base directory are glob syntax: the base, the project's path
+	// and the pattern's leading literal directories, is opened through the filesystem,
+	// so a brace or bracket in a directory's name is never read as a glob
+	const beneath = posix_relative(base_dir, posix_resolve(project, pattern));
+	// the pattern resolves lexically, `*/..` cancelling, so one can climb above its base,
+	// where the search never looks, matching nothing in silence
+	if (beneath === '..' || beneath.startsWith('../')) {
+		const base_label = posix_relative(project, base_dir) || '.';
+		throw new TaskError(
+			`the glob \`${escape_controls(pattern)}\` climbs with \`..\` above \`${base_label}\`, ` +
+				'the directory before its first wildcard, which it searches from, ' +
+				'so it could match nothing there: name the directory it reaches instead'
+		);
+	}
+	const matches = glob_to_matcher(beneath, { written: pattern });
+	const unbounded = rest.some((segment) => segment.includes('**'));
+	const base_prefix = base_dir === '/' ? '/' : base_dir + '/';
+	// a directory at the depth of the pattern's last segment can hold no match
+	const depth_filter: PathFilter = (id, is_directory) =>
+		unbounded || !is_directory || id.slice(base_prefix.length).split('/').length < rest.length;
+	let stopped = false;
+	try {
+		const found = await fs_search(opened.dir, {
+			path: opened.path,
+			id_dir: base_dir,
+			filter: [
+				() => !stopped,
+				depth_filter,
+				...to_search_filters_relative(filter, posix_resolve(project, root), base_dir)
+			],
+			file_filter: (id) => {
+				const matched = FORMATTABLE_MATCHER.test(id) && matches(id.slice(base_prefix.length));
+				if (matched && first) stopped = true;
+				return matched;
+			}
+		});
+		const files: Array<FormatFile> = [];
+		for (const f of found) {
+			if (f.kind !== 'file') continue;
+			files.push({ id: f.id, dir: opened.dir, path: join_beneath(opened.path, f.path) });
+		}
+		return files;
+	} finally {
+		// a failed listing leaves its siblings running, and this skips what they would enter
+		stopped = true;
+	}
+};
+
+/**
+ * The hint for directories named as patterns, quoted, since a shell expands `**` to the
+ * entries beneath, directories among them. It echoes, as the user wrote it, relative to the same
+ * working directory, the first directory whose glob is the directory's in both bash and fish
+ * and finds a file: no glob syntax, which the glob would read (`[slug]`); no `'`
+ * or `\`, which a single-quoted fish word reads; no leading `-`, a flag; no character
+ * `escape_controls` escapes; not empty (`''`, the working directory, would make `'/**'`) and
+ * not resolving by its text to the filesystem's root (`/.`, `/tmp/..`), which is then never
+ * searched (a symlink to it is searched as any directory is); and the
+ * glob, searched as a named glob is, stopping at its first file, finds one, so a directory
+ * `filter` skips (`node_modules`) or holding no file gro formats gets none. A search that
+ * fails, like a listing refused permission, finds none, so the refusal the hint ends still
+ * prints. Since the search stops at its first file, a listing that would fail past that file
+ * still gets an example, which then fails as the directory's glob does. Any other directory
+ * gets the advice alone.
+ */
+const to_directory_hint = async (
+	fs_paths: FsPaths,
+	directories: Array<string>,
+	filter: PathFilter | Array<PathFilter> | undefined,
+	root: string
+): Promise<string> => {
+	if (!directories.length) return '';
+	const hint = '; to format a directory, pass a quoted glob of its files';
+	for (const d of directories) {
+		const trimmed = d.replace(/\/+$/, '');
+		if (
+			!trimmed ||
+			posix_resolve(fs_paths.project.path, trimmed) === '/' ||
+			GLOB_MAGIC_MATCHER.test(d) ||
+			/['\\]|^-/.test(d) ||
+			escape_controls(d) !== d
+		) {
+			continue;
+		}
+		const glob = trimmed + '/**';
+		let found: Array<FormatFile> | null;
+		try {
+			found = await search_glob(fs_paths, glob, filter, root, true);
+		} catch {
+			continue; // the hint is advice: a failed search gives no example, never another error
+		}
+		if (found?.length) return hint + ", like `'" + glob + "'`";
+	}
+	return hint;
+};
+
+/**
+ * Opens the file a path names, its symlinks followed, `'directory'` when a directory is there,
+ * or `null` when nothing or something else is there.
+ */
+const open_file = async (
+	fs_paths: FsPaths,
+	path: string
+): Promise<FormatFile | 'directory' | null> => {
 	const id = posix_resolve(fs_paths.project.path, path);
 	try {
 		const opened = await fs_paths.open_path(id);
 		const info = await opened.dir.stat(opened.path);
+		if (info?.kind === 'directory') return 'directory';
 		return info?.kind === 'file' ? { id, ...opened } : null;
 	} catch (error) {
 		// a path through a file names no file

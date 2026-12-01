@@ -1,4 +1,4 @@
-import { test, expect, beforeEach, afterEach, vi } from 'vitest';
+import { describe, test, expect, beforeEach, afterEach, vi } from 'vitest';
 import {
 	chmodSync,
 	lstatSync,
@@ -14,8 +14,9 @@ import { join, resolve } from 'node:path';
 
 import { format_directory, read_format_ignore } from '#lib/format_directory.ts';
 import { create_empty_gro_config } from '#lib/gro_config.ts';
-import { fs } from '#lib/fs.ts';
+import { fs, type FsDir } from '#lib/fs.ts';
 import { create_fs_paths } from '#lib/fs_paths.ts';
+import { TaskError } from '#lib/task_error.ts';
 import { create_project_fs_paths, to_fs_paths_options } from './fs_test_helpers.ts';
 
 import { create_mock_logger } from './test_helpers.ts';
@@ -135,14 +136,19 @@ test('format_directory tests glob patterns relative to the root, absolute or fro
 			patterns,
 			root: dir
 		});
-	const absolute = await format([join(dir, 'src/lib/*.ts'), join(dir, 'src/.hidden/*.ts')]);
+	const absolute = await format([join(dir, 'src/lib/*.ts')]);
 	expect(absolute.formatted).toEqual([join(dir, 'src/lib/a.ts')]);
-	// relative to the project of the `FsPaths`, the CLI's working directory
-	const relative = await format(
-		['../lib/*.ts', '../.hidden/*.ts', '../../node_modules/x/*.ts'],
-		await create_project_fs_paths(join(dir, 'src/lib'))
+	// a glob whose matches the filters skip matches nothing
+	await expect(format([join(dir, 'src/.hidden/*.ts')])).rejects.toThrow(
+		`no file to format matches \`${join(dir, 'src/.hidden/*.ts')}\``
 	);
+	// relative to the project of the `FsPaths`, the CLI's working directory
+	const lib_paths = await create_project_fs_paths(join(dir, 'src/lib'));
+	const relative = await format(['../lib/*.ts'], lib_paths);
 	expect(relative.formatted).toEqual([join(dir, 'src/lib/a.ts')]);
+	await expect(
+		format(['../lib/*.ts', '../.hidden/*.ts', '../../node_modules/x/*.ts'], lib_paths)
+	).rejects.toThrow('no file to format matches `../.hidden/*.ts`, `../../node_modules/x/*.ts`:');
 });
 
 test('format_directory finds files outside the root under a dot-directory, swept or globbed', async () => {
@@ -321,8 +327,10 @@ test('an existing file is never a glob, even with glob syntax in its name', asyn
 	expect((await format_in_project(['src/routes/[s]/+page.ts'])).formatted).toEqual([
 		join(root, 'src/routes/s/+page.ts')
 	]);
-	// a missing path with no glob syntax names nothing
-	expect((await format_in_project(['src/routes/missing.ts'])).formatted).toEqual([]);
+	// a missing path with no glob syntax names nothing, which fails the run
+	await expect(format_in_project(['src/routes/missing.ts'])).rejects.toThrow(
+		'no file to format matches `src/routes/missing.ts`'
+	);
 });
 
 test("format_directory logs a file it can't read with the OS's detail", async () => {
@@ -379,8 +387,9 @@ test('format_directory matches a wildcard case-sensitively', async () => {
 	expect((await format([join(root, 'src/Routes/P*.ts')])).formatted).toEqual([
 		join(root, 'src/Routes/Page.ts')
 	]);
-	expect((await format([join(root, 'src/Routes/p*.ts')])).formatted).toEqual([]);
-	expect((await format([join(root, 'src/Routes/*.TS')])).formatted).toEqual([]);
+	for (const pattern of [join(root, 'src/Routes/p*.ts'), join(root, 'src/Routes/*.TS')]) {
+		await expect(format([pattern])).rejects.toThrow(`no file to format matches \`${pattern}\``);
+	}
 });
 
 test('glob syntax in the directories before the first wildcard is never read as a glob', async () => {
@@ -421,4 +430,390 @@ test('a glob whose `..` climbs above the directory it searches from is refused, 
 		root
 	});
 	expect(beneath.formatted).toEqual([join(root, 'src/lib2/b.ts')]);
+});
+
+describe('patterns that find no file to format', () => {
+	const format = (patterns: Array<string> | undefined, check = true) =>
+		format_directory(fs_paths, {
+			log: create_mock_logger(),
+			dir: join(root, 'src'),
+			check,
+			patterns,
+			root
+		});
+	const unformatted = 'const  x=1\n';
+
+	test('fail the run naming each, a missing path, a glob matching none, a directory, and a file of another type, before formatting any', async () => {
+		writeFileSync(join(root, 'src/lib/bad.ts'), unformatted);
+		const patterns = [
+			join(root, 'src/lib/bad.ts'),
+			join(root, 'src/lib/typo.ts'),
+			join(root, 'src/lib/*.tsx'),
+			join(root, 'src/missing_dir/*.ts'),
+			join(root, 'src/lib'),
+			join(root, 'notes.md')
+		];
+		for (const check of [true, false]) {
+			try {
+				await format(patterns, check);
+				expect.fail('expected a refusal');
+			} catch (error) {
+				expect(error).toBeInstanceOf(TaskError);
+				const { message } = error as TaskError;
+				expect(message).toContain(
+					'no file to format matches ' +
+						patterns
+							.slice(1)
+							.map((p) => '`' + p + '`')
+							.join(', ') +
+						':'
+				);
+				expect(message).not.toContain('bad.ts');
+			}
+			// written by neither mode
+			expect(readFileSync(join(root, 'src/lib/bad.ts'), 'utf8')).toBe(unformatted);
+		}
+	});
+
+	test('print the extensions gro formats, each found by name and by glob, and refuse others', async () => {
+		const extensions = ['ts', 'mts', 'cts', 'js', 'mjs', 'cjs', 'svelte', 'css'];
+		await expect(format([join(root, 'src/lib/typo.ts')])).rejects.toThrow(
+			`no file to format matches \`${join(root, 'src/lib/typo.ts')}\`: ` +
+				'a pattern names a file with an extension gro formats ' +
+				'(`.ts`, `.mts`, `.cts`, `.js`, `.mjs`, `.cjs`, `.svelte`, `.css`) ' +
+				"or is a glob matching one in a directory `search_filters` doesn't skip"
+		);
+		// the printed list is the matcher's: every extension it names is found, and no other
+		for (const extension of extensions) {
+			const path = join(root, `src/lib/empty.${extension}`);
+			writeFileSync(path, '');
+			const result = await format([path, join(root, `src/lib/*.${extension}`)]);
+			expect(result).toEqual({ ok: true, formatted: [], errored: [] });
+		}
+		for (const extension of ['json', 'tsx', 'jsx', 'scss', 'svelte.bak', 'md']) {
+			const path = join(root, `src/lib/empty.${extension}`);
+			writeFileSync(path, '');
+			await expect(format([path])).rejects.toThrow('no file to format matches');
+			await expect(format([join(root, `src/lib/*.${extension}`)])).rejects.toThrow(
+				'no file to format matches'
+			);
+		}
+	});
+
+	test('hint once at a quoted glob when any is a directory, and only then', async () => {
+		const hint = '; to format a directory, pass a quoted glob of its files';
+		const message = async (patterns: Array<string>): Promise<string> => {
+			try {
+				await format(patterns);
+			} catch (error) {
+				expect(error).toBeInstanceOf(TaskError);
+				return (error as TaskError).message;
+			}
+			return expect.fail('expected a refusal');
+		};
+		for (const patterns of [
+			[join(root, 'src/lib')],
+			[join(root, 'src/lib/')],
+			[join(root, 'src/lib'), join(root, 'src/test'), join(root, 'src/lib/typo.ts')],
+			[join(root, 'src/lib/typo.ts'), join(root, 'src/test/fixtures')]
+		]) {
+			const printed = await message(patterns);
+			expect(printed).toContain("doesn't skip" + hint);
+			expect(printed.split(hint).length).toBe(2);
+		}
+		// a directory whose name, read as a glob, matches a file is found
+		mkdirSync(join(root, 'src/lib/k*'));
+		for (const patterns of [
+			[join(root, 'src/lib/typo.ts')],
+			[join(root, 'src/lib/k*'), join(root, 'src/lib/typo.ts')],
+			[join(root, 'notes.md'), join(root, 'src/lib/*.tsx'), join(root, 'src/missing_dir')]
+		]) {
+			expect((await message(patterns)).endsWith("doesn't skip")).toBe(true);
+		}
+	});
+
+	test("echo the first directory as a glob that finds its files from the same working directory, when it's one in bash and fish", async () => {
+		const hint = '; to format a directory, pass a quoted glob of its files';
+		for (const name of ['[slug]', '(app)', "it's", 'back\\slash', '-dash', 'bell\x07']) {
+			mkdirSync(join(root, 'src/routes', name), { recursive: true });
+			// so only the rules on the name keep it from an example
+			writeFileSync(join(root, 'src/routes', name, 'page.ts'), unformatted);
+		}
+		writeFileSync(join(root, 'src/lib/sub.ts'), unformatted);
+		mkdirSync(join(root, 'src/lib/sub'));
+		writeFileSync(join(root, 'src/lib/sub/nested.ts'), unformatted);
+		// a formattable file only beneath a subdirectory
+		mkdirSync(join(root, 'src/deep/a/b'), { recursive: true });
+		writeFileSync(join(root, 'src/deep/a/b/c.ts'), unformatted);
+		// formattable files only where the search filters skip
+		mkdirSync(join(root, 'node_modules/pkg'), { recursive: true });
+		writeFileSync(join(root, 'node_modules/pkg/index.js'), unformatted);
+		mkdirSync(join(root, '.git/hooks'), { recursive: true });
+		writeFileSync(join(root, '.git/hooks/hook.js'), unformatted);
+		// files of other types only, nested
+		mkdirSync(join(root, 'src/docs/sub'), { recursive: true });
+		writeFileSync(join(root, 'src/docs/a.md'), '# a\n');
+		writeFileSync(join(root, 'src/docs/sub/b.json'), '{}\n');
+		// a formattable file beside a chain of directories, each holding one
+		let chain = 'src/wide';
+		for (const segment of ['a', 'b', 'c', 'd', 'e']) {
+			chain += '/' + segment;
+			mkdirSync(join(root, chain), { recursive: true });
+			writeFileSync(join(root, chain, 'f.ts'), unformatted);
+		}
+		writeFileSync(join(root, 'src/wide/top.ts'), unformatted);
+		// the directories a run opens, so a search of the filesystem's root shows on any machine,
+		// and those it lists
+		const opened: Array<string> = [];
+		const listed: Array<string> = [];
+		const spy_list = (dir: FsDir): FsDir =>
+			new Proxy(dir, {
+				get: (target, key) => {
+					if (key === 'list') {
+						return (path?: string) => {
+							listed.push(path ?? '');
+							return target.list(path);
+						};
+					}
+					const value = Reflect.get(target, key);
+					return typeof value === 'function' ? value.bind(target) : value;
+				}
+			});
+		const run = async (cwd: string, patterns: Array<string>, format_root = root) => {
+			const fs_paths = await create_project_fs_paths(join(root, cwd));
+			return format_directory(
+				{
+					...fs_paths,
+					open_dir_path: async (path) => {
+						opened.push(path);
+						const result = await fs_paths.open_dir_path(path);
+						return result && { ...result, dir: spy_list(result.dir) };
+					}
+				},
+				{
+					log: create_mock_logger(),
+					dir: join(root, 'src'),
+					check: true,
+					filter: create_empty_gro_config().search_filters,
+					patterns,
+					root: format_root
+				}
+			);
+		};
+		const message = async (
+			cwd: string,
+			patterns: Array<string>,
+			format_root = root
+		): Promise<string> => {
+			try {
+				await run(cwd, patterns, format_root);
+			} catch (error) {
+				expect(error).toBeInstanceOf(TaskError);
+				return (error as TaskError).message;
+			}
+			return expect.fail('expected a refusal');
+		};
+		const lib = [join(root, 'src/lib/sub.ts'), join(root, 'src/lib/sub/nested.ts')];
+		// each glob, run from where it printed, finds the directory's files
+		for (const [cwd, patterns, glob, found] of [
+			['', ['src/lib'], 'src/lib/**', lib],
+			['', ['src/lib/'], 'src/lib/**', lib],
+			['', ['src/lib//'], 'src/lib/**', lib],
+			['src', ['lib'], 'lib/**', lib],
+			['src', ['lib/'], 'lib/**', lib],
+			['src/lib', ['.'], './**', lib],
+			['src/lib', ['./'], './**', lib],
+			['src/lib/sub', ['..'], '../**', lib],
+			['src/test', [join(root, 'src/lib')], join(root, 'src/lib/**'), lib],
+			['', ['src/routes/[slug]', 'src/routes/(app)', 'src/lib', 'src/test'], 'src/lib/**', lib],
+			['', ['src/lib/typo.ts', 'src/lib'], 'src/lib/**', lib],
+			['', ['src/deep'], 'src/deep/**', [join(root, 'src/deep/a/b/c.ts')]],
+			['src', ['deep/a'], 'deep/a/**', [join(root, 'src/deep/a/b/c.ts')]],
+			// the first directory whose glob finds a file, past those that find none
+			[
+				'',
+				['node_modules', '.git', 'src/docs', 'src/routes/(app)', 'src/deep'],
+				'src/deep/**',
+				[join(root, 'src/deep/a/b/c.ts')]
+			]
+		] as const) {
+			const printed = await message(cwd, [...patterns]);
+			expect(printed.endsWith(`doesn't skip${hint}, like \`'${glob}'\``)).toBe(true);
+			expect((await run(cwd, [glob])).formatted).toEqual(found);
+		}
+		// the search for an example stops at its first file: once the top's file is found,
+		// no directory the top's listing held is entered, while the glob's own search is whole
+		listed.length = 0;
+		expect((await message('', ['src/wide'])).endsWith(`, like \`'src/wide/**'\``)).toBe(true);
+		expect(listed.filter((path) => path.startsWith('src/wide')).length).toBeLessThanOrEqual(2);
+		listed.length = 0;
+		expect((await run('', ['src/wide/**'])).formatted).toHaveLength(6);
+		expect(listed.filter((path) => path.startsWith('src/wide')).length).toBe(6);
+		// a directory the glob, the shell, or the terminal would read otherwise gets no example,
+		// as does one whose glob would find no file to format
+		const past_root = Array(join(root, 'src/lib').split('/').length + 1)
+			.fill('..')
+			.join('/');
+		for (const [cwd, patterns] of [
+			['', ['src/routes/[slug]']],
+			['src/routes', ['[slug]']],
+			['src/routes', ['(app)']],
+			['', ["src/routes/it's"]],
+			['', ['src/routes/back\\slash']],
+			['src/routes', ['-dash']],
+			['', ['src/routes/bell\x07']],
+			['', ['src/routes/[slug]', 'src/routes/(app)', 'src/lib/typo.ts']],
+			// the working directory, which the glob would make `'/**'`, and the filesystem's root
+			['', ['']],
+			['src/lib', ['']],
+			['', ['/']],
+			['', ['//']],
+			// names resolving to the filesystem's root, which the hint never searches
+			['', ['/.']],
+			['', ['/..']],
+			['', ['//.']],
+			['', ['/tmp/..']],
+			['src/lib', [past_root]],
+			['src/lib', [past_root + '/']],
+			['', ['node_modules']],
+			['', ['node_modules/pkg']],
+			['', ['.git']],
+			['', ['src/docs']],
+			['src', ['docs/']],
+			['', ['node_modules', '.git', 'src/docs', 'src/lib/typo.ts']]
+		] as const) {
+			opened.length = 0;
+			expect((await message(cwd, [...patterns])).endsWith("doesn't skip" + hint)).toBe(true);
+			expect(opened).not.toContain('/');
+		}
+		// a name reaching the filesystem's root from the working directory, which the search
+		// resolves it against, opens no directory for an example, whatever the root option is
+		const to_root = Array(root.split('/').length - 1)
+			.fill('..')
+			.join('/');
+		for (const format_root of [root, join(root, 'src/lib')]) {
+			opened.length = 0;
+			const printed = await message('', [to_root], format_root);
+			expect(printed.endsWith("doesn't skip" + hint)).toBe(true);
+			expect(opened).toEqual([]);
+		}
+		// what a glob of these finds, run as the hint would print it: none, by the search filters
+		// or the file types, while the files are there
+		for (const [cwd, glob] of [
+			['', 'node_modules/**'],
+			['', '.git/**'],
+			['', 'src/docs/**']
+		] as const) {
+			await expect(run(cwd, [glob])).rejects.toThrow('no file to format matches');
+		}
+	});
+
+	test.skipIf(process.getuid?.() === 0)(
+		'give no example when searching for one fails, still refusing the pattern',
+		async () => {
+			const hint = '; to format a directory, pass a quoted glob of its files';
+			mkdirSync(join(root, 'src/held/locked'), { recursive: true });
+			writeFileSync(join(root, 'src/held/locked/a.ts'), unformatted);
+			chmodSync(join(root, 'src/held/locked'), 0);
+			try {
+				const run = () =>
+					format_directory(fs_paths, {
+						log: create_mock_logger(),
+						dir: join(root, 'src'),
+						check: true,
+						patterns: [join(root, 'src/held')],
+						root
+					});
+				const error = await run().then(
+					() => expect.fail('expected a refusal'),
+					(e: unknown) => e
+				);
+				expect(error).toBeInstanceOf(TaskError);
+				expect((error as TaskError).message.endsWith("doesn't skip" + hint)).toBe(true);
+				// the glob it would echo fails the same search on the listing
+				await expect(
+					format_directory(fs_paths, {
+						log: create_mock_logger(),
+						dir: join(root, 'src'),
+						check: true,
+						patterns: [join(root, 'src/held/**')],
+						root
+					})
+				).rejects.toThrow('permission_denied');
+			} finally {
+				chmodSync(join(root, 'src/held/locked'), 0o755);
+			}
+		}
+	);
+
+	test("name a pattern's control characters escaped", async () => {
+		await expect(format([join(root, 'src/\x1b[2Jtypo.ts')])).rejects.toThrow(
+			'src/\\u{1b}[2Jtypo.ts`'
+		);
+	});
+
+	test('count a file the ignore file skips as found', async () => {
+		writeFileSync(join(root, '.formatignore'), 'keep.ts\n');
+		writeFileSync(join(root, 'src/lib/keep.ts'), unformatted);
+		const result = await format([join(root, 'src/lib/keep.ts'), join(root, 'src/lib/k*.ts')]);
+		expect(result).toEqual({ ok: true, formatted: [], errored: [] });
+	});
+
+	test('never come from the default sweep, in a project lacking `src/` and every root file', async () => {
+		const empty = mkdtempSync(join(tmpdir(), 'gro-format-empty-'));
+		try {
+			// what `gro format` and `gro check` pass with no patterns named
+			for (const patterns of [undefined, []]) {
+				for (const check of [true, false]) {
+					const result = await format_directory(fs_paths, {
+						log: create_mock_logger(),
+						dir: join(empty, 'src/'),
+						check,
+						patterns,
+						root: empty
+					});
+					expect(result).toEqual({ ok: true, formatted: [], errored: [] });
+				}
+			}
+		} finally {
+			rmSync(empty, { recursive: true, force: true });
+		}
+	});
+});
+
+test('format_directory lists the formatted and the errored files in one order, by code unit', async () => {
+	for (const name of ['B', 'a']) {
+		writeFileSync(join(root, `src/lib/${name}_bad.ts`), 'const  x=1\n');
+		writeFileSync(join(root, `src/lib/${name}_broken.ts`), 'const = ;\n');
+	}
+	const result = await format_directory(fs_paths, {
+		log: create_mock_logger(),
+		dir: join(root, 'src'),
+		check: true,
+		patterns: [join(root, 'src/lib/*_b*.ts')],
+		root
+	});
+	// `localeCompare` would put `a` first
+	expect(result.formatted).toEqual([
+		join(root, 'src/lib/B_bad.ts'),
+		join(root, 'src/lib/a_bad.ts')
+	]);
+	expect(result.errored.map((e) => e.id)).toEqual([
+		join(root, 'src/lib/B_broken.ts'),
+		join(root, 'src/lib/a_broken.ts')
+	]);
+});
+
+test("format_directory prints a file's control characters escaped, unformatted or errored", async () => {
+	writeFileSync(join(root, 'src/lib/a\x1b[2Jbad.ts'), 'const  x=1\n');
+	writeFileSync(join(root, 'src/lib/a\x1b[2Jbroken.ts'), 'const = ;\n');
+	const log = create_mock_logger();
+	await format_directory(fs_paths, { log, dir: join(root, 'src'), check: true, root });
+	const printed = vi
+		.mocked(log.error)
+		.mock.calls.flat()
+		.map((arg) => String(arg));
+	expect(printed.some((line) => line.includes('a\\u{1b}[2Jbad.ts'))).toBe(true);
+	expect(printed.some((line) => line.includes('a\\u{1b}[2Jbroken.ts:'))).toBe(true);
+	expect(printed.some((line) => line.includes('\x1b[2J'))).toBe(false);
 });
