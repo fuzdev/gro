@@ -1,0 +1,596 @@
+//! Closing, marking close-on-exec, and listing the descriptors above stderr,
+//! and finding the sockets among them.
+
+use std::ffi::OsString;
+use std::io;
+
+use crate::context;
+use crate::thread::thread_count;
+
+/// The lowest descriptor [`close_inherited_fds`] closes, the one above
+/// stderr.
+const FIRST_INHERITED: libc::c_uint = 3;
+
+/// Closes every file descriptor above stderr (2) the process holds.
+///
+/// At the start of `main` those are the ones it inherited: a file, a socket,
+/// or a device its parent left open without close-on-exec, which a Landlock
+/// or seccomp box, gating only new opens, would let it keep using.
+///
+/// They close with one `close_range` call; on a kernel without it (before
+/// 5.9, `ENOSYS`), or under a seccomp filter the parent installed that
+/// refuses it (`EPERM`, what some container runtimes' seccomp profiles
+/// return for a call they don't list), with `/proc/self/fd` listed and each
+/// listed descriptor closed in turn.
+///
+/// # Precondition
+///
+/// No value in the process owns a descriptor above 2. The call closes
+/// descriptors by number, so one a `File` or an `OwnedFd` held would close
+/// under it, and the next open could reuse its number, which that value
+/// would then read, write, or close: a break of std's I/O safety. That holds
+/// on the main thread at the start of `main`, before the process opens
+/// anything: std's start-up holds no descriptor above 2 (it reopens a closed
+/// 0, 1, or 2 onto `/dev/null`, which fills only those numbers), and the one
+/// handle std caches, `/dev/urandom`, opens only when the `getrandom` call is
+/// refused and something has asked for randomness (a `HashMap`'s keys).
+///
+/// The function is safe, not `unsafe`, with the precondition documented
+/// rather than typed: its callers, the first step of `gro eval` and the
+/// first step of the run's box (`gro_runtime::confine::run`'s
+/// `RunClosed::close_inherited`), are in crates that forbid `unsafe`. Before closing anything it reads the
+/// process's thread count from `/proc/self/status` and refuses unless it's
+/// 1, which turns the misuse most likely to matter, a call from a process
+/// that has started threads holding handles of their own (a test harness
+/// among them), into an error. The check can't see an owner on the calling
+/// thread itself: a change that opens a descriptor and keeps it before the
+/// call, in `main` or in what runs before it, breaks the precondition
+/// silently.
+///
+/// # Errors
+///
+/// Returns an error, with nothing closed, when the thread count can't be
+/// read or isn't 1, or when `close_range` fails other than by `ENOSYS` or
+/// `EPERM`; on the fallback, when `/proc/self/fd` can't be listed or names
+/// something other than a descriptor, or when a close fails, other than the
+/// listing's own handle, closed already, failing with `EBADF`, and an
+/// interrupted close, which Linux has released anyway. Some descriptors may
+/// then be closed.
+pub fn close_inherited_fds() -> io::Result<()> {
+    let threads = thread_count()?;
+    if threads != 1 {
+        return Err(io::Error::other(format!(
+            "the process has {threads} threads, not 1, so a descriptor may belong to another"
+        )));
+    }
+    match close_range_above_stderr() {
+        // a kernel before 5.9, or a parent's seccomp filter refusing the call
+        Err(error) if matches!(error.raw_os_error(), Some(libc::ENOSYS | libc::EPERM)) => {
+            close_listed()
+        }
+        result => result.map_err(|error| context("close_range failed", &error)),
+    }
+}
+
+/// Marks every file descriptor above stderr (2) the process holds
+/// close-on-exec, so a program it starts is handed only stdin, stdout, and
+/// stderr.
+///
+/// At the start of `main`, those are the ones it inherited from its
+/// parent without close-on-exec, which would pass on to every child; what
+/// the process opens itself is close-on-exec already, as std opens
+/// everything. Unlike [`close_inherited_fds`], it closes nothing, so it
+/// has no precondition: a descriptor a value owns stays open under it, and
+/// only an exec drops it.
+///
+/// It marks them with one `close_range` call (`CLOSE_RANGE_CLOEXEC`); on a
+/// kernel without it (before 5.9, `ENOSYS`), without the flag (before 5.11,
+/// `EINVAL`), or under a seccomp filter that refuses it (`EPERM`), with
+/// `/proc/self/fd` listed and each listed descriptor marked in turn.
+///
+/// # Errors
+///
+/// Returns an error when `close_range` fails otherwise; on the fallback,
+/// when `/proc/self/fd` can't be listed or names something other than a
+/// descriptor, or when marking one fails other than for the listing's own
+/// handle, closed by then (`EBADF`), or one another thread closed between.
+pub fn cloexec_inherited_fds() -> io::Result<()> {
+    match cloexec_range_above_stderr() {
+        Err(error)
+            if matches!(
+                error.raw_os_error(),
+                Some(libc::ENOSYS | libc::EINVAL | libc::EPERM)
+            ) =>
+        {
+            cloexec_listed()
+        }
+        result => result.map_err(|error| context("close_range failed", &error)),
+    }
+}
+
+/// Marks the descriptors from [`FIRST_INHERITED`] up close-on-exec with one
+/// `close_range` call.
+#[expect(
+    unsafe_code,
+    reason = "std has no `close_range`, and a raw system call is `unsafe`"
+)]
+fn cloexec_range_above_stderr() -> io::Result<()> {
+    // SAFETY: `close_range` takes three integers and reads or writes none of
+    // this process's memory, and with `CLOSE_RANGE_CLOEXEC` it closes
+    // nothing, so no value's descriptor changes under it
+    let result = unsafe {
+        libc::syscall(
+            libc::SYS_close_range,
+            FIRST_INHERITED,
+            libc::c_uint::MAX,
+            libc::CLOSE_RANGE_CLOEXEC,
+        )
+    };
+    if result == 0 {
+        Ok(())
+    } else {
+        Err(io::Error::last_os_error())
+    }
+}
+
+/// Lists `/proc/self/fd`, then marks each descriptor listed above stderr
+/// close-on-exec: the fallback where the kernel's `close_range` can't. A
+/// descriptor closed since the listing (its own handle among them) is
+/// passed over.
+fn cloexec_listed() -> io::Result<()> {
+    let names = std::fs::read_dir("/proc/self/fd")
+        .and_then(|listing| {
+            listing
+                .map(|entry| entry.map(|entry| entry.file_name()))
+                .collect::<io::Result<Vec<_>>>()
+        })
+        .map_err(|error| context("failed to list /proc/self/fd", &error))?;
+    for fd in above_stderr(names)? {
+        match set_cloexec(fd) {
+            Err(error) if error.raw_os_error() != Some(libc::EBADF) => {
+                return Err(context(
+                    &format!("failed to mark descriptor {fd} close-on-exec"),
+                    &error,
+                ));
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+/// Sets `FD_CLOEXEC` on the descriptor `fd`, keeping its other flags.
+#[expect(
+    unsafe_code,
+    reason = "`fcntl` on a descriptor by its number is a libc call, which is `unsafe`"
+)]
+fn set_cloexec(fd: libc::c_int) -> io::Result<()> {
+    // SAFETY: `fcntl` with `F_GETFD` takes integers and reads or writes none
+    // of this process's memory
+    let flags = unsafe { libc::fcntl(fd, libc::F_GETFD) };
+    if flags < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: as above, `F_SETFD` changes only the descriptor's
+    // close-on-exec flag, never what it refers to
+    if unsafe { libc::fcntl(fd, libc::F_SETFD, flags | libc::FD_CLOEXEC) } < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+/// Closes the descriptors from [`FIRST_INHERITED`] up with one `close_range`
+/// call.
+#[expect(
+    unsafe_code,
+    reason = "std has no `close_range`, and a raw system call is `unsafe`"
+)]
+fn close_range_above_stderr() -> io::Result<()> {
+    let flags: libc::c_uint = 0;
+    // SAFETY: `close_range` takes three integers and reads or writes none of
+    // this process's memory, so the call itself can't break memory safety;
+    // that nothing owns the descriptors it closes is `close_inherited_fds`'s
+    // precondition
+    let result = unsafe {
+        libc::syscall(
+            libc::SYS_close_range,
+            FIRST_INHERITED,
+            libc::c_uint::MAX,
+            flags,
+        )
+    };
+    if result == 0 {
+        Ok(())
+    } else {
+        Err(io::Error::last_os_error())
+    }
+}
+
+/// Lists `/proc/self/fd`, then closes each descriptor listed above stderr:
+/// the fallback where the kernel has no `close_range` or a filter refuses
+/// it. The listing's own handle is among them, closed when the listing ends,
+/// so its close fails with `EBADF`; the process has one thread, so nothing
+/// else opens or closes a descriptor between the listing and the closes, and
+/// one `EBADF` is expected and a second is an error.
+fn close_listed() -> io::Result<()> {
+    let names = std::fs::read_dir("/proc/self/fd")
+        .and_then(|listing| {
+            listing
+                .map(|entry| entry.map(|entry| entry.file_name()))
+                .collect::<io::Result<Vec<_>>>()
+        })
+        .map_err(|error| context("failed to list /proc/self/fd", &error))?;
+    let mut listing_closed = false;
+    for fd in above_stderr(names)? {
+        match close(fd) {
+            Ok(()) => {}
+            Err(error) if error.raw_os_error() == Some(libc::EINTR) => {}
+            Err(error) if error.raw_os_error() == Some(libc::EBADF) && !listing_closed => {
+                listing_closed = true;
+            }
+            Err(error) => {
+                return Err(context(&format!("failed to close descriptor {fd}"), &error));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The descriptors a process holds that a box going up would leave past its
+/// walls, found by [`unboxed_descriptors`], each list in ascending order.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct UnboxedDescriptors {
+    /// Sockets above stderr, which keep the network they were made in.
+    pub sockets: Vec<libc::c_int>,
+    /// Sockets on stdin, stdout, or stderr that aren't a connected unix
+    /// stream ([`socket_is_connected_unix_stream`]): an internet socket,
+    /// which code holding it can disconnect and reconnect or listen on, past
+    /// a box's network walls; an unconnected or listening unix socket; or a
+    /// unix datagram one, which reaches any socket file by its path.
+    pub stdio_sockets: Vec<libc::c_int>,
+    /// Descriptors that hold other files out of a scan's sight, and act on
+    /// them with the credentials they were made with: an `io_uring`
+    /// instance, whose registered files need no descriptor of their own.
+    pub hiding: Vec<libc::c_int>,
+}
+
+impl UnboxedDescriptors {
+    /// Whether the process holds none.
+    pub const fn is_empty(&self) -> bool {
+        self.sockets.is_empty() && self.stdio_sockets.is_empty() && self.hiding.is_empty()
+    }
+}
+
+/// The descriptors the process holds that a box going up would leave past
+/// its walls ([`UnboxedDescriptors`]).
+///
+/// It lists `/proc/self/fd` and reads each descriptor named there: its
+/// link, for an `io_uring`, its `fstat`, for a socket, and for a socket on
+/// stdin, stdout, or stderr, its domain, its type, its peer, and whether it
+/// listens.
+///
+/// For a box that must go up holding none: its walls gate only what's made
+/// after them. A connected unix stream on stdio is allowed, since it
+/// reaches only its peer, which the launcher chose, as a pipe does, and
+/// can't be disconnected. It lists,
+/// rather than trying every number up to the open-files limit, which a
+/// process raises as far as its hard limit (often half a million or more):
+/// a few calls per descriptor held. Read before the box goes up, `/proc` is
+/// open to it, and a process marked not dumpable still lists and reads its
+/// own descriptors. A descriptor closed between the listing and its reads
+/// (the listing's own, by then) is skipped; one opened between is missed,
+/// so it's sound only while the caller is the process's one thread.
+///
+/// # Errors
+///
+/// Returns an error when `/proc/self/fd` can't be listed or names something
+/// other than a descriptor, or a read of a descriptor fails other than for
+/// one closed by then.
+pub fn unboxed_descriptors() -> io::Result<UnboxedDescriptors> {
+    let names = std::fs::read_dir("/proc/self/fd")
+        .and_then(|listing| {
+            listing
+                .map(|entry| entry.map(|entry| entry.file_name()))
+                .collect::<io::Result<Vec<_>>>()
+        })
+        .map_err(|error| context("failed to list /proc/self/fd", &error))?;
+    let mut fds = listed(names)?;
+    fds.sort_unstable();
+    let mut unboxed = UnboxedDescriptors::default();
+    let gone = |error: &io::Error| matches!(error.raw_os_error(), Some(libc::EBADF | libc::ENOENT));
+    for fd in fds {
+        match std::fs::read_link(format!("/proc/self/fd/{fd}")) {
+            Ok(link) if link.as_os_str() == "anon_inode:[io_uring]" => {
+                unboxed.hiding.push(fd);
+                continue;
+            }
+            Ok(_) => {}
+            Err(error) if gone(&error) => continue,
+            Err(error) => {
+                return Err(context(
+                    &format!("failed to read descriptor {fd}'s link"),
+                    &error,
+                ));
+            }
+        }
+        let socket = match is_socket(fd) {
+            Ok(socket) => socket,
+            Err(error) if gone(&error) => continue,
+            Err(error) => return Err(context(&format!("failed to fstat descriptor {fd}"), &error)),
+        };
+        if !socket {
+            continue;
+        }
+        if fd > libc::STDERR_FILENO {
+            unboxed.sockets.push(fd);
+        } else if stdio_socket_unboxed(fd)? {
+            unboxed.stdio_sockets.push(fd);
+        }
+    }
+    Ok(unboxed)
+}
+
+/// The descriptors of stdin, stdout, and stderr a box would leave past its
+/// walls, in ascending order.
+///
+/// Each is a socket but not a connected unix stream
+/// ([`socket_is_connected_unix_stream`]), as
+/// [`UnboxedDescriptors::stdio_sockets`] lists them. One that is closed, or
+/// isn't a socket, isn't listed.
+///
+/// For a check made before anything changes, where the descriptors above
+/// stderr are still the inherited ones, which the first step closes.
+///
+/// # Errors
+///
+/// Returns an error when a descriptor can't be read other than for being
+/// closed.
+pub fn unboxed_stdio() -> io::Result<Vec<libc::c_int>> {
+    let mut fds = Vec::new();
+    for fd in [libc::STDIN_FILENO, libc::STDOUT_FILENO, libc::STDERR_FILENO] {
+        match is_socket(fd) {
+            Ok(false) => {}
+            Err(error) if error.raw_os_error() == Some(libc::EBADF) => {}
+            Err(error) => return Err(context(&format!("failed to fstat descriptor {fd}"), &error)),
+            Ok(true) => {
+                if stdio_socket_unboxed(fd)? {
+                    fds.push(fd);
+                }
+            }
+        }
+    }
+    Ok(fds)
+}
+
+/// Whether the socket `fd`, on stdin, stdout, or stderr, reaches past a
+/// box's walls: one [`unboxed_descriptors`] and [`unboxed_stdio`] list.
+fn stdio_socket_unboxed(fd: libc::c_int) -> io::Result<bool> {
+    socket_is_connected_unix_stream(fd)
+        .map(|connected| !connected)
+        .map_err(|error| context(&format!("failed to read socket {fd}"), &error))
+}
+
+/// Whether the socket `fd` reaches only its peer, whatever code holding it
+/// does.
+///
+/// That's a unix (`SO_DOMAIN` is `AF_UNIX`) stream or sequenced-packet
+/// socket, connected (`getpeername` succeeds), and not listening
+/// (`SO_ACCEPTCONN` is 0).
+///
+/// A connected internet stream doesn't, since `connect` with `AF_UNSPEC`
+/// disconnects it, and it can then connect elsewhere or `listen`, binding
+/// itself to every interface; a connected unix stream can't be
+/// disconnected.
+///
+/// # Errors
+///
+/// Returns an error when `fd` isn't a socket, or a read of it fails other
+/// than with `ENOTCONN`, which answers `false`.
+#[expect(
+    unsafe_code,
+    reason = "std reads no socket's type or peer by a descriptor's number, and a libc call is \
+              `unsafe`"
+)]
+pub fn socket_is_connected_unix_stream(fd: libc::c_int) -> io::Result<bool> {
+    if socket_option(fd, libc::SO_DOMAIN)? != libc::AF_UNIX {
+        return Ok(false);
+    }
+    let kind = socket_option(fd, libc::SO_TYPE)?;
+    if kind != libc::SOCK_STREAM && kind != libc::SOCK_SEQPACKET {
+        return Ok(false);
+    }
+    if socket_option(fd, libc::SO_ACCEPTCONN)? != 0 {
+        return Ok(false);
+    }
+    // SAFETY: an all-zero `sockaddr_storage` is a valid value, a struct of
+    // integers and bytes
+    let mut peer: libc::sockaddr_storage = unsafe { std::mem::zeroed() };
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "a `sockaddr_storage` is 128 bytes"
+    )]
+    let mut len = size_of::<libc::sockaddr_storage>() as libc::socklen_t;
+    // SAFETY: `getpeername` writes at most `len` bytes to the address the
+    // pointer names, a live, writable `sockaddr_storage` of that size, and
+    // the length to `len`, a live local
+    let result =
+        unsafe { libc::getpeername(fd, (&raw mut peer).cast::<libc::sockaddr>(), &raw mut len) };
+    if result == 0 {
+        return Ok(true);
+    }
+    let error = io::Error::last_os_error();
+    if error.raw_os_error() == Some(libc::ENOTCONN) {
+        Ok(false)
+    } else {
+        Err(error)
+    }
+}
+
+/// The `SOL_SOCKET` option `name` of the socket `fd`, an integer.
+#[expect(
+    unsafe_code,
+    reason = "std reads no socket option by a descriptor's number, and a libc call is `unsafe`"
+)]
+fn socket_option(fd: libc::c_int, name: libc::c_int) -> io::Result<libc::c_int> {
+    let mut value: libc::c_int = 0;
+    #[expect(clippy::cast_possible_truncation, reason = "an int is 4 bytes")]
+    let mut len = size_of::<libc::c_int>() as libc::socklen_t;
+    // SAFETY: `getsockopt` writes at most `len` bytes to the pointer, a
+    // live, writable int of that size, and the length to `len`, a live
+    // local
+    let result = unsafe {
+        libc::getsockopt(
+            fd,
+            libc::SOL_SOCKET,
+            name,
+            (&raw mut value).cast::<libc::c_void>(),
+            &raw mut len,
+        )
+    };
+    if result == 0 {
+        Ok(value)
+    } else {
+        Err(io::Error::last_os_error())
+    }
+}
+
+/// Whether the descriptor `fd` is a socket, by `fstat`.
+#[expect(
+    unsafe_code,
+    reason = "std has no `fstat` by a descriptor's number, and a libc call is `unsafe`"
+)]
+fn is_socket(fd: libc::c_int) -> io::Result<bool> {
+    // SAFETY: an all-zero `stat` is a valid value, a struct of integers
+    let mut stat: libc::stat = unsafe { std::mem::zeroed() };
+    // SAFETY: `fstat` writes only the `stat` the pointer names, a live,
+    // writable local of the type it expects, and reads only the number,
+    // which needn't be open (it fails with `EBADF`)
+    if unsafe { libc::fstat(fd, &raw mut stat) } != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(stat.st_mode & libc::S_IFMT == libc::S_IFSOCK)
+}
+
+/// The descriptors above stderr among `names`, the names of `/proc/self/fd`'s
+/// entries, each a descriptor's number.
+///
+/// # Errors
+///
+/// Returns an error of kind [`io::ErrorKind::InvalidData`] when a name isn't
+/// a descriptor's number.
+fn above_stderr(names: impl IntoIterator<Item = OsString>) -> io::Result<Vec<libc::c_int>> {
+    Ok(listed(names)?
+        .into_iter()
+        .filter(|&fd| fd > libc::STDERR_FILENO)
+        .collect())
+}
+
+/// The descriptors among `names`, the names of `/proc/self/fd`'s entries,
+/// each a descriptor's number.
+///
+/// # Errors
+///
+/// Returns an error of kind [`io::ErrorKind::InvalidData`] when a name isn't
+/// a descriptor's number.
+fn listed(names: impl IntoIterator<Item = OsString>) -> io::Result<Vec<libc::c_int>> {
+    let mut fds = Vec::new();
+    for name in names {
+        // a number a descriptor can be: not negative, and within an int
+        let fd = name
+            .to_str()
+            .and_then(|name| name.parse::<libc::c_uint>().ok())
+            .and_then(|fd| libc::c_int::try_from(fd).ok())
+            .ok_or_else(|| {
+                io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    format!("/proc/self/fd lists {}, not a descriptor", name.display()),
+                )
+            })?;
+        fds.push(fd);
+    }
+    Ok(fds)
+}
+
+/// Closes the descriptor `fd`.
+#[expect(
+    unsafe_code,
+    reason = "closing a descriptor by its number, which no value owns, is `unsafe`"
+)]
+fn close(fd: libc::c_int) -> io::Result<()> {
+    // SAFETY: `close` takes an integer and reads or writes none of this
+    // process's memory, so the call itself can't break memory safety; that
+    // nothing owns `fd` is `close_inherited_fds`'s precondition
+    if unsafe { libc::close(fd) } == 0 {
+        Ok(())
+    } else {
+        Err(io::Error::last_os_error())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::ffi::OsString;
+
+    /// A socket above stderr and a socket pair's ends are listed among the
+    /// sockets held, and a file isn't; none is on stdio or hides others.
+    #[test]
+    fn unboxed_descriptors_lists_sockets_and_no_file() {
+        use std::os::fd::AsRawFd as _;
+
+        let (left, right) = std::os::unix::net::UnixStream::pair().unwrap();
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let file = std::fs::File::open("/proc/self/status").unwrap();
+        let unboxed = super::unboxed_descriptors().unwrap();
+        for socket in [left.as_raw_fd(), right.as_raw_fd(), listener.as_raw_fd()] {
+            assert!(unboxed.sockets.contains(&socket), "{socket}: {unboxed:?}");
+        }
+        assert!(!unboxed.sockets.contains(&file.as_raw_fd()), "{unboxed:?}");
+    }
+
+    /// Only a connected unix stream reaches only its peer: not a listener,
+    /// a datagram socket connected or not, an unconnected stream, or a
+    /// connected TCP stream, which code holding it disconnects with
+    /// `connect(AF_UNSPEC)`, then connects elsewhere or listens, binding
+    /// itself to every interface.
+    #[test]
+    fn only_a_connected_stream_reaches_only_its_peer() {
+        use std::os::fd::AsRawFd as _;
+
+        use super::socket_is_connected_unix_stream as only_peer;
+
+        let (left, _right) = std::os::unix::net::UnixStream::pair().unwrap();
+        assert!(only_peer(left.as_raw_fd()).unwrap());
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let stream = std::net::TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        assert!(!only_peer(stream.as_raw_fd()).unwrap());
+        assert!(!only_peer(listener.as_raw_fd()).unwrap());
+        let udp = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        assert!(!only_peer(udp.as_raw_fd()).unwrap());
+        udp.connect(listener.local_addr().unwrap()).unwrap();
+        assert!(!only_peer(udp.as_raw_fd()).unwrap());
+        let (datagram, _other) = std::os::unix::net::UnixDatagram::pair().unwrap();
+        assert!(!only_peer(datagram.as_raw_fd()).unwrap());
+        let unbound = std::os::unix::net::UnixDatagram::unbound().unwrap();
+        assert!(!only_peer(unbound.as_raw_fd()).unwrap());
+        let file = std::fs::File::open("/proc/self/status").unwrap();
+        assert!(only_peer(file.as_raw_fd()).is_err());
+    }
+
+    /// The listing's names above stderr are the ones closed, in order; 0 to
+    /// 2 stay.
+    #[test]
+    fn the_listed_descriptors_above_stderr_are_closed() {
+        let names = ["0", "1", "2", "3", "17", "4"].map(OsString::from);
+        assert_eq!(super::above_stderr(names).unwrap(), [3, 17, 4]);
+    }
+
+    /// A name that isn't a descriptor's number fails the listing, rather
+    /// than be skipped.
+    #[test]
+    fn a_listed_name_that_is_no_descriptor_fails() {
+        for name in ["x", "-1", "", "3 ", "2147483648"] {
+            let error = super::above_stderr([OsString::from(name)]).unwrap_err();
+            assert_eq!(error.kind(), std::io::ErrorKind::InvalidData, "{name:?}");
+        }
+    }
+}
