@@ -169,8 +169,8 @@ const EXCEPTIONS = [
 	'gro_main.ts'
 ];
 
-// the default config and every plugin Gro ships, which a project's config loads,
-// and the config loads on every command, so what they import when they load links then;
+// the default config, which every command loads, and every plugin Gro ships, which it imports
+// in `plugins` and a project's config may import when it loads, so what they import links then;
 // a plugin takes its handles from the `host` of the context it's set up with
 const CONFIG_AND_PLUGINS = [
 	'gro.config.default.ts',
@@ -636,13 +636,14 @@ describe('the default config and the plugins Gro ships', () => {
 
 /**
  * The modules `entry` reaches by relative value imports, `entry` included, relative to `src/lib`.
+ * Without `dynamic` it leaves out each `import()`, so it's what loading `entry` loads.
  */
-const to_lib_closure = (entry: string): Array<string> => {
+const to_lib_closure = (entry: string, dynamic = true): Array<string> => {
 	const reached: Set<string> = new Set([entry]);
 	const queue = [entry];
 	for (let id = queue.shift(); id !== undefined; id = queue.shift()) {
 		if (id === BUILTIN_TASK_IMPORTS_ID) continue;
-		for (const specifier of to_specifiers(id)) {
+		for (const specifier of to_specifiers(id, dynamic)) {
 			if (!specifier.startsWith('.')) continue;
 			const target = resolve(dirname(id), specifier);
 			if (!reached.has(target)) {
@@ -721,6 +722,21 @@ describe("the CLI entry's closure", () => {
 			[]
 		);
 	});
+
+	// the default config imports these in `plugins`, so a command that creates no plugins loads none
+	for (const name of ['invoke.ts', 'binary_main.ts']) {
+		test(`loading ${name} loads the default config, but no plugin and nothing only plugins need`, () => {
+			const loaded = to_lib_closure(join(paths.lib, name), false);
+			assert.include(loaded, 'gro.config.default.ts');
+			assert.deepEqual(
+				loaded.filter(
+					(id) =>
+						id.startsWith('gro_plugin_') || ['package_json.ts', 'sveltekit_helpers.ts'].includes(id)
+				),
+				[]
+			);
+		});
+	}
 
 	for (const name of EXCEPTIONS) {
 		test(`${name} still reaches Node, or it joins \`PACKAGE_MODULES\``, () => {
