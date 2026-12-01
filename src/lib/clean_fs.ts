@@ -11,6 +11,7 @@ import {
 	SVELTEKIT_DIST_DIRNAME
 } from './constants.ts';
 import { is_fs_error } from './fs_error.ts';
+import { escape_controls } from './escape_controls.ts';
 import type { FsOpenedPath, FsPaths } from './fs_paths.ts';
 import { posix_basename, posix_dirname, posix_resolve } from './internal/posix_path.ts';
 import {
@@ -142,7 +143,7 @@ const clean_gro_dir = async (
 				return;
 			}
 			log?.warn(
-				`unlinking ${resolved}, which points at ${target_path}, without emptying it: ${why}`
+				`unlinking ${escape_controls(resolved)}, which points at ${escape_controls(target_path)}, without emptying it: ${why}`
 			);
 		}
 	}

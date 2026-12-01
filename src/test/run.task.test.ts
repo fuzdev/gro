@@ -3,6 +3,10 @@ import { args_parse } from '@fuzdev/fuz_util/args.ts';
 import { format_issue } from '@fuzdev/fuz_schema/schema.ts';
 
 import { Args } from '#lib/run.task.ts';
+import { run_run_task } from '#lib/internal/run_task_run.ts';
+import { TaskError } from '#lib/task_error.ts';
+
+import { create_mock_logger } from './test_helpers.ts';
 
 // every issue `args_parse` reports for `args`, in order, as `run_task` prints them
 const to_issue_texts = (args: Record<string, unknown>): Array<string> => {
@@ -85,5 +89,19 @@ describe('run.task Args', () => {
 			'y: expected string | number | boolean | array, received object',
 			'w: expected string | number | boolean | array, received null'
 		]);
+	});
+});
+
+describe('run_run_task', () => {
+	test("a missing file's path prints its control characters escaped", async () => {
+		const error = await run_run_task({
+			task_args: { _: ['src/test/missing\x1b[2J.ts'] },
+			log: create_mock_logger()
+		} as any).catch((e: unknown) => e);
+		assert.instanceOf(error, TaskError);
+		assert.strictEqual(
+			error.message,
+			'Cannot find file to run at path: src/test/missing\\u{1b}[2J.ts'
+		);
 	});
 });

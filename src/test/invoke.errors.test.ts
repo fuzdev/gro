@@ -36,7 +36,7 @@ test(
 		);
 
 		assert.equal(result.status, 1);
-		assert.include(result.stderr + result.stdout, 'Failed svelte-kit sync');
+		assert.include(result.stderr + result.stdout, '`svelte-kit sync` failed: code 1');
 		assert.notMatch(result.stderr + result.stdout, /^\s+at /m);
 	},
 	TEST_TIMEOUT_MD

@@ -123,4 +123,53 @@ describe('configure_colored_output_with_path_replacement', () => {
 		await written;
 		assert.strictEqual(out.join(''), '\x1b[31m./x.ts\x1b[0m /axb/c/y.ts');
 	});
+
+	const replace = async (
+		cwd: string,
+		chunks: Array<string>,
+		replacement = '.'
+	): Promise<{ out: string; writes: Array<string> }> => {
+		const { out, targets } = capture_output();
+		const stdout = create_mock_stream();
+		const written = configure_colored_output_with_path_replacement(
+			create_mock_child({ stdout: stdout.stream }),
+			replacement,
+			cwd,
+			targets
+		);
+		for (const chunk of chunks) stdout.push(new TextEncoder().encode(chunk));
+		stdout.end();
+		await written;
+		return { out: out.join(''), writes: out.slice() };
+	};
+
+	test('replaces a cwd split across two reads, holding a partial line until it ends', async () => {
+		const { out, writes } = await replace('/a/proj', [
+			'one\nerr at /a/pr',
+			'oj/x.ts\n',
+			'tail /a/proj'
+		]);
+		assert.strictEqual(out, 'one\nerr at ./x.ts\ntail .');
+		assert.deepEqual(writes, ['one\n', 'err at ./x.ts\n', 'tail .']);
+	});
+
+	test('replaces the cwd only where its last segment ends', async () => {
+		const { out } = await replace('/a/proj', [
+			'/a/proj2/x.ts /a/proj-b/x.ts /a/proj.old/x.ts /a/proj_c /a/proj/x.ts /a/proj:1 "/a/proj"\n'
+		]);
+		assert.strictEqual(
+			out,
+			'/a/proj2/x.ts /a/proj-b/x.ts /a/proj.old/x.ts /a/proj_c ./x.ts .:1 "."\n'
+		);
+	});
+
+	test('inserts the replacement as is, a `$` in it never read as a pattern', async () => {
+		const { out } = await replace('/a/proj', ['/a/proj/x.ts\n'], "$&$'$1");
+		assert.strictEqual(out, "$&$'$1/x.ts\n");
+	});
+
+	test('a cwd of `/` shortens nothing', async () => {
+		const { out } = await replace('/', ['/a/x.ts\n']);
+		assert.strictEqual(out, '/a/x.ts\n');
+	});
 });

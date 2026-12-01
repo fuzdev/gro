@@ -132,6 +132,19 @@ describe('clean_fs', () => {
 		assert.include(message, 'a path that does not exist yet');
 	});
 
+	test("the unlink warning prints its paths' control characters escaped", async () => {
+		const empty = join(base, 'e\x1b[2Jmpty');
+		mkdirSync(empty);
+		symlinkSync(empty, join(project, '.gro'));
+		const log = create_mock_logger();
+
+		await clean_fs({ fs_paths, log }, { gro_dir: true });
+
+		const message = String(vi.mocked(log.warn).mock.calls[0]![0]);
+		assert.include(message, `which points at ${base}/e\\u{1b}[2Jmpty,`);
+		assert.notInclude(message, '\x1b[2J');
+	});
+
 	test('a dangling `.gro/` link is left alone, and Gro recreates and marks its target', async () => {
 		// a tmpfs target gone after a reboot
 		const gone = join(base, 'tmpfs/gone');

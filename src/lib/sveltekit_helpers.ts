@@ -126,7 +126,7 @@ export const sveltekit_sync = async (finder: CliFinder): Promise<void> => {
 const run_sveltekit_sync = async (found_sveltekit_cli: SpawnProgram): Promise<void> => {
 	const result = await spawn_cli(found_sveltekit_cli, ['sync']);
 	if (!spawn_result_is_ok(result)) {
-		throw new TaskError(`Failed ${SVELTEKIT_CLI} sync`);
+		throw new TaskError(`\`${SVELTEKIT_CLI} sync\` failed: ${to_spawn_result_message(result)}`);
 	}
 };
 

@@ -23,30 +23,56 @@ export const map_child_process_output = async (
 	transform: (data: string) => string,
 	targets: ChildOutputTargets
 ): Promise<void> => {
+	await pipe_both(child, transform, targets, false);
+};
+
+const pipe_both = async (
+	child: SpawnChild,
+	transform: (data: string) => string,
+	targets: ChildOutputTargets,
+	by_line: boolean
+): Promise<void> => {
 	await Promise.all([
-		pipe_mapped(child.stdout, targets.stdout, transform),
-		pipe_mapped(child.stderr, targets.stderr, transform)
+		pipe_mapped(child.stdout, targets.stdout, transform, by_line),
+		pipe_mapped(child.stderr, targets.stderr, transform, by_line)
 	]);
 };
 
+/**
+ * Pipes `source` to `target` through `transform`, chunk by chunk, or with `by_line`,
+ * whole lines at a time, holding a chunk's text after its last newline until the next completes
+ * it, so text a transform matches can't straddle two calls.
+ */
 const pipe_mapped = async (
 	source: AsyncIterable<Uint8Array> | null,
 	target: ProcessOutput,
-	transform: (data: string) => string
+	transform: (data: string) => string,
+	by_line: boolean
 ): Promise<void> => {
 	if (source === null) return;
 	const decoder = new TextDecoder('utf-8', { ignoreBOM: true });
+	let held = '';
 	for await (const chunk of source) {
+		let text = decoder.decode(chunk, { stream: true });
+		if (by_line) {
+			text = held + text;
+			const end = text.lastIndexOf('\n') + 1;
+			held = text.slice(end);
+			text = text.slice(0, end);
+			if (!text) continue;
+		}
 		// `false` means the reader left: keep reading so the child never blocks on a full pipe
-		await target.write(transform(decoder.decode(chunk, { stream: true })));
+		await target.write(transform(text));
 	}
-	const rest = decoder.decode();
+	const rest = held + decoder.decode();
 	if (rest) await target.write(transform(rest));
 };
 
 /**
  * Configures process output handling with path replacements while preserving ANSI colors.
- * @param replacement - what `cwd` becomes in the output
+ * The output is mapped a whole line at a time, so a path split across two reads is replaced,
+ * and `cwd` is replaced only where its last segment ends, so `/a/proj` leaves `/a/proj2` alone.
+ * @param replacement - what `cwd` becomes in the output, inserted as is
  * @param cwd - the absolute path to replace
  * @param targets - where the output goes
  * @returns a promise that resolves once the child's output has ended and been written
@@ -59,8 +85,11 @@ export const configure_colored_output_with_path_replacement = (
 ): Promise<void> => {
 	// Escape special characters in the cwd for regexp safety
 	const cwd_escaped = strip_end(cwd, '/').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-	const cwd_reg_exp = new RegExp(cwd_escaped, 'g');
+	// a cwd of `/` names every path, so none is shortened
+	if (!cwd_escaped) return pipe_both(child, (data) => data, targets, false);
+	// not followed by a character that would continue its last segment's name
+	const cwd_reg_exp = new RegExp(cwd_escaped + '(?![\\p{L}\\p{N}_.\\-+@~%=#])', 'gu');
 
-	// Use the generic mapper with a path replacement transform
-	return map_child_process_output(child, (data) => data.replace(cwd_reg_exp, replacement), targets);
+	// a function, so a `$` in the replacement is never read as a pattern
+	return pipe_both(child, (data) => data.replace(cwd_reg_exp, () => replacement), targets, true);
 };

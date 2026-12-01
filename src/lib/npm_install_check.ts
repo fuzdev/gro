@@ -230,7 +230,7 @@ export const npm_install_check = async (fs_paths: FsPaths): Promise<NpmInstallCh
 			continue;
 		}
 		const { version } = installed;
-		// a package the lockfile locks no version of, like a versionless git dependency
+		// the locked version, or none on either side, like a versionless git dependency
 		if (version === entry.version) continue;
 		if (version === undefined) {
 			mismatches.push({
@@ -238,7 +238,7 @@ export const npm_install_check = async (fs_paths: FsPaths): Promise<NpmInstallCh
 				key,
 				message: `${key}'s package.json has no version, ${to_shown(entry.version)} locked`
 			});
-		} else if (version !== entry.version) {
+		} else {
 			mismatches.push({
 				kind: 'version',
 				key,
