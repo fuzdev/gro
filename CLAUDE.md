@@ -65,7 +65,9 @@ errors and exit codes. Where it lives:
   reserialized) and `has_forwarded_flag` (a forwarded flag replaces a task's
   own) in `task_args.ts`; `invoke_cli` passes the task it invokes its first section
   after `--` (`to_implicit_rest_args`) as its `TaskContext`'s `implicit_rest_args`, which
-  a task it invokes gets only when its `invoke_task` passes one; CLI-forwarded args override args passed to
+  a task it invokes gets only when its `invoke_task` passes one, and it refuses a section
+  starting with a flag that the builtin it invokes wouldn't read (`to_unread_flag_sections`)
+  rather than drop it; CLI-forwarded args override args passed to
   `invoke_task` (`gro test --a 1 -- gro test --a 2` → `{a: 2}`). The functions
   take the CLI args after the CLI's own path (`args`, from `args.ts`), and a root or
   `invoke_task`'s `raw_rest_args` option passes them, every task's `TaskContext`

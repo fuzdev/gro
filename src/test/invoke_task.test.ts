@@ -1,10 +1,16 @@
 import { describe, test, assert, vi, afterEach, beforeEach } from 'vitest';
-import { chmodSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { Logger } from '@fuzdev/fuz_util/log.ts';
 import { dirname, join, relative } from 'node:path';
 
-import { invoke_cli, invoke_task, resolve_task, type InvokeTaskOptions } from '#lib/invoke_task.ts';
+import {
+	BUILTIN_TOOL_SECTION_READERS,
+	invoke_cli,
+	invoke_task,
+	resolve_task,
+	type InvokeTaskOptions
+} from '#lib/invoke_task.ts';
 import { run_task } from '#lib/run_task.ts';
 import { log_builtin_tasks, log_error_reasons, log_tasks } from '#lib/task_logging.ts';
 import { create_empty_gro_config, type GroConfig } from '#lib/gro_config.ts';
@@ -282,10 +288,179 @@ describe('invoke_cli', () => {
 	});
 
 	test('`gro <name>` runs the builtin, given the first section after `--` as its own', async () => {
-		await cli(cli_task_args('typecheck'), config, ['--', '--watch', '--', 'vitest', 'x']);
+		await cli(cli_task_args('typecheck'), config, ['--', 'tsgo', '--watch', '--', 'vitest', 'x']);
 		assert.strictEqual(vi.mocked(run_task).mock.calls.length, 1);
 		assert.strictEqual(vi.mocked(run_task).mock.calls[0]![0].name, 'typecheck');
-		assert.deepEqual(vi.mocked(run_task).mock.calls[0]![2].implicit_rest_args, ['--watch']);
+		assert.deepEqual(vi.mocked(run_task).mock.calls[0]![2].implicit_rest_args, ['tsgo', '--watch']);
+	});
+
+	// the refusal of a flag-first section `name` doesn't read, as the CLI prints it,
+	// offering a tool's section only to a builtin that reads one
+	const unread_refusal = (
+		name: string,
+		section: string,
+		reads = 'reads no section starting with a flag'
+	): string =>
+		`\`gro ${name}\` ${reads}, so it refuses \`-- ${section}\` rather than drop it: ` +
+		`put the args before the \`--\` (\`gro ${name} ${section}\`)` +
+		(BUILTIN_TOOL_SECTION_READERS.has(name as keyof typeof GRO_BUILTIN_TASK_SUMMARIES)
+			? `, forward them as \`-- gro ${name} ${section}\`, ` +
+				`or name the tool that reads them (\`-- <tool> ${section}\`)`
+			: ` or forward them as \`-- gro ${name} ${section}\``);
+
+	// a builtin reads a tool's section in its own run when its module or its `*_task_run` module
+	// calls `to_forwarded_argv`, or runs the project's plugins, which can read any;
+	// this fails naming a builtin that gains or loses one, so the set can't drift silently
+	// (a reader moved into another helper module escapes the scan)
+	test('`BUILTIN_TOOL_SECTION_READERS` is the builtins whose run reads a tool section', () => {
+		const read_source = (path: string): string => {
+			try {
+				return readFileSync(path, 'utf8');
+			} catch (error) {
+				if ((error as NodeJS.ErrnoException).code === 'ENOENT') return '';
+				throw error;
+			}
+		};
+		const readers = Object.keys(GRO_BUILTIN_TASK_SUMMARIES).filter((name) => {
+			const source =
+				read_source(join(paths.lib, `${name}.task.ts`)) +
+				read_source(join(paths.lib, `internal/${name}_task_run.ts`));
+			assert.ok(source, name);
+			return source.includes('to_forwarded_argv(') || source.includes('Plugins.create(');
+		});
+		assert.deepEqual([...BUILTIN_TOOL_SECTION_READERS].sort(), readers.sort());
+	});
+
+	test('only a builtin that reads a tool section is offered one, both ways', async () => {
+		await assert_reported(cli(cli_task_args('check'), config, ['--', '--watch']));
+		assert.strictEqual(
+			error_text(),
+			'`gro check` reads no section starting with a flag, so it refuses `-- --watch` rather than drop it: ' +
+				'put the args before the `--` (`gro check --watch`), forward them as `-- gro check --watch`, ' +
+				'or name the tool that reads them (`-- <tool> --watch`)'
+		);
+		for (const name of ['publish', 'sync']) {
+			vi.clearAllMocks();
+			await assert_reported(cli(cli_task_args(name), config, ['--', '--dry']));
+			assert.strictEqual(
+				error_text(),
+				`\`gro ${name}\` reads no section starting with a flag, so it refuses \`-- --dry\` rather than drop it: ` +
+					`put the args before the \`--\` (\`gro ${name} --dry\`) or forward them as \`-- gro ${name} --dry\``,
+				name
+			);
+		}
+	});
+
+	test('a builtin refuses a section starting with a flag, which it would drop, running nothing', async () => {
+		const cases: Array<[string, Array<string>, Array<string>]> = [
+			// would run for real
+			['publish', ['--', '--dry'], ['--dry']],
+			['deploy', ['--', '--dry'], ['--dry']],
+			['release', ['--', '--dry'], ['--dry']],
+			['upgrade', ['--', '--dry'], ['--dry']],
+			// would install
+			['build', ['--', '--no-install'], ['--no-install']],
+			['sync', ['--', '--install'], ['--install']],
+			// would pass nothing to the `test` it invokes
+			['check', ['--', '--watch'], ['--watch']],
+			// would pass nothing to the tool it runs
+			['dev', ['--', '--host'], ['--host']],
+			['typecheck', ['--', '-p', 'x', '--', 'tsc', '--noEmit'], ['-p x']],
+			// an empty first section moves the flag-first one past it
+			['format', ['--', '--', '--check'], ['--check']],
+			['gen', ['--', 'gro', 'gen', '--', '--check'], ['--check']],
+			['lint', ['--', '-'], ['-']]
+		];
+		for (const [name, raw_rest_args, sections] of cases) {
+			vi.clearAllMocks();
+			await assert_reported(cli(cli_task_args(name), config, raw_rest_args));
+			assert.strictEqual(
+				error_text(),
+				sections.map((section) => unread_refusal(name, section)).join('\n'),
+				name
+			);
+			assert.strictEqual(vi.mocked(run_task).mock.calls.length, 0, name);
+		}
+	});
+
+	test('every unread section is named, in order', async () => {
+		await assert_reported(
+			cli(cli_task_args('publish'), config, ['--', '--dry', '--', 'vite', '-x', '--', '-y', 'z'])
+		);
+		assert.strictEqual(
+			error_text(),
+			[unread_refusal('publish', '--dry'), unread_refusal('publish', '-y z')].join('\n')
+		);
+	});
+
+	test('`gro test` reads its first section, so only a later flag-first one is refused', async () => {
+		const test_refusal = (section: string): string =>
+			unread_refusal(
+				'test',
+				section,
+				'reads a section starting with a flag only right after the first `--`'
+			);
+		for (const [raw_rest_args, section] of [
+			[['--', '--watch', '--', '--bail', '1'], '--bail 1'],
+			[['--', '--', '--watch'], '--watch'],
+			[['--', 'vitest', '--x', '--', '-u'], '-u']
+		] as const) {
+			vi.clearAllMocks();
+			await assert_reported(cli(cli_task_args('test'), config, raw_rest_args));
+			assert.strictEqual(error_text(), test_refusal(section));
+			assert.strictEqual(vi.mocked(run_task).mock.calls.length, 0);
+		}
+	});
+
+	test("a tool's section, a Gro task's, and `test`'s first section run the builtin", async () => {
+		const cases: Array<[string, Array<string>]> = [
+			['build', ['--', 'vite', '--mode', 'x', '--', 'svelte-package', '--types']],
+			['publish', ['--', 'gro', 'publish', '--dry']],
+			['check', ['--', 'eslint', '--fix', '--', 'gro', 'test', '--coverage', '--', 'vitest', '-u']],
+			['format', ['--', 'gro', 'format', '--check']],
+			['dev', ['--', 'vite', '--host']],
+			['test', ['--', '--watch', '--', 'vitest', '--bail', '1']],
+			['test', ['--', '-u']],
+			['deploy', ['--']],
+			['release', []]
+		];
+		for (const [name, raw_rest_args] of cases) {
+			vi.clearAllMocks();
+			await cli(cli_task_args(name), config, raw_rest_args);
+			assert.strictEqual(vi.mocked(run_task).mock.calls.length, 1, name);
+			assert.strictEqual(vi.mocked(log_error_reasons).mock.calls.length, 0, name);
+		}
+	});
+
+	test('a project task by path owns its sections, a flag-first one included', async () => {
+		write_tasks(['src/lib/greet.task.ts']);
+		await cli(cli_task_args('task', join(dir, 'src/lib/greet.task.ts')), config, [
+			'--',
+			'--dry',
+			'--',
+			'-x'
+		]);
+		assert.strictEqual(vi.mocked(run_task).mock.calls.length, 1);
+		assert.deepEqual(vi.mocked(run_task).mock.calls[0]![2].implicit_rest_args, ['--dry']);
+	});
+
+	test('`gro run` runs with a flag-first section, its usage printed with no path before the `--`', async () => {
+		for (const raw_rest_args of [
+			['--', '-a.ts'],
+			['--', '--y']
+		]) {
+			vi.clearAllMocks();
+			await cli(cli_task_args('run'), config, raw_rest_args);
+			assert.strictEqual(vi.mocked(run_task).mock.calls.length, 1);
+			assert.strictEqual(vi.mocked(run_task).mock.calls[0]![0].name, 'run');
+			assert.strictEqual(vi.mocked(log_error_reasons).mock.calls.length, 0);
+		}
+	});
+
+	test('a name that is no builtin says so, not that a section would be dropped', async () => {
+		await assert_reported(cli(cli_task_args('greet'), config, ['--', '--dry']));
+		assert.include(error_text(), 'No builtin `greet`.');
+		assert.notInclude(error_text(), 'drop');
 	});
 
 	test("a first section starting with `gro` is a Gro task's, so the CLI's task gets none", async () => {

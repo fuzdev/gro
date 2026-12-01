@@ -70,7 +70,10 @@ export interface PluginHost {
 
 `PluginContext` extends the task context, so plugins get the same `task_args`, config, `graph`,
 logger, `raw_rest_args`, and `invoke_task` as tasks; see [`TaskContext` in the task docs](task.md#type-taskcontext).
-Its `host` holds the handles `gro dev` or `gro build` opens for its plugins:
+The CLI refuses a section of `gro dev` or `gro build` that starts with a flag
+([args forwarding](task.md#task-args-forwarding)), so a plugin reads its args from a section
+that names it, like `gro dev -- my_tool --port 4000`, with `to_forwarded_argv`.
+A `PluginContext`'s `host` holds the handles `gro dev` or `gro build` opens for its plugins:
 the fs boundary, the environment, spawn, and the project loader,
 and the path of the Node loader of the Gro the task runs files with, for a plugin that runs one
 as `gro run` does, like `gro_plugin_server`.

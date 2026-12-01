@@ -14,7 +14,8 @@ import {
 	to_grant_flags,
 	to_implicit_rest_args,
 	to_raw_rest_args,
-	to_task_args
+	to_task_args,
+	to_unread_flag_sections
 } from '#lib/task_args.ts';
 import { TaskError } from '#lib/task_error.ts';
 import { create_project_fs_paths } from './fs_test_helpers.ts';
@@ -276,6 +277,40 @@ describe('has_forwarded_flag', () => {
 		expect(has_forwarded_flag(['-wo'], 'o')).toBe(false);
 		expect(has_forwarded_flag(['-'], 'o')).toBe(false);
 		expect(has_forwarded_flag(['-o'], 'output')).toBe(false);
+	});
+});
+
+describe('to_unread_flag_sections', () => {
+	const unread = (rest: string, reads_first_section = false): Array<Array<string>> =>
+		to_unread_flag_sections(rest === '' ? [] : rest.split(' '), reads_first_section);
+
+	test('every section starting with a flag, in order, a lone `-` included', () => {
+		expect(unread('-- --dry')).toEqual([['--dry']]);
+		expect(unread('-- -u')).toEqual([['-u']]);
+		expect(unread('-- - x')).toEqual([['-', 'x']]);
+		expect(unread('-- --a -- vite --host -- -b c')).toEqual([['--a'], ['-b', 'c']]);
+	});
+
+	test('sections count by position, so an empty one moves the next past the first', () => {
+		expect(unread('-- -- --dry')).toEqual([['--dry']]);
+		expect(unread('-- -- --watch', true)).toEqual([['--watch']]);
+		expect(unread('-- -- -- --dry --')).toEqual([['--dry']]);
+	});
+
+	test('the first section, when the task reads it, and only that one', () => {
+		expect(unread('-- --watch', true)).toEqual([]);
+		expect(unread('-- --watch -- --bail 1', true)).toEqual([['--bail', '1']]);
+		expect(unread('-- vitest --x -- --bail', true)).toEqual([['--bail']]);
+	});
+
+	test("none for a tool's or a Gro task's section, or an empty one", () => {
+		expect(unread('')).toEqual([]);
+		expect(unread('--')).toEqual([]);
+		expect(unread('-- --')).toEqual([]);
+		expect(unread('-- vite --host -- eslint --fix')).toEqual([]);
+		expect(unread('-- gro publish --dry')).toEqual([]);
+		expect(unread('-- src/a.ts --check')).toEqual([]);
+		expect(unread('-- x --dry -- gro check --watch -- y -z')).toEqual([]);
 	});
 });
 

@@ -9,8 +9,10 @@ so a deliberate spelling (`--help=x`, a bundle like `-hv`, tsc's `-?`) still rea
 It lives under `internal/` because it's no API: each builtin calls it where it reads its section.
 
 A builtin that reads no section, and has a flag making it only check, refuses the section the CLI
-gives it after a bare `--`, which it would otherwise drop: `gro format -- --check` would format
-the project, not check it.
+gives it after a bare `--`, which it would otherwise drop: `gro format -- src/a.ts` would format
+the whole project. The CLI refuses a flag-first section for every builtin before it runs
+(`to_unread_flag_sections`), so `gro format -- --check` never reaches this check,
+which covers a first section starting with a word, like a path or a tool's name.
 
 */
 

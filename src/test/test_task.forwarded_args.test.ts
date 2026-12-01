@@ -87,7 +87,9 @@ describe('test task forwarded args', () => {
 	});
 
 	test('implicit: none for a nested `test`', async () => {
-		expect(await run_test(['check', '--', '--watch'])).toEqual([CACHE_OFF]);
+		// `check`'s first section isn't `test`'s; a flag-first one, `gro check -- --watch`,
+		// the CLI refuses before `check` runs (`invoke_task.test.ts`)
+		expect(await run_test(['check', '--', 'tsgo', '--watch'])).toEqual([CACHE_OFF]);
 		(await get_mock_spawn()).reset();
 		expect(await run_test(['check', '--', 'gro', 'test', '--coverage'])).toEqual([CACHE_OFF]);
 	});

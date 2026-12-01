@@ -52,6 +52,8 @@ export interface TaskContext<TArgs = object> {
 	 * like `--watch` in `gro test -- --watch`, frozen:
 	 * for the task the CLI invoked, the CLI's first section after `--`, none when it starts with `gro`,
 	 * and for any other task what its caller passed, none by default.
+	 * The CLI refuses a builtin's flag-first section but `test`'s, so for any other builtin but `run`,
+	 * and the plugins of `gro dev` and `gro build`, a non-empty one starts with a word, like a tool's name.
 	 * Data about the command line, never inherited by the tasks this one invokes.
 	 */
 	implicit_rest_args: ReadonlyArray<string>;

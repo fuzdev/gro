@@ -9,6 +9,7 @@ import {
 	RUN_TASK_NAME,
 	to_forwarded_args,
 	to_implicit_rest_args,
+	to_unread_flag_sections,
 	type CliTaskArgs
 } from './task_args.ts';
 import { run_task } from './run_task.ts';
@@ -41,7 +42,11 @@ import type { GroConfig } from './gro_config.ts';
 import type { CreateModuleGraph, ModuleGraph } from './module_graph.ts';
 import type { ParsedSvelteConfig } from './svelte_config.ts';
 import { task_registry_find, type TaskRegistryEntry } from './task_registry.ts';
-import { GRO_BUILTIN_TASK_GRANTS, GRO_BUILTIN_TASK_SUMMARIES } from './gro_builtin_tasks.ts';
+import {
+	GRO_BUILTIN_TASK_GRANTS,
+	GRO_BUILTIN_TASK_SUMMARIES,
+	type GroBuiltinTasks
+} from './gro_builtin_tasks.ts';
 import { GRO_BUILTIN_TASK_IMPORTS } from './gro_builtin_task_imports.ts';
 import type { BuiltinHostRoot } from './builtin_host.ts';
 import { LIB_DIR, SOURCE_DIR } from './constants.ts';
@@ -397,6 +402,10 @@ const to_no_builtin_reasons = async (
  * `gro task <dir>` lists the tasks under `dir`;
  * `gro task <path>` runs the task file at `path`.
  * A path without `gro task` is an error with a hint, as listing is never a fallthrough.
+ * A builtin's section after `--` that starts with a flag is refused, as no builtin reads one
+ * but `test` its first (`to_unread_flag_sections`), so it would be dropped;
+ * `gro run` is exempt: after its path every arg is the script's,
+ * and with no path before the `--` it prints its usage.
  * @param fs_paths - opens the paths the args name, passed to the task it invokes
  * @param task_args - the parsed CLI args
  * @param config - the Gro configuration
@@ -451,6 +460,29 @@ export const invoke_cli = async (
 		throw new ReportedError();
 	}
 
+	// a builtin reads no flag-first section but `test`'s first, so one would be dropped,
+	// and `gro publish -- --dry` would publish; a project task by path owns its sections,
+	// and `gro run`'s args after its path are the script's, its usage printed without one
+	if (is_builtin_task_name(task_name) && task_name !== RUN_TASK_NAME) {
+		const reads_first_section = task_name === 'test';
+		const unread = to_unread_flag_sections(raw_rest_args, reads_first_section);
+		if (unread.length) {
+			const reads_tool_sections = BUILTIN_TOOL_SECTION_READERS.has(task_name);
+			log_error_reasons(
+				new Logger('gro'),
+				unread.map((section) =>
+					to_unread_flag_section_message(
+						task_name,
+						reads_first_section,
+						reads_tool_sections,
+						section
+					)
+				)
+			);
+			throw new ReportedError();
+		}
+	}
+
 	// `gro run` is like `node`, so the CLI gives it timings no one prints
 	await invoke_task(task_name, args, {
 		config,
@@ -462,6 +494,52 @@ export const invoke_cli = async (
 		implicit_rest_args,
 		timings: task_name === RUN_TASK_NAME ? new Timings() : undefined
 	});
+};
+
+/**
+ * The builtins whose own run, or a plugin it runs, reads a section naming a tool
+ * (`to_forwarded_argv`), like `gro check -- vitest --watch`;
+ * a builtin that reaches one only through a builtin it invokes, like `publish` through `check`, isn't one.
+ * Only these are offered a tool's section for args they refuse,
+ * as a section naming a tool no one reads would be dropped, and `gro publish -- npm --dry` would publish.
+ * @internal
+ */
+export const BUILTIN_TOOL_SECTION_READERS: ReadonlySet<keyof GroBuiltinTasks> = new Set([
+	'build',
+	'check',
+	'dev',
+	'lint',
+	'test',
+	'typecheck',
+	'upgrade'
+]);
+
+/**
+ * The refusal of a flag-first section the builtin `task_name` doesn't read,
+ * naming the section and the places it offers:
+ * before the `--` or in a `gro` section for the task's own args,
+ * and in a section naming a tool when the builtin reads one.
+ * @param reads_first_section - whether the builtin reads its first section, as `test` does
+ * @param reads_tool_sections - whether the builtin reads a tool's section (`BUILTIN_TOOL_SECTION_READERS`)
+ */
+const to_unread_flag_section_message = (
+	task_name: string,
+	reads_first_section: boolean,
+	reads_tool_sections: boolean,
+	section: Array<string>
+): string => {
+	const section_args = section.join(' ');
+	const reads = reads_first_section
+		? 'reads a section starting with a flag only right after the first `--`'
+		: 'reads no section starting with a flag';
+	const before = `put the args before the \`--\` (\`gro ${task_name} ${section_args}\`)`;
+	const forward = `forward them as \`-- gro ${task_name} ${section_args}\``;
+	return (
+		`\`gro ${task_name}\` ${reads}, so it refuses \`-- ${section_args}\` rather than drop it: ` +
+		(reads_tool_sections
+			? `${before}, ${forward}, or name the tool that reads them (\`-- <tool> ${section_args}\`)`
+			: `${before} or ${forward}`)
+	);
 };
 
 /**

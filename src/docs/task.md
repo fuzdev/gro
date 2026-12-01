@@ -677,16 +677,33 @@ and a section only a project task reads, like one for `rg`, where `-v` inverts t
 or the tool's own name (`vitest`), only up to the next `--`,
 and only when the CLI invoked `gro test` directly or the task invoking it passes it on purpose:
 `gro test -- --watch` passes `--watch` to `vitest`,
-but `gro check -- --watch` passes nothing to the `test` that `check` invokes.
+but a nested `test` reads none, so `gro check -- --watch` is refused (below):
+`gro check -- vitest --watch` reaches the `test` that `check` invokes.
 The CLI gives the task it invokes that section as its context's `implicit_rest_args`
 (`to_implicit_rest_args`, empty when it starts with `gro`), and `test` drops one starting with `vitest`.
 A task another task invokes gets none, unless the invoking task passes one
 as `invoke_task`'s `implicit_rest_args` option, and a direct call to the exported `invoke_task`
 gets what its `InvokeTaskOptions` pass.
-`format` and `gen` read no section, and refuse the first one rather than drop it,
-since their own `--check` written there would be lost and the run would write:
-`gro format -- --check` fails naming `-- --check`, and `gro format --check`
-or `gro format -- gro format --check` checks.
+
+No builtin reads a section starting with a flag but `test` its first,
+since a tool's section starts with the tool's name and a Gro task's with `gro`,
+so the CLI refuses any other one rather than drop it, before the builtin runs:
+`gro publish -- --dry` fails naming `-- --dry` and the fixes,
+`gro publish --dry` or `gro publish -- gro publish --dry`, where dropping it would publish,
+and `gro check -- --watch` offers a section naming the tool that reads them too, `-- <tool> --watch`,
+as `gro check -- vitest --watch` reaches the `test` it invokes.
+Only a builtin whose own run or plugins read a tool's section is offered one:
+build, check, dev, lint, test, typecheck, and upgrade.
+`gro test -- --watch -- --bail 1` and `gro build -- -- --no-install` are refused the same way,
+as sections count by position, an empty one included, and so is `gro check --help -- --watch`.
+A project task run by `gro task <path>` reads what it likes, so its sections are never refused,
+nor are `gro run`'s: after its path every arg is the script's,
+and with no path before the `--` it prints its usage.
+A project's plugin or config reads the sections of `gro dev` or `gro build` too,
+so one that read a flag-first section there names its own instead,
+like `gro dev -- my_tool --port 4000`, read with `to_forwarded_argv`.
+`format` and `gen` read no section at all, and also refuse a first section starting with a word,
+like `gro format -- src/a.ts`, rather than format the whole project.
 
 There's one special case for task args forwarding: running Gro tasks.
 If `gro` is the command following a `--`, the args after the task are parsed and forwarded to it:

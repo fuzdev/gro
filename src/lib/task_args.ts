@@ -420,6 +420,31 @@ export const to_implicit_rest_args = (raw_rest_args: ReadonlyArray<string>): Arr
 };
 
 /**
+ * Gets the sections of `raw_rest_args` that start with a flag, which no builtin reads:
+ * a tool's section starts with the tool's name and a Gro task's with `gro`,
+ * so a flag-first section is read only as a task's first section, like `gro test -- --watch`.
+ * Sections count by position, empty ones included, so in `-- -- --dry` the flag-first one is the second.
+ * The CLI refuses these for a builtin rather than drop them,
+ * since `gro publish -- --dry` would otherwise publish.
+ * @param raw_rest_args - the CLI args from the first `--` on, from `to_raw_rest_args`
+ * @param reads_first_section - whether the task reads its first section, its `implicit_rest_args`
+ * @returns each flag-first section's args that the task doesn't read, in order
+ */
+export const to_unread_flag_sections = (
+	raw_rest_args: ReadonlyArray<string>,
+	reads_first_section: boolean
+): Array<Array<string>> => {
+	const sections: Array<Array<string>> = [];
+	for (const arg of raw_rest_args) {
+		if (arg === '--') sections.push([]);
+		else sections.at(-1)?.push(arg);
+	}
+	return sections.filter(
+		(section, i) => section[0]?.startsWith('-') && !(i === 0 && reads_first_section)
+	);
+};
+
+/**
  * Whether `forwarded_argv` names the flag `name`, by a scan of flag names, not a parse:
  * `--name`, `--name=…`, `--no-name`, or `--no-name=…`,
  * and a one-character `name` also as a short flag starting `-name`, like `-o` or `-odist`
