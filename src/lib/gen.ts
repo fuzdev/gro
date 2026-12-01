@@ -24,7 +24,12 @@ import {
 import { TaskError } from './task_error.ts';
 import { escape_controls } from './escape_controls.ts';
 import type { FsOpenedPath, FsPaths } from './fs_paths.ts';
-import { posix_basename, posix_dirname, posix_join } from './internal/posix_path.ts';
+import {
+	posix_basename,
+	posix_dirname,
+	posix_join,
+	posix_normalize
+} from './internal/posix_path.ts';
 
 export const GEN_FILE_PATTERN_TEXT = 'gen';
 export const GEN_FILE_PATTERN = '.' + GEN_FILE_PATTERN_TEXT + '.';
@@ -200,7 +205,7 @@ const to_gen_files = (
 		return [to_gen_file(origin_id, { content: raw_result })];
 	} else if (Array.isArray(raw_result)) {
 		const files = raw_result.flatMap((f) => to_gen_files(origin_id, f, root));
-		validate_gen_files(files);
+		validate_gen_files(files, root);
 		return files;
 	}
 	if (typeof raw_result !== 'object' || typeof raw_result.content !== 'string') {
@@ -236,9 +241,10 @@ const to_output_file_id = (origin_id: PathId, raw_file_name: string | undefined)
 		throw Error(`Output file name cannot be an empty string`);
 	}
 	const filename = raw_file_name ?? to_output_file_name(posix_basename(origin_id));
-	if (filename.startsWith('/')) return filename;
-	const dir = posix_dirname(origin_id);
-	const output_file_id = posix_join(dir, filename);
+	// normalized, so two spellings of one path are one output
+	const output_file_id = filename.startsWith('/')
+		? posix_normalize(filename)
+		: posix_join(posix_dirname(origin_id), filename);
 	if (output_file_id === origin_id) {
 		throw Error('Gen origin and output file ids cannot be the same');
 	}
@@ -278,13 +284,46 @@ export const to_output_file_name = (filename: string): string => {
 	return final_parts.join('.');
 };
 
-const validate_gen_files = (files: Array<GenFile>) => {
+const validate_gen_files = (files: Array<GenFile>, root: PathId): void => {
 	const ids = new Set();
 	for (const file of files) {
 		if (ids.has(file.id)) {
-			throw Error(`Duplicate gen file id: ${file.id}`);
+			throw Error(`Duplicate gen file id: ${print_path(file.id, root)}`);
 		}
 		ids.add(file.id);
+	}
+};
+
+/**
+ * Refuses an output path that more than one of the run's genfiles writes, since their writes
+ * would race and `gro gen --check` would then fail on every run.
+ * It sees only the genfiles in `gen_results`: a run over some of the project's genfiles,
+ * as `gro dev` starts for the ones a change touches, can't see a collision with a genfile
+ * outside its set, which a full `gro gen` or `gro gen --check` refuses.
+ * @param root - the project root the paths print relative to
+ * @throws `TaskError` - naming each output written by more than one genfile, and those genfiles
+ */
+export const validate_gen_outputs = (gen_results: GenResults, root: PathId): void => {
+	const origins_by_id: Map<PathId, Array<PathId>> = new Map();
+	for (const result of gen_results.successes) {
+		for (const file of result.files) {
+			const origins = origins_by_id.get(file.id);
+			if (origins) origins.push(file.origin_id);
+			else origins_by_id.set(file.id, [file.origin_id]);
+		}
+	}
+	const collisions: Array<string> = [];
+	for (const [id, origins] of origins_by_id) {
+		if (origins.length < 2) continue;
+		collisions.push(
+			`\n\t${print_path(id, root)} from ${origins.map((o) => print_path(o, root)).join(' and ')}`
+		);
+	}
+	if (collisions.length) {
+		throw new TaskError(
+			'More than one genfile writes the same output, so their writes would race:' +
+				collisions.join('')
+		);
 	}
 };
 

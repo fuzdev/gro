@@ -210,6 +210,10 @@ A `filename` is relative to the genfile's directory, or absolute,
 and it may climb out of that directory with `..`,
 but the output must resolve inside the project, its symlinks followed.
 `gro gen` refuses an output outside it, and so does `gro gen --check`, before reading it.
+Two genfiles can't write one output: `gro gen` and `gro gen --check` fail naming the path and
+the genfiles, before reading or writing any output. A run sees only the genfiles it runs, so
+`gro gen` given some of them, as `gro dev` runs the ones a change touches,
+misses a collision with one outside that set; a full `gro gen` and `gro check` catch it.
 
 ### generate multiple custom files
 

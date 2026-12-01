@@ -80,3 +80,47 @@ test('a genfile failing with an error that has a cause prints the cause after th
 	// the table's line and the failure's
 	assert.equal(output.split('\ncause: too many symlinks at /p/x').length - 1, 2, output);
 });
+
+test('two genfiles writing one output fail the run naming the path and both genfiles, checked or not', async () => {
+	const success = (id: string) => ({
+		ok: true as const,
+		id,
+		files: [{ id: '/p/src/b.ts', content: '', origin_id: id, format: false }],
+		elapsed: 1
+	});
+	const successes = [success('/p/src/a.gen.ts'), success('/p/src/b.gen.ts')];
+	vi.mocked(run_gen).mockResolvedValue({
+		results: successes,
+		successes,
+		failures: [],
+		input_count: 2,
+		output_count: 2,
+		elapsed: 1
+	} satisfies GenResults);
+	for (const check of [false, true]) {
+		let thrown: unknown;
+		try {
+			await run_gen_task(
+				{ _: [], root_dirs: [process.cwd()], check },
+				{ config: create_empty_gro_config() },
+				{
+					fs_paths: create_fs_paths(fs, to_fs_paths_options()),
+					import_module: vi.fn(),
+					programs: { find: vi.fn(() => null) },
+					load_svelte_config: vi.fn(),
+					log: create_mock_logger(),
+					timings: create_mock_timings()
+				}
+			);
+		} catch (e) {
+			thrown = e;
+		}
+		// a `TaskError`, so the CLI exits 1 with its message and no stack
+		assert.ok(thrown instanceof TaskError, String(thrown));
+		assert.include(thrown.message, 'More than one genfile writes the same output');
+		assert.match(
+			thrown.message,
+			/p\/src\/b\.ts.* from .*p\/src\/a\.gen\.ts.* and .*p\/src\/b\.gen\.ts/
+		);
+	}
+});

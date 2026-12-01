@@ -17,6 +17,7 @@ import {
 	analyze_gen_results,
 	find_genfiles,
 	load_genfiles,
+	validate_gen_outputs,
 	type AnalyzedGenResult,
 	type GenResults
 } from './gen.ts';
@@ -169,6 +170,8 @@ export const run_gen_task = async (
 	);
 	timing_to_generate_code();
 
+	validate_gen_outputs(gen_results, root);
+
 	const fail_count = gen_results.failures.length;
 	const analyzed_gen_results = await analyze_gen_results(fs_paths, gen_results);
 	if (check) {
@@ -177,7 +180,6 @@ export const run_gen_task = async (
 		if (!fail_count) {
 			log.info('checking generated files for changes');
 			const timing_to_check_results = timings.start('check results for changes');
-			timing_to_check_results();
 
 			let has_unexpected_changes = false;
 			for (const analyzed of analyzed_gen_results) {
@@ -193,6 +195,7 @@ export const run_gen_task = async (
 					)
 				);
 			}
+			timing_to_check_results();
 			if (has_unexpected_changes) {
 				throw new TaskError(
 					'Failed gen check. Some generated files have unexpectedly changed.' +
