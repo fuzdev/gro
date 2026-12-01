@@ -32,10 +32,11 @@
 # job run in full, the notes and the build's checks included, skipping only
 # the tag check, saying so; the release job runs only on a tag push.
 #
-# Linux x86_64 only. The runner image sets the glibc floor: `ubuntu-24.04` has
-# glibc 2.39, so the binary doesn't run on Debian 12 or Ubuntu 22.04, which the
-# Release notes state. No npm token is used anywhere: this publishes nothing to
-# npm.
+# Linux x86_64 only. The binary needs glibc 2.36 or later, which the Release
+# notes state: its `DT_RELR` relocations (`.cargo/config.toml`) need the
+# loader's `GLIBC_ABI_DT_RELR` version, and every glibc symbol version it
+# needs is older, or weak. No npm token is used anywhere: this publishes
+# nothing to npm.
 
 name: release
 
@@ -129,7 +130,7 @@ jobs:
           fi
           {
             echo
-            echo "Linux x86_64 only, built on Ubuntu 24.04, so it needs glibc 2.39 or later (not Debian 12 or Ubuntu 22.04), and Linux 6.12 or later for its kernel box."
+            echo "Linux x86_64 only. It needs glibc 2.36 or later, and Linux 6.12 or later for its kernel box."
             echo "To verify and install it, see [install](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/src/docs/runtime.md#install)."
           } >> "$notes"
           cat "$notes"
@@ -142,7 +143,8 @@ jobs:
 
   build:
     needs: gate
-    # Pinned, not ubuntu-latest: the image's glibc is the binary's floor.
+    # Pinned, not ubuntu-latest: the binary links each glibc symbol at the
+    # image's newest version of it, so a newer image can raise its floor.
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     permissions:

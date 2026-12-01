@@ -491,7 +491,7 @@ Maybe later or never:
 
 No binary release is attached yet, and the binary isn't released apart from the npm package:
 the first published version will be Gro running on this runtime ([roadmap](#roadmap)),
-the binary attached as `gro` to the GitHub Release of the npm package's own tag, `v<version>`, built on Ubuntu 24.04, so it needs glibc 2.39 or later.
+the binary attached as `gro` to the GitHub Release of the npm package's own tag, `v<version>`, needing glibc 2.36 or later.
 Until then, build it from source, for Linux x86_64 ([the README](../../README.md#develop)),
 and see the pending [changesets](../../.changeset) for what gro built from `main` does;
 `gro eval` needs Linux 6.12 or later too ([eval](eval.md#usage)),
