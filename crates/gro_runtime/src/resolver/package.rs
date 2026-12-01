@@ -62,7 +62,7 @@ pub(super) struct Package {
 }
 
 /// What a `#` specifier names through the `"imports"` of the nearest
-/// `package.json` above its importer.
+/// `package.json` at or above its importer's directory.
 pub(super) struct Mapped {
     /// The target's URL, inside the importer's root and the directory of
     /// the `package.json` whose `"imports"` map it.

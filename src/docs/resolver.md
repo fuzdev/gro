@@ -89,7 +89,7 @@ That's the nearest one, as in Node, so a `package.json` in a subdirectory, a typ
 - **It stays inside** the directory of the `package.json` that maps it and the importer's root, on its real path,
   as a self-reference's target does ([departures](#departures-from-node)),
   so the module keeps the importer's origin, and an installed package's own `#` imports resolve inside it.
-- **Refused with the fix:** no `package.json` above the importer, one with no `"imports"` or no mapping for the specifier,
+- **Refused with the fix:** no `package.json` at or above the importer's directory, one with no `"imports"` or no mapping for the specifier,
   and a target that doesn't load, named with the specifier that would where a pattern's match ends the path
   (`#lib/a.js` naming `#lib/a.ts` when only that exists).
 

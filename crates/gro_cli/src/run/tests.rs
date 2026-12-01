@@ -601,7 +601,8 @@ fn the_import_graph_hint_names_the_entry_s_directory() {
         [
             "hint: /s/a b is in no project: no package.json at or above the entry holds more \
                  than \"type\" or \"sideEffects\". The run loads only the import graph it read \
-                 before it started: add '--allow-read=/s/a b' to load from disk there"
+                 before it started: add '--allow-read=/s/a b' to load from disk in the entry's \
+                 directory"
         ]
     );
     // a walk that stopped at a world-writable directory says so, and how a
@@ -617,7 +618,8 @@ fn the_import_graph_hint_names_the_entry_s_directory() {
                  entry stopped at /s, which is world-writable, so nothing in it or above it is \
                  read. When the project's package.json is in it or above it, remove that \
                  directory's other-write bit (chmod o-w). The run loads only the import graph it \
-                 read before it started: add --allow-read=. to load from disk there"
+                 read before it started: add --allow-read=. to load from disk in the entry's \
+                 directory"
         ]
     );
 }

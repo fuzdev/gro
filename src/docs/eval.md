@@ -151,7 +151,7 @@ Inert: `WeakRef` holds its target, so `deref()` always returns it;
 
 1. The module resolves; if it doesn't, the kind is `resolve`.
    It must be a project's own module, so its project root bounds what the eval reads:
-   a module inside `node_modules`, or one with no project root above it
+   a module inside `node_modules`, or one with no project root at or above its directory
    (no `package.json` outside `node_modules` that holds more than `"type"` and `"sideEffects"`,
    up to the filesystem's root or a world-writable directory), is refused as a `resolve` too, exiting 2.
 2. With `--driver -`, the driver evaluates first, before any of the module's code,

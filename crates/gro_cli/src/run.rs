@@ -1012,8 +1012,8 @@ fn entry_dir_hint(write: bool, dir: &EntryDir) -> String {
         (ALLOW_READ, "reads", "")
     };
     format!(
-        "hint: {} is in no project: {}. The run {verb} it only as a flag grants: add {} to grant \
-         what fs refused{rest}",
+        "hint: {} is in no project: {}. The run {verb} the entry's directory only as a flag \
+         grants: add {} to grant what fs refused{rest}",
         escape_controls(&dir.root),
         no_project_reason(dir),
         shell_quote(&format!("{flag}={}", dir.flag))
@@ -1057,7 +1057,7 @@ fn entry_dir_import_hint(dir: Option<&EntryDir>) -> String {
         |dir| {
             format!(
                 "hint: {} is in no project: {}. The run loads only the import graph it read \
-                 before it started: add {} to load from disk there",
+                 before it started: add {} to load from disk in the entry's directory",
                 escape_controls(&dir.root),
                 no_project_reason(dir),
                 shell_quote(&format!("{ALLOW_READ}={}", dir.flag))

@@ -394,8 +394,8 @@ fn an_entry_with_no_project_reads_only_what_a_flag_names() {
             ("reads", "")
         };
         format!(
-            "hint: {} is in no project: {}. The run {verb} it only as a flag grants: add {} to \
-             grant what fs refused{rest}\n",
+            "hint: {} is in no project: {}. The run {verb} the entry's directory only as a flag \
+             grants: add {} to grant what fs refused{rest}\n",
             loose.display(),
             no_project(scratch.walk_stop()),
             shell_word(&format!("{flag}={value}"))
@@ -990,7 +990,7 @@ fn no_project(stop: &Path) -> String {
 fn graph_hint(dir: &Path, stop: &Path, flag: &str) -> String {
     format!(
         "hint: {} is in no project: {}. The run loads only the import graph it read before it \
-         started: add {} to load from disk there\n",
+         started: add {} to load from disk in the entry's directory\n",
         dir.display(),
         no_project(stop),
         shell_word(&format!("--allow-read={flag}"))

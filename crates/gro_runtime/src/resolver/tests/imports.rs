@@ -64,7 +64,8 @@ const PROJECT_IMPORTS: &str = r##"{
 
 /// A project at `/w/p` whose `package.json` maps `#` specifiers, a
 /// subdirectory hiding them behind a type marker, one with its own
-/// `"imports"`, an installed package with its own, and a file outside.
+/// `"imports"`, an installed package with its own, a file directly in
+/// `node_modules`, and a file outside.
 fn tree() -> MemoryTree {
     let files = [
         "/w/p/src/main.ts",
@@ -81,6 +82,7 @@ fn tree() -> MemoryTree {
         "/w/p/inner/m.js",
         "/w/p/node_modules/dep/index.js",
         "/w/p/node_modules/dep/lib/i.js",
+        "/w/p/node_modules/m.mjs",
         "/w/outside/x.js",
         "/w/loose/m.mjs",
         "/shared/m.mjs",
@@ -396,6 +398,17 @@ fn the_nearest_package_json_maps_them() {
             stopped_at: Some(PathBuf::from("/shared"))
         }
     );
+    // the search ends at a `node_modules` directory, as Node's does, so the
+    // project's `package.json` above it maps nothing for a module in it
+    assert_eq!(
+        from_entry(&tree(), "#exact", &url("/w/p/node_modules/m.mjs"))
+            .unwrap_err()
+            .kind,
+        ResolveErrorKind::NoImportScope {
+            dir: PathBuf::from("/w/p/node_modules"),
+            stopped_at: None
+        }
+    );
 }
 
 /// Inside an installed package its own `"imports"` resolve, keeping its
@@ -519,8 +532,8 @@ fn the_messages_name_the_fix() {
     assert_eq!(
         message("#exact", "/w/p/sub/m.js"),
         "cannot resolve '#exact' from file:///w/p/sub/m.js: a # specifier resolves through the \
-         \"imports\" of the nearest package.json above its importer, /w/p/sub/package.json, \
-         which has none, and one in a subdirectory hides those above it, as in Node. Fix: add \
+         \"imports\" of the nearest package.json at or above its importer's directory, \
+         /w/p/sub/package.json, which has none, and one in a subdirectory hides those above it, as in Node. Fix: add \
          the mapping to its \"imports\", or import the file by a relative path"
     );
     // a package.json added in the importer's own directory, where the
@@ -528,17 +541,17 @@ fn the_messages_name_the_fix() {
     assert_eq!(
         message("#exact", "/shared/m.mjs"),
         "cannot resolve '#exact' from file:///shared/m.mjs: a # specifier resolves through the \
-         \"imports\" of the nearest package.json above its importer, and the search for one \
-         stopped at /shared, which is world-writable, so nothing in it or above it is read. \
-         Fix: remove that directory's other-write bit (chmod o-w), and when no package.json is \
+         \"imports\" of the nearest package.json at or above its importer's directory, and the \
+         search for one stopped at /shared, which is world-writable, so nothing in it or above \
+         it is read. Fix: remove that directory's other-write bit (chmod o-w), and when no package.json is \
          in it or above it, add one with \"imports\" to it, or import the file by a relative \
          path"
     );
     assert_eq!(
         message("#exact", "/shared/sub/m.mjs"),
         "cannot resolve '#exact' from file:///shared/sub/m.mjs: a # specifier resolves through \
-         the \"imports\" of the nearest package.json above its importer, and the search for one \
-         stopped at /shared, which is world-writable, so nothing in it or above it is read. \
+         the \"imports\" of the nearest package.json at or above its importer's directory, and \
+         the search for one stopped at /shared, which is world-writable, so nothing in it or above it is read. \
          Fix: remove that directory's other-write bit (chmod o-w) when the package.json is in \
          it or above it, or add a package.json with \"imports\" at or above the importer and \
          below that directory, or import the file by a relative path"
@@ -546,9 +559,16 @@ fn the_messages_name_the_fix() {
     assert_eq!(
         message("#exact", "/w/loose/m.mjs"),
         "cannot resolve '#exact' from file:///w/loose/m.mjs: a # specifier resolves through the \
-         \"imports\" of the nearest package.json above its importer, and none is above it. \
-         Fix: add a package.json with \"imports\" above it, or import the file by a relative \
-         path"
+         \"imports\" of the nearest package.json at or above its importer's directory, and \
+         there is none. Fix: add a package.json with \"imports\" to that directory or one above \
+         it, or import the file by a relative path"
+    );
+    assert_eq!(
+        message("#exact", "/w/p/node_modules/m.mjs"),
+        "cannot resolve '#exact' from file:///w/p/node_modules/m.mjs: a # specifier resolves \
+         through the \"imports\" of the nearest package.json at or above its importer's \
+         directory, and the search for one ended at /w/p/node_modules, as Node's does, \
+         finding none. Fix: import the file by a relative path"
     );
 }
 

@@ -459,8 +459,8 @@ fn a_world_writable_importer_dir_gets_relative_imports_only() {
     );
     assert_eq!(
         error.to_string(),
-        "cannot resolve 'foo' from file:///tmp/main.ts: no project root is above /tmp: a \
-         bare specifier resolves only under a package.json outside node_modules that holds \
+        "cannot resolve 'foo' from file:///tmp/main.ts: no project root is at or \
+         above /tmp: a bare specifier resolves only under a package.json outside node_modules that holds \
          more than \"type\" and \"sideEffects\", and the search for one stopped at /tmp, \
          which is world-writable, so nothing in it or above it is read. Fix: remove that \
          directory's other-write bit (chmod o-w), and when the project has no package.json in \

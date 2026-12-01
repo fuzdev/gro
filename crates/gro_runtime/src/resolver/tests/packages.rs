@@ -167,7 +167,7 @@ fn package_messages() {
             .unwrap_err()
             .kind
             .to_string(),
-        "no project root is above /loose: a bare specifier resolves only under a \
+        "no project root is at or above /loose: a bare specifier resolves only under a \
          package.json outside node_modules that holds more than \"type\" and \
          \"sideEffects\", and the search for one reached the filesystem's root. Fix: add a \
          package.json at the project root, with the package installed in the node_modules \

@@ -501,8 +501,8 @@ fn hash_imports_resolve_through_the_nearest_imports() {
         run.stderr,
         format!(
             "error: cannot resolve '#lib/a.ts' from {root_url}/sub/hidden.js: a # specifier \
-             resolves through the \"imports\" of the nearest package.json above its importer, \
-             {root}/sub/package.json, which has none, and one in a subdirectory hides those \
+             resolves through the \"imports\" of the nearest package.json at or above its \
+             importer's directory, {root}/sub/package.json, which has none, and one in a subdirectory hides those \
              above it, as in Node. Fix: add the mapping to its \"imports\", or import the file \
              by a relative path\n"
         )
@@ -697,8 +697,8 @@ fn a_world_writable_directory_ends_every_walk() {
     let no_project_root = |specifier: &str, file: &str| {
         format!(
             "error: cannot resolve '{specifier}' from {root_url}/shared/loose/{file}: no \
-             project root is above {root}/shared/loose: a bare specifier resolves only under a \
-             package.json outside node_modules that holds more than \"type\" and \
+             project root is at or above {root}/shared/loose: a bare specifier resolves only \
+             under a package.json outside node_modules that holds more than \"type\" and \
              \"sideEffects\", and the search for one stopped at {root}/shared, which is \
              world-writable, so nothing in it or above it is read. Fix: remove that \
              directory's other-write bit (chmod o-w) when the project's package.json is in it \
@@ -981,8 +981,8 @@ fn a_node_modules_above_a_package_less_dir_is_never_searched() {
     assert_eq!(
         run.stderr,
         format!(
-            "error: cannot resolve 'foo' from {root_url}/x/zap.ts: no project root is above \
-             {root}/x: a bare specifier resolves only under a package.json outside node_modules \
+            "error: cannot resolve 'foo' from {root_url}/x/zap.ts: no project root is at or \
+             above {root}/x: a bare specifier resolves only under a package.json outside node_modules \
              that holds more than \"type\" and \"sideEffects\", and the search for one {end} \
              a package.json at or above the importer and below that directory, with the package \
              installed in the node_modules beside the package.json\n"

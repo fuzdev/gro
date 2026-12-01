@@ -59,9 +59,9 @@ pub enum ResolveErrorKind {
         /// `node_modules` directory.
         stopped_at: Option<PathBuf>,
     },
-    /// A `#` specifier the nearest `package.json` above its importer doesn't
-    /// map: it has no `"imports"` object, no key matches, or the target is
-    /// `null` or has no conditions.
+    /// A `#` specifier the nearest `package.json` at or above its importer's
+    /// directory doesn't map: it has no `"imports"` object, no key matches,
+    /// or the target is `null` or has no conditions.
     ImportNotDefined {
         /// The nearest `package.json`'s real path.
         package_json: PathBuf,
@@ -506,8 +506,8 @@ pub enum UrlFault {
 }
 
 /// The project root that bounded a `node_modules` search: the first
-/// `package.json` above the importer, outside `node_modules`, that isn't a
-/// type marker.
+/// `package.json` at or above the importer's directory, outside
+/// `node_modules`, that isn't a type marker.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PackageSearchBound {
     /// Its directory, whose `node_modules` was the last searched.
@@ -711,7 +711,7 @@ impl fmt::Display for ResolveErrorKind {
             Self::NoImportScope { dir, stopped_at } => {
                 f.write_str(
                     "a # specifier resolves through the \"imports\" of the nearest package.json \
-                     above its importer, and ",
+                     at or above its importer's directory, and ",
                 )?;
                 match stopped_at {
                     Some(stopped_at) => {
@@ -733,8 +733,20 @@ impl fmt::Display for ResolveErrorKind {
                              or"
                         })?;
                     }
+                    // the search ends at a `node_modules` directory, as Node's does
+                    None if let Some(node_modules) = dir
+                        .ancestors()
+                        .find(|dir| dir.file_name().is_some_and(|name| name == "node_modules")) =>
+                    {
+                        write!(
+                            f,
+                            "the search for one ended at {}, as Node's does, finding none. Fix:",
+                            node_modules.display()
+                        )?;
+                    }
                     None => f.write_str(
-                        "none is above it. Fix: add a package.json with \"imports\" above it, or",
+                        "there is none. Fix: add a package.json with \"imports\" to that directory \
+                         or one above it, or",
                     )?,
                 }
                 f.write_str(" import the file by a relative path")
@@ -744,10 +756,10 @@ impl fmt::Display for ResolveErrorKind {
                 defined: None,
             } => write!(
                 f,
-                "a # specifier resolves through the \"imports\" of the nearest package.json above \
-                 its importer, {}, which has none, and one in a subdirectory hides those above it, \
-                 as in Node. Fix: add the mapping to its \"imports\", or import the file by a \
-                 relative path",
+                "a # specifier resolves through the \"imports\" of the nearest package.json at or \
+                 above its importer's directory, {}, which has none, and one in a subdirectory \
+                 hides those above it, as in Node. Fix: add the mapping to its \"imports\", or \
+                 import the file by a relative path",
                 package_json.display()
             ),
             Self::ImportNotDefined {
@@ -957,7 +969,7 @@ impl fmt::Display for ResolveErrorKind {
             Self::NoProjectRoot { dir, stopped_at } => {
                 write!(
                     f,
-                    "no project root is above {}: a bare specifier resolves only under a \
+                    "no project root is at or above {}: a bare specifier resolves only under a \
                      package.json outside node_modules that holds more than \"type\" and \
                      \"sideEffects\", and the search for one",
                     dir.display()
