@@ -190,13 +190,55 @@ describe('to_task_args for `gro run`', () => {
 		}
 	});
 
-	test('a `--` before any path ends the CLI args as for other tasks', () => {
-		expect(to_task_args(['run', '--', 'x.ts'])).toEqual({
+	test("a `--` before the path ends Gro's flags, the arg after it the path whatever it is", () => {
+		// the rows of the gro binary's `run` table (`run_parses_its_options_up_to_the_file`)
+		for (const [argv, positionals] of [
+			[['--', '-a.js'], ['-a.js']],
+			[['--', '--'], ['--']],
+			[['--', 'help'], ['help']],
+			[
+				['--', 'a.js', '--', 'x'],
+				['a.js', '--', 'x']
+			],
+			[
+				['--', 'x.ts', '--help', '-A'],
+				['x.ts', '--help', '-A']
+			]
+		] as const) {
+			expect(to_task_args(['run', ...argv])).toEqual({
+				task_name: 'run',
+				task_path: null,
+				args: { _: positionals }
+			});
+			expect(to_raw_rest_args(['run', ...argv])).toEqual([]);
+		}
+		expect(to_task_args(['run', '--help', '--', 'a.js'])).toEqual({
 			task_name: 'run',
+			task_path: null,
+			args: { _: ['a.js'], help: true }
+		});
+		// a `--` with nothing after it names no path
+		expect(to_task_args(['run', '--'])).toEqual({ task_name: 'run', task_path: null, args: {} });
+		expect(to_raw_rest_args(['run', '--'])).toEqual(['--']);
+		// another task's `--` still ends its args
+		expect(to_task_args(['test', '--', 'x.ts'])).toEqual({
+			task_name: 'test',
 			task_path: null,
 			args: {}
 		});
-		expect(to_raw_rest_args(['run', '--', 'x.ts'])).toEqual(['--', 'x.ts']);
+		expect(to_raw_rest_args(['test', '--', 'x.ts'])).toEqual(['--', 'x.ts']);
+	});
+
+	test('a flag before a `--` and the path is a usage error keeping the path after its `--`', () => {
+		for (const [argv, form] of [
+			[['--x', '--', 'a.js'], '-- a.js --x'],
+			[['--x', '--', '-a.js', 'y'], '-- -a.js --x y'],
+			[['--x', '--', '--', '--'], '-- -- --x --']
+		] as const) {
+			expect(() => to_task_args(['run', ...argv])).toThrow(
+				`flags for the script go after it: \`gro run ${form}\``
+			);
+		}
 	});
 
 	test('`run` not as the first arg is a positional', () => {

@@ -42,7 +42,15 @@ export const run_run_task = async ({ task_args, log }: TaskContext<Args>): Promi
 	try {
 		// the script is the user's, so it gets the whole environment
 		const node = spawn.program('node', { pass_env: 'all' });
-		spawned = await spawn_with_loader(node, loader_path, path, full_argv, env.get('NODE_ENV'));
+		// a path starting with `-`, like `-a.js` after `gro run --`, is a file, never Node's option
+		const invoke_path = path.startsWith('-') ? './' + path : path;
+		spawned = await spawn_with_loader(
+			node,
+			loader_path,
+			invoke_path,
+			full_argv,
+			env.get('NODE_ENV')
+		);
 	} catch (error) {
 		if (is_spawn_error(error)) throw new TaskError(format_error_detail(error), { cause: error });
 		throw error;

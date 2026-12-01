@@ -8,7 +8,8 @@ import type { Task } from './task.ts';
  * Useful for scripts that need SvelteKit shims (`$app/env`, `$app/paths`, etc).
  * From the CLI, `gro run <path> ...rest` passes everything after the path verbatim,
  * unparsed and including any `--`, like `node`, so `gro run x.ts --help` is the script's `--help`;
- * the CLI puts it all in the positionals.
+ * the CLI puts it all in the positionals; a `--` before the path ends Gro's flags,
+ * so `gro run -- -a.ts` runs `-a.ts`.
  * Also like `node`, `gro run` prints no timings and exits with the script's exit code,
  * or for a script killed by a signal, `128` plus the signal's number, like a shell.
  * `invoke_task('run', {_: [path, ...positionals], ...named})` has no raw text,

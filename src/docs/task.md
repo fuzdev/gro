@@ -697,8 +697,8 @@ build, check, dev, lint, test, typecheck, and upgrade.
 `gro test -- --watch -- --bail 1` and `gro build -- -- --no-install` are refused the same way,
 as sections count by position, an empty one included, and so is `gro check --help -- --watch`.
 A project task run by `gro task <path>` reads what it likes, so its sections are never refused,
-nor are `gro run`'s: after its path every arg is the script's,
-and with no path before the `--` it prints its usage.
+nor are `gro run`'s: a `--` before its path ends Gro's flags,
+and after its path every arg is the script's.
 A project's plugin or config reads the sections of `gro dev` or `gro build` too,
 so one that read a flag-first section there names its own instead,
 like `gro dev -- my_tool --port 4000`, read with `to_forwarded_argv`.
@@ -726,6 +726,8 @@ Everything after the path goes to the script verbatim, including any `--`,
 so `gro run foo.ts --help` passes `--help` to the script, not to Gro.
 Before the path, `gro run` takes only `--help` and the grant flags ([run a task](#run-a-task)),
 and any other flag is an error saying to put the script's flags after the path.
+A `--` before the path ends Gro's flags, so the arg after it is the path whatever it's named:
+`gro run -- -a.ts` runs `-a.ts`, and `gro run -- a.ts -- x` passes `-- x` to the script.
 Also like `node`, it prints no timings, and Gro exits with the script's exit code,
 or for a script killed by a signal, `128` plus the signal's number, like a shell (`143` for `SIGTERM`).
 `invoke_task('run', {_: [path, ...positionals], ...named})` serializes the named args

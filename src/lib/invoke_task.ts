@@ -403,8 +403,8 @@ const to_no_builtin_reasons = async (
  * A path without `gro task` is an error with a hint, as listing is never a fallthrough.
  * A builtin's section after `--` that starts with a flag is refused, as no builtin reads one
  * but `test` its first (`to_unread_flag_sections`), so it would be dropped;
- * `gro run` is exempt: after its path every arg is the script's,
- * and with no path before the `--` it prints its usage.
+ * `gro run` is exempt: a `--` before its path ends Gro's flags (`to_task_args`),
+ * and after its path every arg is the script's.
  * @param fs_paths - opens the paths the args name, passed to the task it invokes
  * @param task_args - the parsed CLI args
  * @param config - the Gro configuration

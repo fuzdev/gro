@@ -33,13 +33,13 @@ export const RUN_TASK_NAME = 'run';
 const HELP_FLAG_MATCHER = /^--(no-)?help(=|$)/;
 
 /**
- * The index in `cli_args` of the path of `gro <command> [flags] <path>`,
- * the first arg after `command` that doesn't start with `-`, before any `--`,
+ * The index in `cli_args` of the path of `gro task [flags] <path>`,
+ * the first arg after `task` that doesn't start with `-`, before any `--`,
  * or `-1` when there's none.
- * Only `command` as the first arg counts, the documented form.
+ * Only `task` as the first arg counts, the documented form.
  */
-const to_path_index = (cli_args: ReadonlyArray<string>, command: string): number => {
-	if (cli_args[0] !== command) return -1;
+const to_task_path_index = (cli_args: ReadonlyArray<string>): number => {
+	if (cli_args[0] !== TASK_VERB) return -1;
 	for (let i = 1; i < cli_args.length; i++) {
 		const arg = cli_args[i]!;
 		if (arg === '--') return -1;
@@ -49,12 +49,20 @@ const to_path_index = (cli_args: ReadonlyArray<string>, command: string): number
 };
 
 /**
- * The index in `cli_args` of the script path of `gro run [gro flags] <path> ...rest`,
- * so a flag before the path never takes a value,
- * or `-1` when `cli_args` doesn't run a script.
+ * The index in `cli_args` of the script path of `gro run [gro flags] [--] <path> ...rest`,
+ * the first arg after `run` that doesn't start with `-`, or whatever arg follows a `--` before it,
+ * which ends Gro's flags, so `gro run -- -a.js` runs `-a.js` and `gro run -- --` runs `--`;
+ * a flag before the path never takes a value; `-1` when `cli_args` doesn't run a script.
  */
-const to_run_path_index = (cli_args: ReadonlyArray<string>): number =>
-	to_path_index(cli_args, RUN_TASK_NAME);
+const to_run_path_index = (cli_args: ReadonlyArray<string>): number => {
+	if (cli_args[0] !== RUN_TASK_NAME) return -1;
+	for (let i = 1; i < cli_args.length; i++) {
+		const arg = cli_args[i]!;
+		if (arg === '--') return i + 1 < cli_args.length ? i + 1 : -1;
+		if (!arg.startsWith('-')) return i;
+	}
+	return -1;
+};
 
 /**
  * Refuses a flag before the path of `gro task [flags] <path>`,
@@ -68,7 +76,7 @@ const assert_no_task_flags_before_path = (
 	grant_flags: ReadonlyArray<string>
 ): void => {
 	if (cli_args[0] !== TASK_VERB) return;
-	const path_index = to_path_index(cli_args, TASK_VERB);
+	const path_index = to_task_path_index(cli_args);
 	const forwarded_index = cli_args.indexOf('--');
 	const flags = cli_args.slice(
 		1,
@@ -274,9 +282,10 @@ export const to_grant_flags = (cli_args: ReadonlyArray<string>): CliGrantFlags =
 /**
  * Parses the task and its `args` from the CLI args, ignoring anything after any `--`.
  * `gro task <path>` consumes one more positional, the path, and refuses a flag before it.
- * `gro run [--help] <path> ...rest` refuses any other flag before the path
+ * `gro run [--help] [--] <path> ...rest` refuses any other flag before the path
  * and appends the path and `rest` verbatim to the positionals,
- * unparsed and including any `--`, so the script gets exactly what follows its path.
+ * unparsed and including any `--`, so the script gets exactly what follows its path;
+ * a `--` before the path ends Gro's flags, so the arg after it is the path whatever it is.
  * @throws TaskError when a flag replaces the positional args, like `--_` or `--no-_`,
  *   `gro run` has a flag other than `--help` before its path,
  *   or `gro task` has a flag before its path or one other than `--help` with none
@@ -291,9 +300,11 @@ export const to_task_args = (
 	assert_no_task_flags_before_path(cli_args, grant_flags);
 	const run_path_index = to_run_path_index(cli_args);
 	const forwarded_index = cli_args.indexOf('--');
+	// a `--` before the script's path ends Gro's flags and is neither Gro's nor the script's
+	const run_separated = run_path_index !== -1 && cli_args[run_path_index - 1] === '--';
 	const end =
 		run_path_index !== -1
-			? run_path_index
+			? run_path_index - (run_separated ? 1 : 0)
 			: forwarded_index === -1
 				? cli_args.length
 				: forwarded_index;
@@ -307,15 +318,19 @@ export const to_task_args = (
 			// the refusal reads the first arg not starting with `-` as the path,
 			// which may be a flag's value, as in `--max 3 x.ts`,
 			// so the hint takes the first arg naming a JS or TS module instead, `<path>` with none,
-			// and repeats every other arg after `run`, the script's included, in order
+			// and repeats every other arg after `run`, the script's included, in order;
+			// a path after a `--` is the path, kept after its `--`, which one like `-a.js` needs
 			const run_args = cli_args.slice(1);
+			if (run_separated) run_args.splice(end - 1, 2, '-- ' + cli_args[run_path_index]!);
 			throw new TaskError(
 				`\`gro ${RUN_TASK_NAME}\` takes no flags before the path, so flags for the script go after it: ` +
 					to_path_first_hint(
 						RUN_TASK_NAME,
 						grant_flags,
 						run_args,
-						run_args.findIndex((arg) => !arg.startsWith('-') && SCRIPT_PATH_MATCHER.test(arg)),
+						run_separated
+							? end - 1
+							: run_args.findIndex((arg) => !arg.startsWith('-') && SCRIPT_PATH_MATCHER.test(arg)),
 						false
 					)
 			);
