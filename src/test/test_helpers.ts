@@ -10,6 +10,7 @@ import { create_paths } from '#lib/paths.ts';
 import type { ModuleGraph } from '#lib/module_graph.ts';
 import { load_default_svelte_config, type ParsedSvelteConfig } from '#lib/svelte_config.ts';
 import type { TaskContext } from '#lib/task.ts';
+import type { RunTaskOptions } from '#lib/run_task.ts';
 import type { PluginContext, PluginHost } from '#lib/plugin.ts';
 import {
 	create_builtin_host,
@@ -25,6 +26,9 @@ import { to_implicit_rest_args, to_raw_rest_args, to_task_args } from '#lib/task
 import type { GroPlatform } from '#lib/invoke_task.ts';
 import type { GroPackage } from '#lib/package_json.ts';
 import { create_node_module_graph } from '#lib/module_graph_node.ts';
+import { import_module_node } from '#lib/internal/node_import_module.ts';
+
+import { create_mock_fs_paths } from './fs_mocks.ts';
 
 /**
  * The paths of the project the tests run in, Gro's own repo, from the working directory.
@@ -262,6 +266,25 @@ export const create_mock_task_context = <TArgs extends object = any>(
 	invoke_task: vi.fn(),
 	implicit_rest_args: [],
 	raw_rest_args: []
+});
+
+/**
+ * `run_task`'s options for a project task on mocks: no grants, a host root that throws on any
+ * use, and an `invoke_task` spy.
+ */
+export const create_mock_run_task_options = async (): Promise<RunTaskOptions> => ({
+	invoke_task: vi.fn(),
+	config: await create_mock_config(),
+	fs_paths: create_mock_fs_paths(),
+	raw_rest_args: [],
+	import_module: import_module_node,
+	host_root: create_throwing_builtin_host_root(),
+	platform: create_test_platform(),
+	implicit_rest_args: [],
+	grants: null,
+	graph: create_mock_module_graph(),
+	log: create_mock_logger(),
+	timings: create_mock_timings()
 });
 
 /**
