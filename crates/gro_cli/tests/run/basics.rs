@@ -422,12 +422,13 @@ fn structured_clone_is_nodes_but_where_it_says() {
     assert_eq!(run.stdout, expected);
 }
 
-/// A clone that fails keeps none of the buffers it was handed: failed clones
-/// of 6 GiB of buffers, an `ArrayBuffer` in the transfer list and a
-/// `SharedArrayBuffer` in the value, with a transfer list and without, each
-/// buffer dropped after, run under a 1 GiB data cap (`RLIMIT_DATA`,
-/// util-linux's `prlimit`). A buffer a failed clone kept for a
-/// deserialization that never comes would pile up and end the process.
+/// A clone whose serialization fails keeps none of the buffers it was
+/// handed: failed clones of 6 GiB of buffers, an `ArrayBuffer` in the
+/// transfer list and a `SharedArrayBuffer` in the value, with a transfer
+/// list and without, each buffer dropped after, run under a 1 GiB data cap
+/// (`RLIMIT_DATA`, util-linux's `prlimit`). A buffer a failed clone kept
+/// for a deserialization that never comes would pile up and end the
+/// process.
 #[test]
 fn failed_structured_clones_stay_within_a_data_cap() {
     let cap = 1u64 << 30;
