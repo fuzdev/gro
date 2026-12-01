@@ -1,4 +1,5 @@
 import { basename, dirname, resolve } from 'node:path';
+import type { Logger } from '@fuzdev/fuz_util/log.ts';
 
 import type { TaskContext } from '../task.ts';
 import type { Args } from '../upgrade.task.ts';
@@ -12,7 +13,7 @@ import {
 	to_install_programs
 } from '../npm_install_helpers.ts';
 import { NPM_CLI } from '../constants.ts';
-import { git_pull, to_git_program } from '../git.ts';
+import { git_pull, to_git_program, type GitOrigin } from '../git.ts';
 import {
 	package_json_extract_dependencies,
 	package_json_load,
@@ -29,9 +30,82 @@ import { spawn } from '../spawn.ts';
  * Runs `gro upgrade`, the body `upgrade.task.ts` imports when the task runs.
  */
 export const run_upgrade_task = async ({ task_args, log }: TaskContext<Args>): Promise<void> => {
+	const install_programs = to_install_programs(spawn);
+	await run_upgrade(
+		task_args,
+		{ forwarded_npm_argv: to_forwarded_argv(NPM_CLI, to_raw_rest_args(args)) },
+		{
+			fs_paths: create_fs_paths(fs, { cwd: cwd(), home: env.get('HOME') }),
+			// reaches the remote and the user's credential helpers, so the whole environment
+			git_pull: (origin) => git_pull(to_git_program(spawn, { pass_env: 'all' }), origin),
+			install: (options) =>
+				install_with_cache_healing_or_throw(install_programs, { ...options, log, stderr }),
+			sync: async () => {
+				// in a new process to pick up any changes after installing, avoiding some errors
+				const gro = find_cli(spawn, 'gro', { pass_env: 'all' });
+				if (!gro) return;
+				const sync_result = await spawn_cli(gro, ['sync']); // don't install because we do above
+				if (!spawn_result_is_ok(sync_result)) {
+					throw new TaskError(
+						`the upgrade is installed, but \`gro sync\` failed: ${to_spawn_result_message(sync_result)}`
+					);
+				}
+			},
+			log
+		}
+	);
+};
+
+/**
+ * The data `run_upgrade` takes beside its args.
+ */
+export interface UpgradeOptions {
+	/**
+	 * The CLI's args for npm, forwarded to each install.
+	 */
+	forwarded_npm_argv: Array<string>;
+}
+
+/**
+ * What `run_upgrade` reaches, built by `run_upgrade_task`.
+ */
+export interface UpgradeDeps {
+	/**
+	 * Reads `package.json` and removes what `--delete_node_modules` and `--delete_lockfile` name.
+	 */
+	fs_paths: FsPaths;
+	git_pull: (origin: GitOrigin) => Promise<void>;
+	/**
+	 * Runs `npm install` with `install_args`, as `install_with_cache_healing_or_throw` does.
+	 */
+	install: (options: {
+		install_args?: ReadonlyArray<string>;
+		heal_cache?: boolean;
+	}) => Promise<void>;
+	/**
+	 * Runs `gro sync` in a new process, when a Gro is found.
+	 */
+	sync: () => Promise<void>;
+	log: Logger;
+}
+
+/**
+ * `gro upgrade`'s body: refuses a bad `--only` or path to delete before anything is pulled
+ * or deleted, then pulls, deletes, installs, and syncs, each as its args say.
+ * @param args - the task's parsed args
+ * @param options - npm's forwarded args
+ * @param deps - the project's boundary, git, npm, the new process's sync, and the log
+ * @throws `TaskError` - when rest args and `--only` are both given, when `--only` names a dep
+ * `package.json` doesn't declare, checked again after the pull, and when a path to delete
+ * resolves outside the project
+ */
+export const run_upgrade = async (
+	args: Args,
+	options: UpgradeOptions,
+	deps: UpgradeDeps
+): Promise<void> => {
 	const {
 		_,
-		only,
 		origin,
 		force,
 		pull,
@@ -40,94 +114,87 @@ export const run_upgrade_task = async ({ task_args, log }: TaskContext<Args>): P
 		delete_lockfile,
 		lockfile_path,
 		dry
-	} = task_args;
+	} = args;
+	const only = [...new Set(args.only)];
+	const { forwarded_npm_argv } = options;
+	const { fs_paths, log } = deps;
 
 	if (_.length && only.length) {
 		throw new TaskError('Cannot call `gro upgrade` with both rest args and --only.');
 	}
 
-	const fs_paths = create_fs_paths(fs, { cwd: cwd(), home: env.get('HOME') });
+	const select_deps = async (): Promise<Array<PackageJsonDep>> => {
+		const all_deps = package_json_extract_dependencies(await package_json_load(fs_paths));
+		const selected = only.length
+			? all_deps.filter((d) => only.includes(d.name))
+			: all_deps.filter((d) => !_.includes(d.name));
+		if (only.length && only.length !== selected.length) {
+			throw new TaskError(
+				`Some deps to upgrade were not found: ${only
+					.filter((o) => !selected.find((d) => d.name === o))
+					.join(', ')}`
+			);
+		}
+		return selected;
+	};
+
+	// refused before the pull and the deletes, which nothing undoes
+	let upgraded_deps = await select_deps();
+	const node_modules_entry = delete_node_modules
+		? await to_project_entry(fs_paths, node_modules_path, '--node_modules_path')
+		: null;
+	const lockfile_entry = delete_lockfile
+		? await to_project_entry(fs_paths, lockfile_path, '--lockfile_path')
+		: null;
 
 	// TODO maybe a different task that pulls and does other things, like `gro ready`
 	if (pull && !dry) {
-		// reaches the remote and the user's credential helpers, so the whole environment
-		await git_pull(to_git_program(spawn, { pass_env: 'all' }), origin);
+		await deps.git_pull(origin);
+		// the pull may have changed `package.json`
+		upgraded_deps = await select_deps();
 	}
 
-	if (delete_node_modules) {
+	if (node_modules_entry !== null) {
 		log.info(
 			dry ? 'dry run, keeping node_modules at' : 'deleting node_modules at',
 			node_modules_path
 		);
-		const entry = await to_project_entry(fs_paths, node_modules_path, '--node_modules_path');
-		if (!dry) await fs_paths.project.remove(entry, { recursive: true, missing_ok: true });
+		if (!dry) {
+			await fs_paths.project.remove(node_modules_entry, { recursive: true, missing_ok: true });
+		}
 	}
 
-	if (delete_lockfile) {
+	if (lockfile_entry !== null) {
 		log.info(dry ? 'dry run, keeping lockfile at' : 'deleting lockfile at', lockfile_path);
-		const entry = await to_project_entry(fs_paths, lockfile_path, '--lockfile_path');
-		if (!dry) await fs_paths.project.remove(entry, { missing_ok: true });
+		if (!dry) await fs_paths.project.remove(lockfile_entry, { missing_ok: true });
 	}
 
-	const package_json = await package_json_load(fs_paths);
-
-	const all_deps = package_json_extract_dependencies(package_json);
-
-	const deps = only.length
-		? all_deps.filter((d) => only.includes(d.name))
-		: all_deps.filter((d) => !_.includes(d.name));
-
-	if (only.length && only.length !== deps.length) {
-		throw new TaskError(
-			`Some deps to upgrade were not found: ${only
-				.filter((o) => !deps.find((d) => d.name === o))
-				.join(', ')}`
-		);
-	}
-
-	const upgrade_items = to_upgrade_items(deps);
+	const upgrade_items = to_upgrade_items(upgraded_deps);
 
 	log.info(`upgrading:`, upgrade_items.join(' '));
 
 	const install_args = [...upgrade_items];
 	if (dry) {
 		install_args.push('--dry-run');
-		log.info(`deps`, deps);
+		log.info(`deps`, upgraded_deps);
 	}
 	if (force) {
 		install_args.push('--force');
 	}
-	install_args.push(...to_forwarded_argv(NPM_CLI, to_raw_rest_args(args)));
-	await install_with_cache_healing_or_throw(to_install_programs(spawn), {
-		install_args,
-		heal_cache: !dry,
-		log,
-		stderr
-	});
+	install_args.push(...forwarded_npm_argv);
+	await deps.install({ install_args, heal_cache: !dry });
 
 	// TODO @many this relies on npm behavior that changed in v11
 	// If we deleted the lockfile or node modules, `npm install` again
 	// to fix a recurring npm bug getting the lockfile to its final state.
 	if (!dry && (delete_node_modules || delete_lockfile)) {
 		log.info(`installing again to fix npm lockfile bugs`);
-		await install_with_cache_healing_or_throw(to_install_programs(spawn), {
-			log,
-			stderr
-		});
+		await deps.install({});
 	}
 
 	if (dry) return;
 
-	// Sync in a new process to pick up any changes after installing, avoiding some errors.
-	const gro = find_cli(spawn, 'gro', { pass_env: 'all' });
-	if (gro) {
-		const sync_result = await spawn_cli(gro, ['sync']); // don't install because we do above
-		if (!spawn_result_is_ok(sync_result)) {
-			throw new TaskError(
-				`the upgrade is installed, but \`gro sync\` failed: ${to_spawn_result_message(sync_result)}`
-			);
-		}
-	}
+	await deps.sync();
 };
 
 /**
