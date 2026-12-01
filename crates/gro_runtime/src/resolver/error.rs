@@ -587,11 +587,11 @@ impl ResolveErrorKind {
     /// Whether this refuses by a rule that guards the run's boundaries,
     /// rather than finding nothing there to load: a remote, inline, or other
     /// scheme (`https:`, `data:`, `ext:`, `builtin:`), whose module would have
-    /// no path in a root to take an origin from, a
-    /// name the builtin table reserves, a package found through a
-    /// world-writable directory, a path or `"exports"` target that leaves its
-    /// root or crosses into another's, a package's import of the project, a
-    /// module of Gro's library reaching outside it or importing the project
+    /// no path in a root to take an origin from, a name the builtin table
+    /// reserves, a percent-encoded separator or NUL in a path, a package
+    /// found through a world-writable directory, a path or `"exports"` target
+    /// that leaves its root or crosses into another's, a package's import of
+    /// the project, a module of Gro's library reaching outside it or importing the project
     /// by name, a specifier of Gro's naming a module the run doesn't serve
     /// or a peer of Gro's missing or out of its range, or one in a run that
     /// holds no copy of Gro's library, a module whose origin is unclear, or a

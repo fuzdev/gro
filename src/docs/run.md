@@ -361,7 +361,7 @@ A module that fails to resolve, load, or strip prints its reason without `Uncaug
 A dynamic `import()` of such a module rejects with an error the code can catch, a `TypeError` with the `code` `'ERR_MODULE_NOT_FOUND'`,
 an I/O failure reading the resolved file's included.
 When gro refused it by one of these rules (an ungranted builtin module, a builtin module with import attributes,
-a package's import of the project, a reserved specifier, a specifier of Gro's naming a module the run doesn't serve or a peer of Gro's the project lacks or installs out of its range, a path leaving its root or reaching into `node_modules`,
+a package's import of the project, a reserved specifier, a specifier of Gro's naming a module the run doesn't serve or a peer of Gro's the project lacks or installs out of its range, a path leaving its root or reaching into `node_modules`, a percent-encoded separator or NUL in a path,
 a refused scheme like `ext:` or `data:`, code compiled from a string),
 the run fails, exiting 1 where it would have exited 0, whether or not the program caught the refusal, so a `try/catch` can't hide a probe for authority or take a path on gro the program wouldn't take on Node,
 and so does a refused import in a module the `import()` loads.

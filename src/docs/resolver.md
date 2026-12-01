@@ -306,8 +306,14 @@ the condition set can pick another target than Node's, and `.ts` inside `node_mo
   so one that isn't valid (not a JSON object, a `"name"` or `"type"` that isn't a string,
   over 16 MiB, or a special file) fails the import, where Node never reads it.
 - **A duplicated key keeps its last value,** as `JSON.parse` does, where Node checks every occurrence.
+- **JSON past what the parser reads makes a `package.json` invalid,** where Node's `JSON.parse` reads it:
+  a lone surrogate escape (`"\ud83d"`), arrays and objects nested 128 deep (the outermost object counted),
+  or a number too large in magnitude for a double (`1e400`) fails the import with the parser's reason,
+  a package's and the project's own alike.
 - **A `.js` file with no `package.json` above it is refused,** where Node guesses its format from the code
   (`.mjs` needs none).
+- **A `.js` file under a `package.json` with no `"type"` is refused,**
+  where Node 24 runs it as an ES module when its code has ES syntax, with a `MODULE_TYPELESS_PACKAGE_JSON` warning outside `node_modules`.
 - **`.ts` inside `node_modules` is stripped like any other,** where Node refuses.
 - **A specifier of Gro's package resolves to Gro's library the binary carries,** never to a package ([Gro's library](#gros-library)),
   where Node resolves it through the installed package's `"exports"`.

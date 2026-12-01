@@ -601,8 +601,10 @@ How it's built is in the module docs of `crates/gro_runtime/src/host/spawn.rs` a
   and its environment exactly the program's. Every descriptor gro inherited above stderr is marked close-on-exec as a run that grants a program starts,
   so a child is handed only stdin, stdout, and stderr, and its pipes are pipes, so a child reads `/dev/stdin` as a file.
   That run also raises its soft limit on open descriptors to the hard one, as Node does as it starts, and a child inherits the raised limit; a raise the kernel refuses leaves the limit as it was, as on Node.
-  A child inherits the signals gro was started ignoring, as `nohup` leaves `SIGHUP`, and the launching thread's signal mask, the one gro was started with,
-  where Node's child starts with every signal at its default and none blocked; a launch that resets both in the child is designed, not built.
+  A child inherits the signals gro was started ignoring, as `nohup` leaves `SIGHUP`, but `SIGPIPE`, which the launch resets to its default,
+  and the launching thread's signal mask, the one gro was started with;
+  in a box, signals 32 and 33, the two the C library keeps below `SIGRTMIN`, start ignored too, since the box refuses `clone3` and the C library's `clone` fallback ignores them in the child.
+  Node's child starts with every signal at its default and none blocked; a launch that resets both in the child is designed, not built.
 - A captured child whose stdin isn't `'inherit'` leads a process group of its own, as on Node, but stays in the terminal's session, where Node's starts a new one:
   such a child that reads `/dev/tty` stops on `SIGTTIN` instead of failing the read, and an `out` with no `timeout_ms` waits for it.
 - A child is waited for by its pidfd, which never names another process, and its leader is held unreaped until the call is done with it,
