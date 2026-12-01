@@ -4,6 +4,8 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
+import { SPAWN_SYNC_BOUNDS } from '../test_helpers.ts';
+
 /*
 
 Each case loads a module in a child process whose cwd is a sandbox directory
@@ -33,6 +35,7 @@ const load_in_lossy_cwd = (module_path: string) =>
 		'sh',
 		['-c', `cd "$(printf '\\377')/proj" && exec "$0" "$1"`, process.execPath, module_path],
 		{
+			...SPAWN_SYNC_BOUNDS,
 			cwd: base,
 			encoding: 'utf8'
 		}

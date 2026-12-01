@@ -4,7 +4,7 @@ import { mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { paths } from './test_helpers.ts';
+import { paths, SPAWN_SYNC_BOUNDS } from './test_helpers.ts';
 
 /*
 
@@ -17,7 +17,7 @@ const run_gro = (path: string, cwd: string): { status: number | null; stderr: st
 	spawnSync(
 		process.execPath,
 		['--experimental-import-meta-resolve', join(paths.lib, 'gro.ts'), 'task'],
-		{ cwd, env: { PATH: path }, encoding: 'utf8' }
+		{ ...SPAWN_SYNC_BOUNDS, cwd, env: { PATH: path }, encoding: 'utf8' }
 	);
 
 const create_dir = (): string => {
@@ -70,7 +70,12 @@ describe('the CLI under its loader', () => {
 		const { status, stdout, stderr } = spawnSync(
 			process.execPath,
 			['--import', register, join(paths.lib, 'invoke.ts'), '--version'],
-			{ cwd: paths.root, env: { PATH: process.env.PATH ?? '', NO_COLOR: '1' }, encoding: 'utf8' }
+			{
+				...SPAWN_SYNC_BOUNDS,
+				cwd: paths.root,
+				env: { PATH: process.env.PATH ?? '', NO_COLOR: '1' },
+				encoding: 'utf8'
+			}
 		);
 		expect(stderr).not.toContain('ERR_IMPORT_ATTRIBUTE_MISSING');
 		expect(status).toBe(0);

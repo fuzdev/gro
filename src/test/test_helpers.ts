@@ -1,3 +1,4 @@
+import type { SpawnSyncOptions } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { assert, vi } from 'vitest';
@@ -181,6 +182,18 @@ export const create_mock_config = async (
 });
 
 export const TEST_TIMEOUT_MD = 20_000;
+
+/**
+ * Bounds for a test's `spawnSync`, spread into its options. The call blocks the worker's
+ * event loop, so vitest's `testTimeout` can't fire while it runs and a hung child would hang
+ * the worker; the timeout ends the child instead and the case fails on its `null` status.
+ * It sits far above the slowest site's run on a loaded machine (a differential oracle's
+ * `--check`), and `SIGKILL` holds against a child that handles `SIGTERM`.
+ */
+export const SPAWN_SYNC_BOUNDS = {
+	timeout: 300_000,
+	killSignal: 'SIGKILL'
+} as const satisfies SpawnSyncOptions;
 
 /**
  * Gro's source loader, which tests spawn rather than a built `dist/` that may be stale or absent.

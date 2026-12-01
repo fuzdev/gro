@@ -1,7 +1,7 @@
 import { test, assert, vi } from 'vitest';
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
-import { paths } from './test_helpers.ts';
+import { paths, SPAWN_SYNC_BOUNDS } from './test_helpers.ts';
 
 /*
 
@@ -19,6 +19,7 @@ const ORACLE = join(paths.root, 'crates/gro_runtime/tests/fixtures/resolution/or
 
 test('Node resolves what the resolver differential cases expect', () => {
 	const { status, stdout, stderr } = spawnSync(process.execPath, [ORACLE, '--check'], {
+		...SPAWN_SYNC_BOUNDS,
 		encoding: 'utf8'
 	});
 	assert.strictEqual(status, 0, stderr || stdout);

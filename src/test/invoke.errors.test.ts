@@ -8,7 +8,7 @@ import { dirname, join, resolve } from 'node:path';
 import { spawn_with_loader_args } from '#lib/gro_helpers.ts';
 import { SVELTEKIT_ROUTE_META_DATA_PATH, SVELTEKIT_TSCONFIG_PATH } from '#lib/constants.ts';
 
-import { LOADER_SOURCE_PATH, TEST_TIMEOUT_MD } from './test_helpers.ts';
+import { LOADER_SOURCE_PATH, SPAWN_SYNC_BOUNDS, TEST_TIMEOUT_MD } from './test_helpers.ts';
 
 const INVOKE_SOURCE_PATH = resolve('src/lib/invoke.ts');
 const SPAWN_SOURCE_PATH = resolve('src/lib/spawn.ts');
@@ -32,7 +32,12 @@ test(
 			process.execPath,
 			spawn_with_loader_args(LOADER_SOURCE_PATH, INVOKE_SOURCE_PATH, ['gen'], undefined),
 			// the logger goes quiet under `VITEST`, and a child inherits it
-			{ cwd: dir, encoding: 'utf8', env: { ...process.env, NO_COLOR: '1', VITEST: '' } }
+			{
+				...SPAWN_SYNC_BOUNDS,
+				cwd: dir,
+				encoding: 'utf8',
+				env: { ...process.env, NO_COLOR: '1', VITEST: '' }
+			}
 		);
 
 		assert.equal(result.status, 1);
@@ -69,6 +74,7 @@ describe('SvelteKit sync without SvelteKit in the dependencies', () => {
 		const env = cli_env();
 		env.PATH = `${join(dir, 'global_bin')}:${env.PATH}`;
 		const result = spawnSync(process.execPath, invoke_args(argv), {
+			...SPAWN_SYNC_BOUNDS,
 			cwd: dir,
 			encoding: 'utf8',
 			env
@@ -204,7 +210,7 @@ const run_task_with_gone_reader = async (
 			pipeline(['task', 't.task.ts'], redirect, ' | head -c 0; echo "${PIPESTATUS[0]}" > "$0"'),
 			join(dir, 'status')
 		],
-		{ cwd: dir, encoding: 'utf8', env: cli_env() }
+		{ ...SPAWN_SYNC_BOUNDS, cwd: dir, encoding: 'utf8', env: cli_env() }
 	);
 	assert.equal(result.status, 0);
 	return Number((await readFile(join(dir, 'status'), 'utf8')).trim());
@@ -224,6 +230,7 @@ describe('a thrown non-error reaching the uncaught handler', () => {
 					}};\n`
 				);
 				const result = spawnSync(process.execPath, invoke_args(['task', 't.task.ts']), {
+					...SPAWN_SYNC_BOUNDS,
 					cwd: dir,
 					encoding: 'utf8',
 					env: cli_env()
@@ -251,6 +258,7 @@ test(
 			}};\n`
 		);
 		const result = spawnSync(process.execPath, invoke_args(['task', 't.task.ts']), {
+			...SPAWN_SYNC_BOUNDS,
 			cwd: dir,
 			encoding: 'utf8',
 			env: cli_env()
@@ -372,7 +380,7 @@ test(
 				pipeline([], '', ' 2>"$0" | head -c 0; echo "${PIPESTATUS[0]}" > "$0".status'),
 				join(dir, 'err')
 			],
-			{ cwd: dir, encoding: 'utf8', env: cli_env() }
+			{ ...SPAWN_SYNC_BOUNDS, cwd: dir, encoding: 'utf8', env: cli_env() }
 		);
 
 		assert.equal(result.status, 0);
@@ -403,7 +411,7 @@ test(
 				pipeline(['task', 'big.task.ts'], '2>&1', ' | (sleep 2; wc -c) > "$0"'),
 				join(dir, 'count')
 			],
-			{ cwd: dir, encoding: 'utf8', env: cli_env() }
+			{ ...SPAWN_SYNC_BOUNDS, cwd: dir, encoding: 'utf8', env: cli_env() }
 		);
 
 		assert.equal(result.status, 0);
@@ -503,6 +511,7 @@ describe("a config that reaches a module missing from the project's own `dist/`"
 		);
 		await writeFile(join(dir, 'gro.config.ts'), `import '${specifier}';\nexport default {};\n`);
 		const result = spawnSync(process.execPath, invoke_args(['--version']), {
+			...SPAWN_SYNC_BOUNDS,
 			cwd: dir,
 			encoding: 'utf8',
 			env: cli_env()

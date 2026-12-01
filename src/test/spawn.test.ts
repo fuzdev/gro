@@ -24,7 +24,7 @@ import {
 	remove_fs_sandbox,
 	type FsSandbox
 } from './fs_test_helpers.ts';
-import { assert_awaits_as_itself, assert_rejects_type } from './test_helpers.ts';
+import { assert_awaits_as_itself, assert_rejects_type, SPAWN_SYNC_BOUNDS } from './test_helpers.ts';
 
 const SYSTEM_PATH = process.env.PATH;
 
@@ -72,6 +72,7 @@ const env_program = (s: Spawn = spawn, options?: Parameters<Spawn['program']>[1]
 const to_tmpfs_unavailable_reason = (): string | null => {
 	if (process.platform !== 'linux') return `this case needs Linux, and this is ${process.platform}`;
 	const result = spawnSync('unshare', ['-rm', 'mount', '-t', 'tmpfs', 'none', '/tmp'], {
+		...SPAWN_SYNC_BOUNDS,
 		encoding: 'utf8',
 		stdio: ['ignore', 'ignore', 'pipe']
 	});
@@ -318,7 +319,7 @@ describe('resolution', () => {
 		const result = spawnSync(
 			'unshare',
 			['-rm', 'sh', '-c', script, 'sh', a, b, process.execPath, probe, join(bin, 'tool')],
-			{ encoding: 'utf8' }
+			{ ...SPAWN_SYNC_BOUNDS, encoding: 'utf8' }
 		);
 		assert.strictEqual(result.stderr, '');
 		assert.strictEqual(result.stdout, 'launch_failed\n');

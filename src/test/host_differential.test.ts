@@ -1,7 +1,7 @@
 import { test, assert, vi } from 'vitest';
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
-import { paths } from './test_helpers.ts';
+import { paths, SPAWN_SYNC_BOUNDS } from './test_helpers.ts';
 
 /*
 
@@ -22,7 +22,10 @@ const SKIPPED_PREFIX = 'skipped the case ';
 
 let checked: { status: number | null; stdout: string; stderr: string } | undefined;
 const check = () =>
-	(checked ??= spawnSync(process.execPath, [ORACLE, '--check'], { encoding: 'utf8' }));
+	(checked ??= spawnSync(process.execPath, [ORACLE, '--check'], {
+		...SPAWN_SYNC_BOUNDS,
+		encoding: 'utf8'
+	}));
 
 test('the host modules print what the differential cases expect', () => {
 	const { status, stdout, stderr } = check();

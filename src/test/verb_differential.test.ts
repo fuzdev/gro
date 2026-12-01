@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { paths } from './test_helpers.ts';
+import { paths, SPAWN_SYNC_BOUNDS } from './test_helpers.ts';
 
 /*
 
@@ -29,6 +29,7 @@ test('the Node gro prints what the verb differential cases expect', () => {
 		const padded = join(scratch, 'r'.repeat(66));
 		mkdirSync(padded);
 		const { status, stdout, stderr } = spawnSync(process.execPath, [ORACLE, '--check'], {
+			...SPAWN_SYNC_BOUNDS,
 			encoding: 'utf8',
 			env: { ...process.env, TMPDIR: padded }
 		});

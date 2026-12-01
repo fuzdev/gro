@@ -7,7 +7,7 @@ import { resolve_env_vars } from '#lib/env_files.ts';
 import type { EnvVarDeclarations } from '#lib/env_declarations.ts';
 import { render_sveltekit_shim_app_env_vars } from '#lib/sveltekit_shim_app_env_vars.ts';
 
-import { LOADER_SOURCE_PATH, TEST_TIMEOUT_MD } from './test_helpers.ts';
+import { LOADER_SOURCE_PATH, SPAWN_SYNC_BOUNDS, TEST_TIMEOUT_MD } from './test_helpers.ts';
 
 const FIXTURE_DIR = resolve('src/test/fixtures/sveltekit_app_env_project');
 const CIRCULAR_FIXTURE_DIR = resolve('src/test/fixtures/sveltekit_app_env_circular_project');
@@ -16,7 +16,7 @@ const spawn_fixture = async (dir: string, env?: Record<string, string>) =>
 	spawnSync(
 		process.execPath,
 		spawn_with_loader_args(LOADER_SOURCE_PATH, resolve(dir, 'main.ts'), [], undefined),
-		{ cwd: dir, env: { ...process.env, ...env }, stdio: 'inherit' }
+		{ ...SPAWN_SYNC_BOUNDS, cwd: dir, env: { ...process.env, ...env }, stdio: 'inherit' }
 	);
 
 describe('resolve_env_vars', () => {

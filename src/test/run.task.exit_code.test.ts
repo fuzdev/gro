@@ -6,7 +6,7 @@ import { join, resolve } from 'node:path';
 
 import { spawn_with_loader_args } from '#lib/gro_helpers.ts';
 
-import { LOADER_SOURCE_PATH, TEST_TIMEOUT_MD } from './test_helpers.ts';
+import { LOADER_SOURCE_PATH, SPAWN_SYNC_BOUNDS, TEST_TIMEOUT_MD } from './test_helpers.ts';
 
 const INVOKE_SOURCE_PATH = resolve('src/lib/invoke.ts');
 
@@ -35,7 +35,7 @@ const run_cli = async (
 	const result = spawnSync(
 		process.execPath,
 		spawn_with_loader_args(LOADER_SOURCE_PATH, INVOKE_SOURCE_PATH, argv, undefined),
-		{ cwd: dir, encoding: 'utf8', env: { ...process.env, NO_COLOR: '1' } }
+		{ ...SPAWN_SYNC_BOUNDS, cwd: dir, encoding: 'utf8', env: { ...process.env, NO_COLOR: '1' } }
 	);
 	return { status: result.status, output: result.stdout + result.stderr };
 };

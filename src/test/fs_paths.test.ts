@@ -13,7 +13,7 @@ import {
 	to_fs_paths_options,
 	type FsSandbox
 } from './fs_test_helpers.ts';
-import { assert_awaits_as_itself } from './test_helpers.ts';
+import { assert_awaits_as_itself, SPAWN_SYNC_BOUNDS } from './test_helpers.ts';
 
 /*
 
@@ -123,6 +123,7 @@ for (const [name, run] of [
 `
 		);
 		const result = spawnSync(process.execPath, [script, sandbox.root], {
+			...SPAWN_SYNC_BOUNDS,
 			cwd: cwd_project,
 			encoding: 'utf8'
 		});

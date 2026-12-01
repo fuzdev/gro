@@ -6,7 +6,7 @@ import { spawnSync } from 'node:child_process';
 
 import { spawn_with_loader_args } from '#lib/gro_helpers.ts';
 
-import { LOADER_SOURCE_PATH, TEST_TIMEOUT_MD } from './test_helpers.ts';
+import { LOADER_SOURCE_PATH, SPAWN_SYNC_BOUNDS, TEST_TIMEOUT_MD } from './test_helpers.ts';
 
 test(
 	"a subpath import's sibling hint names a specifier only when `imports` maps it to the sibling",
@@ -40,7 +40,7 @@ console.log(JSON.stringify(messages));
 			const { status, stdout } = spawnSync(
 				process.execPath,
 				spawn_with_loader_args(LOADER_SOURCE_PATH, join(dir, 'main.ts'), [], undefined),
-				{ cwd: dir, encoding: 'utf8' }
+				{ ...SPAWN_SYNC_BOUNDS, cwd: dir, encoding: 'utf8' }
 			);
 			expect(status).toBe(0);
 			const [lib_message, cfg_message, raw_message] = JSON.parse(stdout) as Array<string>;

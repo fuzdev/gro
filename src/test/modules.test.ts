@@ -7,7 +7,7 @@ import { pathToFileURL } from 'node:url';
 
 import { load_module, load_modules, type ImportModule } from '#lib/modules.ts';
 import { import_module_node } from '#lib/internal/node_import_module.ts';
-import { paths } from './test_helpers.ts';
+import { paths, SPAWN_SYNC_BOUNDS } from './test_helpers.ts';
 
 // TODO if we import directly, svelte-package generates types in `src/test/fixtures`
 
@@ -86,7 +86,7 @@ test('import_module_node imports a path with URL syntax as written, without the 
 				const loaded = await load_module(${JSON.stringify(id)}, import_module_node);
 				console.log(loaded.ok ? loaded.mod.a : loaded.error.message);`
 			],
-			{ encoding: 'utf8' }
+			{ ...SPAWN_SYNC_BOUNDS, encoding: 'utf8' }
 		);
 		expect(result.stdout.trim()).toBe('1');
 	} finally {
