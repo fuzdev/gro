@@ -84,6 +84,7 @@ fn tree() -> MemoryTree {
         "/w/outside/x.js",
         "/w/loose/m.mjs",
         "/shared/m.mjs",
+        "/shared/sub/m.mjs",
     ];
     let mut files: BTreeMap<_, _> = files.into_iter().map(|path| (path, "")).collect();
     files.insert("/w/p/package.json", PROJECT_IMPORTS);
@@ -381,13 +382,17 @@ fn the_nearest_package_json_maps_them() {
         from_entry(&tree(), "#exact", &url("/w/loose/m.mjs"))
             .unwrap_err()
             .kind,
-        ResolveErrorKind::NoImportScope { stopped_at: None }
+        ResolveErrorKind::NoImportScope {
+            dir: PathBuf::from("/w/loose"),
+            stopped_at: None
+        }
     );
     assert_eq!(
         from_entry(&tree(), "#exact", &url("/shared/m.mjs"))
             .unwrap_err()
             .kind,
         ResolveErrorKind::NoImportScope {
+            dir: PathBuf::from("/shared"),
             stopped_at: Some(PathBuf::from("/shared"))
         }
     );
@@ -518,11 +523,30 @@ fn the_messages_name_the_fix() {
          which has none, and one in a subdirectory hides those above it, as in Node. Fix: add \
          the mapping to its \"imports\", or import the file by a relative path"
     );
+    // a package.json added in the importer's own directory, where the
+    // search stopped, is read only once its bit is off, so the fix says both
     assert_eq!(
         message("#exact", "/shared/m.mjs"),
         "cannot resolve '#exact' from file:///shared/m.mjs: a # specifier resolves through the \
          \"imports\" of the nearest package.json above its importer, and the search for one \
          stopped at /shared, which is world-writable, so nothing in it or above it is read. \
+         Fix: remove that directory's other-write bit (chmod o-w), and when no package.json is \
+         in it or above it, add one with \"imports\" to it, or import the file by a relative \
+         path"
+    );
+    assert_eq!(
+        message("#exact", "/shared/sub/m.mjs"),
+        "cannot resolve '#exact' from file:///shared/sub/m.mjs: a # specifier resolves through \
+         the \"imports\" of the nearest package.json above its importer, and the search for one \
+         stopped at /shared, which is world-writable, so nothing in it or above it is read. \
+         Fix: remove that directory's other-write bit (chmod o-w) when the package.json is in \
+         it or above it, or add a package.json with \"imports\" at or above the importer and \
+         below that directory, or import the file by a relative path"
+    );
+    assert_eq!(
+        message("#exact", "/w/loose/m.mjs"),
+        "cannot resolve '#exact' from file:///w/loose/m.mjs: a # specifier resolves through the \
+         \"imports\" of the nearest package.json above its importer, and none is above it. \
          Fix: add a package.json with \"imports\" above it, or import the file by a relative \
          path"
     );

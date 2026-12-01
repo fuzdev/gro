@@ -357,6 +357,35 @@ pub(super) fn packages() -> MemoryTree {
             "/w/proj/node_modules/empty_exports/package.json",
             r#"{"exports": {}}"#,
         ),
+        (
+            "/w/proj/node_modules/exports_false/package.json",
+            r#"{"main": "./i.mjs", "exports": false}"#,
+        ),
+        (
+            "/w/proj/node_modules/exports_true/package.json",
+            r#"{"main": "./i.mjs", "exports": true}"#,
+        ),
+        (
+            "/w/proj/node_modules/exports_number/package.json",
+            r#"{"main": "./i.mjs", "exports": 1}"#,
+        ),
+        (
+            "/w/proj/node_modules/exports_empty_array/package.json",
+            r#"{"exports": []}"#,
+        ),
+        (
+            "/w/proj/node_modules/null_keys/package.json",
+            r#"{"exports": {".": null, "./a.mjs": "./a.mjs", "./b.mjs": [],
+                "./c.mjs": {}, "./e.mjs": [null], "./f.mjs": {"node": null},
+                "./g.mjs": [null, {"default": "./g.mjs"}],
+                "./h.mjs": {"import": null, "default": "./h.mjs"},
+                "./i.mjs": ["i.mjs", null], "./j.mjs": {"browser": "./j.mjs"},
+                "./k.mjs": "k.mjs", "./l.mjs": ["l.mjs", "./l.mjs"]}}"#,
+        ),
+        (
+            "/w/proj/node_modules/browser_only/package.json",
+            r#"{"exports": {".": {"browser": "./i.mjs"}, "./a.mjs": {"browser": "./a.mjs"}}}"#,
+        ),
         ("/w/proj/node_modules/not_json/package.json", "{"),
         ("/w/proj/node_modules/not_object/package.json", "[]"),
         // a directory with no package.json, which shadows the parent's real one

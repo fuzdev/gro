@@ -179,9 +179,14 @@ fn package_messages() {
          [gro.browser, node] don't, and only gro, import, default are matched. Fix: add a \
          \"gro\" or \"import\" condition before the others"
     );
+    // invalid targets, a `null` the conditions reach, unmatched conditions,
+    // and numeric condition keys export nothing to this run
     assert!(message("t/empty_conditions").starts_with(
         "subpath './empty_conditions' is not exported by \
-         /w/proj/node_modules/t/package.json (exports: ., ./up, "
+         /w/proj/node_modules/t/package.json (exports under this run's conditions: ., ./dir, \
+         ./dir_slash, ./no_extension, ./missing, ./ts, ./empty_segment, ./fall, ./two/*/*, \
+         ./array_invalid_first, ./array_missing_first, ./array_null_first, ./array_object, \
+         ./order, ./import, ./types, "
     ));
     assert_eq!(
         message("looped"),
@@ -199,7 +204,8 @@ fn package_messages() {
     assert_eq!(
         message("no_exports"),
         format!(
-            "/w/proj/node_modules/no_exports/package.json has no \"exports\" field, and only \
+            "/w/proj/node_modules/no_exports/package.json declares no \"exports\" (the field is \
+             absent, or null, a boolean, or a number, which Node reads as absent), and only \
              \"exports\" is read (not \"main\" or \"module\"). Fix: use a version with an ESM \
              build, vendor an ESM bundle of it into the project, or run it {ON_NODE_GRO}"
         )
@@ -207,8 +213,8 @@ fn package_messages() {
     assert_eq!(
         message("@scope/pkg/y.mjs"),
         "subpath './y.mjs' is not exported by /w/proj/node_modules/@scope/pkg/package.json \
-         (exports: ., ./x.mjs). Fix: import an exported subpath, or add one to the package's \
-         \"exports\""
+         (exports under this run's conditions: ., ./x.mjs). Fix: import an exported subpath, or \
+         add one to the package's \"exports\""
     );
     assert_eq!(
         message("t/unmatched"),
@@ -256,7 +262,57 @@ fn package_messages() {
     );
     assert!(message("@scope").contains("not a valid package name"));
     assert!(message("no_package").contains("has no package.json"));
-    assert!(message("empty_exports").contains("(its \"exports\" are empty)"));
+    assert!(
+        message("empty_exports").contains("(it exports no subpath under this run's conditions)")
+    );
+    // `null`, a boolean, and a number are no "exports", as in Node, which
+    // reads "main" then, and Gro doesn't
+    for name in [
+        "exports_null",
+        "exports_false",
+        "exports_true",
+        "exports_number",
+    ] {
+        assert_eq!(
+            message(name),
+            format!(
+                "/w/proj/node_modules/{name}/package.json declares no \"exports\" (the field is \
+                 absent, or null, a boolean, or a number, which Node reads as absent), and only \
+                 \"exports\" is read (not \"main\" or \"module\"). Fix: use a version with an \
+                 ESM build, vendor an ESM bundle of it into the project, or run it {ON_NODE_GRO}"
+            )
+        );
+    }
+    // a key is listed only when this run's conditions resolve it to a URL:
+    // not when they reach a `null` first, match none of its conditions, or
+    // find only invalid targets, as Node refuses each such subpath too
+    assert_eq!(
+        message("exports_empty_array"),
+        "subpath '.' is not exported by /w/proj/node_modules/exports_empty_array/package.json \
+         (it exports no subpath under this run's conditions). Fix: import an exported subpath, \
+         or add one to the package's \"exports\""
+    );
+    assert_eq!(
+        message("null_keys/d.mjs"),
+        "subpath './d.mjs' is not exported by /w/proj/node_modules/null_keys/package.json \
+         (exports under this run's conditions: ./a.mjs, ./g.mjs, ./l.mjs). Fix: import an \
+         exported subpath, or add one to the package's \"exports\""
+    );
+    for (specifier, subpath) in [
+        ("null_keys/h.mjs", "./h.mjs"),
+        ("null_keys/i.mjs", "./i.mjs"),
+    ] {
+        assert!(message(specifier).starts_with(&format!(
+            "subpath '{subpath}' is not exported by /w/proj/node_modules/null_keys/package.json \
+             (exports under this run's conditions: ./a.mjs, ./g.mjs, ./l.mjs)"
+        )));
+    }
+    assert_eq!(
+        message("browser_only/b.mjs"),
+        "subpath './b.mjs' is not exported by /w/proj/node_modules/browser_only/package.json \
+         (it exports no subpath under this run's conditions). Fix: import an exported subpath, \
+         or add one to the package's \"exports\""
+    );
 }
 
 /// In Gro's own checkout, where `npx @fuzdev/gro` doesn't name the
@@ -282,7 +338,8 @@ fn a_package_s_esm_fix_in_gro_s_checkout_names_its_node_gro() {
     assert_eq!(
         message("no_exports"),
         format!(
-            "/w/proj/node_modules/no_exports/package.json has no \"exports\" field, and only \
+            "/w/proj/node_modules/no_exports/package.json declares no \"exports\" (the field is \
+             absent, or null, a boolean, or a number, which Node reads as absent), and only \
              \"exports\" is read (not \"main\" or \"module\"). {fix}"
         )
     );

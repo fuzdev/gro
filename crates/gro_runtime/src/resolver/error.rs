@@ -52,6 +52,8 @@ pub enum ResolveErrorKind {
     /// directory, below any `node_modules` and any world-writable directory,
     /// whose `"imports"` it would resolve through.
     NoImportScope {
+        /// The importer's directory, where the search started.
+        dir: PathBuf,
         /// The world-writable directory the search stopped at, reading
         /// nothing in it; unset when it reached the filesystem's root or a
         /// `node_modules` directory.
@@ -185,7 +187,8 @@ pub enum ResolveErrorKind {
         /// What is wrong with it.
         reason: String,
     },
-    /// A package whose `package.json` has no `"exports"`, or `null`.
+    /// A package whose `package.json` has no `"exports"`, or one Node reads
+    /// as none: `null`, a boolean, or a number.
     NoExports {
         /// The package's `package.json`.
         package_json: PathBuf,
@@ -198,7 +201,10 @@ pub enum ResolveErrorKind {
         subpath: String,
         /// The package's `package.json`.
         package_json: PathBuf,
-        /// The package's `"exports"` keys.
+        /// The package's `"exports"` keys whose target this run's
+        /// conditions resolve to a URL, so a key that exports nothing to
+        /// this run (a `null` it reaches first, conditions it doesn't match,
+        /// only invalid targets) isn't listed.
         exported: Vec<String>,
     },
     /// The subpath's target is conditional, and none of its conditions is in
@@ -702,24 +708,36 @@ impl fmt::Display for ResolveErrorKind {
                  nothing, as in Node. Fix: import a module the package.json's \"imports\" map, \
                  like '#lib/x.ts'",
             ),
-            Self::NoImportScope { stopped_at } => {
+            Self::NoImportScope { dir, stopped_at } => {
                 f.write_str(
                     "a # specifier resolves through the \"imports\" of the nearest package.json \
                      above its importer, and ",
                 )?;
                 match stopped_at {
-                    Some(stopped_at) => write!(
-                        f,
-                        "the search for one stopped at {}, which is world-writable, so nothing in \
-                         it or above it is read",
-                        stopped_at.display()
+                    Some(stopped_at) => {
+                        write!(
+                            f,
+                            "the search for one stopped at {}, which is world-writable, so \
+                             nothing in it or above it is read. Fix: remove that directory's \
+                             other-write bit (chmod o-w)",
+                            stopped_at.display()
+                        )?;
+                        // a package.json added where the search stopped, the importer's own
+                        // directory, is read only once that bit is off
+                        f.write_str(if stopped_at == dir {
+                            ", and when no package.json is in it or above it, add one with \
+                             \"imports\" to it, or"
+                        } else {
+                            " when the package.json is in it or above it, or add a package.json \
+                             with \"imports\" at or above the importer and below that directory, \
+                             or"
+                        })?;
+                    }
+                    None => f.write_str(
+                        "none is above it. Fix: add a package.json with \"imports\" above it, or",
                     )?,
-                    None => f.write_str("none is above it")?,
                 }
-                f.write_str(
-                    ". Fix: add a package.json with \"imports\" above it, or import the file by \
-                     a relative path",
-                )
+                f.write_str(" import the file by a relative path")
             }
             Self::ImportNotDefined {
                 package_json,
@@ -945,18 +963,30 @@ impl fmt::Display for ResolveErrorKind {
                     dir.display()
                 )?;
                 match stopped_at {
-                    Some(stopped_at) => write!(
-                        f,
-                        " stopped at {}, which is world-writable, so nothing in it or above it \
-                         is read",
-                        stopped_at.display()
-                    )?,
-                    None => f.write_str(" reached the filesystem's root")?,
+                    Some(stopped_at) => {
+                        write!(
+                            f,
+                            " stopped at {}, which is world-writable, so nothing in it or above \
+                             it is read. Fix: remove that directory's other-write bit (chmod o-w)",
+                            stopped_at.display()
+                        )?;
+                        // a package.json added where the search stopped, the importer's own
+                        // directory, is read only once that bit is off
+                        f.write_str(if stopped_at == dir {
+                            ", and when the project has no package.json in it or above it, add \
+                             one to it with the package installed in its node_modules"
+                        } else {
+                            " when the project's package.json is in it or above it, or add a \
+                             package.json at or above the importer and below that directory, \
+                             with the package installed in the node_modules beside the \
+                             package.json"
+                        })
+                    }
+                    None => f.write_str(
+                        " reached the filesystem's root. Fix: add a package.json at the project \
+                         root, with the package installed in the node_modules beside it",
+                    ),
                 }
-                f.write_str(
-                    ". Fix: add a package.json at the project root, with the package installed in \
-                     the node_modules beside it",
-                )
             }
             Self::PackageNotFound { name, bound } => {
                 match &bound.package_json {
@@ -1003,18 +1033,26 @@ impl fmt::Display for ResolveErrorKind {
                  Fix: reinstall the package",
                 dir.display()
             ),
-            Self::InvalidPackageJson { path, reason } => write!(
-                f,
-                "{} is not a valid package.json: {reason}. Fix: correct it, or reinstall the package",
-                path.display()
-            ),
+            Self::InvalidPackageJson { path, reason } => {
+                write!(
+                    f,
+                    "{} is not a valid package.json: {reason}. Fix: correct it",
+                    path.display()
+                )?;
+                // only an installed package's can be reinstalled
+                if super::walk::in_node_modules(path) {
+                    f.write_str(", or reinstall the package")?;
+                }
+                Ok(())
+            }
             Self::NoExports {
                 package_json,
                 node_gro,
             } => write!(
                 f,
-                "{} has no \"exports\" field, and only \"exports\" is read (not \"main\" or \
-                 \"module\"). {PACKAGE_FIX} {node_gro}",
+                "{} declares no \"exports\" (the field is absent, or null, a boolean, or a \
+                 number, which Node reads as absent), and only \"exports\" is read (not \"main\" \
+                 or \"module\"). {PACKAGE_FIX} {node_gro}",
                 package_json.display()
             ),
             Self::NotExported {
@@ -1028,9 +1066,13 @@ impl fmt::Display for ResolveErrorKind {
                     package_json.display()
                 )?;
                 if exported.is_empty() {
-                    f.write_str("(its \"exports\" are empty)")?;
+                    f.write_str("(it exports no subpath under this run's conditions)")?;
                 } else {
-                    write!(f, "(exports: {})", exported.join(", "))?;
+                    write!(
+                        f,
+                        "(exports under this run's conditions: {})",
+                        exported.join(", ")
+                    )?;
                 }
                 f.write_str(
                     ". Fix: import an exported subpath, or add one to the package's \"exports\"",

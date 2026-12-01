@@ -52,7 +52,7 @@ none of those words takes one, so they're refused before anything reads the proj
 Before `run`, as in `gro -A run x.ts`, the command line is a command of Gro's, whose pre-pass refuses them, exit 2,
 saying grant flags go after the command word, like `gro run -A` ([box](box.md#how-it-goes-up)).
 A run grants the project's own modules `args`, `exit`, `stdout`, `stderr`, and `fs`, whose root reads the project's tree and writes nothing,
-but for an entry in no project (no `package.json` at or above it but [type markers](glossary.md#type-marker), which only mark a module type), whose own directory is its root and which reads and writes it only as a flag names it
+but for an entry in no project (no `package.json` at or above it, short of a world-writable directory, but [type markers](glossary.md#type-marker), which only mark a module type), whose own directory is its root and which reads and writes it only as a flag names it
 (`--allow-read=.` from that directory, which a refusal there hints);
 its modules load from the import graph the run reads before it starts, each module an import names by a string literal, static or `import()`,
 so an `import()` of a name built at run time, of a module no string literal names, loads only from a directory `--allow-read=` names, and is refused otherwise, failing the run, with that hint;

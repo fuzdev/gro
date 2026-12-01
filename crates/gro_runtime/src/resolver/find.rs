@@ -46,18 +46,18 @@ pub(super) fn find_module(
         Some(Entry::File { path, id, .. }) => (path, id),
         Some(Entry::Dir(_) | Entry::Other) => return Err(ResolveErrorKind::NotAFile),
         None => {
-            let ts_extension = match path.extension().and_then(|extension| extension.to_str()) {
-                Some("js") => Some("ts"),
-                Some("mjs") => Some("mts"),
+            let extensions = match path.extension().and_then(|extension| extension.to_str()) {
+                Some("js") => Some(("js", "ts")),
+                Some("mjs") => Some(("mjs", "mts")),
                 _ => None,
             };
-            let ts_sibling = if let Some(ts_extension) = ts_extension
+            let ts_sibling = if let Some((extension, ts_extension)) = extensions
                 && let Some(Entry::File { .. }) = lookup(tree, &path.with_extension(ts_extension))?
             {
-                Some(hint.map_or_else(
-                    || path.with_extension(ts_extension).display().to_string(),
-                    |hint| replace_extension(hint, ts_extension),
-                ))
+                Some(
+                    hint.and_then(|hint| replace_extension(hint, extension, ts_extension))
+                        .unwrap_or_else(|| path.with_extension(ts_extension).display().to_string()),
+                )
             } else {
                 None
             };
@@ -115,9 +115,11 @@ fn with_extension(specifier: &str, extension: &str) -> String {
     format!("{path}.{extension}{suffix}")
 }
 
-/// The specifier with its path's last extension replaced by `extension`.
-fn replace_extension(specifier: &str, extension: &str) -> String {
+/// The specifier with its path's extension, `from` as written, replaced by
+/// `to`; none when its path doesn't end in `.{from}`, as when the extension's
+/// dot is percent-encoded, so no dot of the specifier's is the one replaced.
+fn replace_extension(specifier: &str, from: &str, to: &str) -> Option<String> {
     let (path, suffix) = split_suffix(specifier);
-    let stem = path.rsplit_once('.').map_or(path, |(stem, _)| stem);
-    format!("{stem}.{extension}{suffix}")
+    let stem = path.strip_suffix(from)?.strip_suffix('.')?;
+    Some(format!("{stem}.{to}{suffix}"))
 }

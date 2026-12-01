@@ -89,7 +89,10 @@ pub(super) fn resolve_import(
     let scope = match package_scope(tree, importer_dir, None)? {
         Walk::Found(scope) => scope.into_owned(),
         Walk::NotFound { stopped_at } => {
-            return Err(ResolveErrorKind::NoImportScope { stopped_at });
+            return Err(ResolveErrorKind::NoImportScope {
+                dir: importer_dir.to_owned(),
+                stopped_at,
+            });
         }
     };
     let Some(imports) = scope.imports(consulted) else {

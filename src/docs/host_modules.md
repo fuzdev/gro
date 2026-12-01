@@ -168,7 +168,7 @@ How each part is built is in the module docs of `crates/gro_runtime/src/host/fs.
 
 - The run's roots are the directories it reads or writes, opened the first time the run imports `fs`:
   the entry's [project root](glossary.md#project-root), read with no flag, so `fs.project` is that directory, never the working directory,
-  but for an entry in no project (no `package.json` at or above it but [type markers](glossary.md#type-marker)), whose root is its own directory, read and written only as a flag naming it grants
+  but for an entry in no project (no `package.json` at or above it, short of a world-writable directory, but [type markers](glossary.md#type-marker)), whose root is its own directory, read and written only as a flag naming it grants
   (`--allow-read=.` from it), a refusal there hinting that flag;
   each directory `--allow-read=` and `--allow-write=` grant; and under `-A`, `/`, read and written.
   Each directory `fs.temp_dir` makes, with `--allow-temp` or `-A`, joins them as the run goes.

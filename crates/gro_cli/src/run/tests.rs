@@ -593,14 +593,31 @@ fn the_import_graph_hint_names_the_entry_s_directory() {
     let dir = |flag: &str| EntryDir {
         root: "/s/a b".to_owned(),
         flag: flag.to_owned(),
+        stopped_at: None,
     };
     assert_eq!(grant_hints(&refused, Some(&dir("a,b"))), [fixed]);
     assert_eq!(
         grant_hints(&refused, Some(&dir("/s/a b"))),
         [
-            "hint: /s/a b is in no project (no package.json at or above the entry holds more \
-                 than \"type\" or \"sideEffects\"), so the run loads only the import graph it \
-                 read before it started: add '--allow-read=/s/a b' to load from disk there"
+            "hint: /s/a b is in no project: no package.json at or above the entry holds more \
+                 than \"type\" or \"sideEffects\". The run loads only the import graph it read \
+                 before it started: add '--allow-read=/s/a b' to load from disk there"
+        ]
+    );
+    // a walk that stopped at a world-writable directory says so, and how a
+    // project above it is found
+    let stopped = EntryDir {
+        stopped_at: Some("/s".to_owned()),
+        ..dir(".")
+    };
+    assert_eq!(
+        grant_hints(&refused, Some(&stopped)),
+        [
+            "hint: /s/a b is in no project: the search for a package.json at or above the \
+                 entry stopped at /s, which is world-writable, so nothing in it or above it is \
+                 read. When the project's package.json is in it or above it, remove that \
+                 directory's other-write bit (chmod o-w). The run loads only the import graph it \
+                 read before it started: add --allow-read=. to load from disk there"
         ]
     );
 }

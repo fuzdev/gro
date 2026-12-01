@@ -357,14 +357,21 @@ pub fn run_unboxed(run: &RunStart, entry: FileEntry) -> u8 {
 /// where that's the working directory, `cwd`, else the root's real path.
 /// None for any other entry.
 pub fn entry_dir_flag(entry: &FileEntry, cwd: &Path) -> Option<EntryDir> {
-    entry.is_unbounded().then(|| {
-        let root = entry.root().to_string_lossy().into_owned();
-        let flag = if entry.root() == cwd {
-            ".".to_owned()
-        } else {
-            root.clone()
-        };
-        EntryDir { root, flag }
+    let EntryBound::Unbounded { stopped_at } = entry.bound() else {
+        return None;
+    };
+    let root = entry.root().to_string_lossy().into_owned();
+    let flag = if entry.root() == cwd {
+        ".".to_owned()
+    } else {
+        root.clone()
+    };
+    Some(EntryDir {
+        root,
+        flag,
+        stopped_at: stopped_at
+            .as_ref()
+            .map(|dir| dir.to_string_lossy().into_owned()),
     })
 }
 
@@ -376,6 +383,10 @@ pub struct EntryDir {
     pub root: String,
     /// What a flag names it by: `.` from it, else its real path.
     pub flag: String,
+    /// The world-writable directory the walk for a project root stopped at,
+    /// reading nothing in it or above it; unset when the walk reached the
+    /// filesystem's root.
+    pub stopped_at: Option<String>,
 }
 
 /// What a run's ending prints beside its failure and refusals
@@ -1001,11 +1012,32 @@ fn entry_dir_hint(write: bool, dir: &EntryDir) -> String {
         (ALLOW_READ, "reads", "")
     };
     format!(
-        "hint: {} is in no project (no package.json at or above the entry holds more than \
-         \"type\" or \"sideEffects\"), so the run {verb} it only as a flag grants: add {} to \
-         grant what fs refused{rest}",
+        "hint: {} is in no project: {}. The run {verb} it only as a flag grants: add {} to grant \
+         what fs refused{rest}",
         escape_controls(&dir.root),
+        no_project_reason(dir),
         shell_quote(&format!("{flag}={}", dir.flag))
+    )
+}
+
+/// Why the entry's directory, `dir`, is in no project: no project's
+/// `package.json` at or above the entry, or the walk for one stopped at a
+/// world-writable directory, which hides one in it or above it.
+fn no_project_reason(dir: &EntryDir) -> String {
+    dir.stopped_at.as_deref().map_or_else(
+        || {
+            "no package.json at or above the entry holds more than \"type\" or \"sideEffects\""
+                .to_owned()
+        },
+        |stopped_at| {
+            format!(
+                "the search for a package.json at or above the entry stopped at {}, which is \
+                 world-writable, so nothing in it or above it is read. When the project's \
+                 package.json is in it or above it, remove that directory's other-write bit \
+                 (chmod o-w)",
+                escape_controls(stopped_at)
+            )
+        },
     )
 }
 
@@ -1024,10 +1056,10 @@ fn entry_dir_import_hint(dir: Option<&EntryDir>) -> String {
         },
         |dir| {
             format!(
-                "hint: {} is in no project (no package.json at or above the entry holds more \
-                 than \"type\" or \"sideEffects\"), so the run loads only the import graph it \
-                 read before it started: add {} to load from disk there",
+                "hint: {} is in no project: {}. The run loads only the import graph it read \
+                 before it started: add {} to load from disk there",
                 escape_controls(&dir.root),
+                no_project_reason(dir),
                 shell_quote(&format!("{ALLOW_READ}={}", dir.flag))
             )
         },

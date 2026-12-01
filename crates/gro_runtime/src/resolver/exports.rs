@@ -75,7 +75,7 @@ pub(super) fn resolve_exports(
     let not_exported = || ResolveErrorKind::NotExported {
         subpath: subpath.to_owned(),
         package_json: package_json.to_owned(),
-        exported: entries.iter().map(|(key, _)| (*key).to_owned()).collect(),
+        exported: exported_keys(root, package_json, &entries, conditions),
     };
     let Some(selected) = select_entry(&entries, subpath) else {
         return Err(not_exported());
@@ -89,6 +89,36 @@ pub(super) fn resolve_exports(
         conditions,
     )?
     .ok_or_else(not_exported)
+}
+
+/// The keys of `entries` that `conditions` resolve to a URL, which a
+/// not-exported message lists: a key whose target is `null`, reaches a
+/// `null` before a URL under `conditions`, or holds only conditions they
+/// don't match or targets that are invalid isn't one this run imports.
+fn exported_keys(
+    root: &Path,
+    package_json: &Path,
+    entries: &[(&str, &Value)],
+    conditions: Conditions,
+) -> Vec<String> {
+    let Ok(root) = Url::from_directory_path(root) else {
+        return Vec::new();
+    };
+    entries
+        .iter()
+        .filter(|(key, target)| {
+            let context = TargetContext {
+                field: MapField::Exports,
+                root: &root,
+                key,
+                matched: None,
+                package_json,
+                conditions,
+            };
+            matches!(resolve_target(&context, target), Ok(Target::Url(_)))
+        })
+        .map(|(key, _)| (*key).to_owned())
+        .collect()
 }
 
 /// What a `#` specifier's `"imports"` mapping names.

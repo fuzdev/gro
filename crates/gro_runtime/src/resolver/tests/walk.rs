@@ -218,6 +218,15 @@ fn a_special_file_package_json_is_refused() {
             root.display()
         )
     );
+    // the project's own isn't a package to reinstall
+    assert_eq!(
+        scope.to_string(),
+        format!(
+            "{}/sub/package.json is not a valid package.json: it is not a regular file (a FIFO, \
+             a socket, or a device). Fix: correct it",
+            root.display()
+        )
+    );
 }
 
 #[test]
@@ -453,9 +462,9 @@ fn a_world_writable_importer_dir_gets_relative_imports_only() {
         "cannot resolve 'foo' from file:///tmp/main.ts: no project root is above /tmp: a \
          bare specifier resolves only under a package.json outside node_modules that holds \
          more than \"type\" and \"sideEffects\", and the search for one stopped at /tmp, \
-         which is world-writable, so nothing in it or above it is read. Fix: add a \
-         package.json at the project root, with the package installed in the node_modules \
-         beside it"
+         which is world-writable, so nothing in it or above it is read. Fix: remove that \
+         directory's other-write bit (chmod o-w), and when the project has no package.json in \
+         it or above it, add one to it with the package installed in its node_modules"
     );
     assert_eq!(
         from("./c.js").unwrap_err().kind.to_string(),

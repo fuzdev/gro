@@ -540,7 +540,8 @@ fn package_refusals_name_the_reason_and_a_fix() {
         run.stderr,
         format!(
             "error: cannot resolve 'main_only' from {root_url}/main_only.js: \
-             {root}/node_modules/main_only/package.json has no \"exports\" field, and only \
+             {root}/node_modules/main_only/package.json declares no \"exports\" (the field is \
+             absent, or null, a boolean, or a number, which Node reads as absent), and only \
              \"exports\" is read (not \"main\" or \"module\"). Fix: use a version with an ESM \
              build, vendor an ESM bundle of it into the project, or run it on the Node gro \
              (npx @fuzdev/gro <args>)\n"
@@ -699,8 +700,11 @@ fn a_world_writable_directory_ends_every_walk() {
              project root is above {root}/shared/loose: a bare specifier resolves only under a \
              package.json outside node_modules that holds more than \"type\" and \
              \"sideEffects\", and the search for one stopped at {root}/shared, which is \
-             world-writable, so nothing in it or above it is read. Fix: add a package.json at \
-             the project root, with the package installed in the node_modules beside it\n"
+             world-writable, so nothing in it or above it is read. Fix: remove that \
+             directory's other-write bit (chmod o-w) when the project's package.json is in it \
+             or above it, or add a package.json at or above the importer and below that \
+             directory, with the package installed in the node_modules beside the \
+             package.json\n"
         )
     };
     let run = run_in(&fixtures, "shared/loose/main.ts");
@@ -969,7 +973,9 @@ fn a_node_modules_above_a_package_less_dir_is_never_searched() {
     let root = fixtures.0.display();
     let root_url = fixtures.url();
     let end = format!(
-        "stopped at {}, which is world-writable, so nothing in it or above it is read",
+        "stopped at {}, which is world-writable, so nothing in it or above it is read. Fix: \
+         remove that directory's other-write bit (chmod o-w) when the project's package.json is \
+         in it or above it, or add",
         fixtures.walk_stop().display()
     );
     assert_eq!(
@@ -977,9 +983,9 @@ fn a_node_modules_above_a_package_less_dir_is_never_searched() {
         format!(
             "error: cannot resolve 'foo' from {root_url}/x/zap.ts: no project root is above \
              {root}/x: a bare specifier resolves only under a package.json outside node_modules \
-             that holds more than \"type\" and \"sideEffects\", and the search for one {end}. \
-             Fix: add a package.json at the project root, with the package installed in the \
-             node_modules beside it\n"
+             that holds more than \"type\" and \"sideEffects\", and the search for one {end} \
+             a package.json at or above the importer and below that directory, with the package \
+             installed in the node_modules beside the package.json\n"
         )
     );
 }

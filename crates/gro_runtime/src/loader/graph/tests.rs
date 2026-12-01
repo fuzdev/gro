@@ -579,7 +579,10 @@ fn the_refusals_by_rule_are_the_ones_that_guard_the_run() {
         }),
         FailureReason::Resolve(ResolveErrorKind::Registry),
         FailureReason::Resolve(ResolveErrorKind::InvalidImportSpecifier),
-        FailureReason::Resolve(ResolveErrorKind::NoImportScope { stopped_at: None }),
+        FailureReason::Resolve(ResolveErrorKind::NoImportScope {
+            dir: path(),
+            stopped_at: None,
+        }),
         FailureReason::Resolve(ResolveErrorKind::ImportNotDefined {
             package_json: path(),
             defined: None,

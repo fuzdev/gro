@@ -372,7 +372,8 @@ fn development_is_matched_only_when_the_run_adds_it() {
                 "/p/node_modules/esm-env/package.json",
                 r#"{"name": "esm-env", "type": "module", "exports": {
                     "./development": {"development": "./true.js", "default": "./false.js"},
-                    "./node": {"node": "./true.js", "default": "./false.js"}
+                    "./node": {"node": "./true.js", "default": "./false.js"},
+                    "./development_only": {"development": "./true.js"}
                 }}"#,
             ),
             ("/p/node_modules/esm-env/true.js", ""),
@@ -441,6 +442,31 @@ fn development_is_matched_only_when_the_run_adds_it() {
         assert_eq!(
             from_project("esm-env/node", development),
             format!("{esm_env}/false.js")
+        );
+    }
+    // a not-exported message lists what the run's own conditions export
+    for (development, listed) in [
+        (true, "./development, ./node, ./development_only"),
+        (false, "./development, ./node"),
+    ] {
+        let error = resolve_from(
+            &tree,
+            Err(None),
+            "esm-env/missing",
+            &importer,
+            roots.project(),
+            &roots,
+            ResolveOptions {
+                conditions: Conditions { development },
+                ..ResolveOptions::default()
+            },
+        )
+        .unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains(&format!("(exports under this run's conditions: {listed})")),
+            "{error}"
         );
     }
     assert_eq!(from_project("#mode", true), "/p/dev.js");

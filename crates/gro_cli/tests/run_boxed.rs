@@ -394,10 +394,10 @@ fn an_entry_with_no_project_reads_only_what_a_flag_names() {
             ("reads", "")
         };
         format!(
-            "hint: {} is in no project (no package.json at or above the entry holds more than \
-             \"type\" or \"sideEffects\"), so the run {verb} it only as a flag grants: add {} \
-             to grant what fs refused{rest}\n",
+            "hint: {} is in no project: {}. The run {verb} it only as a flag grants: add {} to \
+             grant what fs refused{rest}\n",
             loose.display(),
+            no_project(scratch.walk_stop()),
             shell_word(&format!("{flag}={value}"))
         )
     };
@@ -973,14 +973,26 @@ fn outside_graph(module: &Path) -> String {
     )
 }
 
-/// The hint for a module outside the import graph of an entry in no
-/// project whose directory is `dir`, the read flag naming it as `flag`.
-fn graph_hint(dir: &Path, flag: &str) -> String {
+/// Why an entry whose walk for a project root stopped at `stop`, a
+/// world-writable directory, is in no project, as a hint says it.
+fn no_project(stop: &Path) -> String {
     format!(
-        "hint: {} is in no project (no package.json at or above the entry holds more than \
-         \"type\" or \"sideEffects\"), so the run loads only the import graph it read before \
-         it started: add {} to load from disk there\n",
+        "the search for a package.json at or above the entry stopped at {}, which is \
+         world-writable, so nothing in it or above it is read. When the project's package.json \
+         is in it or above it, remove that directory's other-write bit (chmod o-w)",
+        stop.display()
+    )
+}
+
+/// The hint for a module outside the import graph of an entry in no
+/// project whose directory is `dir`, the walk above it stopped at `stop`,
+/// the read flag naming it as `flag`.
+fn graph_hint(dir: &Path, stop: &Path, flag: &str) -> String {
+    format!(
+        "hint: {} is in no project: {}. The run loads only the import graph it read before it \
+         started: add {} to load from disk there\n",
         dir.display(),
+        no_project(stop),
         shell_word(&format!("--allow-read={flag}"))
     )
 }
@@ -1037,7 +1049,7 @@ fn an_entry_in_no_project_loads_only_its_import_graph() {
     let refused = format!(
         "{}{REFUSALS_FAIL}{}",
         outside_graph(&loose.join("unreached.ts")),
-        graph_hint(&loose, ".")
+        graph_hint(&loose, scratch.walk_stop(), ".")
     );
     let (code, stdout, stderr) = run(in_scratch(&scratch, &loose, &["run", "x.ts"]));
     assert_eq!(
@@ -1047,7 +1059,11 @@ fn an_entry_in_no_project_loads_only_its_import_graph() {
     let (code, _, stderr) = run(in_scratch(&scratch, &scratch.0, &["run", "loose/x.ts"]));
     assert_eq!(code, Some(1), "{stderr}");
     assert!(
-        stderr.ends_with(&graph_hint(&loose, &loose.display().to_string())),
+        stderr.ends_with(&graph_hint(
+            &loose,
+            scratch.walk_stop(),
+            &loose.display().to_string()
+        )),
         "{stderr}"
     );
     for flags in [&["--allow-read=."][..], &["-A"]] {
@@ -1247,7 +1263,7 @@ fn an_entry_in_no_project_s_graph_reads_what_v8_runs() {
              the entry's directory, which loads it and what it imports from disk without that \
              parse\n    at {}:1:",
             frame_url(&loose.join("deep.mjs"))
-        )) && stderr.ends_with(&graph_hint(&loose, ".")),
+        )) && stderr.ends_with(&graph_hint(&loose, scratch.walk_stop(), ".")),
         "{stderr}"
     );
     let (code, stdout, stderr) = run(in_scratch(

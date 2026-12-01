@@ -495,6 +495,23 @@ fn messages() {
         "cannot resolve './only_ts.js' from file:///p/main.js: no such file, but \
          './only_ts.ts' exists; write the real extension"
     );
+    // a percent-encoded dot is no dot of the specifier's to replace: the
+    // suggestion names the file
+    assert_eq!(
+        message("./only_ts%2Ejs?q"),
+        "cannot resolve './only_ts%2Ejs?q' from file:///p/main.js: no such file, but \
+         '/p/only_ts.ts' exists; write the real extension"
+    );
+    assert_eq!(
+        message("./only_ts.j%73"),
+        "cannot resolve './only_ts.j%73' from file:///p/main.js: no such file, but \
+         '/p/only_ts.ts' exists; write the real extension"
+    );
+    assert_eq!(
+        message("./only_ts.js?q#h"),
+        "cannot resolve './only_ts.js?q#h' from file:///p/main.js: no such file, but \
+         './only_ts.ts?q#h' exists; write the real extension"
+    );
     assert_eq!(
         message("./common.cts"),
         "cannot resolve './common.cts' from file:///p/main.js: a .cts file is CommonJS, and \

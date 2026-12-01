@@ -168,12 +168,16 @@ impl PackageJson {
         self.string(PackageField::Version, "version", consulted)
     }
 
-    /// Its `"exports"`, unless absent or `null`.
+    /// Its `"exports"`, unless absent or neither a string, an array, nor an
+    /// object (`null`, a boolean, or a number), which Node reads as none.
     pub(super) fn exports(&self, consulted: &mut Consulted) -> Option<&Value> {
         consulted.add(&self.path, PackageField::Exports);
-        self.fields
-            .get("exports")
-            .filter(|exports| !exports.is_null())
+        self.fields.get("exports").filter(|exports| {
+            matches!(
+                exports,
+                Value::String(_) | Value::Array(_) | Value::Object(_)
+            )
+        })
     }
 
     /// Its `"imports"`, unless absent or not an object, which Node reads as

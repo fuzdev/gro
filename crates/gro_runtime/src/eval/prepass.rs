@@ -153,13 +153,9 @@ pub fn prepass(options: EvalOptions) -> Result<Prepass, PrepassError> {
             entry_id(&entry)
         )),
         EntryBound::Unbounded { stopped_at } => Some(format!(
-            "cannot evaluate {}: it has no project root, which bounds what eval reads: no \
-             package.json outside node_modules that holds more than \"type\" and \
-             \"sideEffects\" is at or above {}, and the search for one {}. Fix: add a \
-             package.json to the project's directory",
+            "cannot evaluate {}: it has no project root, which bounds what eval reads: {}",
             entry_id(&entry),
-            project.display(),
-            unbounded_end(stopped_at.as_deref())
+            unbounded_reason(&project, stopped_at.as_deref())
         )),
     };
     if let Some(message) = refusal {
@@ -201,14 +197,35 @@ fn confine_error(error: &confine::ConfineError) -> EvalError {
     EvalError::new(kind, format!("cannot confine the eval: {error}"))
 }
 
-/// How the walk for a project root ended without one.
-fn unbounded_end(stopped_at: Option<&Path>) -> String {
+/// Why an entry in `project`, its own directory, has no project root, and
+/// the fix: the walk for one reached the filesystem's root, or stopped at
+/// `stopped_at`, a world-writable directory, which hides any project in it or
+/// above it, and where it is `project` itself, a `package.json` added there
+/// until its bit is off.
+fn unbounded_reason(project: &Path, stopped_at: Option<&Path>) -> String {
     stopped_at.map_or_else(
-        || "reached the filesystem's root".to_owned(),
+        || {
+            format!(
+                "no package.json outside node_modules that holds more than \"type\" and \
+                 \"sideEffects\" is at or above {}, and the search for one reached the \
+                 filesystem's root. Fix: add a package.json to the project's directory",
+                project.display()
+            )
+        },
         |dir| {
             format!(
-                "stopped at {}, a directory any user can write, reading nothing in it",
-                dir.display()
+                "the search from {} for a package.json outside node_modules that holds more \
+                 than \"type\" and \"sideEffects\" stopped at {}, a directory any user can \
+                 write, reading nothing in it or above it. Fix: remove that directory's \
+                 other-write bit (chmod o-w){}",
+                project.display(),
+                dir.display(),
+                if dir == project {
+                    ", and when the project has no package.json in it or above it, add one to it"
+                } else {
+                    " when the project's package.json is in it or above it, or add a package.json \
+                     to the project's directory"
+                }
             )
         },
     )
@@ -239,6 +256,9 @@ mod tests {
             ("project/node_modules/pkg/i.mjs", ""),
             ("bare/main.mjs", ""),
         ];
+        // the world-writable directory the test's files are in
+        let stop = dir.canonicalize().unwrap().parent().unwrap().to_owned();
+        std::fs::write(stop.join("top.mjs"), "").unwrap();
         for (file, content) in files {
             let path = dir.join(file);
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -259,16 +279,44 @@ mod tests {
             project.join("main.mjs").to_string_lossy()
         );
 
+        let bare = dir.join("bare").canonicalize().unwrap();
+        let unbounded = |from: &Path| {
+            format!(
+                "it has no project root, which bounds what eval reads: the search from {} for \
+                 a package.json outside node_modules that holds more than \"type\" and \
+                 \"sideEffects\" stopped at {}, a directory any user can write, reading nothing \
+                 in it or above it. Fix: remove that directory's other-write bit (chmod o-w)",
+                from.display(),
+                stop.display()
+            )
+        };
+        let below = format!(
+            "{} when the project's package.json is in it or above it, or add a package.json to \
+             the project's directory",
+            unbounded(&bare)
+        );
+        // a package.json added where the search stopped, the entry's own
+        // directory, is read only once its bit is off, so the fix says both
+        let at_stop = format!(
+            "{}, and when the project has no package.json in it or above it, add one to it",
+            unbounded(&stop)
+        );
         for (entry, says) in [
-            ("node_modules/pkg/i.mjs", "it is inside node_modules"),
-            ("../bare/main.mjs", "it has no project root"),
+            (
+                "node_modules/pkg/i.mjs",
+                "it is inside node_modules, and eval evaluates a project's own module, whose \
+                 project root bounds what it reads. Fix: evaluate a module of the project, \
+                 outside node_modules",
+            ),
+            ("../bare/main.mjs", below.as_str()),
+            ("../../top.mjs", at_stop.as_str()),
         ] {
             let refused = prepass(options(Path::new(entry), &project)).unwrap_err();
             assert!(matches!(refused, PrepassError::Usage(_)), "{entry}");
             let envelope = refused.envelope();
             let error = envelope.result.as_ref().unwrap_err();
             assert_eq!(error.kind, ErrorKind::Resolve, "{entry}");
-            assert!(error.message.contains(says), "{}", error.message);
+            assert!(error.message.ends_with(says), "{}", error.message);
             assert_eq!(error.specifier.as_deref(), Some(entry));
             assert_eq!(
                 Path::new(&envelope.entry.id),
