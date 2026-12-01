@@ -365,7 +365,8 @@ As designed, except where marked built:
   run the project's code bounded by the box's rules rather than by the grants ([box](box.md#what-a-commands-box-admits)):
   under `check`, `test`, `typecheck`, `lint`, and `gen --check` the project is read-only to every process in the run but for each tool's own tool directories,
   `format --check`, which starts no tool, writes nothing at all,
-  and `gen`, `format`, and `sync` write the project's top-level entries but `.git`, `node_modules`, and the other dot-entries.
+  and `gen`, `format`, and `sync` write the project's top-level entries but `.git`, `node_modules`, and the other dot-entries,
+  Gro's own code under `gen` and `sync` writing their tools' tool directories too.
   The declared differences from the Node gro follow, first those of gro itself, then those of the box;
   a differential test (`crates/gro_cli/tests/verb_differential.rs`) holds gro's output for a set of commands to what the Node gro prints,
   normalizing only the differences here that each case names.

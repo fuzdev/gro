@@ -64,7 +64,7 @@ Gro supports Vitest 5, the range `^5` of its `vitest` peer dependency.
 In a SvelteKit project `gro test` runs `svelte-kit sync` before Vitest, as `gro typecheck` does,
 and `gro check` turns that off with `--no-sync` once its typecheck has synced.
 SvelteKit's plugin in Vitest then finds the tsconfig and types it generates in `node_modules/$app` current,
-so Vitest writes nothing in `node_modules/$app`, which on gro only `svelte-kit` writes ([box](box.md#what-a-commands-box-admits)).
+so Vitest writes nothing in `node_modules/$app`, which on gro no tool's box but `svelte-kit`'s writes, short of an `--allow-run-write=` that covers it ([box](box.md#what-a-commands-box-admits)).
 `gro test --no-sync` skips the sync, so on gro Vitest is refused where it would have to write `$app`:
 on a tree never synced, or whose tsconfig there is stale, the tests fail to start,
 and where only the route types there are stale, Vitest prints one EACCES line and the tests run.
@@ -78,7 +78,7 @@ until the module's source, the config, or the lockfile changes,
 so code a test wrote into the cache runs in the next Vitest run that reads it.
 
 On gro, `gro test` and `gro check`'s test step give Vitest `--fsModuleCachePath=` naming `node_modules/.vite/vitest/boxed-module-cache`, by absolute path,
-inside Vitest's own tool directory, which only Vitest's box writes ([box](box.md#what-a-commands-box-admits)),
+inside Vitest's own tool directory, which no other tool's box writes ([box](box.md#what-a-commands-box-admits)) but by an `--allow-run-write=` that covers it, and Gro's own code only under a write flag that covers it, like `--allow-write=.`,
 when Vitest's box is the grants table's alone:
 the project's own `node_modules`, not a linked one, no `--allow-read=`, `--allow-run-in=`, or `--allow-run-write=vitest:` widening it, and no `--allow-run=` naming a program other than the command's own from the grants table, by its name in the run, like `node_modules/.bin/vitest`.
 Otherwise, and always on the Node gro, they pass `--fsModuleCache=false`, turning the cache off.

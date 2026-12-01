@@ -32,7 +32,7 @@ What Landlock can't do shapes the rest of the design:
 - **Metadata stays readable everywhere**: `stat`, a symlink's target, and so whether a path exists,
   and an inotify watch, which tells the names of entries made, changed, and removed in any directory the user can reach, one the box can't list among them.
 - **A hard link is the file.** One made outside the box (a dependency's install script, an unconfined phase) inside a granted hierarchy
-  reads like any other file under whatever name it has, so a name-based deny (`.env*`, credential files) can't see it;
+  reads like any other file under whatever name it has, and is written like one where the rules write, so a name-based deny (`.env*`, credential files) can't see it;
   a confined process can't link in a file from a hierarchy its rules don't let it write, since linking needs the `Refer` right on both sides.
 - **Its network rules are TCP ports**, bind and connect, with no addresses, no hostnames, and no UDP.
 - **Pathname unix sockets** aren't gated until the ninth ABI (Linux 7.1); abstract ones are scoped from the sixth.
@@ -104,7 +104,8 @@ Each program the run starts runs in a narrower box of its own inside the run's (
 
 In short: the project is read-only to every process in the run but for the write roots that follow,
 and outside it little under the home directory is readable (the reads below list what is).
-Gro's own code writes the project's top-level entries only under `gen`, `format`, and `sync`, never `.git`, `node_modules`, or another dot-entry.
+Gro's own code, which the project's config and genfiles run beside, writes the project's top-level entries only under `gen`, `format`, and `sync`, never `.git`, `node_modules`, or another dot-entry,
+but for the tool directories the command's tools write, which it writes too under `gen` and `sync` (below).
 Each tool writes only its own tool directories, its own temporary directory, and what `--allow-run-write=` names for it.
 The network is the run's own loopback (or no internet socket at all where user namespaces are restricted), and the grant flags widen the rest as the list below says.
 
@@ -151,16 +152,16 @@ anything else that keeps a rule from opening, like a symlink on its path, refuse
   each a write root of the tools whose grant in the grants table names it (their `write`),
   when the command's closure grants such a tool and the project declares a dependency that calls for it:
 
-  | directory                   | what it holds                                                  | written by                         | called for by      |
+  | directory                   | what it holds                                                  | the tools that write it            | called for by      |
   | --------------------------- | -------------------------------------------------------------- | ---------------------------------- | ------------------ |
   | `.svelte-kit`               | all of what `svelte-kit sync` writes, which `vite build` reads | `svelte-kit`                       | `@sveltejs/kit`    |
   | `.svelte-kit/generated/dev` | the modules SvelteKit generates for a dev server               | svelte-check, Vitest               | `@sveltejs/kit`    |
   | `.svelte-kit/types`         | the route types                                                | Vitest                             | `@sveltejs/kit`    |
-  | `node_modules/$app`         | the tsconfig and types SvelteKit generates                     | `svelte-kit` alone                 | `@sveltejs/kit`    |
+  | `node_modules/$app`         | the tsconfig and types SvelteKit generates                     | `svelte-kit`                       | `@sveltejs/kit`    |
   | `node_modules/.vite-temp`   | the bundled config Vite's config loader writes                 | `svelte-kit`, svelte-check, Vitest | `vite` or `vitest` |
   | `node_modules/.vite/vitest` | Vitest's own cache, and its module cache                       | Vitest                             | `vitest`           |
 
-  `node_modules/$app` is `svelte-kit`'s alone because a later typecheck, `dev`, `build`, and the editor trust what's there,
+  No tool's box but `svelte-kit`'s writes `node_modules/$app`, short of an `--allow-run-write=` that covers it, because a later typecheck, `dev`, `build`, and the editor trust what's there,
   and a file planted beside the generated ones, like a `package.json` whose `exports` redirect `$app/tsconfig`, survives every sync;
   `gro test` syncs first ([test](test.md#sveltekits-files-synced-first)), so Vitest finds nothing there to write.
   No tool writes `node_modules/.vite` beside Vitest's cache, where a later `dev` loads its optimized dependencies,
@@ -183,6 +184,17 @@ anything else that keeps a rule from opening, like a symlink on its path, refuse
   one that can't be made fails the run, exit 1.
   So a plain `check` writes the tool directories and nothing else in the project, and `format --check`, which starts no tool, writes nothing at all.
   A step the command line turns off takes its tool out of the closure, so `check --no-test` grants no Vitest, and with it none of the directories only Vitest writes.
+
+  Gro's own code writes a command's tool directories too, where its `fs` scope covers the project,
+  since the run's box holds a rule on each for the tools' own boxes to nest in:
+  under `gen` and `sync`, and under any command that may start such a tool given `--allow-write=.`, like `check --allow-write=.`.
+  It writes them plain, as the tools do: no symlink, FIFO, or moved-in entry.
+  `gen --check` and `check`, `test`, `typecheck`, and `lint` write none of them from Gro's own code without a write flag that covers one, and neither does `format`, whose closure starts no tool, nor a `gro run` in its box, which has no tool directories.
+  So the project's config or a genfile, or a package either hands `fs.project`, can plant a file in `node_modules/$app`, which survives every sync:
+  a `package.json` there that redirects `$app/tsconfig` to a file turning type checking off hides a type error from every later `typecheck` and `check`, though the genfile that wrote it is gone,
+  and no diff shows it where git ignores `node_modules`.
+  Removing `node_modules/$app` and syncing again clears it.
+  A write-deny overlay that would refuse Gro's own code that write is designed, not built; the project's Vite config, which `svelte-kit` runs, would still make it.
 - **The run's temp directory:** a directory private to the run, made in the OS's temporary directory before the box
   for a command that may start a program or that `--allow-temp` grants, which it may read, write, and execute in.
   `TMPDIR` names it for the run, and so do `TMP` and `TEMP` where the process had them set,
@@ -212,7 +224,8 @@ anything else that keeps a rule from opening, like a symlink on its path, refuse
 - **The grant flags** widen the box as they widen the realm, `--allow-run-write=` the box alone:
   `--allow-read=` reads a directory by its real path, `--allow-write=` reads and writes one (opened beneath `/` by its real path, with every symlink refused),
   `--allow-run-in=` reads and executes one, `--allow-run=` pins a program whose file is read and executed, and `--allow-temp` grants the run's temp directory.
-  A write flag naming the project root, by any spelling, adds the same rule per top-level entry a write on the project gets.
+  A write flag naming the project root, by any spelling, adds the same rule per top-level entry a write on the project gets,
+  and lets Gro's own code write the tool directories of a command that may start their tools, as above.
   One naming an entry the box leaves out, like `--allow-write=.git`, is honored, the command line's own choice.
   One naming a directory that holds the project root, like `--allow-write=..`, is refused, exit 2,
   since a rule there would cover `.git` and every entry the box leaves out, and Landlock can't carve them back out.
@@ -265,7 +278,7 @@ anything else that keeps a rule from opening, like a symlink on its path, refuse
   and every number above the table's, so a call a newer kernel adds is refused until it's classified.
 - **`/proc`:** readable, whole and read-only, so Node's process APIs (like `process.memoryUsage()`) behave as they do on Node.
   A rule can't name `/proc/self` for a child, since the handle names whichever process opened it, so the choice is all of `/proc` or none.
-  Boxed code sees the command line and status of every process your user can see, as any unconfined `dev` does,
+  Boxed code sees the command line and status of every process your user can see, as any unconfined `dev` does, and gets a handle from `pidfd_open` on one outside the box, which can't signal it,
   but the environment, memory, and working directory of a process outside the box stay refused, by Landlock's restriction on tracing a process outside its domain.
   The run marks itself not dumpable before its box goes up, so no program in the box reads the run's own environment or memory either,
   and attaching to the run (`perf -p`, `gdb -p`) is refused, while starting the binary under `perf` or `gdb` works.
@@ -282,7 +295,7 @@ anything else that keeps a rule from opening, like a symlink on its path, refuse
 The realm and the box are derived from the same run, and the box's plan feeds the realm one root back, the linked `node_modules` above.
 The realm's roots are directories, and its write on the project is the project root;
 the box is narrower on the project and wider for the tools.
-So a write the realm admits and the box refuses, like a genfile's new top-level output or a write under `.git`, `node_modules`, or another dot-entry, fails as an `FsError` of kind `permission_denied`,
+So a write the realm admits and the box refuses, like a genfile's new top-level output or a write under `.git`, `node_modules`, or another dot-entry outside the tool directories, fails as an `FsError` of kind `permission_denied`,
 and a tool's own write fails with the kernel's `EACCES`, where the Node gro writes each.
 The `FsError`'s cause gains what the box lets the command write and what stays read-only, as in
 
@@ -452,7 +465,8 @@ the config and genfiles, and the commands a repository's own config names, like 
 What it leaves: a write into a write root that another tool then executes, the tool directories included
 (`.svelte-kit/generated/dev` holds the modules a dev server loads),
 and under `gen`, `format`, or `sync` any included entry the next unconfined command runs, like `src`, `package.json`, or `vite.config.ts`,
-which is why a check-mode command writes none of them.
+which is why a check-mode command writes none of them;
+and under `gen` or `sync` a tool directory Gro's own code writes, like `node_modules/$app` ([above](#what-a-commands-box-admits)).
 An exec root that is also a write root accepts the same case for the run's own programs, so each is declared and reviewed as narrowly.
 Each tool runs in a box of its own and writes only its own tool directories, but a tool directory two tools write is each one's,
 so one can plant there what the other reads: svelte-check's and Vitest's `.svelte-kit/generated/dev`,

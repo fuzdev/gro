@@ -272,6 +272,7 @@ so in the project a boxed `check` writes only its tools' own [tool directories](
 a boxed `gen --check` no more than that, and a boxed `format --check` nothing,
 and a test or genfile any of them runs can't rewrite a source, a workflow, or `package.json`.
 A command granted a write on the project, like `gen`, `format`, or `sync`, writes each top-level entry but `.git`, `node_modules`, and the other dot-entries,
+and under `gen` and `sync` Gro's own code writes their tools' tool directories too, `node_modules/$app` and `.svelte-kit` among them ([box](box.md#what-a-commands-box-admits)),
 and reaches as far as the next unconfined command that runs what it wrote.
 
 ### What the first release is for
@@ -326,12 +327,12 @@ What the release leaves is stated with it:
   and an inotify watch tells the names of entries made, changed, and removed in any directory your user can reach
 - `.env*` files in the project stay readable to every process in the box, and so does any other secret kept in the tree,
   since `dev` and `build` read them unconfined anyway; the read-deny overlay that would refuse them is designed, not part of the release
-- `/proc` stays readable, so boxed code sees the command line and status of every process your user can see, as an unconfined `dev` does;
+- `/proc` stays readable, so boxed code sees the command line and status of every process your user can see, as an unconfined `dev` does, and gets a handle from `pidfd_open` on one outside its box, which can't signal it;
   the environment, memory, and working directory of a process outside the box stay refused,
   and each tool runs in a box of its own, so the tools never read one another's environment, memory, or working directory;
   a tool still sees the others' command line, status, and descriptor numbers, gets a handle from `pidfd_open` on another or on the run, one that can't signal,
   reads what the others write in the project, and can take the terminal's foreground
-- a hard link made outside the run reads as the file it links, under whatever name it has
+- a hard link made outside the run reads as the file it links, under whatever name it has, and, in a directory the run writes, is written
 - the tools see the run's whole environment, as on Node, and what they print can carry it
 - git's global config stays readable to every tool, with any credential or token kept in it
 - a write root is code the next unconfined command may run, as above:
@@ -343,6 +344,9 @@ What the release leaves is stated with it:
   a test can write Vitest's own directories, which a dev server already running picks up,
   and its module cache there, whose code later `test` and `check` runs on gro execute in Vitest's box until the lockfile changes;
   and the project's config and genfiles run in every tool
+- under `gen` and `sync`, and under any command given `--allow-write=.` that may start a tool with tool directories, Gro's own code writes the tool directories the command's tools write ([box](box.md#what-a-commands-box-admits)),
+  so the project's config or a genfile can plant a file in `node_modules/$app` that survives every sync and hides type errors from later typechecks and checks, with no diff where git ignores `node_modules`;
+  a write-deny overlay that would refuse Gro's own code that write is designed, not part of the release; the project's Vite config, which `svelte-kit` runs, would still make it
 - a directory `--allow-run-write=` names for a tool is written by everything that tool runs, its config, its plugins, and for a test runner the tests;
   code in the run can start that tool with arguments of its own;
   and within one `check`, a test given a directory under `src/` can write a genfile that the same run's `gen --check` loads in Gro's own code, which holds every tool of the command with its writes

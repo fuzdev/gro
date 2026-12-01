@@ -585,7 +585,9 @@ impl ToolDir {
 ///
 /// It's given in a run whose Vitest box is the grants table's alone
 /// ([`BoxPlan::vitest_module_cache`]): inside Vitest's own tool directory,
-/// which only Vitest's box writes, and never Vitest's default,
+/// which no other program's box writes but by an `--allow-run-write=` that
+/// covers it, and gro's own code only under a write flag that does, and
+/// never Vitest's default,
 /// `node_modules/.vitest-cache`, which an unconfined Vitest reads.
 pub const VITEST_MODULE_CACHE: &str = "node_modules/.vite/vitest/boxed-module-cache";
 

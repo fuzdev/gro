@@ -285,10 +285,10 @@ How each part is built is in the module docs of `crates/gro_runtime/src/host/fs.
   A disposal that fails rejects with an `FsError`, where the Node module rejects with Node's own error, and keeps the root, so a later one can try again.
   A directory never disposed of stays after the run, as on Node.
 - A kernel below Linux 5.6, which lacks `openat2`, fails every op alike with a plain `Error`.
-- `fs` lands before the [deny overlays](glossary.md#deny-overlays) and before `gro run` has a kernel box,
+- `fs` lands before the [deny overlays](glossary.md#deny-overlays),
   so a program can read the project's `.env` files and any file inside a directory the run reads,
   and write under `.git` and `node_modules` inside a directory it writes.
-  In a run of `gro <command>` the run's box refuses such a write at the kernel, outside the [tool directories](glossary.md#tool-directory) and what a grant flag names,
+  In a run of `gro <command>` or a `gro run` in its box the run's box refuses such a write to the project's own `.git` and `node_modules` at the kernel, outside the command's [tool directories](glossary.md#tool-directory) and what a grant flag names,
   as an `FsError` of kind `permission_denied` whose cause names where the box lets the command write and what stays read-only
   ([box](box.md#what-a-commands-box-admits)), and leaves the `.env` files readable.
 

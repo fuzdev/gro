@@ -110,7 +110,7 @@ and each tool's own box inside it refuses those of every other tool and of the r
 Designed ([authority](authority.md#secure-by-default), [host modules](host_modules.md#native-requirements));
 until they land, `fs` on gro reads any file beneath a root that reads (`.env` included)
 and writes any beneath a root that writes (`.git` and `node_modules` included) ([host modules](host_modules.md#fs-on-gro));
-in a run of `gro <command>` the run's [box](#box) refuses those writes at the kernel (outside its [tool directories](#tool-directory) and what a grant flag names), as it refuses writes under every dot-entry, and leaves `.env*` readable.
+in a run of `gro <command>` the run's [box](#box) refuses those writes to the project's own `.git` and `node_modules` at the kernel (outside its [tool directories](#tool-directory) and what a grant flag names), as it refuses writes under every dot-entry, and leaves `.env*` readable.
 
 ## determinism modes
 
@@ -400,7 +400,8 @@ but for Gro's own package, whose specifiers resolve in [Gro's library](#gros-lib
 ## tool directory
 
 A directory in the project a tool writes on its own, like `.svelte-kit` or Vitest's `node_modules/.vite/vitest`,
-which the run's [box](#box) makes a [write root](#write-root) of each tool whose grant in the grants table names it;
+which the run's [box](#box) makes a [write root](#write-root) of each tool whose grant in the grants table names it,
+and of Gro's own code where its `fs` scope covers the project, as under `gen` and `sync`;
 what a tool leaves there is code a later command may run ([box](box.md#what-a-commands-box-admits)).
 
 ## type marker
