@@ -605,6 +605,54 @@ mod tests {
                 ["Uncaught AggregateError: empty", "    at f:1"]
             );
         }
+        // a member that isn't an error prints as V8 printed it, and a member
+        // with no members of its own prints no list, its cause or not
+        let value = |shown: &str| JsError {
+            name: None,
+            message: None,
+            stack: None,
+            exception_message: format!("Uncaught {shown}"),
+            ..error("", "", "")
+        };
+        let values = JsError {
+            aggregated: Some(vec![
+                value("1"),
+                value("x"),
+                value("#<Object>"),
+                value("null"),
+                JsError {
+                    aggregated: Some(Vec::new()),
+                    ..error("AggregateError", "none", "f:2")
+                },
+                JsError {
+                    aggregated: Some(Vec::new()),
+                    cause: Some(Box::new(error("Error", "why", "f:4"))),
+                    ..error("AggregateError", "caused", "f:3")
+                },
+            ]),
+            ..error("AggregateError", "values", "f:1")
+        };
+        assert_eq!(
+            report_js(&values).lines(),
+            [
+                "Uncaught AggregateError: values",
+                "    at f:1 {",
+                "  [errors]: [",
+                "    1,",
+                "    x,",
+                "    #<Object>,",
+                "    null,",
+                "    AggregateError: none",
+                "        at f:2,",
+                "    AggregateError: caused",
+                "        at f:3 {",
+                "      [cause]: Error: why",
+                "          at f:4",
+                "    }",
+                "  ]",
+                "}",
+            ]
+        );
     }
 
     /// A member's message, or its cause's, that holds a frame's `at` breaks
