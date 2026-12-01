@@ -514,15 +514,24 @@ export const BUILTIN_TOOL_SECTION_READERS: ReadonlySet<keyof GroBuiltinTasks> = 
 ]);
 
 /**
+ * The builtins of `BUILTIN_TOOL_SECTION_READERS` that reach a tool's section only through the
+ * plugins they run, the project's config choosing them, so one may run none that reads it,
+ * like a project with no SvelteKit app or library.
+ * @internal
+ */
+export const BUILTIN_PLUGIN_RUNNERS: ReadonlySet<keyof GroBuiltinTasks> = new Set(['build', 'dev']);
+
+/**
  * The refusal of a flag-first section the builtin `task_name` doesn't read,
  * naming the section and the places it offers:
  * before the `--` or in a `gro` section for the task's own args,
- * and in a section naming a tool when the builtin reads one.
+ * and in a section naming a tool when the builtin reads one,
+ * on the condition that a plugin reads it when only its plugins can.
  * @param reads_first_section - whether the builtin reads its first section, as `test` does
  * @param reads_tool_sections - whether the builtin reads a tool's section (`BUILTIN_TOOL_SECTION_READERS`)
  */
 const to_unread_flag_section_message = (
-	task_name: string,
+	task_name: keyof GroBuiltinTasks,
 	reads_first_section: boolean,
 	reads_tool_sections: boolean,
 	section: Array<string>
@@ -533,11 +542,12 @@ const to_unread_flag_section_message = (
 		: 'reads no section starting with a flag';
 	const before = `put the args before the \`--\` (\`gro ${task_name} ${section_args}\`)`;
 	const forward = `forward them as \`-- gro ${task_name} ${section_args}\``;
+	const tool = BUILTIN_PLUGIN_RUNNERS.has(task_name)
+		? `or name the tool, when a plugin reads its section (\`-- <tool> ${section_args}\`)`
+		: `or name the tool that reads them (\`-- <tool> ${section_args}\`)`;
 	return (
 		`\`gro ${task_name}\` ${reads}, so it refuses \`-- ${section_args}\` rather than drop it: ` +
-		(reads_tool_sections
-			? `${before}, ${forward}, or name the tool that reads them (\`-- <tool> ${section_args}\`)`
-			: `${before} or ${forward}`)
+		(reads_tool_sections ? `${before}, ${forward}, ${tool}` : `${before} or ${forward}`)
 	);
 };
 

@@ -5,6 +5,7 @@ import { Logger } from '@fuzdev/fuz_util/log.ts';
 import { dirname, join, relative } from 'node:path';
 
 import {
+	BUILTIN_PLUGIN_RUNNERS,
 	BUILTIN_TOOL_SECTION_READERS,
 	invoke_cli,
 	invoke_task,
@@ -295,7 +296,8 @@ describe('invoke_cli', () => {
 	});
 
 	// the refusal of a flag-first section `name` doesn't read, as the CLI prints it,
-	// offering a tool's section only to a builtin that reads one
+	// offering a tool's section only to a builtin that reads one,
+	// on the condition that a plugin reads it when only its plugins can
 	const unread_refusal = (
 		name: string,
 		section: string,
@@ -305,7 +307,9 @@ describe('invoke_cli', () => {
 		`put the args before the \`--\` (\`gro ${name} ${section}\`)` +
 		(BUILTIN_TOOL_SECTION_READERS.has(name as keyof typeof GRO_BUILTIN_TASK_SUMMARIES)
 			? `, forward them as \`-- gro ${name} ${section}\`, ` +
-				`or name the tool that reads them (\`-- <tool> ${section}\`)`
+				(BUILTIN_PLUGIN_RUNNERS.has(name as keyof typeof GRO_BUILTIN_TASK_SUMMARIES)
+					? `or name the tool, when a plugin reads its section (\`-- <tool> ${section}\`)`
+					: `or name the tool that reads them (\`-- <tool> ${section}\`)`)
 			: ` or forward them as \`-- gro ${name} ${section}\``);
 
 	// a builtin reads a tool's section in its own run when its module or its `*_task_run` module
@@ -326,7 +330,14 @@ describe('invoke_cli', () => {
 				read_source(join(paths.lib, `${name}.task.ts`)) +
 				read_source(join(paths.lib, `internal/${name}_task_run.ts`));
 			assert.ok(source, name);
-			return source.includes('to_forwarded_argv(') || source.includes('Plugins.create(');
+			const runs_plugins = source.includes('Plugins.create(');
+			// a builtin reaching sections only through plugins gets the conditional offer
+			assert.strictEqual(
+				runs_plugins && !source.includes('to_forwarded_argv('),
+				BUILTIN_PLUGIN_RUNNERS.has(name as keyof typeof GRO_BUILTIN_TASK_SUMMARIES),
+				name
+			);
+			return source.includes('to_forwarded_argv(') || runs_plugins;
 		});
 		assert.deepEqual([...BUILTIN_TOOL_SECTION_READERS].sort(), readers.sort());
 	});
@@ -339,6 +350,18 @@ describe('invoke_cli', () => {
 				'put the args before the `--` (`gro check --watch`), forward them as `-- gro check --watch`, ' +
 				'or name the tool that reads them (`-- <tool> --watch`)'
 		);
+		// a builtin whose plugins alone read a tool's section, which a project's may not
+		for (const name of ['build', 'dev']) {
+			vi.clearAllMocks();
+			await assert_reported(cli(cli_task_args(name), config, ['--', '--x']));
+			assert.strictEqual(
+				error_text(),
+				`\`gro ${name}\` reads no section starting with a flag, so it refuses \`-- --x\` rather than drop it: ` +
+					`put the args before the \`--\` (\`gro ${name} --x\`), forward them as \`-- gro ${name} --x\`, ` +
+					'or name the tool, when a plugin reads its section (`-- <tool> --x`)',
+				name
+			);
+		}
 		for (const name of ['publish', 'sync']) {
 			vi.clearAllMocks();
 			await assert_reported(cli(cli_task_args(name), config, ['--', '--dry']));

@@ -693,7 +693,8 @@ so the CLI refuses any other one rather than drop it, before the builtin runs:
 and `gro check -- --watch` offers a section naming the tool that reads them too, `-- <tool> --watch`,
 as `gro check -- vitest --watch` reaches the `test` it invokes.
 Only a builtin whose own run or plugins read a tool's section is offered one:
-build, check, dev, lint, test, typecheck, and upgrade.
+build, check, dev, lint, test, typecheck, and upgrade,
+build and dev on the condition that a plugin reads its section, as a project's config may give them none that does.
 `gro test -- --watch -- --bail 1` and `gro build -- -- --no-install` are refused the same way,
 as sections count by position, an empty one included, and so is `gro check --help -- --watch`.
 A project task run by `gro task <path>` reads what it likes, so its sections are never refused,
