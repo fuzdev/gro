@@ -46,6 +46,7 @@ export interface PossiblePath {
  * Gets a list of possible source ids for each input path with `extensions`,
  * duplicating each under `root_dirs`, checking the filesystem only
  * for whether an absolute input path is a directory.
+ * Each id appears once, with the first root directory that gives it.
  * @param fs_paths - stats an absolute input path
  */
 export const get_possible_paths = async (
@@ -54,13 +55,16 @@ export const get_possible_paths = async (
 	root_dirs: Array<PathId>,
 	extensions: Array<string>
 ): Promise<Array<PossiblePath>> => {
-	const possible_paths: Set<PossiblePath> = new Set();
+	const possible_paths: Map<PathId, PossiblePath> = new Map();
 
+	const add_possible_path = (id: PathId, root_dir: PathId) => {
+		if (!possible_paths.has(id)) possible_paths.set(id, { id, input_path, root_dir });
+	};
 	const add_possible_paths = (path: string, root_dir: PathId) => {
-		possible_paths.add({ id: path, input_path, root_dir });
+		add_possible_path(path, root_dir);
 		if (!path.endsWith('/') && !extensions.some((e) => path.endsWith(e))) {
 			for (const extension of extensions) {
-				possible_paths.add({ id: path + extension, input_path, root_dir });
+				add_possible_path(path + extension, root_dir);
 			}
 		}
 	};
@@ -73,7 +77,7 @@ export const get_possible_paths = async (
 			add_possible_paths(posix_join(root_dir, input_path), root_dir);
 		}
 	}
-	return Array.from(possible_paths);
+	return Array.from(possible_paths.values());
 };
 
 export interface ResolvedInputPath {
@@ -193,16 +197,8 @@ export const resolve_input_files = async (
 				}
 				handle_found(input_path, path_id);
 			}
-			if (!path_ids.length) continue;
-			const resolved_input_files_for_input_path: Array<ResolvedInputFile> = [];
 			for (const path_id of path_ids) {
-				const resolved_input_file: ResolvedInputFile = {
-					id: path_id,
-					input_path,
-					resolved_input_path
-				};
-				resolved_input_files.push(resolved_input_file);
-				resolved_input_files_for_input_path.push(resolved_input_file);
+				resolved_input_files.push({ id: path_id, input_path, resolved_input_path });
 			}
 		} else {
 			if (!existing_path_ids.has(id)) {

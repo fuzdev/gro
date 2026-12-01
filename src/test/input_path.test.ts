@@ -126,17 +126,34 @@ test('get_possible_paths does not repeat the extension', async () => {
 });
 
 test('get_possible_paths does not repeat with the same root directory', async () => {
-	const input_path = resolve('src/foo/bar.ext.ts');
+	const input_path = 'src/foo/bar';
 	expect(
+		// a relative input path is never statted, so the mock's ops all throw
 		await get_possible_paths(
-			create_stat_fs_paths(),
+			create_mock_fs_paths(),
 			input_path,
-			[paths.root, paths.root],
-			['.ext.ts']
+			[paths.root, paths.root, resolve('src')],
+			['.ext.ts', '.ext.ts']
 		)
 	).toEqual([
-		{ id: input_path, input_path: resolve('src/foo/bar.ext.ts'), root_dir: resolve('src/foo') }
+		{ id: resolve('src/foo/bar'), input_path, root_dir: paths.root },
+		{ id: resolve('src/foo/bar.ext.ts'), input_path, root_dir: paths.root },
+		{ id: resolve('src/src/foo/bar'), input_path, root_dir: resolve('src') },
+		{ id: resolve('src/src/foo/bar.ext.ts'), input_path, root_dir: resolve('src') }
 	]);
+});
+
+test('get_possible_paths keeps the first root directory that gives an id', async () => {
+	// two spellings of one directory give the same ids
+	const input_path = 'foo/bar.ext.ts';
+	expect(
+		await get_possible_paths(
+			create_mock_fs_paths(),
+			input_path,
+			[resolve('src') + '/', resolve('src')],
+			['.ext.ts']
+		)
+	).toEqual([{ id: resolve('src/foo/bar.ext.ts'), input_path, root_dir: resolve('src') + '/' }]);
 });
 
 test('get_possible_paths implied to be a directory by trailing slash', async () => {

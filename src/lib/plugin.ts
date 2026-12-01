@@ -6,7 +6,8 @@ import type { Spawn } from './spawn.ts';
 
 /**
  * Gro `Plugin`s enable custom behavior during `gro dev` and `gro build`.
- * In contrast, `Adapter`s use the results of `gro build` to produce final artifacts.
+ * A plugin's `adapt` hook runs only in `gro build`, after every plugin's `setup`,
+ * to produce final artifacts from the build's results.
  */
 export interface Plugin<TPluginContext extends PluginContext = PluginContext> {
 	name: string;
