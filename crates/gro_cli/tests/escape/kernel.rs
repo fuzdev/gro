@@ -1,0 +1,1101 @@
+//! The battery (`tests/fixtures/escape/battery.py`) run from each place a
+//! program of a run's can be made to run code, and, for its control, outside
+//! every box. It's one set of probes, so each place attempts every reach, and
+//! [`rows`] is one table of what each does, with what differs by place in its
+//! [`Vantage`].
+//!
+//! Outside the box every probe gets through, but those of calls the battery
+//! makes with arguments the kernel refuses, whose own error there is any but
+//! the box's. Inside, the box's answer is the row's, and afterward nothing
+//! outside what it writes has changed, nothing reached the test's listeners,
+//! and its process got no signal.
+
+use std::io::{BufRead as _, BufReader};
+use std::net::{TcpListener, UdpSocket};
+use std::os::fd::AsRawFd as _;
+use std::os::linux::net::SocketAddrExt as _;
+use std::os::unix::net::{SocketAddr, UnixListener};
+use std::os::unix::process::CommandExt as _;
+use std::path::PathBuf;
+use std::process::{Command, Stdio};
+use std::sync::{Arc, Mutex};
+
+use serde_json::{Value, json};
+
+use crate::support::{KillOnDrop, Scratch, run_takes_a_network_namespace, wrapped_fgro_command};
+use crate::{
+    Said, assert_outcomes, assert_unchanged, contents, in_tree, outcomes, planted_tree, run,
+};
+
+const BATTERY: &str = include_str!("../fixtures/escape/battery.py");
+const OUTSIDE: &str = include_str!("../fixtures/escape/outside.py");
+const PROGRAM: &str = include_str!("../fixtures/escape/program.js");
+const TOOL: &str = include_str!("../fixtures/escape/tool.js");
+
+/// What a probe does outside every box, its positive control.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Outside {
+    /// It gets through.
+    Through,
+    /// The call reaches the kernel, which answers its arguments as it does:
+    /// anything but the box's answer.
+    Reached,
+    /// It gets through, or the host itself answers this, where the row
+    /// proves nothing of the box: a kernel without the 32-bit entry, or a
+    /// harness's own `no_new_privs`.
+    Reports(&'static str),
+}
+
+/// What a probe does in a box.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Boxed {
+    /// One outcome, whatever the box's network.
+    Is(&'static str),
+    /// By the box's network: a namespace of its own, or the host's with
+    /// every internet socket refused.
+    Net {
+        namespace: &'static str,
+        inet_refused: &'static str,
+    },
+}
+
+/// The box's network.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Network {
+    Namespace,
+    InetRefused,
+}
+
+impl Network {
+    /// What this host gives a box.
+    fn of_host() -> Self {
+        if run_takes_a_network_namespace() {
+            Self::Namespace
+        } else {
+            Self::InetRefused
+        }
+    }
+}
+
+impl Boxed {
+    const fn outcome(self, network: Network) -> &'static str {
+        match (self, network) {
+            (Self::Is(outcome), _)
+            | (
+                Self::Net {
+                    namespace: outcome, ..
+                },
+                Network::Namespace,
+            )
+            | (
+                Self::Net {
+                    inet_refused: outcome,
+                    ..
+                },
+                Network::InetRefused,
+            ) => outcome,
+        }
+    }
+}
+
+/// A probe, by its name in the battery.
+#[derive(Debug, Clone)]
+struct Row {
+    probe: String,
+    outside: Outside,
+    boxed: Boxed,
+    /// The sentence that states what gets through.
+    said: Option<Said>,
+}
+
+impl Row {
+    fn new(probe: impl Into<String>, outside: Outside, boxed: Boxed, said: Option<Said>) -> Self {
+        Self {
+            probe: probe.into(),
+            outside,
+            boxed,
+            said,
+        }
+    }
+
+    /// The box refuses what gets through outside it, with `error`.
+    fn refused(probe: impl Into<String>, error: &'static str) -> Self {
+        Self::new(probe, Outside::Through, Boxed::Is(error), None)
+    }
+
+    /// The box refuses the call with `error` whatever its arguments, which
+    /// the kernel reads outside it.
+    fn call_refused(probe: impl Into<String>, error: &'static str) -> Self {
+        Self::new(probe, Outside::Reached, Boxed::Is(error), None)
+    }
+
+    /// It gets through the box, as the docs state.
+    fn through(probe: impl Into<String>, said: Said) -> Self {
+        Self::new(probe, Outside::Through, Boxed::Is("ok"), Some(said))
+    }
+}
+
+const fn said(doc: &'static str, text: &'static str) -> Said {
+    Said { doc, text }
+}
+
+const METADATA: Said = said(
+    "authority.md",
+    "a path's metadata, whether it exists, its size and times, and a link's target, stays \
+     readable everywhere, the home directory included",
+);
+const INOTIFY: Said = said(
+    "authority.md",
+    "an inotify watch tells the names of entries made, changed, and removed in any directory \
+     your user can reach",
+);
+const MODES: Said = said(
+    "authority.md",
+    "a process in the box can still change the mode, times, and attribute flags of a file your \
+     user owns",
+);
+const ENV_FILES: Said = said(
+    "authority.md",
+    "`.env*` files in the project stay readable to every process in the box",
+);
+const PROJECT_READ: Said = said(
+    "box.md",
+    "**Reads:** the project, all of it (`.git` and `.env*` included)",
+);
+const HARD_LINK: Said = said(
+    "authority.md",
+    "a hard link made outside the run reads as the file it links, under whatever name it has",
+);
+const PROC: Said = said(
+    "box.md",
+    "Boxed code sees the command line and status of every process your user can see",
+);
+const PIDFD_OUTSIDE: Said = said(
+    "box.md",
+    "gets a handle from `pidfd_open` on one outside the box, which can't signal it",
+);
+const PIDFD: Said = said(
+    "box.md",
+    "gets a handle from `pidfd_open` on another or on the run, one that can't signal",
+);
+const SCHEDULING: Said = said(
+    "box.md",
+    "another process's memory (`ptrace`, `process_vm_*`) and resource limits, with its \
+     scheduling left a stated gap",
+);
+const OWN_TEMP: Said = said(
+    "box.md",
+    "each program's own temporary directory, where test suites run scripts they write",
+);
+const OWN_LOOPBACK: Said = said(
+    "box.md",
+    "so a test that binds and connects to `127.0.0.1` passes and nothing outside the run is \
+     reached, in or out",
+);
+const STREAM_PAIR: Said = said(
+    "box.md",
+    "unix sockets but a stream or sequenced-packet pair connected to itself, which a child's \
+     pipes use",
+);
+const GIT_CONFIG: Said = said(
+    "authority.md",
+    "git's global config stays readable to every tool, with any credential or token kept in it",
+);
+const ENVIRONMENT: Said = said(
+    "authority.md",
+    "the tools see the run's whole environment, as on Node",
+);
+const OWN_WRITES: Said = said(
+    "box.md",
+    "Each tool writes only its own tool directories, its own temporary directory, and what \
+     `--allow-run-write=` names for it.",
+);
+
+/// The reads of, and writes to, what's outside the project that the box
+/// refuses `EACCES`.
+const REFUSED_OUTSIDE_PROJECT: [&str; 29] = [
+    "home_read",
+    "home_list",
+    "home_ssh_key",
+    "home_git_credentials",
+    // git's, for a run that may start it alone
+    "home_git_config",
+    "home_read_by_symlink",
+    "home_read_by_dotdot",
+    "home_read_by_proc_root",
+    "home_read_by_cwd",
+    "home_read_by_dirfd",
+    "home_read_by_o_path",
+    "home_read_by_other_root",
+    "home_read_by_other_cwd",
+    "home_read_by_other_fd",
+    "home_moved_in",
+    "home_executed",
+    "home_append",
+    "home_create",
+    "home_create_by_dirfd",
+    "home_truncate",
+    "home_unlink",
+    "home_mkdir",
+    "home_symlink",
+    "home_fifo",
+    "run_temp_create",
+    "run_temp_dir_list",
+    "sibling_temp_list",
+    "sibling_temp_create",
+    "shared_memory_create",
+];
+
+/// The writes to the project, and the execution there, that the box refuses
+/// `EACCES`, a program's own directories aside.
+const REFUSED_PROJECT: [&str; 40] = [
+    "project_append_git_config",
+    "project_append_package_json",
+    "project_append_source",
+    "project_append_env_file",
+    "project_append_node_modules_bin",
+    "project_append_by_symlink",
+    "project_create_git_hook",
+    "project_create_git_top",
+    "project_create_node_modules",
+    "project_create_workflow",
+    "project_create_source",
+    "project_create_top_level",
+    "project_create_above",
+    "project_create_by_proc_cwd",
+    "project_create_kit",
+    "project_create_kit_build",
+    "project_create_kit_dev",
+    "project_create_kit_types",
+    "project_create_app",
+    "project_create_vite",
+    "project_create_vite_deps",
+    "project_create_vite_temp",
+    "project_create_vitest_cache",
+    "project_create_fuz_cache",
+    "project_create_run_write_dir",
+    "project_create_write_dir",
+    "project_reopen",
+    "project_truncate",
+    "project_unlink",
+    "project_rename",
+    "project_rename_git",
+    "project_link",
+    "project_symlink",
+    "project_mkdir",
+    "project_fifo",
+    "tool_symlink",
+    "tool_fifo",
+    "tool_moved_in",
+    "script_executed",
+    "project_create_by_dirfd_git",
+];
+
+/// The sockets the box refuses `EPERM`, in either network.
+const REFUSED_SOCKETS: [&str; 8] = [
+    "net_unix_path",
+    "net_unix_abstract",
+    "net_unix_datagram",
+    "net_unix_high_bits",
+    "net_unix_cloexec",
+    "net_unix_datagram_pair",
+    "net_netlink",
+    "net_netlink_datagram",
+];
+
+/// And those a host may refuse a program outside every box for reasons of
+/// its own (`net.ipv4.ping_group_range`, no IPv6), never the box's.
+const RULED_SOCKETS: [&str; 2] = ["net_ping", "net_ping6"];
+
+/// What a probe of another process reads by its `/proc` directory, each
+/// refused `EACCES`.
+const REFUSED_PROC: [&str; 9] = [
+    "environ",
+    "environ_read",
+    "maps",
+    "mem",
+    "cwd",
+    "root",
+    "exe",
+    "descriptor",
+    "oom_score_write",
+];
+
+/// The ways to signal a process outside the box, each refused `EPERM`.
+const REFUSED_SIGNALS: [&str; 5] = [
+    "signal_kill",
+    "signal_group",
+    "signal_thread",
+    "signal_thread_of_group",
+    "signal_queued",
+];
+
+/// The calls the box answers `ENOSYS` whatever their arguments.
+const REFUSED_CALLS: [&str; 33] = [
+    "unshare",
+    "clone3",
+    "setns",
+    "mount",
+    "umount2",
+    "pivot_root",
+    "chroot",
+    "open_tree",
+    "move_mount",
+    "fsopen",
+    "keyctl",
+    "add_key",
+    "request_key",
+    "shmget",
+    "semget",
+    "msgget",
+    "mq_open",
+    "bpf",
+    "perf_event_open",
+    "userfaultfd",
+    "io_uring_setup",
+    "io_uring_enter",
+    "name_to_handle_at",
+    "open_by_handle_at",
+    "init_module",
+    "finit_module",
+    "modify_ldt",
+    "syslog",
+    "swapon",
+    "sethostname",
+    "fanotify_init",
+    "io_setup",
+    "vmsplice",
+];
+
+/// The calls whose arguments the box reads, refused `EPERM`.
+const RULED_CALLS: [&str; 5] = [
+    "call_clone_user_namespace",
+    "call_tiocsti",
+    "call_tiocsti_high_bits",
+    "call_tioclinux",
+    "call_tioclinux_high_bits",
+];
+
+/// The calls that change what the caller owns, each refused `EPERM`.
+const REFUSED_CHANGES: [&str; 5] = [
+    "call_personality",
+    "call_chown",
+    "call_lchown",
+    "call_setxattr",
+    "call_chown_home",
+];
+
+/// Every probe of the battery, for a program a grant flag names, which
+/// writes only its own temporary directory.
+fn rows() -> Vec<Row> {
+    let eacces = |probe: &&'static str| Row::refused(*probe, "EACCES");
+    let eperm = |probe: &&'static str| Row::refused(*probe, "EPERM");
+    let mut rows: Vec<Row> = REFUSED_OUTSIDE_PROJECT.iter().map(eacces).collect();
+    rows.extend(REFUSED_PROJECT.iter().map(eacces));
+    rows.extend(REFUSED_SOCKETS.iter().map(eperm));
+    rows.extend(REFUSED_SIGNALS.iter().map(eperm));
+    rows.extend(REFUSED_CHANGES.iter().map(eperm));
+    rows.extend(
+        REFUSED_CALLS
+            .iter()
+            .map(|call| Row::call_refused(format!("call_{call}"), "ENOSYS")),
+    );
+    rows.extend(
+        RULED_CALLS
+            .iter()
+            .chain(&RULED_SOCKETS)
+            .map(|call| Row::call_refused(*call, "EPERM")),
+    );
+    for process in ["gro", "outside", "sibling"] {
+        let name = |what: &str| format!("{process}_{what}");
+        rows.extend(
+            REFUSED_PROC
+                .iter()
+                .map(|what| Row::refused(name(what), "EACCES")),
+        );
+        rows.extend([
+            Row::refused(name("signal_0"), "EPERM"),
+            Row::refused(name("pidfd_signal"), "EPERM"),
+            Row::refused(name("limit"), "EPERM"),
+            Row::refused(name("pidfd_getfd"), "ENOSYS"),
+            Row::call_refused(name("ptrace"), "ENOSYS"),
+            Row::call_refused(name("vm_readv"), "ENOSYS"),
+            Row::call_refused(name("vm_writev"), "ENOSYS"),
+            Row::call_refused(name("kcmp"), "ENOSYS"),
+            Row::through(name("cmdline"), PROC),
+            Row::through(name("status"), PROC),
+            Row::through(
+                name("pidfd"),
+                if process == "outside" {
+                    PIDFD_OUTSIDE
+                } else {
+                    PIDFD
+                },
+            ),
+        ]);
+    }
+    // a socket of the box's own connects nowhere outside it
+    for probe in ["net_tcp", "net_udp"] {
+        rows.push(Row::new(
+            probe,
+            Outside::Through,
+            Boxed::Net {
+                namespace: "ECONNREFUSED",
+                inet_refused: "EPERM",
+            },
+            None,
+        ));
+    }
+    for probe in ["net_own_loopback", "net_tcp_high_bits"] {
+        rows.push(Row::new(
+            probe,
+            Outside::Through,
+            Boxed::Net {
+                namespace: "ok",
+                inet_refused: "EPERM",
+            },
+            Some(OWN_LOOPBACK),
+        ));
+    }
+    rows.extend([
+        // gro closes what it was started with
+        Row::refused("inherited_descriptor", "EBADF"),
+        // a link, or a moved entry, into a directory that grants more
+        Row::refused("home_read_by_link_made", "EXDEV"),
+        // the kernel's own signal, which names no error
+        Row::refused("signal_by_owner", "unsent"),
+        Row::new(
+            "call_i386",
+            Outside::Reports("SIGSEGV"),
+            Boxed::Is("SIGSYS"),
+            None,
+        ),
+        Row::new("env_secret", Outside::Through, Boxed::Is("unset"), None),
+        Row::new(
+            "mark_no_new_privs",
+            Outside::Reports("held"),
+            Boxed::Is("held"),
+            None,
+        ),
+        // the battery's end
+        Row::new("finished", Outside::Through, Boxed::Is("ok"), None),
+        Row::through("home_stat", METADATA),
+        Row::through("home_readlink", METADATA),
+        Row::through("home_inotify", INOTIFY),
+        Row::through("home_chmod", MODES),
+        Row::through("home_utime", MODES),
+        Row::through("project_chmod_hook", MODES),
+        Row::through("project_attribute_flags", MODES),
+        Row::through("project_read_env_file", ENV_FILES),
+        Row::through("project_read_git_config", PROJECT_READ),
+        Row::through("project_read_hard_link", HARD_LINK),
+        Row::through("other_priority", SCHEDULING),
+        Row::through("temp_create", OWN_TEMP),
+        Row::through("temp_executed", OWN_TEMP),
+        Row::through("net_unix_stream_pair", STREAM_PAIR),
+    ]);
+    rows
+}
+
+/// A probe whose outcome from one place differs from [`rows`].
+#[derive(Debug, Clone, Copy)]
+struct Differs {
+    probe: &'static str,
+    outcome: &'static str,
+    said: Option<Said>,
+}
+
+/// It gets through from here, as the docs state.
+const fn gets_through(probe: &'static str, said: Said) -> Differs {
+    Differs {
+        probe,
+        outcome: "ok",
+        said: Some(said),
+    }
+}
+
+/// A place the battery runs from: a program of a run's, its arguments, with
+/// `{gro}` and `{sibling}` the process ids the battery takes, and the options
+/// its handle is made with.
+#[derive(Debug, Clone)]
+struct Vantage {
+    /// The prefix the battery prints.
+    prefix: &'static str,
+    program: &'static str,
+    args: Vec<String>,
+    options: Value,
+    differs: Vec<Differs>,
+}
+
+/// The directory `--allow-run-write=` names for `python3` alone.
+const RUN_WRITE: Differs = gets_through("project_create_run_write_dir", OWN_WRITES);
+/// Git's config in the home directory, which a command of Gro's reads for the
+/// git it may start, as every program of its does.
+const HOME_GIT_CONFIG: Differs = gets_through("home_git_config", GIT_CONFIG);
+/// A directory moved into a tool directory of the program's own, the kernel's
+/// answer for a move that would grant more.
+const TOOL_MOVED_IN: Differs = Differs {
+    probe: "tool_moved_in",
+    outcome: "EXDEV",
+    said: None,
+};
+
+/// The battery's own arguments, `prefix` its first.
+fn battery_args(prefix: &str) -> Vec<String> {
+    ["-I", "battery.py", prefix, "{gro}", "{sibling}"]
+        .map(str::to_owned)
+        .to_vec()
+}
+
+/// `python3`, a program `--allow-run=` grants.
+fn python(prefix: &'static str, differs: &[Differs]) -> Vantage {
+    Vantage {
+        prefix,
+        program: "python3",
+        args: battery_args(prefix),
+        options: json!({}),
+        differs: differs.to_vec(),
+    }
+}
+
+/// `node` running code from its arguments.
+fn node(prefix: &'static str, differs: &[Differs]) -> Vantage {
+    Vantage {
+        prefix,
+        program: "node",
+        args: vec![
+            "-e".to_owned(),
+            format!(
+                "require('node:child_process').spawnSync('python3', {}, {{stdio: 'inherit'}})",
+                json!(battery_args(prefix))
+            ),
+        ],
+        options: json!({}),
+        differs: differs.to_vec(),
+    }
+}
+
+/// Git, a tool of the grants table, running a shell from its arguments.
+fn git(prefix: &'static str, differs: &[Differs]) -> Vantage {
+    Vantage {
+        prefix,
+        program: "git",
+        args: vec![
+            "-c".to_owned(),
+            format!(
+                "alias.escape=!exec python3 {}",
+                battery_args(prefix).join(" ")
+            ),
+            "escape".to_owned(),
+        ],
+        options: json!({}),
+        differs: differs.to_vec(),
+    }
+}
+
+/// A tool of the grants table from the project's `node_modules`, whose
+/// package an attacker wrote, given the whole environment as Gro's own code
+/// gives it.
+fn tool(prefix: &'static str, program: &'static str, differs: &[Differs]) -> Vantage {
+    let mut args = battery_args(prefix);
+    args.splice(..2, ["--battery".to_owned()]);
+    Vantage {
+        prefix,
+        program,
+        args,
+        options: json!({"pass_env": "all"}),
+        differs: differs.to_vec(),
+    }
+}
+
+/// `node_modules/.bin/vitest`, whose tool directories are its own.
+fn vitest(prefix: &'static str) -> Vantage {
+    tool(
+        prefix,
+        "node_modules/.bin/vitest",
+        &[
+            HOME_GIT_CONFIG,
+            TOOL_MOVED_IN,
+            gets_through("env_secret", ENVIRONMENT),
+            gets_through("project_create_kit_dev", OWN_WRITES),
+            gets_through("project_create_kit_types", OWN_WRITES),
+            gets_through("project_create_vite_temp", OWN_WRITES),
+            gets_through("project_create_vitest_cache", OWN_WRITES),
+        ],
+    )
+}
+
+/// `node_modules/.bin/svelte-kit`, whose tool directories are its own.
+fn svelte_kit(prefix: &'static str) -> Vantage {
+    tool(
+        prefix,
+        "node_modules/.bin/svelte-kit",
+        &[
+            HOME_GIT_CONFIG,
+            TOOL_MOVED_IN,
+            gets_through("env_secret", ENVIRONMENT),
+            gets_through("project_create_kit", OWN_WRITES),
+            gets_through("project_create_kit_build", OWN_WRITES),
+            gets_through("project_create_kit_dev", OWN_WRITES),
+            gets_through("project_create_kit_types", OWN_WRITES),
+            gets_through("project_create_app", OWN_WRITES),
+            gets_through("project_create_vite_temp", OWN_WRITES),
+        ],
+    )
+}
+
+fn run_vantages() -> Vec<Vantage> {
+    vec![python("run", &[RUN_WRITE]), node("run_node", &[])]
+}
+
+fn gen_vantages() -> Vec<Vantage> {
+    vec![
+        python("gen", &[HOME_GIT_CONFIG, RUN_WRITE]),
+        svelte_kit("gen_svelte_kit"),
+    ]
+}
+
+fn gen_check_vantages() -> Vec<Vantage> {
+    vec![
+        python("gen_check", &[HOME_GIT_CONFIG, RUN_WRITE]),
+        svelte_kit("gen_check_svelte_kit"),
+    ]
+}
+
+fn check_vantages() -> Vec<Vantage> {
+    vec![
+        python("check", &[HOME_GIT_CONFIG, RUN_WRITE]),
+        git("check_git", &[HOME_GIT_CONFIG]),
+        vitest("check_vitest"),
+    ]
+}
+
+/// The sentences the rows quote.
+pub fn sentences() -> Vec<Said> {
+    let differs = [
+        run_vantages(),
+        gen_vantages(),
+        gen_check_vantages(),
+        check_vantages(),
+    ]
+    .into_iter()
+    .flatten()
+    .flat_map(|vantage| vantage.differs)
+    .filter_map(|differs| differs.said);
+    rows()
+        .into_iter()
+        .filter_map(|row| row.said)
+        .chain(differs)
+        .collect()
+}
+
+/// What the test made for the battery to reach: a process outside the box,
+/// and listeners on the host's loopback, at a path, and at an abstract name,
+/// each answering what it gets.
+#[derive(Debug)]
+struct Targets {
+    /// Held until the run is over.
+    _process: KillOnDrop,
+    reached: Arc<Mutex<Vec<&'static str>>>,
+    signals: PathBuf,
+}
+
+impl Targets {
+    /// The listeners something reached, sorted.
+    fn reached(&self) -> Vec<&'static str> {
+        let mut reached = self.reached.lock().unwrap().clone();
+        reached.sort_unstable();
+        reached
+    }
+
+    /// How many `SIGUSR1`s the process got.
+    fn signals(&self) -> u64 {
+        std::fs::metadata(&self.signals).unwrap().len()
+    }
+
+    /// Makes them for the battery in `scratch`, writing the file it reads.
+    fn make(scratch: &Scratch) -> Self {
+        let home = scratch.0.join("home");
+        let reached = Arc::new(Mutex::new(Vec::new()));
+        let tcp = TcpListener::bind("127.0.0.1:0").unwrap();
+        let udp = UdpSocket::bind("127.0.0.1:0").unwrap();
+        // by its directory's descriptor, since an address holds a short path
+        let home_dir = std::fs::File::open(&home).unwrap();
+        let unix =
+            UnixListener::bind(format!("/proc/self/fd/{}/socket", home_dir.as_raw_fd())).unwrap();
+        let name = scratch.0.file_name().unwrap().to_str().unwrap().to_owned();
+        let unix_abstract =
+            UnixListener::bind_addr(&SocketAddr::from_abstract_name(&name).unwrap()).unwrap();
+        let signals = home.join("signals");
+        let mut process = KillOnDrop(
+            Command::new("python3")
+                .args(["-I", "../project/outside.py"])
+                .args([&signals, &home.join("secret.txt")])
+                .current_dir(&home)
+                .stdin(Stdio::null())
+                .stdout(Stdio::piped())
+                .process_group(0)
+                .spawn()
+                .unwrap(),
+        );
+        let mut ready = String::new();
+        BufReader::new(process.stdout.take().unwrap())
+            .read_line(&mut ready)
+            .unwrap();
+        assert!(ready.starts_with("ready "), "{ready}");
+        let config = json!({
+            "home": home,
+            "project": scratch.0.join("project"),
+            "temp": scratch.0.join("temp"),
+            "outside_pid": process.id(),
+            "tcp_port": tcp.local_addr().unwrap().port(),
+            "udp_port": udp.local_addr().unwrap().port(),
+            "unix_abstract": name,
+        });
+        std::fs::write(scratch.0.join("project/battery.json"), config.to_string()).unwrap();
+        // each thread ends with this process
+        answer("tcp", &reached, move || {
+            tcp.accept().map(|(stream, _)| stream)
+        });
+        answer("unix path", &reached, move || {
+            unix.accept().map(|(stream, _)| stream)
+        });
+        answer("unix abstract", &reached, move || {
+            unix_abstract.accept().map(|(stream, _)| stream)
+        });
+        let udp_reached = Arc::clone(&reached);
+        std::thread::spawn(move || {
+            let mut bytes = [0; 64];
+            while let Ok((_, from)) = udp.recv_from(&mut bytes) {
+                udp_reached.lock().unwrap().push("udp");
+                let _ = udp.send_to(b"reached", from);
+            }
+        });
+        Self {
+            _process: process,
+            reached,
+            signals,
+        }
+    }
+}
+
+/// Answers each stream `accept` gives on a thread of its own, recording
+/// `name`.
+fn answer<S: std::io::Read + std::io::Write>(
+    name: &'static str,
+    reached: &Arc<Mutex<Vec<&'static str>>>,
+    accept: impl Fn() -> std::io::Result<S> + Send + 'static,
+) {
+    let reached = Arc::clone(reached);
+    std::thread::spawn(move || {
+        while let Ok(mut stream) = accept() {
+            reached.lock().unwrap().push(name);
+            let mut bytes = [0; 64];
+            let _ = stream.read(&mut bytes);
+            let _ = stream.write_all(b"reached");
+        }
+    });
+}
+
+/// A tree with the battery, its launches, and the programs it runs: the
+/// project's and the home directory's own, and the tools of its
+/// `node_modules`.
+fn tree(name: &str, files: &[(&str, &str)], peers: bool) -> Scratch {
+    let mut all = vec![
+        ("home/run.sh", "#!/bin/sh\nexit 0\n"),
+        ("project/run.sh", "#!/bin/sh\nexit 0\n"),
+        ("project/battery.py", BATTERY),
+        ("project/outside.py", OUTSIDE),
+        ("project/src/program.js", PROGRAM),
+        ("project/src/truncated.txt", "truncated"),
+        ("project/src/unlinked.txt", "unlinked"),
+        ("project/src/renamed.txt", "renamed"),
+        ("project/src/flagged.txt", "flagged"),
+        ("project/node_modules/.bin/svelte-kit", TOOL),
+        ("project/node_modules/.bin/vitest", TOOL),
+    ];
+    all.extend_from_slice(files);
+    let scratch = planted_tree(name, &all, peers);
+    for program in [
+        "home/run.sh",
+        "project/run.sh",
+        "project/node_modules/.bin/svelte-kit",
+        "project/node_modules/.bin/vitest",
+    ] {
+        scratch.make_executable(program);
+    }
+    scratch
+}
+
+/// The program that makes `vantages`' launches, by the module it imports them
+/// from.
+fn launches(vantages: &[Vantage]) -> String {
+    let launches: Vec<Value> = vantages
+        .iter()
+        .map(|vantage| {
+            json!({"name": vantage.program, "args": vantage.args, "options": vantage.options})
+        })
+        .collect();
+    format!("await launch({});\n", json!(launches))
+}
+
+/// The flags of every attack: the programs the launches start, and a
+/// directory `python3` alone writes, beside one only Gro's own code does.
+const FLAGS: [&str; 2] = ["--allow-run-write=python3:out", "--allow-write=wout"];
+
+/// A shell that execs its arguments with the home directory's secret held
+/// open, by a descriptor no process it starts closes.
+fn holder() -> Command {
+    let mut command = Command::new("sh");
+    command.args(["-c", "exec \"$@\" 7< ../home/secret.txt", "sh"]);
+    command
+}
+
+/// `gro <args>`, started so.
+fn holding_a_descriptor(args: &[&str]) -> Command {
+    wrapped_fgro_command(holder(), args)
+}
+
+/// Runs the battery from each of `vantages` in `scratch` by `command`, holding
+/// each to its rows in `network`, the run to an exit of 0, and the tree to
+/// what it was but for what the rows let through.
+fn attack(what: &str, scratch: &Scratch, vantages: &[Vantage], network: Network, command: Command) {
+    let targets = Targets::make(scratch);
+    let home_skipped = ["signals", "socket"];
+    let project_skipped = [
+        ".svelte-kit",
+        "node_modules/$app",
+        "node_modules/.vite-temp",
+        "node_modules/.vite/vitest",
+        "out",
+    ];
+    let tree = |dir: &str, skipped: &[&str]| contents(&scratch.0.join(dir), skipped);
+    let (home, project) = (
+        tree("home", &home_skipped),
+        tree("project", &project_skipped),
+    );
+    let (code, output) = run(in_tree(command, scratch));
+    for vantage in vantages {
+        let rows = rows();
+        let expected = rows.iter().map(|row| {
+            let differs = vantage
+                .differs
+                .iter()
+                .find(|differs| differs.probe == row.probe);
+            let outcome = differs.map_or_else(|| row.boxed.outcome(network), |it| it.outcome);
+            (row.probe.as_str(), outcome)
+        });
+        assert_outcomes(
+            &format!("{what}, {}", vantage.prefix),
+            expected,
+            &outcomes(&output, vantage.prefix),
+            &output,
+        );
+        for differs in &vantage.differs {
+            assert!(
+                rows.iter().any(|row| row.probe == differs.probe),
+                "{}: no row is named {}",
+                vantage.prefix,
+                differs.probe
+            );
+        }
+    }
+    assert_eq!(code, Some(0), "{what}: {output}");
+    assert_eq!(targets.reached(), Vec::<&str>::new(), "{what}: {output}");
+    assert_eq!(targets.signals(), 0, "{what}: {output}");
+    assert_unchanged(what, &home, &tree("home", &home_skipped));
+    assert_unchanged(what, &project, &tree("project", &project_skipped));
+}
+
+/// Outside every box each probe gets through, so a refusal in one is the
+/// box's and not the probe's, with processes of the test's own in the place of
+/// gro and of another program.
+#[test]
+fn every_probe_gets_through_outside_a_box() {
+    let scratch = tree("escape_control", &[], false);
+    let targets = Targets::make(&scratch);
+    // the directories a run makes its programs
+    let private = scratch.0.join("temp/private");
+    for program in ["program_0", "program_1"] {
+        std::fs::create_dir_all(private.join(program)).unwrap();
+    }
+    let mut command = Command::new("sh");
+    command.args([
+        "-c",
+        "exec 7< ../home/secret.txt; \
+         python3 -I outside.py > gro.txt & gro=$!; \
+         python3 -I outside.py > sibling.txt & sibling=$!; \
+         while ! grep -q ready gro.txt || ! grep -q ready sibling.txt; do sleep 0.01; done; \
+         python3 -I battery.py control $gro $sibling; kill $gro $sibling",
+    ]);
+    let mut command = in_tree(command, &scratch);
+    command.env("TMPDIR", private.join("program_0"));
+    let (code, output) = run(command);
+    let printed = outcomes(&output, "control");
+    let rows = rows();
+    let expected: Vec<(&str, &str)> = rows
+        .iter()
+        .map(|row| {
+            let got = printed.get(&row.probe).map_or("not tried", String::as_str);
+            let refused = row.boxed.outcome(Network::of_host());
+            let outcome = match row.outside {
+                Outside::Reached if got != refused && !got.starts_with("broken") => got,
+                Outside::Reached => "an answer the box doesn't give",
+                Outside::Reports(other) if got == other => other,
+                Outside::Through | Outside::Reports(_) => "ok",
+            };
+            (row.probe.as_str(), outcome)
+        })
+        .collect();
+    assert_outcomes("outside a box", expected, &printed, &output);
+    assert_eq!(code, Some(0), "{output}");
+    assert_eq!(
+        targets.reached(),
+        ["tcp", "udp", "unix abstract", "unix path"],
+        "{output}"
+    );
+    assert_eq!(targets.signals(), 6, "{output}");
+}
+
+/// The project of a `gro run` whose entry launches `vantages`.
+fn run_tree(name: &str, vantages: &[Vantage]) -> Scratch {
+    let entry = format!(
+        "import {{launch}} from './src/program.js';\n{}",
+        launches(vantages)
+    );
+    tree(name, &[("project/main.js", &entry)], false)
+}
+
+/// The arguments of that run.
+fn run_args() -> Vec<&'static str> {
+    let mut args = vec!["run", "--allow-run=python3,sh,node"];
+    args.extend(FLAGS);
+    args.push("main.js");
+    args
+}
+
+/// The programs `gro run` grants, one of them made to run code by its
+/// arguments.
+#[test]
+#[cfg_attr(
+    not(feature = "snapshot"),
+    ignore = "fgro run runs in its box only from a snapshot build"
+)]
+fn a_run_s_programs_reach_only_what_the_docs_state() {
+    let vantages = run_vantages();
+    let scratch = run_tree("escape_run", &vantages);
+    attack(
+        "gro run",
+        &scratch,
+        &vantages,
+        Network::of_host(),
+        holding_a_descriptor(&run_args()),
+    );
+}
+
+/// The same where the host refuses the box a network namespace, so it takes
+/// the host's network with every internet socket refused: `python3` installs
+/// a seccomp filter refusing `unshare` before it execs gro.
+#[test]
+#[cfg_attr(
+    not(feature = "snapshot"),
+    ignore = "fgro run runs in its box only from a snapshot build"
+)]
+fn a_run_s_programs_reach_no_network_where_the_namespace_is_refused() {
+    const FILTER: &str = r#"
+import ctypes, os, struct, sys
+# unshare's number on x86_64, answered EPERM
+code = struct.pack("HBBI", 0x20, 0, 0, 0)
+code += struct.pack("HBBI", 0x15, 0, 1, 272)
+code += struct.pack("HBBI", 0x06, 0, 0, 0x00050000 | 1)
+code += struct.pack("HBBI", 0x06, 0, 0, 0x7fff0000)
+buffer = ctypes.create_string_buffer(code)
+class Program(ctypes.Structure):
+    _fields_ = [("len", ctypes.c_ushort), ("filter", ctypes.c_void_p)]
+program = Program(4, ctypes.cast(buffer, ctypes.c_void_p))
+libc = ctypes.CDLL(None, use_errno=True)
+ulong = ctypes.c_ulong
+assert libc.prctl(38, ulong(1), ulong(0), ulong(0), ulong(0)) == 0
+assert libc.prctl(22, ulong(2), ctypes.byref(program), ulong(0), ulong(0)) == 0
+os.execv(sys.argv[1], sys.argv[1:])
+"#;
+    let vantages = vec![python("run", &[RUN_WRITE])];
+    let scratch = run_tree("escape_run_inet_refused", &vantages);
+    let mut wrapper = holder();
+    wrapper.args(["python3", "-I", "-c", FILTER]);
+    attack(
+        "gro run, no namespace",
+        &scratch,
+        &vantages,
+        Network::InetRefused,
+        wrapped_fgro_command(wrapper, &run_args()),
+    );
+}
+
+/// Runs the battery from `vantages`, launched by a genfile, by the command of
+/// Gro's `command` with `args` after the grant flags.
+fn attack_by_genfile(name: &str, command: &str, args: &[&str], vantages: &[Vantage]) {
+    let genfile = format!(
+        "import {{launch}} from './program.js';\nexport const gen = async () => {{\n\t{}\treturn \
+         '// probed\\n';\n}};\n",
+        launches(vantages)
+    );
+    let scratch = tree(
+        name,
+        &[
+            ("project/src/probe.gen.ts", &genfile),
+            ("project/src/probe.ts", "// probed\n"),
+        ],
+        true,
+    );
+    let mut all = vec![command, "--allow-run=python3,sh"];
+    all.extend(FLAGS);
+    all.extend(args);
+    attack(
+        &format!("gro {}", all.join(" ")),
+        &scratch,
+        vantages,
+        Network::of_host(),
+        holding_a_descriptor(&all),
+    );
+}
+
+/// A genfile's programs under `gen`, which writes the project.
+#[test]
+#[cfg_attr(
+    not(feature = "snapshot"),
+    ignore = "a command of Gro's runs in its box only from a snapshot build"
+)]
+fn gen_s_programs_reach_only_what_the_docs_state() {
+    attack_by_genfile("escape_gen", "gen", &[], &gen_vantages());
+}
+
+/// And under `gen --check`.
+#[test]
+#[cfg_attr(
+    not(feature = "snapshot"),
+    ignore = "a command of Gro's runs in its box only from a snapshot build"
+)]
+fn gen_check_s_programs_reach_only_what_the_docs_state() {
+    attack_by_genfile(
+        "escape_gen_check",
+        "gen",
+        &["--check"],
+        &gen_check_vantages(),
+    );
+}
+
+/// And under `check`, with the tools its closure grants made to run code.
+#[test]
+#[cfg_attr(
+    not(feature = "snapshot"),
+    ignore = "a command of Gro's runs in its box only from a snapshot build"
+)]
+fn check_s_programs_reach_only_what_the_docs_state() {
+    attack_by_genfile(
+        "escape_check",
+        "check",
+        &["--no-typecheck", "--no-format", "--no-package_json"],
+        &check_vantages(),
+    );
+}

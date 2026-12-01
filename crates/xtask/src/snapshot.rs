@@ -331,6 +331,7 @@ const INTEGRATION_TESTS: [(Measurement, &[&str]); 3] = [
             "confine",
             "run_box",
             "boxed_launch",
+            "escape",
             "verb",
             "verb_box",
             "verb_differential",

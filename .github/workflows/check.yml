@@ -149,7 +149,8 @@ jobs:
       # user namespaces are restricted again, as this image ships: the box
       # infers the namespace is unusable and takes the host's network,
       # internet sockets refused, saying why, verb_box's probe holds every
-      # wall from inside it there, and run_boxed's cases hold `gro run`'s.
+      # wall from inside it there, run_boxed's cases hold `gro run`'s, and the
+      # escape suite's battery attacks both from each place code runs.
       # Against the snapshot fgro the step before built and verified, its
       # commit and version read from that binary's version line, as xtask
       # stamped them, so the test reuses the verified build's gro_cli.
@@ -160,7 +161,7 @@ jobs:
           GRO_SNAPSHOT_DIR="$PWD/target/gro_snapshot/debug" \
           GRO_COMMIT="$("$fgro" --version | sed -n 's/.*(commit \([^,]*\),.*/\1/p')" \
           GRO_VERSION="$("$fgro" --version | cut -d' ' -f2)" \
-            cargo test --locked -p gro_cli --features snapshot --test verb_box --test run_boxed
+            cargo test --locked -p gro_cli --features snapshot --test verb_box --test run_boxed --test escape
 
   # The claim that a clean checkout of one commit, with the same toolchain and
   # cargo home, builds the same release fgro, byte for byte, from any path:
