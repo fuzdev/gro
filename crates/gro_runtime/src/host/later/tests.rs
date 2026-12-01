@@ -15,7 +15,8 @@ use deno_core::{
 use serde_json::{Value, json};
 
 use super::{
-    DROPPED, Deferred, LaterState, NO_LATER_STATE, NO_SPAWNER, Settler, defer, defer_task,
+    DROPPED, Deferred, LaterState, NO_EVENT_LOOP, NO_LATER_STATE, NO_SPAWNER, Settler, defer,
+    defer_task,
 };
 use crate::host::native::{self, Member, native_members};
 use crate::host::{string, throw_error, throw_type_error};
@@ -471,29 +472,45 @@ fn authority_holds(runtime: &JsRuntime) -> bool {
 
 /// A later member's call in a runtime that lacks what [`defer`] needs
 /// rejects naming what's missing: the table of pending settlements, or,
-/// with the table there, the queue a settlement is posted to. Neither
-/// counts anything.
+/// with the table there, the queue a settlement is posted to; and one whose
+/// work is a task, called outside the event loop's runtime, rejects naming
+/// that. None counts anything.
 #[test]
 fn a_later_member_names_what_its_runtime_lacks() {
-    on_runtime(Some(Authority::default()), |runtime, event_loop| {
-        let state = runtime.op_state();
-        let later = state.borrow_mut().take::<LaterState>();
-        run(runtime, "record('no table', wait('now', 'fulfil', 1));");
-        state.borrow_mut().put(later);
-        let spawner = state.borrow_mut().take::<V8CrossThreadTaskSpawner>();
-        run(runtime, "record('no queue', wait('now', 'fulfil', 2));");
-        state.borrow_mut().put(spawner);
-        drop(state);
-        assert_eq!(pending(runtime), 0);
-        assert!(drain(runtime, event_loop), "the event loop hung");
-        assert_eq!(
-            results(runtime),
-            json!({
-                "no table": ["rejected", format!("Error: {NO_LATER_STATE}")],
-                "no queue": ["rejected", format!("Error: {NO_SPAWNER}")],
-            })
-        );
-    });
+    let event_loop = event_loop();
+    let mut runtime = {
+        let _entered = event_loop.enter();
+        new_runtime(Some(Authority::default()))
+    };
+    run(
+        &mut runtime,
+        "record('no event loop', wait('task', 'fulfil', 3));",
+    );
+    let _entered = event_loop.enter();
+    let state = runtime.op_state();
+    let later = state.borrow_mut().take::<LaterState>();
+    run(
+        &mut runtime,
+        "record('no table', wait('now', 'fulfil', 1));",
+    );
+    state.borrow_mut().put(later);
+    let spawner = state.borrow_mut().take::<V8CrossThreadTaskSpawner>();
+    run(
+        &mut runtime,
+        "record('no queue', wait('now', 'fulfil', 2));",
+    );
+    state.borrow_mut().put(spawner);
+    drop(state);
+    assert_eq!(pending(&runtime), 0);
+    assert!(drain(&mut runtime, &event_loop), "the event loop hung");
+    assert_eq!(
+        results(&mut runtime),
+        json!({
+            "no event loop": ["rejected", format!("Error: {NO_EVENT_LOOP}")],
+            "no table": ["rejected", format!("Error: {NO_LATER_STATE}")],
+            "no queue": ["rejected", format!("Error: {NO_SPAWNER}")],
+        })
+    );
 }
 
 /// A settled object's `then`, which a program defined on
