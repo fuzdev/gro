@@ -118,7 +118,9 @@ gro # prints the builtins - defers to any local gro installation
 ```
 
 ```
-builtin tasks:
+[gro]
+
+18 builtin tasks:
 
 build      build the project
 changeset  call changeset with gro patterns

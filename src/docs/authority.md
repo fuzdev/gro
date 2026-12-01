@@ -94,7 +94,7 @@ Inference proposes and the loader enforces: every edge, literal or computed, is 
 so the policy holds even where a static walk can't see an `import()` whose specifier is computed,
 and an `import()` in code compiled from a string, which has no importer of its own, is refused ([run](run.md#what-loads)).
 A run outside any project, or one that needs a grant just once, takes it by flag instead,
-in Deno's spelling (`--allow-net=api.example.com`, `--allow-env=A,B`), for that run only and recorded nowhere,
+in Deno's spelling (`--allow-read=.`, `--allow-env=A,B`; `--allow-net=api.example.com` once `net` is built), for that run only and recorded nowhere,
 and `-A` is the same flag at its widest.
 A bare `--allow-env` is a usage error, not Deno's grant of every name.
 The network included: `fetch` arrives by import, as `net.fetch`,

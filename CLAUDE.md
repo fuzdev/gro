@@ -341,7 +341,7 @@ Crates (detail in [crates/CLAUDE.md](crates/CLAUDE.md#crates)):
 - `xtask` - dev automation (`cargo xtask`)
 
 **Vendored crates.** `vendor/` holds patched copies of published crates
-(`deno_core` among them), wired through `[patch.crates-io]` and outside the
+(today only `deno_core`), wired through `[patch.crates-io]` and outside the
 workspace and its checks. [vendor/README.md](vendor/README.md) is the index
 of every patch and the upgrade procedure; edit vendored code only as a
 marked `// gro patch:` ([vendor/CLAUDE.md](vendor/CLAUDE.md)). `check-rust`

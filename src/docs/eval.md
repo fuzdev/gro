@@ -517,8 +517,8 @@ The same codes as [run](run.md#errors-and-exit-codes), but for a program's own, 
 | ---- | -------------------------------------------------------------------------------------------------------- |
 | 0    | the value serialized, or `--help`                                                                        |
 | 1    | any other failure, the kind in the envelope                                                              |
-| 2    | a usage error (an unknown flag, `--driver` other than `-`, `--driver` with `--export`, a `--timeout` below 1), or a module that doesn't resolve or isn't a project's own |
+| 2    | a usage error (an unknown flag, `--driver` other than `-`, `--driver` with `--export`, a `--timeout` below 1), or the module named doesn't resolve or isn't a project's own (an import in its graph that doesn't resolve exits 1) |
 
-A module that fails to resolve on an I/O error or a symlink loop exits 1, not 2, as in `run`.
+The module named that fails to resolve on an I/O error or a symlink loop exits 1, not 2, as in `run`.
 A panic exits 101 with no envelope in a debug build; a release build aborts.
 A failure writing the envelope (a closed pipe, a full disk) is reported on stderr and exits 1, whatever the eval's outcome.
