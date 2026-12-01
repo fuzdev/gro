@@ -228,34 +228,6 @@ describe('create_build_cache_metadata', () => {
 		expect(log.warn).toHaveBeenCalledWith(expect.stringContaining('Not in a git repository'));
 	});
 
-	test('uses pre-passed build_dirs and skips discovery', async () => {
-		const { git_current_commit_hash } = git_ops;
-		const { hash_blake3 } = await import('@fuzdev/fuz_util/hash_blake3.ts');
-		const project = fs_paths.project;
-
-		vi.mocked(git_current_commit_hash).mockResolvedValue('abc123');
-		mock_tree(project, { 'custom_out/app.js': '', 'build/other.js': '' });
-		vi.mocked(hash_blake3).mockReturnValue('hash_val');
-
-		const build_cache_config_hash = 'hash_val';
-		const log = create_mock_logger();
-
-		const result = await create_build_cache_metadata(
-			{ fs_paths, log, git },
-			{
-				build_cache_config_hash,
-				dependencies,
-				git_commit: 'abc123',
-				build_dirs: ['custom_out']
-			}
-		);
-
-		expect(result.outputs).toHaveLength(1);
-		expect(result.outputs[0]!.path).toBe('custom_out/app.js');
-		// listing the project is for discovery, which pre-passed build_dirs skip
-		expect(project.list).not.toHaveBeenCalledWith('');
-	});
-
 	test('includes correct build_cache_config_hash', async () => {
 		const { git_current_commit_hash } = git_ops;
 		const { hash_blake3 } = await import('@fuzdev/fuz_util/hash_blake3.ts');

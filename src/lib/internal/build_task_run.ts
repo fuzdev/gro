@@ -43,13 +43,15 @@ const format_commit_hash = (hash: string | null): string =>
  * The error `gro build` fails with when the calls it starts with reject, once all have settled.
  * The config's failure becomes a `TaskError` naming the config, with the exit code of a
  * `TaskError` the config threw, thrown alone or joined with the others in one `TaskError` that
- * lists each, its `cause` an `AggregateError` of every failure. Without the config's, the first
- * failure in the list is thrown as is, for the task runner to report as when it fails alone.
- * A stack is logged here for each unexpected error the thrown one won't print: every one when
- * the config failed (the config's names its frame), otherwise each but the first.
+ * lists each but one already reported, its `cause` an `AggregateError` of every failure.
+ * Without the config's, the first failure in the list is thrown as is, for the task runner to
+ * report as when it fails alone, and each of the rest is logged here as the runner would print
+ * it: an unexpected error with its stack, a `TaskError` by its message alone, and one already
+ * reported not at all. When the config failed, a stack is logged here for each unexpected error,
+ * the config's naming its frame, as the thrown `TaskError` prints none.
  * @param results - the other calls' results, in the order they're listed on failure
  * @param config_hash_result - the config hash's result, listed last
- * @param log - logs the stacks
+ * @param log - logs the failures the thrown error won't print
  */
 const to_setup_error = (
 	results: Array<PromiseSettledResult<unknown>>,
@@ -63,6 +65,7 @@ const to_setup_error = (
 	if (config_hash_result.status !== 'rejected') {
 		for (const failure of failures.slice(1)) {
 			if (is_unexpected_error(failure)) log.error(failure);
+			else if (!is_reported_error(failure) && is_task_error(failure)) log.error(failure.message);
 		}
 		return failures[0];
 	}
@@ -82,6 +85,7 @@ const to_setup_error = (
 	failures.push(config_failure);
 	return new TaskError(
 		`\`gro build\` failed before building:\n${failures
+			.filter((failure) => !is_reported_error(failure))
 			.map((failure) => (is_task_error(failure) ? failure.message : format_error_detail(failure)))
 			.join('\n')}`,
 		{ cause: new AggregateError(failures), exit_code }
@@ -142,9 +146,6 @@ export const run_build_task = async (ctx: TaskContext<Args>): Promise<void> => {
 	const build_cache_config_hash = config_hash_result.value;
 	const workspace_dirty = !!workspace_status;
 
-	// Discover build output directories once to avoid redundant filesystem scans
-	let build_dirs: Array<string> | undefined;
-
 	// Check build cache unless force_build is set or workspace is dirty
 	if (!workspace_dirty && !force_build) {
 		const cache_valid = await is_build_cache_valid(cache_deps, {
@@ -171,7 +172,7 @@ export const run_build_task = async (ctx: TaskContext<Args>): Promise<void> => {
 		}
 
 		// Delete all build output directories
-		build_dirs = await discover_build_output_dirs(fs_paths);
+		const build_dirs = await discover_build_output_dirs(fs_paths);
 		await Promise.all(
 			build_dirs.map((dir) => fs_paths.remove_path(dir, { recursive: true, missing_ok: true }))
 		);
@@ -237,8 +238,7 @@ export const run_build_task = async (ctx: TaskContext<Args>): Promise<void> => {
 			const metadata = await create_build_cache_metadata(cache_deps, {
 				build_cache_config_hash,
 				dependencies: cache_dependencies,
-				git_commit: initial_commit,
-				build_dirs
+				git_commit: initial_commit
 			});
 			await save_build_cache_metadata(cache_deps, metadata);
 			log.debug('Build cache metadata saved');

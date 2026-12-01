@@ -126,8 +126,7 @@ describe('build_task cache persistence', () => {
 			{
 				build_cache_config_hash: MOCK_BUILD_CACHE_CONFIG_HASH,
 				dependencies: MOCK_BUILD_CACHE_DEPENDENCIES,
-				git_commit: 'abc123',
-				build_dirs: undefined // build_dirs not pre-discovered in clean workspace path
+				git_commit: 'abc123'
 			}
 		);
 		expect(save_build_cache_metadata).toHaveBeenCalledWith(
@@ -253,54 +252,6 @@ describe('build_task cache persistence', () => {
 		expect(remove).toHaveBeenCalledWith('dist_artifacts', { recursive: true, missing_ok: true });
 	});
 
-	test('build_dirs parameter is correctly threaded through clean workspace path', async () => {
-		// This test documents that build_dirs caching optimization is present in the signature
-		// but not utilized in current code paths: dirty workspace doesn't save cache,
-		// clean workspace doesn't pre-discover, so build_dirs is always undefined when passed
-		const { git_check_clean_workspace, git_current_commit_hash } = git_ops;
-		const { is_build_cache_valid, create_build_cache_metadata } = vi.mocked(
-			await import('#lib/build_cache.ts')
-		);
-		const { hash_blake3 } = vi.mocked(await import('@fuzdev/fuz_util/hash_blake3.ts'));
-
-		// Clean workspace
-		vi.mocked(git_check_clean_workspace).mockResolvedValueOnce(null);
-		vi.mocked(git_check_clean_workspace).mockResolvedValueOnce(null);
-		vi.mocked(git_current_commit_hash).mockResolvedValueOnce('abc123');
-		vi.mocked(git_current_commit_hash).mockResolvedValueOnce('abc123');
-		vi.mocked(is_build_cache_valid).mockResolvedValue(false);
-		vi.mocked(hash_blake3).mockReturnValue('hash123');
-
-		const mock_metadata = {
-			version: '2',
-			...MOCK_BUILD_CACHE_DEPENDENCIES,
-			git_commit: 'abc123',
-			build_cache_config_hash: 'hash123',
-			timestamp: new Date().toISOString(),
-			outputs: []
-		};
-		vi.mocked(create_build_cache_metadata).mockResolvedValue(mock_metadata);
-
-		const ctx = create_mock_build_task_context();
-
-		await build_task.run(ctx);
-
-		// `build_dirs` is undefined in the clean workspace path
-		expect(create_build_cache_metadata).toHaveBeenCalledWith(
-			{
-				fs_paths: expect.objectContaining({ project: await get_mock_project() }),
-				log: ctx.log,
-				git: expect.objectContaining({ name: 'git' })
-			},
-			{
-				build_cache_config_hash: MOCK_BUILD_CACHE_CONFIG_HASH,
-				dependencies: MOCK_BUILD_CACHE_DEPENDENCIES,
-				git_commit: 'abc123',
-				build_dirs: undefined // build_dirs is not pre-discovered in clean path
-			}
-		);
-	});
-
 	test('handles build when not in a git repository', async () => {
 		const { git_check_clean_workspace, git_current_commit_hash } = git_ops;
 		const { is_build_cache_valid, create_build_cache_metadata, save_build_cache_metadata } =
@@ -345,8 +296,7 @@ describe('build_task cache persistence', () => {
 			{
 				build_cache_config_hash: MOCK_BUILD_CACHE_CONFIG_HASH,
 				dependencies: MOCK_BUILD_CACHE_DEPENDENCIES,
-				git_commit: null, // null git commit
-				build_dirs: undefined // build_dirs not pre-discovered in clean workspace path
+				git_commit: null // null git commit
 			}
 		);
 		expect(save_build_cache_metadata).toHaveBeenCalledWith(

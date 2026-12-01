@@ -97,7 +97,7 @@ export const run_publish_task = async ({
 	// Handles cases like branch switches where package.json changed.
 	// Skip gen because it will run after version bump.
 	if (sync || install) {
-		if (!sync) log.warn('sync is false but install is true, so running sync for install only');
+		if (!sync) log.warn('sync is false but install is true, so ignoring the sync option');
 		await invoke_task('sync', { install, gen: false });
 	}
 

@@ -67,14 +67,6 @@ export interface BuildCacheKeyOptions {
 	git_commit?: string | null;
 }
 
-export interface BuildCacheMetadataOptions extends BuildCacheKeyOptions {
-	/**
-	 * Pre-discovered build directories, so a caller that has them avoids another scan;
-	 * discovered when omitted.
-	 */
-	build_dirs?: Array<string>;
-}
-
 /**
  * Metadata about a single build output file.
  * Includes cryptographic hash for validation plus filesystem stats for debugging and optimization.
@@ -460,11 +452,10 @@ export const discover_build_output_dirs = async (fs_paths: FsPaths): Promise<Arr
  */
 export const create_build_cache_metadata = async (
 	{ fs_paths, log, git }: BuildCacheDeps,
-	{ build_dirs, ...key_options }: BuildCacheMetadataOptions
+	options: BuildCacheKeyOptions
 ): Promise<BuildCacheMetadata> => {
-	const cache_key = await compute_build_cache_key({ git, log }, key_options);
-	const dirs = build_dirs ?? (await discover_build_output_dirs(fs_paths));
-	const outputs = await collect_build_outputs(fs_paths, dirs);
+	const cache_key = await compute_build_cache_key({ git, log }, options);
+	const outputs = await collect_build_outputs(fs_paths, await discover_build_output_dirs(fs_paths));
 
 	return {
 		version: BUILD_CACHE_VERSION,

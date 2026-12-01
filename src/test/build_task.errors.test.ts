@@ -244,14 +244,29 @@ describe('build_task error handling', () => {
 		expect(ctx2.log.error).not.toHaveBeenCalled();
 	});
 
-	test('failures of several with the config log no stack of a failure already reported', async () => {
-		const { git_check_clean_workspace } = git_ops;
+	test('failures of several with the config neither log nor list a failure already reported', async () => {
+		const { git_check_clean_workspace, git_current_commit_hash } = git_ops;
 		vi.mocked(git_check_clean_workspace).mockRejectedValue(new ReportedError('reported'));
+		vi.mocked(git_current_commit_hash).mockRejectedValueOnce(new TaskError('no commit'));
 		const refused = new Error('refused');
 		const load_build_cache_config_hash = (): Promise<string> => Promise.reject(refused);
 		const ctx = create_mock_build_task_context({}, { load_build_cache_config_hash });
 
-		await expect(build_task.run(ctx)).rejects.toThrow('`gro build` failed before building:');
+		let error: unknown = null;
+		try {
+			await build_task.run(ctx);
+		} catch (e) {
+			error = e;
+		}
+		assert.instanceOf(error, TaskError);
+		assert.strictEqual(
+			error.message,
+			'`gro build` failed before building:\nno commit\n' +
+				'`build_cache_config` in `gro.config.ts` failed: refused'
+		);
+		// the reported one is still a cause
+		assert.instanceOf(error.cause, AggregateError);
+		assert.strictEqual(error.cause.errors.length, 3);
 		expect(ctx.log.error).toHaveBeenCalledTimes(1);
 		expect(ctx.log.error).toHaveBeenCalledWith(refused);
 	});
@@ -278,7 +293,7 @@ describe('build_task error handling', () => {
 		expect(ctx.log.error).toHaveBeenNthCalledWith(2, no_lock);
 	});
 
-	test('failures of several without the config log no stack of a `TaskError` or a reported one', async () => {
+	test('failures of several without the config log a `TaskError` by its message, no stack, and a reported one not at all', async () => {
 		const { git_check_clean_workspace, git_current_commit_hash } = git_ops;
 		const { load_build_cache_dependencies } = vi.mocked(
 			await import('#lib/build_cache_dependencies.ts')
@@ -290,7 +305,8 @@ describe('build_task error handling', () => {
 		const ctx = create_mock_build_task_context();
 
 		await expect(build_task.run(ctx)).rejects.toBe(status_failed);
-		expect(ctx.log.error).not.toHaveBeenCalled();
+		// the message as a string, so no stack prints
+		assert.deepEqual(vi.mocked(ctx.log.error).mock.calls, [['no commit']]);
 	});
 
 	test('failures of several with the config list an unexpected one with its causes', async () => {

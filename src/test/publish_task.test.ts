@@ -166,6 +166,20 @@ describe('publish_task version bump', () => {
 		assert.ok(invoke_task.mock.calls.some(([name]) => name === 'gen'));
 	});
 
+	test('with --no-sync and an install, warns that it ignores the sync option, and syncs to install', async () => {
+		const ctx = create_mock_publish_task_context({ sync: false, 'no-sync': true });
+
+		await publish_task.run(ctx);
+
+		assert.deepEqual(vi.mocked(ctx.log.warn).mock.calls, [
+			['sync is false but install is true, so ignoring the sync option']
+		]);
+		assert.deepEqual(
+			vi.mocked(ctx.invoke_task).mock.calls.find(([name]) => name === 'sync'),
+			['sync', { install: true, gen: false }]
+		);
+	});
+
 	test('fails loud when the final git push is rejected', async () => {
 		const spawn = git_ops.git_command;
 		spawn.mockImplementation(async (_command, args) =>

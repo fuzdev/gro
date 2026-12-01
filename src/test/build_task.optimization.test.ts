@@ -145,8 +145,7 @@ describe('build_task optimization', () => {
 			{
 				build_cache_config_hash: MOCK_BUILD_CACHE_CONFIG_HASH,
 				dependencies: MOCK_BUILD_CACHE_DEPENDENCIES,
-				git_commit: 'abc123', // pre-computed git commit
-				build_dirs: undefined // build_dirs not pre-discovered in clean workspace path
+				git_commit: 'abc123' // pre-computed git commit
 			}
 		);
 	});
