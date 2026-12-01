@@ -493,7 +493,7 @@ mod tests {
             graph.load(
                 url,
                 Some(Loaded {
-                    format: module_format(&path, NodeGroFix::Npx).unwrap(),
+                    format: module_format(&path, NodeGroFix::Installed).unwrap(),
                     hash: blake3::hash(content.as_bytes()),
                 }),
             );

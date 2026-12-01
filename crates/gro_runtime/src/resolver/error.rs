@@ -9,7 +9,7 @@ use super::builtin::{GRO_PACKAGE, Reserved, UNBUILT_HOST_MODULES};
 use super::node_builtin::{BuiltinImporter, write_refusal};
 use super::roots::{Origin, Root, Roots};
 use super::tree::{OutsideBoxFix, ReadRefusal};
-use crate::{BINARY_NAME, CHECKOUT_GRO, ON_NODE_GRO};
+use crate::{BINARY_NAME, CHECKOUT_GRO, INSTALLED_GRO, ON_NODE_GRO};
 
 /// A specifier that didn't resolve.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -437,8 +437,8 @@ pub enum PeerFault {
 /// The Node gro a fix sends code gro can't run to, as the fix names it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NodeGroFix {
-    /// The project's, by `npx` ([`ON_NODE_GRO`]).
-    Npx,
+    /// The one a project installs ([`ON_NODE_GRO`]).
+    Installed,
     /// Gro's own checkout's ([`CHECKOUT_GRO`]), a path relative to the
     /// checkout's root, which the fix says to run it from.
     Checkout,
@@ -451,7 +451,7 @@ impl NodeGroFix {
         if roots.gro_checkout() {
             Self::Checkout
         } else {
-            Self::Npx
+            Self::Installed
         }
     }
 }
@@ -459,7 +459,7 @@ impl NodeGroFix {
 impl fmt::Display for NodeGroFix {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Npx => f.write_str(ON_NODE_GRO),
+            Self::Installed => f.write_str(ON_NODE_GRO),
             Self::Checkout => write!(
                 f,
                 "on the Node gro from the checkout's root ({CHECKOUT_GRO} <args>)"
@@ -1330,15 +1330,18 @@ impl fmt::Display for ResolveErrorKind {
                  Fix: import the module it declares, or use 'import type' for its types",
             ),
             Self::SvelteModule(node_gro) => {
-                let (from, command) = match node_gro {
-                    NodeGroFix::Npx => ("", "npx @fuzdev/gro"),
-                    NodeGroFix::Checkout => (" from the checkout's root", CHECKOUT_GRO),
+                let command = match node_gro {
+                    NodeGroFix::Installed => INSTALLED_GRO,
+                    NodeGroFix::Checkout => CHECKOUT_GRO,
                 };
+                // an example inside the fix's parentheses
+                let fix = node_gro.to_string();
                 write!(
                     f,
                     "a Svelte module (.svelte.ts, .svelte.js, or a name like .svelte.test.ts) \
-                     needs the Svelte compiler, which is not supported yet. Fix: run it on the \
-                     Node gro{from} ({command} <args>, like {command} test for a .svelte.test.ts)"
+                     needs the Svelte compiler, which is not supported yet. Fix: run it {}, like \
+                     {command} test for a .svelte.test.ts)",
+                    fix.strip_suffix(')').unwrap_or(&fix)
                 )
             }
             Self::UnsupportedExtension(extension) => write!(

@@ -189,7 +189,7 @@ fn what_gro_s_library_doesn_t_serve_is_refused_by_kind() {
             .to_string()
     };
     // the fix names the checkout's Node gro in Gro's own checkout, as this
-    // project is, and the project's by npx in any other
+    // project is, and an installed Gro's in any other
     let node_only = |fix| {
         format!(
             "cannot resolve '@fuzdev/gro/invoke.ts' from file:///p/main.js: it names Gro's \
@@ -209,10 +209,15 @@ fn what_gro_s_library_doesn_t_serve_is_refused_by_kind() {
         error.kind,
         ResolveErrorKind::GroModule {
             path: Box::from("invoke.ts"),
-            fault: GroModuleFault::NodeOnly(NodeGroFix::Npx),
+            fault: GroModuleFault::NodeOnly(NodeGroFix::Installed),
         }
     );
-    assert_eq!(error.to_string(), node_only("(npx @fuzdev/gro <args>)"));
+    assert_eq!(
+        error.to_string(),
+        node_only(
+            "(node_modules/.bin/gro <args> at the root of a project that installs @fuzdev/gro)"
+        )
+    );
     assert!(message("@fuzdev/gro/task_args.js").ends_with(
         "it is the .js spelling of Gro's module 'task_args.ts', and a specifier of Gro's \
              never resolves to a package. Fix: import '@fuzdev/gro/task_args.ts'"
@@ -390,12 +395,15 @@ fn an_embedded_module_s_relative_specifiers_resolve_by_text() {
                 .kind,
             ResolveErrorKind::Reserved {
                 reserved: Reserved::Unbuilt("@fuzdev/gro/net"),
-                node_gro: NodeGroFix::Npx
+                node_gro: NodeGroFix::Installed
             },
             "{specifier}"
         );
     }
-    for (roots, node_gro) in [(&roots, NodeGroFix::Checkout), (&other, NodeGroFix::Npx)] {
+    for (roots, node_gro) in [
+        (&roots, NodeGroFix::Checkout),
+        (&other, NodeGroFix::Installed),
+    ] {
         for specifier in ["./invoke.ts", "@fuzdev/gro/invoke.ts"] {
             assert_eq!(
                 from_embedded(tree, roots, "index.ts", specifier)
@@ -631,12 +639,16 @@ fn project_with(name: &str, version: Option<&str>) -> (MemoryTree, Roots) {
 }
 
 /// A peer of Gro's that isn't an ES module is refused with the package's fix,
-/// whose Node gro is the checkout's in Gro's own checkout, where `npx
-/// @fuzdev/gro` doesn't name the checkout's CLI, and `npx`'s elsewhere.
+/// whose Node gro is the checkout's in Gro's own checkout, which
+/// installs no Gro, and an installed Gro's elsewhere.
 #[test]
 fn an_embedded_module_s_common_js_peer_names_the_project_s_node_gro() {
     for (project, node_gro) in [
-        ("app", "on the Node gro (npx @fuzdev/gro <args>)"),
+        (
+            "app",
+            "on the Node gro (node_modules/.bin/gro <args> at the root of a project that \
+             installs @fuzdev/gro)",
+        ),
         (
             "@fuzdev/gro",
             "on the Node gro from the checkout's root (./dist/gro.js <args>)",
@@ -716,7 +728,8 @@ fn an_embedded_module_s_package_is_a_peer_in_its_range() {
     assert!(error.to_string().ends_with(
         "Gro's library imports the package 'other', which Gro's package.json doesn't declare as \
          a peer dependency, so no range says which of its versions Gro works with. Fix: run this \
-         on the Node gro (npx @fuzdev/gro <args>)"
+         on the Node gro (node_modules/.bin/gro <args> at the root of a project that installs \
+         @fuzdev/gro)"
     ));
     let error =
         from_embedded(&watched.tree, &roots, "index.ts", "@fuzdev/fuz_util/log.ts").unwrap_err();
@@ -785,7 +798,8 @@ fn an_embedded_module_s_package_is_a_peer_in_its_range() {
         error.to_string().ends_with(&format!(
             "Gro's library imports the package 'odd', a peer dependency of Gro's at ~1.2.3, a \
              range {} doesn't read, so its version can't be checked. Fix: run this on \
-             the Node gro (npx @fuzdev/gro <args>)",
+             the Node gro (node_modules/.bin/gro <args> at the root of a project that installs \
+             @fuzdev/gro)",
             crate::BINARY_NAME
         )),
         "{error}"

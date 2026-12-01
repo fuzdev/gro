@@ -52,7 +52,7 @@ A linked package's real path has no `node_modules` in it, so only its admission 
 - **No Node built-ins:** a `node:` specifier is refused, and so is a bare specifier that is exactly a name Node resolves as its built-in
   (`fs`, `fs/promises`, `crypto`, …: `builtinModules` less the names only `node:` reaches and the internals starting with `_`),
   ahead of any package lookup, as Node resolves one ahead of `node_modules`, so a package installed under such a name never stands in for the built-in.
-  The refusal's fix is for its importer: a package's module is told to use a version of the package that doesn't import it, or the Node gro (`npx @fuzdev/gro <args>`, or in Gro's own checkout from its root `./dist/gro.js <args>`),
+  The refusal's fix is for its importer: a package's module is told to use a version of the package that doesn't import it, or the Node gro (`node_modules/.bin/gro <args>` at the root of a project that installs `@fuzdev/gro`, or in Gro's own checkout from its root `./dist/gro.js <args>`),
   and a module of Gro's own checkout (the project's `package.json` names `@fuzdev/gro`), whose source is written for Node, to run on the checkout's Node gro from its root (`./dist/gro.js <args>`);
   the project's own module is told Gro's host module for it where there is one, by the advisory table in [host modules](host_modules.md#where-to-import-them)
   (`@fuzdev/gro/fs.ts` for `node:fs`, `@fuzdev/gro/spawn.ts` for `node:child_process`, the process modules for `node:process`),
@@ -118,7 +118,7 @@ That scheme is refused like every other but `file:`, so only the table's specifi
 Whether an importer may import one is the loader's, checked when the graph links,
 for a static import and `import()` alike:
 the run must hold the module's grant, when it needs one, and for now only the project's own modules are granted one,
-so a module of an installed or linked package is refused, the message naming the grant and the package,
+so a module of an installed or linked package is refused, the message naming the grant and the package, and, under a command of Gro's outside Gro's own checkout, the Node gro, which runs the import, unconfined,
 while a module that needs none (each one [the modules table](host_modules.md#the-modules) marks "no grant") is imported by the project's modules and a package's alike
 (an `import()` in code compiled from a string has no importer of its own and is refused, [run](run.md#what-loads));
 `-A` lifts that for one run, and an acceptance in the policy file is designed to.
@@ -150,7 +150,7 @@ so a planted or stale install of Gro never runs as Gro, and nothing is read for 
 Refused, each naming the module and never looked up as a package:
 a module under `internal/`, which the package's `"exports"` null on Node too;
 one of Gro's modules that run only on Node (like `@fuzdev/gro/invoke.ts`, or `library_load.ts`, which reaches Node),
-which gro doesn't carry, the fix to run it on the Node gro (`npx @fuzdev/gro <args>`, or in Gro's own checkout from its root `./dist/gro.js <args>`);
+which gro doesn't carry, the fix to run it on the Node gro (`node_modules/.bin/gro <args>` at the root of a project that installs `@fuzdev/gro`, or in Gro's own checkout from its root `./dist/gro.js <args>`);
 the `.js` spelling of a module's `.ts` path (`@fuzdev/gro/task_args.js`), naming the one to import;
 and any other path, which names no module of Gro's (`@fuzdev/gro/task_args`).
 A run handed no copy of the library, as `gro eval`'s isn't, refuses every one but the builtin modules'.

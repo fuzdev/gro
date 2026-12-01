@@ -439,6 +439,14 @@ impl Graph {
         graph
     }
 
+    /// Whether its entry is one the embedder generated
+    /// ([`Graph::generated`]), a command of Gro's.
+    pub fn is_generated(&self) -> bool {
+        self.records
+            .values()
+            .any(|record| matches!(record, Record::Generated(_)))
+    }
+
     /// A graph of `roots` with nothing recorded.
     fn empty(roots: Roots, recording: Recording) -> Self {
         Self {

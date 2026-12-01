@@ -800,7 +800,10 @@ fn a_checkout_s_imported_svelte_module_names_the_checkout_s_node_gro() {
             report.contains(&format!("{named}: {line}")),
             "{case}: {report}"
         );
-        assert!(!report.contains("npx"), "{case}: {report}");
+        assert!(
+            !report.contains("node_modules/.bin/gro"),
+            "{case}: {report}"
+        );
     }
 }
 
@@ -1014,7 +1017,7 @@ for (const [specifier, words] of cases) {
             .collect();
         let reserved = FailureReason::Resolve(ResolveErrorKind::Reserved {
             reserved: crate::resolver::Reserved::Unbuilt("@fuzdev/gro/net"),
-            node_gro: NodeGroFix::Npx,
+            node_gro: NodeGroFix::Installed,
         });
         assert_eq!(reasons.len(), 4, "{case}: {reasons:?}");
         for (reached, reason) in reasons {
@@ -1074,7 +1077,8 @@ for (const [specifier, words] of cases) {
              these, only '@fuzdev/gro/env.ts', '@fuzdev/gro/args.ts', '@fuzdev/gro/exit.ts', \
              '@fuzdev/gro/stdout.ts', '@fuzdev/gro/stderr.ts', '@fuzdev/gro/cwd.ts', \
              '@fuzdev/gro/pid.ts', and '@fuzdev/gro/runtime_version.ts' are on {BINARY_NAME} \
-             yet, so run code that uses the others on the Node gro (npx @fuzdev/gro <args>)",
+             yet, so run code that uses the others on the Node gro (node_modules/.bin/gro <args> \
+             at the root of a project that installs @fuzdev/gro)",
             file_url(&graph.roots().project().dir)
         )),
         "{report}"

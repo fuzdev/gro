@@ -330,9 +330,8 @@ fn package_messages() {
     );
 }
 
-/// In Gro's own checkout, where `npx @fuzdev/gro` doesn't name the
-/// checkout's own CLI, a package that can't load as an ES module is sent to
-/// the checkout's Node gro, from its root.
+/// In Gro's own checkout, which installs no Gro, a package that can't load
+/// as an ES module is sent to the checkout's Node gro, from its root.
 #[test]
 fn a_package_s_esm_fix_in_gro_s_checkout_names_its_node_gro() {
     let mut tree = packages();

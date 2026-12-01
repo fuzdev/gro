@@ -207,11 +207,16 @@ pub const BINARY_NAME: &str = "gro";
 
 /// Where a fix sends code gro can't run.
 ///
-/// It names the Node gro by `npx` and Gro's package name, which runs the
-/// project's installed `node_modules/.bin/gro` ahead of gro on `PATH`
-/// and can fetch nothing but Gro, for a message that doesn't know the
-/// command line.
-pub const ON_NODE_GRO: &str = "on the Node gro (npx @fuzdev/gro <args>)";
+/// It names the Node gro by the path of the one a project installs, which
+/// runs no `gro` on `PATH`, that may be gro itself, and fetches nothing,
+/// for a message that knows neither the command line nor whether the
+/// project installs Gro, so it says where the command works.
+pub const ON_NODE_GRO: &str = "on the Node gro (node_modules/.bin/gro <args> at the root of a \
+                               project that installs @fuzdev/gro)";
+
+/// The Node gro a project installs, as a command names it from the
+/// project's root.
+pub const INSTALLED_GRO: &str = "node_modules/.bin/gro";
 
 /// Gro's own checkout's Node CLI, as a command names it: the build's
 /// `bin`, which runs by its shebang, and never a `gro` on `PATH`, which

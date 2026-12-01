@@ -466,19 +466,19 @@ fn the_refusals_by_rule_are_the_ones_that_guard_the_run() {
         // each kind of reserved specifier
         FailureReason::Resolve(ResolveErrorKind::Reserved {
             reserved: Reserved::JsSpelling(&BUILTINS[0]),
-            node_gro: NodeGroFix::Npx,
+            node_gro: NodeGroFix::Installed,
         }),
         FailureReason::Resolve(ResolveErrorKind::Reserved {
             reserved: Reserved::Respelled(&BUILTINS[0]),
-            node_gro: NodeGroFix::Npx,
+            node_gro: NodeGroFix::Installed,
         }),
         FailureReason::Resolve(ResolveErrorKind::Reserved {
             reserved: Reserved::Unbuilt("@fuzdev/gro/fs"),
-            node_gro: NodeGroFix::Npx,
+            node_gro: NodeGroFix::Installed,
         }),
         FailureReason::Resolve(ResolveErrorKind::Reserved {
             reserved: Reserved::Split(&SPLIT_MODULES[0]),
-            node_gro: NodeGroFix::Npx,
+            node_gro: NodeGroFix::Installed,
         }),
         FailureReason::Resolve(ResolveErrorKind::OutsideRoot {
             path: path(),
@@ -542,7 +542,7 @@ fn the_refusals_by_rule_are_the_ones_that_guard_the_run() {
         }),
         FailureReason::Resolve(ResolveErrorKind::GroModule {
             path: "gro_main.ts".into(),
-            fault: GroModuleFault::NodeOnly(NodeGroFix::Npx),
+            fault: GroModuleFault::NodeOnly(NodeGroFix::Installed),
         }),
         FailureReason::Resolve(ResolveErrorKind::GroPeer {
             name: "dep".into(),
@@ -554,7 +554,7 @@ fn the_refusals_by_rule_are_the_ones_that_guard_the_run() {
         FailureReason::Load(LoadFailure::Format(ResolveErrorKind::Remote)),
         // an `"exports"` or `"imports"` target by what refused it
         FailureReason::Resolve(ResolveErrorKind::Target {
-            node_gro: NodeGroFix::Npx,
+            node_gro: NodeGroFix::Installed,
             path: path(),
             error: Box::new(ResolveErrorKind::IntoNodeModules {
                 path: path(),
@@ -605,7 +605,7 @@ fn the_refusals_by_rule_are_the_ones_that_guard_the_run() {
             url::ParseError::EmptyHost,
         ))),
         FailureReason::Resolve(ResolveErrorKind::Target {
-            node_gro: NodeGroFix::Npx,
+            node_gro: NodeGroFix::Installed,
             path: path(),
             error: Box::new(ResolveErrorKind::NotFound { ts_sibling: None }),
         }),

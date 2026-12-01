@@ -209,7 +209,7 @@ fn extensions() {
     ] {
         assert_eq!(
             kind(specifier),
-            ResolveErrorKind::SvelteModule(NodeGroFix::Npx),
+            ResolveErrorKind::SvelteModule(NodeGroFix::Installed),
             "{specifier}"
         );
     }
@@ -223,7 +223,7 @@ fn extensions() {
 
 #[test]
 fn formats() {
-    let format = |name: &str| module_format(Path::new(name), NodeGroFix::Npx);
+    let format = |name: &str| module_format(Path::new(name), NodeGroFix::Installed);
     assert_eq!(format("/p/a.js"), Ok(ModuleFormat::JavaScript));
     assert_eq!(format("/p/a.mjs"), Ok(ModuleFormat::JavaScript));
     assert_eq!(format("/p/a.ts"), Ok(ModuleFormat::TypeScript));
@@ -241,7 +241,7 @@ fn formats() {
     ] {
         assert_eq!(
             format(name),
-            Err(ResolveErrorKind::SvelteModule(NodeGroFix::Npx)),
+            Err(ResolveErrorKind::SvelteModule(NodeGroFix::Installed)),
             "{name}"
         );
     }
@@ -253,7 +253,7 @@ fn formats() {
     assert_eq!(format("/p/a.d.ts"), Err(ResolveErrorKind::Declaration));
     assert_eq!(
         format("/p/a.svelte.js"),
-        Err(ResolveErrorKind::SvelteModule(NodeGroFix::Npx))
+        Err(ResolveErrorKind::SvelteModule(NodeGroFix::Installed))
     );
     assert_eq!(
         format("/p/a.svelte"),
@@ -430,7 +430,8 @@ fn messages() {
         )
     };
     let fs = ". Fix: import '@fuzdev/gro/fs.ts', Gro's host module for it, or run this on the \
-              Node gro (npx @fuzdev/gro <args>)";
+              Node gro (node_modules/.bin/gro <args> at the root of a project that installs \
+              @fuzdev/gro)";
     for (specifier, head, fix) in [
         ("node:fs", node.to_owned(), fs.to_owned()),
         ("node:fs/promises", node.to_owned(), fs.to_owned()),
@@ -440,7 +441,8 @@ fn messages() {
             "node:child_process",
             node.to_owned(),
             ". Fix: import '@fuzdev/gro/spawn.ts', Gro's host module for it, or run this on \
-             the Node gro (npx @fuzdev/gro <args>)"
+             the Node gro (node_modules/.bin/gro <args> at the root of a project that installs \
+             @fuzdev/gro)"
                 .to_owned(),
         ),
         (
@@ -451,7 +453,8 @@ fn messages() {
                  '@fuzdev/gro/env.ts', '@fuzdev/gro/args.ts', '@fuzdev/gro/exit.ts', \
                  '@fuzdev/gro/stdout.ts', '@fuzdev/gro/stderr.ts', '@fuzdev/gro/cwd.ts', \
                  '@fuzdev/gro/pid.ts', and '@fuzdev/gro/runtime_version.ts', or run this on \
-                 the Node gro (npx @fuzdev/gro <args>)"
+                 the Node gro (node_modules/.bin/gro <args> at the root of a project that \
+                 installs @fuzdev/gro)"
             ),
         ),
         (
@@ -459,21 +462,24 @@ fn messages() {
             node.to_owned(),
             format!(
                 ". Gro's host module for it, '@fuzdev/gro/net.ts', isn't on {BINARY_NAME} yet. \
-                 Fix: run this on the Node gro (npx @fuzdev/gro <args>)"
+                 Fix: run this on the Node gro (node_modules/.bin/gro <args> at the root of a \
+                 project that installs @fuzdev/gro)"
             ),
         ),
         (
             "path",
             bare("path"),
             ", and Gro has no host module for it. Fix: use code that doesn't need it, or run \
-             this on the Node gro (npx @fuzdev/gro <args>)"
+             this on the Node gro (node_modules/.bin/gro <args> at the root of a project that \
+             installs @fuzdev/gro)"
                 .to_owned(),
         ),
         (
             "node:test",
             node.to_owned(),
             ", and Gro has no host module for it. Fix: use code that doesn't need it, or run \
-             this on the Node gro (npx @fuzdev/gro <args>)"
+             this on the Node gro (node_modules/.bin/gro <args> at the root of a project that \
+             installs @fuzdev/gro)"
                 .to_owned(),
         ),
     ] {
@@ -523,7 +529,7 @@ fn messages() {
     let on_node_gro = ON_NODE_GRO.strip_suffix(')').unwrap();
     assert!(message("./state.svelte.ts").ends_with(&format!(
         "needs the Svelte compiler, which is not supported yet. Fix: run it {on_node_gro}, like \
-         npx @fuzdev/gro test for a .svelte.test.ts)"
+         node_modules/.bin/gro test for a .svelte.test.ts)"
     )));
     assert!(message("./data.json").ends_with(".js, .mjs, .ts, and .mts modules load"));
     assert_eq!(
@@ -619,7 +625,7 @@ fn a_node_builtin_s_fix_is_for_its_importer() {
                 bare: false,
                 importer: BuiltinImporter::Package {
                     name: "@scope/uses_fs".to_owned(),
-                    node_gro: NodeGroFix::Npx,
+                    node_gro: NodeGroFix::Installed,
                 },
             }
         );
@@ -628,7 +634,7 @@ fn a_node_builtin_s_fix_is_for_its_importer() {
             format!(
                 "cannot resolve 'node:fs' from file:///p/main.js: {node}. Fix: use a version of \
                  '@scope/uses_fs' that doesn't import it, or run this on the Node gro \
-                 (npx @fuzdev/gro <args>)"
+                 (node_modules/.bin/gro <args> at the root of a project that installs @fuzdev/gro)"
             ),
         );
     }
@@ -642,9 +648,8 @@ fn a_node_builtin_s_fix_is_for_its_importer() {
     ));
 }
 
-/// In Gro's own checkout, a package's module still gets the package's fix,
-/// whose Node gro is the checkout's: `npx @fuzdev/gro` doesn't name the
-/// checkout's own CLI.
+/// In Gro's own checkout, which installs no Gro, a package's module still
+/// gets the package's fix, whose Node gro is the checkout's.
 #[test]
 fn a_package_s_node_builtin_in_gro_s_checkout_is_the_package_s() {
     let mut roots = Roots::new(PathBuf::from("/")).with_gro_checkout(true);

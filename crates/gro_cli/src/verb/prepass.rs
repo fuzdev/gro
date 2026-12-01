@@ -66,7 +66,9 @@ use gro_runtime::verb::closure::{
     command_word, is_task_path_input,
 };
 use gro_runtime::verb::table::{BuiltinGrantsTable, BuiltinProgramGrant, PassEnv};
-use gro_runtime::{BINARY_NAME, CHECKOUT_GRO, EnvPattern, PassEnvGrant, ProgramGrant};
+use gro_runtime::{
+    BINARY_NAME, CHECKOUT_GRO, EnvPattern, INSTALLED_GRO, PassEnvGrant, ProgramGrant,
+};
 use thiserror::Error;
 
 use super::fallback::{FallbackPolicy, FallbackPolicyError, FallbackReason, fallback_reasons};
@@ -492,7 +494,7 @@ impl NodeGro {
     /// The program a command names it by, none when there's none.
     pub const fn program(self) -> Option<&'static str> {
         match self {
-            Self::Installed => Some(NODE_GRO),
+            Self::Installed => Some(INSTALLED_GRO),
             Self::Checkout => Some(CHECKOUT_GRO),
             Self::Absent => None,
         }
@@ -521,7 +523,7 @@ fn gro_command(program: &str, cli_args: &[String]) -> String {
 /// The command that runs `cli_args` on the Gro the project installed
 /// ([`NodeGro::Installed`]), which a refusal of a version mismatch names.
 fn installed_gro_command(cli_args: &[String]) -> String {
-    gro_command(NODE_GRO, cli_args)
+    gro_command(INSTALLED_GRO, cli_args)
 }
 
 /// What a refusal of `-A` names as the way to run `cli_args` unconfined:
@@ -597,9 +599,6 @@ pub fn binary_command_with(
             .join(" "),
     )
 }
-
-/// The project's own Node gro, as a command names it.
-const NODE_GRO: &str = "node_modules/.bin/gro";
 
 /// The install of Gro a project with no Node gro is told to run.
 pub const INSTALL_GRO: &str = "npm i -D @fuzdev/gro";

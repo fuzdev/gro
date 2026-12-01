@@ -6,11 +6,11 @@ use url::Url;
 
 use super::Refused;
 use super::graph::{FailureReason, Graph, LoadFailure, Reached};
-use crate::Authority;
 use crate::resolver::{
     Builtin, EmbeddedModule, Origin, ResolveError, ResolveErrorKind, Resolved, SourceTree, UrlFault,
 };
 use crate::stack::shown_url;
+use crate::{Authority, ON_NODE_GRO};
 
 /// Resolves `specifier`, imported by the module at `referrer`, into `graph`,
 /// as [`Loader::resolve_reached`](super::Loader::resolve_reached) describes,
@@ -117,7 +117,7 @@ fn resolve_builtin(
     let origin = graph
         .origin(importer)
         .expect("the importer `Graph::resolve` resolved from has an origin");
-    if let Err(reason) = check_grant(authority, builtin, origin) {
+    if let Err(reason) = check_grant(graph, authority, builtin, origin) {
         return Err(Refused::new(
             FailureReason::NotGranted {
                 builtin,
@@ -165,8 +165,12 @@ fn resolve_embedded(
 /// Whether an importer of `origin` may import `builtin` under `authority`,
 /// or why not. With no authority (eval's) nothing is imported, a grant-free
 /// builtin included, which is checked before the grant. Gro's embedded
-/// library imports only a grant-free one, under every authority.
+/// library imports only a grant-free one, under every authority. A
+/// package's refusal under a command of Gro's, whose entry is generated,
+/// names the Node gro, which runs the package's import, unconfined, but for
+/// Gro's own checkout, whose Node gro doesn't run it.
 fn check_grant(
+    graph: &Graph,
     authority: Option<&Authority>,
     builtin: &Builtin,
     origin: &Origin,
@@ -188,10 +192,18 @@ fn check_grant(
             "it needs the grant '{capability}', and Gro's library holds no grant, whatever the \
              run grants: its code is handed what it uses"
         )),
-        (Authority::Confined(_), Origin::Package { name, .. }) => Err(format!(
-            "it needs the grant '{capability}', which package '{name}' isn't granted: only the \
-             project's own modules are granted host modules"
-        )),
+        (Authority::Confined(_), Origin::Package { name, .. }) => {
+            // Gro's own checkout installs no Gro for the package to import
+            let fix = if graph.is_generated() && !graph.roots().gro_checkout() {
+                format!(". Fix: run this {ON_NODE_GRO}")
+            } else {
+                String::new()
+            };
+            Err(format!(
+                "it needs the grant '{capability}', which package '{name}' isn't granted: only \
+                 the project's own modules are granted host modules{fix}"
+            ))
+        }
         (Authority::Confined(grants), Origin::Project) if !grants.holds(capability) => Err(
             format!("it needs the grant '{capability}', which this run doesn't grant"),
         ),

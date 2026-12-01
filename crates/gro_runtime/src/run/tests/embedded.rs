@@ -304,7 +304,7 @@ fn what_the_copy_doesn_t_serve_never_reaches_a_package() {
         (
             "left_out",
             TEST_EMBED,
-            Some(GroModuleFault::NodeOnly(NodeGroFix::Npx)),
+            Some(GroModuleFault::NodeOnly(NodeGroFix::Installed)),
         ),
     ] {
         let specifier = if fault.is_some() {

@@ -105,7 +105,7 @@ pub(super) fn read_module(
     // the resolver read the same table by the same real path, so a refusal
     // here means the URL skipped it: the resolver's, made first, is the one
     // that names the importer's Node gro
-    let format = resolver::module_format(&path, NodeGroFix::Npx).map_err(|kind| {
+    let format = resolver::module_format(&path, NodeGroFix::Installed).map_err(|kind| {
         let message = format!(
             "cannot load {specifier}: {kind}",
             specifier = shown_url(specifier.as_str())

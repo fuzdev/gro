@@ -507,7 +507,7 @@ fn a_host_module_is_found_by_its_file() {
 /// project's self-reference of that name (a project named `@fuzdev/gro`,
 /// as gro's own checkout is) nor the installed package that exports it.
 /// A fix that sends it to the Node gro names the checkout's in Gro's own
-/// checkout, and the project's by `npx` in any other project.
+/// checkout, and an installed Gro's in any other project.
 #[test]
 fn a_reserved_specifier_is_refused_reading_nothing() {
     let mut files = shadowed().files;
@@ -605,7 +605,7 @@ fn a_reserved_specifier_is_refused_reading_nothing() {
             ),
         ] {
             // the fix names the checkout's Node gro in Gro's own checkout, as this
-            // project is, and the project's by npx in any other
+            // project is, and an installed Gro's in any other
             for (roots, node_gro, on_node_gro) in [
                 (
                     roots.clone(),
@@ -614,8 +614,9 @@ fn a_reserved_specifier_is_refused_reading_nothing() {
                 ),
                 (
                     roots.clone().with_gro_checkout(false),
-                    NodeGroFix::Npx,
-                    "on the Node gro (npx @fuzdev/gro <args>)",
+                    NodeGroFix::Installed,
+                    "on the Node gro (node_modules/.bin/gro <args> at the root of a project that \
+                     installs @fuzdev/gro)",
                 ),
             ] {
                 let error = resolve_any(&watched, specifier, &importer, &roots).unwrap_err();
@@ -735,7 +736,7 @@ fn a_respelled_specifier_is_reserved() {
     assert_eq!(
         ResolveErrorKind::Reserved {
             reserved: Reserved::Respelled(args),
-            node_gro: NodeGroFix::Npx
+            node_gro: NodeGroFix::Installed
         }
         .to_string(),
         "it respells the builtin module '@fuzdev/gro/args.ts', reserved so no spelling of it \
@@ -764,8 +765,8 @@ fn a_respelled_specifier_is_reserved() {
 }
 
 /// A module split only into modules not on gro yet sends code that uses
-/// them to the Node gro, the checkout's in Gro's own checkout and the
-/// project's by `npx` in any other.
+/// them to the Node gro, the checkout's in Gro's own checkout and an
+/// installed Gro's in any other.
 #[test]
 fn a_split_module_with_none_on_gro_names_the_node_gro() {
     static UNBUILT_ONLY: SplitModule = SplitModule {
@@ -777,7 +778,11 @@ fn a_split_module_with_none_on_gro_names_the_node_gro() {
             NodeGroFix::Checkout,
             "on the Node gro from the checkout's root (./dist/gro.js <args>)",
         ),
-        (NodeGroFix::Npx, "on the Node gro (npx @fuzdev/gro <args>)"),
+        (
+            NodeGroFix::Installed,
+            "on the Node gro (node_modules/.bin/gro <args> at the root of a project that \
+             installs @fuzdev/gro)",
+        ),
     ] {
         assert_eq!(
             ResolveErrorKind::Reserved {

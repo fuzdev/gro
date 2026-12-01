@@ -95,14 +95,16 @@ pub fn resolve_entry_with_bound(
     // the entry's roots are found from a module that loads, so a refusal by
     // its name finds them only then, for the Node gro its fix names
     let (real_path, file_id) =
-        find_module(tree, &path, Some(&specifier), NodeGroFix::Npx, |_| Ok(()))
-            .map_err(|kind| match kind {
-                ResolveErrorKind::SvelteModule(_) => {
-                    ResolveErrorKind::SvelteModule(entry_node_gro(tree, &path))
-                }
-                kind => kind,
-            })
-            .map_err(error)?;
+        find_module(tree, &path, Some(&specifier), NodeGroFix::Installed, |_| {
+            Ok(())
+        })
+        .map_err(|kind| match kind {
+            ResolveErrorKind::SvelteModule(_) => {
+                ResolveErrorKind::SvelteModule(entry_node_gro(tree, &path))
+            }
+            kind => kind,
+        })
+        .map_err(error)?;
     check_type(tree, &real_path, None, &mut consulted).map_err(error)?;
     let (roots, root, bound) = entry_roots(tree, &real_path, &mut consulted).map_err(error)?;
     let url = Url::from_file_path(&real_path)
@@ -120,7 +122,7 @@ pub fn resolve_entry_with_bound(
 /// would start with: the checkout's in Gro's own checkout.
 fn entry_node_gro(tree: &impl SourceTree, path: &Path) -> NodeGroFix {
     entry_roots(tree, path, &mut Consulted::default())
-        .map_or(NodeGroFix::Npx, |(roots, ..)| NodeGroFix::of(&roots))
+        .map_or(NodeGroFix::Installed, |(roots, ..)| NodeGroFix::of(&roots))
 }
 
 /// The roots a graph whose entry is the module at `real_path` starts with,

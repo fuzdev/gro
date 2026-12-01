@@ -318,3 +318,48 @@ fn eval_refuses_a_grant_free_builtin_and_a_run_links_it() {
         }
     }
 }
+
+/// Under a command of Gro's, whose entry is generated, a package's refusal
+/// ends by naming the Node gro, but for Gro's own checkout's, which no Node
+/// gro runs; a project module's names none.
+#[test]
+fn a_package_s_refusal_under_a_command_names_the_node_gro() {
+    let tree = tree();
+    let entry = Url::parse(crate::GENERATED_ENTRY_URL).unwrap();
+    for (gro_checkout, fix) in [
+        (
+            false,
+            ". Fix: run this on the Node gro (node_modules/.bin/gro <args> at the root of a \
+             project that installs @fuzdev/gro)",
+        ),
+        (true, ""),
+    ] {
+        let roots = Roots::new(PathBuf::from("/p")).with_gro_checkout(gro_checkout);
+        let loader = Loader::generated(&entry, String::new(), roots, Recording::Full)
+            .with_authority(Authority::default());
+        // the entry imports the project's module, which imports the package
+        for (specifier, importer) in [(MAIN, entry.as_str()), ("bar", MAIN)] {
+            loader
+                .resolve_reached(&tree, specifier, importer, STATIC, false)
+                .unwrap();
+        }
+        assert_refused(
+            &loader,
+            BAR,
+            STATIC,
+            &bar_origin(),
+            &format!(
+                "which package 'bar' isn't granted: only the project's own modules are granted \
+                 host modules{fix}"
+            ),
+        );
+        let project = loader
+            .resolve_reached(&tree, ARGS, MAIN, STATIC, false)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            project.ends_with("which this run doesn't grant"),
+            "{project}"
+        );
+    }
+}
