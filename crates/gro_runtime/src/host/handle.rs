@@ -418,8 +418,9 @@ impl<T: 'static> NativeTable<T> {
     }
 
     /// Runs `step` on the value `id` names, `None` when the table holds
-    /// none. `step` is given the value alone, so no call into V8 runs while
-    /// the table is borrowed.
+    /// none or is borrowed already, as it is when a `step` reaches it
+    /// again. `step` is given the value alone, so no call into V8 runs
+    /// while the table is borrowed.
     pub fn with<R>(&self, id: u64, step: impl FnOnce(&mut T) -> R) -> Option<R> {
         let mut table = self.table.try_borrow_mut().ok()?;
         table.get_mut(&id).map(|entry| step(&mut entry.value))

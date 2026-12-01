@@ -50,8 +50,9 @@
 //! and the `default` every builtin has, `undefined`; each function is
 //! frozen, named, of its `length`, and not a constructor, and each record is
 //! frozen. Nothing is held until the namespace is whole, so a first import
-//! ended early holds nothing and the next makes it all again, and one that
-//! ran once finds the same members, as an instance per origin will. A
+//! ended early holds nothing and the next makes it all again, and every
+//! import after one that ran finds the same members, the one namespace of
+//! the row the run holds. A
 //! factory makes its handles of the prototype the run holds
 //! ([`prototype`]), and a value of the prototype being made with it
 //! ([`Prototypes`]).

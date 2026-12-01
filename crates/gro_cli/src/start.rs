@@ -183,11 +183,14 @@ pub struct RunStart {
     pub root: PathBuf,
     /// The working directory, a real path: what the grant flags' relative
     /// paths and a relative temporary directory resolve against, and what
-    /// the run's cwd host module returns; for a command of Gro's, the root the grant flags' directories are held inside (`granted_dirs`).
+    /// the run's cwd host module returns; for a command of Gro's, the root
+    /// the grant flags' directories are held inside (`granted_dirs`).
     pub cwd: PathBuf,
     /// What the run grants by the flags' shape, `-A` unconfined.
     pub grant: RunGrant,
-    /// The directories it reads, writes, and finds programs beneath, each relative to `cwd`: a command of Gro's joins its closure's, relative to the root, which is its working directory, to the flags'.
+    /// The directories it reads, writes, and finds programs beneath, each
+    /// relative to `cwd`: a command of Gro's joins its closure's, relative
+    /// to the root, which is its working directory, to the flags'.
     pub dirs: FlagDirs,
     /// The directories the grant flags list, apart from what the run
     /// grants on its own: what widens the run's box past its plan's own
@@ -334,7 +337,7 @@ const REMOVED: [&str; 3] = [
     "DENO_SNAPSHOT_IMPORT_GRAPH",
 ];
 
-/// Why a command of Gro's couldn't start in the run's box.
+/// Why a run couldn't start in its box, a command of Gro's or `gro run`'s.
 #[derive(Debug, Error)]
 pub enum BoxStartError {
     /// The binary was built with no snapshot.

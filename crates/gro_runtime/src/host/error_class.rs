@@ -56,8 +56,8 @@
 //! `Error` over. Nothing of the class is in the snapshot, and a start that
 //! needs none makes none. A class is put in [`ErrorClasses`] only once it's
 //! whole, so a first import ended early while the class was being made
-//! finds none, and makes it again, and one that ran once finds it, as an
-//! instance per origin will.
+//! finds none, and makes it again, and every import after one that ran
+//! finds it, the one class of the family the run holds.
 //!
 //! A family is one of [`FAMILIES`], which a class's native functions find
 //! their own in by name: making the class of a family missing from it
@@ -66,8 +66,8 @@
 //! (`value EnvError(state; scope) for "@fuzdev/gro/env_error.ts" class
 //! ENV_ERROR(family)`), and as thrown by each member that throws it (`fn
 //! get(..) for "@fuzdev/gro/env.ts" on ENV_HANDLE(handle) throws
-//! ENV_ERROR(errors)`), a member of another row's among them, as `fs`'s
-//! and `watch`'s members will each declare `FsError`'s.
+//! ENV_ERROR(errors)`), a member of another row's among them, as each of
+//! `fs`'s members that throws declares `FsError`'s, the `fs_error` row's.
 
 use std::cell::RefCell;
 

@@ -5,13 +5,15 @@
 //! `stdout`, `stderr`, `args`, and `exit` for `set_exit_code`), the
 //! grant-free `cwd`, and Gro's `binary_main`, and makes one call, handing it
 //! those, an `import_url` written here so a project module's `import()`
-//! runs from the entry, whose origin is the project's, `HOME` and
-//! gro's version as string literals it read natively, the
-//! command line and its command on the project's Node gro as a refusal
-//! names them, spelled here as gro's own messages spell them, and
-//! where the run's box gives Vitest its module cache, from the run's plan,
-//! each a string literal or `null`. It awaits the call at its top level, so a
-//! rejection of `binary_main` fails the run.
+//! runs from the entry, whose origin is the project's, and the values
+//! that follow. `HOME`, as gro read it natively, is a string literal, or
+//! `undefined` when it's unset. Gro's version, the binary's name, and the
+//! command line as a refusal names it are each a string literal. The
+//! command line's command on the project's Node gro, and where the run's
+//! box gives Vitest its module cache, from the run's plan, are each a
+//! string literal or `null`. The command line and its command are spelled
+//! here as gro's own messages spell them. It awaits the call at its top
+//! level, so a rejection of `binary_main` fails the run.
 //!
 //! `tests/fixtures/verb/main_entry.ts` holds its text for a fixed `HOME`,
 //! version, command line, Node gro, and module cache, the binary's name
