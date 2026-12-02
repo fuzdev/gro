@@ -41,6 +41,10 @@ seccompiler = "0.5.0"
 serde = { version = "1", features = ["derive"] }
 # float_roundtrip: a recorded f64 parses back to the same bits
 serde_json = { version = "1", features = ["float_roundtrip"] }
+# the digests of `crypto.subtle.digest`, SHA-1 and the SHA-2 family; without
+# default features, whose `std` adds nothing the op uses
+sha1 = { version = "0.10.6", default-features = false }
+sha2 = { version = "0.10.9", default-features = false }
 # a socket of a family std can't make, for the box's tests (tokio's already)
 socket2 = "0.6.5"
 thiserror = "2"

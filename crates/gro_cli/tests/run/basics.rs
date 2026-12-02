@@ -3,7 +3,9 @@
 
 use std::process::{Command, Stdio};
 
-use crate::support::{fgro_command, spawn, without_unboxed_note, wrapped_fgro_command};
+use crate::support::{
+    fgro_command, spawn, web_crypto_expected, without_unboxed_note, wrapped_fgro_command,
+};
 use crate::{
     REFUSALS_FAIL, fgro_with_env, fixtures, fixtures_frame_url, fixtures_url, run, run_in,
     temp_fixtures,
@@ -312,6 +314,22 @@ fn every_web_global_works() {
     assert_eq!(run.code, 0, "{}", run.stderr);
     assert_eq!(run.stderr, "");
     let expected = std::fs::read_to_string(fixtures().join("web_surface.txt")).unwrap();
+    assert_eq!(run.stdout, expected);
+}
+
+/// `crypto.subtle.digest` as Node's, but for the lines
+/// `web_crypto_expected` names: SHA-1 and the SHA-2 digests of a
+/// corpus, a name matched ASCII case-insensitively, the shape of `crypto`
+/// with its `Symbol.toStringTag`s, a detached or out-of-bounds buffer read
+/// as no bytes, the bytes read when the call runs, and every refusal's
+/// class, code, and text, rejected in Node's order, never thrown.
+#[test]
+fn crypto_subtle_digest_is_nodes_but_where_it_says() {
+    let run = run("web_crypto.js");
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert_eq!(run.stderr, "");
+    let mut expected = web_crypto_expected().join("\n");
+    expected.push('\n');
     assert_eq!(run.stdout, expected);
 }
 

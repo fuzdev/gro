@@ -331,7 +331,7 @@ The entry's project root is its graph's first [root](#root).
 ## pure globals
 
 The web globals that carry no authority, like `URL`, `TextEncoder`, streams, and `console`.
-No grant adds or removes one: each is installed, or absent only until a consumer needs it (`crypto`, `Headers`).
+No grant adds or removes one: each is installed, or absent only until a consumer needs it (`Headers`, `MessageChannel`).
 Under a hermetic run the ones that reveal the clock or randomness are refused or absent ([eval](eval.md#determinism) lists them).
 
 ## reach, need, and use

@@ -79,6 +79,20 @@ fn every_web_global_works() {
     assert_eq!(run.stderr, read("web_surface.txt"));
 }
 
+/// Eval keeps `crypto.subtle.digest`, a function of its input alone: the
+/// digests, shape, and refusals `gro run` holds to Node's
+/// (`support::web_crypto_expected`), jitless and with `--jit`.
+#[test]
+#[cfg_attr(
+    not(feature = "snapshot"),
+    ignore = "a confined eval needs a snapshot build"
+)]
+fn crypto_subtle_digest_is_kept() {
+    let expected = json!(crate::support::web_crypto_expected());
+    eval(&["../run/web_crypto.js"]).assert_value(&expected);
+    eval(&["../run/web_crypto.js", "--jit"]).assert_value(&expected);
+}
+
 /// Every global name eval's code sees, pinned: jitless in
 /// `global_names_jitless.txt`, and with `--jit` in `global_names.txt`, which
 /// adds only `WebAssembly`. Each is `gro run`'s list, `run/global_names.txt`,

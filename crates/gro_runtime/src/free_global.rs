@@ -31,13 +31,11 @@ pub enum FreeGlobal {
     Buffer,
     /// The web's `fetch`.
     Fetch,
-    /// The web's `crypto`.
-    Crypto,
 }
 
 impl FreeGlobal {
     /// Every one, in the order a reader meets them.
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 9] = [
         Self::Process,
         Self::Deno,
         Self::Bun,
@@ -47,7 +45,6 @@ impl FreeGlobal {
         Self::Global,
         Self::Buffer,
         Self::Fetch,
-        Self::Crypto,
     ];
 
     /// Its name, as a program writes it.
@@ -62,7 +59,6 @@ impl FreeGlobal {
             Self::Global => "global",
             Self::Buffer => "Buffer",
             Self::Fetch => "fetch",
-            Self::Crypto => "crypto",
         }
     }
 

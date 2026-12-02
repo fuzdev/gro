@@ -1140,11 +1140,6 @@ fn free_global_hint(global: FreeGlobal) -> String {
                 )
             }
         }
-        FreeGlobal::Crypto => {
-            return format!(
-                "hint: {BINARY_NAME} has no global 'crypto' yet: Web Crypto isn't built on it"
-            );
-        }
     };
     format!(
         "hint: {BINARY_NAME} has no global '{}': {what}",

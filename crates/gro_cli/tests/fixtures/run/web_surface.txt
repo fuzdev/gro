@@ -30,6 +30,7 @@ deflate=150
 deflate-raw=150
 CompressionStream=TypeError
 performance=1 true true number
+crypto=32 186 [object Crypto]
 text 1 1 1.5 { a: [ 1 ] } { b: 2 } %
 Map(1) { 1 => { a: 1 } } Set(1) { "s" } [ 1, <1 empty item>, 3 ] 10n Symbol(s) null undefined
 URL {

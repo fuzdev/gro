@@ -694,7 +694,6 @@ fn each_free_global_s_hint_says_what_stands_for_it() {
                 "hint: {BINARY_NAME} has no global 'fetch': the network is an import, net.fetch \
                  from '@fuzdev/gro/net.ts', which isn't on {BINARY_NAME} yet"
             ),
-            format!("hint: {BINARY_NAME} has no global 'crypto' yet: Web Crypto isn't built on it"),
         ]
     );
 }

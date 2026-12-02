@@ -84,6 +84,7 @@ WritableStreamDefaultWriter
 atob
 btoa
 console
+crypto
 decodeURI
 decodeURIComponent
 encodeURI

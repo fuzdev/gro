@@ -1,5 +1,6 @@
-//! gro's bootstrap extension: installs the pure web globals from `deno_web` and
-//! hides the host's internals from user code.
+//! gro's bootstrap extension: installs the pure web globals, `deno_web`'s and
+//! `crypto` with `subtle.digest` alone, and hides the host's internals from
+//! user code.
 //!
 //! Its JS (`js/bootstrap.js`) is embedded in the binary at compile time. The
 //! embedding (`ascii_str_include!`) asserts in a constant that the source is
@@ -140,6 +141,7 @@ use crate::host::native::Holder;
 use crate::host::stdio;
 use crate::policy::Installed;
 use crate::resolver::{BUILTINS, builtin_rows, builtin_url};
+use crate::web_crypto::op_gro_digest;
 use crate::{Authority, ConsoleOptions, ConsoleRouting};
 
 /// The bootstrap module's specifier.
@@ -407,16 +409,18 @@ fn op_gro_deny(state: &OpState) -> bool {
 }
 
 /// The ops of gro's extension that make no check: the console's, which
-/// read only the run's own settings or write its output, and eval's, which
-/// refuse. Every other op the extension registers, whatever its name, is a
-/// host op, declared through the choke point (`crate::host`); a test fails
-/// on one that is neither.
+/// read only the run's own settings or write its output, eval's, which
+/// refuse, and `crypto.subtle.digest`'s, which hashes the bytes it's
+/// handed (`crate::web_crypto`). Every other op the extension registers,
+/// whatever its name, is a host op, declared through the choke point
+/// (`crate::host`); a test fails on one that is neither.
 #[cfg(test)]
-pub const UNGATED_OPS: [&str; 5] = [
+pub const UNGATED_OPS: [&str; 6] = [
     "op_gro_color",
     "op_gro_console_stderr",
     "op_gro_print",
     "op_gro_deny",
+    "op_gro_digest",
     "op_gro_refused",
 ];
 
@@ -563,6 +567,7 @@ deno_core::extension!(
         op_gro_console_stderr,
         op_gro_print,
         op_gro_deny,
+        op_gro_digest,
         op_gro_refused
     ],
     customizer = |extension: &mut Extension| {

@@ -274,13 +274,15 @@ The ECMAScript globals, including `Intl`, `Temporal`, and `WebAssembly`, plus th
 - `ReadableStream`, `WritableStream`, `TransformStream`, their readers, writers, controllers, and queuing strategies
 - `Blob`, `File`, `CompressionStream`, `DecompressionStream`
 - `AbortController`, `AbortSignal`, `Event`, `EventTarget`, `CustomEvent`, `ErrorEvent`, `PromiseRejectionEvent`, `DOMException`
+- `crypto`, with `crypto.subtle.digest` alone, for SHA-1, SHA-256, SHA-384, and SHA-512
 
 Absent by design are the [authority globals](glossary.md#authority-globals), which would reach outside the run:
 `fetch` is `net.fetch` on the `net` host module (built as its Node implementation, a builtin module on gro once `net` lands),
 `WebSocket` and `EventSource` would join it there when a consumer needs them,
 and any other web API that carries authority is an import too, if Gro implements it.
 Absent until a consumer needs them, with no grant involved, are `Headers`, `Request`, `Response`,
-`crypto`, `self`, `navigator`, `location`, `reportError`, `MessageChannel`,
+the rest of Web Crypto (`crypto.getRandomValues`, `crypto.randomUUID`, and `SubtleCrypto` past `digest`),
+`self`, `navigator`, `location`, `reportError`, `MessageChannel`,
 `MessagePort`, and `FileReader`.
 The global object isn't an `EventTarget`, so there's no `addEventListener('unhandledrejection')`.
 It's still extensible, so a program can install a global of its own, and a free `fetch` is a plain `ReferenceError`,
@@ -304,6 +306,20 @@ An item only a `MessageChannel` could carry, such as a `ReadableStream`, is refu
 A buffer V8 can't detach (a `WebAssembly.Memory`'s) is refused as on Node, but only once the rest of the list has passed,
 so a list holding one and a later bad item throws the later item's error, where Node throws the buffer's.
 Options that aren't a dictionary, a `transfer` that isn't a list or holds a primitive, and a call with no value throw a `TypeError` as on Node, worded otherwise.
+
+`crypto.subtle.digest` digests as Node does, and every failure rejects its promise with Node's error,
+checked in Node's order: the receiver, which must be `crypto.subtle` itself, the argument count, a symbol for the algorithm, the data,
+then the algorithm's name, matched ASCII case-insensitively, read once from an object's `name`.
+It reads the bytes when it's called, so a later change to the buffer changes nothing,
+and a detached buffer or any view on one, or a typed array a resize left out of its buffer's bounds, digests as no bytes, as on Node,
+while a `DataView` a resize left out of its buffer's bounds is refused by its length's getter, after the name, as on Node.
+Data that isn't an `ArrayBuffer` or a view on one is refused as on Node, in webidl's words, `2nd argument is not an ArrayBuffer or a view on one`,
+and a view on a `SharedArrayBuffer` with `2nd argument is a view on a SharedArrayBuffer, which is not allowed`, with no `code`.
+Node's SHA-3 and extendable-output names (`SHA3-256`, `SHA3-384`, `SHA3-512`, `cSHAKE128`, `cSHAKE256`, `TurboSHAKE128`, `TurboSHAKE256`, `KT128`, `KT256`) are refused as unrecognized,
+and data of 2 GiB or more, which Node refuses with an `OperationError`, digests.
+`crypto` is a data property of the global object, as `performance` is, where Node's is an accessor,
+and there's no `Crypto` or `SubtleCrypto` global, though each object's `constructor` is its class.
+A digest takes no grant and reads nothing outside the run, so `gro eval` keeps it.
 
 `import.meta` has `url`, `main`, `resolve` (one argument), `filename`, and `dirname`.
 `import.meta.resolve` runs the same strict resolver as an import,
@@ -353,8 +369,7 @@ for a global a script ported from Node, Deno, or Bun reaches for, ends the repor
 the process modules for `process`, Gro's host modules for `Deno` and `Bun`,
 `import` for `require`, `import.meta.dirname` and `import.meta.filename` for `__dirname` and `__filename`,
 `globalThis` for `global`, `Uint8Array` with `TextEncoder` and `TextDecoder` for `Buffer`,
-and `net.fetch` from `@fuzdev/gro/net.ts` for `fetch`, saying it isn't on `gro` yet;
-for `crypto` it reads `hint: gro has no global 'crypto' yet: Web Crypto isn't built on it`.
+and `net.fetch` from `@fuzdev/gro/net.ts` for `fetch`, saying it isn't on `gro` yet.
 It reads only the uncaught error's class and message, so a caught one prints none, nor does a `TypeError` like `globalThis.process.env`'s,
 and a program can print it by throwing that `ReferenceError` itself: a [review signal](glossary.md#review-signal).
 A module that fails to resolve, load, or strip prints its reason without `Uncaught`

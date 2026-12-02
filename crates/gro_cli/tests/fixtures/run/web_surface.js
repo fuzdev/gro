@@ -208,6 +208,11 @@ check(
 		`${performance.timeOrigin > 0} ${typeof performance.toJSON().timeOrigin}`
 );
 
+const digest = new Uint8Array(
+	await crypto.subtle.digest('SHA-256', new TextEncoder().encode('abc'))
+);
+check('crypto', `${digest.length} ${digest[0]} ${Object.prototype.toString.call(crypto)}`);
+
 console.log(results.join('\n'));
 // the console's own methods, each printing what it's given
 console.log('%s %d %i %f %o %O %c%%', 'text', 1.5, 1.5, 1.5, { a: [1] }, { b: 2 }, 'color: red');

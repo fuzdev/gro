@@ -437,7 +437,6 @@ fn an_uncaught_free_global_hints_at_what_stands_for_it() {
                 "fetch.js",
                 "const get = async () => fetch('http://127.0.0.1:9');\nawait get();\n",
             ),
-            ("crypto.js", "crypto.randomUUID();\n"),
             (
                 "caught.js",
                 "try { process.exit(); } catch (error) { console.log(error.name); }\n",
@@ -469,15 +468,6 @@ fn an_uncaught_free_global_hints_at_what_stands_for_it() {
         run.stderr.ends_with(&format!(
             ":2:7\nhint: {BINARY_NAME} has no global 'fetch': the network is an import, net.fetch \
              from '@fuzdev/gro/net.ts', which isn't on {BINARY_NAME} yet\n"
-        )),
-        "{}",
-        run.stderr
-    );
-    let run = run_in(&fixtures, "crypto.js");
-    assert_eq!(run.code, 1);
-    assert!(
-        run.stderr.ends_with(&format!(
-            "\nhint: {BINARY_NAME} has no global 'crypto' yet: Web Crypto isn't built on it\n"
         )),
         "{}",
         run.stderr

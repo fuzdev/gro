@@ -485,7 +485,7 @@ Future (unknown order):
 - the `fixed` and `seeded` determinism modes beyond eval's `deny`,
   and memoized hermetic runs, gen first
 - owning the core, replacing deno_core's pieces one at a time, measured
-- `net.WebSocket` and `net.EventSource` on the `net` handle, and `crypto.subtle`, each as a consumer needs it
+- `net.WebSocket` and `net.EventSource` on the `net` handle, and the rest of Web Crypto past `crypto.subtle.digest`, each as a consumer needs it
 - other web APIs that carry authority (storage, workers, by-name channels), each an import if Gro implements it
 - size: filtered ICU data, V8 build flags
 - V8 contexts per package or trust tier with frozen intrinsics, as an opt-in hardening tier, never the default

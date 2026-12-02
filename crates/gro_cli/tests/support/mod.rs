@@ -66,6 +66,64 @@ pub fn fixtures(kind: &str) -> PathBuf {
         .join(kind)
 }
 
+/// The lines of `run/web_crypto.txt`, what Node prints for
+/// `run/web_crypto.js`, that gro prints otherwise, by design, with gro's:
+/// `crypto` a data property of the global object, as `performance` is,
+/// where Node's is an accessor; no `Crypto` or `SubtleCrypto` global; and a
+/// buffer the digest refuses refused in webidl's words, where Node's are its
+/// own.
+const WEB_CRYPTO_DIFFERS: &[(&str, &str)] = &[
+    (
+        "global",
+        "value:[object Crypto] writable:true enumerable:false configurable:true",
+    ),
+    ("constructor_globals", "undefined,undefined"),
+    ("data_before_symbol_name", WEB_CRYPTO_NOT_A_BUFFER),
+    ("data_before_no_name", WEB_CRYPTO_NOT_A_BUFFER),
+    ("data_before_unknown", WEB_CRYPTO_NOT_A_BUFFER),
+    ("string_data", WEB_CRYPTO_NOT_A_BUFFER),
+    ("number_data", WEB_CRYPTO_NOT_A_BUFFER),
+    ("null_data", WEB_CRYPTO_NOT_A_BUFFER),
+    ("array_data", WEB_CRYPTO_NOT_A_BUFFER),
+    ("shared_buffer", WEB_CRYPTO_NOT_A_BUFFER),
+    (
+        "shared_view",
+        "rejected TypeError TypeError undefined: Failed to execute 'digest' on 'SubtleCrypto': \
+         2nd argument is a view on a SharedArrayBuffer, which is not allowed",
+    ),
+];
+
+/// webidl's refusal of a digest's data that is no buffer or view.
+const WEB_CRYPTO_NOT_A_BUFFER: &str = "rejected TypeError TypeError ERR_INVALID_ARG_TYPE: Failed to \
+                                       execute 'digest' on 'SubtleCrypto': 2nd argument is not an \
+                                       ArrayBuffer or a view on one";
+
+/// What `run/web_crypto.js` prints on gro, `gro run`'s stdout and the lines
+/// eval's value holds: Node's lines, `run/web_crypto.txt`, but for
+/// [`WEB_CRYPTO_DIFFERS`], each of which must name a line Node printed.
+pub fn web_crypto_expected() -> Vec<String> {
+    let node = std::fs::read_to_string(fixtures("run").join("web_crypto.txt")).unwrap();
+    let mut used = 0;
+    let lines: Vec<String> = node
+        .lines()
+        .map(|line| {
+            let (name, _) = line.split_once('=').unwrap();
+            match WEB_CRYPTO_DIFFERS
+                .iter()
+                .find(|(differs, _)| *differs == name)
+            {
+                Some((_, gro)) => {
+                    used += 1;
+                    format!("{name}={gro}")
+                }
+                None => line.to_owned(),
+            }
+        })
+        .collect();
+    assert_eq!(used, WEB_CRYPTO_DIFFERS.len());
+    lines
+}
+
 /// The `kind` fixtures directory as a `file:` URL prefix, as error positions
 /// name it ([`file_url`]).
 pub fn fixtures_url(kind: &str) -> String {

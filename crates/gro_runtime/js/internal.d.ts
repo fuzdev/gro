@@ -9,13 +9,21 @@ declare module 'ext:core/mod.js' {
 		registerErrorBuilder: (class_name: string, build: (message: string) => Error) => void;
 		/** Whether `value` is an `ArrayBuffer`, never a `SharedArrayBuffer` or a proxy of one. */
 		isArrayBuffer: (value: unknown) => value is ArrayBuffer;
+		/** Whether `value` is a `DataView`, never a proxy of one. */
+		isDataView: (value: unknown) => value is DataView;
 	};
 	/** The intrinsics as the realm had them before any user code ran. */
 	export const primordials: {
 		/** `ArrayBuffer.prototype.detached`'s getter, called on `buffer`. */
 		ArrayBufferPrototypeGetDetached: (buffer: ArrayBuffer) => boolean;
+		DataViewPrototypeGetBuffer: (view: DataView) => ArrayBuffer;
+		DataViewPrototypeGetByteLength: (view: DataView) => number;
+		PromiseReject: (reason: unknown) => Promise<never>;
+		PromiseResolve: <T>(value: T) => Promise<T>;
 		SafeSet: SetConstructor;
+		StringPrototypeCharCodeAt: (text: string, index: number) => number;
 		SymbolIterator: typeof Symbol.iterator;
+		TypeError: TypeErrorConstructor;
 	};
 }
 
@@ -23,6 +31,11 @@ declare module 'ext:core/ops' {
 	export const op_gro_color: (stderr: boolean) => boolean;
 	export const op_gro_console_stderr: () => boolean;
 	export const op_gro_deny: () => boolean;
+	/** The digest of `data` by the algorithm at `algorithm` in the bootstrap's list. */
+	export const op_gro_digest: (
+		algorithm: number,
+		data: ArrayBuffer | ArrayBufferView
+	) => ArrayBuffer;
 	/** Writes a console message to stdout, or to stderr when `stderr` is true or the run sends every level there. */
 	export const op_gro_print: (message: string, stderr: boolean) => void;
 }

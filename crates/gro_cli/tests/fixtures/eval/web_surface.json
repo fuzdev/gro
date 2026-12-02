@@ -26,5 +26,6 @@
 		"deflate-raw": 150
 	},
 	"compression_format": "TypeError",
+	"crypto": "186 [object Crypto]",
 	"performance": "function Error Error"
 }

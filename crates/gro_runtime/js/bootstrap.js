@@ -5,8 +5,9 @@
 // environment, or another process. No global carries authority: `fetch` and
 // its siblings will be on the net host module's handle, never installed here.
 // The set is the part of the WinterTC minimum common API that deno_web carries
-// (`fetch` and `crypto` live in other crates, not linked), less `MessageChannel`
-// and `MessagePort`, which wait for a consumer; deno_web's `BroadcastChannel`
+// (`fetch` lives in another crate, not linked), less `MessageChannel` and
+// `MessagePort`, which wait for a consumer, plus `crypto` with `subtle.digest`
+// alone, made here over gro's own op; deno_web's `BroadcastChannel`
 // is a by-name channel, so it carries authority and is never installed here. `reportError`,
 // `self`, and the global object as an `EventTarget` wait for a consumer:
 // deno_web's `reportError` dispatches on a global event target this bootstrap
@@ -15,10 +16,26 @@
 // This file must stay 7-bit ASCII: the build fails otherwise.
 
 import { core, primordials } from 'ext:core/mod.js';
-import { op_gro_color, op_gro_console_stderr, op_gro_deny, op_gro_print } from 'ext:core/ops';
+import {
+	op_gro_color,
+	op_gro_console_stderr,
+	op_gro_deny,
+	op_gro_digest,
+	op_gro_print
+} from 'ext:core/ops';
 
 const load = core.loadExtScript;
-const { ArrayBufferPrototypeGetDetached, SafeSet, SymbolIterator } = primordials;
+const {
+	ArrayBufferPrototypeGetDetached,
+	DataViewPrototypeGetBuffer,
+	DataViewPrototypeGetByteLength,
+	PromiseReject,
+	PromiseResolve,
+	SafeSet,
+	StringPrototypeCharCodeAt,
+	SymbolIterator,
+	TypeError: IntrinsicTypeError
+} = primordials;
 
 const console_ns = load('ext:deno_web/01_console.js');
 const url_ns = load('ext:deno_web/00_url.js');
@@ -120,6 +137,177 @@ function structuredClone(value, options) {
 	return transfer_message_port(value, { transfer: iterate_checked(transfer) });
 }
 
+// `crypto`, with Web Crypto's `subtle.digest` alone: the digest of the bytes
+// it's handed, a pure function of its input that carries no authority and
+// protects nothing, so a pure global, and eval keeps it. Node's shape and
+// words, but for the buffer's refusals, which are webidl's, and the global, a
+// data property like `performance` where Node's is an accessor; `Crypto` and
+// `SubtleCrypto` aren't globals, but each object's `constructor` is its class.
+// `crypto.subtle` is made at a run's first read of it, by `make_subtle`: the
+// snapshot holds that one function rather than the class, its helpers, and
+// their closures, which every start would pay to deserialize, and a run that
+// reads it pays once to make them.
+class Crypto {
+	constructor() {
+		webidl.illegalConstructor();
+	}
+
+	get subtle() {
+		if (this !== the_crypto) throw invalid_this('Crypto');
+		return (subtle ??= make_subtle());
+	}
+}
+webidl.configureInterface(Crypto);
+const the_crypto = webidl.createBranded(Crypto);
+
+/**
+ * Node's error for a receiver that isn't the one instance of `name`.
+ * @param {string} name
+ */
+const invalid_this = (name) => {
+	const error = new IntrinsicTypeError(`Value of "this" must be of type ${name}`);
+	/** @type {any} */ (error).code = 'ERR_INVALID_THIS';
+	return error;
+};
+
+/** @type {object | undefined} */
+let subtle;
+
+/**
+ * `crypto.subtle`, made once a run. Its `digest` runs Node's checks in
+ * Node's order: the receiver, the argument count, the algorithm's
+ * conversion (a symbol refused), the buffer, then the algorithm's name, read
+ * once from an object and matched ASCII case-insensitively, and every
+ * failure rejects the returned promise rather than throwing. The op hashes
+ * the bytes in the call, so a later change to the buffer changes nothing,
+ * and reads a detached buffer, or a typed array a resize left out of its
+ * buffer's bounds, as no bytes, as Node does; a `DataView` out of bounds
+ * is refused by its length's getter, as Node's is. The
+ * list's order is the op's (`web_crypto.rs`, whose test holds the two
+ * equal).
+ */
+const make_subtle = () => {
+	const DIGESTS = ['SHA-1', 'SHA-256', 'SHA-384', 'SHA-512'];
+	const DIGEST_PREFIX = "Failed to execute 'digest' on 'SubtleCrypto'";
+
+	/**
+	 * `error` with Node's `code` for it.
+	 * @param {Error} error
+	 * @param {string} code
+	 */
+	const with_code = (error, code) => {
+		/** @type {any} */ (error).code = code;
+		return error;
+	};
+
+	/**
+	 * The index in `DIGESTS` of the name `name` matches ASCII
+	 * case-insensitively, or -1.
+	 * @param {string} name
+	 */
+	const digest_index = (name) => {
+		for (let i = 0; i < DIGESTS.length; i++) {
+			const known = /** @type {string} */ (DIGESTS[i]);
+			if (name.length !== known.length) continue;
+			let same = true;
+			for (let j = 0; j < name.length && same; j++) {
+				let c = StringPrototypeCharCodeAt(name, j);
+				if (c >= 0x61 && c <= 0x7a) c -= 0x20;
+				same = c === StringPrototypeCharCodeAt(known, j);
+			}
+			if (same) return i;
+		}
+		return -1;
+	};
+
+	/**
+	 * The name of the algorithm `algorithm`, an object, gives: its `name`,
+	 * read once.
+	 * @param {any} algorithm
+	 */
+	const algorithm_name = (algorithm) => {
+		const name = algorithm.name;
+		if (name === undefined) {
+			throw with_code(
+				new IntrinsicTypeError(
+					"Failed to normalize algorithm: passed algorithm cannot be converted to 'Algorithm' " +
+						"because 'name' is required in 'Algorithm'."
+				),
+				'ERR_MISSING_OPTION'
+			);
+		}
+		if (typeof name === 'symbol') {
+			throw with_code(
+				new IntrinsicTypeError(
+					'Failed to normalize algorithm: name in passed algorithm is a Symbol and cannot be ' +
+						'converted to a string.'
+				),
+				'ERR_INVALID_ARG_TYPE'
+			);
+		}
+		return /** @type {string} */ (webidl.converters.DOMString(name));
+	};
+
+	class SubtleCrypto {
+		constructor() {
+			webidl.illegalConstructor();
+		}
+
+		/**
+		 * @param {unknown} algorithm
+		 * @param {unknown} data
+		 * @returns {Promise<ArrayBuffer>}
+		 */
+		digest(algorithm, data) {
+			try {
+				if (this !== instance) throw invalid_this('SubtleCrypto');
+				if (arguments.length < 2) {
+					throw with_code(
+						new IntrinsicTypeError(
+							`${DIGEST_PREFIX}: 2 arguments required, but only ${arguments.length} present.`
+						),
+						'ERR_MISSING_ARGS'
+					);
+				}
+				if (typeof algorithm === 'symbol') {
+					throw with_code(
+						new IntrinsicTypeError(
+							`${DIGEST_PREFIX}: 1st argument is a Symbol and cannot be converted to a string.`
+						),
+						'ERR_INVALID_ARG_TYPE'
+					);
+				}
+				const bytes = webidl.converters.BufferSource(data, DIGEST_PREFIX, '2nd argument');
+				const name =
+					webidl.type(algorithm) === 'Object'
+						? algorithm_name(algorithm)
+						: /** @type {string} */ (webidl.converters.DOMString(algorithm));
+				const index = digest_index(name);
+				if (index === -1) {
+					throw new dom_exception_ns.DOMException(
+						'Unrecognized algorithm name',
+						'NotSupportedError'
+					);
+				}
+				// Node reads a DataView's length through its getter, which throws
+				// for one a resize left out of its buffer's bounds
+				if (core.isDataView(bytes)) {
+					const view = /** @type {DataView} */ (bytes);
+					if (!ArrayBufferPrototypeGetDetached(DataViewPrototypeGetBuffer(view))) {
+						DataViewPrototypeGetByteLength(view);
+					}
+				}
+				return PromiseResolve(op_gro_digest(index, bytes));
+			} catch (error) {
+				return PromiseReject(error);
+			}
+		}
+	}
+	webidl.configureInterface(SubtleCrypto);
+	const instance = webidl.createBranded(SubtleCrypto);
+	return instance;
+};
+
 /** @type {Record<string, unknown>} */
 const globals = {
 	console: new console_ns.Console((/** @type {string} */ message, /** @type {number} */ level) =>
@@ -179,6 +367,8 @@ const globals = {
 	DecompressionStream: compression_ns.DecompressionStream,
 
 	performance: performance_ns.performance,
+
+	crypto: the_crypto,
 
 	// deno_core's own, redefined here so it has the shape of the rest whether
 	// the runtime starts from a snapshot or not (the snapshot build leaves it
@@ -303,9 +493,10 @@ const replace_member = (owner, name, replace) => {
  * class can be made deterministic from outside. `URL.createObjectURL` and
  * `URL.revokeObjectURL` exist only for blobs and go with them.
  *
- * Owners the runtime lacks are skipped by construction: `crypto`,
- * `navigator`, the storage globals, `Worker`, and `PerformanceMark` aren't
- * installed, so they need no entry.
+ * Owners the runtime lacks are skipped by construction: `navigator`, the
+ * storage globals, `Worker`, and `PerformanceMark` aren't installed, so they
+ * need no entry. `crypto` needs none either: it holds only `subtle.digest`,
+ * a function of its input alone, which eval keeps.
  */
 const deny = () => {
 	const global = /** @type {any} */ (globalThis);

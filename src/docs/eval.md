@@ -147,6 +147,8 @@ Inert: `WeakRef` holds its target, so `deref()` always returns it;
 `FinalizationRegistry` never calls its callback;
 `console.time()`, `timeLog()`, and `timeEnd()` print nothing.
 
+Kept: `crypto.subtle.digest`, whose result depends on its input alone.
+
 ## The protocol
 
 1. The module resolves; if it doesn't, the kind is `resolve`.

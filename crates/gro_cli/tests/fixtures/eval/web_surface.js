@@ -163,5 +163,6 @@ export default {
 	text_streams: await read_text(encoder_stream.readable),
 	compression,
 	compression_format: thrown(() => new CompressionStream(/** @type {any} */ ('nope'))),
+	crypto: `${new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('abc')))[0]} ${Object.prototype.toString.call(crypto)}`,
 	performance: `${typeof performance.getEntries} ${thrown(() => performance.now())} ${thrown(() => performance.mark('a'))}`
 };

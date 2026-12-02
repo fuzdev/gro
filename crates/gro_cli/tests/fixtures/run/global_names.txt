@@ -89,6 +89,7 @@ btoa
 clearInterval
 clearTimeout
 console
+crypto
 decodeURI
 decodeURIComponent
 encodeURI

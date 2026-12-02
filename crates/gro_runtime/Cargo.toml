@@ -27,6 +27,9 @@ seccompiler.workspace = true
 serde.workspace = true
 # preserve_order: an "exports" object matches in the package's own key order
 serde_json = { workspace = true, features = ["preserve_order"] }
+# `crypto.subtle.digest`'s digests (`web_crypto.rs`)
+sha1.workspace = true
+sha2.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
 tsv_css.workspace = true

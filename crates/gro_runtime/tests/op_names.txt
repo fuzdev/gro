@@ -174,5 +174,6 @@ op_gro_color
 op_gro_console_stderr
 op_gro_print
 op_gro_deny
+op_gro_digest
 op_gro_refused
 op_gro_namespace
