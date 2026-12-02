@@ -54,7 +54,6 @@
 		"internal/fs_handles.ts",
 		"internal/glob.ts",
 		"internal/gro_dir.ts",
-		"internal/posix_path.ts",
 		"internal/records.ts",
 		"internal/server_restarts.ts",
 		"internal/shell_quote.ts",

@@ -1,6 +1,6 @@
 import type { Args } from '@fuzdev/fuz_util/args.ts';
 import type { Logger } from '@fuzdev/fuz_util/log.ts';
-import type { PathId } from '@fuzdev/fuz_util/path.ts';
+import { posix_relative, posix_resolve, type PathId } from '@fuzdev/fuz_util/path.ts';
 import type { Result } from '@fuzdev/fuz_util/result.ts';
 import type { Timings } from '@fuzdev/fuz_util/timings.ts';
 import type { Schema } from '@fuzdev/fuz_schema/schema.ts';
@@ -13,7 +13,6 @@ import type { ModuleGraph } from './module_graph.ts';
 import { GRO_BUILTIN_TASK_SUMMARIES, type GroBuiltinTasks } from './gro_builtin_tasks.ts';
 import type { TaskArgsInput, TaskName } from './task_registry.ts';
 import { print_error_with_causes } from './internal/error_report.ts';
-import { posix_relative, posix_resolve } from './internal/posix_path.ts';
 
 // copied when this module loads, so a later patch of `Object.hasOwn` makes no other name a builtin
 const { hasOwn } = Object;

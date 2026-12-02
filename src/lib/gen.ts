@@ -1,7 +1,13 @@
 import type { Logger } from '@fuzdev/fuz_util/log.ts';
 import type { Result } from '@fuzdev/fuz_util/result.ts';
 import type { Timings } from '@fuzdev/fuz_util/timings.ts';
-import type { PathId } from '@fuzdev/fuz_util/path.ts';
+import {
+	posix_basename,
+	posix_dirname,
+	posix_join,
+	posix_normalize,
+	type PathId
+} from '@fuzdev/fuz_util/path.ts';
 import { each_concurrent, map_concurrent } from '@fuzdev/fuz_util/async.ts';
 import { ensure_end } from '@fuzdev/fuz_util/string.ts';
 
@@ -24,12 +30,6 @@ import {
 import { TaskError } from './task_error.ts';
 import { escape_controls } from './escape_controls.ts';
 import type { FsOpenedPath, FsPaths } from './fs_paths.ts';
-import {
-	posix_basename,
-	posix_dirname,
-	posix_join,
-	posix_normalize
-} from './internal/posix_path.ts';
 
 export const GEN_FILE_PATTERN_TEXT = 'gen';
 export const GEN_FILE_PATTERN = '.' + GEN_FILE_PATTERN_TEXT + '.';

@@ -9,7 +9,7 @@ import {
 } from './env_declarations.ts';
 import type { FsPaths } from './fs_paths.ts';
 import { TaskError } from './task_error.ts';
-import { posix_join } from './internal/posix_path.ts';
+import { posix_join } from '@fuzdev/fuz_util/path.ts';
 
 /**
  * Loads every env var from the env files plus the ambient env, later sources winning,

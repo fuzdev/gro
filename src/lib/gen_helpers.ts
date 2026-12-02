@@ -1,8 +1,7 @@
 import { to_error_message } from '@fuzdev/fuz_util/error.ts';
 import type { Logger } from '@fuzdev/fuz_util/log.ts';
-import type { PathId } from '@fuzdev/fuz_util/path.ts';
+import { posix_relative, posix_resolve, type PathId } from '@fuzdev/fuz_util/path.ts';
 
-import { posix_relative, posix_resolve } from './internal/posix_path.ts';
 import { normalize_gen_config, validate_gen_module, type GenInputs } from './gen.ts';
 import { load_module, type ImportModule } from './modules.ts';
 import { create_ignore_stack } from './tsv.ts';

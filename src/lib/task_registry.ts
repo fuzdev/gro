@@ -1,5 +1,11 @@
 import type { Args } from '@fuzdev/fuz_util/args.ts';
-import type { PathFilter, PathId } from '@fuzdev/fuz_util/path.ts';
+import {
+	posix_dirname,
+	posix_join,
+	posix_relative,
+	type PathFilter,
+	type PathId
+} from '@fuzdev/fuz_util/path.ts';
 import { strip_end } from '@fuzdev/fuz_util/string.ts';
 import type { AnySchema, InferInput } from '@fuzdev/fuz_schema/schema.ts';
 
@@ -19,7 +25,6 @@ import {
 	to_task_path
 } from './task.ts';
 import { TaskError } from './task_error.ts';
-import { posix_dirname, posix_join, posix_relative } from './internal/posix_path.ts';
 
 /**
  * The project's own tasks by normalized path, empty until augmented by a generated file.

@@ -3,7 +3,7 @@ import type { FsOpenedPath, FsPaths } from './fs_paths.ts';
 import type { FsSearchResult } from './fs_search.ts';
 import { is_fs_error } from './fs_error.ts';
 import { compare_paths_by_segment } from './internal/code_points.ts';
-import { posix_join } from './internal/posix_path.ts';
+import { posix_join } from '@fuzdev/fuz_util/path.ts';
 
 /**
  * The suffix of a Svelte component file, which only svelte-check typechecks.

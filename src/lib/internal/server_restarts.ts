@@ -1,11 +1,10 @@
 import type { Logger } from '@fuzdev/fuz_util/log.ts';
-import type { PathId } from '@fuzdev/fuz_util/path.ts';
+import { posix_relative, type PathId } from '@fuzdev/fuz_util/path.ts';
 
 import type { FileChange, ModuleGraph } from '../module_graph.ts';
 import type { SpawnChild, SpawnProgram, SpawnResult } from '../spawn.ts';
 import { spawn_restartable, type SpawnRestartable } from '../spawn_restartable.ts';
 import { to_spawn_result_message } from '../cli.ts';
-import { posix_relative } from './posix_path.ts';
 
 /**
  * How long a restart waits after the last change that calls for it,

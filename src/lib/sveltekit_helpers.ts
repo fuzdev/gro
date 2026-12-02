@@ -27,7 +27,7 @@ import { TaskError } from './task_error.ts';
 import type { FsPaths } from './fs_paths.ts';
 import type { Spawn, SpawnProgram } from './spawn.ts';
 import type { BuiltinProgramGrant } from './builtin_host.ts';
-import { posix_join } from './internal/posix_path.ts';
+import { posix_join } from '@fuzdev/fuz_util/path.ts';
 
 /**
  * Detected from `package.json` rather than the Svelte config,

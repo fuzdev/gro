@@ -10,7 +10,7 @@ import {
 } from './task_registry.ts';
 import type { BuiltinTaskGrants } from './builtin_host.ts';
 import { import_module_node } from './internal/node_import_module.ts';
-import { posix_dirname } from './internal/posix_path.ts';
+import { posix_dirname } from '@fuzdev/fuz_util/path.ts';
 import type { AnySchema } from '@fuzdev/fuz_schema/schema.ts';
 import {
 	get_schema_fields,

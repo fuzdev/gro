@@ -4,7 +4,7 @@ import type { Gen } from '../lib/gen.ts';
 import { fs } from '../lib/fs.ts';
 import { create_fs_paths } from '../lib/fs_paths.ts';
 import { cwd } from '../lib/cwd.ts';
-import { posix_basename, posix_join } from '../lib/internal/posix_path.ts';
+import { posix_basename, posix_join } from '@fuzdev/fuz_util/path.ts';
 import {
 	create_gen_doc_context,
 	create_root_link,

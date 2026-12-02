@@ -21,7 +21,7 @@ import type { Spawn } from './spawn.ts';
 import type { ProcessOutput } from './stdout.ts';
 import type { GroPlatform } from './invoke_task.ts';
 import type { ModuleGraph } from './module_graph.ts';
-import { to_file_url } from './internal/posix_path.ts';
+import { to_file_url } from '@fuzdev/fuz_util/path.ts';
 
 /**
  * What gro's generated entry hands `binary_main`: the host modules it imported, as they

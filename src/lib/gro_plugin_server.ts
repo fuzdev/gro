@@ -5,7 +5,7 @@ import { spawn_with_loader_args } from './gro_helpers.ts';
 import { TaskError } from './task_error.ts';
 import { start_watched_server, type WatchedServer } from './internal/server_restarts.ts';
 import { format_error_detail } from './error_detail.ts';
-import { posix_resolve } from './internal/posix_path.ts';
+import { posix_resolve } from '@fuzdev/fuz_util/path.ts';
 
 const LABEL = '[gro_plugin_server]';
 

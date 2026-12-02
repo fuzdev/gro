@@ -7,14 +7,13 @@
  * @module
  */
 
-import { to_file_path, type PathId } from '@fuzdev/fuz_util/path.ts';
+import { to_file_path, posix_join, type PathId } from '@fuzdev/fuz_util/path.ts';
 
 import type { GroPlatform } from '../invoke_task.ts';
 import type { FsPaths } from '../fs_paths.ts';
 import type { GroPackage } from '../package_json.ts';
 import { create_node_module_graph } from '../module_graph_node.ts';
 import { load_default_svelte_config } from '../svelte_config.ts';
-import { posix_join } from './posix_path.ts';
 
 /**
  * Finds the Gro package directory from the path of this module,

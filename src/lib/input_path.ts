@@ -1,10 +1,16 @@
 import * as s from '@fuzdev/fuz_schema/schema.ts';
 import type { Flavored } from '@fuzdev/fuz_schema/schema.ts';
-import type { PathInfo, PathId, ResolvedPath } from '@fuzdev/fuz_util/path.ts';
+import {
+	posix_dirname,
+	posix_join,
+	posix_resolve,
+	type PathInfo,
+	type PathId,
+	type ResolvedPath
+} from '@fuzdev/fuz_util/path.ts';
 
 import type { FileInfo } from './fs.ts';
 import type { FsPaths } from './fs_paths.ts';
-import { posix_dirname, posix_join, posix_resolve } from './internal/posix_path.ts';
 
 // TODO Flavored doesn't work when used in schemas, `flavor` from fuz_schema could carry it
 export const InputPath = s.string;

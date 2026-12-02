@@ -7,7 +7,7 @@
  */
 
 import type { ImportModule } from '../modules.ts';
-import { to_file_url } from './posix_path.ts';
+import { to_file_url } from '@fuzdev/fuz_util/path.ts';
 
 /**
  * Imports the module at `id` by its file URL, so a `#`, `?`, or `%` in the path is escaped,

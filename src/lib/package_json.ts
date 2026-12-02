@@ -17,7 +17,7 @@ import {
 } from './constants.ts';
 import { has_sveltekit_library } from './sveltekit_helpers.ts';
 import { GITHUB_REPO_MATCHER } from './github.ts';
-import { posix_join } from './internal/posix_path.ts';
+import { posix_join } from '@fuzdev/fuz_util/path.ts';
 import { is_fs_error } from './fs_error.ts';
 import type { FsPaths } from './fs_paths.ts';
 import { print_path } from './paths.ts';

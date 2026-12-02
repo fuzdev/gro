@@ -7,7 +7,7 @@ import { hash_blake3 } from '@fuzdev/fuz_util/hash_blake3.ts';
 
 import { SVELTEKIT_BUILD_DIRNAME, SVELTEKIT_DIST_DIRNAME, GRO_DIRNAME } from './constants.ts';
 import type { BuildCacheDependencies } from './build_cache_dependencies.ts';
-import { posix_join, posix_normalize } from './internal/posix_path.ts';
+import { posix_join, posix_normalize } from '@fuzdev/fuz_util/path.ts';
 import type { DirEntry, FsDir } from './fs.ts';
 import { FsError, is_fs_error } from './fs_error.ts';
 import type { FsOpenedPath, FsPaths } from './fs_paths.ts';

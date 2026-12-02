@@ -1,6 +1,6 @@
 import type { Args } from '@fuzdev/fuz_util/args.ts';
 import { Logger } from '@fuzdev/fuz_util/log.ts';
-import type { PathId } from '@fuzdev/fuz_util/path.ts';
+import { posix_join, posix_resolve, type PathId } from '@fuzdev/fuz_util/path.ts';
 import { print_ms, print_timings, st } from '@fuzdev/fuz_util/print.ts';
 import { create_stopwatch, Timings } from '@fuzdev/fuz_util/timings.ts';
 
@@ -55,7 +55,6 @@ import { is_fs_error } from './fs_error.ts';
 import type { FsPaths } from './fs_paths.ts';
 import type { ImportModule } from './modules.ts';
 import { format_error_detail } from './error_detail.ts';
-import { posix_join, posix_resolve } from './internal/posix_path.ts';
 import { to_own_section_reads } from './internal/forwarded_info_flags.ts';
 import { escape_controls } from './escape_controls.ts';
 import { shell_quote, shell_quote_args } from './internal/shell_quote.ts';

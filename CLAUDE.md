@@ -472,7 +472,7 @@ Key utilities:
   which also holds that each builtin that takes its handles from its `host`
   reaches no `node:` builtin and no granted host module (a grant-free one, like `tsv`,
   lends nothing), neither Node's project loader nor its module graph;
-  paths there are text through `internal/posix_path.ts`, globs through `internal/glob.ts`
+  paths there are text through fuz_util's `posix_*` (`@fuzdev/fuz_util/path.ts`), globs through `internal/glob.ts`
   (`matchesGlob`'s reading, refusing extended globs), and color through fuz_util's `st`, which
   `invoke.ts` configures. The same test sorts every module `invoke.ts` reaches into those, the
   exceptions still reaching a host module, and the embed's excluded groups

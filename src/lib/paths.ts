@@ -1,10 +1,15 @@
 import { ensure_end } from '@fuzdev/fuz_util/string.ts';
 import { st } from '@fuzdev/fuz_util/print.ts';
-import type { PathFilter, PathId } from '@fuzdev/fuz_util/path.ts';
+import {
+	posix_extname,
+	posix_relative,
+	posix_resolve,
+	type PathFilter,
+	type PathId
+} from '@fuzdev/fuz_util/path.ts';
 
 import { GRO_DIR, LIB_DIR, SOURCE_DIR } from './constants.ts';
 import { escape_controls } from './escape_controls.ts';
-import { posix_extname, posix_relative, posix_resolve } from './internal/posix_path.ts';
 
 /*
 

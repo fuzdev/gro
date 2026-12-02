@@ -13,7 +13,7 @@ import {
 import { is_fs_error } from './fs_error.ts';
 import { escape_controls } from './escape_controls.ts';
 import type { FsOpenedPath, FsPaths } from './fs_paths.ts';
-import { posix_basename, posix_dirname, posix_resolve } from './internal/posix_path.ts';
+import { posix_basename, posix_dirname, posix_resolve } from '@fuzdev/fuz_util/path.ts';
 import {
 	GRO_DIR_MARKER_FILENAME,
 	gro_dir_has_marker,

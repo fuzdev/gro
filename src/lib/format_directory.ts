@@ -1,6 +1,11 @@
 import { map_concurrent } from '@fuzdev/fuz_util/async.ts';
 import type { Logger } from '@fuzdev/fuz_util/log.ts';
-import type { PathFilter } from '@fuzdev/fuz_util/path.ts';
+import {
+	posix_join,
+	posix_relative,
+	posix_resolve,
+	type PathFilter
+} from '@fuzdev/fuz_util/path.ts';
 
 import { GRO_CONFIG_FILENAME, VITE_CONFIG_FILENAMES } from './constants.ts';
 import { format_file } from './format_file.ts';
@@ -14,7 +19,6 @@ import { format_error_causes, format_error_detail } from './error_detail.ts';
 import { glob_to_matcher } from './internal/glob.ts';
 import { TaskError } from './task_error.ts';
 import { escape_controls } from './escape_controls.ts';
-import { posix_join, posix_relative, posix_resolve } from './internal/posix_path.ts';
 
 /**
  * File extensions the format sweep collects. `json` is intentionally omitted

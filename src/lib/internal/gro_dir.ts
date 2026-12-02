@@ -19,7 +19,7 @@ import { GIT_DIRNAME, GRO_DIRNAME } from '../constants.ts';
 import type { FsDir, FsReadDir } from '../fs.ts';
 import { is_fs_error } from '../fs_error.ts';
 import type { FsPaths } from '../fs_paths.ts';
-import { posix_dirname } from './posix_path.ts';
+import { posix_dirname } from '@fuzdev/fuz_util/path.ts';
 
 /**
  * The name of the marker in a `.gro/` directory Gro made.

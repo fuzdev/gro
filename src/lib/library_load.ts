@@ -18,7 +18,7 @@ import { is_fs_error } from './fs_error.ts';
 import type { FsPaths } from './fs_paths.ts';
 import { git_check_workspace, git_current_commit_hash, git_workspace_is_clean } from './git.ts';
 import { gro_dir_ensure } from './internal/gro_dir.ts';
-import { posix_basename, posix_dirname, posix_join } from './internal/posix_path.ts';
+import { posix_basename, posix_dirname, posix_join } from '@fuzdev/fuz_util/path.ts';
 import type { SpawnProgram } from './spawn.ts';
 import { format_error_detail } from './error_detail.ts';
 

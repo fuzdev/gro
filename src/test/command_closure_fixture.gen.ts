@@ -9,7 +9,7 @@ import { cwd } from '#lib/cwd.ts';
 import { cli_grants } from '#lib/gro_builtin_tasks.gen.ts';
 import { task_registry_find_builtins } from '#lib/task_registry.ts';
 import { import_module_node } from '#lib/internal/node_import_module.ts';
-import { posix_dirname, posix_join } from '#lib/internal/posix_path.ts';
+import { posix_dirname, posix_join } from '@fuzdev/fuz_util/path.ts';
 import { to_grant_flags, to_raw_rest_args, to_task_args } from '#lib/task_args.ts';
 import {
 	merge_forwarded_args,

@@ -2,7 +2,7 @@ import type { Logger } from '@fuzdev/fuz_util/log.ts';
 import { st } from '@fuzdev/fuz_util/print.ts';
 
 import { TaskError } from './task_error.ts';
-import { posix_dirname, posix_join } from './internal/posix_path.ts';
+import { posix_dirname, posix_join } from '@fuzdev/fuz_util/path.ts';
 import { spawn_result_is_ok, to_spawn_result_message } from './cli.ts';
 import type { Spawn, SpawnProgram } from './spawn.ts';
 import type { BuiltinProgramGrant } from './builtin_host.ts';

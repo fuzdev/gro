@@ -1,4 +1,4 @@
-import { posix_extname } from './internal/posix_path.ts';
+import { posix_extname } from '@fuzdev/fuz_util/path.ts';
 
 import { format_css, format_svelte, format_typescript, type TsvFormatResult } from './tsv.ts';
 

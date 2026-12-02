@@ -1,4 +1,4 @@
-import { posix_join } from './internal/posix_path.ts';
+import { posix_join } from '@fuzdev/fuz_util/path.ts';
 
 import type { FsPaths } from './fs_paths.ts';
 import type { FsSearchResult } from './fs_search.ts';

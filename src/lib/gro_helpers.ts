@@ -1,5 +1,5 @@
 import type { SpawnProgram, SpawnResult } from './spawn.ts';
-import { to_file_url } from './internal/posix_path.ts';
+import { to_file_url } from '@fuzdev/fuz_util/path.ts';
 
 /*
 

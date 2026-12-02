@@ -1,10 +1,9 @@
 import { identity } from '@fuzdev/fuz_util/function.ts';
-import type { PathFilter } from '@fuzdev/fuz_util/path.ts';
+import { posix_join, posix_resolve, to_file_url, type PathFilter } from '@fuzdev/fuz_util/path.ts';
 import { json_stringify_deterministic } from '@fuzdev/fuz_util/json.ts';
 import { to_bytes } from '@fuzdev/fuz_util/bytes.ts';
 import { to_hex } from '@fuzdev/fuz_util/hex.ts';
 
-import { posix_join, posix_resolve, to_file_url } from './internal/posix_path.ts';
 import { hash } from './blake3.ts';
 import type { FsPaths } from './fs_paths.ts';
 import type { ImportModule } from './modules.ts';

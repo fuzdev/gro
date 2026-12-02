@@ -22,7 +22,7 @@
 import type { Fs, FsCopyOptions, FsDir, FsRemoveOptions } from './fs.ts';
 import type { FsSearchOptions, FsSearchResult } from './fs_search.ts';
 import { create_fs_boundary } from './internal/fs_boundary.ts';
-import { posix_resolve } from './internal/posix_path.ts';
+import { posix_resolve } from '@fuzdev/fuz_util/path.ts';
 
 /**
  * A path resolved to a handle and the relative path beneath it.

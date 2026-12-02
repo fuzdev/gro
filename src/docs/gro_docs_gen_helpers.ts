@@ -1,14 +1,15 @@
-import { parse_path_parts, parse_path_segments } from '@fuzdev/fuz_util/path.ts';
-import { strip_start } from '@fuzdev/fuz_util/string.ts';
-
-import { to_output_file_name } from '../lib/gen.ts';
-import { create_paths } from '../lib/paths.ts';
 import {
+	parse_path_parts,
+	parse_path_segments,
 	posix_basename,
 	posix_dirname,
 	posix_join,
 	posix_relative
-} from '../lib/internal/posix_path.ts';
+} from '@fuzdev/fuz_util/path.ts';
+import { strip_start } from '@fuzdev/fuz_util/string.ts';
+
+import { to_output_file_name } from '../lib/gen.ts';
+import { create_paths } from '../lib/paths.ts';
 
 // TODO maybe extract some of these to `gen_helpers.ts` in `src/lib`
 

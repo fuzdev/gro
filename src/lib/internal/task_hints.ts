@@ -9,7 +9,7 @@ import {
 	TASK_VERB
 } from '../task.ts';
 import { escape_controls } from '../escape_controls.ts';
-import { posix_resolve } from './posix_path.ts';
+import { posix_resolve } from '@fuzdev/fuz_util/path.ts';
 import { shell_quote } from './shell_quote.ts';
 
 /**

@@ -15,7 +15,7 @@ import { FsError, is_fs_error } from '../fs_error.ts';
 import { fs_search, type FsSearchOptions, type FsSearchResult } from '../fs_search.ts';
 import type { FsOpenedPath, FsPaths, FsPathsOptions } from '../fs_paths.ts';
 import { create_record } from './records.ts';
-import { posix_basename, posix_dirname, posix_join, posix_resolve } from './posix_path.ts';
+import { posix_basename, posix_dirname, posix_join, posix_resolve } from '@fuzdev/fuz_util/path.ts';
 
 // the most symlinks one resolution follows, Linux's own limit
 const MAX_SYMLINKS = 40;

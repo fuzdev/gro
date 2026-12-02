@@ -4,7 +4,7 @@ import { create_fs_paths } from '../lib/fs_paths.ts';
 import { cwd } from '../lib/cwd.ts';
 import { task_registry_find_builtins } from '../lib/task_registry.ts';
 import { import_module_node } from '../lib/internal/node_import_module.ts';
-import { posix_dirname, posix_join, posix_relative } from '../lib/internal/posix_path.ts';
+import { posix_dirname, posix_join, posix_relative } from '@fuzdev/fuz_util/path.ts';
 import {
 	create_gen_doc_context,
 	create_root_link,

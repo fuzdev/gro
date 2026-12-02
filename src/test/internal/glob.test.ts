@@ -3,7 +3,7 @@ import { matchesGlob } from 'node:path';
 
 import { glob_to_matcher } from '#lib/internal/glob.ts';
 import { TaskError } from '#lib/task_error.ts';
-import { posix_normalize } from '#lib/internal/posix_path.ts';
+import { posix_normalize } from '@fuzdev/fuz_util/path.ts';
 
 /*
 
