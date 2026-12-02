@@ -18,6 +18,7 @@ use crate::cli::{
     ALLOW_RUN, ALLOW_RUN_WRITE, GrantListError, ListFlag, RUN, run_env_without_run,
     run_write_without_run,
 };
+use crate::policy::ListingError;
 use crate::print::{echo_argument, escape_controls, stderr_line};
 use crate::start::BoxStartError;
 use crate::verb::fallback::KernelLandlock;
@@ -338,6 +339,9 @@ pub enum CliError {
         /// What made it the root.
         found: HomeRootBy,
     },
+    /// `gro policy` can't list the project.
+    #[error(transparent)]
+    Listing(#[from] ListingError),
     /// The project's policy file is refused, named by its path, escaped: what
     /// it holds and where a package it names leads are the project's.
     #[error("{}", escape_controls(&.0.to_string()))]
@@ -453,6 +457,7 @@ impl CliError {
     pub const fn exit_code(&self) -> u8 {
         match self {
             Self::Verb(error) => error.exit_code(),
+            Self::Listing(error) => error.exit_code(),
             Self::BoxStart(error) => error.exit_code(),
             Self::Prices(_)
             | Self::NotUtf8(_)

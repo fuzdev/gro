@@ -335,6 +335,7 @@ const INTEGRATION_TESTS: [(Measurement, &[&str]); 3] = [
             "verb",
             "verb_box",
             "verb_differential",
+            "policy",
         ],
     ),
     // the phases build's marks, eval's written from inside its box

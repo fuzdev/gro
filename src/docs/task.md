@@ -4,7 +4,8 @@
 > [Gro](https://github.com/fuzdev/gro)
 
 > Where it's going: on the [runtime](runtime.md), `gro task <path>` and the builtin subcommands stay,
-> and `gro check` infers each task's grants from its imports and diffs them against a committed policy file.
+> and `gro check` is designed to infer each task's grants from its imports and diff them against a committed policy file;
+> built so far is `gro policy`, which lists the file against what installed packages import and fails nothing ([authority](authority.md#listing-it)).
 
 ## contents
 

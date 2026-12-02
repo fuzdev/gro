@@ -20,7 +20,7 @@ arm (a `cfg` on the architecture or the C library is fine).
   protocol (`eval/`), and the verb's pre-pass (`verb/`: the grants table
   `src/builtin_grants.json`, carried by `include_str!`, and a command's
   closure). Start at its `lib.rs`
-- `gro_cli` - the binary: its own words `run`, `eval`, `--version`,
+- `gro_cli` - the binary: its own words `run`, `eval`, `policy`, `--version`,
   `--help` and `help`, and the internal `make-snapshot` and `make-embed`,
   and the commands of Gro's; its `main.rs`'s module doc says which first
   argument is which, and where grant flags are refused, and maps the

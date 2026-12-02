@@ -22,6 +22,7 @@
 > The tools that pass the whole environment (svelte-kit, vitest, eslint, svelte-check, tsc, and npm) run the project's code inside that box,
 > bounded by its rules rather than by the grants ([box](box.md#what-a-commands-box-admits)).
 > The policy file accepts a package `args`, `exit`, `stdout`, and `stderr`, held to what the run grants ([the policy file](#the-policy-file)); no package is known to use it yet.
+> `gro policy` lists it against the host modules installed packages' files import ([listing it](#listing-it)).
 > Not built: `net`, `watch`, `stdin`, the rest of the policy file (`env`, `fs`, and `spawn` for a package, and everything inferred or diffed), the deny overlays, and the seal;
 > the [roadmap](runtime.md#roadmap) says when, and [box](box.md) has the kernel layer under all of it.
 
@@ -158,6 +159,23 @@ Until the intrinsics are frozen a package accepted nothing can patch a shared pr
 What `exit` and the streams do is the run's, so accepting them lets a package end the run and write what the terminal shows.
 The file itself is a [review signal](glossary.md#review-signal) to whoever reads its diff,
 and code that can write it, like a genfile under `gro gen` where the file is already there, decides what the next run accepts, as it does by writing `package.json` or the sources.
+
+#### Listing it
+
+`gro policy`, run in a project's root, lists the file against the host modules its installed packages' files import, and takes no flags or arguments.
+It reads every package in the project's `node_modules`, a linked one at its real directory unless that is or holds the project or its `node_modules`, and each copy nested in another package's `node_modules` as its own, skipping Gro's own package;
+a top-level entry whose name starts with `.` is no package, but in such a directory, or where such a link leads, the `node_modules` in each directory is read, as a package manager's store keeps them (pnpm's `.pnpm`, Deno's `.deno`), each package once wherever the links to it are.
+No other link is followed (a store's link to a file, as `.bin` holds, isn't one of its entries), and one is counted unless it leads into a package it read.
+It parses each file a run loads as a module by its name (`.js`, `.mjs`, `.ts`, and `.mts`, but declaration files and Svelte modules) as a module, and counts the imports a run would load (`import {type X}` loads its module, `import type` doesn't).
+It prints, by package and kind of grant, what's accepted and named, accepted and named by no file read (or not installed), named and not accepted, and named by a copy no entry can accept;
+then the packages with an `import()` of a computed name, and what it didn't read.
+It runs no JS, starts no runtime, and writes nothing, so it runs in no box, and the Node gro has no such command.
+It exits 0 whatever it finds, 2 for no project at the working directory or a policy file a run refuses (with the run's text), and 1 when the project's own `node_modules` can't be listed; a directory beneath it that can't be is counted.
+It's a [review signal](glossary.md#review-signal), and nothing enforces what it shows:
+it lists what files name by import, not what runs or what a package reaches.
+A computed `import()` is listed as unknown, not resolved, and a host module or a handle a package is handed, by a call or another package's re-export, what a patched intrinsic reaches,
+a file it didn't read (behind a link it counts, in a directory it can't list, over 16 MiB, or one that doesn't parse as a module), and a file changed after it ran all get past it.
+It isn't part of `gro check`, and it prints no entry or command to paste: what to accept is the reader's.
 
 ### Run kinds
 

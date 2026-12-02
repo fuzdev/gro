@@ -17,11 +17,16 @@
 //! resolution uses. The name alone would be impersonable: any package can
 //! carry a directory of that name in a `node_modules` of its own.
 //!
+//! `gro policy` lists the file against the host modules installed packages'
+//! files import ([`listing`]), reading it as a run does.
+//!
 //! Kind: the link check the file feeds is a boundary, native, for obtaining a
 //! host module by importing it (adversary: a package built to steal; asset:
 //! the grant). What a package obtains another way, a handle or a module's
 //! export handed to it, or one interposed on through a patched intrinsic, it
 //! doesn't bound. The file itself, read in a diff, is a review signal.
+
+pub mod listing;
 
 use std::collections::HashSet;
 use std::fmt;

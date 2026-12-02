@@ -10,16 +10,21 @@
 //! - `gro eval <module> [--driver -] [--export NAME] [--jit] [--timeout MS]
 //!   [--graph]` evaluates a module to JSON data in a kernel box and prints
 //!   one envelope on stdout; the reference is `src/docs/eval.md`
+//! - `gro policy` lists the project's policy file against the host modules
+//!   its installed packages' files import, running no JS and writing
+//!   nothing, in no box, exit 0 whatever it lists (`policy`, which has its
+//!   exit codes); the reference is `src/docs/authority.md` (§Listing it)
 //! - `gro --version` prints one line naming the version, the commit, the
 //!   V8 version, and whether a snapshot is embedded (`version`)
 //! - `gro --help` and `gro help` print gro's own help, its commands
 //!   and their descriptions
 //! - grant flags (`-A`, or any argument starting `--allow-`) before
-//!   `eval`, `--version`, `--help`, `help`, or an internal subcommand are
-//!   refused, exit 2, before anything reads the project, since none takes
-//!   one (`cli::parse`); before `run`, as in `gro -A run x.ts`, the command
-//!   line is a command of Gro's, whose pre-pass refuses them, exit 2,
-//!   saying grant flags go after the command word
+//!   `eval`, `policy`, `--version`, `--help`, `help`, or an internal
+//!   subcommand are refused, exit 2, before anything reads the project,
+//!   since none takes one (`cli::parse`); before `run`, as in
+//!   `gro -A run x.ts`, the command line is a command of Gro's, whose
+//!   pre-pass refuses them, exit 2, saying grant flags go after the
+//!   command word
 //! - `gro <command> [<args...>]`, for every other first argument, a flag,
 //!   a path, or `--` among them, but the grant flags refused above, and for
 //!   none, runs a command of Gro's (`gro check`, the listing): its
@@ -105,6 +110,7 @@ mod embed;
 mod error;
 mod eval;
 mod harden;
+mod policy;
 mod print;
 mod run;
 mod snapshot;
@@ -209,6 +215,7 @@ fn run(task: &Task) -> u8 {
         Task::Help(text) => stdout_line(text.trim_end()).map_err(CliError::Stdout),
         Task::MakeSnapshot(dir) => make_snapshot(dir),
         Task::MakeEmbed(src, dir) => make_embed(src, dir),
+        Task::Policy => policy::list_policy(),
     };
     result.map_or_else(|error| error.report(), |()| 0)
 }
@@ -260,6 +267,7 @@ mod tests {
         for args in [
             &["run", "a.js"][..],
             &["eval", "a.js"],
+            &["policy"],
             &["--version"],
             &["--help"],
             &["help"],
@@ -281,6 +289,8 @@ mod tests {
         for (args, flag, word) in [
             (&["-A", "eval", "a.js"][..], "-A", "eval"),
             (&["-A", "--version"], "-A", "--version"),
+            (&["-A", "policy"], "-A", "policy"),
+            (&["--allow-read=.", "policy"], "--allow-read=…", "policy"),
             (&["-A", "help"], "-A", "help"),
             (&["-A", "--help"], "-A", "--help"),
             (&["-A", "make-snapshot", "dir"], "-A", "make-snapshot"),
@@ -325,6 +335,8 @@ mod tests {
         assert_eq!(code(&["--version"]), 0);
         assert_eq!(code(&["run", "--help"]), 0);
         assert_eq!(code(&["eval", "--help"]), 0);
+        assert_eq!(code(&["policy", "--help"]), 0);
+        assert_eq!(code(&["help", "policy"]), 0);
     }
 
     /// Every spelling argh parses as `eval` runs on the main thread, `--`
@@ -381,6 +393,12 @@ mod tests {
         assert_eq!(code(&["eval", "a.js", "--timeout", "-1"]), EXIT_USAGE);
         assert_eq!(code(&["eval", "a.js", "--timeout", "1s"]), EXIT_USAGE);
         assert_eq!(code(&["eval", "a.js", "--unknown"]), EXIT_USAGE);
+        assert_eq!(code(&["policy", "x"]), EXIT_USAGE);
+        assert_eq!(code(&["policy", "--x"]), EXIT_USAGE);
+        assert_eq!(code(&["policy", "-A"]), EXIT_USAGE);
+        assert_eq!(code(&["policy", "--allow-read=."]), EXIT_USAGE);
+        assert_eq!(code(&["policy", "--", "x"]), EXIT_USAGE);
+        assert_eq!(code(&["policy", "accept"]), EXIT_USAGE);
     }
 
     /// The messages the parse's usage errors print, labeled or as written.
@@ -506,6 +524,27 @@ mod tests {
             message(&["--version", "run", "a.js"]),
             ("--version takes no subcommand".to_owned(), EXIT_USAGE)
         );
+        // `policy` takes no flags or arguments, each named as argh's refusals are
+        for (args, shown) in [
+            (
+                &["policy", "--allow-env=TOKEN=hunter2"][..],
+                "policy --allow-env=…",
+            ),
+            (&["policy", "accept"], "policy accept"),
+            (&["policy", "-\u{1b}[2J"], "policy -\\u{1b}[2J"),
+        ] {
+            assert_eq!(
+                message(args),
+                (
+                    format!(
+                        "invalid arguments to {BINARY_NAME} policy: {shown}\nRun {BINARY_NAME} \
+                         policy --help for more information."
+                    ),
+                    EXIT_USAGE
+                ),
+                "{args:?}"
+            );
+        }
     }
 
     /// An argument that isn't UTF-8 is refused wherever it comes, a script's

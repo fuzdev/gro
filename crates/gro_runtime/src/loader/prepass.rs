@@ -65,7 +65,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use deno_core::{ModuleSource, ModuleSpecifier, RequestedModuleType};
-use tsv_ts::{ImportRecordKind, Imports, TypeOnly};
+use tsv_ts::{ImportRecord, ImportRecordKind, Imports, TypeOnly};
 use url::Url;
 
 use super::Refused;
@@ -290,6 +290,20 @@ fn read_one(
 /// each with how it's reached: a static import or a re-export but one only
 /// of types, and an `import()` of a string literal.
 fn specifiers(imports: &Imports, source: &str) -> Vec<(String, Reach)> {
+    loading_records(imports)
+        .filter_map(|(record, reach)| {
+            let specifier = record.specifier_value(source)?;
+            Some((Cow::into_owned(specifier), reach))
+        })
+        .collect()
+}
+
+/// The records of `imports` that load a module, each with how it's reached:
+/// a static import or a re-export but one only of types (`import {type A}`
+/// still loads its module), and an `import()`, whose specifier is a string
+/// literal or, with none, a name built at run time. The walk here and
+/// `gro policy`'s listing (`policy::listing`) read the same records.
+pub fn loading_records(imports: &Imports) -> impl Iterator<Item = (&ImportRecord, Reach)> {
     imports
         .records
         .iter()
@@ -301,10 +315,8 @@ fn specifiers(imports: &Imports, source: &str) -> Vec<(String, Reach)> {
                 // `import x = require('y')`, which the strip refuses
                 _ => return None,
             };
-            let specifier = record.specifier_value(source)?;
-            Some((Cow::into_owned(specifier), reach))
+            Some((record, reach))
         })
-        .collect()
 }
 
 /// The disk, each `package.json` read kept, a later read of one served its

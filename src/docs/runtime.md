@@ -341,6 +341,8 @@ As designed, except where marked built:
 - `gro check` is the project's check: it infers each task's and gen file's grants,
   diffs them against the committed policy file, and fails on a widening until `gro policy accept` records it.
   On the Node gro it runs advisory first, since Node enforces none of it.
+  Built so far is a listing alone, outside the check: `gro policy` prints what the file accepts against the host modules installed packages' files import,
+  a review signal that writes nothing ([authority](authority.md#listing-it)).
 - Gen files are hermetic by default, with each one's run kind shown in the task listing,
   so a gen file that stops being hermetic is a reviewed diff, and `gro gen --check` becomes a cache probe.
 - `publish`, `deploy`, `commit`, and `changeset` push and use credentials, so they're named unconfined phases.
@@ -348,7 +350,7 @@ As designed, except where marked built:
   and reads into a [command's closure](glossary.md#commands-closure) before any JS runs
   (built; [task](task.md#a-builtins-host-and-grants)).
 - `gro <command>` runs a command of Gro's (built, in the run's box):
-  gro keeps `run`, `eval`, `--version`, `--help` and `help`, and the internal `make-snapshot` and `make-embed` for itself,
+  gro keeps `run`, `eval`, `policy`, `--version`, `--help` and `help`, and the internal `make-snapshot` and `make-embed` for itself,
   and [run](run.md#usage) says which first argument is which and where grant flags are refused;
   a bare `gro` lists the commands, and `gro -v` prints Gro's version while `gro --version` keeps gro's own line.
   Its [pre-pass](glossary.md#pre-pass), gro's native step before any thread starts, reads the command's closure,

@@ -367,7 +367,7 @@ an exploit of the engine under an entry in no project reads the modules of the i
    ending, once the project is read, with the whole command on its Node gro, or that it installs none
    (a project that can't be read is refused first, as for any command, `-A` before any command word but `run` or gro's own included);
    before `run`, as in `gro -A run x.ts`, the refusal says grant flags go after the command word, like `gro run -A`;
-   and before a word of gro's own (`eval`, `--version`, `help`, `--help`, or the internal `make-snapshot` and `make-embed`), which takes no grant flags,
+   and before a word of gro's own (`eval`, `policy`, `--version`, `help`, `--help`, or the internal `make-snapshot` and `make-embed`), which takes no grant flags,
    any grant flag is refused before the pre-pass, reading no project, exit 2, as ``-A comes before the command, and `gro eval` takes no grant flags``.
 2. It refuses what can't run boxed, before anything changes:
    a binary built without its snapshot, which would read its own sources from its build tree, exit 1,
@@ -526,7 +526,8 @@ but output is the remainder, and the design treats it as such:
   so a hint says what a refusal needed, and whether to grant it is the reader's, by the flag they type or the file's diff (built);
 - the host prints grant diffs only from its own commands (`gro check`, `gro policy`), never inside a run's output stream,
   and their copyable fix is a fixed command with no arguments, which recomputes the diff itself,
-  so copying a forged one widens nothing beyond the real diff (designed);
+  so copying a forged one widens nothing beyond the real diff (designed;
+  built so far, `gro policy` lists the [policy file](authority.md#listing-it) against what packages import, outside any run and any box, escaping every name and path, and prints no fix to copy);
 - a child that inherits the terminal can't inject input, by the seccomp rule above.
 
 `gro eval` keeps its machine channel apart already: the envelope alone goes to stdout, as JSON, and console output to stderr.
