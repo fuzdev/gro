@@ -526,8 +526,7 @@ fn a_fallback_in_an_unbuilt_checkout_is_refused() {
     let refusal = |file: &str| {
         format!(
             "error: {BINARY_NAME} dev runs on the Node gro, and {} is missing: this checkout of \
-             @fuzdev/gro isn't built. Build it with npm i and npm run bootstrap, which also \
-             links the global Node gro to this checkout\n",
+             @fuzdev/gro isn't built. Build it with npm i and npm run bootstrap\n",
             project.0.join("dist").join(file).display()
         )
     };

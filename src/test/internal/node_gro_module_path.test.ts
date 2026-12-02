@@ -65,7 +65,7 @@ test('a checkout of Gro whose `dist/` lacks the file throws, naming it and the r
 	assert.strictEqual(
 		error.message,
 		`${resolve('dist/invoke.js')} is missing, so this checkout of @fuzdev/gro is partly built:` +
-			' rebuild it with `npm run bootstrap`, which also links the global `gro` to this checkout'
+			' rebuild it with `npm run bootstrap`'
 	);
 });
 

@@ -8,7 +8,7 @@ import { GRO_DIRNAME, SVELTEKIT_BUILD_DIRNAME } from './constants.ts';
 // docs at ../docs/deploy.md
 
 // terminal command for testing:
-// npm run bootstrap && rm -rf .gro && clear && gro deploy --source no-git-workspace --no-build --dry
+// npm run bootstrap && rm -rf .gro && clear && ./dist/gro.js deploy --source no-git-workspace --no-build --dry
 
 const DEPLOY_DIR = GRO_DIRNAME + '/deploy';
 /**

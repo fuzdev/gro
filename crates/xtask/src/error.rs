@@ -86,6 +86,9 @@ pub enum InputStage {
     /// The text the binary carries, holding a root the release refuses
     /// (`builder paths: `).
     BuilderPaths,
+    /// The checkout's own Node gro, which `check` and `check-js` run Gro
+    /// on: missing, stale, or deferring to another Gro (`node gro: `).
+    NodeGro,
 }
 
 impl InputStage {
@@ -99,6 +102,7 @@ impl InputStage {
             Self::Vendor => "vendor: ",
             Self::Reproducible => "check-reproducible: ",
             Self::BuilderPaths => "builder paths: ",
+            Self::NodeGro => "node gro: ",
         }
     }
 }

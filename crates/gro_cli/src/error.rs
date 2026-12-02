@@ -295,8 +295,7 @@ pub enum CliError {
     /// unbuilt, or partly built.
     #[error(
         "{} runs on the Node gro, and {} is missing: this checkout of {GRO_PACKAGE} isn't built. \
-         Build it with npm i and npm run bootstrap, which also links the global Node gro to this \
-         checkout",
+         Build it with npm i and npm run bootstrap",
         command_line(.command.as_deref()),
         escape_controls(&.path.to_string_lossy())
     )]

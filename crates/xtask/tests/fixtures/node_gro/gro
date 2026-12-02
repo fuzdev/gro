@@ -1,0 +1,3 @@
+#!/bin/sh
+# the Node gro check-js runs: writes its args to `ran` in the cwd
+printf '%s\n' "$@" > ran

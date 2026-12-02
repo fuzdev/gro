@@ -257,16 +257,16 @@ For more see [the tasks index](/src/docs/tasks.md),
 
 ```bash
 npm i
-npm run bootstrap # build and link `gro` without itself - needed only once
-gro build # rebuilds `dist/`, which the linked `gro` CLI runs
-gro test # make sure everything looks good - same as `npm test`
-gro test some.test another.test
+npm run bootstrap # build `dist/`, this checkout's own Node gro - again after changes to `src/lib`
+./dist/gro.js build # rebuilds `dist/`
+./dist/gro.js test # make sure everything looks good - same as `npm test`
+./dist/gro.js test some.test another.test
 
-# use your development version of `gro` locally in another project:
-npm link -f # points the global `gro` at this checkout, once - `npm run bootstrap` does this too
+# use your development version of Gro locally in another project:
+npm link -f # points the global Node gro at this checkout, once
 cd ../otherproject
 npm link ../gro # from `otherproject/`
-gro build # from `../gro` on changes
+(cd ../gro && ./dist/gro.js build) # on changes
 ```
 
 The Rust runtime in `crates/` ([docs](/src/docs/runtime.md)) builds on x86_64 Linux.

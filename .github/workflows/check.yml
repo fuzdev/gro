@@ -45,7 +45,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run bootstrap
-      - run: npx @fuzdev/gro check --workspace --build --lint
+      - run: ./dist/gro.js check --workspace --build --lint
       # The JS/TS under crates/ (the runtime's extension sources, the bench
       # workloads, the test fixtures), which `gro check` doesn't reach and which
       # read the `dist` built above. It builds only the xtask, with the toolchain
@@ -61,7 +61,8 @@ jobs:
 
   # The Rust workspace (crates/), beside the npm package; `gro check` doesn't
   # reach it, so it gets its own job. Locally, `cargo xtask check` runs these
-  # gates (`check-rust`), the JS/TS step (`check-js`), and `gro check` together.
+  # gates (`check-rust`), the JS/TS step (`check-js`), and `gro check` on
+  # `./dist/gro.js` together.
   rust:
     # Pinned: the signal tests start their child under coreutils' `env
     # --default-signal`, which a later image's `env` (uutils) may lack.

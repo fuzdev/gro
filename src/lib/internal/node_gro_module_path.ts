@@ -71,7 +71,7 @@ export const resolve_gro_module_path = (path = ''): string => {
 		if (existsSync(dist_path)) return dist_path;
 		throw new TaskError(
 			`${escape_controls(dist_path)} is missing, so this checkout of ${GRO_PACKAGE_NAME} is partly built:` +
-				' rebuild it with `npm run bootstrap`, which also links the global `gro` to this checkout'
+				' rebuild it with `npm run bootstrap`'
 		);
 	}
 	// case 3

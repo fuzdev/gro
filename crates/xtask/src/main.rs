@@ -104,7 +104,8 @@ enum Subcommand {
 struct CheckRust {}
 
 /// typecheck and format-check the JS/TS under crates/, the step of `check`
-/// that needs Node and no Rust build
+/// that needs Node and no Rust build, the format check on the checkout's
+/// built ./dist/gro.js
 #[derive(FromArgs)]
 #[argh(subcommand, name = "check-js")]
 struct CheckJs {}
@@ -174,7 +175,8 @@ impl Build {
     }
 }
 
-/// run the Rust gates, check the JS/TS under crates/, then run `gro check`
+/// run the Rust gates, check the JS/TS under crates/, then run `gro check` on
+/// the checkout's own Node gro, ./dist/gro.js
 #[derive(FromArgs)]
 #[argh(subcommand, name = "check")]
 struct Check {}

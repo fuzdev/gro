@@ -370,8 +370,10 @@ command's steps are its module's doc under `crates/xtask/src/` (`main.rs`
 lists them).
 
 - `cargo xtask check` - the one local gate: `check-rust`, `check-js` (the
-  JS/TS under `crates/`, which `gro check` doesn't reach), then `gro check`;
-  CI runs the first two as jobs of their own
+  JS/TS under `crates/`, which `gro check` doesn't reach), then `gro check`
+  on the checkout's own Node gro, `./dist/gro.js`, which `check` and
+  `check-js` refuse when it's missing or older than a file under `src/lib`
+  (`npm run bootstrap` builds it); CI runs the first two as jobs of their own
 - `cargo xtask build [--release | --profiling] [--verify]` - the snapshot
   `fgro`, at `<target>/gro_snapshot/<profile>/fgro`, with Gro's own code
   embedded and `package.json`'s version stamped; `--profiling` builds the

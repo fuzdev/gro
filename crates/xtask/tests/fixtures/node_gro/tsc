@@ -1,0 +1,3 @@
+#!/bin/sh
+# the typecheck check-js runs: marks its run with `tsc_ran` in the cwd
+: > tsc_ran
