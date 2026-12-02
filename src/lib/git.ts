@@ -31,6 +31,7 @@ import type {
 	SpawnProgramOptions
 } from './spawn.ts';
 import { TaskError } from './task_error.ts';
+import { escape_controls } from './escape_controls.ts';
 
 /**
  * The host variables a `git` that only reads the local repo needs beyond the base set.
@@ -107,18 +108,23 @@ const git_out = async (
 };
 
 /**
+ * Whether `name` holds a character gro's printer escapes (`escape_controls`): a C0 or C1 control,
+ * DEL, a line or paragraph separator, or a format character like U+202E. Git accepts all but the
+ * C0 controls and DEL in a branch name and prints them as they are, so gro refuses them at its gate
+ * rather than echo one into a terminal.
+ */
+const has_escaped_character = (name: string): boolean => escape_controls(name) !== name;
+
+/**
  * Whether `name` is one plain ref name, by the rules of `git check-ref-format --branch` plus
  * refusals for names it allows but a command reads as more than a branch: a leading `+`,
  * which forces a refspec, a leading `refs/`, which names a ref of any kind, and `@` and
- * `@{-1}`-style shorthands, which that command expands. A branch can still have a name like `feature/a.b`.
+ * `@{-1}`-style shorthands, which that command expands, and refusing a character gro's printer
+ * escapes (`has_escaped_character`). A branch can still have a name like `feature/a.b` or `café`.
  */
 const is_plain_git_ref_name = (name: string): boolean => {
 	if (name === 'HEAD' || name === '@' || /^(?:[-+]|refs\/)/.test(name)) return false;
-	if (/\.\.|@\{|[~^:?*[\\]|\.$/.test(name)) return false;
-	for (let i = 0; i < name.length; i++) {
-		const code = name.charCodeAt(i);
-		if (code <= 32 || code === 127) return false;
-	}
+	if (/\.\.|@\{|[~^:?*[\\ ]|\.$/.test(name) || has_escaped_character(name)) return false;
 	return name
 		.split('/')
 		.every((part) => part !== '' && !part.startsWith('.') && !part.endsWith('.lock'));
@@ -136,8 +142,14 @@ const assert_git_ref_name = (name: string, what: 'branch' | 'tag'): void => {
 			'gro refuses the git branch HEAD: it names no branch, and a detached HEAD has none, so check out a branch first'
 		);
 	}
+	if (has_escaped_character(name)) {
+		throw new TaskError(
+			`gro refuses the git ${what} '${escape_controls(name)}': it holds a control or format character, ` +
+				'shown here as its escape, which a terminal would act on if printed as it is'
+		);
+	}
 	throw new TaskError(
-		`gro refuses the git ${what} '${name}': it must be legal by \`git check-ref-format\`,` +
+		`gro refuses the git ${what} '${escape_controls(name)}': it must be legal by \`git check-ref-format\`,` +
 			' not `HEAD` or `@`, without `@{`, and not begin with -, +, or refs/,' +
 			' so git reads it as one name and nothing more'
 	);
@@ -205,9 +217,7 @@ export const git_remote_branch_exists = async (
 	if (spawn_result_is_ok(result)) return true;
 	if (result.kind === 'exited' && result.code === 2) return false;
 	throw Error(
-		`git_remote_branch_exists failed for origin '${origin}' and branch '${
-			final_branch
-		}' with ${to_spawn_result_message(result)}`
+		`git_remote_branch_exists failed for origin '${escape_controls(origin)}' and branch '${final_branch}' with ${to_spawn_result_message(result)}`
 	);
 };
 
@@ -461,11 +471,11 @@ export const git_check_upstream = async (
 		}
 		if (/^fatal: no such branch/m.test(upstream.stderr)) {
 			throw new TaskError(
-				`the git branch '${branch}' is unborn, with no commits yet to be on an upstream: make a first commit`
+				`the git branch '${escape_controls(branch)}' is unborn, with no commits yet to be on an upstream: make a first commit`
 			);
 		}
 		throw new TaskError(
-			`git rev-parse @{upstream} failed for branch '${branch}' with ${to_spawn_result_message(
+			`git rev-parse @{upstream} failed for branch '${escape_controls(branch)}' with ${to_spawn_result_message(
 				upstream
 			)}: ${upstream.stderr.trim()}`
 		);
@@ -478,7 +488,7 @@ export const git_check_upstream = async (
 	const ahead = count.stdout.trim();
 	if (!spawn_result_is_ok(count) || !/^\d+$/.test(ahead)) {
 		throw new TaskError(
-			`git rev-list --count failed for branch '${branch}' with ${to_spawn_result_message(
+			`git rev-list --count failed for branch '${escape_controls(branch)}' with ${to_spawn_result_message(
 				count
 			)}: ${count.stderr.trim()}`
 		);
@@ -506,15 +516,15 @@ export const git_upstream_status_message = (status: GitUpstreamStatus): string =
 		case 'detached':
 			return 'HEAD is detached, on no branch';
 		case 'no_upstream':
-			return `branch '${status.branch}' has no upstream`;
+			return `branch '${escape_controls(status.branch)}' has no upstream`;
 		case 'gone':
-			return `branch '${status.branch}' has an upstream with no remote-tracking ref, gone from the remote, never fetched, or misconfigured`;
+			return `branch '${escape_controls(status.branch)}' has an upstream with no remote-tracking ref, gone from the remote, never fetched, or misconfigured`;
 		case 'local_upstream':
-			return `branch '${status.branch}' has the local branch '${status.upstream}' as its upstream, not a remote's`;
+			return `branch '${escape_controls(status.branch)}' has the local branch '${escape_controls(status.upstream)}' as its upstream, not a remote's`;
 		case 'tracking':
 			return status.ahead === 0
-				? `branch '${status.branch}' is on ${status.upstream}`
-				: `branch '${status.branch}' has ${status.ahead} commit(s) not on ${status.upstream}`;
+				? `branch '${escape_controls(status.branch)}' is on ${escape_controls(status.upstream)}`
+				: `branch '${escape_controls(status.branch)}' has ${status.ahead} commit(s) not on ${escape_controls(status.upstream)}`;
 	}
 };
 
@@ -529,7 +539,7 @@ const run_git_fetch = async (
 	const result = await git.run(args, options);
 	if (!spawn_result_is_ok(result)) {
 		throw Error(
-			`git_fetch failed for origin '${origin}' and branch '${
+			`git_fetch failed for origin '${escape_controls(origin)}' and branch '${
 				refspec
 			}' with ${to_spawn_result_message(result)}`
 		);
@@ -602,7 +612,7 @@ export const git_pull = async (
 	options?: SpawnCallOptions
 ): Promise<void> => {
 	if (origin.startsWith('-')) {
-		throw Error(`git_pull refuses the origin '${origin}' for beginning with -`);
+		throw Error(`git_pull refuses the origin '${escape_controls(origin)}' for beginning with -`);
 	}
 	if (branch !== undefined) assert_git_ref_name(branch, 'branch');
 	const args = ['pull', origin];

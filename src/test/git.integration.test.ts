@@ -441,6 +441,16 @@ describe('names beginning with -', () => {
 				'gro refuses the git branch'
 			);
 		}
+		// the refused origin prints its controls escaped
+		assert.include(
+			await to_message(git_pull(git, '-x\u001b', 'main', { cwd: work })),
+			"git_pull refuses the origin '-x\\u{1b}'"
+		);
+		// the refused name prints its controls escaped
+		assert.include(
+			await to_message(git_push(git, 'origin', ':ma\u001bin', { cwd: work })),
+			"gro refuses the git branch ':ma\\u{1b}in'"
+		);
 		await to_message(git_checkout(git, '--orphan=x', { cwd: work }));
 		await to_message(git_delete_local_branch(git, '--force', { cwd: work }));
 		assert.strictEqual(await git_current_branch_name(git, { cwd: work }), 'main');
@@ -454,14 +464,14 @@ describe('names beginning with -', () => {
 			return output.kind === 'exited' && output.code === 0;
 		};
 		// `git check-ref-format --branch` accepts these, which is why they're refused here
-		for (const name of ['+x', 'refs/heads/x', '@']) {
+		for (const name of ['+x', 'refs/heads/x', '@', 'a\u202eb', 'a\u0085b', 'a\u2028b']) {
 			assert.isTrue(await check(name), `expected git to accept '${name}'`);
 			assert.include(
 				await to_message(git_local_branch_exists(git, name, { cwd: work })),
 				'gro refuses'
 			);
 		}
-		for (const name of ['feature/a.b', 'a@b', 'a./b', 'v1.0.0+build', '日本語']) {
+		for (const name of ['feature/a.b', 'a@b', 'a./b', 'v1.0.0+build', '日本語', 'café']) {
 			assert.isTrue(await check(name), `expected git to accept '${name}'`);
 			assert.isFalse(await git_local_branch_exists(git, name, { cwd: work }));
 		}

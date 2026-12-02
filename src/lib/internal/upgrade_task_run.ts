@@ -25,6 +25,8 @@ import { create_fs_paths, type FsPaths } from '../fs_paths.ts';
 import { cwd } from '../cwd.ts';
 import { env } from '../env.ts';
 import { spawn } from '../spawn.ts';
+import { escape_controls } from '../escape_controls.ts';
+import { shell_quote } from './shell_quote.ts';
 
 /**
  * Runs `gro upgrade`, the body `upgrade.task.ts` imports when the task runs.
@@ -145,6 +147,7 @@ export const run_upgrade = async (
 		throw new TaskError(
 			`Some deps to upgrade were not found: ${only
 				.filter((o) => !upgraded_deps.find((d) => d.name === o))
+				.map(escape_controls)
 				.join(', ')}`
 		);
 	}
@@ -204,7 +207,7 @@ const to_project_entry = async (fs_paths: FsPaths, path: string, flag: string): 
 	const parent = name ? await fs_paths.open_path(dirname(resolved)) : null;
 	if (parent === null || parent.dir !== fs_paths.project) {
 		throw new TaskError(
-			`\`${flag} ${path}\` resolves outside the project, and \`gro upgrade\` deletes only inside it`
+			`\`${flag} ${shell_quote(path)}\` resolves outside the project, and \`gro upgrade\` deletes only inside it`
 		);
 	}
 	return parent.path ? parent.path + '/' + name : name;

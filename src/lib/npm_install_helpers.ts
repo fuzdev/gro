@@ -13,6 +13,7 @@ import { package_json_load } from './package_json.ts';
 import type { FsPaths } from './fs_paths.ts';
 import type { ProcessOutput } from './stdout.ts';
 import { format_error_detail } from './error_detail.ts';
+import { shell_quote_args } from './internal/shell_quote.ts';
 
 /**
  * Env vars that tell npm to skip devDependencies. We strip these from the
@@ -372,7 +373,7 @@ export const install_with_cache_healing_or_throw = async (
 		? await gro_package_versions_load(checked.fs_paths, checked.gro_dir)
 		: null;
 	const result = await install_with_cache_healing(programs, options);
-	const command = ['install', ...(options.install_args ?? [])].join(' ');
+	const command = shell_quote_args(['install', ...(options.install_args ?? [])]);
 	if (!result.ok) {
 		const context = options.context ? ` ${options.context}` : '';
 		const detail = result.detail ? `: ${result.detail}` : '';

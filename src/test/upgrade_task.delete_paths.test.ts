@@ -122,6 +122,18 @@ describe('gro upgrade deleting paths', () => {
 		assert.ok(existsSync(join(outside, 'package-lock.json')));
 	});
 
+	test('the refusal names the path as a shell reads it back, its controls escaped', async () => {
+		try {
+			await run({ delete_lockfile: true, lockfile_path: '../out side\u001b/package-lock.json' });
+			assert.fail('expected a refusal');
+		} catch (error) {
+			assert.include(
+				String(error),
+				"`--lockfile_path '../out side\\u{1b}/package-lock.json'` resolves outside the project"
+			);
+		}
+	});
+
 	test('refuses the project itself and a path through a symlink out of it', async () => {
 		symlinkSync(outside, join(project, 'out'));
 		await assert_refused({ delete_node_modules: true, node_modules_path: '.' });

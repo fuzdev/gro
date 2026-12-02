@@ -56,8 +56,9 @@ import type { FsPaths } from './fs_paths.ts';
 import type { ImportModule } from './modules.ts';
 import { format_error_detail } from './error_detail.ts';
 import { posix_join, posix_resolve } from './internal/posix_path.ts';
-import { shell_quote_args } from './internal/shell_quote.ts';
 import { to_own_section_reads } from './internal/forwarded_info_flags.ts';
+import { escape_controls } from './escape_controls.ts';
+import { shell_quote, shell_quote_args } from './internal/shell_quote.ts';
 
 /**
  * What the composition root hands every task's run beside its handles and project loader,
@@ -220,7 +221,10 @@ export const invoke_task = async (
 	// a forwarded `--help` would print the task's help in place of its run, and the step would pass,
 	// a guardrail against a slip like the one each builtin's tool section has
 	if (forwarded.help) {
-		const command = to_task_command(task.name);
+		// the command as typed, a path quoted for a shell, not the key `to_task_command` matches by
+		const command = is_task_path_input(task.name)
+			? `gro ${TASK_VERB} ${shell_quote(task.name)}`
+			: to_task_command(task.name);
 		log_error_reasons(log, [
 			`\`--help\` forwarded to \`${command}\` asks it for its help, not a run, ` +
 				`so the step could pass without one - run \`${command} --help\``
@@ -322,7 +326,9 @@ export const resolve_task = async (
 		if (is_removed_builtin_prefix(task_name)) {
 			return { ok: false, reasons: [to_removed_builtin_prefix_message(task_name)] };
 		}
-		const reasons = [`\`${task_name}\` is not a task path: ${TASK_PATH_SUFFIX_RULE}.`];
+		const reasons = [
+			`\`${escape_controls(task_name)}\` is not a task path: ${TASK_PATH_SUFFIX_RULE}.`
+		];
 		const hint = await to_task_path_hint(task_name, fs_paths);
 		if (hint !== null) reasons.push(hint);
 		return { ok: false, reasons };
@@ -331,7 +337,7 @@ export const resolve_task = async (
 	const id = posix_resolve(root, name);
 	const stat = await stat_path(fs_paths, id);
 	if (!stat.ok) {
-		return { ok: false, reasons: [`Can't read \`${name}\`: ${stat.message}`] };
+		return { ok: false, reasons: [`Can't read \`${escape_controls(name)}\`: ${stat.message}`] };
 	}
 	const { info } = stat;
 	if (info?.kind !== 'file') {
@@ -339,8 +345,8 @@ export const resolve_task = async (
 			ok: false,
 			reasons: [
 				info
-					? `\`${name}\` is not a task file: it's a directory or a special file.`
-					: `No task file at \`${name}\`.`
+					? `\`${escape_controls(name)}\` is not a task file: it's a directory or a special file.`
+					: `No task file at \`${escape_controls(name)}\`.`
 			]
 		};
 	}
@@ -382,7 +388,7 @@ const to_no_builtin_reasons = async (
 	root: string
 ): Promise<Array<string>> => {
 	const reasons = [
-		`No builtin \`${task_name}\`.`,
+		`No builtin \`${escape_controls(task_name)}\`.`,
 		`Builtins: ${Object.keys(GRO_BUILTIN_TASK_SUMMARIES).join(', ')}`
 	];
 	if (!TASK_STEM_MATCHER.test(task_name)) return reasons; // like `task.ts`, no sensible path to hint
@@ -582,7 +588,9 @@ const list_tasks = async (
 	const dir_id = posix_resolve(fs_paths.project.path, dir ?? SOURCE_DIR);
 	const stat = await stat_path(fs_paths, dir_id);
 	if (!stat.ok) {
-		log_error_reasons(log, [`Can't read \`${dir ?? SOURCE_DIR}\`: ${stat.message}`]);
+		log_error_reasons(log, [
+			`Can't read \`${escape_controls(dir ?? SOURCE_DIR)}\`: ${stat.message}`
+		]);
 		throw new ReportedError();
 	}
 	if (stat.info?.kind !== 'directory') {
@@ -594,7 +602,9 @@ const list_tasks = async (
 			]);
 			throw new ReportedError();
 		}
-		const reasons = [`\`${dir}\` is not a directory or a task file: ${TASK_PATH_SUFFIX_RULE}.`];
+		const reasons = [
+			`\`${escape_controls(dir)}\` is not a directory or a task file: ${TASK_PATH_SUFFIX_RULE}.`
+		];
 		if (is_builtin_task_name(dir)) {
 			reasons.push(`\`${dir}\` is a builtin: run it with \`gro ${dir}\`.`);
 		} else {
@@ -609,7 +619,9 @@ const list_tasks = async (
 		entries = await task_registry_find(fs_paths, dir_id, config.search_filters);
 	} catch (error) {
 		if (!is_fs_error(error)) throw error;
-		log_error_reasons(log, [`Can't read \`${dir ?? SOURCE_DIR}\`: ${format_error_detail(error)}`]);
+		log_error_reasons(log, [
+			`Can't read \`${escape_controls(dir ?? SOURCE_DIR)}\`: ${format_error_detail(error)}`
+		]);
 		throw new ReportedError();
 	}
 	const modules: Array<TaskModuleMeta> = [];

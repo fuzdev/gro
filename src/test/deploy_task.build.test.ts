@@ -128,6 +128,19 @@ describe('deploy_task build integration', () => {
 			await expect(deploy_task.run(ctx)).rejects.toThrow('does not exist after building');
 		});
 
+		test('a missing build_dir prints with its controls escaped', async () => {
+			const { exists } = await get_mock_project();
+			vi.mocked(exists).mockImplementation((path: any) => !String(path).includes('bu'));
+			const ctx = create_mock_deploy_task_context({
+				build: true,
+				build_dir: 'bu\u001bild',
+				dry: true
+			});
+			await expect(deploy_task.run(ctx)).rejects.toThrow(
+				'Directory to deploy does not exist after building: bu\\u{1b}ild'
+			);
+		});
+
 		test('validates custom build_dir path', async () => {
 			const { exists } = await get_mock_project();
 

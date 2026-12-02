@@ -268,6 +268,15 @@ describe('deploy_task safety checks', () => {
 			await expect(deploy_task.run(ctx)).rejects.toThrow(/--force/);
 		});
 
+		test('the refusal prints the target with its controls escaped', async () => {
+			const ctx = create_mock_deploy_task_context({ target: 'cu\u001bstom' });
+			await expect(deploy_task.run(ctx)).rejects.toThrow(
+				"Warning! You are deploying to a custom target branch 'cu\\u{1b}stom', " +
+					"instead of the default 'deploy' branch. This is destructive to your 'cu\\u{1b}stom' branch! " +
+					"If you understand and are OK with deleting your branch 'cu\\u{1b}stom',"
+			);
+		});
+
 		test('allows custom target branch with force=true', async () => {
 			const { exists } = await get_mock_project();
 			vi.mocked(exists).mockResolvedValue(true);

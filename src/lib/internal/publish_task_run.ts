@@ -32,6 +32,7 @@ import { cwd } from '../cwd.ts';
 import { spawn } from '../spawn.ts';
 import { env } from '../env.ts';
 import { stderr } from '../stderr.ts';
+import { shell_quote } from './shell_quote.ts';
 
 const to_release_commit_subject = (version: string): string => `publish v${version}`;
 
@@ -262,7 +263,7 @@ export const run_publish_task = async ({
 		return;
 	}
 
-	const push_command = `git push --follow-tags ${origin} ${branch}`;
+	const push_command = `git push --follow-tags ${shell_quote(origin)} ${shell_quote(branch)}`;
 	const changeset_publish_result = await spawn_cli(found_changeset_cli, ['publish'], log);
 	if (!spawn_result_is_ok(changeset_publish_result)) {
 		throw new TaskError(

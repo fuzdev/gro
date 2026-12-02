@@ -494,6 +494,22 @@ describe('to_grant_flags', () => {
 		}
 	});
 
+	test('a grant flag a refusal names alone prints escaped, and one in its hint quoted', () => {
+		expect(() => to_grant_flags(['--allow-read=a b\u001b', 'my cmd'])).toThrow(
+			'`--allow-read=a b\\u{1b}` comes before the command: grant flags go right after the command word, ' +
+				"like `gro 'my cmd' '--allow-read=a b\\u{1b}'`"
+		);
+		expect(() => to_grant_flags(['--allow-env=\u001b'])).toThrow(
+			"like `gro <command> '--allow-env=\\u{1b}'`"
+		);
+		for (const [argv, message] of [
+			[['check', '--allow-reed=\u001b'], '`--allow-reed=\\u{1b}` is no grant flag'],
+			[['check', '--allow-temp=\u001b'], '`--allow-temp` takes no value: `--allow-temp=\\u{1b}`']
+		] as const) {
+			expect(() => to_grant_flags(argv)).toThrow(message);
+		}
+	});
+
 	test('refuses a misspelled grant flag in the run, one listing nothing, and a bare one with a value', () => {
 		for (const [argv, message] of [
 			['check --allow-reed=. --watch', '`--allow-reed=.` is no grant flag'],

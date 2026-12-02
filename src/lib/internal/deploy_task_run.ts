@@ -45,6 +45,8 @@ import { gro_dir_ensure } from './gro_dir.ts';
 import { cwd } from '../cwd.ts';
 import { format_error_detail } from '../error_detail.ts';
 import { print_error_with_causes } from './error_report.ts';
+import { escape_controls } from '../escape_controls.ts';
+import { shell_quote, shell_quote_args } from './shell_quote.ts';
 
 // TODO customize
 const dir = cwd();
@@ -94,10 +96,10 @@ export const run_deploy_task = async ({
 	);
 	if (!force && target !== DEPLOY_TARGET_BRANCH) {
 		throw new TaskError(
-			`Warning! You are deploying to a custom target branch '${target}',` +
+			`Warning! You are deploying to a custom target branch '${escape_controls(target)}',` +
 				` instead of the default '${DEPLOY_TARGET_BRANCH}' branch.` +
-				` This is destructive to your '${target}' branch!` +
-				` If you understand and are OK with deleting your branch '${target}',` +
+				` This is destructive to your '${escape_controls(target)}' branch!` +
+				` If you understand and are OK with deleting your branch '${escape_controls(target)}',` +
 				` both locally and remotely, pass --force to suppress this error.`
 		);
 	}
@@ -251,7 +253,7 @@ export const run_deploy_task = async ({
 			);
 		const git_init = async (git_args: Array<string>): Promise<void> => {
 			const result = await git.run(git_args, await to_target_cwd());
-			if (!spawn_result_is_ok(result)) throw to_init_error(`git ${git_args.join(' ')}`);
+			if (!spawn_result_is_ok(result)) throw to_init_error(`git ${shell_quote_args(git_args)}`);
 		};
 		await git_init(['checkout', '--orphan', target]);
 		// TODO there's definitely a better way to do this
@@ -310,7 +312,9 @@ export const run_deploy_task = async ({
 	// Verify build output exists
 	const build_output = await fs_paths.open_path(build_dir);
 	if (!(await build_output.dir.exists(build_output.path))) {
-		throw new TaskError(`Directory to deploy does not exist after building: ${build_dir}`);
+		throw new TaskError(
+			`Directory to deploy does not exist after building: ${escape_controls(build_dir)}`
+		);
 	}
 
 	// Copy the build
@@ -380,7 +384,9 @@ export const run_deploy_task = async ({
 	// force push because we may be resetting the branch, see the checks above to make this safer
 	const push_result = await git.run(['push', '-f', '--end-of-options', origin, target], commit_cwd);
 	if (!spawn_result_is_ok(push_result)) {
-		throw new TaskError(bad_state_message(`git push ${origin} ${target} -f`));
+		throw new TaskError(
+			bad_state_message(`git push ${shell_quote(origin)} ${shell_quote(target)} -f`)
+		);
 	}
 
 	log.info(st('green', changed ? 'deployed' : 'deployed with no changes'));
@@ -469,14 +475,14 @@ const assert_deploy_dir_owned = async (
 	}
 	const expected = await to_origin_url(git, origin);
 	if (expected === null) {
-		throw refuse(`the project has no \`${origin}\` remote to compare it with`);
+		throw refuse(`the project has no \`${escape_controls(origin)}\` remote to compare it with`);
 	}
 	const actual = await to_origin_url(git, origin, { cwd });
 	if (actual !== expected) {
 		throw refuse(
 			actual === null
-				? `it has no \`${origin}\` remote`
-				: `its \`${origin}\` remote is ${actual}, not the project's ${expected}`
+				? `it has no \`${escape_controls(origin)}\` remote`
+				: `its \`${escape_controls(origin)}\` remote is ${actual}, not the project's ${expected}`
 		);
 	}
 	const tag = await git.out(['config', '--local', '--get', DEPLOY_CLONE_CONFIG_KEY], { cwd });
@@ -535,12 +541,12 @@ const clone_deploy_dir = async (
 		dir,
 		resolved_deploy_dir
 	]);
-	if (!spawn_result_is_ok(clone)) throw fail(`git clone -b ${branch} --single-branch`);
+	if (!spawn_result_is_ok(clone)) throw fail(`git clone -b ${shell_quote(branch)} --single-branch`);
 	const url = await to_origin_url(git, origin);
-	if (url === null) throw fail(`git remote get-url ${origin}`);
+	if (url === null) throw fail(`git remote get-url ${shell_quote(origin)}`);
 	const cwd = await open_deploy_cwd(fs_paths, resolved_deploy_dir);
 	const set_url = await git.run(['remote', 'set-url', '--end-of-options', origin, url], { cwd });
-	if (!spawn_result_is_ok(set_url)) throw fail(`git remote set-url ${origin}`);
+	if (!spawn_result_is_ok(set_url)) throw fail(`git remote set-url ${shell_quote(origin)}`);
 	const set_tag = await git.run(['config', '--local', DEPLOY_CLONE_CONFIG_KEY, 'true'], { cwd });
 	if (!spawn_result_is_ok(set_tag))
 		throw fail(`git config --local ${DEPLOY_CLONE_CONFIG_KEY} true`);

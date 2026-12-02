@@ -15,6 +15,7 @@ import { is_spawn_error } from '../spawn_error.ts';
 import { spawn_result_is_ok, to_spawn_result_message } from '../cli.ts';
 import { format_error_detail } from '../error_detail.ts';
 import { escape_controls } from '../escape_controls.ts';
+import { shell_quote } from './shell_quote.ts';
 
 /**
  * Runs `gro run`, the body `run.task.ts` imports when the task runs.
@@ -59,7 +60,7 @@ export const run_run_task = async ({ task_args, log }: TaskContext<Args>): Promi
 		// the CLI exits with the script's own code, like `node`,
 		// or for a signal `128` plus its number, like a shell (`143` for `SIGTERM`)
 		throw new TaskError(
-			`\`gro run ${escape_controls(path)}\` failed: ${to_spawn_result_message(spawned)}`,
+			`\`gro run ${shell_quote(path)}\` failed: ${to_spawn_result_message(spawned)}`,
 			{
 				exit_code:
 					spawned.kind === 'exited'

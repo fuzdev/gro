@@ -224,6 +224,14 @@ describe('install_with_cache_healing_or_throw', () => {
 		await expect(promise).rejects.toThrow(
 			'Failed `npm install foo@latest` after version bump: code 1'
 		);
+		// an arg a shell would split or expand is quoted, its controls escaped
+		const quoted = make_run([{ ok: false, detail: 'code 1' }]);
+		await expect(
+			install_with_cache_healing_or_throw(to_install_programs(make_spawn()), {
+				run: quoted.run,
+				install_args: ['-D', 'my pkg\u001b']
+			})
+		).rejects.toThrow("Failed `npm install -D 'my pkg\\u{1b}'`: code 1");
 	});
 });
 

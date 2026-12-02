@@ -127,6 +127,11 @@ test('grant flags warn once on stderr that they confine nothing, and the command
 		to_grant_flags_unenforced_message(['--allow-read=.', '-A']),
 		'grant flags have no effect on the Node gro, which confines nothing: `--allow-read=.`, `-A`'
 	);
+	// a flag's controls print escaped
+	assert.strictEqual(
+		to_grant_flags_unenforced_message(['--allow-read=a\u001b']),
+		'grant flags have no effect on the Node gro, which confines nothing: `--allow-read=a\\u{1b}`'
+	);
 	// `gro task` with no path, listing the empty `src/`
 	assert.ok(info.mock.calls.some((call) => String(call[0]).includes('No tasks found')));
 });

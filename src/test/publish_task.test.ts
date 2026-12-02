@@ -204,6 +204,27 @@ describe('publish_task version bump', () => {
 		]);
 	});
 
+	test('the recovery message quotes an origin and a branch a shell would split, controls escaped', async () => {
+		const spawn = git_ops.git_command;
+		spawn.mockImplementation(async (_command, args) =>
+			args?.[0] === 'push' ? { kind: 'exited', code: 1 } : { kind: 'exited', code: 0 }
+		);
+		const ctx = create_mock_publish_task_context({
+			origin: 'my remote\u001b',
+			branch: 'rel;ease'
+		});
+
+		let error;
+		try {
+			await publish_task.run(ctx);
+		} catch (e) {
+			error = e;
+		}
+
+		assert(error instanceof TaskError, 'expected a rejected push to throw a TaskError');
+		assert.include(error.message, "`git push --follow-tags 'my remote\\u{1b}' 'rel;ease'`");
+	});
+
 	test('the release push and its recovery message honor --origin and --branch', async () => {
 		const spawn = git_ops.git_command;
 		spawn.mockImplementation(async (_command, args) =>

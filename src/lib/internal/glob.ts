@@ -12,6 +12,7 @@
  */
 
 import { TaskError } from '../task_error.ts';
+import { escape_controls } from '../escape_controls.ts';
 
 /**
  * How a glob compiles.
@@ -82,7 +83,9 @@ export const glob_to_matcher = (pattern: string, options: GlobOptions = {}): Glo
 };
 
 const unsupported = (pattern: string, what: string): TaskError =>
-	new TaskError(`the glob \`${pattern}\` uses ${what}, which Gro's globs don't support`);
+	new TaskError(
+		`the glob \`${escape_controls(pattern)}\` uses ${what}, which Gro's globs don't support`
+	);
 
 // what a refusal names when the brace or `(` it refuses is a character class's,
 // like `[{]a` or `[!(]a`, which Node's `matchesGlob` matches as a class

@@ -167,6 +167,12 @@ test('glob_to_matcher refuses braces and a `..` that `matchesGlob` reads otherwi
 	assert.throws(() => glob_to_matcher('/p/{a,b'), TaskError, 'unbalanced braces');
 	assert.throws(() => glob_to_matcher('/p/a}{b,c}'), TaskError, 'unbalanced braces');
 	assert.throws(() => glob_to_matcher('/p/{1..3}'), TaskError, 'a brace sequence');
+	// the refused glob prints its controls escaped
+	assert.throws(
+		() => glob_to_matcher('/p/\u001b{1..3}'),
+		TaskError,
+		'the glob `/p/\\u{1b}{1..3}` uses a brace sequence'
+	);
 	// flat groups, side by side, expand
 	assert.ok(glob_to_matcher('/p/{a,b}{,c}.ts')('/p/bc.ts'));
 });

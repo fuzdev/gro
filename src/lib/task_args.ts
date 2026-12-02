@@ -4,6 +4,7 @@ import { is_task_path, is_task_path_input, TASK_VERB } from './task.ts';
 import { TaskError } from './task_error.ts';
 import { to_optional_string, to_positionals } from './internal/task_positionals.ts';
 import { shell_quote } from './internal/shell_quote.ts';
+import { escape_controls } from './escape_controls.ts';
 
 /**
  * The task the CLI names and its args, parsed from the CLI args.
@@ -218,12 +219,12 @@ export const to_grant_flags = (cli_args: ReadonlyArray<string>): CliGrantFlags =
 		if (is_grant_flag_like(arg)) {
 			// the command word after the flags, if any, before any `--`
 			const end = cli_args.indexOf('--');
-			const command =
-				cli_args.slice(0, end === -1 ? undefined : end).find((a) => !a.startsWith('-')) ??
-				'<command>';
+			const command = cli_args
+				.slice(0, end === -1 ? undefined : end)
+				.find((a) => !a.startsWith('-'));
 			throw new TaskError(
-				`\`${arg}\` comes before the command: grant flags go right after the command word, ` +
-					`like \`gro ${command} ${arg}\``
+				`\`${escape_controls(arg)}\` comes before the command: grant flags go right after the command word, ` +
+					`like \`gro ${command === undefined ? '<command>' : shell_quote(command)} ${shell_quote(arg)}\``
 			);
 		}
 	}
@@ -245,7 +246,8 @@ export const to_grant_flags = (cli_args: ReadonlyArray<string>): CliGrantFlags =
 		const equals_index = flag.indexOf('=');
 		const name = equals_index === -1 ? flag : flag.slice(0, equals_index);
 		if (GRANT_FLAGS_BARE.has(name)) {
-			if (equals_index !== -1) throw new TaskError(`\`${name}\` takes no value: \`${flag}\``);
+			if (equals_index !== -1)
+				throw new TaskError(`\`${name}\` takes no value: \`${escape_controls(flag)}\``);
 		} else if (GRANT_FLAGS_LISTING.has(name)) {
 			if (equals_index === -1 || equals_index === flag.length - 1) {
 				throw new TaskError(
@@ -254,7 +256,10 @@ export const to_grant_flags = (cli_args: ReadonlyArray<string>): CliGrantFlags =
 			}
 		} else {
 			throw new TaskError(
-				`\`${flag}\` is no grant flag: they're ${[...GRANT_FLAGS_BARE, ...GRANT_FLAGS_LISTING]
+				`\`${escape_controls(flag)}\` is no grant flag: they're ${[
+					...GRANT_FLAGS_BARE,
+					...GRANT_FLAGS_LISTING
+				]
 					.map((f) => `\`${f}\``)
 					.join(', ')}`
 			);

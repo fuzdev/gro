@@ -88,6 +88,18 @@ describe('deploy dir ownership, with real git', () => {
 			"its `origin` remote is git@example.com:me/sibling.git, not the project's"
 		);
 		await assert_refused(join(sibling, 'sub'), `inside the git repo at ${sibling}`);
+		// a format character git accepts in a remote name, which the user named, prints escaped
+		git(project, 'remote', 'add', 'my\u202e', 'git@example.com:me/project.git');
+		await assert_refused(sibling, 'it has no `my\\u{202e}` remote', { origin: 'my\u202e' });
+		git(sibling, 'remote', 'add', 'my\u202e', 'git@example.com:me/other.git');
+		await assert_refused(sibling, 'its `my\\u{202e}` remote is git@example.com:me/other.git', {
+			origin: 'my\u202e'
+		});
+		git(project, 'remote', 'remove', 'my\u202e');
+		// an origin the user named prints its controls escaped
+		await assert_refused(sibling, 'the project has no `my\\u{1b}` remote to compare it with', {
+			origin: 'my\u001b'
+		});
 		assert.strictEqual(readFileSync(join(sibling, 'index.html'), 'utf8'), 'sibling');
 		assert.strictEqual(readFileSync(join(sibling, 'sub/a.txt'), 'utf8'), 'a');
 		assert.ok(existsSync(join(sibling, '.git')));

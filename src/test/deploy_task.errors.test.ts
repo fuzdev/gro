@@ -110,6 +110,34 @@ describe('deploy_task error handling', () => {
 			await expect(deploy_task.run(ctx)).rejects.toThrow('Remote not found');
 		});
 
+		test('a failed clone or remote step quotes a source and an origin a shell would split', async () => {
+			const { git_remote_branch_exists } = git_ops;
+			const { exists } = await get_mock_project();
+
+			vi.mocked(git_remote_branch_exists).mockResolvedValue(false); // trigger new branch path
+			vi.mocked(exists).mockResolvedValue(false);
+			const ctx = create_mock_deploy_task_context({
+				source: 'ma;in',
+				origin: 'my remote\u001b',
+				dry: true
+			});
+
+			await mock_spawn_results(is_clone_call);
+			await expect(deploy_task.run(ctx)).rejects.toThrow(
+				"`git clone -b 'ma;in' --single-branch` failed"
+			);
+			await mock_spawn_results(
+				(cmd, args) => cmd === 'git' && args[0] === 'remote' && args[1] === 'get-url'
+			);
+			await expect(deploy_task.run(ctx)).rejects.toThrow(
+				"`git remote get-url 'my remote\\u{1b}'` failed"
+			);
+			await mock_spawn_results((cmd, args) => cmd === 'git' && args[1] === 'set-url');
+			await expect(deploy_task.run(ctx)).rejects.toThrow(
+				"`git remote set-url 'my remote\\u{1b}'` failed"
+			);
+		});
+
 		test('a failed clone or remote step fails the deploy at that step', async () => {
 			const { git_remote_branch_exists } = git_ops;
 			const { git_command: spawn } = git_ops;
@@ -321,6 +349,32 @@ describe('deploy_task error handling', () => {
 			expect(git_push_to_create).not.toHaveBeenCalled();
 		});
 
+		test('a failed init command quotes a target a shell would split', async () => {
+			const { git_remote_branch_exists } = git_ops;
+			const { exists } = await get_mock_project();
+
+			vi.mocked(git_remote_branch_exists).mockResolvedValue(false); // trigger new branch
+			vi.mocked(exists).mockResolvedValue(false);
+
+			await mock_spawn_results(
+				(cmd, args) => cmd === 'git' && args[0] === 'checkout' && args[1] === '--orphan'
+			);
+
+			const ctx = create_mock_deploy_task_context({ target: 'a;b', force: true, dry: true });
+
+			await expect(deploy_task.run(ctx)).rejects.toThrow(
+				"`git checkout --orphan 'a;b'` failed creating the target branch 'a;b'"
+			);
+			// a format character git's ref rules allow is refused at gro's gate, before git runs
+			await expect(
+				deploy_task.run(
+					create_mock_deploy_task_context({ target: 'a\u202eb', force: true, dry: true })
+				)
+			).rejects.toThrow(
+				"gro refuses the git branch 'a\\u{202e}b': it holds a control or format character"
+			);
+		});
+
 		test('propagates spawn errors for git add in commit phase', async () => {
 			const { exists } = await get_mock_project();
 
@@ -413,6 +467,24 @@ describe('deploy_task error handling', () => {
 				expect(err.message).toContain('bad state');
 				expect(err.message).toContain('built but not pushed');
 			}
+		});
+
+		test('a failed push names its command with an origin and a target a shell would split quoted', async () => {
+			const { exists } = await get_mock_project();
+			vi.mocked(exists).mockResolvedValue(true);
+
+			await mock_spawn_results((cmd, args) => cmd === 'git' && args[0] === 'push');
+
+			const ctx = create_mock_deploy_task_context({
+				origin: 'my remote\u001b',
+				target: 'a;b',
+				force: true,
+				dry: false
+			});
+
+			await expect(deploy_task.run(ctx)).rejects.toThrow(
+				"built but not pushed: `git push 'my remote\\u{1b}' 'a;b' -f` failed"
+			);
 		});
 	});
 });

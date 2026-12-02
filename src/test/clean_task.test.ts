@@ -77,6 +77,13 @@ describe('gro clean --git', () => {
 		const error = await to_error(run_clean(ARGS, deps));
 		assert.instanceOf(error, TaskError);
 		assert.include(error.message, '`git remote prune upstream` failed: code 2');
+		// an origin a shell would split or expand is quoted, its controls escaped
+		const quoted = create_deps({ kind: 'exited', code: 2 });
+		const quoted_error = await to_error(
+			run_clean({ ...ARGS, git_origin: 'my origin\u001b' }, quoted.deps)
+		);
+		assert.instanceOf(quoted_error, TaskError);
+		assert.include(quoted_error.message, "`git remote prune 'my origin\\u{1b}'` failed: code 2");
 	});
 
 	test('no git is a TaskError', async () => {

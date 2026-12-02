@@ -8,6 +8,7 @@ import type { FsPaths } from './fs_paths.ts';
 import { GitOrigin, to_git_program } from './git.ts';
 import { spawn_result_is_ok, to_spawn_result_message } from './cli.ts';
 import type { BuiltinPrograms, BuiltinTask, BuiltinTaskGrants } from './builtin_host.ts';
+import { shell_quote } from './internal/shell_quote.ts';
 
 /** @nodocs */
 export const Args = s.object({
@@ -90,7 +91,7 @@ export const run_clean = async (args: Args, deps: CleanDeps): Promise<void> => {
 		]);
 		if (!spawn_result_is_ok(result)) {
 			throw new TaskError(
-				`\`git remote prune ${git_origin}\` failed: ${to_spawn_result_message(result)}`
+				`\`git remote prune ${shell_quote(git_origin)}\` failed: ${to_spawn_result_message(result)}`
 			);
 		}
 	}

@@ -193,6 +193,11 @@ describe('ref names from a caller', () => {
 		'a..b',
 		'a b',
 		'a\x7fb',
+		// what gro's printer escapes: a C0 and a C1 control, a format character, a line separator
+		'a\x1bb',
+		'a\x85b',
+		'a\u202eb',
+		'a\u2028b',
 		'a~1',
 		'a^',
 		'a?b',
@@ -218,7 +223,8 @@ describe('ref names from a caller', () => {
 		'a-b',
 		'a.locked',
 		'x/refs/y',
-		'日本語'
+		'日本語',
+		'café'
 	];
 	type Call = (git: SpawnProgram, name: string) => Promise<unknown>;
 	const CALLS: ReadonlyArray<[string, Call]> = [
@@ -268,6 +274,28 @@ describe('ref names from a caller', () => {
 		assert.include(error.message, 'not `HEAD` or `@`');
 	});
 
+	test('a name holding a character gro escapes is refused naming the class, the name escaped', async () => {
+		for (const [name, printed] of [
+			['a\u202eb', 'a\\u{202e}b'],
+			['a\x85b', 'a\\u{85}b'],
+			['a\x1bb', 'a\\u{1b}b']
+		] as const) {
+			const { program } = create_recording_program();
+			let error: unknown;
+			try {
+				await git_checkout(program, name);
+			} catch (e) {
+				error = e;
+			}
+			assert.instanceOf(error, TaskError);
+			assert.strictEqual(
+				error.message,
+				`gro refuses the git branch '${printed}': it holds a control or format character, ` +
+					'shown here as its escape, which a terminal would act on if printed as it is'
+			);
+		}
+	});
+
 	test('git_push refuses the current branch on a detached HEAD', async () => {
 		const { program, calls } = create_recording_program(EXITED_OK, to_output(EXITED_OK, 'HEAD\n'));
 		let error: unknown;
@@ -279,6 +307,34 @@ describe('ref names from a caller', () => {
 		assert.instanceOf(error, TaskError);
 		assert.include(error.message, 'detached');
 		assert.deepEqual(calls, [{ method: 'out', args: ['rev-parse', '--abbrev-ref', 'HEAD'] }]);
+	});
+});
+
+describe('an origin a failure names', () => {
+	test('prints its controls escaped, as no gate checks an origin', async () => {
+		const failed_run: SpawnResult = { kind: 'exited', code: 128 };
+		for (const [name, call, expected] of [
+			[
+				'git_remote_branch_exists',
+				(program: SpawnProgram) => git_remote_branch_exists(program, 'o\u001b', 'main'),
+				"git_remote_branch_exists failed for origin 'o\\u{1b}' and branch 'main'"
+			],
+			[
+				'git_fetch',
+				(program: SpawnProgram) => git_fetch(program, 'o\u001b', 'main'),
+				"git_fetch failed for origin 'o\\u{1b}' and branch 'main'"
+			]
+		] as const) {
+			const { program } = create_recording_program(failed_run, to_output(failed_run));
+			let error: unknown;
+			try {
+				await call(program);
+			} catch (e) {
+				error = e;
+			}
+			assert.instanceOf(error, Error, name);
+			assert.include(error.message, expected, name);
+		}
 	});
 });
 
@@ -616,6 +672,62 @@ describe('git_check_upstream', () => {
 			}
 			assert.instanceOf(error, TaskError);
 			assert.include(error.message, "git rev-list --count failed for branch 'main'");
+		}
+	});
+
+	test('a branch name read from git prints its controls escaped, as git accepts them', async () => {
+		const name = 'a\u202eb';
+		const printed = 'a\\u{202e}b';
+		const throws = async (
+			outputs: Parameters<typeof create_scripted_program>[0]
+		): Promise<string> => {
+			const { program } = create_scripted_program(outputs);
+			try {
+				await git_check_upstream(program);
+			} catch (error) {
+				assert.instanceOf(error, TaskError);
+				return error.message;
+			}
+			return assert.fail('expected a TaskError');
+		};
+		const head = to_output(EXITED_OK, `refs/heads/${name}\n`);
+		assert.include(
+			await throws([head, failed(128, `fatal: no such branch: '${name}'\n`)]),
+			`the git branch '${printed}' is unborn`
+		);
+		assert.include(
+			await throws([head, failed(128, 'fatal: something else\n')]),
+			`git rev-parse @{upstream} failed for branch '${printed}'`
+		);
+		assert.include(
+			await throws([
+				head,
+				to_output(EXITED_OK, 'refs/remotes/origin/x\n'),
+				to_output(EXITED_OK, 'x\n')
+			]),
+			`git rev-list --count failed for branch '${printed}'`
+		);
+		const cases: Array<[GitUpstreamStatus, string]> = [
+			[{ kind: 'no_upstream', branch: name }, `branch '${printed}' has no upstream`],
+			[
+				{ kind: 'gone', branch: name },
+				`branch '${printed}' has an upstream with no remote-tracking ref`
+			],
+			[
+				{ kind: 'local_upstream', branch: name, upstream: name },
+				`branch '${printed}' has the local branch '${printed}' as its upstream`
+			],
+			[
+				{ kind: 'tracking', branch: name, upstream: `origin/${name}`, ahead: 0 },
+				`branch '${printed}' is on origin/${printed}`
+			],
+			[
+				{ kind: 'tracking', branch: name, upstream: `origin/${name}`, ahead: 2 },
+				`branch '${printed}' has 2 commit(s) not on origin/${printed}`
+			]
+		];
+		for (const [status, message] of cases) {
+			assert.include(git_upstream_status_message(status), message);
 		}
 	});
 

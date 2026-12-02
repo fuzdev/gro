@@ -37,7 +37,7 @@ export const to_removed_builtin_prefix_message = (input: string): string => {
 	return is_builtin_task_name(builtin_name)
 		? `The \`${REMOVED_BUILTIN_PREFIX}\` prefix is removed, builtins are plain names: use \`${builtin_name}\`, as in \`gro ${builtin_name}\`.`
 		: builtin_name
-			? `The \`${REMOVED_BUILTIN_PREFIX}\` prefix is removed, and there's no builtin \`${builtin_name}\`.`
+			? `The \`${REMOVED_BUILTIN_PREFIX}\` prefix is removed, and there's no builtin \`${escape_controls(builtin_name)}\`.`
 			: `The \`${REMOVED_BUILTIN_PREFIX}\` prefix is removed, builtins are plain names: run \`gro\` to list them.`;
 };
 

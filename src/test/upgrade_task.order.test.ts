@@ -69,6 +69,13 @@ describe('run_upgrade', () => {
 		assert.deepEqual(calls, [['git_pull', 'origin']]);
 	});
 
+	test('the refusal of an `--only` prints each name with its controls escaped', async () => {
+		const { deps } = create_upgrade();
+		const error = await upgrade(deps, { ...DESTRUCTIVE, only: ['a', 'c\u001b', 'd'] });
+		assert(is_task_error(error));
+		assert.strictEqual(error.message, 'Some deps to upgrade were not found: c\\u{1b}, d');
+	});
+
 	test('refuses an `--only` naming an undeclared dep before anything, with no pull or a dry run', async () => {
 		for (const args of [
 			{ ...DESTRUCTIVE, pull: false },

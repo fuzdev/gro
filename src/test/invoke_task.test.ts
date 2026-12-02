@@ -260,6 +260,52 @@ describe('resolve_task', () => {
 		});
 	});
 
+	test("a name or path the input names alone prints its controls escaped, a command's path quoted", async () => {
+		assert.deepEqual(await resolve('src/a b\u001b/x'), {
+			ok: false,
+			reasons: [
+				'`src/a b\\u{1b}/x` is not a task path: task paths end in `.task.ts` or `.task.js`.',
+				'Nothing is at `src/a b\\u{1b}/x`, `src/a b\\u{1b}/x.task.ts`, or `src/a b\\u{1b}/x.task.js`.'
+			]
+		});
+		assert.deepEqual(await resolve('./src/a b\u001b.task.ts'), {
+			ok: false,
+			reasons: ['No task file at `src/a b\\u{1b}.task.ts`.']
+		});
+		mkdirSync(join(dir, 'src/d\u001b.task.ts'), { recursive: true });
+		assert.deepEqual(await resolve('src/d\u001b.task.ts'), {
+			ok: false,
+			reasons: ["`src/d\\u{1b}.task.ts` is not a task file: it's a directory or a special file."]
+		});
+		const unknown = await resolve('gr\u001beet');
+		assert.ok(!unknown.ok);
+		assert.strictEqual(unknown.reasons[0], 'No builtin `gr\\u{1b}eet`.');
+		assert.deepEqual(await resolve('gro/gr\u001beet'), {
+			ok: false,
+			reasons: ["The `gro/` prefix is removed, and there's no builtin `gr\\u{1b}eet`."]
+		});
+	});
+
+	// root reads through the mode, so nothing fails
+	test.skipIf(process.getuid?.() === 0)(
+		"a task path that can't be read prints its controls escaped",
+		async () => {
+			const locked = join(dir, 'src/lo\u001bcked');
+			mkdirSync(locked, { recursive: true });
+			chmodSync(locked, 0o000);
+			try {
+				const resolved = await resolve('src/lo\u001bcked/x.task.ts');
+				assert.ok(!resolved.ok);
+				assert.match(
+					resolved.reasons[0]!,
+					/^Can't read `src\/lo\\u\{1b\}cked\/x\.task\.ts`: permission_denied/
+				);
+			} finally {
+				chmodSync(locked, 0o700);
+			}
+		}
+	);
+
 	test('a missing task file errors with its normalized path', async () => {
 		const resolved = await resolve('./src/lib/missing.task.ts');
 		assert.deepEqual(resolved, {
@@ -593,6 +639,56 @@ describe('invoke_cli', () => {
 			error_text(),
 			`Nothing is at \`${missing}\`, \`${missing}.task.ts\`, or \`${missing}.task.js\`.`
 		);
+	});
+
+	test('`gro task <path>` prints a path it names alone escaped and quotes it in a command', async () => {
+		const path = join(dir, 'src/a b\u001b');
+		await assert_reported(cli(cli_task_args('task', path), config));
+		assert.strictEqual(
+			error_text(),
+			`\`${dir}/src/a b\\u{1b}\` is not a directory or a task file: task paths end in \`.task.ts\` or \`.task.js\`.\n` +
+				`Nothing is at \`${dir}/src/a b\\u{1b}\`, \`${dir}/src/a b\\u{1b}.task.ts\`, or \`${dir}/src/a b\\u{1b}.task.js\`.`
+		);
+	});
+
+	// root reads through the mode, so nothing fails
+	test.skipIf(process.getuid?.() === 0)(
+		"`gro task <dir>` that can't be read or searched prints the path escaped",
+		async () => {
+			const parent = join(dir, 's r\u001bc');
+			const locked = join(parent, 'locked');
+			mkdirSync(locked, { recursive: true });
+			chmodSync(locked, 0o000);
+			try {
+				// the listing can't search beneath it
+				await assert_reported(cli(cli_task_args('task', parent), config));
+				assert.match(error_text(), /^Can't read `.*s r\\u\{1b\}c`: permission_denied/);
+				// nor stat a path through it
+				vi.clearAllMocks();
+				await assert_reported(cli(cli_task_args('task', join(locked, 'x\u001b')), config));
+				assert.match(
+					error_text(),
+					/^Can't read `.*s r\\u\{1b\}c\/locked\/x\\u\{1b\}`: permission_denied/
+				);
+			} finally {
+				chmodSync(locked, 0o700);
+			}
+		}
+	);
+
+	test("a forwarded `--help` names the task's command with its path quoted", async () => {
+		write_tasks(['src/a b.task.ts']);
+		const path = join(dir, 'src/a b.task.ts');
+		await assert_reported(
+			cli(cli_task_args('task', path), config, ['--', 'gro', 'task', path, '--help'])
+		);
+		const command = `gro task '${relative(process.cwd(), path)}'`;
+		assert.strictEqual(
+			error_text(),
+			`\`--help\` forwarded to \`${command}\` asks it for its help, not a run, ` +
+				`so the step could pass without one - run \`${command} --help\``
+		);
+		assert.strictEqual(vi.mocked(run_task).mock.calls.length, 0);
 	});
 
 	test('`gro task <dir>` with no tasks beside a task file of its name hints running it', async () => {

@@ -29,6 +29,7 @@ import { GRO_CLI_GRANTS } from './gro_builtin_tasks.ts';
 import type { FsPaths } from './fs_paths.ts';
 import type { ImportModule } from './modules.ts';
 import { print_error_with_causes } from './internal/error_report.ts';
+import { escape_controls } from './escape_controls.ts';
 
 /**
  * What a root of the CLI hands `gro_main`, everything it reaches.
@@ -114,7 +115,7 @@ export const gro_main = async (deps: GroMainDeps): Promise<void> => {
  */
 export const to_grant_flags_unenforced_message = (grant_flags: ReadonlyArray<string>): string =>
 	`grant flags have no effect on the Node gro, which confines nothing: ` +
-	grant_flags.map((flag) => `\`${flag}\``).join(', ');
+	grant_flags.map((flag) => `\`${escape_controls(flag)}\``).join(', ');
 
 /**
  * Logs an error `gro_main` threw, or another the root caught, the way the CLI reports it:

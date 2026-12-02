@@ -1,4 +1,7 @@
 import { describe, test, expect, vi, afterEach, assert } from 'vitest';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 import { invoke_cli, invoke_task } from '#lib/invoke_task.ts';
 import { to_raw_rest_args, to_task_args } from '#lib/task_args.ts';
@@ -123,5 +126,34 @@ describe('gro run failure', () => {
 		assert(error instanceof ReportedError);
 		assert(error.cause instanceof TaskError);
 		expect(error.cause.exit_code).toBe(3);
+		expect(error.cause.message).toBe('`gro run package.json` failed: code 3');
+	});
+
+	test('the failure names the script as a shell reads it back, its controls escaped', async () => {
+		vi.mocked(spawn_with_loader).mockResolvedValueOnce({ kind: 'exited', code: 3 });
+		const dir = mkdtempSync(join(tmpdir(), 'gro_run_cli_'));
+		const path = join(dir, 'a b\u001b.ts');
+		writeFileSync(path, '');
+		const argv = ['run', path];
+		let error;
+		try {
+			await invoke_cli(
+				create_mock_fs_paths(),
+				to_task_args(argv),
+				await create_mock_config(),
+				to_raw_rest_args(argv),
+				import_module_node,
+				create_throwing_builtin_host_root(),
+				create_test_platform()
+			);
+		} catch (e) {
+			error = e;
+		} finally {
+			rmSync(dir, { recursive: true });
+		}
+		assert(error instanceof ReportedError);
+		assert(error.cause instanceof TaskError);
+		// the temporary directory's name holds no quote or backslash, so the whole path quotes as one
+		expect(error.cause.message).toBe(`\`gro run '${dir}/a b\\u{1b}.ts'\` failed: code 3`);
 	});
 });
