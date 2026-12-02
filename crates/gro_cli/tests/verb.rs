@@ -283,6 +283,131 @@ fn a_fallback_execs_the_installed_node_gro() {
     );
 }
 
+/// A fallback reads no policy file, nor does deciding one: beside a file that
+/// would refuse a run, and beside one accepting a package, another installed
+/// Gro decides it the same, and `GRO_FALLBACK=command` refuses it the same.
+#[test]
+fn a_fallback_reads_no_policy() {
+    for policy in [
+        None,
+        Some("nope"),
+        Some(r#"{"packages": {"@fuzdev/fuz_util": {"stdout": true}}}"#),
+    ] {
+        let project = planted_project("verb_fallback_policy", "0.0.1-older", true);
+        if let Some(policy) = policy {
+            std::fs::write(project.0.join("gro.policy.json"), policy).unwrap();
+        }
+        let (code, stdout, stderr) = run(planted_fgro(&project, &["check"]));
+        assert_eq!(code, Some(7), "{policy:?}: {stdout}{stderr}");
+        assert_eq!(stderr.lines().count(), 1, "{policy:?}: {stderr}");
+        assert!(project.0.join("record.txt").exists());
+        let mut command = planted_fgro(&project, &["check"]);
+        command.env("GRO_FALLBACK", "command");
+        let (code, _, stderr) = run(command);
+        assert_eq!(code, Some(2), "{policy:?}: {stderr}");
+        assert!(
+            stderr.starts_with("error: GRO_FALLBACK=command refuses running"),
+            "{policy:?}: {stderr}"
+        );
+    }
+}
+
+/// A command of Gro's reads the project's policy file as it starts, its own
+/// `--help` and the listing included: a file that's refused refuses it, exit
+/// 2, before any of it, and the rest run beside one that isn't.
+#[test]
+#[cfg_attr(
+    not(feature = "snapshot"),
+    ignore = "a command of Gro's runs on gro only from a snapshot build"
+)]
+fn a_command_reads_the_policy_before_it_runs() {
+    let project = linked_project("verb_policy", &[("src/lib/a.ts", "export const a = 1;\n")]);
+    let path = project.0.join("gro.policy.json");
+    for args in [&["format", "--check"][..], &["format", "--help"], &[]] {
+        std::fs::write(&path, r#"{"packages": {}, "x": 1}"#).unwrap();
+        let (code, stdout, stderr) = run(fgro_in(&project.0, args));
+        assert_eq!(code, Some(2), "{args:?}: {stdout}{stderr}");
+        assert_eq!(stdout, "", "{args:?}");
+        assert_eq!(
+            stderr,
+            format!(
+                "error: {}: x isn't a key here: the only one is \"packages\"\n",
+                path.display()
+            ),
+            "{args:?}"
+        );
+        std::fs::write(&path, r#"{"packages": {"gone": {"stdout": true}}}"#).unwrap();
+        let (code, stdout, stderr) = run(fgro_in(&project.0, args));
+        assert_eq!(code, Some(0), "{args:?}: {stdout}{stderr}");
+    }
+}
+
+/// A genfile's package is granted what the policy file accepts it, and
+/// refused the rest under `gen` as under `gro run`: what the file could accept
+/// with a hint and no Node gro, what it can't with the Node gro.
+#[test]
+#[cfg_attr(
+    not(feature = "snapshot"),
+    ignore = "a command of Gro's runs on gro only from a snapshot build"
+)]
+fn a_genfile_s_package_is_accepted_under_gen() {
+    let project = Scratch::new(
+        "verb_policy_gen",
+        &[
+            ("package.json", r#"{"name": "p", "type": "module"}"#),
+            (
+                "node_modules/dep/package.json",
+                r#"{"name": "dep", "type": "module", "exports": "./index.js"}"#,
+            ),
+            (
+                "node_modules/dep/index.js",
+                "export const load = (name) => import(`@fuzdev/gro/${name}.ts`);\n",
+            ),
+            (
+                "src/lib/w.gen.ts",
+                "import { load } from 'dep';\n\
+                 const got = await load('stdout').then((ns) => typeof ns.stdout, (e) => e.message);\n\
+                 const refused = await load('env').catch((e) => e.message);\n\
+                 console.log(`got ${got}`);\n\
+                 console.log(`refused ${refused}`);\n\
+                 export const gen = () => '// w\\n';\n",
+            ),
+            ("src/lib/w.ts", "// w\n"),
+        ],
+    );
+    for package in ["@fuzdev/fuz_util", "@fuzdev/fuz_schema", "esm-env"] {
+        let link = project.0.join("node_modules").join(package);
+        std::fs::create_dir_all(link.parent().unwrap()).unwrap();
+        std::os::unix::fs::symlink(checkout_node_modules().join(package), link).unwrap();
+    }
+    let path = project.0.join("gro.policy.json");
+    let cannot = "refused cannot import '@fuzdev/gro/env.ts' from";
+    let env = "which package 'dep' isn't granted: gro.policy.json can't accept 'env' for a \
+               package yet. Fix: run this on the Node gro";
+    std::fs::write(&path, r#"{"packages": {"dep": {"stdout": true}}}"#).unwrap();
+    let (code, stdout, stderr) = run(fgro_in(&project.0, &["gen", "--check"]));
+    let output = format!("{stdout}{stderr}");
+    assert_eq!(code, Some(1), "{output}");
+    assert!(output.contains("got object"), "{output}");
+    assert!(output.contains(cannot) && output.contains(env), "{output}");
+    assert!(!output.contains("hint: set packages"), "{output}");
+    std::fs::write(&path, r#"{"packages": {"dep": {"exit": true}}}"#).unwrap();
+    let (code, stdout, stderr) = run(fgro_in(&project.0, &["gen", "--check"]));
+    let output = format!("{stdout}{stderr}");
+    assert_eq!(code, Some(1), "{output}");
+    assert!(
+        output.contains("which package 'dep' isn't granted: gro.policy.json doesn't accept it\n"),
+        "{output}"
+    );
+    assert!(
+        output.contains(
+            "hint: set packages[\"dep\"].stdout to true in the project's gro.policy.json to grant \
+             what packages imported\n"
+        ),
+        "{output}"
+    );
+}
+
 /// `GRO_FALLBACK=command` refuses a fallback another installed Gro decides,
 /// running nothing; any value it doesn't take is refused before anything
 /// runs; and a fallback with no built Gro, or none at all, is refused.

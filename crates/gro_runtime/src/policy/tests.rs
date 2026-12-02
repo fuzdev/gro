@@ -1,0 +1,533 @@
+//! The policy file's reading, its parse, and where its packages are found.
+
+use std::os::unix::fs::symlink;
+use std::os::unix::net::UnixListener;
+
+use super::*;
+use crate::resolver::test_tree::MemoryTree;
+use crate::test_support::TestDir;
+
+/// The message of the fault `text` is refused for.
+fn fault(text: &str) -> String {
+    match parse_policy(text.as_bytes()) {
+        Ok(policy) => panic!("{text}: {policy:?}"),
+        Err(fault) => fault.to_string(),
+    }
+}
+
+/// `text`'s packages.
+fn packages(text: &str) -> Vec<(String, AcceptedGrants)> {
+    parse_policy(text.as_bytes()).unwrap().packages
+}
+
+/// A policy accepts each package what its entry lists, in the file's order,
+/// and none is a policy too.
+#[test]
+fn a_policy_lists_what_each_package_is_accepted() {
+    assert_eq!(packages(r#"{"packages": {}}"#), []);
+    let all = AcceptedGrants {
+        args: Some(ArgsGrant {}),
+        exit: Some(ExitGrant {}),
+        stdout: Some(StdoutGrant {}),
+        stderr: Some(StderrGrant {}),
+    };
+    assert_eq!(
+        packages(
+            r#"{"packages": {
+                "z": {"stdout": true},
+                "@a/b.c": {"args": true, "exit": true, "stdout": true, "stderr": true}
+            }}"#
+        ),
+        [
+            (
+                "z".to_owned(),
+                AcceptedGrants {
+                    stdout: Some(StdoutGrant {}),
+                    ..AcceptedGrants::default()
+                }
+            ),
+            ("@a/b.c".to_owned(), all),
+        ]
+    );
+}
+
+/// Each kind of grant is accepted alone by its own key.
+#[test]
+fn each_acceptable_kind_is_accepted_alone() {
+    let kinds = [
+        Capability::Args,
+        Capability::Exit,
+        Capability::Stdout,
+        Capability::Stderr,
+        Capability::Env,
+        Capability::Fs,
+        Capability::Spawn,
+    ];
+    for kind in kinds.into_iter().filter(|kind| is_acceptable(*kind)) {
+        let entry = format!("{{\"packages\": {{\"a\": {{\"{kind}\": true}}}}}}");
+        let [(_, accepted)] = &packages(&entry)[..] else {
+            panic!("{entry}");
+        };
+        for other in kinds {
+            assert_eq!(accepted.accepts(other), other == kind, "{kind}, {other}");
+        }
+    }
+}
+
+/// A file that's no policy is refused, each fault naming where it is.
+#[test]
+fn a_fault_names_its_json_path() {
+    for (text, expected) in [
+        ("[]", "it must be an object"),
+        ("true", "it must be an object"),
+        ("null", "it must be an object"),
+        ("{}", "it needs a \"packages\" object"),
+        (
+            r#"{"packages": {}, "version": 1}"#,
+            "version isn't a key here: the only one is \"packages\"",
+        ),
+        (
+            r#"{"a b": {}}"#,
+            "[\"a b\"] isn't a key here: the only one is \"packages\"",
+        ),
+        (
+            r#"{"packages": {}, "packages": {}}"#,
+            "packages is given twice",
+        ),
+        (
+            r#"{"packages": {}, "\u0070ackages": {}}"#,
+            "packages is given twice",
+        ),
+        (
+            r#"{"packages": {"a": {"args": true}, "\u0061": {"exit": true}}}"#,
+            "packages[\"a\"] is given twice",
+        ),
+        (r#"{"packages": []}"#, "packages must be an object"),
+        (r#"{"packages": true}"#, "packages must be an object"),
+        (
+            r#"{"packages": {"a": true}}"#,
+            "packages[\"a\"] must be an object",
+        ),
+        (
+            r#"{"packages": {"a": {}}}"#,
+            "packages[\"a\"] accepts nothing: name a grant or remove the entry",
+        ),
+        (
+            r#"{"packages": {"a": {"args": true}, "a": {"exit": true}}}"#,
+            "packages[\"a\"] is given twice",
+        ),
+        (
+            r#"{"packages": {"a": {"args": true, "args": true}}}"#,
+            "packages[\"a\"].args is given twice",
+        ),
+        (
+            r#"{"packages": {"a": {"args": true}, "b": {"exit": true, "exit": true}}}"#,
+            "packages[\"b\"].exit is given twice",
+        ),
+    ] {
+        assert_eq!(fault(text), expected, "{text}");
+    }
+    for value in [
+        "false", "1", "-1", "1.5", "null", "\"true\"", "[true]", "{}",
+    ] {
+        for kind in ["args", "exit", "stdout", "stderr"] {
+            assert_eq!(
+                fault(&format!(
+                    "{{\"packages\": {{\"a\": {{\"{kind}\": {value}}}}}}}"
+                )),
+                format!("packages[\"a\"].{kind} must be true"),
+                "{value}"
+            );
+        }
+    }
+    for text in [
+        "",
+        "{",
+        r#"{"packages": {}} x"#,
+        "{'packages': {}}",
+        "\u{feff}{}",
+    ] {
+        let message = fault(text);
+        assert!(message.starts_with("it isn't valid JSON: "), "{message}");
+    }
+}
+
+/// A kind no package can be accepted is refused as such, the grants and the
+/// host modules not built yet alike, whatever it holds; one that needs no
+/// grant says so; and a key that's none says what is.
+#[test]
+fn a_kind_no_package_can_be_accepted_is_refused() {
+    let key = |key: &str, value: &str| {
+        fault(&format!(
+            "{{\"packages\": {{\"a\": {{\"{key}\": {value}}}}}}}"
+        ))
+    };
+    for value in ["true", "[\"HOME\"]", "{}"] {
+        for kind in ["env", "fs", "spawn", "net", "watch", "stdin"] {
+            assert_eq!(
+                key(kind, value),
+                format!(
+                    "packages[\"a\"].{kind} can't be accepted for a package yet, only args, exit, \
+                     stdout, and stderr can"
+                )
+            );
+        }
+        let mut free = 0;
+        for builtin in BUILTINS.iter().filter(|builtin| builtin.grant.is_none()) {
+            let name = gro_module_path(builtin.specifier).unwrap();
+            let name = name.strip_suffix(".ts").unwrap();
+            assert_eq!(
+                key(name, value),
+                format!(
+                    "packages[\"a\"].{name} needs no grant, so every package may import it: \
+                     remove it"
+                )
+            );
+            free += 1;
+        }
+        assert!(free > 0);
+        for (unknown, path) in [
+            ("process", ".process"),
+            ("", "[\"\"]"),
+            ("Args", ".Args"),
+            ("args.ts", "[\"args.ts\"]"),
+            ("@fuzdev/gro/args.ts", "[\"@fuzdev/gro/args.ts\"]"),
+        ] {
+            assert_eq!(
+                key(unknown, value),
+                format!(
+                    "packages[\"a\"]{path} is no kind of grant: a package can be accepted args, \
+                     exit, stdout, and stderr"
+                )
+            );
+        }
+    }
+}
+
+/// A key is a package's whole name, as resolution takes one, with none of the
+/// characters a wider key would need; and Gro's is none.
+#[test]
+fn a_key_is_one_package_s_name() {
+    let entry = |name: &str| {
+        format!(
+            "{{\"packages\": {{{}: {{\"args\": true}}}}}}",
+            serde_json::Value::from(name)
+        )
+    };
+    for name in [
+        "",
+        ".",
+        "..",
+        ".bin",
+        "a/b",
+        "a/",
+        "/a",
+        "./a",
+        "../a",
+        "@a",
+        "@a/",
+        "@a/b/c",
+        "@a/..",
+        "a%62",
+        "a\\b",
+        "a>b",
+        "a *",
+        "*",
+        "@a/*",
+        "a b",
+        " a",
+        "a\t",
+        "a\n",
+        "a\u{a0}",
+        "a\u{0}",
+        "a\u{1b}[31m",
+    ] {
+        assert_eq!(
+            fault(&entry(name)),
+            format!(
+                "packages[{}] names no package: a key is a package's whole name, with no subpath, \
+                 '>', '*', or whitespace",
+                serde_json::Value::from(name)
+            )
+        );
+    }
+    assert_eq!(
+        fault(&entry("@fuzdev/gro")),
+        "packages[\"@fuzdev/gro\"] is Gro itself, whose library holds no grant, whatever a \
+         policy accepts"
+    );
+    for name in [
+        "a",
+        "a.b",
+        "a-b_c~d",
+        "@a/b",
+        "@fuzdev/gro_x",
+        "A",
+        "\u{fc}",
+    ] {
+        assert_eq!(packages(&entry(name)).len(), 1, "{name}");
+    }
+}
+
+/// The fault [`read_policy`] refuses `root`'s file for.
+fn refused(root: &Path) -> PolicyFault {
+    let error = read_policy(root).unwrap_err();
+    assert_eq!(error.path, root.join(POLICY_FILE));
+    assert_eq!(
+        error.to_string(),
+        format!("{}: {}", error.path.display(), error.fault)
+    );
+    error.fault
+}
+
+/// A project with no file has no packages; one that's there is read, and one
+/// that isn't a regular file, is too large, or can't be read is refused, never
+/// taken as absent: a symlink, to a policy or to nothing, a directory, a FIFO,
+/// which is never waited on, and a socket.
+#[test]
+fn a_file_that_s_there_is_read_or_refused() {
+    let dir = TestDir::on_disk("policy_read");
+    let root = dir.path();
+    let path = root.join(POLICY_FILE);
+    assert_eq!(read_policy(root).unwrap(), Policy::default());
+
+    std::fs::write(&path, r#"{"packages": {"a": {"args": true}}}"#).unwrap();
+    assert_eq!(read_policy(root).unwrap().packages.len(), 1);
+    let mut text = r#"{"packages": {"a": {"args": true}}}"#.to_owned();
+    let size = usize::try_from(MAX_POLICY_SIZE).unwrap();
+    text.push_str(&" ".repeat(size - text.len()));
+    std::fs::write(&path, &text).unwrap();
+    assert_eq!(read_policy(root).unwrap().packages.len(), 1);
+    text.push(' ');
+    std::fs::write(&path, &text).unwrap();
+    assert!(matches!(refused(root), PolicyFault::TooLarge));
+    assert_eq!(
+        refused(root).to_string(),
+        "it's larger than 1 MiB, the most a policy may be"
+    );
+    std::fs::remove_file(&path).unwrap();
+
+    std::fs::write(root.join("real.json"), r#"{"packages": {}}"#).unwrap();
+    for target in ["real.json", "missing.json", POLICY_FILE] {
+        symlink(target, &path).unwrap();
+        assert!(matches!(refused(root), PolicyFault::Symlink), "{target}");
+        std::fs::remove_file(&path).unwrap();
+    }
+
+    std::fs::create_dir(&path).unwrap();
+    assert!(matches!(refused(root), PolicyFault::NotAFile));
+    std::fs::remove_dir(&path).unwrap();
+
+    let made = std::process::Command::new("mkfifo").arg(&path).status();
+    assert!(made.unwrap().success());
+    assert!(matches!(refused(root), PolicyFault::NotAFile));
+    std::fs::remove_file(&path).unwrap();
+
+    std::fs::write(&path, "nope").unwrap();
+    assert!(matches!(refused(root), PolicyFault::Json(_)));
+    std::fs::write(&path, b"{\"packages\": {\"\xff\": {}}}").unwrap();
+    assert!(matches!(refused(root), PolicyFault::Json(_)));
+    std::fs::write(&path, r#"{"packages": 1}"#).unwrap();
+    assert!(matches!(refused(root), PolicyFault::Shape(_)));
+    // root reads whatever the mode says
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o000)).unwrap();
+    if std::fs::File::open(&path).is_err() {
+        assert!(matches!(refused(root), PolicyFault::Unreadable(_)));
+    }
+    std::fs::remove_file(&path).unwrap();
+    assert_eq!(read_policy(root).unwrap(), Policy::default());
+}
+
+/// A socket in the file's place is no file.
+#[test]
+fn a_socket_is_no_policy() {
+    // a socket's path is short
+    let dir = TestDir::in_system_temp("policy_socket");
+    let path = dir.path().join(POLICY_FILE);
+    let _listener = UnixListener::bind(&path).unwrap();
+    assert!(matches!(refused(dir.path()), PolicyFault::NotAFile));
+}
+
+/// A file in a world-writable directory is refused, its sticky bit aside,
+/// where none there reads as none.
+#[test]
+fn a_world_writable_directory_holds_no_policy() {
+    let dir = TestDir::on_disk("policy_world_writable");
+    let root = dir.path().join("root");
+    std::fs::create_dir(&root).unwrap();
+    for mode in [0o777, 0o1777] {
+        std::fs::set_permissions(&root, std::fs::Permissions::from_mode(mode)).unwrap();
+        assert_eq!(read_policy(&root).unwrap(), Policy::default());
+        std::fs::write(root.join(POLICY_FILE), r#"{"packages": {}}"#).unwrap();
+        assert!(matches!(refused(&root), PolicyFault::WorldWritableDir));
+        std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o775)).unwrap();
+        read_policy(&root).unwrap();
+        std::fs::remove_file(root.join(POLICY_FILE)).unwrap();
+    }
+}
+
+/// A project at `/w/p` with `a` and `@fuzdev/gro` installed, `b` nested in
+/// `a`, `c` in a `node_modules` beneath the root's, `lnk` linked to a sibling,
+/// `self` to the project, `up` to the directory holding it, `top` to the one
+/// holding that, and `twin` to `a`.
+fn tree() -> MemoryTree {
+    MemoryTree {
+        files: [
+            ("/w/p/package.json", r#"{"name": "p", "type": "module"}"#),
+            ("/w/p/node_modules/a/package.json", "{}"),
+            ("/w/p/node_modules/a/node_modules/b/package.json", "{}"),
+            ("/w/lnk/package.json", "{}"),
+            ("/w/p/src/node_modules/c/package.json", "{}"),
+            ("/w/p/node_modules/@fuzdev/gro/package.json", "{}"),
+        ]
+        .into(),
+        links: [
+            ("/w/p/node_modules/lnk", "/w/lnk"),
+            ("/w/p/node_modules/self", "/w/p"),
+            ("/w/p/node_modules/up", "/w"),
+            ("/w/p/node_modules/top", "/"),
+            ("/w/p/node_modules/twin", "/w/p/node_modules/a"),
+        ]
+        .into(),
+        ..MemoryTree::default()
+    }
+}
+
+/// The packages the entries `names` are in `tree`, each by where it's
+/// installed, or the message of their refusal.
+fn found(tree: &MemoryTree, names: &[&str]) -> Result<Vec<Installed>, String> {
+    let policy = Policy {
+        packages: names
+            .iter()
+            .map(|name| ((*name).to_owned(), AcceptedGrants::default()))
+            .collect(),
+    };
+    accepted_packages(tree, Path::new("/w/p"), policy)
+        .map(|packages| {
+            packages
+                .into_iter()
+                .map(|package| package.installed)
+                .collect()
+        })
+        .map_err(|error| error.to_string())
+}
+
+/// An entry is the package in the project root's own `node_modules`, by its
+/// real root, a linked one's included; one that isn't there, in a nested
+/// `node_modules` alone included, is nowhere, which refuses nothing.
+#[test]
+fn an_entry_is_found_in_the_project_root_s_node_modules() {
+    assert_eq!(
+        found(&tree(), &["a", "lnk", "b", "c", "missing"]).unwrap(),
+        [
+            Installed::At("/w/p/node_modules/a".into()),
+            Installed::At("/w/lnk".into()),
+            Installed::Nowhere,
+            Installed::Nowhere,
+            Installed::Nowhere,
+        ]
+    );
+}
+
+/// A package that can't be looked for is held, never refusing the run.
+#[test]
+fn a_lookup_s_failure_is_held() {
+    let mut tree = tree();
+    tree.world_writable.push("/w/p/node_modules/a");
+    let [Installed::Unread(kind)] = &found(&tree, &["a"]).unwrap()[..] else {
+        panic!("{:?}", found(&tree, &["a"]));
+    };
+    assert!(
+        matches!(**kind, ResolveErrorKind::WorldWritablePackage { .. }),
+        "{kind:?}"
+    );
+}
+
+/// An entry for the project itself, or for a package that holds it, is
+/// refused, as are two for one package.
+#[test]
+fn an_entry_that_reaches_the_project_or_another_s_is_refused() {
+    let path = "/w/p/gro.policy.json";
+    for (names, expected) in [
+        (
+            &["self"][..],
+            "packages[\"self\"] is the project itself, whose own modules a run grants",
+        ),
+        (
+            &["a", "up"],
+            "packages[\"up\"] is linked to /w, which holds the project",
+        ),
+        (
+            &["top"],
+            "packages[\"top\"] is linked to /, which holds the project",
+        ),
+        (
+            &["a", "twin"],
+            "packages[\"a\"] and packages[\"twin\"] are one package, at /w/p/node_modules/a: keep \
+             one",
+        ),
+        (
+            &["twin", "lnk", "a"],
+            "packages[\"twin\"] and packages[\"a\"] are one package, at /w/p/node_modules/a: keep \
+             one",
+        ),
+    ] {
+        assert_eq!(
+            found(&tree(), names).unwrap_err(),
+            format!("{path}: {expected}")
+        );
+    }
+}
+
+/// An entry can name a package exactly where the file would take it and it's
+/// the one the entry finds, and each that it can't says why.
+#[test]
+fn an_entry_can_name_what_the_file_takes() {
+    let mut tree = tree();
+    tree.files
+        .insert("/w/p/node_modules/held/package.json", "{}");
+    tree.world_writable.push("/w/p/node_modules/held");
+    let nameable =
+        |name: &str, root: &str| check_nameable(&tree, Path::new("/w/p"), name, Path::new(root));
+    for (name, root) in [
+        ("a", "/w/p/node_modules/a"),
+        ("twin", "/w/p/node_modules/a"),
+        ("lnk", "/w/lnk"),
+    ] {
+        assert_eq!(nameable(name, root), Ok(()), "{name}");
+    }
+    for (name, root, why) in [
+        ("a", "/w/lnk", Unnameable::NotAtName),
+        (
+            "b",
+            "/w/p/node_modules/a/node_modules/b",
+            Unnameable::NotAtName,
+        ),
+        ("c", "/w/p/src/node_modules/c", Unnameable::NotAtName),
+        (
+            "missing",
+            "/w/p/node_modules/missing",
+            Unnameable::NotAtName,
+        ),
+        ("self", "/w/p", Unnameable::HoldsProject),
+        ("up", "/w", Unnameable::HoldsProject),
+        // a directory further up holds it too
+        ("root", "/", Unnameable::HoldsProject),
+        (
+            "@fuzdev/gro",
+            "/w/p/node_modules/@fuzdev/gro",
+            Unnameable::Gro,
+        ),
+        ("a>b", "/w/p/node_modules/a>b", Unnameable::Name),
+        (
+            "held",
+            "/w/p/node_modules/held",
+            Unnameable::Unread(Box::new(ResolveErrorKind::WorldWritablePackage {
+                name: "held".to_owned(),
+                dir: "/w/p/node_modules/held".into(),
+            })),
+        ),
+    ] {
+        assert_eq!(nameable(name, root), Err(why), "{name}");
+    }
+}

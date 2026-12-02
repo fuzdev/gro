@@ -59,7 +59,10 @@ pub fn root<'s>(
 ) -> Option<v8::Local<'s, v8::Object>> {
     let granted = match state.try_borrow::<Authority>() {
         Some(Authority::Unconfined) => None,
-        Some(Authority::Confined(Grants { env: Some(env), .. })) => Some(&env.names),
+        Some(Authority::Confined {
+            project: Grants { env: Some(env), .. },
+            ..
+        }) => Some(&env.names),
         _ => {
             throw_error(scope, NOT_GRANTED_ENV);
             return None;

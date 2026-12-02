@@ -93,7 +93,7 @@ fn spawn_all_case() {
         env: BTreeMap::new(),
     };
     let options = RuntimeOptions {
-        authority: Authority::Confined(Grants {
+        authority: Authority::confined(Grants {
             spawn: Some(SpawnGrant {
                 programs: BTreeMap::from([("env".to_owned(), grant)]),
                 exec_roots: BTreeMap::new(),

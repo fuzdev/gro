@@ -321,7 +321,7 @@ pub(super) fn native_members(start: Start) -> Value {
         runtime
             .op_state()
             .borrow_mut()
-            .put(Authority::Confined(Grants {
+            .put(Authority::confined(Grants {
                 args: Some(ArgsGrant {}),
                 ..Grants::default()
             }));
@@ -365,7 +365,7 @@ pub(super) fn native_members(start: Start) -> Value {
         // that grants `args`, and a runtime with no authority: what it
         // gave or threw; then its namespace, made in a run that grants
         // `args`, whole, and with its value failing
-        let granted_args = Authority::Confined(Grants {
+        let granted_args = Authority::confined(Grants {
             args: Some(ArgsGrant {}),
             ..Grants::default()
         });

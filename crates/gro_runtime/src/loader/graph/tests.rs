@@ -3,6 +3,7 @@
 //! which failures are refusals by rule.
 
 use super::*;
+use crate::loader::grant::GrantRefusal;
 use crate::resolver::{
     BUILTINS, BuiltinImporter, GroModuleFault, MapField, NodeGroFix, Origin, OutsideBoxFix,
     PackageField, PackageFields, PeerFault, Reserved, SPLIT_MODULES, TargetFault, UrlFault,
@@ -452,7 +453,7 @@ fn the_refusals_by_rule_are_the_ones_that_guard_the_run() {
     let rules = [
         FailureReason::NotGranted {
             builtin: &BUILTINS[0],
-            origin: Origin::Project,
+            refusal: GrantRefusal::Run,
         },
         FailureReason::StringCompiledImport,
         FailureReason::UnknownImporter,

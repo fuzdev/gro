@@ -24,6 +24,7 @@ fn spec(run: &RunInvocation) -> RunSpec<'_> {
         dirs: &run.dirs,
         programs: &NO_TABLE_PROGRAMS,
         args: &run.args,
+        packages: &[],
         conditions: Conditions::default(),
         verb: false,
     }
@@ -109,7 +110,10 @@ fn the_temp_flag_names_the_temporary_directory() {
     ] {
         let (options, _) = named(&["--allow-temp", "a.js"], vars);
         assert_eq!(options.temp_dir, Some(PathBuf::from(expected)), "{vars:?}");
-        let gro_runtime::Authority::Confined(grants) = options.authority else {
+        let gro_runtime::Authority::Confined {
+            project: grants, ..
+        } = options.authority
+        else {
             panic!("a run without -A is confined");
         };
         assert!(grants.fs.is_some_and(|fs| fs.temp));
@@ -119,7 +123,10 @@ fn the_temp_flag_names_the_temporary_directory() {
     let (options, asked) = named(&["a.js"], &[(b"TMPDIR", b"/t")]);
     assert_eq!(options.temp_dir, None);
     assert_eq!(asked, Vec::<String>::new());
-    let gro_runtime::Authority::Confined(grants) = options.authority else {
+    let gro_runtime::Authority::Confined {
+        project: grants, ..
+    } = options.authority
+    else {
         panic!("a run without -A is confined");
     };
     assert!(grants.fs.is_some_and(|fs| !fs.temp));
@@ -269,7 +276,7 @@ fn the_run_grants_args_exit_the_streams_and_fs() {
     );
     assert_eq!(
         options.authority,
-        gro_runtime::Authority::Confined(gro_runtime::Grants {
+        gro_runtime::Authority::confined(gro_runtime::Grants {
             args: Some(gro_runtime::ArgsGrant {}),
             exit: Some(gro_runtime::ExitGrant {}),
             stdout: Some(gro_runtime::StdoutGrant {}),
@@ -313,7 +320,7 @@ fn allow_env_grants_and_reads_exactly_its_names() {
     );
     assert_eq!(
         options.authority,
-        gro_runtime::Authority::Confined(gro_runtime::Grants {
+        gro_runtime::Authority::confined(gro_runtime::Grants {
             args: Some(gro_runtime::ArgsGrant {}),
             exit: Some(gro_runtime::ExitGrant {}),
             stdout: Some(gro_runtime::StdoutGrant {}),
@@ -398,7 +405,10 @@ fn the_fs_grant_reaches_a_confined_run_only() {
         },
         Path::new("/w"),
     );
-    let gro_runtime::Authority::Confined(grants) = options.authority else {
+    let gro_runtime::Authority::Confined {
+        project: grants, ..
+    } = options.authority
+    else {
         panic!("a run without -A is confined");
     };
     assert_eq!(grants.fs, Some(fs.clone()));
@@ -498,6 +508,154 @@ fn the_hints_name_env_s_variables_and_fs_s_kinds() {
         Vec::<String>::new(),
         "an env name it can't show makes no line"
     );
+}
+
+/// The hint of what the policy file could accept names each package and kind
+/// by its JSON path, the rows the run lacks first; a package whose name isn't
+/// plainly npm's is left out, the line saying it shows some, as one past the
+/// record's bound is, and there's none when it can show none.
+#[test]
+fn the_policy_s_hint_names_packages_and_kinds() {
+    use gro_runtime::resolver::Capability::{self, Args, Exit, Stdout};
+    use gro_runtime::{NameKind, NeededGrant, Refusals};
+
+    let hints = |needed: &[(&str, Capability)], more: bool| {
+        super::grant_hints(
+            &Refusals {
+                needed: needed
+                    .iter()
+                    .map(|(name, capability)| NeededGrant::Package {
+                        name: (*name).to_owned(),
+                        capability: *capability,
+                    })
+                    .collect(),
+                more_names: if more {
+                    vec![NameKind::Package]
+                } else {
+                    Vec::new()
+                },
+                ..Refusals::default()
+            },
+            None,
+        )
+    };
+    let hint = |what: &str, paths: &str| {
+        vec![format!(
+            "hint: set {paths} to true in the project's gro.policy.json to grant {what} packages \
+             imported"
+        )]
+    };
+    assert_eq!(hints(&[], false), Vec::<String>::new());
+    assert_eq!(
+        hints(&[("a", Stdout)], false),
+        hint("what", "packages[\"a\"].stdout")
+    );
+    assert_eq!(
+        hints(&[("a.b_c~d-e", Args), ("@s/n", Exit)], false),
+        hint(
+            "what",
+            "packages[\"a.b_c~d-e\"].args and packages[\"@s/n\"].exit"
+        )
+    );
+    assert_eq!(
+        hints(&[("a", Args)], true),
+        hint("some of what", "packages[\"a\"].args")
+    );
+    for name in [
+        "",
+        ".a",
+        "_a",
+        "-A",
+        "~",
+        "a b",
+        "a\"b",
+        "a\u{1b}[31m",
+        "a>b",
+        "a*",
+        "\u{fc}",
+        "a\u{fc}",
+        "@s/n\u{fc}",
+        "a/b",
+        "/a",
+        "@s",
+        "@s/",
+        "@/n",
+        "@s/.n",
+        "@s/n/o",
+        "@@s/n",
+    ] {
+        assert_eq!(
+            hints(&[(name, Args)], false),
+            Vec::<String>::new(),
+            "{name}"
+        );
+        assert_eq!(
+            hints(&[(name, Args), ("a", Exit)], false),
+            hint("some of what", "packages[\"a\"].exit"),
+            "{name}"
+        );
+    }
+}
+
+/// The packages a policy file accepts are none of the run's grants: what the
+/// project is granted, the programs pinned, and everything the run is handed
+/// are the same with them as without.
+#[test]
+fn accepted_packages_widen_no_run() {
+    use gro_runtime::policy::{AcceptedGrants, AcceptedPackage, Installed};
+    use gro_runtime::{Authority, RunPins};
+
+    let run = invocation(&[
+        "--allow-env=HOME",
+        "--allow-read=/r",
+        "--allow-run=git",
+        "a.js",
+    ]);
+    let packages = [AcceptedPackage {
+        name: "dep".to_owned(),
+        installed: Installed::At(PathBuf::from("/w/node_modules/dep")),
+        accepted: AcceptedGrants {
+            stdout: Some(gro_runtime::StdoutGrant {}),
+            ..AcceptedGrants::default()
+        },
+    }];
+    let environment = TestEnvironment::of(&[(b"PATH", b"/usr/bin:/bin"), (b"HOME", b"/h")]);
+    let options = |packages: &[AcceptedPackage]| {
+        let spec = RunSpec {
+            packages,
+            ..spec(&run)
+        };
+        runtime_options(&spec, &environment, GrantedDirs::default(), Path::new("/w"))
+    };
+    let (with, without) = (options(&packages), options(&[]));
+    let grants = |authority: &Authority| match authority {
+        Authority::Confined { project, packages } => (project.clone(), packages.clone()),
+        Authority::Unconfined => panic!("a run without -A is confined"),
+    };
+    assert_eq!(grants(&with.authority).0, grants(&without.authority).0);
+    assert_eq!(grants(&with.authority).1, packages);
+    assert_eq!(grants(&without.authority).1, []);
+    assert_eq!(
+        with.env.iter().collect::<Vec<_>>(),
+        without.env.iter().collect::<Vec<_>>()
+    );
+    assert_eq!(
+        with.spawn_env.iter().collect::<Vec<_>>(),
+        without.spawn_env.iter().collect::<Vec<_>>()
+    );
+    assert_eq!(with.temp_dir, without.temp_dir);
+    let pins = |authority: &Authority| {
+        RunPins::pin(authority, Some("/usr/bin:/bin"), Path::new("/w")).files()
+    };
+    assert_eq!(pins(&with.authority), pins(&without.authority));
+    // unconfined, it's handed none
+    let run = invocation(&["-A", "a.js"]);
+    let spec = RunSpec {
+        packages: &packages,
+        ..spec(&run)
+    };
+    let options = runtime_options(&spec, &environment, GrantedDirs::default(), Path::new("/w"));
+    assert_eq!(options.authority, Authority::Unconfined);
 }
 
 /// Each free global's hint says what stands for it, in one shape.
@@ -1122,7 +1280,7 @@ fn a_verb_s_run_grants_its_closure_s_programs_by_their_policies() {
     };
     let options = |run: &VerbRun, environment: &TestEnvironment| {
         runtime_options(
-            &super::start_spec(&super::RunStart::from(run.clone())),
+            &super::start_spec(&super::RunStart::from(run.clone()), &[]),
             environment,
             GrantedDirs::default(),
             Path::new("/w"),
@@ -1134,7 +1292,10 @@ fn a_verb_s_run_grants_its_closure_s_programs_by_their_policies() {
     assert_eq!(read, [("PATH", "/bin"), ("GIT_DIR", "/g")]);
     assert!(git_only.conditions.development);
     assert_eq!(git_only.args, ["check"]);
-    let gro_runtime::Authority::Confined(grants) = git_only.authority else {
+    let gro_runtime::Authority::Confined {
+        project: grants, ..
+    } = git_only.authority
+    else {
         panic!("confined");
     };
     assert_eq!(grants.env.map(|env| env.names), Some(BTreeSet::new()));
@@ -1195,7 +1356,10 @@ fn allow_run_grants_its_programs_and_reads_only_what_children_may_get() {
         EnvPattern::Exact("UNSET".to_owned()),
     ];
     let program = ProgramGrant::Flag { forward };
-    let gro_runtime::Authority::Confined(grants) = options.authority else {
+    let gro_runtime::Authority::Confined {
+        project: grants, ..
+    } = options.authority
+    else {
         panic!("a run without -A is confined");
     };
     assert_eq!(
@@ -1296,7 +1460,10 @@ fn allow_run_in_grants_exec_roots_and_reads_what_children_may_get() {
     assert!(super::grants_programs(&run.grant, &run.dirs));
     let environment = TestEnvironment::of(&[(b"A", b"1"), (b"PATH", b"/bin")]);
     let options = runtime_options(&spec(&run), &environment, dirs, Path::new("/w"));
-    let gro_runtime::Authority::Confined(grants) = options.authority else {
+    let gro_runtime::Authority::Confined {
+        project: grants, ..
+    } = options.authority
+    else {
         panic!("a run without -A is confined");
     };
     let forward = vec![gro_runtime::EnvPattern::Exact("A".to_owned())];
@@ -1324,7 +1491,10 @@ fn allow_run_in_grants_exec_roots_and_reads_what_children_may_get() {
         GrantedDirs::default(),
         Path::new("/w"),
     );
-    let gro_runtime::Authority::Confined(grants) = options.authority else {
+    let gro_runtime::Authority::Confined {
+        project: grants, ..
+    } = options.authority
+    else {
         panic!("a run without -A is confined");
     };
     assert_eq!(grants.spawn, None);

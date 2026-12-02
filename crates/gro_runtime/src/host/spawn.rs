@@ -234,9 +234,12 @@ impl RunPins {
     /// that grants no `spawn`, and none for an unconfined one, whose
     /// programs are found when they're asked for.
     pub fn pin(authority: &Authority, path: Option<&str>, project: &Path) -> Self {
-        let Authority::Confined(Grants {
-            spawn: Some(grant), ..
-        }) = authority
+        let Authority::Confined {
+            project: Grants {
+                spawn: Some(grant), ..
+            },
+            ..
+        } = authority
         else {
             return Self::default();
         };
@@ -294,10 +297,7 @@ impl SpawnRun {
     ) -> Option<Self> {
         let grant = match authority {
             Authority::Unconfined => None,
-            Authority::Confined(Grants { spawn: None, .. }) => return None,
-            Authority::Confined(Grants {
-                spawn: Some(grant), ..
-            }) => Some(grant),
+            Authority::Confined { project, .. } => Some(project.spawn.as_ref()?),
         };
         let project_path = project;
         let project = project.to_str().map(ToOwned::to_owned);

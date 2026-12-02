@@ -14,6 +14,7 @@
 
 use std::borrow::Cow;
 
+use super::grant::{GrantRefusal, PackageRefusal};
 use crate::host::error_class::{ENV_ERROR, FS_ERROR, SPAWN_ERROR};
 use crate::resolver::Capability;
 
@@ -143,16 +144,27 @@ impl From<SpawnNeed> for NeededGrant {
 /// where a grant of the target's directory needn't; and an op a handle's
 /// scope lacks, a grant of the kind it lacks, unless a root the op's
 /// target is in already grants it, since a handle's scope never widens;
-/// and a builtin module the project's own module imported that the run's
-/// grants lack the row of, which an embedder's flag grants. Never a name
+/// a builtin module the project's own module imported, or one the policy
+/// file accepts for a package that did, that the run's grants lack the row
+/// of, which an embedder's flag grants; and a grant the policy file could
+/// accept for the package that imported a builtin, and doesn't. Never a name
 /// refused by a handle the program narrowed, which no grant widens, and
-/// never a builtin refused to a package or to Gro's library, which no grant
-/// of the project's lets through.
+/// never a builtin refused to Gro's library, or to a package that neither
+/// the run's grants nor the file's entries would let through.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NeededGrant {
     /// A builtin module's row, by the capability it needs: the run's
-    /// grants lack it, and the project's own module imported the builtin.
+    /// grants lack it, and a module whose import nothing else refuses
+    /// imported the builtin.
     Module(Capability),
+    /// A grant the policy file could accept for a package and doesn't, whose
+    /// module imported the builtin that needs it.
+    Package {
+        /// The package's name.
+        name: String,
+        /// The capability.
+        capability: Capability,
+    },
     /// An environment variable to read, by its name.
     Env(String),
     /// An fs grant, by its kind.
@@ -178,6 +190,7 @@ impl NeededGrant {
             Self::Env(_) => Some(NameKind::Env),
             Self::Run(_) => Some(NameKind::Run),
             Self::RunEnv(_) => Some(NameKind::RunEnv),
+            Self::Package { .. } => Some(NameKind::Package),
             Self::Module(_) | Self::Fs(_) | Self::RunIn | Self::EntryDirImport => None,
         }
     }
@@ -193,6 +206,8 @@ pub enum NameKind {
     Run,
     /// A variable to forward to a program ([`NeededGrant::RunEnv`]).
     RunEnv,
+    /// A package to accept a grant for ([`NeededGrant::Package`]).
+    Package,
 }
 
 /// The kind of fs grant a refused call needed, which a listed fs refusal
@@ -293,12 +308,41 @@ impl Refusals {
         self.list(RefusedBy::Import, message);
     }
 
-    /// Records that the project's own module imported a builtin needing
-    /// `capability`, which the run's grants lack, whether the import was
-    /// static or an `import()`; the static one isn't listed, since it's the
-    /// run's failure.
-    pub(crate) fn need_module(&mut self, capability: Capability) {
-        self.need(NeededGrant::Module(capability));
+    /// Records what would have let through an import of a builtin needing
+    /// `capability` refused for `refusal`, static or an `import()`, if a grant
+    /// of the run's, an acceptance in the policy file, or both would have; a
+    /// static import isn't listed, since it's the run's failure.
+    pub(crate) fn need_grant(&mut self, capability: Capability, refusal: &GrantRefusal) {
+        match refusal {
+            GrantRefusal::Run
+            | GrantRefusal::Package {
+                missing: PackageRefusal::Run,
+                ..
+            } => self.need(NeededGrant::Module(capability)),
+            GrantRefusal::Package {
+                name,
+                missing: PackageRefusal::Unaccepted { run },
+            } => {
+                self.need(NeededGrant::Package {
+                    name: name.clone(),
+                    capability,
+                });
+                if !run {
+                    self.need(NeededGrant::Module(capability));
+                }
+            }
+            GrantRefusal::Eval
+            | GrantRefusal::Library
+            | GrantRefusal::Package {
+                missing:
+                    PackageRefusal::Unacceptable
+                    | PackageRefusal::Unnameable { .. }
+                    | PackageRefusal::OtherCopy { .. }
+                    | PackageRefusal::Unread(_)
+                    | PackageRefusal::Late,
+                ..
+            } => {}
+        }
     }
 
     /// Records that the loader refused a module or a `package.json` an
@@ -397,7 +441,10 @@ impl Refusals {
         }
         if let (
             Some(kind),
-            NeededGrant::Env(name) | NeededGrant::Run(name) | NeededGrant::RunEnv(name),
+            NeededGrant::Env(name)
+            | NeededGrant::Run(name)
+            | NeededGrant::RunEnv(name)
+            | NeededGrant::Package { name, .. },
         ) = (needed.name_kind(), &needed)
         {
             let names = self

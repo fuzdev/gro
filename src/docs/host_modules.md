@@ -786,10 +786,10 @@ A build that embeds no commit, a plain `cargo build` or a `cargo xtask build` of
 is `gro/<version>` alone, which every such build of that version shares, so it isn't an identity either.
 
 `args` needs the `args` grant, `exit` the `exit` grant, and `stdout` and `stderr` their own, each of which `gro run` gives the project's own modules, and the import is checked when the graph links,
-for a static import and `import()` alike: a module of an installed or linked package is refused each for now,
-naming the package, until `-A` lifts that, which grants every module of the run each builtin module ([run](run.md#usage)),
-or the policy file's acceptance does (designed).
-So a dependency can't end the run on its own, though one the project hands `exit` to can call it, as with any handle.
+for a static import and `import()` alike: a module of an installed or linked package is refused each,
+naming the package, unless the project's [policy file](authority.md#the-policy-file) accepts it for the package,
+or under `-A`, which grants every module of the run each builtin module ([run](run.md#usage)).
+So a dependency accepted nothing can't end the run on its own, though one the project hands `exit` to can call it, as with any handle.
 `gro eval` imports no builtin module, the grant-free ones included ([eval](eval.md)),
 and an `import()` in code compiled from a string is refused, whatever it names ([run](run.md#what-loads)).
 A builtin module's namespace has a `default` export of `undefined`, where a Node module has none.
@@ -817,7 +817,7 @@ each group a child leads with it, before the embedder's step ends the process ([
 #### stdout and stderr on gro
 
 `stdout` needs the `stdout` grant and `stderr` the `stderr` grant, which `gro run` gives the project's own modules, as it gives `args`,
-and `-A` gives every module; a package is refused each otherwise, naming the package.
+and `-A` gives every module; a package is refused each otherwise, naming the package, unless the project's [policy file](authority.md#the-policy-file) accepts it for the package.
 The grant bounds raw writes to the stream, not the stream: the console isn't gated, and writes to the same descriptors from every module of a run, a package's included,
 so today the link-time check is a boundary on what imports the modules, not on what reaches the terminal.
 A write is inline and synchronous, through the one path the console writes by: the bytes reach the kernel before `write` returns its promise, already settled,
@@ -842,7 +842,7 @@ A closed descriptor 1 or 2 is open on `/dev/null` by the time a run starts, so w
 
 `env` needs the `env` grant, which `gro run --allow-env=A,B` gives the project's own modules, for exactly those variables,
 and `gro <command>` its closure's variables joined to the flag's,
-and `-A` gives every module, for every variable ([run](run.md#usage)); a package is refused it otherwise, as for `args`.
+and `-A` gives every module, for every variable ([run](run.md#usage)); a package is refused it otherwise, and the policy file can't accept it for one.
 The runtime reads the granted variables once, as the run starts, so `env` is the environment then, fixed.
 The root `env` reads only the granted names, where Node's reads every variable: an unset one is `undefined`,
 and any other name throws `EnvError` `not_granted`, as a name outside a narrowed handle's set does on both runtimes,

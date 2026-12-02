@@ -9,8 +9,9 @@ use std::path::{Path, PathBuf};
 use super::super::{Ended, RunError, run_recorded};
 use crate::confine::Confinement;
 use crate::engine::{EngineOptions, init_engine};
+use crate::loader::grant::{GrantRefusal, PackageRefusal};
 use crate::loader::graph::{FailureReason, Graph, LoadFailure, Reach, Reached, Record, Recording};
-use crate::resolver::{BUILTINS, NodeGroFix, Origin, ResolveErrorKind};
+use crate::resolver::{BUILTINS, NodeGroFix, ResolveErrorKind};
 use crate::test_support::TestDir;
 use crate::test_support::{file_url, never_exits, run_authority};
 use crate::{Authority, BINARY_NAME, RuntimeOptions, STACK_SIZE};
@@ -304,7 +305,7 @@ fn an_ungranted_import_is_refused_naming_the_grant() {
         )),
         "{report}"
     );
-    assert_not_granted(&graph, "main.mjs", Reach::Static, &Origin::Project);
+    assert_not_granted(&graph, "main.mjs", Reach::Static, &GrantRefusal::Run);
     let main = "try {
 \tawait import('@fuzdev/gro/args.ts');
 \tthrow new Error('imported');
@@ -318,19 +319,19 @@ fn an_ungranted_import_is_refused_naming_the_grant() {
         RuntimeOptions::default(),
     );
     assert!(result.is_ok(), "{result:?}");
-    assert_not_granted(&graph, "main.mjs", Reach::Dynamic, &Origin::Project);
+    assert_not_granted(&graph, "main.mjs", Reach::Dynamic, &GrantRefusal::Run);
 }
 
 /// Asserts `graph` recorded the refusal of `args` imported by `importer`
-/// as `reach`, of `origin`.
-fn assert_not_granted(graph: &Graph, importer: &str, reach: Reach, origin: &Origin) {
+/// as `reach`, for `refusal`.
+fn assert_not_granted(graph: &Graph, importer: &str, reach: Reach, refusal: &GrantRefusal) {
     assert_failures(
         graph,
         importer,
         reach,
         &[FailureReason::NotGranted {
             builtin: &BUILTINS[0],
-            origin: origin.clone(),
+            refusal: refusal.clone(),
         }],
     );
 }
@@ -372,7 +373,8 @@ const DEP: [(&str, &str); 3] = [
     ),
 ];
 
-/// A package's module is refused `args` whatever the run grants, the
+/// A package's module is refused `args` though the run grants it, the
+/// policy file accepting the package nothing, the
 /// message naming the package, while the project imports it in the same
 /// run, before the package's attempt and after; `import.meta.resolve`
 /// returns the `builtin:` URL to either, and that URL is refused as an
@@ -411,10 +413,9 @@ for (const url of [import.meta.resolve('{ARGS}'), resolve()]) {{
     };
     let (result, graph) = run_files("package_dynamic", &files, options.clone());
     assert!(result.is_ok(), "{result:?}");
-    let package = Origin::Package {
+    let package = GrantRefusal::Package {
         name: "dep".to_owned(),
-        version: Some("1.0.0".to_owned()),
-        linked: false,
+        missing: PackageRefusal::Unaccepted { run: true },
     };
     assert_not_granted(
         &graph,
@@ -449,8 +450,8 @@ for (const url of [import.meta.resolve('{ARGS}'), resolve()]) {{
     assert!(
         report.contains(&format!(
             "cannot import '{ARGS}' from {}/node_modules/dep/static.js: it needs the \
-             grant 'args', which package 'dep' isn't granted: only the project's own modules \
-             are granted host modules",
+             grant 'args', which package 'dep' isn't granted: gro.policy.json doesn't \
+             accept it",
             file_url(&graph.roots().project().dir)
         )),
         "{report}"

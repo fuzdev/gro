@@ -331,8 +331,8 @@ fn a_package_is_refused_the_streams_unless_the_run_is_unconfined() {
     let refusal = |name: &str| {
         format!(
             "cannot import '@fuzdev/gro/{name}.ts' from {}/node_modules/dep/index.js: it \
-             needs the grant '{name}', which package 'dep' isn't granted: only the project's own \
-             modules are granted host modules\n",
+             needs the grant '{name}', which package 'dep' isn't granted: gro.policy.json \
+             doesn't accept it\n",
             fixtures.url()
         )
     };
@@ -343,7 +343,9 @@ fn a_package_is_refused_the_streams_unless_the_run_is_unconfined() {
     assert_eq!(
         run.stderr,
         format!(
-            "error: import() refused: {}error: import() refused: {}{REFUSALS_FAIL}",
+            "error: import() refused: {}error: import() refused: {}{REFUSALS_FAIL}hint: set \
+             packages[\"dep\"].stdout and packages[\"dep\"].stderr to true in the project's \
+             gro.policy.json to grant what packages imported\n",
             refusal("stdout"),
             refusal("stderr")
         )

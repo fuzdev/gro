@@ -21,7 +21,9 @@
 //!    Gro's execs the project's Node gro here ([`floor_fallback`]), as the
 //!    pre-pass's fallbacks exec it, with the process as it started, and
 //!    `gro run` runs in no box after a note saying so; then stdin,
-//!    stdout, and stderr held to what the box allows (`check_stdio`).
+//!    stdout, and stderr held to what the box allows (`check_stdio`). Then
+//!    the project's policy file read, and each package it accepts found
+//!    ([`policy_packages`]), in either form of a run that goes on on gro.
 //! 4. The inherited descriptors closed: the first change, after which
 //!    nothing execs in place of the run.
 //! 5. A phases build's file opened, which the close would have taken.
@@ -99,10 +101,10 @@
 //! a dot-entry or `node_modules` it doesn't name (`CliError::LeavesProject`,
 //! `CliError::LinksIntoEntry`), what the plan refuses, a temporary
 //! directory in the project or held by a rule a program's box would take,
-//! and every path planted where the box opens a rule or makes a tool
-//! directory; `1` for a command of Gro's on a build with no snapshot and a
-//! step that failed. A fallback exits with the Node gro's code, and a run
-//! in no box with its own.
+//! every path planted where the box opens a rule or makes a tool
+//! directory, and a policy file that's refused (`CliError::Policy`); `1` for
+//! a command of Gro's on a build with no snapshot and a step that failed. A
+//! fallback exits with the Node gro's code, and a run in no box with its own.
 //!
 //! Kinds: the box is a boundary, the kernel's, against the project's code
 //! and tests, the tools and their children, and an exploit of the engine;
@@ -139,8 +141,9 @@ use gro_runtime::engine::{EngineOptions, init_run_engine};
 use gro_runtime::error_chain::with_causes;
 use gro_runtime::file_id::FileId;
 use gro_runtime::phases::{self, Phase};
+use gro_runtime::policy::{AcceptedPackage, PolicyError, accepted_packages, read_policy};
 use gro_runtime::prices::{self, RunDefault};
-use gro_runtime::resolver::{Conditions, InstalledPackage};
+use gro_runtime::resolver::{Conditions, DiskTree, InstalledPackage};
 use gro_runtime::{
     Authority, BINARY_NAME, DeniedWriteCause, FileEntry, GeneratedEntry, GrantedDir, PreparedEntry,
     ProgramGrant, RunPins,
@@ -615,8 +618,12 @@ pub fn run_boxed(run: RunStart, cli_args: &[String]) -> u8 {
         Err(Probed::Refused(error)) => return CliError::from(error).report(),
         Err(Probed::Unboxed(why)) => return unboxed(run, why, cli_args, &environment),
     };
+    let packages = match policy_packages(&run) {
+        Ok(packages) => packages,
+        Err(error) => return CliError::from(error).report(),
+    };
     phases::mark(Phase::Prepass);
-    match boxed(&run, floor, &environment) {
+    match boxed(&run, &packages, floor, &environment) {
         Ok(boxed) => run_on_thread(&run, boxed),
         Err(Stopped::Failed(error)) => error.report(),
         // the panic has printed
@@ -658,10 +665,31 @@ fn unboxed(
             CliError::StrictUnboxed(why).report()
         }
         (StartEntry::File(entry), why) => {
+            let packages = match policy_packages(&run) {
+                Ok(packages) => packages,
+                Err(error) => return CliError::from(error).report(),
+            };
             stderr_line(unboxed_note(why, grants_programs(&run.grant, &run.dirs)));
-            run_unboxed(&run, (**entry).clone())
+            run_unboxed(&run, (**entry).clone(), &packages)
         }
     }
+}
+
+/// The packages the policy file of `run`'s project accepts ([`read_policy`],
+/// [`accepted_packages`]): none where there's no file, and none for an entry
+/// in no project, which reads none.
+///
+/// Read once, on the main thread, before the box and any JS, and only for a
+/// run that goes on on gro: a fallback's Node gro reads no policy.
+///
+/// # Errors
+///
+/// Returns why a file that's there is refused.
+fn policy_packages(run: &RunStart) -> Result<Vec<AcceptedPackage>, PolicyError> {
+    if run.is_unbounded() {
+        return Ok(Vec::new());
+    }
+    accepted_packages(&DiskTree, &run.root, read_policy(&run.root)?)
 }
 
 /// The note `gro run` prints before it runs in no kernel box, `why`, and
@@ -764,7 +792,8 @@ impl From<BoxStartError> for Stopped {
     }
 }
 
-/// Steps 4 to 13 of the [module doc](self), from the probed `floor`.
+/// Steps 4 to 13 of the [module doc](self), from the probed `floor`, with the
+/// packages the project's policy file accepts.
 ///
 /// # Errors
 ///
@@ -773,6 +802,7 @@ impl From<BoxStartError> for Stopped {
 /// thread reading the entry's import graph panicked.
 fn boxed(
     run: &RunStart,
+    packages: &[AcceptedPackage],
     floor: LandlockFloor,
     environment: &ProcessEnvironment,
 ) -> Result<Boxed, Stopped> {
@@ -793,7 +823,7 @@ fn boxed(
     // reaches; an entry with no project has none
     let in_project = !run.is_unbounded() && lies_in(&temp_path, &run.root);
     let temp = gro_sys::beneath::open_root(&temp_path);
-    let spec = start_spec(run);
+    let spec = start_spec(run, packages);
     let check = if run.is_file() {
         DirCheck::Noted
     } else {

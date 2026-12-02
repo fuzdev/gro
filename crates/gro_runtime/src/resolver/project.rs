@@ -112,8 +112,7 @@ pub fn read_installed_package(
     project_dir: &Path,
     name: &str,
 ) -> Result<Option<InstalledPackage>, ResolveErrorKind> {
-    let (parsed, subpath) = parse_package_name(name)?;
-    if parsed != name || subpath != "." {
+    if !is_package_name(name) {
         return Err(ResolveErrorKind::InvalidPackageName);
     }
     let Some((package_dir, root)) = find_installed(tree, name, project_dir)? else {
@@ -125,6 +124,33 @@ pub fn read_installed_package(
         .version(&mut Consulted::off())
         .map(str::to_owned);
     Ok(Some(InstalledPackage { root, version }))
+}
+
+/// Finds the real root of the package `name` installed in the `node_modules`
+/// of the project whose root is `project_dir`, `None` when it isn't installed.
+///
+/// `project_dir` is a real path. The package is found as
+/// [`read_installed_package`] finds one, reading no file of it.
+///
+/// # Errors
+///
+/// Returns [`ResolveErrorKind::InvalidPackageName`] for a `name` that isn't
+/// a package's alone, and a world-writable directory holding the package.
+pub fn find_installed_root(
+    tree: &impl SourceTree,
+    project_dir: &Path,
+    name: &str,
+) -> Result<Option<PathBuf>, ResolveErrorKind> {
+    if !is_package_name(name) {
+        return Err(ResolveErrorKind::InvalidPackageName);
+    }
+    Ok(find_installed(tree, name, project_dir)?.map(|(_, root)| root))
+}
+
+/// Whether `name` is a package's name as resolution takes one, with nothing
+/// after it.
+pub fn is_package_name(name: &str) -> bool {
+    parse_package_name(name).is_ok_and(|(parsed, subpath)| parsed == name && subpath == ".")
 }
 
 /// Whether JS reads `value` as true: anything but `false`, `null`, `0`, and

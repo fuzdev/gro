@@ -17,8 +17,8 @@
 >   ([Gro's workflow](#gros-workflow-on-the-runtime))
 >
 > Designed, not built: the host modules not marked built in [host modules](host_modules.md#the-modules) (`net`, `watch`, and `stdin`;
-> every host module exists as its Node implementation), the grant flags beyond those listed in [run](run.md#usage), the policy file,
-> and the seal on the global object.
+> every host module exists as its Node implementation), the grant flags beyond those listed in [run](run.md#usage),
+> the policy file past what [it accepts so far](authority.md#the-policy-file), and the seal on the global object.
 > Until they land, `gro run` gives code no API past its own module graph, the console, and the builtin modules [host modules](host_modules.md#the-modules) marks built.
 > `gro run` and a command of Gro's run in the run's box, and each program they start in a narrower box of its own inside it, so a program a run grants is bounded by those boxes' rules
 > ([box](box.md#gro-run)), not by the grants; neither process is limited, and `gro run -A` runs in no box, an ordinary process with your user's authority.
@@ -106,7 +106,7 @@ any language compiled to it (see [polyglot confinement](#what-the-design-opens-u
   So a run's reach is inferred from its import graph, and a dependency bump that newly reaches the network
   or a process is a new edge, attributed to the package.
 - **The source proposes, the policy file authorizes.** Inference proposes a run's grants and the committed
-  policy file (designed, provisionally named `gro.policy.json`) records what a person accepted; `gro check` fails on a widening until the diff is accepted,
+  [policy file](authority.md#the-policy-file), `gro.policy.json`, records what a person accepted (built for the package grants that scope nothing); `gro check` is designed to fail on a widening until the diff is accepted,
   the same cadence as a lockfile. The loader enforces every edge at link time, literal or computed,
   so the policy holds where a static walk can't see.
 - **Nothing to declare for the common case.** Reads under the project root, writes to declared write roots,
@@ -134,7 +134,8 @@ any language compiled to it (see [polyglot confinement](#what-the-design-opens-u
 Of all this, the omissions are built (gro has no runtime namespace, no Node compat, no remote imports, and no authority globals),
 `gro eval`'s box is built, the link-time grant check is built, over the builtin modules [host modules](host_modules.md#the-modules) marks built, which are its only host APIs,
 the grant flags [run](run.md#usage) lists are built, the run's box is built for every command of Gro's and every `gro run` but `-A`, on gro where the box can go up,
-and the rest of the host modules, the other grant flags, the policy file, and the seal are designed.
+the [policy file](authority.md#the-policy-file) is built for the package grants that scope nothing,
+and the rest of the host modules, the other grant flags, the rest of the policy file, and the seal are designed.
 
 ## Design
 
@@ -319,7 +320,7 @@ The design's open questions live with the layer they belong to:
   hard links, browser tests, and the platforms
 - **how a package's reach into the project is accepted**: a package's bare import that resolves into the project root
   is refused (built), so a workspace package that imports the app by name, and a tool package that imports the project's config by name,
-  wait on a policy-file acceptance naming the package or on workspace support ([resolver](resolver.md#departures-from-node))
+  wait on workspace support ([resolver](resolver.md#departures-from-node))
 - **whether eval's heap cap bounds one large young object**, which today only its memory cap does ([eval](eval.md#the-engine))
 
 ## Gro's workflow on the runtime
@@ -445,7 +446,7 @@ where the host modules and grants land with their first consumer.
 - [ ] the seal on the global object, with named exceptions (a free `fetch`'s uncaught error ending with a hint naming the import is built)
 - [ ] the host modules (fs, spawn, watch, net, and the process modules), the grants
       (built so far: the link-time check, the modules [host modules](host_modules.md#the-modules) marks built, and the flags [run](run.md#usage) lists),
-      and the policy file, enforced, with the box under every run and its children
+      and the policy file, enforced ([built so far](authority.md#the-policy-file) for the package grants that scope nothing), with the box under every run and its children
       (built for every command of Gro's and every `gro run` but `-A`, on gro where the box can go up, each program in a box of its own inside it,
       [box](box.md#the-box-for-runs-and-children)), landing with Gro on Gro
 - [x] each tool in a box of its own inside the run's, writing only the directories the grants table names for it
@@ -472,7 +473,7 @@ where the host modules and grants land with their first consumer.
       `deno task` becoming npm scripts or gro tasks
 - [ ] Gro on Gro, with tasks, gen, and check running on the runtime and enforcing the policy file
       (built so far, `gro <command>` runs the builtins on the runtime, held to their closure's grants, in the run's box,
-      unless the command needs a fallback to Node, as a project task does; until the policy file the CLI passes every host module)
+      unless the command needs a fallback to Node, as a project task does; the CLI passes every host module)
 - [ ] bundled dev and build on the same host, and Vite leaves the loop
 - [ ] a test runner on the runtime, and with serving, Node leaves the stack's toolchain
 

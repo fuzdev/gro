@@ -119,7 +119,7 @@ fn a_file_entry_moves_to_another_thread() {
 fn only_a_confined_unbounded_entry_reads_its_graph() {
     let dir = tree("markers");
     let real = dir.path().canonicalize().unwrap();
-    let confined = crate::Authority::Confined(crate::Grants::default());
+    let confined = crate::Authority::confined(crate::Grants::default());
     let conditions = crate::resolver::Conditions::default();
     let loose = resolve_file_entry(Path::new("loose/sub/x.mjs"), dir.path()).unwrap();
     assert!(loose.is_unbounded());
@@ -147,7 +147,7 @@ fn only_a_confined_unbounded_entry_reads_its_graph() {
     for path in ["p/src/main.mjs", "p/node_modules/q/index.mjs"] {
         let entry = resolve_file_entry(Path::new(path), dir.path()).unwrap();
         assert!(!entry.is_unbounded(), "{path}");
-        let confined = crate::Authority::Confined(crate::Grants::default());
+        let confined = crate::Authority::confined(crate::Grants::default());
         assert!(
             entry.prepare(&confined, conditions).graph().is_none(),
             "{path}"

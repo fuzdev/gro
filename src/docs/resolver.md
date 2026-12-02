@@ -117,17 +117,18 @@ That scheme is refused like every other but `file:`, so only the table's specifi
 
 Whether an importer may import one is the loader's, checked when the graph links,
 for a static import and `import()` alike:
-the run must hold the module's grant, when it needs one, and for now only the project's own modules are granted one,
-so a module of an installed or linked package is refused, the message naming the grant and the package, and, under a command of Gro's outside Gro's own checkout, the Node gro, which runs the import, unconfined,
+the run must hold the module's grant, when it needs one, and only the project's own modules are granted one, and a package the [policy file](authority.md#the-policy-file) accepts it for,
+so a module of any other installed or linked package is refused, the message naming the grant, the package, and what the file would have to accept,
+and, under a command of Gro's outside Gro's own checkout, where accepting it wouldn't let the import through, the Node gro, which runs the import, unconfined,
 while a module that needs none (each one [the modules table](host_modules.md#the-modules) marks "no grant") is imported by the project's modules and a package's alike
 (an `import()` in code compiled from a string has no importer of its own and is refused, [run](run.md#what-loads));
-`-A` lifts that for one run, and an acceptance in the policy file is designed to.
+`-A` lifts that for one run.
 A module of an installed or linked package can't import the project's own modules by name either, so it can't borrow a grant through one
 (a bare specifier is the only way across, since relative and absolute ones stay in their root):
 it's refused naming the package and the module, by a static import, `import()`, and `import.meta.resolve` alike.
 The project importing itself, by self-reference or through a link to its own directory, is unaffected, as is a package's self-reference.
 This refuses a workspace sibling or a tool package that imports the app by name;
-an acceptance in the policy file naming the package, or workspace support, is what will admit one.
+workspace support is what will admit one.
 `gro run` grants the project's modules `args`, `exit`, `stdout`, `stderr`, and `fs`, `env` with the variables `--allow-env=` names, and `spawn` with the programs `--allow-run=` and `--allow-run-in=` name ([run](run.md#usage)),
 and `gro eval` imports no builtin module, a grant-free one included,
 refused with a message that names no grant ([eval](eval.md)).

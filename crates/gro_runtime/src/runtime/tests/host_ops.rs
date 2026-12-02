@@ -40,7 +40,7 @@ JSON.stringify(results)",
 /// script's arguments alone. No run here grants `exit`, whose function would
 /// end this process.
 pub(super) fn host_ops_results(start: Start) -> Value {
-    let granted = Authority::Confined(Grants {
+    let granted = Authority::confined(Grants {
         args: Some(ArgsGrant {}),
         ..Grants::default()
     });

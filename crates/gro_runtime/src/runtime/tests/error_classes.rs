@@ -202,7 +202,7 @@ fn the_realm_s_error_is_checked_when_a_class_is_first_made() {
 fn a_refusal_with_no_record_to_land_in_fails_loudly() {
     let results = on_new_runtime("no_refusal_log", Mode::Run, |runtime| {
         let state = runtime.op_state();
-        state.borrow_mut().put(Authority::Confined(Grants {
+        state.borrow_mut().put(Authority::confined(Grants {
             env: Some(EnvGrant {
                 names: ["A".to_owned()].into(),
             }),

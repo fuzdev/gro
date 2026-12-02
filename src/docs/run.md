@@ -190,8 +190,8 @@ The binary embeds the commit, so a dirty tree (a changed file, or an untracked o
   and [roots and origins](resolver.md#roots-and-origins) an entry inside `node_modules`).
   A module's `import.meta.url` is its real path, after symlinks.
 - `@fuzdev/gro/args.ts`, a builtin module: gro resolves it ahead of package lookup, reading no `package.json`,
-  and grants it to the project's own modules, while a module of an installed or linked package is refused it for now
-  when the graph links, the message naming the grant and the package ([resolver](resolver.md#builtin-modules) has the designed route past that).
+  and grants it to the project's own modules, and to a package's where the project's [policy file](authority.md#the-policy-file) accepts it, while a module of any other installed or linked package is refused it
+  when the graph links, the message naming the grant and the package ([resolver](resolver.md#builtin-modules)).
   A package's module importing the project's own modules by name is refused too, so it can't reach the grant through one.
 - `@fuzdev/gro/exit.ts`, a builtin module granted to the project's own modules as `args` is, and refused to a package's the same way:
   `exit(code?)` ends the process inside the call, and `set_exit_code(code)` sets the code a run that ends on its own exits with
@@ -386,7 +386,12 @@ The first hints name the flag that grants a builtin module the project's own mod
 once each, naming no name, since an import names none:
 `hint: add --allow-env naming each variable the run reads to grant the import of '@fuzdev/gro/env.ts'`,
 and `hint: add --allow-run naming each program the run starts, or --allow-run-in naming a directory holding them, to grant the import of '@fuzdev/gro/spawn.ts'`.
-A package's import of a builtin module, or Gro's library's, has none, since no flag of the project's lets it through.
+A package's import of a builtin module, or Gro's library's, has none of these, since no flag of the project's lets it through.
+Then, for what the [policy file](authority.md#the-policy-file) could accept, `hint: set packages["a"].stdout and packages["b"].exit to true in the project's gro.policy.json to grant what packages imported`,
+naming each package, by its key in the file, and the kind of grant, distinct, in the order each was first refused, the first 8:
+only a package whose entry would let its import through, the one in the project root's own `node_modules` importing a kind the file accepts,
+and only one named in ASCII letters, digits, `.`, `_`, `~`, and `-`, its scope's `@` and `/` aside, each part starting with a letter or a digit.
+It reads `some of what packages imported` when it can't name them all, and with no package it can name there's no line.
 Then `hint: add --allow-env=A,B to grant what env refused`, naming each variable the run's own grant lacked,
 distinct, in the order each was first refused, the first 8, its uncaught one's and the counted ones' included:
 a name the root `env` refused, which holds what `--allow-env=` gave the project, so the flag lets the call through, whichever module made it.
@@ -424,7 +429,7 @@ and two refusals of one path that needed different kinds are two lines.
 The listed refusal names the path; a hint never does, since a path the program chose, shown back, can grant another directory than it names, through a symlink, or run something when pasted.
 There's no hint for a name outside a narrowed handle's set, which no flag widens, for any refusal under `-A`, whose roots reach everything,
 for `pass_env: 'all'`, which no flag grants,
-or for a refused `import()` but the project's own of a builtin module the flags don't grant, which records the row it needed:
+or for a refused `import()` but the project's own of a builtin module the flags don't grant, which records the row it needed, and a package's of one the policy file could accept:
 a package is granted no host module by any flag, and most rules are grantable by nothing.
 The hint is made from what the run recorded of each refusal, the grant that would have allowed it, never from the listed text.
 A refusal because nothing is there to load (no such file or package, no matching export or condition, an extension or format that doesn't load, a Node built-in, a registry specifier)
@@ -453,7 +458,7 @@ Whether a stream is colored is decided once per process, in order:
 | 0              | the module ran to completion with no code set, or called `exit()` with none set, or `--help` or `--version`                                                  |
 | the program's  | the code given to `exit(code)`, or the one `set_exit_code` set when the module then ran to completion or called `exit()` with none: an integer from 0 to 255 |
 | 1              | the module threw, rejected a promise no one handled, left a top-level `await` unsettled, an import failed to resolve, load, or strip, or the runtime failed to start, or a run that grants a program couldn't make ready to start one, whatever code `set_exit_code` set; or an `import()` was refused by one of gro's rules, or a call for a grant its handle lacks, caught or not, in a run that would have exited 0 |
-| 2              | `GRO_FALLBACK` naming no policy, a project root that is or holds the home directory, `GRO_FALLBACK=command` refusing a run in no kernel box, what the run's box refuses before anything runs ([box](box.md#how-it-goes-up)); a usage error (an unknown flag of `eval`, or one after `--version`, `--help`, or `help`, a flag before `run`'s file other than `--help`, `--allow-env=`, `--allow-read=`, `--allow-write=`, `--allow-temp`, `--allow-run=`, `--allow-run-in=`, `--allow-run-env=`, `--allow-run-write=`, or `-A`, a bare one of these or a name it can't grant, `--allow-temp` given a value, `--allow-run-env=` without `--allow-run=` or `--allow-run-in=`, `--allow-run-write=` naming no one program before its `:`, without `--allow-run=`, or naming a program no `--allow-run=` lists, a directory missing, no directory, or one that can't be looked at, no file, no module or an extra argument to `eval`, a non-UTF-8 argument, the script's included, `--version` with a subcommand, a grant flag before `eval`, `--version`, `--help`, `help`, or an internal subcommand), or an entry that doesn't resolve (missing, the wrong extension, a `.js` file not under `"type": "module"`) |
+| 2              | `GRO_FALLBACK` naming no policy, a project root that is or holds the home directory, `GRO_FALLBACK=command` refusing a run in no kernel box, a [policy file](authority.md#the-policy-file) it doesn't take, what the run's box refuses before anything runs ([box](box.md#how-it-goes-up)); a usage error (an unknown flag of `eval`, or one after `--version`, `--help`, or `help`, a flag before `run`'s file other than `--help`, `--allow-env=`, `--allow-read=`, `--allow-write=`, `--allow-temp`, `--allow-run=`, `--allow-run-in=`, `--allow-run-env=`, `--allow-run-write=`, or `-A`, a bare one of these or a name it can't grant, `--allow-temp` given a value, `--allow-run-env=` without `--allow-run=` or `--allow-run-in=`, `--allow-run-write=` naming no one program before its `:`, without `--allow-run=`, or naming a program no `--allow-run=` lists, a directory missing, no directory, or one that can't be looked at, no file, no module or an extra argument to `eval`, a non-UTF-8 argument, the script's included, `--version` with a subcommand, a grant flag before `eval`, `--version`, `--help`, `help`, or an internal subcommand), or an entry that doesn't resolve (missing, the wrong extension, a `.js` file not under `"type": "module"`) |
 
 A command line that starts with none of gro's own words (`run`, `eval`, `--version`, `--help`, `help`, and the internal ones), an empty one included,
 runs a command of Gro's but for the grant flags [usage](#usage) refuses before those words ([runtime](runtime.md#gros-workflow-on-the-runtime)).

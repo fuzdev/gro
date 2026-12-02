@@ -105,7 +105,7 @@ pub fn require<G: Grant>(state: &OpState) -> Result<Granted<G>, NotGranted> {
 /// and [`require_grant`] share.
 fn require_capability(state: &OpState, capability: Capability) -> Result<(), NotGranted> {
     let granted = match state.try_borrow::<Authority>() {
-        Some(Authority::Confined(grants)) => grants.holds(capability),
+        Some(Authority::Confined { project, .. }) => project.holds(capability),
         Some(Authority::Unconfined) => true,
         None => false,
     };
@@ -134,7 +134,45 @@ pub fn require_grant(state: &OpState, grant: Option<Capability>) -> Result<(), N
 /// needs none.
 pub fn require_authority(state: &OpState) -> Result<(), NotGranted> {
     match state.try_borrow::<Authority>() {
-        Some(Authority::Confined(_) | Authority::Unconfined) => Ok(()),
+        Some(Authority::Confined { .. } | Authority::Unconfined) => Ok(()),
         None => Err(NotGranted::Authority),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use super::*;
+    use crate::Grants;
+    use crate::policy::{AcceptedGrants, AcceptedPackage, Installed};
+
+    /// What a package is accepted grants a run nothing: every native check is
+    /// of the run's own grants, whichever module the call came from.
+    #[test]
+    fn an_acceptance_grants_the_run_nothing() {
+        let packages = vec![AcceptedPackage {
+            name: "dep".to_owned(),
+            installed: Installed::At(PathBuf::from("/p/node_modules/dep")),
+            accepted: AcceptedGrants {
+                args: Some(ArgsGrant {}),
+                ..AcceptedGrants::default()
+            },
+        }];
+        for granted in [false, true] {
+            let mut state = OpState::new(None);
+            state.put(Authority::Confined {
+                project: Grants {
+                    args: granted.then_some(ArgsGrant {}),
+                    ..Grants::default()
+                },
+                packages: packages.clone(),
+            });
+            assert_eq!(require::<ArgsGrant>(&state).is_ok(), granted);
+            assert_eq!(
+                require_grant(&state, Some(Capability::Args)).is_ok(),
+                granted
+            );
+        }
     }
 }

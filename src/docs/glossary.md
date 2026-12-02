@@ -308,10 +308,10 @@ It isn't a release binary's hash pin, the hash a caller checks the binary's file
 
 ## policy file
 
-The committed record of the grants accepted in review, designed and provisionally named `gro.policy.json`.
-It holds each entry's grants and [run kind](#run-kinds) (for Gro, each task and gen file),
-and the project's check (`gro check`) diffs it like a lockfile, failing on a widening until a person accepts it.
-It names a spawn grant's programs, while each one's pin, a real path that differs per machine, is designed to live in a local file that isn't committed.
+The committed record of the grants accepted in review, `gro.policy.json` at a project's root.
+Built so far, it accepts the package grants that scope nothing, each held to what the run grants, and widens no run ([authority](authority.md#the-policy-file)).
+Designed, it also accepts packages scoped grants, and the project's check (`gro check`) diffs it like a lockfile, failing on a widening until a person accepts it;
+it names a spawn grant's programs, while each one's pin, a real path that differs per machine, lives in a local file that isn't committed.
 
 ## pre-pass
 
@@ -339,7 +339,7 @@ Under a hermetic run the ones that reveal the clock or randomness are refused or
 Three views of what code can do, each answered in a different place:
 
 - **reach** is what code could get to, a static fact of the import graph and the policy file,
-  seen per root or package, and the only one of the three the runtime enforces (built for the builtin modules' link-time check, designed for the policy file)
+  seen per root or package, and the only one of the three the runtime enforces (built for the builtin modules' link-time check, what the policy file accepts so far included)
 - **need** is what a function asks for, static in its parameter types (`deps: FsDeps`),
   visible to reviewers and the type checker but not to the policy
 - **use** is what a run actually did, recorded dynamically in the [access manifest](#access-manifest),

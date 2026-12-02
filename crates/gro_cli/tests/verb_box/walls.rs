@@ -317,7 +317,9 @@ fn fake_node_dir() -> PathBuf {
 /// Below the box's Landlock floor, the host decides the fallback: the
 /// command runs on the project's Node gro, saying why, with the process as
 /// it started, its inherited descriptor open and its network the host's;
-/// `GRO_FALLBACK=command` refuses it, naming the Node gro's command.
+/// `GRO_FALLBACK=command` refuses it, naming the Node gro's command. A
+/// policy file that would refuse a run decides neither, since a fallback
+/// reads none.
 #[test]
 #[cfg_attr(
     not(feature = "snapshot"),
@@ -325,6 +327,7 @@ fn fake_node_dir() -> PathBuf {
 )]
 fn below_the_floor_the_host_decides_the_fallback() {
     let project = planted_project("verb_box_floor");
+    std::fs::write(project.0.join("gro.policy.json"), "nope").unwrap();
     let record = project.0.join("record.txt");
     let below = |strict: bool| {
         let args = ["check".to_owned()];

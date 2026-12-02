@@ -26,7 +26,7 @@ pub fn never_exits(exit: &Exit) -> ! {
 /// which no test's `PATH` has, granted. A run that holds it is given the
 /// exit step [`never_exits`].
 pub fn run_authority() -> Authority {
-    Authority::Confined(Grants {
+    Authority::confined(Grants {
         args: Some(ArgsGrant {}),
         exit: Some(ExitGrant {}),
         stdout: Some(StdoutGrant {}),

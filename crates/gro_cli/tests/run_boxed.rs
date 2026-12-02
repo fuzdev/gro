@@ -589,7 +589,8 @@ fn a_root_that_is_or_holds_the_home_directory_is_refused() {
 /// Below the box's Landlock floor `gro run` runs in no box after a note
 /// saying so, its programs' clause where it may start one; under
 /// `GRO_FALLBACK=command` it's refused, and a `GRO_FALLBACK` naming no
-/// policy is refused wherever the box goes up.
+/// policy is refused wherever the box goes up. The project's policy file is
+/// read there as in the box, one it doesn't take refusing it, with no note.
 #[test]
 #[cfg_attr(
     not(feature = "snapshot"),
@@ -634,6 +635,14 @@ fn below_the_floor_it_runs_in_no_box_unless_the_policy_refuses() {
              wherever you can: {why}\n"
         )
     );
+    std::fs::write(dir.join("gro.policy.json"), "{}").unwrap();
+    let (code, stdout, stderr) = below(&["run", "main.mjs"], None);
+    assert_eq!((code, stdout.as_str()), (Some(2), ""), "{stderr}");
+    assert!(
+        stderr.starts_with("error: ") && stderr.ends_with("it needs a \"packages\" object\n"),
+        "{stderr}"
+    );
+    std::fs::remove_file(dir.join("gro.policy.json")).unwrap();
     let (code, stdout, stderr) = below(&["run", "main.mjs"], Some("command"));
     assert_eq!((code, stdout.as_str()), (Some(2), ""), "{stderr}");
     assert_eq!(

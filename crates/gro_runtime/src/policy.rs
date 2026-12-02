@@ -1,0 +1,591 @@
+//! The project's policy file, `gro.policy.json`: the grants its packages are
+//! accepted to hold.
+//!
+//! An embedder reads and parses it ([`read_policy`]) and finds each package
+//! ([`accepted_packages`]) once, before a run's box and any JS, and hands them
+//! to the run ([`Authority::Confined`](crate::Authority)).
+//! `src/docs/authority.md` §The policy file has the format and the rules;
+//! this covers how the host holds them.
+//!
+//! The file names packages only. A package it accepts holds the overlap of
+//! what's accepted and what the run grants the project, checked as an import
+//! links (`loader/grant.rs`), so the file widens no run: nothing but that
+//! check reads it.
+//!
+//! An entry is one directory, the real root of the package installed under
+//! its name in the project root's own `node_modules`, found by the search
+//! resolution uses. The name alone would be impersonable: any package can
+//! carry a directory of that name in a `node_modules` of its own.
+//!
+//! Kind: the link check the file feeds is a boundary, native, for obtaining a
+//! host module by importing it (adversary: a package built to steal; asset:
+//! the grant). What a package obtains another way, a handle or a module's
+//! export handed to it, or one interposed on through a patched intrinsic, it
+//! doesn't bound. The file itself, read in a diff, is a review signal.
+
+use std::collections::HashSet;
+use std::fmt;
+use std::io::Read as _;
+use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
+use std::path::{Path, PathBuf};
+
+use serde::de::{Deserialize, Deserializer, IgnoredAny, MapAccess, SeqAccess, Visitor};
+
+use crate::resolver::{
+    BUILTINS, Capability, GRO_PACKAGE, ResolveErrorKind, SourceTree, UNBUILT_HOST_MODULES,
+    find_installed_root, gro_module_path, is_package_name,
+};
+use crate::{ArgsGrant, ExitGrant, StderrGrant, StdoutGrant};
+
+/// The policy file's name, in a project's root.
+pub const POLICY_FILE: &str = "gro.policy.json";
+
+/// The most bytes the policy file may have.
+pub const MAX_POLICY_SIZE: u64 = 1024 * 1024;
+
+/// The policy file's one key.
+const PACKAGES: &str = "packages";
+
+/// The kinds of grant a package can be accepted, as a message lists them.
+const ACCEPTABLE: &str = "args, exit, stdout, and stderr";
+
+/// Whether a package can be accepted a grant of `capability`.
+pub const fn is_acceptable(capability: Capability) -> bool {
+    match capability {
+        Capability::Args | Capability::Exit | Capability::Stdout | Capability::Stderr => true,
+        Capability::Env | Capability::Fs | Capability::Spawn => false,
+    }
+}
+
+/// The grants one package is accepted, each `None` when it isn't.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct AcceptedGrants {
+    /// The args host module's.
+    pub args: Option<ArgsGrant>,
+    /// The exit host module's.
+    pub exit: Option<ExitGrant>,
+    /// The stdout host module's.
+    pub stdout: Option<StdoutGrant>,
+    /// The stderr host module's.
+    pub stderr: Option<StderrGrant>,
+}
+
+impl AcceptedGrants {
+    /// Whether `capability` is accepted.
+    pub const fn accepts(&self, capability: Capability) -> bool {
+        match capability {
+            Capability::Args => self.args.is_some(),
+            Capability::Exit => self.exit.is_some(),
+            Capability::Stdout => self.stdout.is_some(),
+            Capability::Stderr => self.stderr.is_some(),
+            Capability::Env | Capability::Fs | Capability::Spawn => false,
+        }
+    }
+}
+
+/// A policy file, parsed: no packages for a project with none.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Policy {
+    /// What each package is accepted, by name, in the file's order.
+    packages: Vec<(String, AcceptedGrants)>,
+}
+
+/// A package a run's policy file accepts.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AcceptedPackage {
+    /// The name its entry has.
+    pub name: String,
+    /// Where it's installed.
+    pub installed: Installed,
+    /// What it's accepted.
+    pub accepted: AcceptedGrants,
+}
+
+/// Where the package an entry names is, as the run started.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Installed {
+    /// In the project root's own `node_modules`, with this real root.
+    At(PathBuf),
+    /// Not there.
+    Nowhere,
+    /// It couldn't be looked for, held until a package of that name imports
+    /// what needs it: an entry no import meets fails nothing.
+    Unread(Box<ResolveErrorKind>),
+}
+
+impl AcceptedPackage {
+    /// Whether it's the package at the real root `root`.
+    pub fn is_at(&self, root: &Path) -> bool {
+        matches!(&self.installed, Installed::At(at) if at == root)
+    }
+}
+
+/// Why a project's policy file is refused, before anything runs.
+#[derive(Debug, thiserror::Error)]
+#[error("{}: {fault}", .path.display())]
+pub struct PolicyError {
+    /// The file's path.
+    pub path: PathBuf,
+    /// What's wrong with it.
+    #[source]
+    pub fault: PolicyFault,
+}
+
+/// What's wrong with a policy file.
+#[derive(Debug, thiserror::Error)]
+pub enum PolicyFault {
+    /// It's a symlink.
+    #[error("it's a symlink, and gro follows none to a policy")]
+    Symlink,
+    /// It's a directory, a FIFO, a socket, or a device.
+    #[error("it isn't a regular file")]
+    NotAFile,
+    /// It's over [`MAX_POLICY_SIZE`].
+    #[error("it's larger than {} MiB, the most a policy may be", MAX_POLICY_SIZE / (1024 * 1024))]
+    TooLarge,
+    /// Its directory is world-writable.
+    #[error("its directory is world-writable, so any user could have put it there")]
+    WorldWritableDir,
+    /// It couldn't be read.
+    #[error("it can't be read: {0}")]
+    Unreadable(std::io::Error),
+    /// It isn't JSON.
+    #[error("it isn't valid JSON: {0}")]
+    Json(serde_json::Error),
+    /// The value at the JSON path isn't what's needed there.
+    #[error("{0}")]
+    Shape(String),
+}
+
+/// Reads the policy file of the project whose root is `root`, a real path:
+/// no packages where there's none.
+///
+/// It's opened without blocking and without following a symlink at its name,
+/// and read only where that finds a regular file of at most
+/// [`MAX_POLICY_SIZE`] in a directory that isn't world-writable. A process
+/// outside the run that replaces it decides it, as it decides `package.json`;
+/// code in an earlier run that could write it did too.
+///
+/// # Errors
+///
+/// Returns why a file that's there isn't one ([`PolicyFault`]).
+pub fn read_policy(root: &Path) -> Result<Policy, PolicyError> {
+    let path = root.join(POLICY_FILE);
+    let read = match read_file(&path, root) {
+        Ok(None) => return Ok(Policy::default()),
+        Ok(Some(bytes)) => parse_policy(&bytes),
+        Err(fault) => Err(fault),
+    };
+    read.map_err(|fault| PolicyError { path, fault })
+}
+
+/// The bytes of the policy file at `path`, in the directory `dir`, `None`
+/// where there's no file.
+fn read_file(path: &Path, dir: &Path) -> Result<Option<Vec<u8>>, PolicyFault> {
+    let file = match std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_NOCTTY)
+        .open(path)
+    {
+        Ok(file) => file,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) if error.raw_os_error() == Some(libc::ELOOP) => {
+            return Err(PolicyFault::Symlink);
+        }
+        // a socket, or a device with no driver
+        Err(error) if error.raw_os_error() == Some(libc::ENXIO) => {
+            return Err(PolicyFault::NotAFile);
+        }
+        Err(error) => return Err(PolicyFault::Unreadable(error)),
+    };
+    let metadata = file.metadata().map_err(PolicyFault::Unreadable)?;
+    if !metadata.is_file() {
+        return Err(PolicyFault::NotAFile);
+    }
+    let holder = std::fs::metadata(dir).map_err(PolicyFault::Unreadable)?;
+    if holder.permissions().mode() & 0o002 != 0 {
+        return Err(PolicyFault::WorldWritableDir);
+    }
+    let mut bytes = Vec::new();
+    file.take(MAX_POLICY_SIZE + 1)
+        .read_to_end(&mut bytes)
+        .map_err(PolicyFault::Unreadable)?;
+    if u64::try_from(bytes.len()).unwrap_or(u64::MAX) > MAX_POLICY_SIZE {
+        return Err(PolicyFault::TooLarge);
+    }
+    Ok(Some(bytes))
+}
+
+/// The packages `policy` accepts, each found in the `node_modules` of the
+/// project whose root is `root`, a real path, as resolution finds a package
+/// imported there.
+///
+/// # Errors
+///
+/// Returns why an entry is refused: its package is the project itself or
+/// holds it, so the entry would grant the project's own modules, or two
+/// entries name one package.
+pub fn accepted_packages(
+    tree: &impl SourceTree,
+    root: &Path,
+    policy: Policy,
+) -> Result<Vec<AcceptedPackage>, PolicyError> {
+    let refused = |text: String| PolicyError {
+        path: root.join(POLICY_FILE),
+        fault: PolicyFault::Shape(text),
+    };
+    let mut packages: Vec<AcceptedPackage> = Vec::new();
+    for (name, accepted) in policy.packages {
+        let installed = match find_installed_root(tree, root, &name) {
+            Ok(Some(at)) => Installed::At(at),
+            Ok(None) => Installed::Nowhere,
+            Err(kind) => Installed::Unread(Box::new(kind)),
+        };
+        if let Installed::At(at) = &installed {
+            if at == root {
+                return Err(refused(format!(
+                    "{} is the project itself, whose own modules a run grants",
+                    package_path(&name)
+                )));
+            }
+            if root.starts_with(at) {
+                return Err(refused(format!(
+                    "{} is linked to {}, which holds the project",
+                    package_path(&name),
+                    at.display()
+                )));
+            }
+            if let Some(other) = packages.iter().find(|package| package.is_at(at)) {
+                return Err(refused(format!(
+                    "{} and {} are one package, at {}: keep one",
+                    package_path(&other.name),
+                    package_path(&name),
+                    at.display()
+                )));
+            }
+        }
+        packages.push(AcceptedPackage {
+            name,
+            installed,
+            accepted,
+        });
+    }
+    Ok(packages)
+}
+
+/// Why no entry of a project's policy file can name a package.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Unnameable {
+    /// It's an installed copy of Gro's own package.
+    Gro,
+    /// Its name is none a key takes.
+    Name,
+    /// Its directory holds the project.
+    HoldsProject,
+    /// The project root's `node_modules` holds nothing under its name, or
+    /// another package: it's installed elsewhere, or there under another name
+    /// than it was first imported by.
+    NotAtName,
+    /// What the project root's `node_modules` holds under its name couldn't
+    /// be looked for.
+    Unread(Box<ResolveErrorKind>),
+}
+
+impl fmt::Display for Unnameable {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Gro => f.write_str("no entry can name the package, since it's Gro itself"),
+            Self::Name => write!(f, "no entry can name the package, since {KEY_IS}"),
+            Self::HoldsProject => {
+                f.write_str("no entry can name the package, since its directory holds the project")
+            }
+            Self::NotAtName => f.write_str(
+                "an entry names a package by its name in the project root's own node_modules, \
+                 and this one isn't there by that name",
+            ),
+            Self::Unread(kind) => write!(
+                f,
+                "an entry names a package by its name in the project root's own node_modules, \
+                 and the one there by that name couldn't be found: {kind}"
+            ),
+        }
+    }
+}
+
+/// Checks that an entry of the policy file of the project at `project`, a real
+/// path, can name the package at the real root `root` as `name`.
+///
+/// It can when that's the one installed under the name in the project root's
+/// `node_modules`, and the name and the directory are ones an entry takes.
+///
+/// # Errors
+///
+/// Returns why it can't.
+pub fn check_nameable(
+    tree: &impl SourceTree,
+    project: &Path,
+    name: &str,
+    root: &Path,
+) -> Result<(), Unnameable> {
+    match name_fault(name) {
+        Some(NameFault::Gro) => return Err(Unnameable::Gro),
+        Some(NameFault::Name) => return Err(Unnameable::Name),
+        None => {}
+    }
+    if project.starts_with(root) {
+        return Err(Unnameable::HoldsProject);
+    }
+    match find_installed_root(tree, project, name) {
+        Ok(Some(at)) if at == root => Ok(()),
+        Ok(_) => Err(Unnameable::NotAtName),
+        Err(kind) => Err(Unnameable::Unread(Box::new(kind))),
+    }
+}
+
+/// The JSON path of the entry for the package `name`, as a message names it,
+/// the name quoted as JSON quotes it.
+pub fn package_path(name: &str) -> String {
+    format!("{PACKAGES}[{}]", serde_json::Value::from(name))
+}
+
+/// A JSON value as the policy reads one: an object's members in order, a key
+/// given twice kept twice, so the reading of it decides nothing.
+enum Node {
+    /// An object.
+    Object(Vec<(String, Self)>),
+    /// `true`.
+    True,
+    /// Anything else.
+    Other,
+}
+
+impl<'de> Deserialize<'de> for Node {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        deserializer.deserialize_any(NodeVisitor)
+    }
+}
+
+/// [`Node`]'s visitor.
+struct NodeVisitor;
+
+impl<'de> Visitor<'de> for NodeVisitor {
+    type Value = Node;
+
+    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("a JSON value")
+    }
+
+    fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Node, A::Error> {
+        let mut members = Vec::new();
+        while let Some(member) = map.next_entry()? {
+            members.push(member);
+        }
+        Ok(Node::Object(members))
+    }
+
+    fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Node, A::Error> {
+        while seq.next_element::<IgnoredAny>()?.is_some() {}
+        Ok(Node::Other)
+    }
+
+    fn visit_bool<E>(self, value: bool) -> Result<Node, E> {
+        Ok(if value { Node::True } else { Node::Other })
+    }
+
+    fn visit_i64<E>(self, _: i64) -> Result<Node, E> {
+        Ok(Node::Other)
+    }
+
+    fn visit_u64<E>(self, _: u64) -> Result<Node, E> {
+        Ok(Node::Other)
+    }
+
+    fn visit_f64<E>(self, _: f64) -> Result<Node, E> {
+        Ok(Node::Other)
+    }
+
+    fn visit_str<E>(self, _: &str) -> Result<Node, E> {
+        Ok(Node::Other)
+    }
+
+    fn visit_unit<E>(self) -> Result<Node, E> {
+        Ok(Node::Other)
+    }
+}
+
+/// The policy `bytes` holds, or the first fault in it, in the file's order,
+/// naming its JSON path.
+fn parse_policy(bytes: &[u8]) -> Result<Policy, PolicyFault> {
+    let shape = |text: String| Err(PolicyFault::Shape(text));
+    let top = match serde_json::from_slice(bytes).map_err(PolicyFault::Json)? {
+        Node::Object(members) => members,
+        Node::True | Node::Other => return shape("it must be an object".to_owned()),
+    };
+    let mut packages: Option<Vec<(String, Node)>> = None;
+    for (key, value) in top {
+        if key != PACKAGES {
+            return shape(format!(
+                "{} isn't a key here: the only one is \"{PACKAGES}\"",
+                key_path("", &key)
+            ));
+        }
+        if packages.is_some() {
+            return shape(format!("{PACKAGES} is given twice"));
+        }
+        let Node::Object(members) = value else {
+            return shape(format!("{PACKAGES} must be an object"));
+        };
+        packages = Some(members);
+    }
+    let Some(entries) = packages else {
+        return shape(format!("it needs a \"{PACKAGES}\" object"));
+    };
+    let mut policy = Policy::default();
+    let mut names = HashSet::new();
+    for (name, entry) in entries {
+        let path = package_path(&name);
+        if let Some(fault) = name_fault(&name) {
+            return shape(format!("{path} {}", fault.text()));
+        }
+        if !names.insert(name.clone()) {
+            return shape(format!("{path} is given twice"));
+        }
+        let Node::Object(grants) = entry else {
+            return shape(format!("{path} must be an object"));
+        };
+        let accepted = parse_grants(&path, grants).map_err(PolicyFault::Shape)?;
+        policy.packages.push((name, accepted));
+    }
+    Ok(policy)
+}
+
+/// What the entry at the JSON path `path`, holding `members`, accepts, or
+/// what's wrong with it.
+fn parse_grants(path: &str, members: Vec<(String, Node)>) -> Result<AcceptedGrants, String> {
+    if members.is_empty() {
+        return Err(format!(
+            "{path} accepts nothing: name a grant or remove the entry"
+        ));
+    }
+    let mut accepted = AcceptedGrants::default();
+    for (key, value) in members {
+        let grant_path = key_path(path, &key);
+        let capability = match Kind::of(&key) {
+            Kind::Acceptable(capability) => capability,
+            Kind::NotYet => {
+                return Err(format!(
+                    "{grant_path} can't be accepted for a package yet, only {ACCEPTABLE} can"
+                ));
+            }
+            Kind::GrantFree => {
+                return Err(format!(
+                    "{grant_path} needs no grant, so every package may import it: remove it"
+                ));
+            }
+            Kind::Unknown => {
+                return Err(format!(
+                    "{grant_path} is no kind of grant: a package can be accepted {ACCEPTABLE}"
+                ));
+            }
+        };
+        if accepted.accepts(capability) {
+            return Err(format!("{grant_path} is given twice"));
+        }
+        if !matches!(value, Node::True) {
+            return Err(format!("{grant_path} must be true"));
+        }
+        match capability {
+            Capability::Args => accepted.args = Some(ArgsGrant {}),
+            Capability::Exit => accepted.exit = Some(ExitGrant {}),
+            Capability::Stdout => accepted.stdout = Some(StdoutGrant {}),
+            Capability::Stderr => accepted.stderr = Some(StderrGrant {}),
+            // none is acceptable
+            Capability::Env | Capability::Fs | Capability::Spawn => {}
+        }
+    }
+    Ok(accepted)
+}
+
+/// What a key of an entry names.
+enum Kind {
+    /// A grant a package can be accepted.
+    Acceptable(Capability),
+    /// A grant, or a host module not built yet, that no package can be.
+    NotYet,
+    /// A host module that needs no grant.
+    GrantFree,
+    /// Nothing.
+    Unknown,
+}
+
+impl Kind {
+    /// What `key` names: a host module, by its file's name without the
+    /// extension, as a grant is named.
+    fn of(key: &str) -> Self {
+        let builtin = BUILTINS.iter().find(|builtin| {
+            gro_module_path(builtin.specifier).and_then(|file| file.strip_suffix(".ts"))
+                == Some(key)
+        });
+        match builtin.map(|builtin| builtin.grant) {
+            Some(Some(capability)) if is_acceptable(capability) => Self::Acceptable(capability),
+            Some(Some(_)) => Self::NotYet,
+            Some(None) => Self::GrantFree,
+            None if UNBUILT_HOST_MODULES
+                .iter()
+                .any(|stem| gro_module_path(stem) == Some(key)) =>
+            {
+                Self::NotYet
+            }
+            None => Self::Unknown,
+        }
+    }
+}
+
+/// What a key of an entry is, as a message says it.
+const KEY_IS: &str = "a key is a package's whole name, with no subpath, '>', '*', or whitespace";
+
+/// What's wrong with a name as an entry's.
+enum NameFault {
+    /// It's Gro's own package, whose library holds no grant.
+    Gro,
+    /// It's no package's whole name.
+    Name,
+}
+
+impl NameFault {
+    /// What a refused key's message says of it.
+    fn text(&self) -> String {
+        match self {
+            Self::Gro => {
+                "is Gro itself, whose library holds no grant, whatever a policy accepts".to_owned()
+            }
+            Self::Name => format!("names no package: {KEY_IS}"),
+        }
+    }
+}
+
+/// What's wrong with `name` as an entry's, or none.
+///
+/// An entry names one whole package, whose name resolution takes, with the
+/// characters a wider form of key would need refused, and never Gro's own.
+fn name_fault(name: &str) -> Option<NameFault> {
+    if name == GRO_PACKAGE {
+        return Some(NameFault::Gro);
+    }
+    let reserved = |c: char| matches!(c, '>' | '*') || c.is_whitespace() || c.is_control();
+    (!is_package_name(name) || name.contains(reserved)).then_some(NameFault::Name)
+}
+
+/// The JSON path of the member `key` of the object at `path`, the empty path
+/// the top level's.
+fn key_path(path: &str, key: &str) -> String {
+    let plain = !key.is_empty() && key.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_');
+    match (plain, path.is_empty()) {
+        (true, true) => key.to_owned(),
+        (true, false) => format!("{path}.{key}"),
+        (false, _) => format!("{path}[{}]", serde_json::Value::from(key)),
+    }
+}
+
+#[cfg(test)]
+mod tests;

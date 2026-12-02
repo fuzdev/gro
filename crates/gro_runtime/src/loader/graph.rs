@@ -40,6 +40,7 @@ use std::path::{Path, PathBuf};
 use tsv_ts::UnsupportedConstruct;
 use url::Url;
 
+use super::grant::GrantRefusal;
 use super::reads::{Reads, RecordingTree};
 use crate::embed::{LoadEmbed, RunEmbed};
 use crate::file_id::FileId;
@@ -230,13 +231,13 @@ pub enum FailureReason {
     /// never resolved here.
     UnknownImporter,
     /// A builtin the importer may not import: the run imports none (eval's,
-    /// a grant-free one included), or holds not its grant, or the importer
-    /// is a package's module, which holds none.
+    /// a grant-free one included), or holds not its grant, or the importer's
+    /// package isn't accepted it.
     NotGranted {
         /// The builtin.
         builtin: &'static Builtin,
-        /// The importer's origin.
-        origin: Origin,
+        /// Why.
+        refusal: GrantRefusal,
     },
     /// The resolved module didn't load.
     Load(LoadFailure),
@@ -569,6 +570,16 @@ impl Graph {
             Record::Generated(generated) => Some(&generated.root.origin),
             Record::Embedded(_) => Some(&EMBEDDED_ORIGIN),
             Record::Builtin(_) => None,
+        }
+    }
+
+    /// The root of the recorded module at `url`, if it has one: a module's on
+    /// disk and a generated entry's; an embedded module has none.
+    pub fn root(&self, url: &Url) -> Option<&Root> {
+        match self.records.get(url)? {
+            Record::Module(module) => Some(&module.root),
+            Record::Generated(generated) => Some(&generated.root),
+            Record::Embedded(_) | Record::Builtin(_) => None,
         }
     }
 

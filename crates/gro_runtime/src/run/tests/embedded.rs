@@ -6,10 +6,12 @@ use std::sync::LazyLock;
 
 use super::builtins::{granted, run_files, run_linked_outcome};
 use crate::embed::{Embed, EmbedContents, EmbedError, LoadEmbed, encode};
+use crate::loader::grant::GrantRefusal;
 use crate::loader::graph::{FailureReason, Record};
+use crate::policy::{AcceptedGrants, AcceptedPackage, Installed};
 use crate::resolver::{GroModuleFault, NodeGroFix, Origin, ResolveErrorKind, find_builtin};
 use crate::test_support::never_exits;
-use crate::{Authority, RunError, RuntimeOptions};
+use crate::{ArgsGrant, Authority, RunError, RuntimeOptions};
 
 /// The modules of [`test_embed`]: one that imports a grant-free row and a
 /// package, one that imports a granted row, one with a type left in it,
@@ -201,13 +203,33 @@ await import('@fuzdev/gro/lib.ts');
     assert_eq!(LOADS.load(Ordering::SeqCst), 1);
 }
 
+/// `authority`, a confined run's, with a package accepted.
+fn accepting(authority: Authority) -> Authority {
+    let Authority::Confined { project, .. } = authority else {
+        panic!("confined");
+    };
+    Authority::Confined {
+        project,
+        packages: vec![AcceptedPackage {
+            name: "dep".to_owned(),
+            installed: Installed::Nowhere,
+            accepted: AcceptedGrants {
+                args: Some(ArgsGrant {}),
+                ..AcceptedGrants::default()
+            },
+        }],
+    }
+}
+
 /// An embedded module's import of a granted row is refused for a project
-/// granted it, and in an unconfined run: Gro's library holds no grant.
+/// granted it, with a package accepted or none, and in an unconfined run:
+/// Gro's library holds no grant.
 #[test]
 fn gro_s_library_holds_no_grant() {
     let fs = find_builtin("@fuzdev/gro/fs.ts").unwrap();
     for (case, authority) in [
         ("confined", granted()),
+        ("accepting", accepting(granted())),
         ("unconfined", Authority::Unconfined),
     ] {
         let files = [("main.mjs", "import '@fuzdev/gro/granted.ts';\n")];
@@ -234,7 +256,7 @@ fn gro_s_library_holds_no_grant() {
             reasons,
             [&FailureReason::NotGranted {
                 builtin: fs,
-                origin: Origin::Embedded,
+                refusal: GrantRefusal::Library,
             }],
             "{case}"
         );
@@ -254,6 +276,8 @@ fn an_embedded_module_s_import_follows_the_same_rules() {
     let files = [("main.mjs", main)];
     let (outcome, _) = run_linked_outcome("embedded_dynamic", &files, &[], options(granted()));
     assert!(outcome.result.is_ok(), "{:?}", outcome.result);
+    // no grant and no acceptance lets Gro's library through
+    assert_eq!(outcome.refused.needed, []);
     let messages = outcome.refused.messages();
     assert_eq!(messages.len(), 1, "{messages:?}");
     assert!(

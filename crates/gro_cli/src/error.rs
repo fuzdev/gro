@@ -6,6 +6,7 @@ use std::path::PathBuf;
 
 use gro_runtime::embed::EmbedError;
 use gro_runtime::engine::EngineError;
+use gro_runtime::policy::PolicyError;
 use gro_runtime::prices::PricesError;
 use gro_runtime::resolver::GRO_PACKAGE;
 use gro_runtime::snapshot::SnapshotError;
@@ -337,6 +338,10 @@ pub enum CliError {
         /// What made it the root.
         found: HomeRootBy,
     },
+    /// The project's policy file is refused, named by its path, escaped: what
+    /// it holds and where a package it names leads are the project's.
+    #[error("{}", escape_controls(&.0.to_string()))]
+    Policy(#[from] PolicyError),
     /// `GRO_FALLBACK=command` refuses running `gro run` in no kernel box.
     #[error(
         "GRO_FALLBACK=command refuses running {BINARY_NAME} {RUN} in no kernel box, where only \
@@ -472,6 +477,7 @@ impl CliError {
             | Self::NodeGroUnbuilt { .. }
             | Self::CheckoutUnbuilt { .. }
             | Self::RootHoldsHome { .. }
+            | Self::Policy(_)
             | Self::StrictUnboxed(_)
             | Self::NoNode { .. } => EXIT_USAGE,
             Self::Run(RunError::Entry(error)) if error.kind.is_refusal() => EXIT_USAGE,

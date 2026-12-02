@@ -255,7 +255,7 @@ fn new_runtime(authority: Option<Authority>) -> JsRuntime {
 
 /// A run that grants `args` alone.
 fn granting_args() -> Authority {
-    Authority::Confined(Grants {
+    Authority::confined(Grants {
         args: Some(ArgsGrant {}),
         ..Grants::default()
     })

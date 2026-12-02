@@ -120,7 +120,10 @@ pub(crate) use find::is_js;
 pub use format::{ModuleFormat, module_format};
 pub use node_builtin::BuiltinImporter;
 pub use parsed::{ParsedPackages, Parsing};
-pub use project::{InstalledPackage, ProjectPackage, read_installed_package, read_project_package};
+pub use project::{
+    InstalledPackage, ProjectPackage, find_installed_root, is_package_name, read_installed_package,
+    read_project_package,
+};
 pub use roots::{Origin, Root, Roots};
 pub(crate) use tree::read_checked;
 pub use tree::{

@@ -188,7 +188,7 @@ fn a_view_joins_the_scopes_of_its_own_roots_holding_each() {
     for name in ["p", "o/w/r", "q"] {
         std::fs::create_dir_all(at(name)).unwrap();
     }
-    let authority = Authority::Confined(Grants {
+    let authority = Authority::confined(Grants {
         fs: Some(FsGrant {
             temp: false,
             read: [checked(&at("o"))].into(),
@@ -242,7 +242,7 @@ fn an_unbounded_root_grants_only_what_a_flag_joins() {
     }
     let path = |name: &str| at(name).display().to_string();
     let flagged = |read: bool| {
-        Authority::Confined(Grants {
+        Authority::confined(Grants {
             fs: Some(FsGrant {
                 temp: false,
                 read: if read {
@@ -372,7 +372,7 @@ fn a_root_replaced_since_its_grant_is_held_as_why() {
     std::fs::create_dir(at("r")).unwrap();
     std::fs::remove_file(at("to_w")).unwrap();
     std::os::unix::fs::symlink("x", at("to_w")).unwrap();
-    let authority = Authority::Confined(Grants {
+    let authority = Authority::confined(Grants {
         fs: Some(FsGrant {
             temp: false,
             read: [r, x, p_as_x, y_reborn].into(),
@@ -437,7 +437,7 @@ fn a_real_path_is_opened_again_after_its_first_path_is_refused() {
     // moved to `a`, which is `b`'s directory alone
     std::fs::rename(at("a"), at("a_before")).unwrap();
     std::fs::rename(at("c"), at("a")).unwrap();
-    let authority = Authority::Confined(Grants {
+    let authority = Authority::confined(Grants {
         fs: Some(FsGrant {
             temp: false,
             read,
@@ -520,7 +520,7 @@ fn a_root_nests_as_its_directory_did_when_granted() {
         std::fs::create_dir_all(at(name)).unwrap();
     }
     std::os::unix::fs::symlink("fake/w", at("wl")).unwrap();
-    let authority = Authority::Confined(Grants {
+    let authority = Authority::confined(Grants {
         fs: Some(FsGrant {
             temp: false,
             read: [checked(&at("r"))].into(),
@@ -595,7 +595,7 @@ fn the_root_table_joins_each_real_path_s_grants() {
     std::os::unix::fs::symlink("w", at("to_w")).unwrap();
     let path = |name: &str| at(name).display().to_string();
     let grants = |read: &[PathBuf], write: &[PathBuf]| {
-        Authority::Confined(Grants {
+        Authority::confined(Grants {
             fs: Some(FsGrant {
                 temp: false,
                 read: read.iter().map(|path| checked(path)).collect(),

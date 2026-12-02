@@ -229,7 +229,9 @@ pub fn temp_dir<'s>(
         let authority = state.try_borrow::<Authority>();
         let granted = match authority {
             Some(Authority::Unconfined) => true,
-            Some(Authority::Confined(grants)) => grants.fs.as_ref().is_some_and(|fs| fs.temp),
+            Some(Authority::Confined { project, .. }) => {
+                project.fs.as_ref().is_some_and(|fs| fs.temp)
+            }
             None => false,
         };
         if !granted {

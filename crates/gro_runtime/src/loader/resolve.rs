@@ -1,16 +1,16 @@
-//! Resolving one specifier into the graph, the builtins' grant check, and
-//! the failure each records.
+//! Resolving one specifier into the graph, and the failure each records.
 
 use deno_core::ModuleSpecifier;
 use url::Url;
 
 use super::Refused;
+use super::grant::check_grant;
 use super::graph::{FailureReason, Graph, LoadFailure, Reached};
+use crate::Authority;
 use crate::resolver::{
-    Builtin, EmbeddedModule, Origin, ResolveError, ResolveErrorKind, Resolved, SourceTree, UrlFault,
+    Builtin, EmbeddedModule, ResolveError, ResolveErrorKind, Resolved, SourceTree, UrlFault,
 };
 use crate::stack::shown_url;
-use crate::{Authority, ON_NODE_GRO};
 
 /// Resolves `specifier`, imported by the module at `referrer`, into `graph`,
 /// as [`Loader::resolve_reached`](super::Loader::resolve_reached) describes,
@@ -61,7 +61,9 @@ pub(super) fn resolve_into(
             ));
         }
         Resolved::Builtin(builtin) => {
-            return resolve_builtin(graph, authority, builtin, specifier, &importer, reached);
+            return resolve_builtin(
+                graph, authority, tree, builtin, specifier, &importer, reached,
+            );
         }
         Resolved::Embedded(module) => {
             return resolve_embedded(graph, module, specifier, &importer, reached);
@@ -85,11 +87,13 @@ pub(super) fn resolve_into(
 
 /// The URL of `builtin`, which `specifier` named, imported by `importer`:
 /// for an import, once its grant is checked against `authority` and the
-/// importer's origin, recorded with the edge to it; for
+/// importer's origin ([`check_grant`], which reads `tree` for a refusal),
+/// recorded with the edge to it; for
 /// `import.meta.resolve`, unchecked, since it imports nothing.
 fn resolve_builtin(
     graph: &mut Graph,
     authority: Option<&Authority>,
+    tree: &impl SourceTree,
     builtin: &'static Builtin,
     specifier: &str,
     importer: &Url,
@@ -117,16 +121,15 @@ fn resolve_builtin(
     let origin = graph
         .origin(importer)
         .expect("the importer `Graph::resolve` resolved from has an origin");
-    if let Err(reason) = check_grant(graph, authority, builtin, origin) {
+    if let Err(refusal) = check_grant(graph, authority, tree, builtin, importer, origin) {
+        let message = format!(
+            "cannot import '{specifier}' from {}: {}",
+            shown_url(importer.as_str()),
+            refusal.reason(graph, builtin)
+        );
         return Err(Refused::new(
-            FailureReason::NotGranted {
-                builtin,
-                origin: origin.clone(),
-            },
-            format!(
-                "cannot import '{specifier}' from {}: {reason}",
-                shown_url(importer.as_str())
-            ),
+            FailureReason::NotGranted { builtin, refusal },
+            message,
         ));
     }
     graph.admit_builtin(&url, builtin);
@@ -160,53 +163,4 @@ fn resolve_embedded(
     graph.admit_embedded(&url, module);
     graph.link(importer, specifier, reach, &url);
     Ok(url)
-}
-
-/// Whether an importer of `origin` may import `builtin` under `authority`,
-/// or why not. With no authority (eval's) nothing is imported, a grant-free
-/// builtin included, which is checked before the grant. Gro's embedded
-/// library imports only a grant-free one, under every authority. A
-/// package's refusal under a command of Gro's, whose entry is generated,
-/// names the Node gro, which runs the package's import, unconfined, but for
-/// Gro's own checkout, whose Node gro doesn't run it.
-fn check_grant(
-    graph: &Graph,
-    authority: Option<&Authority>,
-    builtin: &Builtin,
-    origin: &Origin,
-) -> Result<(), String> {
-    let Some(authority) = authority else {
-        return Err(builtin.grant.map_or_else(
-            || "eval imports no builtin module".to_owned(),
-            |capability| {
-                format!("it needs the grant '{capability}', and eval imports no builtin module")
-            },
-        ));
-    };
-    let Some(capability) = builtin.grant else {
-        return Ok(());
-    };
-    // the message is made only for a refusal, never for a granted import
-    match (authority, origin) {
-        (_, Origin::Embedded) => Err(format!(
-            "it needs the grant '{capability}', and Gro's library holds no grant, whatever the \
-             run grants: its code is handed what it uses"
-        )),
-        (Authority::Confined(_), Origin::Package { name, .. }) => {
-            // Gro's own checkout installs no Gro for the package to import
-            let fix = if graph.is_generated() && !graph.roots().gro_checkout() {
-                format!(". Fix: run this {ON_NODE_GRO}")
-            } else {
-                String::new()
-            };
-            Err(format!(
-                "it needs the grant '{capability}', which package '{name}' isn't granted: only \
-                 the project's own modules are granted host modules{fix}"
-            ))
-        }
-        (Authority::Confined(grants), Origin::Project) if !grants.holds(capability) => Err(
-            format!("it needs the grant '{capability}', which this run doesn't grant"),
-        ),
-        (Authority::Confined(_), Origin::Project) | (Authority::Unconfined, _) => Ok(()),
-    }
 }

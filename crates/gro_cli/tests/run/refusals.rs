@@ -442,14 +442,17 @@ fn a_package_is_refused_exit_and_ends_the_run_only_when_handed_it() {
     let dep = format!("{}/node_modules/dep/index.js", fixtures.url());
     let refusal = format!(
         "cannot import '@fuzdev/gro/exit.ts' from {dep}: it needs the grant 'exit', which \
-         package 'dep' isn't granted: only the project's own modules are granted host modules"
+         package 'dep' isn't granted: gro.policy.json doesn't accept it"
     );
     let run = run_in(&fixtures, "refused.js");
     assert_eq!(run.code, 1, "{}", run.stderr);
     assert_eq!(run.stdout, format!("{refusal}\n"));
     assert_eq!(
         run.stderr,
-        format!("error: import() refused: {refusal}\n{REFUSALS_FAIL}")
+        format!(
+            "error: import() refused: {refusal}\n{REFUSALS_FAIL}hint: set packages[\"dep\"].exit \
+             to true in the project's gro.policy.json to grant what packages imported\n"
+        )
     );
     let run = run_in(&fixtures, "handed.js");
     assert_eq!(run.code, 6, "{}", run.stderr);
@@ -701,13 +704,17 @@ fn each_rule_s_refusal_of_a_caught_import_fails_the_run() {
             "{entry}: {}",
             run.stderr
         );
+        // what the policy file could accept is hinted last
+        let hint = "hint: set packages[\"foo\"].args to true in the project's gro.policy.json to \
+                    grant what packages imported\n";
+        let stderr = if entry.ends_with("package_not_granted.js") {
+            run.stderr.strip_suffix(hint).unwrap()
+        } else {
+            &run.stderr
+        };
         // the refusal, then the line saying it fails the run
-        assert_eq!(run.stderr.lines().count(), 2, "{entry}: {}", run.stderr);
-        assert!(
-            run.stderr.ends_with(REFUSALS_FAIL),
-            "{entry}: {}",
-            run.stderr
-        );
+        assert_eq!(stderr.lines().count(), 2, "{entry}: {}", run.stderr);
+        assert!(stderr.ends_with(REFUSALS_FAIL), "{entry}: {}", run.stderr);
         assert!(run.stderr.contains(reason), "{entry}: {}", run.stderr);
     };
     // nothing there to load, in the same tree

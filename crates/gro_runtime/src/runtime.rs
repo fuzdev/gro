@@ -131,7 +131,7 @@ pub fn start_runtime(
         exit_step,
     } = host;
     let exit = match (&authority, exit_step) {
-        (Authority::Confined(grants), _) if grants.exit.is_none() => None,
+        (Authority::Confined { project, .. }, _) if project.exit.is_none() => None,
         (_, Some(step)) => Some(ExitState::new(step)),
         (_, None) => return Err(StartError::NoExitStep),
     };

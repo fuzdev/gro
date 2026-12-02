@@ -82,6 +82,8 @@
 //!   time and stored as one blob of offsets and text, which the embedder
 //!   hands a run ([`RuntimeOptions::embed`]) and the loader serves as they
 //!   are, their origin Gro's, which holds no grant
+//! - [`policy`]: the project's policy file, the grants its packages are
+//!   accepted, read and parsed before a run, and each package found
 //! - [`phases`]: a timestamp at each phase boundary of a run, for the
 //!   measurement harness, recorded only under the `phases` feature
 //! - [`prices`]: switches that each turn off one of eval's defaults or a step
@@ -145,6 +147,7 @@ mod free_global;
 mod host;
 mod loader;
 pub mod phases;
+pub mod policy;
 pub mod prices;
 #[cfg(test)]
 mod process_tests;
@@ -162,6 +165,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 use crate::file_id::FileId;
+use crate::policy::AcceptedPackage;
 use crate::resolver::Capability;
 use crate::snapshot::StartupSnapshot;
 
@@ -383,11 +387,19 @@ pub enum ConsoleRouting {
 /// takes no authority.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Authority {
-    /// The grants given, to the project's own modules only: a module of an
-    /// installed or linked package, or of Gro's embedded library, is refused
-    /// every builtin that needs a grant, and imports a grant-free one as the
-    /// project does.
-    Confined(Grants),
+    /// The grants given the project's own modules, and the packages accepted
+    /// to hold some of them: a module of an installed or linked package is
+    /// refused every builtin that needs a grant but one both the run grants
+    /// and its package is accepted, a module of Gro's embedded library every
+    /// one, and either imports a grant-free one as the project does.
+    Confined {
+        /// What the project's own modules are granted: the most any module
+        /// of the run holds.
+        project: Grants,
+        /// The packages the project's policy file accepts, whose grants
+        /// widen nothing: each holds only the overlap with `project`.
+        packages: Vec<AcceptedPackage>,
+    },
     /// Every grant at its widest, to every module of the run, a package's
     /// included, but Gro's embedded library, which holds none: each builtin
     /// module the runtime serves, whatever it needs, and each scoped grant
@@ -399,10 +411,21 @@ pub enum Authority {
     Unconfined,
 }
 
+impl Authority {
+    /// Confined, granting the project's own modules `project`, with no
+    /// package accepted.
+    pub const fn confined(project: Grants) -> Self {
+        Self::Confined {
+            project,
+            packages: Vec::new(),
+        }
+    }
+}
+
 impl Default for Authority {
     /// Confined, with nothing granted.
     fn default() -> Self {
-        Self::Confined(Grants::default())
+        Self::confined(Grants::default())
     }
 }
 

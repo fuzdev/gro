@@ -21,7 +21,8 @@
 > Its grants are the command's closure, read natively and joined to the grant flags, and each program the closure grants gets the grants table's environment policy.
 > The tools that pass the whole environment (svelte-kit, vitest, eslint, svelte-check, tsc, and npm) run the project's code inside that box,
 > bounded by its rules rather than by the grants ([box](box.md#what-a-commands-box-admits)).
-> Not built: `net`, `watch`, `stdin`, the policy file, the deny overlays, and the seal;
+> The policy file accepts a package `args`, `exit`, `stdout`, and `stderr`, held to what the run grants ([the policy file](#the-policy-file)); no package is known to use it yet.
+> Not built: `net`, `watch`, `stdin`, the rest of the policy file (`env`, `fs`, and `spawn` for a package, and everything inferred or diffed), the deny overlays, and the seal;
 > the [roadmap](runtime.md#roadmap) says when, and [box](box.md) has the kernel layer under all of it.
 
 These terms carry this doc, and the [glossary](glossary.md) defines them and the others:
@@ -36,9 +37,10 @@ These terms carry this doc, and the [glossary](glossary.md) defines them and the
   each is an import instead, if Gro implements it (the network is the `net` import),
   and every other web global is pure
 - a **grant** is one accepted reach, like a host module, named hosts, or a read root,
-  accepted for an entry and held by an [origin](glossary.md#origin), the project or one package,
+  given for a run, or accepted for a package in every run of the project, and held by an [origin](glossary.md#origin), the project or one package,
   so any module of that origin may import what it's granted, and nothing is scoped per module
-- the **policy file** (designed, provisionally named `gro.policy.json`) is the committed record of the grants accepted in review
+- the **policy file**, `gro.policy.json`, is the committed record of the grants accepted in review for packages
+  ([the policy file](#the-policy-file) has what it holds so far)
 - every run is one of three **kinds** by what it reaches and depends on,
   hermetic (replayable), confined (bounded), or unconfined
 - a **box** is the kernel rules one process is held in, with every program it starts:
@@ -103,12 +105,59 @@ so a dependency that starts fetching is a new edge in the graph, and the diff na
 Against the code agents write, a widening of the policy file is a [review signal](glossary.md#review-signal), a diff someone has to read,
 and against the agent itself it's nothing, since the agent already holds your shell's authority.
 What an agent's code may reach sits in one small file a person can audit,
-the runtime will enforce what it records (nothing enforces it today), and a widening is a diff in review.
+the runtime enforces what it records (built for what the [policy file](#the-policy-file) holds so far), and a widening is a diff in review.
 Keeping an agent from editing that file itself is still open, and for a project without a review process,
 "accepted" means someone ran the accept command, which an agent can run.
 Review, harness rules, and a push gate cover the normal case but aren't a structural guarantee,
 and a signed acceptance is designed for when it's needed
 ([open questions](#open-questions)).
+
+### The policy file
+
+A project's policy file, `gro.policy.json` beside its `package.json`, accepts packages the grants their own modules import:
+
+```json
+{
+	"packages": {
+		"some_package": {"stdout": true, "exit": true},
+		"@scope/other": {"args": true}
+	}
+}
+```
+
+Built so far are the package grants that scope nothing, `args`, `exit`, `stdout`, and `stderr`, each `true`.
+`env`, `fs`, `spawn`, and the host modules not on gro yet can't be accepted for a package, and a module that needs no grant takes no entry.
+No package is known to use it yet: a package that takes its capabilities as parameters needs no entry.
+
+- **It widens no run.** A package holds only what's both accepted and granted to the run, checked as its import links,
+  so what it accepts changes nothing else: not what the project's modules hold, not the box, not a program, and not which Gro a command runs on.
+  (As one of the project's top-level entries, the file itself is writable in a box that writes those, like `gro gen`'s.)
+  It holds for every run in the project that reads it, whatever the entry.
+- **An entry is one package**, the one at that name in the project root's own `node_modules`, by its real directory as the run starts,
+  and what the directory's `package.json` names it decides nothing.
+  A copy of the same name in another package's `node_modules` is another package, refused saying so,
+  so a transitive dependency installed only beneath another package can't be accepted;
+  one reached by a second name, through a link, is the same package, and one installed after the run started is accepted from the next run.
+  An entry accepts a directory, not its contents: a module written there before it's first imported, by code that can write it, holds what the package is accepted.
+  A key is a package's whole name, with no subpath, `>`, `*`, or whitespace, and never `@fuzdev/gro`, whose library holds no grant.
+  An entry whose package isn't installed, or that nothing imports, refuses nothing.
+- **It's read once**, before the box goes up and any JS runs, by `gro run` of an entry in a project (one inside `node_modules` included)
+  and by every command of Gro's that runs on gro, the listing and a command's `--help` included.
+  `-A`, `gro eval`, an entry in no project, and the Node gro, whether run directly or as a fallback, read none.
+- **A file that's there is a policy, or the run is refused**, exit 2, before anything runs, naming the file and the JSON path of the fault:
+  a symlink, anything but a regular file, one over 1 MiB, one in a world-writable directory, JSON that isn't valid (a byte order mark before it included),
+  a key or a value it doesn't take, a key given twice, an entry that accepts nothing, one whose package is the project or a directory holding it, and two that name one package.
+  An entry whose directory's search for a project stops at a world-writable one is in no project, so its `gro run` reads no file there;
+  a command of Gro's in a world-writable directory, and `gro run` of an entry in its `node_modules`, are refused by one.
+
+The link check is a [boundary](glossary.md#boundary) for what a package obtains by importing it, and for nothing else.
+A package is never limited in what it's handed:
+a package that reexports a host module it's accepted hands it to every module that imports it, and a handle it passes along goes with it.
+Until the intrinsics are frozen a package accepted nothing can patch a shared prototype, or a global like `Promise`, and catch what an accepted package passes through it
+([threat model](#threat-model)).
+What `exit` and the streams do is the run's, so accepting them lets a package end the run and write what the terminal shows.
+The file itself is a [review signal](glossary.md#review-signal) to whoever reads its diff,
+and code that can write it, like a genfile under `gro gen` where the file is already there, decides what the next run accepts, as it does by writing `package.json` or the sources.
 
 ### Run kinds
 
@@ -174,11 +223,11 @@ and freezing the intrinsics, adopted for confined runs, isn't built ([open quest
 
 Security-first runtimes earned a reputation for friction,
 with flags on every run, prompts mid-execution, and `-A` as the habit that follows.
-Gro is designed to have none of those (today `gro run` has no prompts and widens only by its one-run flags, which [run](run.md#usage) lists; the policy file isn't built).
+Gro is designed to have none of those (today `gro run` has no prompts and widens only by its one-run flags, which [run](run.md#usage) lists, and a package's reach by the [policy file](#the-policy-file)).
 A normal run in a project has no flags, and code that only reads its project's files and writes its declared write roots has nothing to declare,
 and the one moment worth a human's attention, when the graph newly reaches the network,
 a process, or files outside the project, arrives as a diff with a copyable fix, never a prompt;
-a link-time denial fires before any confined code has written to your terminal, and the fix is a fixed command that recomputes the diff itself
+a link-time denial fires before any confined code has written to your terminal, and the fix is designed to be a fixed command that recomputes the diff itself
 ([box](box.md#the-terminal) has why that matters).
 The costs are elsewhere, and stated plainly:
 no Node compat and no runtime namespace, so code written for Node or Deno needs porting;
@@ -203,7 +252,7 @@ Each mechanism in these docs is named as one of three kinds, with what defeats i
 - a [guardrail](glossary.md#guardrail) is enforced in the shared realm or by convention, and holds against mistakes, not intent,
   like a builtin's `host`, a narrowed handle in first-party code, or the frozen grants table
 - a [review signal](glossary.md#review-signal) reports without enforcing,
-  like the install check `gro check` runs, or a grant diff and the policy file (both designed)
+  like the install check `gro check` runs, the policy file's diff in review, or a grant diff (designed)
 
 ### What it protects, and whom it trusts
 
@@ -225,7 +274,7 @@ and whoever accepts the policy file.
   is refused at link time or at the call (built for `gro run` and `gro <command>`), its widening attributed in the policy diff (designed),
   and guardrails catch it too.
 - A dependency built to steal holds only what it's handed, since its origin is granted nothing unless accepted
-  (built for `gro run` and `gro <command>`, where a package is granted nothing short of `-A`).
+  (built for `gro run` and `gro <command>`, where a package is granted nothing short of `-A` but what the [policy file](#the-policy-file) accepts).
   While the shared prototypes stay mutable it can patch one and catch a capability passing through project code,
   and then its bound is the invocation's whole grant set.
 - Deliberate code in the project holds the invocation's whole grant set.
@@ -450,7 +499,8 @@ The design doesn't have every answer, and these are the ones it knows it's missi
 (the kernel layer's own are in [box](box.md#open)):
 
 - **Holding a package to its own scope.** A scoped grant accepted for one package (its hosts, its roots)
-  bounds that package only if its import yields a handle bound to that scope,
+  bounds that package only if its import yields a handle bound to that scope
+  (the grants a package can be accepted so far scope nothing),
   an instance of the host module per origin, where one shared instance would hold the run's union.
   That instance is the design's direction and isn't built; how a host call is attributed more finely than its entry is open with it.
 - **Keeping an agent out of the policy file.** Review, harness rules, and a push gate cover the

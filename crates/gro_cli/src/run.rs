@@ -72,6 +72,7 @@ use gro_runtime::confine::plan::{DirFlag, GrantedFlagDir, RunWriteDir};
 use gro_runtime::engine::{EngineOptions, init_engine};
 use gro_runtime::file_id::FileId;
 use gro_runtime::phases::{self, Phase};
+use gro_runtime::policy::{AcceptedPackage, POLICY_FILE, package_path};
 use gro_runtime::resolver::{
     BUILTINS, Capability, Conditions, DiskTree, EntryBound, GRO_PACKAGE, InstalledPackage,
     ProjectPackage, ResolveErrorKind, SPLIT_MODULES, find_builtin, normalize,
@@ -133,6 +134,8 @@ pub struct RunSpec<'a> {
     args: &'a [String],
     /// The conditions its packages match.
     pub(crate) conditions: Conditions,
+    /// The packages the project's policy file accepts.
+    packages: &'a [AcceptedPackage],
     /// Whether it's a verb's run: it grants the env and spawn host modules
     /// whatever names they hold, none included, since its entry imports
     /// both, and a refusal of its flags names no `gro run` help.
@@ -140,16 +143,17 @@ pub struct RunSpec<'a> {
 }
 
 /// What `run`, a run started in the box or `gro run`'s in none, hands the
-/// run: a command of Gro's when it starts from the entry one generates
-/// (`RunSpec::verb`); `gro run`'s no table program, the resolver's
-/// conditions alone, and the env and spawn host modules only when a flag
-/// names something for them.
-pub fn start_spec(run: &RunStart) -> RunSpec<'_> {
+/// run, with `packages` accepted: a command of Gro's when it starts from the
+/// entry one generates (`RunSpec::verb`); `gro run`'s no table program, the
+/// resolver's conditions alone, and the env and spawn host modules only when a
+/// flag names something for them.
+pub fn start_spec<'a>(run: &'a RunStart, packages: &'a [AcceptedPackage]) -> RunSpec<'a> {
     RunSpec {
         grant: &run.grant,
         dirs: &run.dirs,
         programs: &run.programs,
         args: &run.cli_args,
+        packages,
         conditions: Conditions {
             development: run.development,
         },
@@ -284,7 +288,7 @@ pub fn run_file(run: RunInvocation) -> u8 {
     };
     // unconfined, in no box, as the escape hatch is
     if matches!(start.grant, RunGrant::All) {
-        return run_unboxed(&start, entry);
+        return run_unboxed(&start, entry, &[]);
     }
     start.policy = match FallbackPolicy::read(environment.var(GRO_FALLBACK).as_deref()) {
         Ok(policy) => policy,
@@ -337,18 +341,20 @@ fn home_root(entry: &FileEntry, home: Option<&OsStr>) -> Option<CliError> {
 /// Runs `run`, `gro run`'s, in no kernel box, its `entry` resolved: under
 /// `-A`, unconfined, as the escape hatch is; or where the box can't go up,
 /// with only the runtime's native checks holding its grants, its programs
-/// in no box of their own. On a thread with [`STACK_SIZE`] reserved, the
-/// engine named unconfined, returning the exit code.
+/// in no box of their own. `packages` are the ones the project's policy file
+/// accepts, none under `-A`, which reads no file. On a thread with
+/// [`STACK_SIZE`] reserved, the engine named unconfined, returning the exit
+/// code.
 ///
 /// [`STACK_SIZE`]: gro_runtime::STACK_SIZE
-pub fn run_unboxed(run: &RunStart, entry: FileEntry) -> u8 {
+pub fn run_unboxed(run: &RunStart, entry: FileEntry, packages: &[AcceptedPackage]) -> u8 {
     let ending = Ending {
         node_hint: None,
         entry_dir: entry_dir_flag(&entry, &run.cwd),
         walls: None,
     };
     let ran = on_sized_thread(BINARY_NAME.to_owned(), move || {
-        let spec = start_spec(run);
+        let spec = start_spec(run, packages);
         finish(start_unboxed(&spec, &run.cwd, entry), &ending)
     });
     match ran {
@@ -875,8 +881,10 @@ fn refusal_line(refusal: &Refusal) -> String {
 
 /// The hint lines saying what grants the refused calls' needs
 /// (`refused.needed`), made of that data, never of a listed message: for
-/// each builtin module the project imported that the run's grants lack the
+/// each builtin module imported that the run's grants lack the
 /// row of, the flag that grants it ([`module_hint`]), naming no name; one
+/// naming each grant the policy file could accept for a package that
+/// imported what needs it ([`package_hint`]); one
 /// for `--allow-env=` naming each variable that's a [`hint_name`], one for
 /// `--allow-run=` naming each program that's a [`hint_program`], and one
 /// for `--allow-run-env=` naming each variable that's a [`hint_name`], a
@@ -911,9 +919,10 @@ fn grant_hints(refused: &Refusals, entry_dir: Option<&EntryDir>) -> Vec<String> 
             _ => None,
         })
         .collect();
+    hints.extend(package_hint(refused));
     for needed in &refused.needed {
         match needed {
-            NeededGrant::Module(_) => {}
+            NeededGrant::Module(_) | NeededGrant::Package { .. } => {}
             NeededGrant::Env(name) if hint_name(name) => names.push(name),
             NeededGrant::Env(_) => some_env = true,
             NeededGrant::Run(name) if hint_program(name) => programs.push(name),
@@ -1153,6 +1162,55 @@ fn module_hint(capability: Capability) -> Option<String> {
     ))
 }
 
+/// The hint naming what the policy file could accept for the packages that
+/// imported what needs it, if any did: each package's kind of grant by its
+/// JSON path in the file, a package's that's a [`hint_package`], saying `some
+/// of what` when it can't show each, and none when it can show none.
+fn package_hint(refused: &Refusals) -> Option<String> {
+    let needs = refused.needed.iter().filter_map(|needed| match needed {
+        NeededGrant::Package { name, capability } => Some((name, capability)),
+        _ => None,
+    });
+    let mut some = refused.more_names.contains(&NameKind::Package);
+    let mut paths = Vec::new();
+    for (name, capability) in needs {
+        if hint_package(name) {
+            paths.push(format!("{}.{capability}", package_path(name)));
+        } else {
+            some = true;
+        }
+    }
+    (!paths.is_empty()).then(|| {
+        let what = if some { "some of what" } else { "what" };
+        format!(
+            "hint: set {} to true in the project's {POLICY_FILE} to grant {what} packages imported",
+            prose_list(&paths, Conjunction::And)
+        )
+    })
+}
+
+/// Whether the hint names the package `name`: an npm name's letters, digits,
+/// `.`, `_`, `~`, and `-`, starting with a letter or a digit, after a scope of
+/// the same or none, so it's never a path or a key the policy file refuses.
+fn hint_package(name: &str) -> bool {
+    let part = |part: &str| {
+        part.bytes()
+            .next()
+            .is_some_and(|b| b.is_ascii_alphanumeric())
+            && part
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"._~-".contains(&b))
+    };
+    name.strip_prefix('@').map_or_else(
+        || part(name),
+        |scoped| {
+            scoped
+                .split_once('/')
+                .is_some_and(|(scope, name)| part(scope) && part(name))
+        },
+    )
+}
+
 /// Whether the hint names `name`: ASCII letters, digits, and `_` only
 /// (`src/docs/run.md` §Errors and exit codes has why).
 fn hint_name(name: &str) -> bool {
@@ -1263,7 +1321,8 @@ pub fn runtime_options(
 /// root, or `spec.verb`, the spawn host module with those programs,
 /// each by the table's policy where `spec.programs` holds one, else
 /// forwarded what `--allow-run-env=` lists, and exec roots, each forwarded
-/// what `--allow-run-env=` lists.
+/// what `--allow-run-env=` lists; with the packages the project's policy file
+/// accepts, whose grants are none of the run's.
 pub fn authority(spec: &RunSpec<'_>, dirs: GrantedDirs) -> Authority {
     let GrantedDirs { fs, exec_roots } = dirs;
     match spec.grant {
@@ -1273,34 +1332,40 @@ pub fn authority(spec: &RunSpec<'_>, dirs: GrantedDirs) -> Authority {
             temp,
             run,
             run_env,
-        } => Authority::Confined(Grants {
-            args: Some(ArgsGrant {}),
-            exit: Some(ExitGrant {}),
-            stdout: Some(StdoutGrant {}),
-            stderr: Some(StderrGrant {}),
-            env: (spec.verb || !env.is_empty()).then(|| EnvGrant { names: env.clone() }),
-            fs: Some(FsGrant { temp: *temp, ..fs }),
-            spawn: (spec.verb || !run.is_empty() || !exec_roots.is_empty()).then(|| SpawnGrant {
-                programs: run
-                    .iter()
-                    .map(|name| {
-                        let program = spec.programs.get(name).cloned().unwrap_or_else(|| {
-                            ProgramGrant::Flag {
-                                forward: run_env.iter().cloned().collect(),
-                            }
-                        });
-                        (name.clone(), program)
-                    })
-                    .collect(),
-                exec_roots: exec_roots
-                    .into_iter()
-                    .map(|(path, dir)| {
-                        let forward = run_env.iter().cloned().collect();
-                        (path, ExecRootGrant { dir, forward })
-                    })
-                    .collect(),
-            }),
-        }),
+        } => Authority::Confined {
+            project: Grants {
+                args: Some(ArgsGrant {}),
+                exit: Some(ExitGrant {}),
+                stdout: Some(StdoutGrant {}),
+                stderr: Some(StderrGrant {}),
+                env: (spec.verb || !env.is_empty()).then(|| EnvGrant { names: env.clone() }),
+                fs: Some(FsGrant { temp: *temp, ..fs }),
+                spawn: (spec.verb || !run.is_empty() || !exec_roots.is_empty()).then(|| {
+                    SpawnGrant {
+                        programs: run
+                            .iter()
+                            .map(|name| {
+                                let program =
+                                    spec.programs.get(name).cloned().unwrap_or_else(|| {
+                                        ProgramGrant::Flag {
+                                            forward: run_env.iter().cloned().collect(),
+                                        }
+                                    });
+                                (name.clone(), program)
+                            })
+                            .collect(),
+                        exec_roots: exec_roots
+                            .into_iter()
+                            .map(|(path, dir)| {
+                                let forward = run_env.iter().cloned().collect();
+                                (path, ExecRootGrant { dir, forward })
+                            })
+                            .collect(),
+                    }
+                }),
+            },
+            packages: spec.packages.to_vec(),
+        },
     }
 }
 

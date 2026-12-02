@@ -266,8 +266,8 @@ fn a_package_is_refused_env_unless_the_run_is_unconfined() {
     assert_eq!(run.code, 1, "{}", run.stderr);
     let refusal = format!(
         "cannot import '@fuzdev/gro/env.ts' from {}/node_modules/dep/index.js: it needs \
-         the grant 'env', which package 'dep' isn't granted: only the project's own modules \
-         are granted host modules\n",
+         the grant 'env', which package 'dep' isn't granted: gro.policy.json can't accept \
+         'env' for a package yet\n",
         fixtures.url()
     );
     assert_eq!(run.stdout, refusal);
@@ -313,8 +313,8 @@ fn a_package_is_refused_args_while_the_project_imports_it() {
     assert_eq!(run.code, 1, "{}", run.stderr);
     let refusal = format!(
         "cannot import '@fuzdev/gro/args.ts' from {}/node_modules/dep/index.js: it needs \
-         the grant 'args', which package 'dep' isn't granted: only the project's own modules \
-         are granted host modules\n",
+         the grant 'args', which package 'dep' isn't granted: gro.policy.json doesn't accept \
+         it\n",
         fixtures.url()
     );
     assert_eq!(
@@ -323,7 +323,10 @@ fn a_package_is_refused_args_while_the_project_imports_it() {
     );
     assert_eq!(
         run.stderr,
-        format!("error: import() refused: {refusal}{REFUSALS_FAIL}")
+        format!(
+            "error: import() refused: {refusal}{REFUSALS_FAIL}hint: set packages[\"dep\"].args to \
+             true in the project's gro.policy.json to grant what packages imported\n"
+        )
     );
 }
 

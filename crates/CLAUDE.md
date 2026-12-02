@@ -168,11 +168,15 @@ and the contracts no one module doc owns.
     package, and in Gro's own checkout a project module's path to a host
     module's own file in `src/lib` as that builtin, a resolution rule, not
     a protection (`resolver/embedded.rs`); the loader checks a row against the run's `Authority` at link
-    time, for a static import and `import()` alike (`loader/resolve.rs`):
+    time, for a static import and `import()` alike (`loader/grant.rs`):
     with none (eval's) nothing is imported, a grant-free row included,
     checked before the grant; a confined run's (`Authority::Confined`)
-    package module is granted none, and a grant-free row links for the
-    project and a package alike; an unconfined run (`Authority::Unconfined`,
+    package module is granted only what both the run grants and the
+    project's policy file accepts for its package, by the package's real
+    root, and a grant-free row links for the project and a package alike;
+    the file (`policy.rs`), read once on the main thread before the box
+    and any JS (`gro_cli`'s `start.rs`), is read by that check alone, so it
+    widens no run, box, pin, or fallback; an unconfined run (`Authority::Unconfined`,
     `gro run -A`) grants every module every row, and lifts no refusal but
     a grant's; an embedded module (`Origin::Embedded`) is granted no row by
     its own imports under any authority. A builtin keeps no per-importer state.

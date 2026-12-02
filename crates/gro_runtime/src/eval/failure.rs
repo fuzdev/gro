@@ -359,6 +359,7 @@ mod tests {
     use super::super::envelope::access;
     use super::*;
     use crate::file_id::FileId;
+    use crate::loader::grant::GrantRefusal;
     use crate::loader::graph::Recording;
     use crate::loader::graph::{Position, StripFailure};
     use crate::resolver::{Origin, Resolution, ResolveErrorKind, Root, Roots, UrlFault};
@@ -417,7 +418,7 @@ mod tests {
             (
                 FailureReason::NotGranted {
                     builtin: &crate::resolver::BUILTINS[0],
-                    origin: Origin::Project,
+                    refusal: GrantRefusal::Eval,
                 },
                 ErrorKind::Resolve,
             ),

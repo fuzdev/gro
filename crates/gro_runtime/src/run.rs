@@ -147,7 +147,7 @@ impl FileEntry {
         recording: Recording,
     ) -> PreparedEntry {
         let graph =
-            (self.is_unbounded() && matches!(authority, Authority::Confined(_))).then(|| {
+            (self.is_unbounded() && matches!(authority, Authority::Confined { .. })).then(|| {
                 read_graph(
                     &self.resolution,
                     self.roots.clone(),
@@ -429,10 +429,11 @@ fn file_main(
 /// `--allow-read=` names.
 fn read_dirs(authority: &Authority) -> Vec<PathBuf> {
     match authority {
-        Authority::Confined(Grants { fs: Some(fs), .. }) => {
-            fs.read.values().map(|dir| dir.real.clone()).collect()
-        }
-        Authority::Confined(_) | Authority::Unconfined => Vec::new(),
+        Authority::Confined {
+            project: Grants { fs: Some(fs), .. },
+            ..
+        } => fs.read.values().map(|dir| dir.real.clone()).collect(),
+        Authority::Confined { .. } | Authority::Unconfined => Vec::new(),
     }
 }
 

@@ -380,6 +380,7 @@ an exploit of the engine under an entry in no project reads the modules of the i
    `GRO_FALLBACK=command` refuses that fallback, exit 2 ([authority](authority.md#what-the-first-release-is-for)), and so does a project with no Node gro to run, none installed and, in Gro's own checkout, none built.
    A socket on stdin, stdout, or stderr that isn't a connected unix stream is refused, exit 2, since a box can't hold where it leads,
    so an inetd-style launch fails, while a pipe, a file, a terminal, `/dev/null`, and a connected socket pair, like Node's `spawn` makes, pass.
+   Last, it reads the project's [policy file](authority.md#the-policy-file), refusing one it doesn't take, exit 2; a fallback never gets here, and what the file accepts changes nothing the box holds.
 4. Then the first change: it closes every descriptor it inherited above stderr, and from here nothing falls back.
    It enters the network namespace, for a run that may start a program, then drops its capabilities, marks itself not dumpable, lowers the `core` limit, and raises its open-files soft limit, as Node does.
 5. It opens the OS's temporary directory by its real path.
@@ -517,9 +518,15 @@ but output is the remainder, and the design treats it as such:
 - confined console output to a terminal has its control characters escaped, apart from the colors the host itself emits;
   a run that needs raw terminal output (a TUI) takes a grant for it;
   a child that inherits the terminal writes to it raw, so its output is outside this escaping unless the host pipes it;
-- the host prints grant diffs and hints only from its own commands (`gro check`, `gro policy`), never inside a run's output stream,
-  and the copyable fix is a fixed command with no arguments, which recomputes the diff itself,
-  so copying a forged one widens nothing beyond the real diff;
+- a run's hints of what would let a refusal through print as it ends, each made from what the host recorded of a refusal, never from a message's text:
+  a hint names a flag, with a variable's or a program's name, or, for what the [policy file](authority.md#the-policy-file) could accept, a package's and the kind of grant.
+  Those names are the code's choice, or the installed directory's, so only one of plain characters is printed, which no shell and no terminal reads as more ([run](run.md#errors-and-exit-codes)),
+  no hint names a path the code chose (an entry's own directory, which gro resolved, is named, quoted for a shell), and none names `-A`.
+  Code in the run could have printed a line like one, or asked for what made one,
+  so a hint says what a refusal needed, and whether to grant it is the reader's, by the flag they type or the file's diff (built);
+- the host prints grant diffs only from its own commands (`gro check`, `gro policy`), never inside a run's output stream,
+  and their copyable fix is a fixed command with no arguments, which recomputes the diff itself,
+  so copying a forged one widens nothing beyond the real diff (designed);
 - a child that inherits the terminal can't inject input, by the seccomp rule above.
 
 `gro eval` keeps its machine channel apart already: the envelope alone goes to stdout, as JSON, and console output to stderr.

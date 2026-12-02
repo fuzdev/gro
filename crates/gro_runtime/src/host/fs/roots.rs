@@ -601,8 +601,8 @@ fn root_table(project: Option<&Path>, unbounded: bool, authority: Option<&Author
             scope: Scope::ALL,
             granted: None,
         }),
-        Some(Authority::Confined(grants)) => {
-            if let Some(FsGrant { read, write, .. }) = &grants.fs {
+        Some(Authority::Confined { project, .. }) => {
+            if let Some(FsGrant { read, write, .. }) = &project.fs {
                 for (dirs, scope) in [(read, Scope::READ), (write, Scope::WRITE)] {
                     for (dir, at_start) in dirs {
                         wanted.push(Wanted {

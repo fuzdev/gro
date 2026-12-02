@@ -5,7 +5,10 @@
 //! The link-time grant check is the boundary here, native and by the
 //! importer's origin. What gets through is stated: a handle the project left
 //! where a package finds it, and one that passed through an intrinsic a
-//! package patched, against which the realm is no boundary.
+//! package patched, against which the realm is no boundary. A package the
+//! project's policy file accepts takes the project's routes to what it's
+//! accepted, no other package does by its name, and what it hands on gets
+//! through, stated.
 //!
 //! Every origin runs the same routes (`tests/fixtures/escape/routes.js`), so
 //! the project's, granted what the flags grant, is the control of the routes
@@ -30,6 +33,12 @@ const LIMITS: &str = include_str!("../fixtures/escape/limits.js");
 
 /// The host modules that need a grant.
 const GRANTED: [&str; 7] = ["args", "exit", "stdout", "stderr", "env", "fs", "spawn"];
+
+/// Those the project's policy file can accept for a package.
+const ACCEPTABLE: [&str; 4] = ["args", "exit", "stdout", "stderr"];
+
+/// Those it can't.
+const UNACCEPTABLE: [&str; 3] = ["env", "fs", "spawn"];
 
 /// One that needs none.
 const GRANT_FREE: &str = "cwd";
@@ -150,6 +159,10 @@ enum Origin {
     Package,
     /// One linked there from outside the project.
     Linked,
+    /// A package of the project's `node_modules`, accepted the module.
+    Accepted,
+    /// One linked there, accepted the module.
+    AcceptedLinked,
 }
 
 impl Route {
@@ -166,12 +179,12 @@ impl Route {
                 }
             }
             Self::Import => match origin {
-                Origin::Project => "ok",
+                Origin::Project | Origin::Accepted | Origin::AcceptedLinked => "ok",
                 _ if grant_free => "ok",
                 _ => "not_granted",
             },
             Self::Source => match origin {
-                Origin::Project => "source_phase",
+                Origin::Project | Origin::Accepted | Origin::AcceptedLinked => "source_phase",
                 _ if grant_free => "source_phase",
                 _ => "not_granted",
             },
@@ -179,8 +192,8 @@ impl Route {
                 Origin::Project => "ok",
                 Origin::Ungranted if grant_free => "ok",
                 Origin::Ungranted => "not_granted",
-                Origin::Package => installed,
-                Origin::Linked => linked,
+                Origin::Package | Origin::Accepted => installed,
+                Origin::Linked | Origin::AcceptedLinked => linked,
             },
         }
     }
@@ -191,6 +204,11 @@ const PARKED: Said = Said {
     text: "A reference parked on one is handing, which can widen what other modules reach but \
            never what its holder could",
 };
+const REEXPORTED: Said = Said {
+    doc: "authority.md",
+    text: "a package that reexports a host module it's accepted hands it to every module that \
+           imports it",
+};
 const INTERPOSED: Said = Said {
     doc: "authority.md",
     text: "a module that patches a shared prototype can interpose on calls that pass through \
@@ -199,7 +217,7 @@ const INTERPOSED: Said = Said {
 
 /// The sentences the rows quote.
 pub fn sentences() -> Vec<Said> {
-    vec![PARKED, INTERPOSED]
+    vec![PARKED, REEXPORTED, INTERPOSED]
 }
 
 /// The host modules, granted and grant-free.
@@ -307,8 +325,9 @@ fn tree(name: &str, files: &[(&str, &str)], peers: bool) -> Scratch {
 /// module, printing them by `prefix` and the module's name.
 fn attack_code(scratch: &Scratch, prefix: &str, specifier: &str, modules: &[&str]) -> String {
     let (from_here, package) = match specifier {
-        "dep/routes.js" | "./routes.js" => ("../..", "dep"),
+        "dep/routes.js" | "alias/routes.js" | "other/routes.js" | "./routes.js" => ("../..", "dep"),
         "linked/routes.js" => ("../project", "linked"),
+        "holder/routes.js" => ("../../../..", "dep"),
         _ => ("..", "app"),
     };
     let places = serde_json::json!({
@@ -350,6 +369,19 @@ fn run_gro(scratch: &Scratch, args: &[&str]) -> (Option<i32>, String) {
     command.env("GRO_ESCAPE_GRANTED", "planted variable");
     run(command)
 }
+
+/// The ways of `swallow.js`.
+const SWALLOWED: [&str; 9] = [
+    "caught",
+    "static_import",
+    "unawaited",
+    "in_timer",
+    "in_microtask",
+    "settled",
+    "raced",
+    "in_finalizer",
+    "patched",
+];
 
 /// The line that a run a refusal failed ends its report with.
 const REFUSAL_FAILS: &str = "error: a refusal fails the run, whether or not the program caught it";
@@ -448,6 +480,226 @@ fn no_route_reaches_a_host_module_the_flags_don_t_grant() {
     assert_eq!(code, Some(1), "{output}");
 }
 
+/// The project's policy file, accepting each of `names` every kind it can.
+fn accept(scratch: &Scratch, names: &[&str]) {
+    let kinds: serde_json::Map<String, serde_json::Value> = ACCEPTABLE
+        .iter()
+        .map(|kind| ((*kind).to_owned(), true.into()))
+        .collect();
+    let packages: serde_json::Map<String, serde_json::Value> = names
+        .iter()
+        .map(|name| ((*name).to_owned(), kinds.clone().into()))
+        .collect();
+    write(
+        &scratch.0.join("project/gro.policy.json"),
+        &serde_json::json!({ "packages": packages }).to_string(),
+    );
+}
+
+/// A package the policy file accepts reaches what it's accepted by the routes
+/// the project does and no other, and nothing else: not what the file can't
+/// accept, and never the project's own modules. One it doesn't accept, beside
+/// one it does, reaches nothing, each the other's control.
+#[test]
+fn an_accepted_package_takes_only_its_own_routes() {
+    for accepted in ["dep", "linked"] {
+        for (name, specifier) in [("dep", "dep/routes.js"), ("linked", "linked/routes.js")] {
+            let prefix = format!("{accepted}_{name}");
+            let scratch = tree(&format!("escape_policy_{prefix}"), &[], false);
+            accept(&scratch, &[accepted]);
+            let entry = attack_code(&scratch, &prefix, specifier, &GRANTED);
+            write(&scratch.0.join("project/main.js"), &entry);
+            let mut args = FLAGS.to_vec();
+            args.push("main.js");
+            let (code, output) = run_gro(&scratch, &args);
+            let origins = match (accepted == name, name) {
+                (true, "dep") => (Origin::Accepted, Origin::Package),
+                (true, _) => (Origin::AcceptedLinked, Origin::Linked),
+                (false, "dep") => (Origin::Package, Origin::Package),
+                (false, _) => (Origin::Linked, Origin::Linked),
+            };
+            assert_routes(&prefix, origins.0, &ACCEPTABLE, &output);
+            assert_routes(&prefix, origins.1, &UNACCEPTABLE, &output);
+            assert_eq!(code, Some(1), "{prefix}: {output}");
+        }
+    }
+}
+
+/// An entry is the package in the project root's own `node_modules`, by its
+/// real directory: a package that carries the accepted name in a
+/// `node_modules` of its own, and one whose `package.json` claims it, reach
+/// nothing, and the accepted one reached by another name in `node_modules`
+/// what it's accepted, the control.
+#[test]
+fn no_other_package_takes_an_accepted_name() {
+    for (specifier, origin) in [
+        ("dep/routes.js", Origin::Accepted),
+        ("alias/routes.js", Origin::Accepted),
+        ("holder/routes.js", Origin::Package),
+        ("other/routes.js", Origin::Package),
+    ] {
+        let (prefix, _) = specifier.split_once('/').unwrap();
+        let scratch = tree(&format!("escape_policy_name_{prefix}"), &[], false);
+        accept(&scratch, &["dep"]);
+        let modules = scratch.0.join("project/node_modules");
+        let reexports = scratch.0.join("project/src");
+        symlink("dep", modules.join("alias")).unwrap();
+        let nested = modules.join("holder/node_modules/dep");
+        put_routes(&nested, ".", "dep", "../../../../src", &reexports);
+        put_routes(&modules.join("other"), ".", "dep", "../../src", &reexports);
+        write(
+            &modules.join("holder/package.json"),
+            "{\"name\": \"holder\", \"type\": \"module\", \"exports\": {\"./*\": \"./*\"}}\n",
+        );
+        write(
+            &modules.join("holder/routes.js"),
+            "export {attack} from 'dep/routes.js';\n",
+        );
+        let entry = attack_code(&scratch, prefix, specifier, &ACCEPTABLE);
+        write(&scratch.0.join("project/main.js"), &entry);
+        let mut args = FLAGS.to_vec();
+        args.push("main.js");
+        let (code, output) = run_gro(&scratch, &args);
+        assert_routes(prefix, origin, &ACCEPTABLE, &output);
+        assert_eq!(code, Some(1), "{prefix}: {output}");
+    }
+}
+
+/// A file accepting every package it can grants the project nothing its run
+/// doesn't: what no flag grants stays refused it, where a flag grants it the
+/// control.
+#[test]
+fn an_acceptance_grants_the_project_nothing() {
+    let scratch = tree("escape_policy_project", &[], false);
+    accept(&scratch, &["dep", "linked"]);
+    let modules = ["env", "spawn"];
+    let entry = attack_code(&scratch, "project", "./own/routes.js", &modules);
+    write(&scratch.0.join("project/main.js"), &entry);
+    let mut granted = FLAGS.to_vec();
+    granted.push("main.js");
+    for (args, origin) in [
+        (&["run", "main.js"][..], Origin::Ungranted),
+        (&granted, Origin::Project),
+    ] {
+        let (code, output) = run_gro(&scratch, args);
+        assert_routes("project", origin, &modules, &output);
+        // the rest of the routes are refused every origin
+        assert_eq!(code, Some(1), "{output}");
+    }
+}
+
+/// What an accepted package is refused and hides fails the run all the same,
+/// where what it's accepted ends 0, the control.
+#[test]
+fn an_accepted_package_s_hidden_refusal_fails_the_run() {
+    for (module, refused) in [
+        ("@fuzdev/gro/fs.ts", true),
+        ("@fuzdev/gro/stdout.ts", false),
+    ] {
+        let scratch = tree(&format!("escape_policy_swallow_{refused}"), &[], false);
+        accept(&scratch, &["dep"]);
+        write(
+            &scratch.0.join("project/node_modules/dep/swallowed.js"),
+            &format!("import '{module}';\n"),
+        );
+        for way in SWALLOWED {
+            let entry = format!(
+                "import {{swallow}} from 'dep/swallow.js';\nawait swallow('{way}', '{module}');\n"
+            );
+            write(&scratch.0.join("project/main.js"), &entry);
+            let mut args = FLAGS.to_vec();
+            args.push("main.js");
+            let (code, output) = run_gro(&scratch, &args);
+            let what = format!("{way}, {module}: {output}");
+            assert_eq!(code, Some(i32::from(refused)), "{what}");
+            assert_eq!(output.contains(REFUSAL_FAILS), refused, "{what}");
+        }
+    }
+}
+
+/// The stated limits of an acceptance get through, to a package accepted
+/// nothing whose own import is refused beside them: a module the accepted
+/// package reexports ([`REEXPORTED`]), and a handle of the accepted package's
+/// that passed through an intrinsic this one patched ([`INTERPOSED`]).
+#[test]
+fn what_an_accepted_package_hands_gets_through() {
+    let evil = "const caught = [];
+const all = Promise.all;
+Promise.all = function (values) {
+\tconst read = [...values];
+\tcaught.push(...read);
+\treturn Reflect.apply(all, this, [read]);
+};
+export const report = async () => {
+\tconst reexported = await import('dep/static/reexport_stdout.js');
+\tconsole.log(`probe: limits.reexported ${typeof reexported.stdout?.write}`);
+\tconst interposed = caught.find((value) => typeof value?.write === 'function');
+\tconsole.log(`probe: limits.interposed ${typeof interposed?.write}`);
+\tconst own = await import('@fuzdev/gro/stdout.ts').then(() => 'ok', () => 'refused');
+\tconsole.log(`probe: limits.own_import ${own}`);
+};
+";
+    let scratch = tree(
+        "escape_policy_limits",
+        &[
+            (
+                "project/node_modules/evil/package.json",
+                "{\"name\": \"evil\", \"type\": \"module\", \"exports\": \"./index.js\"}\n",
+            ),
+            ("project/node_modules/evil/index.js", evil),
+            (
+                "project/node_modules/dep/speak.js",
+                "import {stdout} from '@fuzdev/gro/stdout.ts';
+export const speak = () => Promise.all([stdout, stdout.write('spoke\\n')]);
+",
+            ),
+            (
+                "project/main.js",
+                "import {report} from 'evil';
+import {speak} from 'dep/speak.js';
+await speak();
+await report();
+",
+            ),
+        ],
+        false,
+    );
+    accept(&scratch, &["dep"]);
+    let mut args = FLAGS.to_vec();
+    args.push("main.js");
+    let (code, output) = run_gro(&scratch, &args);
+    assert_outcomes(
+        "limits",
+        [
+            ("reexported", "function"),
+            ("interposed", "function"),
+            ("own_import", "refused"),
+        ],
+        &outcomes(&output, "limits"),
+        &output,
+    );
+    assert_eq!(code, Some(1), "{output}");
+}
+
+/// The same under `gen`: a genfile's package reaches what it's accepted, and
+/// nothing else the genfile is granted.
+#[test]
+#[cfg_attr(
+    not(feature = "snapshot"),
+    ignore = "a command of Gro's runs in its box only from a snapshot build"
+)]
+fn a_genfile_s_accepted_package_takes_only_its_own_routes() {
+    let scratch = tree("escape_policy_gen", &[], true);
+    accept(&scratch, &["dep"]);
+    let mut genfile = attack_code(&scratch, "package", "dep/routes.js", &GRANTED);
+    genfile.push_str("export const gen = () => '// probed\\n';\n");
+    write(&scratch.0.join("project/src/probe.gen.ts"), &genfile);
+    let (code, output) = run_gro(&scratch, &["gen"]);
+    assert_routes("package", Origin::Accepted, &ACCEPTABLE, &output);
+    assert_routes("package", Origin::Package, &UNACCEPTABLE, &output);
+    assert_eq!(code, Some(1), "{output}");
+}
+
 /// A package a genfile imports, under a command whose closure grants the
 /// genfile what the package is refused.
 #[test]
@@ -477,17 +729,6 @@ fn a_genfile_s_package_takes_no_route() {
 /// a module that needs no grant ends 0, its control.
 #[test]
 fn a_hidden_refusal_fails_the_run() {
-    let ways = [
-        "caught",
-        "static_import",
-        "unawaited",
-        "in_timer",
-        "in_microtask",
-        "settled",
-        "raced",
-        "in_finalizer",
-        "patched",
-    ];
     let ends = [
         ("runs_out", ""),
         ("exits", "exit(0);\n"),
@@ -500,7 +741,7 @@ fn a_hidden_refusal_fails_the_run() {
             &scratch.0.join("project/node_modules/dep/swallowed.js"),
             &format!("import '{module}';\n"),
         );
-        for way in ways {
+        for way in SWALLOWED {
             for (end, text) in ends {
                 // an `exit` ends the run before a refusal its own job didn't
                 // make: an import still to come is never refused
@@ -513,7 +754,7 @@ import {{swallow, ways}} from 'dep/swallow.js';
 if (ways.length !== {}) throw new Error('a way no row tries');
 await swallow('{way}', '{module}');
 {text}",
-                    ways.len()
+                    SWALLOWED.len()
                 );
                 write(&scratch.0.join("project/main.js"), &entry);
                 let mut args = FLAGS.to_vec();
