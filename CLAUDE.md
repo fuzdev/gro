@@ -128,7 +128,7 @@ errors and exit codes. Where it lives:
 [Implementation: src/lib/loader.ts, src/lib/register.ts](src/lib/loader.ts)
 
 Custom Node module loader enabling direct execution of TypeScript and Svelte
-files without compilation step. Registered via `gro run foo.ts` or
+files without compilation step. Registered by the Node gro's `gro run foo.ts` or
 `node --import @fuzdev/gro/register.js foo.ts`.
 
 Capabilities:
@@ -372,8 +372,9 @@ lists them).
 - `cargo xtask check` - the one local gate: `check-rust`, `check-js` (the
   JS/TS under `crates/`, which `gro check` doesn't reach), then `gro check`
   on the checkout's own Node gro, `./dist/gro.js`, which `check` and
-  `check-js` refuse when it's missing or older than a file under `src/lib`
-  (`npm run bootstrap` builds it); CI runs the first two as jobs of their own
+  `check-js` refuse when it's missing, unexecutable, stale, or would defer to a
+  `node_modules/.bin/gro` (`crates/xtask/src/check.rs`'s module doc;
+  `npm run bootstrap` builds it); CI runs the first two as jobs of their own
 - `cargo xtask build [--release | --profiling] [--verify]` - the snapshot
   `fgro`, at `<target>/gro_snapshot/<profile>/fgro`, with Gro's own code
   embedded and `package.json`'s version stamped; `--profiling` builds the

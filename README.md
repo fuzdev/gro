@@ -263,9 +263,9 @@ npm run bootstrap # build `dist/`, this checkout's own Node gro - again after ch
 ./dist/gro.js test some.test another.test
 
 # use your development version of Gro locally in another project:
-npm link -f # points the global Node gro at this checkout, once
 cd ../otherproject
 npm link ../gro # from `otherproject/`
+node_modules/.bin/gro check # the linked checkout; a `gro` on PATH may be the binary
 (cd ../gro && ./dist/gro.js build) # on changes
 ```
 
