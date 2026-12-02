@@ -4,7 +4,9 @@ import {
 	git_check_clean_workspace,
 	git_check_fully_staged_workspace,
 	git_check_setting_pull_rebase,
+	git_check_upstream,
 	git_check_workspace,
+	git_head_is_on_upstream,
 	git_head_subject,
 	git_tag_exists,
 	git_checkout,
@@ -19,8 +21,10 @@ import {
 	git_push,
 	git_push_to_create,
 	git_remote_branch_exists,
+	git_upstream_status_message,
 	GIT_LOCAL_PASS_ENV,
-	to_git_program
+	to_git_program,
+	type GitUpstreamStatus
 } from '#lib/git.ts';
 import type { SpawnOutput, SpawnProgram, SpawnResult } from '#lib/spawn.ts';
 import { TaskError } from '#lib/task_error.ts';
@@ -132,7 +136,7 @@ describe('git argv and how each command runs', () => {
 	test('a local read captures with `out`', async () => {
 		const cases: Array<[(git: SpawnProgram) => Promise<unknown>, ReadonlyArray<string>]> = [
 			[git_current_branch_name, ['rev-parse', '--abbrev-ref', 'HEAD']],
-			[git_check_workspace, ['status', '--porcelain', '-z']],
+			[git_check_workspace, ['status', '--porcelain', '-z', '--untracked-files=normal']],
 			[git_head_subject, ['log', '-1', '--format=%s']],
 			[
 				(git) => git_tag_exists(git, 'v1.0.0'),
@@ -440,5 +444,200 @@ describe('to_git_program', () => {
 		assert.instanceOf(error, TaskError);
 		assert.include(error.message, 'git not found on PATH');
 		assert.deepEqual(mock_spawn.finds, ['git']);
+	});
+});
+
+describe('git_check_upstream', () => {
+	/**
+	 * A program answering each `out` call with the next of `outputs`, recording the argv.
+	 */
+	const create_scripted_program = (
+		outputs: Array<SpawnOutput>
+	): { program: SpawnProgram; calls: Array<ReadonlyArray<string>> } => {
+		const calls: Array<ReadonlyArray<string>> = [];
+		const { program } = create_recording_program();
+		return {
+			calls,
+			program: {
+				...program,
+				out: async (args) => {
+					calls.push(args);
+					const output = outputs.shift();
+					if (!output) throw Error(`unscripted git ${args.join(' ')}`);
+					return output;
+				}
+			}
+		};
+	};
+	const failed = (code: number, stderr: string): SpawnOutput => ({
+		...to_output({ kind: 'exited', code }),
+		stderr
+	});
+
+	test('a branch with every commit on its upstream reads as tracking, 0 ahead', async () => {
+		const { program, calls } = create_scripted_program([
+			to_output(EXITED_OK, 'refs/heads/main\n'),
+			to_output(EXITED_OK, 'refs/remotes/origin/main\n'),
+			to_output(EXITED_OK, '0\n')
+		]);
+		const status = await git_check_upstream(program);
+		assert.ok(status);
+		assert.deepEqual(status, {
+			kind: 'tracking',
+			branch: 'main',
+			upstream: 'origin/main',
+			ahead: 0
+		});
+		assert.isTrue(git_head_is_on_upstream(status));
+		assert.deepEqual(calls, [
+			['symbolic-ref', '--quiet', 'HEAD'],
+			['rev-parse', '--symbolic-full-name', '@{upstream}'],
+			['rev-list', '--count', '@{upstream}..HEAD', '--']
+		]);
+	});
+
+	test('commits the upstream lacks are counted', async () => {
+		const { program } = create_scripted_program([
+			to_output(EXITED_OK, 'refs/heads/main\n'),
+			to_output(EXITED_OK, 'refs/remotes/origin/main\n'),
+			to_output(EXITED_OK, '3\n')
+		]);
+		const status = await git_check_upstream(program);
+		assert.ok(status);
+		assert.isFalse(git_head_is_on_upstream(status));
+		assert.strictEqual(
+			git_upstream_status_message(status),
+			"branch 'main' has 3 commit(s) not on origin/main"
+		);
+	});
+
+	test('a detached HEAD reads as its own kind, without asking for an upstream', async () => {
+		const { program, calls } = create_scripted_program([failed(1, '')]);
+		const status = await git_check_upstream(program);
+		assert.deepEqual(status, { kind: 'detached' });
+		assert.isFalse(git_head_is_on_upstream(status!));
+		assert.strictEqual(calls.length, 1);
+	});
+
+	test('a branch with no upstream reads as its own kind, without counting', async () => {
+		const { program, calls } = create_scripted_program([
+			to_output(EXITED_OK, 'refs/heads/feature\n'),
+			failed(128, "fatal: no upstream configured for branch 'feature'\n")
+		]);
+		const status = await git_check_upstream(program);
+		assert.deepEqual(status, { kind: 'no_upstream', branch: 'feature' });
+		assert.isFalse(git_head_is_on_upstream(status!));
+		assert.strictEqual(git_upstream_status_message(status!), "branch 'feature' has no upstream");
+		assert.strictEqual(calls.length, 2);
+	});
+
+	test('an upstream with no remote-tracking ref reads as gone, without counting', async () => {
+		const { program, calls } = create_scripted_program([
+			to_output(EXITED_OK, 'refs/heads/main\n'),
+			failed(
+				128,
+				"fatal: ambiguous argument '@{upstream}': unknown revision or path not in the working tree.\n"
+			)
+		]);
+		const status = await git_check_upstream(program);
+		assert.deepEqual(status, { kind: 'gone', branch: 'main' });
+		assert.isFalse(git_head_is_on_upstream(status!));
+		assert.strictEqual(calls.length, 2);
+	});
+
+	test('a local branch as the upstream is not on a remote, without counting', async () => {
+		const { program, calls } = create_scripted_program([
+			to_output(EXITED_OK, 'refs/heads/feature\n'),
+			to_output(EXITED_OK, 'refs/heads/base\n')
+		]);
+		const status = await git_check_upstream(program);
+		assert.deepEqual(status, { kind: 'local_upstream', branch: 'feature', upstream: 'base' });
+		assert.isFalse(git_head_is_on_upstream(status!));
+		assert.strictEqual(calls.length, 2);
+	});
+
+	test('any other upstream failure throws, an unborn branch named as one', async () => {
+		const cases: Array<[string, string]> = [
+			["fatal: no such branch: 'main'\n", 'unborn'],
+			[
+				"fatal: upstream branch 'refs/heads/main' not stored as a remote-tracking branch\n",
+				'not stored as a remote-tracking branch'
+			]
+		];
+		for (const [stderr, expected] of cases) {
+			const { program } = create_scripted_program([
+				to_output(EXITED_OK, 'refs/heads/main\n'),
+				failed(128, stderr)
+			]);
+			let error: unknown;
+			try {
+				await git_check_upstream(program);
+			} catch (e) {
+				error = e;
+			}
+			assert.instanceOf(error, TaskError);
+			assert.include(error.message, expected);
+		}
+	});
+
+	test('a directory that is no repo reads as null', async () => {
+		const { program } = create_scripted_program([
+			failed(128, 'fatal: not a git repository (or any of the parent directories): .git\n')
+		]);
+		assert.isNull(await git_check_upstream(program));
+	});
+
+	test('a repo git refuses throws rather than reading as detached', async () => {
+		const { program } = create_scripted_program([
+			failed(128, "fatal: detected dubious ownership in repository at '/repo'\n")
+		]);
+		let error: unknown;
+		try {
+			await git_check_upstream(program);
+		} catch (e) {
+			error = e;
+		}
+		assert.instanceOf(error, TaskError);
+		assert.include(error.message, 'dubious ownership');
+	});
+
+	test('a count that fails or is not a number throws', async () => {
+		for (const count of [failed(128, 'fatal: bad revision\n'), to_output(EXITED_OK, 'x\n')]) {
+			const { program } = create_scripted_program([
+				to_output(EXITED_OK, 'refs/heads/main\n'),
+				to_output(EXITED_OK, 'refs/remotes/origin/main\n'),
+				count
+			]);
+			let error: unknown;
+			try {
+				await git_check_upstream(program);
+			} catch (e) {
+				error = e;
+			}
+			assert.instanceOf(error, TaskError);
+			assert.include(error.message, "git rev-list --count failed for branch 'main'");
+		}
+	});
+
+	test('each kind has a message', () => {
+		const cases: Array<[GitUpstreamStatus, string]> = [
+			[{ kind: 'detached' }, 'HEAD is detached, on no branch'],
+			[{ kind: 'no_upstream', branch: 'main' }, "branch 'main' has no upstream"],
+			[
+				{ kind: 'gone', branch: 'main' },
+				"branch 'main' has an upstream with no remote-tracking ref, gone from the remote, never fetched, or misconfigured"
+			],
+			[
+				{ kind: 'local_upstream', branch: 'main', upstream: 'base' },
+				"branch 'main' has the local branch 'base' as its upstream, not a remote's"
+			],
+			[
+				{ kind: 'tracking', branch: 'main', upstream: 'origin/main', ahead: 0 },
+				"branch 'main' is on origin/main"
+			]
+		];
+		for (const [status, message] of cases) {
+			assert.strictEqual(git_upstream_status_message(status), message);
+		}
 	});
 });

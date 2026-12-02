@@ -327,6 +327,8 @@ const is_not_a_repo_error = (stderr: string): boolean =>
 
 /**
  * Checks the git workspace status using a single `git status --porcelain -z` call.
+ * `--untracked-files=normal` overrides a `status.showUntrackedFiles=no` in the user's config,
+ * which would hide untracked files and let a workspace holding them read as clean.
  * @returns the status, or `null` for a directory that isn't in a repo, for the caller to decide
  * @throws `TaskError` - if it failed on a repo it couldn't read, which must not read as clean
  * @throws Error - if `git` was stopped rather than exiting, or its output was truncated
@@ -335,7 +337,11 @@ export const git_check_workspace = async (
 	git: SpawnProgram,
 	options?: SpawnCallOptions
 ): Promise<GitWorkspaceStatus | null> => {
-	const output = await git_out(git, ['status', '--porcelain', '-z'], options);
+	const output = await git_out(
+		git,
+		['status', '--porcelain', '-z', '--untracked-files=normal'],
+		options
+	);
 	if (spawn_result_is_ok(output)) return git_parse_workspace_status(output.stdout);
 	if (is_not_a_repo_error(output.stderr)) return null;
 	throw new TaskError(
@@ -392,6 +398,124 @@ export const git_check_fully_staged_workspace = async (
 	return !status || git_workspace_is_fully_staged(status)
 		? null
 		: git_workspace_status_message(status);
+};
+
+/**
+ * Where `HEAD` stands against its branch's upstream, as the local remote-tracking ref knows it.
+ * Only `tracking` has a remote's branch to count against, so every other case is its own kind
+ * rather than a count a caller could misread as zero: a detached `HEAD`, a branch with no
+ * upstream, one whose upstream is `gone` (configured, but with no remote-tracking ref, as after
+ * the remote's branch was deleted and pruned or before a first fetch), and one whose upstream
+ * is another local branch, whose commits say nothing of what a remote has.
+ * `ahead` counts the commits `HEAD` has that `upstream` lacks, `0` when all are on it.
+ * Branch names are short, without `refs/heads/`, and `upstream` is without `refs/remotes/`.
+ */
+export type GitUpstreamStatus =
+	| { kind: 'detached' }
+	| { kind: 'no_upstream'; branch: GitBranch }
+	| { kind: 'gone'; branch: GitBranch }
+	| { kind: 'local_upstream'; branch: GitBranch; upstream: GitBranch }
+	| { kind: 'tracking'; branch: GitBranch; upstream: string; ahead: number };
+
+/**
+ * Checks whether `HEAD`'s commits are on its branch's upstream. A local read that never fetches
+ * or prompts, so it answers as of the last fetch; a caller that needs the remote's current state
+ * fetches first. It reads `@{upstream}`, the branch pulled from, not `@{push}`, which a
+ * triangular workflow points elsewhere. Refs are read by their full names, so a tag sharing a
+ * branch's name can't make a short name ambiguous.
+ * The cases are told apart by git's English errors, which the base environment's `LC_ALL=C`
+ * keeps; a program built with `pass_env: 'all'` and a translated locale throws on them instead
+ * of reading a kind, so build `git` with `GIT_LOCAL_PASS_ENV`.
+ * @returns the status, or `null` for a directory that isn't in a repo, as `git_check_workspace` does
+ * @throws `TaskError` - if it failed on a repo it couldn't read, or on an unborn branch, which has no commits to check
+ * @throws Error - if `git` was stopped rather than exiting, or its output was truncated
+ */
+export const git_check_upstream = async (
+	git: SpawnProgram,
+	options?: SpawnCallOptions
+): Promise<GitUpstreamStatus | null> => {
+	// `symbolic-ref` exits 1 with no output on a detached `HEAD`, and names an unborn branch
+	const head = await git_out(git, ['symbolic-ref', '--quiet', 'HEAD'], options);
+	if (!spawn_result_is_ok(head)) {
+		if (head.kind === 'exited' && head.code === 1 && !head.stderr.trim()) {
+			return { kind: 'detached' };
+		}
+		if (is_not_a_repo_error(head.stderr)) return null;
+		throw new TaskError(
+			`git symbolic-ref failed with ${to_spawn_result_message(head)}: ${head.stderr.trim()}`
+		);
+	}
+	const branch = head.stdout.trim().replace(/^refs\/heads\//, '');
+	const upstream = await git_out(
+		git,
+		['rev-parse', '--symbolic-full-name', '@{upstream}'],
+		options
+	);
+	if (!spawn_result_is_ok(upstream)) {
+		// the base environment's `LC_ALL=C` keeps these in English, as `is_not_a_repo_error` relies on
+		if (/^fatal: no upstream configured/m.test(upstream.stderr)) {
+			return { kind: 'no_upstream', branch };
+		}
+		if (/^fatal: ambiguous argument '@\{upstream\}': unknown revision/m.test(upstream.stderr)) {
+			return { kind: 'gone', branch };
+		}
+		if (/^fatal: no such branch/m.test(upstream.stderr)) {
+			throw new TaskError(
+				`the git branch '${branch}' is unborn, with no commits yet to be on an upstream: make a first commit`
+			);
+		}
+		throw new TaskError(
+			`git rev-parse @{upstream} failed for branch '${branch}' with ${to_spawn_result_message(
+				upstream
+			)}: ${upstream.stderr.trim()}`
+		);
+	}
+	const upstream_ref = upstream.stdout.trim();
+	if (!upstream_ref.startsWith('refs/remotes/')) {
+		return { kind: 'local_upstream', branch, upstream: upstream_ref.replace(/^refs\/heads\//, '') };
+	}
+	const count = await git_out(git, ['rev-list', '--count', '@{upstream}..HEAD', '--'], options);
+	const ahead = count.stdout.trim();
+	if (!spawn_result_is_ok(count) || !/^\d+$/.test(ahead)) {
+		throw new TaskError(
+			`git rev-list --count failed for branch '${branch}' with ${to_spawn_result_message(
+				count
+			)}: ${count.stderr.trim()}`
+		);
+	}
+	return {
+		kind: 'tracking',
+		branch,
+		upstream: upstream_ref.slice('refs/remotes/'.length),
+		ahead: Number(ahead)
+	};
+};
+
+/**
+ * @returns `true` if `HEAD` is on a branch whose remote upstream has every one of its commits
+ */
+export const git_head_is_on_upstream = (status: GitUpstreamStatus): boolean =>
+	status.kind === 'tracking' && status.ahead === 0;
+
+/**
+ * Converts an upstream status to a human-readable message, for a caller to add what it
+ * refuses or records.
+ */
+export const git_upstream_status_message = (status: GitUpstreamStatus): string => {
+	switch (status.kind) {
+		case 'detached':
+			return 'HEAD is detached, on no branch';
+		case 'no_upstream':
+			return `branch '${status.branch}' has no upstream`;
+		case 'gone':
+			return `branch '${status.branch}' has an upstream with no remote-tracking ref, gone from the remote, never fetched, or misconfigured`;
+		case 'local_upstream':
+			return `branch '${status.branch}' has the local branch '${status.upstream}' as its upstream, not a remote's`;
+		case 'tracking':
+			return status.ahead === 0
+				? `branch '${status.branch}' is on ${status.upstream}`
+				: `branch '${status.branch}' has ${status.ahead} commit(s) not on ${status.upstream}`;
+	}
 };
 
 const run_git_fetch = async (

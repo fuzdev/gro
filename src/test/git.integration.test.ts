@@ -4,6 +4,7 @@ import { fs, type FsDir } from '#lib/fs.ts';
 import {
 	git_check_clean_workspace,
 	git_check_setting_pull_rebase,
+	git_check_upstream,
 	git_check_workspace,
 	git_checkout,
 	git_current_branch_first_commit_hash,
@@ -141,6 +142,84 @@ describe('git over a real repo', () => {
 		assert.isTrue(status.untracked_files);
 		assert.isFalse(status.staged_changes);
 		assert.include((await git_check_clean_workspace(git, { cwd: work })) ?? '', 'unstaged changes');
+	});
+
+	test('untracked files count when the config hides them from `git status`', async () => {
+		await base.write('gitconfig', '[status]\n\tshowUntrackedFiles = no\n');
+		const hiding = create_git({ GIT_CONFIG_GLOBAL: base.path + '/gitconfig' });
+		await work.write('new.txt', 'new');
+		const status = await git_check_workspace(hiding, { cwd: work });
+		assert.ok(status);
+		assert.isTrue(status.untracked_files);
+	});
+
+	test('git_check_upstream reads each kind against the local tracking ref', async () => {
+		assert.deepEqual(await git_check_upstream(git, { cwd: work }), {
+			kind: 'no_upstream',
+			branch: 'main'
+		});
+		await git_push(git, 'origin', 'main', { cwd: work });
+		await run_ok(work, ['branch', '-q', '--set-upstream-to=origin/main']);
+		assert.deepEqual(await git_check_upstream(git, { cwd: work }), {
+			kind: 'tracking',
+			branch: 'main',
+			upstream: 'origin/main',
+			ahead: 0
+		});
+		await write_commit(work, 'b.txt', 'second');
+		await write_commit(work, 'c.txt', 'third');
+		assert.deepEqual(await git_check_upstream(git, { cwd: work }), {
+			kind: 'tracking',
+			branch: 'main',
+			upstream: 'origin/main',
+			ahead: 2
+		});
+		// a tag named like the branch makes its short name `heads/main`, which must not leak
+		await run_ok(work, ['tag', 'main']);
+		assert.deepEqual(await git_check_upstream(git, { cwd: work }), {
+			kind: 'tracking',
+			branch: 'main',
+			upstream: 'origin/main',
+			ahead: 2
+		});
+		await run_ok(work, ['tag', '-d', 'main']);
+		await run_ok(work, ['update-ref', '-d', 'refs/remotes/origin/main']);
+		assert.deepEqual(await git_check_upstream(git, { cwd: work }), {
+			kind: 'gone',
+			branch: 'main'
+		});
+		await run_ok(work, ['branch', '-q', 'base']);
+		await run_ok(work, ['branch', '-q', '--set-upstream-to=base']);
+		assert.deepEqual(await git_check_upstream(git, { cwd: work }), {
+			kind: 'local_upstream',
+			branch: 'main',
+			upstream: 'base'
+		});
+		await run_ok(work, ['checkout', '-q', '--detach']);
+		assert.deepEqual(await git_check_upstream(git, { cwd: work }), { kind: 'detached' });
+		await base.mkdir('plain');
+		assert.isNull(await git_check_upstream(git, { cwd: base.dir('plain') }));
+	});
+
+	test('git_check_upstream throws on an unborn branch, naming it', async () => {
+		await base.mkdir('unborn');
+		const unborn = base.dir('unborn');
+		await run_ok(unborn, ['init', '-q', '-b', 'main']);
+		assert.include(await to_message(git_check_upstream(git, { cwd: unborn })), 'unborn');
+	});
+
+	test('git_check_upstream throws on an unborn branch with a fetched upstream', async () => {
+		await base.mkdir('unborn');
+		const unborn = base.dir('unborn');
+		await run_ok(unborn, ['init', '-q', '-b', 'main']);
+		await run_ok(unborn, ['fetch', '-q', work.path, 'main:refs/remotes/origin/main']);
+		await run_ok(unborn, ['remote', 'add', 'origin', remote_path]);
+		await run_ok(unborn, ['config', 'branch.main.remote', 'origin']);
+		await run_ok(unborn, ['config', 'branch.main.merge', 'refs/heads/main']);
+		assert.include(
+			await to_message(git_check_upstream(git, { cwd: unborn })),
+			"git rev-list --count failed for branch 'main'"
+		);
 	});
 
 	test('git_checkout switches branches and reports the previous one', async () => {

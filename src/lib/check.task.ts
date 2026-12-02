@@ -306,7 +306,7 @@ export const run_check = async (
 		}
 		if (!git_workspace_is_clean(status)) {
 			log.error(st('red', 'git status'));
-			await git.run(['status']);
+			await git.run(['status', '--untracked-files=normal']);
 			throw new TaskError(
 				`--workspace checks the git workspace, and ${git_workspace_status_message(status)}` +
 					(status.untracked_files
