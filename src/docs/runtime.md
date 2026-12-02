@@ -106,7 +106,7 @@ any language compiled to it (see [polyglot confinement](#what-the-design-opens-u
   So a run's reach is inferred from its import graph, and a dependency bump that newly reaches the network
   or a process is a new edge, attributed to the package.
 - **The source proposes, the policy file authorizes.** Inference proposes a run's grants and the committed
-  [policy file](authority.md#the-policy-file), `gro.policy.json`, records what a person accepted (built for the package grants that scope nothing); `gro check` is designed to fail on a widening until the diff is accepted,
+  [policy file](authority.md#the-policy-file), `gro.policy.json`, records what a person accepted (built for the package grants that scope nothing and `fs`); `gro check` is designed to fail on a widening until the diff is accepted,
   the same cadence as a lockfile. The loader enforces every edge at link time, literal or computed,
   so the policy holds where a static walk can't see.
 - **Nothing to declare for the common case.** Reads under the project root, writes to declared write roots,
@@ -134,7 +134,7 @@ any language compiled to it (see [polyglot confinement](#what-the-design-opens-u
 Of all this, the omissions are built (gro has no runtime namespace, no Node compat, no remote imports, and no authority globals),
 `gro eval`'s box is built, the link-time grant check is built, over the builtin modules [host modules](host_modules.md#the-modules) marks built, which are its only host APIs,
 the grant flags [run](run.md#usage) lists are built, the run's box is built for every command of Gro's and every `gro run` but `-A`, on gro where the box can go up,
-the [policy file](authority.md#the-policy-file) is built for the package grants that scope nothing,
+the [policy file](authority.md#the-policy-file) is built for the package grants that scope nothing and `fs`,
 and the rest of the host modules, the other grant flags, the rest of the policy file, and the seal are designed.
 
 ## Design
@@ -448,7 +448,7 @@ where the host modules and grants land with their first consumer.
 - [ ] the seal on the global object, with named exceptions (a free `fetch`'s uncaught error ending with a hint naming the import is built)
 - [ ] the host modules (fs, spawn, watch, net, and the process modules), the grants
       (built so far: the link-time check, the modules [host modules](host_modules.md#the-modules) marks built, and the flags [run](run.md#usage) lists),
-      and the policy file, enforced ([built so far](authority.md#the-policy-file) for the package grants that scope nothing), with the box under every run and its children
+      and the policy file, enforced ([built so far](authority.md#the-policy-file) for the package grants that scope nothing and `fs`), with the box under every run and its children
       (built for every command of Gro's and every `gro run` but `-A`, on gro where the box can go up, each program in a box of its own inside it,
       [box](box.md#the-box-for-runs-and-children)), landing with Gro on Gro
 - [x] each tool in a box of its own inside the run's, writing only the directories the grants table names for it

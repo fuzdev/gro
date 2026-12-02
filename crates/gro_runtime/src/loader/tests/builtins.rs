@@ -842,7 +842,7 @@ fn a_kind_no_package_can_be_accepted_is_named() {
     for packages in [Vec::new(), vec![accepted("bar", at_bar())]] {
         let tree = tree();
         let loader = loader(&tree, Some(accepting(packages)));
-        for kind in ["env", "fs", "spawn"] {
+        for kind in ["env", "spawn"] {
             let specifier = format!("@fuzdev/gro/{kind}.ts");
             let error = loader
                 .resolve_reached(&tree, &specifier, BAR, STATIC, false)

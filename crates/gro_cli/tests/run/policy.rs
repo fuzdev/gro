@@ -95,8 +95,9 @@ fn an_accepted_package_imports_what_it_s_accepted() {
 }
 
 /// Each kind a package isn't accepted is refused, failing the run, with one
-/// hint naming each package and kind by its JSON path in the file; a kind no
-/// package can be accepted is refused as such, with none. With no file every
+/// hint naming each package and kind by its JSON path in the file, `fs`, an
+/// object, in a line of its own; a kind no package can be accepted is
+/// refused as such, with none. With no file every
 /// kind is refused so, and an entry in no file changes nothing.
 #[test]
 fn what_a_package_isn_t_accepted_is_hinted() {
@@ -126,11 +127,7 @@ fn what_a_package_isn_t_accepted_is_hinted() {
         let refusals = [
             refusal("dep", "stdout", unaccepted),
             refusal("dep", "exit", unaccepted),
-            refusal(
-                "dep",
-                "fs",
-                "gro.policy.json can't accept 'fs' for a package yet",
-            ),
+            refusal("dep", "fs", unaccepted),
             refusal("other", "stdout", unaccepted),
         ];
         let listed = refusals
@@ -145,7 +142,9 @@ fn what_a_package_isn_t_accepted_is_hinted() {
                 format!(
                     "{listed}{REFUSALS_FAIL}hint: set packages[\"dep\"].stdout, \
                      packages[\"dep\"].exit, and packages[\"other\"].stdout to true in the project's \
-                     gro.policy.json to grant what packages imported\n"
+                     gro.policy.json to grant what packages imported\n\
+                     hint: add packages[\"dep\"].fs, naming the directories each reads and writes, \
+                     in the project's gro.policy.json to grant what packages imported\n"
                 )
                 .as_str()
             ),
@@ -182,7 +181,19 @@ fn a_refused_file_runs_nothing() {
         (
             r#"{"packages": {"dep": {"env": ["HOME"]}}}"#,
             "packages[\"dep\"].env can't be accepted for a package yet, only args, exit, stdout, \
-             and stderr can",
+             stderr, and fs can",
+        ),
+        (
+            r#"{"packages": {"dep": {"fs": {"write": ["out"]}}}}"#,
+            "packages[\"dep\"].fs.write[0] is at or beneath no directory packages[\"dep\"].fs.read \
+             names: a package is accepted a write only where it's accepted a read",
+        ),
+        (
+            r#"{"packages": {"dep": {"fs": {"read": ["../x"]}}}}"#,
+            "packages[\"dep\"].fs.read[0] names no directory a package can be accepted: a \
+             directory is \".\" or names joined by \"/\", relative to the project root, with no \
+             empty name, control character, \".\", \"..\", \"\\\", or glob character (*, ?, [, \
+             {), and none starting with \"~\"",
         ),
         (
             r#"{"packages": {"dep>x": {"args": true}}}"#,
@@ -193,7 +204,7 @@ fn a_refused_file_runs_nothing() {
         (
             "{\"packages\": {\"dep\": {\"\\u001b[31m\": true}}}",
             "packages[\"dep\"][\"\\u001b[31m\"] is no kind of grant: a package can be accepted \
-             args, exit, stdout, and stderr",
+             args, exit, stdout, stderr, and fs",
         ),
     ] {
         std::fs::write(&path, text).unwrap();
@@ -503,4 +514,67 @@ fn a_run_s_own_rewrite_of_the_file_widens_only_the_next() {
     );
     let run = run_with(&fixtures, &["--allow-write=."], "main.js", &[]);
     assert_eq!(said(&run), (0, "true\n", ""));
+}
+
+/// A package accepted `fs` reaches the directories its entry names where the
+/// run reaches them: a read within them; a read past them refused, failing
+/// the run, the line naming the package and the hint its entry's JSON path;
+/// and a write its entry accepts where the run grants none refused naming
+/// only the run's flag, never a write the file grants past the run.
+#[test]
+fn an_accepted_package_s_fs_is_its_own() {
+    let probe = (
+        "node_modules/dep/fs.js",
+        "import { fs } from '@fuzdev/gro/fs.ts';\n\
+         const kind = async (call) => { try { return String(await call()); } catch (error) { return error.kind; } };\n\
+         export const probe = async (root) => [\n\
+         \tawait kind(async () => (await fs.open_dir(`${root}/pub`)).read_text('p.txt')),\n\
+         \tawait kind(() => fs.open_dir(`${root}/secret`)),\n\
+         \tawait kind(async () => (await fs.open_dir(`${root}/pub/w`)).write('x.txt', 'x')),\n\
+         ];\n",
+    );
+    let main = "import { fs } from '@fuzdev/gro/fs.ts';\n\
+                import { probe } from 'dep/fs.js';\n\
+                console.log(JSON.stringify(await probe(fs.project.path)));\n";
+    let mut files = DEP.to_vec();
+    files.extend([
+        probe,
+        ("main.js", main),
+        ("pub/p.txt", "P"),
+        ("pub/w/.keep", ""),
+        ("secret/s.txt", "S"),
+        (
+            POLICY,
+            r#"{"packages": {"dep": {"fs": {"read": ["pub"], "write": ["pub/w"]}}}}"#,
+        ),
+    ]);
+    let fixtures = temp_fixtures("policy_fs", &files);
+    let root = std::fs::canonicalize(&fixtures.0).unwrap();
+    let root = root.display();
+    let run = run_in(&fixtures, "main.js");
+    assert_eq!(
+        said(&run),
+        (
+            1,
+            "[\"P\",\"not_granted\",\"not_granted\"]\n",
+            format!(
+                "error: fs refused package 'dep' a read: not_granted: {root}/secret\n\
+                 error: fs refused package 'dep' a write: not_granted: {root}/pub/w/x.txt\n\
+                 {REFUSALS_FAIL}\
+                 hint: add the directory to packages[\"dep\"].fs.read in the project's \
+                 gro.policy.json to grant what fs refused package 'dep'\n\
+                 hint: add --allow-write naming the directory to grant what fs refused, then open \
+                 it with fs.open_dir and write through that handle\n"
+            )
+            .as_str()
+        )
+    );
+    // granted the write, the run writes there
+    let run = run_with(&fixtures, &["--allow-write=pub/w"], "main.js", &[]);
+    assert_eq!(run.code, 1, "{}", run.stderr);
+    assert_eq!(run.stdout, "[\"P\",\"not_granted\",\"undefined\"]\n");
+    assert_eq!(
+        std::fs::read_to_string(fixtures.0.join("pub/w/x.txt")).unwrap(),
+        "x"
+    );
 }

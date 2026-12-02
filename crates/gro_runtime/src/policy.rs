@@ -10,7 +10,9 @@
 //! The file names packages only. A package it accepts holds the overlap of
 //! what's accepted and what the run grants the project, checked as an import
 //! links (`loader/grant.rs`), so the file widens no run: nothing but that
-//! check reads it.
+//! check reads it, and, for a package accepted `fs`, the instance of the row
+//! the run declares for it (`bootstrap.rs`'s `Instances`) and the view its
+//! handles reach (`host/fs/roots.rs`), each the overlap again.
 //!
 //! An entry is one directory, the real root of the package installed under
 //! its name in the project root's own `node_modules`, found by the search
@@ -24,7 +26,10 @@
 //! host module by importing it (adversary: a package built to steal; asset:
 //! the grant). What a package obtains another way, a handle or a module's
 //! export handed to it, or one interposed on through a patched intrinsic, it
-//! doesn't bound. The file itself, read in a diff, is a review signal.
+//! doesn't bound. A package's `fs` view is a guardrail until the intrinsics
+//! are frozen (asset: the project's files): a patched intrinsic a project
+//! handle passes through catches it. The file itself, read in a diff, is a
+//! review signal.
 
 pub mod listing;
 
@@ -34,7 +39,7 @@ use std::io::Read as _;
 use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
 use std::path::{Path, PathBuf};
 
-use serde::de::{Deserialize, Deserializer, IgnoredAny, MapAccess, SeqAccess, Visitor};
+use serde::de::{Deserialize, Deserializer, MapAccess, SeqAccess, Visitor};
 
 use crate::resolver::{
     BUILTINS, Capability, GRO_PACKAGE, ResolveErrorKind, SourceTree, UNBUILT_HOST_MODULES,
@@ -52,13 +57,17 @@ pub const MAX_POLICY_SIZE: u64 = 1024 * 1024;
 const PACKAGES: &str = "packages";
 
 /// The kinds of grant a package can be accepted, as a message lists them.
-const ACCEPTABLE: &str = "args, exit, stdout, and stderr";
+const ACCEPTABLE: &str = "args, exit, stdout, stderr, and fs";
 
 /// Whether a package can be accepted a grant of `capability`.
 pub const fn is_acceptable(capability: Capability) -> bool {
     match capability {
-        Capability::Args | Capability::Exit | Capability::Stdout | Capability::Stderr => true,
-        Capability::Env | Capability::Fs | Capability::Spawn => false,
+        Capability::Args
+        | Capability::Exit
+        | Capability::Stdout
+        | Capability::Stderr
+        | Capability::Fs => true,
+        Capability::Env | Capability::Spawn => false,
     }
 }
 
@@ -385,6 +394,10 @@ pub fn package_path(name: &str) -> String {
 enum Node {
     /// An object.
     Object(Vec<(String, Self)>),
+    /// An array.
+    Array(Vec<Self>),
+    /// A string.
+    Text(String),
     /// `true`.
     True,
     /// Anything else.
@@ -416,8 +429,11 @@ impl<'de> Visitor<'de> for NodeVisitor {
     }
 
     fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Node, A::Error> {
-        while seq.next_element::<IgnoredAny>()?.is_some() {}
-        Ok(Node::Other)
+        let mut elements = Vec::new();
+        while let Some(element) = seq.next_element()? {
+            elements.push(element);
+        }
+        Ok(Node::Array(elements))
     }
 
     fn visit_bool<E>(self, value: bool) -> Result<Node, E> {
@@ -436,8 +452,8 @@ impl<'de> Visitor<'de> for NodeVisitor {
         Ok(Node::Other)
     }
 
-    fn visit_str<E>(self, _: &str) -> Result<Node, E> {
-        Ok(Node::Other)
+    fn visit_str<E>(self, value: &str) -> Result<Node, E> {
+        Ok(Node::Text(value.to_owned()))
     }
 
     fn visit_unit<E>(self) -> Result<Node, E> {
@@ -451,7 +467,9 @@ fn parse_policy(bytes: &[u8]) -> Result<Policy, PolicyFault> {
     let shape = |text: String| Err(PolicyFault::Shape(text));
     let top = match serde_json::from_slice(bytes).map_err(PolicyFault::Json)? {
         Node::Object(members) => members,
-        Node::True | Node::Other => return shape("it must be an object".to_owned()),
+        Node::Array(_) | Node::Text(_) | Node::True | Node::Other => {
+            return shape("it must be an object".to_owned());
+        }
     };
     let mut packages: Option<Vec<(String, Node)>> = None;
     for (key, value) in top {
@@ -523,6 +541,10 @@ fn parse_grants(path: &str, members: Vec<(String, Node)>) -> Result<AcceptedGran
         if accepted.accepts(capability) {
             return Err(format!("{grant_path} is given twice"));
         }
+        if capability == Capability::Fs {
+            accepted.fs = Some(parse_fs(&grant_path, value)?);
+            continue;
+        }
         if !matches!(value, Node::True) {
             return Err(format!("{grant_path} must be true"));
         }
@@ -531,11 +553,121 @@ fn parse_grants(path: &str, members: Vec<(String, Node)>) -> Result<AcceptedGran
             Capability::Exit => accepted.exit = Some(ExitGrant {}),
             Capability::Stdout => accepted.stdout = Some(StdoutGrant {}),
             Capability::Stderr => accepted.stderr = Some(StderrGrant {}),
-            // none is acceptable
-            Capability::Env | Capability::Fs | Capability::Spawn => {}
+            // `fs` is read above, and none other is acceptable
+            Capability::Fs | Capability::Env | Capability::Spawn => {}
         }
     }
     Ok(accepted)
+}
+
+/// The keys an entry's `fs` takes, as a message lists them.
+const FS_KEYS: &str = "\"read\", \"write\", and \"temp\"";
+
+/// What an entry's `fs` at the JSON path `path`, `value`, accepts, or
+/// what's wrong with it: an object of `read` and `write`, each a list of
+/// directories ([`directory_fault`]), each named once, every written one at
+/// or beneath a read one, and `temp`, `true`.
+fn parse_fs(path: &str, value: Node) -> Result<PackageFsGrant, String> {
+    let Node::Object(members) = value else {
+        return Err(format!("{path} must be an object of {FS_KEYS}"));
+    };
+    if members.is_empty() {
+        return Err(format!(
+            "{path} accepts nothing: name a directory or temp, or remove it"
+        ));
+    }
+    let mut fs = PackageFsGrant::default();
+    let mut seen: Vec<String> = Vec::new();
+    for (key, value) in members {
+        let key_path = key_path(path, &key);
+        if !matches!(key.as_str(), "read" | "write" | "temp") {
+            return Err(format!(
+                "{key_path} isn't a key here: the ones taken are {FS_KEYS}"
+            ));
+        }
+        if seen.contains(&key) {
+            return Err(format!("{key_path} is given twice"));
+        }
+        seen.push(key.clone());
+        match key.as_str() {
+            "temp" if matches!(value, Node::True) => fs.temp = true,
+            "temp" => return Err(format!("{key_path} must be true")),
+            "read" => fs.read = parse_directories(&key_path, value)?,
+            _ => fs.write = parse_directories(&key_path, value)?,
+        }
+    }
+    let read_path = key_path(path, "read");
+    for (at, dir) in fs.write.iter().enumerate() {
+        if !fs.read.iter().any(|read| directory_holds(read, dir)) {
+            return Err(format!(
+                "{}[{at}] is at or beneath no directory {read_path} names: a package is accepted \
+                 a write only where it's accepted a read",
+                key_path(path, "write")
+            ));
+        }
+    }
+    Ok(fs)
+}
+
+/// The directories the list at the JSON path `path`, `value`, names, or
+/// what's wrong with it.
+fn parse_directories(path: &str, value: Node) -> Result<Vec<String>, String> {
+    let Node::Array(elements) = value else {
+        return Err(format!("{path} must be an array of directories"));
+    };
+    if elements.is_empty() {
+        return Err(format!(
+            "{path} lists nothing: name a directory or remove it"
+        ));
+    }
+    let mut dirs: Vec<String> = Vec::new();
+    for (at, element) in elements.into_iter().enumerate() {
+        let Node::Text(dir) = element else {
+            return Err(format!("{path}[{at}] must be a string"));
+        };
+        if directory_fault(&dir) {
+            return Err(format!(
+                "{path}[{at}] names no directory a package can be accepted: a directory is \".\" \
+                 or names joined by \"/\", relative to the project root, with no empty name, \
+                 control character, \".\", \"..\", \"\\\", or glob character (*, ?, [, {{), and \
+                 none starting with \"~\""
+            ));
+        }
+        if dirs.contains(&dir) {
+            return Err(format!("{path}[{at}] is given twice"));
+        }
+        dirs.push(dir);
+    }
+    Ok(dirs)
+}
+
+/// Whether `dir` is no directory an entry's `fs` takes: `.`, or names joined
+/// by `/`, none empty, `.`, or `..`, none holding a control character, `\`,
+/// or a glob character (`*`, `?`, `[`, `{`), and none starting with `~`, so
+/// it names one directory beneath the project's root by its text, whatever a
+/// shell or a glob would make of it, and no name holds a NUL byte, which no
+/// path can, or a character a terminal acts on. A control character is
+/// Unicode's: C0 and DEL, and C1 too, which no directory a project names
+/// holds and some terminals act on. Spaces are taken.
+fn directory_fault(dir: &str) -> bool {
+    if dir == "." {
+        return false;
+    }
+    dir.split('/').any(|name| {
+        matches!(name, "" | "." | "..")
+            || name.starts_with('~')
+            || name.contains(['\\', '*', '?', '[', '{'])
+            || name.contains(char::is_control)
+    })
+}
+
+/// Whether the accepted directory `outer` is `inner` or holds it, by their
+/// text, `.` holding every one.
+fn directory_holds(outer: &str, inner: &str) -> bool {
+    outer == "."
+        || inner
+            .strip_prefix(outer)
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
 }
 
 /// What a key of an entry names.

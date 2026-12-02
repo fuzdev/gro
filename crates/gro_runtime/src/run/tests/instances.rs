@@ -510,55 +510,101 @@ fn a_planted_link_tells_a_package_nothing_of_what_it_names() {
         "outside_root",
         "outside_root",
     ];
-    let mut needs = Vec::new();
-    for present in [true, false] {
-        let name = if present {
-            "oracle_present"
-        } else {
-            "oracle_absent"
-        };
-        let planted: Vec<(&str, &str)> = if present {
-            vec![("secret/x/f.txt", "X")]
-        } else {
-            Vec::new()
-        };
-        let probe = probe_module(&calls);
-        let main = probe_main(&expected);
-        let mut files: Vec<(&str, &str)> = TREE.to_vec();
-        files.extend(planted);
-        files.extend([
-            ("main.mjs", main.as_str()),
-            ("node_modules/dep/package.json", DEP_PROBE_PACKAGE),
-            ("node_modules/dep/probe.js", probe.as_str()),
-        ]);
-        let ended = run_dep(
-            name,
-            &files,
-            &[("w/l", "../secret/x")],
-            Some(accepting(&["w"], &["w"], false)),
-            |dir| writing(dir, &["w"], false),
-            None,
-        );
-        assert!(ended.result.is_ok(), "{name}: {:?}", ended.result);
-        needs.push(
-            listed(&ended)
-                .into_iter()
-                .map(|(need, package, message)| {
-                    let path = message.rsplit_once("/w/").map(|(_, path)| path.to_owned());
-                    (need, package.map(ToOwned::to_owned), path)
-                })
-                .collect::<Vec<_>>(),
+    // `w` a root of its own, the run's flag's, and `w` a directory beneath
+    // the project's root, which the run writes whole: the package's walk
+    // takes the accepted directory as its base either way
+    for root in ["w", "."] {
+        let mut needs = Vec::new();
+        for present in [true, false] {
+            let name = format!(
+                "oracle_{}_{}",
+                if root == "." { "beneath" } else { "own" },
+                if present { "present" } else { "absent" }
+            );
+            let planted: Vec<(&str, &str)> = if present {
+                vec![("secret/x/f.txt", "X")]
+            } else {
+                Vec::new()
+            };
+            let probe = probe_module(&calls);
+            let main = probe_main(&expected);
+            let mut files: Vec<(&str, &str)> = TREE.to_vec();
+            files.extend(planted);
+            files.extend([
+                ("main.mjs", main.as_str()),
+                ("node_modules/dep/package.json", DEP_PROBE_PACKAGE),
+                ("node_modules/dep/probe.js", probe.as_str()),
+            ]);
+            let ended = run_dep(
+                &name,
+                &files,
+                &[("w/l", "../secret/x")],
+                Some(accepting(&["w"], &["w"], false)),
+                |dir| writing(dir, &[root], false),
+                None,
+            );
+            assert!(ended.result.is_ok(), "{name}: {:?}", ended.result);
+            needs.push(
+                listed(&ended)
+                    .into_iter()
+                    .map(|(need, package, message)| {
+                        let path = message.rsplit_once("/w/").map(|(_, path)| path.to_owned());
+                        (need, package.map(ToOwned::to_owned), path)
+                    })
+                    .collect::<Vec<_>>(),
+            );
+        }
+        assert_eq!(needs[0], needs[1], "the refusals differ by what's there");
+        assert!(
+            needs[0]
+                .iter()
+                .all(|(need, package, _)| *need == Some(FsNeed::LinkTarget)
+                    && package.as_deref() == Some("dep")),
+            "{:#?}",
+            needs[0]
         );
     }
-    assert_eq!(needs[0], needs[1], "the refusals differ by what's there");
-    assert!(
-        needs[0]
-            .iter()
-            .all(|(need, package, _)| *need == Some(FsNeed::LinkTarget)
-                && package.as_deref() == Some("dep")),
-        "{:#?}",
-        needs[0]
+}
+
+/// A rename's gain is checked in the view of the handle's holder alone: the
+/// project renames into a directory a package is accepted a read of, from
+/// one it isn't, as its own view allows, though the package's would refuse
+/// it.
+#[test]
+fn a_package_s_view_refuses_none_of_the_project_s_renames() {
+    let main = "import { fs } from '@fuzdev/gro/fs.ts';
+import { probe } from 'dep/probe.js';
+await probe(fs.project.path, fs.project);
+await fs.project.rename('secret/s.txt', 'static/s.txt');
+if (await fs.project.read_text('static/s.txt') !== 'S') throw new Error('not moved');
+";
+    let probe = probe_module(&["fs.open_dir(root + '/static')"]);
+    let mut files: Vec<(&str, &str)> = TREE.to_vec();
+    files.extend([
+        ("static/.keep", ""),
+        ("main.mjs", main),
+        ("node_modules/dep/package.json", DEP_PROBE_PACKAGE),
+        ("node_modules/dep/probe.js", probe.as_str()),
+    ]);
+    let ended = run_dep(
+        "project_rename",
+        &files,
+        &[],
+        Some(accepting(&["static"], &[], false)),
+        |dir| {
+            let mut grants = writing(dir, &["."], false);
+            let static_dir = dir.join("static");
+            let real = std::fs::canonicalize(&static_dir).unwrap();
+            let id = FileId::of(&std::fs::metadata(&real).unwrap());
+            if let Some(fs) = grants.fs.as_mut() {
+                fs.read.insert(static_dir, GrantedDir { real, id });
+            }
+            grants
+        },
+        None,
     );
+    assert!(ended.result.is_ok(), "{:?}", ended.result);
+    assert!(ended.refused.is_empty(), "{:?}", ended.refused);
 }
 
 /// A package's accepted directory is matched by its real path alone: one a
@@ -601,7 +647,7 @@ if (await own.read_text('.keep') !== '') throw new Error('the project reached no
 /// A package makes a temporary directory where its entry accepts `temp`
 /// and the run grants it, both: its handle reads and writes, the directory
 /// joins the package's view and the project's, and either missing refuses
-/// it, naming the run's grant too where the run lacks it.
+/// it, naming the half that's missing, or both.
 #[test]
 fn a_package_s_temporary_directory_needs_its_entry_and_the_run() {
     let temp = TestDir::on_disk("instances_temp_root");
@@ -645,6 +691,12 @@ fn a_package_s_temporary_directory_needs_its_entry_and_the_run() {
             "temp_no_run",
             true,
             false,
+            vec![NeededGrant::Fs(FsNeed::Temp)],
+        ),
+        (
+            "temp_neither",
+            false,
+            false,
             vec![
                 NeededGrant::PackageFs {
                     name: "dep".to_owned(),
@@ -665,6 +717,74 @@ fn a_package_s_temporary_directory_needs_its_entry_and_the_run() {
         );
         assert_eq!(ended.refused.needed, needed, "{name}");
     }
+}
+
+/// A write the package's entry accepts where the run grants none is refused
+/// naming the run's half alone, and one neither accepts naming both: the
+/// file never widens the run.
+#[test]
+fn a_write_the_run_doesn_t_grant_names_the_run_s_half() {
+    let calls = [
+        "(await fs.open_dir(root + '/w')).write('x.txt', 'x')",
+        "(await fs.open_dir(root + '/pub')).write('x.txt', 'x')",
+    ];
+    let ended = run_probe(
+        "run_half",
+        &calls,
+        &["not_granted", "not_granted"],
+        &[],
+        accepting(&["w", "pub"], &["w"], false),
+        project_grants,
+        None,
+    );
+    assert_eq!(
+        ended.refused.needed,
+        [
+            NeededGrant::Fs(FsNeed::Write),
+            NeededGrant::PackageFs {
+                name: "dep".to_owned(),
+                need: FsNeed::Write,
+            },
+        ]
+    );
+}
+
+/// A path outside the project's root is refused a package naming neither
+/// half: no entry names it and no flag lets it through for the package;
+/// the root itself, which an entry of `.` names, names the entry's.
+#[test]
+fn a_path_outside_the_project_names_no_half() {
+    let calls = ["fs.open_dir('/')", "fs.real_path(root + 'x/p.txt')"];
+    let ended = run_probe(
+        "outside_project",
+        &calls,
+        &["not_granted", "not_granted"],
+        &[],
+        accepting(&["pub"], &[], false),
+        project_grants,
+        None,
+    );
+    assert!(
+        ended.refused.needed.is_empty(),
+        "{:?}",
+        ended.refused.needed
+    );
+    let ended = run_probe(
+        "outside_project_root",
+        &["fs.open_dir(root)"],
+        &["not_granted"],
+        &[],
+        accepting(&["pub"], &[], false),
+        project_grants,
+        None,
+    );
+    assert_eq!(
+        ended.refused.needed,
+        [NeededGrant::PackageFs {
+            name: "dep".to_owned(),
+            need: FsNeed::Read,
+        }]
+    );
 }
 
 /// Two packages accepted `fs` each hold their own instance and view, by

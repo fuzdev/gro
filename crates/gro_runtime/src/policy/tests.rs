@@ -65,7 +65,12 @@ fn each_acceptable_kind_is_accepted_alone() {
         Capability::Spawn,
     ];
     for kind in kinds.into_iter().filter(|kind| is_acceptable(*kind)) {
-        let entry = format!("{{\"packages\": {{\"a\": {{\"{kind}\": true}}}}}}");
+        let value = if kind == Capability::Fs {
+            "{\"temp\": true}"
+        } else {
+            "true"
+        };
+        let entry = format!("{{\"packages\": {{\"a\": {{\"{kind}\": {value}}}}}}}");
         let [(_, accepted)] = &packages(&entry)[..] else {
             panic!("{entry}");
         };
@@ -164,12 +169,12 @@ fn a_kind_no_package_can_be_accepted_is_refused() {
         ))
     };
     for value in ["true", "[\"HOME\"]", "{}"] {
-        for kind in ["env", "fs", "spawn", "net", "watch", "stdin"] {
+        for kind in ["env", "spawn", "net", "watch", "stdin"] {
             assert_eq!(
                 key(kind, value),
                 format!(
                     "packages[\"a\"].{kind} can't be accepted for a package yet, only args, exit, \
-                     stdout, and stderr can"
+                     stdout, stderr, and fs can"
                 )
             );
         }
@@ -198,7 +203,7 @@ fn a_kind_no_package_can_be_accepted_is_refused() {
                 key(unknown, value),
                 format!(
                     "packages[\"a\"]{path} is no kind of grant: a package can be accepted args, \
-                     exit, stdout, and stderr"
+                     exit, stdout, stderr, and fs"
                 )
             );
         }
@@ -530,5 +535,188 @@ fn an_entry_can_name_what_the_file_takes() {
         ),
     ] {
         assert_eq!(nameable(name, root), Err(why), "{name}");
+    }
+}
+
+/// An entry's `fs` is an object of `read` and `write`, each a list of the
+/// project's directories, and `temp`, `true`: each directory `.` or names
+/// joined by `/`, spaces and characters past the controls taken, each
+/// list's names in its order.
+#[test]
+fn an_fs_entry_names_its_directories() {
+    let fs = |value: &str| {
+        let text = format!("{{\"packages\": {{\"a\": {{\"fs\": {value}}}}}}}");
+        let [(_, accepted)] = &packages(&text)[..] else {
+            panic!("{text}");
+        };
+        accepted.fs.clone().unwrap()
+    };
+    let dirs = |dirs: &[&str]| dirs.iter().map(|dir| (*dir).to_owned()).collect::<Vec<_>>();
+    assert_eq!(
+        fs(
+            r#"{"read": ["src", "static", "a b/c.d", "x~", "\u00a0\u00e9"], "write": ["static/gen", "src"], "temp": true}"#
+        ),
+        PackageFsGrant {
+            read: dirs(&["src", "static", "a b/c.d", "x~", "\u{a0}\u{e9}"]),
+            write: dirs(&["static/gen", "src"]),
+            temp: true,
+        }
+    );
+    assert_eq!(
+        fs(r#"{"read": ["."], "write": ["."]}"#),
+        PackageFsGrant {
+            read: dirs(&["."]),
+            write: dirs(&["."]),
+            temp: false,
+        }
+    );
+    assert_eq!(
+        fs(r#"{"read": ["."], "write": ["deep/er"]}"#).write,
+        dirs(&["deep/er"])
+    );
+    assert_eq!(
+        fs(r#"{"temp": true}"#),
+        PackageFsGrant {
+            temp: true,
+            ..PackageFsGrant::default()
+        }
+    );
+}
+
+/// An `fs` entry that's none is refused naming the JSON path of the fault,
+/// a write at or beneath no read of the same entry among them.
+#[test]
+fn an_fs_entry_s_fault_names_its_json_path() {
+    let fs = |value: &str| {
+        fault(&format!(
+            "{{\"packages\": {{\"dep\": {{\"fs\": {value}}}}}}}"
+        ))
+    };
+    let no_directory = "names no directory a package can be accepted: a directory is \".\" or \
+                        names joined by \"/\", relative to the project root, with no empty name, \
+                        control character, \".\", \"..\", \"\\\", or glob character (*, ?, [, {), \
+                        and none starting with \"~\"";
+    for (value, expected) in [
+        (
+            "true",
+            "packages[\"dep\"].fs must be an object of \"read\", \"write\", and \"temp\"",
+        ),
+        (
+            "[\"src\"]",
+            "packages[\"dep\"].fs must be an object of \"read\", \"write\", and \"temp\"",
+        ),
+        (
+            "{}",
+            "packages[\"dep\"].fs accepts nothing: name a directory or temp, or remove it",
+        ),
+        (
+            r#"{"exec": ["bin"]}"#,
+            "packages[\"dep\"].fs.exec isn't a key here: the ones taken are \"read\", \"write\", \
+             and \"temp\"",
+        ),
+        (
+            r#"{"read": ["a"], "read": ["b"]}"#,
+            "packages[\"dep\"].fs.read is given twice",
+        ),
+        (
+            r#"{"read": "src"}"#,
+            "packages[\"dep\"].fs.read must be an array of directories",
+        ),
+        (
+            r#"{"write": {}}"#,
+            "packages[\"dep\"].fs.write must be an array of directories",
+        ),
+        (
+            r#"{"read": []}"#,
+            "packages[\"dep\"].fs.read lists nothing: name a directory or remove it",
+        ),
+        (
+            r#"{"read": [1]}"#,
+            "packages[\"dep\"].fs.read[0] must be a string",
+        ),
+        (
+            r#"{"read": ["a", "a"]}"#,
+            "packages[\"dep\"].fs.read[1] is given twice",
+        ),
+        (
+            r#"{"temp": false}"#,
+            "packages[\"dep\"].fs.temp must be true",
+        ),
+        (
+            r#"{"temp": "true"}"#,
+            "packages[\"dep\"].fs.temp must be true",
+        ),
+        (
+            r#"{"write": ["src"]}"#,
+            "packages[\"dep\"].fs.write[0] is at or beneath no directory packages[\"dep\"].fs.read \
+             names: a package is accepted a write only where it's accepted a read",
+        ),
+        (
+            r#"{"read": ["src"], "write": ["src", "srcs"]}"#,
+            "packages[\"dep\"].fs.write[1] is at or beneath no directory packages[\"dep\"].fs.read \
+             names: a package is accepted a write only where it's accepted a read",
+        ),
+        (
+            r#"{"read": ["src/a"], "write": ["src"]}"#,
+            "packages[\"dep\"].fs.write[0] is at or beneath no directory packages[\"dep\"].fs.read \
+             names: a package is accepted a write only where it's accepted a read",
+        ),
+        (
+            r#"{"write": ["src"], "read": ["lib"]}"#,
+            "packages[\"dep\"].fs.write[0] is at or beneath no directory packages[\"dep\"].fs.read \
+             names: a package is accepted a write only where it's accepted a read",
+        ),
+    ] {
+        assert_eq!(fs(value), expected, "{value}");
+    }
+    for dir in [
+        "",
+        "/",
+        "/src",
+        "src/",
+        "./src",
+        "src/.",
+        "a//b",
+        "..",
+        "../x",
+        "a/../b",
+        "a\\b",
+        "*",
+        "a*",
+        "a?",
+        "[a]",
+        "{a,b}",
+        "~",
+        "~/x",
+        "a/~b",
+        "pub\u{0}",
+        "a\u{1}b",
+        "a/\tb",
+        "a\u{1f}",
+        "a\u{7f}",
+        "a\u{80}",
+        "a/\u{9b}b",
+        "a\u{9f}",
+        ".",
+    ] {
+        // `.` alone is the root, taken; in `read` beside a write of it, a duplicate
+        if dir == "." {
+            continue;
+        }
+        let value = format!("{{\"read\": [\"ok\", {}]}}", serde_json::Value::from(dir));
+        assert_eq!(
+            fs(&value),
+            format!("packages[\"dep\"].fs.read[1] {no_directory}"),
+            "{dir}"
+        );
+        let value = format!(
+            "{{\"read\": [\".\"], \"write\": [{}]}}",
+            serde_json::Value::from(dir)
+        );
+        assert_eq!(
+            fs(&value),
+            format!("packages[\"dep\"].fs.write[0] {no_directory}"),
+            "{dir}"
+        );
     }
 }

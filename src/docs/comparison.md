@@ -64,7 +64,7 @@ The difference between a guarantee by omission and an opt-out flag is where the 
 In Deno, safety belongs to the invocation,
 so auditing a project means auditing every way it's run and the flags each one passes.
 In Gro it belongs to the repo: it holds for every run,
-so a reviewer reads the code, the policy file (built for the package grants that [scope nothing](authority.md#the-policy-file)), and any invocation that passes `--allow-*` or `-A` for one run.
+so a reviewer reads the code, the policy file (built for the package grants that [scope nothing and `fs`](authority.md#the-policy-file)), and any invocation that passes `--allow-*` or `-A` for one run.
 Gro commits to never adding these paths.
 Where it keeps a Node convention, like `exports` resolution through `node_modules`,
 it's because that's the global maximum for Gro across security, speed, and ergonomics,
@@ -114,8 +114,8 @@ or by patching a shared prototype in the same realm to catch one passing through
 (the runtime's [threat model](authority.md#threat-model) says where the bound is then).
 And of all this, the omissions are built (gro has no runtime namespace, no Node compat, and no remote imports),
 the link-time grant check by origin is built for the builtin modules, with the grant flags listed in [run](run.md#usage),
-the policy file is built for the package grants that scope nothing,
-and inference, attribution by package, the other grant flags, and the rest of the policy file are designed.
+the policy file is built for the package grants that scope nothing and `fs`, a package's `fs` refusals attributed to it,
+and inference, the rest of attribution by package, the other grant flags, and the rest of the policy file are designed.
 
 ### What Deno could adopt, and Gro turns on
 

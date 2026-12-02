@@ -235,7 +235,7 @@ fn a_refusal_exits_2_and_an_unread_tree_1() {
         "policy_bad_file",
         &[
             ("package.json", r#"{"name": "p"}"#),
-            ("gro.policy.json", r#"{"packages": {"a": {"fs": true}}}"#),
+            ("gro.policy.json", r#"{"packages": {"a": {"env": true}}}"#),
         ],
     );
     assert_eq!(
@@ -244,8 +244,8 @@ fn a_refusal_exits_2_and_an_unread_tree_1() {
             2,
             String::new(),
             format!(
-                "error: {}: packages[\"a\"].fs can't be accepted for a package yet, only args, \
-                 exit, stdout, and stderr can\n",
+                "error: {}: packages[\"a\"].env can't be accepted for a package yet, only args, \
+                 exit, stdout, stderr, and fs can\n",
                 bad.0.join("gro.policy.json").display()
             )
         )

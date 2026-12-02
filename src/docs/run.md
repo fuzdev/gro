@@ -375,6 +375,7 @@ a variable a program's `pass_env` names that `--allow-run-env=` doesn't forward 
 what a narrowed root refuses, and a directory no exec root of the root's scope holds, the run's root's being the ones `--allow-run-in=` granted.
 After the run's own error, if it has one, stderr lists the first 8 distinct refusals of either kind in the order they happened,
 `error: import() refused: <its message>` for an import and `error: env refused: not_granted: <name>`, `error: fs refused <need>: not_granted: <path>`, or `error: spawn refused: not_granted: <program>` for a call, never a value,
+`error: fs refused package '<name>' <need>: not_granted: <path>` for a call through a handle of a package the [policy file](authority.md#the-policy-file) accepts `fs`, by its key in the file,
 escaped as a usage error's argument is (`\u{1b}`),
 and a message past 2 KiB cut there and marked with its length,
 then counts the rest, a retry of an unlisted one included: `error: N more refusals, not listed`,
@@ -393,6 +394,15 @@ naming each package, by its key in the file, and the kind of grant, distinct, in
 only a package whose entry would let its import through, the one in the project root's own `node_modules` importing a kind the file accepts,
 and only one named in ASCII letters, digits, `.`, `_`, `~`, and `-`, its scope's `@` and `/` aside, each part starting with a letter or a digit.
 It reads `some of what packages imported` when it can't name them all, and with no package it can name there's no line.
+`fs`, whose entry is an object, has its own line by the same rules, `hint: add packages["a"].fs, naming the directories each reads and writes, in the project's gro.policy.json to grant what packages imported`.
+Then, for what `fs` refused a package accepted it, one line per package and kind, in the order each was first refused, each naming the entry's JSON path and never a directory:
+`hint: add the directory to packages["a"].fs.read in the project's gro.policy.json to grant what fs refused package 'a'`, for a reach or a read the entry names no directory for;
+`hint: add the directory to packages["a"].fs.write, at or beneath one packages["a"].fs.read names, in the project's gro.policy.json to grant what fs refused package 'a'`, for a write it names none for;
+`hint: set packages["a"].fs.temp to true in the project's gro.policy.json to grant what fs refused package 'a'`;
+`hint: what fs refused package 'a' is granted it: open the directory with fs.open_dir and use that handle`, for a call through a handle that lacks what the package's entry and the run grant there, like its `fs.project`;
+and `hint: fs refused package 'a' a symlink leaving a directory gro.policy.json accepts it: accept the target by its own path, or keep the link within the directory`.
+Where the run lacks the grant too, the flag's hint below prints beside it, and where only the run does, the flag's alone, so each line names a half of the overlap that's missing.
+A path outside the project's root, which no entry can name, gets neither.
 Then `hint: add --allow-env=A,B to grant what env refused`, naming each variable the run's own grant lacked,
 distinct, in the order each was first refused, the first 8, its uncaught one's and the counted ones' included:
 a name the root `env` refused, which holds what `--allow-env=` gave the project, so the flag lets the call through, whichever module made it.
@@ -423,7 +433,7 @@ and `hint: add --allow-temp to grant what fs refused`, for an `fs.temp_dir` the 
 A copy is refused naming the path it writes, its `to`, and judged by it, so a copy into a directory written from outside it hints the handle to open, which writes the copy but can't name its source: the program reads through one handle and writes through the other.
 A walk opens the names before a `..` first, so `fs.real_path('/usr/../etc')` needs `/usr` granted as well as `/etc`.
 An fs refusal's `<need>` is the kind of grant it needed, in its hint's words:
-`a read`, `a symlink leaving its root`, `a write`, `what the run grants` (a handle to open), `a temporary directory`, or `what no grant allows`,
+`a read`, `a symlink leaving its root` (a package's reads `a symlink leaving a directory it's accepted`), `a write`, `what the run grants` (a handle to open; a package's reads `what its handle lacks`), `a temporary directory`, or `what no grant allows`,
 for a `remove` or `rename`, through a handle that doesn't write, of a path that is, or holds, a root's directory by its text, which the rule keeping each root's directory in place refuses whatever the run grants ([host modules](host_modules.md#fs-on-gro)),
 so a hint pairs with the listed refusals of its kind or with none listed, never with another kind's,
 and two refusals of one path that needed different kinds are two lines.

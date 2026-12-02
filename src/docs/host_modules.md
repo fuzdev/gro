@@ -160,6 +160,7 @@ The module's TSDoc has each op's contract.
 
 On gro, `@fuzdev/gro/fs.ts` is a builtin module with the Node module's members, each of the same `length`, its records and functions frozen.
 It needs the `fs` grant, which `gro run` and `gro <command>` give the project's own modules, `-A` every module,
+a package the [policy file](authority.md#the-policy-file) accepts `fs` a namespace of its own reaching only the directories its entry names, where the run reaches them,
 and its roots are the directories the run's flags grant ([run](run.md#usage)), and under `gro <command>` its closure's too,
 with, where the project's `node_modules` is a symlink the run's box follows to another checkout's, a read-only root there, under the link's own path,
 so a read through it isn't refused as a symlink leaving the project ([box](box.md#what-a-commands-box-admits)).
@@ -183,6 +184,8 @@ How each part is built is in the module docs of `crates/gro_runtime/src/host/fs.
   `fs.open_dir` and `fs.project` give a handle its root's scope, `dir()` keeps its receiver's (an `FsReadDir`'s writing nothing),
   and `readonly()` drops the write; nothing widens a scope, so `fs.project.dir('out')` writes nothing even when `out` is granted:
   a program writes a granted directory through a handle `fs.open_dir` makes on it.
+  A package's handles take the scope its accepted directories have there instead, and act as the package wherever they go;
+  its `dir()` on a handle above every one of them reaches none outside them ([the policy file](authority.md#the-policy-file)).
   A read op (`stat`, `exists`, the reads, `read_link`, `list`) through a handle that doesn't read is `not_granted`, after its path is checked and before anything is looked up,
   and so is a write op through one that doesn't write, after its paths are checked, and a built one's other arguments.
   A `copy` reads its `from`, so a handle that doesn't read is refused it naming `from`, before the write is judged.

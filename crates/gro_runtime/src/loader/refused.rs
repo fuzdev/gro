@@ -115,9 +115,12 @@ pub enum FsHolder {
     Package {
         /// Its name.
         name: String,
-        /// What the run's own grants would need too, for a need of the
-        /// package's the run doesn't hold either, so a report names both
-        /// halves of the overlap.
+        /// What its entry in the file would need, where the entry lacks
+        /// what was refused, or a handle it already holds would do it.
+        entry: Option<FsNeed>,
+        /// What the run's own grants would need, where they lack what was
+        /// refused, so a report names each half of the overlap that's
+        /// missing.
         run: Option<FsNeed>,
     },
 }
@@ -449,12 +452,12 @@ impl Refusals {
             }
             NotGranted::Fs {
                 need,
-                holder: FsHolder::Package { name, run },
+                holder: FsHolder::Package { name, entry, run },
             } => {
-                if let Some(need) = need {
+                if let Some(entry) = entry {
                     self.need(NeededGrant::PackageFs {
                         name: name.clone(),
-                        need,
+                        need: entry,
                     });
                 }
                 if let Some(run) = run {

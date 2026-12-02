@@ -10,8 +10,8 @@
 
 The record of what a run actually used (files read, processes spawned, env read, hosts reached),
 taken by the host as each call happens.
-A host op isn't told which module called it: attributing a use to a package would take an instance of the host module per origin,
-and to a module a stack walk per call, so how finely a use is attributed (the entry, a package, or a module) is open.
+A host op isn't told which module called it: attributing a use to a package takes an instance of the host module per origin,
+built for `fs` (a package's `fs` refusal names the package), and to a module a stack walk per call, so how finely a use is attributed (the entry, a package, or a module) is open.
 It's evidence of [use](#reach-need-and-use), and it enforces nothing.
 
 ## admission
@@ -309,8 +309,8 @@ It isn't a release binary's hash pin, the hash a caller checks the binary's file
 ## policy file
 
 The committed record of the grants accepted in review, `gro.policy.json` at a project's root.
-Built so far, it accepts the package grants that scope nothing, each held to what the run grants, and widens no run ([authority](authority.md#the-policy-file)).
-Designed, it also accepts packages scoped grants, and the project's check (`gro check`) diffs it like a lockfile, failing on a widening until a person accepts it;
+Built so far, it accepts a package the grants that scope nothing and `fs`, the directories it reads and writes, each held to what the run grants, and widens no run ([authority](authority.md#the-policy-file)).
+Designed, it also accepts packages `env` and `spawn`, and the project's check (`gro check`) diffs it like a lockfile, failing on a widening until a person accepts it;
 it names a spawn grant's programs, while each one's pin, a real path that differs per machine, lives in a local file that isn't committed.
 
 ## pre-pass

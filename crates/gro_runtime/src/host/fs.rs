@@ -410,45 +410,65 @@ fn throw(
 
 /// Whose refusal of `path`, needing `need`, a refusal of `holder`'s is, as
 /// the run's record keeps it: the project's, or a package's by its name in
-/// the policy file, with what the run's own grants would need too where
-/// they don't hold what the package's lacked, so a report names both
-/// halves of the overlap: a read or a write no root of the project's view
-/// holds `path` for, or a temporary directory the run doesn't grant.
+/// the policy file, with each half of the overlap that lacks what was
+/// refused, so a report names what to accept, what to grant, or both: for
+/// a read or a write, the package's entry where no directory it names holds
+/// `path` by its text for it, and the run's where no entry of the project's
+/// view does; for a temporary directory, each that doesn't grant one; and
+/// for a symlink leaving an entry, or a handle the package holds already,
+/// its entry's hint alone; and neither for a path outside the project's
+/// root, which no entry names.
 fn fs_holder(state: &OpState, holder: Holder, need: Option<FsNeed>, path: &str) -> FsHolder {
     let Some(index) = holder.package_index() else {
         return FsHolder::Project;
     };
     let authority = state.try_borrow::<Authority>();
-    let name = match authority {
-        Some(Authority::Confined { packages, .. }) => {
-            packages.get(index).map(|package| &package.name)
-        }
-        _ => None,
+    let (project, package) = match authority {
+        Some(Authority::Confined { project, packages }) => (project, packages.get(index)),
+        _ => return FsHolder::Project,
     };
-    let Some(name) = name else {
+    let Some(package) = package else {
         return FsHolder::Project;
     };
-    let run = match need {
-        Some(FsNeed::Read | FsNeed::Write) => {
-            let access = if need == Some(FsNeed::Write) {
+    let accepted = package.accepted.fs.as_ref();
+    let (entry, run) = match need {
+        Some(need @ (FsNeed::Read | FsNeed::Write)) => {
+            let access = if need == FsNeed::Write {
                 Access::Write
             } else {
                 Access::Read
             };
-            let held = run_roots(state).is_ok_and(|table| {
+            let table = run_roots(state).ok();
+            let root = table
+                .as_ref()
+                .and_then(|table| table.roots().first().and_then(Root::path));
+            // a package's view holds nothing outside the project's root, so
+            // neither half lets such a path through
+            if !root.is_some_and(|root| roots::at_or_beneath(path, root)) {
+                return FsHolder::Package {
+                    name: package.name.clone(),
+                    entry: None,
+                    run: None,
+                };
+            }
+            let in_entry = root.zip(accepted).is_some_and(|(root, accepted)| {
+                roots::accepted_scope(root, accepted, path).meets(access.scope())
+            });
+            let in_run = table.as_ref().is_some_and(|table| {
                 one_root_holds(table.roots(), table.project(), &[(path, access)])
             });
-            (!held).then(|| access.grant())
+            ((!in_entry).then_some(need), (!in_run).then_some(need))
         }
-        Some(FsNeed::Temp) => {
-            let granted = matches!(authority, Some(Authority::Confined { project, .. })
-                if project.fs.as_ref().is_some_and(|fs| fs.temp));
-            (!granted).then_some(FsNeed::Temp)
-        }
-        _ => None,
+        Some(FsNeed::Temp) => (
+            (!accepted.is_some_and(|fs| fs.temp)).then_some(FsNeed::Temp),
+            (!project.fs.as_ref().is_some_and(|fs| fs.temp)).then_some(FsNeed::Temp),
+        ),
+        Some(need @ (FsNeed::LinkTarget | FsNeed::OpenDir)) => (Some(need), None),
+        Some(FsNeed::EntryDirRead | FsNeed::EntryDirWrite) | None => (None, None),
     };
     FsHolder::Package {
-        name: name.clone(),
+        name: package.name.clone(),
+        entry,
         run,
     }
 }

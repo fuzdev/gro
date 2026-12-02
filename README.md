@@ -33,7 +33,7 @@ Its model, authority by import with nothing ambient, is why it's a new runtime a
 It's an in-progress design. Built so far: `gro eval`'s kernel box,
 the kernel box every command of Gro's that gro runs itself, and every `gro run` but `-A` where the box can go up, starts in (the project read-only but for the write roots, each program in a narrower box of its own),
 and the link-time grant check of `gro run` and a command of Gro's,
-with a [policy file](/src/docs/authority.md#the-policy-file) that so far accepts the package grants that scope nothing.
+with a [policy file](/src/docs/authority.md#the-policy-file) that so far accepts a package the grants that scope nothing and `fs`.
 See [the runtime docs](/src/docs/runtime.md) for why it exists, the model in a page, the API, the grant flags, the design, and the roadmap;
 feedback is welcome in [discussions](https://github.com/fuzdev/gro/discussions).
 

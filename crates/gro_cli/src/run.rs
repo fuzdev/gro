@@ -857,7 +857,8 @@ fn report_refused(refused: &Refusals, entry_dir: Option<&EntryDir>) {
 /// A listed refusal's line, escaped ([`escape_controls`]): `error:
 /// import() refused: <message>`, `error: env refused: <message>`, `error:
 /// spawn refused: <message>`, or `error: fs refused <need>: <message>`,
-/// the need in its hint's words.
+/// the need in its hint's words, `error: fs refused package '<name>'
+/// <need>: <message>` for a package's handle.
 /// `src/docs/run.md` §Errors and exit codes states the rules.
 fn refusal_line(refusal: &Refusal) -> String {
     let message = escape_controls(&refusal.message);
@@ -868,13 +869,20 @@ fn refusal_line(refusal: &Refusal) -> String {
         RefusedBy::Fs(need) => {
             let need = match need {
                 Some(FsNeed::Read | FsNeed::EntryDirRead) => "a read",
+                Some(FsNeed::LinkTarget) if refusal.package.is_some() => {
+                    "a symlink leaving a directory it's accepted"
+                }
                 Some(FsNeed::LinkTarget) => "a symlink leaving its root",
                 Some(FsNeed::Write | FsNeed::EntryDirWrite) => "a write",
+                Some(FsNeed::OpenDir) if refusal.package.is_some() => "what its handle lacks",
                 Some(FsNeed::OpenDir) => "what the run grants",
                 Some(FsNeed::Temp) => "a temporary directory",
                 None => "what no grant allows",
             };
-            format!("error: fs refused {need}: {message}")
+            let whose = refusal.package.as_deref().map_or_else(String::new, |name| {
+                format!("package '{}' ", escape_controls(name))
+            });
+            format!("error: fs refused {whose}{need}: {message}")
         }
     }
 }
@@ -920,6 +928,13 @@ fn grant_hints(refused: &Refusals, entry_dir: Option<&EntryDir>) -> Vec<String> 
         })
         .collect();
     hints.extend(package_hint(refused));
+    hints.extend(package_fs_hint(refused));
+    hints.extend(refused.needed.iter().filter_map(|needed| match needed {
+        NeededGrant::PackageFs { name, need } if hint_package(name) => {
+            Some(package_fs_need_hint(name, *need))
+        }
+        _ => None,
+    }));
     for needed in &refused.needed {
         match needed {
             NeededGrant::Module(_)
@@ -1167,10 +1182,14 @@ fn module_hint(capability: Capability) -> Option<String> {
 /// The hint naming what the policy file could accept for the packages that
 /// imported what needs it, if any did: each package's kind of grant by its
 /// JSON path in the file, a package's that's a [`hint_package`], saying `some
-/// of what` when it can't show each, and none when it can show none.
+/// of what` when it can't show each, and none when it can show none. `fs`,
+/// whose entry is an object, not `true`, has its own line
+/// ([`package_fs_hint`]).
 fn package_hint(refused: &Refusals) -> Option<String> {
     let needs = refused.needed.iter().filter_map(|needed| match needed {
-        NeededGrant::Package { name, capability } => Some((name, capability)),
+        NeededGrant::Package { name, capability } if *capability != Capability::Fs => {
+            Some((name, capability))
+        }
         _ => None,
     });
     let mut some = refused.more_names.contains(&NameKind::Package);
@@ -1189,6 +1208,65 @@ fn package_hint(refused: &Refusals) -> Option<String> {
             prose_list(&paths, Conjunction::And)
         )
     })
+}
+
+/// The hint naming the packages whose import of `fs` the policy file could
+/// let through by accepting them `fs`, by each one's JSON path in the file,
+/// as [`package_hint`] names them.
+fn package_fs_hint(refused: &Refusals) -> Option<String> {
+    let mut some = refused.more_names.contains(&NameKind::Package);
+    let mut paths = Vec::new();
+    for needed in &refused.needed {
+        if let NeededGrant::Package {
+            name,
+            capability: Capability::Fs,
+        } = needed
+        {
+            if hint_package(name) {
+                paths.push(format!("{}.fs", package_path(name)));
+            } else {
+                some = true;
+            }
+        }
+    }
+    (!paths.is_empty()).then(|| {
+        let what = if some { "some of what" } else { "what" };
+        format!(
+            "hint: add {}, naming the directories each reads and writes, in the project's \
+             {POLICY_FILE} to grant {what} packages imported",
+            prose_list(&paths, Conjunction::And)
+        )
+    })
+}
+
+/// The hint for what `fs` refused the package `name`, a [`hint_package`],
+/// for want of `need`: the JSON path in the policy file that would accept
+/// it, never a directory, or the handle that does it already.
+fn package_fs_need_hint(name: &str, need: FsNeed) -> String {
+    let path = package_path(name);
+    let refused = format!("what fs refused package '{name}'");
+    match need {
+        FsNeed::Read | FsNeed::EntryDirRead => format!(
+            "hint: add the directory to {path}.fs.read in the project's {POLICY_FILE} to grant \
+             {refused}"
+        ),
+        FsNeed::Write | FsNeed::EntryDirWrite => format!(
+            "hint: add the directory to {path}.fs.write, at or beneath one {path}.fs.read \
+             names, in the project's {POLICY_FILE} to grant {refused}"
+        ),
+        FsNeed::Temp => format!(
+            "hint: set {path}.fs.temp to true in the project's {POLICY_FILE} to grant {refused}"
+        ),
+        FsNeed::OpenDir => format!(
+            "hint: {refused} is granted it: open the directory with fs.open_dir and use that \
+             handle"
+        ),
+        FsNeed::LinkTarget => format!(
+            "hint: fs refused package '{name}' a symlink leaving a directory {POLICY_FILE} \
+             accepts it: accept the target by its own path, or keep the link within the \
+             directory"
+        ),
+    }
 }
 
 /// Whether the hint names the package `name`: an npm name's letters, digits,

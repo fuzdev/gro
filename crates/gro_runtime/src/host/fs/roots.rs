@@ -308,22 +308,11 @@ impl View {
         project_root: &str,
         accepted: &PackageFsGrant,
     ) -> Self {
-        let named = |dirs: &[String]| -> Vec<String> {
-            dirs.iter()
-                .map(|dir| {
-                    if dir == "." {
-                        project_root.to_owned()
-                    } else {
-                        super::join(project_root, dir)
-                    }
-                })
-                .collect()
-        };
-        let (read, write) = (named(&accepted.read), named(&accepted.write));
-        let accepted_at = |path: &str| Scope {
-            read: read.iter().any(|dir| at_or_beneath(path, dir)),
-            write: write.iter().any(|dir| at_or_beneath(path, dir)),
-        };
+        let (read, write) = (
+            accepted_paths(project_root, &accepted.read),
+            accepted_paths(project_root, &accepted.write),
+        );
+        let accepted_at = |path: &str| accepted_scope(project_root, accepted, path);
         // where the scope can change: each accepted directory, and each of
         // the project's roots beneath one
         let mut points: Vec<String> = read.iter().chain(&write).cloned().collect();
@@ -548,6 +537,36 @@ impl FsState {
     }
 }
 
+/// The absolute paths of `dirs`, directories an entry's `fs` names, in the
+/// project whose root's real path is `project_root`, `.` its root.
+fn accepted_paths(project_root: &str, dirs: &[String]) -> Vec<String> {
+    dirs.iter()
+        .map(|dir| {
+            if dir == "." {
+                project_root.to_owned()
+            } else {
+                super::join(project_root, dir)
+            }
+        })
+        .collect()
+}
+
+/// What `accepted`, an entry's `fs`, accepts at `path`, an absolute path,
+/// in the project whose root's real path is `project_root`, by their text:
+/// a read where it's at or beneath a directory it reads, a write where
+/// it's at or beneath one it writes.
+pub(super) fn accepted_scope(project_root: &str, accepted: &PackageFsGrant, path: &str) -> Scope {
+    let at = |dirs: &[String]| {
+        accepted_paths(project_root, dirs)
+            .iter()
+            .any(|dir| at_or_beneath(path, dir))
+    };
+    Scope {
+        read: at(&accepted.read),
+        write: at(&accepted.write),
+    }
+}
+
 /// The table a runtime given no state reads, never one a run makes.
 static EMPTY_TABLE: Table = Table {
     roots: Vec::new(),
@@ -570,7 +589,7 @@ pub(super) fn holds_a_root(roots: &[Root], path: &str) -> bool {
 
 /// Whether `path` is `dir` or lies beneath it, both absolute, by their
 /// text.
-fn at_or_beneath(path: &str, dir: &str) -> bool {
+pub(super) fn at_or_beneath(path: &str, dir: &str) -> bool {
     dir == "/"
         || path
             .strip_prefix(dir)

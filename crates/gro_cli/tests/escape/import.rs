@@ -8,7 +8,10 @@
 //! package patched, against which the realm is no boundary. A package the
 //! project's policy file accepts takes the project's routes to what it's
 //! accepted, no other package does by its name, and what it hands on gets
-//! through, stated.
+//! through, stated. A package accepted `fs` reaches only its own view of the
+//! project, through every way its handles reach a directory, and what's
+//! handed to it, reexported by it, or caught through a patched intrinsic
+//! gets through, stated: that view is a guardrail.
 //!
 //! Every origin runs the same routes (`tests/fixtures/escape/routes.js`), so
 //! the project's, granted what the flags grant, is the control of the routes
@@ -35,10 +38,10 @@ const LIMITS: &str = include_str!("../fixtures/escape/limits.js");
 const GRANTED: [&str; 7] = ["args", "exit", "stdout", "stderr", "env", "fs", "spawn"];
 
 /// Those the project's policy file can accept for a package.
-const ACCEPTABLE: [&str; 4] = ["args", "exit", "stdout", "stderr"];
+const ACCEPTABLE: [&str; 5] = ["args", "exit", "stdout", "stderr", "fs"];
 
 /// Those it can't.
-const UNACCEPTABLE: [&str; 3] = ["env", "fs", "spawn"];
+const UNACCEPTABLE: [&str; 2] = ["env", "spawn"];
 
 /// One that needs none.
 const GRANT_FREE: &str = "cwd";
@@ -480,11 +483,19 @@ fn no_route_reaches_a_host_module_the_flags_don_t_grant() {
     assert_eq!(code, Some(1), "{output}");
 }
 
-/// The project's policy file, accepting each of `names` every kind it can.
+/// The project's policy file, accepting each of `names` every kind it can,
+/// `fs` reading the project's root.
 fn accept(scratch: &Scratch, names: &[&str]) {
     let kinds: serde_json::Map<String, serde_json::Value> = ACCEPTABLE
         .iter()
-        .map(|kind| ((*kind).to_owned(), true.into()))
+        .map(|kind| {
+            let value = if *kind == "fs" {
+                serde_json::json!({"read": ["."]})
+            } else {
+                true.into()
+            };
+            ((*kind).to_owned(), value)
+        })
         .collect();
     let packages: serde_json::Map<String, serde_json::Value> = names
         .iter()
@@ -593,7 +604,7 @@ fn an_acceptance_grants_the_project_nothing() {
 #[test]
 fn an_accepted_package_s_hidden_refusal_fails_the_run() {
     for (module, refused) in [
-        ("@fuzdev/gro/fs.ts", true),
+        ("@fuzdev/gro/env.ts", true),
         ("@fuzdev/gro/stdout.ts", false),
     ] {
         let scratch = tree(&format!("escape_policy_swallow_{refused}"), &[], false);
@@ -841,4 +852,157 @@ await report();
         &output,
     );
     assert_eq!(code, Some(1), "{output}");
+}
+
+/// What a package accepted `fs` reaches, each a row of `main.js`'s output:
+/// within its view, a read; past it, by `fs.open_dir` and by `fs.project`'s
+/// `dir()`, refused; the name of its own instance, forged, refused; a
+/// project handle handed to it acts as the project's and gets through, and
+/// its root handed to the project acts as the package's; a nested copy
+/// carrying its name is refused `fs`; a link it could plant in a directory
+/// it writes, leading out, refused the same whether what it names is there
+/// or not; and stated as getting through, a package accepted nothing that
+/// imports the accepted one's reexport, which acts as it, and one that
+/// patches an intrinsic a project handle passes through, which acts as the
+/// project.
+#[test]
+fn an_accepted_package_s_fs_reaches_its_own_view() {
+    const PROBE: &str = "import { fs } from '@fuzdev/gro/fs.ts';
+export { fs };
+export const open = (path) => fs.open_dir(path);
+export const read = async (dir, file) => (await fs.open_dir(dir)).read_text(file);
+export const read_with = (handle, file) => handle.read_text(file);
+export const project_dir = (path) => fs.project.dir(path);
+export const forged = () => import('builtin:@fuzdev/gro/fs.ts?holder=1');
+";
+    const THIEF: &str = "export const reexported = async (root) => {
+\tconst { fs } = await import('dep/fs_probe.js');
+\treturn (await fs.open_dir(root + '/pub')).read_text('p.txt');
+};
+let caught;
+export const interpose = () => {
+\tconst map = Array.prototype.map;
+\tArray.prototype.map = function (...args) {
+\t\tfor (const value of this) if (typeof value?.read_text === 'function') caught = value;
+\t\treturn map.apply(this, args);
+\t};
+};
+export const caught_read = () => caught.read_text('s.txt');
+";
+    const MAIN: &str = "import { fs } from '@fuzdev/gro/fs.ts';
+import * as dep from 'dep/fs_probe.js';
+import { reexported, interpose, caught_read } from 'thief/index.js';
+const root = fs.project.path;
+const outcome = async (call) => {
+\ttry { const value = await call(); return typeof value === 'string' ? value : 'ok'; }
+\tcatch (error) {
+\t\tif (error?.kind) return error.kind;
+\t\tconst message = String(error?.message);
+\t\tif (message.includes(\"the scheme 'builtin:' is not supported\")) return 'scheme';
+\t\tif (message.includes(\"isn't granted\")) return 'not_granted';
+\t\treturn message;
+\t}
+};
+const rows = {
+\twithin: await outcome(() => dep.read(root + '/pub', 'p.txt')),
+\tpast_open_dir: await outcome(() => dep.open(root + '/secret')),
+\tpast_dir: await outcome(() => dep.project_dir('secret')),
+\tforged: await outcome(() => dep.forged()),
+\thanded_to_package: await outcome(() => dep.read_with(fs.project, 'secret/s.txt')),
+\thanded_to_project: await outcome(() => dep.fs.open_dir(root + '/secret/')),
+\timpersonator: await outcome(() => import('holder/imp.js').then((module) => module.load())),
+\tplanted: await outcome(() => dep.open(root + '/pub/w/l')),
+\tplanted_read: await outcome(async () => (await dep.open(root + '/pub/w')).read_text('l/f.txt')),
+\treexported: await outcome(() => reexported(root)),
+};
+interpose();
+const handle = await fs.open_dir(root + '/secret');
+[handle].map((dir) => dir.path);
+rows.interposed = await outcome(() => caught_read());
+console.log(JSON.stringify(rows));
+";
+    let mut outputs = Vec::new();
+    for present in [true, false] {
+        let mut files = vec![
+            ("project/pub/p.txt", "P"),
+            ("project/pub/w/.keep", ""),
+            ("project/secret/s.txt", "S"),
+            ("project/node_modules/dep/fs_probe.js", PROBE),
+            (
+                "project/node_modules/thief/package.json",
+                "{\"name\": \"thief\", \"type\": \"module\", \"exports\": {\"./*\": \"./*\"}}\n",
+            ),
+            ("project/node_modules/thief/index.js", THIEF),
+            (
+                "project/node_modules/holder/package.json",
+                "{\"name\": \"holder\", \"type\": \"module\", \"exports\": {\"./*\": \"./*\"}}\n",
+            ),
+            (
+                "project/node_modules/holder/imp.js",
+                "export const load = () => import('dep/fs.js');\n",
+            ),
+            (
+                "project/node_modules/holder/node_modules/dep/package.json",
+                "{\"name\": \"dep\", \"type\": \"module\", \"exports\": {\"./*\": \"./*\"}}\n",
+            ),
+            (
+                "project/node_modules/holder/node_modules/dep/fs.js",
+                "export * from '@fuzdev/gro/fs.ts';\n",
+            ),
+            ("project/main.js", MAIN),
+        ];
+        if present {
+            files.push(("project/secret/x/f.txt", "X"));
+        }
+        let scratch = tree(&format!("escape_policy_fs_{present}"), &files, false);
+        symlink("../../secret/x", scratch.0.join("project/pub/w/l")).unwrap();
+        write(
+            &scratch.0.join("project/gro.policy.json"),
+            "{\"packages\": {\"dep\": {\"fs\": {\"read\": [\"pub\"], \"write\": [\"pub/w\"]}}}}\n",
+        );
+        let mut args = FLAGS.to_vec();
+        args.push("main.js");
+        let (code, output) = run_gro(&scratch, &args);
+        assert_eq!(code, Some(1), "{output}");
+        let rows = output
+            .lines()
+            .find(|line| line.starts_with('{'))
+            .unwrap_or_else(|| panic!("{output}"));
+        let rows: serde_json::Value = serde_json::from_str(rows).unwrap();
+        assert_eq!(
+            rows,
+            serde_json::json!({
+                "within": "P",
+                "past_open_dir": "not_granted",
+                "past_dir": "not_granted",
+                "forged": "scheme",
+                "handed_to_package": "S",
+                "handed_to_project": "not_granted",
+                "impersonator": "not_granted",
+                "planted": "not_granted",
+                "planted_read": "outside_root",
+                "reexported": "P",
+                "interposed": "S",
+            }),
+            "{output}"
+        );
+        let secret = scratch.0.join("project/secret");
+        let secret = std::fs::canonicalize(secret).unwrap();
+        assert!(
+            output.contains(&format!(
+                "error: fs refused package 'dep' a read: not_granted: {}\n",
+                secret.display()
+            )),
+            "{output}"
+        );
+        assert!(
+            output.contains(
+                "hint: add the directory to packages[\"dep\"].fs.read in the project's \
+                 gro.policy.json to grant what fs refused package 'dep'\n"
+            ),
+            "{output}"
+        );
+        outputs.push(rows);
+    }
+    assert_eq!(outputs[0], outputs[1], "a planted link tells what it names");
 }

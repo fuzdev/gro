@@ -1548,3 +1548,102 @@ fn the_variables_debug_prints_no_value() {
     assert!(printed.contains("TOKEN"), "{printed}");
     assert!(!printed.contains("secret-value"), "{printed}");
 }
+
+/// A package's `fs` refusal names the package, its need in the hint's
+/// words, `what its handle lacks` for a handle to open and `a symlink
+/// leaving a directory it's accepted` for a link; its hints come one per
+/// package and kind, each naming the JSON path the policy file would
+/// accept it at, never a path, after the line for the packages whose `fs`
+/// import the file could accept, and before the run's own flag hints, which
+/// still print where the run lacks the grant too.
+#[test]
+fn a_package_s_fs_refusal_names_the_package_and_its_entry() {
+    use gro_runtime::resolver::Capability;
+    use gro_runtime::{FsNeed, NeededGrant, Refusal, Refusals, RefusedBy};
+
+    use super::{grant_hints, refusal_line};
+
+    let line = |need: Option<FsNeed>| {
+        refusal_line(&Refusal {
+            by: RefusedBy::Fs(need),
+            message: "not_granted: /p/secret".to_owned(),
+            package: Some("dep".to_owned()),
+        })
+    };
+    for (need, words) in [
+        (Some(FsNeed::Read), "a read"),
+        (Some(FsNeed::Write), "a write"),
+        (
+            Some(FsNeed::LinkTarget),
+            "a symlink leaving a directory it's accepted",
+        ),
+        (Some(FsNeed::Temp), "a temporary directory"),
+        (Some(FsNeed::OpenDir), "what its handle lacks"),
+        (None, "what no grant allows"),
+    ] {
+        assert_eq!(
+            line(need),
+            format!("error: fs refused package 'dep' {words}: not_granted: /p/secret")
+        );
+    }
+    assert_eq!(
+        refusal_line(&Refusal {
+            by: RefusedBy::Fs(Some(FsNeed::Read)),
+            message: "not_granted: /p".to_owned(),
+            package: Some("a\u{1b}".to_owned()),
+        }),
+        "error: fs refused package 'a\\u{1b}' a read: not_granted: /p"
+    );
+    let package = |name: &str, need| NeededGrant::PackageFs {
+        name: name.to_owned(),
+        need,
+    };
+    let hints = grant_hints(
+        &Refusals {
+            needed: vec![
+                package("dep", FsNeed::Read),
+                NeededGrant::Package {
+                    name: "other".to_owned(),
+                    capability: Capability::Fs,
+                },
+                package("dep", FsNeed::Write),
+                NeededGrant::Fs(FsNeed::Write),
+                package("@s/b", FsNeed::Temp),
+                NeededGrant::Fs(FsNeed::Temp),
+                package("dep", FsNeed::OpenDir),
+                package("dep", FsNeed::LinkTarget),
+                package("not a name", FsNeed::Read),
+                NeededGrant::Package {
+                    name: "args_pkg".to_owned(),
+                    capability: Capability::Args,
+                },
+            ],
+            ..Refusals::default()
+        },
+        None,
+    );
+    assert_eq!(
+        hints,
+        [
+            "hint: set packages[\"args_pkg\"].args to true in the project's gro.policy.json to \
+             grant what packages imported",
+            "hint: add packages[\"other\"].fs, naming the directories each reads and writes, in \
+             the project's gro.policy.json to grant what packages imported",
+            "hint: add the directory to packages[\"dep\"].fs.read in the project's \
+             gro.policy.json to grant what fs refused package 'dep'",
+            "hint: add the directory to packages[\"dep\"].fs.write, at or beneath one \
+             packages[\"dep\"].fs.read names, in the project's gro.policy.json to grant what fs \
+             refused package 'dep'",
+            "hint: set packages[\"@s/b\"].fs.temp to true in the project's gro.policy.json to \
+             grant what fs refused package '@s/b'",
+            "hint: what fs refused package 'dep' is granted it: open the directory with \
+             fs.open_dir and use that handle",
+            "hint: fs refused package 'dep' a symlink leaving a directory gro.policy.json \
+             accepts it: accept the target by its own path, or keep the link within the \
+             directory",
+            "hint: add --allow-write naming the directory to grant what fs refused, then open it \
+             with fs.open_dir and write through that handle",
+            "hint: add --allow-temp to grant what fs refused",
+        ]
+    );
+}

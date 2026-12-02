@@ -21,9 +21,9 @@
 > Its grants are the command's closure, read natively and joined to the grant flags, and each program the closure grants gets the grants table's environment policy.
 > The tools that pass the whole environment (svelte-kit, vitest, eslint, svelte-check, tsc, and npm) run the project's code inside that box,
 > bounded by its rules rather than by the grants ([box](box.md#what-a-commands-box-admits)).
-> The policy file accepts a package `args`, `exit`, `stdout`, and `stderr`, held to what the run grants ([the policy file](#the-policy-file)); no package is known to use it yet.
+> The policy file accepts a package `args`, `exit`, `stdout`, `stderr`, and `fs`, held to what the run grants ([the policy file](#the-policy-file)); no package is known to use it yet.
 > `gro policy` lists it against the host modules installed packages' files import ([listing it](#listing-it)).
-> Not built: `net`, `watch`, `stdin`, the rest of the policy file (`env`, `fs`, and `spawn` for a package, and everything inferred or diffed), the deny overlays, and the seal;
+> Not built: `net`, `watch`, `stdin`, the rest of the policy file (`env` and `spawn` for a package, and everything inferred or diffed), the deny overlays, and the seal;
 > the [roadmap](runtime.md#roadmap) says when, and [box](box.md) has the kernel layer under all of it.
 
 These terms carry this doc, and the [glossary](glossary.md) defines them and the others:
@@ -121,13 +121,14 @@ A project's policy file, `gro.policy.json` beside its `package.json`, accepts pa
 {
 	"packages": {
 		"some_package": {"stdout": true, "exit": true},
-		"@scope/other": {"args": true}
+		"@scope/other": {"args": true, "fs": {"read": ["src", "static"], "write": ["static/generated"], "temp": true}}
 	}
 }
 ```
 
-Built so far are the package grants that scope nothing, `args`, `exit`, `stdout`, and `stderr`, each `true`.
-`env`, `fs`, `spawn`, and the host modules not on gro yet can't be accepted for a package, and a module that needs no grant takes no entry.
+Built so far are the package grants that scope nothing, `args`, `exit`, `stdout`, and `stderr`, each `true`,
+and `fs`, an object of `read` and `write`, each a list of the project's directories, and `temp`, `true`.
+`env`, `spawn`, and the host modules not on gro yet can't be accepted for a package, and a module that needs no grant takes no entry.
 No package is known to use it yet: a package that takes its capabilities as parameters needs no entry.
 
 - **It widens no run.** A package holds only what's both accepted and granted to the run, checked as its import links,
@@ -142,12 +143,27 @@ No package is known to use it yet: a package that takes its capabilities as para
   An entry accepts a directory, not its contents: a module written there before it's first imported, by code that can write it, holds what the package is accepted.
   A key is a package's whole name, with no subpath, `>`, `*`, or whitespace, and never `@fuzdev/gro`, whose library holds no grant.
   An entry whose package isn't installed, or that nothing imports, refuses nothing.
+- **A package's `fs` is its own.** A package accepted `fs` imports a namespace of its own,
+  and each handle it makes acts as the package wherever it goes, whoever calls it, while a project handle handed to it acts as the project's.
+  Its `fs.open_dir` and `fs.real_path` reach only the directories its entry names, where the run reaches them, at what both allow:
+  a write accepted where the run reads only writes nothing, and the run's `--allow-read=` and `--allow-write=` directories outside them it never reaches.
+  A directory is `.` or names joined by `/`, relative to the project's root, with no empty name, control character, `.`, `..`, `\`, glob character, or leading `~`,
+  and every `write` is at or beneath a `read` of the same entry, so no rename moves what the package can't read into what it can.
+  A directory is matched by its real path, so one a symlink stands at reaches nothing, and one missing as the run starts is reached once it's made.
+  Each walk starts at the accepted directory, opened with no symlink on the way, so a link the package plants there leading out tells it nothing of what it names, there or not.
+  `temp` makes temporary directories where the run grants them too (`--allow-temp`), each in the package's reach and the project's.
+  Its `fs.project` is the project's root at what both allow there, nothing unless the entry names `.`,
+  and `dir()` only narrows: on a handle above every accepted directory it reaches none outside them, and inside one keeps the handle's scope, so `fs.open_dir` is how the package reaches one.
+  A refused call names the package, and its hint the entry's JSON path, never a directory, beside the run's flag where the run lacks the grant too ([run](run.md#errors-and-exit-codes)).
+  Accepting a write to a directory the run loads modules from hands the package what the code there holds,
+  and one any later command runs hands it that command's reach ([the time-shifted write](#the-time-shifted-write)).
 - **It's read once**, before the box goes up and any JS runs, by `gro run` of an entry in a project (one inside `node_modules` included)
   and by every command of Gro's that runs on gro, the listing and a command's `--help` included.
   `-A`, `gro eval`, an entry in no project, and the Node gro, whether run directly or as a fallback, read none.
 - **A file that's there is a policy, or the run is refused**, exit 2, before anything runs, naming the file and the JSON path of the fault:
   a symlink, anything but a regular file, one over 1 MiB, one in a world-writable directory, JSON that isn't valid (a byte order mark before it included),
-  a key or a value it doesn't take, a key given twice, an entry that accepts nothing, one whose package is the project or a directory holding it, and two that name one package.
+  a key or a value it doesn't take, a key given twice, an entry that accepts nothing, one whose package is the project or a directory holding it, two that name one package,
+  and an `fs` directory named twice or written where none of its entry's is read.
   An entry whose directory's search for a project stops at a world-writable one is in no project, so its `gro run` reads no file there;
   a command of Gro's in a world-writable directory, and `gro run` of an entry in its `node_modules`, are refused by one.
 
@@ -156,6 +172,11 @@ A package is never limited in what it's handed:
 a package that reexports a host module it's accepted hands it to every module that imports it, and a handle it passes along goes with it.
 Until the intrinsics are frozen a package accepted nothing can patch a shared prototype, or a global like `Promise`, and catch what an accepted package passes through it
 ([threat model](#threat-model)).
+A package's `fs` is a [guardrail](glossary.md#guardrail) until the intrinsics are frozen:
+its checks are native and the package a handle acts as is data no JS holds,
+but a package that patches an intrinsic a project handle passes through catches the handle and acts as the project with it, a few lines of code,
+and so does a package handed a project handle, or importing an accepted package's reexport of its namespace.
+The run's box reads the whole project, so no boundary covers what the view keeps out.
 What `exit` and the streams do is the run's, so accepting them lets a package end the run and write what the terminal shows.
 The file itself is a [review signal](glossary.md#review-signal) to whoever reads its diff,
 and code that can write it, like a genfile under `gro gen` where the file is already there, decides what the next run accepts, as it does by writing `package.json` or the sources.
@@ -517,10 +538,10 @@ The design doesn't have every answer, and these are the ones it knows it's missi
 (the kernel layer's own are in [box](box.md#open)):
 
 - **Holding a package to its own scope.** A scoped grant accepted for one package (its hosts, its roots)
-  bounds that package only if its import yields a handle bound to that scope
-  (the grants a package can be accepted so far scope nothing),
+  bounds that package only where its import yields a handle bound to that scope,
   an instance of the host module per origin, where one shared instance would hold the run's union.
-  That instance is the design's direction and isn't built; how a host call is attributed more finely than its entry is open with it.
+  Built for `fs` ([the policy file](#the-policy-file)), a guardrail until the intrinsics are frozen;
+  `env` and `spawn` wait, and how a host call is attributed more finely than its entry is open.
 - **Keeping an agent out of the policy file.** Review, harness rules, and a push gate cover the
   normal case, and a signed acceptance that needs a person's presence is designed, built only if
   the measured widening rate makes its friction worth it.

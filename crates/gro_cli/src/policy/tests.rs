@@ -82,7 +82,7 @@ accepted, named by no file read:
 named, not accepted:
   a: fs, spawn
   e\\u{{1b}}[2J: exit
-  (fs and spawn can't be accepted for a package yet)
+  (spawn can't be accepted for a package yet)
 named by a copy no entry can accept:
   f at node_modules/e/node_modules/f: args
   g\\u{{1b}}h at /elsewhere/node_modules/g\\u{{1b}}h: env (no entry can name the package, since a key is a \
