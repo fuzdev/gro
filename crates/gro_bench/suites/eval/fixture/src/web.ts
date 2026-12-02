@@ -10,14 +10,20 @@
 
 import type { ZapBuilder } from '@fuzdev/zap/zap.ts';
 import {
+	NGINX_CONF_PATH,
 	NGINX_VALIDATE,
 	RATE_LIMIT_ZONE,
 	SSL_PARAMS_PATH,
+	limit_conn_directives,
+	limit_zones,
 	nginx_config_verify,
-	rate_limit_zone,
 	ssl_params
 } from '@fuzdev/zap/recipe_nginx.ts';
-import { debian_nginx_catch_all, debian_nginx_spa_site } from '@fuzdev/zap/recipe_debian_nginx.ts';
+import {
+	debian_nginx_catch_all,
+	debian_nginx_conf,
+	debian_nginx_spa_site
+} from '@fuzdev/zap/recipe_debian_nginx.ts';
 import {
 	debian_certbot_reload_nginx_hook,
 	debian_certbot_standalone_issue
@@ -39,10 +45,16 @@ const CSP = spa_csp({
 	img_src_extra: ['https://media.{{domain}}']
 });
 
+/** The site's connection caps, which a block proxying to a backend repeats. */
+const LIMIT_CONN = limit_conn_directives()
+	.map((directive) => `        ${directive}`)
+	.join('\n');
+
 /** The worker's status page and the upload endpoint, beside the recipe's locations. */
 const EXTRA_LOCATIONS = `    # The worker's status, for the operators' dashboard.
     location = /api/worker/status {
         limit_req zone=${RATE_LIMIT_ZONE} burst=5 nodelay;
+${LIMIT_CONN}
         proxy_pass http://127.0.0.1:${WORKER_PORT};
         proxy_set_header Host $host;
         proxy_set_header X-Forwarded-For $remote_addr;
@@ -51,6 +63,7 @@ const EXTRA_LOCATIONS = `    # The worker's status, for the operators' dashboard
     # Uploads carry larger bodies than the API's default.
     location /api/uploads {
         limit_req zone=${RATE_LIMIT_ZONE} burst=10 nodelay;
+${LIMIT_CONN}
         client_max_body_size 25m;
         proxy_pass http://127.0.0.1:{{port}};
         proxy_set_header Host $host;
@@ -115,10 +128,23 @@ export const declare_web = (zap: ZapBuilder): void => {
 		depends_on: ['package-nginx']
 	});
 	zap.file({
-		id: ID.nginx_rate_limit,
-		name: 'The rate-limit zone',
-		path: '/etc/nginx/conf.d/rate_limit.conf',
-		content: { type: 'inline', content: rate_limit_zone({ rate: '20r/s', size: '20m' }) },
+		id: ID.nginx_conf,
+		name: 'nginx.conf, with the worker limits the connection caps need',
+		path: NGINX_CONF_PATH,
+		content: { type: 'inline', content: debian_nginx_conf() },
+		mode: '644',
+		triggers: [ID.nginx_service],
+		validate: NGINX_VALIDATE,
+		depends_on: ['package-nginx']
+	});
+	zap.file({
+		id: ID.nginx_limits,
+		name: 'The limit zones',
+		path: '/etc/nginx/conf.d/limits.conf',
+		content: {
+			type: 'inline',
+			content: limit_zones({ rate: '20r/s', size: '20m', conn_size: '20m' })
+		},
 		mode: '644',
 		triggers: [ID.nginx_service],
 		validate: NGINX_VALIDATE,
@@ -144,7 +170,7 @@ export const declare_web = (zap: ZapBuilder): void => {
 		mode: '644',
 		triggers: [ID.nginx_service],
 		validate: NGINX_VALIDATE,
-		depends_on: [ID.certbot_issue, ID.nginx_ssl_params, ID.nginx_rate_limit]
+		depends_on: [ID.certbot_issue, ID.nginx_conf, ID.nginx_ssl_params, ID.nginx_limits]
 	});
 	const nginx_catch_all = debian_nginx_catch_all({ ssl: 'certbot' });
 	zap.script({
@@ -173,7 +199,13 @@ export const declare_web = (zap: ZapBuilder): void => {
 		service: 'nginx',
 		enabled: true,
 		running: true,
-		reload_on: [ID.nginx_site, ID.nginx_ssl_params, ID.nginx_rate_limit, ID.nginx_catch_all],
+		reload_on: [
+			ID.nginx_conf,
+			ID.nginx_site,
+			ID.nginx_ssl_params,
+			ID.nginx_limits,
+			ID.nginx_catch_all
+		],
 		depends_on: [ID.nginx_verify]
 	});
 };

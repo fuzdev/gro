@@ -1,6 +1,6 @@
 {
 	"name": "prices",
-	"version": 2,
+	"version": 3,
 	"samples": 40,
 	"runtimes": [
 		{
@@ -342,7 +342,7 @@
 			"warmup": 4,
 			"project": {
 				"dir": "../eval/fixture",
-				"blake3": "f858ae9f7aa7cfc05a2cb3c3641d91859d14db6a79c99929fea6c5ff2810e199",
+				"blake3": "2596e057c4265322aba97be3bde281952f92ac54567cc6c73cbc4364aac0802f",
 				"stub_packages": 230,
 				"links": {
 					"@fuzdev/zap": "../../../../../zap"
