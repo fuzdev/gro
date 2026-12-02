@@ -115,7 +115,7 @@ Builtins run by name and project tasks by path.
 Running `gro` with no args prints the builtins and usage:
 
 ```bash
-gro # prints the builtins - defers to any local gro installation
+gro # prints the builtins - a global Node gro defers to the project's installed Gro
 ```
 
 ```
