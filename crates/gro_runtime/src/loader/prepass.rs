@@ -74,8 +74,9 @@ use super::graph::{FailureReason, Graph, LoadFailure, Loaded, Reach, Reached, Re
 use super::load::{
     Code, ModuleRead, check_requested, decoded, load, module_source, read_module, strip_refused,
 };
-use super::resolve::resolve_into;
+use super::resolve::{Granting, resolve_into};
 use super::strip::{js_module_imports, strip_module_with_imports};
+use crate::bootstrap::Instances;
 use crate::confine::BoxRoots;
 use crate::file_id::FileId;
 use crate::resolver::{
@@ -189,7 +190,10 @@ pub fn read_graph(
         for (specifier, reach) in imports {
             let resolved = resolve_into(
                 &mut graph,
-                None,
+                Granting {
+                    authority: None,
+                    instances: Instances::default(),
+                },
                 &tree,
                 &specifier,
                 url.as_str(),

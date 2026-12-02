@@ -5,6 +5,7 @@ use super::{
     Access, Failure, FsErrorKind, Handle, NOT_GRANTED, Op, Scope, beneath_of, kind_of, op_failure,
     sys, to_absolute_lexical, to_lexical,
 };
+use crate::host::native::Holder;
 
 /// A path leaving a handle names the absolute path its text does, read
 /// against the handle's, `..` lexically and never above `/`.
@@ -51,6 +52,7 @@ fn an_op_on_an_unopened_root_names_its_path() {
             root: 0,
             beneath: "h".to_owned(),
             scope: Scope::ALL,
+            holder: Holder::PROJECT,
         },
         handle_path: "/r/h".to_owned(),
     };
@@ -75,6 +77,7 @@ fn a_check_without_paths_still_refuses_a_scope_the_handle_lacks() {
             root: 0,
             beneath: "h".to_owned(),
             scope: Scope::READ,
+            holder: Holder::PROJECT,
         },
         handle_path: "/r/h".to_owned(),
     };

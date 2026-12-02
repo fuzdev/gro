@@ -1,6 +1,7 @@
 //! Tests of the native members: each row's namespace, functions, values, and hashers.
 
 use super::*;
+use crate::host::native::Holder;
 
 /// Puts what the native rows' namespaces, hashers, and stacks need in `runtime`'s
 /// `OpState`, in a run that grants nothing, as a run's start does.
@@ -128,8 +129,8 @@ const NATIVE_VALUES: &str = "{
 /// `start` says: what the namespace op threw in a run that grants
 /// nothing, first, called by a script that is no row's (one that names a
 /// row's script in a `sourceURL` among them), by the script of a row
-/// whose grant the run lacks, and by a row's script with a scope or an
-/// `Error` it refuses, and whether a trap ran; in a run that grants
+/// whose grant the run lacks, and by a row's script with an `Error` it
+/// refuses, and whether a trap ran; in a run that grants
 /// every row, what each row's namespace op answered its own script,
 /// twice, and the shapes of its record and its functions; the shapes of
 /// each kind's prototype the host made with it and its methods; how many
@@ -164,40 +165,30 @@ pub(super) fn native_members(start: Start) -> Value {
         runtime
             .execute_script(
                 "<test>",
-                "globalThis.calls_op = () => Deno.core.ops.op_gro_namespace(undefined);",
+                "globalThis.calls_op = () => Deno.core.ops.op_gro_namespace();",
             )
             .unwrap();
         let mut rows_refused = Vec::new();
         for (name, source) in [
-            ("<test>", call("undefined")),
+            ("<test>", call("")),
             (
                 blake3,
                 "JSON.stringify(thrown(() => calls_op()))".to_owned(),
             ),
             (
                 "file:///project/node_modules/x/@fuzdev/gro/blake3.ts",
-                call("undefined"),
+                call(""),
             ),
-            (
-                "<test>",
-                format!("{}\n//# sourceURL={blake3}", call("undefined")),
-            ),
-            ("ext:gro/builtin/nope.ts", call("undefined")),
-            (backing_script("@fuzdev/gro/args.ts"), call("undefined")),
+            ("<test>", format!("{}\n//# sourceURL={blake3}", call(""))),
+            ("ext:gro/builtin/nope.ts", call("")),
+            (backing_script("@fuzdev/gro/args.ts"), call("")),
             (blake3, call("null")),
             (blake3, call(trap)),
-            (blake3, call("undefined, Error")),
-            (blake3, call("undefined, null")),
-            (blake3, call("undefined, new Proxy(Error, {})")),
-            (blake3, call(&format!("undefined, {trap}"))),
-            (
-                backing_script("@fuzdev/gro/env.ts"),
-                call("undefined, Error"),
-            ),
-            (
-                backing_script("@fuzdev/gro/env_error.ts"),
-                call("null, Error"),
-            ),
+            (blake3, call("Error")),
+            (blake3, call("new Proxy(Error, {})")),
+            (backing_script("@fuzdev/gro/env.ts"), call("Error")),
+            // an instance's name the run declared no instance by
+            ("ext:gro/builtin/@fuzdev/gro/fs.ts?holder=1", call("Error")),
         ] {
             rows_refused.push(named_script_json(runtime, name, source));
         }
@@ -228,11 +219,7 @@ pub(super) fn native_members(start: Start) -> Value {
             let names = function_names(row, Place::Export);
             // what the row's script hands over, the realm's `Error` from
             // an error family's row alone
-            let arguments = if hands_over_error(row) {
-                "undefined, Error"
-            } else {
-                "undefined"
-            };
+            let arguments = if hands_over_error(row) { "Error" } else { "" };
             let source = format!(
                 "{{
 	const ops = Deno.core.ops;
@@ -272,17 +259,6 @@ pub(super) fn native_members(start: Start) -> Value {
             let key = v8::String::new(scope, "probe").unwrap();
             global.set(scope, key.into(), probe.into()).unwrap();
         }
-        let prototypes = script_json(
-            runtime,
-            "{
-	const result = {};
-	for (const [brand, prototype] of Object.entries(prototypes)) {
-		const names = Reflect.ownKeys(prototype).filter((key) => typeof prototype[key] === 'function').map(name_of);
-		result[brand] = { record: shape(prototype), functions: functions(prototype, brand, names) };
-	}
-	JSON.stringify(result);
-}",
-        );
         // each value declared a handle, by its row, name, kind, and the
         // kind whose record holds it, if it isn't an export
         let handles: Vec<[Option<&str>; 4]> = NATIVE_MEMBERS
@@ -303,6 +279,30 @@ pub(super) fn native_members(start: Start) -> Value {
                 _ => None,
             })
             .collect();
+        // a record kind's record is its holder's, the project's here: the
+        // export declared a handle of the kind
+        runtime
+            .execute_script(
+                "<test>",
+                format!(
+                    "for (const [module, name, brand, on] of {}) {{
+	if (on === null && !(brand in prototypes)) prototypes[brand] = namespaces[module][name];
+}}",
+                    json!(handles)
+                ),
+            )
+            .unwrap();
+        let prototypes = script_json(
+            runtime,
+            "{
+	const result = {};
+	for (const [brand, prototype] of Object.entries(prototypes)) {
+		const names = Reflect.ownKeys(prototype).filter((key) => typeof prototype[key] === 'function').map(name_of);
+		result[brand] = { record: shape(prototype), functions: functions(prototype, brand, names) };
+	}
+	JSON.stringify(result);
+}",
+        );
         // a handle is made of its kind's prototype, and a record kind's
         // value is its one record
         let handles_of_held = script_json(
@@ -353,7 +353,7 @@ pub(super) fn native_members(start: Start) -> Value {
                 let Member::Value { make, .. } = member.member else {
                     continue;
                 };
-                let made = make(&state, tc, &Prototypes::none()).is_some();
+                let made = make(&state, tc, &Prototypes::none(), Holder::PROJECT).is_some();
                 let thrown = tc.exception().map(|thrown| thrown.to_rust_string_lossy(tc));
                 tc.reset();
                 let label = format!("{} of {}", member.name, member.module);
@@ -666,15 +666,14 @@ fn a_native_row_s_values_are_the_run_s() {
 /// what the script says, after its own check of an authority: a caller
 /// that is no row's backing script is a `TypeError`, one that names a
 /// row's script in a `sourceURL` and one of a name no row has among
-/// them; a row whose grant the run lacks is refused naming the grant,
-/// before anything is made; and a scope that isn't `undefined`, or
-/// anything but `undefined` handed over as the realm's `Error` by a row
-/// of no error family's, is a `TypeError`, read with no
-/// conversion: no trap runs, and nothing is held.
+/// them, and one named as an instance the run didn't declare; a row whose
+/// grant the run lacks is refused naming the grant, before anything is
+/// made; and anything but `undefined` handed over as the realm's `Error` by
+/// a row of no error family's is a `TypeError`, read with no conversion: no
+/// trap runs, and nothing is held.
 #[test]
 fn the_namespace_op_knows_the_row_by_its_script() {
     let not_a_row = "TypeError: a namespace is asked for by a builtin's own script";
-    let not_a_scope = "TypeError: no row takes a scope yet";
     let not_handed = "TypeError: a row whose members declare no error family hands over no Error";
     for start in STARTS {
         assert_eq!(
@@ -687,15 +686,13 @@ fn the_namespace_op_knows_the_row_by_its_script() {
                 not_a_row,
                 "Error: not_granted: op_gro_namespace needs the grant 'args', which this \
                      runtime doesn't hold",
-                not_a_scope,
-                not_a_scope,
                 not_handed,
                 not_handed,
                 not_handed,
                 not_handed,
                 "Error: not_granted: op_gro_namespace needs the grant 'env', which this \
                      runtime doesn't hold",
-                not_a_scope,
+                not_a_row,
                 false,
                 false,
             ]),
@@ -726,7 +723,7 @@ fn a_hashers_native_state_is_dropped_once_its_handle_is_collected() {
             runtime
                 .execute_script(
                     backing_script("@fuzdev/gro/blake3.ts"),
-                    "const { create_hasher } = Deno.core.ops.op_gro_namespace(undefined);
+                    "const { create_hasher } = Deno.core.ops.op_gro_namespace();
 globalThis.kept = create_hasher();
 for (let i = 0; i < 100; i++) create_hasher();",
                 )
@@ -768,7 +765,7 @@ fn a_live_hasher_keeps_its_state_across_collections() {
         runtime
             .execute_script(
                 backing_script("@fuzdev/gro/blake3.ts"),
-                "globalThis.blake3 = Deno.core.ops.op_gro_namespace(undefined);
+                "globalThis.blake3 = Deno.core.ops.op_gro_namespace();
 globalThis.live = [];
 for (let i = 0; i < 4; i++) blake3.create_hasher();
 for (let i = 0; i < 3; i++) {
@@ -816,7 +813,7 @@ fn an_ignore_stacks_native_state_is_dropped_once_its_handle_is_collected() {
             runtime
                 .execute_script(
                     backing_script("@fuzdev/gro/tsv.ts"),
-                    "const { create_ignore_stack } = Deno.core.ops.op_gro_namespace(undefined);
+                    "const { create_ignore_stack } = Deno.core.ops.op_gro_namespace();
 globalThis.kept = create_ignore_stack();
 kept.push_gitignore('', 'dist/');
 for (let i = 0; i < 100; i++) create_ignore_stack().push_gitignore('a', 'xy');",
@@ -852,4 +849,23 @@ for (let i = 0; i < 100; i++) create_ignore_stack().push_gitignore('a', 'xy');",
     let size = i64::try_from(size_of::<tsv_ignore::IgnoreStack>()).unwrap();
     // each stack's size, and the bytes of each layer's anchor and content
     assert_eq!(external, (101 * size + 5 + 100 * 3, size + 5));
+}
+
+/// An export declared `bound holder` acts as the holder its namespace was
+/// made for, the project's or a package's, its function carrying it as its
+/// data as a holder's record's functions do.
+#[test]
+fn an_export_acts_as_the_holder_its_namespace_was_made_for() {
+    let seen = on_new_runtime("bound_export", Mode::Run, |runtime| {
+        put_native_state(runtime);
+        let state = runtime.op_state();
+        let state = state.borrow();
+        deno_core::scope!(scope, runtime);
+        let package = Holder::package(0).unwrap();
+        [Holder::PROJECT, package]
+            .into_iter()
+            .map(|holder| native::probe::bound_holder(&state, scope, holder))
+            .collect::<Vec<_>>()
+    });
+    assert_eq!(seen, [Some(0), Some(1)]);
 }

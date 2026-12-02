@@ -2,9 +2,10 @@
 //! authority and the importer's origin, and what the graph records.
 
 use super::*;
+use crate::bootstrap::Instances;
 use crate::loader::grant::{GrantRefusal, PackageRefusal};
 use crate::loader::refused::NeededGrant;
-use crate::policy::{AcceptedGrants, AcceptedPackage, Installed, Unnameable};
+use crate::policy::{AcceptedGrants, AcceptedPackage, Installed, PackageFsGrant, Unnameable};
 use crate::resolver::{BUILTINS, Builtin, Capability, ResolveErrorKind};
 use crate::test_support::run_authority;
 use crate::{ArgsGrant, Authority, Grants, StdoutGrant};
@@ -966,4 +967,71 @@ fn a_package_s_refusal_under_a_command_names_the_node_gro() {
             "{project}"
         );
     }
+}
+
+/// A package an entry accepts `fs`, imported as an instance of its own,
+/// resolves to the instance the run declared for it, and with none declared
+/// is refused, never given the row's namespace, whose handles act as the
+/// project: the drift forced by a loader whose instances table lacks it.
+#[test]
+fn a_package_accepted_an_instance_with_none_declared_is_refused() {
+    const FS: &str = "@fuzdev/gro/fs.ts";
+    let tree = tree();
+    let fs_row = BUILTINS
+        .iter()
+        .find(|builtin| builtin.specifier == FS)
+        .unwrap();
+    let authority = || {
+        accepting(vec![AcceptedPackage {
+            name: "bar".to_owned(),
+            installed: at_bar(),
+            accepted: AcceptedGrants {
+                fs: Some(PackageFsGrant {
+                    read: vec![".".to_owned()],
+                    ..PackageFsGrant::default()
+                }),
+                ..AcceptedGrants::default()
+            },
+        }])
+    };
+    // the control: the declared instance
+    let loader = loader(&tree, Some(authority()));
+    let url = loader
+        .resolve_reached(&tree, FS, BAR, STATIC, false)
+        .unwrap();
+    assert_eq!(url.as_str(), format!("{}?holder=1", fs_row.url));
+    // the drift: the same authority, its instances table empty
+    let loader = Loader {
+        instances: Instances::default(),
+        ..self::loader(&tree, Some(authority()))
+    };
+    let error = loader
+        .resolve_reached(&tree, FS, BAR, STATIC, false)
+        .unwrap_err()
+        .to_string();
+    assert_eq!(
+        error,
+        format!(
+            "cannot import '{FS}' from {BAR}: it needs the grant 'fs', which gro.policy.json \
+             accepts for package 'bar', but the run started with no namespace of the package's \
+             own to give it"
+        )
+    );
+    let graph = graph(&loader);
+    assert_failed(
+        &graph,
+        FS,
+        &FailureReason::NotGranted {
+            builtin: fs_row,
+            refusal: bar(PackageRefusal::NoInstance),
+        },
+    );
+    assert!(
+        !graph
+            .records()
+            .values()
+            .any(|record| matches!(record, Record::Builtin(_))),
+        "the row's namespace was admitted"
+    );
+    assert_eq!(loader.take_refused().needed, []);
 }

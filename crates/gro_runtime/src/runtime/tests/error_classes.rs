@@ -11,7 +11,7 @@ use super::*;
 /// `Error` first held, which a later value doesn't replace, and of the
 /// guard.
 pub(super) fn error_classes(start: Start) -> Value {
-    let source = "const op = (error) => Deno.core.ops.op_gro_namespace(undefined, error);
+    let source = "const op = (error) => Deno.core.ops.op_gro_namespace(error);
 const not_errors = [
 	undefined,
 	{},
@@ -147,7 +147,7 @@ fn the_realm_s_error_is_checked_when_a_class_is_first_made() {
                 runtime,
                 env,
                 format!(
-                    "JSON.stringify(Object.keys(Deno.core.ops.op_gro_namespace(undefined, \
+                    "JSON.stringify(Object.keys(Deno.core.ops.op_gro_namespace(\
                          {error})))"
                 ),
             )
@@ -216,7 +216,7 @@ fn a_refusal_with_no_record_to_land_in_fails_loudly() {
         named_script_json(
             runtime,
             backing_script("@fuzdev/gro/env.ts"),
-            "const { env } = Deno.core.ops.op_gro_namespace(undefined, Error);
+            "const { env } = Deno.core.ops.op_gro_namespace(Error);
 let thrown;
 try {
 	env.get('B');

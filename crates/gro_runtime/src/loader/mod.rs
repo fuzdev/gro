@@ -165,6 +165,7 @@ use deno_core::{
 use url::Url;
 
 use crate::Authority;
+use crate::bootstrap::Instances;
 use crate::confine::BoxRoots;
 use crate::embed::LoadEmbed;
 use crate::file_id::FileId;
@@ -182,7 +183,7 @@ use load::{load, load_embedded, load_generated};
 use prepass::{ReadGraph, Served, ServedTree, needs_read_flag};
 use reads::Reads;
 use refused::{NotGranted, Refusals};
-use resolve::resolve_into;
+use resolve::{Granting, resolve_into};
 
 /// The run's record of refusals as the runtime's `OpState` holds it, where
 /// any native member reaches it: the loader's, which lists each `import()`
@@ -241,6 +242,9 @@ pub struct Loader {
     /// The run's authority, which each builtin import is checked against;
     /// unset, no builtin is imported.
     authority: Option<Authority>,
+    /// The instances the authority declares ([`Instances::of`]), which a
+    /// package's import of a row resolves to.
+    instances: Instances,
     /// The stack left where `deno_core` asks whether to build a builtin's
     /// module there.
     headroom: Headroom,
@@ -341,6 +345,7 @@ impl Loader {
             box_check: BoxCheck::new(None, OutsideBoxFix::NoFlag),
             served: None,
             authority: None,
+            instances: Instances::default(),
             headroom: Headroom::default(),
             node_builtin_refused: Cell::new(false),
         }
@@ -357,13 +362,22 @@ impl Loader {
         }
     }
 
-    /// The loader, granting the builtins `authority` grants.
+    /// The loader, granting the builtins `authority` grants, a package's
+    /// import of a row resolving to the instance the authority declares for
+    /// it, if any ([`Instances::of`]).
     #[must_use]
     pub fn with_authority(self, authority: Authority) -> Self {
         Self {
+            instances: Instances::of(&authority),
             authority: Some(authority),
             ..self
         }
+    }
+
+    /// The instances the loader's authority declares, which the runtime
+    /// over it serves.
+    pub const fn instances(&self) -> Instances {
+        self.instances
     }
 
     /// The loader, its graph's reads starting from `reads`, the record of
@@ -576,7 +590,10 @@ impl Loader {
     ) -> Result<ModuleSpecifier, ModuleLoaderError> {
         let resolved = resolve_into(
             &mut self.graph.borrow_mut(),
-            self.authority.as_ref(),
+            Granting {
+                authority: self.authority.as_ref(),
+                instances: self.instances,
+            },
             tree,
             specifier,
             referrer,

@@ -10,16 +10,19 @@
 //! ([`crate::resolver::BUILTINS`]) is served as a `deno_core` synthetic
 //! module (a facade) named by its `builtin:` URL, over a backing script
 //! named for its specifier ([`BACKING_SPECIFIERS`]), which the row's own
-//! data makes (`template.rs`): one function in two levels, the outer called
-//! with `deno_core`'s bootstrap object, taking the one op, and the realm's
-//! `Error` in a row that hands it over, and returning the inner, which,
-//! called with the scope of an importer's grant, asks the host for the
-//! builtin's namespace, whose members are native (`host/native.rs`). A
-//! backing script calls both at once, so a run has one namespace of each
-//! builtin; a namespace per importing origin is one the host keys by the
-//! origin's scope. Whatever has identity or state, a member, a class, a
-//! brand, a registry, is the host's, and no row has JS of its own. No
-//! snapshot holds any of it. `deno_core` compiles and runs a backing script
+//! data makes (`template.rs`): one function, called with `deno_core`'s
+//! bootstrap object, taking the one op, and the realm's `Error` in a row
+//! that hands it over, and asking the host for the builtin's namespace,
+//! whose members are native (`host/native.rs`). So a run has one namespace
+//! of each builtin for the project. A package the run's policy file accepts
+//! a grant with a scope for (`fs`) has an instance of the row of its own
+//! ([`Instances`]), declared as the run starts: a facade named by the
+//! row's URL with `?holder=` and the package's number, over a backing
+//! script of the same text named the same way, which the host knows by its
+//! name in the run's table, never by taking the name apart, and gives a
+//! namespace of the package's own. Whatever has identity or state, a
+//! member, a class, a brand, a registry, is the host's, and no row has JS of
+//! its own. No snapshot holds any of it. `deno_core` compiles and runs a backing script
 //! the first time a run imports its facade, after the start, and the
 //! facade's exports are the own properties of what the script returns,
 //! with a `default` of `undefined`. Until then a builtin costs a run its
@@ -52,24 +55,23 @@
 //! there. Should anything end a script early, `deno_core` rejects that
 //! import with a `TypeError` carrying its own report of what the script
 //! threw, never the error, keeps nothing of the run, and runs the whole
-//! script again at the next import. So both levels of a backing script are
+//! script again at the next import. So a backing script is
 //! kept safe to end at any call and to run again, and a cause found later
 //! costs a rerun, never a half-made module or an effect done twice:
 //!
 //! - Neither stores anything outside its own bindings: no property on the
-//!   bootstrap object or on anything it holds. The namespace the inner
-//!   level returns is the host's, held only once it's whole, and
-//!   `deno_core` keeps the module once both levels have returned, so a
-//!   half-made one is never published and a second run starts from
-//!   nothing.
+//!   bootstrap object or on anything it holds. The namespace it returns is
+//!   the host's, held only once it's whole, and `deno_core` keeps the
+//!   module once the script has returned, so a half-made one is never
+//!   published and a second run starts from nothing.
 //! - State that is the run's and outlives a script, an ordered writer, a
 //!   table of handles, an exit code, is the host's, in `OpState`, made by
 //!   the host whole: a script reaches it through the namespace op, and what
 //!   one builtin must recognize of another's (a handle) its members read
 //!   natively.
-//! - The op either level calls can be called again: it's a get-or-make. An
+//! - The op a script calls can be called again: it's a get-or-make. An
 //!   effect that mustn't repeat is a member's, called by a program, never
-//!   by a level.
+//!   by a script.
 //!
 //! A builtin that can fail for a reason of the run's fails in what it
 //! exports, as `cwd` does when called, never at load. `deno_core` builds one
@@ -134,9 +136,11 @@ use deno_core::{
 };
 
 use crate::host::host_ops;
+use crate::host::native::Holder;
 use crate::host::stdio;
+use crate::policy::Installed;
 use crate::resolver::{BUILTINS, builtin_rows, builtin_url};
-use crate::{ConsoleOptions, ConsoleRouting};
+use crate::{Authority, ConsoleOptions, ConsoleRouting};
 
 /// The bootstrap module's specifier.
 const BOOTSTRAP_SPECIFIER: &str = "ext:gro/bootstrap.js";
@@ -190,6 +194,134 @@ pub fn backing_scripts() -> Vec<(&'static str, String)> {
         .collect();
     scripts.sort_unstable_by_key(|(specifier, _)| *specifier);
     scripts
+}
+
+/// A builtin row's instance for one package, declared as the run starts
+/// ([`Instances`]).
+#[derive(Debug)]
+pub struct Instance {
+    /// The row's specifier.
+    pub specifier: &'static str,
+    /// The package it's for.
+    pub holder: Holder,
+    /// Its facade's name: the row's URL, `?holder=`, and the holder's
+    /// number.
+    pub url: &'static str,
+    /// Its backing script's name: the row's backing specifier, `?holder=`,
+    /// and the holder's number, which the namespace op knows it by.
+    pub backing: &'static str,
+    /// The row's own backing specifier, whose script's text it has.
+    pub backing_row: &'static str,
+}
+
+/// The run's instances: one of each row whose grant a package holds by a
+/// scope of its own (`fs`), for each package the run's policy file accepts
+/// that grant, installed where its entry names it, declared as the run
+/// starts, before any JS, from its [`Authority`]. A run with none, every
+/// run with no policy file and every unconfined one, declares nothing and
+/// pays nothing. Each declared instance costs a start its facade's name
+/// and its backing script's entry, the text shared with its row's; its
+/// namespace is made at its first import, as a row's is.
+///
+/// The names are made once a run, kept for the process's life, since
+/// `deno_core` takes them `'static`.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Instances(&'static [Instance]);
+
+impl Instances {
+    /// The instances `authority` declares.
+    pub fn of(authority: &Authority) -> Self {
+        let Authority::Confined { packages, .. } = authority else {
+            return Self::default();
+        };
+        let mut instances = Vec::new();
+        for (index, package) in packages.iter().enumerate() {
+            let Some(holder) = Holder::package(index) else {
+                continue;
+            };
+            if !matches!(package.installed, Installed::At(_)) {
+                continue;
+            }
+            for (builtin, backing_row) in BUILTINS.iter().zip(BACKING_SPECIFIERS) {
+                if !builtin
+                    .grant
+                    .is_some_and(|grant| package.accepted.has_instance(grant))
+                {
+                    continue;
+                }
+                let suffix = format!("?holder={}", holder.number());
+                instances.push(Instance {
+                    specifier: builtin.specifier,
+                    holder,
+                    url: format!("{}{suffix}", builtin.url).leak(),
+                    backing: format!("{backing_row}{suffix}").leak(),
+                    backing_row,
+                });
+            }
+        }
+        if instances.is_empty() {
+            return Self::default();
+        }
+        Self(instances.leak())
+    }
+
+    /// The URL of the instance of the row `specifier` for `holder`, if one is
+    /// declared.
+    pub fn url(self, specifier: &str, holder: Holder) -> Option<&'static str> {
+        self.0
+            .iter()
+            .find(|instance| instance.specifier == specifier && instance.holder == holder)
+            .map(|instance| instance.url)
+    }
+
+    /// The instance whose backing script is named `backing`, matched whole.
+    pub fn backed_by(self, backing: &str) -> Option<&'static Instance> {
+        self.0.iter().find(|instance| instance.backing == backing)
+    }
+
+    /// `extensions` with each instance's facade added to gro's synthetic
+    /// modules, after the rows'; as they are with none.
+    pub fn declared(self, mut extensions: Vec<Extension>) -> Vec<Extension> {
+        if self.0.is_empty() {
+            return extensions;
+        }
+        for extension in &mut extensions {
+            if extension.name == "gro" {
+                let mut modules = extension.synthetic_esm_modules.to_vec();
+                modules.extend(
+                    self.0
+                        .iter()
+                        .map(|instance| (instance.url, instance.backing)),
+                );
+                extension.synthetic_esm_modules = Cow::Owned(modules);
+            }
+        }
+        extensions
+    }
+
+    /// `table`, a table of residual lazy scripts, with each instance's
+    /// backing script added, its row's text under its own name, sorted by
+    /// name as `deno_core`'s table must be; `table` itself with none.
+    pub fn residual(
+        self,
+        table: &'static [(&'static str, &'static str)],
+    ) -> &'static [(&'static str, &'static str)] {
+        if self.0.is_empty() {
+            return table;
+        }
+        let mut merged = table.to_vec();
+        for instance in self.0 {
+            let script = table
+                .iter()
+                .find(|(specifier, _)| *specifier == instance.backing_row)
+                .map(|(_, script)| *script);
+            if let Some(script) = script {
+                merged.push((instance.backing, script));
+            }
+        }
+        merged.sort_unstable_by_key(|(specifier, _)| *specifier);
+        merged.leak()
+    }
 }
 
 /// The backing scripts as a runtime that starts without a snapshot gives

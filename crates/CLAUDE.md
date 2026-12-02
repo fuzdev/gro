@@ -127,9 +127,9 @@ and the contracts no one module doc owns.
     while pending so the event loop waits (`host/later.rs`'s module doc has
     the rules).
   - A first `import()` of a builtin short of stack is built from the event
-    loop (`loader/headroom.rs`), and both levels of a backing script stay safe
-    to end at any call and to run again (`bootstrap.rs`'s module doc has the
-    rules). An op a level calls must be safe to call again, and nothing checks
+    loop (`loader/headroom.rs`), and a backing script stays safe to end at
+    any call and to run again (`bootstrap.rs`'s module doc has the rules).
+    The op a script calls must be safe to call again, and nothing checks
     that.
   - `crates/gro_cli/tests/host/patched.rs` imports every row in a realm of trapped
     intrinsics and exercises everything it reaches with hostile arguments and
@@ -179,7 +179,14 @@ and the contracts no one module doc owns.
     widens no run, box, pin, or fallback; an unconfined run (`Authority::Unconfined`,
     `gro run -A`) grants every module every row, and lifts no refusal but
     a grant's; an embedded module (`Origin::Embedded`) is granted no row by
-    its own imports under any authority. A builtin keeps no per-importer state.
+    its own imports under any authority. A package accepted a grant with
+    a scope (`fs`) imports an instance of the row, declared
+    as the run starts (`bootstrap.rs`'s `Instances`): a namespace of its
+    own over the row's shared prototypes, whose handles act as the package
+    wherever they go (`host/native.rs`'s `Holder`), and one accepted it
+    with no instance declared is refused at resolve, never handed the
+    project's namespace (`loader/resolve.rs`); every other import of a row
+    shares the project's namespace.
   - A builtin declares no types: its types are its Node module's.
     `src/test/builtin_types.test.ts` holds the native members' table, as
     `tests/native_members.txt` pins it, to each row's Node module: names,

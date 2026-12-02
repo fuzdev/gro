@@ -136,12 +136,14 @@ pub fn start_runtime(
         (_, None) => return Err(StartError::NoExitStep),
     };
     let refusals = loader.refusal_log();
+    let instances = loader.instances();
     let mut runtime =
         new_runtime(snapshot, loader, Mode::Run, None).map_err(StartError::Runtime)?;
     // before any code of a program's runs
     let namespaces = NativeNamespaces::new(&mut runtime);
     let state = runtime.op_state();
     state.borrow_mut().put(authority);
+    state.borrow_mut().put(instances);
     state.borrow_mut().put(data);
     state.borrow_mut().put(refusals);
     state.borrow_mut().put(ErrorClasses::default());
@@ -205,31 +207,35 @@ fn eval_create_params() -> v8::CreateParams {
 
 /// A runtime over `loader` from `snapshot` when there is one, its isolate
 /// built from `create_params` (V8's defaults with none), its extensions as
-/// `mode` says, before the bootstrap's per-run steps.
+/// `mode` says, with the instances the loader's authority declares, before
+/// the bootstrap's per-run steps.
 fn new_runtime(
     snapshot: Option<StartupSnapshot>,
     loader: Rc<Loader>,
     mode: Mode,
     create_params: Option<v8::CreateParams>,
 ) -> Result<JsRuntime, String> {
+    let instances = loader.instances();
     let mut runtime = JsRuntime::try_new(deno_core::RuntimeOptions {
         module_loader: Some(loader),
-        // the same list the snapshot was made from, in the same order
-        extensions: bootstrap::extensions(
+        // the same list the snapshot was made from, in the same order, with
+        // the run's instances after the rows, which no snapshot holds
+        extensions: instances.declared(bootstrap::extensions(
             if mode == Mode::Eval && !prices::off(EvalDefault::RefuseOps) {
                 Ops::Refused
             } else {
                 Ops::Kept
             },
-        ),
+        )),
         startup_snapshot: snapshot.map(|snapshot| snapshot.bytes),
         // the scripts no snapshot holds, the builtins' backing scripts among
         // them: a snapshot's own table, made with it, or the one this
         // process makes, once
-        residual_lazy_js_sources: snapshot
-            .map_or_else(bootstrap::source_backing_scripts, |snapshot| {
+        residual_lazy_js_sources: instances.residual(
+            snapshot.map_or_else(bootstrap::source_backing_scripts, |snapshot| {
                 snapshot.residual_lazy_js
             }),
+        ),
         // a snapshot holds every op's function already, and each calls this
         // runtime's implementation of its op and reads this runtime's
         // `OpState`: V8 resolves an op's implementation and its context

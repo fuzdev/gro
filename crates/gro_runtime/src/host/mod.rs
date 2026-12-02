@@ -300,15 +300,15 @@ fn own_data<'s>(
 }
 
 host_ops! {
-    /// The namespace of the row whose backing script calls it: the host's,
-    /// its members native functions and values made the first time the run
-    /// asks and held, so every later ask, a rerun of a first import ended
-    /// early among them, gets the same ones, once the row's grant is
-    /// checked; the script hands over its importer's scope, and the realm's
+    /// The namespace of the row, and the holder, whose backing script calls
+    /// it: the host's, its members native functions and values made the
+    /// first time the run asks for the holder and held, so every later ask,
+    /// a rerun of a first import ended early among them, gets the same ones,
+    /// once the row's grant is checked; the script hands over the realm's
     /// `Error`, from `primordials`, when it's a row of an error family's
     /// ([`native::namespace`]).
-    fn op_gro_namespace(state; scope, importer_scope, error) {
-        native::namespace(state, scope, importer_scope, error)
+    fn op_gro_namespace(state; scope, error) {
+        native::namespace(state, scope, error)
             .map_or_else(|| v8::undefined(scope).into(), Into::into)
     }
 }
@@ -482,32 +482,33 @@ native_members! {
         Some(root.into())
     }
 
-    /// `fs.project`, an `FsDir` on the project's root ([`fs::dirs::project`]).
+    /// `fs.project`, an `FsDir` on the project's root, the holder's
+    /// ([`fs::dirs::project`]).
     value project(state, _granted: FsGrant; scope) for "@fuzdev/gro/fs.ts" on FS_ROOT
-        handle FS_DIR(prototype)
+        bound holder handle FS_DIR(prototype)
     {
-        fs::dirs::project(state, scope, prototype)
+        fs::dirs::project(state, scope, prototype, holder)
     }
 
-    /// `fs.open_dir(path)` ([`fs::dirs::open_dir`]).
+    /// `fs.open_dir(path)`, acting as the holder ([`fs::dirs::open_dir`]).
     async open_dir(state, _granted: FsGrant; scope, path) for "@fuzdev/gro/fs.ts" on FS_ROOT
-        throws FS_ERROR(errors)
+        bound holder throws FS_ERROR(errors)
     {
-        fs::dirs::open_dir(state, scope, path, errors)
+        fs::dirs::open_dir(state, scope, holder, path, errors)
     }
 
-    /// `fs.real_path(path)` ([`fs::dirs::real_path`]).
+    /// `fs.real_path(path)`, acting as the holder ([`fs::dirs::real_path`]).
     async real_path(state, _granted: FsGrant; scope, path) for "@fuzdev/gro/fs.ts" on FS_ROOT
-        throws FS_ERROR(errors)
+        bound holder throws FS_ERROR(errors)
     {
-        fs::dirs::real_path(state, scope, path, errors)
+        fs::dirs::real_path(state, scope, holder, path, errors)
     }
 
-    /// `fs.temp_dir(prefix?)` ([`fs::dirs::temp_dir`]).
+    /// `fs.temp_dir(prefix?)`, acting as the holder ([`fs::dirs::temp_dir`]).
     async temp_dir(state, _granted: FsGrant; scope, [prefix]) for "@fuzdev/gro/fs.ts" on FS_ROOT
-        throws FS_ERROR(errors)
+        bound holder throws FS_ERROR(errors)
     {
-        fs::dirs::temp_dir(state, scope, prefix, errors)
+        fs::dirs::temp_dir(state, scope, holder, prefix, errors)
     }
 
     /// `dir.dir(path)`, called on `handle`, an `FsReadDir`

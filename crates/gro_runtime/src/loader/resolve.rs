@@ -4,21 +4,33 @@ use deno_core::ModuleSpecifier;
 use url::Url;
 
 use super::Refused;
-use super::grant::check_grant;
+use super::grant::{GrantRefusal, PackageRefusal, check_grant};
 use super::graph::{FailureReason, Graph, LoadFailure, Reached};
 use crate::Authority;
+use crate::bootstrap::Instances;
+use crate::host::native::Holder;
 use crate::resolver::{
-    Builtin, EmbeddedModule, ResolveError, ResolveErrorKind, Resolved, SourceTree, UrlFault,
+    Builtin, EmbeddedModule, Origin, ResolveError, ResolveErrorKind, Resolved, SourceTree, UrlFault,
 };
 use crate::stack::shown_url;
 
+/// What an import of a builtin is checked against and resolved to: the
+/// run's authority, none for eval's, and the instances it declared.
+#[derive(Clone, Copy)]
+pub(super) struct Granting<'a> {
+    /// The run's authority.
+    pub authority: Option<&'a Authority>,
+    /// The instances it declared ([`Instances::of`]).
+    pub instances: Instances,
+}
+
 /// Resolves `specifier`, imported by the module at `referrer`, into `graph`,
 /// as [`Loader::resolve_reached`](super::Loader::resolve_reached) describes,
-/// an import of a builtin checked against `authority`, and refused with
+/// an import of a builtin checked against `granting`, and refused with
 /// import attributes when `attributed`.
 pub(super) fn resolve_into(
     graph: &mut Graph,
-    authority: Option<&Authority>,
+    granting: Granting<'_>,
     tree: &impl SourceTree,
     specifier: &str,
     referrer: &str,
@@ -62,7 +74,7 @@ pub(super) fn resolve_into(
         }
         Resolved::Builtin(builtin) => {
             return resolve_builtin(
-                graph, authority, tree, builtin, specifier, &importer, reached,
+                graph, granting, tree, builtin, specifier, &importer, reached,
             );
         }
         Resolved::Embedded(module) => {
@@ -86,13 +98,14 @@ pub(super) fn resolve_into(
 }
 
 /// The URL of `builtin`, which `specifier` named, imported by `importer`:
-/// for an import, once its grant is checked against `authority` and the
-/// importer's origin ([`check_grant`], which reads `tree` for a refusal),
-/// recorded with the edge to it; for
-/// `import.meta.resolve`, unchecked, since it imports nothing.
+/// for an import, once its grant is checked against `granting`'s authority
+/// and the importer's origin ([`check_grant`], which reads `tree` for a
+/// refusal), recorded with the edge to it, the URL of the instance the run
+/// declared for the importer's package where there's one; for
+/// `import.meta.resolve`, the row's, unchecked, since it imports nothing.
 fn resolve_builtin(
     graph: &mut Graph,
-    authority: Option<&Authority>,
+    granting: Granting<'_>,
     tree: &impl SourceTree,
     builtin: &'static Builtin,
     specifier: &str,
@@ -121,7 +134,7 @@ fn resolve_builtin(
     let origin = graph
         .origin(importer)
         .expect("the importer `Graph::resolve` resolved from has an origin");
-    if let Err(refusal) = check_grant(graph, authority, tree, builtin, importer, origin) {
+    if let Err(refusal) = check_grant(graph, granting.authority, tree, builtin, importer, origin) {
         let message = format!(
             "cannot import '{specifier}' from {}: {}",
             shown_url(importer.as_str()),
@@ -132,9 +145,68 @@ fn resolve_builtin(
             message,
         ));
     }
+    let url = match instance_url(graph, granting, builtin, importer, origin) {
+        Ok(Some(instance)) => instance,
+        Ok(None) => url,
+        Err(refusal) => {
+            let message = format!(
+                "cannot import '{specifier}' from {}: {}",
+                shown_url(importer.as_str()),
+                refusal.reason(graph, builtin)
+            );
+            return Err(Refused::new(
+                FailureReason::NotGranted { builtin, refusal },
+                message,
+            ));
+        }
+    };
     graph.admit_builtin(&url, builtin);
     graph.link(importer, specifier, reach, &url);
     Ok(url)
+}
+
+/// The URL of the instance of `builtin` the run declared for the package
+/// whose module at `importer`, of `origin`, imports it, `None` where the
+/// importer isn't a package whose entry gives it one. An entry that accepts
+/// a row a package imports as an instance of its own, with no instance
+/// declared for it, is refused rather than given the row's namespace, which
+/// acts as the project: [`Instances::of`] and the grant check read the one
+/// authority, so it can happen only if they come to disagree.
+fn instance_url(
+    graph: &Graph,
+    granting: Granting<'_>,
+    builtin: &Builtin,
+    importer: &Url,
+    origin: &Origin,
+) -> Result<Option<ModuleSpecifier>, GrantRefusal> {
+    let (Some(Authority::Confined { packages, .. }), Origin::Package { .. }) =
+        (granting.authority, origin)
+    else {
+        return Ok(None);
+    };
+    let Some((index, package)) = graph.root(importer).and_then(|root| {
+        packages
+            .iter()
+            .enumerate()
+            .find(|(_, package)| package.is_at(&root.dir))
+    }) else {
+        return Ok(None);
+    };
+    if !builtin
+        .grant
+        .is_some_and(|grant| package.accepted.has_instance(grant))
+    {
+        return Ok(None);
+    }
+    Holder::package(index)
+        .and_then(|holder| granting.instances.url(builtin.specifier, holder))
+        // the table's URLs parse, and an instance's is one with a query
+        .and_then(|url| Url::parse(url).ok())
+        .map(Some)
+        .ok_or_else(|| GrantRefusal::Package {
+            name: package.name.clone(),
+            missing: PackageRefusal::NoInstance,
+        })
 }
 
 /// The URL of the embedded `module`, which `specifier` named, imported by

@@ -5,26 +5,26 @@
 //! the host's (`host/native.rs`), so a script only asks for its namespace,
 //! and the row decides one thing of it, whether it hands the realm's
 //! `Error` over ([`hands_over_error`]). So there are two templates, with
-//! the `Error` and without, each called with its row's scope argument
-//! ([`scope_argument`]):
+//! the `Error` and without:
 //!
 //! ```js
 //! "use strict"; return ((function (bootstrap) {
 //! const { core, primordials } = bootstrap;
 //! const { op_gro_namespace } = core.ops;
 //! const { Error } = primordials;
-//! return (_scope) => op_gro_namespace(_scope, Error);
-//! })(__bootstrap)(undefined));
+//! return op_gro_namespace(Error);
+//! })(__bootstrap));
 //! ```
 //!
-//! and the same without the `primordials` and the `Error`. One function in
-//! two levels, both called at once. The outer level takes the one op,
-//! `op_gro_namespace`, from `core.ops`, and, from a row that hands it
-//! over, the realm's `Error` from `primordials`, taken before any user code
-//! ran; `deno_core` gave both before any user code could. The inner level
-//! takes the scope of its importer's grant and asks the host for the
-//! namespace, handing over the scope, and the `Error` where the outer level
-//! took it. Why the shape is safe:
+//! and the same without the `primordials` and the `Error`. One function,
+//! called at once: it takes the one op, `op_gro_namespace`, from
+//! `core.ops`, and, from a row that hands it over, the realm's `Error`
+//! from `primordials`, taken before any user code ran; `deno_core` gave
+//! both before any user code could. Then it asks the host for the
+//! namespace, handing over the `Error` where it took it. The holder the
+//! namespace is for is the script's name, an instance's backing script
+//! being the row's text under the instance's name (`bootstrap.rs`), so a
+//! script passes nothing of it. Why the shape is safe:
 //!
 //! - A first import can come after user code has patched the global
 //!   intrinsics, so the script names no global but `undefined`, which
@@ -34,15 +34,15 @@
 //!   nothing.
 //! - It hands on nothing: the script's value is what the op returns, so no
 //!   row's script hands on the bootstrap object, `core`, `core.ops`, or the
-//!   op, reads another op, or lets its inner level escape, and only a row
-//!   that hands it over reads `primordials` at all, a read that costs a
-//!   first import.
-//! - The op knows the row by the script that calls it, the one
-//!   `deno_core` compiled under the row's backing specifier
-//!   ([`BACKING_SPECIFIERS`](super::BACKING_SPECIFIERS)), never by what the
-//!   script passes, so every row's script can be the same text.
-//! - Neither level stores anything outside its own bindings, and the op is
-//!   a get-or-make, so a first import cut short at any call leaves nothing
+//!   op, or reads another op, and only a row that hands it over reads
+//!   `primordials` at all, a read that costs a first import.
+//! - The op knows the row and the holder by the script that calls it, the
+//!   one `deno_core` compiled under the row's backing specifier
+//!   ([`BACKING_SPECIFIERS`](super::BACKING_SPECIFIERS)) or an instance's,
+//!   never by what the script passes, so every row's script can be the same
+//!   text.
+//! - It stores nothing outside its own bindings, and the op is a
+//!   get-or-make, so a first import cut short at any call leaves nothing
 //!   half-made and runs the whole script again at the next import.
 //!
 //! Every piece is a literal of this module, 7-bit ASCII, as `deno_core`
@@ -51,7 +51,7 @@
 //! byte for byte, which holds the wrapping `format!` adds as well.
 
 use crate::host::native::hands_over_error;
-use crate::resolver::{BUILTINS, Builtin, Capability};
+use crate::resolver::Builtin;
 
 /// What `deno_core` wraps a lazy script in to compile it as a function's
 /// body, and takes a script that starts with [`WRAP_OPEN`] to be wrapped
@@ -62,77 +62,40 @@ const WRAP_OPEN: &str = "\"use strict\"; return (";
 /// The end of the wrapping [`WRAP_OPEN`] starts.
 const WRAP_CLOSE: &str = ");";
 
-/// The outer level's body in a row that hands the realm's `Error` over.
+/// The body in a row that hands the realm's `Error` over.
 const WITH_ERROR: &str = "const { core, primordials } = bootstrap;
 const { op_gro_namespace } = core.ops;
 const { Error } = primordials;
-return (_scope) => op_gro_namespace(_scope, Error);";
+return op_gro_namespace(Error);";
 
-/// The outer level's body in every other row.
+/// The body in every other row.
 const WITHOUT_ERROR: &str = "const { core } = bootstrap;
 const { op_gro_namespace } = core.ops;
-return (_scope) => op_gro_namespace(_scope);";
+return op_gro_namespace();";
 
 // `deno_core` takes a residual script's text as ASCII, unchecked, so the
 // pieces every backing script is made of are held to it as the build
-// compiles: the wrapping, both bodies, and the scope argument of every
-// row's grant. The test below holds each whole script to its text.
-const _: () = {
-    assert!(
-        WRAP_OPEN.is_ascii()
-            && WRAP_CLOSE.is_ascii()
-            && WITH_ERROR.is_ascii()
-            && WITHOUT_ERROR.is_ascii()
-    );
-    let mut at = 0;
-    while at < BUILTINS.len() {
-        assert!(scope_argument(BUILTINS[at].grant).is_ascii());
-        at += 1;
-    }
-};
-
-/// What a backing script passes its inner level as the scope of the
-/// importer's grant, a JS expression over the script's `__bootstrap`: the
-/// one place a builtin's scope comes from. Every inner level is called
-/// with `undefined` today. A grant-free module has no grant to scope, and
-/// none of `args`, `exit`, `stdout`, and `stderr` scopes anything. `env`,
-/// `fs`, and `spawn` do, but one origin holds each, the project, every
-/// module of a confined run's that may import it (an unconfined run's are
-/// given every grant whole), so the host makes each one's root from the
-/// run's grant, which carries its scope natively, and every method decides
-/// from the handle it's called on, never from the run's grants. An
-/// instance per origin hands the origin's scope here, a native value the
-/// host gives back to the namespace op, which keys the origin's namespace
-/// by it and makes the origin's root from it.
-const fn scope_argument(grant: Option<Capability>) -> &'static str {
-    match grant {
-        None
-        | Some(
-            Capability::Args
-            | Capability::Exit
-            | Capability::Stdout
-            | Capability::Stderr
-            | Capability::Env
-            | Capability::Fs
-            | Capability::Spawn,
-        ) => "undefined",
-    }
-}
+// compiles: the wrapping and both bodies. The test below holds each whole
+// script to its text.
+const _: () = assert!(
+    WRAP_OPEN.is_ascii()
+        && WRAP_CLOSE.is_ascii()
+        && WITH_ERROR.is_ascii()
+        && WITHOUT_ERROR.is_ascii()
+);
 
 /// `row`'s backing script: the template its row gives, with the realm's
-/// `Error` when the row hands it over ([`hands_over_error`]), called with
-/// its grant's scope ([`scope_argument`]), and wrapped as `deno_core` wraps
-/// a lazy script, so it compiles the script as it is. `deno_core` keeps
-/// what the script returns, the namespace, only once both levels have
-/// returned.
+/// `Error` when the row hands it over ([`hands_over_error`]), and wrapped as
+/// `deno_core` wraps a lazy script, so it compiles the script as it is.
+/// `deno_core` keeps what the script returns, the namespace, only once it
+/// has returned.
 pub fn backing_script(row: &Builtin) -> String {
     let body = if hands_over_error(row.specifier) {
         WITH_ERROR
     } else {
         WITHOUT_ERROR
     };
-    let scope = scope_argument(row.grant);
-    format!("{WRAP_OPEN}(function (bootstrap) {{\n{body}\n}})(__bootstrap)({scope}){WRAP_CLOSE}")
+    format!("{WRAP_OPEN}(function (bootstrap) {{\n{body}\n}})(__bootstrap){WRAP_CLOSE}")
 }
 
 #[cfg(test)]
@@ -145,15 +108,15 @@ mod tests {
 const { core, primordials } = bootstrap;
 const { op_gro_namespace } = core.ops;
 const { Error } = primordials;
-return (_scope) => op_gro_namespace(_scope, Error);
-})(__bootstrap)(undefined));";
+return op_gro_namespace(Error);
+})(__bootstrap));";
 
     /// The backing script of every other row.
     const WITHOUT_ERROR: &str = "\"use strict\"; return ((function (bootstrap) {
 const { core } = bootstrap;
 const { op_gro_namespace } = core.ops;
-return (_scope) => op_gro_namespace(_scope);
-})(__bootstrap)(undefined));";
+return op_gro_namespace();
+})(__bootstrap));";
 
     /// The rows whose members declare an error family, as
     /// `tests/native_members.txt` pins the table: each line naming one
@@ -170,7 +133,7 @@ return (_scope) => op_gro_namespace(_scope);
     /// the module's doc shows: with the realm's `Error` exactly for the
     /// rows whose members the pinned table shows declaring an error family,
     /// and without it for every other. So a change to what a script reads,
-    /// hands on, or is called with fails here, and only a row that hands
+    /// or hands on fails here, and only a row that hands
     /// the `Error` over reads it. Each text is 7-bit ASCII.
     #[test]
     fn every_row_s_backing_script_is_its_template() {

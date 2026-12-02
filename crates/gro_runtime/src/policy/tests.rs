@@ -30,6 +30,7 @@ fn a_policy_lists_what_each_package_is_accepted() {
         exit: Some(ExitGrant {}),
         stdout: Some(StdoutGrant {}),
         stderr: Some(StderrGrant {}),
+        fs: None,
     };
     assert_eq!(
         packages(

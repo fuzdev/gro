@@ -339,7 +339,8 @@ impl Refusals {
                     | PackageRefusal::Unnameable { .. }
                     | PackageRefusal::OtherCopy { .. }
                     | PackageRefusal::Unread(_)
-                    | PackageRefusal::Late,
+                    | PackageRefusal::Late
+                    | PackageRefusal::NoInstance,
                 ..
             } => {}
         }

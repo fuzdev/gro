@@ -73,6 +73,8 @@ pub struct AcceptedGrants {
     pub stdout: Option<StdoutGrant>,
     /// The stderr host module's.
     pub stderr: Option<StderrGrant>,
+    /// The fs host module's.
+    pub fs: Option<PackageFsGrant>,
 }
 
 impl AcceptedGrants {
@@ -83,9 +85,34 @@ impl AcceptedGrants {
             Capability::Exit => self.exit.is_some(),
             Capability::Stdout => self.stdout.is_some(),
             Capability::Stderr => self.stderr.is_some(),
-            Capability::Env | Capability::Fs | Capability::Spawn => false,
+            Capability::Fs => self.fs.is_some(),
+            Capability::Env | Capability::Spawn => false,
         }
     }
+
+    /// Whether the package imports `capability`'s host module as an
+    /// instance of its own, a namespace whose handles act as the package:
+    /// a grant with a scope, accepted.
+    pub const fn has_instance(&self, capability: Capability) -> bool {
+        matches!(capability, Capability::Fs) && self.fs.is_some()
+    }
+}
+
+/// The fs grant a package is accepted: directories it reads and writes, and
+/// temporary ones.
+///
+/// Each directory is the project's, `.` for its root or names joined by `/`
+/// beneath it. Every written one is at or beneath a read one, so no rename
+/// moves what the package can't read into what it can.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PackageFsGrant {
+    /// The directories read.
+    pub read: Vec<String>,
+    /// The directories written.
+    pub write: Vec<String>,
+    /// Whether `fs.temp_dir` makes it temporary directories, where the run
+    /// grants them.
+    pub temp: bool,
 }
 
 /// A policy file, parsed: no packages for a project with none.

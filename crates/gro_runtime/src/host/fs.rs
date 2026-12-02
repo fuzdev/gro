@@ -17,7 +17,9 @@
 //! (`handle.rs`), holds plain data under its brand: its root's place in
 //! the table, its directory's real path beneath the root, and its scope,
 //! whether it may read and whether it may write, which is its root's when
-//! `fs.open_dir` or `fs.project` makes it, and narrows: `dir()` keeps its
+//! `fs.open_dir` or `fs.project` makes it, and narrows; and its holder, the
+//! one whose namespace made it, which every handle made from it keeps, so
+//! it acts as that holder wherever it goes: `dir()` keeps its
 //! receiver's, an `FsReadDir`'s dropping the write, and `readonly()` drops
 //! the write; nothing widens it, and what an op may do is never read from
 //! the run's roots, which a `remove` or a `rename` reads only to refuse a
@@ -87,6 +89,7 @@ use gro_sys::beneath::FileKind;
 
 use super::error_class::{DeclaredFamily, ErrorClasses};
 use super::handle::{self, HandleKind};
+use super::native::Holder;
 use super::{HostData, NO_ERROR_CLASSES, name, string, throw_error, throw_type_error, utf16_of};
 use crate::loader::RefusalLog;
 use crate::loader::refused::{NOT_GRANTED, NotGranted};
@@ -112,6 +115,7 @@ const ROOT: &str = "root";
 const BENEATH: &str = "beneath";
 const READ: &str = "read";
 const WRITE: &str = "write";
+const HOLDER: &str = "holder";
 
 /// The run's fs state, put in its `OpState` when it starts, empty: its
 /// roots join when the fs namespace is first made.
@@ -719,6 +723,9 @@ struct Handle {
     beneath: String,
     /// What it may do.
     scope: Scope,
+    /// Whom it acts as, whoever holds it: the holder whose namespace made
+    /// it, or the handle it was made from.
+    holder: Holder,
 }
 
 /// The handle `receiver` is, of `kind` or a kind extending it, or a
@@ -743,10 +750,12 @@ fn read_handle<'s>(
         read: field(READ)?.is_true(),
         write: field(WRITE)?.is_true(),
     };
+    let holder = v8::Local::<v8::Uint32>::try_from(field(HOLDER)?).map_err(|_| not_a_handle())?;
     Ok(Handle {
         root: usize::try_from(root.value()).map_err(|_| not_a_handle())?,
         beneath,
         scope: access,
+        holder: Holder::of_number(holder.value()),
     })
 }
 
@@ -809,7 +818,12 @@ pub(in crate::host) fn handle_dir_path(
 }
 
 /// Makes a handle of `kind` of `prototype` on the directory `beneath` the
-/// root at `index`, whose path is `root_path`, doing what `access` says.
+/// root at `index`, whose path is `root_path`, doing what `access` says, as
+/// `holder`.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "each is one field of the handle's state, read at one call"
+)]
 fn make_dir<'s>(
     scope: &v8::PinScope<'s, '_>,
     kind: &'static HandleKind,
@@ -818,6 +832,7 @@ fn make_dir<'s>(
     root_path: &str,
     beneath: &str,
     access: Scope,
+    holder: Holder,
 ) -> Option<v8::Local<'s, v8::Object>> {
     let index = u32::try_from(index).ok()?;
     let keys = [
@@ -825,12 +840,14 @@ fn make_dir<'s>(
         name(scope, BENEATH)?,
         name(scope, READ)?,
         name(scope, WRITE)?,
+        name(scope, HOLDER)?,
     ];
     let values = [
         v8::Integer::new_from_unsigned(scope, index).into(),
         string(scope, beneath)?.into(),
         v8::Boolean::new(scope, access.read).into(),
         v8::Boolean::new(scope, access.write).into(),
+        v8::Integer::new_from_unsigned(scope, holder.number()).into(),
     ];
     let null = v8::null(scope).into();
     let held = v8::Object::with_prototype_and_properties(scope, null, &keys, &values);

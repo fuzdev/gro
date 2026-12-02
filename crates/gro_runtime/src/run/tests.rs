@@ -21,6 +21,7 @@ mod exit;
 mod file;
 mod generated;
 mod graph;
+mod instances;
 mod observations;
 mod refused;
 mod string_code;

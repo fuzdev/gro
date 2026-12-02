@@ -71,6 +71,9 @@ pub enum PackageRefusal {
     Late,
     /// The file accepts it, and the run lacks it.
     Run,
+    /// The file accepts it, a grant the package imports as an instance of
+    /// its own, and the run declared none for the package as it started.
+    NoInstance,
 }
 
 /// Whether the module at `importer`, of `origin`, may import `builtin` under
@@ -210,6 +213,7 @@ impl GrantRefusal {
                         PackageRefusal::Unaccepted { run: true }
                             | PackageRefusal::Late
                             | PackageRefusal::Run
+                            | PackageRefusal::NoInstance
                     );
                 let fix = if on_node {
                     format!(". Fix: run this {ON_NODE_GRO}")
@@ -261,6 +265,10 @@ impl PackageRefusal {
             ),
             Self::Run => format!(
                 "which {POLICY_FILE} accepts for package '{name}', but this run doesn't grant it"
+            ),
+            Self::NoInstance => format!(
+                "which {POLICY_FILE} accepts for package '{name}', but the run started with no \
+                 namespace of the package's own to give it"
             ),
         }
     }

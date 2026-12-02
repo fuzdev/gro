@@ -111,6 +111,34 @@ fn the_native_members_are_pinned() {
     );
 }
 
+/// A member declared `bound holder` is one whose function or value is made
+/// for a holder, so its body has one to act as: an export, made with each
+/// namespace, or a member of a holder's record, a kind none of whose
+/// members binds a receiver; never a method on a prototype every holder
+/// shares, whose function carries none and could only throw.
+#[test]
+fn a_bound_member_is_made_for_its_holder() {
+    for member in NATIVE_MEMBERS.iter().filter(|member| member.bound) {
+        let made_for_one = match member.place {
+            Place::Export => true,
+            Place::Method(kind) => !NATIVE_MEMBERS.iter().any(|other| {
+                other.module == member.module
+                    && other.place == Place::Method(kind)
+                    && other.receiver
+            }),
+        };
+        assert!(
+            made_for_one,
+            "{} of {} is bound on a kind whose prototype every holder shares",
+            member.name, member.module
+        );
+    }
+    assert!(
+        NATIVE_MEMBERS.iter().any(|member| member.bound),
+        "a bound member is among them, so the check runs"
+    );
+}
+
 /// Each native member is its row's: a row of the table, requiring
 /// exactly the row's grant, so a member of a module that needs a grant
 /// can't be declared grant-free, or one of a grant-free module's need
