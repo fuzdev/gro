@@ -136,6 +136,8 @@ export const run_sync = async (args: Args, options: SyncOptions, deps: SyncDeps)
 const to_package_json_synced_message = (synced: PackageJsonSyncResult): string => {
 	if (!synced.changed) return 'package.json is up to date';
 	if (!synced.exports_changed) return 'updated package.json, its exports unchanged';
-	const count = synced.package_json?.exports ? Object.keys(synced.package_json.exports).length : 0;
+	const exports = synced.package_json?.exports;
+	// a string is the package's one export, the root's
+	const count = typeof exports === 'string' ? 1 : exports ? Object.keys(exports).length : 0;
 	return `updated package.json exports with ${count} total export${plural(count)}`;
 };

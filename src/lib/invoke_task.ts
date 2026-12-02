@@ -56,6 +56,8 @@ import type { FsPaths } from './fs_paths.ts';
 import type { ImportModule } from './modules.ts';
 import { format_error_detail } from './error_detail.ts';
 import { posix_join, posix_resolve } from './internal/posix_path.ts';
+import { shell_quote_args } from './internal/shell_quote.ts';
+import { to_own_section_reads } from './internal/forwarded_info_flags.ts';
 
 /**
  * What the composition root hands every task's run beside its handles and project loader,
@@ -523,8 +525,19 @@ export const BUILTIN_TOOL_SECTION_READERS: ReadonlySet<keyof GroBuiltinTasks> = 
 export const BUILTIN_PLUGIN_RUNNERS: ReadonlySet<keyof GroBuiltinTasks> = new Set(['build', 'dev']);
 
 /**
+ * The builtins that read no section after `--` but a `gro` one naming them,
+ * each refusing any first section in its run (`assert_no_implicit_rest_args`),
+ * so the CLI's refusal of a flag-first section gives the same reason (`to_own_section_reads`).
+ * @internal
+ */
+export const BUILTIN_OWN_SECTION_READERS: ReadonlySet<keyof GroBuiltinTasks> = new Set([
+	'format',
+	'gen'
+]);
+
+/**
  * The refusal of a flag-first section the builtin `task_name` doesn't read,
- * naming the section and the places it offers:
+ * naming the section, each arg quoted for a shell (`shell_quote`), and the places it offers:
  * before the `--` or in a `gro` section for the task's own args,
  * and in a section naming a tool when the builtin reads one,
  * on the condition that a plugin reads it when only its plugins can.
@@ -537,10 +550,12 @@ const to_unread_flag_section_message = (
 	reads_tool_sections: boolean,
 	section: Array<string>
 ): string => {
-	const section_args = section.join(' ');
+	const section_args = shell_quote_args(section);
 	const reads = reads_first_section
 		? 'reads a section starting with a flag only right after the first `--`'
-		: 'reads no section starting with a flag';
+		: BUILTIN_OWN_SECTION_READERS.has(task_name)
+			? to_own_section_reads(task_name)
+			: 'reads no section starting with a flag';
 	const before = `put the args before the \`--\` (\`gro ${task_name} ${section_args}\`)`;
 	const forward = `forward them as \`-- gro ${task_name} ${section_args}\``;
 	const tool = BUILTIN_PLUGIN_RUNNERS.has(task_name)

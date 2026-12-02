@@ -704,8 +704,16 @@ and after its path every arg is the script's.
 A project's plugin or config reads the sections of `gro dev` or `gro build` too,
 so one that read a flag-first section there names its own instead,
 like `gro dev -- my_tool --port 4000`, read with `to_forwarded_argv`.
-`format` and `gen` read no section at all, and also refuse a first section starting with a word,
-like `gro format -- src/a.ts`, rather than format the whole project.
+`format` and `gen` read no section after `--` but a `gro` one naming them,
+like `gro format -- gro format src/a.ts`, and also refuse a first section starting with a word,
+like `gro format -- src/a.ts`, rather than format the whole project; both refusals give that reason.
+A refusal that echoes args, like these, the hint for a flag before `gro task`'s or `gro run`'s path,
+and the hints for a task path given without `gro task` or a task suffix, prints each as a shell reads it back:
+an arg that's empty, starts with `=` or `%`, or holds anything but ASCII letters, digits, and `_ . / , : @ % + - =`
+is single-quoted, a `'` in it written `'\''` and a `\` written `'\\'`,
+and a control or format character prints as its `\u{…}` escape,
+so the printed fix is the command that was given,
+but for a control or format character, which prints as its escape's text, never the character.
 
 There's one special case for task args forwarding: running Gro tasks.
 If `gro` is the command following a `--`, the args after the task are parsed and forwarded to it:
@@ -756,6 +764,9 @@ export const task: Task = {
 	},
 };
 ```
+
+A `TaskError` that reaches the CLI outside any task, like a refusal of `gro.config.ts`,
+prints under `[gro]` with no stack, as the CLI's usage errors do.
 
 A failed task is reported once, where it fails:
 `invoke_task` logs the error and throws a `ReportedError` with the original error as its `cause`,

@@ -218,5 +218,10 @@ describe('sync_task package.json', () => {
 			infos: ['updated package.json exports with 2 total exports'],
 			writes: 1
 		});
+		// a string is one export, not one per character
+		assert.deepEqual(await sync(SYNCED, (p) => ({ ...p, exports: './index.js' })), {
+			infos: ['updated package.json exports with 1 total export'],
+			writes: 1
+		});
 	});
 });

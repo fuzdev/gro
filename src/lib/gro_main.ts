@@ -118,7 +118,8 @@ export const to_grant_flags_unenforced_message = (grant_flags: ReadonlyArray<str
 
 /**
  * Logs an error `gro_main` threw, or another the root caught, the way the CLI reports it:
- * a `TaskError`'s message with no stack, nothing for a `ReportedError`, already reported,
+ * a `TaskError`'s message with no stack under `gro`, as the CLI's usage errors print,
+ * like a config refusal, nothing for a `ReportedError`, already reported,
  * and anything else with its stack and causes.
  * @param error - what was thrown, any value
  * @param label - the logger's label for an error other than a `TaskError`, like its origin
@@ -126,7 +127,7 @@ export const to_grant_flags_unenforced_message = (grant_flags: ReadonlyArray<str
 export const log_cli_error = (error: unknown, label: string): void => {
 	if (is_task_error(error)) {
 		// a known failure, so its message with no stack
-		new Logger('TaskError').error(st('red', error.message));
+		new Logger('gro').error(st('red', error.message));
 	} else if (!is_reported_error(error)) {
 		// `print_error` reads properties, so a thrown `undefined` or `null` would throw here
 		new Logger(label).error(

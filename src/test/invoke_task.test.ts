@@ -5,6 +5,7 @@ import { Logger } from '@fuzdev/fuz_util/log.ts';
 import { dirname, join, relative } from 'node:path';
 
 import {
+	BUILTIN_OWN_SECTION_READERS,
 	BUILTIN_PLUGIN_RUNNERS,
 	BUILTIN_TOOL_SECTION_READERS,
 	invoke_cli,
@@ -301,7 +302,9 @@ describe('invoke_cli', () => {
 	const unread_refusal = (
 		name: string,
 		section: string,
-		reads = 'reads no section starting with a flag'
+		reads = BUILTIN_OWN_SECTION_READERS.has(name as keyof typeof GRO_BUILTIN_TASK_SUMMARIES)
+			? `reads no section after \`--\` but a \`-- gro ${name} …\` one`
+			: 'reads no section starting with a flag'
 	): string =>
 		`\`gro ${name}\` ${reads}, so it refuses \`-- ${section}\` rather than drop it: ` +
 		`put the args before the \`--\` (\`gro ${name} ${section}\`)` +
@@ -312,11 +315,8 @@ describe('invoke_cli', () => {
 					: `or name the tool that reads them (\`-- <tool> ${section}\`)`)
 			: ` or forward them as \`-- gro ${name} ${section}\``);
 
-	// a builtin reads a tool's section in its own run when its module or its `*_task_run` module
-	// calls `to_forwarded_argv`, or runs the project's plugins, which can read any;
-	// this fails naming a builtin that gains or loses one, so the set can't drift silently
-	// (a reader moved into another helper module escapes the scan)
-	test('`BUILTIN_TOOL_SECTION_READERS` is the builtins whose run reads a tool section', () => {
+	// a builtin's source: its task module and its `*_task_run` module, where a body may live
+	const read_builtin_source = (name: string): string => {
 		const read_source = (path: string): string => {
 			try {
 				return readFileSync(path, 'utf8');
@@ -325,10 +325,19 @@ describe('invoke_cli', () => {
 				throw error;
 			}
 		};
+		return (
+			read_source(join(paths.lib, `${name}.task.ts`)) +
+			read_source(join(paths.lib, `internal/${name}_task_run.ts`))
+		);
+	};
+
+	// a builtin reads a tool's section in its own run when its module or its `*_task_run` module
+	// calls `to_forwarded_argv`, or runs the project's plugins, which can read any;
+	// this fails naming a builtin that gains or loses one, so the set can't drift silently
+	// (a reader moved into another helper module escapes the scan)
+	test('`BUILTIN_TOOL_SECTION_READERS` is the builtins whose run reads a tool section', () => {
 		const readers = Object.keys(GRO_BUILTIN_TASK_SUMMARIES).filter((name) => {
-			const source =
-				read_source(join(paths.lib, `${name}.task.ts`)) +
-				read_source(join(paths.lib, `internal/${name}_task_run.ts`));
+			const source = read_builtin_source(name);
 			assert.ok(source, name);
 			const runs_plugins = source.includes('Plugins.create(');
 			// a builtin reaching sections only through plugins gets the conditional offer
@@ -340,6 +349,31 @@ describe('invoke_cli', () => {
 			return source.includes('to_forwarded_argv(') || runs_plugins;
 		});
 		assert.deepEqual([...BUILTIN_TOOL_SECTION_READERS].sort(), readers.sort());
+	});
+
+	// a builtin that refuses any first section in its run gives the CLI's refusal its reason,
+	// so the two phrase one fact; this fails naming a builtin that gains or loses the refusal
+	test('`BUILTIN_OWN_SECTION_READERS` is the builtins whose run refuses any first section', () => {
+		const refusers = Object.keys(GRO_BUILTIN_TASK_SUMMARIES).filter((name) =>
+			read_builtin_source(name).includes('assert_no_implicit_rest_args(')
+		);
+		assert.deepEqual([...BUILTIN_OWN_SECTION_READERS].sort(), refusers.sort());
+		assert.strictEqual(
+			unread_refusal('format', '--check'),
+			'`gro format` reads no section after `--` but a `-- gro format …` one, ' +
+				'so it refuses `-- --check` rather than drop it: ' +
+				'put the args before the `--` (`gro format --check`) or forward them as `-- gro format --check`'
+		);
+	});
+
+	test("the refusal quotes each of the section's args for a shell and escapes its controls", async () => {
+		await assert_reported(
+			cli(cli_task_args('publish'), config, ['--', '--x\u001b[7mINV', 'a b', "it's", '$y'])
+		);
+		const section = "'--x\\u{1b}[7mINV' 'a b' 'it'\\''s' '$y'";
+		assert.strictEqual(error_text(), unread_refusal('publish', section));
+		assert.include(error_text(), `(\`gro publish ${section}\`)`);
+		assert.notInclude(error_text(), '\u001b');
 	});
 
 	test('only a builtin that reads a tool section is offered one, both ways', async () => {

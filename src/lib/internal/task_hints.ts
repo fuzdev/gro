@@ -8,7 +8,9 @@ import {
 	TASK_FILE_SUFFIX_TS,
 	TASK_VERB
 } from '../task.ts';
+import { escape_controls } from '../escape_controls.ts';
 import { posix_resolve } from './posix_path.ts';
+import { shell_quote } from './shell_quote.ts';
 
 /**
  * The rule every task path follows, for errors about one that doesn't.
@@ -53,9 +55,9 @@ export const to_task_path_without_verb_message = async (
 	listable = true
 ): Promise<string> => {
 	if (is_task_path(input)) {
-		return `\`${input}\` is a path: run a task file with \`gro ${TASK_VERB} ${input}\`.`;
+		return `\`${escape_controls(input)}\` is a path: run a task file with \`gro ${TASK_VERB} ${shell_quote(input)}\`.`;
 	}
-	const subject = `\`${input}\` is a path, not a builtin name`;
+	const subject = `\`${escape_controls(input)}\` is a path, not a builtin name`;
 	const hint = await to_task_path_hint(input, fs_paths, listable);
 	return hint === null ? `${subject}: ${TASK_PATH_SUFFIX_RULE}.` : `${subject}. ${hint}`;
 };
@@ -89,15 +91,16 @@ export const find_task_file_for_input = async (
 };
 
 /**
- * The hint that runs the task file at `path`.
+ * The hint that runs the task file at `path`, quoted for a shell (`shell_quote`).
  */
 export const to_run_task_file_hint = (path: string): string =>
-	`Run the task file with \`gro ${TASK_VERB} ${path}\`.`;
+	`Run the task file with \`gro ${TASK_VERB} ${shell_quote(path)}\`.`;
 
 /**
  * Says what's at a task input that isn't a task path, like `src/test/fixtures/update`:
  * the task file it likely meant (`find_task_file_for_input`), which `gro task` runs,
- * and the directory, which it lists, or that nothing is at any of them.
+ * and the directory, which it lists, or that nothing is at any of them,
+ * each path in a command quoted for a shell (`shell_quote`) and each named alone escaped (`escape_controls`).
  * Only error messages call it, so its stats never slow a run.
  * @param input - a task input for which `is_task_path` is false
  * @param fs_paths - stats what's at `input`, relative to its project or absolute
@@ -116,14 +119,14 @@ export const to_task_path_hint = async (
 	if (task_file !== null) hints.push(to_run_task_file_hint(task_file));
 	const stats = await stat_for_hint(fs_paths, input);
 	if (listable && stats?.kind === 'directory') {
-		hints.push(`List the directory's tasks with \`gro ${TASK_VERB} ${input}\`.`);
+		hints.push(`List the directory's tasks with \`gro ${TASK_VERB} ${shell_quote(input)}\`.`);
 	}
 	if (hints.length) return hints.join(' ');
 	if (stats) return null;
 	return input.endsWith('/')
-		? `Nothing is at \`${input}\`.`
-		: `Nothing is at \`${input}\`, ${to_task_file_candidates(input)
-				.map((c) => `\`${c}\``)
+		? `Nothing is at \`${escape_controls(input)}\`.`
+		: `Nothing is at \`${escape_controls(input)}\`, ${to_task_file_candidates(input)
+				.map((c) => `\`${escape_controls(c)}\``)
 				.join(', or ')}.`;
 };
 

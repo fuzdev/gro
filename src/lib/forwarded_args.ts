@@ -13,6 +13,7 @@ import { is_task_path_input, TASK_VERB, to_task_path } from './task.ts';
 import { TaskError } from './task_error.ts';
 import type { FsPaths } from './fs_paths.ts';
 import { to_optional_string, to_positionals } from './internal/task_positionals.ts';
+import { shell_quote_args } from './internal/shell_quote.ts';
 import {
 	is_removed_builtin_prefix,
 	to_removed_builtin_prefix_message,
@@ -222,7 +223,7 @@ export const to_forwarded_args_by_command = async (
 		const task_name = to_optional_string(positionals.shift());
 		if (!task_name) {
 			throw new TaskError(
-				`Malformed args following a \`--\`. Expected gro taskname: \`${argv.join(' ')}\``
+				`Malformed args following a \`--\`. Expected gro taskname: \`${shell_quote_args(argv)}\``
 			);
 		}
 		let command = GRO_COMMAND + ' ' + task_name;
@@ -230,7 +231,7 @@ export const to_forwarded_args_by_command = async (
 			const task_path = to_optional_string(positionals.shift());
 			if (!task_path) {
 				throw new TaskError(
-					`Malformed args following a \`--\`. Expected a path after \`gro task\`: \`${argv.join(' ')}\``
+					`Malformed args following a \`--\`. Expected a path after \`gro task\`: \`${shell_quote_args(argv)}\``
 				);
 			}
 			command += ' ' + to_task_path(task_path, root);

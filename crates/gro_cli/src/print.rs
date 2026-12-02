@@ -57,7 +57,8 @@ pub fn echo_argument(argument: &str) -> String {
 
 /// `argument` as a POSIX shell and fish both read it back as one word, for a
 /// command a message tells someone to run: as it is when it's not empty,
-/// doesn't start with `=`, and holds only letters, digits, and
+/// doesn't start with `=` or `%` (fish expands a bare `%self` to its PID),
+/// and holds only letters, digits, and
 /// `_ . / , : @ % + - =`, else in single quotes, each `'` in it written
 /// `'\''` and each `\` written `'\\'`, outside the quotes, since fish
 /// reads `\'` and `\\` inside them as escapes; then escaped
@@ -67,7 +68,7 @@ pub fn echo_argument(argument: &str) -> String {
 /// the terminal.
 pub fn shell_quote(argument: &str) -> String {
     let plain = !argument.is_empty()
-        && !argument.starts_with('=')
+        && !argument.starts_with(['=', '%'])
         && argument
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || b"_./,:@%+-=".contains(&byte));
@@ -179,41 +180,17 @@ mod tests {
 
     /// An argument a shell reads back whole prints as it is; any other is
     /// single-quoted, a `'` in it closed, escaped, and reopened, and a
-    /// control character escaped.
+    /// control character escaped: the rows of the one case list the TS twin
+    /// (`src/lib/internal/shell_quote.ts`) is tested on too, so both runtimes
+    /// print an argument one way.
     #[test]
     fn an_argument_is_quoted_as_a_shell_reads_it_back() {
-        for plain in [
-            "check",
-            "--check",
-            "-A",
-            "a/b.task.ts",
-            "--allow-read=.",
-            "x,y:z@1%+",
-        ] {
-            assert_eq!(shell_quote(plain), plain);
-        }
-        for (argument, quoted) in [
-            ("", "''"),
-            ("a b", "'a b'"),
-            ("it's", "'it'\\''s'"),
-            ("$HOME", "'$HOME'"),
-            ("a;b", "'a;b'"),
-            ("*", "'*'"),
-            ("~", "'~'"),
-            ("=x", "'=x'"),
-            ("\"q\"", "'\"q\"'"),
-            // a backslash outside the quotes, where fish reads it as POSIX
-            // shells do
-            ("a\\'", "'a'\\\\''\\'''"),
-            ("a\\b", "'a'\\\\'b'"),
-            ("a\\", "'a'\\\\''"),
-            ("\\\\", "''\\\\''\\\\''"),
-            ("\\'", "''\\\\''\\'''"),
-            ("a\tb", "'a\\u{9}b'"),
-            ("x\u{1b}[2J", "'x\\u{1b}[2J'"),
-            ("\u{e9}", "'\u{e9}'"),
-        ] {
-            assert_eq!(shell_quote(argument), quoted, "{argument:?}");
+        let cases: Vec<(String, String)> =
+            serde_json::from_str(include_str!("../../../src/test/fixtures/shell_quote.json"))
+                .unwrap();
+        assert!(!cases.is_empty());
+        for (argument, quoted) in &cases {
+            assert_eq!(shell_quote(argument), *quoted, "{argument:?}");
         }
     }
 

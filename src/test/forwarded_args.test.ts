@@ -117,6 +117,13 @@ describe('to_forwarded_args_by_command', () => {
 		await expect(to_forwarded_args_by_command(raw_rest_args, fs_paths)).rejects.toThrow(
 			'Malformed args following a `--`. Expected a path after `gro task`'
 		);
+		// the section echoed as a shell reads it back, its controls escaped
+		await expect(
+			to_forwarded_args_by_command(['--', 'gro', 'task', '--b', 'a b\u001b[2J'], fs_paths)
+		).rejects.toThrow("Expected a path after `gro task`: `gro task --b 'a b\\u{1b}[2J'`");
+		await expect(to_forwarded_args_by_command(['--', 'gro', "--it's"], fs_paths)).rejects.toThrow(
+			"Expected gro taskname: `gro '--it'\\''s'`"
+		);
 	});
 
 	test('a path without `gro task` throws the CLI hint, naming only a task file to run', async () => {

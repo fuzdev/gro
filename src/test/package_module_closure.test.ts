@@ -105,6 +105,7 @@ const PACKAGE_MODULES = [
 	'internal/fs_handles.ts',
 	'internal/posix_path.ts',
 	'internal/records.ts',
+	'internal/shell_quote.ts',
 	'internal/task_hints.ts',
 	'internal/task_positionals.ts',
 	'invoke_task.ts',

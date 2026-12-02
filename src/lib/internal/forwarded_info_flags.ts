@@ -1,4 +1,5 @@
 import { TaskError } from '../task_error.ts';
+import { shell_quote_args } from './shell_quote.ts';
 
 /*
 
@@ -46,7 +47,7 @@ export const assert_no_forwarded_info_flag = (
 };
 
 /**
- * Refuses a nonempty `implicit_rest_args` for a builtin that reads no section after `--`,
+ * Refuses a nonempty `implicit_rest_args` for a builtin that reads no section after `--` but a `gro` one naming it,
  * so its own args written there are refused rather than dropped.
  * A `gro` section never reaches it: the one naming this task merges into its args, and any other is dropped.
  * @param task_name - the builtin's name, named in the message
@@ -60,7 +61,16 @@ export const assert_no_implicit_rest_args = (
 ): void => {
 	if (!implicit_rest_args.length) return;
 	throw new TaskError(
-		`\`gro ${task_name}\` reads nothing after \`--\`, so it refuses ` +
-			`\`-- ${implicit_rest_args.join(' ')}\` rather than drop it: its own args go before the \`--\``
+		`\`gro ${task_name}\` ${to_own_section_reads(task_name)}, so it refuses ` +
+			`\`-- ${shell_quote_args(implicit_rest_args)}\` rather than drop it: its own args go before the \`--\``
 	);
 };
+
+/**
+ * What a builtin that refuses any first section in its run (`assert_no_implicit_rest_args`) reads
+ * after `--`, the one reason its refusal and the CLI's of a flag-first section both give:
+ * no section but a `gro` one naming it, which merges into its args.
+ * @param task_name - the builtin's name
+ */
+export const to_own_section_reads = (task_name: string): string =>
+	`reads no section after \`--\` but a \`-- gro ${task_name} …\` one`;

@@ -80,13 +80,13 @@ pub fn fixtures_frame_url(kind: &str) -> String {
 
 /// `argument` as gro's messages print a word of a command to run
 /// (`shell_quote` in `src/print.rs`): as it is when it's not empty, doesn't
-/// start with `=`, and holds only letters, digits, and `_ . / , : @ % + - =`,
+/// start with `=` or `%`, and holds only letters, digits, and `_ . / , : @ % + - =`,
 /// else in single quotes, each `'` written `'\''` and each `\` written
 /// `'\\'` outside them, so a hint naming a scratch path matches under any `TMPDIR`.
 /// It escapes no control character, which no scratch path holds.
 pub fn shell_word(argument: &str) -> String {
     let plain = !argument.is_empty()
-        && !argument.starts_with('=')
+        && !argument.starts_with(['=', '%'])
         && argument
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || b"_./,:@%+-=".contains(&byte));

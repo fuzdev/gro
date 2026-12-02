@@ -103,7 +103,8 @@ test("`gen`'s `run` refuses the section after a bare `--` rather than drop it", 
 	assert.ok(is_task_error(error));
 	assert.strictEqual(
 		error.message,
-		'`gro gen` reads nothing after `--`, so it refuses `-- --check` rather than drop it: ' +
+		'`gro gen` reads no section after `--` but a `-- gro gen …` one, ' +
+			'so it refuses `-- --check` rather than drop it: ' +
 			'its own args go before the `--`'
 	);
 	// no genfile loaded or ran, so a dropped `--check` never became a write

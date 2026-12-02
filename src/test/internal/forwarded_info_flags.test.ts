@@ -56,8 +56,13 @@ test('a builtin reading no section refuses the CLI one after a bare `--`, naming
 	assert.strictEqual(to_implicit_refusal([]), null);
 	assert.strictEqual(
 		to_implicit_refusal(['--check']),
-		'`gro format` reads nothing after `--`, so it refuses `-- --check` rather than drop it: ' +
-			'its own args go before the `--`'
+		'`gro format` reads no section after `--` but a `-- gro format …` one, ' +
+			'so it refuses `-- --check` rather than drop it: its own args go before the `--`'
 	);
 	assert.include(to_implicit_refusal(['a.ts', '--check']), '`-- a.ts --check`');
+	// each arg quoted for a shell, its controls escaped
+	assert.include(
+		to_implicit_refusal(["it's", 'a b', '\u009b2J']),
+		"`-- 'it'\\''s' 'a b' '\\u{9b}2J'`"
+	);
 });

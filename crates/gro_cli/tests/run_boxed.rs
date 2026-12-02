@@ -1467,3 +1467,21 @@ fn an_entry_in_no_project_reads_no_package_linked_from_outside_its_directory() {
         (Some(0), "inside\n", "")
     );
 }
+
+/// [`shell_word`] spells an argument as `shell_quote` does, held to the one
+/// case list the binary's `shell_quote` and the TS twin read: every row whose
+/// printed form holds no `\u{` escape, which `shell_word` never writes, as no
+/// scratch path holds a control character.
+#[test]
+fn a_hints_word_is_spelled_by_the_shared_case_list() {
+    let cases: Vec<(String, String)> =
+        serde_json::from_str(include_str!("../../../src/test/fixtures/shell_quote.json")).unwrap();
+    let rows: Vec<_> = cases
+        .iter()
+        .filter(|(_, printed)| !printed.contains("\\u{"))
+        .collect();
+    assert!(!rows.is_empty());
+    for (argument, printed) in rows {
+        assert_eq!(shell_word(argument), *printed, "{argument:?}");
+    }
+}

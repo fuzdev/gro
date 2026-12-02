@@ -68,7 +68,12 @@ test("`format`'s `run` filters by its config's `search_filters`", async () => {
 
 test("`format`'s `run` refuses the section after a bare `--` rather than drop it", async () => {
 	vi.mocked(format_directory).mockClear();
-	for (const implicit_rest_args of [['--check'], ['src/a.ts'], ['eslint', '--fix']]) {
+	for (const [implicit_rest_args, section] of [
+		[['--check'], '--check'],
+		[['src/a.ts'], 'src/a.ts'],
+		[['eslint', '--fix'], 'eslint --fix'],
+		[['a b.ts', 'x\u001b[2J'], "'a b.ts' 'x\\u{1b}[2J'"]
+	] as const) {
 		const error = await Promise.resolve()
 			.then(() =>
 				task.run({
@@ -83,8 +88,8 @@ test("`format`'s `run` refuses the section after a bare `--` rather than drop it
 		assert.instanceOf(error, TaskError);
 		assert.strictEqual(
 			error.message,
-			`\`gro format\` reads nothing after \`--\`, so it refuses \`-- ${implicit_rest_args.join(' ')}\` ` +
-				'rather than drop it: its own args go before the `--`'
+			'`gro format` reads no section after `--` but a `-- gro format …` one, ' +
+				`so it refuses \`-- ${section}\` rather than drop it: its own args go before the \`--\``
 		);
 	}
 	// nothing was formatted, so a dropped `--check` never became a write

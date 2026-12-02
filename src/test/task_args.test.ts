@@ -114,6 +114,17 @@ describe('to_task_args', () => {
 		}
 	});
 
+	test("`gro task`'s hint quotes each arg for a shell and escapes its controls", () => {
+		const run = () =>
+			to_task_args(
+				['task', '--m', 'a b', "it's", 'x\u001b[2J', 'src/x.task.ts', '--', '$y', ''],
+				['--allow-read=a b']
+			);
+		expect(run).toThrow(
+			"`gro task '--allow-read=a b' src/x.task.ts --m 'a b' 'it'\\''s' 'x\\u{1b}[2J' -- '$y' ''`"
+		);
+	});
+
 	test('`gro task <path>` takes flags after the path', () => {
 		expect(to_task_args(['task', 'src/x.task.ts', '--c', '--help'])).toEqual({
 			task_name: 'task',
@@ -134,6 +145,8 @@ describe('to_task_args', () => {
 				"`_` holds the positional args and can't be set by a flag like `--_` or `--no-_`"
 			);
 		}
+		// the args echoed as a shell reads them back
+		expect(() => to_task_args(['a b', '--no-_'])).toThrow(": `'a b' --no-_`");
 	});
 });
 
@@ -239,6 +252,15 @@ describe('to_task_args for `gro run`', () => {
 				`flags for the script go after it: \`gro run ${form}\``
 			);
 		}
+	});
+
+	test("`gro run`'s hint quotes each arg for a shell and escapes its controls, the `--` before a path kept", () => {
+		expect(() => to_task_args(['run', '--x', 'a b', 'x.ts', "it's", 'c\u001b[7md'])).toThrow(
+			"flags for the script go after it: `gro run x.ts --x 'a b' 'it'\\''s' 'c\\u{1b}[7md'`"
+		);
+		expect(() => to_task_args(['run', '--x=a b', '--', '-a b.js', 'y'])).toThrow(
+			"flags for the script go after it: `gro run -- '-a b.js' '--x=a b' y`"
+		);
 	});
 
 	test('`run` not as the first arg is a positional', () => {

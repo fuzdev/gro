@@ -3,6 +3,7 @@ import { argv_parse, type Args } from '@fuzdev/fuz_util/args.ts';
 import { is_task_path, is_task_path_input, TASK_VERB } from './task.ts';
 import { TaskError } from './task_error.ts';
 import { to_optional_string, to_positionals } from './internal/task_positionals.ts';
+import { shell_quote } from './internal/shell_quote.ts';
 
 /**
  * The task the CLI names and its args, parsed from the CLI args.
@@ -104,6 +105,7 @@ const assert_no_task_flags_before_path = (
 				args,
 				hint_path_index,
 				true,
+				false,
 				forwarded_index === -1 ? [] : cli_args.slice(forwarded_index)
 			)
 	);
@@ -117,11 +119,13 @@ const SCRIPT_PATH_MATCHER = /\.[cm]?[jt]sx?$/;
 /**
  * The hint for a refused `gro <command> [flags] <path>`: the command with the path
  * at `path_index` in `args` first, or `<path>` when it's `-1`,
- * then every other arg in order, raw, so a `--no-x` or a flag's value stays as written.
+ * then every other arg in order, as written, so a `--no-x` or a flag's value stays the user's,
+ * each quoted for a shell (`shell_quote`), so the hint is a command to run.
  * @param grant_flags - the grant flags given, kept right after the command, where they go
  * @param keep_pre_path_help - whether a `--help` before the path is the task's, kept,
  *   or Gro's own, like `gro run`'s, dropped
- * @param rest - args appended verbatim, like the forwarded sections from the first `--`
+ * @param path_separated - whether the path follows a `--`, kept before it, which one like `-a.js` needs
+ * @param rest - args appended after the others, like the forwarded sections from the first `--`
  */
 const to_path_first_hint = (
 	command: string,
@@ -129,19 +133,23 @@ const to_path_first_hint = (
 	args: Array<string>,
 	path_index: number,
 	keep_pre_path_help: boolean,
+	path_separated: boolean,
 	rest: Array<string> = []
 ): string =>
 	`\`gro ${command} ${[
-		...grant_flags,
-		path_index === -1 ? '<path>' : args[path_index]!,
-		...args.filter(
-			(arg, i) =>
-				i !== path_index &&
-				(keep_pre_path_help ||
-					(path_index !== -1 && i > path_index) ||
-					!HELP_FLAG_MATCHER.test(arg))
-		),
-		...rest
+		...grant_flags.map(shell_quote),
+		...(path_separated ? ['--'] : []),
+		path_index === -1 ? '<path>' : shell_quote(args[path_index]!),
+		...args
+			.filter(
+				(arg, i) =>
+					i !== path_index &&
+					(keep_pre_path_help ||
+						(path_index !== -1 && i > path_index) ||
+						!HELP_FLAG_MATCHER.test(arg))
+			)
+			.map(shell_quote),
+		...rest.map(shell_quote)
 	].join(' ')}\``;
 
 /**
@@ -321,7 +329,7 @@ export const to_task_args = (
 			// and repeats every other arg after `run`, the script's included, in order;
 			// a path after a `--` is the path, kept after its `--`, which one like `-a.js` needs
 			const run_args = cli_args.slice(1);
-			if (run_separated) run_args.splice(end - 1, 2, '-- ' + cli_args[run_path_index]!);
+			if (run_separated) run_args.splice(end - 1, 1);
 			throw new TaskError(
 				`\`gro ${RUN_TASK_NAME}\` takes no flags before the path, so flags for the script go after it: ` +
 					to_path_first_hint(
@@ -331,7 +339,8 @@ export const to_task_args = (
 						run_separated
 							? end - 1
 							: run_args.findIndex((arg) => !arg.startsWith('-') && SCRIPT_PATH_MATCHER.test(arg)),
-						false
+						false,
+						run_separated
 					)
 			);
 		}

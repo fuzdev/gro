@@ -3,7 +3,11 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { find_task_file_for_input, to_task_path_hint } from '#lib/internal/task_hints.ts';
+import {
+	find_task_file_for_input,
+	to_task_path_hint,
+	to_task_path_without_verb_message
+} from '#lib/internal/task_hints.ts';
 import { create_project_fs_paths } from '../fs_test_helpers.ts';
 
 // the tests run in Gro's own repo, the project of these `FsPaths`
@@ -49,4 +53,40 @@ test('a hint stats a path outside the project as one inside it', async () => {
 	} finally {
 		rmSync(dir, { recursive: true });
 	}
+});
+
+test('a path in a hint is quoted for a shell in a command and escaped where named alone', async () => {
+	const dir = mkdtempSync(join(tmpdir(), 'gro task hints '));
+	try {
+		writeFileSync(join(dir, 'a b\u001b[2J.task.ts'), '');
+		// the temporary directory's name holds no quote or backslash, so the whole path quotes as one
+		assert.strictEqual(
+			await to_task_path_hint(join(dir, 'a b\u001b[2J'), fs_paths),
+			`Run the task file with \`gro task '${dir}/a b\\u{1b}[2J.task.ts'\`.`
+		);
+		assert.strictEqual(
+			await to_task_path_hint(dir, fs_paths),
+			`List the directory's tasks with \`gro task '${dir}'\`.`
+		);
+	} finally {
+		rmSync(dir, { recursive: true });
+	}
+	assert.strictEqual(
+		await to_task_path_hint('src/no such\u001b[2J/x', fs_paths),
+		'Nothing is at `src/no such\\u{1b}[2J/x`, `src/no such\\u{1b}[2J/x.task.ts`, ' +
+			'or `src/no such\\u{1b}[2J/x.task.js`.'
+	);
+	assert.strictEqual(
+		await to_task_path_hint('src/no such\u001b[2J/', fs_paths),
+		'Nothing is at `src/no such\\u{1b}[2J/`.'
+	);
+	assert.strictEqual(
+		await to_task_path_without_verb_message('src/a b\u001b.task.ts', fs_paths),
+		"`src/a b\\u{1b}.task.ts` is a path: run a task file with `gro task 'src/a b\\u{1b}.task.ts'`."
+	);
+	assert.strictEqual(
+		await to_task_path_without_verb_message('src/a b\u001b/x', fs_paths),
+		'`src/a b\\u{1b}/x` is a path, not a builtin name. ' +
+			'Nothing is at `src/a b\\u{1b}/x`, `src/a b\\u{1b}/x.task.ts`, or `src/a b\\u{1b}/x.task.js`.'
+	);
 });

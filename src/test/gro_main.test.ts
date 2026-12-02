@@ -105,6 +105,8 @@ test('log_cli_error logs a task error without its stack and a reported one not a
 	log_cli_error(new TaskError('the message'), 'origin');
 	assert.strictEqual(error.mock.calls.length, 1);
 	assert.include(String(error.mock.calls[0]![0]), 'the message');
+	// under `gro`, as the CLI's usage errors print, not the error's class or the origin
+	assert.strictEqual((error.mock.contexts[0] as Logger).label, 'gro');
 	assert.notInclude(String(error.mock.calls[0]![0]), 'at ');
 	log_cli_error(null, 'origin');
 	assert.include(String(error.mock.calls[1]![0]), 'Unknown error: null');
