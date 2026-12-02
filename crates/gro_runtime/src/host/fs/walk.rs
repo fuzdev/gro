@@ -8,9 +8,14 @@
 //! its names, if one does, so a root granted inside another takes nothing
 //! from what the outer one reached. The roots a walk takes, and their
 //! scopes, are the caller's view's ([`View`]), never the whole table:
-//! `fs.real_path` takes only the roots its view reads, `fs.open_dir` every
-//! root of its view, and a refusal's hint names what its view would let
-//! through. The entry's real path is always
+//! `fs.real_path` takes only the entries its view reads, `fs.open_dir` every
+//! entry of its view, and a refusal's hint names what its view would let
+//! through. A view's entry is the base a step is opened beneath: a root's
+//! own directory, the project's, or, a package's, a directory beneath a
+//! root, opened beneath the root's descriptor with no symlink on the way and
+//! then taken as the base, so nothing outside the directory is looked up
+//! for it and what a planted symlink names outside it is never reached,
+//! there or not. The entry's real path is always
 //! beneath its root, checked by its text before it's looked up, beneath
 //! the root: one that left the root while it was opened is `io_error`, its
 //! cause naming no path outside. A path no root holds is `not_granted`,
@@ -37,6 +42,7 @@
 use super::roots::{Root, View};
 use super::{Access, Failure, FsErrorKind, Scope, beneath_of, join, kind_of, root_fd, sys};
 use crate::FsNeed;
+use crate::host::native::Holder;
 
 /// What lets through an op on `targets`, absolute paths, that a handle
 /// refused for want of `access`: a handle `fs.open_dir` makes on a root of
@@ -57,10 +63,10 @@ pub(super) fn scope_needed(
     }
 }
 
-/// Whether one root of `view` holds each of `ends`, an absolute path and
+/// Whether one entry of `view` holds each of `ends`, an absolute path and
 /// what an op does there, by its text, its scope doing that.
 pub(super) fn one_root_holds(roots: &[Root], view: &View, ends: &[(&str, Access)]) -> bool {
-    // each end's roots doing its access
+    // each end's entries doing its access
     let mut held = ends.iter().map(|(target, access)| {
         let names: Vec<String> = target
             .split('/')
@@ -69,7 +75,7 @@ pub(super) fn one_root_holds(roots: &[Root], view: &View, ends: &[(&str, Access)
             .collect();
         find_roots(roots, view, &names, false, access.scope())
             .into_iter()
-            .map(|(index, ..)| index)
+            .map(|found| found.entry)
             .collect::<Vec<_>>()
     });
     let first = held.next().unwrap_or_default();
@@ -79,44 +85,71 @@ pub(super) fn one_root_holds(roots: &[Root], view: &View, ends: &[(&str, Access)
         .any(|index| rest.iter().all(|other| other.contains(index)))
 }
 
-/// The entry at `path`, an absolute path inside a root of `view` whose
+/// The entry at `path`, an absolute path inside an entry of `view` whose
 /// scope meets `need`, opened as `opened`, as [`walk`] reaches it, each
-/// step opened beneath its root by `openat2`: its root's place, the root,
-/// and its real path beneath the root.
+/// step opened beneath its view entry's directory by `openat2`: its root's
+/// place, the root, its real path beneath the root, and the scope of the
+/// view entry it was reached through; a refusal `holder`'s, the view's.
 pub(super) fn reach<'r>(
     roots: &'r [Root],
     view: &View,
+    holder: Holder,
     path: &str,
     what: &str,
     opened: sys::Opened,
     need: Scope,
-) -> Result<(usize, &'r Root, String), Failure> {
-    walk(roots, view, path, what, opened, need, |root, rel, step| {
-        let fd = root_fd(root, path)?;
-        let entry = sys::open_in_root(fd, root.handle_base().to_owned(), rel, step, root.whole());
-        let found = entry.map_err(|error| {
-            if sys::is_escape(&error) {
-                Failure::left_by_link(path)
-            } else if matches!(step, sys::Opened::Directory)
-                && error.kind() == std::io::ErrorKind::NotADirectory
-            {
-                // the Node module names no cause for a path that is no
-                // directory
-                Failure::Fs {
-                    kind: FsErrorKind::NotADirectory,
-                    path: path.to_owned(),
-                    cause: None,
+) -> Result<Reached<'r>, Failure> {
+    walk(
+        roots,
+        view,
+        holder,
+        path,
+        what,
+        opened,
+        need,
+        |root, base, rel, step| {
+            let fd = root_fd(root, path)?;
+            let entry = sys::open_in_root(
+                fd,
+                root.handle_base().to_owned(),
+                base.to_owned(),
+                rel,
+                step,
+                root.whole(),
+            );
+            let found = entry.map_err(|error| match error {
+                // the view entry's directory, which a symlink stands at
+                sys::InRootError::Base(error)
+                    if sys::is_symlink_refused(&error) || sys::is_escape(&error) =>
+                {
+                    Failure::left_by_link(path, holder)
                 }
-            } else {
-                Failure::of(kind_of(&error), path, &error)
-            }
-        })?;
-        beneath_of(root.handle_base(), found).map_err(|why| Failure::Fs {
-            kind: FsErrorKind::IoError,
-            path: path.to_owned(),
-            cause: Some(why),
-        })
-    })
+                sys::InRootError::Target(error) if sys::is_escape(&error) => {
+                    Failure::left_by_link(path, holder)
+                }
+                sys::InRootError::Target(error)
+                    if matches!(step, sys::Opened::Directory)
+                        && error.kind() == std::io::ErrorKind::NotADirectory =>
+                {
+                    // the Node module names no cause for a path that is no
+                    // directory
+                    Failure::Fs {
+                        kind: FsErrorKind::NotADirectory,
+                        path: path.to_owned(),
+                        cause: None,
+                    }
+                }
+                sys::InRootError::Base(error) | sys::InRootError::Target(error) => {
+                    Failure::of(kind_of(&error), path, &error)
+                }
+            })?;
+            beneath_of(root.handle_base(), found).map_err(|why| Failure::Fs {
+                kind: FsErrorKind::IoError,
+                path: path.to_owned(),
+                cause: Some(why),
+            })
+        },
+    )
 }
 
 /// The entry at `path`, an absolute path, reached as Node's `realpath`
@@ -138,19 +171,27 @@ pub(super) fn reach<'r>(
 /// and so on, so a root granted inside another refuses nothing the other
 /// reaches.
 ///
-/// The root's place, the root, and the entry's real path beneath it; a
-/// `TypeError` naming `what` for a path that isn't absolute, and
-/// `not_granted` for one whose names no root holds at any step, or that
-/// left every root holding them, `open`'s refusal of the last.
+/// The root's place, the root, the entry's real path beneath it, and the
+/// scope of the view entry it was reached through; a `TypeError` naming
+/// `what` for a path that isn't absolute, and `not_granted` for one whose
+/// names no entry holds at any step, or that left every entry holding them,
+/// `open`'s refusal of the last, each `holder`'s, the view's. `open` is
+/// given the root, the view entry's directory beneath it, and the path
+/// beneath that.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "each is one part of the walk, and a struct of them would be built at one call"
+)]
 fn walk<'r>(
     roots: &'r [Root],
     view: &View,
+    holder: Holder,
     path: &str,
     what: &str,
     opened: sys::Opened,
     need: Scope,
-    mut open: impl FnMut(&'r Root, String, sys::Opened) -> Result<String, Failure>,
-) -> Result<(usize, &'r Root, String), Failure> {
+    mut open: impl FnMut(&'r Root, &str, String, sys::Opened) -> Result<String, Failure>,
+) -> Result<Reached<'r>, Failure> {
     if !path.starts_with('/') {
         return Err(Failure::Type(format!(
             "{what} takes an absolute path: {path}"
@@ -158,15 +199,22 @@ fn walk<'r>(
     }
     let mut step = |names: &[String], dir: bool, step: sys::Opened| {
         let mut left = None;
-        for (index, root, rel) in find_roots(roots, view, names, dir, need) {
-            match open(root, rel, step) {
-                Ok(beneath) => return Ok((index, root, beneath)),
+        for found in find_roots(roots, view, names, dir, need) {
+            match open(found.root, found.base, found.rel, step) {
+                Ok(beneath) => {
+                    return Ok(Reached {
+                        place: found.place,
+                        root: found.root,
+                        beneath,
+                        scope: found.scope,
+                    });
+                }
                 // it left this root by a symlink, so the next may hold it
                 Err(failure @ Failure::NotGranted { .. }) => left = Some(failure),
                 Err(failure) => return Err(failure),
             }
         }
-        Err(left.unwrap_or_else(|| Failure::unreached(path)))
+        Err(left.unwrap_or_else(|| Failure::unreached(path, holder)))
     };
     // a trailing `/` or `/.` asks for a directory, as the kernel reads it
     let dir = path.ends_with('/') || path.ends_with("/.");
@@ -185,8 +233,8 @@ fn walk<'r>(
         }
         // `/..` is `/`, as the kernel reads it
         if !names.is_empty() {
-            let (_, root, beneath) = step(&names, false, sys::Opened::Directory)?;
-            names = join(root.handle_base(), &beneath)
+            let reached = step(&names, false, sys::Opened::Directory)?;
+            names = join(reached.root.handle_base(), &reached.beneath)
                 .split('/')
                 .filter(|name| !name.is_empty())
                 .map(ToOwned::to_owned)
@@ -201,26 +249,73 @@ fn walk<'r>(
     step(&names, dir, opened)
 }
 
-/// The roots of `view` whose scope there meets `need` that hold the path of
-/// `names`, none of them `.` or `..`, by their text, by their real path or
-/// a path they were granted as, the longest first, each with its place and
-/// the path beneath it for the kernel to open: `.` for the root's own
-/// directory, and a trailing `/` when `dir` asks for a directory, but for
-/// the root's own, as a handle's isn't asked for.
-fn find_roots<'r>(
+/// What a walk reached: its root's place, the root, its real path beneath
+/// the root, and the scope of the view entry it was reached through.
+pub(super) struct Reached<'r> {
+    /// The root's place in the table.
+    pub(super) place: usize,
+    /// The root.
+    pub(super) root: &'r Root,
+    /// Its real path beneath the root.
+    pub(super) beneath: String,
+    /// The scope of the view entry it was reached through.
+    pub(super) scope: Scope,
+}
+
+/// A view entry holding a path, as [`find_roots`] finds it.
+struct Found<'r, 'v> {
+    /// The entry's position in its view.
+    entry: usize,
+    /// Its root's place in the table.
+    place: usize,
+    /// The root.
+    root: &'r Root,
+    /// The entry's directory beneath the root, `""` for the root's own.
+    base: &'v str,
+    /// The entry's scope.
+    scope: Scope,
+    /// The path beneath the entry's directory for the kernel to open.
+    rel: String,
+}
+
+/// The entries of `view` whose scope meets `need` that hold the path of
+/// `names`, none of them `.` or `..`, by their text, by their real path, or,
+/// in a view that matches them so ([`View::spellings`]), a path their root
+/// was granted as, the longest first, each with the path beneath its
+/// directory for the kernel to open: `.` for the directory itself, and a
+/// trailing `/` when `dir` asks for a directory, but for the directory
+/// itself, as a handle's isn't asked for.
+fn find_roots<'r, 'v>(
     roots: &'r [Root],
-    view: &View,
+    view: &'v View,
     names: &[String],
     dir: bool,
     need: Scope,
-) -> Vec<(usize, &'r Root, String)> {
-    let mut found: Vec<(usize, &Root, usize)> = Vec::new();
-    for (index, scope) in view.entries() {
-        let Some(root) = roots.get(index).filter(|_| scope.meets(need)) else {
+) -> Vec<Found<'r, 'v>> {
+    let mut found: Vec<(Found<'r, 'v>, usize)> = Vec::new();
+    for (position, entry) in view.entries().enumerate() {
+        let Some(root) = roots.get(entry.place).filter(|_| entry.scope.meets(need)) else {
             continue;
         };
-        let depth = root
-            .spellings()
+        let base: Vec<&str> = entry
+            .beneath
+            .split('/')
+            .filter(|name| !name.is_empty())
+            .collect();
+        let spellings: Vec<Vec<&str>> = if view.spellings() {
+            root.spellings().collect()
+        } else {
+            root.path()
+                .into_iter()
+                .map(|path| path.split('/').filter(|name| !name.is_empty()).collect())
+                .collect()
+        };
+        let depth = spellings
+            .into_iter()
+            .map(|mut held| {
+                held.extend(&base);
+                held
+            })
             .filter(|held| {
                 names.len() >= held.len()
                     && names
@@ -231,14 +326,24 @@ fn find_roots<'r>(
             .map(|held| held.len())
             .max();
         if let Some(depth) = depth {
-            found.push((index, root, depth));
+            found.push((
+                Found {
+                    entry: position,
+                    place: entry.place,
+                    root,
+                    base: &entry.beneath,
+                    scope: entry.scope,
+                    rel: String::new(),
+                },
+                depth,
+            ));
         }
     }
-    // stable, so of two the same length the earlier root comes first
-    found.sort_by(|(.., a), (.., b)| b.cmp(a));
+    // stable, so of two the same length the earlier entry comes first
+    found.sort_by(|(_, a), (_, b)| b.cmp(a));
     found
         .into_iter()
-        .map(|(index, root, depth)| {
+        .map(|(found, depth)| {
             let beneath = names[depth..].join("/");
             let rel = if beneath.is_empty() {
                 ".".to_owned()
@@ -247,7 +352,7 @@ fn find_roots<'r>(
             } else {
                 beneath
             };
-            (index, root, rel)
+            Found { rel, ..found }
         })
         .collect()
 }
@@ -258,6 +363,7 @@ mod tests {
     use super::super::tests::shown;
     use super::{Access, Failure, FsErrorKind, Root, Scope, find_roots, scope_needed, sys, walk};
     use crate::FsNeed;
+    use crate::host::native::Holder;
 
     /// A root at `path`, never opened, reading and writing.
     fn root(path: &str) -> (Root, Scope) {
@@ -289,11 +395,12 @@ mod tests {
             let result = walk(
                 roots.roots(),
                 roots.project(),
+                Holder::PROJECT,
                 path,
                 "fs.open_dir",
                 opened,
                 Scope::ALL,
-                |root, rel, step| {
+                |root, _base, rel, step| {
                     opens.push(format!("{}:{rel}", root.handle_base()));
                     let names: Vec<&str> = rel.split('/').filter(|name| !name.is_empty()).collect();
                     assert!(!names.contains(&".."), "{path} handed the kernel {rel}");
@@ -324,7 +431,7 @@ mod tests {
                                     cause: None,
                                 });
                             }
-                            "out" => return Err(Failure::left_by_link(path)),
+                            "out" => return Err(Failure::left_by_link(path, Holder::PROJECT)),
                             name => real.push(name),
                         }
                     }
@@ -337,7 +444,7 @@ mod tests {
             );
             (
                 result
-                    .map(|(index, _, beneath)| (index, beneath))
+                    .map(|reached| (reached.place, reached.beneath))
                     .map_err(shown),
                 opens,
             )
@@ -417,12 +524,13 @@ mod tests {
         let needed = |path: &str, opened: sys::Opened, need: Scope| match walk(
             roots.roots(),
             roots.project(),
+            Holder::PROJECT,
             path,
             "fs.real_path",
             opened,
             need,
-            |_, rel, _| match rel.as_str() {
-                "out" | "out/" => Err(Failure::left_by_link(path)),
+            |_, _, rel, _| match rel.as_str() {
+                "out" | "out/" => Err(Failure::left_by_link(path, Holder::PROJECT)),
                 "." => Ok(String::new()),
                 _ => Ok(rel),
             },
@@ -430,6 +538,7 @@ mod tests {
             Err(Failure::NotGranted {
                 path: refused,
                 need,
+                ..
             }) => {
                 assert_eq!(refused, path, "the refusal names the path as asked");
                 need
@@ -529,7 +638,7 @@ mod tests {
                 .collect();
             find_roots(roots.roots(), roots.project(), &names, false, need)
                 .into_iter()
-                .map(|(index, _, rel)| (index, rel))
+                .map(|found| (found.place, found.rel))
                 .collect::<Vec<_>>()
         };
         let owned = |found: &[(usize, &str)]| {
@@ -572,16 +681,19 @@ mod tests {
             let result = walk(
                 roots.roots(),
                 roots.project(),
+                Holder::PROJECT,
                 path,
                 "fs.open_dir",
                 sys::Opened::Entry,
                 Scope::ALL,
-                |root, rel, _| {
+                |root, _base, rel, _| {
                     opens.push(format!("{}:{rel}", root.handle_base()));
                     match (root.handle_base(), rel.as_str()) {
                         // `up`, a symlink to `../x`, leaves `/p/in` into
                         // `/p`, and `out` leaves both
-                        ("/p/in", "up") | (_, "in/out" | "out") => Err(Failure::left_by_link(path)),
+                        ("/p/in", "up") | (_, "in/out" | "out") => {
+                            Err(Failure::left_by_link(path, Holder::PROJECT))
+                        }
                         ("/p", "in/up") => Ok("x".to_owned()),
                         (_, "missing") => Err(Failure::Fs {
                             kind: FsErrorKind::NotFound,
@@ -594,7 +706,7 @@ mod tests {
             );
             (
                 result
-                    .map(|(index, _, beneath)| (index, beneath))
+                    .map(|reached| (reached.place, reached.beneath))
                     .map_err(|failure| {
                         let need = match &failure {
                             Failure::NotGranted { need, .. } => *need,

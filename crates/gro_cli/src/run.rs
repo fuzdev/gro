@@ -922,7 +922,9 @@ fn grant_hints(refused: &Refusals, entry_dir: Option<&EntryDir>) -> Vec<String> 
     hints.extend(package_hint(refused));
     for needed in &refused.needed {
         match needed {
-            NeededGrant::Module(_) | NeededGrant::Package { .. } => {}
+            NeededGrant::Module(_)
+            | NeededGrant::Package { .. }
+            | NeededGrant::PackageFs { .. } => {}
             NeededGrant::Env(name) if hint_name(name) => names.push(name),
             NeededGrant::Env(_) => some_env = true,
             NeededGrant::Run(name) if hint_program(name) => programs.push(name),

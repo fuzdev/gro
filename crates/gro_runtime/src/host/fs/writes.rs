@@ -39,9 +39,9 @@
 //! directory, or an entry that holds one ([`Held`]): `remove` and `rename`
 //! refuse it `io_error`, before anything is removed or moved, whatever the
 //! run grants, so a refused one needs no grant. A rename that would move
-//! an entry where the deepest root holding it grants what the source's
-//! doesn't, in any view, a write-only root's file into a root the run
-//! reads, is refused too. A copy takes neither half of the rule. It never
+//! an entry where the deepest entry of the handle's holder's view holding
+//! it grants what the source's doesn't, a write-only root's file into a
+//! root the run reads, is refused too. A copy takes neither half of the rule. It never
 //! removes or replaces a directory, so a root's stays where it is, and
 //! what it writes into one is a write the handle's scope judges. And it's
 //! a read and a write through one handle, which must do both: where the
@@ -105,7 +105,7 @@ impl Op<'_> {
     /// The roots beneath the handle's directory, which a rename or a remove
     /// checks its ends against, or none when none is.
     fn held(&self) -> Option<Held> {
-        Held::of(&self.table, &self.handle_path)
+        Held::of(&self.table, self.view(), &self.handle_path)
     }
 }
 

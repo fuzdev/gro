@@ -547,10 +547,12 @@ if (refusals.join() !== 'not_granted: B,not_granted: B,not_granted: B,not_grante
             Refusal {
                 by: RefusedBy::Env,
                 message: "not_granted: B".to_owned(),
+                package: None,
             },
             Refusal {
                 by: RefusedBy::Env,
                 message: "not_granted: C".to_owned(),
+                package: None,
             },
         ]
     );

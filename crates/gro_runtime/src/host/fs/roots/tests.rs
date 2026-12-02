@@ -70,11 +70,11 @@ fn a_path_is_or_holds_a_root_by_its_text() {
 #[test]
 fn a_rename_or_a_remove_beneath_a_handle_is_held_to_the_roots() {
     let roots = rule_roots();
-    assert!(Held::of(&roots, "/o/r").is_none());
-    assert!(Held::of(&roots, "/o/w/inner").is_none());
-    assert!(Held::of(&roots, "/o/x").is_none());
-    assert!(Held::of(&roots, "/q").is_none());
-    let held = Held::of(&roots, "/o").unwrap();
+    assert!(Held::of(&roots, roots.project(), "/o/r").is_none());
+    assert!(Held::of(&roots, roots.project(), "/o/w/inner").is_none());
+    assert!(Held::of(&roots, roots.project(), "/o/x").is_none());
+    assert!(Held::of(&roots, roots.project(), "/q").is_none());
+    let held = Held::of(&roots, roots.project(), "/o").unwrap();
     for path in ["/o/r", "/o/w", "/o/w/inner"] {
         assert_eq!(held.removable(path), Err(HoldsARoot), "{path}");
     }
@@ -103,7 +103,7 @@ fn a_rename_or_a_remove_beneath_a_handle_is_held_to_the_roots() {
     assert_eq!(held.movable("/o/r/f", "/o/f"), Ok(()));
     assert_eq!(held.movable("/o/f", "/o/w/inner/f"), Ok(()));
     assert_eq!(held.movable("/o/f", "/o/w/g"), Ok(()));
-    let in_w = Held::of(&roots, "/o/w").unwrap();
+    let in_w = Held::of(&roots, roots.project(), "/o/w").unwrap();
     assert_eq!(in_w.movable("/o/w/f", "/o/w/inner/f"), Ok(()));
     assert_eq!(in_w.removable("/o/w/inner"), Err(HoldsARoot));
     // a write root inside a root that reads only: moving in gains the write
@@ -111,7 +111,7 @@ fn a_rename_or_a_remove_beneath_a_handle_is_held_to_the_roots() {
         Root::unopened("/p", &[], Scope::READ),
         Root::unopened("/p/out", &[], Scope::ALL),
     ]);
-    let held = Held::of(&read_only, "/p").unwrap();
+    let held = Held::of(&read_only, read_only.project(), "/p").unwrap();
     assert_eq!(
         held.movable("/p/f", "/p/out/f"),
         Err(MoveRefusal::GainsScope)
@@ -132,12 +132,12 @@ fn the_deepest_root_holding_a_path_decides_its_scope() {
         Root::unopened("/o/a", &[], Scope::ALL),
         Root::unopened("/o/a/x/r", &[], Scope::ALL),
     ]);
-    let held = Held::of(&roots, "/o").unwrap();
+    let held = Held::of(&roots, roots.project(), "/o").unwrap();
     assert_eq!(
         held.movable("/o/f", "/o/w/r/f"),
         Err(MoveRefusal::GainsScope)
     );
-    let in_x = Held::of(&roots, "/o/a/x").unwrap();
+    let in_x = Held::of(&roots, roots.project(), "/o/a/x").unwrap();
     assert_eq!(in_x.movable("/o/a/x/f", "/o/a/x/r/f"), Ok(()));
 }
 
@@ -167,7 +167,7 @@ fn a_view_joins_the_scopes_of_its_own_roots_holding_each() {
     ];
     let view = View::joined(&roots, &granted);
     assert_eq!(
-        view.entries().collect::<Vec<_>>(),
+        view.places().collect::<Vec<_>>(),
         [
             (0, Scope::READ),
             (1, Scope::ALL),
@@ -178,7 +178,7 @@ fn a_view_joins_the_scopes_of_its_own_roots_holding_each() {
     // a view without `/o`: nothing joins its read
     let view = View::joined(&roots, &granted[1..3]);
     assert_eq!(
-        view.entries().collect::<Vec<_>>(),
+        view.places().collect::<Vec<_>>(),
         [(1, Scope::WRITE), (2, Scope::WRITE)]
     );
     assert_eq!(view.scope_of(0), Scope::default());
@@ -277,11 +277,11 @@ fn the_rule_holds_unconfined() {
         Root::unopened("/p/proj", &[], Scope::ALL),
         Root::unopened("/", &[], Scope::ALL),
     ]);
-    let held = Held::of(&roots, "/p").unwrap();
+    let held = Held::of(&roots, roots.project(), "/p").unwrap();
     assert_eq!(held.removable("/p/proj"), Err(HoldsARoot));
     assert_eq!(held.movable("/p/f", "/p/proj/f"), Ok(()));
-    assert!(Held::of(&roots, "/").is_some());
-    assert!(Held::of(&roots, "/q").is_none());
+    assert!(Held::of(&roots, roots.project(), "/").is_some());
+    assert!(Held::of(&roots, roots.project(), "/q").is_none());
 }
 
 /// A granted path spells its root by its names, `.` and empty ones
@@ -703,4 +703,115 @@ fn a_root_that_cant_open_names_its_path_once() {
         why.starts_with(&format!("the directory granted as {l} can't be opened: ")),
         "{why}"
     );
+}
+
+/// The table of a run granted `--allow-write=/p/static` with its project at
+/// `/p`, read, and `--allow-read=/x` outside it, with the view of a package
+/// accepted `read: ["src", "static"], write: ["static/gen"]`.
+fn package_roots(accepted: &crate::policy::PackageFsGrant) -> Table {
+    use crate::host::native::Holder;
+    let roots = Table::of([
+        Root::unopened("/p", &[], Scope::READ),
+        Root::unopened("/p/static", &["/link/static"], Scope::ALL),
+        Root::unopened("/x", &[], Scope::READ),
+    ]);
+    let view = super::View::package(roots.roots(), roots.project(), "/p", accepted);
+    roots.with_package(Holder::package(0).unwrap(), view)
+}
+
+/// A package's view has an entry at each directory it's accepted and at
+/// each of the project's roots beneath one, on the deepest root holding it
+/// by real path, of what it's accepted there and the project's view gives
+/// that root, both; nothing where that's nothing, nothing outside the
+/// project's root, and no scope shrinking going deeper.
+#[test]
+fn a_package_s_view_is_its_accepted_directories_where_the_run_reaches() {
+    use super::Entry;
+    use crate::host::native::Holder;
+    use crate::policy::PackageFsGrant;
+    let dirs = |dirs: &[&str]| dirs.iter().map(|dir| (*dir).to_owned()).collect::<Vec<_>>();
+    let entry = |place: usize, beneath: &str, scope: Scope| Entry {
+        place,
+        beneath: beneath.to_owned(),
+        scope,
+    };
+    let accepted = PackageFsGrant {
+        read: dirs(&["src", "static"]),
+        write: dirs(&["static/gen"]),
+        temp: false,
+    };
+    let table = package_roots(&accepted);
+    let view = table.view(Holder::package(0).unwrap());
+    assert_eq!(
+        view.entries().cloned().collect::<Vec<_>>(),
+        [
+            entry(0, "src", Scope::READ),
+            entry(1, "", Scope::READ),
+            entry(1, "gen", Scope::ALL),
+        ]
+    );
+    assert!(!view.spellings());
+    assert_eq!(view.scope_of(0), Scope::default());
+    // a write accepted where the run reads only is nothing written
+    let accepted = PackageFsGrant {
+        read: dirs(&["."]),
+        write: dirs(&["src"]),
+        temp: false,
+    };
+    let table = package_roots(&accepted);
+    let view = table.view(Holder::package(0).unwrap());
+    assert_eq!(
+        view.entries().cloned().collect::<Vec<_>>(),
+        [
+            entry(0, "", Scope::READ),
+            entry(0, "src", Scope::READ),
+            entry(1, "", Scope::READ),
+        ]
+    );
+    assert_eq!(view.scope_of(0), Scope::READ);
+    assert!(view.holds(table.roots(), "/p/anything"));
+    assert!(!view.holds(table.roots(), "/x/a"));
+    assert!(!view.holds(table.roots(), "/pp"));
+    // a holder the run made no view for holds nothing
+    assert_eq!(table.view(Holder::package(5).unwrap()).entries().count(), 0);
+    assert_eq!(table.view(Holder::PROJECT).places().count(), 3);
+}
+
+/// A rename's gain is checked in the view of the handle's holder alone: a
+/// package's accepted directories never refuse the project's rename, and
+/// the roots' rule holds whoever's handle it is.
+#[test]
+fn a_rename_s_gain_is_the_holder_s_view_s_alone() {
+    use crate::host::native::Holder;
+    use crate::policy::PackageFsGrant;
+    let accepted = PackageFsGrant {
+        read: vec!["static".to_owned()],
+        write: Vec::new(),
+        temp: false,
+    };
+    let table = Table::of([
+        Root::unopened("/p", &[], Scope::ALL),
+        Root::unopened("/p/static/gen", &[], Scope::ALL),
+    ]);
+    let view = super::View::package(table.roots(), table.project(), "/p", &accepted);
+    let table = table.with_package(Holder::package(0).unwrap(), view);
+    let project = Held::of(&table, table.project(), "/p").unwrap();
+    assert_eq!(project.movable("/p/secret/a", "/p/static/a"), Ok(()));
+    assert_eq!(
+        project.movable("/p/static/gen", "/p/x"),
+        Err(MoveRefusal::HoldsARoot(RenameEnd::From))
+    );
+    let package = table.view(Holder::package(0).unwrap());
+    let held = Held::of(&table, package, "/p").unwrap();
+    assert_eq!(
+        held.movable("/p/secret/a", "/p/static/a"),
+        Err(MoveRefusal::GainsScope)
+    );
+    assert_eq!(
+        held.movable("/p/static/gen", "/p/x"),
+        Err(MoveRefusal::HoldsARoot(RenameEnd::From))
+    );
+    // no root beneath the directory: no check, since every directory a
+    // package writes is one it reads
+    assert!(Held::of(&table, package, "/p/static/a").is_none());
 }

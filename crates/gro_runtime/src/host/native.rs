@@ -222,6 +222,14 @@ impl Holder {
     pub const fn number(self) -> u32 {
         self.0
     }
+
+    /// Its package's place in the run's accepted packages, `None` for the
+    /// project.
+    pub fn package_index(self) -> Option<usize> {
+        self.0
+            .checked_sub(1)
+            .and_then(|index| usize::try_from(index).ok())
+    }
 }
 
 /// The holder the function `args` calls was made for, its data, or `None`

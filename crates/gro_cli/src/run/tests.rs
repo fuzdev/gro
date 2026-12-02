@@ -873,6 +873,7 @@ fn a_listed_refusal_names_what_refused_it_and_an_fs_one_its_need() {
         refusal_line(&Refusal {
             by,
             message: message.to_owned(),
+            package: None,
         })
     };
     assert_eq!(

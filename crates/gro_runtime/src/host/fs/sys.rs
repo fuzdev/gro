@@ -1067,23 +1067,37 @@ pub fn remove_temp(root: Arc<OwnedFd>, parent: Arc<OwnedFd>, name: String) -> io
     }
 }
 
+/// Why [`open_in_root`] opened nothing.
+pub enum InRootError {
+    /// The base's open beneath the root failed.
+    Base(io::Error),
+    /// The open beneath the base, or the read of its real path, failed.
+    Target(io::Error),
+}
+
 /// The real path beneath `root`, whose real path is `root_path`,
-/// of what `rel` names beneath it, opened as `opened` says: as the
-/// kernel resolves a path, from `root`, when `whole` says the root
-/// is `/`, else beneath it; none when the kernel's path isn't
-/// beneath the root's ([`beneath::path_beneath`]).
+/// of what `rel` names beneath `base`, a directory beneath the root,
+/// `""` for its own, opened as a handle's directory is, refusing any
+/// symlink on the way ([`HandleDir`]); `rel` opened as `opened` says:
+/// as the kernel resolves a path, from `root`, when `whole` says the
+/// root is `/` (whose base is its own), else beneath the base; none
+/// when the kernel's path isn't beneath the root's
+/// ([`beneath::path_beneath`]).
 pub fn open_in_root(
     root: Arc<OwnedFd>,
     root_path: String,
+    base: String,
     rel: String,
     opened: Opened,
     whole: bool,
-) -> io::Result<Option<OsString>> {
+) -> Result<Option<OsString>, InRootError> {
     let how = match opened {
         Opened::Directory => OpenAs::Directory,
         Opened::Entry => OpenAs::Path,
     };
     let links = if whole { Links::InRoot } else { Links::Beneath };
-    let fd = beneath::open(root.as_fd(), Path::new(&rel), how, links)?;
+    let dir = HandleDir::open(&root, &base).map_err(InRootError::Base)?;
+    let fd = beneath::open(dir.fd(), Path::new(&rel), how, links).map_err(InRootError::Target)?;
     beneath::path_beneath(root.as_fd(), Path::new(&root_path), fd.as_fd())
+        .map_err(InRootError::Target)
 }

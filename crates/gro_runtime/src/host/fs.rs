@@ -15,16 +15,18 @@
 //!
 //! Only a root holds a descriptor. A handle, an `FsReadDir` or an `FsDir`
 //! (`handle.rs`), holds plain data under its brand: its root's place in
-//! the table, its directory's real path beneath the root, and its scope,
-//! whether it may read and whether it may write, which is its root's when
-//! `fs.open_dir` or `fs.project` makes it, and narrows; and its holder, the
-//! one whose namespace made it, which every handle made from it keeps, so
-//! it acts as that holder wherever it goes: `dir()` keeps its
-//! receiver's, an `FsReadDir`'s dropping the write, and `readonly()` drops
-//! the write; nothing widens it, and what an op may do is never read from
-//! the run's roots, which a `remove` or a `rename` reads only to refuse a
-//! root's directory ([`roots::Held`]). An op a handle's scope lacks is
-//! `not_granted`. Its
+//! the table, its directory's real path beneath the root, its scope,
+//! whether it may read and whether it may write, and its holder, the
+//! project or a package, the one whose namespace made it. Its scope is what
+//! its holder's view gives the directory `fs.open_dir` or `fs.project`
+//! makes it on, and narrows: `dir()` keeps its receiver's, an
+//! `FsReadDir`'s dropping the write, and `readonly()` drops the write;
+//! nothing widens it, and what an op may do is never read from the run's
+//! roots, which a `remove` or a `rename` reads only to refuse a root's
+//! directory ([`roots::Held`]). Its holder is kept by every handle made
+//! from it, so it acts as that holder wherever it goes, whoever calls it,
+//! and an op's refusal is that holder's, its hint read from that holder's
+//! view. An op a handle's scope lacks is `not_granted`. Its
 //! directory's absolute path is its own `path`. So no handle owns a
 //! descriptor, none needs closing, and a handle follows its path as the
 //! Node module's does: a directory moved away isn't followed, and one moved
@@ -92,9 +94,9 @@ use super::handle::{self, HandleKind};
 use super::native::Holder;
 use super::{HostData, NO_ERROR_CLASSES, name, string, throw_error, throw_type_error, utf16_of};
 use crate::loader::RefusalLog;
-use crate::loader::refused::{NOT_GRANTED, NotGranted};
+use crate::loader::refused::{FsHolder, NOT_GRANTED, NotGranted};
 use crate::{Authority, FsNeed};
-use roots::{Root, Table, holds_a_root};
+use roots::{Root, Table, View, holds_a_root};
 use walk::{one_root_holds, scope_needed};
 
 /// What a member throws in a runtime started without the run's fs state,
@@ -122,7 +124,7 @@ const HOLDER: &str = "holder";
 #[derive(Debug, Default)]
 pub struct FsState {
     /// The run's roots, each opened once, by its place in the table, and
-    /// the project's view of them ([`Table`]), made whole when the fs
+    /// each holder's view of them ([`Table`]), made whole when the fs
     /// namespace is first made. The table is only appended to, so a
     /// handle's place stays its root's.
     roots: RefCell<Option<Table>>,
@@ -169,6 +171,14 @@ impl Scope {
     /// Whether it does anything `other` does.
     const fn meets(self, other: Self) -> bool {
         (self.read && other.read) || (self.write && other.write)
+    }
+
+    /// What both do.
+    const fn meet(self, other: Self) -> Self {
+        Self {
+            read: self.read && other.read,
+            write: self.write && other.write,
+        }
     }
 
     /// It, written by none.
@@ -222,8 +232,8 @@ const ROOTS_BUSY: &str = "the run's fs roots are in use, so a root can't be adde
 
 impl FsState {
     /// Appends `root` to the run's table, made whole first if it wasn't
-    /// ([`FsState::roots`]), and to the project's view with `scope`: its
-    /// place. No op holds the roots while one is appended: a borrow left
+    /// ([`FsState::roots`]), and to the project's view and `holder`'s with
+    /// `scope`: its place. No op holds the roots while one is appended: a borrow left
     /// is a plain `Error`, never a panic.
     fn append(
         &self,
@@ -231,6 +241,7 @@ impl FsState {
         authority: Option<&Authority>,
         root: Root,
         scope: Scope,
+        holder: Holder,
     ) -> Result<usize, Failure> {
         drop(self.roots(data, authority));
         let mut table = self
@@ -239,7 +250,7 @@ impl FsState {
             .map_err(|_| Failure::Plain(ROOTS_BUSY.to_owned()))?;
         table
             .as_mut()
-            .map(|table| table.append(root, scope))
+            .map(|table| table.append(root, scope, holder))
             .ok_or_else(|| Failure::Plain(NO_FS_STATE.to_owned()))
     }
 
@@ -279,12 +290,15 @@ enum Failure {
         cause: Option<String>,
     },
     /// `not_granted` about `path`, recorded as it's thrown with the kind
-    /// of grant that would have allowed it, if one would.
+    /// of grant that would have allowed it, if one would, and whose handle
+    /// or namespace was refused.
     NotGranted {
         /// The path refused.
         path: String,
         /// The kind of grant that would have allowed it.
         need: Option<FsNeed>,
+        /// Whose it was.
+        holder: Holder,
     },
     /// `outside_root` about `path`, the path as given, `cause` why, which
     /// a root of the run already grants the op: recorded as it's thrown,
@@ -311,23 +325,26 @@ impl Failure {
         }
     }
 
-    /// `not_granted` about `path`, which no root the call may use holds by
-    /// its text, so a grant to read lets the call through.
-    fn unreached(path: &str) -> Self {
+    /// `holder`'s `not_granted` about `path`, which no root the call may use
+    /// holds by its text, so a grant to read lets the call through.
+    fn unreached(path: &str, holder: Holder) -> Self {
         Self::NotGranted {
             path: path.to_owned(),
             need: Some(FsNeed::Read),
+            holder,
         }
     }
 
-    /// `not_granted` about `path`, which left a root holding it by its text
-    /// through a symlink whose target leaves the root by its text: the link
-    /// kept within its root, or its target opened by its own path, lets the
-    /// call through, where a grant of the target's directory needn't.
-    fn left_by_link(path: &str) -> Self {
+    /// `holder`'s `not_granted` about `path`, which left a root holding it
+    /// by its text through a symlink whose target leaves the root by its
+    /// text: the link kept within its root, or its target opened by its own
+    /// path, lets the call through, where a grant of the target's directory
+    /// needn't.
+    fn left_by_link(path: &str, holder: Holder) -> Self {
         Self::NotGranted {
             path: path.to_owned(),
             need: Some(FsNeed::LinkTarget),
+            holder,
         }
     }
 
@@ -362,13 +379,14 @@ fn throw(
             log.record_outside_granted(&path);
             (FsErrorKind::OutsideRoot, path, Some(cause))
         }
-        Failure::NotGranted { path, need } => {
+        Failure::NotGranted { path, need, holder } => {
             let Some(log) = state.try_borrow::<RefusalLog>() else {
                 return throw_error(scope, NO_REFUSAL_STATE);
             };
+            let holder = fs_holder(state, holder, need, &path);
             // recorded as it's thrown, so the run fails whatever the
             // program does with the error
-            log.record_not_granted(NotGranted::Fs(need), &path);
+            log.record_not_granted(NotGranted::Fs { need, holder }, &path);
             (FsErrorKind::NotGranted, path, None)
         }
     };
@@ -388,6 +406,51 @@ fn throw(
         None => None,
     };
     classes.throw(scope, errors, kind.as_str(), target, cause);
+}
+
+/// Whose refusal of `path`, needing `need`, a refusal of `holder`'s is, as
+/// the run's record keeps it: the project's, or a package's by its name in
+/// the policy file, with what the run's own grants would need too where
+/// they don't hold what the package's lacked, so a report names both
+/// halves of the overlap: a read or a write no root of the project's view
+/// holds `path` for, or a temporary directory the run doesn't grant.
+fn fs_holder(state: &OpState, holder: Holder, need: Option<FsNeed>, path: &str) -> FsHolder {
+    let Some(index) = holder.package_index() else {
+        return FsHolder::Project;
+    };
+    let authority = state.try_borrow::<Authority>();
+    let name = match authority {
+        Some(Authority::Confined { packages, .. }) => {
+            packages.get(index).map(|package| &package.name)
+        }
+        _ => None,
+    };
+    let Some(name) = name else {
+        return FsHolder::Project;
+    };
+    let run = match need {
+        Some(FsNeed::Read | FsNeed::Write) => {
+            let access = if need == Some(FsNeed::Write) {
+                Access::Write
+            } else {
+                Access::Read
+            };
+            let held = run_roots(state).is_ok_and(|table| {
+                one_root_holds(table.roots(), table.project(), &[(path, access)])
+            });
+            (!held).then(|| access.grant())
+        }
+        Some(FsNeed::Temp) => {
+            let granted = matches!(authority, Some(Authority::Confined { project, .. })
+                if project.fs.as_ref().is_some_and(|fs| fs.temp));
+            (!granted).then_some(FsNeed::Temp)
+        }
+        _ => None,
+    };
+    FsHolder::Package {
+        name: name.clone(),
+        run,
+    }
 }
 
 /// `result` as a member returns it, its failure thrown.
@@ -484,13 +547,14 @@ fn resolved_for_cause(state: &OpState, target: &str, how: Resolve) -> String {
         walk::reach(
             table.roots(),
             table.project(),
+            Holder::PROJECT,
             path,
             "fs.real_path",
             sys::Opened::Entry,
             Scope::READ,
         )
         .ok()
-        .map(|(_, root, beneath)| join(root.handle_base(), &beneath))
+        .map(|reached| join(reached.root.handle_base(), &reached.beneath))
     };
     let whole = match how {
         Resolve::Whole => real(target),
@@ -657,10 +721,14 @@ impl<'r> Op<'r> {
         let need = if ruled && targets.iter().any(|path| holds_a_root(roots, path)) {
             None
         } else {
-            let need = scope_needed(roots, self.table.project(), &targets, access);
-            // the unbounded root grants only as a flag naming it joins to it
+            let need = scope_needed(roots, self.view(), &targets, access);
+            // the unbounded root grants only as a flag naming it joins to
+            // it, the project's
             Some(
-                if need == access.grant() && self.table.in_unbounded_root(&targets) {
+                if self.handle.holder == Holder::PROJECT
+                    && need == access.grant()
+                    && self.table.in_unbounded_root(&targets)
+                {
                     access.entry_dir()
                 } else {
                     need
@@ -672,11 +740,18 @@ impl<'r> Op<'r> {
                 .first()
                 .map_or_else(|| self.handle_path.clone(), |end| end.target.clone()),
             need,
+            holder: self.handle.holder,
         })
     }
 
-    /// Whether one root of the run already grants each of `ends`, a path
-    /// an op was given, one of them refused as `outside_root` by its text,
+    /// The view of the handle's holder, which a refusal's hint reads.
+    fn view(&self) -> &View {
+        self.table.view(self.handle.holder)
+    }
+
+    /// Whether one entry of the view of the handle's holder already grants
+    /// each of `ends`, a path an op was given, one of them refused as
+    /// `outside_root` by its text,
     /// and what the op does there, each read against the handle's path as
     /// `fs.open_dir` reads one, `..` lexically: a review signal's input,
     /// read only to say so.
@@ -689,7 +764,7 @@ impl<'r> Op<'r> {
             .iter()
             .map(|(path, access)| (path.as_str(), *access))
             .collect();
-        one_root_holds(self.table.roots(), self.table.project(), &ends)
+        one_root_holds(self.table.roots(), self.view(), &ends)
     }
 
     /// The handle's root.

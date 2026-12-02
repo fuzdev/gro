@@ -151,10 +151,11 @@ and the contracts no one module doc owns.
   - An `fs` handle's state is plain data, and only a root holds a descriptor
     (`host/fs.rs`'s module doc maps its children and owns the `openat2`
     lookups beneath a handle; `host/fs/roots.rs`'s owns the run table of
-    roots, the view whose scopes join within it alone (the project's, a
-    run's one view), their nesting, and the rule that keeps a root's
-    directory where it is, `host/fs/walk.rs`'s the walk of an absolute
-    path from a view's roots,
+    roots, the views whose scopes join within each alone (the project's,
+    and each package's the policy file accepts `fs`, a guardrail), their
+    nesting, and the rule that keeps a root's directory where it is,
+    `host/fs/walk.rs`'s the walk of an absolute path from a view's entries,
+    each the base it's opened beneath,
     `host/fs/reads.rs`'s and `host/fs/listing.rs`'s the reads and
     listings, and `host/fs/writes.rs`'s the writes): what a handle's op may
     do is the handle's scope, never the run's roots, which only that rule

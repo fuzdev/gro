@@ -19,8 +19,8 @@ use crate::{Authority, FsNeed};
 
 /// `fs.project`: an `FsDir` on the project's root, made of `prototype`, the
 /// `FsDir`s' prototype the namespace is being made with, acting as
-/// `holder`, the one the namespace is made for, opening the run's roots if
-/// they weren't. It throws nothing for a reason of the
+/// `holder`, the one the namespace is made for, of the scope `holder`'s view
+/// gives the root's own directory, opening the run's roots if they weren't. It throws nothing for a reason of the
 /// run's, as a value the namespace holds mustn't: a root that couldn't
 /// open, or, in a runtime made outside a run's start, no root table, is
 /// reported by every op through the handle. `None` with an exception
@@ -36,15 +36,18 @@ pub fn project<'s>(
     let table = run_roots(state).ok();
     let first = table.as_ref().and_then(|table| table.roots().first());
     let path = first.map_or_else(String::new, |root| root.handle_base().to_owned());
-    let access = table.map_or_else(Scope::default, |table| table.project().scope_of(0));
+    // a package's is what its view gives the project's root itself, nothing
+    // unless it's accepted `.`
+    let access = table.map_or_else(Scope::default, |table| table.view(holder).scope_of(0));
     make_dir(scope, &FS_DIR, prototype, 0, &path, "", access, holder).map(Into::into)
 }
 
 /// `fs.open_dir(path)`: an `FsDir` on the directory at `path`, an absolute
-/// path inside a root of the project's view, of the scope the view gives
-/// the root, `not_granted` outside every root of it, also when nothing is
-/// there, or when it leads out of its root by a `..` or a symlink, acting
-/// as `holder`; `errors`, `FsError`'s family as the member declares it.
+/// path inside an entry of `holder`'s view, of the scope the view gives the
+/// entry it's reached through, acting as `holder`, `not_granted` outside
+/// every entry of it, also when nothing is there, or when it leads out of
+/// its entry by a `..` or a symlink; `errors`, `FsError`'s family as the
+/// member declares it.
 pub fn open_dir<'s>(
     state: &OpState,
     scope: &v8::PinScope<'s, '_>,
@@ -56,10 +59,10 @@ pub fn open_dir<'s>(
         run_state(state)?.ready()?;
         let path = path_text(scope, path)?;
         let table = run_roots(state)?;
-        let view = table.project();
-        let (index, root, beneath) = reach(
+        let reached = reach(
             table.roots(),
-            view,
+            table.view(holder),
+            holder,
             &path,
             "fs.open_dir",
             sys::Opened::Directory,
@@ -70,10 +73,10 @@ pub fn open_dir<'s>(
             scope,
             &FS_DIR,
             prototype,
-            index,
-            root.handle_base(),
-            &beneath,
-            view.scope_of(index),
+            reached.place,
+            reached.root.handle_base(),
+            &reached.beneath,
+            reached.scope,
             holder,
         )
         .map(Into::into)
@@ -83,7 +86,7 @@ pub fn open_dir<'s>(
 }
 
 /// `fs.real_path(path)`: the real path of the entry at `path`, an absolute
-/// path inside a root the project's view reads, every symlink followed
+/// path inside an entry `holder`'s view reads, every symlink followed
 /// beneath it,
 /// always a path inside its root; refused as `open_dir` refuses one, a
 /// root only written holding none, and `io_error` when the entry left its
@@ -95,20 +98,20 @@ pub fn real_path<'s>(
     path: v8::Local<'s, v8::Value>,
     errors: DeclaredFamily,
 ) -> Option<v8::Local<'s, v8::Value>> {
-    let _ = holder;
     let result = (|| {
         run_state(state)?.ready()?;
         let path = path_text(scope, path)?;
         let table = run_roots(state)?;
-        let (_, root, beneath) = reach(
+        let reached = reach(
             table.roots(),
-            table.project(),
+            table.view(holder),
+            holder,
             &path,
             "fs.real_path",
             sys::Opened::Entry,
             Scope::READ,
         )?;
-        string(scope, &join(root.handle_base(), &beneath))
+        string(scope, &join(reached.root.handle_base(), &reached.beneath))
             .map(Into::into)
             .ok_or(Failure::Thrown)
     })();
@@ -118,9 +121,14 @@ pub fn real_path<'s>(
 /// `dir(path)` called on `receiver`, a handle of `kind`, the method's: a
 /// handle of `kind` on the subdirectory at `path` beneath it, which must
 /// exist, of the receiver's scope and holder, writing only when `kind`
-/// writes too. A
-/// handle that may neither read nor write makes one all the same, which
-/// may do nothing either.
+/// writes too. A handle that may neither read nor write makes one all the
+/// same, which may do nothing either; but a package's only at or beneath
+/// an entry of its view, `not_granted` elsewhere, so a handle above every
+/// entry, `fs.project` the one a package holds, tells it nothing of what's
+/// there. Such a handle's subdirectory inside an entry is reached as
+/// `fs.open_dir` reaches it, the entry the base ([`reach`]), and one beneath
+/// an entry by the receiver as every other is, so no path leaves the entry.
+/// It narrows the receiver, never widening its scope to the entry's.
 pub fn dir<'s>(
     state: &OpState,
     scope: &v8::PinScope<'s, '_>,
@@ -132,16 +140,36 @@ pub fn dir<'s>(
     let result = (|| {
         let op = Op::new(state, scope, kind, receiver)?;
         let end = op.path(scope, path, Access::Read)?;
-        let (fd, dir, rel) = op.call(&end)?;
-        let root = op.root();
-        let real = sys::open_dir(fd, root.handle_base().to_owned(), dir, rel)
-            .map_err(|error| op.failure(&end, error))?;
-        let beneath = beneath_of(root.handle_base(), real).map_err(|why| {
-            Failure::outside(
-                &end.requested,
-                format!("{} beneath {}: {why}", end.requested, op.handle_path),
-            )
-        })?;
+        let holder = op.handle.holder;
+        let view = op.table.view(holder);
+        let roots = op.table.roots();
+        let (place, root, beneath) =
+            if holder == Holder::PROJECT || view.holds(roots, &op.handle_path) {
+                let (fd, dir, rel) = op.call(&end)?;
+                let root = op.root();
+                let real = sys::open_dir(fd, root.handle_base().to_owned(), dir, rel)
+                    .map_err(|error| op.failure(&end, error))?;
+                let beneath = beneath_of(root.handle_base(), real).map_err(|why| {
+                    Failure::outside(
+                        &end.requested,
+                        format!("{} beneath {}: {why}", end.requested, op.handle_path),
+                    )
+                })?;
+                (op.handle.root, root, beneath)
+            } else if view.holds(roots, &end.target) {
+                let reached = reach(
+                    roots,
+                    view,
+                    holder,
+                    &end.target,
+                    "dir",
+                    sys::Opened::Directory,
+                    Scope::ALL,
+                )?;
+                (reached.place, reached.root, reached.beneath)
+            } else {
+                return Err(Failure::unreached(&end.target, holder));
+            };
         let prototype = native::prototype(state, scope, kind).ok_or(Failure::Thrown)?;
         let access = if *kind == FS_DIR {
             op.handle.scope
@@ -152,11 +180,11 @@ pub fn dir<'s>(
             scope,
             kind,
             prototype,
-            op.handle.root,
+            place,
             root.handle_base(),
             &beneath,
             access,
-            op.handle.holder,
+            holder,
         )
         .map(Into::into)
         .ok_or(Failure::Thrown)
@@ -202,11 +230,12 @@ fn retired_why(path: &str) -> String {
 
 /// `fs.temp_dir(prefix?)`: an `FsDir` that is `AsyncDisposable` on a fresh
 /// directory under the OS's temporary directory, which the run grants by
-/// `--allow-temp` or `-A`, named as the Node module names it, `prefix`
-/// then six random letters, concatenated, never joined, so the name's the
-/// only one it makes ([`sys::make_temp`]); the directory a root the
-/// project's view reads and writes, appended to the run's table
-/// ([`super::roots::Table::append`]). The prefix is checked as the Node
+/// `--allow-temp` or `-A`, and, for a package's, its entry's `temp` too,
+/// named as the Node module names it, `prefix` then six random letters,
+/// concatenated, never joined, so the name's the only one it makes
+/// ([`sys::make_temp`]); the directory a root the project's view reads and
+/// writes, and a package's view too where it's the package's, appended to
+/// the run's table ([`super::roots::Table::append`]). The prefix is checked as the Node
 /// module checks it, `'gro-'` when it's `undefined`; then the grant, else
 /// `not_granted` naming the prefix, recorded with the grant that lets it
 /// through, never the temporary directory's path, which the run doesn't
@@ -242,8 +271,16 @@ pub fn temp_dir<'s>(
         let authority = state.try_borrow::<Authority>();
         let granted = match authority {
             Some(Authority::Unconfined) => true,
-            Some(Authority::Confined { project, .. }) => {
-                project.fs.as_ref().is_some_and(|fs| fs.temp)
+            Some(Authority::Confined { project, packages }) => {
+                let run = project.fs.as_ref().is_some_and(|fs| fs.temp);
+                // a package's needs its entry's `temp` and the run's both
+                let accepted = holder.package_index().is_none_or(|index| {
+                    packages
+                        .get(index)
+                        .and_then(|package| package.accepted.fs.as_ref())
+                        .is_some_and(|fs| fs.temp)
+                });
+                run && accepted
             }
             None => false,
         };
@@ -251,6 +288,7 @@ pub fn temp_dir<'s>(
             return Err(Failure::NotGranted {
                 path: prefix,
                 need: Some(FsNeed::Temp),
+                holder,
             });
         }
         let data = state
@@ -265,7 +303,7 @@ pub fn temp_dir<'s>(
             .map_err(|error| Failure::of(kind_of(&error), &template, &error))?;
         let path = made.path.clone();
         let root = Root::made(made.path, made.fd, made.parent, made.name);
-        let place = fs.append(data, authority, root, Scope::ALL)?;
+        let place = fs.append(data, authority, root, Scope::ALL, holder)?;
         let prototype = native::prototype(state, scope, &FS_TEMP_DIR).ok_or(Failure::Thrown)?;
         make_dir(
             scope,

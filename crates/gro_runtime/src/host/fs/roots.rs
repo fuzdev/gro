@@ -13,24 +13,39 @@
 //! handle's place in it stays its root's: each root's descriptor, its real
 //! path and the paths it was granted as, and the roots holding its
 //! directory as the table was made. What a root reads and writes is a
-//! view's ([`View`]): a list of places in the table, each with the scope
-//! its grants give it there, joined with the scope of each root of the
-//! same view that holds its directory, so a directory written inside a
-//! read one is read too, and write never implies read. Scopes join within
-//! a view only. A run has one view today, the project's, holding every
-//! root, so its join is the run's; a view per origin would join only its
-//! own grants, since a join across two would hand one origin's scope to
-//! another's root. An op that reaches outside a handle (`fs.open_dir`,
-//! `fs.real_path`) and every refusal's hint read the view; whether a path
-//! is or holds a root reads the table, whoever's root it is.
+//! view's ([`View`]), one a holder: the project's, a list of places in the
+//! table, each with the scope its grants give it there, joined with the
+//! scope of each root of the same view that holds its directory, so a
+//! directory written inside a read one is read too, and write never
+//! implies read; and each package's the policy file accepts `fs`, whose
+//! entries are directories beneath the project's roots, each of what the
+//! package is accepted there and the project's view gives there, both, so
+//! a package holds no more than the project ([`View::package`]). Scopes
+//! join within a view only, since a join across two would hand one
+//! holder's scope to another's directory. An op that reaches outside a
+//! handle (`fs.open_dir`, `fs.real_path`) and every refusal's hint read the
+//! view of the handle's holder; whether a path is or holds a root reads the
+//! table, whoever's root it is.
+//!
+//! Kind: a package's view is a guardrail until the intrinsics are frozen
+//! (adversary: a package built to steal; asset: the project's files, its
+//! secrets among them). The checks are native, and the holder a handle
+//! acts as is data the host made, under the handle's brand, so a package
+//! can't forge one; but a package that patches a shared prototype a
+//! project handle passes through catches the handle, and acts as the
+//! project with it, a few lines of code, as does a package handed a
+//! project handle, or importing an accepted package's re-export of its
+//! namespace. The run's box reads the whole project, so no boundary covers
+//! the asset.
 //!
 //! No `remove` or `rename` removes or moves a root's directory, or a
 //! directory holding one, and no `rename` moves an entry where the deepest
-//! root holding it grants what the source's doesn't, in any view
-//! ([`Held`]): a rule the roots keep whatever the run grants, `-A`
+//! root holding it grants what the source's doesn't, in the view of the
+//! handle's holder ([`Held`]): a rule the roots keep whatever the run grants, `-A`
 //! included, not a grant, and the one place an op reads the run's roots to
-//! decide, only ever to refuse; beside it, a refusal's hint reads them, to
-//! name what would let the op through ([`super::walk::scope_needed`]).
+//! decide, only ever to refuse, the gain read in the view of the handle's
+//! holder alone; beside it, a refusal's hint reads them, to name what would
+//! let the op through ([`super::walk::scope_needed`]).
 //!
 //! A granted directory is the one its path named as the run started
 //! ([`FsGrant`]): the embedder reads its real path then, and the identity
@@ -67,8 +82,9 @@
 //! and one moved beneath another takes none of its scope.
 //!
 //! A root `fs.temp_dir` makes joins the table and the project's view as
-//! the run goes ([`Table::append`]), read and written; it's fresh, so it
-//! holds no other root and takes no other's scope. Disposing of its
+//! the run goes ([`Table::append`]), read and written, and the view of the
+//! package that made it, where a package did; it's fresh, so it holds no
+//! other root and takes no other's scope. Disposing of its
 //! handle removes its directory and retires it ([`Table::retire`]).
 
 use std::cell::Ref;
@@ -79,6 +95,8 @@ use std::sync::Arc;
 use super::{FsState, Scope, sys};
 use crate::file_id::FileId;
 use crate::host::HostData;
+use crate::host::native::Holder;
+use crate::policy::{Installed, PackageFsGrant};
 use crate::{Authority, FsGrant};
 
 /// Why the root table's one root isn't open in a runtime given no
@@ -195,33 +213,64 @@ impl Root {
     }
 }
 
-/// The run's roots: the run table, which handles index, and the project's
-/// view of it, the one view a run has.
+/// The run's roots: the run table, which handles index, and each holder's
+/// view of it, the project's and each package's accepted `fs`.
 #[derive(Debug)]
 pub(super) struct Table {
     /// Every root of the run, by its place, only ever appended to.
     roots: Vec<Root>,
     /// What the project reads and writes of the roots.
     project: View,
+    /// What each package accepted `fs` reads and writes, by its holder.
+    packages: Vec<(Holder, View)>,
     /// Whether the project's root, the first, is the entry's own directory
     /// with no project's `package.json` at or above it, which grants
     /// nothing on its own (`HostData::project_unbounded`).
     unbounded: bool,
 }
 
-/// What one origin reads and writes of the run's roots: places in the
-/// table, each with its scope, its own grants' joined with each root's of
-/// this view that holds its directory, and no other view's.
+/// What one holder reads and writes of the run's roots: its entries, each a
+/// directory at or beneath a root of the table with the scope the view
+/// gives it there, and no other view's.
+///
+/// The project's view has an entry on each root's own directory, its scope
+/// its own grants' joined with each root's of this view that holds its
+/// directory, matched by the root's real path and each path it was granted
+/// as. A package's has an entry on each directory its accepted grant names
+/// and on each root of the project's view beneath one, its scope what the
+/// package is accepted there and the project's view gives the deepest root
+/// holding it, both, matched by real path alone, so a granted path through
+/// a symlink reaches nothing of a package's ([`View::package`]); and an
+/// entry on each temporary directory it made. Within a package's view,
+/// scope never shrinks going deeper, the project's view's scopes and the
+/// accepted ones each joining outward.
 #[derive(Debug, Default)]
 pub(super) struct View {
-    /// Each root of the view, by its place in the table, with its scope.
-    entries: Vec<(usize, Scope)>,
+    /// Each entry, in the order made.
+    entries: Vec<Entry>,
+    /// Whether an entry matches a path by each path its root was granted as
+    /// too, the project's, or by its real path alone, a package's.
+    spellings: bool,
+}
+
+/// A directory of a view: its root's place in the table, its real path
+/// beneath the root, `""` for the root's own, and the scope the view gives
+/// it, which a deeper entry of the view replaces beneath that one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct Entry {
+    /// Its root's place in the table.
+    pub(super) place: usize,
+    /// Its real path beneath the root, opened with no symlink on the way.
+    pub(super) beneath: String,
+    /// What the view does there.
+    pub(super) scope: Scope,
 }
 
 impl View {
     /// The view of `granted`, places in `roots` with the scope each one's
     /// grants give it, each scope joined with every one of `granted`'s
-    /// whose root holds its root's directory ([`Root::holders`]).
+    /// whose root holds its root's directory ([`Root::holders`]), matched by
+    /// each spelling of its root.
     fn joined(roots: &[Root], granted: &[(usize, Scope)]) -> Self {
         let entries = granted
             .iter()
@@ -231,24 +280,145 @@ impl View {
                     .iter()
                     .filter(|(outer, _)| holders.contains(outer))
                     .fold(scope, |scope, &(_, outer)| scope.join(outer));
-                (place, joined)
+                Entry {
+                    place,
+                    beneath: String::new(),
+                    scope: joined,
+                }
             })
             .collect();
-        Self { entries }
+        Self {
+            entries,
+            spellings: true,
+        }
     }
 
-    /// Each root of the view, its place and scope, in the table's order.
-    pub(super) fn entries(&self) -> impl Iterator<Item = (usize, Scope)> + '_ {
-        self.entries.iter().copied()
+    /// The view of a package accepted `accepted` in the project whose root's
+    /// real path is `project_root`, over `roots` as `project` sees them: an
+    /// entry at each directory `accepted` names and at each root of
+    /// `project` beneath one, on the deepest root of `project` holding it by
+    /// real path, of the scope `accepted` gives there and `project` gives
+    /// that root, both; none where that's nothing. A directory is held by
+    /// its text: what's there is opened when an op takes the entry, with no
+    /// symlink on the way, so a missing one is reached once it's made and
+    /// one a symlink stands at reaches nothing.
+    pub(super) fn package(
+        roots: &[Root],
+        project: &Self,
+        project_root: &str,
+        accepted: &PackageFsGrant,
+    ) -> Self {
+        let named = |dirs: &[String]| -> Vec<String> {
+            dirs.iter()
+                .map(|dir| {
+                    if dir == "." {
+                        project_root.to_owned()
+                    } else {
+                        super::join(project_root, dir)
+                    }
+                })
+                .collect()
+        };
+        let (read, write) = (named(&accepted.read), named(&accepted.write));
+        let accepted_at = |path: &str| Scope {
+            read: read.iter().any(|dir| at_or_beneath(path, dir)),
+            write: write.iter().any(|dir| at_or_beneath(path, dir)),
+        };
+        // where the scope can change: each accepted directory, and each of
+        // the project's roots beneath one
+        let mut points: Vec<String> = read.iter().chain(&write).cloned().collect();
+        points.extend(project.entries.iter().filter_map(|entry| {
+            let path = roots.get(entry.place)?.path()?;
+            let inside = read
+                .iter()
+                .chain(&write)
+                .any(|dir| at_or_beneath(path, dir));
+            inside.then(|| path.to_owned())
+        }));
+        let mut entries: Vec<Entry> = Vec::new();
+        for point in points {
+            let deepest = project
+                .entries
+                .iter()
+                .filter_map(|entry| {
+                    let path = roots.get(entry.place)?.path()?;
+                    at_or_beneath(&point, path).then_some((entry, path))
+                })
+                .max_by_key(|(_, path)| path.len());
+            let Some((outer, path)) = deepest else {
+                continue;
+            };
+            let scope = accepted_at(&point).meet(outer.scope);
+            let beneath = point
+                .strip_prefix(path)
+                .unwrap_or_default()
+                .trim_start_matches('/')
+                .to_owned();
+            let entry = Entry {
+                place: outer.place,
+                beneath,
+                scope,
+            };
+            if (scope.read || scope.write) && !entries.contains(&entry) {
+                entries.push(entry);
+            }
+        }
+        Self {
+            entries,
+            spellings: false,
+        }
     }
 
-    /// The scope the view gives the root at `place`, none when it holds no
-    /// such root.
+    /// Each entry, in the order made.
+    pub(super) fn entries(&self) -> impl Iterator<Item = &Entry> + '_ {
+        self.entries.iter()
+    }
+
+    /// Each entry's place and scope, for a view whose entries are its roots'
+    /// own directories, the project's.
+    #[cfg(test)]
+    pub(super) fn places(&self) -> impl Iterator<Item = (usize, Scope)> + '_ {
+        self.entries.iter().map(|entry| (entry.place, entry.scope))
+    }
+
+    /// Whether an entry matches a path by each path its root was granted
+    /// as too, or by its real path alone.
+    pub(super) const fn spellings(&self) -> bool {
+        self.spellings
+    }
+
+    /// The scope the view gives the root at `place`'s own directory, none
+    /// when it holds no entry there.
     pub(super) fn scope_of(&self, place: usize) -> Scope {
         self.entries
             .iter()
-            .find(|&&(held, _)| held == place)
-            .map_or_else(Scope::default, |&(_, scope)| scope)
+            .find(|entry| entry.place == place && entry.beneath.is_empty())
+            .map_or_else(Scope::default, |entry| entry.scope)
+    }
+
+    /// Whether `path`, an absolute real path, is at or beneath an entry's
+    /// directory, by its text against the entries' real paths.
+    pub(super) fn holds(&self, roots: &[Root], path: &str) -> bool {
+        self.entries.iter().any(|entry| {
+            roots
+                .get(entry.place)
+                .and_then(Root::path)
+                .is_some_and(|root| at_or_beneath(path, &super::join(root, &entry.beneath)))
+        })
+    }
+
+    /// The scope of the deepest entry holding `path`, an absolute real
+    /// path, by its text against the entries' real paths, which the rename
+    /// rule's gain check reads.
+    fn scope_at(&self, roots: &[Root], path: &str) -> Scope {
+        self.entries
+            .iter()
+            .filter_map(|entry| {
+                let dir = super::join(roots.get(entry.place)?.path()?, &entry.beneath);
+                at_or_beneath(path, &dir).then_some((dir.len(), entry.scope))
+            })
+            .max_by_key(|(depth, _)| *depth)
+            .map_or_else(Scope::default, |(_, scope)| scope)
     }
 }
 
@@ -258,9 +428,21 @@ impl Table {
         &self.roots
     }
 
-    /// The project's view, the one a run has.
+    /// The project's view.
     pub(super) const fn project(&self) -> &View {
         &self.project
+    }
+
+    /// `holder`'s view: the project's, a package's, or, for a holder the
+    /// run made no view for, one with no entry.
+    pub(super) fn view(&self, holder: Holder) -> &View {
+        if holder == Holder::PROJECT {
+            return &self.project;
+        }
+        self.packages
+            .iter()
+            .find(|(held, _)| *held == holder)
+            .map_or(&EMPTY_VIEW, |(_, view)| view)
     }
 
     /// Whether each of `targets`, absolute paths, lies in the project's
@@ -282,18 +464,21 @@ impl Table {
             })
     }
 
-    /// Every view of the run, which the rule's scope gain is checked in
-    /// ([`Held`]): the project's alone.
-    pub(super) fn views(&self) -> impl Iterator<Item = &View> {
-        std::iter::once(&self.project)
-    }
-
-    /// Appends `root`, made as the run goes, to the table and to the
-    /// project's view, which made it, with `scope`: its place.
-    pub(super) fn append(&mut self, root: Root, scope: Scope) -> usize {
+    /// Appends `root`, made as the run goes, to the table, to the project's
+    /// view, and to the view of `holder`, which made it, where that's a
+    /// package's, each with `scope`: its place.
+    pub(super) fn append(&mut self, root: Root, scope: Scope, holder: Holder) -> usize {
         let place = self.roots.len();
         self.roots.push(root);
-        self.project.entries.push((place, scope));
+        let entry = Entry {
+            place,
+            beneath: String::new(),
+            scope,
+        };
+        if let Some((_, view)) = self.packages.iter_mut().find(|(held, _)| *held == holder) {
+            view.entries.push(entry.clone());
+        }
+        self.project.entries.push(entry);
         place
     }
 
@@ -315,15 +500,39 @@ impl Table {
     #[cfg(test)]
     pub(super) fn of(roots: impl IntoIterator<Item = (Root, Scope)>) -> Self {
         let (roots, scopes): (Vec<Root>, Vec<Scope>) = roots.into_iter().unzip();
+        let project = View {
+            entries: scopes
+                .into_iter()
+                .enumerate()
+                .map(|(place, scope)| Entry {
+                    place,
+                    beneath: String::new(),
+                    scope,
+                })
+                .collect(),
+            spellings: true,
+        };
         Self {
             roots,
-            project: View {
-                entries: scopes.into_iter().enumerate().collect(),
-            },
+            project,
+            packages: Vec::new(),
             unbounded: false,
         }
     }
+
+    /// The table, `view` given `holder`, a package's, for a test.
+    #[cfg(test)]
+    pub(super) fn with_package(mut self, holder: Holder, view: View) -> Self {
+        self.packages.push((holder, view));
+        self
+    }
 }
+
+/// The view a holder the run made none for reads, which holds nothing.
+static EMPTY_VIEW: View = View {
+    entries: Vec::new(),
+    spellings: false,
+};
 
 impl FsState {
     /// The run's roots, opened now if they weren't, from the run's data
@@ -344,7 +553,9 @@ static EMPTY_TABLE: Table = Table {
     roots: Vec::new(),
     project: View {
         entries: Vec::new(),
+        spellings: true,
     },
+    packages: Vec::new(),
     unbounded: false,
 };
 
@@ -392,8 +603,12 @@ pub(super) enum MoveRefusal {
 /// The roots a rename or a remove beneath one handle's directory can
 /// reach, owned, so the op's I/O can check its ends in the directories it
 /// acts in on whatever thread it runs: the real path of each root of the
-/// table beneath the directory's, and, for each view, the scope it gives
-/// each of those it holds and the deepest root holding the directory.
+/// table beneath the directory's, whoever's view holds it, and what the
+/// view of the handle's holder gives beneath the directory: the scope of
+/// its deepest entry holding the directory and each of its entries beneath
+/// the directory. The gain is checked in the holder's view alone: another's
+/// scopes aren't the holder's to keep, and a package's view would refuse
+/// the project's renames across its accepted directories.
 ///
 /// An entry beneath a handle's directory is a root's directory or holds
 /// one only when a root lies beneath that directory, and its deepest root
@@ -413,12 +628,12 @@ pub(super) enum MoveRefusal {
 pub(super) struct Held {
     /// The real path of each root beneath the handle's directory.
     beneath: Vec<String>,
-    /// For each view, what it gives there ([`Gains`]).
-    views: Vec<Gains>,
+    /// What the holder's view gives there ([`Gains`]).
+    gains: Gains,
 }
 
 /// What one view gives beneath a handle's directory: the scope of its
-/// deepest root holding the directory, and each of its roots beneath the
+/// deepest entry holding the directory, and each of its entries beneath the
 /// directory, by real path, with its scope.
 #[derive(Debug)]
 struct Gains {
@@ -439,10 +654,15 @@ impl Gains {
 }
 
 impl Held {
-    /// The roots beneath `dir`, a handle's directory's absolute path, of
-    /// `table` and of each of its views, or none when no root lies beneath
-    /// it.
-    pub(super) fn of(table: &Table, dir: &str) -> Option<Self> {
+    /// The roots of `table` beneath `dir`, a handle's directory's absolute
+    /// path, and what `view`, the handle's holder's, gives there, or none
+    /// when no root lies beneath it. So a package's view, whose entries
+    /// beneath a root's own directory no root marks, gets no gain check
+    /// where no root lies beneath the directory: none is needed, since each
+    /// directory it's accepted a write at or beneath is one it reads, and so
+    /// a rename, which writes both ends, moves nothing the package can't
+    /// read already into what it can.
+    pub(super) fn of(table: &Table, view: &View, dir: &str) -> Option<Self> {
         let roots = table.roots();
         let below = |path: &str| path != dir && at_or_beneath(path, dir);
         let beneath: Vec<String> = roots
@@ -454,25 +674,21 @@ impl Held {
         if beneath.is_empty() {
             return None;
         }
-        let views = table
-            .views()
-            .map(|view| {
-                let placed = || {
-                    view.entries()
-                        .filter_map(|(place, scope)| Some((roots.get(place)?.path()?, scope)))
-                };
-                let scope = placed()
-                    .filter(|&(path, _)| at_or_beneath(dir, path))
-                    .max_by_key(|&(path, _)| path.len())
-                    .map_or_else(Scope::default, |(_, scope)| scope);
-                let beneath = placed()
-                    .filter(|&(path, _)| below(path))
-                    .map(|(path, scope)| (path.to_owned(), scope))
-                    .collect();
-                Gains { scope, beneath }
+        let placed = || {
+            view.entries().filter_map(|entry| {
+                let path = super::join(roots.get(entry.place)?.path()?, &entry.beneath);
+                Some((path, entry.scope))
             })
-            .collect();
-        Some(Self { beneath, views })
+        };
+        let scope = view.scope_at(roots, dir);
+        let entries = placed().filter(|(path, _)| below(path)).collect();
+        Some(Self {
+            beneath,
+            gains: Gains {
+                scope,
+                beneath: entries,
+            },
+        })
     }
 
     /// That the entry at `path`, a real path beneath the handle's
@@ -488,9 +704,9 @@ impl Held {
     /// That the entry at `from` may be moved to `to`, both real paths
     /// beneath the handle's directory: neither is a root's directory or
     /// holds one, the destination checked though nothing is there, as a
-    /// rename over an empty directory replaces it; and in no view does the
-    /// deepest root holding the destination grant what the source's
-    /// doesn't, as Landlock's `REFER` holds a rename, so no write moves a
+    /// rename over an empty directory replaces it; and in the holder's view
+    /// the deepest entry holding the destination grants nothing the
+    /// source's doesn't, as Landlock's `REFER` holds a rename, so no write moves a
     /// file into a root that reads it. A refusal of a root's directory
     /// names its end.
     pub(super) fn movable(&self, from: &str, to: &str) -> Result<(), MoveRefusal> {
@@ -498,11 +714,11 @@ impl Held {
             .map_err(|HoldsARoot| MoveRefusal::HoldsARoot(RenameEnd::From))?;
         self.removable(to)
             .map_err(|HoldsARoot| MoveRefusal::HoldsARoot(RenameEnd::To))?;
-        for view in &self.views {
-            let (source, destination) = (view.scope_at(from), view.scope_at(to));
-            if (destination.read && !source.read) || (destination.write && !source.write) {
-                return Err(MoveRefusal::GainsScope);
-            }
+        // vacuous in a package's view, whose written directories are all
+        // read ([`Held::of`]), and kept there as a cheap guard
+        let (source, destination) = (self.gains.scope_at(from), self.gains.scope_at(to));
+        if (destination.read && !source.read) || (destination.write && !source.write) {
+            return Err(MoveRefusal::GainsScope);
         }
         Ok(())
     }
@@ -584,7 +800,9 @@ impl<'g> Joined<'g> {
 /// as kept; then each root records the roots that hold its directory
 /// ([`holds_beneath`]), by these real paths, the start's, and the
 /// descriptors now, and the project's view, holding every root, joins
-/// each one's scope with theirs ([`View::joined`]).
+/// each one's scope with theirs ([`View::joined`]). Each package the
+/// authority accepts `fs`, installed where its entry names it, gets a view
+/// of its own over the project's ([`View::package`]).
 fn root_table(project: Option<&Path>, unbounded: bool, authority: Option<&Authority>) -> Table {
     let mut wanted = vec![Wanted {
         real: project.map(Path::to_path_buf),
@@ -669,9 +887,29 @@ fn root_table(project: Option<&Path>, unbounded: bool, authority: Option<&Author
         .collect();
     let roots: Vec<Root> = table.into_iter().zip(holders).map(root).collect();
     let project = View::joined(&roots, &granted);
+    let mut packages = Vec::new();
+    if let (
+        Some(Authority::Confined {
+            packages: accepted, ..
+        }),
+        Some(project_root),
+    ) = (authority, roots.first().and_then(Root::path))
+    {
+        for (index, package) in accepted.iter().enumerate() {
+            let (Installed::At(_), Some(fs), Some(holder)) = (
+                &package.installed,
+                &package.accepted.fs,
+                Holder::package(index),
+            ) else {
+                continue;
+            };
+            packages.push((holder, View::package(&roots, &project, project_root, fs)));
+        }
+    }
     Table {
         roots,
         project,
+        packages,
         unbounded,
     }
 }

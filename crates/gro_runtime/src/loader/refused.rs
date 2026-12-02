@@ -90,12 +90,36 @@ pub enum NotGranted {
         needed: bool,
     },
     /// `fs` refused the path the target names, with the kind of fs grant
-    /// that would have allowed it, `None` when none would.
-    Fs(Option<FsNeed>),
+    /// that would have allowed it, `None` when none would, through a handle
+    /// or a namespace of `holder`'s.
+    Fs {
+        /// The kind of grant that would have allowed it.
+        need: Option<FsNeed>,
+        /// Whose handle or namespace it was.
+        holder: FsHolder,
+    },
     /// `spawn` refused a call about the program the target names, with
     /// what would have allowed it, `None` when nothing the run can be
     /// granted would.
     Spawn(Option<SpawnNeed>),
+}
+
+/// Whose handle or namespace a refused `fs` call was made through: the
+/// project's, whose grants are the run's, or a package's, whose are what
+/// the policy file accepts it where the run grants it too.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FsHolder {
+    /// The project's.
+    Project,
+    /// The package's of this name in the policy file.
+    Package {
+        /// Its name.
+        name: String,
+        /// What the run's own grants would need too, for a need of the
+        /// package's the run doesn't hold either, so a report names both
+        /// halves of the overlap.
+        run: Option<FsNeed>,
+    },
 }
 
 /// What would have let a refused `spawn` call through: a grant of the
@@ -165,6 +189,15 @@ pub enum NeededGrant {
         /// The capability.
         capability: Capability,
     },
+    /// An fs grant of a package's, by its kind: what the policy file would
+    /// accept it, or, for [`FsNeed::OpenDir`], a handle `fs.open_dir` makes
+    /// on what it's accepted already.
+    PackageFs {
+        /// The package's name.
+        name: String,
+        /// The kind.
+        need: FsNeed,
+    },
     /// An environment variable to read, by its name.
     Env(String),
     /// An fs grant, by its kind.
@@ -190,7 +223,7 @@ impl NeededGrant {
             Self::Env(_) => Some(NameKind::Env),
             Self::Run(_) => Some(NameKind::Run),
             Self::RunEnv(_) => Some(NameKind::RunEnv),
-            Self::Package { .. } => Some(NameKind::Package),
+            Self::Package { .. } | Self::PackageFs { .. } => Some(NameKind::Package),
             Self::Module(_) | Self::Fs(_) | Self::RunIn | Self::EntryDirImport => None,
         }
     }
@@ -206,7 +239,8 @@ pub enum NameKind {
     Run,
     /// A variable to forward to a program ([`NeededGrant::RunEnv`]).
     RunEnv,
-    /// A package to accept a grant for ([`NeededGrant::Package`]).
+    /// A package to accept a grant for ([`NeededGrant::Package`],
+    /// [`NeededGrant::PackageFs`]).
     Package,
 }
 
@@ -254,6 +288,9 @@ pub struct Refusal {
     /// 'data:… (4096 bytes)`. A refused op's names its target and never a
     /// value: `not_granted: HOME`.
     pub message: String,
+    /// The package by its name in the policy file whose `fs` handle or
+    /// namespace was refused, none for the project's and every other kind.
+    pub package: Option<String>,
 }
 
 /// What one of gro's rules refused during a run: the `import()`s, a
@@ -305,7 +342,7 @@ impl Refusals {
     /// Records an `import()` the loader refused, its `TypeError` carrying
     /// `message` ([`Self::list`]).
     pub(crate) fn record_import(&mut self, message: &str) {
-        self.list(RefusedBy::Import, message);
+        self.list(RefusedBy::Import, message, None);
     }
 
     /// Records what would have let through an import of a builtin needing
@@ -401,25 +438,44 @@ impl Refusals {
                 }
                 RefusedBy::Env
             }
-            NotGranted::Fs(need) => {
+            NotGranted::Fs {
+                need,
+                holder: FsHolder::Project,
+            } => {
                 if let Some(need) = need {
                     self.need(NeededGrant::Fs(need));
                 }
                 RefusedBy::Fs(need)
             }
+            NotGranted::Fs {
+                need,
+                holder: FsHolder::Package { name, run },
+            } => {
+                if let Some(need) = need {
+                    self.need(NeededGrant::PackageFs {
+                        name: name.clone(),
+                        need,
+                    });
+                }
+                if let Some(run) = run {
+                    self.need(NeededGrant::Fs(run));
+                }
+                let message = format!("{NOT_GRANTED}: {target}");
+                self.list(RefusedBy::Fs(need), &message, Some(name));
+                return;
+            }
         };
-        self.list(by, &format!("{NOT_GRANTED}: {target}"));
+        self.list(by, &format!("{NOT_GRANTED}: {target}"), None);
     }
 
-    /// Lists a refusal by `by` whose error carries `message`, unless it's
-    /// listed already, while there's room, and counts it after.
-    fn list(&mut self, by: RefusedBy, message: &str) {
+    /// Lists a refusal by `by` whose error carries `message`, through the
+    /// handle of `package` where it's a package's, unless it's listed
+    /// already, while there's room, and counts it after.
+    fn list(&mut self, by: RefusedBy, message: &str, package: Option<String>) {
         let message = cut(message);
-        if self
-            .listed
-            .iter()
-            .any(|listed| listed.by == by && *listed.message == message)
-        {
+        if self.listed.iter().any(|listed| {
+            listed.by == by && *listed.message == message && listed.package == package
+        }) {
             return;
         }
         if self.listed.len() == MAX_LISTED_REFUSALS {
@@ -428,6 +484,7 @@ impl Refusals {
             self.listed.push(Refusal {
                 by,
                 message: message.into_owned(),
+                package,
             });
         }
     }
@@ -445,7 +502,8 @@ impl Refusals {
             NeededGrant::Env(name)
             | NeededGrant::Run(name)
             | NeededGrant::RunEnv(name)
-            | NeededGrant::Package { name, .. },
+            | NeededGrant::Package { name, .. }
+            | NeededGrant::PackageFs { name, .. },
         ) = (needed.name_kind(), &needed)
         {
             let names = self
@@ -501,8 +559,8 @@ fn cut(message: &str) -> Cow<'_, str> {
 #[cfg(test)]
 mod tests {
     use super::{
-        FsNeed, MAX_LISTED_MESSAGE, MAX_LISTED_REFUSALS, NameKind, NeededGrant, NotGranted,
-        Refusals, RefusedBy, SpawnNeed,
+        FsHolder, FsNeed, MAX_LISTED_MESSAGE, MAX_LISTED_REFUSALS, NameKind, NeededGrant,
+        NotGranted, Refusals, RefusedBy, SpawnNeed,
     };
 
     /// A name a narrowed env handle refused, which no grant would allow.
@@ -511,9 +569,12 @@ mod tests {
     /// A name env's root handle refused, which a grant of it would allow.
     const ROOT: NotGranted = NotGranted::Env { needed: true };
 
-    /// An fs refusal that needed `need`.
+    /// The project's fs refusal that needed `need`.
     const fn fs(need: Option<FsNeed>) -> NotGranted {
-        NotGranted::Fs(need)
+        NotGranted::Fs {
+            need,
+            holder: FsHolder::Project,
+        }
     }
 
     /// The first refusals are listed in order, a retry of a listed one
