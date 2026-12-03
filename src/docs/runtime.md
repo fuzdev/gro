@@ -395,7 +395,8 @@ As designed, except where marked built:
   A run that fails after the resolver refused a Node built-in, by a `node:` specifier or a bare name Node resolves as one, caught or not, ends with a hint naming the cause
   and the whole command on the project's Node gro, which confines nothing (`node_modules/.bin/gro`, or `./dist/gro.js` in Gro's own checkout, and the command line, its grant flags stripped),
   or, where the project has neither, that it installs none,
-  a [review signal](glossary.md#review-signal) the run's code controls: project code can print it at will by catching a Node built-in's import and failing.
+  a [review signal](glossary.md#review-signal) the run's code controls: project code can print it at will by resolving or importing a Node built-in and failing.
+  An `import()` of one fails the run itself even when caught, listed as a refusal ([run](run.md#errors-and-exit-codes)), so a command of Gro's that caught and reported it prints its reason twice, as its own error and as the listed refusal, before the hint.
   The box adds its own differences, each a cost of holding the tools where it holds them.
   A tool reaches no network but the run's own loopback, reads nothing under the home directory but the project's own trees, what git reads there, the programs the run pins, and what a grant flag names,
   writes only its own directories, executes nothing in the project outside `node_modules`, and can't attach to, signal, or read the environment of a process outside the run;

@@ -1,6 +1,6 @@
 // refusals reach `import()` as catchable errors, the same path as static imports, and probing
 // for what isn't there, for a feature, or with `import.meta.resolve` doesn't fail the run
-for (const specifier of ['node:fs', 'svelte', './sibling', './enum.ts']) {
+for (const specifier of ['svelte', './sibling', './enum.ts']) {
 	try {
 		await import(specifier);
 	} catch (error) {
@@ -14,7 +14,7 @@ for (const attributes of [{ lazy: 'true' }, { type: 'json' }]) {
 		console.log(error instanceof TypeError, JSON.stringify(String(error)));
 	}
 }
-for (const specifier of ['@fuzdev/gro/args.js', 'ext:core/ops']) {
+for (const specifier of ['@fuzdev/gro/args.js', 'ext:core/ops', 'node:fs']) {
 	try {
 		import.meta.resolve(specifier);
 	} catch (error) {

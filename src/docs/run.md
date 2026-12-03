@@ -382,7 +382,7 @@ A dynamic `import()` of such a module rejects with an error the code can catch, 
 an I/O failure reading the resolved file's included.
 When gro refused it by one of these rules (an ungranted builtin module, a builtin module with import attributes,
 a package's import of the project, a reserved specifier, a specifier of Gro's naming a module the run doesn't serve or a peer of Gro's the project lacks or installs out of its range, a path leaving its root or reaching into `node_modules`, a percent-encoded separator or NUL in a path,
-a refused scheme like `ext:` or `data:`, code compiled from a string),
+a refused scheme like `ext:` or `data:`, code compiled from a string, a Node built-in by a `node:` specifier, its bare name, or a `#` specifier the `"imports"` map to its bare name),
 the run fails, exiting 1 where it would have exited 0, whether or not the program caught the refusal, so a `try/catch` can't hide a probe for authority or take a path on gro the program wouldn't take on Node,
 and so does a refused import in a module the `import()` loads.
 So does a call a builtin module refused for a grant its handle doesn't hold, caught or not:
@@ -462,9 +462,11 @@ for `pass_env: 'all'`, which no flag grants,
 or for a refused `import()` but the project's own of a builtin module the flags don't grant, which records the row it needed, and a package's of one the policy file could accept:
 a package is granted no host module by any flag, and most rules are grantable by nothing.
 The hint is made from what the run recorded of each refusal, the grant that would have allowed it, never from the listed text.
-A refusal because nothing is there to load (no such file or package, no matching export or condition, an extension or format that doesn't load, a Node built-in, a registry specifier)
+A refusal because nothing is there to load (no such file or package, no matching export or condition, an extension or format that doesn't load, a registry specifier)
 or because a feature isn't supported (an import attribute under a key but `type`, a file imported with a `type`)
 doesn't fail the run and isn't listed, so probing for an optional dependency or a feature still exits 0, and neither does `import.meta.resolve`, which imports nothing.
+A Node built-in's refused `import()`, which no grant would allow, fails the run as a [guardrail](glossary.md#guardrail) against code that probes for Node and quietly branches:
+code that means to detect Node unrecorded can, by `typeof process` or any other global, or by `import.meta.resolve`.
 A run that a signal kills, Ctrl-C included, or that aborts, as V8 does out of memory, lists nothing, and never exits 0.
 A module whose file was replaced between resolving and loading isn't loaded
 (`cannot load <url>: the file at its path is not the one resolved, so it isn't loaded`;

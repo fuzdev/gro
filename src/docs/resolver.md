@@ -59,7 +59,9 @@ A linked package's real path has no `node_modules` in it, so only its admission 
   that the module isn't on gro yet where it isn't (`node:net` and the rest of the network's),
   and that Gro has none where it has none.
   A name only `node:` reaches, like `test`, and a subpath that names no built-in, like `punycode/`, resolve as packages, as in Node.
-  Like a missing package, the refusal doesn't fail a run that catches it.
+  Unlike a missing package, its refusal of an `import()` fails the run even when caught, and is listed ([run](run.md#errors-and-exit-codes)),
+  so code that probes for Node and branches on the refusal fails rather than taking a path it wouldn't take on Node;
+  its `import.meta.resolve`, which imports nothing, doesn't. That is a [guardrail](glossary.md#guardrail) against careless code: code that means to detect Node does so unrecorded, by `typeof process` or another global, or by `import.meta.resolve`.
   An internal starting with `_`, like `_http_agent`, resolves as a package, where Node resolves it as the internal; npm publishes no package of such a name.
 - **Refused, with the reason and a fix where there is one:** a package without `"exports"` (no `main`),
   a CommonJS package or file, a `.js` file whose nearest `package.json` lacks `"type": "module"`,
@@ -84,6 +86,7 @@ That's the nearest one, as in Node, so a `package.json` in a subdirectory, a typ
   percent-encoded or not, and no empty segment, which a pattern's match can't add either.
   A target that names a package or builtin module (`"#dep": "dep"`, `"#fs": "fs"`) is refused with the fix,
   to import it by its name, wherever an array reaches it, which Node resolves and never falls back past;
+  one naming a Node built-in (`"#fs": "fs"`) fails the run when an `import()` of it is caught, as the built-in's own name does ([specifiers](#specifiers));
   one starting with `../` or `/`, a URL, or text that names no package (`.x`, a `#` specifier) is refused, as in Node,
   and as in Node, an array falls back past the first three but not past text that names no package.
 - **It stays inside** the directory of the `package.json` that maps it and the importer's root, on its real path,

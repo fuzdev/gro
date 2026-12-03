@@ -266,8 +266,8 @@ impl FailureReason {
     /// refusals by rule ([`ResolveErrorKind::guards_a_boundary`]). Such a
     /// refusal of an `import()` fails a `gro run` whether or not the
     /// program caught it, so a `try`/`catch` can't hide a probe for
-    /// authority, while probing for an optional dependency or a feature
-    /// doesn't.
+    /// authority or for Node's built-ins, while probing for an optional
+    /// dependency or a feature doesn't.
     pub fn guards_a_boundary(&self) -> bool {
         match self {
             Self::Resolve(kind) => kind.guards_a_boundary(),

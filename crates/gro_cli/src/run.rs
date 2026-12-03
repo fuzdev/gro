@@ -439,8 +439,8 @@ pub struct Ending {
 /// ([`exit_code`]).
 ///
 /// Kind of the hint and the note: review signals the run's code controls,
-/// which can set the hint's flag by catching a Node built-in's import and then
-/// fail, steering the reader to the Node gro, which confines nothing, and
+/// which can set the hint's flag by resolving or importing a Node built-in
+/// and failing, steering the reader to the Node gro, which confines nothing, and
 /// the note's by starting a program that fails; it could print the same
 /// lines itself.
 pub fn finish(started: Result<RunOutcome, CliError>, ending: &Ending) -> u8 {

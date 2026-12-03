@@ -470,6 +470,31 @@ fn the_refusals_by_rule_are_the_ones_that_guard_the_run() {
         FailureReason::Load(LoadFailure::NeverResolved),
         FailureReason::Load(LoadFailure::OutsideBox),
         FailureReason::Resolve(ResolveErrorKind::Remote),
+        // a Node built-in, by either form and from any importer, which no grant allows
+        FailureReason::Resolve(ResolveErrorKind::NodeBuiltin {
+            name: "fs".to_owned(),
+            bare: true,
+            importer: BuiltinImporter::Project,
+        }),
+        FailureReason::Resolve(ResolveErrorKind::NodeBuiltin {
+            name: "fs".to_owned(),
+            bare: false,
+            importer: BuiltinImporter::GroSource,
+        }),
+        FailureReason::Resolve(ResolveErrorKind::NodeBuiltin {
+            name: "os".to_owned(),
+            bare: false,
+            importer: BuiltinImporter::Package {
+                name: "dep".to_owned(),
+                node_gro: NodeGroFix::Installed,
+            },
+        }),
+        // a `#` specifier the project maps to a Node built-in's bare name
+        FailureReason::Resolve(ResolveErrorKind::ImportsPackage {
+            key: "#fs".to_owned(),
+            target: "\"fs/promises\"".into(),
+            specifier: "fs/promises".into(),
+        }),
         FailureReason::Resolve(ResolveErrorKind::UnsupportedScheme("builtin".to_owned())),
         // each kind of reserved specifier
         FailureReason::Resolve(ResolveErrorKind::Reserved {
@@ -580,11 +605,6 @@ fn the_refusals_by_rule_are_the_ones_that_guard_the_run() {
         }),
     ];
     let nothing_there = [
-        FailureReason::Resolve(ResolveErrorKind::NodeBuiltin {
-            name: "fs".to_owned(),
-            bare: true,
-            importer: BuiltinImporter::Project,
-        }),
         FailureReason::Resolve(ResolveErrorKind::Registry),
         FailureReason::Resolve(ResolveErrorKind::InvalidImportSpecifier),
         FailureReason::Resolve(ResolveErrorKind::NoImportScope {

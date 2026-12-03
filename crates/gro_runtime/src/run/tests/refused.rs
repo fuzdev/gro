@@ -93,12 +93,12 @@ for (let i = 0; i < 3; i++) {
 \tawait attempt(() => import('./node_modules/pkg/probe.js'));
 \tawait attempt(() => import('@fuzdev/gro/args.ts', { with: { type: 'json' } }));
 \tawait attempt(() => (0, eval)(\"import('./who.mjs')\"));
+\tawait attempt(() => import('node:fs'));
 \t// nothing there, or nothing that loads yet
 \tawait attempt(() => import('./who.mjs', { with: { x: 'y' } }));
 \tawait attempt(() => import('./who.mjs', { with: { type: 'json' } }));
 \tawait attempt(() => import('optional-dependency'));
 \tawait attempt(() => import('./missing.mjs'));
-\tawait attempt(() => import('node:fs'));
 \tawait attempt(() => import('npm:left-pad'));
 \tawait attempt(() => import('./enum.ts'));
 \ttry { import.meta.resolve('@fuzdev/gro/args.js'); } catch {}
@@ -119,12 +119,12 @@ for (let i = 0; i < 3; i++) {
 /// Each class of refusal by rule, caught, is listed once, however often it
 /// was retried, by its message, in the order each first happened: an
 /// ungranted builtin and a package's import of the project (the package's),
-/// a reserved specifier, a refused scheme, a path into `node_modules`, and
-/// attributes on a builtin (the project's), and string-compiled code (no
-/// importer's); an optional dependency, a missing file, a `node:` and a
-/// registry specifier, an unsupported attribute, a file with a `type`, a
-/// strip's refusal, and `import.meta.resolve` are not. The program ran to
-/// completion.
+/// a reserved specifier, a refused scheme, a path into `node_modules`,
+/// attributes on a builtin (the project's), string-compiled code (no
+/// importer's), and a Node built-in (the project's again); an optional
+/// dependency, a missing file, a registry specifier, an unsupported
+/// attribute, a file with a `type`, a strip's refusal, and
+/// `import.meta.resolve` are not. The program ran to completion.
 #[test]
 fn a_caught_refusal_by_rule_is_listed_once() {
     let (outcome, dir) = run_project("caught", &classes(), &SELF_LINK);
@@ -161,6 +161,10 @@ fn a_caught_refusal_by_rule_is_listed_once() {
             (
                 "cannot import './who.mjs' from code compiled from a string".to_owned(),
                 "it has no importer of its own",
+            ),
+            (
+                format!("cannot resolve 'node:fs' from {main}: "),
+                "a node: specifier names a Node built-in",
             ),
         ],
     );
@@ -501,7 +505,7 @@ if (pid.length === 0 || !pid.every((settled) => settled.status === 'fulfilled' &
 /// nothing, and a run with no refusal lists nothing.
 #[test]
 fn nothing_there_lists_nothing() {
-    let main = "for (const specifier of ['optional-dependency', './missing.mjs', 'node:fs', 'jsr:@std/x', '#lib/x.js', './x.json', './x']) {
+    let main = "for (const specifier of ['optional-dependency', './missing.mjs', 'jsr:@std/x', '#lib/x.js', './x.json', './x']) {
 \ttry { await import(specifier); } catch {}
 }
 // features: an attribute that doesn't exist, and a module type
@@ -509,6 +513,70 @@ try { await import('./main.mjs', { with: { lazy: 'true' } }); } catch {}
 try { await import('./main.mjs', { with: { type: 'json' } }); } catch {}
 ";
     let (outcome, _) = run_project("nothing", &[("main.mjs", main)], &[]);
+    assert!(outcome.result.is_ok(), "{:?}", outcome.result);
+    assert!(outcome.refused.is_empty(), "{:?}", outcome.refused);
+}
+
+/// A Node built-in's `import()`, caught, is listed, by a `node:` specifier,
+/// the bare name, or a `#` specifier the project's `"imports"` maps to the
+/// bare name, awaited or not, and by a static import in a module an
+/// `import()` loads, so a caught probe for Node fails the run; a `#`
+/// specifier mapped to a `node:` URL is listed as any URL target is, and
+/// one mapped to another package is not.
+#[test]
+fn a_caught_node_builtin_import_is_listed() {
+    let main = "try { await import('fs'); } catch {}
+try { await import('./reaches.mjs'); } catch {}
+import('node:path').catch(() => {});
+try { await import('#fs'); } catch {}
+try { await import('#node'); } catch {}
+try { await import('#dep'); } catch {}
+";
+    let package_json = r##"{"name": "fixture", "type": "module", "imports": {"#fs": "fs/promises", "#node": "node:fs", "#dep": "dep"}}"##;
+    let files = [
+        ("package.json", package_json),
+        ("main.mjs", main),
+        ("reaches.mjs", "import 'node:os';\n"),
+    ];
+    let (outcome, dir) = run_project("node_builtin", &files, &[]);
+    assert!(outcome.result.is_ok(), "{:?}", outcome.result);
+    let main = format!("{dir}/main.mjs");
+    assert_listed(
+        &outcome.refused.messages(),
+        &[
+            (
+                format!("cannot resolve 'fs' from {main}: "),
+                "it names the Node built-in 'node:fs'",
+            ),
+            (
+                format!("cannot resolve 'node:os' from {dir}/reaches.mjs: "),
+                "a node: specifier names a Node built-in",
+            ),
+            (
+                format!("cannot resolve 'node:path' from {main}: "),
+                "a node: specifier names a Node built-in",
+            ),
+            (
+                format!("cannot resolve '#fs' from {main}: "),
+                "names a package or a builtin module",
+            ),
+            (
+                format!("cannot resolve '#node' from {main}: "),
+                "a target must start with './'",
+            ),
+        ],
+    );
+    assert_eq!(outcome.refused.unlisted, 0);
+}
+
+/// A Node built-in's `import.meta.resolve`, caught, lists nothing: it
+/// imports nothing, so a program can still ask whether Node is there.
+#[test]
+fn a_caught_node_builtin_resolve_lists_nothing() {
+    let main = "try { import.meta.resolve('node:os'); } catch {}
+try { import.meta.resolve('fs'); } catch {}
+";
+    let (outcome, _) = run_project("node_builtin_resolve", &[("main.mjs", main)], &[]);
     assert!(outcome.result.is_ok(), "{:?}", outcome.result);
     assert!(outcome.refused.is_empty(), "{:?}", outcome.refused);
 }

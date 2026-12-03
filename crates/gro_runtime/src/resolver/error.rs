@@ -6,7 +6,7 @@ use std::path::PathBuf;
 
 use super::CONDITIONS;
 use super::builtin::{GRO_PACKAGE, Reserved, UNBUILT_HOST_MODULES};
-use super::node_builtin::{BuiltinImporter, write_refusal};
+use super::node_builtin::{BuiltinImporter, is_node_builtin, write_refusal};
 use super::roots::{Origin, Root, Roots};
 use super::tree::{OutsideBoxFix, ReadRefusal};
 use crate::{BINARY_NAME, CHECKOUT_GRO, INSTALLED_GRO, ON_NODE_GRO};
@@ -587,9 +587,12 @@ impl ResolveErrorKind {
     /// Whether this refuses by a rule that guards the run's boundaries,
     /// rather than finding nothing there to load: a remote, inline, or other
     /// scheme (`https:`, `data:`, `ext:`, `builtin:`), whose module would have
-    /// no path in a root to take an origin from, a name the builtin table
-    /// reserves, a percent-encoded separator or NUL in a path, a package
-    /// found through a world-writable directory, a path or `"exports"` target
+    /// no path in a root to take an origin from, a Node built-in, by a
+    /// `node:` specifier or a bare name Node resolves as one, or a `#`
+    /// specifier whose `"imports"` target is such a bare name, which no grant
+    /// allows, a name the builtin table reserves, a percent-encoded
+    /// separator or NUL in a path, a package found through a world-writable
+    /// directory, a path or `"exports"` target
     /// that leaves its root or crosses into another's, a package's import of
     /// the project, a module of Gro's library reaching outside it or importing the project
     /// by name, a specifier of Gro's naming a module the run doesn't serve
@@ -601,15 +604,26 @@ impl ResolveErrorKind {
     /// rules, never an optional dependency to probe for. Nothing there is a
     /// missing file or package, a malformed specifier or package, a format
     /// or feature `gro` doesn't load (a `.cts` file or a `.js` one
-    /// outside `"type": "module"`, JSX, an unsupported extension, `node:`, a
-    /// registry, a `#` specifier mapped to a package), or a failed read: the
+    /// outside `"type": "module"`, JSX, an unsupported extension, a
+    /// registry, a `#` specifier mapped to a package that isn't a Node
+    /// built-in), or a failed read: the
     /// same for every importer, and what probing for an optional dependency
     /// meets. A rule's refusal of an `import()` fails a `gro run` even when
     /// the program catches it.
+    ///
+    /// A Node built-in counts so that a run exiting 0 says no `import()`
+    /// of one was refused and quietly caught, as code that probes for Node
+    /// and branches does, its output then differing from the Node gro's.
+    /// Kind: a guardrail against careless code, not a boundary (no grant
+    /// allows a built-in either way). Code that means to detect Node
+    /// without failing the run does so unrecorded: `typeof process` or any
+    /// other global it reads, or `import.meta.resolve('node:os')`, which
+    /// imports nothing.
     pub fn guards_a_boundary(&self) -> bool {
         match self {
             Self::Remote
             | Self::UnsupportedScheme(_)
+            | Self::NodeBuiltin { .. }
             | Self::Reserved { .. }
             | Self::InvalidUrl(UrlFault::EncodedSeparator(_) | UrlFault::EncodedNul(_))
             | Self::WorldWritablePackage { .. }
@@ -631,12 +645,11 @@ impl ResolveErrorKind {
             Self::Target { error, .. } | Self::ImportTarget { error, .. } => {
                 error.guards_a_boundary()
             }
-            Self::NodeBuiltin { .. }
-            | Self::Registry
+            Self::ImportsPackage { specifier, .. } => is_node_builtin(specifier),
+            Self::Registry
             | Self::InvalidImportSpecifier
             | Self::NoImportScope { .. }
             | Self::ImportNotDefined { .. }
-            | Self::ImportsPackage { .. }
             | Self::Empty
             | Self::InvalidUrl(
                 UrlFault::Join(_)

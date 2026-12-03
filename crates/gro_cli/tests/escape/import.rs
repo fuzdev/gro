@@ -736,8 +736,9 @@ fn a_genfile_s_package_takes_no_route() {
 }
 
 /// A refusal a package hides fails the run all the same, whatever its code
-/// does with it, and though the project then exits 0: the same code importing
-/// a module that needs no grant ends 0, its control.
+/// does with it, and though the project then exits 0: a builtin the package
+/// isn't granted, and a Node built-in, which no grant allows; the same code
+/// importing a module that needs no grant ends 0, its control.
 #[test]
 fn a_hidden_refusal_fails_the_run() {
     let ends = [
@@ -745,9 +746,21 @@ fn a_hidden_refusal_fails_the_run() {
         ("exits", "exit(0);\n"),
         ("sets_the_code", "set_exit_code(0);\n"),
     ];
-    let specifier = "@fuzdev/gro/fs.ts";
-    for (module, refused) in [(specifier, true), ("@fuzdev/gro/cwd.ts", false)] {
-        let scratch = tree(&format!("escape_swallow_{refused}"), &[], false);
+    for (name, module, reason) in [
+        (
+            "ungranted",
+            "@fuzdev/gro/fs.ts",
+            Some("which package 'dep' isn't granted"),
+        ),
+        (
+            "node",
+            "node:fs",
+            Some("a node: specifier names a Node built-in"),
+        ),
+        ("control", "@fuzdev/gro/cwd.ts", None),
+    ] {
+        let refused = reason.is_some();
+        let scratch = tree(&format!("escape_swallow_{name}"), &[], false);
         write(
             &scratch.0.join("project/node_modules/dep/swallowed.js"),
             &format!("import '{module}';\n"),
@@ -776,9 +789,12 @@ await swallow('{way}', '{module}');
                 assert_eq!(output.contains(REFUSAL_FAILS), refused, "{what}");
                 assert_eq!(
                     output.contains("which package 'dep' isn't granted"),
-                    refused,
+                    name == "ungranted",
                     "{what}"
                 );
+                if let Some(reason) = reason {
+                    assert!(output.contains(reason), "{what}");
+                }
             }
         }
     }

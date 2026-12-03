@@ -899,21 +899,38 @@ fn a_command_s_refusals_name_the_command() {
 }
 
 /// The `node:` hint follows only a failed command of Gro's: a run that
-/// refused a `node:` specifier and still passed prints none, and so does
-/// `gro run`, which has no Node gro to name.
+/// refused a `node:` specifier and still passed, as a caught
+/// `import.meta.resolve` of one does, prints none, and so does `gro run`, which has no
+/// Node gro to name. A caught `import()` of one fails the command, listed
+/// as a refusal, the hint after it.
 #[test]
 #[cfg_attr(
     not(feature = "snapshot"),
     ignore = "a command of Gro's runs on gro only from a snapshot build"
 )]
 fn the_node_hint_follows_only_a_failed_command() {
-    let config = "try { await import('node:fs'); } catch {}\n\
+    let config = "try { import.meta.resolve('node:fs'); } catch {}\n\
                   export default (config: unknown) => config;\n";
     let project = linked_project("verb_node_hint_passed", &[("gro.config.ts", config)]);
     // `--v` runs Gro's CLI, which loads the config, where `-v` alone doesn't
     let (code, stdout, stderr) = run(fgro_in(&project.0, &["--v"]));
     assert_eq!(code, Some(0), "{stdout}{stderr}");
     assert!(!stderr.contains("hint:"), "{stderr}");
+    let config = "try { await import('node:fs'); } catch {}\n\
+                  export default (config: unknown) => config;\n";
+    let project = linked_project("verb_node_hint_caught", &[("gro.config.ts", config)]);
+    let (code, stdout, stderr) = run(fgro_in(&project.0, &["--v"]));
+    assert_eq!(code, Some(1), "{stdout}{stderr}");
+    let refused = stderr
+        .find("error: import() refused: cannot resolve 'node:fs' from ")
+        .unwrap_or_else(|| panic!("{stderr}"));
+    let fails = stderr
+        .find("error: a refusal fails the run, whether or not the program caught it\n")
+        .unwrap_or_else(|| panic!("{stderr}"));
+    let hint = stderr
+        .find("hint: a Node built-in's import was refused in this run; the Node gro runs it")
+        .unwrap_or_else(|| panic!("{stderr}"));
+    assert!(refused < fails && fails < hint, "{stderr}");
     let script = Scratch::new(
         "run_node_hint",
         &[(

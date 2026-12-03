@@ -46,6 +46,31 @@ fn a_caught_refusal_by_rule_fails_the_run_and_is_listed_once() {
     );
 }
 
+/// A Node built-in's `import()` is refused by rule, by a `node:` specifier
+/// or the bare name: caught, it fails the run, exit 1, and is listed, so a
+/// probe for Node that branches on the refusal can't pass as a run that
+/// exits 0. `gro run` adds no hint naming the Node gro.
+#[test]
+fn a_caught_node_builtin_import_fails_the_run() {
+    let run = run("import_node_builtin_caught.js");
+    assert_eq!(run.code, 1, "{}", run.stderr);
+    assert_eq!(run.stdout, "done\n");
+    let importer = format!("{}/import_node_builtin_caught.js", fixtures_url());
+    let fix = "Fix: import '@fuzdev/gro/fs.ts', Gro's host module for it, or run this on the \
+               Node gro (node_modules/.bin/gro <args> at the root of a project that installs \
+               @fuzdev/gro)";
+    assert_eq!(
+        run.stderr,
+        format!(
+            "error: import() refused: cannot resolve 'node:fs' from {importer}: a node: \
+             specifier names a Node built-in, and there is no Node compat. {fix}\n\
+             error: import() refused: cannot resolve 'fs' from {importer}: it names the Node \
+             built-in 'node:fs', which Node resolves ahead of any package named 'fs', and there \
+             is no Node compat. {fix}\n{REFUSALS_FAIL}"
+        )
+    );
+}
+
 /// However a run ends after its program caught a refusal by rule, it
 /// fails, exit 1, and the refusal is listed after whatever error the run
 /// printed: the program running to completion, an uncaught error, an

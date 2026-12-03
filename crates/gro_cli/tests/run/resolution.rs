@@ -72,11 +72,12 @@ fn a_node_only_module_of_gro_s_is_refused_naming_it() {
     );
 }
 
-/// Refusals of what isn't there (no Node compat, no such package, no
-/// extension, a strip's refusal), of a feature that isn't (an attribute's
-/// key, a module type), and `import.meta.resolve`'s, which imports nothing,
-/// are catchable and, caught, print nothing and leave the run's exit 0, so
-/// probing for an optional dependency or a feature doesn't fail a run.
+/// Refusals of what isn't there (no such package, no extension, a strip's
+/// refusal), of a feature that isn't (an attribute's key, a module type),
+/// and `import.meta.resolve`'s, which imports nothing, a Node built-in's
+/// included, are catchable and, caught, print nothing and leave the run's
+/// exit 0, so probing for an optional dependency or a feature doesn't fail
+/// a run.
 #[test]
 fn dynamic_import_refusals_are_catchable() {
     let run = run("import_refused_dynamic.js");
@@ -86,10 +87,6 @@ fn dynamic_import_refusals_are_catchable() {
     assert_eq!(lines.len(), 8, "{}", run.stdout);
     // `deno_core` rethrows every load failure as a `TypeError`, a strip's included
     for (line, (start, reason)) in lines.iter().zip([
-        (
-            "true \"TypeError: cannot resolve '",
-            "there is no Node compat",
-        ),
         (
             "true \"TypeError: cannot resolve '",
             "no package 'svelte' is installed",
@@ -117,6 +114,10 @@ fn dynamic_import_refusals_are_catchable() {
         (
             "true \"TypeError: cannot resolve 'ext:core/ops' from ",
             "the scheme 'ext:' is not supported",
+        ),
+        (
+            "true \"TypeError: cannot resolve 'node:fs' from ",
+            "there is no Node compat",
         ),
     ]) {
         assert!(line.starts_with(start), "{line}");

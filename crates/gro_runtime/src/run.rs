@@ -227,7 +227,10 @@ pub struct RunOutcome {
     /// package's import of the project, a reserved specifier, a path
     /// leaving its root, a refused scheme, an `import()` in code compiled
     /// from a string, and the like (`FailureReason::guards_a_boundary` has
-    /// the whole rule). An import refused because nothing is there to load
+    /// the whole rule); a Node built-in, which no grant allows, is among
+    /// them too, so a caught probe for Node fails the run (a guardrail
+    /// against careless code: `typeof process` or `import.meta.resolve`
+    /// detects Node unrecorded). An import refused because nothing is there to load
     /// or what it asks for isn't supported, as probing for an optional
     /// dependency or a feature is, isn't among them, nor is a host
     /// function's refusal of an argument that is no value it takes (a `TypeError`);

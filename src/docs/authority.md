@@ -493,7 +493,7 @@ There's no global `fetch` to fall back to: a free `fetch` is a `ReferenceError`,
 The net grant is inferred from the graph like a filesystem one, and the hosts it reaches are declared.
 Pure globals (`URL`, `TextEncoder`, streams, `console`) are always there,
 and the scoped checks inside a grant (a variable outside a handle's names, a path outside a root, a host not accepted) are the host's, at the call.
-An `import()` refused by rule, an ungranted host module's among them, fails a `gro run` even when caught, and is listed after it
+An `import()` refused by rule, an ungranted host module's and a Node built-in's among them, fails a `gro run` even when caught, and is listed after it
 ([run](run.md#errors-and-exit-codes)), and so does a host function's `not_granted`, built for `env`, `fs`, and `spawn`, listed beside it, so a `try/catch` can't hide either;
 the other scoped checks are designed to do the same as their modules land.
 
