@@ -384,6 +384,50 @@ fn below_the_floor_the_host_decides_the_fallback() {
     );
 }
 
+/// Below the box's Landlock floor, a bare `gro` and `gro -v`, which gro
+/// otherwise answers natively, fall back as every command does, and
+/// `GRO_FALLBACK=command` refuses them; neither needs a snapshot build.
+#[test]
+fn below_the_floor_the_native_answers_fall_back() {
+    let project = planted_project("verb_box_floor_native");
+    // a policy file that would refuse a run decides neither: the floor comes first
+    std::fs::write(project.0.join("gro.policy.json"), "nope").unwrap();
+    let record = project.0.join("record.txt");
+    for args in [vec![], vec!["-v".to_owned()]] {
+        for strict in [true, false] {
+            let mut command = filtered(LANDLOCK_CREATE_RULESET, ENOSYS, None, &args);
+            for name in CLEARED {
+                command.env_remove(name);
+            }
+            command
+                .current_dir(&project.0)
+                .env(
+                    "PATH",
+                    format!("{}:/usr/bin:/bin", fake_node_dir().display()),
+                )
+                .env("FAKE_NODE_RECORD", &record);
+            if strict {
+                command.env("GRO_FALLBACK", "command");
+            }
+            let (code, stdout, stderr) = run(command);
+            let (expected_code, expected_start) = if strict {
+                (Some(2), "error: GRO_FALLBACK=command refuses")
+            } else {
+                (Some(7), "note: ")
+            };
+            assert_eq!(code, expected_code, "{args:?} {strict}: {stdout}{stderr}");
+            assert!(
+                stderr.starts_with(expected_start) && stderr.contains("Landlock isn't available"),
+                "{args:?} {strict}: {stderr}"
+            );
+            assert_eq!(record.exists(), !strict, "{args:?} {strict}");
+            if !strict {
+                std::fs::remove_file(&record).unwrap();
+            }
+        }
+    }
+}
+
 /// `-A` after a command word is refused before anything runs, naming the
 /// Node gro's command, the unconfined spelling, or that the project, which
 /// links a `node_modules` with no Gro, installs none.

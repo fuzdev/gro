@@ -401,6 +401,10 @@ an exploit of the engine under an entry in no project reads the modules of the i
 10. It opens the rules from the same plan, so a rule and the pin it admits can't name different files,
     installs Landlock and the denylist, prints the network's `note:` line when there's no namespace, and starts V8 on a thread of its own.
 
+A bare `gro` and `gro -v`, which gro answers natively, running no JS ([runtime](runtime.md#gros-workflow-on-the-runtime)),
+take step 1, then of step 3 the kernel's probe, falling back where it's below the floor as any command does, and the policy file's read, refusing one it doesn't take,
+and print their answer in no box: a build with no snapshot answers them, their standard streams aren't held to the box's, and no later step runs, so none of its refusals or notes applies.
+
 From the first change on, a path planted where the box opens a rule or makes a tool directory refuses the run, exit 2, as the plan's refusals do,
 and a step that fails ends the run, exit 1.
 A program that preloads a library starting a thread (`LD_PRELOAD`) can leave the process with more than one, which the box refuses, naming the count, exit 1.

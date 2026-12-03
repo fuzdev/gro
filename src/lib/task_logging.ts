@@ -53,6 +53,8 @@ const to_task_row_segments = (rows: Array<[string, string]>): Array<string> => {
 /**
  * Logs Gro's builtin tasks with their summaries and the CLI's usage,
  * from the generated summaries, so it imports no task module.
+ * gro prints a bare `gro`'s listing natively, the same text, from the summaries
+ * in `src/builtin_grants.json`, which the verb's differential holds to this one's.
  * @param log - the logger
  * @param cli_name - the name the CLI runs as, which the usage tells a user to type
  */

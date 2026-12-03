@@ -59,8 +59,10 @@ errors and exit codes. Where it lives:
 - Hints for a path without `gro task` or without a task suffix -
   `to_task_path_hint` (`internal/task_hints.ts`)
 - Listing - `gro` prints the builtins from the generated
-  `GRO_BUILTIN_TASK_SUMMARIES` (importing no task module); `gro task` imports
-  the project's tasks under `src/` to read their summaries
+  `GRO_BUILTIN_TASK_SUMMARIES` (importing no task module), which the binary
+  answers natively from the same summaries in `src/builtin_grants.json`, as it
+  does `gro -v`; `gro task` imports the project's tasks under `src/` to read
+  their summaries
 - Args forwarding - `to_forwarded_argv` (verbatim, never parsed and
   reserialized) and `has_forwarded_flag` (a forwarded flag replaces a task's
   own) in `forwarded_args.ts`; `invoke_cli` passes the task it invokes its first section
@@ -94,8 +96,8 @@ errors and exit codes. Where it lives:
   `builtin_host.ts`: fs, env, programs, `stdout`, `stderr`, `project_modules`, and the
   builtins it `invokes`, a program grant's `write` naming the tool directories the
   tool's box on gro holds it to); the summaries genfile emits them as
-  `GRO_BUILTIN_TASK_GRANTS` and, with the CLI's row, as `src/builtin_grants.json`, which
-  `gro_runtime::verb` reads into a command's closure; the root's `BuiltinHostRoot` rides
+  `GRO_BUILTIN_TASK_GRANTS` and, with the CLI's row and the summaries, as
+  `src/builtin_grants.json`, which `gro_runtime::verb` reads into a command's closure; the root's `BuiltinHostRoot` rides
   `InvokeTaskOptions` as `host_root`, and `run_task` cuts it by them
   (`create_builtin_host`) into a `BuiltinTaskContext`'s `host`, a guardrail on the Node gro
   and gro alike, never a boundary; `check` verifies the install and `package.json`
@@ -336,7 +338,8 @@ Crates (detail in [crates/CLAUDE.md](crates/CLAUDE.md#crates)):
   run in the run's kernel box with every tool it starts
   ([box](src/docs/box.md#what-a-commands-box-admits)); which first argument is which, and where
   grant flags are refused, is `crates/gro_cli/src/main.rs`'s module doc; a bare `gro` lists the
-  commands, and `GRO_FALLBACK` governs a fallback
+  commands and `gro -v` prints Gro's version, both answered natively, running no JS, and
+  `GRO_FALLBACK` governs a fallback
 - `gro_sys` - the raw system calls the safe std API lacks, behind a safe API
 - `gro_v8` - the V8 calls rusty_v8 exposes only as `unsafe`, behind a safe API
 - `gro_bench` - the measurement harness

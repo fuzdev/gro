@@ -94,9 +94,10 @@ use crate::cli::{
 use crate::color;
 use crate::embed::load_embed;
 use crate::error::{CliError, DirFault, HomeRootBy};
+use crate::listing::NativeAnswer;
 use crate::print::{Conjunction, escape_controls, prose_list, shell_quote, stderr_line};
 use crate::snapshot::STARTUP_SNAPSHOT;
-use crate::start::{BoxStartError, RunStart, StartEntry, run_boxed};
+use crate::start::{BoxStartError, RunStart, StartEntry, answer_natively, run_boxed};
 use crate::thread::{Joined, on_sized_thread};
 use crate::verb::fallback::{FallbackPolicy, GRO_FALLBACK, exec_node_gro};
 use crate::verb::prepass::{ProjectReads, VerbInputs, VerbPlan, plan};
@@ -164,7 +165,8 @@ pub fn start_spec<'a>(run: &'a RunStart, packages: &'a [AcceptedPackage]) -> Run
 /// Runs the command of gro's `cli_args` names, the args after the
 /// binary's own path: plans it on the calling thread, the main one, before
 /// any thread starts ([`plan`]), then runs it in the run's box
-/// ([`run_boxed`]), or execs the project's Node gro
+/// ([`run_boxed`]), or answers a bare `gro` or `gro -v` natively
+/// ([`answer_natively`], [`NativeAnswer`]), or execs the project's Node gro
 /// ([`exec_node_gro`]), or prints why it can't run, returning the exit
 /// code.
 pub fn verb(cli_args: &[String]) -> u8 {
@@ -192,7 +194,16 @@ pub fn verb(cli_args: &[String]) -> u8 {
         root: &root,
     };
     match plan(&inputs, &table, &DiskProject { root: &root }) {
-        Ok(VerbPlan::Run(run)) => run_boxed(RunStart::from(*run), cli_args),
+        // a bare `gro` and `gro -v` print natively, once the floor and the
+        // policy file are read
+        Ok(VerbPlan::Run(run)) => match NativeAnswer::of(cli_args) {
+            Some(answer) => answer_natively(
+                RunStart::from(*run),
+                cli_args,
+                &answer.text(&table.summaries, VERSION),
+            ),
+            None => run_boxed(RunStart::from(*run), cli_args),
+        },
         Ok(VerbPlan::Fallback(fallback)) => exec_node_gro(
             &fallback,
             cli_args,

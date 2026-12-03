@@ -1,6 +1,6 @@
 {
 	"name": "verb_prices",
-	"version": 2,
+	"version": 3,
 	"samples": 40,
 	"corpora": {
 		"path": "../../../../../corpora",
@@ -51,24 +51,9 @@
 	],
 	"workloads": [
 		{
-			"name": "listing",
-			"args": [],
-			"warmup": 10,
-			"collection": "fuz_util",
-			"git": true,
-			"node_modules": {
-				"stub_packages": 198,
-				"packages": {
-					"@fuzdev/fuz_schema": "../../../../node_modules/@fuzdev/fuz_schema",
-					"@fuzdev/fuz_util": "../../../../node_modules/@fuzdev/fuz_util",
-					"esm-env": "../../../../node_modules/esm-env"
-				}
-			}
-		},
-		{
-			"name": "version",
+			"name": "cli_version",
 			"args": [
-				"-v"
+				"--v"
 			],
 			"warmup": 10,
 			"collection": "fuz_util",

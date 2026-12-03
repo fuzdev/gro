@@ -1,0 +1,5 @@
+---
+'@fuzdev/gro': minor
+---
+
+feat: on gro, `gro` alone and `gro -v` alone are answered natively, running no JS: after the pre-pass, the kernel's Landlock probe, and the policy file's read, as for every command, gro prints the bytes Gro's CLI printed on gro, its logger's label still colored, with the builtins' summaries from `src/builtin_grants.json`, which the genfile now writes with them ([runtime](https://github.com/fuzdev/gro/blob/main/src/docs/runtime.md#gros-workflow-on-the-runtime)). So neither loads the config or imports Gro's peers, and neither runs in the box: a bare `gro` or `gro -v` no longer fails for a config that fails to load, a project that doesn't install Gro's peers, a socket on stdio, what the box's plan refuses, or a build with no snapshot, and no longer prints the box's `note:` line for a `node_modules` that's a symlink to another checkout's. A policy file that's refused still refuses both, exit 2, a kernel below the box's floor still falls back to the Node gro, and every other spelling, like `-vx`, `--v`, or `-v` with another argument, runs Gro's CLI as before. The Node gro is unchanged.

@@ -435,6 +435,7 @@ export const invoke_cli = async (
 	const implicit_rest_args = to_implicit_rest_args(raw_rest_args);
 
 	if (!task_name) {
+		// gro answers `gro` alone and `gro -v` alone natively, printing what this prints
 		const log = new Logger('gro');
 		if (args.version || args.v) {
 			log.info(`${st('gray', 'v')}${st('cyan', platform.gro.version || '[no version]')}`);

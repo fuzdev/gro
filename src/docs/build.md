@@ -212,7 +212,7 @@ export default {
 } satisfies RawGroConfig;
 ```
 
-A static object's expressions evaluate when the config loads, which is every command,
+A static object's expressions evaluate when the config loads, which is every command that runs Gro's CLI,
 so on gro each variable it reads takes `--allow-env=NAME` after the command word;
 a function form runs only during a build
 (see [async function usage](config.md#async-function-usage)).

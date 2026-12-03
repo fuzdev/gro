@@ -2,14 +2,19 @@ import { test, assert } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { GRO_BUILTIN_TASK_GRANTS, GRO_CLI_GRANTS } from '#lib/gro_builtin_tasks.ts';
+import {
+	GRO_BUILTIN_TASK_GRANTS,
+	GRO_BUILTIN_TASK_SUMMARIES,
+	GRO_CLI_GRANTS
+} from '#lib/gro_builtin_tasks.ts';
 import { get_schema_fields, unwrap_schema } from '@fuzdev/fuz_schema/introspect.ts';
 import { paths } from './test_helpers.ts';
 
 /*
 
 `src/builtin_grants.json` is the grants table as gro reads it, natively,
-written by the same genfile as `GRO_CLI_GRANTS` and `GRO_BUILTIN_TASK_GRANTS`,
+with the builtins' summaries gro lists them by,
+written by the same genfile as `GRO_CLI_GRANTS`, `GRO_BUILTIN_TASK_GRANTS`, and `GRO_BUILTIN_TASK_SUMMARIES`,
 so `gro gen --check` holds each file to its render and this holds the two renders to each other.
 
 */
@@ -27,8 +32,26 @@ test('the JSON holds the TS table, deep, in its order', () => {
 	assert.strictEqual(JSON.stringify(builtins), JSON.stringify(GRO_BUILTIN_TASK_GRANTS));
 });
 
-test('the JSON has only its description, the two tables, and the args', () => {
-	assert.deepEqual(Object.keys(read_json()), ['description', 'cli', 'builtins', 'args']);
+test('the JSON has only its description, the two tables, the args, and the summaries', () => {
+	assert.deepEqual(Object.keys(read_json()), [
+		'description',
+		'cli',
+		'builtins',
+		'args',
+		'summaries'
+	]);
+});
+
+test('the summaries are the TS summaries, in their order, which gro lists the builtins in', () => {
+	const { builtins, summaries } = read_json() as {
+		builtins: Record<string, unknown>;
+		summaries: Record<string, string>;
+	};
+	assert.strictEqual(JSON.stringify(summaries), JSON.stringify(GRO_BUILTIN_TASK_SUMMARIES));
+	assert.deepEqual(Object.keys(summaries), Object.keys(builtins));
+	// gro reads them into a map sorted by name, so the listing's order is sorted too
+	const names = Object.keys(summaries);
+	assert.deepEqual(names, [...names].sort());
 });
 
 test("the args are each builtin's `Args`, a boolean's default or `null`", async () => {

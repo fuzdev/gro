@@ -386,7 +386,7 @@ which the project controls and which confines nothing.
 The `note:` line a fallback prints is a [review signal](glossary.md#review-signal), which the project's author controls.
 
 What the release claims, on Linux with Landlock's sixth ABI:
-every command of Gro's that gro runs runs in a kernel [box](glossary.md#box) (built),
+every command of Gro's that gro runs runs in a kernel [box](glossary.md#box) (built; a bare `gro` and `gro -v`, which gro answers natively, run no JS and need none),
 covering Gro's code, the project's config and genfiles, and the tools it spawns, which inherit it,
 and each tool it spawns runs in a narrower box of its own inside it (built), writing only its own directories and what `--allow-run-write=` names for it.
 The project is read-only but for the command's write roots, nothing under the home directory is readable but the project's own trees, what git reads there, the programs the run pins, and what a grant flag names,

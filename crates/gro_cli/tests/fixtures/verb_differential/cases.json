@@ -12,7 +12,6 @@
 			"name": "listing",
 			"args": [],
 			"differs": [
-				"linked_node_modules",
 				"logger_colors"
 			]
 		},
@@ -22,7 +21,6 @@
 				"-v"
 			],
 			"differs": [
-				"linked_node_modules",
 				"logger_colors"
 			]
 		},

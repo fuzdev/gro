@@ -66,8 +66,8 @@ fn run(command: Command) -> (Option<i32>, String, String) {
     )
 }
 
-/// Bare `gro` lists gro's commands through the embed, `-v` prints gro's
-/// version, and `--version` keeps gro's own line.
+/// Bare `gro` lists Gro's builtins and `-v` prints Gro's version, both
+/// natively, and `--version` keeps gro's own line.
 #[test]
 #[cfg_attr(
     not(feature = "snapshot"),
@@ -93,6 +93,58 @@ fn every_first_argument_but_the_binary_s_own_is_a_command_of_gro_s() {
     let (code, stdout, _) = run(fgro_in(&project.0, &["--help"]));
     assert_eq!(code, Some(0));
     assert!(stdout.contains("<command>"), "{stdout}");
+}
+
+/// A bare `gro` and `gro -v` are answered natively, the bytes Gro's CLI
+/// prints on gro, its label colored, reading neither the config nor Gro's
+/// peers, so a broken config and a project that installs no peers fail
+/// neither, and printing no note of the box's for a linked
+/// `node_modules`, nor holding stdio to the box's rules; any other spelling
+/// of `-v`, like `--v`, runs Gro's CLI, which fails on each.
+#[test]
+#[cfg_attr(
+    not(feature = "snapshot"),
+    ignore = "a command of Gro's runs on gro only from a snapshot build"
+)]
+fn the_listing_and_v_are_answered_natively() {
+    let label = "\x1b[90m[\x1b[39m\x1b[35mgro\x1b[39m\x1b[90m]\x1b[39m";
+    let version_line = format!("{label} v{}\n", version());
+    let broken = ("gro.config.ts", "export default {\n");
+    let unlinked = Scratch::new(
+        "verb_native",
+        &[
+            ("package.json", r#"{"name": "p", "type": "module"}"#),
+            broken,
+        ],
+    );
+    let linked = linked_project("verb_native_linked", &[broken]);
+    for project in [&unlinked, &linked] {
+        let (code, stdout, stderr) = run(fgro_in(&project.0, &["-v"]));
+        assert_eq!(
+            (code, stdout, stderr),
+            (Some(0), version_line.clone(), String::new())
+        );
+        let (code, stdout, stderr) = run(fgro_in(&project.0, &[]));
+        assert_eq!((code, stderr.as_str()), (Some(0), ""), "{stdout}");
+        assert!(
+            stdout.starts_with(&format!("{label} \n\n"))
+                && stdout.ends_with(" defaults to src/\n\n"),
+            "{stdout}"
+        );
+        let (code, stdout, stderr) = run(fgro_in(&project.0, &["--v"]));
+        assert_eq!(code, Some(1), "{stdout}{stderr}");
+    }
+    // a socket on stdin, which the box refuses, refuses `--v` and not `-v`
+    for (args, code) in [(&["-v"][..], 0), (&["--v"], 2)] {
+        let socket = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        let output = fgro_in(&linked.0, args)
+            .stdin(std::process::Stdio::from(std::os::fd::OwnedFd::from(
+                socket,
+            )))
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(code), "{args:?}: {output:?}");
+    }
 }
 
 /// `format --check` reads the project with no write, and fails on a file
@@ -209,6 +261,45 @@ fn a_plain_build_refuses_a_command_of_gro_s() {
     );
 }
 
+/// A build with no snapshot still answers `gro -v` and a bare `gro`,
+/// natively, since neither runs in the box, once the policy file is read:
+/// what it needs is the kernel's
+/// Landlock at the box's floor, below which they fall back as every
+/// command does, as CI's rust job has it.
+#[cfg(not(feature = "snapshot"))]
+#[test]
+fn a_plain_build_answers_the_listing_and_v() {
+    let project = Scratch::new(
+        "verb_plain_native",
+        &[("package.json", r#"{"name": "p", "type": "module"}"#)],
+    );
+    let (code, stdout, stderr) = run(fgro_in(&project.0, &["-v"]));
+    assert_eq!(
+        (code, stdout, stderr),
+        (
+            Some(0),
+            format!(
+                "\x1b[90m[\x1b[39m\x1b[35mgro\x1b[39m\x1b[90m]\x1b[39m v{}\n",
+                version()
+            ),
+            String::new()
+        )
+    );
+    let (code, stdout, stderr) = run(fgro_in(&project.0, &[]));
+    assert_eq!((code, stderr.as_str()), (Some(0), ""), "{stdout}");
+    assert!(stdout.contains(" builtin tasks:\n"), "{stdout}");
+    // any other spelling runs Gro's CLI, which a plain build refuses
+    let (code, _, stderr) = run(fgro_in(&project.0, &["--v"]));
+    assert_eq!(code, Some(1), "{stderr}");
+    // a policy file that's refused refuses both, as every command
+    std::fs::write(project.0.join("gro.policy.json"), "nope").unwrap();
+    for args in [&[][..], &["-v"]] {
+        let (code, stdout, stderr) = run(fgro_in(&project.0, args));
+        assert_eq!((code, stdout.as_str()), (Some(2), ""), "{args:?}: {stderr}");
+        assert!(stderr.contains("gro.policy.json"), "{args:?}: {stderr}");
+    }
+}
+
 /// A project that installs `@fuzdev/gro` at `gro_version`, built or not.
 fn planted_project(name: &str, gro_version: &str, built: bool) -> Scratch {
     let package = format!(r#"{{"name": "@fuzdev/gro", "version": "{gro_version}"}}"#);
@@ -313,8 +404,9 @@ fn a_fallback_reads_no_policy() {
 }
 
 /// A command of Gro's reads the project's policy file as it starts, its own
-/// `--help` and the listing included: a file that's refused refuses it, exit
-/// 2, before any of it, and the rest run beside one that isn't.
+/// `--help`, the listing, and `-v` included, the last two answered natively:
+/// a file that's refused refuses it, exit 2, before any of it, and the rest
+/// run beside one that isn't.
 #[test]
 #[cfg_attr(
     not(feature = "snapshot"),
@@ -323,7 +415,12 @@ fn a_fallback_reads_no_policy() {
 fn a_command_reads_the_policy_before_it_runs() {
     let project = linked_project("verb_policy", &[("src/lib/a.ts", "export const a = 1;\n")]);
     let path = project.0.join("gro.policy.json");
-    for args in [&["format", "--check"][..], &["format", "--help"], &[]] {
+    for args in [
+        &["format", "--check"][..],
+        &["format", "--help"],
+        &[],
+        &["-v"],
+    ] {
         std::fs::write(&path, r#"{"packages": {}, "x": 1}"#).unwrap();
         let (code, stdout, stderr) = run(fgro_in(&project.0, args));
         assert_eq!(code, Some(2), "{args:?}: {stdout}{stderr}");
@@ -555,6 +652,31 @@ fn the_working_directory_holds_a_project() {
     assert!(stderr.contains("only marks a module type"), "{stderr}");
 }
 
+/// A bare `gro` and `gro -v` in a project that installs another Gro fall
+/// back to it as every command does, the note naming its version, and
+/// `GRO_FALLBACK=command` refuses them before anything runs.
+#[test]
+fn a_mismatched_gro_runs_the_listing_and_v() {
+    let older = planted_project("verb_native_mismatch", "0.0.1-older", true);
+    let record = older.0.join("record.txt");
+    for args in [&[][..], &["-v"]] {
+        let (code, stdout, stderr) = run(planted_fgro(&older, args));
+        assert_eq!(code, Some(7), "{args:?}: {stdout}{stderr}");
+        assert!(stderr.contains("0.0.1-older"), "{args:?}: {stderr}");
+        assert!(record.exists(), "{args:?}");
+        std::fs::remove_file(&record).unwrap();
+        let mut command = planted_fgro(&older, args);
+        command.env("GRO_FALLBACK", "command");
+        let (code, stdout, stderr) = run(command);
+        assert_eq!(code, Some(2), "{args:?}: {stdout}{stderr}");
+        assert!(
+            stderr.starts_with("error: GRO_FALLBACK=command refuses running"),
+            "{args:?}: {stderr}"
+        );
+        assert!(!record.exists(), "{args:?}");
+    }
+}
+
 /// The fallback runs the `node` its `PATH` walk finds, never one in a
 /// `node_modules/.bin` entry, where a project can plant one.
 #[test]
@@ -603,10 +725,12 @@ fn a_command_s_run_matches_the_development_condition() {
         ],
     );
     std::os::unix::fs::symlink(checkout_node_modules(), project.0.join("node_modules")).unwrap();
-    let (code, stdout, stderr) = run(fgro_in(&project.0, &["-v"]));
+    // `--v`, which Gro's CLI reads as `-v`, runs it, where `-v` alone is
+    // answered natively
+    let (code, stdout, stderr) = run(fgro_in(&project.0, &["--v"]));
     assert_eq!(code, Some(0), "{stdout}{stderr}");
     assert!(stderr.contains("which: dev"), "{stderr}");
-    let mut production = fgro_in(&project.0, &["-v"]);
+    let mut production = fgro_in(&project.0, &["--v"]);
     production.env("NODE_ENV", "production");
     let (code, stdout, stderr) = run(production);
     assert_eq!(code, Some(0), "{stdout}{stderr}");
@@ -786,7 +910,8 @@ fn the_node_hint_follows_only_a_failed_command() {
     let config = "try { await import('node:fs'); } catch {}\n\
                   export default (config: unknown) => config;\n";
     let project = linked_project("verb_node_hint_passed", &[("gro.config.ts", config)]);
-    let (code, stdout, stderr) = run(fgro_in(&project.0, &["-v"]));
+    // `--v` runs Gro's CLI, which loads the config, where `-v` alone doesn't
+    let (code, stdout, stderr) = run(fgro_in(&project.0, &["--v"]));
     assert_eq!(code, Some(0), "{stdout}{stderr}");
     assert!(!stderr.contains("hint:"), "{stderr}");
     let script = Scratch::new(

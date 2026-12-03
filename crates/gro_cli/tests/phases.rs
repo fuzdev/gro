@@ -192,21 +192,27 @@ fn a_phases_build_writes_a_command_s_box_steps_in_order() {
         .canonicalize()
         .unwrap();
     std::os::unix::fs::symlink(node_modules, dir.0.join("project/node_modules")).unwrap();
-    let file = dir.0.join("phases");
-    let mut command = fgro_command(&["-v"]);
-    command
-        .env(PHASES_FILE_ENV, &file)
-        .env_remove("GRO_FALLBACK")
-        .current_dir(dir.0.join("project"));
-    let output = spawn(command, b"");
-    assert!(output.status.success(), "{output:?}");
-    let marks = read_marks(&file);
+    let marks = |args: &[&str], name: &str| {
+        let file = dir.0.join(name);
+        let mut command = fgro_command(args);
+        command
+            .env(PHASES_FILE_ENV, &file)
+            .env_remove("GRO_FALLBACK")
+            .current_dir(dir.0.join("project"));
+        let output = spawn(command, b"");
+        assert!(output.status.success(), "{output:?}");
+        read_marks(&file)
+    };
+    // `--v` runs Gro's CLI, where `-v` alone is answered natively
+    let boxed = marks(&["--v"], "boxed");
     assert_eq!(
-        marks[..7],
+        boxed[..7],
         [
             "prepass", "network", "facts", "plan", "sweep", "confine", "engine"
         ],
-        "{marks:?}"
+        "{boxed:?}"
     );
-    assert_eq!(marks.last().map(String::as_str), Some("exit"), "{marks:?}");
+    assert_eq!(boxed.last().map(String::as_str), Some("exit"), "{boxed:?}");
+    // the native answer takes no step of the box's
+    assert_eq!(marks(&["-v"], "native"), ["prepass", "exit"]);
 }

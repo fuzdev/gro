@@ -9,7 +9,8 @@
 //! `src/lib/builtin_host.ts`), each field closed: an unknown field, a mark
 //! other than `true`, or a shape the TS types don't allow is refused. Beside
 //! the grants, the table holds each builtin's args as its `Args` declares
-//! them ([`BuiltinArgs`]), which the closure reads a command line against.
+//! them ([`BuiltinArgs`]), which the closure reads a command line against,
+//! and each builtin's summary, which a bare `gro` lists the builtins by.
 //! Beside the shape, a table is refused where the closure couldn't be read
 //! from it ([`TableError`]).
 
@@ -35,6 +36,9 @@ pub struct BuiltinGrantsTable {
     /// Each builtin's args by name, `None` for one with no `Args`, whose
     /// args Node passes unparsed.
     pub args: BTreeMap<String, Option<BuiltinArgs>>,
+    /// Each builtin's summary by name, as `GRO_BUILTIN_TASK_SUMMARIES`
+    /// holds it, sorted by name as the TS table is.
+    pub summaries: BTreeMap<String, String>,
 }
 
 /// The args a builtin's `Args` holds, by name: a boolean's default, `None`
@@ -82,13 +86,13 @@ impl BuiltinGrantsTable {
             cli,
             builtins,
             args,
+            summaries,
         } = serde_json::from_str(json).map_err(TableError::Json)?;
-        if let Some(name) = builtins
-            .keys()
-            .find(|name| !args.contains_key(*name))
-            .or_else(|| args.keys().find(|name| !builtins.contains_key(*name)))
-        {
+        if let Some(name) = unmatched(&builtins, &args) {
             return Err(TableError::ArgsUnmatched(name.clone()));
+        }
+        if let Some(name) = unmatched(&builtins, &summaries) {
+            return Err(TableError::SummariesUnmatched(name.clone()));
         }
         if let Some(invoked) = cli.invokes.keys().next() {
             return Err(TableError::CliInvokes(invoked.clone()));
@@ -135,8 +139,21 @@ impl BuiltinGrantsTable {
             cli,
             builtins,
             args,
+            summaries,
         })
     }
+}
+
+/// The first name one of `builtins` and `other` holds and the other
+/// doesn't, `builtins`' first.
+fn unmatched<'a, A, B>(
+    builtins: &'a BTreeMap<String, A>,
+    other: &'a BTreeMap<String, B>,
+) -> Option<&'a String> {
+    builtins
+        .keys()
+        .find(|name| !other.contains_key(*name))
+        .or_else(|| other.keys().find(|name| !builtins.contains_key(*name)))
 }
 
 impl BuiltinGrantsTable {
@@ -170,6 +187,9 @@ pub enum TableError {
     /// A builtin's grants and its args aren't listed for the same names.
     #[error("the grants table lists `{0}` in one of its grants and its args, not both")]
     ArgsUnmatched(String),
+    /// A builtin's grants and its summary aren't listed for the same names.
+    #[error("the grants table lists `{0}` in one of its grants and its summaries, not both")]
+    SummariesUnmatched(String),
     /// An invoke marked `when` names no boolean arg with a default of its
     /// invoker's.
     #[error(
@@ -220,6 +240,7 @@ struct TableJson {
     cli: BuiltinTaskGrants,
     builtins: BTreeMap<String, Option<BuiltinTaskGrants>>,
     args: BTreeMap<String, Option<BuiltinArgs>>,
+    summaries: BTreeMap<String, String>,
 }
 
 /// What a builtin task, or the CLI's own steps, may reach: the TS
@@ -371,9 +392,22 @@ pub(crate) fn test_args(builtins: &str) -> String {
     serde_json::Value::Object(args).to_string()
 }
 
+/// The JSON of a test table's `summaries` for `builtins`, the JSON of each
+/// builtin's row by name: each summarized by its name.
+#[cfg(test)]
+pub(crate) fn test_summaries(builtins: &str) -> String {
+    let builtins: serde_json::Map<String, serde_json::Value> =
+        serde_json::from_str(builtins).unwrap_or_default();
+    let summaries: serde_json::Map<String, serde_json::Value> = builtins
+        .keys()
+        .map(|name| (name.clone(), serde_json::Value::String(name.clone())))
+        .collect();
+    serde_json::Value::Object(summaries).to_string()
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{BuiltinGrantsTable, PassEnv, TableError, test_args};
+    use super::{BuiltinGrantsTable, PassEnv, TableError, test_args, test_summaries};
     use crate::confine::plan::ToolDir;
 
     /// A table of `builtins`, the JSON of each builtin's row by name, with an
@@ -383,8 +417,16 @@ mod tests {
     }
 
     fn table_with_args(builtins: &str, args: &str) -> Result<BuiltinGrantsTable, TableError> {
+        table_with(builtins, args, &test_summaries(builtins))
+    }
+
+    fn table_with(
+        builtins: &str,
+        args: &str,
+        summaries: &str,
+    ) -> Result<BuiltinGrantsTable, TableError> {
         BuiltinGrantsTable::parse(&format!(
-            r#"{{"description": "", "cli": {{}}, "builtins": {builtins}, "args": {args}}}"#
+            r#"{{"description": "", "cli": {{}}, "builtins": {builtins}, "args": {args}, "summaries": {summaries}}}"#
         ))
     }
 
@@ -392,6 +434,10 @@ mod tests {
     fn the_carried_table_is_the_ts_table() {
         let table = BuiltinGrantsTable::carried().unwrap();
         assert!(table.cli.fs.read == ["."] && table.cli.project_modules);
+        assert_eq!(
+            table.summaries["check"],
+            "check that everything is ready to commit"
+        );
         assert!(table.cli.invokes.is_empty() && table.cli.programs.is_empty());
         // a builtin that declares none, and one that declares each kind of field
         assert_eq!(table.builtins.get("dev"), Some(&None));
@@ -489,10 +535,16 @@ mod tests {
                 "{refused}"
             );
         }
-        assert!(matches!(
-            BuiltinGrantsTable::parse(r#"{"cli": {}, "builtins": {}, "args": {}}"#),
-            Err(TableError::Json(_))
-        ));
+        // the description and the summaries are required, as every key is
+        for missing in [
+            r#"{"cli": {}, "builtins": {}, "args": {}, "summaries": {}}"#,
+            r#"{"description": "", "cli": {}, "builtins": {}, "args": {}}"#,
+        ] {
+            assert!(
+                matches!(BuiltinGrantsTable::parse(missing), Err(TableError::Json(_))),
+                "{missing}"
+            );
+        }
         // the refusal prints serde's reason
         let refusal = table(r#"{"a": {"net": true}}"#).unwrap_err().to_string();
         assert!(
@@ -517,7 +569,7 @@ mod tests {
     fn a_table_the_closure_can_t_read_is_refused() {
         assert!(matches!(
             BuiltinGrantsTable::parse(
-                r#"{"description": "", "cli": {"invokes": {"a": {}}}, "builtins": {"a": {}}, "args": {"a": null}}"#
+                r#"{"description": "", "cli": {"invokes": {"a": {}}}, "builtins": {"a": {}}, "args": {"a": null}, "summaries": {"a": ""}}"#
             ),
             Err(TableError::CliInvokes(name)) if name == "a"
         ));
@@ -529,6 +581,15 @@ mod tests {
         assert!(matches!(
             table_with_args(r#"{"a": {}}"#, r#"{"a": null, "b": null}"#),
             Err(TableError::ArgsUnmatched(name)) if name == "b"
+        ));
+        // and the grants and the summaries
+        assert!(matches!(
+            table_with(r#"{"a": {}}"#, r#"{"a": null}"#, "{}"),
+            Err(TableError::SummariesUnmatched(name)) if name == "a"
+        ));
+        assert!(matches!(
+            table_with(r#"{"a": {}}"#, r#"{"a": null}"#, r#"{"a": "", "b": ""}"#),
+            Err(TableError::SummariesUnmatched(name)) if name == "b"
         ));
         // a `when` names a boolean of the invoker's with a default
         for args in [

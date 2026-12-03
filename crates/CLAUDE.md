@@ -35,7 +35,8 @@ arm (a `cfg` on the architecture or the C library is fine).
   generated entry; `prepass.rs`, the plan they make together, the
   closure's grants joined to the flags', run before any thread starts and
   holding no descriptor when it returns); `src/start.rs` holds a run's
-  start in its box
+  start in its box; `src/listing.rs` holds the answers to `gro` alone and
+  `gro -v` alone, printed natively, running no JS
 - `gro_sys` - the raw system calls the safe std API lacks (descriptors, the
   environment, `RLIMIT_DATA` and `RLIMIT_NOFILE`, a hard limit lowered, the
   thread count once settled, the default thread stack, a thread's stack

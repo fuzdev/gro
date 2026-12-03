@@ -743,7 +743,8 @@ fn the_prices_suite_is_valid() {
 
 /// The verb's suites run the same commands on the same copy: the verb
 /// suite `fgro` beside the Node gro, judged against it, and its prices
-/// suite `fgro` with each step of its box turned off.
+/// suite `fgro` with each step of its box turned off, on every one but the
+/// listing and `-v`, which gro answers natively, in no box.
 #[test]
 fn the_verb_suites_are_valid() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("suites");
@@ -756,7 +757,13 @@ fn the_verb_suites_are_valid() {
         (gate.against.as_str(), &gate.runtimes),
         ("node", &vec!["fgro".to_owned()])
     );
-    assert_eq!(verb.workloads, priced.workloads);
+    let boxed: Vec<_> = verb
+        .workloads
+        .iter()
+        .filter(|workload| !matches!(workload.name.as_str(), "listing" | "version"))
+        .collect();
+    assert_eq!(priced.workloads.iter().collect::<Vec<_>>(), boxed);
+    assert!(gate.workloads.iter().any(|name| name == "cli_version"));
     assert_eq!(verb.corpora, priced.corpora);
     for workload in &verb.workloads {
         // a command run from the copy's root, a real install's layout

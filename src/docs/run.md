@@ -45,7 +45,7 @@ the first 16 arguments each printed by that rule and cut past 80 characters, the
 `eval` given no module, with nothing else wrong, prints `error: a module to evaluate is required` instead of that first line;
 a file whose name starts with `-` goes after `--`.
 `gro` keeps `run`, `eval`, `policy` (which lists the [policy file](authority.md#listing-it)), `--version`, `--help` and `help`, and the internal `make-snapshot` and `make-embed` as its own first arguments;
-every other first argument, a flag, a path, or `--` among them, and none, runs a command of Gro's ([runtime](runtime.md#gros-workflow-on-the-runtime)),
+every other first argument, a flag, a path, or `--` among them, and none, runs a command of Gro's ([runtime](runtime.md#gros-workflow-on-the-runtime); `gro` alone and `gro -v` alone are answered natively, running no JS),
 but for grant flags (`-A`, or any argument starting `--allow-`) before one of gro's own words but `run`:
 none of those words takes one, so they're refused before anything reads the project, exit 2, printing as
 ``error: -A comes before the command, and `gro eval` takes no grant flags``, the first flag printed by that rule.

@@ -353,6 +353,12 @@ As designed, except where marked built:
   gro keeps `run`, `eval`, `policy`, `--version`, `--help` and `help`, and the internal `make-snapshot` and `make-embed` for itself,
   and [run](run.md#usage) says which first argument is which and where grant flags are refused;
   a bare `gro` lists the commands, and `gro -v` prints Gro's version while `gro --version` keeps gro's own line.
+  Those two, exactly `gro` alone and `gro -v` alone, gro answers natively, running no JS:
+  after the pre-pass, the kernel's Landlock probed and the [policy file](authority.md#the-policy-file) read, as for every command,
+  it prints what Gro's CLI prints on gro, the builtins' summaries from the table the binary carries, in no box,
+  loading no config and importing none of Gro's peers,
+  so a config that fails to load, a project missing the peers, a socket on stdio, and what the box's plan refuses fail neither
+  ([box](box.md#how-it-goes-up)); any other spelling, like `-vx`, `--v`, or `-v` with another argument, runs Gro's CLI.
   Its [pre-pass](glossary.md#pre-pass), gro's native step before any thread starts, reads the command's closure,
   the grant flags after the command word, and the project at the working directory,
   which must hold a project's `package.json`.
@@ -360,7 +366,7 @@ As designed, except where marked built:
   ([box](box.md#how-it-goes-up) has every case).
   The project must also install, in their ranges, the peer dependencies of Gro's that its embedded code imports,
   since those resolve from the project's `node_modules` ([resolver](resolver.md#gros-library)),
-  so in a project that installed none even a bare `gro` fails, naming the fix.
+  so in a project that installed none every command that runs Gro's CLI fails, naming the fix.
   The command then runs Gro's CLI from an entry it generates at `gro:main`, the project's origin,
   with the closure's grants joined to the flags' and packages matching the `development` condition unless `NODE_ENV` is `production`.
   It runs in the run's kernel box, which its pre-pass and the steps before V8 put up ([box](box.md#how-it-goes-up)),

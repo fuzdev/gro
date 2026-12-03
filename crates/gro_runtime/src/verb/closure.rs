@@ -407,14 +407,15 @@ mod tests {
         ClosureBuiltin, ClosureFallback, CommandClosure, asks_help, cli_row_closure,
         command_closure,
     };
-    use crate::verb::table::{BuiltinGrantsTable, test_args};
+    use crate::verb::table::{BuiltinGrantsTable, test_args, test_summaries};
 
     /// A table of `builtins`, the JSON of each builtin's row by name, its CLI
     /// row reading `.`.
     fn table(builtins: &str) -> BuiltinGrantsTable {
         let args = test_args(builtins);
+        let summaries = test_summaries(builtins);
         BuiltinGrantsTable::parse(&format!(
-            r#"{{"description": "", "cli": {{"fs": {{"read": ["."]}}}}, "builtins": {builtins}, "args": {args}}}"#
+            r#"{{"description": "", "cli": {{"fs": {{"read": ["."]}}}}, "builtins": {builtins}, "args": {args}, "summaries": {summaries}}}"#
         ))
         .unwrap()
     }
@@ -580,7 +581,8 @@ mod tests {
                 "b": {{"fs": {{"write": ["b"]}}}},
                 "h": {{"invokes": {{"b": {{"check": true}}}}}},
                 "i": {{"fs": {{"write": ["i"]}}}}
-            }}, "args": {{"a": {{"check": false}}, "b": {{"check": false}}, {}, {}}}}}"#,
+            }}, "args": {{"a": {{"check": false}}, "b": {{"check": false}}, {}, {}}},
+            "summaries": {{"a": "", "b": "", "h": "", "i": ""}}}}"#,
             positional("h"),
             positional("i")
         ))

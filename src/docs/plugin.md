@@ -79,7 +79,7 @@ and the path of the Node loader of the Gro the task runs files with, for a plugi
 as `gro run` does, like `gro_plugin_server`.
 Gro's own plugins take what they reach from there at `setup`, `adapt`, or `teardown`
 rather than by importing a host module, so they and the default config import none when they load,
-nor a `node:` builtin, and loading the config, which every command does, reaches none through them.
+nor a `node:` builtin, and loading the config, which every command that runs Gro's CLI does, reaches none through them.
 That's a convention, which a test of Gro's import closures checks, not a rule a runtime enforces:
 on Node a project's plugin or config can still import a host module itself.
 The handles are the task's own, not cut per plugin.

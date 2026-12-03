@@ -298,7 +298,7 @@ export default {
 ```
 
 Any change to these values will trigger a fresh build, even if source code hasn't changed.
-A static object's expressions evaluate when the config module loads, which is every command,
+A static object's expressions evaluate when the config module loads, which is every command that runs Gro's CLI,
 so on gro each variable it reads takes `--allow-env=NAME` after the command word
 (`gro check --allow-env=PUBLIC_API_URL,PUBLIC_ANALYTICS_KEY`), and there it has no global `process` and can't import a `node:` module.
 To read inputs only when they're needed, use a function (below):

@@ -79,6 +79,10 @@
 //!     (`BoxPlan::vitest_module_cache`), and `gro run`'s file, resolved
 //!     and prepared before the box.
 //!
+//! A bare `gro` and `gro -v`, whose answers gro prints natively, run no
+//! JS and take none of these steps but step 3's floor probe and its read of
+//! the policy file ([`answer_natively`]).
+//!
 //! A priced build (`gro_runtime::prices`) can leave out step 6's namespace,
 //! step 10's sweep, and step 13's Landlock or denylist, each to be timed
 //! against the build with every step taken; without the `prices` feature, as
@@ -153,7 +157,7 @@ use thiserror::Error;
 
 use crate::cli::{FlagDirs, RUN, RunGrant};
 use crate::error::{CliError, Unboxed};
-use crate::print::{Conjunction, escape_controls, prose_list, stderr_line};
+use crate::print::{Conjunction, escape_controls, prose_list, stderr_line, stdout_line};
 use crate::run::{
     DirCheck, Ending, Environment, NODE_ENV, ProcessEnvironment, authority, entry_dir_flag, finish,
     granted_dirs, grants_programs, real_temp_dir, run_unboxed, runtime_options, start_spec,
@@ -650,16 +654,7 @@ fn unboxed(
             .report()
         }
         (StartEntry::Generated { .. }, Unboxed::Floor(kernel)) => {
-            match floor_fallback(run, FallbackReason::KernelFloor(kernel)) {
-                Ok(fallback) => exec_node_gro(
-                    &fallback,
-                    cli_args,
-                    environment.var("PATH").as_deref(),
-                    environment.var(NODE_ENV).as_deref(),
-                )
-                .report(),
-                Err(error) => CliError::Verb(error).report(),
-            }
+            below_floor(run, kernel, cli_args, environment)
         }
         (StartEntry::File(_), why) if run.policy == FallbackPolicy::Command => {
             CliError::StrictUnboxed(why).report()
@@ -673,6 +668,50 @@ fn unboxed(
             run_unboxed(&run, (**entry).clone(), &packages)
         }
     }
+}
+
+/// A command of Gro's on a kernel below the box's floor, `kernel`: it execs
+/// the project's Node gro over `cli_args`, the command line as written, or
+/// is refused ([`floor_fallback`]), returning the exit code of a refusal.
+fn below_floor(
+    run: RunStart,
+    kernel: KernelLandlock,
+    cli_args: &[String],
+    environment: &ProcessEnvironment,
+) -> u8 {
+    match floor_fallback(run, FallbackReason::KernelFloor(kernel)) {
+        Ok(fallback) => exec_node_gro(
+            &fallback,
+            cli_args,
+            environment.var("PATH").as_deref(),
+            environment.var(NODE_ENV).as_deref(),
+        )
+        .report(),
+        Err(error) => CliError::Verb(error).report(),
+    }
+}
+
+/// Answers the command line `cli_args` of Gro's natively, printing `text`
+/// to stdout, with no JS and in no box, returning the exit code: of the
+/// [module doc](self)'s steps it takes only step 3's floor probe, where a
+/// kernel below the floor falls back as every command's does
+/// ([`below_floor`]), and step 3's read of the policy file, which refuses it
+/// as it refuses every command. No snapshot is needed, the standard
+/// streams aren't held to the box's rules, and no step that changes the
+/// process is taken, since nothing runs that the box would hold: not the
+/// project's config, nor the peers Gro's embedded code imports.
+pub fn answer_natively(run: RunStart, cli_args: &[String], text: &str) -> u8 {
+    if let Err(error) = probe_floor() {
+        return KernelLandlock::from_floor_error(&error).map_or_else(
+            || CliError::from(BoxStartError::Confine(error)).report(),
+            |kernel| below_floor(run, kernel, cli_args, &ProcessEnvironment),
+        );
+    }
+    if let Err(error) = policy_packages(&run) {
+        return CliError::from(error).report();
+    }
+    phases::mark(Phase::Prepass);
+    stdout_line(text).map_or_else(|error| CliError::Stdout(error).report(), |()| 0)
 }
 
 /// The packages the policy file of `run`'s project accepts ([`read_policy`],
