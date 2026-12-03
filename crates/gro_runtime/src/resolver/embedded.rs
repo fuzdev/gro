@@ -34,12 +34,17 @@
 //! specifier is refused: an embedded module reaches nothing outside
 //! `src/lib` but by a package's name.
 //!
+//! A graph keeps the module each such package specifier resolved to
+//! ([`PeerResolutions`]): another embedded module importing it later is
+//! given that module, unless a root admitted since would change it.
+//!
 //! Gro's own checkout ([`Roots::gro_checkout`]) runs its source the same
 //! way: a module of the project's that names a host module's own file in
 //! the checkout's `src/lib`, by a relative, absolute, `file:`, or `#`
 //! specifier, gets that builtin, or the refusal as unbuilt
 //! ([`resolve_checkout_host_module`]).
 
+use std::collections::HashMap;
 use std::path::Path;
 
 use url::Url;
@@ -54,7 +59,7 @@ use super::roots::{Origin, Root, Roots};
 use super::semver::{Version, VersionRange};
 use super::tree::SourceTree;
 use super::walk::Consulted;
-use super::{ResolveOptions, Resolved, find_target};
+use super::{Conditions, Resolution, ResolveOptions, Resolved, find_target};
 use crate::embed::Embed;
 
 /// Gro's library as a resolution is handed it, as data.
@@ -178,16 +183,102 @@ fn find_embedded(embed: Embed<'static>, path: &str) -> Option<EmbeddedModule> {
         .map(|(path, code)| EmbeddedModule { path, code })
 }
 
+/// The packages one graph's embedded modules resolved, each by its
+/// specifier, with the module that later imports of it from Gro's library
+/// are given while it still holds.
+///
+/// A performance memo, protecting nothing: many modules of the library
+/// import one module of a peer, and each import would otherwise walk the
+/// project root's `node_modules` and read the package's `package.json`
+/// again. It belongs to one graph, whose project root, copy of Gro's
+/// library, recording, and tree are fixed, so a module resolved depends
+/// only on the specifier, the conditions, which its caller may vary, and
+/// two things of the roots the graph admits as it goes: the origin of a
+/// root admitted at the package's directory, which a resolution takes over
+/// its own, and the roots admitted inside it, which its target must not
+/// reach into. A specifier is resolved again once any of these differs
+/// from what it was resolved with. Only a module is kept: a refusal is
+/// resolved again at the next import, so a package installed since is
+/// found, and a failed read isn't kept: it may not recur.
+///
+/// What it keeps is what the resolution found then: a package changed in
+/// `node_modules` since isn't looked up again for a specifier already
+/// resolved, as a URL already loaded isn't read again. Its files consulted
+/// are the first resolution's, which the graph already holds, as it holds
+/// that resolution's reads, so a record in full is the same with it.
+#[derive(Debug, Clone, Default)]
+pub struct PeerResolutions(HashMap<Box<str>, PeerResolution>);
+
+/// A module [`PeerResolutions`] keeps, with what it was resolved under.
+#[derive(Debug, Clone)]
+struct PeerResolution {
+    /// The conditions matched.
+    conditions: Conditions,
+    /// How many roots were admitted inside its package's root
+    /// ([`Roots::admitted_inside`]).
+    inside: usize,
+    /// The module.
+    resolution: Resolution,
+}
+
+impl PeerResolution {
+    /// Whether resolving again under `conditions` and `roots` would give
+    /// the same module, the tree unchanged.
+    fn holds(&self, conditions: Conditions, roots: &Roots) -> bool {
+        let root = &self.resolution.root;
+        self.conditions == conditions
+            && roots
+                .get(&root.dir)
+                .is_none_or(|admitted| admitted.origin == root.origin)
+            && roots.admitted_inside(&root.dir) == self.inside
+    }
+}
+
+impl PeerResolutions {
+    /// The module kept for `specifier` while it holds under `conditions`
+    /// and `roots`, else `resolve`'s answer, its module kept.
+    fn get_or_resolve(
+        &mut self,
+        specifier: &str,
+        conditions: Conditions,
+        roots: &Roots,
+        resolve: impl FnOnce() -> Result<Resolution, ResolveErrorKind>,
+    ) -> Result<Resolution, ResolveErrorKind> {
+        if let Some(kept) = self.0.get(specifier)
+            && kept.holds(conditions, roots)
+        {
+            return Ok(kept.resolution.clone());
+        }
+        let resolved = resolve();
+        if let Ok(resolution) = &resolved {
+            let kept = PeerResolution {
+                conditions,
+                inside: roots.admitted_inside(&resolution.root.dir),
+                resolution: resolution.clone(),
+            };
+            self.0.insert(Box::from(specifier), kept);
+        } else {
+            self.0.remove(specifier);
+        }
+        resolved
+    }
+}
+
 /// Resolves `specifier`, imported by the embedded module at `importer`,
 /// whose path in `src/lib` is `importer_path`, as the module doc says, in
 /// `library`, the run's copy, which the importer was loaded from. A bare
 /// specifier for a package resolves from the project's root in `roots`,
-/// reading `tree`, as `options` says ([`ResolveOptions`]).
+/// reading `tree`, as `options` says ([`ResolveOptions`]), or is answered
+/// from `peers`, the graph's earlier answers.
 ///
 /// # Errors
 ///
 /// Returns a [`ResolveError`] when the specifier names nothing an embedded
 /// module may import, or a package that doesn't resolve.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the specifier and its importer, and the graph's state its resolution reads"
+)]
 pub fn resolve_from_embedded(
     tree: &impl SourceTree,
     library: GroLibrary<'_>,
@@ -196,6 +287,7 @@ pub fn resolve_from_embedded(
     importer_path: &str,
     roots: &Roots,
     options: ResolveOptions<'_>,
+    peers: &mut PeerResolutions,
 ) -> Result<Resolved, ResolveError> {
     let error = |kind| ResolveError {
         specifier: specifier.to_owned(),
@@ -229,7 +321,12 @@ pub fn resolve_from_embedded(
     }
     let embed =
         library.map_err(|reason| error(ResolveErrorKind::NoGroLibrary(reason.map(Box::from))))?;
-    resolve_peer(tree, embed, specifier, roots, options).map_err(error)
+    peers
+        .get_or_resolve(specifier, options.conditions, roots, || {
+            resolve_peer(tree, embed, specifier, roots, options)
+        })
+        .map(Resolved::Module)
+        .map_err(error)
 }
 
 /// Resolves the bare `specifier` of a package, imported by Gro's library,
@@ -241,7 +338,7 @@ fn resolve_peer(
     specifier: &str,
     roots: &Roots,
     options: ResolveOptions<'_>,
-) -> Result<Resolved, ResolveErrorKind> {
+) -> Result<Resolution, ResolveErrorKind> {
     let ResolveOptions {
         conditions,
         loaded,
@@ -311,7 +408,6 @@ fn resolve_peer(
             node_gro: NodeGroFix::of(roots),
         },
     )
-    .map(Resolved::Module)
 }
 
 /// What a host module's file resolves to: its builtin, or its refusal as

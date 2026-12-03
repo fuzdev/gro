@@ -2,10 +2,17 @@
 //! the consulted files, edges and failures, what recording off keeps, and
 //! which failures are refusals by rule.
 
+use std::cell::Cell;
+use std::sync::LazyLock;
+
 use super::*;
+use crate::bootstrap::Instances;
+use crate::embed::{Embed, EmbedContents, EmbedError, encode};
 use crate::loader::grant::GrantRefusal;
+use crate::loader::resolve::{Granting, resolve_into};
+use crate::resolver::test_tree::MemoryTree;
 use crate::resolver::{
-    BUILTINS, BuiltinImporter, GroModuleFault, MapField, NodeGroFix, Origin, OutsideBoxFix,
+    BUILTINS, BuiltinImporter, Entry, GroModuleFault, MapField, NodeGroFix, Origin, OutsideBoxFix,
     PackageField, PackageFields, PeerFault, Reserved, SPLIT_MODULES, TargetFault, UrlFault,
 };
 
@@ -632,4 +639,162 @@ fn the_refusals_by_rule_are_the_ones_that_guard_the_run() {
     for reason in nothing_there {
         assert!(!reason.guards_a_boundary(), "{reason:?}");
     }
+}
+
+/// Gro's library, with `a.ts` and `b.ts` and the peer `dep` at `^1`.
+fn peer_embed() -> Result<Embed<'static>, EmbedError> {
+    static BLOB: LazyLock<Vec<u8>> = LazyLock::new(|| {
+        let owned = |pairs: &[(&str, &str)]| {
+            pairs
+                .iter()
+                .map(|(a, b)| ((*a).to_owned(), (*b).to_owned()))
+                .collect()
+        };
+        encode(&EmbedContents {
+            modules: owned(&[("a.ts", ""), ("b.ts", "")]),
+            left_out: Vec::new(),
+            peers: owned(&[("dep", "^1")]),
+        })
+        .expect("the embed encodes")
+    });
+    Embed::decode(&BLOB)
+}
+
+/// A tree's lookups and reads, counted.
+struct Counted {
+    tree: MemoryTree,
+    calls: Cell<usize>,
+}
+
+impl SourceTree for Counted {
+    fn lookup(&self, path: &Path) -> io::Result<Option<Entry>> {
+        self.calls.set(self.calls.get() + 1);
+        self.tree.lookup(path)
+    }
+
+    fn read(&self, path: &Path, id: FileId) -> io::Result<Vec<u8>> {
+        self.calls.set(self.calls.get() + 1);
+        self.tree.read(path, id)
+    }
+
+    fn is_world_writable(&self, dir: &Path) -> io::Result<bool> {
+        self.calls.set(self.calls.get() + 1);
+        self.tree.is_world_writable(dir)
+    }
+}
+
+/// What Gro's library's imports of its peer leave in a graph recording in
+/// full, imported and loaded as a run does, each resolved afresh when
+/// `afresh`, and the answers, and how many times the tree was read.
+fn peer_imports(afresh: bool) -> (Graph, Vec<Result<Url, String>>, usize) {
+    let tree = Counted {
+        tree: MemoryTree {
+            files: BTreeMap::from([
+                ("/p/package.json", r#"{"name": "app", "type": "module"}"#),
+                ("/p/main.js", ""),
+                (
+                    "/p/node_modules/dep/package.json",
+                    r#"{"name": "dep", "version": "1.0.0", "type": "module", "exports": {"./x.js": "./x.js", "./y.js": "./y.js"}}"#,
+                ),
+                ("/p/node_modules/dep/x.js", ""),
+                ("/p/node_modules/dep/y.js", ""),
+            ]),
+            ..Default::default()
+        },
+        calls: Cell::new(0),
+    };
+    let project = Root {
+        dir: PathBuf::from("/p"),
+        origin: Origin::Project,
+    };
+    let mut graph = Graph::new(
+        &resolution("/p/main.js", &project),
+        Roots::new(project.dir.clone()),
+        Recording::Full,
+    )
+    .with_embed(Some(peer_embed));
+    let embed = peer_embed().unwrap();
+    for path in ["a.ts", "b.ts"] {
+        let (path, code) = embed.module(path).unwrap();
+        let module = EmbeddedModule { path, code };
+        graph.admit_embedded(&module.url().unwrap(), module);
+    }
+    let reached = Reached::Import(Reach::Static);
+    let answers = [
+        ("a.ts", "dep/x.js"),
+        ("b.ts", "dep/x.js"),
+        ("a.ts", "dep/missing.js"),
+        ("b.ts", "dep/y.js"),
+        ("b.ts", "dep/missing.js"),
+        ("a.ts", "dep/y.js"),
+        ("a.ts", "dep/x.js"),
+    ]
+    .into_iter()
+    .map(|(importer, specifier)| {
+        if afresh {
+            graph.peers = PeerResolutions::default();
+        }
+        let importer = format!("gro:lib/{importer}");
+        let resolved = resolve_into(
+            &mut graph,
+            Granting {
+                authority: None,
+                instances: Instances::default(),
+            },
+            &tree,
+            specifier,
+            &importer,
+            reached,
+            false,
+        );
+        match resolved {
+            Ok(url) => {
+                // its source returned, so a later resolution skips its walk
+                graph.load(
+                    &url,
+                    Some(Loaded {
+                        format: ModuleFormat::JavaScript,
+                        hash: blake3::hash(b""),
+                    }),
+                );
+                Ok(url)
+            }
+            Err(refused) => {
+                let failure = Failure {
+                    at: None,
+                    reason: *refused.reason,
+                };
+                graph.fail(specifier, Some(&importer), reached, failure);
+                Err(refused.message)
+            }
+        }
+    })
+    .collect();
+    (graph, answers, tree.calls.get())
+}
+
+/// A graph recording in full holds the same record, and each import gets
+/// the same answer, its refusal naming its own importer, whether Gro's
+/// library's imports of a peer are answered from the graph's earlier
+/// resolutions or each resolved afresh, which reads the tree more.
+#[test]
+fn a_peer_answered_again_leaves_the_record_resolving_afresh_would() {
+    let (kept, kept_answers, kept_calls) = peer_imports(false);
+    let (afresh, afresh_answers, afresh_calls) = peer_imports(true);
+    assert_eq!(kept_answers, afresh_answers);
+    let refusal = |index: usize| kept_answers[index].as_ref().unwrap_err().as_str();
+    assert!(refusal(2).starts_with("cannot resolve 'dep/missing.js' from gro:lib/a.ts: "));
+    assert!(refusal(4).starts_with("cannot resolve 'dep/missing.js' from gro:lib/b.ts: "));
+    assert_eq!(
+        kept_answers[3],
+        Ok(Url::parse("file:///p/node_modules/dep/y.js").unwrap())
+    );
+    assert_eq!(kept.records, afresh.records);
+    assert_eq!(kept.edges, afresh.edges);
+    assert_eq!(kept.consulted, afresh.consulted);
+    assert_eq!(format!("{:?}", kept.reads), format!("{:?}", afresh.reads));
+    assert_eq!(kept.failures, afresh.failures);
+    assert_eq!(kept.roots, afresh.roots);
+    assert!(!kept.consulted.is_empty());
+    assert!(kept_calls < afresh_calls, "{kept_calls} < {afresh_calls}");
 }

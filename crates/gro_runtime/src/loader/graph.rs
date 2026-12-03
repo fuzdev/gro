@@ -46,8 +46,8 @@ use crate::embed::{LoadEmbed, RunEmbed};
 use crate::file_id::FileId;
 use crate::resolver::{
     self, Builtin, Conditions, ConsultedFile, EmbeddedModule, ModuleFormat, Origin, PackageFields,
-    ParsedPackages, Parsing, Resolution, ResolveError, ResolveErrorKind, ResolveOptions, Resolved,
-    Root, Roots, SourceTree,
+    ParsedPackages, Parsing, PeerResolutions, Resolution, ResolveError, ResolveErrorKind,
+    ResolveOptions, Resolved, Root, Roots, SourceTree,
 };
 
 /// The origin every embedded module's record has, which no root does.
@@ -99,6 +99,8 @@ pub struct Graph {
     reads: Reads,
     /// The `package.json` files its resolutions parsed.
     parsed: ParsedPackages,
+    /// The packages its embedded modules resolved.
+    peers: PeerResolutions,
     /// See [`Graph::failures`].
     failures: BTreeMap<FailureSite, Vec<Failure>>,
     /// The recorded URLs by their real path, which `Path`'s ordering
@@ -460,6 +462,7 @@ impl Graph {
             consulted: BTreeMap::new(),
             reads: Reads::default(),
             parsed: ParsedPackages::default(),
+            peers: PeerResolutions::default(),
             failures: BTreeMap::new(),
             paths: None,
         }
@@ -711,6 +714,7 @@ impl Graph {
                         path,
                         &self.roots,
                         options,
+                        &mut self.peers,
                     )
                 } else {
                     resolver::resolve_from_embedded(
@@ -721,6 +725,7 @@ impl Graph {
                         path,
                         &self.roots,
                         options,
+                        &mut self.peers,
                     )
                 })
             }

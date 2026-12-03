@@ -3,19 +3,21 @@
 //! specifiers resolving by text inside it, row first, or to a package from
 //! the project's root.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::io;
+use std::path::{Path, PathBuf};
 
 use url::Url;
 
 use super::builtins::{Watched, shadowed};
 use super::{TEST_EMBED_MODULES, resolve_any, resolve_gro, roots, test_library};
+use crate::file_id::FileId;
 use crate::resolver::test_tree::MemoryTree;
 use crate::resolver::{
-    BUILTINS, GroModuleFault, NodeGroFix, Origin, PeerFault, Reserved, ResolveError,
-    ResolveErrorKind, ResolveOptions, Resolved, Root, Roots, find_builtin, needs_gro_library,
-    resolve_from_embedded,
+    BUILTINS, Conditions, Entry, GroModuleFault, NodeGroFix, Origin, PeerFault, PeerResolutions,
+    Reserved, ResolveError, ResolveErrorKind, ResolveOptions, Resolved, Root, Roots, SourceTree,
+    find_builtin, needs_gro_library, resolve_from_embedded,
 };
 
 /// The project of [`shadowed`], named `@fuzdev/gro` and exporting every
@@ -337,6 +339,7 @@ fn from_embedded(
         importer_path,
         roots,
         ResolveOptions::default(),
+        &mut PeerResolutions::default(),
     )
 }
 
@@ -715,6 +718,7 @@ fn an_embedded_module_s_package_is_a_peer_in_its_range() {
         "index.ts",
         &roots,
         ResolveOptions::default(),
+        &mut PeerResolutions::default(),
     )
     .unwrap_err();
     assert_eq!(*watched.calls.borrow(), Vec::<PathBuf>::new());
@@ -827,6 +831,7 @@ fn an_embedded_module_s_package_asks_whether_it_loaded() {
             loaded: &loaded,
             ..ResolveOptions::default()
         },
+        &mut PeerResolutions::default(),
     );
     assert!(
         matches!(
@@ -837,4 +842,307 @@ fn an_embedded_module_s_package_asks_whether_it_loaded() {
         "{resolved:?}"
     );
     assert_eq!(*asked.borrow(), ["/p/node_modules/dep/x.js"]);
+}
+
+/// Resolves `specifier` from the embedded module at `importer_path` under
+/// `conditions`, answered from `peers` where it can be.
+fn from_embedded_in(
+    tree: &impl SourceTree,
+    roots: &Roots,
+    importer_path: &str,
+    specifier: &str,
+    conditions: Conditions,
+    peers: &mut PeerResolutions,
+) -> Result<Resolved, ResolveError> {
+    let importer = Url::parse(&format!("gro:lib/{importer_path}")).unwrap();
+    resolve_from_embedded(
+        tree,
+        test_library(),
+        specifier,
+        &importer,
+        importer_path,
+        roots,
+        ResolveOptions {
+            conditions,
+            ..ResolveOptions::default()
+        },
+        peers,
+    )
+}
+
+/// A graph answers each package specifier of Gro's library once, reading
+/// nothing for a later import of it from another module, its own root's
+/// admission included; a package admitted inside that root, and other
+/// conditions, are resolved again.
+#[test]
+fn an_embedded_module_s_package_is_answered_once() {
+    let (tree, mut roots) = project_with("dep", Some("1.0.0"));
+    let watched = Watched {
+        tree,
+        calls: RefCell::default(),
+    };
+    let mut peers = PeerResolutions::default();
+    let plain = Conditions::default();
+    let mut answer = |roots: &Roots, importer_path: &str, conditions: Conditions| {
+        watched.calls.borrow_mut().clear();
+        let resolved = from_embedded_in(
+            &watched,
+            roots,
+            importer_path,
+            "dep/x.js",
+            conditions,
+            &mut peers,
+        )
+        .unwrap();
+        (resolved, !watched.calls.borrow().is_empty())
+    };
+    let (first, read) = answer(&roots, "index.ts", plain);
+    assert!(read);
+    let Resolved::Module(resolution) = &first else {
+        panic!("not a module: {first:?}");
+    };
+    assert_eq!(resolution.url.as_str(), "file:///p/node_modules/dep/x.js");
+    assert_eq!(answer(&roots, "dir/a.ts", plain), (first.clone(), false));
+    // as an import of it admits it
+    roots.admit(resolution.root.clone());
+    assert_eq!(answer(&roots, "index.ts", plain), (first.clone(), false));
+    roots.admit(Root {
+        dir: PathBuf::from("/p/node_modules/dep/nested"),
+        origin: Origin::Package {
+            name: "nested".to_owned(),
+            version: None,
+            linked: true,
+        },
+    });
+    // resolved again, it reads fewer fields, its root's origin admitted
+    let module = |resolved: &Resolved| match resolved {
+        Resolved::Module(resolution) => (resolution.url.clone(), resolution.root.clone()),
+        resolved => panic!("not a module: {resolved:?}"),
+    };
+    let (again, read) = answer(&roots, "dir/a.ts", plain);
+    assert!(read);
+    assert_eq!(module(&again), module(&first));
+    assert_eq!(answer(&roots, "index.ts", plain), (again, false));
+    let development = Conditions { development: true };
+    let (again, read) = answer(&roots, "dir/a.ts", development);
+    assert!(read);
+    assert_eq!(module(&again), module(&first));
+}
+
+/// A package's directory admitted under another name after a graph
+/// answered it is resolved again, taking the admitted origin, as a
+/// resolution afresh does.
+#[test]
+fn an_embedded_module_s_package_admitted_by_another_name_is_resolved_again() {
+    let (tree, mut roots) = project_with("dep", Some("1.0.0"));
+    let mut peers = PeerResolutions::default();
+    let plain = Conditions::default();
+    let root = |resolved| match resolved {
+        Ok(Resolved::Module(resolution)) => resolution.root,
+        resolved => panic!("not a module: {resolved:?}"),
+    };
+    let first = root(from_embedded_in(
+        &tree, &roots, "index.ts", "dep/x.js", plain, &mut peers,
+    ));
+    let alias = Root {
+        dir: first.dir,
+        origin: Origin::Package {
+            name: "alias".to_owned(),
+            version: Some("1.0.0".to_owned()),
+            linked: false,
+        },
+    };
+    roots.admit(alias.clone());
+    let again = root(from_embedded_in(
+        &tree, &roots, "dir/a.ts", "dep/x.js", plain, &mut peers,
+    ));
+    assert_eq!(again, alias);
+    assert_eq!(
+        again,
+        root(from_embedded_in(
+            &tree,
+            &roots,
+            "dir/a.ts",
+            "dep/x.js",
+            plain,
+            &mut PeerResolutions::default(),
+        ))
+    );
+}
+
+/// A package Gro's library imports that the project doesn't install is
+/// refused, and once it's installed, the next import resolves it: a
+/// refusal isn't kept.
+#[test]
+fn an_embedded_module_s_package_installed_after_a_refusal_resolves() {
+    let (installed, roots) = project_with("dep", Some("1.0.0"));
+    let missing = MemoryTree {
+        files: BTreeMap::from([
+            ("/p/package.json", r#"{"name": "app", "type": "module"}"#),
+            ("/p/main.js", ""),
+        ]),
+        ..MemoryTree::default()
+    };
+    let mut peers = PeerResolutions::default();
+    let plain = Conditions::default();
+    let error =
+        from_embedded_in(&missing, &roots, "index.ts", "dep/x.js", plain, &mut peers).unwrap_err();
+    assert!(matches!(
+        &error.kind,
+        ResolveErrorKind::GroPeer { fault, .. } if matches!(**fault, PeerFault::Missing { .. })
+    ));
+    let resolved = from_embedded_in(
+        &installed, &roots, "dir/a.ts", "dep/x.js", plain, &mut peers,
+    );
+    assert!(
+        matches!(
+            &resolved,
+            Ok(Resolved::Module(resolution))
+                if resolution.url.as_str() == "file:///p/node_modules/dep/x.js"
+        ),
+        "{resolved:?}"
+    );
+}
+
+/// A project at `/p` with `dep` installed, exporting `./lib/x.js`.
+fn project_with_lib() -> (MemoryTree, Roots) {
+    let tree = MemoryTree {
+        files: BTreeMap::from([
+            ("/p/package.json", r#"{"name": "app", "type": "module"}"#),
+            ("/p/main.js", ""),
+            (
+                "/p/node_modules/dep/package.json",
+                r#"{"name": "dep", "version": "1.0.0", "type": "module", "exports": {"./lib/x.js": "./lib/x.js"}}"#,
+            ),
+            ("/p/node_modules/dep/lib/x.js", ""),
+        ]),
+        ..MemoryTree::default()
+    };
+    let roots = roots(&tree, &Url::parse("file:///p/main.js").unwrap());
+    (tree, roots)
+}
+
+/// A root admitted inside a package's root after a graph resolved its
+/// module changes the answer as it would afresh, its target now inside
+/// that root, while one admitted beside it changes nothing and reads
+/// nothing.
+#[test]
+fn an_embedded_module_s_package_follows_the_roots_admitted_in_it() {
+    let (tree, mut roots) = project_with_lib();
+    let watched = Watched {
+        tree,
+        calls: RefCell::default(),
+    };
+    let mut peers = PeerResolutions::default();
+    let plain = Conditions::default();
+    let first = from_embedded_in(
+        &watched,
+        &roots,
+        "index.ts",
+        "dep/lib/x.js",
+        plain,
+        &mut peers,
+    )
+    .unwrap();
+    let Resolved::Module(resolution) = &first else {
+        panic!("not a module: {first:?}");
+    };
+    roots.admit(resolution.root.clone());
+    let package = |dir: &str| Root {
+        dir: PathBuf::from(dir),
+        origin: Origin::Package {
+            name: "other".to_owned(),
+            version: None,
+            linked: true,
+        },
+    };
+    // beside it, sorted after it
+    roots.admit(package("/p/node_modules/dep-x"));
+    watched.calls.borrow_mut().clear();
+    let again = from_embedded_in(
+        &watched,
+        &roots,
+        "dir/a.ts",
+        "dep/lib/x.js",
+        plain,
+        &mut peers,
+    );
+    assert_eq!(again.unwrap(), first);
+    assert_eq!(*watched.calls.borrow(), Vec::<PathBuf>::new());
+    roots.admit(package("/p/node_modules/dep/lib"));
+    let inside = from_embedded_in(
+        &watched,
+        &roots,
+        "dir/a.ts",
+        "dep/lib/x.js",
+        plain,
+        &mut peers,
+    )
+    .unwrap_err();
+    let afresh = from_embedded_in(
+        &watched,
+        &roots,
+        "dir/a.ts",
+        "dep/lib/x.js",
+        plain,
+        &mut PeerResolutions::default(),
+    )
+    .unwrap_err();
+    assert_eq!(inside.kind, afresh.kind);
+    assert!(
+        matches!(
+            &inside.kind,
+            ResolveErrorKind::Target { error, .. }
+                if matches!(**error, ResolveErrorKind::IntoPackageRoot { .. })
+        ),
+        "{inside:?}"
+    );
+}
+
+/// A tree whose first lookup fails.
+struct FailingOnce {
+    tree: MemoryTree,
+    fail: Cell<bool>,
+}
+
+impl SourceTree for FailingOnce {
+    fn lookup(&self, path: &Path) -> io::Result<Option<Entry>> {
+        if self.fail.replace(false) {
+            return Err(io::Error::other("a failed lookup"));
+        }
+        self.tree.lookup(path)
+    }
+
+    fn read(&self, path: &Path, id: FileId) -> io::Result<Vec<u8>> {
+        self.tree.read(path, id)
+    }
+
+    fn is_world_writable(&self, dir: &Path) -> io::Result<bool> {
+        self.tree.is_world_writable(dir)
+    }
+}
+
+/// A package Gro's library imports whose resolution failed to read is
+/// resolved again, never answered with the failure.
+#[test]
+fn an_embedded_module_s_package_failed_read_is_not_remembered() {
+    let (tree, roots) = project_with("dep", Some("1.0.0"));
+    let failing = FailingOnce {
+        tree,
+        fail: Cell::new(true),
+    };
+    let mut peers = PeerResolutions::default();
+    let plain = Conditions::default();
+    let error =
+        from_embedded_in(&failing, &roots, "index.ts", "dep/x.js", plain, &mut peers).unwrap_err();
+    assert!(!error.kind.is_refusal(), "{error}");
+    let resolved = from_embedded_in(&failing, &roots, "dir/a.ts", "dep/x.js", plain, &mut peers);
+    assert!(
+        matches!(
+            &resolved,
+            Ok(Resolved::Module(resolution))
+                if resolution.url.as_str() == "file:///p/node_modules/dep/x.js"
+        ),
+        "{resolved:?}"
+    );
 }

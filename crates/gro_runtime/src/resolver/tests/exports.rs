@@ -355,7 +355,7 @@ fn development_is_matched_only_when_the_run_adds_it() {
     use super::{roots, test_library};
     use crate::resolver::test_tree::MemoryTree;
     use crate::resolver::{
-        Conditions, ResolveOptions, Resolved, resolve_from, resolve_from_embedded,
+        Conditions, PeerResolutions, ResolveOptions, Resolved, resolve_from, resolve_from_embedded,
     };
 
     let tree = MemoryTree {
@@ -429,6 +429,7 @@ fn development_is_matched_only_when_the_run_adds_it() {
                     conditions: Conditions { development },
                     ..ResolveOptions::default()
                 },
+                &mut PeerResolutions::default(),
             )
             .unwrap(),
         )

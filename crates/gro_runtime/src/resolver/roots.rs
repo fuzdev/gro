@@ -206,6 +206,17 @@ impl Roots {
             .find_map(|ancestor| self.get(ancestor))
     }
 
+    /// How many packages' roots are admitted strictly inside `dir`, a count
+    /// that only grows, since an admitted root is never replaced or removed:
+    /// at the same count, the same roots.
+    pub(super) fn admitted_inside(&self, dir: &Path) -> usize {
+        // the packages under `dir` are one range in component order
+        self.packages
+            .range::<Path, _>((Bound::Excluded(dir), Bound::Unbounded))
+            .take_while(|(package_dir, _)| package_dir.starts_with(dir))
+            .count()
+    }
+
     /// Admits `root`, unless its directory is admitted already.
     pub(crate) fn admit(&mut self, root: Root) {
         if self.get(&root.dir).is_none() {

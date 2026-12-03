@@ -187,6 +187,7 @@ one the project doesn't install is refused naming the fix (`npm i -D @fuzdev/fuz
 one outside the range naming the range to install, and one Gro doesn't declare naming that.
 The check holds against version skew, not against a project that sets out to defeat it, since its `package.json` names any version it likes.
 A package that resolves to the project's own modules, linked by name, is refused, as for a package's import.
+Another module of the library importing the same specifier later in the run is given the module the first import resolved to, without looking in `node_modules` again, so a package changed there during the run isn't seen by it.
 Any other specifier (absolute, a URL, a `#` specifier) is refused.
 
 ## Departures from Node

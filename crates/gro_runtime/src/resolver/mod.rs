@@ -110,7 +110,7 @@ pub use builtin::{
 };
 pub(crate) use builtin::{builtin_rows, builtin_url};
 pub use embedded::{EMBEDDED_URL_PREFIX, EmbeddedModule};
-pub(crate) use embedded::{GroLibrary, needs_gro_library, resolve_from_embedded};
+pub(crate) use embedded::{GroLibrary, PeerResolutions, needs_gro_library, resolve_from_embedded};
 pub use entry::{EntryBound, normalize, resolve_entry, resolve_entry_with_bound};
 pub use error::{
     GroModuleFault, MapField, NodeGroFix, PackageSearchBound, PeerFault, ResolveError,
