@@ -624,7 +624,9 @@ fn the_refusals_by_rule_are_the_ones_that_guard_the_run() {
         }),
         // a feature that doesn't exist, the same whatever the specifier
         FailureReason::Load(LoadFailure::UnsupportedAttribute),
-        FailureReason::Load(LoadFailure::ModuleType),
+        FailureReason::Load(LoadFailure::ModuleType(ModuleTypeMismatch::Untyped)),
+        FailureReason::Load(LoadFailure::ModuleType(ModuleTypeMismatch::NotJson)),
+        FailureReason::Load(LoadFailure::ModuleType(ModuleTypeMismatch::Unsupported)),
         FailureReason::Load(LoadFailure::Read(io::ErrorKind::PermissionDenied)),
         FailureReason::Load(LoadFailure::ReplacedSinceLookup),
         FailureReason::Load(LoadFailure::TooLarge),

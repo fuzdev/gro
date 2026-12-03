@@ -460,5 +460,33 @@
 		"node": {
 			"url": "node:events"
 		}
+	},
+	{
+		"importer": "src/main.mjs",
+		"specifier": "./lib/data.json",
+		"node": {
+			"url": "src/lib/data.json"
+		}
+	},
+	{
+		"importer": "src/main.mjs",
+		"specifier": "#lib/data.json",
+		"node": {
+			"url": "src/lib/data.json"
+		}
+	},
+	{
+		"importer": "src/main.mjs",
+		"specifier": "dep/data.json",
+		"node": {
+			"url": "node_modules/dep/lib/data.json"
+		}
+	},
+	{
+		"importer": "src/main.mjs",
+		"specifier": "./upper.JSON",
+		"node": {
+			"error": "ERR_UNKNOWN_FILE_EXTENSION"
+		}
 	}
 ]

@@ -56,8 +56,8 @@ module, hands the loader an `import()`'s attributes, builds one module per
 synthetic module's specifier, gives each op's function addresses,
 registers the task queue's waker before it checks the queue, and leaves a
 failed structured clone's buffers where they were and a forged host
-object's clone failing rather than aborting (the sections after the
-snapshot's).
+object's clone failing rather than aborting, and names a JSON module that
+fails to parse in its error (the sections after the snapshot's).
 `cargo xtask build --verify` checks it, remaking the snapshot with the built
 `fgro` and comparing.
 
@@ -278,6 +278,24 @@ host-object brand, `Symbol.for('Deno.core.hostObject')`, makes one.
 
 Reportable upstream: yes, as a lost buffer, a leak, a shared transfer,
 and a panic; the `DataCloneError`, Node's class, is a policy of gro's.
+
+### A JSON module's parse error, named
+
+A JSON module whose text V8's JSON parse refuses failed with V8's
+`SyntaxError` as it is, which names a position and never the file, so a
+failed static import, `import()`, or `gro gen` named no module to fix.
+Node puts the module's path ahead of the message, `<path>: <message>`.
+
+- `modules/map.rs`, `ModuleMap::new_json_module`: on a failed parse,
+  rewrites the exception's `message` in place as Node does, through
+  `prefix_json_parse_error`, added: the path of a `file:` URL, else the
+  module's name as it is, then `: ` and V8's message. The error is the one
+  V8 threw, still a `SyntaxError`, and its `stack`, which V8 formats when
+  it's first read, begins with the new message
+
+`gro_runtime`'s `a_json_module_that_fails_to_parse_names_its_path` holds it.
+
+Reportable upstream: yes, as an error naming the file it's about.
 
 ## Upgrading a vendored crate
 

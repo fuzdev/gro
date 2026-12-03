@@ -2,8 +2,10 @@
 //! refused before anything resolves, for a static import and `import()`,
 //! a file and a builtin module alike, ahead of every refusal the specifier
 //! would get, after only an `import()`'s in code compiled from a string;
-//! `type` on a file is refused when it loads, whatever its value, and no
-//! value makes a file load another way.
+//! `type` is checked against the file's name when it loads, before it's
+//! read: a `.json` file loads as a JSON module only `with {type: 'json'}`,
+//! any other module only with no `type`, and no value makes a file load
+//! another way.
 
 use super::builtins::{ARGS, HOP, SELF_LINK, granted, run_files, run_linked};
 use crate::loader::graph::{FailureReason, Graph, LoadFailure, Reach, Reached};
@@ -155,11 +157,24 @@ fn granted_options() -> RuntimeOptions {
     }
 }
 
-/// A static import of a file with `type` is refused when it loads,
+/// A static import of a JS file with `type` is refused when it loads,
 /// whatever the value, and one with no attributes loads.
 #[test]
 fn a_static_import_of_a_file_with_type_is_refused_when_it_loads() {
-    for value in ["json", "javascript", "text"] {
+    for (value, refusal) in [
+        (
+            "json",
+            "it is imported with {type: 'json'}, and only a .json file loads as a JSON module",
+        ),
+        (
+            "javascript",
+            "the import attribute type 'javascript' is not supported; only 'json' is",
+        ),
+        (
+            "text",
+            "the import attribute type 'text' is not supported; only 'json' is",
+        ),
+    ] {
         let main = format!("import './who.mjs' with {{ type: '{value}' }};\n");
         let files = [
             ("main.mjs", main.as_str()),
@@ -176,7 +191,7 @@ fn a_static_import_of_a_file_with_type_is_refused_when_it_loads() {
         let report = report.to_string();
         assert!(
             report.contains(&format!(
-                "cannot load {}/who.mjs: import attributes are not supported yet",
+                "cannot load {}/who.mjs: {refusal}",
                 file_url(&graph.roots().project().dir)
             )),
             "{value}: {report}"
@@ -225,7 +240,7 @@ await refused('a package importing the project', () => hopx(), key('x'));
 await refused('from string code', () => (0, eval)(\"import('./who.mjs', {{ with: {{ x: 'y' }} }})\"), 'from code compiled from a string');
 await refused('a builtin from string code', () => (0, eval)(\"import('{ARGS}', {{ with: {{ type: 'json' }} }})\"), 'from code compiled from a string');
 await refused('builtin with type', () => import('{ARGS}', {{ with: {{ type: 'json' }} }}), 'a builtin module takes no import attributes');
-await refused('file with type', () => import('./who.mjs', {{ with: {{ type: 'json' }} }}), 'import attributes are not supported yet');
+await refused('file with type', () => import('./who.mjs', {{ with: {{ type: 'json' }} }}), 'only a .json file loads as a JSON module');
 await refused('text by extension', () => import('./secret.txt', {{ with: {{ type: 'text' }} }}), \"the extension '.txt' does not load as a module\");
 await refused('text by name', () => import('./.env', {{ with: {{ type: 'text' }} }}), 'the path has no extension');
 await refused('bytes by extension', () => import('./secret.txt', {{ with: {{ type: 'bytes' }} }}), \"the extension '.txt' does not load as a module\");

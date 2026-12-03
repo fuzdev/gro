@@ -113,7 +113,9 @@ fn a_file_names_what_its_loading_imports_name() {
 }
 
 /// Only `.js`, `.mjs`, `.ts`, and `.mts` modules are read, declaration files
-/// left out, each parsed as a module, and each counted.
+/// left out, each parsed as a module, and each counted: never a `.json`,
+/// which a run loads as a JSON module but which imports nothing, so a
+/// package's `package.json` and data files are neither read nor counted.
 #[test]
 fn modules_are_read_by_their_extension() {
     let dir = TestDir::on_disk("listing_extensions");

@@ -325,7 +325,7 @@ fn load_error(message: String, failure: Option<(&FailureSite, &Failure)>) -> Eva
             LoadFailure::Strip { .. }
             | LoadFailure::UnsupportedAttribute
             | LoadFailure::BuiltinAttributes(_)
-            | LoadFailure::ModuleType
+            | LoadFailure::ModuleType(_)
             | LoadFailure::TooLarge,
         ) => ErrorKind::Link,
     };
@@ -403,7 +403,8 @@ mod tests {
     /// A load's kind comes from its static failure's variant, never its
     /// message: a resolution's is `resolve`, an ungranted builtin's
     /// included, a strip refusal, import
-    /// attributes, or a module past its byte cap `link`, and what only a
+    /// attributes, a `type` its file doesn't match, or a module past its byte
+    /// cap `link`, and what only a
     /// host bug, a file replaced on disk, a failed read, or a read outside
     /// the box causes `internal`, a resolution's included.
     #[test]
@@ -456,7 +457,9 @@ mod tests {
                 ErrorKind::Link,
             ),
             (
-                FailureReason::Load(LoadFailure::ModuleType),
+                FailureReason::Load(LoadFailure::ModuleType(
+                    crate::loader::graph::ModuleTypeMismatch::Untyped,
+                )),
                 ErrorKind::Link,
             ),
             (FailureReason::Load(LoadFailure::TooLarge), ErrorKind::Link),

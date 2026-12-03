@@ -108,7 +108,7 @@ fn dynamic_import_refusals_are_catchable() {
         ),
         (
             "true \"TypeError: cannot load ",
-            "import attributes are not supported yet",
+            "only a .json file loads as a JSON module",
         ),
         (
             "true \"TypeError: cannot resolve '@fuzdev/gro/args.js' from ",
@@ -1060,4 +1060,124 @@ fn fgro_run_bounds_a_linked_node_modules_at_its_holder() {
             "{name}: {stderr}"
         );
     }
+}
+
+/// A module's source runs as its bytes decode, whether they're ASCII,
+/// other UTF-8, led by a byte order mark (dropped, so line 1's columns are
+/// Node's), or not UTF-8 at all (each invalid sequence read as U+FFFD): a
+/// JS module a static import loads, one an `import()` of a computed name
+/// loads, a TypeScript module, and a JSON module alike.
+#[test]
+fn module_source_runs_as_its_bytes_decode() {
+    let ascii = "export const f = () => 'a';\n";
+    let wide = "export const f = () => '\u{fc}\u{1F600}';\n";
+    let bom = "\u{FEFF}export const e = new Error(), f = () => '\u{fc}';\n";
+    let ts = "\u{FEFF}export const f = (): string => '\u{fc}';\n";
+    let fixtures = temp_fixtures(
+        "module_source_utf8",
+        &[
+            (
+                "main.js",
+                "import * as ascii from './ascii.js';\n\
+                 import * as wide from './wide.js';\n\
+                 import * as bom from './bom.js';\n\
+                 import * as invalid from './invalid.js';\n\
+                 import * as ts from './ts.ts';\n\
+                 import d from './d.json' with {type: 'json'};\n\
+                 import i from './invalid.json' with {type: 'json'};\n\
+                 const show = (name, {e, f}) => {\n\
+                   const at = e ? e.stack.split('\\n')[1].split(':').slice(-2).join(':') : '';\n\
+                   console.log(name, JSON.stringify(String(f)), at);\n\
+                 };\n\
+                 for (const [name, m] of Object.entries({ascii, wide, bom, invalid, ts})) {\n\
+                   show(name, m);\n\
+                 }\n\
+                 const dir = 'dyn';\n\
+                 for (const name of ['ascii', 'wide', 'bom', 'invalid']) {\n\
+                   show(`${dir}/${name}`, await import(`./${dir}/${name}.js`));\n\
+                 }\n\
+                 console.log(JSON.stringify([d, i]));\n",
+            ),
+            ("ascii.js", ascii),
+            ("wide.js", wide),
+            ("bom.js", bom),
+            ("ts.ts", ts),
+            ("dyn/ascii.js", ascii),
+            ("dyn/wide.js", wide),
+            ("dyn/bom.js", bom),
+            ("d.json", "\u{FEFF}{\"d\": \"\u{fc}\"}\n"),
+        ],
+    );
+    let invalid = b"export const f = () => '\xff\xc3';\n";
+    std::fs::write(fixtures.0.join("invalid.js"), invalid).unwrap();
+    std::fs::write(fixtures.0.join("dyn/invalid.js"), invalid).unwrap();
+    std::fs::write(fixtures.0.join("invalid.json"), b"{\"i\": \"\xff\"}\n").unwrap();
+    let run = run_in(&fixtures, "main.js");
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert_eq!(
+        run.stdout,
+        "ascii \"() => 'a'\" \n\
+         wide \"() => '\u{fc}\u{1F600}'\" \n\
+         bom \"() => '\u{fc}'\" 1:18\n\
+         invalid \"() => '\u{fffd}\u{fffd}'\" \n\
+         ts \"()         => '\u{fc}'\" \n\
+         dyn/ascii \"() => 'a'\" \n\
+         dyn/wide \"() => '\u{fc}\u{1F600}'\" \n\
+         dyn/bom \"() => '\u{fc}'\" 1:18\n\
+         dyn/invalid \"() => '\u{fffd}\u{fffd}'\" \n\
+         [{\"d\":\"\u{fc}\"},{\"i\":\"\u{fffd}\"}]\n"
+    );
+}
+
+/// A JSON module loads in a project, in the run's box in a snapshot build,
+/// only `with {type: 'json'}`: imported with none, the run fails naming the
+/// attribute; and one that fails to parse names its path, as Node does.
+#[test]
+fn a_json_module_loads_with_type_json() {
+    let fixtures = temp_fixtures(
+        "json_module",
+        &[
+            (
+                "typed.mjs",
+                "import data from './data.json' with { type: 'json' };\nconsole.log(data.a);\n",
+            ),
+            (
+                "untyped.mjs",
+                "import data from './data.json';\nconsole.log(data);\n",
+            ),
+            (
+                "bad.mjs",
+                "import data from './bad.json' with { type: 'json' };\nconsole.log(data);\n",
+            ),
+            ("data.json", "{\"a\": [1, 2]}\n"),
+            ("bad.json", "{\"a\": 1,,}\n"),
+        ],
+    );
+    let run = run_in(&fixtures, "typed.mjs");
+    assert_eq!(
+        (run.code, run.stdout.as_str()),
+        (0, "[ 1, 2 ]\n"),
+        "{}",
+        run.stderr
+    );
+    let run = run_in(&fixtures, "untyped.mjs");
+    assert_eq!(run.code, 1);
+    assert_eq!(
+        run.stderr,
+        format!(
+            "error: cannot load {}/data.json: a .json file loads only as a JSON module. Fix: \
+             import it with {{type: 'json'}}\n",
+            fixtures.url()
+        )
+    );
+    let run = run_in(&fixtures, "bad.mjs");
+    assert_eq!(run.code, 1);
+    assert_eq!(
+        run.stderr,
+        format!(
+            "error: Uncaught SyntaxError: {}: Expected double-quoted property name in JSON at \
+             position 8 (line 1 column 9)\n",
+            fixtures.0.join("bad.json").display()
+        )
+    );
 }

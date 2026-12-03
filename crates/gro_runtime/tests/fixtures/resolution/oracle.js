@@ -7,8 +7,8 @@
 // it to the URL the case's `fgro_url` names.
 //
 // Each importer is a module made in the tree that resolves a specifier with
-// `import.meta.resolve` and then imports it, so a resolution naming no file fails as an import
-// does. A case resolves to its URL relative to the tree's real directory, or fails with Node's
+// `import.meta.resolve` and then imports it, a `.json` URL `with {type: 'json'}`, so a
+// resolution naming no file fails as an import does. A case resolves to its URL relative to the tree's real directory, or fails with Node's
 // error code.
 
 import {
@@ -57,7 +57,8 @@ const PROBE = `export const probe = async (specifier) => {
 	let url;
 	try {
 		url = import.meta.resolve(specifier);
-		await import(specifier);
+		// a JSON module imports only with its type, which gro checks as it loads, not as it resolves
+		await import(specifier, url.endsWith('.json') ? { with: { type: 'json' } } : undefined);
 	} catch (error) {
 		return {error: error.code};
 	}

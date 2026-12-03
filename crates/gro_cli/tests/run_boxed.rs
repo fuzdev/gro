@@ -1160,6 +1160,55 @@ fn an_entry_in_no_project_loads_only_its_import_graph() {
     );
 }
 
+/// An entry in no project imports a JSON module only from a directory
+/// `--allow-read=` names: the walk before the box never reads one, though a
+/// string literal names it under the entry's directory, so without the flag
+/// the import is refused, the run failing with the read flag's hint, and
+/// with it the module loads from disk inside the box.
+#[test]
+#[cfg_attr(
+    not(feature = "snapshot"),
+    ignore = "fgro run runs in its box only from a snapshot build"
+)]
+fn an_entry_in_no_project_imports_json_only_from_a_flag_s_directory() {
+    let scratch = Scratch::in_system_temp(
+        "run_boxed_json",
+        &[
+            (
+                "loose/x.mjs",
+                "import data from './data.json' with { type: 'json' };
+console.log(data.a);
+",
+            ),
+            ("loose/data.json", "{\"a\": \"read\"}\n"),
+            ("home/.keep", ""),
+            ("tmp/.keep", ""),
+        ],
+    );
+    let loose = scratch.0.join("loose");
+    let (code, stdout, stderr) = run(in_scratch(&scratch, &loose, &["run", "x.mjs"]));
+    assert_eq!((code, stdout.as_str()), (Some(1), ""), "{stderr}");
+    assert!(
+        stderr.starts_with(&format!(
+            "error: cannot load {}: the entry is in no project, so the run loads a JSON module \
+             only from a directory --allow-read= names. Fix: add --allow-read= naming its \
+             directory\n",
+            file_url(&loose.join("data.json"))
+        )),
+        "{stderr}"
+    );
+    assert!(
+        stderr.ends_with(&graph_hint(&loose, scratch.walk_stop(), ".")),
+        "{stderr}"
+    );
+    let (code, stdout, stderr) = run(in_scratch(
+        &scratch,
+        &loose,
+        &["run", "--allow-read=.", "x.mjs"],
+    ));
+    assert_eq!((code, stdout.as_str()), (Some(0), "read\n"), "{stderr}");
+}
+
 /// An entry in no project's loader serves each module the bytes read
 /// before the box: one rewritten in place since runs as it was read, and
 /// one replaced by a rename since isn't loaded.

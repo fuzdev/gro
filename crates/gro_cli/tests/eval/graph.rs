@@ -79,7 +79,7 @@ fn expected_graph() -> Value {
     let import = |specifier: &str, resolved: &str| json!({"specifier": specifier, "resolved": resolved, "reach": "static"});
     let consulted = |id: &str, path: &str, fields: &[&str]| json!({"id": id, "blake3": file(path), "fields": fields});
     json!({
-        "graph_version": 2,
+        "graph_version": 3,
         "roots": ["project:src/config.ts"],
         "modules": [
             {
@@ -272,6 +272,51 @@ fn the_graph_dump_names_every_file_by_its_path() {
             .rsplit_once(",\"graph\":")
             .map(|(before, _)| format!("{before}}}"))
             .unwrap()
+    );
+}
+
+/// A JSON module is recorded as any module is: its id, the hash of its
+/// bytes, its origin, and its format `json`, under the dump's version 3.
+#[test]
+#[cfg_attr(
+    not(feature = "snapshot"),
+    ignore = "a confined eval needs a snapshot build"
+)]
+fn a_json_module_is_in_the_graph_dump() {
+    const DATA: &str = "{\"a\": [1, 2]}\n";
+    const CONFIG: &str =
+        "import data from './data.json' with {type: 'json'};\nexport default data.a;\n";
+    let scratch = Scratch::new(
+        "graph_json",
+        &[
+            ("package.json", r#"{"name": "p", "type": "module"}"#),
+            ("config.ts", CONFIG),
+            ("data.json", DATA),
+        ],
+    );
+    let run = eval(&[&scratch.path("config.ts"), "--graph"]);
+    run.assert_value(&json!([1, 2]));
+    let graph = &run.envelope["graph"];
+    assert_eq!(graph["graph_version"], 3);
+    assert_eq!(
+        graph["modules"],
+        json!([
+            {
+                "id": "project:config.ts",
+                "blake3": hex(CONFIG),
+                "origin": {"kind": "project"},
+                "format": "typescript",
+                "imports": [{"specifier": "./data.json", "resolved": "project:data.json", "reach": "static"}],
+            },
+            {
+                "id": "project:data.json",
+                "blake3": hex(DATA),
+                "origin": {"kind": "project"},
+                "format": "json",
+                "imports": [],
+            },
+        ]),
+        "{graph:#}"
     );
 }
 

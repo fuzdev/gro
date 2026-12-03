@@ -152,7 +152,12 @@ const UNGRANTED_TASK_MODULES = UNGRANTED_BUILTINS.map((name) => name + '.task.ts
 const BUILTIN_TASK_IMPORTS_ID = join(paths.lib, 'gro_builtin_task_imports.ts');
 
 // the package modules the CLI's entry doesn't reach, loaded by tasks and genfiles
-const PACKAGE_MODULES_BEYOND_THE_CLI = ['env_files.ts', 'git.ts', 'gro_plugin_server.ts'];
+const PACKAGE_MODULES_BEYOND_THE_CLI = [
+	'env_files.ts',
+	'git.ts',
+	'github.ts',
+	'gro_plugin_server.ts'
+];
 
 // library modules whose closure still reaches Node, each with what it reaches
 const EXCEPTIONS = [
@@ -732,6 +737,22 @@ describe("the CLI entry's closure", () => {
 				loaded.filter(
 					(id) =>
 						id.startsWith('gro_plugin_') || ['package_json.ts', 'sveltekit_helpers.ts'].includes(id)
+				),
+				[]
+			);
+		});
+	}
+
+	// the GitHub client loads only with publishing's changelog, and the config's hashing helpers
+	// only when a build hashes a `build_cache_config`
+	for (const name of ['invoke.ts', 'binary_main.ts', 'package_json.ts']) {
+		test(`loading ${name} loads no GitHub client and none of the config's hashing helpers`, () => {
+			const loaded = to_lib_closure(join(paths.lib, name), false);
+			assert.notInclude(loaded, 'github.ts');
+			const specifiers = loaded.flatMap((id) => to_specifiers(join(paths.lib, id), false));
+			assert.deepEqual(
+				specifiers.filter((specifier) =>
+					/^@fuzdev\/fuz_util\/(fetch|json|bytes|hex)\.ts$/.test(specifier)
 				),
 				[]
 			);

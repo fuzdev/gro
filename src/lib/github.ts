@@ -6,8 +6,6 @@ import { fetch_value, type FetchValueCache } from '@fuzdev/fuz_util/fetch.ts';
 import type { Logger } from '@fuzdev/fuz_util/log.ts';
 import * as s from '@fuzdev/fuz_schema/schema.ts';
 
-export const GITHUB_REPO_MATCHER = /.+github.com\/(.+)\/(.+)/;
-
 // loose: GitHub's pull request objects carry many more fields, which pass through as they are
 export const GithubPullRequest = s.loose_object({
 	url: s.string,

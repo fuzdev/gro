@@ -124,7 +124,7 @@ pub struct EvalOptions {
     /// unset. Ignored with a driver.
     pub export: Option<String>,
     /// The driver's source, as read from stdin; invalid UTF-8 reads as
-    /// U+FFFD, as V8 decodes a module's bytes.
+    /// U+FFFD, as `deno_core` decodes a module's bytes.
     pub driver: Option<Vec<u8>>,
     /// Whether the JIT is on, which [`engine_options`] the engine must have
     /// and the box is installed for ([`Prepass::confine`]).

@@ -213,9 +213,25 @@ fn extensions() {
             "{specifier}"
         );
     }
+    // exactly `.json`, by case and whole extension, and no `"type"` read for it
+    assert_eq!(ok("./data.json"), "file:///p/data.json");
+    assert!(
+        from_entry(&tree(), "./data.json", &importer())
+            .unwrap()
+            .files_consulted
+            .is_empty()
+    );
     assert_eq!(
-        kind("./data.json"),
-        ResolveErrorKind::UnsupportedExtension("json".to_owned())
+        kind("./upper.JSON"),
+        ResolveErrorKind::UnsupportedExtension("JSON".to_owned())
+    );
+    assert_eq!(
+        kind("./data.jsonc"),
+        ResolveErrorKind::UnsupportedExtension("jsonc".to_owned())
+    );
+    assert_eq!(
+        kind("./a.geojson"),
+        ResolveErrorKind::UnsupportedExtension("geojson".to_owned())
     );
     // the real file's name decides, not the specifier's
     assert_eq!(ok("./link_to_ts.js"), "file:///p/typed.ts");
@@ -228,6 +244,8 @@ fn formats() {
     assert_eq!(format("/p/a.mjs"), Ok(ModuleFormat::JavaScript));
     assert_eq!(format("/p/a.ts"), Ok(ModuleFormat::TypeScript));
     assert_eq!(format("/p/a.mts"), Ok(ModuleFormat::TypeScript));
+    assert_eq!(format("/p/a.json"), Ok(ModuleFormat::Json));
+    assert_eq!(format("/p/a.d.json"), Ok(ModuleFormat::Json));
     // only the compound suffix is a declaration or a Svelte module
     assert_eq!(format("/p/d.ts"), Ok(ModuleFormat::TypeScript));
     assert_eq!(format("/p/svelte.ts"), Ok(ModuleFormat::TypeScript));
@@ -531,7 +549,9 @@ fn messages() {
         "needs the Svelte compiler, which is not supported yet. Fix: run it {on_node_gro}, like \
          node_modules/.bin/gro test for a .svelte.test.ts)"
     )));
-    assert!(message("./data.json").ends_with(".js, .mjs, .ts, and .mts modules load"));
+    assert!(message("./data.jsonc").ends_with(
+        ".js, .mjs, .ts, and .mts modules load, and .json modules imported with {type: 'json'}"
+    ));
     assert_eq!(
         message("./..%2Fa.js"),
         "cannot resolve './..%2Fa.js' from file:///p/main.js: not a valid file URL: the path \

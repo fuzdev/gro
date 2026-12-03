@@ -163,3 +163,69 @@ fn a_fifo_swapped_in_is_refused_without_blocking() {
         &FailureReason::Load(LoadFailure::ReplacedSinceLookup),
     );
 }
+
+/// A JSON module is held to the file resolved as any module is: one
+/// replaced by a rename after it was resolved isn't loaded, and one left
+/// alone loads its bytes as read.
+#[test]
+fn a_json_module_replaced_since_lookup_is_refused() {
+    let fixtures = DiskFixtures::new(
+        "json_renamed",
+        &[("main.ts", ""), ("a.json", "1"), ("b.json", "2")],
+    );
+    let loader = fixtures.loader("main.ts");
+    let main = fixtures.url("main.ts");
+    let json = |name: &str| {
+        let url = loader
+            .resolve_reached(&DiskTree, name, main.as_str(), STATIC, false)
+            .unwrap();
+        loader
+            .load_reached(&url, &RequestedModuleType::Json, Reach::Static, None)
+            .map(|source| String::from_utf8(source.code.as_bytes().to_vec()).unwrap())
+            .map_err(|error| error.to_string())
+    };
+    assert_eq!(json("./a.json").as_deref(), Ok("1"));
+    let b = loader
+        .resolve_reached(&DiskTree, "./b.json", main.as_str(), STATIC, false)
+        .unwrap();
+    fixtures.replace("b.json", "3");
+    loader
+        .load_reached(&b, &RequestedModuleType::Json, Reach::Static, None)
+        .unwrap_err();
+    assert_failed(
+        &graph(&loader),
+        b.as_str(),
+        &FailureReason::Load(LoadFailure::ReplacedSinceLookup),
+    );
+}
+
+/// A `.json` file's `type` is checked before it's read: one resolved, then
+/// removed, and loaded with no `type` fails as the type's refusal, never as
+/// a read.
+#[test]
+fn an_untyped_json_module_is_refused_before_it_is_read() {
+    let fixtures = DiskFixtures::new("json_untyped", &[("main.ts", ""), ("a.json", "1")]);
+    let loader = fixtures.loader("main.ts");
+    let main = fixtures.url("main.ts");
+    let a = loader
+        .resolve_reached(&DiskTree, "./a.json", main.as_str(), STATIC, false)
+        .unwrap();
+    std::fs::remove_file(fixtures.path("a.json")).unwrap();
+    let error = load_disk(&loader, &a).unwrap_err();
+    assert!(
+        error.contains("a .json file loads only as a JSON module"),
+        "{error}"
+    );
+    let failures = graph(&loader).failures().clone();
+    let reasons: Vec<_> = failures
+        .values()
+        .flatten()
+        .map(|failure| &failure.reason)
+        .collect();
+    assert_eq!(
+        reasons,
+        [&FailureReason::Load(LoadFailure::ModuleType(
+            graph::ModuleTypeMismatch::Untyped
+        ))]
+    );
+}

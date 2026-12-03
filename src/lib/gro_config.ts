@@ -1,8 +1,5 @@
 import { identity } from '@fuzdev/fuz_util/function.ts';
 import { posix_join, posix_resolve, to_file_url, type PathFilter } from '@fuzdev/fuz_util/path.ts';
-import { json_stringify_deterministic } from '@fuzdev/fuz_util/json.ts';
-import { to_bytes } from '@fuzdev/fuz_util/bytes.ts';
-import { to_hex } from '@fuzdev/fuz_util/hex.ts';
 
 import { hash } from './blake3.ts';
 import type { FsPaths } from './fs_paths.ts';
@@ -205,6 +202,12 @@ const hash_build_cache_config = async (
 ): Promise<string> => {
 	const resolved =
 		typeof build_cache_config === 'function' ? await build_cache_config() : build_cache_config;
+	// imported here, so a command that hashes no `build_cache_config` loads none of them
+	const [{ json_stringify_deterministic }, { to_bytes }, { to_hex }] = await Promise.all([
+		import('@fuzdev/fuz_util/json.ts'),
+		import('@fuzdev/fuz_util/bytes.ts'),
+		import('@fuzdev/fuz_util/hex.ts')
+	]);
 	// the JSON with deterministic key ordering,
 	// hashed through the blake3 host module, the native hash on the runtime
 	return to_hex(hash(to_bytes(json_stringify_deterministic(resolved))));

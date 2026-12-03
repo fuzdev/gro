@@ -16,7 +16,6 @@ import {
 	LIB_PATH
 } from './constants.ts';
 import { has_sveltekit_library } from './sveltekit_helpers.ts';
-import { GITHUB_REPO_MATCHER } from './github.ts';
 import { posix_join } from '@fuzdev/fuz_util/path.ts';
 import { is_fs_error } from './fs_error.ts';
 import type { FsPaths } from './fs_paths.ts';
@@ -28,6 +27,11 @@ export type PackageJsonMapper = (
 ) => PackageJson | null | Promise<PackageJson | null>;
 
 export const PACKAGE_JSON_EMPTY: PackageJson = { name: '', version: '' };
+
+/**
+ * Matches a GitHub repo URL, capturing its owner and repo name.
+ */
+export const GITHUB_REPO_MATCHER = /.+github.com\/(.+)\/(.+)/;
 
 /**
  * Loads the `package.json` in `dir`, or `PACKAGE_JSON_EMPTY` when it can't be read or parsed as JSON,
