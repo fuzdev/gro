@@ -86,6 +86,11 @@ use crate::BINARY_NAME;
 use crate::bootstrap::{self, Ops};
 use crate::engine::Engine;
 
+/// The file [`Snapshot::write_to`] writes the serialized heap to, which the
+/// binary's build includes and its code cache is made from
+/// (`crate::code_cache`).
+pub const SNAPSHOT_FILE: &str = "snapshot.bin";
+
 /// A snapshot to start from, as the binary embeds it.
 ///
 /// It comes with the residual lazy scripts it needs: `(specifier, source)`
@@ -151,7 +156,7 @@ impl Snapshot {
             residual_entries(&self.residual_lazy_js)?,
         );
         for (name, content) in [
-            ("snapshot.bin", &self.bytes[..]),
+            (SNAPSHOT_FILE, &self.bytes[..]),
             ("residual.rs", residual_rs.as_bytes()),
         ] {
             let path = dir.join(name);

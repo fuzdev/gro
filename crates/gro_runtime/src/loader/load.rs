@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 
 use deno_core::{
     FastString, ModuleSource, ModuleSourceCode, ModuleSpecifier, ModuleType, RequestedModuleType,
+    SourceCodeCacheInfo,
 };
 
 use super::Refused;
@@ -293,6 +294,11 @@ pub(super) fn load_generated(
 /// copy was stripped of its types when it was made, so it's never stripped
 /// again, and nothing is read. Imported with a `type`, it's refused as a JS
 /// file is.
+///
+/// A module with a code cache hands V8 its bytes, borrowed from the
+/// binary's read-only data, where the build wrote them (`crate::code_cache`),
+/// and one without hands none: a cache info whose data is none would have
+/// `deno_core` make a cache at every start, for nothing to keep.
 pub(super) fn load_embedded(
     specifier: &ModuleSpecifier,
     requested: &RequestedModuleType,
@@ -300,8 +306,17 @@ pub(super) fn load_embedded(
 ) -> Result<(ModuleSource, Option<Loaded>), Refused> {
     check_requested(specifier, requested, ModuleFormat::JavaScript)?;
     let code = ModuleSourceCode::String(FastString::from_static(module.code));
+    #[cfg(feature = "testing")]
+    crate::code_cache::testing::served(specifier.as_str(), module.code_cache.is_some());
+    let code_cache = module.code_cache.map(|data| SourceCodeCacheInfo {
+        // the key `deno_core` hands back with a cache it made after a
+        // rejection, which the loader keeps none of: the cache is held to
+        // its module by the build
+        hash: 0,
+        data: Some(Cow::Borrowed(data)),
+    });
     Ok((
-        ModuleSource::new(ModuleType::JavaScript, code, specifier, None),
+        ModuleSource::new(ModuleType::JavaScript, code, specifier, code_cache),
         None,
     ))
 }

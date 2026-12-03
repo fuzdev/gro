@@ -32,7 +32,8 @@
 //!    so the clone's own toolchain pin decides, into the clone's own target
 //!    directory, cold.
 //! 4. Both builds' `rustc --version` must agree, then the two binaries and
-//!    the snapshot files and the embed each embeds are compared. A
+//!    the snapshot files, the embed, and its code cache each embeds are
+//!    compared. A
 //!    difference fails naming the region of the first differing byte (an
 //!    ELF section, or a header), every section whose bytes differ (the first
 //!    is often the build-id note, a hash of the rest, so the list says where
@@ -85,7 +86,7 @@ use crate::bench::base::{
 use crate::cmd::{Profile, StepResult, run_git};
 use crate::error::XtaskError;
 use crate::owned_dir::Owner;
-use crate::snapshot::{self, EMBED_FILE, Measurement, SNAPSHOT_FILES};
+use crate::snapshot::{self, EMBED_FILES, Measurement, SNAPSHOT_FILES};
 
 /// Checks that the release `fgro` builds byte for byte from a second clone
 /// of the checkout's commit, cloned and built under `dir`; `env` is the
@@ -505,8 +506,8 @@ fn clone(
     Ok(src)
 }
 
-/// Compares the binary `first` with `second`, and the snapshot files and
-/// the embed beside each, failing with what [`describe`] finds when they differ, which names
+/// Compares the binary `first` with `second`, and the snapshot files, the
+/// embed, and its code cache beside each, failing with what [`describe`] finds when they differ, which names
 /// `kept`, the clone left for inspection.
 fn compare(first: &Path, second: &Path, kept: &Path) -> StepResult {
     let read = |path: &Path| fs::read(path).map_err(|error| XtaskError::io("read", path, error));
@@ -519,7 +520,7 @@ fn compare(first: &Path, second: &Path, kept: &Path) -> StepResult {
     );
     let (a, b) = (read(first)?, read(second)?);
     let mut differing_files = Vec::new();
-    for file in SNAPSHOT_FILES.into_iter().chain([EMBED_FILE]) {
+    for file in SNAPSHOT_FILES.into_iter().chain(EMBED_FILES) {
         if read(&first.with_file_name(file))? != read(&second.with_file_name(file))? {
             differing_files.push(file);
         }
@@ -535,10 +536,10 @@ fn compare(first: &Path, second: &Path, kept: &Path) -> StepResult {
         )
     };
     let snapshot = if differing_files.is_empty() {
-        "the snapshot files and the embed are identical".to_owned()
+        "the snapshot files, the embed, and its code cache are identical".to_owned()
     } else {
         format!(
-            "the snapshot files or embed that differ: {}",
+            "the snapshot files, embed, or code cache that differ: {}",
             differing_files.join(", ")
         )
     };

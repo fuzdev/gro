@@ -99,6 +99,9 @@ pub struct EmbeddedModule {
     /// Its code, stripped of its types when the copy was made, so it loads
     /// as it is.
     pub code: &'static str,
+    /// V8's cache of its compiled code, when the embedder paired one with
+    /// the copy (`crate::code_cache`).
+    pub code_cache: Option<&'static [u8]>,
 }
 
 impl std::fmt::Debug for EmbeddedModule {
@@ -106,6 +109,7 @@ impl std::fmt::Debug for EmbeddedModule {
         f.debug_struct("EmbeddedModule")
             .field("path", &self.path)
             .field("code", &self.code.len())
+            .field("code_cache", &self.code_cache.map(<[u8]>::len))
             .finish()
     }
 }
@@ -176,11 +180,16 @@ fn resolve_lib_path(
     })
 }
 
-/// The module at `path` in `embed`, with the path and code it holds.
+/// The module at `path` in `embed`, with the path, code, and code cache
+/// it holds.
 fn find_embedded(embed: Embed<'static>, path: &str) -> Option<EmbeddedModule> {
     embed
         .module(path)
-        .map(|(path, code)| EmbeddedModule { path, code })
+        .map(|(path, code, code_cache)| EmbeddedModule {
+            path,
+            code,
+            code_cache,
+        })
 }
 
 /// The packages one graph's embedded modules resolved, each by its

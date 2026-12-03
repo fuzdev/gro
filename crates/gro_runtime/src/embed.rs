@@ -65,6 +65,7 @@ use serde::Deserialize;
 use thiserror::Error;
 use url::Url;
 
+use crate::code_cache::{CodeCache, CodeCacheError};
 use crate::loader::strip::strip_module;
 use crate::resolver::semver::VersionRange;
 use crate::resolver::{GroLibrary, host_modules};
@@ -207,6 +208,10 @@ pub enum EmbedError {
     /// A blob that isn't one [`make_embed`] makes.
     #[error("the embed is malformed: {0}")]
     Malformed(&'static str),
+    /// The code cache paired with the embed doesn't decode, or holds
+    /// another count of modules.
+    #[error(transparent)]
+    CodeCache(#[from] CodeCacheError),
 }
 
 /// The missing and extra host modules, as [`EmbedError::HostModules`]
@@ -555,7 +560,8 @@ pub fn encode(contents: &EmbedContents) -> Result<Vec<u8>, EmbedError> {
 }
 
 /// A decoded blob: the embedded modules, found by path, the modules left
-/// out, and the peers.
+/// out, and the peers, with the code cache of its modules when the
+/// embedder pairs one with it ([`Embed::with_code_cache`]).
 #[derive(Clone, Copy)]
 pub struct Embed<'a> {
     /// The offsets, `2n + m + 2p + 1` little-endian `u32`s.
@@ -568,6 +574,8 @@ pub struct Embed<'a> {
     left_out: usize,
     /// The count of peers, `p`.
     peers: usize,
+    /// The code cache of its modules, one for each, if paired with one.
+    code_cache: Option<CodeCache<'a>>,
 }
 
 impl fmt::Debug for Embed<'_> {
@@ -577,6 +585,7 @@ impl fmt::Debug for Embed<'_> {
             .field("left_out", &self.left_out)
             .field("peers", &self.peers)
             .field("text", &self.text.len())
+            .field("code_cache", &self.code_cache)
             .finish()
     }
 }
@@ -669,6 +678,7 @@ impl<'a> Embed<'a> {
             modules,
             left_out,
             peers,
+            code_cache: None,
         };
         // the first span starts the text, so no byte goes unread
         if embed.offset(0) != 0 {
@@ -716,6 +726,29 @@ impl<'a> Embed<'a> {
         Ok(embed)
     }
 
+    /// The embed paired with `code_cache`, the code cache of its modules,
+    /// which the module at index `i` in path order is handed the `i`th
+    /// cache of. Nothing checks the cache was made for this embed: the
+    /// build holds the pair to each other by the cache's key, and V8
+    /// checks only each source's length.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EmbedError::CodeCache`] when the cache holds another count
+    /// of modules.
+    pub const fn with_code_cache(self, code_cache: CodeCache<'a>) -> Result<Self, EmbedError> {
+        if code_cache.len() != self.modules {
+            return Err(EmbedError::CodeCache(CodeCacheError::ModuleCount {
+                cache: code_cache.len(),
+                embed: self.modules,
+            }));
+        }
+        Ok(Self {
+            code_cache: Some(code_cache),
+            ..self
+        })
+    }
+
     /// How many modules it holds.
     pub const fn len(&self) -> usize {
         self.modules
@@ -729,14 +762,17 @@ impl<'a> Embed<'a> {
     /// The code of the module at `path`, relative to `lib/`, if it holds
     /// one.
     pub fn get(&self, path: &str) -> Option<&'a str> {
-        self.module(path).map(|(_, code)| code)
+        search(self.modules, |index| self.path(index), path).map(|index| self.code(index))
     }
 
-    /// The module at `path`, relative to `lib/`, as `(path, code)`, its
-    /// path the blob's own, if it holds one.
-    pub fn module(&self, path: &str) -> Option<(&'a str, &'a str)> {
-        search(self.modules, |index| self.path(index), path)
-            .map(|index| (self.path(index), self.code(index)))
+    /// The module at `path`, relative to `lib/`, as `(path, code,
+    /// code_cache)`, its path the blob's own, if it holds one: its code
+    /// cache when the embed is paired with one.
+    pub fn module(&self, path: &str) -> Option<(&'a str, &'a str, Option<&'a [u8]>)> {
+        search(self.modules, |index| self.path(index), path).map(|index| {
+            let code_cache = self.code_cache.and_then(|cache| cache.get(index));
+            (self.path(index), self.code(index), code_cache)
+        })
     }
 
     /// Each module, `(path, code)`, in its paths' order.

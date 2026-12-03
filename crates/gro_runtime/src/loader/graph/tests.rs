@@ -717,8 +717,12 @@ fn peer_imports(afresh: bool) -> (Graph, Vec<Result<Url, String>>, usize) {
     .with_embed(Some(peer_embed));
     let embed = peer_embed().unwrap();
     for path in ["a.ts", "b.ts"] {
-        let (path, code) = embed.module(path).unwrap();
-        let module = EmbeddedModule { path, code };
+        let (path, code, code_cache) = embed.module(path).unwrap();
+        let module = EmbeddedModule {
+            path,
+            code,
+            code_cache,
+        };
         graph.admit_embedded(&module.url().unwrap(), module);
     }
     let reached = Reached::Import(Reach::Static);

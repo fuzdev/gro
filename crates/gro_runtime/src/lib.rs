@@ -85,6 +85,10 @@
 //!   time and stored as one blob of offsets and text, which the embedder
 //!   hands a run ([`RuntimeOptions::embed`]) and the loader serves as they
 //!   are, their origin Gro's, which holds no grant
+//! - [`code_cache`]: V8's bytecode of each module of the embed, compiled
+//!   eagerly at build time by a runtime started from the snapshot, which
+//!   the embedder pairs with its embed and the loader hands V8 with each
+//!   module's code
 //! - [`policy`]: the project's policy file, the grants its packages are
 //!   accepted, read and parsed before a run, and each package found
 //! - [`phases`]: a timestamp at each phase boundary of a run, for the
@@ -97,7 +101,8 @@
 //!   `Unspawned`, `Guard`) and an observer of its steps
 //!   (`observe_launch_steps`, `LaunchStep`), so a test outside the crate
 //!   launches in a program's box and signals a launch's threads between two
-//!   of its steps
+//!   of its steps; and the loader's report of each embedded module's code
+//!   cache (`code_cache::testing`)
 //! - [`error_chain`]: an error's message with its causes, for a message
 //!   that carries an error no print site walks
 //! - [`eval`]: `gro eval`'s protocol: a module evaluated to JSON data, with
@@ -110,8 +115,9 @@
 //!
 //! `deno_core`'s types stay out of this crate's public API, and the crate
 //! reads no environment variable (but the `phases` feature's file,
-//! [`phases::PHASES_FILE_ENV`], and the `prices` feature's switches,
-//! [`prices::PRICES_OFF_ENV`]): what a runtime decides per run, such as the
+//! [`phases::PHASES_FILE_ENV`], the `prices` feature's switches,
+//! [`prices::PRICES_OFF_ENV`], and the `testing` feature's code cache
+//! report): what a runtime decides per run, such as the
 //! console's color and streams ([`ConsoleOptions`]), comes in through
 //! [`RuntimeOptions`] from the embedder. Its dependencies do read some:
 //! `deno_core`'s diagnostics (`DENO_STARTUP_PHASES` and `DENO_LOG_LAZY_LOAD`,
@@ -140,6 +146,7 @@ compile_error!(
 );
 
 mod bootstrap;
+pub mod code_cache;
 pub mod confine;
 pub mod embed;
 pub mod engine;

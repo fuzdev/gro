@@ -4,6 +4,7 @@
 use std::ffi::OsString;
 use std::path::PathBuf;
 
+use gro_runtime::code_cache::CodeCacheError;
 use gro_runtime::embed::EmbedError;
 use gro_runtime::engine::EngineError;
 use gro_runtime::policy::PolicyError;
@@ -233,7 +234,8 @@ pub enum CliError {
     /// The embed couldn't be made, or a blob didn't decode.
     #[error(transparent)]
     Embed(#[from] EmbedError),
-    /// The embed's file couldn't be written.
+    /// The embed's file, or its code cache's, couldn't be written, or the
+    /// code cache's removed before the embed's write.
     #[error("failed to write {}: {source}", path.display())]
     EmbedWrite {
         /// The file.
@@ -254,6 +256,32 @@ pub enum CliError {
         /// peers differ.
         path: String,
     },
+    /// The code cache couldn't be made, or the binary's own didn't decode.
+    #[error(transparent)]
+    CodeCache(#[from] CodeCacheError),
+    /// `make-embed` in a binary that embeds no snapshot found none in the
+    /// directory it writes into, which the code cache is made from.
+    #[error(
+        "failed to read the snapshot {}, which the code cache is made from: {source}",
+        path.display()
+    )]
+    CodeCacheSnapshot {
+        /// The snapshot's file.
+        path: PathBuf,
+        /// The failure reading it.
+        source: std::io::Error,
+    },
+    /// The binary's own code cache was made for another embed than the one
+    /// it holds: its key isn't the embed's.
+    #[error("this binary's code cache was made for another embed than the one it holds")]
+    CodeCacheUnkeyed,
+    /// The binary's own code cache differs from the one `make-embed` made,
+    /// so it was made from another embed or snapshot, or by another V8.
+    #[error(
+        "this binary's code cache differs from the one its snapshot and the sources make now: \
+         it was built from other sources"
+    )]
+    CodeCacheStale,
     /// The engine couldn't be set up.
     #[error(transparent)]
     Engine(#[from] EngineError),
@@ -490,6 +518,10 @@ impl CliError {
             | Self::Embed(_)
             | Self::EmbedWrite { .. }
             | Self::EmbedStale { .. }
+            | Self::CodeCache(_)
+            | Self::CodeCacheSnapshot { .. }
+            | Self::CodeCacheUnkeyed
+            | Self::CodeCacheStale
             | Self::Engine(_)
             | Self::Cwd(_)
             | Self::SpawnReady(_)

@@ -890,6 +890,21 @@ impl ModuleLoader for Loader {
             referrer,
         ))
     }
+
+    /// V8 rejected the code cache an embedded module was handed, the only
+    /// cache the loader hands, and `deno_core` made `_code_cache` in its
+    /// place, which nothing keeps. Only the `testing` feature's report
+    /// hears of it; without it, `deno_core`'s default drops the cache too.
+    #[cfg(feature = "testing")]
+    fn code_cache_ready(
+        &self,
+        specifier: ModuleSpecifier,
+        _hash: u64,
+        _code_cache: &[u8],
+    ) -> std::pin::Pin<Box<dyn Future<Output = ()>>> {
+        crate::code_cache::testing::rejected(specifier.as_str());
+        Box::pin(std::future::ready(()))
+    }
 }
 
 /// Whether the top JS frame on the stack runs code compiled from a string:
