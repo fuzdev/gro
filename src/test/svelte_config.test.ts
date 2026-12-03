@@ -10,6 +10,9 @@ import {
 	parse_svelte_config
 } from '#lib/svelte_config.ts';
 
+// SvelteKit deprecates `files` but still applies it, and Gro reads it
+/* eslint-disable @typescript-eslint/no-deprecated */
+
 // The project directory is always the cwd - see `svelte_config.ts` for why it can't be anything else.
 const DIR = process.cwd();
 
