@@ -108,7 +108,7 @@ fn dynamic_import_refusals_are_catchable() {
         ),
         (
             "true \"TypeError: cannot load ",
-            "import attributes are not supported yet",
+            "only a .json file loads as a JSON module",
         ),
         (
             "true \"TypeError: cannot resolve '@fuzdev/gro/args.js' from ",
@@ -1060,4 +1060,57 @@ fn fgro_run_bounds_a_linked_node_modules_at_its_holder() {
             "{name}: {stderr}"
         );
     }
+}
+
+/// A JSON module loads in a project, in the run's box in a snapshot build,
+/// only `with {type: 'json'}`: imported with none, the run fails naming the
+/// attribute; and one that fails to parse names its path, as Node does.
+#[test]
+fn a_json_module_loads_with_type_json() {
+    let fixtures = temp_fixtures(
+        "json_module",
+        &[
+            (
+                "typed.mjs",
+                "import data from './data.json' with { type: 'json' };\nconsole.log(data.a);\n",
+            ),
+            (
+                "untyped.mjs",
+                "import data from './data.json';\nconsole.log(data);\n",
+            ),
+            (
+                "bad.mjs",
+                "import data from './bad.json' with { type: 'json' };\nconsole.log(data);\n",
+            ),
+            ("data.json", "{\"a\": [1, 2]}\n"),
+            ("bad.json", "{\"a\": 1,,}\n"),
+        ],
+    );
+    let run = run_in(&fixtures, "typed.mjs");
+    assert_eq!(
+        (run.code, run.stdout.as_str()),
+        (0, "[ 1, 2 ]\n"),
+        "{}",
+        run.stderr
+    );
+    let run = run_in(&fixtures, "untyped.mjs");
+    assert_eq!(run.code, 1);
+    assert_eq!(
+        run.stderr,
+        format!(
+            "error: cannot load {}/data.json: a .json file loads only as a JSON module. Fix: \
+             import it with {{type: 'json'}}\n",
+            fixtures.url()
+        )
+    );
+    let run = run_in(&fixtures, "bad.mjs");
+    assert_eq!(run.code, 1);
+    assert_eq!(
+        run.stderr,
+        format!(
+            "error: Uncaught SyntaxError: {}: Expected double-quoted property name in JSON at \
+             position 8 (line 1 column 9)\n",
+            fixtures.0.join("bad.json").display()
+        )
+    );
 }

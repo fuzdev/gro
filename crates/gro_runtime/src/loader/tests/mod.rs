@@ -176,10 +176,18 @@ fn assert_replaced(loader: &Loader, url: &Url) {
 #[test]
 fn a_load_s_message_names_its_module_decoded() {
     let specifier = Url::from_file_path("/p/sp ace#h%25/\u{fc}.js").unwrap();
-    let refused = load::check_requested(&specifier, &RequestedModuleType::Json).unwrap_err();
-    assert_eq!(
-        refused.message,
-        "cannot load file:///p/sp ace#h%25/\u{fc}.js: import attributes are not supported yet"
+    let refused = load::check_requested(
+        &specifier,
+        &RequestedModuleType::Json,
+        ModuleFormat::JavaScript,
+    )
+    .unwrap_err();
+    assert!(
+        refused
+            .message
+            .starts_with("cannot load file:///p/sp ace#h%25/\u{fc}.js: it is imported with "),
+        "{}",
+        refused.message
     );
 }
 

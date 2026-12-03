@@ -331,10 +331,10 @@ Both are review signals, which the run's code can print as well.
 `gro run` starts in the same box, its rules derived from its grant flags and its entry rather than a closure.
 Its root is the entry's project root, the directory of the first project's `package.json` at or above the entry ([resolver](resolver.md)),
 or, for an entry in no project, its own directory, of which the box reads only what a flag names:
-the run reads the entry's import graph before the box goes up, each module an import names by a string literal, static or `import()`, with the `package.json` files resolving it (the type markers above it among them),
+the run reads the entry's import graph before the box goes up, each module an import names by a string literal, static or `import()`, but a JSON module, which it never reads, with the `package.json` files resolving it (the type markers above it among them),
 reading nothing outside that directory but those type markers and what `--allow-read=` names, so no package a project nested there links from elsewhere, whose refusal names `--allow-read=` for its directory as the fix,
 and its loader serves those bytes by each file's identity, never reading the directory again;
-a module outside that graph, an `import()` of a name built at run time or a file that appeared since, loads only from a directory `--allow-read=` names.
+a module outside that graph, an `import()` of a name built at run time, a JSON module, or a file that appeared since, loads only from a directory `--allow-read=` names.
 The flags widen it as a command's grant flags do: a write flag naming the root gets the root's top-level entries as the run started, but `.git`, `node_modules`, the dot-entries, and symlinks,
 so `--allow-write=.` writes neither `.git` nor a new top-level entry, and one holding the root is refused;
 a relative flag path through a symlink is noted, never refused, the command line being the person's ([run](run.md#usage)).

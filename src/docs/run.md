@@ -56,7 +56,7 @@ A run grants the project's own modules `args`, `exit`, `stdout`, `stderr`, and `
 but for an entry in no project (no `package.json` at or above it, short of a world-writable directory, but [type markers](glossary.md#type-marker), which only mark a module type), whose own directory is its root and which reads and writes it only as a flag names it
 (`--allow-read=.` from that directory, which a refusal there hints);
 its modules load from the import graph the run reads before it starts, each module an import names by a string literal, static or `import()`,
-so an `import()` of a name built at run time, of a module no string literal names, loads only from a directory `--allow-read=` names, and is refused otherwise, failing the run, with that hint;
+so an `import()` of a name built at run time, of a module no string literal names, and a JSON module, which that read never takes, load only from a directory `--allow-read=` names, and are refused otherwise, failing the run, with that hint;
 and these widen it, for that run only:
 
 - `--allow-env=A,B` grants `@fuzdev/gro/env.ts` to the project's modules, its root handle reading exactly those variables.
@@ -245,11 +245,15 @@ The binary embeds the commit, so a dirty tree (a changed file, or an untracked o
   for a static import and `import()`, a file and a builtin module alike, ahead of any refusal the specifier itself would get
   (an `import()` in code compiled from a string gets that code's refusal first, below).
   An import of a builtin module with any attribute is refused before its grant is checked,
-  and a file imported with a `type` is refused when it loads, whatever the value (JSON modules among them, until they land).
+  and a file's `type` is checked when it loads, against its name, before it's read:
+  a `.json` file, exactly that extension, loads as a JSON module only imported `with {type: 'json'}`, its one export the `default` that V8's JSON parse makes,
+  and is refused without one, naming the attribute; a `type` of `'json'` on any other file is refused, where Node loads a `.ts` file as a TypeScript module, ignoring the type,
+  and any other value is refused on every file.
+  A JSON module that fails to parse is a `SyntaxError` naming its path first, as Node's is.
   No value makes a file load another way: a file whose name doesn't load as a module, like `x.txt` or `.env`, is refused with `type: 'text'` as without it.
   Each refusal is a `TypeError`, a static import's included, where the language specifies a `SyntaxError` (Node's is a `TypeError` too).
 - Refused with the reason are
-  any other extension (`.cjs`, which is CommonJS; `.json` and `.wasm`, not yet: JSON modules and WASM's ES module integration come later), `.cts`, `.tsx`, declaration files, Svelte modules,
+  any other extension (`.cjs`, which is CommonJS; `.wasm`, not yet: WASM's ES module integration comes later), `.cts`, `.tsx`, declaration files, Svelte modules,
   `node:`, `npm:`, `jsr:`, `https:`, every other scheme but `file:`, and a `#` import that maps to a package or builtin module rather than a file
   ([resolver](resolver.md#imports)).
   The host's own modules (`ext:`) and the builtin modules' URLs (`builtin:`) are among the refused schemes:

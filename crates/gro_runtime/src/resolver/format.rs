@@ -12,6 +12,9 @@ pub enum ModuleFormat {
     /// `.ts` and `.mts`: stripped of their types first, every surviving
     /// character kept at its line and column.
     TypeScript,
+    /// `.json`: a JSON module, loaded only when imported `with {type:
+    /// 'json'}`, its one export the `default` V8's JSON parse makes.
+    Json,
 }
 
 /// The format of the module file at `path`, by its name: the one table both
@@ -44,6 +47,7 @@ pub fn module_format(path: &Path, node_gro: NodeGroFix) -> Result<ModuleFormat, 
     match &*extension {
         "js" | "mjs" => Ok(ModuleFormat::JavaScript),
         "ts" | "mts" => Ok(ModuleFormat::TypeScript),
+        "json" => Ok(ModuleFormat::Json),
         "cts" => Err(ResolveErrorKind::CommonJs),
         "tsx" => Err(ResolveErrorKind::Jsx),
         _ => Err(ResolveErrorKind::UnsupportedExtension(

@@ -236,6 +236,23 @@
 			"starts_programs": true
 		},
 		{
+			"name": "gen_check_json",
+			"args": [
+				"gen",
+				"--check"
+			],
+			"files": {
+				"src/lib/data.json": "{\"name\": \"w\"}\n",
+				"src/lib/w.gen.ts": "import data from './data.json' with {type: 'json'};\n\nexport const gen = (): string => `// ${data.name}\\n`;\n"
+			},
+			"differs": [
+				"linked_node_modules",
+				"logger_colors",
+				"console_quotes"
+			],
+			"starts_programs": true
+		},
+		{
 			"name": "check",
 			"args": [
 				"check"

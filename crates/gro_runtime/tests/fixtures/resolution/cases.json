@@ -24,7 +24,10 @@
 		"node_modules/events/package.json": "{\"name\": \"events\", \"type\": \"module\", \"exports\": \"./index.js\"}",
 		"node_modules/events/index.js": "export default 'events';\n",
 		"node_modules/test/package.json": "{\"name\": \"test\", \"type\": \"module\", \"exports\": \"./index.js\"}",
-		"node_modules/test/index.js": "export default 'test';\n"
+		"node_modules/test/index.js": "export default 'test';\n",
+		"src/lib/data.json": "{\"a\": 1}\n",
+		"src/upper.JSON": "{\"a\": 1}\n",
+		"node_modules/dep/lib/data.json": "{\"dep\": 1}\n"
 	},
 	"links": {
 		"inner/link.js": "../src/lib/a.js"
@@ -236,6 +239,10 @@
 			"specifier": "events",
 			"fgro": "NodeBuiltin",
 			"departure": "there is no Node compat, so a name Node resolves as its built-in ahead of node_modules is refused as a node: specifier is, from a package too"
-		}
+		},
+		{ "importer": "src/main.mjs", "specifier": "./lib/data.json" },
+		{ "importer": "src/main.mjs", "specifier": "#lib/data.json" },
+		{ "importer": "src/main.mjs", "specifier": "dep/data.json" },
+		{ "importer": "src/main.mjs", "specifier": "./upper.JSON", "fgro": "UnsupportedExtension" }
 	]
 }

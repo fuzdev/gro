@@ -364,8 +364,8 @@ fn what_the_copy_doesn_t_serve_never_reaches_a_package() {
 
 /// An embedded module's import with attributes is refused as the
 /// project's is: of a grant-free row named by a relative specifier, as a
-/// builtin taking none, and of a module of the copy, as a module type past
-/// JS.
+/// builtin taking none, and of a module of the copy, as a JS module imported
+/// `with {type: 'json'}`.
 #[test]
 fn an_embedded_module_s_attributes_are_refused() {
     let cwd = find_builtin("@fuzdev/gro/cwd.ts").unwrap();
@@ -378,7 +378,9 @@ fn an_embedded_module_s_attributes_are_refused() {
         (
             "module",
             "import { load } from '@fuzdev/gro/dyn.ts';\nawait load('./unstripped.ts', { with: { type: 'json' } });\n",
-            FailureReason::Load(crate::loader::graph::LoadFailure::ModuleType),
+            FailureReason::Load(crate::loader::graph::LoadFailure::ModuleType(
+                crate::loader::graph::ModuleTypeMismatch::NotJson,
+            )),
         ),
     ] {
         let (result, graph) = run_files(

@@ -88,10 +88,11 @@
 //! builtin neither admitted nor linked ([`LoadFailure::BuiltinAttributes`]),
 //! whether the table names it, a module of Gro's library names a host
 //! module's file, or Gro's own checkout does, which may read its
-//! `package.json` for a `#` specifier first; and a file's `type` when it loads,
-//! whatever its value, since no module type past JS loads yet
-//! ([`LoadFailure::ModuleType`]). A static import's attributes and an
-//! `import()`'s alike reach the loader, the latter through gro's patch of
+//! `package.json` for a `#` specifier first; and a file's `type` when it
+//! loads, before it's read, against its format by its name: a `.json` file
+//! loads as a JSON module only `with {type: 'json'}`, and any other module
+//! only with no `type` ([`LoadFailure::ModuleType`]). A static import's
+//! attributes and an `import()`'s alike reach the loader, the latter through gro's patch of
 //! `deno_core`, since the runtime's import-attributes callback, the
 //! unpatched route, runs on every static import as well.
 //!
@@ -220,7 +221,8 @@ impl RefusalLog {
 
 /// Resolves through the strict resolver over the disk, and loads `.js` and
 /// `.mjs` files as ES modules, `.ts` and `.mts` files as ES modules
-/// stripped of their types, and Gro's embedded modules as they are.
+/// stripped of their types, `.json` files imported `with {type: 'json'}` as
+/// JSON modules, and Gro's embedded modules as they are.
 #[derive(Debug)]
 pub struct Loader {
     /// What the graph resolved and loaded, and, recording in full, the rest

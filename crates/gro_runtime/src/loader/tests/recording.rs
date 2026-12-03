@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 
-use super::super::graph::{Edge, FailureSite, Loaded, StripFailure};
+use super::super::graph::{Edge, FailureSite, Loaded, ModuleTypeMismatch, StripFailure};
 use super::*;
 use crate::resolver::{PackageField, PackageFields, ResolveErrorKind};
 
@@ -631,7 +631,7 @@ fn a_refused_load_is_recorded_with_its_reason() {
         *only(&failures[&site(b.as_str(), Some(main.as_str()), static_)]),
         Failure {
             at,
-            reason: FailureReason::Load(LoadFailure::ModuleType),
+            reason: FailureReason::Load(LoadFailure::ModuleType(ModuleTypeMismatch::NotJson)),
         }
     );
     assert_eq!(
@@ -702,7 +702,7 @@ fn a_site_keeps_each_distinct_failure() {
     assert_eq!(
         failures[&site(a.as_str(), None, Reached::Import(Reach::Dynamic))],
         [
-            failure(LoadFailure::ModuleType),
+            failure(LoadFailure::ModuleType(ModuleTypeMismatch::NotJson)),
             failure(LoadFailure::ReplacedSinceLookup),
         ]
     );

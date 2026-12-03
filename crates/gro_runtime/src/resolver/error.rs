@@ -671,7 +671,8 @@ impl ResolveErrorKind {
 }
 
 /// What every extension message lists as loading.
-const LOADING_EXTENSIONS: &str = ".js, .mjs, .ts, and .mts modules load";
+const LOADING_EXTENSIONS: &str =
+    ".js, .mjs, .ts, and .mts modules load, and .json modules imported with {type: 'json'}";
 
 /// The fix for a package that can't load as an ES module, up to the Node
 /// gro it ends by naming ([`NodeGroFix`]).

@@ -456,3 +456,75 @@ fn the_walk_serves_a_module_without_its_byte_order_mark() {
     let stripped = load_from(&loader, &b, Reach::Static, Some(&a)).unwrap();
     assert!(stripped.starts_with("export const b"), "{stripped:?}");
 }
+
+/// The walk never reads a JSON module, a string literal naming one under
+/// the entry's directory included: the loader refuses it, typed or not,
+/// static or an `import()`, naming the read flag and recording the need for
+/// it, and loads it only beneath a directory read from disk, its `type`
+/// still checked before anything is read.
+#[test]
+fn a_json_module_loads_only_beneath_a_directory_read_from_disk() {
+    let fixtures = DiskFixtures::new(
+        "prepass_json",
+        &[
+            (
+                "main.ts",
+                "import d from './d.json' with {type: 'json'};\n\
+                 await import('./e.json', {with: {type: 'json'}});\n",
+            ),
+            ("d.json", "{\"d\": 1}"),
+            ("e.json", "{\"e\": 1}"),
+        ],
+    );
+    let main = fixtures.url("main.ts");
+    let graph = read(&fixtures, "main.ts");
+    assert_eq!(modules(&fixtures, &graph), ["main.ts"]);
+    let json = RequestedModuleType::Json;
+    let load = |loader: &Loader, url: &Url, requested: &RequestedModuleType, reach| {
+        loader
+            .load_reached(url, requested, reach, None)
+            .map(|source| String::from_utf8(source.code.as_bytes().to_vec()).unwrap())
+            .map_err(|error| error.to_string())
+    };
+    let loader = served(&fixtures, "main.ts", graph, &[]);
+    let d = resolve(&loader, "./d.json", &main, STATIC).unwrap();
+    let e = resolve(&loader, "./e.json", &main, DYNAMIC).unwrap();
+    for (url, reach) in [(&d, Reach::Static), (&e, Reach::Dynamic)] {
+        assert_eq!(
+            load(&loader, url, &json, reach).unwrap_err(),
+            format!(
+                "cannot load {url}: the entry is in no project, so the run loads a JSON module \
+                 only from a directory --allow-read= names. Fix: add --allow-read= naming its \
+                 directory"
+            )
+        );
+    }
+    assert_failed(
+        &super::graph(&loader),
+        d.as_str(),
+        &FailureReason::Load(LoadFailure::OutsideGraph),
+    );
+    let refused = loader.take_refused();
+    assert_eq!(refused.needed, [crate::NeededGrant::EntryDirImport]);
+    // the type is checked first, whatever the flag
+    assert!(
+        load(&loader, &d, &RequestedModuleType::None, Reach::Static)
+            .unwrap_err()
+            .contains("a .json file loads only as a JSON module"),
+    );
+
+    let read_dir = [fixtures.dir().to_owned()];
+    let graph = read_with(&fixtures, "main.ts", &read_dir);
+    assert_eq!(modules(&fixtures, &graph), ["main.ts"]);
+    let loader = served(&fixtures, "main.ts", graph, &["."]);
+    let d = resolve(&loader, "./d.json", &main, STATIC).unwrap();
+    assert_eq!(
+        load(&loader, &d, &json, Reach::Static).as_deref(),
+        Ok("{\"d\": 1}")
+    );
+    assert!(
+        load(&loader, &d, &RequestedModuleType::None, Reach::Static)
+            .unwrap_err()
+            .contains("a .json file loads only as a JSON module"),
+    );
+}

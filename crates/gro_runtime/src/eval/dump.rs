@@ -30,7 +30,7 @@ use crate::resolver::{ModuleFormat, Origin, PackageField};
 /// It moves with any change to its shape that a reader must know about: a
 /// new field, a new id prefix, or a new value of `origin.kind`, `format`,
 /// `reach`, or a consulted file's `fields`.
-pub const GRAPH_VERSION: u32 = 2;
+pub const GRAPH_VERSION: u32 = 3;
 
 /// The module graph of a run, as the envelope's `graph` writes it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -93,6 +93,8 @@ pub enum DumpFormat {
     Javascript,
     /// Stripped of its types.
     Typescript,
+    /// A JSON module, its one export the `default` its text parses to.
+    Json,
 }
 
 /// An import that resolved.
@@ -328,6 +330,7 @@ fn dump_modules(graph: &Graph, ids: &mut Ids<'_>) -> Result<Vec<DumpModule>, Dum
             format: record.loaded.map(|loaded| match loaded.format {
                 ModuleFormat::JavaScript => DumpFormat::Javascript,
                 ModuleFormat::TypeScript => DumpFormat::Typescript,
+                ModuleFormat::Json => DumpFormat::Json,
             }),
             imports,
         });
@@ -543,7 +546,7 @@ mod tests {
         let project = json!({"kind": "project"});
         let static_import = |specifier: &str, resolved: &str| json!({"specifier": specifier, "resolved": resolved, "reach": "static"});
         let expected = json!({
-            "graph_version": 2,
+            "graph_version": 3,
             "roots": ["project:src/main.ts"],
             "modules": [
                 {

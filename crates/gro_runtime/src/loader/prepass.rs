@@ -15,7 +15,11 @@
 //! `import {} from './a.ts'`, so it still loads the module), and every
 //! `import()` whose specifier is a string literal, in code that never runs
 //! too; never a builtin or a module of Gro's library, which have no file,
-//! nor an `import()` of a name built at run time, which it can't know. It
+//! nor an `import()` of a name built at run time, which it can't know, nor
+//! a JSON module, which imports nothing and which it never reads, so a
+//! string literal naming a data file under the entry's directory reads none
+//! of it: the loader loads one only from a directory `--allow-read=` names,
+//! refusing it otherwise ([`LoadFailure::OutsideGraph`]). It
 //! also keeps each `package.json` the resolutions read, the type markers
 //! above the entry among them. A failed load, a strip's refusal or a module
 //! too large, is kept as the load's refusal, which the loader then gives as
@@ -72,7 +76,8 @@ use super::Refused;
 use super::boxed::{BoxCheck, Boxed};
 use super::graph::{FailureReason, Graph, LoadFailure, Loaded, Reach, Reached, Record, Recording};
 use super::load::{
-    Code, ModuleRead, check_requested, decoded, load, module_source, read_module, strip_refused,
+    Code, ModuleFile, ModuleRead, check_requested, decoded, load, module_file, module_source,
+    read_module, strip_refused,
 };
 use super::resolve::{Granting, resolve_into};
 use super::strip::{js_module_imports, strip_module_with_imports};
@@ -185,7 +190,9 @@ pub fn read_graph(
         if modules.contains_key(&path) {
             continue;
         }
-        let (read, imports) = read_one(&url, id, &reach, recording);
+        let Some(ReadOne { read, imports }) = read_one(&url, id, &reach, recording) else {
+            continue;
+        };
         modules.insert(path, ReadModule { id, read });
         for (specifier, reach) in imports {
             let resolved = resolve_into(
@@ -233,59 +240,77 @@ fn walk_reach(entry: &Resolution, root: &Path, read: &[PathBuf]) -> BoxRoots {
 
 /// Reads the module at `url`, the file `id` names, once `reach` admits its
 /// path, returning its code, or the refusal its load gives, and the
-/// specifiers it imports, each with how it's reached.
-fn read_one(
-    url: &Url,
-    id: FileId,
-    reach: &BoxCheck,
-    recording: Recording,
-) -> (Result<ReadCode, Refused>, Vec<(String, Reach)>) {
-    let ModuleRead {
-        format,
-        code: bytes,
-        hash,
-    } = match read_module(url, id, recording, |path| reach.check_read(path)) {
-        Ok(read) => read,
-        Err(refused) => return (Err(refused), Vec::new()),
+/// specifiers it imports, each with how it's reached; none for a JSON
+/// module, never read here, which imports nothing and loads only from a
+/// directory `--allow-read=` names.
+fn read_one(url: &Url, id: FileId, reach: &BoxCheck, recording: Recording) -> Option<ReadOne> {
+    let (path, format) = match module_file(url) {
+        Ok(ModuleFile { path, format }) => (path, format),
+        Err(refused) => return Some(ReadOne::refused(refused)),
     };
-    match format {
-        ModuleFormat::TypeScript => {
-            let source = decoded(bytes);
-            match strip_module_with_imports(&source, url) {
-                Ok((code, imports)) => (
-                    Ok(ReadCode {
-                        format,
-                        code: Code::Stripped(code),
-                        hash,
-                    }),
-                    specifiers(&imports, &source),
-                ),
-                Err(refusal) => (Err(strip_refused(refusal)), Vec::new()),
+    let typescript = match format {
+        ModuleFormat::Json => return None,
+        ModuleFormat::TypeScript => true,
+        ModuleFormat::JavaScript => false,
+    };
+    let ModuleRead { code: bytes, hash } =
+        match read_module(url, &path, id, recording, |path| reach.check_read(path)) {
+            Ok(read) => read,
+            Err(refused) => return Some(ReadOne::refused(refused)),
+        };
+    Some(if typescript {
+        let source = decoded(bytes);
+        match strip_module_with_imports(&source, url) {
+            Ok((code, imports)) => ReadOne {
+                read: Ok(ReadCode {
+                    format,
+                    code: Code::Stripped(code),
+                    hash,
+                }),
+                imports: specifiers(&imports, &source),
+            },
+            Err(refusal) => ReadOne::refused(strip_refused(refusal)),
+        }
+    } else {
+        let imports = {
+            let source = String::from_utf8_lossy(&bytes);
+            js_module_imports(&source, url).map(|imports| specifiers(&imports, &source))
+        };
+        match imports {
+            Ok(imports) => ReadOne {
+                read: Ok(ReadCode {
+                    format,
+                    code: Code::Bytes(bytes),
+                    hash,
+                }),
+                imports,
+            },
+            Err(refusal) => {
+                let failure = LoadFailure::ImportsUnread {
+                    failure: refusal.failure,
+                    at: refusal.at,
+                };
+                ReadOne::refused(Refused::new(FailureReason::Load(failure), refusal.message))
             }
         }
-        ModuleFormat::JavaScript => {
-            let imports = {
-                let source = String::from_utf8_lossy(&bytes);
-                js_module_imports(&source, url).map(|imports| specifiers(&imports, &source))
-            };
-            match imports {
-                Ok(imports) => (
-                    Ok(ReadCode {
-                        format,
-                        code: Code::Bytes(bytes),
-                        hash,
-                    }),
-                    imports,
-                ),
-                Err(refusal) => {
-                    let failure = LoadFailure::ImportsUnread {
-                        failure: refusal.failure,
-                        at: refusal.at,
-                    };
-                    let refused = Refused::new(FailureReason::Load(failure), refusal.message);
-                    (Err(refused), Vec::new())
-                }
-            }
+    })
+}
+
+/// A module the walk read: its code, or the refusal its load gives, and
+/// the specifiers it imports, each with how it's reached.
+struct ReadOne {
+    /// Its code, or the refusal its load gives.
+    read: Result<ReadCode, Refused>,
+    /// What it imports.
+    imports: Vec<(String, Reach)>,
+}
+
+impl ReadOne {
+    /// A module refused, importing nothing.
+    const fn refused(refused: Refused) -> Self {
+        Self {
+            read: Err(refused),
+            imports: Vec::new(),
         }
     }
 }
@@ -390,10 +415,10 @@ impl Served {
         file_id: FileId,
         recording: Recording,
     ) -> Result<(ModuleSource, Option<Loaded>), Refused> {
-        check_requested(specifier, requested)?;
-        let path = specifier.to_file_path().ok();
-        let read = path.as_ref().and_then(|path| self.graph.modules.get(path));
-        let on_disk = path.as_deref().is_some_and(|path| self.on_disk(path));
+        let ModuleFile { path, format } = module_file(specifier)?;
+        check_requested(specifier, requested, format)?;
+        let read = self.graph.modules.get(&path);
+        let on_disk = self.on_disk(&path);
         if let Some(read) = read
             && read.id == file_id
         {
@@ -407,7 +432,10 @@ impl Served {
                             format: code.format,
                             hash,
                         });
-                    return Ok((module_source(specifier, code.code.clone()), loaded));
+                    return Ok((
+                        module_source(specifier, code.code.clone(), code.format),
+                        loaded,
+                    ));
                 }
                 // a module whose imports tsv couldn't read loads from disk there
                 Err(refused)
@@ -427,6 +455,7 @@ impl Served {
         }
         Err(match read {
             Some(_) => changed_since_graph(specifier),
+            None if format == ModuleFormat::Json => json_outside_graph(specifier),
             None => outside_graph(specifier),
         })
     }
@@ -440,6 +469,21 @@ fn outside_graph(specifier: &ModuleSpecifier) -> Refused {
             "cannot load {specifier}: the entry is in no project, so the run loads only the \
              modules its imports name by a string literal, read before it started, and this \
              isn't one. Fix: add --allow-read= naming its directory",
+            specifier = shown_url(specifier.as_str()),
+        ),
+    )
+}
+
+/// The refusal of the JSON module at `specifier`, which the walk never
+/// reads, so that a string literal naming a file under the entry's
+/// directory reads no data file of it without a flag.
+fn json_outside_graph(specifier: &ModuleSpecifier) -> Refused {
+    Refused::new(
+        FailureReason::Load(LoadFailure::OutsideGraph),
+        format!(
+            "cannot load {specifier}: the entry is in no project, so the run loads a JSON module \
+             only from a directory --allow-read= names. Fix: add --allow-read= naming its \
+             directory",
             specifier = shown_url(specifier.as_str()),
         ),
     )

@@ -201,6 +201,74 @@ fn an_attribute_under_another_key_is_a_link_naming_it() {
     }
 }
 
+/// A `.json` file imported `with {type: 'json'}` loads as a JSON module,
+/// its value the parsed data; one imported with no `type`, or `type: 'json'`
+/// on a JS file, is a `link` refused before it's read, the error naming the
+/// module and its importer; and one that fails to parse is a `link` naming
+/// its path.
+#[test]
+#[cfg_attr(
+    not(feature = "snapshot"),
+    ignore = "a confined eval needs a snapshot build"
+)]
+fn a_json_module_loads_and_a_mismatched_type_is_a_link() {
+    eval(&["import_json.js"]).assert_value(&json!({"a": 1}));
+    let url = fixtures_url();
+    let frame = fixtures_frame_url();
+    for (fixture, module, refusal) in [
+        (
+            "import_json_untyped.js",
+            "data.json",
+            "a .json file loads only as a JSON module. Fix: import it with {type: 'json'}",
+        ),
+        (
+            "import_attribute_mapped_dep.js",
+            "value.js",
+            "it is imported with {type: 'json'}, and only a .json file loads as a JSON module. \
+             Fix: drop the type to import it as a module, or rename the data file to .json",
+        ),
+    ] {
+        let run = eval(&[fixture]);
+        run.assert_failed("link", 1);
+        assert_eq!(
+            run.message(),
+            format!("cannot load {frame}/{module}: {refusal}"),
+            "{fixture}"
+        );
+        assert_eq!(
+            run.envelope["error"]["specifier"],
+            format!("{url}/{module}"),
+            "{fixture}"
+        );
+        assert_eq!(
+            run.envelope["error"]["importer"],
+            format!("{url}/{fixture}"),
+            "{fixture}"
+        );
+    }
+    let scratch = Scratch::new(
+        "json_parse",
+        &[
+            ("package.json", r#"{"name": "p", "type": "module"}"#),
+            (
+                "config.js",
+                "import data from './bad.json' with { type: 'json' };\nexport default data;\n",
+            ),
+            ("bad.json", "{\"a\": 1,,}\n"),
+        ],
+    );
+    let run = eval(&[&scratch.path("config.js")]);
+    run.assert_failed("link", 1);
+    assert_eq!(
+        run.message(),
+        format!(
+            "Uncaught SyntaxError: {}: Expected double-quoted property name in JSON at position \
+             8 (line 1 column 9)",
+            scratch.path("bad.json")
+        )
+    );
+}
+
 #[test]
 #[cfg_attr(
     not(feature = "snapshot"),

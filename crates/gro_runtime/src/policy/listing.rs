@@ -17,9 +17,10 @@
 //! nowhere or outside every package the walk read. A name in a
 //! `node_modules` that isn't UTF-8 names no package and is skipped, as is
 //! every copy of Gro's own package, whose modules a run never loads from
-//! disk. A file is read when a run loads it as a module by its name (`.js`,
-//! `.mjs`, `.ts`, or `.mts`, but a declaration file or a Svelte module:
-//! `module_format`), is a regular file of at most [`MAX_MODULE_SIZE`], and
+//! disk. A file is read when a run loads it as a JS or TypeScript module by
+//! its name (`.js`, `.mjs`, `.ts`, or `.mts`, but a declaration file or a
+//! Svelte module: `module_format`; never a `.json`, which imports nothing),
+//! is a regular file of at most [`MAX_MODULE_SIZE`], and
 //! parses as a module, as V8 evaluates every module a run loads; a file read
 //! otherwise, and a directory that can't be listed, is counted
 //! ([`NotRead`]). Its imports are the records the loader's pre-pass follows
@@ -52,8 +53,8 @@ use tsv_ts::Goal;
 use super::{AcceptedPackage, Installed, Unnameable, check_nameable};
 use crate::loader::prepass::loading_records;
 use crate::resolver::{
-    Capability, GRO_PACKAGE, MAX_MODULE_SIZE, NodeGroFix, ResolveErrorKind, SourceTree,
-    find_builtin, module_format,
+    Capability, GRO_PACKAGE, MAX_MODULE_SIZE, ModuleFormat, NodeGroFix, ResolveErrorKind,
+    SourceTree, find_builtin, module_format,
 };
 
 /// The directory a project's packages are installed in.
@@ -456,10 +457,15 @@ impl Walk<'_> {
 }
 
 /// Whether the file at `path` is a module the census reads: one a run loads
-/// as a module by its name ([`module_format`]), `.js`, `.mjs`, `.ts`, or
-/// `.mts`, but a declaration file or a Svelte module.
+/// as JS or TypeScript by its name ([`module_format`]), `.js`, `.mjs`,
+/// `.ts`, or `.mts`, but a declaration file or a Svelte module; never a JSON
+/// module, which imports nothing, so the census reads no `package.json` or
+/// other data file.
 fn is_module(path: &Path) -> bool {
-    module_format(path, NodeGroFix::Installed).is_ok()
+    matches!(
+        module_format(path, NodeGroFix::Installed),
+        Ok(ModuleFormat::JavaScript | ModuleFormat::TypeScript)
+    )
 }
 
 /// The entries of the directory `dir`, by name, sorted, each with its type

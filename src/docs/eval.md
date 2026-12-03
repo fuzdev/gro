@@ -171,6 +171,8 @@ For now, every `import()` in the run is refused before anything is resolved, wha
 with a `TypeError` the code can catch; each `import()` in the module's graph is listed in the envelope's `access.dynamic`,
 caught or not (the driver's are refused as imports from the driver, and not listed), one with import attributes included, refused before they're read.
 A static import with an attribute under any key but `type` is a `link` naming the key, refused before anything resolves ([run](run.md#what-loads)).
+A `.json` file imported `with {type: 'json'}` loads as a JSON module, read under the box and recorded and hashed in the graph as any module is;
+one imported with no `type`, or `type: 'json'` on any other file, is a `link`, refused before it's read ([run](run.md#what-loads)).
 `import.meta.resolve` works as in [run](run.md),
 and it's one way an eval learns a fact of the machine despite `deny`: an absolute specifier is looked up before containment refuses it,
 the kernel walking its path to the real path, and the refusal names that real path,
@@ -411,7 +413,7 @@ a failure past the cap keeps its kind, its `access` and `graph` dropped and its 
 | kind             | when                                                                                                                   |
 | ---------------- | ---------------------------------------------------------------------------------------------------------------------- |
 | `resolve`        | the module didn't resolve, or isn't a project's own module (inside `node_modules`, or with no project root), or a static import didn't resolve (an import in the driver among them) |
-| `link`           | the graph didn't form: a syntax error, a missing export binding, TypeScript the strip refuses, import attributes, or a module over 16 MiB |
+| `link`           | the graph didn't form: a syntax error, a missing export binding, TypeScript the strip refuses, import attributes or a `type` that doesn't match its file, a JSON module that fails to parse, or a module over 16 MiB |
 | `module_threw`   | a module's evaluation, or the driver's call, threw, rejected, or left a top-level `await` unsettled                   |
 | `export_missing` | the export to serialize is absent, or the driver has no `default` function (or an `after_drain` that isn't one)       |
 | `serialize`      | the value isn't data by the rules above, or the envelope holding it would pass 64 MiB                                  |
@@ -429,7 +431,7 @@ each module it resolved, each `package.json` a resolution read, and each path a 
 
 ```json
 "graph": {
-	"graph_version": 2,
+	"graph_version": 3,
 	"roots": ["project:src/config.ts"],
 	"modules": [
 		{
@@ -464,12 +466,12 @@ Every array is sorted, so the dump is a function of what was read, not of the or
 
 | field                | what                                                                                                                           |
 | -------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| `graph_version`      | `2`; it changes with any change to the dump a reader must know about, such as a new field, id prefix, origin, format, reach, or consulted field |
+| `graph_version`      | `3`; it changes with any change to the dump a reader must know about, such as a new field, id prefix, origin, format, reach, or consulted field |
 | `roots`              | the module the graph loads from: the entry alone (the driver, which has no file, is named by `entry.driver_blake3`)           |
 | `modules`            | each module the run resolved, by id                                                                                            |
 | `modules[].blake3`   | the BLAKE3 of the bytes read for it, a leading byte order mark included and before any type strip, in hex; `null` if it didn't load, which only a failed run leaves |
 | `modules[].origin`   | `{"kind": "project"}`, or `{"kind": "package", name, version, linked}`: the name it was first imported by, its `package.json` `"version"` (`null` when that isn't a string), and whether its real root is outside every `node_modules` |
-| `modules[].format`   | `javascript`, run as read, or `typescript`, stripped of its types; `null` if it didn't load                                     |
+| `modules[].format`   | `javascript`, run as read, `typescript`, stripped of its types, or `json`, a JSON module; `null` if it didn't load              |
 | `modules[].imports`  | each import of it that resolved, `{specifier, resolved, reach}`, by specifier then reach: the specifier as written, the id of the module it resolved to, and `static` or `dynamic` (eval refuses every `import()` before resolving it, so none is `dynamic` yet) |
 | `consulted`          | each `package.json` a resolution read, `{id, blake3, fields}`, by id, once: `fields` is the sorted set of what the run's resolutions read of it, `exports` (a package's, or a self-reference's from the nearest above an importer), `imports` (the nearest above an importer, for a `#` specifier), `keys` (whether it holds more than `"type"` and `"sideEffects"`, read on the walk up for the project root, which a type marker doesn't end), `name` (a self-reference's, and the project root's, read on the same walk, which says whether the project is Gro's own checkout), `type` (the nearest above a `.js` module), `version` (a package's, its origin's) |
 | `absent`             | each path a resolution went on past finding nothing of the kind it looked for, by id: a `package.json` on a walk up, with no file there, and a package in a `node_modules` the search passed, with no directory there; each is the path as looked up |

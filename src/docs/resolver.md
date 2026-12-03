@@ -136,7 +136,9 @@ refused with a message that names no grant ([eval](eval.md)).
 Attributes follow the language's rule: `type` is the one key supported, and an attribute under any other key (`with {x: 'y'}`)
 is refused before anything resolves, for a static import and `import()`, a file and a builtin module alike.
 An import of a builtin module with a `type` (`with {type: 'json'}`) is refused before its grant is checked,
-where a file's is refused when it loads, every `type` for now ([run](run.md#what-loads)).
+where a file's `type` is checked when it loads, against the file's name: a `.json` file loads as a JSON module only `with {type: 'json'}`,
+and any other module only with no `type` ([run](run.md#what-loads)).
+A `.json` file resolves as any module does, so `import.meta.resolve('./data.json')` returns its URL; no `"type"` is read for one.
 A source-phase import of a builtin module (`import source`, `import.source()`) is refused, since a builtin module has no source.
 
 ## Gro's library

@@ -1101,6 +1101,8 @@ impl ModuleMap {
       None => {
         assert!(tc_scope.has_caught());
         let exception = tc_scope.exception().unwrap();
+        // gro patch: the module's path ahead of V8's message, in place, as Node names a JSON module that fails to parse
+        prefix_json_parse_error(tc_scope, exception, &name);
         let exception = v8::Global::new(tc_scope, exception);
         return Err(ModuleError::Exception(exception));
       }
@@ -1824,4 +1826,27 @@ pub fn script_origin<'s, 'i>(
     is_module,
     host_defined_options,
   )
+}
+
+// gro patch: Node's form, `<path>: <message>`, the path a `file:` URL's, else the name as it is, the error kept, still a `SyntaxError`
+fn prefix_json_parse_error(
+  scope: &mut v8::PinScope,
+  exception: v8::Local<v8::Value>,
+  name: &ModuleName,
+) {
+  let Some(error) = exception.to_object(scope) else {
+    return;
+  };
+  let key = v8::String::new(scope, "message").unwrap();
+  let Some(message) = error.get(scope, key.into()) else {
+    return;
+  };
+  let message = message.to_rust_string_lossy(scope);
+  let shown = ModuleSpecifier::parse(name.as_str())
+    .ok()
+    .filter(|url| url.scheme() == "file")
+    .and_then(|url| url.to_file_path().ok())
+    .map_or_else(|| name.as_str().to_owned(), |path| path.display().to_string());
+  let prefixed = v8::String::new(scope, &format!("{shown}: {message}")).unwrap();
+  error.set(scope, key.into(), prefixed.into());
 }

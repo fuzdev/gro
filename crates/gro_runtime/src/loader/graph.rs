@@ -293,9 +293,9 @@ pub enum LoadFailure {
     /// An import of this builtin module with import attributes, which it
     /// takes none of, refused before its grant is checked.
     BuiltinAttributes(&'static Builtin),
-    /// A file imported with a `type` (`with {type: 'json'}`): no module type
-    /// past JS loads yet.
-    ModuleType,
+    /// A file whose import's `type` doesn't match its format: refused by
+    /// the file's name, before anything is read.
+    ModuleType(ModuleTypeMismatch),
     /// Its URL names no local file. Defense in depth: a recorded URL is a
     /// resolved file's or a builtin's, which `deno_core` serves as its
     /// synthetic module without a load, so it can't happen.
@@ -343,6 +343,19 @@ pub enum LoadFailure {
     },
 }
 
+/// How an import's `type` fails to match the file it resolved to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ModuleTypeMismatch {
+    /// A `.json` file imported with no `type`: it loads only as a JSON
+    /// module, imported `with {type: 'json'}`.
+    Untyped,
+    /// A file that isn't `.json` imported `with {type: 'json'}`: only a
+    /// `.json` file loads as a JSON module, whatever the file holds.
+    NotJson,
+    /// A `type` other than `'json'`, which loads no module.
+    Unsupported,
+}
+
 /// A position in a module's source: a 1-based line and column.
 ///
 /// A strip's column counts UTF-16 units, as V8's frames do; an importer's is
@@ -376,10 +389,11 @@ impl LoadFailure {
     /// loading from a directory `--allow-read=` names, or one
     /// of the loads that can't happen (a URL never resolved here or naming
     /// no file, a name the resolver's table refuses), each a load that
-    /// skipped resolution. An unsupported attribute's key and a module type
-    /// are features that don't exist, the same for every importer and every
-    /// specifier, so `try { await import('./x.json', {with: {type: 'json'}}) }`
-    /// detects a feature as probing for an optional dependency does; a
+    /// skipped resolution. An unsupported attribute's key and a `type` that
+    /// doesn't match its file's name are the same for every importer,
+    /// decided by the specifier's text and the file's name alone, so `try { await import('./x.json', {with: {type:
+    /// 'json'}}) }` detects a feature as probing for an optional dependency
+    /// does; a
     /// failed or raced read, a file changed since that pre-pass read it, a
     /// module too large, and a strip's refusal are not rules either.
     pub fn guards_a_boundary(&self) -> bool {
@@ -392,7 +406,7 @@ impl LoadFailure {
             | Self::ImportsUnread { .. } => true,
             Self::Format(kind) => kind.guards_a_boundary(),
             Self::UnsupportedAttribute
-            | Self::ModuleType
+            | Self::ModuleType(_)
             | Self::ReplacedSinceLookup
             | Self::ChangedSinceGraph
             | Self::Read(_)
