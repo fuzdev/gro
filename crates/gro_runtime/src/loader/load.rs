@@ -1,6 +1,7 @@
 //! Reading a resolved module: its format, its import's `type` checked
 //! against it, the bytes, and its types stripped.
 
+use std::borrow::Cow;
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -18,14 +19,36 @@ use crate::resolver::{
 };
 use crate::stack::shown_url;
 
-/// A module's code, as V8 runs it: a JS module's bytes as read, less a
-/// leading byte order mark, or a TypeScript module's JS, its types stripped.
+/// A module's code, as V8 runs it: a JS or JSON module's bytes as read, less
+/// a leading byte order mark, or a TypeScript module's JS, its types stripped.
 #[derive(Debug, Clone)]
 pub(super) enum Code {
-    /// A JS module's bytes, which V8 decodes.
+    /// A TypeScript module's JS, or a JS or JSON module's bytes that are
+    /// UTF-8, handed to `deno_core` as the string it runs, so it skips the
+    /// decode and copy `deno_core` makes of bytes.
+    Text(String),
+    /// A JS or JSON module's bytes that aren't UTF-8, which `deno_core`
+    /// decodes, each invalid sequence read as U+FFFD.
     Bytes(Vec<u8>),
-    /// A TypeScript module, its types stripped.
-    Stripped(String),
+}
+
+impl Code {
+    /// A JS or JSON module's code from its `bytes` as read.
+    pub(super) fn of_bytes(bytes: Vec<u8>) -> Self {
+        match String::from_utf8(bytes) {
+            Ok(text) => Self::Text(text),
+            Err(error) => Self::Bytes(error.into_bytes()),
+        }
+    }
+
+    /// The code as text, invalid UTF-8 read as U+FFFD, as `deno_core` decodes
+    /// it.
+    pub(super) fn text(&self) -> Cow<'_, str> {
+        match self {
+            Self::Text(text) => Cow::Borrowed(text),
+            Self::Bytes(bytes) => String::from_utf8_lossy(bytes),
+        }
+    }
 }
 
 /// Reads the module at `specifier`, a URL the resolver produced for the file
@@ -45,9 +68,9 @@ pub(super) fn load(
     let ModuleRead { code, hash } = read_module(specifier, &path, file_id, recording, check)?;
     let loaded = hash.map(|hash| Loaded { format, hash });
     let code = match format {
-        ModuleFormat::JavaScript | ModuleFormat::Json => Code::Bytes(code),
+        ModuleFormat::JavaScript | ModuleFormat::Json => Code::of_bytes(code),
         ModuleFormat::TypeScript => {
-            Code::Stripped(strip_module(&decoded(code), specifier).map_err(strip_refused)?)
+            Code::Text(strip_module(&decoded(code), specifier).map_err(strip_refused)?)
         }
     };
     Ok((module_source(specifier, code, format), loaded))
@@ -214,7 +237,7 @@ pub(super) fn read_module(
     Ok(ModuleRead { code, hash })
 }
 
-/// `bytes` as text, invalid UTF-8 read as U+FFFD, as V8 decodes a JS
+/// `bytes` as text, invalid UTF-8 read as U+FFFD, as `deno_core` decodes a JS
 /// module's bytes.
 pub(super) fn decoded(bytes: Vec<u8>) -> String {
     String::from_utf8(bytes)
@@ -239,8 +262,8 @@ pub(super) fn module_source(
     format: ModuleFormat,
 ) -> ModuleSource {
     let code = match code {
+        Code::Text(text) => ModuleSourceCode::String(text.into()),
         Code::Bytes(bytes) => ModuleSourceCode::Bytes(bytes.into_boxed_slice().into()),
-        Code::Stripped(code) => ModuleSourceCode::String(code.into()),
     };
     let module_type = match format {
         ModuleFormat::JavaScript | ModuleFormat::TypeScript => ModuleType::JavaScript,

@@ -457,6 +457,77 @@ fn the_walk_serves_a_module_without_its_byte_order_mark() {
     assert!(stripped.starts_with("export const b"), "{stripped:?}");
 }
 
+/// A module's code reaches `deno_core` as the string it runs when its bytes
+/// are UTF-8, a JS module the walk read, one read from disk, and a JSON
+/// module alike, and as its bytes when they aren't, for `deno_core` to decode
+/// as it always has, the walk following their imports as decoded; a leading
+/// byte order mark is dropped either way.
+#[test]
+fn utf8_code_is_served_as_text_and_other_bytes_as_bytes() {
+    use deno_core::ModuleSourceCode;
+    let fixtures = DiskFixtures::new(
+        "prepass_utf8",
+        &[
+            (
+                "main.ts",
+                "import './ascii.js';\nimport './wide.js';\nimport './bom.js';\n\
+                 import './invalid.js';\n",
+            ),
+            ("ascii.js", "export const a = 'a';\n"),
+            ("wide.js", "export const w = '\u{fc}\u{1F600}';\n"),
+            ("bom.js", "\u{FEFF}export const b = '\u{fc}';\n"),
+            ("after.js", ""),
+            ("d.json", "\u{FEFF}{\"d\": \"\u{fc}\"}"),
+        ],
+    );
+    let invalid = b"import './after.js';\nexport const i = '\xff\xc3';\n";
+    std::fs::write(fixtures.path("invalid.js"), invalid).unwrap();
+    std::fs::write(fixtures.path("invalid.json"), b"{\"i\": \"\xff\"}").unwrap();
+    let text = |code: &str| ModuleSourceCode::String(code.to_owned().into());
+    let bytes = |code: &[u8]| ModuleSourceCode::Bytes(code.to_vec().into_boxed_slice().into());
+    let expected = [
+        ("ascii.js", text("export const a = 'a';\n")),
+        ("wide.js", text("export const w = '\u{fc}\u{1F600}';\n")),
+        ("bom.js", text("export const b = '\u{fc}';\n")),
+        ("invalid.js", bytes(invalid)),
+    ];
+    let main = fixtures.url("main.ts");
+    let graph = read(&fixtures, "main.ts");
+    assert_eq!(
+        modules(&fixtures, &graph),
+        [
+            "after.js",
+            "ascii.js",
+            "bom.js",
+            "invalid.js",
+            "main.ts",
+            "wide.js"
+        ]
+    );
+    let walked = served(&fixtures, "main.ts", graph, &[]);
+    let on_disk = fixtures.loader("main.ts");
+    for loader in [&walked, &on_disk] {
+        for (file, code) in &expected {
+            let url = resolve(loader, &format!("./{file}"), &main, STATIC).unwrap();
+            let source = loader
+                .load_reached(&url, &RequestedModuleType::None, Reach::Static, None)
+                .unwrap();
+            assert_eq!(&source.code, code, "{file}");
+        }
+    }
+    let json = RequestedModuleType::Json;
+    for (file, code) in [
+        ("d.json", text("{\"d\": \"\u{fc}\"}")),
+        ("invalid.json", bytes(b"{\"i\": \"\xff\"}")),
+    ] {
+        let url = resolve(&on_disk, &format!("./{file}"), &main, STATIC).unwrap();
+        let source = on_disk
+            .load_reached(&url, &json, Reach::Static, None)
+            .unwrap();
+        assert_eq!(source.code, code, "{file}");
+    }
+}
+
 /// The walk never reads a JSON module, a string literal naming one under
 /// the entry's directory included: the loader refuses it, typed or not,
 /// static or an `import()`, naming the read flag and recording the need for

@@ -264,7 +264,7 @@ fn read_one(url: &Url, id: FileId, reach: &BoxCheck, recording: Recording) -> Op
             Ok((code, imports)) => ReadOne {
                 read: Ok(ReadCode {
                     format,
-                    code: Code::Stripped(code),
+                    code: Code::Text(code),
                     hash,
                 }),
                 imports: specifiers(&imports, &source),
@@ -272,17 +272,14 @@ fn read_one(url: &Url, id: FileId, reach: &BoxCheck, recording: Recording) -> Op
             Err(refusal) => ReadOne::refused(strip_refused(refusal)),
         }
     } else {
+        let code = Code::of_bytes(bytes);
         let imports = {
-            let source = String::from_utf8_lossy(&bytes);
+            let source = code.text();
             js_module_imports(&source, url).map(|imports| specifiers(&imports, &source))
         };
         match imports {
             Ok(imports) => ReadOne {
-                read: Ok(ReadCode {
-                    format,
-                    code: Code::Bytes(bytes),
-                    hash,
-                }),
+                read: Ok(ReadCode { format, code, hash }),
                 imports,
             },
             Err(refusal) => {
