@@ -2,7 +2,9 @@
 //!
 //! It's made once at build time for the embed ([`crate::embed`]), so a run
 //! that loads one of Gro's own modules deserializes its functions instead
-//! of parsing and compiling them.
+//! of parsing and compiling them. The files of Gro's peers that the embed
+//! loads get a cache of their own, made by the same runtime and handed by
+//! content ([`peers`]).
 //!
 //! [`make_code_cache`] makes it in a process of its own, as the snapshot is
 //! made: a runtime started from the startup snapshot the binary embeds,
@@ -109,6 +111,65 @@ pub enum CodeCacheError {
     /// The blob isn't in the format the module doc gives.
     #[error("the code cache is malformed: {0}")]
     Malformed(&'static str),
+    /// The checkout has no `node_modules`, which the build reads the peer
+    /// files from.
+    #[error(
+        "{} doesn't exist: the build reads the files of Gro's peers there to embed their code \
+         cache; install the locked dependencies with `npm ci`",
+        dir.display()
+    )]
+    PeersUninstalled {
+        /// The missing directory.
+        dir: std::path::PathBuf,
+    },
+    /// A peer file, or a directory the closure reads, couldn't be read.
+    #[error(
+        "failed to read {}: {source}; install the locked dependencies with `npm ci`",
+        path.display()
+    )]
+    PeerRead {
+        /// The file.
+        path: std::path::PathBuf,
+        /// The failure reading it.
+        source: std::io::Error,
+    },
+    /// The list of peer files couldn't be read.
+    #[error("failed to read {}: {source}", path.display())]
+    PeerListRead {
+        /// The list's file.
+        path: std::path::PathBuf,
+        /// The failure reading it.
+        source: std::io::Error,
+    },
+    /// The list of peer files isn't its shape.
+    #[error("{} isn't the list of peer files: {source}", path.display())]
+    PeerList {
+        /// The list's file.
+        path: std::path::PathBuf,
+        /// What the parse found.
+        source: serde_json::Error,
+    },
+    /// A peer file's bytes aren't the ones the list pins.
+    #[error(
+        "{}'s BLAKE3 is {found}, and src/peer_cache.json pins {pinned}: install the locked \
+         dependencies with `npm ci`, or, if they changed, pin the list again to the one \
+         `cargo test -p gro_runtime pinned_peer_list` prints",
+        path.display()
+    )]
+    PeerPin {
+        /// The file.
+        path: std::path::PathBuf,
+        /// Its BLAKE3, in hex.
+        found: String,
+        /// The pin, as the list holds it.
+        pinned: String,
+    },
+    /// A peer file isn't UTF-8, so no load hands it a cache.
+    #[error("{} isn't UTF-8, so a run would hand it no code cache", path.display())]
+    PeerNotUtf8 {
+        /// The file.
+        path: std::path::PathBuf,
+    },
     /// The blob holds another count of modules than the embed it's paired
     /// with.
     #[error("the code cache holds {cache} modules and the embed {embed}")]
@@ -126,20 +187,33 @@ pub fn embed_key(blob: &[u8]) -> [u8; KEY_LEN] {
     *blake3::hash(blob).as_bytes()
 }
 
-/// Makes the code cache of the embed `embed_blob` holds, keyed by it, with
-/// a runtime started from `snapshot` on `engine`: each module compiled
-/// eagerly and its cache serialized, in the embed's order.
+/// The blobs [`make_code_cache`] makes.
+#[derive(Debug)]
+pub struct CodeCaches {
+    /// The embed's code cache.
+    pub embed: Vec<u8>,
+    /// The peers' ([`peers`]).
+    pub peers: Vec<u8>,
+}
+
+/// Makes the code cache of the embed `embed_blob` holds, and the peers' of
+/// `peer_sources`.
+///
+/// A runtime started from `snapshot` on `engine` compiles each module
+/// eagerly and serializes its cache: the embed's in its order, keyed by
+/// `embed_blob`, then each peer file's at its `gro:peer/` URL.
 ///
 /// # Errors
 ///
 /// Returns why: the engine has options other than a run's, the embed
 /// doesn't decode, the runtime didn't start, a module didn't compile or
-/// gave no cache, or the blob would be past its offsets.
+/// gave no cache, or a blob would be past its offsets.
 pub fn make_code_cache(
     engine: Engine,
     snapshot: &'static [u8],
     embed_blob: &[u8],
-) -> Result<Vec<u8>, CodeCacheError> {
+    peer_sources: &[peers::PeerSource],
+) -> Result<CodeCaches, CodeCacheError> {
     check_engine_options(engine.options())?;
     let embed =
         Embed::decode(embed_blob).map_err(|error| CodeCacheError::Embed(Box::new(error)))?;
@@ -159,7 +233,15 @@ pub fn make_code_cache(
         let url = format!("{EMBEDDED_URL_PREFIX}{path}");
         caches.push(compile_eagerly(scope, &url, code)?);
     }
-    encode(&embed_key(embed_blob), &caches)
+    let mut peer_caches = Vec::with_capacity(peer_sources.len());
+    for peer in peer_sources {
+        let url = format!("{}{}", peers::PEER_URL_PREFIX, peer.path);
+        peer_caches.push(compile_eagerly(scope, &url, &peer.code)?);
+    }
+    Ok(CodeCaches {
+        embed: encode(&embed_key(embed_blob), &caches)?,
+        peers: peers::encode_peers(peer_sources, &peer_caches)?,
+    })
 }
 
 /// Fails unless `options` are a run's, the defaults, whose flags V8
@@ -366,7 +448,7 @@ fn read_word(bytes: &[u8], start: usize) -> usize {
 /// What the loader reports of the code cache, for the tests.
 ///
 /// The tests hold every embedded module a run loads to the cache it was
-/// handed: only with the `testing` feature, which only tests enable, and
+/// handed, and see each file handed a peer's: only with the `testing` feature, which only tests enable, and
 /// only when the variable `REPORT_ENV` is set, one line to stderr per
 /// event.
 #[cfg(feature = "testing")]
@@ -393,6 +475,14 @@ pub mod testing {
         }
     }
 
+    /// A module loaded from disk was handed a peer file's cache
+    /// ([`super::peers`]).
+    pub(crate) fn peer(specifier: &str) {
+        if enabled() {
+            eprintln!("{REPORT_PREFIX} peer {specifier}");
+        }
+    }
+
     /// V8 rejected the cache a module was handed, and `deno_core` made
     /// another.
     pub(crate) fn rejected(specifier: &str) {
@@ -401,6 +491,8 @@ pub mod testing {
         }
     }
 }
+
+pub mod peers;
 
 #[cfg(test)]
 mod tests;

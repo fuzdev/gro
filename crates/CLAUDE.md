@@ -112,6 +112,15 @@ and the contracts no one module doc owns.
   both files. V8 reads it unhardened, so no file, variable, or flag hands a
   run other bytes: it carries the binary's trust, as the snapshot does, and
   protects nothing.
+- The peers' code cache (`gro_runtime::code_cache::peers`) is the same
+  runtime's cache of the files of Gro's peers the embed loads, which
+  `src/peer_cache.json` pins by BLAKE3; `make-embed` reads them from the
+  checkout's `node_modules` (`npm ci` first), fails on bytes that differ
+  from a pin, and never rewrites the list: its test derives the closure with
+  the run's resolver and prints the list to pin. A run decodes it with the
+  embed, checking no key, and the loader hands a file loaded from disk a
+  cache only when its code matches an entry by length and BLAKE3, so V8
+  never reads one beside other bytes. Its trust is the embed cache's.
 - The resolver (`resolver/`) is a pure module: no deno_core types, reading
   only through the `SourceTree` trait. The loader owns the admitted roots
   (`Roots`) and passes them into `resolve_from`, with Gro's library as data
@@ -425,8 +434,11 @@ and library included), and the same cargo home build the same `fgro`, byte for
 byte, wherever the checkout is; `fgro` embeds its commit, so a dirty tree
 builds other bytes. The version it names is `package.json`'s, which xtask
 stamps (Cargo's stays `0.0.0`), its embed is made from `src/lib` and
-`package.json`'s peers, all committed, and the embed's code cache from the
-embed and the snapshot, so nothing outside the commit reaches them.
+`package.json`'s peers, all committed, the embed's code cache from the
+embed and the snapshot, and the peers' from the snapshot and the installed
+files `src/peer_cache.json` pins by BLAKE3, so nothing outside the commit
+reaches them but bytes the commit names; `check-reproducible` links the
+checkout's `node_modules` into its clone.
 `cargo xtask check-reproducible` holds it for the release build;
 `crates/xtask/src/reproducible.rs` says what it refuses and what it can't
 see.

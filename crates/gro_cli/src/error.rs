@@ -256,7 +256,8 @@ pub enum CliError {
         /// peers differ.
         path: String,
     },
-    /// The code cache couldn't be made, or the binary's own didn't decode.
+    /// A code cache couldn't be made, or its peer files read, or the
+    /// binary's own didn't decode.
     #[error(transparent)]
     CodeCache(#[from] CodeCacheError),
     /// `make-embed` in a binary that embeds no snapshot found none in the
@@ -271,12 +272,14 @@ pub enum CliError {
         /// The failure reading it.
         source: std::io::Error,
     },
-    /// The binary's own code cache was made for another embed than the one
-    /// it holds: its key isn't the embed's.
-    #[error("this binary's code cache was made for another embed than the one it holds")]
+    /// One of the binary's own code caches was made for other modules than
+    /// the ones it holds: the embed's key isn't the embed's, or the peers'
+    /// isn't their entries'.
+    #[error("this binary's code cache was made for other modules than the ones it holds")]
     CodeCacheUnkeyed,
-    /// The binary's own code cache differs from the one `make-embed` made,
-    /// so it was made from another embed or snapshot, or by another V8.
+    /// One of the binary's own code caches differs from the one
+    /// `make-embed` made, so it was made from another embed, other peer
+    /// files, or another snapshot, or by another V8.
     #[error(
         "this binary's code cache differs from the one its snapshot and the sources make now: \
          it was built from other sources"

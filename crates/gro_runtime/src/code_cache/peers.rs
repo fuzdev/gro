@@ -1,0 +1,466 @@
+//! The peers' code cache: V8's bytecode of the files of Gro's peers that
+//! Gro's library loads, made at build time beside the embed's ([`super`]).
+//!
+//! The files are the closure of the embedded modules' imports into the
+//! project's `node_modules`, as the run's own resolver resolves them under
+//! both condition sets a run has, the default and `development`
+//! ([`peer_closure`]), the JS modules among them. `src/peer_cache.json`
+//! ([`PEER_LIST_FILE`]) pins each by the BLAKE3 of its bytes, a path
+//! relative to `node_modules`. The build reads each from the checkout's
+//! `node_modules` ([`read_peer_sources`]), its bytes held to the pin, so a
+//! build whose install differs fails rather than embedding a cache of
+//! other bytes, and it never rewrites the list: a test derives the closure
+//! from the checkout's install and fails, printing the list it derived,
+//! when the pinned one differs, which is how the list is pinned again
+//! after the locked peers change. Each file is compiled eagerly at a URL
+//! that names no checkout ([`PEER_URL_PREFIX`]), so the bytes are the same
+//! from any path.
+//!
+//! A run holds the peers' cache with Gro's library, decoded when the run
+//! first loads the library (`embed::Embed::with_peer_cache`): a run that
+//! never names it reads none of it. The loader then asks
+//! [`PeerCache::find`] with the code of each JS module it loads from disk
+//! once that has happened, the code V8 compiles: an entry of the same
+//! length is hashed for, and a cache is handed only when the code's BLAKE3
+//! is the entry's. So V8 never reads a cache beside source other than the
+//! bytes it was compiled from, whatever the run's `node_modules` holds: a
+//! different version, a file changed by a byte, or planted bytes compile
+//! from source as a module with no cache does, and a project file whose
+//! bytes are a pinned file's gets that file's cache, which is its own.
+//!
+//! **The cache's bytes are not a protection.** As the embed's cache, they
+//! carry the binary's own trust: only the build writes them, and V8 reads
+//! them unhardened. Whoever writes the binary or the build's output chooses
+//! what V8 reads.
+//!
+//! **The hand-off's match is a boundary**, a native check made before V8
+//! sees the module: against whoever writes a file a run loads (the
+//! project, a package in `node_modules`, the run's own code writing to
+//! disk), it holds that V8 never deserializes a peer's cache beside source
+//! other than the code it was made from; what defeats it is a BLAKE3
+//! second preimage.
+//!
+//! The blob is little-endian, aligned to 8 bytes:
+//!
+//! - the count of entries, `n`, then four zero bytes
+//! - `n` entries, each the 32-byte BLAKE3 of a peer file's code, its
+//!   length as a `u32`, and four zero bytes
+//! - a code cache in [`super`]'s format, keyed by the BLAKE3 of the header
+//!   and the entries, holding `n` caches, entry `i`'s at `i`
+//!
+//! [`PeerCache::decode`] checks its shape, not its key, which no run
+//! hashes: `make-embed` checks the key of the cache a binary embeds, and
+//! `--verify` remakes the blob byte for byte, as for the embed's.
+
+use std::borrow::Cow;
+use std::collections::{BTreeMap, HashSet, VecDeque};
+use std::fmt::Write as _;
+use std::path::Path;
+
+use serde::Deserialize;
+use url::Url;
+
+use super::{CodeCache, CodeCacheError, KEY_LEN};
+use crate::BOM;
+use crate::embed::Embed;
+use crate::loader::prepass::loading_records;
+use crate::loader::strip::{js_module_imports, strip_module_with_imports};
+use crate::resolver::{
+    self, Conditions, DiskTree, EmbeddedModule, MAX_MODULE_SIZE, ModuleFormat, NodeGroFix,
+    PeerResolutions, ResolveOptions, Resolved, Root, Roots,
+};
+
+/// The name of the blob's file, beside the embed's.
+pub const PEER_CACHE_FILE: &str = "peer_cache.bin";
+
+/// The name of the list of peer files, in the checkout's `src/`.
+pub const PEER_LIST_FILE: &str = "peer_cache.json";
+
+/// The URL prefix each peer file is compiled at, naming no checkout: the
+/// rest is its path relative to `node_modules`.
+pub const PEER_URL_PREFIX: &str = "gro:peer/";
+
+/// The directory the peers are installed in, beside the checkout's `src/`.
+const NODE_MODULES: &str = "node_modules";
+
+/// What the list's `description` says.
+const PEER_LIST_DESCRIPTION: &str = "The files of Gro's peers whose code cache the binary \
+    embeds: the closure of the embedded modules' imports into node_modules, each path \
+    relative to it, pinned by the BLAKE3 of its bytes. A test derives it from the installed \
+    peers and prints it when it differs.";
+
+/// The length of the blob's header: the count and the zero bytes.
+const HEADER: usize = 8;
+
+/// The length of an entry: the hash, the length, and the zero bytes.
+const ENTRY: usize = KEY_LEN + 8;
+
+/// The list file's shape.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PeerList {
+    /// What it is.
+    #[expect(dead_code, reason = "read to refuse a list without it")]
+    description: String,
+    /// Each file's path relative to `node_modules`, and the BLAKE3 of its
+    /// bytes, in lowercase hex.
+    peers: BTreeMap<String, String>,
+}
+
+/// A peer file as the build read it.
+#[derive(Debug)]
+pub struct PeerSource {
+    /// Its path relative to `node_modules`, as the list names it.
+    pub path: String,
+    /// Its code, a leading byte order mark dropped, as a load drops it.
+    pub code: String,
+}
+
+/// Reads the peer files `<src>/peer_cache.json` lists from the
+/// `node_modules` beside `src`, each held to the BLAKE3 the list pins.
+///
+/// # Errors
+///
+/// Returns why: `node_modules` is missing, the list or a file couldn't be
+/// read, a file's bytes differ from its pin or aren't UTF-8.
+pub fn read_peer_sources(src: &Path) -> Result<Vec<PeerSource>, CodeCacheError> {
+    let node_modules = src.parent().unwrap_or(src).join(NODE_MODULES);
+    if !node_modules.is_dir() {
+        return Err(CodeCacheError::PeersUninstalled { dir: node_modules });
+    }
+    let list_file = src.join(PEER_LIST_FILE);
+    let text =
+        std::fs::read_to_string(&list_file).map_err(|source| CodeCacheError::PeerListRead {
+            path: list_file.clone(),
+            source,
+        })?;
+    let list: PeerList =
+        serde_json::from_str(&text).map_err(|source| CodeCacheError::PeerList {
+            path: list_file.clone(),
+            source,
+        })?;
+    let mut peers = Vec::with_capacity(list.peers.len());
+    for (path, pinned) in list.peers {
+        let file = node_modules.join(&path);
+        let bytes = std::fs::read(&file).map_err(|source| CodeCacheError::PeerRead {
+            path: file.clone(),
+            source,
+        })?;
+        let found = blake3::hash(&bytes).to_hex().to_string();
+        if found != pinned {
+            return Err(CodeCacheError::PeerPin {
+                path: file,
+                found,
+                pinned,
+            });
+        }
+        let code = String::from_utf8(code_of(bytes))
+            .map_err(|_| CodeCacheError::PeerNotUtf8 { path: file.clone() })?;
+        peers.push(PeerSource { path, code });
+    }
+    Ok(peers)
+}
+
+/// A module's `bytes` as V8 compiles them, a leading byte order mark
+/// dropped, as a load drops it.
+fn code_of(mut bytes: Vec<u8>) -> Vec<u8> {
+    if bytes.starts_with(BOM) {
+        bytes.drain(..BOM.len());
+    }
+    bytes
+}
+
+/// The list file pinning `peers`, each path relative to `node_modules`
+/// with the BLAKE3 of its bytes, as `peer_cache.json` holds it.
+#[must_use]
+pub fn peer_list_json(peers: &BTreeMap<String, String>) -> String {
+    let quote = |text: &str| serde_json::Value::from(text).to_string();
+    let mut json = format!(
+        "{{\n\t\"description\": {},\n\t\"peers\": {{",
+        quote(PEER_LIST_DESCRIPTION)
+    );
+    for (index, (path, hash)) in peers.iter().enumerate() {
+        let comma = if index + 1 < peers.len() { "," } else { "" };
+        let _ = write!(json, "\n\t\t{}: {}{comma}", quote(path), quote(hash));
+    }
+    json.push_str(if peers.is_empty() {
+        "}\n}\n"
+    } else {
+        "\n\t}\n}\n"
+    });
+    json
+}
+
+/// The JS files in the `node_modules` of the project at `project_dir` that
+/// the modules of `embed` load, with the BLAKE3 of each file's bytes.
+///
+/// They're those loaded transitively under either condition set a run has,
+/// each path relative to `node_modules`.
+///
+/// It follows what the loader's pre-pass follows (`loading_records`),
+/// resolving each specifier with the run's own resolver from the embedded
+/// module or the file that names it; a specifier that doesn't resolve, a
+/// builtin, and a module of the embed lead nowhere further. A file that
+/// isn't JS, or isn't UTF-8, is followed but not listed: a run hands such a
+/// module no cache.
+///
+/// Its parses recurse on the caller's stack, which must hold tsv's
+/// contract (`crate::STACK_SIZE`), as a load's does.
+///
+/// # Errors
+///
+/// Returns why `project_dir`'s real path, or a file the closure reaches,
+/// couldn't be read.
+pub fn peer_closure(
+    project_dir: &Path,
+    embed: Embed<'static>,
+) -> Result<BTreeMap<String, String>, CodeCacheError> {
+    let read_error = |path: &Path| {
+        let path = path.to_owned();
+        move |source| CodeCacheError::PeerRead { path, source }
+    };
+    let project = project_dir
+        .canonicalize()
+        .map_err(read_error(project_dir))?;
+    let node_modules_dir = project.join(NODE_MODULES);
+    let node_modules = node_modules_dir
+        .canonicalize()
+        .map_err(read_error(&node_modules_dir))?;
+    let mut closure = BTreeMap::new();
+    for development in [false, true] {
+        let conditions = Conditions { development };
+        let options = ResolveOptions {
+            conditions,
+            loaded: &|_| false,
+            record: false,
+        };
+        let mut roots = Roots::new(project.clone());
+        let mut peers = PeerResolutions::default();
+        let mut seen = HashSet::new();
+        let mut queue: VecDeque<Importer> = embed
+            .iter()
+            .map(|(path, code)| {
+                Importer::Embedded(EmbeddedModule {
+                    path,
+                    code,
+                    code_cache: None,
+                })
+            })
+            .collect();
+        while let Some(importer) = queue.pop_front() {
+            let (url, source, format) = match &importer {
+                Importer::Embedded(module) => {
+                    let Ok(url) = module.url() else { continue };
+                    (url, Cow::Borrowed(module.code), ModuleFormat::JavaScript)
+                }
+                Importer::File { url, .. } => {
+                    let Ok(path) = url.to_file_path() else {
+                        continue;
+                    };
+                    let Ok(format) = resolver::module_format(&path, NodeGroFix::Installed) else {
+                        continue;
+                    };
+                    if format == ModuleFormat::Json {
+                        continue;
+                    }
+                    let bytes = std::fs::read(&path).map_err(read_error(&path))?;
+                    if u64::try_from(bytes.len()).unwrap_or(u64::MAX) > MAX_MODULE_SIZE {
+                        continue;
+                    }
+                    let pin = blake3::hash(&bytes).to_hex().to_string();
+                    let Ok(code) = String::from_utf8(code_of(bytes)) else {
+                        continue;
+                    };
+                    if format == ModuleFormat::JavaScript
+                        && let Some(key) =
+                            path.strip_prefix(&node_modules).ok().and_then(Path::to_str)
+                    {
+                        closure.insert(key.to_owned(), pin);
+                    }
+                    (url.clone(), Cow::Owned(code), format)
+                }
+            };
+            let imports = if format == ModuleFormat::TypeScript {
+                strip_module_with_imports(&source, &url).map(|(_, imports)| imports)
+            } else {
+                js_module_imports(&source, &url)
+            };
+            let Ok(imports) = imports else { continue };
+            for (record, _) in loading_records(&imports) {
+                let Some(specifier) = record.specifier_value(&source) else {
+                    continue;
+                };
+                let resolved = match &importer {
+                    Importer::Embedded(module) => resolver::resolve_from_embedded(
+                        &DiskTree,
+                        Ok(embed),
+                        &specifier,
+                        &url,
+                        module.path,
+                        &roots,
+                        options,
+                        &mut peers,
+                    ),
+                    Importer::File { root, .. } => resolver::resolve_from(
+                        &DiskTree,
+                        Ok(embed),
+                        &specifier,
+                        &url,
+                        root,
+                        &roots,
+                        options,
+                    ),
+                };
+                if let Ok(Resolved::Module(resolution)) = resolved
+                    && seen.insert(resolution.url.clone())
+                {
+                    roots.admit(resolution.root.clone());
+                    queue.push_back(Importer::File {
+                        url: resolution.url,
+                        root: resolution.root,
+                    });
+                }
+            }
+        }
+    }
+    Ok(closure)
+}
+
+/// A module the closure's walk reads the imports of.
+enum Importer {
+    /// A module of the embed.
+    Embedded(EmbeddedModule),
+    /// A file, with the root it's inside.
+    File {
+        /// Its URL.
+        url: Url,
+        /// Its root.
+        root: Root,
+    },
+}
+
+/// Encodes the peers' blob: each of `peers`' hash and length, then
+/// `caches`, one per peer in order, in [`super::encode`]'s format, keyed by
+/// what comes before them.
+///
+/// # Errors
+///
+/// Returns what [`super::encode`] returns, or [`CodeCacheError::TooLarge`]
+/// for a file past a `u32`.
+pub fn encode_peers(peers: &[PeerSource], caches: &[Vec<u8>]) -> Result<Vec<u8>, CodeCacheError> {
+    if peers.len() != caches.len() {
+        return Err(CodeCacheError::Malformed(
+            "the peers and their caches differ in count",
+        ));
+    }
+    let word = |value: usize| u32::try_from(value).map_err(|_| CodeCacheError::TooLarge);
+    let mut blob = Vec::with_capacity(HEADER + peers.len() * ENTRY);
+    blob.extend_from_slice(&word(peers.len())?.to_le_bytes());
+    blob.extend_from_slice(&[0; 4]);
+    for peer in peers {
+        blob.extend_from_slice(blake3::hash(peer.code.as_bytes()).as_bytes());
+        blob.extend_from_slice(&word(peer.code.len())?.to_le_bytes());
+        blob.extend_from_slice(&[0; 4]);
+    }
+    let key = *blake3::hash(&blob).as_bytes();
+    blob.extend_from_slice(&super::encode(&key, caches)?);
+    Ok(blob)
+}
+
+/// A decoded peers' blob, read in place.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PeerCache<'a> {
+    /// The header and the entries, which the caches' key is the BLAKE3 of.
+    keyed: &'a [u8],
+    /// Their caches.
+    caches: CodeCache<'a>,
+}
+
+impl<'a> PeerCache<'a> {
+    /// Decodes `blob`, its shape checked whole, its key not: see the module
+    /// doc.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CodeCacheError::Malformed`], naming what's wrong.
+    pub fn decode(blob: &'a [u8]) -> Result<Self, CodeCacheError> {
+        let count = blob
+            .get(..4)
+            .and_then(|word| <[u8; 4]>::try_from(word).ok())
+            .map(u32::from_le_bytes)
+            .and_then(|count| usize::try_from(count).ok())
+            .ok_or(CodeCacheError::Malformed("the peers' blob has no count"))?;
+        if blob.get(4..HEADER) != Some(&[0; 4]) {
+            return Err(CodeCacheError::Malformed(
+                "the peers' header's last word isn't 0",
+            ));
+        }
+        let end = count
+            .checked_mul(ENTRY)
+            .and_then(|len| len.checked_add(HEADER))
+            .filter(|end| *end <= blob.len())
+            .ok_or(CodeCacheError::Malformed("it's shorter than its peers"))?;
+        let (keyed, rest) = blob.split_at(end);
+        if keyed[HEADER..]
+            .as_chunks::<ENTRY>()
+            .0
+            .iter()
+            .any(|entry| entry[KEY_LEN + 4..] != [0; 4])
+        {
+            return Err(CodeCacheError::Malformed(
+                "a peer's entry's last word isn't 0",
+            ));
+        }
+        let caches = CodeCache::decode(rest)?;
+        if caches.len() != count {
+            return Err(CodeCacheError::Malformed(
+                "the peers' blob holds another count of caches than of peers",
+            ));
+        }
+        Ok(Self { keyed, caches })
+    }
+
+    /// Whether its caches are keyed by its entries, which `make-embed`
+    /// checks of the blob a binary embeds.
+    #[must_use]
+    pub fn is_keyed(&self) -> bool {
+        self.caches.key() == blake3::hash(self.keyed).as_bytes()
+    }
+
+    /// The cache of the peer file whose code is `code`, byte for byte, if
+    /// the build compiled one: hashed only when an entry has its length.
+    #[must_use]
+    pub fn find(&self, code: &[u8]) -> Option<&'a [u8]> {
+        let mut hash = None;
+        let entries = self.keyed[HEADER..].as_chunks::<ENTRY>().0;
+        for (index, entry) in entries.iter().enumerate() {
+            let len = <[u8; 4]>::try_from(&entry[KEY_LEN..KEY_LEN + 4])
+                .ok()
+                .map(u32::from_le_bytes)
+                .and_then(|len| usize::try_from(len).ok());
+            if len != Some(code.len()) {
+                continue;
+            }
+            let hash = hash.get_or_insert_with(|| blake3::hash(code));
+            if hash.as_bytes() == &entry[..KEY_LEN] {
+                return self.caches.get(index);
+            }
+        }
+        None
+    }
+
+    /// How many peer files it holds a cache of.
+    #[must_use]
+    pub const fn len(&self) -> usize {
+        self.caches.len()
+    }
+
+    /// Whether it holds none.
+    #[must_use]
+    pub const fn is_empty(&self) -> bool {
+        self.caches.is_empty()
+    }
+}
+
+#[cfg(test)]
+mod tests;

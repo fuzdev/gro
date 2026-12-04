@@ -24,7 +24,12 @@
 //!    commit and no other history, checked out detached, by git commands
 //!    that inherit no `GIT_*` variable ([`gro_bench::git::git_command`]),
 //!    any of which could point them at another repository. The checkout's V8
-//!    archives are linked into its `target/rusty_v8/`, so nothing downloads.
+//!    archives are linked into its `target/rusty_v8/`, so nothing downloads,
+//!    and its `node_modules` into the clone, where the build reads the files
+//!    of Gro's peers whose code cache it embeds, each held to the BLAKE3
+//!    `src/peer_cache.json` pins, so the link adds nothing the commit
+//!    doesn't name; the commit's `.gitignore` ignores the link, so the
+//!    clone's tree stays clean.
 //!    The directory is one the check owns ([`take`]): it removes an earlier
 //!    clone only from a directory it marked as its own.
 //! 3. The clone's `cargo xtask build --release`, from the cleared environment
@@ -32,7 +37,7 @@
 //!    so the clone's own toolchain pin decides, into the clone's own target
 //!    directory, cold.
 //! 4. Both builds' `rustc --version` must agree, then the two binaries and
-//!    the snapshot files, the embed, and its code cache each embeds are
+//!    the snapshot files, the embed, and the code caches each embeds are
 //!    compared. A
 //!    difference fails naming the region of the first differing byte (an
 //!    ELF section, or a header), every section whose bytes differ (the first
@@ -81,7 +86,8 @@ use gro_bench::lock::{DirLock, LockError, LockIoError, try_lock_dir};
 use gro_bench::record::GitState;
 
 use crate::bench::base::{
-    BASE_BUILD_ENV, clean_command, codegen_overrides, link_v8_archives, rustc_version,
+    BASE_BUILD_ENV, clean_command, codegen_overrides, link_node_modules, link_v8_archives,
+    rustc_version,
 };
 use crate::cmd::{Profile, StepResult, run_git};
 use crate::error::XtaskError;
@@ -473,7 +479,8 @@ fn lock(dir: &Path) -> Result<DirLock, XtaskError> {
 
 /// Makes `<dir>/src` a fresh clone holding the one commit `sha` of the
 /// checkout at `root`, checked out detached, with the checkout's V8
-/// archives linked in, replacing an earlier one, and returns its path.
+/// archives and `node_modules` linked in, replacing an earlier one, and
+/// returns its path.
 /// `dir` is the real path [`take`] returned, and the checkout's build ran
 /// since, so it's read again first ([`still_taken`]), and the cargo configs
 /// in it and above it with it ([`refuse_clone_configs`], `env` the check's
@@ -503,11 +510,13 @@ fn clone(
     run_git(&src, &["checkout", "--quiet", "--detach", "FETCH_HEAD"])?;
     link_v8_archives(root, &src)
         .map_err(|error| XtaskError::io("link the V8 archives into", &src, error))?;
+    link_node_modules(root, &src)
+        .map_err(|error| XtaskError::io("link node_modules into", &src, error))?;
     Ok(src)
 }
 
 /// Compares the binary `first` with `second`, and the snapshot files, the
-/// embed, and its code cache beside each, failing with what [`describe`] finds when they differ, which names
+/// embed, and its code caches beside each, failing with what [`describe`] finds when they differ, which names
 /// `kept`, the clone left for inspection.
 fn compare(first: &Path, second: &Path, kept: &Path) -> StepResult {
     let read = |path: &Path| fs::read(path).map_err(|error| XtaskError::io("read", path, error));

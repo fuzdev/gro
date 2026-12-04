@@ -104,7 +104,8 @@ jobs:
 
       # The tests of `gro <command>` run gro's CLI from the embed, which
       # resolves gro's peers (fuz_util, fuz_schema) from the project's
-      # `node_modules`, so they link the checkout's: installed here, no build.
+      # `node_modules`, so they link the checkout's, and the build reads the
+      # peer files whose code cache it embeds there: installed here, no build.
       - name: Use Node.js 24.14
         uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
         with:
@@ -209,6 +210,17 @@ jobs:
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         with:
           cache-targets: false
+
+      # The build embeds a code cache of the files of Gro's peers, which it
+      # reads from `node_modules`, each held to the BLAKE3 src/peer_cache.json
+      # pins, and the check links them into its clone: installed here, no
+      # build, as the rust job installs them.
+      - name: Use Node.js 24.14
+        uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+        with:
+          node-version: '24.14'
+          cache: npm
+      - run: npm ci
 
       # rust-cache sets CARGO_INCREMENTAL for later steps; the clone builds from
       # a cleared environment, so the check refuses it unless both builds lose it.

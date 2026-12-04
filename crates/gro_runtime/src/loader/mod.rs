@@ -63,6 +63,12 @@
 //! stripped when it was made. Its imports resolve from its path in the
 //! library (`resolver::resolve_from_embedded`).
 //!
+//! A JS module loaded from disk, read there or served from the pre-pass's
+//! read graph, is handed the code cache of a peer file of Gro's whose code
+//! it is byte for byte, once the run has loaded Gro's library, which holds
+//! that cache (`code_cache::peers`); one loaded before, and any other,
+//! compiles from its source.
+//!
 //! An entry the embedder generated
 //! ([`GeneratedEntry`](crate::GeneratedEntry)) has no file either: it's
 //! recorded with the root it was given and its source, which it loads from
@@ -153,6 +159,7 @@ pub mod refused;
 mod resolve;
 pub mod strip;
 
+use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -161,14 +168,15 @@ use std::rc::Rc;
 use deno_core::error::ModuleLoaderError;
 use deno_core::{
     ModuleLoadOptions, ModuleLoadReferrer, ModuleLoadResponse, ModuleLoader, ModuleSource,
-    ModuleSpecifier, RequestedModuleType, ResolutionKind, v8,
+    ModuleSourceCode, ModuleSpecifier, ModuleType, RequestedModuleType, ResolutionKind,
+    SourceCodeCacheInfo, v8,
 };
 use url::Url;
 
 use crate::Authority;
 use crate::bootstrap::Instances;
 use crate::confine::BoxRoots;
-use crate::embed::LoadEmbed;
+use crate::embed::{Embed, LoadEmbed};
 use crate::file_id::FileId;
 use crate::resolver::{
     Conditions, DiskTree, EmbeddedModule, OutsideBoxFix, Resolution, Roots, SourceTree,
@@ -757,6 +765,7 @@ impl Loader {
             });
             (source, graph.recording())
         };
+        let from_disk = matches!(source, Some(Source::File(_)));
         // `deno_core` loads only what `resolve` returned, which recorded it,
         // and serves a builtin as its synthetic module, never loading it
         let result = match source {
@@ -786,8 +795,12 @@ impl Loader {
             ),
         };
         match result {
-            Ok((source, loaded)) => {
-                self.graph.borrow_mut().load(specifier, loaded);
+            Ok((mut source, loaded)) => {
+                let mut graph = self.graph.borrow_mut();
+                if from_disk {
+                    hand_peer_cache(graph.loaded_embed(), specifier, &mut source);
+                }
+                graph.load(specifier, loaded);
                 Ok(source)
             }
             Err(refused) => {
@@ -889,10 +902,10 @@ impl ModuleLoader for Loader {
         ))
     }
 
-    /// V8 rejected the code cache an embedded module was handed, the only
-    /// cache the loader hands, and `deno_core` made `_code_cache` in its
-    /// place, which nothing keeps. Only the `testing` feature's report
-    /// hears of it; without it, `deno_core`'s default drops the cache too.
+    /// V8 rejected the code cache a module was handed, an embedded module's
+    /// or a peer file's, and `deno_core` made `_code_cache` in its place,
+    /// which nothing keeps. Only the `testing` feature's report hears of it;
+    /// without it, `deno_core`'s default drops the cache too.
     #[cfg(feature = "testing")]
     fn code_cache_ready(
         &self,
@@ -903,6 +916,41 @@ impl ModuleLoader for Loader {
         crate::code_cache::testing::rejected(specifier.as_str());
         Box::pin(std::future::ready(()))
     }
+}
+
+/// Hands `source`, the module at `specifier` as a load from disk returned
+/// it, the peer file's code cache whose code it is byte for byte, when
+/// `embed`, the run's library once loaded, holds one
+/// (`code_cache::peers`): a JS module's text, as V8 compiles it, whichever
+/// path loaded it, from disk or served from the pre-pass's read graph. A
+/// module loaded before the run loads the library is handed none.
+fn hand_peer_cache(
+    embed: Option<Embed<'static>>,
+    specifier: &ModuleSpecifier,
+    source: &mut ModuleSource,
+) {
+    let Some(peers) = embed.and_then(|embed| embed.peer_cache()) else {
+        return;
+    };
+    let (ModuleType::JavaScript, ModuleSourceCode::String(code)) =
+        (&source.module_type, &source.code)
+    else {
+        return;
+    };
+    let Some(data) = peers.find(code.as_bytes()) else {
+        return;
+    };
+    #[cfg(feature = "testing")]
+    crate::code_cache::testing::peer(specifier.as_str());
+    #[cfg(not(feature = "testing"))]
+    let _ = specifier;
+    source.code_cache = Some(SourceCodeCacheInfo {
+        // the key `deno_core` hands back with a cache it made after a
+        // rejection, which the loader keeps none of, as for an embedded
+        // module's: the cache is held to its code by its BLAKE3
+        hash: 0,
+        data: Some(Cow::Borrowed(data)),
+    });
 }
 
 /// Whether the top JS frame on the stack runs code compiled from a string:

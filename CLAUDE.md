@@ -380,7 +380,9 @@ lists them).
   `npm run bootstrap` builds it); CI runs the first two as jobs of their own
 - `cargo xtask build [--release | --profiling] [--verify]` - the snapshot
   `fgro`, at `<target>/gro_snapshot/<profile>/fgro`, with Gro's own code
-  embedded and `package.json`'s version stamped; `--profiling` builds the
+  embedded and `package.json`'s version stamped, reading the files of Gro's
+  peers whose code cache it embeds from `node_modules`, so a fresh checkout
+  runs `npm ci` first; `--profiling` builds the
   `profiling` profile, release with symbols and line tables, for profiling
   by hand, which `--verify` doesn't take; a plain `cargo build` makes an
   `fgro` with no snapshot that runs only from its build tree, can't

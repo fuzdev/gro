@@ -244,12 +244,16 @@ Each bullet marks what's built; anything unmarked past the omissions is designed
   built for the builtin modules: a module's script is outside the snapshot, compiled and run when a run first imports its module,
   so a run pays for the ones it imports.
   A run or an eval that is over exits without tearing its runtime down (built), leaving the OS to reclaim it.
-  A code cache entry is code to V8, so who writes the cache is the whole defense,
+  A code cache entry is code to V8, so who writes the cache, and that a peer file's is handed only to the code it was made from, is the whole defense,
   and no run writes one: Gro's own code is embedded in the binary, its types stripped when the binary is built,
   with V8's cache of each of its modules, every function compiled when the binary is built, from the binary's own startup snapshot,
-  which a run hands V8 when it first imports the module (built for `gro run` and `gro <command>`);
-  the cache carries the binary's trust, as the snapshot does, and only the build writes it,
-  and `gro eval` and hermetic runs never read a cache.
+  which a run hands V8 when it first imports the module (built for `gro run` and `gro <command>`),
+  and V8's cache of each file of Gro's peers that its modules load, the files `src/peer_cache.json` pins by BLAKE3,
+  which a run that has loaded Gro's library hands V8 for a file it loads from disk only when its code is the code the build compiled,
+  matched by length and BLAKE3, so another version or a changed file compiles from source (built);
+  each cache carries the binary's trust, as the snapshot does, and only the build writes it: no protection,
+  as whoever writes the binary or the build's output chooses what V8 reads, and handing a peer's cache to other bytes takes a BLAKE3 second preimage;
+  `gro eval` and hermetic runs never read a cache.
   A writer outside the box, compiling from source itself, is the route if a measurement on third-party graphs shows a cache worth it,
   and a cache for unconfined runs is undecided ([box](box.md#open)).
 - **Fewer platform-isms** (designed). URL resolution with no path separators (built) and argv-only spawn
@@ -453,7 +457,7 @@ where the host modules and grants land with their first consumer.
       an escape sequence in confined output, and a child reaching a unix socket,
       with the type strip fuzzed over real packages, since it runs on `node_modules`
 - [ ] startup: Gro's own code embedded in the binary, stripped at build time and loaded when a run first imports it,
-      with V8's code cache of it made at build time (built for `gro run` and `gro <command>`),
+      with V8's code cache of it and of the peer files it loads made at build time (built for `gro run` and `gro <command>`),
       and lazy host init (built for the builtin modules, each run on its first import), with no code cache a run writes
 - [ ] the seal on the global object, with named exceptions (a free `fetch`'s uncaught error ending with a hint naming the import is built)
 - [ ] the host modules (fs, spawn, watch, net, and the process modules), the grants
@@ -515,7 +519,7 @@ and see the pending [changesets](../../.changeset) for what gro built from `main
 and below it a command of Gro's runs on the Node gro instead ([Gro's workflow](#gros-workflow-on-the-runtime)).
 
 ```bash
-cargo xtask build --release   # makes target/gro_snapshot/release/fgro, its startup snapshot, Gro's own code, and its code cache embedded
+cargo xtask build --release   # makes target/gro_snapshot/release/fgro, its startup snapshot, Gro's own code, and its code caches embedded
 ```
 
 The built file is `fgro`, so it never collides with a `gro` on `PATH` during development; it prints `gro`.

@@ -1,0 +1,32 @@
+{
+	"description": "The files of Gro's peers whose code cache the binary embeds: the closure of the embedded modules' imports into node_modules, each path relative to it, pinned by the BLAKE3 of its bytes. A test derives it from the installed peers and prints it when it differs.",
+	"peers": {
+		"@fuzdev/fuz_schema/dist/introspect.js": "d0854f6f120fcb829c0d9a1e6720268e53650ec60941e6b13e9cb7d1041ebeac",
+		"@fuzdev/fuz_schema/dist/meta.js": "611211d83caa6394f95ece8fcd2257cf93ce4a77f955e4fbaa856b0147a8d3f9",
+		"@fuzdev/fuz_schema/dist/schema.js": "bca0301fa051f2d8c4f893ae0b5c270b6346239897dc3123b92e8a629a9fa302",
+		"@fuzdev/fuz_util/dist/args.js": "c2bb4a6a8505885d50969e3679e57a86c7606b9a6ffcd9cd670554c7c8533237",
+		"@fuzdev/fuz_util/dist/async.js": "ca3b014c51c809a48435b6b06895adc0db33a4c52785e4fa8fe511a53b54a25a",
+		"@fuzdev/fuz_util/dist/bytes.js": "06560843b3aa39b7b959080721e9d5c81be6c673804b24316a1438609c9559f6",
+		"@fuzdev/fuz_util/dist/error.js": "8cfc60856f30bb9a6c5ff6ac4153504eb5a37addd270157d5e3dc38e617e3538",
+		"@fuzdev/fuz_util/dist/fetch.js": "968fde802a9e8a374c4801587832681a9f9dd02a0bdb1c2e8af80c9dbeda1a45",
+		"@fuzdev/fuz_util/dist/function.js": "30a64f67a09c191e7826430de62f209043d47de89210f124c69318655fb3f6c7",
+		"@fuzdev/fuz_util/dist/hex.js": "5d45c5faffa1313e00728362a6119ca93aece68ad37eb487f2b001bbd516b6be",
+		"@fuzdev/fuz_util/dist/iterator.js": "66171ac798745388e81a6dcd56411ad6d938de8020c93922c86a089d740f1587",
+		"@fuzdev/fuz_util/dist/json.js": "c588e542e157cb4477454fe08b1a6678e8ed5b4d56a2cddbbf4c468889fd9b7d",
+		"@fuzdev/fuz_util/dist/log.js": "d0296da065f4d3577f29e12832bba7b0bf1754db30a273b808f82d17035c3e89",
+		"@fuzdev/fuz_util/dist/maths.js": "37229e0417ea5564e404caed00911176a07d6e8c007e1e5d085179a2c2e5d17d",
+		"@fuzdev/fuz_util/dist/object.js": "b9d53b2674ddf63433f2a9fdc4e9f814ddf412fb6207523f9e22cbca273dd4cb",
+		"@fuzdev/fuz_util/dist/package_json.js": "5bce1f6d0528bbe1b2b0d8fb2e280be1a29730c880c90a6d6b7b0be0e588cc9b",
+		"@fuzdev/fuz_util/dist/path.js": "304ce578667907e37f1a469e11d7029476b9e412b9b5003aefa6c028bd7e4896",
+		"@fuzdev/fuz_util/dist/print.js": "9775e9da1d15ff421537415b7a6dc1c5ac1c15fdd8d8196a2c7dcaf80a1fa91d",
+		"@fuzdev/fuz_util/dist/string.js": "ff3652e5f274cbf155d5ec463cdac42a729679a908a2cb7b46e92070e4851aae",
+		"@fuzdev/fuz_util/dist/throttle.js": "57785632d6fc8259e6425edc1756ff13eb7191607f10c33d669000b2bda8c29d",
+		"@fuzdev/fuz_util/dist/timings.js": "5b424d8b69b39883bb06090a4962cf8d8be48eb596ae10fd2b25c47dea3a51df",
+		"@fuzdev/fuz_util/dist/url.js": "bf506b76aeaa6ed89dfb768e92bc584b848fe5da965e617f5158ec33d5637b32",
+		"esm-env/browser-fallback.js": "881891e7a3cbe827657cb11cdf607ca70608d1420cf55af31c62a67b55d27eaf",
+		"esm-env/dev-fallback.js": "9343110193c46ca18f415bb8771e5b6c7c469bacba4023a26cd886eb5be8aa97",
+		"esm-env/false.js": "ba42fbf18d25d1a77e9ffc89c17994091f55225e6ed05c0f38a968df5cb6a3f0",
+		"esm-env/index.js": "cc77be511c171421fa15636e8bf499048850f668529fa6dd685393d5c161a9de",
+		"esm-env/true.js": "224fbf482ea21b29a3c662b5552dd6ab0dd544a986005e11d1be8a9b74cda6ad"
+	}
+}

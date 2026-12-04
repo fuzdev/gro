@@ -24,12 +24,15 @@
 //!    `package.json`'s peers (`gro_runtime::embed`), then `code_cache.bin`,
 //!    V8's cache of each of those modules compiled eagerly, made by a
 //!    runtime the plain binary starts from that `snapshot.bin`, keyed by the
-//!    embed's BLAKE3 (`gro_runtime::code_cache`): `src/lib` changes with
-//!    nearly every commit, so a stamp would ship a stale embed, and making
-//!    both costs a fraction of a second. It too leaves identical files
+//!    embed's BLAKE3 (`gro_runtime::code_cache`), and `peer_cache.bin`, the
+//!    same runtime's cache of the peer files `src/peer_cache.json` pins,
+//!    read from the checkout's `node_modules`, which `npm ci` installs
+//!    (`gro_runtime::code_cache::peers`): `src/lib` changes with nearly
+//!    every commit, so a stamp would ship a stale embed, and making them
+//!    costs a fraction of a second. It too leaves identical files
 //!    untouched.
 //! 2. `cargo build -p gro_cli --features snapshot`, with `GRO_SNAPSHOT_DIR`
-//!    naming that directory, embeds the four, and the binary is hard-linked
+//!    naming that directory, embeds the five, and the binary is hard-linked
 //!    to `<target>/gro_snapshot/<profile>/fgro`, so later plain builds,
 //!    which replace `<target>/<profile>/fgro`, leave it alone. The build also
 //!    embeds the checkout's commit through `GRO_COMMIT` ([`commit`]) and
@@ -38,7 +41,7 @@
 //!    `fgro --version` prints and a script's `runtime_version` carries; cargo
 //!    tracks the variables, so a new commit, a change to the tree's
 //!    dirtiness, or a new version rebuilds `gro_cli`, as a changed
-//!    `embed.bin` or `code_cache.bin` does.
+//!    `embed.bin`, `code_cache.bin`, or `peer_cache.bin` does.
 //!
 //! Between the stage-one build and `make-snapshot`, the V8 library copy is
 //! checked against the pin ([`crate::v8_archive::verify_linked`]), before any
@@ -59,8 +62,9 @@
 //! both), that the snapshot `fgro`'s own `make-snapshot` reproduces the
 //! snapshot it embeds byte for byte ([`reproduce`]), that its own
 //! `make-embed` makes the embed it holds from the checkout's `src` now,
-//! module by module, and from its own snapshot the code cache it holds,
-//! keyed by that embed, byte for byte ([`check_embed`]), clippy over the
+//! module by module, and from its own snapshot the code caches it holds,
+//! the embed's keyed by that embed and the peers' by their entries, byte
+//! for byte ([`check_embed`]), clippy over the
 //! `snapshot` feature's code, alone and with `prices`, `gro_runtime`'s
 //! tests of its runtimes built with the build's profile, the one that
 //! starts them from the build's snapshot among them, `fgro`'s integration
@@ -137,8 +141,12 @@ pub const EMBED_FILE: &str = "embed.bin";
 /// two embeds (`gro_runtime::code_cache::CODE_CACHE_FILE`).
 pub const CODE_CACHE_FILE: &str = "code_cache.bin";
 
+/// The peer files' code cache `fgro make-embed` writes beside the embed's,
+/// which stage two embeds (`gro_runtime::code_cache::peers::PEER_CACHE_FILE`).
+pub const PEER_CACHE_FILE: &str = "peer_cache.bin";
+
 /// The files `fgro make-embed` writes.
-pub const EMBED_FILES: [&str; 2] = [EMBED_FILE, CODE_CACHE_FILE];
+pub const EMBED_FILES: [&str; 3] = [EMBED_FILE, CODE_CACHE_FILE, PEER_CACHE_FILE];
 
 /// A snapshot build of `fgro`: the binary, and the `GRO_COMMIT` and
 /// `GRO_VERSION` it was built with, which [`verify`]'s builds repeat so they
@@ -536,9 +544,10 @@ fn reproduce(root: &Path, binary: &Path) -> StepResult {
 /// directory beside it: a binary that embeds a blob fails there unless its
 /// own decodes, module by module, to the one the sources make now, so a
 /// build that included a stale `embed.bin` fails here, and unless its own
-/// code cache is keyed by its own blob and is, byte for byte, the one a
-/// second process makes from the binary's snapshot and that blob, so a
-/// cache that isn't a function of them fails here too. The made files must
+/// code caches are keyed by what they were made for and are, byte for
+/// byte, the ones a second process makes from the binary's snapshot, that
+/// blob, and the pinned peer files, so a cache that isn't a function of
+/// them fails here too. The made files must
 /// also be the ones beside `binary`, byte for byte, which the next build
 /// would embed.
 fn check_embed(root: &Path, binary: &Path) -> StepResult {

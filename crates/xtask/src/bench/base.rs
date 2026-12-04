@@ -6,7 +6,9 @@
 //! once with `git clone --shared --no-checkout` from the checkout, so it reads
 //! the checkout's objects and never writes to it. Each build checks out the
 //! revision there (detached, forced), links the checkout's V8 archives into
-//! the clone's `target/rusty_v8/` so nothing downloads, and runs that
+//! the clone's `target/rusty_v8/` so nothing downloads, and the checkout's
+//! `node_modules` into the clone, where the build reads Gro's peers
+//! ([`link_node_modules`]), and runs that
 //! revision's own `cargo xtask build --release` with the clone's own target
 //! directory, which stays between builds, so a later revision rebuilds only
 //! what changed. The binary is copied out to `<base-dir>/bin/<sha>/fgro`,
@@ -42,6 +44,11 @@
 //! The clone is made under a temporary name beside `src` and renamed into
 //! place once it's complete, so a clone cut off midway is never taken for
 //! one.
+//!
+//! The base reads the checkout's installed peers, held to the BLAKE3 its
+//! own `src/peer_cache.json` pins, so an A/B can't span a change to the
+//! locked peers: the base's build fails on the pin, naming the file. Such
+//! a change is measured against a base that pins the same install.
 
 use std::fs;
 use std::io;
@@ -345,6 +352,7 @@ pub fn build(root: &Path, dir: &Path, sha: &str, _lock: &DirLock) -> Result<Base
     let src = check_out(root, dir, sha)?;
     let src_arg = src.display().to_string();
     link_v8_archives(root, &src).map_err(|error| failed("link the V8 archives", &error))?;
+    link_node_modules(root, &src).map_err(|error| failed("link node_modules", &error))?;
     // from a cleared environment, so the revision's own toolchain pin and
     // cargo config decide the build
     println!(
@@ -436,6 +444,36 @@ fn check_out(root: &Path, dir: &Path, sha: &str) -> Result<PathBuf, XtaskError> 
     Ok(src)
 }
 
+/// The list of peer files a revision's build embeds the code cache of, in
+/// its checkout (`gro_runtime::code_cache::peers::PEER_LIST_FILE`, in
+/// `src/`): a revision without it reads no `node_modules`.
+const PEER_LIST: &str = "src/peer_cache.json";
+
+/// Links the checkout's `node_modules` into the clone at `src`, at its real
+/// path, where the build of a revision holding [`PEER_LIST`] reads the
+/// files of Gro's peers whose code cache it embeds
+/// (`gro_runtime::code_cache::peers`). A link an earlier build left there
+/// is removed first, so it never names an install that moved or is gone,
+/// and a revision without the list gets none, since its `.gitignore`
+/// ignores `node_modules` only as a directory and a link would make its
+/// tree dirty; a real directory at that name is the clone's own, left
+/// alone. The link is the build's only reach into the checkout's install,
+/// which it reads and never writes.
+pub fn link_node_modules(root: &Path, src: &Path) -> io::Result<()> {
+    let link = src.join("node_modules");
+    match link.symlink_metadata() {
+        Ok(metadata) if !metadata.file_type().is_symlink() => return Ok(()),
+        Ok(_) => fs::remove_file(&link)?,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error),
+    }
+    let installed = root.join("node_modules");
+    if !installed.is_dir() || !src.join(PEER_LIST).is_file() {
+        return Ok(());
+    }
+    std::os::unix::fs::symlink(installed.canonicalize()?, link)
+}
+
 /// Links each V8 archive under the checkout's `target/rusty_v8/` into the
 /// clone's, where its `.cargo/config.toml` looks, when the clone lacks it, so
 /// its build reuses the archive (the revision's own `fetch-v8` verifies it,
@@ -475,6 +513,46 @@ mod tests {
     use gro_bench::lock::LOCK_FILE;
 
     use super::*;
+
+    /// The checkout's `node_modules` is linked at its real path only into a
+    /// revision that holds the peer list; a link an earlier build left is
+    /// replaced, or removed for a revision without the list, and a real
+    /// directory is left alone.
+    #[test]
+    fn node_modules_is_linked_only_for_a_revision_that_reads_it() {
+        let scratch =
+            std::env::temp_dir().join(format!("xtask_base_node_modules_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&scratch);
+        let (root, src) = (scratch.join("root"), scratch.join("src"));
+        // the checkout reached through a link, so its real path differs
+        fs::create_dir_all(scratch.join("real/node_modules")).unwrap();
+        std::os::unix::fs::symlink(scratch.join("real"), &root).unwrap();
+        fs::create_dir_all(src.join("src")).unwrap();
+        let link = src.join("node_modules");
+        let target = || fs::read_link(&link).ok();
+        let installed = root.join("node_modules").canonicalize().unwrap();
+        // a revision without the list: nothing linked, a stale link removed
+        link_node_modules(&root, &src).unwrap();
+        assert!(link.symlink_metadata().is_err());
+        std::os::unix::fs::symlink(scratch.join("gone"), &link).unwrap();
+        link_node_modules(&root, &src).unwrap();
+        assert!(link.symlink_metadata().is_err());
+        // with the list: linked at the real path, a stale link replaced
+        fs::write(src.join(PEER_LIST), "{}").unwrap();
+        link_node_modules(&root, &src).unwrap();
+        assert_eq!(target(), Some(installed.clone()));
+        fs::remove_file(&link).unwrap();
+        std::os::unix::fs::symlink(scratch.join("gone"), &link).unwrap();
+        link_node_modules(&root, &src).unwrap();
+        assert_eq!(target(), Some(installed));
+        // a real directory, the clone's own, left alone
+        fs::remove_file(&link).unwrap();
+        fs::create_dir(&link).unwrap();
+        fs::write(link.join("kept"), "").unwrap();
+        link_node_modules(&root, &src).unwrap();
+        assert!(link.join("kept").is_file());
+        fs::remove_dir_all(&scratch).unwrap();
+    }
 
     /// The variables the parent of [`git_in_a_child`] sets, each naming
     /// nothing, so a git command inheriting one fails.

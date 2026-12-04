@@ -1,7 +1,10 @@
-//! The code cache of Gro's embedded library, end to end: in a snapshot
-//! build, every embedded module a run loads, through a command of Gro's or
-//! `gro run`, is handed the cache the build made of it, and V8 accepts
-//! each, so none is compiled from its source; in a plain build, which
+//! The code cache of Gro's embedded library and of the peer files it
+//! loads, end to end: in a snapshot build, every embedded module a run
+//! loads, through a command of Gro's or `gro run`, is handed the cache the
+//! build made of it, each peer file the library loads is handed its own,
+//! and V8 accepts each, so none is compiled from its source; a file is
+//! handed a peer's cache only when its code is that file's byte for byte,
+//! and only once the run has loaded Gro's library; in a plain build, which
 //! embeds no cache, none is handed one. `gro_runtime`'s `testing` feature,
 //! on in the `fgro` these tests run, reports each to stderr when the
 //! variable `code_cache::testing::REPORT_ENV` is set.
@@ -29,12 +32,13 @@ const IMPORTS_GRO: &str = "import * as paths from '@fuzdev/gro/paths.ts';\n\
                            console.log(typeof paths.create_paths);\n";
 
 /// What a run reported of the code cache: the embedded modules handed a
-/// cache, those handed none, and those whose cache V8 rejected, and any
-/// report line of another form.
+/// cache, those handed none, the files handed a peer's, and the modules
+/// whose cache V8 rejected, and any report line of another form.
 #[derive(Debug, Default)]
 struct Reported {
     handed: Vec<String>,
     none: Vec<String>,
+    peer: Vec<String>,
     rejected: Vec<String>,
     unknown: Vec<String>,
 }
@@ -49,6 +53,7 @@ fn reported(stderr: &str) -> Reported {
         let (list, entry) = match rest.trim_start().split_once(' ') {
             Some(("handed", specifier)) => (&mut reported.handed, specifier),
             Some(("none", specifier)) => (&mut reported.none, specifier),
+            Some(("peer", specifier)) => (&mut reported.peer, specifier),
             Some(("rejected", specifier)) => (&mut reported.rejected, specifier),
             _ => (&mut reported.unknown, line),
         };
@@ -57,22 +62,31 @@ fn reported(stderr: &str) -> Reported {
     reported
 }
 
+/// The checkout's `node_modules`, at its real path.
+fn node_modules() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../node_modules")
+        .canonicalize()
+        .unwrap()
+}
+
+/// A project with `main.ts` importing Gro's library, and `files`, linking
+/// the checkout's `node_modules` whole.
+fn project_with(name: &str, files: &[(&str, &str)]) -> Scratch {
+    let mut all = vec![
+        ("package.json", r#"{"name": "p", "type": "module"}"#),
+        ("main.ts", IMPORTS_GRO),
+    ];
+    all.extend_from_slice(files);
+    let project = Scratch::new(name, &all);
+    std::os::unix::fs::symlink(node_modules(), project.0.join("node_modules")).unwrap();
+    project
+}
+
 /// A project with `main.ts` importing Gro's library, linking the
 /// checkout's `node_modules` whole.
 fn project(name: &str) -> Scratch {
-    let project = Scratch::new(
-        name,
-        &[
-            ("package.json", r#"{"name": "p", "type": "module"}"#),
-            ("main.ts", IMPORTS_GRO),
-        ],
-    );
-    let node_modules: PathBuf = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../node_modules")
-        .canonicalize()
-        .unwrap();
-    std::os::unix::fs::symlink(node_modules, project.0.join("node_modules")).unwrap();
-    project
+    project_with(name, &[])
 }
 
 /// `fgro` with `args` in `dir`, the report on and the verb's variables
@@ -93,7 +107,8 @@ fn run_reporting(dir: &Path, args: &[&str]) -> (Option<i32>, String, Reported) {
 /// The listing and `-v`, answered without JS, load no embedded module;
 /// `--v`, a command of Gro's that runs on JS, `format --check`, and `gro run`
 /// of a program importing Gro's library load some, and none of them goes
-/// without its cache or has it rejected.
+/// without its cache or has it rejected; each loads peer files from
+/// `node_modules`, each handed its cache, none rejected.
 #[test]
 #[cfg_attr(
     not(feature = "snapshot"),
@@ -111,11 +126,17 @@ fn every_embedded_module_loaded_is_handed_its_cache_and_v8_accepts_it() {
         let (code, output, reported) = run_reporting(&project.0, args);
         assert_eq!(code, Some(0), "{args:?}: {output}");
         assert_eq!(loads, !reported.handed.is_empty(), "{args:?}: {output}");
+        assert_eq!(loads, !reported.peer.is_empty(), "{args:?}: {output}");
         assert!(
             reported
                 .handed
                 .iter()
                 .all(|url| url.starts_with("gro:lib/")),
+            "{args:?}: {reported:?}"
+        );
+        let installed = format!("file://{}/", node_modules().display());
+        assert!(
+            reported.peer.iter().all(|url| url.starts_with(&installed)),
             "{args:?}: {reported:?}"
         );
         assert_eq!(reported.none, Vec::<String>::new(), "{args:?}: {output}");
@@ -126,6 +147,71 @@ fn every_embedded_module_loaded_is_handed_its_cache_and_v8_accepts_it() {
         );
         assert_eq!(reported.unknown, Vec::<String>::new(), "{args:?}: {output}");
     }
+}
+
+/// The pinned peer file whose bytes the hand-off test copies: one that
+/// imports nothing, whose `lerp` shows which code ran.
+const PEER_FILE: &str = "@fuzdev/fuz_util/dist/maths.js";
+
+/// A peer's cache is handed by the code alone: a project file whose bytes
+/// are a pinned file's gets that file's cache and runs it; one changed by a
+/// byte at the same length, whose stale bytecode V8 would accept, and one a
+/// byte longer, get none and run their own code; and a run that never loads
+/// Gro's library hands none, nothing rejected in any.
+#[test]
+#[cfg_attr(
+    not(feature = "snapshot"),
+    ignore = "a snapshot build embeds the code cache"
+)]
+fn a_peer_s_cache_is_handed_only_to_its_own_bytes() {
+    let pinned = std::fs::read_to_string(node_modules().join(PEER_FILE)).unwrap();
+    let from = "(1 - amount) * a";
+    assert_eq!(pinned.matches(from).count(), 1, "{PEER_FILE}");
+    let off = pinned.replace(from, "(2 - amount) * a");
+    assert_eq!(off.len(), pinned.len());
+    let longer = format!("{pinned}\n");
+    // each imported once the line above it ran, Gro's library before them
+    let lerps = "const same = await import('./same.js');\n\
+                 const off = await import('./off.js');\n\
+                 const longer = await import('./longer.js');\n\
+                 console.log([same, off, longer].map((m) => m.lerp(2, 10, 0.5)).join(' '));\n";
+    let project = project_with(
+        "code_cache_peer_bytes",
+        &[
+            ("same.js", &pinned),
+            ("off.js", &off),
+            ("longer.js", &longer),
+            ("lerps.ts", &format!("{IMPORTS_GRO}{lerps}")),
+            ("plain.ts", lerps),
+        ],
+    );
+    let url = |file: &str| {
+        format!(
+            "file://{}/{file}",
+            project.0.canonicalize().unwrap().display()
+        )
+    };
+    let (code, output, reported) = run_reporting(&project.0, &["run", "lerps.ts"]);
+    assert_eq!(code, Some(0), "{output}");
+    // the original's lerp, the changed one's, and the original's again
+    assert!(output.contains("function\n6 8 6\n"), "{output}");
+    // the project's own files handed a peer's cache, beside the peers
+    // Gro's library loads
+    let own: Vec<&String> = reported
+        .peer
+        .iter()
+        .filter(|peer| peer.starts_with(&url("")))
+        .collect();
+    assert_eq!(own, [&url("same.js")], "{output}");
+    assert_eq!(reported.rejected, Vec::<String>::new(), "{output}");
+    assert_eq!(reported.unknown, Vec::<String>::new(), "{output}");
+    // no library loaded, so no peer's cache
+    let (code, output, reported) = run_reporting(&project.0, &["run", "plain.ts"]);
+    assert_eq!(code, Some(0), "{output}");
+    assert!(output.contains("6 8 6\n"), "{output}");
+    assert_eq!(reported.peer, Vec::<String>::new(), "{output}");
+    assert_eq!(reported.handed, Vec::<String>::new(), "{output}");
+    assert_eq!(reported.rejected, Vec::<String>::new(), "{output}");
 }
 
 /// A plain build embeds no cache, so `gro run` hands none to the modules
@@ -141,6 +227,7 @@ fn a_plain_build_hands_no_cache() {
         "{output}"
     );
     assert_eq!(reported.handed, Vec::<String>::new(), "{output}");
+    assert_eq!(reported.peer, Vec::<String>::new(), "{output}");
     assert_eq!(reported.rejected, Vec::<String>::new(), "{output}");
     assert_eq!(reported.unknown, Vec::<String>::new(), "{output}");
 }

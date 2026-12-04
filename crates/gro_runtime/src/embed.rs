@@ -65,6 +65,7 @@ use serde::Deserialize;
 use thiserror::Error;
 use url::Url;
 
+use crate::code_cache::peers::PeerCache;
 use crate::code_cache::{CodeCache, CodeCacheError};
 use crate::loader::strip::strip_module;
 use crate::resolver::semver::VersionRange;
@@ -560,8 +561,10 @@ pub fn encode(contents: &EmbedContents) -> Result<Vec<u8>, EmbedError> {
 }
 
 /// A decoded blob: the embedded modules, found by path, the modules left
-/// out, and the peers, with the code cache of its modules when the
-/// embedder pairs one with it ([`Embed::with_code_cache`]).
+/// out, and the peers.
+///
+/// The embedder may pair it with the code cache of its modules and the
+/// peer files' ([`Embed::with_code_cache`], [`Embed::with_peer_cache`]).
 #[derive(Clone, Copy)]
 pub struct Embed<'a> {
     /// The offsets, `2n + m + 2p + 1` little-endian `u32`s.
@@ -576,6 +579,9 @@ pub struct Embed<'a> {
     peers: usize,
     /// The code cache of its modules, one for each, if paired with one.
     code_cache: Option<CodeCache<'a>>,
+    /// The code cache of the peer files its modules load, if paired with
+    /// one.
+    peer_cache: Option<PeerCache<'a>>,
 }
 
 impl fmt::Debug for Embed<'_> {
@@ -586,6 +592,7 @@ impl fmt::Debug for Embed<'_> {
             .field("peers", &self.peers)
             .field("text", &self.text.len())
             .field("code_cache", &self.code_cache)
+            .field("peer_cache", &self.peer_cache.map(|cache| cache.len()))
             .finish()
     }
 }
@@ -630,6 +637,14 @@ impl RunEmbed {
             Ok(embed) => Ok(*embed),
             Err(reason) => Err(Some(reason)),
         }
+    }
+
+    /// The run's library if a resolution has loaded it, never loading it.
+    pub(crate) fn loaded(&self) -> Option<Embed<'static>> {
+        self.loaded
+            .get()
+            .and_then(|loaded| loaded.as_ref().ok())
+            .copied()
     }
 }
 
@@ -679,6 +694,7 @@ impl<'a> Embed<'a> {
             left_out,
             peers,
             code_cache: None,
+            peer_cache: None,
         };
         // the first span starts the text, so no byte goes unread
         if embed.offset(0) != 0 {
@@ -747,6 +763,23 @@ impl<'a> Embed<'a> {
             code_cache: Some(code_cache),
             ..self
         })
+    }
+
+    /// The embed paired with `peer_cache`, the code cache of the peer files
+    /// its modules load, which the loader hands a module loaded from disk
+    /// whose code is one of them byte for byte (`code_cache::peers`).
+    #[must_use]
+    pub const fn with_peer_cache(self, peer_cache: PeerCache<'a>) -> Self {
+        Self {
+            peer_cache: Some(peer_cache),
+            ..self
+        }
+    }
+
+    /// The code cache of the peer files its modules load, if paired with
+    /// one.
+    pub const fn peer_cache(&self) -> Option<PeerCache<'a>> {
+        self.peer_cache
     }
 
     /// How many modules it holds.

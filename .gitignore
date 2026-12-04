@@ -1,5 +1,7 @@
 # Deps
 node_modules/
+# the root's as a link too, as the clones of `cargo xtask check-reproducible` and the bench's base hold it
+/node_modules
 
 # Output
 .svelte-kit/

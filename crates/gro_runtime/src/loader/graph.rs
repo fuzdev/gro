@@ -42,7 +42,7 @@ use url::Url;
 
 use super::grant::GrantRefusal;
 use super::reads::{Reads, RecordingTree};
-use crate::embed::{LoadEmbed, RunEmbed};
+use crate::embed::{Embed, LoadEmbed, RunEmbed};
 use crate::file_id::FileId;
 use crate::resolver::{
     self, Builtin, Conditions, ConsultedFile, EmbeddedModule, ModuleFormat, Origin, PackageFields,
@@ -510,6 +510,11 @@ impl Graph {
             embed: RunEmbed::new(load),
             ..self
         }
+    }
+
+    /// Gro's library if a resolution has loaded it, never loading it.
+    pub(crate) fn loaded_embed(&self) -> Option<Embed<'static>> {
+        self.embed.loaded()
     }
 
     /// Admits the root of `resolution` and records its URL inside it, with

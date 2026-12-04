@@ -555,7 +555,8 @@ Designed: a heap cap, a wall clock, and output caps per run kind, and a hard dea
   so how a run granted hosts, and its children resolving names, reach outside the box is undecided.
 - **A code cache for unconfined runs.** A cache entry is code to V8, so whoever writes one runs code in the next run that reads it.
   The confined process is the one that compiles, so an entry it wrote can't be trusted, and confined runs read no code cache a run wrote:
-  the only one they read is the build's, of Gro's own embedded code, carried in the binary as its snapshot is.
+  the only one they read is the build's, of Gro's own embedded code and the files of its peers that code loads, carried in the binary as its snapshot is,
+  a peer file's handed only to a file whose code is the code the build compiled.
   If a measurement shows one worth it for a project's code, the route is a writer outside the box compiling from source itself.
   Whether runs under `-A` get a cache is undecided, and none is built.
 - **Secrets in the project.** The run's box reads the whole project, so `.env*` and any credential kept in the tree stay readable to every process in it;
