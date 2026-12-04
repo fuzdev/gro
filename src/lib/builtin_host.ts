@@ -25,8 +25,8 @@ The cut is a guardrail on either runtime, against a builtin's own mistakes, neve
 On the Node gro `env` is narrowed and `programs` refuses a role the grants don't list,
 but `fs_paths` is the root's whole `FsPaths`, and any module can still import a host module.
 On gro the cut sits inside the run's grant set, the CLI's row and the grants of every builtin in the command's closure
-beside the grant flags. The project's code shares the realm, and though no project task runs there,
-the config and genfiles run as the project's own modules, at its origin by their paths, imported through the generated entry, and import any host module the set holds,
+beside the grant flags. The project's code shares the realm, where a project task runs only when the policy file lists it,
+and the config, the genfiles, and such a task run as the project's own modules, at its origin by their paths, imported through the generated entry, and import any host module the set holds,
 and a package they import, granted nothing itself, can patch a shared prototype the builtins' handles pass through,
 so that code holds the whole set, which only the native checks and the run's box bound.
 `Object.freeze` and `Object.hasOwn` are copied when this module loads, the host and its

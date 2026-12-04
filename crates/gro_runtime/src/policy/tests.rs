@@ -87,14 +87,17 @@ fn a_fault_names_its_json_path() {
         ("[]", "it must be an object"),
         ("true", "it must be an object"),
         ("null", "it must be an object"),
-        ("{}", "it needs a \"packages\" object"),
+        (
+            "{}",
+            "it accepts nothing: name \"packages\" or \"tasks\", or remove the file",
+        ),
         (
             r#"{"packages": {}, "version": 1}"#,
-            "version isn't a key here: the only one is \"packages\"",
+            "version isn't a key here: the ones taken are \"packages\" and \"tasks\"",
         ),
         (
             r#"{"a b": {}}"#,
-            "[\"a b\"] isn't a key here: the only one is \"packages\"",
+            "[\"a b\"] isn't a key here: the ones taken are \"packages\" and \"tasks\"",
         ),
         (
             r#"{"packages": {}, "packages": {}}"#,
@@ -407,8 +410,9 @@ fn found(tree: &MemoryTree, names: &[&str]) -> Result<Vec<Installed>, String> {
             .iter()
             .map(|name| ((*name).to_owned(), AcceptedGrants::default()))
             .collect(),
+        tasks: Vec::new(),
     };
-    accepted_packages(tree, Path::new("/w/p"), policy)
+    accepted_packages(tree, Path::new("/w/p"), &policy)
         .map(|packages| {
             packages
                 .into_iter()
@@ -719,4 +723,208 @@ fn an_fs_entry_s_fault_names_its_json_path() {
             "{dir}"
         );
     }
+}
+
+/// `text`'s tasks.
+fn tasks(text: &str) -> Vec<(String, PolicyTask)> {
+    parse_policy(text.as_bytes()).unwrap().tasks
+}
+
+/// A policy lists each task by its path with the builtins it may invoke, in
+/// the file's order; `tasks` alone, `packages` alone, and none listed are
+/// policies too.
+#[test]
+fn a_policy_lists_each_task_with_its_invokes() {
+    let task = |invokes: &[&str]| PolicyTask {
+        invokes: invokes.iter().map(|&name| name.to_owned()).collect(),
+    };
+    assert_eq!(tasks(r#"{"tasks": {}}"#), []);
+    assert_eq!(tasks(r#"{"packages": {}}"#), []);
+    let parsed = tasks(
+        r#"{"tasks": {
+            "src/routes/post.task.ts": {"invokes": {"gen": {}, "format": {}}},
+            "report.task.js": {},
+            "src/a b/c~.task.ts": {"invokes": {"lint": {}, "test": {}, "typecheck": {}}}
+        }, "packages": {"a": {"args": true}}}"#,
+    );
+    assert_eq!(
+        parsed,
+        [
+            (
+                "src/routes/post.task.ts".to_owned(),
+                task(&["gen", "format"])
+            ),
+            ("report.task.js".to_owned(), task(&[])),
+            (
+                "src/a b/c~.task.ts".to_owned(),
+                task(&["lint", "test", "typecheck"])
+            ),
+        ]
+    );
+    let policy =
+        parse_policy(br#"{"tasks": {"src/a.task.ts": {"invokes": {"gen": {}}}}}"#).unwrap();
+    assert_eq!(policy.task("src/a.task.ts"), Some(&task(&["gen"])));
+    for other in ["./src/a.task.ts", "src/b.task.ts", "a.task.ts", ""] {
+        assert_eq!(policy.task(other), None, "{other}");
+    }
+}
+
+/// A task key is a path of the project's own, by its text, ending in a task
+/// suffix; a package's task is its own fault.
+#[test]
+fn a_task_key_is_a_project_path_ending_in_a_task_suffix() {
+    for key in [
+        "a.task.ts",
+        "a.task.js",
+        "src/routes/post.task.ts",
+        "src/a b/c.task.ts",
+        "src/x~/a.task.ts",
+        "src/caf\u{e9}.task.ts",
+    ] {
+        assert_eq!(task_key_fault(key), None, "{key}");
+    }
+    for key in [
+        "",
+        ".",
+        "a.ts",
+        "a.task.mts",
+        "src/a.task.ts/",
+        "/src/a.task.ts",
+        "./src/a.task.ts",
+        "src/../a.task.ts",
+        "src//a.task.ts",
+        "../a.task.ts",
+        "~/a.task.ts",
+        "src/~a.task.ts",
+        "src\\a.task.ts",
+        "src/*.task.ts",
+        "src/?.task.ts",
+        "src/[a].task.ts",
+        "src/{a}.task.ts",
+        "src/a\u{7}.task.ts",
+        "src/a\u{9b}.task.ts",
+        "src/a\n.task.ts",
+    ] {
+        assert_eq!(task_key_fault(key), Some(TaskKeyFault::Path), "{key:?}");
+    }
+    for key in [
+        "node_modules/@fuzdev/fuz_blog/dist/init.task.js",
+        "src/node_modules/a.task.ts",
+    ] {
+        assert_eq!(task_key_fault(key), Some(TaskKeyFault::Package), "{key}");
+    }
+    // a key with a fault of both kinds is no path first
+    assert_eq!(
+        task_key_fault("node_modules/../a.task.ts"),
+        Some(TaskKeyFault::Path)
+    );
+}
+
+/// A `tasks` that's no list of tasks is refused, each fault naming its JSON
+/// path, the task's key always quoted.
+#[test]
+fn a_task_fault_names_its_json_path() {
+    let no_task = "names no task a policy can list: a task is names joined by \"/\", relative \
+                   to the project root, ending in .task.ts or .task.js, with no empty name, \
+                   control character, \".\", \"..\", \"\\\", or glob character (*, ?, [, {), \
+                   none starting with \"~\", and none named node_modules, whose tasks run on the \
+                   Node gro";
+    for (text, expected) in [
+        (
+            r#"{"tasks": {}, "tasks": {}}"#,
+            "tasks is given twice".to_owned(),
+        ),
+        (r#"{"tasks": []}"#, "tasks must be an object".to_owned()),
+        (r#"{"tasks": true}"#, "tasks must be an object".to_owned()),
+        (
+            r#"{"tasks": {"src/a.ts": {}}}"#,
+            format!("tasks[\"src/a.ts\"] {no_task}"),
+        ),
+        (
+            r#"{"tasks": {"node_modules/p/a.task.js": {}}}"#,
+            format!("tasks[\"node_modules/p/a.task.js\"] {no_task}"),
+        ),
+        (
+            r#"{"tasks": {"a\u001b.task.ts": {}}}"#,
+            format!("tasks[\"a\\u001b.task.ts\"] {no_task}"),
+        ),
+        (
+            r#"{"tasks": {"a.task.ts": {}, "a.task.ts": {"invokes": {"gen": {}}}}}"#,
+            "tasks[\"a.task.ts\"] is given twice".to_owned(),
+        ),
+        (
+            r#"{"tasks": {"a.task.ts": true}}"#,
+            "tasks[\"a.task.ts\"] must be an object".to_owned(),
+        ),
+        (
+            r#"{"tasks": {"a.task.ts": {"grants": {}}}}"#,
+            "tasks[\"a.task.ts\"].grants isn't a key here: the only one is \"invokes\"".to_owned(),
+        ),
+        (
+            r#"{"tasks": {"a.task.ts": {"invokes": {"gen": {}}, "invokes": {"gen": {}}}}}"#,
+            "tasks[\"a.task.ts\"].invokes is given twice".to_owned(),
+        ),
+        (
+            r#"{"tasks": {"a.task.ts": {"invokes": ["gen"]}}}"#,
+            "tasks[\"a.task.ts\"].invokes must be an object, each key a builtin the task may \
+             invoke"
+                .to_owned(),
+        ),
+        (
+            r#"{"tasks": {"a.task.ts": {"invokes": {}}}}"#,
+            "tasks[\"a.task.ts\"].invokes lists nothing: name a builtin or remove it".to_owned(),
+        ),
+        (
+            r#"{"tasks": {"a.task.ts": {"invokes": {"check": {}}}}}"#,
+            "tasks[\"a.task.ts\"].invokes.check is no builtin a listed task invokes: it invokes \
+             only format, gen, lint, test, and typecheck"
+                .to_owned(),
+        ),
+        (
+            r#"{"tasks": {"a.task.ts": {"invokes": {"sync": {}}}}}"#,
+            "tasks[\"a.task.ts\"].invokes.sync is no builtin a listed task invokes: it invokes \
+             only format, gen, lint, test, and typecheck"
+                .to_owned(),
+        ),
+        (
+            r#"{"tasks": {"a.task.ts": {"invokes": {"src/b.task.ts": {}}}}}"#,
+            "tasks[\"a.task.ts\"].invokes[\"src/b.task.ts\"] is no builtin a listed task \
+             invokes: it invokes only format, gen, lint, test, and typecheck"
+                .to_owned(),
+        ),
+        (
+            r#"{"tasks": {"a.task.ts": {"invokes": {"gen": {}, "gen": {}}}}}"#,
+            "tasks[\"a.task.ts\"].invokes.gen is given twice".to_owned(),
+        ),
+        (
+            r#"{"tasks": {"a.task.ts": {"invokes": {"gen": true}}}}"#,
+            "tasks[\"a.task.ts\"].invokes.gen must be {}".to_owned(),
+        ),
+        (
+            r#"{"tasks": {"a.task.ts": {"invokes": {"gen": {"a": true}}}}}"#,
+            "tasks[\"a.task.ts\"].invokes.gen.a isn't a key here: an invoke takes no options"
+                .to_owned(),
+        ),
+        // the file's order: the first fault
+        (
+            r#"{"tasks": {"a.ts": {}}, "packages": {"a": {}}}"#,
+            format!("tasks[\"a.ts\"] {no_task}"),
+        ),
+        (
+            r#"{"packages": {"a": {}}, "tasks": {"a.ts": {}}}"#,
+            "packages[\"a\"] accepts nothing: name a grant or remove the entry".to_owned(),
+        ),
+    ] {
+        assert_eq!(fault(text), expected, "{text}");
+    }
+}
+
+/// Every builtin a listed task may invoke is listed in a message.
+#[test]
+fn the_listable_text_names_each_listable_builtin() {
+    let listed: Vec<&str> = LISTABLE_TEXT
+        .split([',', ' '])
+        .filter(|word| !word.is_empty() && *word != "and")
+        .collect();
+    assert_eq!(listed, LISTABLE);
 }

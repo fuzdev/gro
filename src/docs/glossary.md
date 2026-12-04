@@ -73,7 +73,8 @@ the builtins it runs, each builtin's `invokes` joined in turn as their marks all
 (one marked `when` only when that arg of the command's is on, its default and its `no-` dual applied, so `check --no-test` holds no `test`, and one marked `check` without its writes,
 as is the command itself under `--check` when an invoke anywhere marks it `check`, like `gro gen --check`),
 and the union of their grants with the CLI's own row,
-or why the command runs on the Node gro instead, like a builtin that declares no grants, an install, or a project task.
+or why the command runs on the Node gro instead, like a builtin that declares no grants, an install, or a project task the policy file doesn't list;
+a task it lists has the closure of the CLI's row and the builtins its entry lists.
 The grant flags sit beside it.
 The runtime reads it natively from the grants table the binary carries (`gro_runtime::verb`) for `gro <command>`,
 as the [boundary](#boundary) for what grants a run of the command gets, the run held to it joined to the grant flags;
@@ -150,7 +151,7 @@ In a run of `gro <command>` or `gro run` the run's box reads and executes beneat
 ## fallback
 
 A command of Gro's that `gro <command>` runs on the Node gro the project installed, or Gro's own checkout's build, instead of running it itself,
-after one `note:` line saying why: its [command's closure](#commands-closure) holds a builtin that declares no grants, an install, or a project task,
+after one `note:` line saying why: its [command's closure](#commands-closure) holds a builtin that declares no grants, an install, or a project task the policy file doesn't list,
 the command is `task` listing the project's tasks, gro leaves a builtin to Node by policy (`clean`), the project installed another version of Gro,
 or the kernel's Landlock is missing, off, or below its sixth ABI (Linux 6.12), or a seccomp filter refuses its calls, so the run's [box](#box) can't go up.
 A builtin's help, like `gro build --help` or `gro sync --install --help`, isn't a fallback when only the builtins the command runs or an install would make it one: it runs on gro under the CLI's row alone.
@@ -309,7 +310,8 @@ It isn't a release binary's hash pin, the hash a caller checks the binary's file
 ## policy file
 
 The committed record of the grants accepted in review, `gro.policy.json` at a project's root.
-Built so far, it accepts a package the grants that scope nothing and `fs`, the directories it reads and writes, each held to what the run grants, and widens no run ([authority](authority.md#the-policy-file)).
+Built so far, it accepts a package the grants that scope nothing and `fs`, the directories it reads and writes, each held to what the run grants, and its packages widen no run ([authority](authority.md#the-policy-file)).
+It also lists the tasks `gro task <path>` runs on gro, each with the builtins it may invoke, whose grants its run holds ([authority](authority.md#its-tasks)).
 Designed, it also accepts packages `env` and `spawn`, and the project's check (`gro check`) diffs it like a lockfile, failing on a widening until a person accepts it;
 it names a spawn grant's programs, while each one's pin, a real path that differs per machine, lives in a local file that isn't committed.
 

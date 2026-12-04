@@ -8,8 +8,13 @@ import type { ModuleGraph } from './module_graph.ts';
 import type { GroConfig } from './gro_config.ts';
 import type { FsPaths } from './fs_paths.ts';
 import type { ImportModule } from './modules.ts';
-import type { invoke_task as base_invoke_task, GroPlatform } from './invoke_task.ts';
-import type { InvokeTaskContextOptions, TaskContext, TaskModuleMeta } from './task.ts';
+import type { invoke_task as base_invoke_task, GroPlatform, ListedTask } from './invoke_task.ts';
+import {
+	is_builtin_task_name,
+	type InvokeTaskContextOptions,
+	type TaskContext,
+	type TaskModuleMeta
+} from './task.ts';
 import { is_reported_error, is_task_error, TaskError } from './task_error.ts';
 import {
 	create_builtin_host,
@@ -128,6 +133,7 @@ export const run_task = async (
 		timings
 	} = options;
 	const { task } = task_meta.mod;
+	const { listed_task } = platform;
 
 	if (unparsed_args.help) {
 		log_task_help(log, task_meta);
@@ -213,7 +219,22 @@ export const run_task = async (
 					}
 					await invoke_any_task(invoked_task_name, invoked_args, invoked_options);
 				}
-			: invoke_any_task,
+			: listed_task
+				? async (invoked_task_name, invoked_args, invoked_options) => {
+						// a guardrail against careless code: an `invoke_task` with options of its own
+						// passes it, and only the run's native checks bound what the invoke reaches
+						if (
+							is_builtin_task_name(invoked_task_name) &&
+							!listed_task.invokes.includes(invoked_task_name)
+						) {
+							listed_task.refuse();
+							throw new TaskError(
+								to_unlisted_invoke_message(task_meta.name, invoked_task_name, listed_task)
+							);
+						}
+						await invoke_any_task(invoked_task_name, invoked_args, invoked_options);
+					}
+				: invoke_any_task,
 		implicit_rest_args: freeze([...implicit_rest_args]),
 		raw_rest_args: freeze([...raw_rest_args])
 	};
@@ -266,6 +287,17 @@ const to_invoke_grant = (
 	if (!invokes || !hasOwn(invokes, task_name)) return undefined;
 	return invokes[task_name as keyof typeof invokes];
 };
+
+/**
+ * The refusal of the project task `name`'s invoke of the builtin `invoked`,
+ * which the entry of `listed`, the task the command runs, doesn't list.
+ */
+const to_unlisted_invoke_message = (name: string, invoked: string, listed: ListedTask): string =>
+	`Task ${st('cyan', name)} invokes \`${invoked}\`, which gro.policy.json's ` +
+	`tasks[${JSON.stringify(listed.entry)}].invokes doesn't list: list it there` +
+	(listed.node_command === null
+		? '.'
+		: `, or run \`${listed.node_command}\` on the Node gro, unconfined.`);
 
 /**
  * The refusal of a task with `grants` that wasn't invoked as a builtin by name,

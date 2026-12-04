@@ -13,7 +13,12 @@
 //! 3. the project's root, the working directory, which must hold a
 //!    `package.json` that isn't a type marker, and the Gro it installed,
 //!    which with its name gives its Node gro ([`NodeGro`]);
-//! 4. the command's closure (`gro_runtime::verb::closure`), and why it runs
+//! 4. the command's closure (`gro_runtime::verb::closure`), where for `gro
+//!    task <path>` the project's policy file is read first, refused when it
+//!    doesn't take it ([`VerbError::Policy`]), and a task it lists, matched by
+//!    its path as the Node gro names it (`to_task_path`), runs under its
+//!    entry's closure (`task_closure`) ([`ListedTask`]), one it doesn't list on
+//!    the Node gro ([`UnlistedTask`]); and why it runs
 //!    on the Node gro, if it does ([`fallback_reasons`]), with the project's
 //!    installed Gro: a fallback the policy refuses is refused, one with no
 //!    Node gro to run is too, and any other is the plan
@@ -38,7 +43,10 @@
 //!    ([`table_programs`]), each program
 //!    `--allow-run-write=` names resolved to one the run grants
 //!    ([`resolve_run_writes`]), and what the entry names beside the box's
-//!    plan (`HOME` and gro's version): [`VerbPlan::Run`].
+//!    plan (`HOME` and gro's version); then the project's policy file, read
+//!    once for the run where step 4 didn't, refused when it doesn't take it,
+//!    which the run carries: [`VerbPlan::Run`]. A fallback reads none but
+//!    `gro task <path>`'s.
 //!
 //! A flag's list is checked only for a run: a fallback passes the command
 //! line to the Node gro as written, which takes the flags and warns.
@@ -46,7 +54,8 @@
 //! Kinds: the grants a run gets are a boundary, held natively from the
 //! run's first module, computed before any project code runs (the closure's
 //! module doc names the adversary and the asset), whose bound is their
-//! union with the flags, which the command line chose; the root check and
+//! union with the flags, which the command line chose, and for a listed task
+//! its entry chose; the root check and
 //! the refusal of a table [`table_programs`] can't read are guardrails
 //! against a mistake and against gro's own drift, and so is the refusal of a
 //! forwarded section turning a check off, which keeps the command from
@@ -60,10 +69,11 @@ use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
 use gro_runtime::confine::plan::{ToolDir, ToolWrites};
+use gro_runtime::policy::{Policy, PolicyError};
 use gro_runtime::resolver::{GRO_PACKAGE, InstalledPackage, ProjectPackage, ResolveErrorKind};
 use gro_runtime::verb::closure::{
-    ClosureFallback, CommandClosure, TASK_VERB, asks_help, cli_row_closure, command_closure,
-    command_word, is_task_path_input,
+    CommandClosure, TASK_VERB, asks_help, cli_row_closure, command_closure, command_word,
+    is_task_path_input, project_task_path, task_closure, to_task_path,
 };
 use gro_runtime::verb::table::{BuiltinGrantsTable, BuiltinProgramGrant, PassEnv};
 use gro_runtime::{
@@ -71,7 +81,9 @@ use gro_runtime::{
 };
 use thiserror::Error;
 
-use super::fallback::{FallbackPolicy, FallbackPolicyError, FallbackReason, fallback_reasons};
+use super::fallback::{
+    FallbackPolicy, FallbackPolicyError, FallbackReason, UnlistedTask, fallback_reasons,
+};
 use super::grant_flags::{GrantFlagsError, split_grant_flags, to_run_grant};
 use crate::cli::{FlagDirs, RunGrant, run_env_without_run};
 use crate::print::{Conjunction, escape_controls, prose_list, shell_quote};
@@ -118,6 +130,23 @@ pub trait ProjectReads {
     ///
     /// Returns why it can't be read, as resolution names it.
     fn installed_gro(&self) -> Result<Option<InstalledPackage>, ResolveErrorKind>;
+
+    /// The project's policy file, parsed, none listed where there's none.
+    ///
+    /// # Errors
+    ///
+    /// Returns why a file that's there is refused.
+    fn policy(&self) -> Result<Policy, PolicyError>;
+}
+
+/// A project task the policy file lists, which runs on gro under its
+/// entry's closure.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ListedTask {
+    /// Its path, relative to the project's root, its entry's key.
+    pub entry: String,
+    /// The builtins its entry lists, which it may invoke.
+    pub invokes: Vec<String>,
 }
 
 /// What a command line does on gro.
@@ -190,6 +219,11 @@ pub struct VerbRun {
     pub home: Option<String>,
     /// `gro`'s version, which the entry names.
     pub version: String,
+    /// The project's policy file, read once, which the run carries.
+    pub policy_file: Policy,
+    /// The project task it runs, when the policy file lists it, which the
+    /// entry names.
+    pub listed_task: Option<ListedTask>,
 }
 
 /// A command's run on the project's Node gro.
@@ -410,6 +444,10 @@ pub enum VerbError {
         /// The program, as written.
         program: String,
     },
+    /// The project's policy file is refused, named by its path, escaped:
+    /// what it holds is the project's.
+    #[error("{}", escape_controls(&.0.to_string()))]
+    Policy(#[from] PolicyError),
     /// The grants table can't be read into a run's grants: Gro's own
     /// drift, which its tests hold against.
     #[error("the grants table can't grant `{program}`: {fault}")]
@@ -456,6 +494,7 @@ impl VerbError {
             | Self::RunEnvNoProgram { .. }
             | Self::RunWriteNoProgram { .. }
             | Self::RunWriteAmbiguous { .. }
+            | Self::Policy(_)
             | Self::NoNodeGro { .. } => EXIT_USAGE,
         }
     }
@@ -675,13 +714,35 @@ pub fn plan(
         installed,
     } = project;
     let mut closure = command_closure(table, &split.cli_args);
-    let mut reasons = fallback_reasons(&closure, installed.as_ref(), inputs.binary_version);
-    if command.as_deref() == Some(TASK_VERB)
-        && !closure.fallback.contains(&ClosureFallback::ProjectTask)
-    {
-        reasons.push(FallbackReason::TaskListing);
-        reasons.sort();
+    let task_path = project_task_path(&split.cli_args);
+    let mut policy_file = None;
+    let mut listed_task = None;
+    let mut unlisted_task = None;
+    if let Some(path) = &task_path {
+        let policy = reads.policy()?;
+        match inputs.root.to_str().map(|root| to_task_path(path, root)) {
+            Some(entry) => match policy.task(&entry) {
+                Some(task) => {
+                    closure = task_closure(table, &task.invokes);
+                    listed_task = Some(ListedTask {
+                        entry,
+                        invokes: task.invokes.clone(),
+                    });
+                }
+                None => unlisted_task = Some(UnlistedTask::of(entry)),
+            },
+            // no key matches a path relative to a root that isn't UTF-8
+            None => unlisted_task = Some(UnlistedTask::Unlistable(path.clone())),
+        }
+        policy_file = Some(policy);
     }
+    let mut reasons = fallback_reasons(&closure, installed.as_ref(), inputs.binary_version);
+    if let Some(unlisted) = unlisted_task {
+        reasons.push(FallbackReason::ProjectTask(unlisted));
+    } else if command.as_deref() == Some(TASK_VERB) && task_path.is_none() {
+        reasons.push(FallbackReason::TaskListing);
+    }
+    reasons.sort();
     // the help runs none of what these reasons would fall back for
     if !reasons.is_empty()
         && reasons.iter().all(FallbackReason::is_moot_for_help)
@@ -757,6 +818,10 @@ pub fn plan(
     };
     dirs.read.extend(closure.grants.read.iter().cloned());
     dirs.write.extend(closure.grants.write.iter().cloned());
+    let policy_file = match policy_file {
+        Some(policy) => policy,
+        None => reads.policy()?,
+    };
     let home = inputs.home.map(|home| home.to_string_lossy().into_owned());
     Ok(VerbPlan::Run(Box::new(VerbRun {
         cli_args: split.cli_args,
@@ -778,6 +843,8 @@ pub fn plan(
         development: !is_production(inputs.node_env),
         home,
         version: inputs.binary_version.to_owned(),
+        policy_file,
+        listed_task,
     })))
 }
 
@@ -862,11 +929,13 @@ impl From<VerbRun> for RunStart {
             development: run.development,
             policy: run.policy,
             gro: run.gro,
+            policy_file: run.policy_file,
             entry: StartEntry::Generated {
                 home: run.home,
                 version: run.version,
                 node_gro: run.node_gro,
                 gro_checkout: run.gro_checkout,
+                listed_task: run.listed_task,
             },
         }
     }

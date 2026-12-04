@@ -67,8 +67,9 @@
 //! program the command may start by no name or by one two share,
 //! `GRO_FALLBACK`'s value, a working directory with no project's
 //! `package.json`, a project's `package.json` or installed Gro's that can't
-//! be read, a fallback `GRO_FALLBACK=command` refuses, or a fallback with no
-//! installed or built Node gro or no `node` to run it), `1` when the grants
+//! be read, a policy file it doesn't take, a fallback `GRO_FALLBACK=command`
+//! refuses, or a fallback with no installed or built Node gro or no `node` to
+//! run it), `1` when the grants
 //! table or the working directory can't be read or `node` fails to start;
 //! and with the Node gro's code when it falls back. Its box adds its own
 //! (`start`'s module doc has them): `2` for what the caller changes

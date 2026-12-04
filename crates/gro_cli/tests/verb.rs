@@ -428,7 +428,7 @@ fn a_command_reads_the_policy_before_it_runs() {
         assert_eq!(
             stderr,
             format!(
-                "error: {}: x isn't a key here: the only one is \"packages\"\n",
+                "error: {}: x isn't a key here: the ones taken are \"packages\" and \"tasks\"\n",
                 path.display()
             ),
             "{args:?}"
@@ -585,8 +585,8 @@ fn a_fallback_in_gro_s_own_checkout_execs_its_build() {
             stderr,
             format!(
                 "note: {BINARY_NAME} task runs on the Node gro in ./dist, this checkout's own \
-                 build, which confines nothing, because a project task's grants are in no table, \
-                 so the Node gro runs it\n"
+                 build, which confines nothing, because gro.policy.json's tasks don't list src/a \
+                 b.task.ts; gro runs a task listed there, in the kernel box\n"
             )
         );
         let record = std::fs::read_to_string(project.0.join("record.txt")).unwrap();
@@ -941,4 +941,376 @@ fn the_node_hint_follows_only_a_failed_command() {
     let (code, stdout, stderr) = run(fgro_in(&script.0, &["run", "a.mjs"]));
     assert_eq!(code, Some(1), "{stdout}{stderr}");
     assert!(!stderr.contains("hint:"), "{stderr}");
+}
+
+/// A project task module that writes `contents` to the project's `path`,
+/// catching a refusal, and then invokes each of `invokes`, catching a
+/// refusal of each.
+fn task_module(path: &str, invokes: &[&str]) -> String {
+    let invokes: Vec<String> = invokes
+        .iter()
+        .map(|name| {
+            format!(
+                "\t\ttry {{ await invoke_task('{name}'); }} catch (e) {{ console.log('caught', e.message); }}\n"
+            )
+        })
+        .collect();
+    format!(
+        "import {{ fs }} from '@fuzdev/gro/fs.ts';\n\
+         export const task = {{\n\
+         \tsummary: 'a task',\n\
+         \trun: async ({{ invoke_task }}) => {{\n\
+         \t\ttry {{ await fs.project.write('{path}', 'x'); }} catch (e) {{ console.log('caught', e.message); }}\n\
+         {}\
+         \t}}\n\
+         }};\n",
+        invokes.concat()
+    )
+}
+
+/// The policy file the listed tasks' cases share.
+const LISTED_POLICY: &str = r#"{"tasks": {
+    "src/routes/post.task.ts": {"invokes": {"gen": {}}},
+    "src/routes/read.task.ts": {},
+    "src/routes/git.task.ts": {"invokes": {"gen": {}}},
+    "src/routes/fmt.task.ts": {"invokes": {"gen": {}}},
+    "src/routes/a.task.ts": {"invokes": {"gen": {}}}
+}}"#;
+
+/// A linked project with the listed tasks' policy, their tasks, and a
+/// genfile.
+fn listed_project(name: &str) -> Scratch {
+    let post = task_module("src/routes/post.txt", &["gen"]);
+    let read = task_module("src/routes/read.txt", &[]);
+    let git = task_module(".git/planted", &[]);
+    let fmt = task_module("src/routes/fmt.txt", &["format"]);
+    let a = task_module("src/routes/a.txt", &["src/routes/b.task.ts"]);
+    let b = task_module("src/routes/b.txt", &["test"]);
+    linked_project(
+        name,
+        &[
+            ("gro.policy.json", LISTED_POLICY),
+            (".git/HEAD", "ref: refs/heads/main\n"),
+            ("src/routes/post.task.ts", post.as_str()),
+            ("src/routes/read.task.ts", read.as_str()),
+            ("src/routes/git.task.ts", git.as_str()),
+            ("src/routes/fmt.task.ts", fmt.as_str()),
+            ("src/routes/a.task.ts", a.as_str()),
+            ("src/routes/b.task.ts", b.as_str()),
+            ("src/routes/other.task.ts", read.as_str()),
+            ("src/lib/w.gen.ts", "export const gen = () => '// w\\n';\n"),
+        ],
+    )
+}
+
+/// The lines a listed task's refused invoke prints, naming the entry.
+fn unlisted_invoke(invoked: &str, entry: &str) -> String {
+    format!(
+        "invokes `{invoked}`, which gro.policy.json's tasks[\"{entry}\"].invokes doesn't list: \
+         list it there."
+    )
+}
+
+/// The line a caught refusal of an unlisted invoke of `entry`'s task fails
+/// the run with.
+fn unlisted_invoke_fails(entry: &str) -> String {
+    format!(
+        "an invoke gro.policy.json's tasks[\"{entry}\"].invokes doesn't list fails the run, \
+         whether or not the task caught it"
+    )
+}
+
+/// A task the policy file lists runs on gro in the run's box, by any
+/// spelling of its path that names its key, holding the grants of the
+/// builtins its entry lists: `gen`'s write on the project, with no note of
+/// a fallback; `{}` reads the project alone, its caught refusal failing the
+/// run, and the box keeps `.git` unwritable.
+#[test]
+#[cfg_attr(
+    not(feature = "snapshot"),
+    ignore = "a command of Gro's runs on gro only from a snapshot build"
+)]
+fn a_listed_task_runs_on_gro_with_its_entry_s_grants() {
+    let project = listed_project("verb_listed");
+    let root = project.0.to_str().unwrap().to_owned();
+    let up = format!(
+        "../{}/src/routes/post.task.ts",
+        project.0.file_name().unwrap().to_str().unwrap()
+    );
+    let absolute = format!("{root}/src/routes/post.task.ts");
+    for path in [
+        "src/routes/post.task.ts",
+        "./src/routes/post.task.ts",
+        absolute.as_str(),
+        up.as_str(),
+    ] {
+        let _ = std::fs::remove_file(project.0.join("src/routes/post.txt"));
+        let _ = std::fs::remove_file(project.0.join("src/lib/w.ts"));
+        let (code, stdout, stderr) = run(fgro_in(&project.0, &["task", path, "Title"]));
+        let output = format!("{stdout}{stderr}");
+        assert_eq!(code, Some(0), "{path}: {output}");
+        assert!(!output.contains("runs on the Node gro"), "{path}: {output}");
+        assert!(!output.contains("caught"), "{path}: {output}");
+        assert_eq!(
+            std::fs::read_to_string(project.0.join("src/routes/post.txt")).unwrap(),
+            "x",
+            "{path}"
+        );
+        assert_eq!(
+            std::fs::read_to_string(project.0.join("src/lib/w.ts")).unwrap(),
+            "// w\n",
+            "{path}"
+        );
+    }
+    // `{}`: the project is read-only to the run, so the caught refusal fails it
+    let (code, stdout, stderr) = run(fgro_in(&project.0, &["task", "src/routes/read.task.ts"]));
+    let output = format!("{stdout}{stderr}");
+    assert_eq!(code, Some(1), "{output}");
+    assert!(output.contains("caught"), "{output}");
+    assert!(!project.0.join("src/routes/read.txt").exists());
+    // a write flag widens it, as any command's
+    let (code, stdout, stderr) = run(fgro_in(
+        &project.0,
+        &["task", "--allow-write=.", "src/routes/read.task.ts"],
+    ));
+    assert_eq!(code, Some(0), "{stdout}{stderr}");
+    assert!(project.0.join("src/routes/read.txt").exists());
+    // `.git` stays unwritable under `gen`'s write: the kernel box refuses it, as for any command
+    let (code, stdout, stderr) = run(fgro_in(&project.0, &["task", "src/routes/git.task.ts"]));
+    let output = format!("{stdout}{stderr}");
+    assert_eq!(code, Some(0), "{output}");
+    assert!(output.contains("caught permission_denied"), "{output}");
+    assert!(!project.0.join(".git/planted").exists());
+}
+
+/// A listed task's invoke of a builtin its entry doesn't list is refused
+/// before the builtin runs, from the task and from a project task it
+/// invokes by path, naming the entry, and fails the run though the task
+/// caught it.
+#[test]
+#[cfg_attr(
+    not(feature = "snapshot"),
+    ignore = "a command of Gro's runs on gro only from a snapshot build"
+)]
+fn a_listed_task_s_unlisted_invoke_fails_the_run() {
+    let project = listed_project("verb_listed_invoke");
+    std::fs::write(project.0.join("src/lib/b.ts"), "export const   b=1\n").unwrap();
+    let (code, stdout, stderr) = run(fgro_in(&project.0, &["task", "src/routes/fmt.task.ts"]));
+    let output = format!("{stdout}{stderr}");
+    assert_eq!(code, Some(1), "{output}");
+    assert!(
+        output.contains(&unlisted_invoke("format", "src/routes/fmt.task.ts")),
+        "{output}"
+    );
+    assert!(
+        output.contains(&unlisted_invoke_fails("src/routes/fmt.task.ts")),
+        "{output}"
+    );
+    // the task wrote before it invoked, and `format` never ran
+    assert!(project.0.join("src/routes/fmt.txt").exists());
+    assert_eq!(
+        std::fs::read_to_string(project.0.join("src/lib/b.ts")).unwrap(),
+        "export const   b=1\n"
+    );
+    // invoked by path, the inner task is held to the outer one's entry
+    let (code, stdout, stderr) = run(fgro_in(&project.0, &["task", "src/routes/a.task.ts"]));
+    let output = format!("{stdout}{stderr}");
+    assert_eq!(code, Some(1), "{output}");
+    assert!(
+        output.contains(&unlisted_invoke("test", "src/routes/a.task.ts")),
+        "{output}"
+    );
+    assert!(output.contains("src/routes/b.task.ts"), "{output}");
+    assert!(
+        output.contains(&unlisted_invoke_fails("src/routes/a.task.ts")),
+        "{output}"
+    );
+    assert!(project.0.join("src/routes/b.txt").exists());
+}
+
+/// A task the policy file doesn't list runs on the Node gro, its reason
+/// saying why and where the file could list it, under
+/// `GRO_FALLBACK=command` too; here, with no Node gro, it's refused saying
+/// so; `-A` after the command word is refused for a listed task, as for any
+/// command gro runs in its box.
+#[test]
+#[cfg_attr(
+    not(feature = "snapshot"),
+    ignore = "a command of Gro's runs on gro only from a snapshot build"
+)]
+fn an_unlisted_task_falls_back_and_a_listed_one_refuses_a() {
+    let project = listed_project("verb_unlisted");
+    for (path, reason) in [
+        (
+            "src/routes/other.task.ts",
+            "gro.policy.json's tasks don't list src/routes/other.task.ts; gro runs a task listed \
+             there, in the kernel box",
+        ),
+        (
+            "node_modules/x/y.task.js",
+            "node_modules/x/y.task.js is a package's task, which gro.policy.json can't list",
+        ),
+        (
+            "../elsewhere.task.ts",
+            "gro.policy.json's tasks don't list ../elsewhere.task.ts",
+        ),
+    ] {
+        let (code, stdout, stderr) = run(fgro_in(&project.0, &["task", path]));
+        assert_eq!((code, stdout.as_str()), (Some(2), ""), "{path}: {stderr}");
+        assert_eq!(
+            stderr,
+            format!(
+                "error: {BINARY_NAME} task runs on the Node gro, because {reason}, and this \
+                 project installs none: npm i -D @fuzdev/gro\n"
+            ),
+            "{path}"
+        );
+    }
+    let (code, stdout, stderr) = run(fgro_in(
+        &project.0,
+        &["task", "-A", "src/routes/post.task.ts"],
+    ));
+    assert_eq!((code, stdout.as_str()), (Some(2), ""), "{stderr}");
+    assert_eq!(
+        stderr,
+        "error: -A would run a command of Gro's unconfined, and gro runs each in a kernel box: the \
+         Node gro is the unconfined spelling, and this project installs none: npm i -D @fuzdev/gro\n"
+    );
+    assert!(!project.0.join("src/routes/post.txt").exists());
+}
+
+/// In a project that installs a Gro, an unlisted task, `-A` included, falls
+/// back to it after the note, under `GRO_FALLBACK=command` too; a listed one
+/// falls back for another installed version, which `GRO_FALLBACK=command`
+/// refuses; and a policy file that's refused refuses `gro task <path>`
+/// whatever it lists, while a fallback of another command reads none.
+#[test]
+fn a_project_task_s_fallback_follows_the_policy_file() {
+    let project = planted_project("verb_task_fallback", &version(), true);
+    std::fs::write(project.0.join("gro.policy.json"), LISTED_POLICY).unwrap();
+    let note = format!(
+        "note: {BINARY_NAME} task runs on the Node gro in node_modules/@fuzdev/gro {}, which \
+         confines nothing, because gro.policy.json's tasks don't list src/routes/other.task.ts; \
+         gro runs a task listed there, in the kernel box\n",
+        version()
+    );
+    for (args, policy) in [
+        (&["task", "src/routes/other.task.ts"][..], None),
+        (&["task", "./src/routes/other.task.ts"], Some("command")),
+        (&["task", "-A", "src/routes/other.task.ts"], None),
+    ] {
+        let _ = std::fs::remove_file(project.0.join("record.txt"));
+        let mut command = planted_fgro(&project, args);
+        if let Some(policy) = policy {
+            command.env("GRO_FALLBACK", policy);
+        }
+        let (code, stdout, stderr) = run(command);
+        assert_eq!(code, Some(7), "{args:?}: {stdout}{stderr}");
+        assert_eq!(stderr, note, "{args:?}");
+        assert!(project.0.join("record.txt").exists(), "{args:?}");
+    }
+    let older = planted_project("verb_task_older", "0.0.1-older", true);
+    std::fs::write(older.0.join("gro.policy.json"), LISTED_POLICY).unwrap();
+    let (code, _, stderr) = run(planted_fgro(&older, &["task", "src/routes/post.task.ts"]));
+    assert_eq!(code, Some(7), "{stderr}");
+    assert!(
+        stderr.contains("because the project installed @fuzdev/gro 0.0.1-older"),
+        "{stderr}"
+    );
+    let mut strict = planted_fgro(&older, &["task", "src/routes/post.task.ts"]);
+    strict.env("GRO_FALLBACK", "command");
+    let (code, _, stderr) = run(strict);
+    assert_eq!(code, Some(2), "{stderr}");
+    assert!(
+        stderr.starts_with("error: GRO_FALLBACK=command refuses running the project's Node gro"),
+        "{stderr}"
+    );
+    // a refused file refuses a task, listed or not, and no other command's fallback
+    std::fs::write(
+        project.0.join("gro.policy.json"),
+        r#"{"tasks": {"src/routes/other.task.ts": {"invokes": {"check": {}}}}}"#,
+    )
+    .unwrap();
+    for path in ["src/routes/other.task.ts", "src/routes/post.task.ts"] {
+        let _ = std::fs::remove_file(project.0.join("record.txt"));
+        let (code, stdout, stderr) = run(planted_fgro(&project, &["task", path]));
+        assert_eq!((code, stdout.as_str()), (Some(2), ""), "{path}: {stderr}");
+        assert_eq!(
+            stderr,
+            format!(
+                "error: {}: tasks[\"src/routes/other.task.ts\"].invokes.check is no builtin a \
+                 listed task invokes: it invokes only format, gen, lint, test, and typecheck\n",
+                project.0.join("gro.policy.json").display()
+            ),
+            "{path}"
+        );
+        assert!(!project.0.join("record.txt").exists(), "{path}");
+    }
+    let (code, _, stderr) = run(planted_fgro(&project, &["dev"]));
+    assert_eq!(code, Some(7), "{stderr}");
+}
+
+/// A genfile that catches the refusal of the Svelte config, which only the
+/// Node gro has, fails the run all the same, saying so once; one that asks
+/// for nothing of the kind passes.
+#[test]
+#[cfg_attr(
+    not(feature = "snapshot"),
+    ignore = "a command of Gro's runs on gro only from a snapshot build"
+)]
+fn a_caught_refusal_of_what_only_node_has_fails_the_run() {
+    let genfile = "export const gen = async ({ svelte_config }) => {\n\
+                   \ttry { await svelte_config; } catch (e) { console.log('caught', e.message); }\n\
+                   \treturn '// w\\n';\n\
+                   };\n";
+    let project = linked_project(
+        "verb_node_only_caught",
+        &[("src/lib/w.gen.ts", genfile), ("src/lib/w.ts", "// w\n")],
+    );
+    let (code, stdout, stderr) = run(fgro_in(&project.0, &["gen", "--check"]));
+    let output = format!("{stdout}{stderr}");
+    assert_eq!(code, Some(1), "{output}");
+    assert!(output.contains("caught"), "{output}");
+    assert_eq!(
+        output
+            .matches(
+                "a refusal of the Svelte config, which only the Node gro has, fails the run, \
+                 whether or not the code caught it, and this project installs none: \
+                 npm i -D @fuzdev/gro"
+            )
+            .count(),
+        1,
+        "{output}"
+    );
+    std::fs::write(
+        project.0.join("src/lib/w.gen.ts"),
+        "export const gen = () => '// w\\n';\n",
+    )
+    .unwrap();
+    let (code, stdout, stderr) = run(fgro_in(&project.0, &["gen", "--check"]));
+    assert_eq!(code, Some(0), "{stdout}{stderr}");
+}
+
+/// The pre-pass reads the policy file before the box's start refuses `-A`
+/// after the command word, so a file it doesn't take is the refusal named.
+#[test]
+#[cfg_attr(
+    not(feature = "snapshot"),
+    ignore = "a command of Gro's runs on gro only from a snapshot build"
+)]
+fn a_refused_policy_file_comes_before_a_refused_a() {
+    let project = linked_project("verb_policy_before_a", &[("gro.policy.json", "nope")]);
+    let (code, stdout, stderr) = run(fgro_in(&project.0, &["gen", "-A"]));
+    assert_eq!((code, stdout.as_str()), (Some(2), ""), "{stderr}");
+    assert_eq!(
+        stderr,
+        format!(
+            "error: {}: it isn't valid JSON: expected ident at line 1 column 2\n",
+            project.0.join("gro.policy.json").display()
+        )
+    );
+    std::fs::remove_file(project.0.join("gro.policy.json")).unwrap();
+    let (code, _, stderr) = run(fgro_in(&project.0, &["gen", "-A"]));
+    assert_eq!(code, Some(2), "{stderr}");
+    assert!(stderr.starts_with("error: -A would run"), "{stderr}");
 }

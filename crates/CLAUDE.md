@@ -188,8 +188,10 @@ and the contracts no one module doc owns.
     project's policy file accepts for its package, by the package's real
     root, and a grant-free row links for the project and a package alike;
     the file (`policy.rs`), read once on the main thread before the box
-    and any JS (`gro_cli`'s `start.rs`), is read by that check alone, so it
-    widens no run, box, pin, or fallback; an unconfined run (`Authority::Unconfined`,
+    and any JS (`gro_cli`'s verb pre-pass, or `run.rs` for `gro run`): its
+    `packages` are read by that check alone, so they widen no run, box, pin,
+    or fallback; its `tasks` are read by the verb's pre-pass, which runs a
+    listed task on gro under its entry's closure; an unconfined run (`Authority::Unconfined`,
     `gro run -A`) grants every module every row, and lifts no refusal but
     a grant's; an embedded module (`Origin::Embedded`) is granted no row by
     its own imports under any authority. A package accepted a grant with

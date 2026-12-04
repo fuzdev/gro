@@ -14,6 +14,7 @@ import { GRO_CLI_GRANTS } from '#lib/gro_builtin_tasks.ts';
 import type { ImportModule } from '#lib/modules.ts';
 import { import_module_node } from '#lib/internal/node_import_module.ts';
 import { ReportedError, TaskError } from '#lib/task_error.ts';
+import type { TaskContext } from '#lib/task.ts';
 import { create_project_fs_paths } from './fs_test_helpers.ts';
 import { create_test_platform, create_throwing_builtin_host_root } from './test_helpers.ts';
 
@@ -195,4 +196,54 @@ test("the project's config loads through the CLI's host, the row's project loade
 		import_module
 	});
 	assert.ok(import_module.mock.calls.some(([id]) => String(id).endsWith('/gro.config.ts')));
+});
+
+test('on the Node gro a task that catches a failed read of the Svelte config or the module graph passes', async () => {
+	vi.spyOn(Logger.prototype, 'info').mockImplementation(() => undefined);
+	const dir = mkdtempSync(join(tmpdir(), 'gro_main_'));
+	const caught: Array<unknown> = [];
+	const settle = async (promise: Promise<unknown>): Promise<void> => {
+		try {
+			await promise;
+		} catch (error) {
+			caught.push(error);
+		}
+	};
+	try {
+		writeFileSync(join(dir, 'package.json'), '{"name": "x"}');
+		mkdirSync(join(dir, 'src'));
+		writeFileSync(join(dir, 'src/x.task.ts'), '');
+		const failing = (): Promise<never> => Promise.reject(new TaskError('unavailable'));
+		await gro_main({
+			args: ['task', 'src/x.task.ts'],
+			fs_paths: await create_project_fs_paths(dir),
+			host_root: create_throwing_builtin_host_root(),
+			import_module: (id) =>
+				id.endsWith('/src/x.task.ts')
+					? Promise.resolve({
+							task: {
+								summary: 'catches',
+								run: async (ctx: TaskContext) => {
+									await settle(ctx.svelte_config);
+									await settle(ctx.graph.modules());
+								}
+							}
+						})
+					: import_module_node(id),
+			platform: {
+				...create_test_platform(),
+				load_svelte_config: failing,
+				create_module_graph: () => ({
+					modules: failing,
+					dependents: failing,
+					watch: failing,
+					close: () => Promise.resolve()
+				})
+			}
+		});
+	} finally {
+		rmSync(dir, { recursive: true });
+	}
+	// both caught, and `gro_main` resolved: the Node gro exits 0
+	assert.strictEqual(caught.length, 2);
 });

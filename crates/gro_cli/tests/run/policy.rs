@@ -177,7 +177,10 @@ fn a_refused_file_runs_nothing() {
             "{",
             "it isn't valid JSON: EOF while parsing an object at line 1 column 1",
         ),
-        ("{}", "it needs a \"packages\" object"),
+        (
+            "{}",
+            "it accepts nothing: name \"packages\" or \"tasks\", or remove the file",
+        ),
         (
             r#"{"packages": {"dep": {"env": ["HOME"]}}}"#,
             "packages[\"dep\"].env can't be accepted for a package yet, only args, exit, stdout, \
@@ -284,8 +287,10 @@ fn a_refusal_is_escaped() {
     assert_eq!((run.code, run.stdout.as_str()), (2, ""));
     assert!(!run.stderr.contains('\u{1b}'), "{:?}", run.stderr);
     assert!(
-        run.stderr
-            .ends_with("gro.policy.json: it needs a \"packages\" object\n"),
+        run.stderr.ends_with(
+            "gro.policy.json: it accepts nothing: name \"packages\" or \"tasks\", or remove \
+                 the file\n"
+        ),
         "{:?}",
         run.stderr
     );

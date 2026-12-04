@@ -39,9 +39,10 @@ test("the Node platform names this repo as the running Gro, with its package.jso
 	);
 });
 
-test("the Node platform keeps Vitest's module cache off, since its Vitest runs unconfined", async () => {
+test("the Node platform keeps Vitest's module cache off and lists no task, since it confines nothing", async () => {
 	const platform = await create_node_platform(await create_project_fs_paths(paths.root));
 	assert.strictEqual(platform.vitest_module_cache, null);
+	assert.strictEqual(platform.listed_task, null);
 });
 
 test("load_gro_package reads the version, '' when the package.json has none", async () => {

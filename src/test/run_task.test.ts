@@ -20,6 +20,7 @@ import { StdioError } from '#lib/stdio_error.ts';
 import { import_module_node } from '#lib/internal/node_import_module.ts';
 import { env } from '#lib/env.ts';
 import type { BuiltinTaskContext } from '#lib/builtin_host.ts';
+import type { ListedTask } from '#lib/invoke_task.ts';
 
 import {
 	TEST_TIMEOUT_MD,
@@ -456,4 +457,134 @@ test('run_task gives a builtin granted `project_modules` its own project loader,
 	assert(!result.ok);
 	assert.include(result.reason, "which its grants don't name");
 	expect(invoke_task).not.toHaveBeenCalled();
+});
+
+/**
+ * A project task's context, run with `listed_task` as the platform's, whose run
+ * invokes each of `names` in turn, catching a failure; the base `invoke_task` mocked.
+ */
+const run_project_task_invoking = async (
+	names: Array<string>,
+	listed_task: ListedTask | null
+): Promise<{
+	invoked: Array<unknown>;
+	failures: Array<unknown>;
+	ok: boolean;
+}> => {
+	const invoke_task = vi.fn((..._args: Array<unknown>) => Promise.resolve());
+	const failures: Array<unknown> = [];
+	const result = await run_task(
+		{
+			name: 'src/routes/b.task.ts',
+			id: '/p/src/routes/b.task.ts',
+			mod: {
+				task: {
+					run: async (ctx) => {
+						for (const name of names) {
+							try {
+								await ctx.invoke_task(name as 'gen');
+							} catch (error) {
+								failures.push(error);
+							}
+						}
+					}
+				}
+			}
+		},
+		{},
+		{
+			...(await create_mock_run_task_options()),
+			invoke_task,
+			platform: { ...create_test_platform(), listed_task }
+		}
+	);
+	return { invoked: invoke_task.mock.calls.map((call) => call[0]), failures, ok: result.ok };
+};
+
+const create_listed_task = (
+	invokes: Array<string>,
+	node_command: string | null = 'node_modules/.bin/gro task src/routes/post.task.ts x'
+): ListedTask & { refusals: number } => {
+	const listed = {
+		entry: 'src/routes/post.task.ts',
+		invokes,
+		node_command,
+		refusals: 0,
+		refuse: () => {
+			listed.refusals++;
+		}
+	};
+	return listed;
+};
+
+test('a project task with no listed task invokes any builtin or path, as on the Node gro', async () => {
+	const { invoked, failures } = await run_project_task_invoking(
+		['test', 'gen', 'sync', 'src/a.task.ts'],
+		null
+	);
+	assert.deepEqual(invoked, ['test', 'gen', 'sync', 'src/a.task.ts']);
+	assert.deepEqual(failures, []);
+});
+
+test("a listed task's project task invokes a builtin its entry lists, and any path", async () => {
+	const listed = create_listed_task(['gen', 'format']);
+	const { invoked, failures } = await run_project_task_invoking(
+		['gen', 'format', 'src/a.task.ts', './b.task.js', 'nope'],
+		listed
+	);
+	// a name no builtin has goes on to `invoke_task`, which refuses it as any run does
+	assert.deepEqual(invoked, ['gen', 'format', 'src/a.task.ts', './b.task.js', 'nope']);
+	assert.deepEqual(failures, []);
+	assert.strictEqual(listed.refusals, 0);
+});
+
+test("a listed task's project task invoking a builtin its entry doesn't list is refused before it runs", async () => {
+	for (const node_command of ['node_modules/.bin/gro task src/routes/post.task.ts x', null]) {
+		const listed = create_listed_task(['gen'], node_command);
+		const { invoked, failures, ok } = await run_project_task_invoking(
+			['test', 'gen', 'sync', 'run'],
+			listed
+		);
+		assert.ok(ok, 'the task caught each refusal');
+		assert.deepEqual(invoked, ['gen']);
+		assert.strictEqual(failures.length, 3);
+		assert.strictEqual(listed.refusals, 3);
+		for (const [i, name] of ['test', 'sync', 'run'].entries()) {
+			const failure = failures[i];
+			assert.ok(failure instanceof TaskError, name);
+			assert.strictEqual(
+				failure.message,
+				`Task ${styleText('cyan', 'src/routes/b.task.ts')} invokes \`${name}\`, which gro.policy.json's ` +
+					`tasks["src/routes/post.task.ts"].invokes doesn't list: list it there` +
+					(node_command === null
+						? '.'
+						: `, or run \`${node_command}\` on the Node gro, unconfined.`)
+			);
+		}
+	}
+});
+
+test("a builtin's own invokes are its grants', whatever task is listed", async () => {
+	const listed = create_listed_task([]);
+	const invoke_task = vi.fn((..._args: Array<unknown>) => Promise.resolve());
+	const result = await run_task(
+		{
+			name: 'gen',
+			id: '/p/gen.task.ts',
+			mod: { task: { run: (ctx) => ctx.invoke_task('format') } }
+		},
+		{},
+		{
+			...(await create_mock_run_task_options()),
+			invoke_task,
+			grants: { invokes: { format: {} } },
+			platform: { ...create_test_platform(), listed_task: listed }
+		}
+	);
+	assert.ok(result.ok);
+	assert.deepEqual(
+		invoke_task.mock.calls.map((call) => call[0]),
+		['format']
+	);
+	assert.strictEqual(listed.refusals, 0);
 });

@@ -11,7 +11,9 @@
 //! command line as a refusal names it are each a string literal. The
 //! command line's command on the project's Node gro, and where the run's
 //! box gives Vitest its module cache, from the run's plan, are each a
-//! string literal or `null`. The command line and its command are spelled
+//! string literal or `null`, and the project task the policy file lists,
+//! when the command runs one, is an object literal of its entry's key and
+//! the builtins it lists, or `null`. The command line and its command are spelled
 //! here as gro's own messages spell them. It awaits the call at its top
 //! level, so a rejection of `binary_main` fails the run.
 //!
@@ -26,7 +28,7 @@ use std::path::Path;
 
 use gro_runtime::BINARY_NAME;
 
-use super::prepass::{NodeGro, command_line, command_of};
+use super::prepass::{ListedTask, NodeGro, command_line, command_of};
 
 /// The entry's text: `home`, the `HOME` gro read, `undefined` when
 /// it's unset, `version`, gro's, the binary's name
@@ -36,15 +38,17 @@ use super::prepass::{NodeGro, command_line, command_of};
 /// and `vitest_module_cache`, where the run's box gives Vitest its module
 /// cache (`BoxPlan::vitest_module_cache`), `null` when it gives none or the
 /// path isn't UTF-8, which leaves the cache off, each written as a string
-/// literal ([`js_string`]). The two spellings are gro's own, quoted
-/// and escaped ([`crate::print::shell_quote`]), so Gro's code prints them
-/// as it's handed them and spells nothing itself.
+/// literal ([`js_string`]), and `listed_task`, the project task the policy
+/// file lists that the command runs, `null` for none. The two spellings are
+/// gro's own, quoted and escaped ([`crate::print::shell_quote`]), so Gro's
+/// code prints them as it's handed them and spells nothing itself.
 pub fn main_entry(
     home: Option<&str>,
     version: &str,
     vitest_module_cache: Option<&Path>,
     node_gro: NodeGro,
     cli_args: &[String],
+    listed_task: Option<&ListedTask>,
 ) -> String {
     let home = home.map_or_else(|| "undefined".to_owned(), js_string);
     let command_line = js_string(&command_line(command_of(cli_args).as_deref()));
@@ -54,6 +58,17 @@ pub fn main_entry(
     let vitest_module_cache = vitest_module_cache
         .and_then(Path::to_str)
         .map_or_else(|| "null".to_owned(), js_string);
+    let listed_task = listed_task.map_or_else(
+        || "null".to_owned(),
+        |task| {
+            let invokes: Vec<String> = task.invokes.iter().map(|name| js_string(name)).collect();
+            format!(
+                "{{ entry: {}, invokes: [{}] }}",
+                js_string(&task.entry),
+                invokes.join(", ")
+            )
+        },
+    );
     format!(
         "import {{ fs }} from '@fuzdev/gro/fs.ts';
 import {{ env }} from '@fuzdev/gro/env.ts';
@@ -80,7 +95,8 @@ await binary_main({{
 \tcli_name: {cli_name},
 \tcommand_line: {command_line},
 \tnode_command: {node_command},
-\tvitest_module_cache: {vitest_module_cache}
+\tvitest_module_cache: {vitest_module_cache},
+\tlisted_task: {listed_task}
 }});
 ",
         version = js_string(version),
@@ -120,7 +136,7 @@ mod tests {
     use std::path::Path;
 
     use super::{BINARY_NAME, js_string, main_entry};
-    use crate::verb::prepass::NodeGro;
+    use crate::verb::prepass::{ListedTask, NodeGro};
 
     /// The fixture's `HOME`, version, and module cache, which no machine's
     /// are, and its command line.
@@ -148,13 +164,17 @@ mod tests {
             Some(Path::new(FIXTURE_CACHE)),
             NodeGro::Installed,
             &args(&FIXTURE_ARGS),
+            Some(&ListedTask {
+                entry: "src/routes/post.task.ts".to_owned(),
+                invokes: vec!["gen".to_owned(), "format".to_owned()],
+            }),
         );
         assert_eq!(entry, fixture, "{path} differs from the entry:\n{entry}");
     }
 
     #[test]
     fn an_unset_home_is_undefined() {
-        let entry = main_entry(None, "1.2.3", None, NodeGro::Installed, &[]);
+        let entry = main_entry(None, "1.2.3", None, NodeGro::Installed, &[], None);
         assert!(entry.contains("\thome: undefined,\n"), "{entry}");
         assert!(entry.contains("\tversion: '1.2.3',\n"), "{entry}");
         assert!(
@@ -169,11 +189,8 @@ mod tests {
     fn no_module_cache_is_null() {
         let not_utf8 = Path::new(OsStr::from_bytes(b"/p/\xff/boxed-module-cache"));
         for cache in [None, Some(not_utf8)] {
-            let entry = main_entry(None, "1.2.3", cache, NodeGro::Installed, &[]);
-            assert!(
-                entry.contains("\tvitest_module_cache: null\n});"),
-                "{entry}"
-            );
+            let entry = main_entry(None, "1.2.3", cache, NodeGro::Installed, &[], None);
+            assert!(entry.contains("\tvitest_module_cache: null,\n"), "{entry}");
         }
     }
 
@@ -182,9 +199,9 @@ mod tests {
     #[test]
     fn the_module_cache_is_one_string_literal() {
         let cache = Path::new("/p/it's\n/boxed-module-cache");
-        let entry = main_entry(None, "1.2.3", Some(cache), NodeGro::Installed, &[]);
+        let entry = main_entry(None, "1.2.3", Some(cache), NodeGro::Installed, &[], None);
         assert!(
-            entry.contains("\tvitest_module_cache: '/p/it\\'s\\u000a/boxed-module-cache'\n});"),
+            entry.contains("\tvitest_module_cache: '/p/it\\'s\\u000a/boxed-module-cache',\n"),
             "{entry}"
         );
     }
@@ -201,7 +218,7 @@ mod tests {
             (NodeGro::Checkout, "'./dist/gro.js gen src/lib/x.gen.ts'"),
             (NodeGro::Absent, "null"),
         ] {
-            let entry = main_entry(None, "1.2.3", None, node_gro, &args(&FIXTURE_ARGS));
+            let entry = main_entry(None, "1.2.3", None, node_gro, &args(&FIXTURE_ARGS), None);
             assert!(
                 entry.contains(&format!("\tcommand_line: '{BINARY_NAME} gen',\n")),
                 "{entry}"
@@ -225,6 +242,7 @@ mod tests {
             None,
             NodeGro::Installed,
             &args(&["g\u{7}en", "it's a\u{1b}b"]),
+            None,
         );
         let command_line = format!(r"'{BINARY_NAME} g\\u{{7}}en'");
         assert!(
@@ -236,7 +254,7 @@ mod tests {
             entry.contains(&format!("\tnode_command: {node_command},\n")),
             "{entry}"
         );
-        let listing = main_entry(None, "1.2.3", None, NodeGro::Checkout, &[]);
+        let listing = main_entry(None, "1.2.3", None, NodeGro::Checkout, &[], None);
         assert!(
             listing.contains(&format!("\tcommand_line: '{BINARY_NAME}',\n")),
             "{listing}"
@@ -244,6 +262,41 @@ mod tests {
         assert!(
             listing.contains("\tnode_command: './dist/gro.js',\n"),
             "{listing}"
+        );
+    }
+
+    /// The listed task is `null` for none, and else its entry's key and the
+    /// builtins it lists, each a string literal, on one line.
+    #[test]
+    fn the_listed_task_is_its_entry_or_null() {
+        let entry = main_entry(None, "1.2.3", None, NodeGro::Installed, &[], None);
+        assert!(entry.contains("\tlisted_task: null\n});"), "{entry}");
+        let listed = |invokes: &[&str]| {
+            main_entry(
+                None,
+                "1.2.3",
+                None,
+                NodeGro::Installed,
+                &[],
+                Some(&ListedTask {
+                    entry: "src/it's\n.task.ts".to_owned(),
+                    invokes: invokes.iter().map(|&name| name.to_owned()).collect(),
+                }),
+            )
+        };
+        assert!(
+            listed(&[]).contains(
+                "\tlisted_task: { entry: 'src/it\\'s\\u000a.task.ts', invokes: [] }\n});"
+            ),
+            "{}",
+            listed(&[])
+        );
+        assert!(
+            listed(&["gen", "test"]).contains(
+                "\tlisted_task: { entry: 'src/it\\'s\\u000a.task.ts', invokes: ['gen', 'test'] }\n});"
+            ),
+            "{}",
+            listed(&["gen", "test"])
         );
     }
 

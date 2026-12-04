@@ -7,12 +7,14 @@ use gro_runtime::resolver::{InstalledPackage, ProjectPackage, ResolveErrorKind};
 use gro_runtime::verb::table::BuiltinGrantsTable;
 use gro_runtime::{BINARY_NAME, EnvPattern, PassEnvGrant, ProgramGrant};
 
+use gro_runtime::policy::{Policy, PolicyError, PolicyFault, parse_policy};
+
 use super::{
-    FallbackGro, NodeGro, ProjectReads, TableFault, VerbError, VerbFallback, VerbInputs, VerbPlan,
-    VerbRun, binary_command_with, plan,
+    FallbackGro, ListedTask, NodeGro, ProjectReads, TableFault, VerbError, VerbFallback,
+    VerbInputs, VerbPlan, VerbRun, binary_command_with, plan,
 };
 use crate::cli::{FlagDirs, GrantListError, RunGrant};
-use crate::verb::fallback::FallbackReason;
+use crate::verb::fallback::{FallbackReason, UnlistedTask};
 use crate::verb::grant_flags::GrantFlagsError;
 
 /// `gro`'s version in these tests, which no installed Gro's is unless
@@ -28,6 +30,8 @@ struct Project {
     package: Result<Option<ProjectPackage>, ResolveErrorKind>,
     /// The installed Gro.
     installed: Result<Option<InstalledPackage>, ResolveErrorKind>,
+    /// The policy file's text, none where there's no file.
+    policy: Option<&'static str>,
 }
 
 impl ProjectReads for Project {
@@ -38,6 +42,24 @@ impl ProjectReads for Project {
     fn installed_gro(&self) -> Result<Option<InstalledPackage>, ResolveErrorKind> {
         self.installed.clone()
     }
+
+    fn policy(&self) -> Result<Policy, PolicyError> {
+        self.policy
+            .map_or_else(|| Ok(Policy::default()), parse_test_policy)
+    }
+}
+
+/// The policy `text` holds, or its refusal, as a run reads one at the root.
+fn parse_test_policy(text: &str) -> Result<Policy, PolicyError> {
+    parse_policy(text.as_bytes()).map_err(|fault: PolicyFault| PolicyError {
+        path: PathBuf::from("/p/gro.policy.json"),
+        fault,
+    })
+}
+
+/// The reason an unlisted task at `path` falls back.
+fn unlisted(path: &str) -> FallbackReason {
+    FallbackReason::ProjectTask(UnlistedTask::of(path.to_owned()))
 }
 
 /// A project's `package.json`, a type marker or not.
@@ -56,6 +78,7 @@ fn project(gro: Option<&str>) -> Project {
     Project {
         package: Ok(Some(package(false))),
         installed: Ok(gro.map(gro_at)),
+        policy: None,
     }
 }
 
@@ -402,7 +425,7 @@ fn a_command_falls_back_for_its_closure_and_its_policies() {
     assert_eq!(reasons(&["sync", "--install"]), [FallbackReason::Install]);
     assert_eq!(
         reasons(&["task", "src/a.task.ts"]),
-        [FallbackReason::ProjectTask]
+        [unlisted("src/a.task.ts")]
     );
     assert_eq!(reasons(&["task"]), [FallbackReason::TaskListing]);
     // the command word is the closure's, past a flag before it
@@ -410,7 +433,7 @@ fn a_command_falls_back_for_its_closure_and_its_policies() {
     assert_eq!(fallback(&["--x=1", "dev"]).command.as_deref(), Some("dev"));
     assert_eq!(
         fallback(&["--x", "--y=1", "task", "a.task.ts"]).reasons,
-        [FallbackReason::ProjectTask]
+        [unlisted("a.task.ts")]
     );
     assert_eq!(reasons(&["task", "--help"]), [FallbackReason::TaskListing]);
     let dev = fallback(&["dev"]);
@@ -630,6 +653,7 @@ fn an_unknown_fallback_policy_is_refused_first() {
     let no_project = Project {
         package: Ok(None),
         installed: Ok(None),
+        policy: None,
     };
     for value in ["", "none", "Command", "all ", "\u{1b}[2J"] {
         let env = Env {
@@ -665,6 +689,7 @@ fn the_root_holds_a_project_s_package_json() {
             &Project {
                 package,
                 installed: Ok(None),
+                policy: None,
             },
         )
     };
@@ -680,6 +705,7 @@ fn the_root_holds_a_project_s_package_json() {
     let no_project = Project {
         package: Ok(None),
         installed: Ok(None),
+        policy: None,
     };
     let message = |cli_args: &[&str]| {
         plan_with(cli_args, Env::default(), &table, &no_project)
@@ -1023,6 +1049,7 @@ fn checkout(gro: Option<&str>) -> Project {
             ..package(false)
         })),
         installed: Ok(gro.map(gro_at)),
+        policy: None,
     }
 }
 
@@ -1084,6 +1111,7 @@ fn a_message_names_the_project_s_node_gro() {
     let no_project = Project {
         package: Ok(None),
         installed: Ok(None),
+        policy: None,
     };
     assert_eq!(
         refused(&["-A", "check"], &no_project).to_string(),
@@ -1132,8 +1160,9 @@ fn a_message_names_the_project_s_node_gro() {
     assert_eq!(
         none.to_string(),
         format!(
-            "{BINARY_NAME} task runs on the Node gro, because a project task's grants are in no \
-             table, so the Node gro runs it, and this project installs none: npm i -D @fuzdev/gro"
+            "{BINARY_NAME} task runs on the Node gro, because gro.policy.json's tasks don't list \
+             src/a.task.ts; gro runs a task listed there, in the kernel box, and this project \
+             installs none: npm i -D @fuzdev/gro"
         )
     );
     assert!(matches!(
@@ -1176,7 +1205,7 @@ fn a_fallback_in_gro_s_own_checkout_runs_its_build() {
         for (cli_args, reasons) in [
             (
                 &["task", "src/a.task.ts"][..],
-                vec![FallbackReason::ProjectTask],
+                vec![unlisted("src/a.task.ts")],
             ),
             (&["task"], vec![FallbackReason::TaskListing]),
             (&["publish"], fallback(&["publish"]).reasons),
@@ -1218,4 +1247,273 @@ fn a_fallback_in_gro_s_own_checkout_runs_its_build() {
     let none = plan_with(&["dev"], strict, &table, &project(None)).unwrap_err();
     assert!(matches!(none, VerbError::NoNodeGro { .. }), "{none}");
     assert_eq!(none.exit_code(), 2);
+}
+
+/// The policy file the task tests read, listing a task that invokes `gen`,
+/// one that invokes none, and one that invokes `test`.
+const TASKS_POLICY: &str = r#"{"tasks": {
+    "src/routes/post.task.ts": {"invokes": {"gen": {}}},
+    "src/read.task.ts": {},
+    "src/t.task.ts": {"invokes": {"test": {}}}
+}}"#;
+
+/// A project with `policy` and gro's own Gro installed, or another
+/// version.
+fn with_policy(policy: &'static str, gro: &str) -> Project {
+    Project {
+        policy: Some(policy),
+        ..project(Some(gro))
+    }
+}
+
+fn planned_in(cli_args: &[&str], env: Env<'_>, project: &Project) -> Result<VerbPlan, VerbError> {
+    let table = BuiltinGrantsTable::carried().unwrap();
+    plan_with(cli_args, env, &table, project)
+}
+
+fn listed(entry: &str, invokes: &[&str]) -> ListedTask {
+    ListedTask {
+        entry: entry.to_owned(),
+        invokes: invokes.iter().map(|&name| name.to_owned()).collect(),
+    }
+}
+
+/// A task the policy file lists runs on gro under the CLI's row and the
+/// grants of the builtins its entry lists, writes included, as the command
+/// of each would get them, whatever spelling of its path names it; the run
+/// carries the file and the task.
+#[test]
+fn a_listed_task_runs_on_gro_under_its_entry_s_closure() {
+    let project = with_policy(TASKS_POLICY, VERSION);
+    let gen_run = run(&["gen"]);
+    for path in [
+        "src/routes/post.task.ts",
+        "./src/routes/post.task.ts",
+        "src/x/../routes//post.task.ts",
+        "/p/src/routes/post.task.ts",
+        "../p/src/routes/post.task.ts",
+    ] {
+        let Ok(VerbPlan::Run(run)) = planned_in(&["task", path, "Title"], Env::default(), &project)
+        else {
+            panic!("{path} runs on gro");
+        };
+        assert_eq!(
+            run.listed_task,
+            Some(listed("src/routes/post.task.ts", &["gen"])),
+            "{path}"
+        );
+        assert_eq!(run.dirs, gen_run.dirs, "{path}");
+        assert_eq!(run.grant, gen_run.grant, "{path}");
+        assert_eq!(run.programs, gen_run.programs, "{path}");
+        assert!(run.writes_root, "{path}");
+        assert_eq!(run.cli_args, ["task", path, "Title"]);
+        assert_eq!(
+            run.policy_file,
+            parse_test_policy(TASKS_POLICY).unwrap(),
+            "{path}"
+        );
+    }
+    // `{}` invokes nothing: the CLI's row, the project read-only
+    let Ok(VerbPlan::Run(read)) =
+        planned_in(&["task", "src/read.task.ts"], Env::default(), &project)
+    else {
+        panic!("a listed task runs on gro");
+    };
+    assert_eq!(read.listed_task, Some(listed("src/read.task.ts", &[])));
+    assert_eq!(read.dirs, dirs(&["."], &[]));
+    assert!(!read.writes_root && read.programs.is_empty());
+    // the grant flags join it, as any command's
+    let Ok(VerbPlan::Run(flagged)) = planned_in(
+        &["task", "--allow-write=src/routes", "src/read.task.ts"],
+        Env::default(),
+        &project,
+    ) else {
+        panic!("a listed task runs on gro");
+    };
+    assert_eq!(flagged.dirs, dirs(&["."], &["src/routes"]));
+    // `test`'s whole closure, its programs included
+    let Ok(VerbPlan::Run(tests)) = planned_in(&["task", "src/t.task.ts"], Env::default(), &project)
+    else {
+        panic!("a listed task runs on gro");
+    };
+    assert_eq!(tests.programs, run(&["test"]).programs);
+    // every other command runs with no listed task, the file carried
+    let Ok(VerbPlan::Run(check)) = planned_in(&["check"], Env::default(), &project) else {
+        panic!("check runs on gro");
+    };
+    assert_eq!(check.listed_task, None);
+    assert_eq!(check.policy_file, parse_test_policy(TASKS_POLICY).unwrap());
+}
+
+/// A task the policy file doesn't list falls back, its reason saying why,
+/// with the hint where the file could list it; under `GRO_FALLBACK=command`
+/// too, since the command line decides it.
+#[test]
+fn an_unlisted_task_falls_back_saying_why() {
+    let project = with_policy(TASKS_POLICY, VERSION);
+    let reasons_in = |cli_args: &[&str], env: Env<'_>| match planned_in(cli_args, env, &project) {
+        Ok(VerbPlan::Fallback(fallback)) => fallback.reasons,
+        other => panic!("{cli_args:?} falls back: {other:?}"),
+    };
+    let strict = Env {
+        fallback: Some("command"),
+        ..Env::default()
+    };
+    for env in [Env::default(), strict] {
+        for (path, reason) in [
+            (
+                "src/other.task.ts",
+                UnlistedTask::Listable("src/other.task.ts".to_owned()),
+            ),
+            (
+                "./src/routes/../other.task.ts",
+                UnlistedTask::Listable("src/other.task.ts".to_owned()),
+            ),
+            (
+                "node_modules/@fuzdev/fuz_blog/dist/init.task.js",
+                UnlistedTask::Package("node_modules/@fuzdev/fuz_blog/dist/init.task.js".to_owned()),
+            ),
+            (
+                "../q/src/routes/post.task.ts",
+                UnlistedTask::Unlistable("../q/src/routes/post.task.ts".to_owned()),
+            ),
+            (
+                "/elsewhere/a.task.ts",
+                UnlistedTask::Unlistable("../elsewhere/a.task.ts".to_owned()),
+            ),
+        ] {
+            assert_eq!(
+                reasons_in(&["task", path], env),
+                [FallbackReason::ProjectTask(reason)],
+                "{path}"
+            );
+        }
+    }
+    // a project with no file lists none
+    assert_eq!(
+        fallback(&["task", "src/routes/post.task.ts"]).reasons,
+        [unlisted("src/routes/post.task.ts")]
+    );
+    // `-A` after the command word: an unlisted task falls back, a listed one runs to the box's refusal
+    assert_eq!(
+        reasons_in(&["task", "-A", "src/other.task.ts"], Env::default()),
+        [unlisted("src/other.task.ts")]
+    );
+    let Ok(VerbPlan::Run(all)) = planned_in(
+        &["task", "-A", "src/routes/post.task.ts"],
+        Env::default(),
+        &project,
+    ) else {
+        panic!("a listed task under -A is planned to run");
+    };
+    assert_eq!(all.grant, RunGrant::All);
+}
+
+/// A listed task falls back as every command does for another installed
+/// Gro, which `GRO_FALLBACK=command` refuses.
+#[test]
+fn a_listed_task_falls_back_for_another_installed_gro() {
+    let project = with_policy(TASKS_POLICY, "0.0.1-older");
+    let cli_args = ["task", "src/routes/post.task.ts"];
+    match planned_in(&cli_args, Env::default(), &project) {
+        Ok(VerbPlan::Fallback(fallback)) => assert_eq!(
+            fallback.reasons,
+            [FallbackReason::VersionMismatch {
+                installed: Some("0.0.1-older".to_owned()),
+                binary: VERSION.to_owned(),
+            }]
+        ),
+        other => panic!("falls back: {other:?}"),
+    }
+    let strict = Env {
+        fallback: Some("command"),
+        ..Env::default()
+    };
+    assert!(matches!(
+        planned_in(&cli_args, strict, &project),
+        Err(VerbError::Strict { .. })
+    ));
+    // an unlisted one gives both reasons, and is refused the same
+    let both = match planned_in(&["task", "src/other.task.ts"], Env::default(), &project) {
+        Ok(VerbPlan::Fallback(fallback)) => fallback.reasons,
+        other => panic!("falls back: {other:?}"),
+    };
+    assert_eq!(both.len(), 2, "{both:?}");
+    assert!(matches!(
+        planned_in(&["task", "src/other.task.ts"], strict, &project),
+        Err(VerbError::Strict { .. })
+    ));
+}
+
+/// A policy file that's refused refuses `gro task <path>`, listed or not,
+/// and every command that would run on gro, exit 2, naming the file and the
+/// fault; a fallback that isn't a project task's reads none.
+#[test]
+fn a_refused_policy_file_refuses_a_task_and_every_run() {
+    let project = with_policy(r#"{"tasks": {"src/a.ts": {}}}"#, VERSION);
+    for cli_args in [
+        &["task", "src/a.task.ts"][..],
+        &["task", "src/other.task.ts"],
+        &["check"],
+        &[],
+        &["format", "--help"],
+    ] {
+        let error = planned_in(cli_args, Env::default(), &project).unwrap_err();
+        assert!(
+            matches!(error, VerbError::Policy(_)),
+            "{cli_args:?}: {error}"
+        );
+        assert_eq!(error.exit_code(), crate::EXIT_USAGE);
+        assert!(
+            error.to_string().starts_with(
+                "/p/gro.policy.json: tasks[\"src/a.ts\"] names no task a policy can list"
+            ),
+            "{error}"
+        );
+    }
+    for cli_args in [&["dev"][..], &["task"], &["clean"]] {
+        assert!(
+            matches!(
+                planned_in(cli_args, Env::default(), &project),
+                Ok(VerbPlan::Fallback(_))
+            ),
+            "{cli_args:?}"
+        );
+    }
+    // another installed Gro: a task's file is read first, deciding where it runs
+    let older = Project {
+        policy: Some("nope"),
+        ..project_with_gro("0.0.1-older")
+    };
+    assert!(matches!(
+        planned_in(&["task", "src/a.task.ts"], Env::default(), &older),
+        Err(VerbError::Policy(_))
+    ));
+    assert!(matches!(
+        planned_in(&["check"], Env::default(), &older),
+        Ok(VerbPlan::Fallback(_))
+    ));
+}
+
+fn project_with_gro(version: &str) -> Project {
+    project(Some(version))
+}
+
+/// A run's other refusals come before its policy file's read, as they
+/// did when the box's start read it.
+#[test]
+fn a_run_s_other_refusals_come_before_the_policy_file() {
+    let project = with_policy("nope", VERSION);
+    assert!(matches!(
+        planned_in(
+            &["check", "--", "gro", "gen", "--no-check"],
+            Env::default(),
+            &project
+        ),
+        Err(VerbError::CheckTurnedOff { .. })
+    ));
+    assert!(matches!(
+        planned_in(&["check", "--allow-run-env=X"], Env::default(), &project),
+        Err(VerbError::RunEnvNoProgram { .. })
+    ));
 }

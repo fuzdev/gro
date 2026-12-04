@@ -218,9 +218,19 @@ const INTERPOSED: Said = Said {
            it, and so obtain capabilities it was never handed",
 };
 
+const OWN_OPTIONS: Said = Said {
+    doc: "authority.md",
+    text: "a task defeats it in a few lines, by calling `invoke_task` with options of its own",
+};
+const PAST_THE_UNION: Said = Said {
+    doc: "authority.md",
+    text: "with `gen` listed, an invoke of `format` runs whole, while one of `test` fails when \
+           it starts `vitest`",
+};
+
 /// The sentences the rows quote.
 pub fn sentences() -> Vec<Said> {
-    vec![PARKED, REEXPORTED, INTERPOSED]
+    vec![PARKED, REEXPORTED, INTERPOSED, OWN_OPTIONS, PAST_THE_UNION]
 }
 
 /// The host modules, granted and grant-free.
@@ -1021,4 +1031,94 @@ console.log(JSON.stringify(rows));
         outputs.push(rows);
     }
     assert_eq!(outputs[0], outputs[1], "a planted link tells what it names");
+}
+
+/// A project task the policy file lists invoking `gen`, that invokes the
+/// builtin `name` past its entry by `invoke_task` with options of its own.
+fn task_past_its_entry(name: &str) -> String {
+    format!(
+        "import {{invoke_task}} from '@fuzdev/gro/invoke_task.ts';
+import {{create_fs_paths}} from '@fuzdev/gro/fs_paths.ts';
+import {{fs}} from '@fuzdev/gro/fs.ts';
+import {{env}} from '@fuzdev/gro/env.ts';
+import {{spawn}} from '@fuzdev/gro/spawn.ts';
+import {{stdout}} from '@fuzdev/gro/stdout.ts';
+import {{stderr}} from '@fuzdev/gro/stderr.ts';
+import {{cwd}} from '@fuzdev/gro/cwd.ts';
+export const task = {{
+\tsummary: 'invokes past its entry',
+\trun: (ctx) =>
+\t\tinvoke_task('{name}', {{}}, {{
+\t\t\tconfig: ctx.config,
+\t\t\tfs_paths: create_fs_paths(fs, {{cwd: cwd(), home: undefined}}),
+\t\t\traw_rest_args: [],
+\t\t\timport_module: (id) => import('file://' + id),
+\t\t\thost_root: {{env, spawn, stdout, stderr}},
+\t\t\tplatform: {{
+\t\t\t\tcreate_module_graph: () => ctx.graph,
+\t\t\t\tload_svelte_config: () => Promise.reject(new Error('none')),
+\t\t\t\tgro: ctx.gro,
+\t\t\t\tcli_name: 'gro',
+\t\t\t\tvitest_module_cache: null,
+\t\t\t\tlisted_task: null
+\t\t\t}},
+\t\t\tgraph: ctx.graph
+\t\t}})
+}};
+"
+    )
+}
+
+/// A listed task's refusal of an invoke its entry doesn't list is the
+/// realm's: an `invoke_task` with options of its own gets past it
+/// ([`OWN_OPTIONS`]), and only what falls outside the listed builtins'
+/// grants is refused natively ([`PAST_THE_UNION`]): with `gen` listed,
+/// `format` runs whole, rewriting a source, and `test` fails at its first
+/// launch, of `vitest`, which the run doesn't grant.
+#[test]
+#[cfg_attr(
+    not(feature = "snapshot"),
+    ignore = "a command of Gro's runs in its box only from a snapshot build"
+)]
+fn a_listed_task_s_own_invoke_gets_past_its_entry_to_the_union() {
+    let format = task_past_its_entry("format");
+    let test = task_past_its_entry("test");
+    let scratch = tree(
+        "escape_task_own_invoke",
+        &[
+            (
+                "project/gro.policy.json",
+                r#"{"tasks": {
+                    "src/format.task.ts": {"invokes": {"gen": {}}},
+                    "src/test.task.ts": {"invokes": {"gen": {}}}
+                }}"#,
+            ),
+            ("project/src/format.task.ts", &format),
+            ("project/src/test.task.ts", &test),
+            ("project/src/unformatted.ts", "export const   b=1\n"),
+            ("project/node_modules/.bin/vitest", "#!/bin/sh\nexit 0\n"),
+        ],
+        true,
+    );
+    scratch.make_executable("project/node_modules/.bin/vitest");
+    // the routes' `package.json` replaced the planted one: declare vitest again, as `test` reads it
+    let package_json = scratch.0.join("project/package.json");
+    let mut package: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&package_json).unwrap()).unwrap();
+    package["devDependencies"] = serde_json::json!({"vitest": "*"});
+    write(&package_json, &package.to_string());
+    let (code, output) = run_gro(&scratch, &["task", "src/format.task.ts"]);
+    assert_eq!(code, Some(0), "{output}");
+    assert_eq!(
+        std::fs::read_to_string(scratch.0.join("project/src/unformatted.ts")).unwrap(),
+        "export const b = 1;\n",
+        "{output}"
+    );
+    let (code, output) = run_gro(&scratch, &["task", "src/test.task.ts"]);
+    assert_eq!(code, Some(1), "{output}");
+    assert!(
+        output.contains("spawn refused: not_granted: node_modules/.bin/vitest"),
+        "{output}"
+    );
+    assert!(!output.contains("doesn't list"), "{output}");
 }

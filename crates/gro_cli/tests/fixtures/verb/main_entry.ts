@@ -23,5 +23,6 @@ await binary_main({
 	cli_name: '{binary}',
 	command_line: '{binary} gen',
 	node_command: 'node_modules/.bin/gro gen src/lib/x.gen.ts',
-	vitest_module_cache: '/home/fixture/p/node_modules/.vite/vitest/boxed-module-cache'
+	vitest_module_cache: '/home/fixture/p/node_modules/.vite/vitest/boxed-module-cache',
+	listed_task: { entry: 'src/routes/post.task.ts', invokes: ['gen', 'format'] }
 });

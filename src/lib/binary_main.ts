@@ -7,7 +7,9 @@
  * it builds the `FsPaths`, the project loader, and gro's `GroPlatform` from what the entry
  * hands it, runs `gro_main`, and reports what that throws with `log_cli_error`, setting the
  * exit code from `to_exit_code` rather than exiting, so the run ends on its own, leaving the
- * binary to print its own report after.
+ * binary to print its own report after. It fails the run too, caught or not, when code asked
+ * for what only the Node gro has (the Svelte config or the module graph), and, for a project
+ * task the policy file lists, when the task's run invoked a builtin its entry doesn't list.
  *
  * @module
  */
@@ -19,9 +21,11 @@ import type { Env } from './env.ts';
 import type { Fs } from './fs.ts';
 import type { Spawn } from './spawn.ts';
 import type { ProcessOutput } from './stdout.ts';
-import type { GroPlatform } from './invoke_task.ts';
+import type { GroPlatform, ListedTask } from './invoke_task.ts';
 import type { ModuleGraph } from './module_graph.ts';
 import { to_file_url } from '@fuzdev/fuz_util/path.ts';
+import { Logger } from '@fuzdev/fuz_util/log.ts';
+import { st } from '@fuzdev/fuz_util/print.ts';
 
 /**
  * What gro's generated entry hands `binary_main`: the host modules it imported, as they
@@ -98,16 +102,55 @@ export interface BinaryMainDeps {
 	 * such directory, the platform's `vitest_module_cache`.
 	 */
 	readonly vitest_module_cache: string | null;
+	/**
+	 * The project task `gro.policy.json` lists that the command runs, its entry's key and the
+	 * builtins it lists, or `null` for any other command, the platform's `listed_task`.
+	 */
+	readonly listed_task: { entry: string; invokes: ReadonlyArray<string> } | null;
 }
 
 /**
+ * The line that fails a run whose listed task `entry` refused an invoke its entry doesn't list,
+ * printed when the task caught the refusal, the key quoted as the policy file's texts quote it.
+ */
+const to_unlisted_invoke_fails = (entry: string): string =>
+	`an invoke gro.policy.json's tasks[${JSON.stringify(entry)}].invokes doesn't list ` +
+	'fails the run, whether or not the task caught it';
+
+/**
+ * The line that fails a run whose code asked for `what`, which only the Node gro has,
+ * printed when the code caught the refusal, ending with `node_run`, the refusal's next step.
+ */
+const to_node_only_fails = (what: string, node_run: string): string =>
+	`a refusal of ${what}, which only the Node gro has, fails the run, whether or not the code caught it${node_run}`;
+
+/**
  * Runs the Gro CLI on `deps.args` with what gro's entry hands it, reporting a failure
- * and setting the exit code from it.
+ * and setting the exit code from it, or to 1, printing why, when it succeeded after a refusal
+ * its code caught: of what only the Node gro has, or of a listed task's unlisted invoke.
  * @throws only when reading what `gro_main` threw throws, as from an `exit_code` getter that throws,
  * which leaves the entry's rejection to fail the run
  */
 export const binary_main = async (deps: BinaryMainDeps): Promise<void> => {
 	const { args, fs, env, spawn, stdout, stderr, import_url } = deps;
+	// a binding the task's code can't reach decides whether the run fails here; the lines, each once in the
+	// order the refusals came, are what a patched `Set.prototype` could hide
+	let failed = false;
+	const failures: Set<string> = new Set();
+	const fail = (line: string): void => {
+		failed = true;
+		failures.add(line);
+	};
+	const listed = deps.listed_task;
+	const listed_task: ListedTask | null =
+		listed === null
+			? null
+			: {
+					entry: listed.entry,
+					invokes: listed.invokes,
+					node_command: deps.node_command,
+					refuse: () => fail(to_unlisted_invoke_fails(listed.entry))
+				};
 	try {
 		await gro_main({
 			args,
@@ -119,37 +162,52 @@ export const binary_main = async (deps: BinaryMainDeps): Promise<void> => {
 				deps.cli_name,
 				deps.command_line,
 				deps.node_command,
-				deps.vitest_module_cache
+				deps.vitest_module_cache,
+				listed_task,
+				fail
 			)
 		});
 	} catch (error) {
 		log_cli_error(error, 'gro');
 		deps.set_exit_code(to_exit_code(error));
+		return;
+	}
+	if (failed) {
+		deps.set_exit_code(1);
+		const log = new Logger('gro');
+		for (const line of failures) log.error(st('red', line));
 	}
 };
 
 /**
  * gro's platform: the running Gro has no package directory, and the module graph and the
  * Svelte config, read through Node's machinery, refuse naming the command and its Node run, each
- * as gro spelled it.
+ * as gro spelled it, each refusal handed to `fail` so the run fails even when the code catches it,
+ * a guardrail against code written for Node that would otherwise run less without saying so.
  * @param version - gro's version
  * @param cli_name - the name gro prints
  * @param command_line - the command line as the refusals name it
  * @param node_command - the command that runs it on the project's Node gro, `null` when it has none
  * @param vitest_module_cache - where the run's box gives Vitest its module cache, if anywhere
+ * @param listed_task - the project task the policy file lists that the command runs, if any
+ * @param fail - records the line that fails the run after a refusal its code caught
  */
 const create_binary_platform = (
 	version: string,
 	cli_name: string,
 	command_line: string,
 	node_command: string | null,
-	vitest_module_cache: string | null
+	vitest_module_cache: string | null,
+	listed_task: ListedTask | null,
+	fail: (line: string) => void
 ): GroPlatform => {
+	// the next step, which both the refusal and the line that fails the run end with
+	const node_run =
+		node_command === null
+			? ', and this project installs none: npm i -D @fuzdev/gro'
+			: `: run \`${node_command}\``;
 	const refuse = (what: string): Promise<never> => {
-		const node_run =
-			node_command === null
-				? ', and this project installs none: npm i -D @fuzdev/gro'
-				: `: run \`${node_command}\``;
+		fail(to_node_only_fails(what, node_run));
 		return Promise.reject(
 			new TaskError(`\`${command_line}\` needs ${what}, which only the Node gro has${node_run}`)
 		);
@@ -166,6 +224,7 @@ const create_binary_platform = (
 		load_svelte_config: () => refuse('the Svelte config'),
 		gro: { version, dir: null },
 		cli_name,
-		vitest_module_cache
+		vitest_module_cache,
+		listed_task
 	};
 };

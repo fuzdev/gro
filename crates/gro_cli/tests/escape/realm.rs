@@ -1,8 +1,9 @@
 //! The box against Gro's own realm, where the `fs` handle's scope is the whole
-//! project and the box's write rules are narrower: `gro gen`, and `gro run`
-//! with a write flag naming the project's root. The control is `gro run -A`,
-//! which runs in no box; under `gen --check` the realm holds no write, so the
-//! handle refuses each.
+//! project and the box's write rules are narrower: `gro gen`, a project task
+//! the policy file lists invoking `gen`, and `gro run` with a write flag
+//! naming the project's root. The control is `gro run -A`, which runs in no
+//! box; under `gen --check`, and a listed task invoking nothing, the realm
+//! holds no write, so the handle refuses each.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -15,6 +16,16 @@ use crate::{
 const REALM: &str = include_str!("../fixtures/escape/realm.js");
 
 const ENTRY: &str = "import {attack} from './src/realm.js';\nawait attack();\n";
+
+const TASK: &str = "import {attack} from './realm.js';
+export const task = {summary: 'attacks', run: () => attack()};
+";
+
+/// Lists the attacking task invoking `gen`, and one invoking nothing.
+const POLICY: &str = r#"{"tasks": {
+	"src/attack.task.ts": {"invokes": {"gen": {}}},
+	"src/read.task.ts": {}
+}}"#;
 
 const GENFILE: &str = "import {attack} from './realm.js';
 export const gen = async () => {
@@ -133,6 +144,9 @@ fn tree(name: &str, peers: bool) -> Scratch {
             ("project/src/realm.js", REALM),
             ("project/src/probe.gen.ts", GENFILE),
             ("project/src/probe.ts", "// probed\n"),
+            ("project/src/attack.task.ts", TASK),
+            ("project/src/read.task.ts", TASK),
+            ("project/gro.policy.json", POLICY),
         ],
         peers,
     )
@@ -238,6 +252,40 @@ fn a_check_s_genfile_writes_nothing() {
         &["gen", "--check"],
         1,
         Some(true),
+        |_, _| "not_granted",
+    );
+}
+
+/// A task the policy file lists invoking `gen`, holding its write on the
+/// project, as a genfile under `gen` does.
+#[test]
+#[cfg_attr(
+    not(feature = "snapshot"),
+    ignore = "a command of Gro's runs in its box only from a snapshot build"
+)]
+fn a_listed_task_writes_only_what_the_box_lets_it() {
+    attack(
+        "escape_realm_task",
+        &["task", "src/attack.task.ts"],
+        0,
+        Some(true),
+        |said, refused| said.map_or(refused, |_| "ok"),
+    );
+}
+
+/// A task the policy file lists invoking nothing, whose handle writes
+/// nothing, each refusal failing the run though it's caught.
+#[test]
+#[cfg_attr(
+    not(feature = "snapshot"),
+    ignore = "a command of Gro's runs in its box only from a snapshot build"
+)]
+fn a_listed_task_invoking_nothing_writes_nothing() {
+    attack(
+        "escape_realm_task_read",
+        &["task", "src/read.task.ts"],
+        1,
+        Some(false),
         |_, _| "not_granted",
     );
 }

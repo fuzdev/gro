@@ -104,7 +104,7 @@ Each program the run starts runs in a narrower box of its own inside the run's (
 
 In short: the project is read-only to every process in the run but for the write roots that follow,
 and outside it little under the home directory is readable (the reads below list what is).
-Gro's own code, which the project's config and genfiles run beside, writes the project's top-level entries only under `gen`, `format`, and `sync`, never `.git`, `node_modules`, or another dot-entry,
+Gro's own code, which the project's config and genfiles run beside, writes the project's top-level entries only under `gen`, `format`, `sync`, and a task the policy file lists with `gen` or `format`, never `.git`, `node_modules`, or another dot-entry,
 but for the tool directories the command's tools write, which it writes too under `gen` and `sync` (below).
 Each tool writes only its own tool directories, its own temporary directory, and what `--allow-run-write=` names for it.
 The network is the run's own loopback (or no internet socket at all where user namespaces are restricted), and the grant flags widen the rest as the list below says.
@@ -142,7 +142,7 @@ anything else that keeps a rule from opening, like a symlink on its path, refuse
   Nothing else under the home directory is readable but the programs the run pins (`node`'s file among them, where a version manager like fnm or nvm installed it there),
   what a grant flag names, the project's own trees wherever they sit (the project, its linked packages, a linked `node_modules`),
   and the run's temp directory where `TMPDIR` puts it there.
-- **Writes on the project:** a command whose closure writes the project, like `gen`, `format`, or `sync`, gets a rule per top-level entry, never the project root.
+- **Writes on the project:** a command whose closure writes the project, like `gen`, `format`, `sync`, or a task listed with either of the first two, gets a rule per top-level entry, never the project root.
   Each existing directory and regular file gets one, except `.git`, `node_modules`, every other dot-entry (`.env*`, `.github`, and `.gro` among them),
   every symlink (an `AGENTS.md` that links `CLAUDE.md` stays read-only), a regular file with more than one link, and a FIFO, socket, or device.
   A top-level entry the command would make, like a genfile's new output beside `src`, has no rule, so it's refused.
@@ -360,7 +360,7 @@ an exploit of the engine under an entry in no project reads the modules of the i
 
 `gro` takes the box's steps on its one thread, before V8 or any other thread starts, in an order that keeps a fallback an unchanged process:
 
-1. The pre-pass reads the command's closure, the grant flags, and the project, and holds no descriptor when it returns.
+1. The pre-pass reads the command's closure, the grant flags, the project, and, for `gro task <path>` and every command the pre-pass doesn't send to the Node gro, one that then falls back below the kernel's floor included, the project's [policy file](authority.md#the-policy-file), refusing one it doesn't take, exit 2, and holds no descriptor when it returns.
    Every fallback the command line or the project's files decide runs the Node gro here, so Node gets the process the Node gro would have,
    and what it refuses, like `-A` before the command word, or `--allow-run-write=` naming a program the command may start by no name, exits 2.
    `-A` before the command word is refused as `-A comes before the command, and gro runs each command of Gro's in a kernel box, which -A can't lift: …`,
@@ -380,7 +380,6 @@ an exploit of the engine under an entry in no project reads the modules of the i
    `GRO_FALLBACK=command` refuses that fallback, exit 2 ([authority](authority.md#what-the-first-release-is-for)), and so does a project with no Node gro to run, none installed and, in Gro's own checkout, none built.
    A socket on stdin, stdout, or stderr that isn't a connected unix stream is refused, exit 2, since a box can't hold where it leads,
    so an inetd-style launch fails, while a pipe, a file, a terminal, `/dev/null`, and a connected socket pair, like Node's `spawn` makes, pass.
-   Last, it reads the project's [policy file](authority.md#the-policy-file), refusing one it doesn't take, exit 2; a fallback never gets here, and what the file accepts changes nothing the box holds.
 4. Then the first change: it closes every descriptor it inherited above stderr, and from here nothing falls back.
    It enters the network namespace, for a run that may start a program, then drops its capabilities, marks itself not dumpable, lowers the `core` limit, and raises its open-files soft limit, as Node does.
 5. It opens the OS's temporary directory by its real path.
@@ -402,7 +401,7 @@ an exploit of the engine under an entry in no project reads the modules of the i
     installs Landlock and the denylist, prints the network's `note:` line when there's no namespace, and starts V8 on a thread of its own.
 
 A bare `gro` and `gro -v`, which gro answers natively, running no JS ([runtime](runtime.md#gros-workflow-on-the-runtime)),
-take step 1, then of step 3 the kernel's probe, falling back where it's below the floor as any command does, and the policy file's read, refusing one it doesn't take,
+take step 1, which reads the policy file, then of step 3 the kernel's probe, falling back where it's below the floor as any command does,
 and print their answer in no box: a build with no snapshot answers them, their standard streams aren't held to the box's, and no later step runs, so none of its refusals or notes applies.
 
 From the first change on, a path planted where the box opens a rule or makes a tool directory refuses the run, exit 2, as the plan's refusals do,
@@ -417,6 +416,7 @@ So a command of Gro's on gro exits with Gro's code as a run does, and `2` when i
 - `--allow-run-write=` naming a program the command may start by no name, or by one two programs share
 - a program's write directory under a dot-entry or `node_modules` where gro's own code writes the whole project and no `--allow-write=` names it too
 - `GRO_FALLBACK`'s value, a working directory with no project's `package.json`, or a project's `package.json` or installed Gro's that can't be read
+- a policy file it doesn't take, read in the pre-pass
 - a forwarded section turning off a check the command's invoke runs, like `-- gro gen --no-check` after `check` ([task](task.md#a-builtins-host-and-grants))
 - a `node` on `PATH` that's a script
 - a `node_modules` symlink to anything but another checkout's `node_modules`, or git's files the box can't read for a command that may start a program

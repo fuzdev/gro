@@ -7,6 +7,7 @@ use gro_runtime::confine::plan::{
     BoxFacts, BoxInputs, BoxPlan, DirFlag, GRO_CODE, GrantedFlagDir, PlanRefusal, RootWriter,
     RuleSource, RunWriteDir, RunWriteGrant, ToolDir, ToolWrites,
 };
+use gro_runtime::policy::Policy;
 use gro_runtime::resolver::InstalledPackage;
 use gro_runtime::{BINARY_NAME, RunPins};
 
@@ -105,6 +106,8 @@ fn run(
         development: true,
         home: None,
         version: String::new(),
+        policy_file: Policy::default(),
+        listed_task: None,
     })
 }
 
@@ -1014,6 +1017,7 @@ fn a_file_s_run_names_fgro_run_and_reads_git_s_files_only_for_git() {
         development: false,
         policy: FallbackPolicy::All,
         gro: None,
+        policy_file: Policy::default(),
         entry: StartEntry::File(Box::new(entry.clone())),
     };
     let inputs = |start: &RunStart| {

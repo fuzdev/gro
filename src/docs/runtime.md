@@ -356,7 +356,7 @@ As designed, except where marked built:
   and [run](run.md#usage) says which first argument is which and where grant flags are refused;
   a bare `gro` lists the commands, and `gro -v` prints Gro's version while `gro --version` keeps gro's own line.
   Those two, exactly `gro` alone and `gro -v` alone, gro answers natively, running no JS:
-  after the pre-pass, the kernel's Landlock probed and the [policy file](authority.md#the-policy-file) read, as for every command,
+  after the pre-pass, which reads the [policy file](authority.md#the-policy-file), and the kernel's Landlock probed, as for every command,
   it prints what Gro's CLI prints on gro, the builtins' summaries from the table the binary carries, in no box,
   loading no config and importing none of Gro's peers,
   so a config that fails to load, a project missing the peers, a socket on stdio, and what the box's plan refuses fail neither
@@ -402,7 +402,7 @@ As designed, except where marked built:
   writes only its own directories, executes nothing in the project outside `node_modules`, and can't attach to, signal, or read the environment of a process outside the run;
   a write outside the command's write roots fails at the kernel where the Node gro writes it, and some setups the box can't hold, like a `node` that's a version manager's script, are refused before it goes up, exit 2
   ([box](box.md#what-a-commands-box-admits) has each rule, and [how it goes up](box.md#how-it-goes-up) each refusal).
-- A command gro leaves to Node, like `dev`, `build`, `clean`, `check --build`, a project task, or `task`'s listing,
+- A command gro leaves to Node, like `dev`, `build`, `clean`, `check --build`, a project task the policy file doesn't list, or `task`'s listing,
   or one in a project that installed another version of Gro, or any command where Landlock is missing, off, below its sixth ABI (Linux 6.12), or refused by a seccomp filter, which can't put up the box,
   runs on the Node gro the project installed (built):
   one `note:` line says why, then `node`, found on `PATH` by its absolute entries with `node_modules/.bin` ones skipped,
@@ -417,7 +417,7 @@ As designed, except where marked built:
   A builtin's help, a bare `--help` among the command's own args with nothing forwarded, like `gro build --help` or `gro sync --install --help`,
   runs on gro where only the builtins the command runs or an install would leave it to Node, under the CLI's row alone,
   reading the project and writing nothing, since the Node gro prints it from the builtin's `Args` and runs none of the builtin, its install included (built).
-  So a project's policy file is designed to hold its own tasks alone,
+  So a project's policy file lists its own tasks (built: which run on gro and the builtins each invokes),
   and `gro check`, which spawns Node tools through Gro's own tasks, leaves the project nothing to declare for them.
 
 ## Roadmap
@@ -485,7 +485,7 @@ where the host modules and grants land with their first consumer.
       `deno task` becoming npm scripts or gro tasks
 - [ ] Gro on Gro, with tasks, gen, and check running on the runtime and enforcing the policy file
       (built so far, `gro <command>` runs the builtins on the runtime, held to their closure's grants, in the run's box,
-      unless the command needs a fallback to Node, as a project task does; the CLI passes every host module)
+      unless the command needs a fallback to Node, as a project task the policy file doesn't list does; the CLI passes every host module)
 - [ ] bundled dev and build on the same host, and Vite leaves the loop
 - [ ] a test runner on the runtime, and with serving, Node leaves the stack's toolchain
 

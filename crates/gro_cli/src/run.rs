@@ -72,7 +72,9 @@ use gro_runtime::confine::plan::{DirFlag, GrantedFlagDir, RunWriteDir};
 use gro_runtime::engine::{EngineOptions, init_engine};
 use gro_runtime::file_id::FileId;
 use gro_runtime::phases::{self, Phase};
-use gro_runtime::policy::{AcceptedPackage, POLICY_FILE, package_path};
+use gro_runtime::policy::{
+    AcceptedPackage, POLICY_FILE, Policy, PolicyError, package_path, read_policy,
+};
 use gro_runtime::resolver::{
     BUILTINS, Capability, Conditions, DiskTree, EntryBound, GRO_PACKAGE, InstalledPackage,
     ProjectPackage, ResolveErrorKind, SPLIT_MODULES, find_builtin, normalize,
@@ -240,6 +242,10 @@ impl ProjectReads for DiskProject<'_> {
     fn installed_gro(&self) -> Result<Option<InstalledPackage>, ResolveErrorKind> {
         read_installed_package(&DiskTree, self.root, GRO_PACKAGE)
     }
+
+    fn policy(&self) -> Result<Policy, PolicyError> {
+        read_policy(self.root)
+    }
 }
 
 /// Runs `gro run`'s module, `run.file` (a path relative to the working
@@ -247,7 +253,8 @@ impl ProjectReads for DiskProject<'_> {
 /// its entry resolved first, with the project root its walk finds; then
 /// under `-A` in no box, unconfined; else `GRO_FALLBACK`'s policy read,
 /// refused when it names none, a root that is or holds the home directory
-/// refused ([`home_root`]), and the run started in the run's box
+/// refused ([`home_root`]), the project's policy file read, refused when it
+/// doesn't take it, and the run started in the run's box
 /// ([`run_boxed`]), which runs in no box where it can't go up, after a note
 /// saying so, unless `GRO_FALLBACK=command` refuses that. Each prints its
 /// failure if it failed, then the `import()`s and host functions' calls
@@ -295,6 +302,7 @@ pub fn run_file(run: RunInvocation) -> u8 {
         development: false,
         policy: FallbackPolicy::All,
         gro: None,
+        policy_file: Policy::default(),
         entry: StartEntry::File(Box::new(entry.clone())),
     };
     // unconfined, in no box, as the escape hatch is
@@ -307,6 +315,13 @@ pub fn run_file(run: RunInvocation) -> u8 {
     };
     if let Some(error) = home_root(&entry, environment.var("HOME").as_deref()) {
         return error.report();
+    }
+    // read once, before the box and any JS; an entry in no project reads none
+    if !entry.is_unbounded() {
+        start.policy_file = match read_policy(&start.root) {
+            Ok(policy) => policy,
+            Err(error) => return CliError::from(error).report(),
+        };
     }
     run_boxed(start, &[])
 }

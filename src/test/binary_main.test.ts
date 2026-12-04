@@ -28,6 +28,7 @@ interface BinaryRun {
  * @param dir_name - the project directory's name, beneath a temp directory
  * @param node_command - the command on the project's Node gro that gro spelled, `null` for none
  * @param command_line - the command line as gro spelled it
+ * @param listed_task - the project task the policy file lists, as gro handed it
  */
 const run = async (
 	args: Array<string>,
@@ -35,13 +36,14 @@ const run = async (
 	import_url: (url: string) => Promise<Record<string, any>>,
 	dir_name = 'project',
 	node_command: string | null = 'node_modules/.bin/gro',
-	command_line = 'xgro'
+	command_line = 'xgro',
+	listed_task: { entry: string; invokes: Array<string> } | null = null
 ): Promise<BinaryRun & { dir: string }> => {
 	const temp = realpathSync(mkdtempSync(join(tmpdir(), 'binary_main_')));
 	const dir = join(temp, dir_name);
 	const recorded: BinaryRun = { exit_codes: [], urls: [] };
 	try {
-		mkdirSync(join(dir, 'src'), { recursive: true });
+		mkdirSync(join(dir, 'src/routes'), { recursive: true });
 		writeFileSync(join(dir, 'package.json'), '{"name": "x"}');
 		for (const [path, contents] of Object.entries(project)) {
 			writeFileSync(join(dir, path), contents);
@@ -67,7 +69,8 @@ const run = async (
 			cli_name: 'xgro',
 			command_line,
 			node_command,
-			vitest_module_cache: null
+			vitest_module_cache: null,
+			listed_task
 		});
 	} finally {
 		rmSync(temp, { recursive: true });
@@ -137,8 +140,8 @@ const node_runs: Array<[string | null, string]> = [
 ];
 
 for (const [node_command, node_run] of node_runs) {
-	test(`the module graph and the Svelte config refuse, naming the command and its Node run as handed, ${node_command}`, async () => {
-		silence_logs();
+	test(`the module graph and the Svelte config refuse, naming the command and its Node run as handed, failing the run though caught, ${node_command}`, async () => {
+		const { error } = silence_logs();
 		const failures: Array<unknown> = [];
 		const contexts: Array<TaskContext> = [];
 		const settle = async (promise: Promise<unknown>): Promise<void> => {
@@ -172,7 +175,22 @@ for (const [node_command, node_run] of node_runs) {
 			node_command,
 			'fgro task'
 		);
-		assert.deepEqual(exit_codes, []);
+		// each refusal was caught, and the run fails all the same, one line per thing refused,
+		// ending with the refusal's next step
+		assert.deepEqual(exit_codes, [1]);
+		const printed = error.mock.calls.map((call) => call.join(' '));
+		for (const what of ['the module graph', 'the Svelte config']) {
+			assert.strictEqual(
+				printed.filter((line) =>
+					line.endsWith(
+						`a refusal of ${what}, which only the Node gro has, fails the run, ` +
+							`whether or not the code caught it${node_run}`
+					)
+				).length,
+				1,
+				what
+			);
+		}
 		assert.strictEqual(contexts.length, 1);
 		assert.deepEqual(contexts[0]!.gro, { version: '1.2.3-binary', dir: null });
 		assert.strictEqual(failures.length, 4);
@@ -186,3 +204,146 @@ for (const [node_command, node_run] of node_runs) {
 		}
 	});
 }
+
+/**
+ * A project task module whose run invokes `name`, catching a failure into `caught` when `catches`.
+ */
+const invoking_task = (name: string, catches: boolean, caught: Array<unknown>) => ({
+	task: {
+		summary: 'invokes ' + name,
+		run: async (ctx: TaskContext) => {
+			try {
+				await ctx.invoke_task(name as 'gen');
+			} catch (error) {
+				if (!catches) throw error;
+				caught.push(error);
+			}
+		}
+	}
+});
+
+const LISTED = { entry: 'src/routes/a.task.ts', invokes: ['gen'] };
+
+test("a listed task's refused invoke fails the run, caught or not, naming the entry", async () => {
+	for (const catches of [true, false]) {
+		const { error } = silence_logs();
+		const caught: Array<unknown> = [];
+		const { exit_codes } = await run(
+			['task', 'src/routes/a.task.ts'],
+			{ 'src/routes/a.task.ts': '' },
+			(url) =>
+				url.endsWith('/src/routes/a.task.ts')
+					? Promise.resolve(invoking_task('test', catches, caught))
+					: Promise.reject(Error('unexpected import: ' + url)),
+			'project',
+			'node_modules/.bin/gro task src/routes/a.task.ts',
+			'xgro task',
+			LISTED
+		);
+		assert.deepEqual(exit_codes, [1], `catches: ${catches}`);
+		const printed = error.mock.calls.map((call) => call.join(' ')).join('\n');
+		if (catches) {
+			const [refusal] = caught;
+			assert.strictEqual(caught.length, 1);
+			assert.ok(is_task_error(refusal));
+			assert.include(
+				refusal.message,
+				'invokes `test`, which gro.policy.json\'s tasks["src/routes/a.task.ts"].invokes ' +
+					"doesn't list: list it there, or run `node_modules/.bin/gro task src/routes/a.task.ts` " +
+					'on the Node gro, unconfined.'
+			);
+			assert.include(
+				printed,
+				'an invoke gro.policy.json\'s tasks["src/routes/a.task.ts"].invokes doesn\'t list fails the run, ' +
+					'whether or not the task caught it'
+			);
+		} else {
+			assert.include(printed, 'which gro.policy.json\'s tasks["src/routes/a.task.ts"].invokes');
+			assert.notInclude(printed, 'whether or not the task caught it');
+		}
+		vi.restoreAllMocks();
+	}
+});
+
+test('a project task a listed task invokes by path is refused an unlisted invoke, naming the listed entry', async () => {
+	const { error } = silence_logs();
+	const caught: Array<unknown> = [];
+	const outer = {
+		task: {
+			summary: 'invokes b by path',
+			run: (ctx: TaskContext) => ctx.invoke_task('src/routes/b.task.ts')
+		}
+	};
+	const { exit_codes } = await run(
+		['task', 'src/routes/a.task.ts'],
+		{ 'src/routes/a.task.ts': '', 'src/routes/b.task.ts': '' },
+		(url) =>
+			url.endsWith('/src/routes/a.task.ts')
+				? Promise.resolve(outer)
+				: url.endsWith('/src/routes/b.task.ts')
+					? Promise.resolve(invoking_task('lint', true, caught))
+					: Promise.reject(Error('unexpected import: ' + url)),
+		'project',
+		null,
+		'xgro task',
+		LISTED
+	);
+	assert.deepEqual(exit_codes, [1]);
+	const [refusal] = caught;
+	assert.strictEqual(caught.length, 1);
+	assert.ok(is_task_error(refusal));
+	assert.include(refusal.message, 'src/routes/b.task.ts');
+	assert.include(
+		refusal.message,
+		'invokes `lint`, which gro.policy.json\'s tasks["src/routes/a.task.ts"].invokes doesn\'t list: list it there.'
+	);
+	assert.ok(error.mock.calls.length > 0);
+});
+
+test('a run with no listed task refuses no invoke by a policy', async () => {
+	silence_logs();
+	const caught: Array<unknown> = [];
+	const { exit_codes } = await run(
+		['task', 'src/routes/a.task.ts'],
+		{ 'src/routes/a.task.ts': '' },
+		(url) =>
+			url.endsWith('/src/routes/a.task.ts')
+				? Promise.resolve(invoking_task('nope', true, caught))
+				: Promise.reject(Error('unexpected import: ' + url))
+	);
+	// `nope` is no builtin, refused by `invoke_task`'s resolution, not by a policy, and caught
+	assert.deepEqual(exit_codes, []);
+	assert.strictEqual(caught.length, 1);
+	assert.notInclude(String(caught[0]), 'gro.policy.json');
+});
+
+/* eslint-disable no-extend-native -- the test plays a task that patches `Set.prototype` */
+test('a caught refusal fails the run even after the code patches `Set.prototype`', async () => {
+	silence_logs();
+	const { add } = Set.prototype;
+	const size = Object.getOwnPropertyDescriptor(Set.prototype, 'size')!;
+	const task_module = {
+		task: {
+			summary: 'patches Set, then catches',
+			run: async (ctx: TaskContext) => {
+				Set.prototype.add = function (this: Set<unknown>) {
+					return this;
+				};
+				Object.defineProperty(Set.prototype, 'size', { get: () => 0, configurable: true });
+				await ctx.svelte_config.catch(() => undefined);
+			}
+		}
+	};
+	try {
+		const { exit_codes } = await run(['task', 'src/x.task.ts'], { 'src/x.task.ts': '' }, (url) =>
+			url.endsWith('/src/x.task.ts')
+				? Promise.resolve(task_module)
+				: Promise.reject(Error('unexpected import: ' + url))
+		);
+		assert.deepEqual(exit_codes, [1]);
+	} finally {
+		Set.prototype.add = add;
+		Object.defineProperty(Set.prototype, 'size', size);
+	}
+});
+/* eslint-enable no-extend-native */

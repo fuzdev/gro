@@ -44,9 +44,10 @@ use std::path::Path;
 use std::process::Command;
 
 use gro_runtime::confine::{ConfineError, REQUIRED_LANDLOCK_ABI};
-use gro_runtime::find_on_path;
+use gro_runtime::policy::{POLICY_FILE, TaskKeyFault, task_key_fault};
 use gro_runtime::resolver::{GRO_PACKAGE, InstalledPackage};
 use gro_runtime::verb::closure::{ClosureFallback, CommandClosure};
+use gro_runtime::{BINARY_NAME, find_on_path};
 use thiserror::Error;
 
 use super::prepass::{FallbackGro, VerbFallback, command_line, joined_reasons};
@@ -261,8 +262,9 @@ pub enum FallbackReason {
     Policy(Policy),
     /// The command installs packages with npm, which reaches the network.
     Install,
-    /// The command runs a project task, whose grants no table holds.
-    ProjectTask,
+    /// The command runs a project task the policy file doesn't list, whose
+    /// grants no table holds.
+    ProjectTask(UnlistedTask),
     /// The command is `task` with no task's path: it lists the project's
     /// tasks, importing each, whose grants no table holds.
     TaskListing,
@@ -279,7 +281,7 @@ impl FallbackReason {
             Self::Ungranted { .. }
             | Self::Policy(_)
             | Self::Install
-            | Self::ProjectTask
+            | Self::ProjectTask(_)
             | Self::TaskListing => DecidedBy::Command,
             Self::KernelFloor(_) => DecidedBy::Host,
         }
@@ -326,9 +328,7 @@ impl fmt::Display for FallbackReason {
                  project's root, where .git is",
             ),
             Self::Install => f.write_str("installing packages runs npm, which reaches the network"),
-            Self::ProjectTask => {
-                f.write_str("a project task's grants are in no table, so the Node gro runs it")
-            }
+            Self::ProjectTask(task) => task.fmt(f),
             Self::TaskListing => f.write_str(
                 "`task` lists the project's tasks by importing each, and their grants are in no \
                  table",
@@ -338,11 +338,62 @@ impl fmt::Display for FallbackReason {
     }
 }
 
+/// A project task the policy file doesn't list, by its path as the Node gro
+/// names it (`to_task_path`), which a fallback's line names, escaped.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub enum UnlistedTask {
+    /// One the file could list: its path is a key it takes.
+    Listable(String),
+    /// A package's task, which it can't list: a name of its path is
+    /// `node_modules`.
+    Package(String),
+    /// One whose path is no key the file takes: it leads out of the
+    /// project, or it's spelled otherwise than a key is, or it's as written
+    /// where the project's root isn't UTF-8.
+    Unlistable(String),
+}
+
+impl UnlistedTask {
+    /// The task at `path`, relative to the project's root, which the
+    /// policy file doesn't list.
+    pub fn of(path: String) -> Self {
+        match task_key_fault(&path) {
+            None => Self::Listable(path),
+            Some(TaskKeyFault::Package) => Self::Package(path),
+            Some(TaskKeyFault::Path) => Self::Unlistable(path),
+        }
+    }
+}
+
+impl fmt::Display for UnlistedTask {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Listable(path) => write!(
+                f,
+                "{POLICY_FILE}'s tasks don't list {}; {BINARY_NAME} runs a task listed there, in \
+                 the kernel box",
+                escape_controls(path)
+            ),
+            Self::Package(path) => write!(
+                f,
+                "{} is a package's task, which {POLICY_FILE} can't list",
+                escape_controls(path)
+            ),
+            Self::Unlistable(path) => write!(
+                f,
+                "{POLICY_FILE}'s tasks don't list {}",
+                escape_controls(path)
+            ),
+        }
+    }
+}
+
 /// Why the command whose closure is `closure` runs on the Node gro, none
 /// when it runs on gro: the project's installed Gro, `installed_gro`,
 /// when it's another version than `binary_version`, gro's, then the
 /// closure's verdicts and the policies of the builtins it runs, each once,
-/// those the project's files decide first.
+/// those the project's files decide first. A project task's reason is the
+/// pre-pass's to add ([`UnlistedTask`]), which reads the policy file.
 pub fn fallback_reasons(
     closure: &CommandClosure,
     installed_gro: Option<&InstalledPackage>,
@@ -367,7 +418,8 @@ pub fn fallback_reasons(
                 },
             },
             ClosureFallback::Install => FallbackReason::Install,
-            ClosureFallback::ProjectTask => FallbackReason::ProjectTask,
+            // the pre-pass names it, by the policy file it reads
+            ClosureFallback::ProjectTask => continue,
         });
     }
     for builtin in &closure.builtins {
@@ -579,7 +631,7 @@ mod tests {
     use serde_json::Value;
 
     use super::{
-        BUILTIN_ROWS, BuiltinRow, DecidedBy, FallbackPolicy, FallbackReason, Policy,
+        BUILTIN_ROWS, BuiltinRow, DecidedBy, FallbackPolicy, FallbackReason, Policy, UnlistedTask,
         fallback_reasons, loader_args,
     };
     use crate::verb::tests::{has_fields, read_fixture, strings};
@@ -713,6 +765,25 @@ mod tests {
         }
     }
 
+    /// The builtins a listed task may invoke are those that declare grants,
+    /// invoke no other builtin, and run on gro by their closure, so a
+    /// listed task's closure is theirs and runs on gro whatever it is.
+    #[test]
+    fn a_listed_task_invokes_the_builtins_that_invoke_none_and_run_on_gro() {
+        let table = BuiltinGrantsTable::carried().unwrap();
+        let listable: Vec<&str> = BUILTIN_ROWS
+            .iter()
+            .filter(|&&(name, row)| {
+                row == BuiltinRow::Closure
+                    && table.builtins[name]
+                        .as_ref()
+                        .is_some_and(|grants| grants.invokes.is_empty())
+            })
+            .map(|&(name, _)| name)
+            .collect();
+        assert_eq!(listable, gro_runtime::policy::LISTABLE);
+    }
+
     /// Gro installed in the project at `version`, or with none.
     fn gro(version: Option<&str>) -> InstalledPackage {
         InstalledPackage {
@@ -749,15 +820,19 @@ mod tests {
                 FallbackReason::Install,
             ]
         );
-        assert_eq!(
-            reasons(&["task", "src/a.task.ts"], None),
-            [FallbackReason::ProjectTask]
-        );
+        // a project task's is the pre-pass's, which reads the policy file
+        assert_eq!(reasons(&["task", "src/a.task.ts"], None), []);
         // every reason is decided by the command line, and no strict mode refuses one
         for reason in reasons(&["release", "--install"], None)
             .into_iter()
             .chain(reasons(&["clean"], None))
-            .chain(reasons(&["task", "a.task.ts"], None))
+            .chain([
+                FallbackReason::ProjectTask(UnlistedTask::of("a.task.ts".to_owned())),
+                FallbackReason::ProjectTask(UnlistedTask::of(
+                    "node_modules/p/a.task.js".to_owned(),
+                )),
+                FallbackReason::ProjectTask(UnlistedTask::of("../a.task.ts".to_owned())),
+            ])
         {
             assert_eq!(reason.decided_by(), DecidedBy::Command, "{reason}");
             assert!(!reason.is_refused_when_strict());
@@ -810,6 +885,39 @@ mod tests {
         assert_eq!(
             reasons(&["dev"], None)[0].to_string(),
             "`dev` declares no grants: it serves and watches the project with Vite and its plugins"
+        );
+    }
+
+    /// An unlisted task's reason says why the policy file doesn't list it,
+    /// with the hint to list it where it could, its path escaped.
+    #[test]
+    fn an_unlisted_task_s_reason_says_whether_the_policy_could_list_it() {
+        let reason =
+            |path: &str| FallbackReason::ProjectTask(UnlistedTask::of(path.to_owned())).to_string();
+        assert_eq!(
+            reason("src/routes/post.task.ts"),
+            "gro.policy.json's tasks don't list src/routes/post.task.ts; gro runs a task listed \
+             there, in the kernel box"
+        );
+        assert_eq!(
+            reason("node_modules/@fuzdev/fuz_blog/dist/init.task.js"),
+            "node_modules/@fuzdev/fuz_blog/dist/init.task.js is a package's task, which \
+             gro.policy.json can't list"
+        );
+        for (path, shown) in [
+            ("../a.task.ts", "../a.task.ts"),
+            ("src/*.task.ts", "src/*.task.ts"),
+            ("src/a\u{1b}[2J.task.ts", "src/a\\u{1b}[2J.task.ts"),
+        ] {
+            assert_eq!(
+                reason(path),
+                format!("gro.policy.json's tasks don't list {shown}"),
+                "{path}"
+            );
+        }
+        assert_eq!(
+            UnlistedTask::of("src/a.task.ts".to_owned()),
+            UnlistedTask::Listable("src/a.task.ts".to_owned())
         );
     }
 }

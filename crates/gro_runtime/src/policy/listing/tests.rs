@@ -528,7 +528,7 @@ fn effective_uid() -> u32 {
 
 /// The packages the policy `text` accepts in the project at `root`.
 fn accepted(root: &Path, text: &str) -> Vec<AcceptedPackage> {
-    accepted_packages(&DiskTree, root, parse_policy(text.as_bytes()).unwrap()).unwrap()
+    accepted_packages(&DiskTree, root, &parse_policy(text.as_bytes()).unwrap()).unwrap()
 }
 
 /// What a listing's group holds, by name and kinds.

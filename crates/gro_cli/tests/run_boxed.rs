@@ -639,7 +639,10 @@ fn below_the_floor_it_runs_in_no_box_unless_the_policy_refuses() {
     let (code, stdout, stderr) = below(&["run", "main.mjs"], None);
     assert_eq!((code, stdout.as_str()), (Some(2), ""), "{stderr}");
     assert!(
-        stderr.starts_with("error: ") && stderr.ends_with("it needs a \"packages\" object\n"),
+        stderr.starts_with("error: ")
+            && stderr.ends_with(
+                "it accepts nothing: name \"packages\" or \"tasks\", or remove the file\n"
+            ),
         "{stderr}"
     );
     std::fs::remove_file(dir.join("gro.policy.json")).unwrap();

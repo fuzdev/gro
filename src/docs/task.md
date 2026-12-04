@@ -204,6 +204,7 @@ It loads on first use, so a task that never touches it never starts a watch;
 A task invoked with `invoke_task` shares its invoker's `graph`.
 The root's platform creates it (`create_module_graph`), as it loads `svelte_config`
 (`load_svelte_config`), so neither is imported by the modules that run tasks.
+On gro the platform has neither, so reading either rejects with a `TaskError` naming the command on the Node gro, and the run fails even when the code catches it, a genfile's `svelte_config` included.
 
 `gro` is the running Gro, a `GroPackage` (`package_json.ts`): its `version` and its package
 directory, `dir`, `null` when it isn't on disk, as the root found them.
@@ -295,7 +296,9 @@ so it's refused with a `TaskError` naming the builtin to run instead.
 
 A project task's context has no `host`. Its `invoke_task` of a builtin
 runs the builtin with the builtin's own grants, so a project task needs no handle a builtin uses.
-A project task can import a host module itself, as every module can on Node.
+A project task can import a host module itself, as every module can on Node, and on gro any its run's set holds.
+On gro a project task runs only when the policy file lists it ([authority](authority.md#its-tasks)), its run holding the grants of the builtins its entry lists,
+and its `invoke_task`, and that of every project task it invokes by path, refuses a builtin the entry doesn't list with a `TaskError`, a guardrail, as the cut is.
 The cut above is a [guardrail](glossary.md#guardrail) on either runtime, against a builtin's own mistakes,
 never a boundary. On Node `env` is narrowed and `programs` refuses an ungranted role,
 but `fs_paths` is the root's whole `FsPaths`.
@@ -304,8 +307,7 @@ the CLI's row and the grants of every builtin the command invokes, directly or i
 and the cut gives each builtin its own part of that set.
 A builtin's help that would otherwise run on the Node gro for what the builtin is or for an install, like `gro build --help`, `gro clean --help`, or `gro sync --install --help`,
 runs under the CLI's row alone, as printing it runs none of the builtin.
-The project's code shares the realm. On gro no project task runs (`gro task <path>` runs on the Node gro),
-but the config and genfiles run as the project's own modules, at its [origin](glossary.md#origin) by their paths, imported through the [generated entry](glossary.md#generated-entry), and import any host module the set holds,
+The project's code shares the realm: the config, the genfiles, and a task the policy file lists run as the project's own modules, at its [origin](glossary.md#origin) by their paths, imported through the [generated entry](glossary.md#generated-entry), and import any host module the set holds (an unlisted `gro task <path>` runs on the Node gro),
 and a package they import, granted nothing itself, can patch a shared prototype a builtin's handles pass through,
 so that code holds the whole set, which only the native checks and the run's box bound
 ([threat model](authority.md#threat-model)).

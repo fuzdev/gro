@@ -14,8 +14,10 @@
 //! - The command is the first positional of the args before any `--`, after
 //!   the grant flags are split off: none is the listing or `--version`,
 //!   `task` lists the project's tasks or, given a task file, runs a project
-//!   task, whose grants no table holds ([`ClosureFallback::ProjectTask`]),
-//!   and `run` with a path runs a script. A name the table doesn't hold runs
+//!   task, whose grants no table holds ([`ClosureFallback::ProjectTask`]);
+//!   the pre-pass gives one the policy file lists its entry's closure
+//!   ([`task_closure`]), matched by its path ([`to_task_path`]); and `run`
+//!   with a path runs a script. A name the table doesn't hold runs
 //!   nothing: Node refuses it.
 //! - The command's args are its direct args with the last `-- gro <name>`
 //!   section's merged over them (`argv.rs`). A flag keyed `_` reaches the
@@ -71,6 +73,7 @@ use std::collections::BTreeSet;
 
 use super::argv::{ArgvKeys, ParsedArgv, parse_argv};
 use super::table::{BuiltinGrantsTable, BuiltinProgramGrant, BuiltinTaskGrants};
+use crate::host::spawn::pins::{Climb, lexical_segments};
 
 /// The command word that runs a project task by its path, or lists them.
 pub const TASK_VERB: &str = "task";
@@ -161,7 +164,9 @@ pub enum ClosureFallback {
     },
     /// The command installs packages, which needs the network.
     Install,
-    /// The command runs a project task, whose grants no table holds.
+    /// The command runs a project task, whose grants no table holds; the
+    /// pre-pass gives one the policy file lists its entry's closure
+    /// ([`task_closure`]).
     ProjectTask,
 }
 
@@ -190,7 +195,7 @@ pub fn command_closure(table: &BuiltinGrantsTable, cli_args: &[String]) -> Comma
     let mut closure = cli_row_closure(table);
     match to_command(cli_args) {
         Command::None => {}
-        Command::ProjectTask => {
+        Command::ProjectTask(_) => {
             closure.fallback.insert(ClosureFallback::ProjectTask);
         }
         Command::Builtin { name, args } => {
@@ -225,6 +230,54 @@ pub fn cli_row_closure(table: &BuiltinGrantsTable) -> CommandClosure {
     let mut closure = CommandClosure::default();
     closure.grants.add(&table.cli, false);
     closure
+}
+
+/// The closure of a project task the policy file lists, invoking the
+/// builtins `invokes`.
+///
+/// It's the CLI's own row and each builtin's grants, writes included, as
+/// the command `gro <builtin>` gets them, and those of the builtins it
+/// invokes in turn, which for a listable builtin are none.
+pub fn task_closure(table: &BuiltinGrantsTable, invokes: &[String]) -> CommandClosure {
+    let mut closure = cli_row_closure(table);
+    for name in invokes {
+        visit(table, &mut closure, name, None, &[], false);
+    }
+    closure
+}
+
+/// The path of the project task `cli_args` run, as written, none when they
+/// run none.
+///
+/// `cli_args` are the args after the CLI's own path with the grant flags
+/// split off.
+pub fn project_task_path(cli_args: &[String]) -> Option<String> {
+    match to_command(cli_args) {
+        Command::ProjectTask(path) => Some(path),
+        Command::None | Command::Builtin { .. } => None,
+    }
+}
+
+/// The task path `path`, relative to the project's root or absolute, as the
+/// Node gro names a task (`to_task_path`).
+///
+/// It's resolved against `root`, an absolute path, by its text, `.` and
+/// `..` resolved, then made relative to `root`, a `..` for each name of the
+/// root it leaves. No symlink is followed, so two spellings of one file
+/// through a link are two paths.
+pub fn to_task_path(path: &str, root: &str) -> String {
+    let absolute = if path.starts_with('/') {
+        path.to_owned()
+    } else {
+        format!("{root}/{path}")
+    };
+    let to = lexical_segments(&absolute, Climb::Clamp).unwrap_or_default();
+    let from = lexical_segments(root, Climb::Clamp).unwrap_or_default();
+    let common = from.iter().zip(&to).take_while(|(a, b)| a == b).count();
+    std::iter::repeat_n("..", from.len() - common)
+        .chain(to[common..].iter().copied())
+        .collect::<Vec<_>>()
+        .join("/")
 }
 
 /// Whether `cli_args` ask the builtin their command word names for its help
@@ -306,8 +359,8 @@ enum Command {
     /// No builtin and no project task: the listing, `--version`, or `gro
     /// task`'s listing.
     None,
-    /// A project task, by its path.
-    ProjectTask,
+    /// A project task, by its path as written.
+    ProjectTask(String),
     /// The builtin `name`, or a name Node refuses, with its args, the
     /// forwarded section's merged over the direct ones.
     Builtin { name: String, args: ArgvKeys },
@@ -334,7 +387,7 @@ fn to_command(cli_args: &[String]) -> Command {
     };
     if name == TASK_VERB {
         return match direct.positionals.get(1) {
-            Some(path) if is_task_path(path) => Command::ProjectTask,
+            Some(path) if is_task_path(path) => Command::ProjectTask(path.clone()),
             _ => Command::None,
         };
     }
@@ -405,7 +458,7 @@ mod tests {
 
     use super::{
         ClosureBuiltin, ClosureFallback, CommandClosure, asks_help, cli_row_closure,
-        command_closure,
+        command_closure, project_task_path, task_closure, to_task_path,
     };
     use crate::verb::table::{BuiltinGrantsTable, test_args, test_summaries};
 
@@ -838,5 +891,87 @@ mod tests {
         // a script's args are its own, whatever they spell
         let run = closure(&table, &["run", "x.ts", "--", "gro", "a"]);
         assert_eq!(builtins(&run), [("run", false)]);
+    }
+
+    /// A task's path is named as the Node gro's `to_task_path` names it,
+    /// each value below what it returns for the root `/w/p`.
+    #[test]
+    fn a_task_path_is_named_as_node_names_it() {
+        for (path, named) in [
+            ("src/a.task.ts", "src/a.task.ts"),
+            ("./src/a.task.ts", "src/a.task.ts"),
+            ("src/x/../a.task.ts", "src/a.task.ts"),
+            ("src/./a.task.ts", "src/a.task.ts"),
+            ("src//a.task.ts", "src/a.task.ts"),
+            ("/w/p/src/a.task.ts", "src/a.task.ts"),
+            ("../p/src/a.task.ts", "src/a.task.ts"),
+            ("../../../w/p/a.task.ts", "a.task.ts"),
+            ("/../w/p/a.task.ts", "a.task.ts"),
+            ("a.task.ts/", "a.task.ts"),
+            ("../a.task.ts", "../a.task.ts"),
+            ("/elsewhere/a.task.ts", "../../elsewhere/a.task.ts"),
+            ("/w/pp/a.task.ts", "../pp/a.task.ts"),
+            ("/w/p", ""),
+        ] {
+            assert_eq!(to_task_path(path, "/w/p"), named, "{path}");
+        }
+        assert_eq!(to_task_path("a.task.ts", "/"), "a.task.ts");
+        assert_eq!(to_task_path("/a.task.ts", "/"), "a.task.ts");
+    }
+
+    #[test]
+    fn a_project_task_s_path_is_its_second_positional() {
+        let path = |cli_args: &[&str]| {
+            project_task_path(
+                &cli_args
+                    .iter()
+                    .map(|&arg| arg.to_owned())
+                    .collect::<Vec<_>>(),
+            )
+        };
+        assert_eq!(
+            path(&["task", "./src/a.task.ts", "x"]).as_deref(),
+            Some("./src/a.task.ts")
+        );
+        assert_eq!(
+            path(&["--x=1", "task", "a.task.js", "--", "gro", "gen"]).as_deref(),
+            Some("a.task.js")
+        );
+        for cli_args in [&["task"][..], &["task", "src/lib"], &["a"], &[]] {
+            assert_eq!(path(cli_args), None, "{cli_args:?}");
+        }
+    }
+
+    /// A listed task's closure is the CLI's row joined with each builtin's
+    /// grants, writing, as the command of that builtin gets them.
+    #[test]
+    fn a_listed_task_s_closure_joins_its_builtins_writing() {
+        let table = table(CHAIN);
+        let invokes =
+            |names: &[&str]| -> Vec<String> { names.iter().map(|&name| name.to_owned()).collect() };
+        assert_eq!(task_closure(&table, &[]), cli_row_closure(&table));
+        let d = task_closure(&table, &invokes(&["d"]));
+        assert_eq!(builtins(&d), [("d", false)]);
+        assert_eq!(d.grants.write, set(&["d"]));
+        assert_eq!(d.grants.read, set(&[".", "d"]));
+        assert_eq!(d.grants.env, set(&["D"]));
+        assert!(d.fallback.is_empty());
+        // the command `c`'s closure, its invokes joining in turn
+        assert_eq!(
+            task_closure(&table, &invokes(&["c"])),
+            closure(&table, &["c"])
+        );
+        // a builtin with no grants falls back, as its command would
+        let ungranted = table_with_ungranted();
+        assert_eq!(
+            task_closure(&ungranted, &invokes(&["n"])).fallback,
+            BTreeSet::from([ClosureFallback::Ungranted {
+                builtin: "n".to_owned()
+            }])
+        );
+    }
+
+    fn table_with_ungranted() -> BuiltinGrantsTable {
+        table(r#"{"n": null}"#)
     }
 }

@@ -45,7 +45,8 @@ export const load_gro_package = async (fs_paths: FsPaths, dir: string): Promise<
 
 /**
  * Creates the Node gro's platform, reading the running Gro's version,
- * with Vitest's module cache off, since its Vitest runs unconfined.
+ * with Vitest's module cache off, since its Vitest runs unconfined,
+ * and no listed task, since it reads no policy file and refuses no invoke by one.
  * @param fs_paths - opens Gro's `package.json`
  */
 export const create_node_platform = async (fs_paths: FsPaths): Promise<GroPlatform> => ({
@@ -53,5 +54,6 @@ export const create_node_platform = async (fs_paths: FsPaths): Promise<GroPlatfo
 	load_svelte_config: load_default_svelte_config,
 	gro: await load_gro_package(fs_paths, to_gro_package_dir(to_file_path(new URL(import.meta.url)))),
 	cli_name: 'gro',
-	vitest_module_cache: null
+	vitest_module_cache: null,
+	listed_task: null
 });

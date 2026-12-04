@@ -1,26 +1,31 @@
 //! The project's policy file, `gro.policy.json`: the grants its packages are
-//! accepted to hold.
+//! accepted to hold, and the project's tasks a command of Gro's runs on gro.
 //!
-//! An embedder reads and parses it ([`read_policy`]) and finds each package
-//! ([`accepted_packages`]) once, before a run's box and any JS, and hands them
-//! to the run ([`Authority::Confined`](crate::Authority)).
+//! An embedder reads and parses it ([`read_policy`]) once, before a run's box
+//! and any JS, finds each package ([`accepted_packages`]), and hands them to
+//! the run ([`Authority::Confined`](crate::Authority)).
 //! `src/docs/authority.md` §The policy file has the format and the rules;
 //! this covers how the host holds them.
 //!
-//! The file names packages only. A package it accepts holds the overlap of
+//! Its `packages` widen no run. A package it accepts holds the overlap of
 //! what's accepted and what the run grants the project, checked as an import
-//! links (`loader/grant.rs`), so the file widens no run: nothing but that
-//! check reads it, and, for a package accepted `fs`, the instance of the row
-//! the run declares for it (`bootstrap.rs`'s `Instances`) and the view its
-//! handles reach (`host/fs/roots.rs`), each the overlap again.
+//! links (`loader/grant.rs`): nothing but that check reads them, and, for a
+//! package accepted `fs`, the instance of the row the run declares for it
+//! (`bootstrap.rs`'s `Instances`) and the view its handles reach
+//! (`host/fs/roots.rs`), each the overlap again.
 //!
-//! An entry is one directory, the real root of the package installed under
-//! its name in the project root's own `node_modules`, found by the search
-//! resolution uses. The name alone would be impersonable: any package can
-//! carry a directory of that name in a `node_modules` of its own.
+//! Its `tasks` list the project's tasks `gro task <path>` runs on gro, each
+//! by its path ([`task_key_fault`] has the keys it takes) with the builtins
+//! it may invoke ([`LISTABLE`]), which only the verb's pre-pass reads: a
+//! listed task's run holds the grants of the CLI's row and of those builtins.
 //!
-//! `gro policy` lists the file against the host modules installed packages'
-//! files import ([`listing`]), reading it as a run does.
+//! An entry of `packages` is one directory, the real root of the package
+//! installed under its name in the project root's own `node_modules`, found
+//! by the search resolution uses. The name alone would be impersonable: any
+//! package can carry a directory of that name in a `node_modules` of its own.
+//!
+//! `gro policy` lists the file's packages against the host modules installed
+//! packages' files import ([`listing`]), reading it as a run does.
 //!
 //! Kind: the link check the file feeds is a boundary, native, for obtaining a
 //! host module by importing it (adversary: a package built to steal; asset:
@@ -28,8 +33,9 @@
 //! export handed to it, or one interposed on through a patched intrinsic, it
 //! doesn't bound. A package's `fs` view is a guardrail until the intrinsics
 //! are frozen (asset: the project's files): a patched intrinsic a project
-//! handle passes through catches it. The file itself, read in a diff, is a
-//! review signal.
+//! handle passes through catches it. A listed task's grants are the verb's
+//! closure's, a boundary whose bound is the union its entry chose. The file
+//! itself, read in a diff, is a review signal.
 
 pub mod listing;
 
@@ -53,8 +59,22 @@ pub const POLICY_FILE: &str = "gro.policy.json";
 /// The most bytes the policy file may have.
 pub const MAX_POLICY_SIZE: u64 = 1024 * 1024;
 
-/// The policy file's one key.
+/// The policy file's key for its packages.
 const PACKAGES: &str = "packages";
+
+/// The policy file's key for the project's tasks.
+const TASKS: &str = "tasks";
+
+/// A task entry's one key.
+const INVOKES: &str = "invokes";
+
+/// The builtins a listed task may invoke, by name: those of the grants table
+/// that declare grants and invoke no other builtin, and run on gro.
+/// `gro_cli`'s tests hold it to the table.
+pub const LISTABLE: &[&str] = &["format", "gen", "lint", "test", "typecheck"];
+
+/// [`LISTABLE`], as a message lists them.
+const LISTABLE_TEXT: &str = "format, gen, lint, test, and typecheck";
 
 /// The kinds of grant a package can be accepted, as a message lists them.
 const ACCEPTABLE: &str = "args, exit, stdout, stderr, and fs";
@@ -124,11 +144,30 @@ pub struct PackageFsGrant {
     pub temp: bool,
 }
 
-/// A policy file, parsed: no packages for a project with none.
+/// A policy file, parsed: no packages and no tasks for a project with none.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Policy {
     /// What each package is accepted, by name, in the file's order.
     packages: Vec<(String, AcceptedGrants)>,
+    /// Each task listed, by its path, in the file's order.
+    tasks: Vec<(String, PolicyTask)>,
+}
+
+impl Policy {
+    /// The entry of the task whose path, relative to the project's root, is
+    /// `path`, by its text, none when the file doesn't list it.
+    pub fn task(&self, path: &str) -> Option<&PolicyTask> {
+        self.tasks
+            .iter()
+            .find_map(|(key, task)| (key == path).then_some(task))
+    }
+}
+
+/// A task the policy file lists.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PolicyTask {
+    /// The builtins it may invoke, each of [`LISTABLE`], in the file's order.
+    pub invokes: Vec<String>,
 }
 
 /// A package a run's policy file accepts.
@@ -269,14 +308,14 @@ fn read_file(path: &Path, dir: &Path) -> Result<Option<Vec<u8>>, PolicyFault> {
 pub fn accepted_packages(
     tree: &impl SourceTree,
     root: &Path,
-    policy: Policy,
+    policy: &Policy,
 ) -> Result<Vec<AcceptedPackage>, PolicyError> {
     let refused = |text: String| PolicyError {
         path: root.join(POLICY_FILE),
         fault: PolicyFault::Shape(text),
     };
     let mut packages: Vec<AcceptedPackage> = Vec::new();
-    for (name, accepted) in policy.packages {
+    for (name, accepted) in policy.packages.iter().cloned() {
         let installed = match find_installed_root(tree, root, &name) {
             Ok(Some(at)) => Installed::At(at),
             Ok(None) => Installed::Nowhere,
@@ -461,9 +500,12 @@ impl<'de> Visitor<'de> for NodeVisitor {
     }
 }
 
-/// The policy `bytes` holds, or the first fault in it, in the file's order,
-/// naming its JSON path.
-fn parse_policy(bytes: &[u8]) -> Result<Policy, PolicyFault> {
+/// The policy `bytes` holds.
+///
+/// # Errors
+///
+/// Returns the first fault in it, in the file's order, naming its JSON path.
+pub fn parse_policy(bytes: &[u8]) -> Result<Policy, PolicyFault> {
     let shape = |text: String| Err(PolicyFault::Shape(text));
     let top = match serde_json::from_slice(bytes).map_err(PolicyFault::Json)? {
         Node::Object(members) => members,
@@ -471,42 +513,187 @@ fn parse_policy(bytes: &[u8]) -> Result<Policy, PolicyFault> {
             return shape("it must be an object".to_owned());
         }
     };
+    if top.is_empty() {
+        return shape(format!(
+            "it accepts nothing: name \"{PACKAGES}\" or \"{TASKS}\", or remove the file"
+        ));
+    }
     let mut packages: Option<Vec<(String, Node)>> = None;
+    let mut tasks: Option<Vec<(String, Node)>> = None;
+    let mut tasks_first = false;
     for (key, value) in top {
-        if key != PACKAGES {
-            return shape(format!(
-                "{} isn't a key here: the only one is \"{PACKAGES}\"",
-                key_path("", &key)
-            ));
-        }
-        if packages.is_some() {
-            return shape(format!("{PACKAGES} is given twice"));
+        let section = match key.as_str() {
+            PACKAGES => &mut packages,
+            TASKS => {
+                tasks_first |= packages.is_none();
+                &mut tasks
+            }
+            _ => {
+                return shape(format!(
+                    "{} isn't a key here: the ones taken are \"{PACKAGES}\" and \"{TASKS}\"",
+                    key_path("", &key)
+                ));
+            }
+        };
+        if section.is_some() {
+            return shape(format!("{key} is given twice"));
         }
         let Node::Object(members) = value else {
-            return shape(format!("{PACKAGES} must be an object"));
+            return shape(format!("{key} must be an object"));
         };
-        packages = Some(members);
+        *section = Some(members);
     }
-    let Some(entries) = packages else {
-        return shape(format!("it needs a \"{PACKAGES}\" object"));
-    };
     let mut policy = Policy::default();
+    let (packages, tasks) = (packages.unwrap_or_default(), tasks.unwrap_or_default());
+    if tasks_first {
+        policy.tasks = parse_tasks(tasks)?;
+        policy.packages = parse_packages(packages)?;
+    } else {
+        policy.packages = parse_packages(packages)?;
+        policy.tasks = parse_tasks(tasks)?;
+    }
+    Ok(policy)
+}
+
+/// What each package of `entries`, the file's `packages`, is accepted, or
+/// the first fault.
+fn parse_packages(
+    entries: Vec<(String, Node)>,
+) -> Result<Vec<(String, AcceptedGrants)>, PolicyFault> {
+    let mut packages = Vec::new();
     let mut names = HashSet::new();
     for (name, entry) in entries {
         let path = package_path(&name);
         if let Some(fault) = name_fault(&name) {
-            return shape(format!("{path} {}", fault.text()));
+            return Err(PolicyFault::Shape(format!("{path} {}", fault.text())));
         }
         if !names.insert(name.clone()) {
-            return shape(format!("{path} is given twice"));
+            return Err(PolicyFault::Shape(format!("{path} is given twice")));
         }
         let Node::Object(grants) = entry else {
-            return shape(format!("{path} must be an object"));
+            return Err(PolicyFault::Shape(format!("{path} must be an object")));
         };
         let accepted = parse_grants(&path, grants).map_err(PolicyFault::Shape)?;
-        policy.packages.push((name, accepted));
+        packages.push((name, accepted));
     }
-    Ok(policy)
+    Ok(packages)
+}
+
+/// Each task of `entries`, the file's `tasks`, by its key, or the first
+/// fault.
+fn parse_tasks(entries: Vec<(String, Node)>) -> Result<Vec<(String, PolicyTask)>, PolicyFault> {
+    let mut tasks = Vec::new();
+    let mut keys = HashSet::new();
+    for (key, entry) in entries {
+        let path = task_entry_path(&key);
+        if task_key_fault(&key).is_some() {
+            return Err(PolicyFault::Shape(format!(
+                "{path} names no task a policy can list: a task is names joined by \"/\", \
+                 relative to the project root, ending in .task.ts or .task.js, with no empty \
+                 name, control character, \".\", \"..\", \"\\\", or glob character (*, ?, [, {{), \
+                 none starting with \"~\", and none named node_modules, whose tasks run on the \
+                 Node gro"
+            )));
+        }
+        if !keys.insert(key.clone()) {
+            return Err(PolicyFault::Shape(format!("{path} is given twice")));
+        }
+        let task = parse_task(&path, entry).map_err(PolicyFault::Shape)?;
+        tasks.push((key, task));
+    }
+    Ok(tasks)
+}
+
+/// The task entry at the JSON path `path`, `value`, or what's wrong with it:
+/// an object whose one key, `invokes`, is an object naming each builtin the
+/// task may invoke, each of [`LISTABLE`], once, with `{}`; `{}` invokes none.
+fn parse_task(path: &str, value: Node) -> Result<PolicyTask, String> {
+    let Node::Object(members) = value else {
+        return Err(format!("{path} must be an object"));
+    };
+    let mut task = PolicyTask::default();
+    let mut invokes_seen = false;
+    for (key, value) in members {
+        let key_path = key_path(path, &key);
+        if key != INVOKES {
+            return Err(format!(
+                "{key_path} isn't a key here: the only one is \"{INVOKES}\""
+            ));
+        }
+        if invokes_seen {
+            return Err(format!("{key_path} is given twice"));
+        }
+        invokes_seen = true;
+        let Node::Object(invokes) = value else {
+            return Err(format!(
+                "{key_path} must be an object, each key a builtin the task may invoke"
+            ));
+        };
+        if invokes.is_empty() {
+            return Err(format!(
+                "{key_path} lists nothing: name a builtin or remove it"
+            ));
+        }
+        for (name, options) in invokes {
+            let invoke_path = self::key_path(&key_path, &name);
+            if !LISTABLE.contains(&name.as_str()) {
+                return Err(format!(
+                    "{invoke_path} is no builtin a listed task invokes: it invokes only \
+                     {LISTABLE_TEXT}"
+                ));
+            }
+            if task.invokes.contains(&name) {
+                return Err(format!("{invoke_path} is given twice"));
+            }
+            let Node::Object(options) = options else {
+                return Err(format!("{invoke_path} must be {{}}"));
+            };
+            if let Some((option, _)) = options.first() {
+                return Err(format!(
+                    "{} isn't a key here: an invoke takes no options",
+                    self::key_path(&invoke_path, option)
+                ));
+            }
+            task.invokes.push(name);
+        }
+    }
+    Ok(task)
+}
+
+/// What's wrong with a task's path as a key of the policy file's `tasks`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TaskKeyFault {
+    /// A name of it is `node_modules`: it's a package's task, which runs on
+    /// the Node gro.
+    Package,
+    /// It's no key the file takes: not names joined by `/` ending in a task
+    /// suffix, or one a shell or a glob would read otherwise.
+    Path,
+}
+
+/// What's wrong with `key` as a key of the policy file's `tasks`, none when
+/// it's a task's path one takes.
+///
+/// A key is names joined by `/`, relative to the project's root, ending in
+/// `.task.ts` or `.task.js`, as a directory an entry's `fs` takes
+/// (`directory_fault`) but `.`, and with no name `node_modules`, so it
+/// names one file of the project's own by its text.
+pub fn task_key_fault(key: &str) -> Option<TaskKeyFault> {
+    if key == "."
+        || directory_fault(key)
+        || !(key.ends_with(".task.ts") || key.ends_with(".task.js"))
+    {
+        return Some(TaskKeyFault::Path);
+    }
+    key.split('/')
+        .any(|name| name == "node_modules")
+        .then_some(TaskKeyFault::Package)
+}
+
+/// The JSON path of the entry for the task `key`, as a message names it, the
+/// key quoted as JSON quotes it.
+pub fn task_entry_path(key: &str) -> String {
+    format!("{TASKS}[{}]", serde_json::Value::from(key))
 }
 
 /// What the entry at the JSON path `path`, holding `members`, accepts, or

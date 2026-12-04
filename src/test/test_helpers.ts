@@ -71,7 +71,8 @@ export const create_test_platform = (): GroPlatform => ({
 	load_svelte_config: load_default_svelte_config,
 	gro: TEST_GRO_PACKAGE,
 	cli_name: 'gro',
-	vitest_module_cache: null
+	vitest_module_cache: null,
+	listed_task: null
 });
 
 /**

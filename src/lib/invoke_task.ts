@@ -92,6 +92,38 @@ export interface GroPlatform {
 	 * or the run made no `node_modules/.vite/vitest`.
 	 */
 	readonly vitest_module_cache: string | null;
+	/**
+	 * The project task the policy file lists that the command runs on gro, whose entry names
+	 * the builtins it and every project task it invokes by path may invoke, or `null`:
+	 * always on the Node gro, which reads no policy file, and on gro for every other command.
+	 */
+	readonly listed_task: ListedTask | null;
+}
+
+/**
+ * A project task `gro.policy.json` lists, which gro runs holding the grants of the builtins
+ * its entry lists. Its run's `invoke_task` refuses any other builtin, a guardrail against
+ * careless code, not a bound: a task can call `invoke_task` with options of its own.
+ */
+export interface ListedTask {
+	/**
+	 * The task's path, relative to the project's root, its entry's key.
+	 */
+	readonly entry: string;
+	/**
+	 * The builtins the entry lists.
+	 */
+	readonly invokes: ReadonlyArray<string>;
+	/**
+	 * The command that runs the command line on the project's Node gro, unconfined,
+	 * which a refusal names, spelled by gro, or `null` when the project has none.
+	 */
+	readonly node_command: string | null;
+	/**
+	 * Records a refusal of an invoke the entry doesn't list, so the run fails
+	 * even when the task catches it.
+	 */
+	readonly refuse: () => void;
 }
 
 /**

@@ -662,6 +662,19 @@ fn gen_check_vantages() -> Vec<Vantage> {
     ]
 }
 
+/// A task the policy file lists invoking `gen`, holding its grants.
+fn task_gen_vantages() -> Vec<Vantage> {
+    vec![
+        python("task_gen", &[HOME_GIT_CONFIG, RUN_WRITE]),
+        svelte_kit("task_gen_svelte_kit"),
+    ]
+}
+
+/// A task the policy file lists invoking nothing, the project read-only.
+fn task_read_vantages() -> Vec<Vantage> {
+    vec![python("task_read", &[HOME_GIT_CONFIG, RUN_WRITE])]
+}
+
 fn check_vantages() -> Vec<Vantage> {
     vec![
         python("check", &[HOME_GIT_CONFIG, RUN_WRITE]),
@@ -677,6 +690,8 @@ pub fn sentences() -> Vec<Said> {
         gen_vantages(),
         gen_check_vantages(),
         check_vantages(),
+        task_gen_vantages(),
+        task_read_vantages(),
     ]
     .into_iter()
     .flatten()
@@ -1098,4 +1113,58 @@ fn check_s_programs_reach_only_what_the_docs_state() {
         &["--no-typecheck", "--no-format", "--no-package_json"],
         &check_vantages(),
     );
+}
+
+/// Runs the battery from `vantages`, launched by a project task the policy
+/// file lists with `entry`, by `gro task`.
+fn attack_by_task(name: &str, entry: &str, vantages: &[Vantage]) {
+    let task = format!(
+        "import {{launch}} from './program.js';\nexport const task = {{\n\tsummary: 'probes',\n\t\
+         run: async () => {{\n\t{}}},\n}};\n",
+        launches(vantages)
+    );
+    let policy = format!(r#"{{"tasks": {{"src/probe.task.ts": {entry}}}}}"#);
+    let scratch = tree(
+        name,
+        &[
+            ("project/src/probe.task.ts", &task),
+            ("project/gro.policy.json", &policy),
+        ],
+        true,
+    );
+    let mut all = vec!["task", "--allow-run=python3,sh"];
+    all.extend(FLAGS);
+    all.push("src/probe.task.ts");
+    attack(
+        &format!("gro {}", all.join(" ")),
+        &scratch,
+        vantages,
+        Network::of_host(),
+        holding_a_descriptor(&all),
+    );
+}
+
+/// A listed task's programs, invoking `gen`, whose write on the project it
+/// holds.
+#[test]
+#[cfg_attr(
+    not(feature = "snapshot"),
+    ignore = "a command of Gro's runs in its box only from a snapshot build"
+)]
+fn a_listed_task_s_programs_reach_only_what_the_docs_state() {
+    attack_by_task(
+        "escape_task_gen",
+        r#"{"invokes": {"gen": {}}}"#,
+        &task_gen_vantages(),
+    );
+}
+
+/// And a listed task invoking nothing, which reads the project alone.
+#[test]
+#[cfg_attr(
+    not(feature = "snapshot"),
+    ignore = "a command of Gro's runs in its box only from a snapshot build"
+)]
+fn a_listed_task_invoking_nothing_s_programs_reach_only_what_the_docs_state() {
+    attack_by_task("escape_task_read", "{}", &task_read_vantages());
 }

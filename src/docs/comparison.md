@@ -301,7 +301,7 @@ Gro's cells here name the Node gro's command where the runtime has none yet.
 | bundler                | none                              | `deno bundle`                 | `bun build`           | planned, with bundled dev and build              |
 | code cache             | opt-in, `NODE_COMPILE_CACHE`      | yes                           | yes                   | Gro's own code, built in; none a run writes      |
 | single-file executable | `--build-sea`, experimental | `deno compile`                | `bun build --compile` | no                                               |
-| task runner            | npm scripts, `node --run`         | `deno task`                   | `bun run`             | built on the Node gro: `gro task <path>` with the builtins as subcommands; the builtins also on gro, in its kernel box, unless the command needs a [fallback](glossary.md#fallback) to Node, as a project task does |
+| task runner            | npm scripts, `node --run`         | `deno task`                   | `bun run`             | built on the Node gro: `gro task <path>` with the builtins as subcommands; the builtins also on gro, in its kernel box, unless the command needs a [fallback](glossary.md#fallback) to Node, as a project task the policy file doesn't list does |
 | TypeScript types for the host API | `@types/node`          | from the binary               | `bun-types`           | planned, from gro; the npm package until then |
 
 ## Measured

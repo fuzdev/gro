@@ -92,7 +92,7 @@ pub fn list_policy() -> Result<(), CliError> {
         Ok(None) => return Err(ListingError::NoPackageJson(root).into()),
         Err(kind) => return Err(ListingError::Project(kind).into()),
     }
-    let packages = accepted_packages(&DiskTree, &root, read_policy(&root)?)?;
+    let packages = accepted_packages(&DiskTree, &root, &read_policy(&root)?)?;
     let census = census(&root).map_err(ListingError::from)?;
     let none = Census::default();
     let listing = list(

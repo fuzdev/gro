@@ -21,7 +21,7 @@
 > Its grants are the command's closure, read natively and joined to the grant flags, and each program the closure grants gets the grants table's environment policy.
 > The tools that pass the whole environment (svelte-kit, vitest, eslint, svelte-check, tsc, and npm) run the project's code inside that box,
 > bounded by its rules rather than by the grants ([box](box.md#what-a-commands-box-admits)).
-> The policy file accepts a package `args`, `exit`, `stdout`, `stderr`, and `fs`, held to what the run grants ([the policy file](#the-policy-file)); no package is known to use it yet.
+> The policy file accepts a package `args`, `exit`, `stdout`, `stderr`, and `fs`, held to what the run grants ([the policy file](#the-policy-file)); no package is known to use it yet; it lists the project's tasks `gro task <path>` runs on gro, each with the builtins it may invoke ([its tasks](#its-tasks)).
 > `gro policy` lists it against the host modules installed packages' files import ([listing it](#listing-it)).
 > Not built: `net`, `watch`, `stdin`, the rest of the policy file (`env` and `spawn` for a package, and everything inferred or diffed), the deny overlays, and the seal;
 > the [roadmap](runtime.md#roadmap) says when, and [box](box.md) has the kernel layer under all of it.
@@ -40,7 +40,7 @@ These terms carry this doc, and the [glossary](glossary.md) defines them and the
 - a **grant** is one accepted reach, like a host module, named hosts, or a read root,
   given for a run, or accepted for a package in every run of the project, and held by an [origin](glossary.md#origin), the project or one package,
   so any module of that origin may import what it's granted, and nothing is scoped per module
-- the **policy file**, `gro.policy.json`, is the committed record of the grants accepted in review for packages
+- the **policy file**, `gro.policy.json`, is the committed record of the grants accepted in review for packages and the project's tasks
   ([the policy file](#the-policy-file) has what it holds so far)
 - every run is one of three **kinds** by what it reaches and depends on,
   hermetic (replayable), confined (bounded), or unconfined
@@ -131,8 +131,9 @@ and `fs`, an object of `read` and `write`, each a list of the project's director
 `env`, `spawn`, and the host modules not on gro yet can't be accepted for a package, and a module that needs no grant takes no entry.
 No package is known to use it yet: a package that takes its capabilities as parameters needs no entry.
 
-- **It widens no run.** A package holds only what's both accepted and granted to the run, checked as its import links,
-  so what it accepts changes nothing else: not what the project's modules hold, not the box, not a program, and not which Gro a command runs on.
+- **Its packages widen no run.** A package holds only what's both accepted and granted to the run, checked as its import links,
+  so what `packages` accepts changes nothing else: not what the project's modules hold, not the box, not a program, and not which Gro a command runs on.
+  `tasks` decides two of those for one command, `gro task <path>` of a task it lists: that gro runs it rather than the Node gro, and that its run holds the grants of the builtins its entry lists ([its tasks](#its-tasks)).
   (As one of the project's top-level entries, the file itself is writable in a box that writes those, like `gro gen`'s.)
   It holds for every run in the project that reads it, whatever the entry.
 - **An entry is one package**, the one at that name in the project root's own `node_modules`, by its real directory as the run starts,
@@ -158,12 +159,13 @@ No package is known to use it yet: a package that takes its capabilities as para
   Accepting a write to a directory the run loads modules from hands the package what the code there holds,
   and one any later command runs hands it that command's reach ([the time-shifted write](#the-time-shifted-write)).
 - **It's read once**, before the box goes up and any JS runs, by `gro run` of an entry in a project (one inside `node_modules` included)
-  and by every command of Gro's that runs on gro, the listing and a command's `--help` included.
-  `-A`, `gro eval`, an entry in no project, and the Node gro, whether run directly or as a fallback, read none.
+  and by every command of Gro's that runs on gro, the listing and a command's `--help` included, and by `gro task <path>` to decide where it runs, in the pre-pass.
+  `gro run -A`, `gro eval`, an entry in no project, and the Node gro, whether run directly or as a fallback, read none.
 - **A file that's there is a policy, or the run is refused**, exit 2, before anything runs, naming the file and the JSON path of the fault:
   a symlink, anything but a regular file, one over 1 MiB, one in a world-writable directory, JSON that isn't valid (a byte order mark before it included),
   a key or a value it doesn't take, a key given twice, an entry that accepts nothing, one whose package is the project or a directory holding it, two that name one package,
-  and an `fs` directory named twice or written where none of its entry's is read.
+  and an `fs` directory named twice or written where none of its entry's is read, a task key or `invokes` it doesn't take.
+  A command reading it is refused whatever the file lists, so a malformed file refuses `gro task <path>` of an unlisted task too, which the Node gro would otherwise run.
   An entry whose directory's search for a project stops at a world-writable one is in no project, so its `gro run` reads no file there;
   a command of Gro's in a world-writable directory, and `gro run` of an entry in its `node_modules`, are refused by one.
 
@@ -180,6 +182,50 @@ The run's box reads the whole project, so no boundary covers what the view keeps
 What `exit` and the streams do is the run's, so accepting them lets a package end the run and write what the terminal shows.
 The file itself is a [review signal](glossary.md#review-signal) to whoever reads its diff,
 and code that can write it, like a genfile under `gro gen` where the file is already there, decides what the next run accepts, as it does by writing `package.json` or the sources.
+
+#### Its tasks
+
+`tasks` lists the project tasks `gro task <path>` runs on gro, each with the builtins it may invoke:
+
+```json
+{
+	"tasks": {
+		"src/routes/post.task.ts": {"invokes": {"gen": {}}},
+		"src/routes/report.task.ts": {}
+	}
+}
+```
+
+- **A key is a task's path**, relative to the project's root, names joined by `/` ending in `.task.ts` or `.task.js`,
+  with no empty name, control character, `.`, `..`, `\`, glob character, or leading `~`, and none named `node_modules`: a package's task runs on the Node gro.
+  The command's path is read as the Node gro reads it, by its text against the working directory,
+  so `./src/routes/post.task.ts` and its absolute path run the listed task too;
+  one that leads out of the project, or through a symlink to a listed file by another name, matches no key and runs on the Node gro.
+- **`invokes` names the builtins the task may invoke**, each a key whose value is `{}`: `format`, `gen`, `lint`, `test`, and `typecheck`,
+  which invoke no other builtin and run on gro. An entry of `{}` invokes none.
+- **Its run holds those builtins' grants.** Its grants are the CLI's own row joined with each listed builtin's, writes included,
+  as `gro <builtin>` gets them ([task](task.md#a-builtins-host-and-grants)), and the grant flags.
+  The task shares the realm with them, so it holds that whole set, as a genfile holds `gen`'s.
+  With none listed the project is read-only to the run, and a task that writes needs `--allow-write=` and writes through a handle `fs.open_dir` makes on that directory ([run](run.md#usage)).
+  `-A` is refused, as for every command gro runs in its box.
+- **A task it doesn't list runs on the Node gro**, after a `note:` line saying so, `GRO_FALLBACK=command` included.
+  A listed one falls back as every command does, for another installed version of Gro or a kernel below the box's floor, which `GRO_FALLBACK=command` refuses.
+- **Invoking a builtin the entry doesn't list fails** with a `TaskError` naming the entry, before the builtin runs,
+  from the listed task and from every project task it invokes by path, and it fails the run even when the task catches it.
+- **Asking for what only the Node gro has fails the run**, the Svelte config or the module graph, even when the task catches the refusal.
+- **A task written for Node can still run less on gro without failing:**
+  code that tests `typeof process` or `typeof fetch` takes its other branch, which Gro doesn't guard, so list a task once it runs green on gro.
+
+The grants a listed task's run gets are read natively from its entry and the grants table before any of its code runs,
+a [boundary](glossary.md#boundary) whose bound is their union, which the entry and the command line chose.
+The refusal of an invoke the entry doesn't list is a [guardrail](glossary.md#guardrail):
+it runs in the shared realm, and a task defeats it in a few lines, by calling `invoke_task` with options of its own.
+The failed run after a caught refusal of the Svelte config or the module graph is one too, and a task defeats both in a few lines, by setting the exit code from a timer that outlasts the run.
+Only what falls outside the listed builtins' grants is refused natively, at its first op:
+with `gen` listed, an invoke of `format` runs whole, while one of `test` fails when it starts `vitest`.
+Listing `gen` or `format` hands the task their write on the project, so it can rewrite this file, `package.json`, and the sources a later command runs
+([the time-shifted write](#the-time-shifted-write)).
+The entry is a [review signal](glossary.md#review-signal), like the rest of the file.
 
 #### Listing it
 
@@ -326,8 +372,7 @@ and whoever accepts the policy file.
 Under `gro <cmd>` on gro (built, in the run's box), the invocation's grant set is the command's,
 the CLI's own grants, every builtin in the command's closure with its programs and variables, and the grant flags.
 Each builtin's `host` is cut from that set by the builtin's own grants, a guardrail against Gro's own mistakes.
-The project's code shares the realm. On gro no project task runs (`gro task <path>` runs on the Node gro),
-but the config and genfiles run as the project's own modules, at its [origin](glossary.md#origin) by their paths, imported through the [generated entry](glossary.md#generated-entry), and import any host module the set holds,
+The project's code shares the realm: the config, the genfiles, and a task the policy file lists ([its tasks](#its-tasks)) run as the project's own modules, at its [origin](glossary.md#origin) by their paths, imported through the [generated entry](glossary.md#generated-entry), and import any host module the set holds (an unlisted `gro task <path>` runs on the Node gro),
 and a package they import, granted nothing itself, can patch a shared prototype a builtin's handles pass through,
 so that code holds the command's whole set ([task](task.md#a-builtins-host-and-grants)).
 The Node tools a command spawns, until they leave the loop at the distant end of the [roadmap](runtime.md#roadmap),
@@ -381,13 +426,13 @@ read from the process's environment alone, never the project's files, it's a [bo
 and against a sandbox running unconfined because of the kernel it landed on,
 defeated only by unsetting it or by running the project's Gro another way (`node_modules/.bin/gro`, `./dist/gro.js` in Gro's own checkout, or a package script), each the user's choice.
 `GRO_FALLBACK=all`, or unset, takes every fallback, and any other value is refused.
-Under `GRO_FALLBACK=command` a fallback the command line decides, like `dev` or a project task, still runs the project's installed Gro from its `dist`, or in Gro's own checkout the checkout's own `dist`,
+Under `GRO_FALLBACK=command` a fallback the command line decides, like `dev` or a project task the policy file doesn't list, still runs the project's installed Gro from its `dist`, or in Gro's own checkout the checkout's own `dist`,
 which the project controls and which confines nothing.
 The `note:` line a fallback prints is a [review signal](glossary.md#review-signal), which the project's author controls.
 
 What the release claims, on Linux with Landlock's sixth ABI:
 every command of Gro's that gro runs runs in a kernel [box](glossary.md#box) (built; a bare `gro` and `gro -v`, which gro answers natively, run no JS and need none),
-covering Gro's code, the project's config and genfiles, and the tools it spawns, which inherit it,
+covering Gro's code, the project's config and genfiles, a task the policy file lists, and the tools it spawns, which inherit it,
 and each tool it spawns runs in a narrower box of its own inside it (built), writing only its own directories and what `--allow-run-write=` names for it.
 The project is read-only but for the command's write roots, nothing under the home directory is readable but the project's own trees, what git reads there, the programs the run pins, and what a grant flag names,
 and the network is a private one with only loopback, or, where unprivileged user namespaces are restricted, the host's with every internet socket refused.

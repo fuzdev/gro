@@ -22,8 +22,10 @@
 //!    pre-pass's fallbacks exec it, with the process as it started, and
 //!    `gro run` runs in no box after a note saying so; then stdin,
 //!    stdout, and stderr held to what the box allows (`check_stdio`). Then
-//!    the project's policy file read, and each package it accepts found
-//!    ([`policy_packages`]), in either form of a run that goes on on gro.
+//!    each package the project's policy file accepts found
+//!    ([`policy_packages`]), the file read before this order starts, by a
+//!    command's pre-pass or `gro run`'s front end, in either form of a run
+//!    that goes on on gro.
 //! 4. The inherited descriptors closed: the first change, after which
 //!    nothing execs in place of the run.
 //! 5. A phases build's file opened, which the close would have taken.
@@ -80,8 +82,8 @@
 //!     and prepared before the box.
 //!
 //! A bare `gro` and `gro -v`, whose answers gro prints natively, run no
-//! JS and take none of these steps but step 3's floor probe and its read of
-//! the policy file ([`answer_natively`]).
+//! JS and take none of these steps but step 3's floor probe and its finding
+//! of the policy file's packages ([`answer_natively`]).
 //!
 //! A priced build (`gro_runtime::prices`) can leave out step 6's namespace,
 //! step 10's sweep, and step 13's Landlock or denylist, each to be timed
@@ -145,7 +147,7 @@ use gro_runtime::engine::{EngineOptions, init_run_engine};
 use gro_runtime::error_chain::with_causes;
 use gro_runtime::file_id::FileId;
 use gro_runtime::phases::{self, Phase};
-use gro_runtime::policy::{AcceptedPackage, PolicyError, accepted_packages, read_policy};
+use gro_runtime::policy::{AcceptedPackage, Policy, PolicyError, accepted_packages};
 use gro_runtime::prices::{self, RunDefault};
 use gro_runtime::resolver::{Conditions, DiskTree, InstalledPackage};
 use gro_runtime::{
@@ -168,8 +170,8 @@ use crate::thread::{Joined, on_sized_thread};
 use crate::verb::entry::main_entry;
 use crate::verb::fallback::{FallbackPolicy, FallbackReason, KernelLandlock, exec_node_gro};
 use crate::verb::prepass::{
-    INSTALL_GRO, NodeGro, binary_command_with, command_line, command_of, floor_fallback,
-    unconfined_spelling,
+    INSTALL_GRO, ListedTask, NodeGro, binary_command_with, command_line, command_of,
+    floor_fallback, unconfined_spelling,
 };
 use crate::{EXIT_FAILURE, EXIT_PANIC, EXIT_USAGE};
 
@@ -230,6 +232,9 @@ pub struct RunStart {
     /// installed one: what runs in a command of Gro's place on a host that
     /// can't hold the box. `gro run` runs in no box there instead.
     pub gro: Option<InstalledPackage>,
+    /// The project's policy file, read once before the run started, none
+    /// listed for an entry in no project or a run under `-A`.
+    pub policy_file: Policy,
     /// The entry the run starts from.
     pub entry: StartEntry,
 }
@@ -250,6 +255,9 @@ pub enum StartEntry {
         /// Whether the project is Gro's own checkout, which the entry's
         /// roots say.
         gro_checkout: bool,
+        /// The project task it runs, when the policy file lists it, which
+        /// the entry names.
+        listed_task: Option<ListedTask>,
     },
     /// `gro run`'s file, resolved before the box, with the roots its
     /// graph starts with.
@@ -695,8 +703,8 @@ fn below_floor(
 /// to stdout, with no JS and in no box, returning the exit code: of the
 /// [module doc](self)'s steps it takes only step 3's floor probe, where a
 /// kernel below the floor falls back as every command's does
-/// ([`below_floor`]), and step 3's read of the policy file, which refuses it
-/// as it refuses every command. No snapshot is needed, the standard
+/// ([`below_floor`]), and step 3's finding of the policy file's packages,
+/// which refuses it as it refuses every command. No snapshot is needed, the standard
 /// streams aren't held to the box's rules, and no step that changes the
 /// process is taken, since nothing runs that the box would hold: not the
 /// project's config, nor the peers Gro's embedded code imports.
@@ -714,21 +722,21 @@ pub fn answer_natively(run: RunStart, cli_args: &[String], text: &str) -> u8 {
     stdout_line(text).map_or_else(|error| CliError::Stdout(error).report(), |()| 0)
 }
 
-/// The packages the policy file of `run`'s project accepts ([`read_policy`],
-/// [`accepted_packages`]): none where there's no file, and none for an entry
-/// in no project, which reads none.
+/// The packages the policy file of `run`'s project, which it carries,
+/// accepts ([`accepted_packages`]): none where there's no file, and none for
+/// an entry in no project, which reads none.
 ///
-/// Read once, on the main thread, before the box and any JS, and only for a
+/// Found once, on the main thread, before the box and any JS, and only for a
 /// run that goes on on gro: a fallback's Node gro reads no policy.
 ///
 /// # Errors
 ///
-/// Returns why a file that's there is refused.
+/// Returns why an entry is refused.
 fn policy_packages(run: &RunStart) -> Result<Vec<AcceptedPackage>, PolicyError> {
     if run.is_unbounded() {
         return Ok(Vec::new());
     }
-    accepted_packages(&DiskTree, &run.root, read_policy(&run.root)?)
+    accepted_packages(&DiskTree, &run.root, &run.policy_file)
 }
 
 /// The note `gro run` prints before it runs in no kernel box, `why`, and
@@ -890,8 +898,9 @@ fn boxed(
             home,
             version,
             node_gro,
+            listed_task,
             ..
-        } => Err((home, version, *node_gro)),
+        } => Err((home, version, *node_gro, listed_task)),
     };
     let inputs = box_inputs(
         run,
@@ -1006,12 +1015,13 @@ fn boxed(
     let walls = walls_note(run, &wall_rules(&confined), &plan, confined.network());
     let entry = match entry {
         Ok(file) => BoxedEntry::File(Box::new(file)),
-        Err((home, version, node_gro)) => BoxedEntry::Generated(main_entry(
+        Err((home, version, node_gro, listed_task)) => BoxedEntry::Generated(main_entry(
             home.as_deref(),
             version,
             plan.vitest_module_cache().as_deref(),
             node_gro,
             &run.cli_args,
+            listed_task.as_ref(),
         )),
     };
     Ok(Boxed {

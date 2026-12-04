@@ -318,8 +318,9 @@ fn fake_node_dir() -> PathBuf {
 /// command runs on the project's Node gro, saying why, with the process as
 /// it started, its inherited descriptor open and its network the host's;
 /// `GRO_FALLBACK=command` refuses it, naming the Node gro's command. A
-/// policy file that would refuse a run decides neither, since a fallback
-/// reads none.
+/// policy file that's refused refuses the command first, since the
+/// pre-pass of a command that would run on gro reads it before the floor's
+/// probe.
 #[test]
 #[cfg_attr(
     not(feature = "snapshot"),
@@ -352,6 +353,18 @@ fn below_the_floor_the_host_decides_the_fallback() {
         }
         run(command)
     };
+    for strict in [true, false] {
+        let (code, stdout, stderr) = below(strict);
+        assert_eq!(code, Some(2), "{strict}: {stdout}{stderr}");
+        assert!(
+            stderr.ends_with(
+                "gro.policy.json: it isn't valid JSON: expected ident at line 1 column 2\n"
+            ),
+            "{strict}: {stderr}"
+        );
+        assert!(!record.exists(), "{strict}");
+    }
+    std::fs::remove_file(project.0.join("gro.policy.json")).unwrap();
     let (code, stdout, stderr) = below(true);
     assert_eq!(code, Some(2), "{stdout}{stderr}");
     assert_eq!(
@@ -386,14 +399,44 @@ fn below_the_floor_the_host_decides_the_fallback() {
 
 /// Below the box's Landlock floor, a bare `gro` and `gro -v`, which gro
 /// otherwise answers natively, fall back as every command does, and
-/// `GRO_FALLBACK=command` refuses them; neither needs a snapshot build.
+/// `GRO_FALLBACK=command` refuses them; neither needs a snapshot build. A
+/// policy file that's refused refuses both first, since the pre-pass reads
+/// it before the floor's probe.
 #[test]
 fn below_the_floor_the_native_answers_fall_back() {
     let project = planted_project("verb_box_floor_native");
-    // a policy file that would refuse a run decides neither: the floor comes first
-    std::fs::write(project.0.join("gro.policy.json"), "nope").unwrap();
+    let policy = project.0.join("gro.policy.json");
     let record = project.0.join("record.txt");
     for args in [vec![], vec!["-v".to_owned()]] {
+        std::fs::write(&policy, "nope").unwrap();
+        for strict in [true, false] {
+            let mut command = filtered(LANDLOCK_CREATE_RULESET, ENOSYS, None, &args);
+            for name in CLEARED {
+                command.env_remove(name);
+            }
+            command
+                .current_dir(&project.0)
+                .env(
+                    "PATH",
+                    format!("{}:/usr/bin:/bin", fake_node_dir().display()),
+                )
+                .env("FAKE_NODE_RECORD", &record);
+            if strict {
+                command.env("GRO_FALLBACK", "command");
+            }
+            let (code, stdout, stderr) = run(command);
+            assert_eq!(code, Some(2), "{args:?} {strict}: {stdout}{stderr}");
+            assert_eq!(
+                stderr,
+                format!(
+                    "error: {}: it isn't valid JSON: expected ident at line 1 column 2\n",
+                    policy.display()
+                ),
+                "{args:?} {strict}"
+            );
+            assert!(!record.exists(), "{args:?} {strict}");
+        }
+        std::fs::remove_file(&policy).unwrap();
         for strict in [true, false] {
             let mut command = filtered(LANDLOCK_CREATE_RULESET, ENOSYS, None, &args);
             for name in CLEARED {
