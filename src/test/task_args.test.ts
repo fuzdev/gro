@@ -254,6 +254,19 @@ describe('to_task_args for `gro run`', () => {
 		}
 	});
 
+	test("`gro run`'s hint drops a `--` before a path it found, which the script would get, keeping one after it", () => {
+		for (const [argv, form] of [
+			[['--x', '3', '--', 'a.js'], 'a.js --x 3'],
+			[['--x', '3', '--', 'a.js', '--', 'y'], 'a.js --x 3 -- y'],
+			[['--x', '3', 'a.js', '--', 'y'], 'a.js --x 3 -- y'],
+			[['--x', '3', '--', 'script'], '<path> --x 3 -- script']
+		] as const) {
+			expect(() => to_task_args(['run', ...argv])).toThrow(
+				`flags for the script go after it: \`gro run ${form}\``
+			);
+		}
+	});
+
 	test("`gro run`'s hint quotes each arg for a shell and escapes its controls, the `--` before a path kept", () => {
 		expect(() => to_task_args(['run', '--x', 'a b', 'x.ts', "it's", 'c\u001b[7md'])).toThrow(
 			"flags for the script go after it: `gro run x.ts --x 'a b' 'it'\\''s' 'c\\u{1b}[7md'`"

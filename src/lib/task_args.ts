@@ -332,18 +332,30 @@ export const to_task_args = (
 			// which may be a flag's value, as in `--max 3 x.ts`,
 			// so the hint takes the first arg naming a JS or TS module instead, `<path>` with none,
 			// and repeats every other arg after `run`, the script's included, in order;
-			// a path after a `--` is the path, kept after its `--`, which one like `-a.js` needs
+			// a path after a `--` is the path, kept after its `--`, which one like `-a.js` needs;
+			// a `--` before a path the matcher found is dropped, as the script would get it as an arg
 			const run_args = cli_args.slice(1);
-			if (run_separated) run_args.splice(end - 1, 1);
+			let hint_path_index: number;
+			if (run_separated) {
+				run_args.splice(end - 1, 1);
+				hint_path_index = end - 1;
+			} else {
+				hint_path_index = run_args.findIndex(
+					(arg) => !arg.startsWith('-') && SCRIPT_PATH_MATCHER.test(arg)
+				);
+				const separator_index = run_args.indexOf('--');
+				if (separator_index !== -1 && separator_index < hint_path_index) {
+					run_args.splice(separator_index, 1);
+					hint_path_index--;
+				}
+			}
 			throw new TaskError(
 				`\`gro ${RUN_TASK_NAME}\` takes no flags before the path, so flags for the script go after it: ` +
 					to_path_first_hint(
 						RUN_TASK_NAME,
 						grant_flags,
 						run_args,
-						run_separated
-							? end - 1
-							: run_args.findIndex((arg) => !arg.startsWith('-') && SCRIPT_PATH_MATCHER.test(arg)),
+						hint_path_index,
 						false,
 						run_separated
 					)
