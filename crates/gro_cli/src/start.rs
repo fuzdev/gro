@@ -149,6 +149,7 @@ use gro_runtime::file_id::FileId;
 use gro_runtime::phases::{self, Phase};
 use gro_runtime::policy::{AcceptedPackage, Policy, PolicyError, accepted_packages};
 use gro_runtime::prices::{self, RunDefault};
+use gro_runtime::prose::{Conjunction, prose_list};
 use gro_runtime::resolver::{Conditions, DiskTree, InstalledPackage};
 use gro_runtime::{
     Authority, BINARY_NAME, DeniedWriteCause, FileEntry, GeneratedEntry, GrantedDir, PreparedEntry,
@@ -159,7 +160,7 @@ use thiserror::Error;
 
 use crate::cli::{FlagDirs, RUN, RunGrant};
 use crate::error::{CliError, Unboxed};
-use crate::print::{Conjunction, escape_controls, prose_list, stderr_line, stdout_line};
+use crate::print::{escape_controls, stderr_line, stdout_line};
 use crate::run::{
     DirCheck, Ending, Environment, NODE_ENV, ProcessEnvironment, authority, entry_dir_flag, finish,
     granted_dirs, grants_programs, real_temp_dir, run_unboxed, runtime_options, start_spec,

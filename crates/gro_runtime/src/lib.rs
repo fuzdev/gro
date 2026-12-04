@@ -105,6 +105,8 @@
 //!   cache (`code_cache::testing`)
 //! - [`error_chain`]: an error's message with its causes, for a message
 //!   that carries an error no print site walks
+//! - [`prose`]: a list joined for prose, the one form the runtime's
+//!   messages and the binary's share
 //! - [`eval`]: `gro eval`'s protocol: a module evaluated to JSON data, with
 //!   an optional driver module, the clock and randomness denied and the heap
 //!   and time limited, written by a strict host serializer into one
@@ -161,6 +163,7 @@ pub mod policy;
 pub mod prices;
 #[cfg(test)]
 mod process_tests;
+pub mod prose;
 mod report;
 pub mod resolver;
 mod run;

@@ -70,6 +70,7 @@ use std::path::{Path, PathBuf};
 
 use gro_runtime::confine::plan::{ToolDir, ToolWrites};
 use gro_runtime::policy::{Policy, PolicyError};
+use gro_runtime::prose::{Conjunction, prose_list};
 use gro_runtime::resolver::{GRO_PACKAGE, InstalledPackage, ProjectPackage, ResolveErrorKind};
 use gro_runtime::verb::closure::{
     CommandClosure, TASK_VERB, asks_help, cli_row_closure, command_closure, command_word,
@@ -86,7 +87,7 @@ use super::fallback::{
 };
 use super::grant_flags::{GrantFlagsError, split_grant_flags, to_run_grant};
 use crate::cli::{FlagDirs, RunGrant, run_env_without_run};
-use crate::print::{Conjunction, escape_controls, prose_list, shell_quote};
+use crate::print::{escape_controls, shell_quote};
 use crate::run::is_production;
 use crate::start::{RunStart, StartEntry};
 use crate::{EXIT_FAILURE, EXIT_USAGE};

@@ -125,9 +125,9 @@ use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 
 use super::git::GitFault;
-use super::listed;
 use super::program::{ProgramWrites, program_rights};
 use super::rules::{Need, RealRights, Rights};
+use crate::prose::{Conjunction, prose_list};
 
 /// What a run is, as its box is derived from it: built from the verb's plan
 /// and the run's one resolution of its pins and granted directories.
@@ -1159,7 +1159,7 @@ impl BoxPlan {
                     };
                     let only = format!(
                         "of the tools only {} {verb} in it, where --allow-run-write= names",
-                        listed(writers.iter().map(|writer| (*writer).to_owned()))
+                        prose_list(&writers, Conjunction::And)
                     );
                     match flags {
                         None => only,

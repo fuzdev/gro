@@ -27,6 +27,7 @@ use gro_runtime::policy::listing::{
     Capabilities, Census, CensusError, Listed, NotRead, PolicyListing, Unnamed, census, list,
 };
 use gro_runtime::policy::{POLICY_FILE, Unnameable, accepted_packages, is_acceptable, read_policy};
+use gro_runtime::prose::{Conjunction, prose_list};
 use gro_runtime::resolver::{
     Capability, DiskTree, MAX_MODULE_SIZE, ResolveErrorKind, read_project_package,
 };
@@ -34,7 +35,7 @@ use thiserror::Error;
 
 use crate::cli::POLICY;
 use crate::error::CliError;
-use crate::print::{Conjunction, escape_controls, prose_list, stdout_line};
+use crate::print::{escape_controls, stdout_line};
 use crate::{EXIT_FAILURE, EXIT_USAGE};
 
 /// Why `gro policy` can't list, beside the policy file's own refusals.

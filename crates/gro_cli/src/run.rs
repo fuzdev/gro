@@ -75,6 +75,7 @@ use gro_runtime::phases::{self, Phase};
 use gro_runtime::policy::{
     AcceptedPackage, POLICY_FILE, Policy, PolicyError, package_path, read_policy,
 };
+use gro_runtime::prose::{Conjunction, prose_list};
 use gro_runtime::resolver::{
     BUILTINS, Capability, Conditions, DiskTree, EntryBound, GRO_PACKAGE, InstalledPackage,
     ProjectPackage, ResolveErrorKind, SPLIT_MODULES, find_builtin, normalize,
@@ -97,7 +98,7 @@ use crate::color;
 use crate::embed::load_embed;
 use crate::error::{CliError, DirFault, HomeRootBy};
 use crate::listing::NativeAnswer;
-use crate::print::{Conjunction, escape_controls, prose_list, shell_quote, stderr_line};
+use crate::print::{escape_controls, shell_quote, stderr_line};
 use crate::snapshot::STARTUP_SNAPSHOT;
 use crate::start::{BoxStartError, RunStart, StartEntry, answer_natively, run_boxed};
 use crate::thread::{Joined, on_sized_thread};

@@ -1,6 +1,6 @@
 //! Writes to stdout and stderr that never panic: std's `println!` and
 //! `eprintln!` panic when their stream fails (a closed pipe, a full disk);
-//! and the text the binary's messages share: escapes, quoting, and lists.
+//! and the text the binary's messages share: escapes and quoting.
 
 use std::borrow::Cow;
 use std::fmt::Display;
@@ -129,54 +129,11 @@ pub const fn is_escaped(c: char) -> bool {
         )
 }
 
-/// The word before a prose list's last item.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Conjunction {
-    /// `a, b, and c`.
-    And,
-    /// `a, b, or c`.
-    Or,
-}
-
-/// `items` joined for prose, `conjunction` before the last, with a comma
-/// before it too from three on: `a`, `a and b`, `a, b, and c`.
-pub fn prose_list(items: &[String], conjunction: Conjunction) -> String {
-    let word = match conjunction {
-        Conjunction::And => "and",
-        Conjunction::Or => "or",
-    };
-    match items {
-        [] => String::new(),
-        [one] => one.clone(),
-        [first, second] => format!("{first} {word} {second}"),
-        [rest @ .., last] => format!("{}, {word} {last}", rest.join(", ")),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use std::borrow::Cow;
 
-    use super::{Conjunction, echo_argument, escape_controls, is_escaped, prose_list, shell_quote};
-
-    /// A prose list names one item as it is, two joined by the
-    /// conjunction, and three or more with a comma before it too.
-    #[test]
-    fn a_prose_list_joins_its_items_with_the_conjunction() {
-        let items = |items: &[&str]| -> Vec<String> {
-            items.iter().map(|item| (*item).to_owned()).collect()
-        };
-        for (listed, and, or) in [
-            (&[][..], "", ""),
-            (&["a"], "a", "a"),
-            (&["a", "b"], "a and b", "a or b"),
-            (&["a", "b", "c"], "a, b, and c", "a, b, or c"),
-            (&["a", "b", "c", "d"], "a, b, c, and d", "a, b, c, or d"),
-        ] {
-            assert_eq!(prose_list(&items(listed), Conjunction::And), and);
-            assert_eq!(prose_list(&items(listed), Conjunction::Or), or);
-        }
-    }
+    use super::{echo_argument, escape_controls, is_escaped, shell_quote};
 
     /// An argument a shell reads back whole prints as it is; any other is
     /// single-quoted, a `'` in it closed, escaped, and reopened, and a

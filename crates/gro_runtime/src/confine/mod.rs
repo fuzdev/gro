@@ -124,6 +124,8 @@ pub mod tool_dirs;
 use closure::link_closure;
 use rules::{BoxRules, open_real_dir};
 
+use crate::prose::{Conjunction, prose_list};
+
 /// What a confined read may reach, each a real path, a directory beneath
 /// it and a file only itself.
 ///
@@ -448,7 +450,10 @@ fn held(one: &str, many: &str, fds: &[i32]) -> String {
         [fd] => format!("{one} (descriptor {fd})"),
         _ => format!(
             "{many} (descriptors {})",
-            listed(fds.iter().map(ToString::to_string))
+            prose_list(
+                &fds.iter().map(ToString::to_string).collect::<Vec<_>>(),
+                Conjunction::And
+            )
         ),
     }
 }
@@ -467,18 +472,10 @@ fn stdio(fds: &[i32]) -> String {
     } else {
         "are sockets that aren't connected unix streams"
     };
-    format!("{} {what}", listed(names))
-}
-
-/// `items` joined for prose: `a`, `a and b`, `a, b, and c`.
-fn listed(items: impl IntoIterator<Item = String>) -> String {
-    let items: Vec<String> = items.into_iter().collect();
-    match items.as_slice() {
-        [] => String::new(),
-        [one] => one.clone(),
-        [first, second] => format!("{first} and {second}"),
-        [rest @ .., last] => format!("{}, and {last}", rest.join(", ")),
-    }
+    format!(
+        "{} {what}",
+        prose_list(&names.collect::<Vec<_>>(), Conjunction::And)
+    )
 }
 
 /// The Landlock ABI the box requires, for its scope walls: the number of
