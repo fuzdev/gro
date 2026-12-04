@@ -129,9 +129,9 @@ pub enum GitRead {
     Home,
     /// A default the run's environment overrides, and what it names:
     /// `~/.gitconfig` and `config` in `XDG_CONFIG_HOME`'s directory when
-    /// `GIT_CONFIG_GLOBAL` is set, and `~/.config/git`'s files when either
-    /// is, which a program the run starts reads when the variable doesn't
-    /// reach it.
+    /// `GIT_CONFIG_GLOBAL` is set, `~/.config/git/config` when either is,
+    /// and `~/.config/git`'s other files when `XDG_CONFIG_HOME` is, which a
+    /// program the run starts reads when the variable doesn't reach it.
     HomeDefault,
 }
 
