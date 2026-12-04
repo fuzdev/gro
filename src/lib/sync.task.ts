@@ -2,6 +2,7 @@ import * as s from '@fuzdev/fuz_schema/schema.ts';
 import { meta } from '@fuzdev/fuz_schema/meta.ts';
 import type { Logger } from '@fuzdev/fuz_util/log.ts';
 import { plural } from '@fuzdev/fuz_util/string.ts';
+import type { PackageJsonExports } from '@fuzdev/fuz_util/package_json.ts';
 
 import { package_json_sync, type PackageJsonSyncResult } from './package_json.ts';
 import {
@@ -130,14 +131,24 @@ export const run_sync = async (args: Args, options: SyncOptions, deps: SyncDeps)
 };
 
 /**
+ * How many exports `exports` declares: a string, or an object of conditions with no subpath key,
+ * is the package's one export, the root's, as Node reads an object's keys as all subpaths,
+ * starting with `.`, or all conditions.
+ */
+const to_export_count = (exports: PackageJsonExports | undefined): number => {
+	if (!exports) return 0;
+	if (typeof exports === 'string') return 1;
+	const keys = Object.keys(exports);
+	return keys.some((key) => key.startsWith('.')) ? keys.length : 1;
+};
+
+/**
  * What `gro sync` reports of its write of `package.json`, worded from what changed.
  * @param synced - what `package_json_sync` found, having written it
  */
 const to_package_json_synced_message = (synced: PackageJsonSyncResult): string => {
 	if (!synced.changed) return 'package.json is up to date';
 	if (!synced.exports_changed) return 'updated package.json, its exports unchanged';
-	const exports = synced.package_json?.exports;
-	// a string is the package's one export, the root's
-	const count = typeof exports === 'string' ? 1 : exports ? Object.keys(exports).length : 0;
+	const count = to_export_count(synced.package_json?.exports);
 	return `updated package.json exports with ${count} total export${plural(count)}`;
 };

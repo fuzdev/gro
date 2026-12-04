@@ -223,5 +223,11 @@ describe('sync_task package.json', () => {
 			infos: ['updated package.json exports with 1 total export'],
 			writes: 1
 		});
+		// so is an object of conditions, the root's, not one per condition
+		const conditions = { types: './index.d.ts', default: './index.js' };
+		assert.deepEqual(await sync(SYNCED, (p) => ({ ...p, exports: conditions })), {
+			infos: ['updated package.json exports with 1 total export'],
+			writes: 1
+		});
 	});
 });
