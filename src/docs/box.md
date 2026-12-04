@@ -138,7 +138,8 @@ anything else that keeps a rule from opening, like a symlink on its path, refuse
 
   A git config the box can't read as git does, an include nested past git's limit, a config naming a directory or a path the box can't resolve (`~user/`),
   or a `.git` file that isn't a linked worktree's or a submodule's leading back to this checkout refuses a command that may start a program before the box, exit 2,
-  since a git that couldn't read them would fail every command, or drop a global ignore unseen.
+  since a git that couldn't read them would fail every command, or drop a global ignore unseen;
+  the refusal says whether the file is the project's `.git`'s, the home config's, or a default config a set variable overrides, which a program reads when the variable doesn't reach it.
   Nothing else under the home directory is readable but the programs the run pins (`node`'s file among them, where a version manager like fnm or nvm installed it there),
   what a grant flag names, the project's own trees wherever they sit (the project, its linked packages, a linked `node_modules`),
   and the run's temp directory where `TMPDIR` puts it there.

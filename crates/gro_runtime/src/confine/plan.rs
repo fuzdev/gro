@@ -721,10 +721,12 @@ pub enum PlanRefusal {
         found: PathBuf,
     },
     /// Git's home config or the project's git directories can't be read
-    /// for a run that may start git ([`BoxInputs::git`]).
+    /// for a run that may start git ([`BoxInputs::git`]); the refusal says
+    /// which it grants ([`GitRead`](super::git::GitRead)).
     #[error(
-        "the kernel box can't read git's files ({0}): it grants git what its config and the \
-         project's .git name, so it refuses a run that may start git when it can't read them"
+        "the kernel box can't read git's files ({0}): it grants git {read}, so it refuses a run \
+         that may start git when it can't read them",
+        read = .0.read
     )]
     Git(GitFault),
     /// `node_modules` is a symlink to anything but another checkout's

@@ -114,6 +114,38 @@ pub struct GitFault {
     pub path: PathBuf,
     /// What's wrong, with the line where there is one.
     pub why: String,
+    /// Which of git's reads it's in.
+    pub read: GitRead,
+}
+
+/// Which of git's reads a [`GitFault`] is in, which the refusal says it
+/// grants, written as the middle of that sentence.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GitRead {
+    /// The project's git directories outside its root.
+    GitDir,
+    /// The home config git reads by the run's own environment, and what it
+    /// names.
+    Home,
+    /// A default the run's environment overrides, and what it names:
+    /// `~/.gitconfig` and `config` in `XDG_CONFIG_HOME`'s directory when
+    /// `GIT_CONFIG_GLOBAL` is set, and `~/.config/git`'s files when either
+    /// is, which a program the run starts reads when the variable doesn't
+    /// reach it.
+    HomeDefault,
+}
+
+impl std::fmt::Display for GitRead {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::GitDir => "what the project's .git names",
+            Self::Home => "what its home config names",
+            Self::HomeDefault => {
+                "what its default home config (~/.gitconfig, git/ in ~/.config or XDG_CONFIG_HOME) names, which a \
+                 program reads when GIT_CONFIG_GLOBAL or XDG_CONFIG_HOME doesn't reach it"
+            }
+        })
+    }
 }
 
 /// The process inputs and facts git's home reads depend on.
@@ -138,31 +170,49 @@ pub(super) struct GitHomeInputs<'a> {
 /// Returns the first [`GitFault`]: a config the reader refuses, an
 /// include beyond `MAX_INCLUDE_DEPTH`, or a named path that is a directory.
 pub(super) fn home_files(home: &GitHomeInputs<'_>) -> Result<Vec<PathBuf>, GitFault> {
+    // each read with whether it's a default the run's environment
+    // overrides ([`GitRead::HomeDefault`])
+    let read_of = |overridden: bool| {
+        if overridden {
+            GitRead::HomeDefault
+        } else {
+            GitRead::Home
+        }
+    };
+    let global_set = home.config_global.is_some();
+    let xdg_set = home.xdg_config_home.is_some();
     // git's config directories: `XDG_CONFIG_HOME`'s when it's set, and
     // `~/.config`'s, which a program reads when the variable doesn't reach it
-    let config_dirs: Vec<PathBuf> = home
+    let config_dirs: Vec<(PathBuf, bool)> = home
         .xdg_config_home
-        .map(Path::to_owned)
+        .map(|dir| (dir.to_owned(), false))
         .into_iter()
-        .chain(home.home.map(|home| home.join(".config")))
-        .map(|dir| dir.join("git"))
+        .chain(home.home.map(|home| (home.join(".config"), xdg_set)))
+        .map(|(dir, overridden)| (dir.join("git"), overridden))
         .collect();
     // `GIT_CONFIG_GLOBAL`'s file, then git's defaults, which a program
     // reads when the variable doesn't reach it
     let configs = home
         .config_global
-        .map(|global| home.top.join(global))
+        .map(|global| (home.top.join(global), false))
         .into_iter()
-        .chain(home.home.map(|home| home.join(".gitconfig")))
-        .chain(config_dirs.iter().map(|dir| dir.join("config")));
+        .chain(home.home.map(|home| (home.join(".gitconfig"), global_set)))
+        .chain(
+            config_dirs
+                .iter()
+                .map(|(dir, overridden)| (dir.join("config"), global_set || *overridden)),
+        );
     let mut found = Found {
         top: home.top,
         files: Vec::new(),
+        read: GitRead::Home,
     };
-    for config in configs {
+    for (config, overridden) in configs {
+        found.read = read_of(overridden);
         read_config(&config, home, 0, &mut found)?;
     }
-    for dir in &config_dirs {
+    for (dir, overridden) in &config_dirs {
+        found.read = read_of(*overridden);
         for name in GIT_HOME_DEFAULTS {
             found.add_file(&dir.join(name))?;
         }
@@ -177,6 +227,8 @@ struct Found<'a> {
     top: &'a Path,
     /// The files, in the order met.
     files: Vec<PathBuf>,
+    /// The read the files met now are in, which a fault names.
+    read: GitRead,
 }
 
 impl Found<'_> {
@@ -199,6 +251,7 @@ impl Found<'_> {
                 path: path.to_owned(),
                 why: "names a directory, and the box grants no directory from git's config"
                     .to_owned(),
+                read: self.read,
             });
         }
         if self.files.contains(&real) {
@@ -277,9 +330,11 @@ fn read_config(
     let Some(real) = found.add_file(path)? else {
         return Ok(());
     };
+    let read = found.read;
     let fault = |why: String| GitFault {
         path: real.clone(),
         why,
+        read,
     };
     let bytes = read_small(&real).map_err(|why| fault(why.to_owned()))?;
     // git resolves an include from the file as it named it, a symlink's
@@ -640,6 +695,7 @@ pub(super) fn git_dirs(root: &Path, home: Option<&Path>) -> Result<GitDirs, GitF
             return Err(GitFault {
                 path: dot_git,
                 why: "is neither a directory nor a file".to_owned(),
+                read: GitRead::GitDir,
             });
         };
         return Ok(GitDirs {
@@ -656,6 +712,7 @@ fn linked_dirs(dot_git: &Path) -> Result<Vec<PathBuf>, GitFault> {
     let fault = |why: &str| GitFault {
         path: dot_git.to_owned(),
         why: why.to_owned(),
+        read: GitRead::GitDir,
     };
     let text = read_small(dot_git).map_err(fault)?;
     let named = trim_line_ends(&text)
@@ -671,7 +728,8 @@ fn linked_dirs(dot_git: &Path) -> Result<Vec<PathBuf>, GitFault> {
         // there, but not a file the reader reads (a planted FIFO, a device)
         Err(why) if std::fs::symlink_metadata(&commondir).is_ok() => Err(GitFault {
             path: commondir,
-            why: format!("names a worktree's commondir that {why}"),
+            why: format!("is a linked worktree's commondir that {why}"),
+            read: GitRead::GitDir,
         }),
         Err(_) if is_git_dir(&git_dir) => submodule_dirs(holder, git_dir).map_err(fault),
         Err(_) => Err(fault(

@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 
 use super::Scratch;
 use crate::confine::facts::MERGED_DIRS;
+use crate::confine::git::GitRead;
 use crate::confine::plan::{
     BoxFacts, BoxInputs, BoxPlan, EntryKind, NodeModules, PlanRefusal, PlannedRule, RuleSource,
     ToolDir, TopEntry,
@@ -390,6 +391,142 @@ fn git_s_default_home_config_is_read_with_either_variable_set() {
     }
 }
 
+/// A fault in git's home config says which reads it's in: a default the
+/// run's environment overrides (`~/.gitconfig` under `GIT_CONFIG_GLOBAL`,
+/// `~/.config/git`'s files under either variable), whose refusal says why
+/// it's read, or the home config the environment names, git's directories
+/// aside.
+#[test]
+fn git_s_home_fault_says_whether_it_is_in_an_overridden_default() {
+    let scratch = Scratch::new("facts_git_fault_read");
+    let project = scratch.dir("w/project");
+    let home = scratch.dir("w/home");
+    scratch.dir("w/home/.config/git");
+    scratch.dir("w/xdg/git");
+    let real = |path: &str| scratch.path().join(path);
+    let neither = git_inputs(&project, &home);
+    let global = BoxInputs {
+        git_config_global: Some(real("w/global")),
+        ..git_inputs(&project, &home)
+    };
+    let xdg = BoxInputs {
+        xdg_config_home: Some(real("w/xdg")),
+        ..git_inputs(&project, &home)
+    };
+    let (home_read, default_read) = (GitRead::Home, GitRead::HomeDefault);
+    for (bad, cases) in [
+        (
+            "w/home/.gitconfig",
+            [
+                (&neither, home_read),
+                (&global, default_read),
+                (&xdg, home_read),
+            ]
+            .as_slice(),
+        ),
+        (
+            "w/home/.config/git/config",
+            &[
+                (&neither, home_read),
+                (&global, default_read),
+                (&xdg, default_read),
+            ],
+        ),
+        ("w/global", &[(&global, home_read)]),
+        ("w/xdg/git/config", &[(&xdg, home_read)]),
+        (
+            "w/home/.config/git/ignore",
+            &[(&neither, home_read), (&xdg, default_read)],
+        ),
+    ] {
+        // a directory where git reads a file, a fault wherever it's read
+        scratch.dir(bad);
+        for (inputs, read) in cases {
+            let facts = BoxFacts::read(inputs).unwrap();
+            let fault = facts.git_fault.clone().unwrap();
+            assert_eq!((fault.path, fault.read), (real(bad), *read), "{bad}");
+            let refusal = BoxPlan::for_run(inputs, &facts).unwrap_err().to_string();
+            let grants = if *read == GitRead::HomeDefault {
+                "what its default home config (~/.gitconfig, git/ in ~/.config or XDG_CONFIG_HOME) names, which a \
+                 program reads when GIT_CONFIG_GLOBAL or XDG_CONFIG_HOME doesn't reach it"
+            } else {
+                "what its home config names"
+            };
+            assert_eq!(
+                refusal,
+                format!(
+                    "the kernel box can't read git's files ({}: names a directory, and the box \
+                     grants no directory from git's config): it grants git {grants}, so it \
+                     refuses a run that may start git when it can't read them",
+                    real(bad).display()
+                ),
+                "{bad}"
+            );
+        }
+        std::fs::remove_dir(real(bad)).unwrap();
+    }
+}
+
+/// The marks the test above doesn't reach: an include and a named file
+/// reached from an overridden default, `~/.config/git`'s own defaults under
+/// `GIT_CONFIG_GLOBAL` alone, and `XDG_CONFIG_HOME`'s config under
+/// `GIT_CONFIG_GLOBAL`.
+#[test]
+fn git_s_read_marks_follow_includes_named_files_and_both_variables() {
+    let scratch = Scratch::new("facts_git_read_marks");
+    let project = scratch.dir("w/project");
+    let home = scratch.dir("w/home");
+    scratch.dir("w/home/.config/git");
+    scratch.dir("w/xdg/git");
+    let write = |path: &str, text: &str| std::fs::write(scratch.path().join(path), text).unwrap();
+    let real = |path: &str| scratch.path().join(path);
+    write("w/global", "");
+    let global = BoxInputs {
+        git_config_global: Some(real("w/global")),
+        ..git_inputs(&project, &home)
+    };
+    let both = BoxInputs {
+        git_config_global: Some(real("w/global")),
+        xdg_config_home: Some(real("w/xdg")),
+        ..git_inputs(&project, &home)
+    };
+    let read = |inputs: &BoxInputs| {
+        let fault = BoxFacts::read(inputs).unwrap().git_fault.unwrap();
+        (fault.path, fault.read)
+    };
+    // an include of an overridden default, the include a directory
+    scratch.dir("w/home/incdir");
+    write("w/home/.gitconfig", "[include]\n\tpath = ~/incdir\n");
+    assert_eq!(
+        read(&global),
+        (real("w/home/incdir"), GitRead::HomeDefault),
+        "include"
+    );
+    // a file an overridden default names, a directory
+    write("w/home/.gitconfig", "[core]\n\texcludesFile = ~/incdir\n");
+    assert_eq!(
+        read(&global),
+        (real("w/home/incdir"), GitRead::HomeDefault),
+        "named"
+    );
+    write("w/home/.gitconfig", "");
+    // ~/.config/git/ignore is git's default excludes file whatever GIT_CONFIG_GLOBAL says
+    scratch.dir("w/home/.config/git/ignore");
+    assert_eq!(
+        read(&global),
+        (real("w/home/.config/git/ignore"), GitRead::Home),
+        "ignore"
+    );
+    std::fs::remove_dir(real("w/home/.config/git/ignore")).unwrap();
+    // XDG_CONFIG_HOME's config, which GIT_CONFIG_GLOBAL overrides
+    scratch.dir("w/xdg/git/config");
+    assert_eq!(
+        read(&both),
+        (real("w/xdg/git/config"), GitRead::HomeDefault),
+        "xdg config"
+    );
+}
+
 /// The files git's home config names are read by real path: an include
 /// relative to its file and one from `~/`, an `includeIf` whatever its
 /// condition, includes of includes, `core.excludesFile` and
@@ -756,10 +893,26 @@ fn git_s_planted_special_files_are_faults() {
             scratch.link(Path::new(plant), "w/home/p/fake/worktrees/x/commondir");
         }
         let facts = BoxFacts::read(&git_inputs(&project, &home)).unwrap();
-        assert!(
-            facts
-                .git_fault
-                .is_some_and(|fault| fault.why.contains("commondir that isn't a regular file")),
+        let fault = facts.git_fault.clone().unwrap();
+        assert_eq!(
+            (fault.path.as_path(), fault.why.as_str(), fault.read),
+            (
+                commondir.as_path(),
+                "is a linked worktree's commondir that isn't a regular file",
+                GitRead::GitDir
+            ),
+            "{case}"
+        );
+        assert_eq!(
+            BoxPlan::for_run(&git_inputs(&project, &home), &facts)
+                .unwrap_err()
+                .to_string(),
+            format!(
+                "the kernel box can't read git's files ({}: is a linked worktree's commondir \
+                 that isn't a regular file): it grants git what the project's .git names, so it \
+                 refuses a run that may start git when it can't read them",
+                commondir.display()
+            ),
             "{case}"
         );
     }

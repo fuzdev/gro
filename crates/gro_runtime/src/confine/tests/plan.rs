@@ -1733,6 +1733,7 @@ fn git_s_files_hang_on_git() {
         git_fault: Some(crate::confine::git::GitFault {
             path: "/h/.gitconfig".into(),
             why: "unreadable".to_owned(),
+            read: crate::confine::git::GitRead::Home,
         }),
         ..facts()
     };
