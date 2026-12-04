@@ -289,6 +289,20 @@ describe('resolution', () => {
 		assert.isNull(spawn.find('node_modules/../not_a_real_program_name'));
 	});
 
+	test('the refusal of a name outside the project names `spawn.program_in`', () => {
+		const hint = ": spawn.program_in runs one beneath an fs handle's directory";
+		const absolute = assert_spawn_error(() => spawn.program('/bin/sh'), 'not_granted');
+		assert.strictEqual(
+			(absolute.cause as Error).message,
+			'/bin/sh is absolute, and a program name with / resolves beneath the project' + hint
+		);
+		const climb = assert_spawn_error(() => spawn.program('../sibling'), 'not_granted');
+		assert.strictEqual(
+			(climb.cause as Error).message,
+			`../sibling climbs above the project ${process.cwd()}` + hint
+		);
+	});
+
 	test('a malformed name is a TypeError from every entry point', () => {
 		const names: Array<any> = ['', 'a\0b', 'a\ud800b', undefined, null, 1, {}];
 		for (const name of names) {

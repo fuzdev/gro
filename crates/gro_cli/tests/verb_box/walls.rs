@@ -615,9 +615,10 @@ fn a_failed_run_whose_tool_failed_names_the_walls() {
         };
         assert!(
             note.contains(&format!(
-                " and write only to a temporary directory of their own: a tool that hits a wall \
-                 fails with EACCES, EXDEV, EPERM, or ENOSYS{unreachable}; \
-                 --allow-run-write=<program>:<dirs> lets one of them ("
+                ", write only to a temporary directory of their own, and run only the system's \
+                 programs, the programs the run grants, and what node_modules and their temporary \
+                 directory hold: a tool that hits a wall fails with EACCES, EXDEV, EPERM, or \
+                 ENOSYS{unreachable}; --allow-run-write=<program>:<dirs> lets one of them ("
             )),
             "{stderr}"
         );

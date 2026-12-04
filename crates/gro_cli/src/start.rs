@@ -1444,11 +1444,44 @@ fn walls_note(run: &RunStart, rules: &[WallRule], plan: &BoxPlan, network: &RunN
     };
     format!(
         "note: {}'s {tools} each ran in a kernel box of their own inside the run's, which lets \
-         them {network} and {}: a {tool} that hits a wall fails with EACCES, EXDEV, EPERM, or \
-         ENOSYS{unreachable}; {run_write}--allow-read=, --allow-run=, and --allow-run-in= widen \
-         every box, and --allow-write= widens only what {writer}",
+         them {network}, {}, and {}: a {tool} that hits a wall fails with EACCES, EXDEV, EPERM, \
+         or ENOSYS{unreachable}; {run_write}--allow-read=, --allow-run=, and --allow-run-in= \
+         widen every box, and --allow-write= widens only what {writer}",
         run.named(),
-        tools_writes_clause(&run.root, rules, plan)
+        tools_writes_clause(&run.root, rules, plan),
+        tools_runs_clause(rules)
+    )
+}
+
+/// What the programs of a run boxed by `rules` may execute, as a clause:
+/// the system's programs and the run's pinned ones always, then what
+/// `node_modules` (or a linked package), their temporary directories, and
+/// the directories `--allow-run-in=` names hold, each where a rule is.
+fn tools_runs_clause(rules: &[WallRule]) -> String {
+    let has = |wanted: fn(&RuleSource) -> bool| rules.iter().any(|rule| wanted(&rule.source));
+    let mut holding = Vec::new();
+    let mut plural = false;
+    if has(|source| matches!(source, RuleSource::NodeModules | RuleSource::Linked)) {
+        holding.push("node_modules");
+    }
+    if has(|source| *source == RuleSource::PrivateTemp) {
+        holding.push("their temporary directory");
+    }
+    if has(|source| *source == RuleSource::Flag(DirFlag::RunIn)) {
+        holding.push("the directories --allow-run-in= names");
+        plural = true;
+    }
+    if holding.is_empty() {
+        return "run only the system's programs and the programs the run grants".to_owned();
+    }
+    let verb = if plural || holding.len() > 1 {
+        "hold"
+    } else {
+        "holds"
+    };
+    format!(
+        "run only the system's programs, the programs the run grants, and what {} {verb}",
+        prose_list(&holding, Conjunction::And)
     )
 }
 

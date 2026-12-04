@@ -331,6 +331,9 @@ const walk_path = (name: string): string | null => {
 	return null;
 };
 
+// what a refusal of a name outside the project names as the way to run one there
+const PROGRAM_IN_HINT = "spawn.program_in runs one beneath an fs handle's directory";
+
 /**
  * Resolves a name containing `/` against the project root, lexically.
  * @throws `SpawnError` - `not_granted` for an absolute name or one climbing above the project
@@ -339,14 +342,14 @@ const to_project_path = (name: string): string => {
 	if (name.startsWith('/')) {
 		throw new SpawnError('not_granted', name, {
 			cause: new Error(
-				`${name} is absolute, and a program name with / resolves beneath the project`
+				`${name} is absolute, and a program name with / resolves beneath the project: ${PROGRAM_IN_HINT}`
 			)
 		});
 	}
 	const segments = to_lexical_segments(name, 'refuse');
 	if (segments === null) {
 		throw new SpawnError('not_granted', name, {
-			cause: new Error(`${name} climbs above the project ${PROJECT_ROOT}`)
+			cause: new Error(`${name} climbs above the project ${PROJECT_ROOT}: ${PROGRAM_IN_HINT}`)
 		});
 	}
 	const prefix = PROJECT_ROOT === '/' ? '/' : PROJECT_ROOT + '/';

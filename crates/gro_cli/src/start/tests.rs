@@ -655,10 +655,11 @@ fn the_wall_texts_follow_the_rules() {
         super::walls_note(&check, &checking, &table, &RunNetwork::Namespace),
         format!(
             "note: {BINARY_NAME} check's tools each ran in a kernel box of their own inside the \
-             run's, which lets them reach no network but the run's own loopback and write only \
-             to a temporary directory of their own and to their own directories (svelte-kit: \
-             .svelte-kit): a tool that hits a wall fails with EACCES, EXDEV, EPERM, or ENOSYS, \
-             or finds no network (ENETUNREACH, or EAI_AGAIN for a host name); \
+             run's, which lets them reach no network but the run's own loopback, write only to \
+             a temporary directory of their own and to their own directories (svelte-kit: \
+             .svelte-kit), and run only the system's programs, the programs the run grants, and \
+             what node_modules and their temporary directory hold: a tool that hits a wall fails \
+             with EACCES, EXDEV, EPERM, or ENOSYS, or finds no network (ENETUNREACH, or EAI_AGAIN for a host name); \
              --allow-run-write=<program>:<dirs> lets one of them (git or vitest) write more, \
              --allow-read=, --allow-run=, and --allow-run-in= widen every box, and --allow-write= \
              widens only what Gro's own code writes"
@@ -776,12 +777,13 @@ fn the_wall_texts_follow_the_rules() {
         super::walls_note(&check, &programs, &named, &RunNetwork::Namespace),
         format!(
             "note: {BINARY_NAME} check's tools each ran in a kernel box of their own inside the \
-             run's, which lets them reach no network but the run's own loopback and write only \
-             to a temporary directory of their own and to their own directories (git: the \
+             run's, which lets them reach no network but the run's own loopback, write only to \
+             a temporary directory of their own and to their own directories (git: the \
              top-level entries the project had as it started (but .git, node_modules, the \
              dot-entries, symlinks), .git; svelte-kit: .svelte-kit; vi\\u{{1b}}[2Jtest: \
-             node_modules, /o; vitest: .svelte-kit/generated/dev, lib): a tool that hits a wall \
-             fails with EACCES, EXDEV, EPERM, or ENOSYS, or finds no network (ENETUNREACH, or \
+             node_modules, /o; vitest: .svelte-kit/generated/dev, lib), and run only the \
+             system's programs, the programs the run grants, and what their temporary directory \
+             holds: a tool that hits a wall fails with EACCES, EXDEV, EPERM, or ENOSYS, or finds no network (ENETUNREACH, or \
              EAI_AGAIN for a host name); --allow-run-write=<program>:<dirs> lets one of them \
              (git or vitest) write more, --allow-read=, --allow-run=, and --allow-run-in= widen \
              every box, and --allow-write= widens only what Gro's own code writes"
@@ -807,10 +809,11 @@ fn the_wall_texts_follow_the_rules() {
         super::walls_note(&alone, &checking, &found, &RunNetwork::Namespace),
         format!(
             "note: {BINARY_NAME} check's tools each ran in a kernel box of their own inside the \
-             run's, which lets them reach no network but the run's own loopback and write only \
-             to a temporary directory of their own: a tool that hits a wall fails with EACCES, \
-             EXDEV, EPERM, or ENOSYS, or finds no network (ENETUNREACH, or EAI_AGAIN for a host \
-             name); --allow-read=, --allow-run=, and --allow-run-in= widen every box, and \
+             run's, which lets them reach no network but the run's own loopback, write only to \
+             a temporary directory of their own, and run only the system's programs, the \
+             programs the run grants, and what node_modules and their temporary directory hold: \
+             a tool that hits a wall fails with EACCES, EXDEV, EPERM, or ENOSYS, or finds no \
+             network (ENETUNREACH, or EAI_AGAIN for a host name); --allow-read=, --allow-run=, and --allow-run-in= widen every box, and \
              --allow-write= widens only what Gro's own code writes"
         )
     );
@@ -827,9 +830,10 @@ fn the_wall_texts_follow_the_rules() {
     // ENETUNREACH is named, and a lookup finds no resolver
     assert!(
         inet.contains(
-            "which lets them reach no network and write nothing: a tool that hits a wall fails \
-             with EACCES, EXDEV, EPERM, or ENOSYS, or finds no network (EAI_AGAIN for a host \
-             name); --allow-run-write="
+            "which lets them reach no network, write nothing, and run only the system's \
+             programs and the programs the run grants: a tool that hits a wall fails with \
+             EACCES, EXDEV, EPERM, or ENOSYS, or finds no network (EAI_AGAIN for a host name); \
+             --allow-run-write="
         ),
         "{inet}"
     );
@@ -841,6 +845,31 @@ fn the_wall_texts_follow_the_rules() {
             &RunNetwork::Host
         ),
         inet
+    );
+    // what the tools may run follows the rules that execute: a linked
+    // package's as node_modules's, and the directories --allow-run-in= names
+    let running = [
+        wall("/p", RuleSource::Project, false),
+        wall("/l/pkg", RuleSource::Linked, false),
+        wall("/p/tools", RuleSource::Flag(DirFlag::RunIn), false),
+        wall("/tmp/gro-1-2", RuleSource::PrivateTemp, true),
+    ];
+    let note = super::walls_note(&alone, &running, &found, &RunNetwork::Namespace);
+    assert!(
+        note.contains(
+            ", and run only the system's programs, the programs the run grants, and what \
+             node_modules, their temporary directory, and the directories --allow-run-in= names \
+             hold: a tool"
+        ),
+        "{note}"
+    );
+    let note = super::walls_note(&alone, &running[2..3], &found, &RunNetwork::Namespace);
+    assert!(
+        note.contains(
+            ", and run only the system's programs, the programs the run grants, and what the \
+             directories --allow-run-in= names hold: a tool"
+        ),
+        "{note}"
     );
 }
 
@@ -1053,9 +1082,10 @@ fn a_file_s_run_names_fgro_run_and_reads_git_s_files_only_for_git() {
         super::walls_note(&cargo, &rules, &plan, &RunNetwork::Namespace),
         format!(
             "note: {BINARY_NAME} run's programs each ran in a kernel box of their own inside the \
-             run's, which lets them reach no network but the run's own loopback and write only \
-             to a temporary directory of their own and to their own directories (cargo: \
-             target): a program that hits a wall fails with EACCES, EXDEV, EPERM, or ENOSYS, or \
+             run's, which lets them reach no network but the run's own loopback, write only to \
+             a temporary directory of their own and to their own directories (cargo: target), \
+             and run only the system's programs, the programs the run grants, and what their \
+             temporary directory holds: a program that hits a wall fails with EACCES, EXDEV, EPERM, or ENOSYS, or \
              finds no network (ENETUNREACH, or EAI_AGAIN for a host name); \
              --allow-run-write=<program>:<dirs> lets one of them (cargo) write more, \
              --allow-read=, --allow-run=, and --allow-run-in= widen every box, and \

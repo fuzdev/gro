@@ -477,6 +477,10 @@ fn is_package_bin_entry(entry: &str) -> bool {
     matches!(segments.as_slice(), [.., "node_modules", ".bin"])
 }
 
+/// What a refusal of a name outside the project names as the way to run
+/// one there.
+const PROGRAM_IN_HINT: &str = "spawn.program_in runs one beneath an fs handle's directory";
+
 /// `name`, holding `/`, resolved against `project` by its text.
 ///
 /// # Errors
@@ -486,12 +490,13 @@ fn is_package_bin_entry(entry: &str) -> bool {
 pub fn to_project_path(name: &str, project: &str) -> Result<String, Fault> {
     if name.starts_with('/') {
         return Err(Fault::NotGranted(format!(
-            "{name} is absolute, and a program name with / resolves beneath the project"
+            "{name} is absolute, and a program name with / resolves beneath the project: \
+             {PROGRAM_IN_HINT}"
         )));
     }
     let Some(segments) = lexical_segments(name, Climb::Refuse) else {
         return Err(Fault::NotGranted(format!(
-            "{name} climbs above the project {project}"
+            "{name} climbs above the project {project}: {PROGRAM_IN_HINT}"
         )));
     };
     let prefix = if project == "/" {

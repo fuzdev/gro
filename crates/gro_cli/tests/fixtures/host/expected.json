@@ -23168,7 +23168,7 @@
 						"message": "not_granted: /bin/sh",
 						"kind": "not_granted",
 						"program": "/bin/sh",
-						"cause": "/bin/sh is absolute, and a program name with / resolves beneath the project"
+						"cause": "/bin/sh is absolute, and a program name with / resolves beneath the project: spawn.program_in runs one beneath an fs handle's directory"
 					}
 				},
 				"find": {
@@ -23177,7 +23177,7 @@
 						"message": "not_granted: /bin/sh",
 						"kind": "not_granted",
 						"program": "/bin/sh",
-						"cause": "/bin/sh is absolute, and a program name with / resolves beneath the project"
+						"cause": "/bin/sh is absolute, and a program name with / resolves beneath the project: spawn.program_in runs one beneath an fs handle's directory"
 					}
 				}
 			},
@@ -23188,7 +23188,7 @@
 						"message": "not_granted: ../spawn/bin/tool",
 						"kind": "not_granted",
 						"program": "../spawn/bin/tool",
-						"cause": "../spawn/bin/tool climbs above the project {project}"
+						"cause": "../spawn/bin/tool climbs above the project {project}: spawn.program_in runs one beneath an fs handle's directory"
 					}
 				},
 				"find": {
@@ -23197,7 +23197,7 @@
 						"message": "not_granted: ../spawn/bin/tool",
 						"kind": "not_granted",
 						"program": "../spawn/bin/tool",
-						"cause": "../spawn/bin/tool climbs above the project {project}"
+						"cause": "../spawn/bin/tool climbs above the project {project}: spawn.program_in runs one beneath an fs handle's directory"
 					}
 				}
 			},
@@ -23208,7 +23208,7 @@
 						"message": "not_granted: spawn/../../x",
 						"kind": "not_granted",
 						"program": "spawn/../../x",
-						"cause": "spawn/../../x climbs above the project {project}"
+						"cause": "spawn/../../x climbs above the project {project}: spawn.program_in runs one beneath an fs handle's directory"
 					}
 				},
 				"find": {
@@ -23217,7 +23217,7 @@
 						"message": "not_granted: spawn/../../x",
 						"kind": "not_granted",
 						"program": "spawn/../../x",
-						"cause": "spawn/../../x climbs above the project {project}"
+						"cause": "spawn/../../x climbs above the project {project}: spawn.program_in runs one beneath an fs handle's directory"
 					}
 				}
 			}

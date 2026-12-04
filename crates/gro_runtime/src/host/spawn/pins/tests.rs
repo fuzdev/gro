@@ -64,14 +64,22 @@ fn a_name_with_a_slash_resolves_beneath_the_project_by_its_text() {
     assert_eq!(to_project_path("bin//./x", "/p"), Ok("/p/bin/x".to_owned()));
     assert_eq!(to_project_path("a/../x/", "/p"), Ok("/p/x".to_owned()));
     assert_eq!(to_project_path("./x", "/"), Ok("/x".to_owned()));
-    assert!(matches!(
+    assert_eq!(
         to_project_path("/bin/x", "/p"),
-        Err(Fault::NotGranted(_))
-    ));
-    assert!(matches!(
+        Err(Fault::NotGranted(
+            "/bin/x is absolute, and a program name with / resolves beneath the project: \
+             spawn.program_in runs one beneath an fs handle's directory"
+                .to_owned()
+        ))
+    );
+    assert_eq!(
         to_project_path("../x", "/p"),
-        Err(Fault::NotGranted(_))
-    ));
+        Err(Fault::NotGranted(
+            "../x climbs above the project /p: spawn.program_in runs one beneath an fs \
+             handle's directory"
+                .to_owned()
+        ))
+    );
     assert!(matches!(
         to_project_path("a/../../x", "/p"),
         Err(Fault::NotGranted(_))

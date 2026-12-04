@@ -271,7 +271,8 @@ anything else that keeps a rule from opening, like a symlink on its path, refuse
   So a test that connects to a service outside the run, like a database on the host, fails, its connection refused or its network unreachable.
 - **seccomp:** a denylist that classifies every call number, refusing by family with its reason:
   unix sockets but a stream or sequenced-packet pair connected to itself, which a child's pipes use,
-  and every socket family but IPv4 and IPv6, whose TCP and UDP reach only the namespace, and in the host's network none at all;
+  and every socket family but IPv4 and IPv6, whose TCP and UDP reach only the namespace, and in the host's network none at all,
+  so listing the network interfaces, which the C library asks netlink for, fails with `EPERM` (Node's `os.networkInterfaces()` throws);
   new namespaces of any kind, and mounts; the keyrings, System V IPC, and POSIX message queues;
   changing a file's owner, group, or extended attributes, with mode and time changes and attribute flags set by `ioctl` or `file_setattr` left a stated gap;
   injecting terminal input (`TIOCSTI`, `TIOCLINUX`); another process's memory (`ptrace`, `process_vm_*`) and resource limits, with its scheduling left a stated gap; as defense in depth, the kernel's wider surface (BPF, performance counters, `io_uring`, loading a kernel or module, opening a file by handle) and the machine's administration;
@@ -311,10 +312,10 @@ A mode or time change never gains the cause, since Landlock checks neither,
 and a refusal of a path the box writes, like a file's own mode refusing it, gains nothing.
 These refusals print no cause: a write through a dangling symlink, resolved only to its own parent,
 and a recursive `mkdir` or copy through a symlink on the way.
-When a run exits nonzero and a tool it started ended other than by exiting 0 (not by the run's own signal), the run ends with a `note:` line naming the box's network and writes, as in
+When a run exits nonzero and a tool it started ended other than by exiting 0 (not by the run's own signal), the run ends with a `note:` line naming the box's network, writes, and what each tool may run, as in
 
 ```
-note: gro test's tools each ran in a kernel box of their own inside the run's, which lets them reach no network but the run's own loopback and write only to a temporary directory of their own and to their own directories (svelte-kit: .svelte-kit, node_modules/$app, node_modules/.vite-temp; vitest: .svelte-kit/generated/dev, .svelte-kit/types, node_modules/.vite-temp, node_modules/.vite/vitest, src): a tool that hits a wall fails with EACCES, EXDEV, EPERM, or ENOSYS, or finds no network (ENETUNREACH, or EAI_AGAIN for a host name); --allow-run-write=<program>:<dirs> lets one of them (svelte-kit or vitest) write more, --allow-read=, --allow-run=, and --allow-run-in= widen every box, and --allow-write= widens only what Gro's own code writes
+note: gro test's tools each ran in a kernel box of their own inside the run's, which lets them reach no network but the run's own loopback, write only to a temporary directory of their own and to their own directories (svelte-kit: .svelte-kit, node_modules/$app, node_modules/.vite-temp; vitest: .svelte-kit/generated/dev, .svelte-kit/types, node_modules/.vite-temp, node_modules/.vite/vitest, src), and run only the system's programs, the programs the run grants, and what node_modules and their temporary directory hold: a tool that hits a wall fails with EACCES, EXDEV, EPERM, or ENOSYS, or finds no network (ENETUNREACH, or EAI_AGAIN for a host name); --allow-run-write=<program>:<dirs> lets one of them (svelte-kit or vitest) write more, --allow-read=, --allow-run=, and --allow-run-in= widen every box, and --allow-write= widens only what Gro's own code writes
 ```
 
 Both are built from the rules the box installed.
@@ -322,6 +323,7 @@ The cause names tool and flag directories: it leaves out the directories `--allo
 and names the top-level entries only where gro's code writes the project.
 The note, here for `gro test --allow-run-write=vitest:src -- -u`, names each tool's own directories (the tool directories the box made for it and what `--allow-run-write=` gives it),
 and the programs the command may start; it never names what `--allow-write=` names.
+What it says the tools may run is the [Execute](#what-a-commands-box-admits) rules the box installed: `node_modules` (or a linked package), their temporary directories, and the directories `--allow-run-in=` names, each only where the box has one.
 In the host's network the note's clause reads "reach no network", and it names no `ENETUNREACH`, since the run's denylist refuses the socket itself, with `EPERM`;
 a lookup of a host name still fails with `EAI_AGAIN` there, which the note names.
 Both are review signals, which the run's code can print as well.
@@ -436,10 +438,10 @@ A tool that meets the box fails with the kernel's own error:
 `EXDEV` for a move or hard link between two directories where either is or lies in a directory the box writes plain and lies in none it writes whole (a tool directory, or a directory `--allow-run-write=` names that is, lies in, or holds one or a linked `node_modules`'s target),
 or into one that grants more than where the entry is (a tool's temporary directory, which is executable, from the project),
 `EACCES` taking precedence where the box also refuses writing at either end of a move, or making the entry where it lands, like a symlink in a plain directory,
-`EPERM` for a signal to a process outside the run (like an editor, or a dev server it didn't start) or a change of a file's owner,
+`EPERM` for a signal to a process outside the run (like an editor, or a dev server it didn't start), a change of a file's owner, or a socket of a family the box refuses (netlink, which lists the network interfaces),
 and `ENOSYS` for a call family the box refuses.
 Gro's own code fails with a `permission_denied` `FsError`, whose cause names where the box lets the command write when the path lies outside it, and a `rename` the box refuses between two directories with `io_error`, its cause the kernel's words ([fs on gro](host_modules.md#fs-on-gro));
-and a run that fails after a tool did ends with a `note:` line naming the box's network and writes ([above](#what-a-commands-box-admits)).
+and a run that fails after a tool did ends with a `note:` line naming the box's network, writes, and what each tool may run ([above](#what-a-commands-box-admits)).
 The grant flags, right after the command word, widen the box for one run:
 
 - a read outside the project, like a tool's config or cache under the home directory, which the tool otherwise finds unreadable, failing with `EACCES` or running as though there's none, takes `--allow-read=<dir>`
