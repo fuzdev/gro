@@ -8,6 +8,7 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use super::command::{Program, RowCommand, resolve_program, row_args};
 use super::sample::Sampler;
@@ -327,11 +328,26 @@ fn materialize_collections(
     Ok(copies)
 }
 
+/// The date of a git copy's commit, 2000-01-01T00:00:00Z, which its files
+/// are dated at too.
+const COPY_DATE: &str = "2000-01-01T00:00:00Z";
+/// [`COPY_DATE`] in seconds since the Unix epoch.
+const COPY_DATE_SECS: u64 = 946_684_800;
+
 /// Makes the copy at `root` a git repository of its own, its files committed
 /// but its `node_modules`, which the repository's own exclude file ignores:
 /// a fixed identity and date, no signing, no hooks, no template, and
 /// neither the user's nor the system's git config nor any `GIT_*` variable
 /// of the caller's, so the commit is the same on every machine.
+///
+/// The files are dated at the commit's date before git indexes them, so the
+/// index is never racy. Git trusts an entry's cached stat only when the file
+/// changed before the index was written, comparing whole seconds, and the
+/// files and the index are written within moments: in the same second, every
+/// entry is racy and every `git status` rehashes every file, rewriting the
+/// index only where it can take `index.lock`, which a boxed run can't. A
+/// copy made just before a second's turn would read clean and one made just
+/// after would rehash, so a row that runs git would measure the clock.
 fn commit_copy(root: &Path) -> Result<(), BenchError> {
     let run = |args: &[&str]| {
         // a caller's `GIT_DIR`, `GIT_INDEX_FILE`, or `GIT_AUTHOR_NAME` would
@@ -355,8 +371,8 @@ fn commit_copy(root: &Path) -> Result<(), BenchError> {
             .args(args)
             .env("GIT_CONFIG_GLOBAL", "/dev/null")
             .env("GIT_CONFIG_NOSYSTEM", "1")
-            .env("GIT_AUTHOR_DATE", "2000-01-01T00:00:00Z")
-            .env("GIT_COMMITTER_DATE", "2000-01-01T00:00:00Z")
+            .env("GIT_AUTHOR_DATE", COPY_DATE)
+            .env("GIT_COMMITTER_DATE", COPY_DATE)
             .stdin(Stdio::null())
             .stdout(Stdio::null());
         let line = git_command_line(root, args);
@@ -373,6 +389,8 @@ fn commit_copy(root: &Path) -> Result<(), BenchError> {
             })
         }
     };
+    let date = UNIX_EPOCH + Duration::from_secs(COPY_DATE_SECS);
+    backdate_files(root, &root.join("node_modules"), date)?;
     // a template's hooks and files differ by machine, and with none there's
     // no `info/`
     run(&["init", "--quiet", "--template="])?;
@@ -388,6 +406,35 @@ fn commit_copy(root: &Path) -> Result<(), BenchError> {
     })?;
     run(&["add", "--all"])?;
     run(&["commit", "--quiet", "--message", "the collection's copy"])
+}
+
+/// Sets the modification time of every regular file under `dir` to `date`,
+/// skipping the directory `skip`.
+fn backdate_files(dir: &Path, skip: &Path, date: SystemTime) -> Result<(), BenchError> {
+    let read_error = |path: &Path| {
+        let path = path.to_owned();
+        move |source| BenchError::Read { path, source }
+    };
+    for entry in fs::read_dir(dir).map_err(read_error(dir))? {
+        let entry = entry.map_err(read_error(dir))?;
+        let path = entry.path();
+        // `file_type` doesn't follow a symlink, so a link is never walked
+        // or redated through
+        let kind = entry.file_type().map_err(read_error(&path))?;
+        if kind.is_dir() {
+            if path != skip {
+                backdate_files(&path, skip, date)?;
+            }
+        } else if kind.is_file() {
+            fs::File::open(&path)
+                .and_then(|file| file.set_modified(date))
+                .map_err(|source| BenchError::Write {
+                    path: path.clone(),
+                    source,
+                })?;
+        }
+    }
+    Ok(())
 }
 
 /// Copies each workload's project into `<work_dir>/projects/<workload>`
@@ -476,6 +523,44 @@ mod tests {
             commit,
             "gro_bench gro_bench@localhost 2000-01-01T00:00:00Z gro_bench \
              gro_bench@localhost 2000-01-01T00:00:00Z\n"
+        );
+    }
+
+    /// A committed copy's files are dated at the commit's date, a whole
+    /// second and more before its index, so git trusts every entry's stat
+    /// rather than rehashing the file; its `node_modules` keeps its own date.
+    #[test]
+    fn a_committed_copy_s_index_is_never_racy() {
+        let root = std::env::temp_dir().join(format!("gro_bench_racy_copy_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join("src/deep")).unwrap();
+        fs::create_dir_all(root.join("node_modules/a")).unwrap();
+        fs::write(root.join("package.json"), "{}").unwrap();
+        fs::write(root.join("src/deep/a.ts"), "a").unwrap();
+        fs::write(root.join("node_modules/a/package.json"), "{}").unwrap();
+        commit_copy(&root).unwrap();
+        let seconds = |path: &str| {
+            fs::metadata(root.join(path))
+                .unwrap()
+                .modified()
+                .unwrap()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_secs()
+        };
+        let (package_json, deep, index, node_modules) = (
+            seconds("package.json"),
+            seconds("src/deep/a.ts"),
+            seconds(".git/index"),
+            seconds("node_modules/a/package.json"),
+        );
+        fs::remove_dir_all(&root).unwrap();
+        assert_eq!(package_json, COPY_DATE_SECS);
+        assert_eq!(deep, COPY_DATE_SECS);
+        assert!(index > COPY_DATE_SECS, "the index is dated {index}");
+        assert!(
+            node_modules > COPY_DATE_SECS,
+            "node_modules is dated {node_modules}"
         );
     }
 }

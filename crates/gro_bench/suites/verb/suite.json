@@ -1,6 +1,6 @@
 {
 	"name": "verb",
-	"version": 3,
+	"version": 4,
 	"samples": 100,
 	"corpora": {
 		"path": "../../../../../corpora",
