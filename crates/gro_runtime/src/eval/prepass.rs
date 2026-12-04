@@ -21,7 +21,7 @@ pub struct Prepass<B = confine::EvalPrepared> {
     pub(super) options: EvalOptions,
     /// The entry, resolved.
     pub(super) entry: Resolution,
-    /// The roots the entry's graph starts with.
+    /// The roots the entry's graph starts with, marked an eval's ([`Roots::eval`]).
     pub(super) roots: Roots,
     /// What the entry's resolution read and found absent, its graph's
     /// first reads.
@@ -129,7 +129,7 @@ pub fn prepass(options: EvalOptions) -> Result<Prepass, PrepassError> {
         &options.cwd,
     );
     let (entry, roots, bound) = match resolved {
-        Ok(resolved) => resolved,
+        Ok((entry, roots, bound)) => (entry, roots.for_eval(), bound),
         Err(error) => {
             // a read that failed or changed, a breach, or a host bug, as an import's are
             let (kind, wrap): (_, fn(Box<Envelope>) -> PrepassError) = if error.kind.is_refusal() {

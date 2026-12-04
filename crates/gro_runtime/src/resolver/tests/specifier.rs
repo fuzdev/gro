@@ -717,6 +717,103 @@ fn a_package_s_node_builtin_in_gro_s_checkout_is_the_package_s() {
     }
 }
 
+/// In an eval's graph, which imports no builtin module and which no Node
+/// gro evaluates, a Node built-in's fix offers neither: the project's module,
+/// Gro's checkout's included, is told to do without the built-in, whatever
+/// its counterpart, and a package's only to use another version.
+#[test]
+fn an_eval_s_node_builtin_fix_names_no_host_module_or_node_gro() {
+    let project_fix = |name: &str| {
+        format!(
+            ". Fix: an eval's module imports neither a Node built-in nor a host module, so \
+             compute the value without 'node:{name}'"
+        )
+    };
+    let node = "a node: specifier names a Node built-in, and there is no Node compat";
+    for gro_checkout in [false, true] {
+        let roots = Roots::new(PathBuf::from("/p"))
+            .with_gro_checkout(gro_checkout)
+            .for_eval();
+        for (specifier, name, refusal) in [
+            ("node:fs", "fs", node),
+            ("node:child_process", "child_process", node),
+            ("node:net", "net", node),
+            ("node:process", "process", node),
+            ("node:util", "util", node),
+            (
+                "fs",
+                "fs",
+                "it names the Node built-in 'node:fs', which Node resolves ahead of any package \
+                 named 'fs', and there is no Node compat",
+            ),
+            (
+                "node:nonexistent",
+                "nonexistent",
+                "it names no Node built-in that gro knows of",
+            ),
+        ] {
+            let error = resolve(&tree(), specifier, &importer(), &roots).unwrap_err();
+            assert!(
+                matches!(
+                    &error.kind,
+                    ResolveErrorKind::NodeBuiltin {
+                        importer: BuiltinImporter::EvalProject,
+                        ..
+                    }
+                ),
+                "{specifier}: {error:?}"
+            );
+            assert_eq!(
+                error.to_string(),
+                format!(
+                    "cannot resolve '{specifier}' from file:///p/main.js: {refusal}{}",
+                    project_fix(name)
+                ),
+            );
+        }
+    }
+    let mut roots = Roots::new(PathBuf::from("/")).for_eval();
+    roots.admit(Root {
+        dir: PathBuf::from("/p"),
+        origin: Origin::Package {
+            name: "uses_fs".to_owned(),
+            version: None,
+            linked: false,
+        },
+    });
+    for (specifier, refusal) in [
+        ("node:fs", node),
+        (
+            "fs",
+            "it names the Node built-in 'node:fs', which Node resolves ahead of any package \
+             named 'fs', and there is no Node compat",
+        ),
+        (
+            "node:nonexistent",
+            "it names no Node built-in that gro knows of",
+        ),
+    ] {
+        let error = resolve(&tree(), specifier, &importer(), &roots).unwrap_err();
+        assert!(
+            matches!(
+                &error.kind,
+                ResolveErrorKind::NodeBuiltin {
+                    importer: BuiltinImporter::EvalPackage { name },
+                    ..
+                } if name == "uses_fs"
+            ),
+            "{specifier}: {error:?}"
+        );
+        assert_eq!(
+            error.to_string(),
+            format!(
+                "cannot resolve '{specifier}' from file:///p/main.js: {refusal}. Fix: use a \
+                 version of 'uses_fs' that doesn't import it"
+            ),
+        );
+    }
+}
+
 /// The names only `node:` names and the internals are sorted, distinct, and
 /// none a bare built-in's, so the search finds each.
 #[test]

@@ -101,6 +101,8 @@ pub struct Roots {
     packages: BTreeMap<PathBuf, Root>,
     /// See [`Roots::gro_checkout`].
     gro_checkout: bool,
+    /// See [`Roots::eval`].
+    eval: bool,
 }
 
 impl Roots {
@@ -114,6 +116,7 @@ impl Roots {
             },
             packages: BTreeMap::new(),
             gro_checkout: false,
+            eval: false,
         }
     }
 
@@ -122,6 +125,13 @@ impl Roots {
     #[must_use]
     pub(crate) const fn with_gro_checkout(mut self, gro_checkout: bool) -> Self {
         self.gro_checkout = gro_checkout;
+        self
+    }
+
+    /// These roots, marked an eval's graph ([`Roots::eval`]).
+    #[must_use]
+    pub(crate) const fn for_eval(mut self) -> Self {
+        self.eval = true;
         self
     }
 
@@ -137,6 +147,13 @@ impl Roots {
     /// library does (`embedded.rs`'s `resolve_checkout_host_module`).
     pub const fn gro_checkout(&self) -> bool {
         self.gro_checkout
+    }
+
+    /// Whether the graph is an eval's, which imports no builtin module and
+    /// which no Node gro evaluates: a refusal of a Node built-in offers
+    /// neither as its fix.
+    pub const fn eval(&self) -> bool {
+        self.eval
     }
 
     /// Every admitted root, the project's first, then the packages' by

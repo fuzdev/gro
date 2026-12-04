@@ -684,3 +684,78 @@ fn a_reserved_specifier_is_a_resolve() {
         )
     }));
 }
+
+/// A Node built-in's refusal is a `resolve` whose fix offers neither a host
+/// module, which eval refuses, nor the Node gro, which has no `eval`: the
+/// project's module is told to do without the built-in, a package's to use
+/// another version of the package.
+#[test]
+#[cfg_attr(
+    not(feature = "snapshot"),
+    ignore = "a confined eval needs a snapshot build"
+)]
+fn a_node_builtin_s_fix_names_no_host_module_or_node_gro() {
+    let scratch = Scratch::new(
+        "node_builtin",
+        &[
+            ("package.json", r#"{"name": "p", "type": "module"}"#),
+            (
+                "prefixed.js",
+                "import fs from 'node:fs';\nexport default typeof fs;\n",
+            ),
+            (
+                "bare.js",
+                "import fs from 'fs';\nexport default typeof fs;\n",
+            ),
+            (
+                "package.js",
+                "import x from 'uses_fs';\nexport default x;\n",
+            ),
+            (
+                "node_modules/uses_fs/package.json",
+                r#"{"name": "uses_fs", "type": "module", "exports": "./index.js"}"#,
+            ),
+            (
+                "node_modules/uses_fs/index.js",
+                "import fs from 'node:fs';\nexport default typeof fs;\n",
+            ),
+        ],
+    );
+    let root_url = scratch.url();
+    let project_fix = "Fix: an eval's module imports neither a Node built-in nor a host module, \
+                       so compute the value without 'node:fs'";
+    for (file, specifier, refusal) in [
+        (
+            "prefixed.js",
+            "node:fs",
+            "a node: specifier names a Node built-in, and there is no Node compat",
+        ),
+        (
+            "bare.js",
+            "fs",
+            "it names the Node built-in 'node:fs', which Node resolves ahead of any package \
+             named 'fs', and there is no Node compat",
+        ),
+    ] {
+        let run = eval(&[&scratch.path(file)]);
+        run.assert_failed("resolve", 1);
+        assert_eq!(
+            run.message(),
+            format!(
+                "cannot resolve '{specifier}' from {root_url}/{file}: {refusal}. {project_fix}"
+            )
+        );
+        assert_eq!(run.envelope["error"]["specifier"], specifier);
+    }
+    let run = eval(&[&scratch.path("package.js")]);
+    run.assert_failed("resolve", 1);
+    assert_eq!(
+        run.message(),
+        format!(
+            "cannot resolve 'node:fs' from {root_url}/node_modules/uses_fs/index.js: a node: \
+             specifier names a Node built-in, and there is no Node compat. Fix: use a version of \
+             'uses_fs' that doesn't import it"
+        )
+    );
+    assert_eq!(run.envelope["error"]["specifier"], "node:fs");
+}

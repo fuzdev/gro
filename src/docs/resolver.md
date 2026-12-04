@@ -58,6 +58,8 @@ A linked package's real path has no `node_modules` in it, so only its admission 
   (`@fuzdev/gro/fs.ts` for `node:fs`, `@fuzdev/gro/spawn.ts` for `node:child_process`, the process modules for `node:process`),
   that the module isn't on gro yet where it isn't (`node:net` and the rest of the network's),
   and that Gro has none where it has none.
+  An [eval](eval.md)'s module, which imports no builtin module and which the Node gro has no `eval` for, is told neither:
+  the project's is told to compute its value without the built-in, and a package's to use a version of the package that doesn't import it.
   A `node:` specifier naming no built-in gro knows of, like `node:nonexistent`, is refused saying so, with a fix for its importer.
   A name only `node:` reaches, like `test`, and a subpath that names no built-in, like `punycode/`, resolve as packages, as in Node.
   Unlike a missing package, its refusal of an `import()` fails the run even when caught, and is listed ([run](run.md#errors-and-exit-codes)),

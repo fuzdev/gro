@@ -15,7 +15,9 @@
 //! The refusal's fix depends on who imports the built-in: a project's own
 //! module can import Gro's host module in its place, Gro's own source in
 //! its checkout is written for Node, and a package is the user's to swap,
-//! not to edit ([`BuiltinImporter`]).
+//! not to edit ([`BuiltinImporter`]). In an eval's graph ([`Roots::eval`])
+//! neither a host module nor the Node gro is a fix: eval imports no
+//! builtin module, and the Node gro has no `eval`.
 //!
 //! Kind: the fix is a review signal. The project's `package.json` names it
 //! Gro's checkout, so a project can pick the text Gro's own source gets,
@@ -180,12 +182,26 @@ pub enum BuiltinImporter {
         /// The Node gro the fix names.
         node_gro: NodeGroFix,
     },
+    /// A module of the project in an eval's graph ([`Roots::eval`]), Gro's
+    /// checkout's included.
+    EvalProject,
+    /// A module of an installed package in an eval's graph, by the name it
+    /// was imported by.
+    EvalPackage {
+        /// The name the package was imported by.
+        name: String,
+    },
 }
 
 impl BuiltinImporter {
     /// Who a module inside `root`, one of `roots`, is.
     pub(super) fn of(root: &Root, roots: &Roots) -> Self {
         match &root.origin {
+            Origin::Package { name, .. } if roots.eval() => {
+                Self::EvalPackage { name: name.clone() }
+            }
+            // no root has the embedded origin, whose modules resolve elsewhere
+            Origin::Project | Origin::Embedded if roots.eval() => Self::EvalProject,
             Origin::Package { name, .. } => Self::Package {
                 name: name.clone(),
                 node_gro: NodeGroFix::of(roots),
@@ -272,6 +288,9 @@ pub(super) fn write_refusal(
                 ". Fix: use a version of '{name}' that doesn't import it, or for a newer Node's \
                  built-in, run this {node_gro}"
             ),
+            BuiltinImporter::EvalProject | BuiltinImporter::EvalPackage { .. } => {
+                write_fix(f, name, importer, binary)
+            }
         };
     }
     write_fix(f, name, importer, binary)
@@ -301,7 +320,9 @@ pub(super) fn write_imports_refusal(
 /// it, when there is one and it's on gro, that it isn't on gro yet, or that
 /// Gro has none; for Gro's own source, running it on the checkout's Node
 /// gro ([`NodeGroFix::Checkout`]); for a package's, another version of the
-/// package or the Node gro its importer names.
+/// package or the Node gro its importer names. In an eval's graph, the
+/// project's module is told to do without the built-in, and a package's
+/// only to use another version of the package.
 fn write_fix(
     f: &mut fmt::Formatter<'_>,
     name: &str,
@@ -322,6 +343,16 @@ fn write_fix(
                 f,
                 ". Fix: use a version of '{name}' that doesn't import it, or run this {node_gro}"
             );
+        }
+        BuiltinImporter::EvalProject => {
+            return write!(
+                f,
+                ". Fix: an eval's module imports neither a Node built-in nor a host module, so \
+                 compute the value without 'node:{name}'"
+            );
+        }
+        BuiltinImporter::EvalPackage { name } => {
+            return write!(f, ". Fix: use a version of '{name}' that doesn't import it");
         }
     }
     match counterpart(name) {
