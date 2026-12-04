@@ -297,7 +297,7 @@ so it's refused with a `TaskError` naming the builtin to run instead.
 A project task's context has no `host`. Its `invoke_task` of a builtin
 runs the builtin with the builtin's own grants, so a project task needs no handle a builtin uses.
 A project task can import a host module itself, as every module can on Node, and on gro any its run's set holds.
-On gro a project task runs only when the policy file lists it ([authority](authority.md#its-tasks)), its run holding the grants of the builtins its entry lists,
+A project task runs on gro, in the run's box, only when the policy file lists it, else on the Node gro ([authority](authority.md#its-tasks)), its run holding the grants of the builtins its entry lists,
 and its `invoke_task`, and that of every project task it invokes by path, refuses a builtin the entry doesn't list with a `TaskError`, a guardrail, as the cut is.
 The cut above is a [guardrail](glossary.md#guardrail) on either runtime, against a builtin's own mistakes,
 never a boundary. On Node `env` is narrowed and `programs` refuses an ungranted role,

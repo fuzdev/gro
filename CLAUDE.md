@@ -47,9 +47,9 @@ errors and exit codes. Where it lives:
   entry gro generates for a command to call with its `BinaryMainDeps`: the granted host
   modules, `HOME`, gro's version, an `import_url` that imports a project module from the
   entry's origin, the binary's name, the command line and its command on the project's Node gro
-  as a refusal names them, and Vitest's module cache in the run's box; it builds the `FsPaths`, the project loader, and a platform
+  as a refusal names them, and Vitest's module cache in the run's box, and the project task the policy file lists when the command runs one (`listed_task`); it builds the `FsPaths`, the project loader, and a platform
   whose module graph and Svelte config refuse naming the Node run, and sets the exit code from
-  what `gro_main` throws
+  what `gro_main` throws, or to 1 when the code caught such a refusal or a listed task's invoke its entry doesn't list
 - Grant flags - a run right after the command word (`gro check --allow-read=. --watch`),
   split off by `to_grant_flags` (`task_args.ts`) in `gro_main`, which warns once that they
   confine nothing on Node ([docs](src/docs/task.md#run-a-task))
