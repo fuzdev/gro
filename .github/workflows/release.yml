@@ -17,11 +17,12 @@
 #   upgrades to it to the Node gro.
 # - `build` (read-only) builds the release `fgro` with its startup snapshot
 #   from fixed neutral paths, runs the snapshot build's checks (`--verify`),
-#   checks that no builder path outside the neutral prefix is in the binary,
-#   and uploads the bare binary as the `gro` artifact, its SHA-512 a job
-#   output. It installs Node and the locked npm dependencies for the checks'
-#   tests, and restores no cache, npm's or cargo's, so nothing an earlier run
-#   wrote reaches the released binary.
+#   checks that no builder path outside the neutral prefix is in the binary
+#   and that it needs no glibc newer than the floor below, and uploads the
+#   bare binary as the `gro` artifact, its SHA-512 a job output. It
+#   installs Node and the locked npm dependencies for the checks' tests, and
+#   restores no cache, npm's or cargo's, so nothing an earlier run wrote
+#   reaches the released binary.
 # - `release` downloads the artifacts, checks the binary against the build
 #   job's SHA-512, writes `SHA512SUMS`, attests every asset, and creates the
 #   Release with the gate's notes. It holds the workflow's only write
@@ -316,6 +317,40 @@ jobs:
             done
             exit 1
           fi
+
+      # The glibc floor the Release notes state, read from the binary's version
+      # needs (`readelf -V`): it needs the loader's `GLIBC_ABI_DT_RELR`, which
+      # glibc 2.36 introduced, and every other glibc version it needs is the
+      # floor or older, or needed only weakly, which the loader starts without.
+      # A binary without `GLIBC_ABI_DT_RELR` has moved the floor, and the notes
+      # are wrong.
+      - name: Check the glibc floor
+        working-directory: ${{ env.BUILD_ROOT }}/gro
+        run: |
+          export LC_ALL=C
+          readelf -V target/gro_snapshot/release/fgro | awk -v floor=2.36 '
+            BEGIN { split(floor, f, "."); print "glibc versions the binary needs:" }
+            /^Version needs section/ { needs = 1; next }
+            !needs || $2 != "Name:" || $3 !~ /^GLIBC_/ { next }
+            { weak = $0 ~ /Flags: [A-Z| ]*WEAK/; print "  " $3 (weak ? " (weak)" : "") }
+            $3 == "GLIBC_ABI_DT_RELR" { relr = 1; version = "2.36" }
+            $3 ~ /^GLIBC_[0-9.]+$/ { version = substr($3, 7) }
+            version != "" && !weak {
+              split(version, v, ".")
+              if (v[1] + 0 > f[1] + 0 || (v[1] + 0 == f[1] + 0 && v[2] + 0 > f[2] + 0)) {
+                print "::error::the binary needs " $3 " (glibc " version "), newer than the glibc " floor " the Release notes state"
+                bad = 1
+              }
+            }
+            { version = "" }
+            END {
+              if (!relr) {
+                print "::error::the binary does not need GLIBC_ABI_DT_RELR, so its glibc floor is not the " floor " the Release notes state"
+                bad = 1
+              }
+              exit bad
+            }
+          '
 
       # The file is built as `fgro` and attached as `gro`, the name the
       # binary prints in its version line and messages.
