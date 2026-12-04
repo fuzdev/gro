@@ -211,6 +211,21 @@ describe('package_json_sync', () => {
 			'{\n  "name": "a",\n  "version": "1.0.0"\n}\n'
 		);
 	});
+
+	test("parses the mapper's result, so an empty `exports` it returns is none", async () => {
+		const project = create_mock_fs_dir('/project');
+		mock_tree(project, { 'package.json': '{"name":"x","exports":{}}' });
+		const { package_json, changed, exports_changed } = await package_json_sync(
+			create_mock_project_fs_paths(project),
+			(p) => ({ ...p, exports: {} }),
+			false
+		);
+		assert.ok(package_json);
+		assert.strictEqual(package_json.exports, undefined);
+		assert.ok(changed);
+		assert.ok(exports_changed);
+		assert.strictEqual(project.write.mock.calls.length, 0);
+	});
 });
 
 describe('a package.json that is malformed or fails the schema', () => {
