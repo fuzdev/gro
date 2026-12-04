@@ -84,7 +84,9 @@
 //! Features (the binary that ships never enables `phases` or `prices`):
 //!
 //! - `snapshot` embeds a startup snapshot and the embed of Gro's own library
-//!   (`embed`) with its code cache, all read from `GRO_SNAPSHOT_DIR`, the commit from
+//!   (`embed`) with its code caches, its modules' and the peer files'
+//!   (`make-embed` reads those from `node_modules`: `npm ci` first), all
+//!   read from `GRO_SNAPSHOT_DIR`, the commit from
 //!   `GRO_COMMIT`, and the version from `GRO_VERSION`; `cargo xtask build`
 //!   makes it in two stages, the first running the internal
 //!   `fgro make-snapshot <dir>` and `fgro make-embed <src> <dir>`.
