@@ -2,7 +2,7 @@ import { args_parse, type Args } from '@fuzdev/fuz_util/args.ts';
 import type { Logger } from '@fuzdev/fuz_util/log.ts';
 import type { Timings } from '@fuzdev/fuz_util/timings.ts';
 import { st } from '@fuzdev/fuz_util/print.ts';
-import { format_issue } from '@fuzdev/fuz_schema/schema.ts';
+import { format_issue, type SchemaIssue } from '@fuzdev/fuz_schema/schema.ts';
 
 import type { ModuleGraph } from './module_graph.ts';
 import type { GroConfig } from './gro_config.ts';
@@ -154,7 +154,7 @@ export const run_task = async (
 		if (!parsed.ok) {
 			const error = new TaskError(
 				`Failed task args validation for task '${task_meta.name}':\n${parsed.issues
-					.map(format_issue)
+					.map((issue) => format_issue(issue) + to_flag_value_hint(issue, unparsed_args))
 					.join('\n')}`
 			);
 			return { ok: false, reason: error.message, error };
@@ -265,6 +265,22 @@ export const run_task = async (
 		};
 	}
 	return { ok: true, output };
+};
+
+/**
+ * The hint for a boolean arg the args parser gave a string, as it does the arg after a flag,
+ * so `--check src` reads `src` as `check`'s value: say to move the flag after the other args.
+ * None for `'true'` or `'false'`, as `--check=true` writes one, which no move fixes.
+ * @param issue - an issue of the task's `Args`
+ * @param unparsed_args - the args the issue's path reads its value from
+ */
+const to_flag_value_hint = (issue: SchemaIssue, unparsed_args: Args): string => {
+	if (issue.kind !== 'boolean' || issue.received !== 'string' || issue.path.length !== 1) return '';
+	const name = String(issue.path[0]);
+	const value = hasOwn(unparsed_args, name) ? unparsed_args[name] : undefined;
+	if (typeof value !== 'string' || value === 'true' || value === 'false') return '';
+	const flag = (name.length === 1 ? '-' : '--') + name;
+	return `; a flag takes the arg after it as its value, so put ${flag} after the task's other args`;
 };
 
 // an error from a host module, from any copy of Gro, which a broken install doesn't explain

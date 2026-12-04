@@ -119,6 +119,43 @@ test('run_task returns a `TaskError` failure listing each issue when args fail v
 	assert.strictEqual(run.mock.calls.length, 0);
 });
 
+test("run_task's issue for a boolean arg given a string says to move the flag after the other args", async () => {
+	const fail = async (args: Record<string, unknown>): Promise<string> => {
+		const result = await run_task(
+			{
+				name: 'flags',
+				id: '/p/src/lib/flags.task.ts',
+				mod: {
+					task: {
+						Args: s.object({
+							_: s.with_default(s.array(s.string), []),
+							check: s.with_default(s.boolean, false),
+							c: s.optional(s.boolean),
+							count: s.optional(s.number)
+						}),
+						run: vi.fn()
+					}
+				}
+			},
+			args as any,
+			await create_mock_run_task_options()
+		);
+		assert(!result.ok);
+		return result.error.message.split('\n').slice(1).join('\n');
+	};
+	const hint = (flag: string): string =>
+		`; a flag takes the arg after it as its value, so put ${flag} after the task's other args`;
+	assert.strictEqual(
+		await fail({ check: 'src/**/*.ts' }),
+		'check: expected boolean, received string' + hint('--check')
+	);
+	assert.strictEqual(await fail({ c: 'x' }), 'c: expected boolean, received string' + hint('-c'));
+	// a `true` or `false` written as the flag's value, which no move fixes, and an arg not boolean
+	assert.strictEqual(await fail({ check: 'true' }), 'check: expected boolean, received string');
+	assert.strictEqual(await fail({ check: 'false' }), 'check: expected boolean, received string');
+	assert.strictEqual(await fail({ count: 'x' }), 'count: expected number, received string');
+});
+
 test('run_task prints the issue of each bad forwarded arg of `gro run`', async () => {
 	const result = await run_task(
 		{ name: 'run', id: '/p/src/lib/run.task.ts', mod: { task: run_task_task as Task<any> } },
