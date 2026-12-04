@@ -267,4 +267,12 @@ describe('print_command_args', () => {
 			'<gray>[<magenta>running command<gray>] git status'
 		);
 	});
+
+	test('quotes each arg as a shell reads it back, escaping control characters', () => {
+		configure_print_colors(null);
+		assert.strictEqual(
+			print_command_args(['git', 'commit', '-m', 'a b', '', "it's", 'x\x1b[31my']),
+			"[running command] git commit -m 'a b' '' 'it'\\''s' 'x\\u{1b}[31my'"
+		);
+	});
 });

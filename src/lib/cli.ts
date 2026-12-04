@@ -15,6 +15,7 @@ import type {
 import { is_spawn_error, type SpawnError } from './spawn_error.ts';
 import { TaskError } from './task_error.ts';
 import { format_error_detail } from './error_detail.ts';
+import { shell_quote_args } from './internal/shell_quote.ts';
 
 const LOCAL_BIN_PREFIX = `${NODE_MODULES_DIRNAME}/.bin/`;
 
@@ -187,12 +188,14 @@ export const to_spawn_result_message = (result: SpawnResult): string => {
 };
 
 /**
- * Formats a command and its args for the log line that announces running it.
+ * Formats a command and its args for the log line that announces running it, each quoted as a
+ * shell reads it back (`shell_quote`), so an arg with a space or a control character prints as
+ * one word and no control character reaches the terminal.
  * @param serialized_args - the command followed by its args
  */
-export const print_command_args = (serialized_args: Array<string>): string =>
+export const print_command_args = (serialized_args: ReadonlyArray<string>): string =>
 	st('gray', '[') +
 	st('magenta', 'running command') +
 	st('gray', ']') +
 	' ' +
-	serialized_args.join(' ');
+	shell_quote_args(serialized_args);
