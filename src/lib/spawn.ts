@@ -359,8 +359,8 @@ export type SpawnOutput = SpawnResult & {
  * `SpawnOutput`.
  */
 export type SpawnOutputBytes = SpawnResult & {
-	readonly stdout: Uint8Array;
-	readonly stderr: Uint8Array;
+	readonly stdout: Uint8Array<ArrayBuffer>;
+	readonly stderr: Uint8Array<ArrayBuffer>;
 	readonly truncated: boolean;
 };
 
@@ -476,11 +476,11 @@ export interface SpawnChild extends AsyncDisposable {
 	 * `throw`, discards the rest, the child still running. Chunks are plain `Uint8Array` copies. A stream nobody reads
 	 * pauses once its buffer fills, so the child can block on a full pipe.
 	 */
-	readonly stdout: AsyncIterable<Uint8Array> | null;
+	readonly stdout: AsyncIterable<Uint8Array<ArrayBuffer>> | null;
 	/**
 	 * The child's stderr, as `stdout`.
 	 */
-	readonly stderr: AsyncIterable<Uint8Array> | null;
+	readonly stderr: AsyncIterable<Uint8Array<ArrayBuffer>> | null;
 	/**
 	 * The child's stdin, or `null` unless `'pipe'`.
 	 */
@@ -687,7 +687,7 @@ const is_grouped = (stdio: ReadonlyArray<SpawnStdio>): boolean =>
  * An output stream as a reader sees it. Holding the feed privately is what
  * keeps the stream itself out of reach.
  */
-class NodeSpawnOutput implements AsyncIterable<Uint8Array> {
+class NodeSpawnOutput implements AsyncIterable<Uint8Array<ArrayBuffer>> {
 	readonly #feed: OutputFeed;
 
 	constructor(key: symbol, feed: OutputFeed) {
@@ -695,13 +695,13 @@ class NodeSpawnOutput implements AsyncIterable<Uint8Array> {
 		this.#feed = feed;
 	}
 
-	[Symbol.asyncIterator](): AsyncIterator<Uint8Array> {
+	[Symbol.asyncIterator](): AsyncIterator<Uint8Array<ArrayBuffer>> {
 		this.#feed.claim();
 		return freeze(new NodeSpawnOutputIterator(HANDLE_KEY, this.#feed));
 	}
 }
 
-class NodeSpawnOutputIterator implements AsyncIterator<Uint8Array> {
+class NodeSpawnOutputIterator implements AsyncIterator<Uint8Array<ArrayBuffer>> {
 	readonly #feed: OutputFeed;
 
 	constructor(key: symbol, feed: OutputFeed) {
@@ -709,19 +709,19 @@ class NodeSpawnOutputIterator implements AsyncIterator<Uint8Array> {
 		this.#feed = feed;
 	}
 
-	async next(): Promise<IteratorResult<Uint8Array>> {
+	async next(): Promise<IteratorResult<Uint8Array<ArrayBuffer>>> {
 		const entry = await this.#feed.next();
 		return to_chunk_result(entry === null ? null : entry.chunk);
 	}
 
 	// reached by leaving a `for await` early
-	return(): Promise<IteratorResult<Uint8Array>> {
+	return(): Promise<IteratorResult<Uint8Array<ArrayBuffer>>> {
 		this.#feed.discard();
 		return Promise.resolve(to_chunk_result(null));
 	}
 
 	// as an async generator thrown into where nothing catches: the rest dropped, `error` rejected
-	throw(error?: unknown): Promise<IteratorResult<Uint8Array>> {
+	throw(error?: unknown): Promise<IteratorResult<Uint8Array<ArrayBuffer>>> {
 		this.#feed.discard();
 		// eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors -- the caller's, any value
 		return Promise.reject(error);
@@ -779,8 +779,8 @@ class NodeSpawnStdin implements SpawnStdin {
 class NodeSpawnChild implements SpawnChild {
 	readonly pid: number;
 	readonly closed: Promise<SpawnResult>;
-	readonly stdout: AsyncIterable<Uint8Array> | null;
-	readonly stderr: AsyncIterable<Uint8Array> | null;
+	readonly stdout: AsyncIterable<Uint8Array<ArrayBuffer>> | null;
+	readonly stderr: AsyncIterable<Uint8Array<ArrayBuffer>> | null;
 	readonly stdin: SpawnStdin | null;
 	readonly #watch: ChildWatch;
 

@@ -235,6 +235,15 @@ describe('task_registry_render', () => {
 		assert.include(rendered, "from '../b.task.ts';");
 	});
 
+	test("escapes a quote, a backslash, and a line break in a task's path", () => {
+		const rendered = task_registry_render_project(
+			[{ name: "src/it's\\a\nb.task.ts", id: "/p/src/it's\\a\nb.task.ts" }],
+			'/p/src',
+			'src/gro_tasks.gen.ts'
+		);
+		assert.include(rendered, "from './it\\'s\\\\a\\nb.task.ts';\n");
+	});
+
 	test('renders the GroBuiltinTasks interface and the summaries', () => {
 		const rendered = task_registry_render_builtins(
 			[

@@ -6,7 +6,7 @@ import {
 	type PathFilter,
 	type PathId
 } from '@fuzdev/fuz_util/path.ts';
-import { strip_end } from '@fuzdev/fuz_util/string.ts';
+import { escape_js_string, strip_end } from '@fuzdev/fuz_util/string.ts';
 import type { AnySchema, InferInput } from '@fuzdev/fuz_schema/schema.ts';
 
 import type { GenConfig } from './gen.ts';
@@ -126,7 +126,8 @@ const render_entries = (
 		// a path beneath `dir`, like `.hidden/x.task.ts`, needs `./` to be a path, not bare,
 		// and any other starts `../`
 		if (!specifier.startsWith('../')) specifier = './' + specifier;
-		imports += `import type * as ${identifier} from '${specifier}';\n`;
+		// a file's name can hold a quote or a backslash, which would end or bend the literal
+		imports += `import type * as ${identifier} from '${escape_js_string(specifier)}';\n`;
 		properties += `${indent}${render_key(name)}: typeof ${identifier};\n`;
 	}
 	return { imports, properties };

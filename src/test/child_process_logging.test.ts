@@ -10,7 +10,7 @@ import {
 import { create_mock_process_output } from './process_output_mocks.ts';
 import { create_mock_child, create_mock_stream } from './spawn_mocks.ts';
 
-const bytes = (...values: Array<number>): Uint8Array => new Uint8Array(values);
+const bytes = (...values: Array<number>): Uint8Array<ArrayBuffer> => new Uint8Array(values);
 
 /**
  * Output targets recording what's written to stdout and stderr, as text.

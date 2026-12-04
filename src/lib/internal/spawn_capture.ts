@@ -49,7 +49,7 @@ const to_ref_stream = (stream: Readable): Readable & { ref?: () => void; unref?:
  * where a bare `Uint8Array` would adopt a polluted `Object.prototype.then`.
  */
 export interface OutputEntry {
-	readonly chunk: Uint8Array;
+	readonly chunk: Uint8Array<ArrayBuffer>;
 }
 
 /**
@@ -59,7 +59,7 @@ export interface OutputEntry {
  */
 export class OutputFeed {
 	readonly #stream: Readable;
-	readonly #chunks: Array<Uint8Array> = [];
+	readonly #chunks: Array<Uint8Array<ArrayBuffer>> = [];
 	readonly #waiters: Array<(entry: OutputEntry | null) => void> = [];
 	#head = 0;
 	#buffered = 0;
@@ -114,7 +114,7 @@ export class OutputFeed {
 	next(): Promise<OutputEntry | null> | OutputEntry | null {
 		if (this.#head < this.#chunks.length) {
 			const chunk = this.#chunks[this.#head]!;
-			this.#chunks[this.#head++] = undefined as unknown as Uint8Array;
+			this.#chunks[this.#head++] = undefined as unknown as Uint8Array<ArrayBuffer>;
 			this.#buffered -= chunk.length;
 			if (this.#head === this.#chunks.length) {
 				this.#chunks.length = 0;
@@ -189,14 +189,14 @@ freeze(OutputFeed);
  * their bytes. `bytes` has room to spare, and only the first `size` of it are output.
  */
 export interface Capture {
-	bytes: Uint8Array;
+	bytes: Uint8Array<ArrayBuffer>;
 	size: number;
 }
 
 export const create_capture = (): Capture => ({ bytes: new Uint8ArrayClass(0), size: 0 });
 
 // exactly its length, so a caller holds no spare capacity and never a view of memory Node reuses
-export const to_captured_bytes = (capture: Capture): Uint8Array => {
+export const to_captured_bytes = (capture: Capture): Uint8Array<ArrayBuffer> => {
 	if (capture.size === capture.bytes.length) return capture.bytes;
 	const bytes = new Uint8ArrayClass(capture.size);
 	copy_bytes(capture.bytes, bytes, 0, 0, capture.size);

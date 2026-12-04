@@ -215,6 +215,9 @@ const to_project_entry = async (fs_paths: FsPaths, path: string, flag: string): 
 
 const EXACT_VERSION_MATCHER = /^..*@.+/;
 const CUSTOM_TAG_MATCHER = /^[\^~><=]*.+-(.+)/;
+// a version no registry resolves, a protocol's (`file:`, `link:`, `workspace:`, `git+ssh:`,
+// `github:`, an `npm:` alias) or a path or `user/repo`, which no range or tag holds
+const NON_REGISTRY_VERSION_MATCHER = /[:/]/;
 
 // TODO hacky and limited
 // TODO probably want to pass through exact deps as well, e.g. @foo/bar@1
@@ -222,6 +225,10 @@ const to_upgrade_items = (deps: Array<PackageJsonDep>): Array<string> =>
 	deps.map((dep) => {
 		if (EXACT_VERSION_MATCHER.test(dep.name)) {
 			return dep.name;
+		}
+		// installed as declared: a tag or `latest` would replace it with the registry's package
+		if (NON_REGISTRY_VERSION_MATCHER.test(dep.version)) {
+			return dep.name + '@' + dep.version;
 		}
 		const custom_tag_matches = CUSTOM_TAG_MATCHER.exec(dep.version);
 		if (custom_tag_matches) {

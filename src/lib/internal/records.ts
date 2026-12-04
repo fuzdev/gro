@@ -24,10 +24,12 @@ export const create_record = <T extends object>(fields: T): T => assign(create(n
  * consulted when a reader's `next()` resolves with one.
  * @param chunk - the next chunk, or `null` when the stream is done
  */
-export const to_chunk_result = (chunk: Uint8Array | null): IteratorResult<Uint8Array> =>
+export const to_chunk_result = (
+	chunk: Uint8Array<ArrayBuffer> | null
+): IteratorResult<Uint8Array<ArrayBuffer>> =>
 	chunk === null
-		? create_record<IteratorResult<Uint8Array>>({ done: true, value: undefined })
-		: create_record<IteratorResult<Uint8Array>>({ done: false, value: chunk });
+		? create_record<IteratorResult<Uint8Array<ArrayBuffer>>>({ done: true, value: undefined })
+		: create_record<IteratorResult<Uint8Array<ArrayBuffer>>>({ done: false, value: chunk });
 
 /**
  * An option's value, read as an own property so a polluted `Object.prototype` can't set one.

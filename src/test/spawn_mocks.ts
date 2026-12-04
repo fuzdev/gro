@@ -93,8 +93,8 @@ export const create_mock_child = (overrides?: Partial<SpawnChild>): SpawnChild =
  * A child's output stream fed by hand, ending when the test says.
  */
 export interface MockSpawnStream {
-	stream: AsyncIterable<Uint8Array>;
-	push: (chunk: Uint8Array) => void;
+	stream: AsyncIterable<Uint8Array<ArrayBuffer>>;
+	push: (chunk: Uint8Array<ArrayBuffer>) => void;
 	end: () => void;
 }
 
@@ -102,7 +102,7 @@ export interface MockSpawnStream {
  * Creates a `MockSpawnStream`.
  */
 export const create_mock_stream = (): MockSpawnStream => {
-	const queue: Array<Uint8Array> = [];
+	const queue: Array<Uint8Array<ArrayBuffer>> = [];
 	let ended = false;
 	let wake: (() => void) | null = null;
 	const notify = (): void => {
