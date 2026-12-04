@@ -295,6 +295,31 @@ describe('start', () => {
 		await child.closed;
 	});
 
+	test("`stdin.write` refuses a detached view with gro's TypeError and sends nothing for one out of bounds", async () => {
+		const child = await program_of('catv', 'exec cat').start([], {
+			stdio: ['pipe', 'pipe', 'ignore']
+		});
+		const stdin = child.stdin!;
+		const detached = Uint8Array.from([120, 120]);
+		structuredClone(detached.buffer, { transfer: [detached.buffer] });
+		let thrown: unknown;
+		try {
+			await stdin.write(detached);
+		} catch (error) {
+			thrown = error;
+		}
+		assert.instanceOf(thrown, TypeError);
+		assert.strictEqual(thrown.message, "stdin can't write a view of a detached buffer");
+		const buffer = new ArrayBuffer(8, { maxByteLength: 16 });
+		const out_of_bounds = new Uint8Array(buffer, 4, 4).fill(121);
+		buffer.resize(2);
+		assert.isTrue(await stdin.write(out_of_bounds));
+		assert.isTrue(await stdin.write('end'));
+		await stdin.close();
+		assert.strictEqual(await read_all(child.stdout!), 'end');
+		await child.closed;
+	});
+
 	test('`stdin` write after the child ended resolves false, close is safe to repeat', async () => {
 		const child = await program_of('nostdin', 'exec 0<&-; exit 0').start([], {
 			stdio: ['pipe', 'ignore', 'ignore']
@@ -306,6 +331,10 @@ describe('start', () => {
 		await stdin.close();
 		await assert_rejects_type(() => stdin.write(1 as any));
 		await assert_rejects_type(() => stdin.write('a\ud800b'));
+		// refused after `close` too, as on gro, not settled `false`
+		const detached = Uint8Array.from([1]);
+		structuredClone(detached.buffer, { transfer: [detached.buffer] });
+		await assert_rejects_type(() => stdin.write(detached));
 	});
 
 	test('a child that closes stdin while we write produces no unhandled error', async () => {

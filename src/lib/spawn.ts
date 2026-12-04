@@ -205,12 +205,38 @@ const { spawn: node_spawn } = node_child_process;
 const { addAbortListener } = node_events as unknown as {
 	addAbortListener: (signal: AbortSignal, listener: () => void) => Disposable;
 };
-const { isUint8Array } = node_util.types;
+const { isSharedArrayBuffer, isUint8Array } = node_util.types;
 const { isArray } = Array;
 const { isSafeInteger } = Number;
-const { freeze, setPrototypeOf } = Object;
+const { freeze, getOwnPropertyDescriptor, getPrototypeOf, setPrototypeOf } = Object;
+const { apply } = Reflect;
 const AbortSignalClass = AbortSignal;
 const Uint8ArrayClass = Uint8Array;
+// the intrinsic getters, so a subclass's own `buffer` or `byteLength` gets no say
+const view_buffer = getOwnPropertyDescriptor(getPrototypeOf(Uint8Array.prototype), 'buffer')!.get!;
+const view_byte_length = getOwnPropertyDescriptor(
+	getPrototypeOf(Uint8Array.prototype),
+	'byteLength'
+)!.get!;
+const buffer_detached = getOwnPropertyDescriptor(ArrayBuffer.prototype, 'detached')!.get!;
+
+const DETACHED = "stdin can't write a view of a detached buffer";
+
+/**
+ * Whether `view`'s buffer was detached, which a view of a shared buffer never is.
+ */
+const is_detached_view = (view: Uint8Array): boolean => {
+	const buffer: ArrayBufferLike = apply(view_buffer, view, []);
+	return !isSharedArrayBuffer(buffer) && apply(buffer_detached, buffer, []);
+};
+
+/**
+ * The bytes of `view`, which isn't detached (`is_detached_view`), copied now, as Node holds what
+ * it can't write yet and a caller may reuse the buffer, so a later change to the array changes
+ * nothing sent. A view a resize left out of its buffer's bounds is empty, as on the runtime.
+ */
+const copy_stdin_view = (view: Uint8Array): Uint8Array =>
+	apply(view_byte_length, view, []) === 0 ? new Uint8ArrayClass(0) : new Uint8ArrayClass(view);
 
 /**
  * The default cap on each of a captured call's stdout and stderr.
@@ -314,8 +340,9 @@ export interface SpawnOutOptions extends SpawnCallOptions {
 	 * A `Uint8Array` is the data sent to the child's stdin through a pipe, which then closes,
 	 * empty data closing it at once. It's copied when the option is read, so changing the array
 	 * afterward changes nothing sent, and written while the output is read, so a child can fill
-	 * either pipe. Text goes through a `TextEncoder`, as a string here would collide with the mode
-	 * names. The child leads its own process group, as for `'ignore'`. A child that exits or
+	 * either pipe. A view of a detached buffer is a `TypeError`, and one a resize left out of its
+	 * buffer's bounds sends nothing. Text goes through a `TextEncoder`, as a string here would
+	 * collide with the mode names. The child leads its own process group, as for `'ignore'`. A child that exits or
 	 * closes its stdin before reading it all ends the write, which is no error, and the result
 	 * stands, so a call's result never says whether the data was read.
 	 */
@@ -444,7 +471,8 @@ export interface SpawnStdin {
 	/**
 	 * Writes `data`, a string as UTF-8, resolving once it's accepted.
 	 * @returns `false` when the child closed its stdin or ended, or after `close`, so the data went nowhere
-	 * @throws `TypeError` - for data that's neither a well-formed string nor a `Uint8Array`
+	 * @throws `TypeError` - for data that's neither a well-formed string nor a `Uint8Array`, or a
+	 * view of a detached buffer; a view a resize left out of its buffer's bounds writes nothing
 	 */
 	write(data: string | Uint8Array): Promise<boolean>;
 	/**
@@ -747,14 +775,16 @@ class NodeSpawnStdin implements SpawnStdin {
 			} else if (!isUint8Array(data)) {
 				reject(new TypeError('stdin data is a string or a `Uint8Array`'));
 				return;
+			} else if (is_detached_view(data)) {
+				reject(new TypeError(DETACHED));
+				return;
 			}
 			// a write after `close` would destroy the stream, dropping what earlier writes left queued
 			if (stream.writableEnded || stream.destroyed) {
 				resolve(false);
 				return;
 			}
-			// a copy, as Node holds what it can't write yet and a caller may reuse the buffer
-			const chunk = typeof data === 'string' ? data : new Uint8ArrayClass(data);
+			const chunk = typeof data === 'string' ? data : copy_stdin_view(data);
 			// the callback gets the error or none, and fires on a destroyed stream too
 			stream.write(chunk, (error) => {
 				resolve(error === null || error === undefined);
@@ -856,8 +886,10 @@ const read_max_bytes = (raw: unknown): number => {
 const read_out_stdin = (raw: unknown): 'inherit' | 'ignore' | Uint8Array => {
 	if (raw === undefined) return 'ignore';
 	if (raw === 'inherit' || raw === 'ignore') return raw;
-	// a copy, as Node holds what it can't write yet and a caller may reuse the buffer
-	if (isUint8Array(raw)) return new Uint8ArrayClass(raw);
+	if (isUint8Array(raw)) {
+		if (is_detached_view(raw)) throw new TypeError(DETACHED);
+		return copy_stdin_view(raw);
+	}
 	throw new TypeError("`stdin` is 'inherit', 'ignore', or a `Uint8Array`");
 };
 
