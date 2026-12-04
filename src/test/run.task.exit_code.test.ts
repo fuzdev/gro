@@ -5,8 +5,15 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
 import { spawn_with_loader_args } from '#lib/gro_helpers.ts';
+import { run_run_task } from '#lib/internal/run_task_run.ts';
+import { is_task_error } from '#lib/task_error.ts';
 
-import { LOADER_SOURCE_PATH, SPAWN_SYNC_BOUNDS, TEST_TIMEOUT_MD } from './test_helpers.ts';
+import {
+	create_mock_task_context,
+	LOADER_SOURCE_PATH,
+	SPAWN_SYNC_BOUNDS,
+	TEST_TIMEOUT_MD
+} from './test_helpers.ts';
 
 const INVOKE_SOURCE_PATH = resolve('src/lib/invoke.ts');
 
@@ -62,6 +69,30 @@ test(
 	},
 	TEST_TIMEOUT_MD
 );
+
+test(
+	'`gro run` with no file, or only `--`, is a usage error exiting 2, and `gro run help` runs a file named `help`',
+	async () => {
+		// vitest turns the CLI's logger off, so the message is checked on the task below
+		for (const argv of [['run'], ['run', '--']]) {
+			assert.equal((await run_cli(argv, 'unused.ts', '')).status, 2, argv.join(' '));
+		}
+		assert.equal((await run_cli(['run', 'help'], 'unused.ts', '')).status, 1);
+	},
+	TEST_TIMEOUT_MD
+);
+
+test("`gro run`'s task refuses no file with a usage error naming the form", async () => {
+	let thrown: unknown;
+	try {
+		await run_run_task(create_mock_task_context({ _: [] }));
+	} catch (error) {
+		thrown = error;
+	}
+	assert.ok(is_task_error(thrown));
+	assert.strictEqual(thrown.message, 'a file to run is required: gro run <file> [<args...>]');
+	assert.strictEqual(thrown.exit_code, 2);
+});
 
 test(
 	"the CLI exits with a failed task's `exit_code` only when it's 1-255",

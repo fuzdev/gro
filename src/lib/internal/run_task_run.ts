@@ -1,5 +1,4 @@
 import { args_serialize } from '@fuzdev/fuz_util/args.ts';
-import { styleText as st } from 'node:util';
 
 import type { TaskContext } from '../task.ts';
 import type { Args } from '../run.task.ts';
@@ -20,13 +19,13 @@ import { shell_quote } from './shell_quote.ts';
 /**
  * Runs `gro run`, the body `run.task.ts` imports when the task runs.
  */
-export const run_run_task = async ({ task_args, log }: TaskContext<Args>): Promise<void> => {
+export const run_run_task = async ({ task_args }: TaskContext<Args>): Promise<void> => {
 	const { _, ...named_args } = task_args;
 	const [path, ...positional_argv] = _;
 
+	// a usage error, exit 2, as on gro
 	if (!path) {
-		log.info(st('green', '\n\nUsage: ') + st('cyan', 'gro run path/to/file.ts [...args]\n'));
-		return;
+		throw new TaskError('a file to run is required: gro run <file> [<args...>]', { exit_code: 2 });
 	}
 
 	const file = await create_fs_paths(fs, { cwd: cwd(), home: env.get('HOME') }).open_path(path);

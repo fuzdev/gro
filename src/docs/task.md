@@ -741,6 +741,7 @@ Before the path, `gro run` takes only `--help` and the grant flags ([run a task]
 and any other flag is an error saying to put the script's flags after the path.
 A `--` before the path ends Gro's flags, so the arg after it is the path whatever it's named:
 `gro run -- -a.ts` runs `-a.ts`, and `gro run -- a.ts -- x` passes `-- x` to the script.
+With no path, as `gro run` or `gro run --`, it's a usage error, exit 2.
 Also like `node`, it prints no timings, and Gro exits with the script's exit code,
 or for a script killed by a signal, `128` plus the signal's number, like a shell (`143` for `SIGTERM`).
 `invoke_task('run', {_: [path, ...positionals], ...named})` serializes the named args
