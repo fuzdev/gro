@@ -27,12 +27,9 @@ import {
 const load = core.loadExtScript;
 const {
 	ArrayBufferPrototypeGetDetached,
-	DataViewPrototypeGetBuffer,
-	DataViewPrototypeGetByteLength,
 	PromiseReject,
 	PromiseResolve,
 	SafeSet,
-	StringPrototypeCharCodeAt,
 	SymbolIterator,
 	TypeError: IntrinsicTypeError
 } = primordials;
@@ -187,6 +184,8 @@ let subtle;
  * equal).
  */
 const make_subtle = () => {
+	const { DataViewPrototypeGetBuffer, DataViewPrototypeGetByteLength, StringPrototypeCharCodeAt } =
+		primordials;
 	const DIGESTS = ['SHA-1', 'SHA-256', 'SHA-384', 'SHA-512'];
 	const DIGEST_PREFIX = "Failed to execute 'digest' on 'SubtleCrypto'";
 
