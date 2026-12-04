@@ -1,12 +1,16 @@
 //! Node's built-in modules, which the resolver refuses, and the host
 //! module of Gro's a refusal names for one.
 //!
-//! A `node:` specifier names a built-in, and so does a bare specifier that
-//! is exactly one of the names Node resolves bare ([`NODE_BUILTINS`]),
-//! which Node resolves ahead of any package of that name. Either is refused
-//! ahead of any package lookup, so a package installed under a built-in's
-//! name never stands in for it: the code meant Node's module, which there
-//! is no compat layer for.
+//! A `node:` specifier names a built-in, or nothing Node has, and a bare
+//! specifier that is exactly one of the names Node resolves bare
+//! ([`NODE_BUILTINS`]) names one too, which Node resolves ahead of any
+//! package of that name. Either is refused ahead of any package lookup, so
+//! a package installed under a built-in's name never stands in for it: the
+//! code meant Node's module, which there is no compat layer for. A `#`
+//! specifier whose `"imports"` target is such a bare name is refused as the
+//! built-in, with the same fix ([`imports_node_builtin`]). A `node:` name
+//! gro doesn't know of ([`is_known_node_builtin`]) is refused saying so,
+//! since a newer Node may have it.
 //!
 //! The refusal's fix depends on who imports the built-in: a project's own
 //! module can import Gro's host module in its place, Gro's own source in
@@ -20,7 +24,7 @@
 use std::fmt;
 
 use super::builtin::{SPLIT_MODULES, find_builtin};
-use super::error::{NodeGroFix, write_specifiers};
+use super::error::{NodeGroFix, ResolveErrorKind, write_specifiers};
 use super::roots::{Origin, Root, Roots};
 use crate::ON_NODE_GRO;
 
@@ -89,10 +93,74 @@ pub const NODE_BUILTINS: &[&str] = &[
     "zlib",
 ];
 
+/// The names of Node's built-in modules that only a `node:` specifier
+/// names, in any Node version that has them, sorted for
+/// [`is_known_node_builtin`]'s search.
+///
+/// The resolution differential's oracle fails under a Node with one this
+/// lacks (`tests/fixtures/resolution/cases.json`'s `node_only_builtins`).
+pub const NODE_ONLY_BUILTINS: &[&str] = &["ffi", "sea", "sqlite", "test", "test/reporters"];
+
+/// The names of Node's internal modules, starting with `_`, that a `node:`
+/// specifier names (`node:_http_agent`), in any Node version that has
+/// them, sorted for [`is_known_node_builtin`]'s search. Their bare names
+/// resolve as packages on gro.
+///
+/// The resolution differential's oracle fails under a Node with one this
+/// lacks (`tests/fixtures/resolution/cases.json`'s `node_internal_builtins`).
+pub const NODE_INTERNAL_BUILTINS: &[&str] = &[
+    "_http_agent",
+    "_http_client",
+    "_http_common",
+    "_http_incoming",
+    "_http_outgoing",
+    "_http_server",
+    "_stream_duplex",
+    "_stream_passthrough",
+    "_stream_readable",
+    "_stream_transform",
+    "_stream_wrap",
+    "_stream_writable",
+    "_tls_common",
+    "_tls_wrap",
+];
+
 /// Whether Node resolves the bare `specifier` as one of its built-in
 /// modules, exactly as written.
 pub fn is_node_builtin(specifier: &str) -> bool {
     NODE_BUILTINS.binary_search(&specifier).is_ok()
+}
+
+/// Whether `name`, a `node:` specifier's without `node:`, is a Node
+/// built-in gro knows of: a bare one's name, one only `node:` names, or an
+/// internal's.
+pub fn is_known_node_builtin(name: &str) -> bool {
+    is_node_builtin(name)
+        || NODE_ONLY_BUILTINS.binary_search(&name).is_ok()
+        || NODE_INTERNAL_BUILTINS.binary_search(&name).is_ok()
+}
+
+/// `kind`, or, when it refuses a `#` specifier whose `"imports"` target is
+/// a Node built-in's bare name, the refusal of that built-in, with the fix
+/// for a module inside `root`, one of `roots`.
+pub(super) fn imports_node_builtin(
+    kind: ResolveErrorKind,
+    root: &Root,
+    roots: &Roots,
+) -> ResolveErrorKind {
+    match kind {
+        ResolveErrorKind::ImportsPackage {
+            key,
+            target,
+            specifier,
+        } if is_node_builtin(&specifier) => ResolveErrorKind::ImportsNodeBuiltin {
+            key: key.into(),
+            target,
+            name: specifier,
+            importer: Box::new(BuiltinImporter::of(root, roots)),
+        },
+        kind => kind,
+    }
 }
 
 /// Who imports a refused Node built-in, which decides the refusal's fix.
@@ -169,11 +237,8 @@ fn process_modules() -> (Vec<&'static str>, usize) {
 
 /// Writes the refusal of the Node built-in `name`, named by a `node:`
 /// specifier or, when `bare`, by its bare name, and the fix for its
-/// `importer`: for the project's own module, the host module of Gro's for
-/// it, when there is one and it's on gro, that it isn't on
-/// gro yet, or that Gro has none; for Gro's own source, running it on the
-/// checkout's Node gro ([`NodeGroFix::Checkout`]); for a package's, another
-/// version of the package or the Node gro its importer names.
+/// `importer` ([`write_fix`]); a `node:` specifier naming no built-in gro
+/// knows of is refused saying so.
 pub(super) fn write_refusal(
     f: &mut fmt::Formatter<'_>,
     name: &str,
@@ -188,9 +253,61 @@ pub(super) fn write_refusal(
             "it names the Node built-in 'node:{name}', which Node resolves ahead of any package \
              named '{package}', and there is no Node compat"
         )?;
-    } else {
+    } else if is_known_node_builtin(name) {
         f.write_str("a node: specifier names a Node built-in, and there is no Node compat")?;
+    } else {
+        f.write_str("it names no Node built-in that gro knows of")?;
+        return match importer {
+            BuiltinImporter::Project => write!(
+                f,
+                ". Fix: correct the name, or for a newer Node's built-in, run this {ON_NODE_GRO}"
+            ),
+            BuiltinImporter::GroSource => write!(
+                f,
+                ". Fix: correct the name, or for a newer Node's built-in, run this {}",
+                NodeGroFix::Checkout
+            ),
+            BuiltinImporter::Package { name, node_gro } => write!(
+                f,
+                ". Fix: use a version of '{name}' that doesn't import it, or for a newer Node's \
+                 built-in, run this {node_gro}"
+            ),
+        };
     }
+    write_fix(f, name, importer, binary)
+}
+
+/// Writes the refusal of the `#` specifier `key`, whose `"imports"`
+/// `target` (as JSON) names the Node built-in `name`, and the fix for its
+/// `importer` ([`write_fix`]).
+pub(super) fn write_imports_refusal(
+    f: &mut fmt::Formatter<'_>,
+    key: &str,
+    target: &str,
+    name: &str,
+    importer: &BuiltinImporter,
+    binary: &str,
+) -> fmt::Result {
+    write!(
+        f,
+        "the \"imports\" target {target} for '{key}' names the Node built-in 'node:{name}', \
+         and there is no Node compat"
+    )?;
+    write_fix(f, name, importer, binary)
+}
+
+/// Writes the fix for a refused import of the Node built-in `name` by
+/// `importer`: for the project's own module, the host module of Gro's for
+/// it, when there is one and it's on gro, that it isn't on gro yet, or that
+/// Gro has none; for Gro's own source, running it on the checkout's Node
+/// gro ([`NodeGroFix::Checkout`]); for a package's, another version of the
+/// package or the Node gro its importer names.
+fn write_fix(
+    f: &mut fmt::Formatter<'_>,
+    name: &str,
+    importer: &BuiltinImporter,
+    binary: &str,
+) -> fmt::Result {
     match importer {
         BuiltinImporter::Project => {}
         BuiltinImporter::GroSource => {

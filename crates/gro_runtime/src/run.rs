@@ -247,10 +247,11 @@ pub struct RunOutcome {
     /// as it is by [`SpentRuntime::forget`] in a process about to exit.
     /// Unset when the run ended before a runtime was made.
     pub runtime: Option<SpentRuntime>,
-    /// Whether the resolver refused a Node built-in during the run, by a
-    /// `node:` specifier or a bare name Node resolves as one, caught or
-    /// not, which no grant allows: what the program asked for is Node's, so
-    /// an embedder can say how to run it there.
+    /// Whether the resolver refused a Node built-in gro knows of during the
+    /// run, by a `node:` specifier, a bare name Node resolves as one, or a
+    /// `#` specifier mapped to such a name, caught or not, which no grant
+    /// allows: what the program asked for is Node's, so an embedder can say
+    /// how to run it there.
     ///
     /// Kind: a review signal the run's code controls. Any of its code can
     /// set it by asking for a Node built-in and catching the refusal,

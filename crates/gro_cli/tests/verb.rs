@@ -898,6 +898,59 @@ fn a_command_s_refusals_name_the_command() {
     );
 }
 
+/// A `#` specifier the project's `"imports"` map to a Node built-in's bare
+/// name is refused as the built-in: caught, it fails the command, its fix
+/// naming Gro's host module, never the built-in's name, and the hint
+/// names the Node gro. A `node:` specifier naming no built-in gro knows of
+/// fails it too, saying so, with no hint.
+#[test]
+#[cfg_attr(
+    not(feature = "snapshot"),
+    ignore = "a command of Gro's runs on gro only from a snapshot build"
+)]
+fn a_hash_specifier_mapped_to_a_node_builtin_hints_at_the_node_gro() {
+    let config = "try { await import('#fs'); } catch {}\n\
+                  export default (config: unknown) => config;\n";
+    let project = linked_project(
+        "verb_node_hint_imports",
+        &[
+            (
+                "package.json",
+                r##"{"name": "p", "type": "module", "imports": {"#fs": "fs"}}"##,
+            ),
+            ("gro.config.ts", config),
+        ],
+    );
+    let (code, stdout, stderr) = run(fgro_in(&project.0, &["--v"]));
+    assert_eq!(code, Some(1), "{stdout}{stderr}");
+    assert!(
+        stderr.contains(
+            ": the \"imports\" target \"fs\" for '#fs' names the Node built-in 'node:fs', and \
+             there is no Node compat. Fix: import '@fuzdev/gro/fs.ts', Gro's host module for it, \
+             or run this on the Node gro (node_modules/.bin/gro <args> at the root of a project \
+             that installs @fuzdev/gro)\n"
+        ),
+        "{stdout}{stderr}"
+    );
+    assert!(
+        stderr.ends_with(
+            "hint: a Node built-in's import was refused in this run; the Node gro runs it, unconfined, \
+             and this project installs none: npm i -D @fuzdev/gro\n"
+        ),
+        "{stdout}{stderr}"
+    );
+    let config = "try { await import('node:nonexistent'); } catch {}\n\
+                  export default (config: unknown) => config;\n";
+    let project = linked_project("verb_node_hint_unknown", &[("gro.config.ts", config)]);
+    let (code, stdout, stderr) = run(fgro_in(&project.0, &["--v"]));
+    assert_eq!(code, Some(1), "{stdout}{stderr}");
+    assert!(
+        stderr.contains(": it names no Node built-in that gro knows of. Fix: correct the name"),
+        "{stdout}{stderr}"
+    );
+    assert!(!stderr.contains("hint:"), "{stdout}{stderr}");
+}
+
 /// The `node:` hint follows only a failed command of Gro's: a run that
 /// refused a `node:` specifier and still passed, as a caught
 /// `import.meta.resolve` of one does, prints none, and so does `gro run`, which has no

@@ -553,9 +553,12 @@ fn a_refusal_nothing_awaits_fails_the_run() {
 /// Node or missing, a peer of Gro's the project doesn't install, a builtin
 /// with attributes or that a package isn't granted, a package's import of
 /// the project, an `"exports"` target or a pattern's match that leaves its
-/// package, a package admitted around a module already resolved, and a
-/// package found through a world-writable directory. A missing file beside
-/// them leaves the run's exit 0.
+/// package, an `"imports"` target that is a URL (`node:fs`) or a Node
+/// built-in's bare name, a package admitted around a module already
+/// resolved, and a package found through a world-writable directory. A
+/// missing file beside them leaves the run's exit 0, and so does a target
+/// that isn't one or names nothing (`"x.js"` in `"exports"`, `".x"` in
+/// `"imports"`), which Node refuses too.
 #[test]
 fn each_rule_s_refusal_of_a_caught_import_fails_the_run() {
     let caught = |import: &str| {
@@ -565,7 +568,7 @@ fn each_rule_s_refusal_of_a_caught_import_fails_the_run() {
     let package_catches =
         |import: &str| format!("try {{\n\tawait import({import});\n}} catch {{}}\n");
     let through = |module: &str| format!("await import('{module}');\nconsole.log('done');\n");
-    let cases: [(&str, String, &str); 18] = [
+    let cases: [(&str, String, &str); 20] = [
         ("outside_root.js", caught("'../outside.mjs'"), ", outside "),
         (
             "into_node_modules.js",
@@ -624,6 +627,17 @@ fn each_rule_s_refusal_of_a_caught_import_fails_the_run() {
             "is invalid: a target must start with './'",
         ),
         (
+            "node_target.js",
+            caught("'#node'"),
+            "is invalid: a target must start with './'",
+        ),
+        (
+            "imports_node_builtin.js",
+            caught("'#fs'"),
+            "the \"imports\" target \"fs\" for '#fs' names the Node built-in 'node:fs', and \
+             there is no Node compat. Fix: import '@fuzdev/gro/fs.ts'",
+        ),
+        (
             "invalid_subpath.js",
             caught("'pat/a/../ok.mjs'"),
             "has a '.', '..', or 'node_modules' segment",
@@ -661,7 +675,14 @@ fn each_rule_s_refusal_of_a_caught_import_fails_the_run() {
         ),
     ];
     let world_writable = caught("'bar'");
-    let missing = caught("'./missing.js'");
+    // a missing file, and a malformed target Node refuses too
+    let missing = format!(
+        "{}{}{}{}",
+        package_catches("'./missing.js'"),
+        package_catches("'malformed/num.mjs'"),
+        package_catches("'bad/noslash.mjs'"),
+        caught("'#names_nothing'")
+    );
     let outside = package_catches("'../bar/i.mjs'");
     let args = package_catches("'@fuzdev/gro/args.ts'");
     let project = package_catches("'proj/ok.js'");
@@ -669,9 +690,14 @@ fn each_rule_s_refusal_of_a_caught_import_fails_the_run() {
         ("outside.mjs", "console.log('outside');\n"),
         (
             "proj/package.json",
-            r#"{"name": "proj", "type": "module", "exports": {"./ok.js": "./ok.js"}}"#,
+            r##"{"name": "proj", "type": "module", "exports": {"./ok.js": "./ok.js"},
+                "imports": {"#node": "node:fs", "#fs": "fs", "#names_nothing": ".x"}}"##,
         ),
         ("proj/ok.js", "console.log('ok');\n"),
+        (
+            "proj/node_modules/malformed/package.json",
+            r#"{"exports": {"./num.mjs": 1}}"#,
+        ),
         ("proj/world_writable.js", world_writable.as_str()),
         ("proj/nothing_there.js", missing.as_str()),
         (
@@ -681,7 +707,7 @@ fn each_rule_s_refusal_of_a_caught_import_fails_the_run() {
         ("proj/node_modules/bar/i.mjs", "console.log('bar');\n"),
         (
             "proj/node_modules/bad/package.json",
-            r#"{"exports": {"./up.mjs": "../bar/i.mjs"}}"#,
+            r#"{"exports": {"./up.mjs": "../bar/i.mjs", "./noslash.mjs": "noslash.mjs"}}"#,
         ),
         (
             "proj/node_modules/pat/package.json",

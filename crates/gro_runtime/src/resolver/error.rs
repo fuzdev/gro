@@ -6,7 +6,9 @@ use std::path::PathBuf;
 
 use super::CONDITIONS;
 use super::builtin::{GRO_PACKAGE, Reserved, UNBUILT_HOST_MODULES};
-use super::node_builtin::{BuiltinImporter, is_node_builtin, write_refusal};
+use super::node_builtin::{
+    BuiltinImporter, is_known_node_builtin, write_imports_refusal, write_refusal,
+};
 use super::roots::{Origin, Root, Roots};
 use super::tree::{OutsideBoxFix, ReadRefusal};
 use crate::{BINARY_NAME, CHECKOUT_GRO, INSTALLED_GRO, ON_NODE_GRO};
@@ -30,7 +32,8 @@ pub struct ResolveError {
 pub enum ResolveErrorKind {
     /// A Node built-in module: a `node:` specifier, or, `bare`, a bare
     /// specifier that is exactly a name Node resolves as one ahead of any
-    /// package (the resolver's `NODE_BUILTINS`).
+    /// package (the resolver's `NODE_BUILTINS`). A `node:` specifier is
+    /// refused whatever it names, a built-in gro doesn't know of included.
     NodeBuiltin {
         /// The built-in's name, without `node:`.
         name: String,
@@ -70,7 +73,9 @@ pub enum ResolveErrorKind {
     },
     /// A `#` specifier whose `"imports"` target names a package or a builtin
     /// module rather than a file: not a URL, and, a pattern's match
-    /// substituted, a valid package name not starting with `#`.
+    /// substituted, a valid package name not starting with `#`. One naming
+    /// a Node built-in leaves the resolver as
+    /// [`ResolveErrorKind::ImportsNodeBuiltin`].
     ImportsPackage {
         /// The `"imports"` key that matched.
         key: String,
@@ -78,6 +83,21 @@ pub enum ResolveErrorKind {
         target: Box<str>,
         /// What the target names, a pattern's match substituted.
         specifier: Box<str>,
+    },
+    /// A `#` specifier whose `"imports"` target is, a pattern's match
+    /// substituted, exactly a name Node resolves bare as its built-in
+    /// (`"#fs": "fs"`), refused as that built-in is. Its fields are boxed so
+    /// the variant is no larger than the others, keeping every
+    /// `ResolveError` small.
+    ImportsNodeBuiltin {
+        /// The `"imports"` key that matched.
+        key: Box<str>,
+        /// The target, as JSON.
+        target: Box<str>,
+        /// The built-in's name, without `node:`.
+        name: Box<str>,
+        /// Who imports it, which the fix is for.
+        importer: Box<BuiltinImporter>,
     },
     /// A specifier the builtin table reserves without serving: the `.js`
     /// spelling of a builtin module's, a host module's not built yet, a
@@ -542,11 +562,17 @@ impl fmt::Display for MapField {
 /// Why an `"exports"` or `"imports"` target is invalid.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TargetFault {
-    /// It doesn't start with `./`: a bare name, an absolute path, `../`, or
-    /// a URL. An `"imports"` target naming a package is
-    /// [`ResolveErrorKind::ImportsPackage`] instead, and one naming nothing
-    /// is [`TargetFault::NamesNothing`].
+    /// It starts with `../` or `/`, or is a URL, so its text reaches outside
+    /// the package. A target that starts with none of these or `./` is
+    /// [`TargetFault::Bare`] in `"exports"`, and in `"imports"`
+    /// [`ResolveErrorKind::ImportsPackage`] when it names a package, else
+    /// [`TargetFault::NamesNothing`].
     NotRelative,
+    /// An `"exports"` target that doesn't start with `./`, `../`, or `/` and
+    /// isn't a URL (`x.js`, `.x`, `""`), which names nothing in the package
+    /// and reaches nowhere outside it. An array falls back past it, as past
+    /// [`TargetFault::NotRelative`].
+    Bare,
     /// An `"imports"` target that doesn't start with `./`, `../`, or `/`,
     /// isn't a URL, and, a pattern's match substituted, names no package
     /// (`""`, `.`, `.x`, `@x`, a `#` specifier). Node resolves it
@@ -588,12 +614,17 @@ impl ResolveErrorKind {
     /// rather than finding nothing there to load: a remote, inline, or other
     /// scheme (`https:`, `data:`, `ext:`, `builtin:`), whose module would have
     /// no path in a root to take an origin from, a Node built-in, by a
-    /// `node:` specifier or a bare name Node resolves as one, or a `#`
-    /// specifier whose `"imports"` target is such a bare name, which no grant
-    /// allows, a name the builtin table reserves, a percent-encoded
+    /// `node:` specifier (one naming no built-in gro knows of included, since
+    /// a newer Node may have it) or a bare name Node resolves as one, or a
+    /// `#` specifier whose `"imports"` target is such a bare name, which no
+    /// grant allows, a name the builtin table reserves, a percent-encoded
     /// separator or NUL in a path, a package found through a world-writable
-    /// directory, a path or `"exports"` target
-    /// that leaves its root or crosses into another's, a package's import of
+    /// directory, a path or `"exports"` target that leaves its root or
+    /// crosses into another's, an `"exports"` or `"imports"` target starting
+    /// with `../` or `/` or a URL like `node:fs`, with a `.`, `..`, or
+    /// `node_modules` segment, or leaving its package by its text, or an
+    /// `"imports"` one with an empty segment,
+    /// which Node loads, a package's import of
     /// the project, a module of Gro's library reaching outside it or importing the project
     /// by name, a specifier of Gro's naming a module the run doesn't serve
     /// or a peer of Gro's missing or out of its range, or one in a run that
@@ -602,7 +633,10 @@ impl ResolveErrorKind {
     /// read before it started. Gro's package is gro's own, so what a run
     /// serves of it, like what the builtin table reserves, is one of gro's
     /// rules, never an optional dependency to probe for. Nothing there is a
-    /// missing file or package, a malformed specifier or package, a format
+    /// missing file or package, a malformed specifier or package (an
+    /// `"exports"` or `"imports"` target that isn't a target at all, as a
+    /// number, or one naming nothing, as `x.js` in `"exports"` or `.x` in
+    /// `"imports"`, all of which Node refuses too), a format
     /// or feature `gro` doesn't load (a `.cts` file or a `.js` one
     /// outside `"type": "module"`, JSX, an unsupported extension, a
     /// registry, a `#` specifier mapped to a package that isn't a Node
@@ -610,6 +644,14 @@ impl ResolveErrorKind {
     /// same for every importer, and what probing for an optional dependency
     /// meets. A rule's refusal of an `import()` fails a `gro run` even when
     /// the program catches it.
+    ///
+    /// A target refused for its text counts though Node refuses it too:
+    /// its text reaches past its package (a parent, an absolute path, a URL,
+    /// `node_modules`), so a caught refusal is a reach for what the package
+    /// doesn't hold, which the run's exit code shows; a target that names
+    /// nothing or isn't one reaches nowhere. Of an array's invalid targets
+    /// the last is the error, so it alone decides. Kind: the count is a review
+    /// signal; what holds the package's edge is the refusal itself.
     ///
     /// A Node built-in counts so that a run exiting 0 says no `import()`
     /// of one was refused and quietly caught, as code that probes for Node
@@ -627,7 +669,15 @@ impl ResolveErrorKind {
             | Self::Reserved { .. }
             | Self::InvalidUrl(UrlFault::EncodedSeparator(_) | UrlFault::EncodedNul(_))
             | Self::WorldWritablePackage { .. }
-            | Self::InvalidTarget { .. }
+            | Self::InvalidTarget {
+                reason:
+                    TargetFault::NotRelative
+                    | TargetFault::Segment
+                    | TargetFault::EmptySegment
+                    | TargetFault::Outside,
+                ..
+            }
+            | Self::ImportsNodeBuiltin { .. }
             | Self::InvalidSubpath { .. }
             | Self::OutsideRoot { .. }
             | Self::IntoNodeModules { .. }
@@ -645,8 +695,12 @@ impl ResolveErrorKind {
             Self::Target { error, .. } | Self::ImportTarget { error, .. } => {
                 error.guards_a_boundary()
             }
-            Self::ImportsPackage { specifier, .. } => is_node_builtin(specifier),
             Self::Registry
+            | Self::ImportsPackage { .. }
+            | Self::InvalidTarget {
+                reason: TargetFault::Bare | TargetFault::NamesNothing | TargetFault::NotATarget,
+                ..
+            }
             | Self::InvalidImportSpecifier
             | Self::NoImportScope { .. }
             | Self::ImportNotDefined { .. }
@@ -679,6 +733,19 @@ impl ResolveErrorKind {
             | Self::Io { .. }
             | Self::ReadReplacedSinceFirstRead(_)
             | Self::ReadReplacedSinceLookup(_) => false,
+        }
+    }
+
+    /// Whether this refuses a Node built-in gro knows of, by a `node:`
+    /// specifier, a bare name Node resolves as one, or a `#` specifier
+    /// mapped to such a name: what was asked for is Node's, so the Node gro
+    /// would run it. A `node:` specifier naming no built-in gro knows of is
+    /// refused ([`ResolveErrorKind::guards_a_boundary`]) without saying so.
+    pub fn names_node_builtin(&self) -> bool {
+        match self {
+            Self::NodeBuiltin { name, bare, .. } => *bare || is_known_node_builtin(name),
+            Self::ImportsNodeBuiltin { .. } => true,
+            _ => false,
         }
     }
 }
@@ -802,6 +869,12 @@ impl fmt::Display for ResolveErrorKind {
                  and a # specifier maps only to a file in the directory of its package.json. Fix: \
                  import '{specifier}' by its name"
             ),
+            Self::ImportsNodeBuiltin {
+                key,
+                target,
+                name,
+                importer,
+            } => write_imports_refusal(f, key, target, name, importer, BINARY_NAME),
             Self::Reserved {
                 reserved: Reserved::JsSpelling(builtin),
                 ..
@@ -1131,7 +1204,7 @@ impl fmt::Display for ResolveErrorKind {
             } => {
                 write!(f, "the \"{field}\" target {target} for '{key}' is invalid: ")?;
                 f.write_str(match (reason, field) {
-                    (TargetFault::NotRelative | TargetFault::NamesNothing, _) => {
+                    (TargetFault::NotRelative | TargetFault::Bare | TargetFault::NamesNothing, _) => {
                         "a target must start with './'"
                     }
                     (TargetFault::Segment, _) => {

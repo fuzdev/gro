@@ -342,6 +342,7 @@ fn resolve_target(context: &TargetContext<'_>, target: &Value) -> Result<Target,
                         error @ ResolveErrorKind::InvalidTarget {
                             reason:
                                 TargetFault::NotRelative
+                                | TargetFault::Bare
                                 | TargetFault::Segment
                                 | TargetFault::Outside
                                 | TargetFault::NotATarget,
@@ -432,11 +433,12 @@ fn resolve_target_string(
         reason,
     };
     let Some(rest) = target.strip_prefix("./") else {
-        if context.field == MapField::Imports
-            && !target.starts_with("../")
-            && !target.starts_with('/')
-            && Url::parse(target).is_err()
-        {
+        let bare =
+            !target.starts_with("../") && !target.starts_with('/') && Url::parse(target).is_err();
+        if bare && context.field == MapField::Exports {
+            return Err(invalid(TargetFault::Bare));
+        }
+        if bare {
             let specifier = context
                 .matched
                 .map_or_else(|| target.to_owned(), |matched| target.replace('*', matched));

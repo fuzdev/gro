@@ -79,7 +79,8 @@
 //! the project root's bound with
 //! [`ResolveErrorKind::NoProjectRoot`], a world-writable directory with
 //! [`ResolveErrorKind::WorldWritablePackage`], an `"imports"` target naming
-//! a package with [`ResolveErrorKind::ImportsPackage`], and one with an
+//! a package with [`ResolveErrorKind::ImportsPackage`] (a Node built-in's
+//! bare name with [`ResolveErrorKind::ImportsNodeBuiltin`]), and one with an
 //! empty segment with [`TargetFault::EmptySegment`].
 
 mod builtin;
@@ -138,6 +139,7 @@ use crate::file_id::FileId;
 
 use embedded::{resolve_checkout_host_module, resolve_gro_package};
 use find::{check_type, find_module};
+use node_builtin::imports_node_builtin;
 use package::{Package, resolve_import, resolve_package};
 use roots::{contain, written_into_node_modules};
 use specifier::{Request, parse_specifier, url_to_path};
@@ -439,7 +441,7 @@ pub(crate) fn resolve_from(
                 &mut consulted,
                 conditions,
             )
-            .map_err(error)?;
+            .map_err(|kind| error(imports_node_builtin(kind, importer_root, roots)))?;
             let path = url_to_path(&mapped.package.url).map_err(error)?;
             // ahead of the target's lookup
             if let Some(resolved) =

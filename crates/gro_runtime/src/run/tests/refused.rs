@@ -502,17 +502,23 @@ if (pid.length === 0 || !pid.every((settled) => settled.status === 'fulfilled' &
 }
 
 /// Probing for what isn't there, or for a feature that isn't, lists
-/// nothing, and a run with no refusal lists nothing.
+/// nothing, nor does a malformed `"imports"` target that reaches nothing,
+/// which Node refuses too, and a run with no refusal lists nothing.
 #[test]
 fn nothing_there_lists_nothing() {
-    let main = "for (const specifier of ['optional-dependency', './missing.mjs', 'jsr:@std/x', '#lib/x.js', './x.json', './x']) {
+    let main = "for (const specifier of ['optional-dependency', './missing.mjs', 'jsr:@std/x', '#lib/x.js', './x.json', './x', '#names_nothing', '#not_a_target']) {
 \ttry { await import(specifier); } catch {}
 }
 // features: an attribute that doesn't exist, and a module type
 try { await import('./main.mjs', { with: { lazy: 'true' } }); } catch {}
 try { await import('./main.mjs', { with: { type: 'json' } }); } catch {}
 ";
-    let (outcome, _) = run_project("nothing", &[("main.mjs", main)], &[]);
+    let package_json = r##"{"name": "fixture", "type": "module", "imports": {"#names_nothing": ".x", "#not_a_target": 1}}"##;
+    let (outcome, _) = run_project(
+        "nothing",
+        &[("package.json", package_json), ("main.mjs", main)],
+        &[],
+    );
     assert!(outcome.result.is_ok(), "{:?}", outcome.result);
     assert!(outcome.refused.is_empty(), "{:?}", outcome.refused);
 }
@@ -558,7 +564,8 @@ try { await import('#dep'); } catch {}
             ),
             (
                 format!("cannot resolve '#fs' from {main}: "),
-                "names a package or a builtin module",
+                "the \"imports\" target \"fs/promises\" for '#fs' names the Node built-in \
+                 'node:fs/promises'",
             ),
             (
                 format!("cannot resolve '#node' from {main}: "),

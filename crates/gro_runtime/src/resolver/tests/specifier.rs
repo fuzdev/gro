@@ -716,3 +716,100 @@ fn a_package_s_node_builtin_in_gro_s_checkout_is_the_package_s() {
         );
     }
 }
+
+/// The names only `node:` names and the internals are sorted, distinct, and
+/// none a bare built-in's, so the search finds each.
+#[test]
+fn node_only_builtins_are_sorted_and_apart() {
+    use crate::resolver::node_builtin::{NODE_INTERNAL_BUILTINS, NODE_ONLY_BUILTINS};
+    for names in [NODE_ONLY_BUILTINS, NODE_INTERNAL_BUILTINS] {
+        assert!(names.windows(2).all(|pair| pair[0] < pair[1]));
+        assert!(names.iter().all(|name| !name.starts_with("node:")
+            && !crate::resolver::node_builtin::is_node_builtin(name)));
+    }
+    assert!(
+        NODE_INTERNAL_BUILTINS
+            .iter()
+            .all(|name| name.starts_with('_'))
+    );
+    assert!(!NODE_ONLY_BUILTINS.iter().any(|name| name.starts_with('_')));
+}
+
+/// A `node:` specifier naming no built-in gro knows of is refused saying
+/// so, never that it names one, with a fix for its importer, and says
+/// nothing of a Node built-in to an embedder; one only `node:` names is a
+/// built-in like any other.
+#[test]
+fn a_node_name_gro_doesn_t_know_says_so() {
+    let message = |specifier, roots: &Roots| {
+        resolve(&tree(), specifier, &importer(), roots)
+            .unwrap_err()
+            .to_string()
+    };
+    let project = Roots::new(PathBuf::from("/p"));
+    for specifier in ["node:nonexistent", "node:FS", "node:fs/x", "node:"] {
+        let error = from_entry(&tree(), specifier, &importer()).unwrap_err();
+        assert!(!error.kind.names_node_builtin(), "{specifier}");
+        assert_eq!(
+            message(specifier, &project),
+            format!(
+                "cannot resolve '{specifier}' from file:///p/main.js: it names no Node built-in \
+                 that gro knows of. Fix: correct the name, or for a newer Node's built-in, run \
+                 this {ON_NODE_GRO}"
+            ),
+        );
+    }
+    assert_eq!(
+        message(
+            "node:nonexistent",
+            &Roots::new(PathBuf::from("/p")).with_gro_checkout(true)
+        ),
+        "cannot resolve 'node:nonexistent' from file:///p/main.js: it names no Node built-in \
+         that gro knows of. Fix: correct the name, or for a newer Node's built-in, run this on \
+         the Node gro from the checkout's root (./dist/gro.js <args>)",
+    );
+    let mut package = Roots::new(PathBuf::from("/"));
+    package.admit(Root {
+        dir: PathBuf::from("/p"),
+        origin: Origin::Package {
+            name: "uses_it".to_owned(),
+            version: None,
+            linked: false,
+        },
+    });
+    assert_eq!(
+        message("node:nonexistent", &package),
+        format!(
+            "cannot resolve 'node:nonexistent' from file:///p/main.js: it names no Node built-in \
+             that gro knows of. Fix: use a version of 'uses_it' that doesn't import it, or for a \
+             newer Node's built-in, run this {ON_NODE_GRO}"
+        ),
+    );
+    for specifier in [
+        "node:test",
+        "node:test/reporters",
+        "node:sqlite",
+        "node:fs/promises",
+        "node:_http_agent",
+        "node:_stream_wrap",
+    ] {
+        let error = from_entry(&tree(), specifier, &importer()).unwrap_err();
+        assert!(error.kind.names_node_builtin(), "{specifier}");
+        assert!(
+            error
+                .to_string()
+                .contains(": a node: specifier names a Node built-in, and there is no Node compat"),
+            "{error}"
+        );
+    }
+    assert!(kind("fs").names_node_builtin());
+    // an internal's refusal and fix, as for any built-in Gro has no module for
+    assert_eq!(
+        message("node:_http_agent", &project),
+        format!(
+            "cannot resolve 'node:_http_agent' from file:///p/main.js: a node: specifier names a \
+             Node built-in, and there is no Node compat, and Gro has no host module for it. Fix: \
+             use code that doesn't need it, or run this {ON_NODE_GRO}"
+        ),
+    );
+}

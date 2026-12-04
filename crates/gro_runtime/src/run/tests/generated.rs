@@ -168,13 +168,36 @@ fn a_generated_entry_s_frames_name_its_url() {
     drop(dir);
 }
 
-/// A `node:` specifier the resolver refuses is flagged on the outcome,
-/// caught or not, and by `import.meta.resolve` too; a refusal of another
-/// kind, or none, flags nothing.
+/// A Node built-in the resolver refuses is flagged on the outcome, caught
+/// or not, by a `node:` specifier, `import.meta.resolve` too, or a `#`
+/// specifier the project's `"imports"` map to its bare name; a `node:`
+/// specifier naming no built-in gro knows of, a refusal of another kind,
+/// or none, flags nothing.
 #[test]
 fn a_refused_node_specifier_is_flagged() {
     let (dir, root) = project("node_specifier");
+    std::fs::write(
+        root.join("package.json"),
+        r##"{"name": "p", "type": "module", "imports": {"#fs": "fs", "#dep": "dep"}}"##,
+    )
+    .unwrap();
+    std::fs::write(root.join("imports_fs.js"), "import '#fs';\n").unwrap();
+    std::fs::write(root.join("imports_dep.js"), "import '#dep';\n").unwrap();
     let flagged = |source: &str| run_flagged(source, &root, &root, granted()).1;
+    let caught = |file: &str| {
+        format!(
+            "try {{ await import('{}'); }} catch {{}}\n",
+            file_url(&root.join(file))
+        )
+    };
+    assert!(flagged(&caught("imports_fs.js")));
+    assert!(!flagged(&caught("imports_dep.js")));
+    assert!(!flagged(
+        "try { await import('node:nonexistent'); } catch {}\nthrow new Error('x');\n"
+    ));
+    assert!(flagged(
+        "try { await import('node:test'); } catch {}\nthrow new Error('x');\n"
+    ));
     assert!(flagged(
         "try { await import('node:fs'); } catch {}\nthrow new Error('later');\n"
     ));

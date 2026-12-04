@@ -381,9 +381,10 @@ A module that fails to resolve, load, or strip prints its reason without `Uncaug
 A dynamic `import()` of such a module rejects with an error the code can catch, a `TypeError` with the `code` `'ERR_MODULE_NOT_FOUND'`,
 an I/O failure reading the resolved file's included.
 When gro refused it by one of these rules (an ungranted builtin module, a builtin module with import attributes,
-a package's import of the project, a reserved specifier, a specifier of Gro's naming a module the run doesn't serve or a peer of Gro's the project lacks or installs out of its range, a path leaving its root or reaching into `node_modules`, a percent-encoded separator or NUL in a path,
+a package's import of the project, a reserved specifier, a specifier of Gro's naming a module the run doesn't serve or a peer of Gro's the project lacks or installs out of its range, a path leaving its root or reaching into `node_modules`,
+an `"exports"` or `"imports"` target starting with `../` or `/` or a URL like `node:fs`, with a `.`, `..`, or `node_modules` segment, or leaving its package, or an `"imports"` one with an empty segment, a percent-encoded separator or NUL in a path,
 a refused scheme like `ext:` or `data:`, code compiled from a string, a Node built-in by a `node:` specifier, its bare name, or a `#` specifier the `"imports"` map to its bare name),
-the run fails, exiting 1 where it would have exited 0, whether or not the program caught the refusal, so a `try/catch` can't hide a probe for authority or take a path on gro the program wouldn't take on Node,
+the run fails, exiting 1 where it would have exited 0, whether or not the program caught the refusal, so a `try/catch` can't hide a probe for authority, an attempt to reach outside a package, or a departure from Node, where the program would take a path on gro it wouldn't take on Node,
 and so does a refused import in a module the `import()` loads.
 So does a call a builtin module refused for a grant its handle doesn't hold, caught or not:
 an environment variable outside the names an `env` handle may read, the root's being the ones `--allow-env=` granted,
@@ -462,7 +463,8 @@ for `pass_env: 'all'`, which no flag grants,
 or for a refused `import()` but the project's own of a builtin module the flags don't grant, which records the row it needed, and a package's of one the policy file could accept:
 a package is granted no host module by any flag, and most rules are grantable by nothing.
 The hint is made from what the run recorded of each refusal, the grant that would have allowed it, never from the listed text.
-A refusal because nothing is there to load (no such file or package, no matching export or condition, an extension or format that doesn't load, a registry specifier)
+A refusal because nothing is there to load (no such file or package, no matching export or condition, an extension or format that doesn't load, a registry specifier,
+a `package.json` target that names nothing, like `"#x": ".x"` or an `"exports"` target without `./` like `"x.js"`, or isn't a target at all, like a number, which Node refuses too)
 or because a feature isn't supported (an import attribute under a key but `type`, a file imported with a `type`)
 doesn't fail the run and isn't listed, so probing for an optional dependency or a feature still exits 0, and neither does `import.meta.resolve`, which imports nothing.
 A Node built-in's refused `import()`, which no grant would allow, fails the run as a [guardrail](glossary.md#guardrail) against code that probes for Node and quietly branches:

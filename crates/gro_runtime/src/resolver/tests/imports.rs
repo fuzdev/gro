@@ -9,8 +9,8 @@ use url::Url;
 use super::{MODULE, from_entry, roots};
 use crate::resolver::test_tree::MemoryTree;
 use crate::resolver::{
-    ConsultedFile, MapField, Origin, PackageField, PackageFields, Resolution, ResolveError,
-    ResolveErrorKind, TargetFault,
+    BuiltinImporter, ConsultedFile, MapField, NodeGroFix, Origin, PackageField, PackageFields,
+    Resolution, ResolveError, ResolveErrorKind, TargetFault,
 };
 
 const PROJECT_IMPORTS: &str = r##"{
@@ -32,6 +32,7 @@ const PROJECT_IMPORTS: &str = r##"{
         "#arr_bad": ["/bad.js"],
         "#dep": "dep",
         "#dep/*": "dep/*",
+        "#fs": "fs/promises",
         "#node": "node:fs",
         "#up": "../outside/x.js",
         "#abs": "/w/outside/x.js",
@@ -98,7 +99,7 @@ fn tree() -> MemoryTree {
     files.insert(
         "/w/p/node_modules/dep/package.json",
         r##"{"name": "dep", "type": "module", "exports": "./index.js",
-            "imports": {"#internal": "./lib/i.js", "#project": "./link.js"}}"##,
+            "imports": {"#internal": "./lib/i.js", "#project": "./link.js", "#os": "os"}}"##,
     );
     files.insert("/shared/package.json", PROJECT_IMPORTS);
     MemoryTree {
@@ -449,6 +450,61 @@ fn a_package_resolves_its_own_imports() {
     ));
 }
 
+/// A target that is a Node built-in's bare name, a pattern's match
+/// substituted, is refused as the built-in, with the built-in's fix for its
+/// importer: the project's own module gets Gro's host module, never the
+/// built-in's name, which is refused too; a package's, another version of
+/// the package. A `node:` target, refused as any URL target is, and one
+/// naming another package say nothing of a Node built-in.
+#[test]
+fn a_target_naming_a_node_builtin_is_refused_as_the_builtin() {
+    let error = resolve("#fs").unwrap_err();
+    assert_eq!(
+        error.kind,
+        ResolveErrorKind::ImportsNodeBuiltin {
+            key: "#fs".into(),
+            target: "\"fs/promises\"".into(),
+            name: "fs/promises".into(),
+            importer: Box::new(BuiltinImporter::Project),
+        }
+    );
+    assert!(error.kind.names_node_builtin());
+    assert_eq!(
+        error.to_string(),
+        "cannot resolve '#fs' from file:///w/p/src/main.ts: the \"imports\" target \
+         \"fs/promises\" for '#fs' names the Node built-in 'node:fs/promises', and there is no \
+         Node compat. Fix: import '@fuzdev/gro/fs.ts', Gro's host module for it, or run this \
+         on the Node gro (node_modules/.bin/gro <args> at the root of a project that installs \
+         @fuzdev/gro)"
+    );
+    assert!(matches!(
+        kind("#bare/path"),
+        ResolveErrorKind::ImportsNodeBuiltin { key, name, .. } if &*key == "#bare/*" && &*name == "path"
+    ));
+    assert!(!kind("#node").names_node_builtin());
+    assert!(!kind("#dep").names_node_builtin());
+    let error = from_entry(&tree(), "#os", &url("/w/p/node_modules/dep/index.js")).unwrap_err();
+    assert_eq!(
+        error.kind,
+        ResolveErrorKind::ImportsNodeBuiltin {
+            key: "#os".into(),
+            target: "\"os\"".into(),
+            name: "os".into(),
+            importer: Box::new(BuiltinImporter::Package {
+                name: "dep".to_owned(),
+                node_gro: NodeGroFix::Installed,
+            }),
+        }
+    );
+    assert_eq!(
+        error.to_string(),
+        "cannot resolve '#os' from file:///w/p/node_modules/dep/index.js: the \"imports\" \
+         target \"os\" for '#os' names the Node built-in 'node:os', and there is no Node \
+         compat. Fix: use a version of 'dep' that doesn't import it, or run this on the Node \
+         gro (node_modules/.bin/gro <args> at the root of a project that installs @fuzdev/gro)"
+    );
+}
+
 /// The project's `#` import keeps the project's origin, and records the
 /// `"imports"` read beside the module's `"type"`.
 #[test]
@@ -518,7 +574,7 @@ fn the_messages_name_the_fix() {
         "cannot resolve '#nope' from file:///w/p/src/main.ts: it is not mapped by the \
          \"imports\" of /w/p/package.json (imports: #lib/*, #lib/special/*, #exact, #/x, \
          #star/*/end.js, #cond, #nested, #unmatched, #no_conditions, #null, #arr, #arr_null, \
-         #arr_bad, #dep, #dep/*, #node, #up, #abs, #url, #nm, #dotdot, #encoded, \
+         #arr_bad, #dep, #dep/*, #fs, #node, #up, #abs, #url, #nm, #dotdot, #encoded, \
          #empty_segment, #trailing, #bool, #numeric, #link_out, #missing, #ts/*, #ts_exact, \
          #ts_dir/*, #ts_js/*.js, #loop, #bare/*, #empty, #dot, #parent, #dot_x, #hash, \
          #arr_hash, #arr_dot_x/*, #arr_empty_seg). Fix: import a specifier it maps, or add one to its \

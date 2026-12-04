@@ -11,7 +11,9 @@
 //! Node refuses is refused too. Either refusal is the kind the case's `fgro`
 //! names, and a case gro resolves names none. The names the resolver
 //! refuses as Node's built-ins are the cases' `node_builtins`, which the
-//! oracle holds to the `builtinModules` of the Node it runs under.
+//! oracle holds to the `builtinModules` of the Node it runs under, and the
+//! names it knows `node:` alone names are their `node_only_builtins` and
+//! `node_internal_builtins`, which the oracle holds to cover that Node's.
 
 use std::path::Path;
 
@@ -20,7 +22,7 @@ use url::Url;
 
 use super::from_entry;
 use crate::resolver::DiskTree;
-use crate::resolver::node_builtin::NODE_BUILTINS;
+use crate::resolver::node_builtin::{NODE_BUILTINS, NODE_INTERNAL_BUILTINS, NODE_ONLY_BUILTINS};
 use crate::test_support::TestDir;
 
 /// `name`'s JSON, from the fixture directory.
@@ -34,13 +36,17 @@ fn read_fixture(name: &str) -> Value {
 #[test]
 fn the_node_builtins_are_the_cases() {
     let cases = read_fixture("cases.json");
-    let names: Vec<&str> = cases["node_builtins"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|name| name.as_str().unwrap())
-        .collect();
-    assert_eq!(NODE_BUILTINS, names);
+    let names = |key: &str| -> Vec<String> {
+        cases[key]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|name| name.as_str().unwrap().to_owned())
+            .collect()
+    };
+    assert_eq!(NODE_BUILTINS, names("node_builtins"));
+    assert_eq!(NODE_ONLY_BUILTINS, names("node_only_builtins"));
+    assert_eq!(NODE_INTERNAL_BUILTINS, names("node_internal_builtins"));
 }
 
 #[test]

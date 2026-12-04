@@ -32,12 +32,11 @@ const dir = realpathSync(import.meta.dirname);
 const expected_path = join(dir, 'expected.json');
 
 /** @typedef {{importer: string, specifier: string, fgro?: string, fgro_url?: string, departure?: string}} Case */
-/** @typedef {{files: Record<string, string>, links: Record<string, string>, node_builtins: Array<string>, cases: Array<Case>}} Cases */
+/** @typedef {{files: Record<string, string>, links: Record<string, string>, node_builtins: Array<string>, node_only_builtins: Array<string>, node_internal_builtins: Array<string>, cases: Array<Case>}} Cases */
 
 /** @type {Cases} */
-const { files, links, node_builtins, cases } = JSON.parse(
-	readFileSync(join(dir, 'cases.json'), 'utf8')
-);
+const { files, links, node_builtins, node_only_builtins, node_internal_builtins, cases } =
+	JSON.parse(readFileSync(join(dir, 'cases.json'), 'utf8'));
 
 // the names this Node resolves bare as its built-ins, which the resolver refuses as `node:` ones:
 // all but the ones only `node:` names and the internals starting with `_`, which versions add and drop
@@ -48,6 +47,33 @@ if (JSON.stringify(bare_builtins) !== JSON.stringify(node_builtins)) {
 	console.error(
 		`cases.json's node_builtins aren't the names Node ${process.version} resolves bare as its ` +
 			`built-ins, which the resolver's NODE_BUILTINS must match:\n${JSON.stringify(bare_builtins)}`
+	);
+	process.exit(1);
+}
+
+// the names this Node resolves only as `node:` ones, each of which the resolver must know of, so
+// its refusal names a built-in: a list across Node versions, which this Node may have fewer of
+const only_node_builtins = builtinModules
+	.filter((name) => name.startsWith('node:'))
+	.map((name) => name.slice('node:'.length))
+	.filter((name) => !node_only_builtins.includes(name));
+if (only_node_builtins.length > 0) {
+	console.error(
+		`cases.json's node_only_builtins lack names Node ${process.version} resolves only as ` +
+			`node: ones, which the resolver's NODE_ONLY_BUILTINS must list: ${JSON.stringify(only_node_builtins)}`
+	);
+	process.exit(1);
+}
+
+// the internals this Node names, which the resolver must know of as `node:` ones: a list across
+// Node versions, which this Node may have fewer of
+const unlisted_internals = builtinModules
+	.filter((name) => name.startsWith('_'))
+	.filter((name) => !node_internal_builtins.includes(name));
+if (unlisted_internals.length > 0) {
+	console.error(
+		`cases.json's node_internal_builtins lack internals Node ${process.version} names, which ` +
+			`the resolver's NODE_INTERNAL_BUILTINS must list: ${JSON.stringify(unlisted_internals)}`
 	);
 	process.exit(1);
 }

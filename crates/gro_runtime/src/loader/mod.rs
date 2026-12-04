@@ -15,7 +15,7 @@
 //! and passes the roots into every resolution. A bare specifier's package
 //! root is admitted when it resolves, and one admitted around a module
 //! already recorded inside an outer one is refused
-//! ([`ResolveErrorKind::RootConflict`]).
+//! ([`crate::resolver::ResolveErrorKind::RootConflict`]).
 //! `import.meta.resolve` admits and records nothing. A module is read only
 //! from a file opened without blocking and found to have its recorded
 //! identity, never from the path again; the first resolution's record
@@ -110,7 +110,7 @@
 //! recorded once ([`Loader::breach`]) for the caller to fail the run on,
 //! whatever the run did with the error, and, recording in full, as the
 //! failure of its resolution or load
-//! ([`ResolveErrorKind::ReadOutsideBox`],
+//! ([`crate::resolver::ResolveErrorKind::ReadOutsideBox`],
 //! [`LoadFailure::OutsideBox`]).
 //!
 //! With a read graph ([`Loader::with_read_graph`]), as `gro run` gives an
@@ -171,8 +171,7 @@ use crate::confine::BoxRoots;
 use crate::embed::LoadEmbed;
 use crate::file_id::FileId;
 use crate::resolver::{
-    Conditions, DiskTree, EmbeddedModule, OutsideBoxFix, Resolution, ResolveErrorKind, Roots,
-    SourceTree,
+    Conditions, DiskTree, EmbeddedModule, OutsideBoxFix, Resolution, Roots, SourceTree,
 };
 use crate::stack::shown_url;
 use boxed::{BoxCheck, Boxed};
@@ -250,7 +249,7 @@ pub struct Loader {
     /// The stack left where `deno_core` asks whether to build a builtin's
     /// module there.
     headroom: Headroom,
-    /// Whether a Node built-in was refused, by an import or
+    /// Whether a Node built-in gro knows of was refused, by an import or
     /// `import.meta.resolve`, caught or not.
     node_builtin_refused: Cell<bool>,
 }
@@ -303,7 +302,7 @@ enum Source {
 #[derive(Debug, Clone)]
 struct Refused {
     /// Why, boxed, since it can hold a
-    /// [`ResolveErrorKind`], and a failure
+    /// [`crate::resolver::ResolveErrorKind`], and a failure
     /// is the rare path.
     reason: Box<FailureReason>,
     /// The message JS sees.
@@ -451,10 +450,9 @@ impl Loader {
         if needs_read_flag(&reason) {
             self.refused.borrow_mut().need_entry_dir_import();
         }
-        if matches!(
-            *reason,
-            FailureReason::Resolve(ResolveErrorKind::NodeBuiltin { .. })
-        ) {
+        if let FailureReason::Resolve(kind) = &*reason
+            && kind.names_node_builtin()
+        {
             self.node_builtin_refused.set(true);
         }
         if reached == Reached::Import(Reach::Dynamic) && reason.guards_a_boundary() {
@@ -531,9 +529,9 @@ impl Loader {
         self.resolve_reached(&tree, specifier, referrer, reached, attributed)
     }
 
-    /// Whether the resolver refused a Node built-in so far, by an
-    /// import or `import.meta.resolve`, whether or not the program caught
-    /// the refusal ([`ResolveErrorKind::NodeBuiltin`]).
+    /// Whether the resolver refused a Node built-in gro knows of so far, by
+    /// an import or `import.meta.resolve`, whether or not the program caught
+    /// the refusal ([`crate::resolver::ResolveErrorKind::names_node_builtin`]).
     pub const fn node_builtin_refused(&self) -> bool {
         self.node_builtin_refused.get()
     }

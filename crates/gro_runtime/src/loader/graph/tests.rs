@@ -490,10 +490,11 @@ fn the_refusals_by_rule_are_the_ones_that_guard_the_run() {
             },
         }),
         // a `#` specifier the project maps to a Node built-in's bare name
-        FailureReason::Resolve(ResolveErrorKind::ImportsPackage {
-            key: "#fs".to_owned(),
+        FailureReason::Resolve(ResolveErrorKind::ImportsNodeBuiltin {
+            key: "#fs".into(),
             target: "\"fs/promises\"".into(),
-            specifier: "fs/promises".into(),
+            name: "fs/promises".into(),
+            importer: Box::new(BuiltinImporter::Project),
         }),
         FailureReason::Resolve(ResolveErrorKind::UnsupportedScheme("builtin".to_owned())),
         // each kind of reserved specifier
@@ -537,11 +538,31 @@ fn the_refusals_by_rule_are_the_ones_that_guard_the_run() {
         FailureReason::Resolve(ResolveErrorKind::InvalidUrl(UrlFault::EncodedNul(
             "%00".to_owned(),
         ))),
+        // a target whose text reaches outside its package, or one Node
+        // loads that gro refuses
         FailureReason::Resolve(ResolveErrorKind::InvalidTarget {
             field: MapField::Exports,
             key: "./x.js".to_owned(),
             target: "\"../x.js\"".to_owned(),
             reason: TargetFault::NotRelative,
+        }),
+        FailureReason::Resolve(ResolveErrorKind::InvalidTarget {
+            field: MapField::Imports,
+            key: "#fs".to_owned(),
+            target: "\"node:fs\"".to_owned(),
+            reason: TargetFault::NotRelative,
+        }),
+        FailureReason::Resolve(ResolveErrorKind::InvalidTarget {
+            field: MapField::Exports,
+            key: "./x.js".to_owned(),
+            target: "\"./node_modules/x.js\"".to_owned(),
+            reason: TargetFault::Segment,
+        }),
+        FailureReason::Resolve(ResolveErrorKind::InvalidTarget {
+            field: MapField::Exports,
+            key: "./x.js".to_owned(),
+            target: "\"./..?x\"".to_owned(),
+            reason: TargetFault::Outside,
         }),
         FailureReason::Resolve(ResolveErrorKind::InvalidTarget {
             field: MapField::Imports,
@@ -619,6 +640,25 @@ fn the_refusals_by_rule_are_the_ones_that_guard_the_run() {
             key: "#dep".to_owned(),
             target: "\"dep\"".into(),
             specifier: "dep".into(),
+        }),
+        // a malformed target, which Node refuses too
+        FailureReason::Resolve(ResolveErrorKind::InvalidTarget {
+            field: MapField::Exports,
+            key: "./x.js".to_owned(),
+            target: "\"x.js\"".to_owned(),
+            reason: TargetFault::Bare,
+        }),
+        FailureReason::Resolve(ResolveErrorKind::InvalidTarget {
+            field: MapField::Imports,
+            key: "#x".to_owned(),
+            target: "\".x\"".to_owned(),
+            reason: TargetFault::NamesNothing,
+        }),
+        FailureReason::Resolve(ResolveErrorKind::InvalidTarget {
+            field: MapField::Exports,
+            key: "./x.js".to_owned(),
+            target: "1".to_owned(),
+            reason: TargetFault::NotATarget,
         }),
         FailureReason::Resolve(ResolveErrorKind::NotFound { ts_sibling: None }),
         FailureReason::Resolve(ResolveErrorKind::NoExtension { suggestion: None }),

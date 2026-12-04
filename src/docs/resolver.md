@@ -58,6 +58,7 @@ A linked package's real path has no `node_modules` in it, so only its admission 
   (`@fuzdev/gro/fs.ts` for `node:fs`, `@fuzdev/gro/spawn.ts` for `node:child_process`, the process modules for `node:process`),
   that the module isn't on gro yet where it isn't (`node:net` and the rest of the network's),
   and that Gro has none where it has none.
+  A `node:` specifier naming no built-in gro knows of, like `node:nonexistent`, is refused saying so, with a fix for its importer.
   A name only `node:` reaches, like `test`, and a subpath that names no built-in, like `punycode/`, resolve as packages, as in Node.
   Unlike a missing package, its refusal of an `import()` fails the run even when caught, and is listed ([run](run.md#errors-and-exit-codes)),
   so code that probes for Node and branches on the refusal fails rather than taking a path it wouldn't take on Node;
@@ -84,11 +85,14 @@ That's the nearest one, as in Node, so a `package.json` in a subdirectory, a typ
   with arrays as fallbacks past an invalid target and `null` as not mapped.
 - **A target is a file:** a path starting with `./`, with no `.`, `..`, or `node_modules` segment,
   percent-encoded or not, and no empty segment, which a pattern's match can't add either.
-  A target that names a package or builtin module (`"#dep": "dep"`, `"#fs": "fs"`) is refused with the fix,
+  A target that names a package or builtin module (`"#dep": "dep"`) is refused with the fix,
   to import it by its name, wherever an array reaches it, which Node resolves and never falls back past;
-  one naming a Node built-in (`"#fs": "fs"`) fails the run when an `import()` of it is caught, as the built-in's own name does ([specifiers](#specifiers));
+  one naming a Node built-in (`"#fs": "fs"`) is refused as the built-in's own name is, with its fix, and fails the run when an `import()` of it is caught ([specifiers](#specifiers));
   one starting with `../` or `/`, a URL, or text that names no package (`.x`, a `#` specifier) is refused, as in Node,
   and as in Node, an array falls back past the first three but not past text that names no package.
+  A caught `import()` of an `"exports"` or `"imports"` target refused for starting with `../` or `/`, for a URL (`node:fs` included), for a `.`, `..`, `node_modules`, or empty segment, or for leaving its directory fails the run,
+  and one of a target that names nothing (`"x.js"` in `"exports"`, `".x"` in `"imports"`) or isn't a target at all (a number), which Node refuses too, doesn't ([run](run.md#errors-and-exit-codes)).
+  Of an array's invalid targets, the last decides, as it decides the error: `["../x.js", 1]` doesn't fail the run, and `[1, "../x.js"]` does.
 - **It stays inside** the directory of the `package.json` that maps it and the importer's root, on its real path,
   as a self-reference's target does ([departures](#departures-from-node)),
   so the module keeps the importer's origin, and an installed package's own `#` imports resolve inside it.

@@ -11,7 +11,7 @@ fn exports_resolve_as_node_does() {
     let cases: &[(&str, Result<String, &[&str]>)] = &[
         ("t", Ok(format!("{t}/main.js"))),
         ("t/up", Err(&["InvalidTarget", "./up", "NotRelative"])),
-        ("t/bare", Err(&["InvalidTarget", "NotRelative"])),
+        ("t/bare", Err(&["InvalidTarget", "Bare"])),
         ("t/abs", Err(&["InvalidTarget", "NotRelative"])),
         ("t/https", Err(&["InvalidTarget", "NotRelative"])),
         ("t/dotdot", Err(&["InvalidTarget", "Segment"])),
@@ -53,7 +53,7 @@ fn exports_resolve_as_node_does() {
         ("t/array_null_first", Ok(format!("{t}/d.js"))),
         (
             "t/array_invalid_after_null",
-            Err(&["InvalidTarget", "NotRelative"]),
+            Err(&["InvalidTarget", "Bare"]),
         ),
         ("t/array_null_after_invalid", Err(&["NotExported"])),
         (
