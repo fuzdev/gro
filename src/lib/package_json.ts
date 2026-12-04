@@ -3,7 +3,7 @@ import type { Logger } from '@fuzdev/fuz_util/log.ts';
 import { st } from '@fuzdev/fuz_util/print.ts';
 import { to_error_message } from '@fuzdev/fuz_util/error.ts';
 import * as s from '@fuzdev/fuz_schema/schema.ts';
-import { PackageJson, PackageJsonExports } from '@fuzdev/fuz_util/package_json.ts';
+import type { PackageJson, PackageJsonExports } from '@fuzdev/fuz_util/package_json.ts';
 
 import {
 	PACKAGE_JSON_FILENAME,
@@ -63,7 +63,7 @@ export const package_json_load = async (
 		return PACKAGE_JSON_EMPTY;
 	}
 	if (parse) {
-		package_json = parse_package_json_file(fs_paths, dir, package_json);
+		package_json = await parse_package_json_file(fs_paths, dir, package_json);
 	} else if (typeof package_json !== 'object' || package_json === null) {
 		return PACKAGE_JSON_EMPTY; // valid JSON that callers still read fields from
 	}
@@ -124,7 +124,7 @@ export const package_json_sync = async (
 				package_json.exports = package_json_to_exports(exported_files.map((f) => f.path));
 			}
 			const mapped = await map_package_json(package_json);
-			return mapped ? parse_package_json(PackageJson, mapped) : mapped;
+			return mapped ? parse_package_json(mapped) : mapped;
 		},
 		dir,
 		write
@@ -180,8 +180,17 @@ export const package_json_write = async (
 	await opened.dir.write(opened.path, serialized_package_json);
 };
 
-export const package_json_serialize = (package_json: PackageJson): string =>
-	JSON.stringify(parse_package_json(PackageJson, package_json), null, 2) + '\n';
+/**
+ * Serializes a `package.json` as its file's contents, validating it against the `PackageJson` schema
+ * and keeping the order of its keys.
+ * Async because the schema's module loads on first use, so a command that never validates
+ * a `package.json` doesn't load it.
+ * @param package_json - the object to serialize
+ * @returns the file's contents, indented by two spaces with a trailing newline
+ * @throws `Error` - when `package_json` fails the schema, listing every issue
+ */
+export const package_json_serialize = async (package_json: PackageJson): Promise<string> =>
+	JSON.stringify(await parse_package_json(package_json), null, 2) + '\n';
 
 /**
  * Updates the `package.json` in `dir`. Writes to the filesystem only when contents change.
@@ -213,12 +222,12 @@ export const package_json_update = async (
 			{ cause: error }
 		);
 	}
-	const original = parse_package_json_file(fs_paths, dir, original_json);
+	const original = await parse_package_json_file(fs_paths, dir, original_json);
 	const updated = await update(original, original_json);
 	if (updated === null) {
 		return { package_json: original, changed: false };
 	}
-	const updated_contents = package_json_serialize(updated);
+	const updated_contents = await package_json_serialize(updated);
 	if (updated_contents === original_contents) {
 		return { package_json: original, changed: false };
 	}
@@ -250,6 +259,12 @@ const internal_export_key = (path: string): string | null => {
 	return './' + segments.slice(0, index + 1).join('/') + '/*';
 };
 
+/**
+ * The `exports` of a SvelteKit library whose exported directory holds `paths`.
+ * Every value is a fixed shape the schema accepts, so this doesn't validate;
+ * `package_json_sync` validates the whole `package.json` that holds them.
+ * @param paths - the files of the exported directory, relative to it
+ */
 export const package_json_to_exports = (paths: Array<string>): PackageJsonExports => {
 	// wildcard flags come from the public files only — internal files can't
 	// justify a wildcard whose internal subpaths the null keys then block
@@ -316,7 +331,7 @@ export const package_json_to_exports = (paths: Array<string>): PackageJsonExport
 		};
 	}
 
-	return parse_or_throw_formatted_error('package.json#exports', PackageJsonExports, exports);
+	return exports;
 };
 
 const IMPORT_PREFIX = './' + SVELTEKIT_DIST_DIRNAME + '/';
@@ -350,8 +365,12 @@ const print_package_json_path = (fs_paths: FsPaths, dir: string): string =>
  * refusing one that fails the schema as the project's own mistake, naming the file.
  * @throws `TaskError` - when `value` fails the schema
  */
-const parse_package_json_file = (fs_paths: FsPaths, dir: string, value: unknown): PackageJson => {
-	const parsed = s.parse(PackageJson, value);
+const parse_package_json_file = async (
+	fs_paths: FsPaths,
+	dir: string,
+	value: unknown
+): Promise<PackageJson> => {
+	const parsed = s.parse(await import_package_json_schema(), value);
 	if (!parsed.ok) {
 		const error = new s.SchemaError(parsed.issues);
 		throw new TaskError(
@@ -365,11 +384,19 @@ const parse_package_json_file = (fs_paths: FsPaths, dir: string, value: unknown)
 /**
  * Parses a `PackageJson` object but preserves the order of the original keys.
  */
-const parse_package_json = (schema: typeof PackageJson, value: any): PackageJson =>
+const parse_package_json = async (value: any): Promise<PackageJson> =>
 	to_original_key_order(
-		parse_or_throw_formatted_error(PACKAGE_JSON_FILENAME, schema, value),
+		parse_or_throw_formatted_error(
+			PACKAGE_JSON_FILENAME,
+			await import_package_json_schema(),
+			value
+		),
 		value
 	);
+
+// the schema's module, loaded on first use: most commands read a `package.json` without validating it
+const import_package_json_schema = async (): Promise<typeof PackageJson> =>
+	(await import('@fuzdev/fuz_util/package_json.ts')).PackageJson;
 
 // `parsed` with its keys in the order `value`, what it was parsed from, has them
 const to_original_key_order = (parsed: PackageJson, value: any): PackageJson => {

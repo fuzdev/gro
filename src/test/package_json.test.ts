@@ -32,7 +32,10 @@ test('package_json_load', async () => {
 	assert.strictEqual(package_json.name, '@fuzdev/gro');
 	s.parse_or_throw(PackageJson, package_json);
 	// `gro sync` writes the repo's own file, so it round-trips
-	assert.strictEqual(package_json_serialize(package_json), readFileSync('package.json', 'utf8'));
+	assert.strictEqual(
+		await package_json_serialize(package_json),
+		readFileSync('package.json', 'utf8')
+	);
 });
 
 test('package_json_load with cache', async () => {
@@ -311,27 +314,27 @@ test('PackageJson fails with bad data', () => {
 	expect(err).toBeTruthy();
 });
 
-test('package_json_serialize', () => {
+test('package_json_serialize', async () => {
 	assert.strictEqual(
-		package_json_serialize({ name: 'abc', version: '123' }),
+		await package_json_serialize({ name: 'abc', version: '123' }),
 		'{\n  "name": "abc",\n  "version": "123"\n}\n'
 	);
 });
 
-test('package_json_serialize fails with bad data', () => {
+test('package_json_serialize fails with bad data', async () => {
 	let err;
 	try {
-		package_json_serialize({ version: '123' } as any);
+		await package_json_serialize({ version: '123' } as any);
 	} catch (_err) {
 		err = _err;
 	}
 	expect(err).toBeTruthy();
 });
 
-test('package_json_serialize lists every issue under a header', () => {
+test('package_json_serialize lists every issue under a header', async () => {
 	let err;
 	try {
-		package_json_serialize({ name: 1, dependencies: { x: 2, 'a.b': 3 } } as any);
+		await package_json_serialize({ name: 1, dependencies: { x: 2, 'a.b': 3 } } as any);
 	} catch (_err) {
 		err = _err;
 	}
@@ -346,6 +349,31 @@ test('package_json_serialize lists every issue under a header', () => {
 });
 
 describe('package_json_to_exports', () => {
+	// it doesn't validate its output, so every branch's shape is checked here
+	test('emits exports the schema accepts', () => {
+		const exports = package_json_to_exports([
+			'index.ts',
+			'a.ts',
+			'b.js',
+			'C.svelte',
+			'd.json',
+			'e.css',
+			'internal/f.ts'
+		]);
+		assert(exports && typeof exports === 'object');
+		assert.deepEqual(Object.keys(exports).sort(), [
+			'.',
+			'./*.css',
+			'./*.js',
+			'./*.json',
+			'./*.svelte',
+			'./*.ts',
+			'./internal/*',
+			'./package.json'
+		]);
+		assert.ok(s.parse(PackageJsonExports, exports).ok);
+	});
+
 	test('emits wildcard exports for js paths', () => {
 		expect(package_json_to_exports(['a/b.ts'])).toEqual({
 			'./package.json': './package.json',
