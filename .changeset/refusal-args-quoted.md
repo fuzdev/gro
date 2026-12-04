@@ -1,5 +1,0 @@
----
-'@fuzdev/gro': patch
----
-
-fix: a refusal that echoes the user's args (an unread section after `--`, the hint for a flag before `gro task`'s or `gro run`'s path, a malformed `gro` section, the hints for a task path given without `gro task` or without a task suffix) prints each arg as a shell reads it back, single-quoted when it's empty, starts with `=` or `%`, or holds anything but ASCII letters, digits, and `_ . / , : @ % + - =`, a `'` written `'\''` and a `\` written `'\\'`, and each control or format character as its `\u{…}` escape, so the printed fix is the command given, but for a control or format character, which prints as its escape's text, never the character, so it can't move the cursor or hide text; `gro format` and `gro gen` give one reason for refusing a section after `--`, that they read none but a `-- gro format …` or `-- gro gen …` one; `gro sync` counts a string `exports` as one export, not one per character; and a `TaskError` the CLI reports outside any task, like a refusal of `gro.config.ts`, prints under `[gro]`, not `[TaskError]`
