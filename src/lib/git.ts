@@ -132,10 +132,13 @@ const is_plain_git_ref_name = (name: string): boolean => {
 
 /**
  * Refuses a name git would read as more than one ref. Every function here taking a ref name
- * from a caller goes through this one check.
+ * from a caller goes through this one check, and a caller can run it first, to refuse a name
+ * before any git call.
+ * @param name - the branch or tag name
+ * @param what - which it names, for the refusal
  * @throws `TaskError` - if `name` isn't one plain ref name
  */
-const assert_git_ref_name = (name: string, what: 'branch' | 'tag'): void => {
+export const assert_git_ref_name = (name: string, what: 'branch' | 'tag'): void => {
 	if (is_plain_git_ref_name(name)) return;
 	if (name === 'HEAD' && what === 'branch') {
 		throw new TaskError(

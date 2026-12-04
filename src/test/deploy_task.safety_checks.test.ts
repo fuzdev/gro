@@ -306,6 +306,36 @@ describe('deploy_task safety checks', () => {
 		});
 	});
 
+	describe('branch name validation', () => {
+		test('refuses a target or source git would read as more than one name before any git call', async () => {
+			const { git_command: spawn, git_command_out: spawn_out } = git_ops;
+			const { remove } = await get_mock_project();
+			for (const [args, name] of [
+				[{ target: 'a..b', force: true }, 'a..b'],
+				[{ source: 'a..b' }, 'a..b'],
+				[{ target: '-x', force: true }, '-x']
+			] as const) {
+				vi.clearAllMocks();
+				const ctx = create_mock_deploy_task_context({ ...args, dry: true });
+				await expect(deploy_task.run(ctx)).rejects.toThrow(
+					`gro refuses the git branch '${name}': it must be legal by \`git check-ref-format\`,`
+				);
+				for (const fn of [
+					git_ops.git_check_clean_workspace,
+					git_ops.git_local_branch_exists,
+					git_ops.git_checkout,
+					git_ops.git_pull,
+					git_ops.git_remote_branch_exists,
+					spawn,
+					spawn_out,
+					remove
+				]) {
+					expect(fn).not.toHaveBeenCalled();
+				}
+			}
+		});
+	});
+
 	describe('dangerous branch validation', () => {
 		test('throws TaskError when target is main and dangerous=false', async () => {
 			const ctx = create_mock_deploy_task_context({

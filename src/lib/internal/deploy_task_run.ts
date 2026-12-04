@@ -10,6 +10,7 @@ import {
 } from '../deploy.task.ts';
 import { is_reported_error, TaskError } from '../task_error.ts';
 import {
+	assert_git_ref_name,
 	git_check_clean_workspace,
 	git_checkout,
 	git_local_branch_exists,
@@ -85,15 +86,7 @@ export const run_deploy_task = async ({
 	// a named unconfined phase, `-A`-equivalent: it signs and pushes with the user's git setup
 	const git = to_git_program(spawn, { pass_env: 'all' });
 
-	// Checks
-	// the deploy dir is removed, emptied, and run git in below, so before anything else,
-	// it must be somewhere Gro may own, and if it exists, a clone Gro made
-	const resolved_deploy_dir = resolve(deploy_dir);
-	await assert_deploy_dir_owned(
-		git,
-		await open_deploy_dir(fs_paths, fs_paths_options, resolved_deploy_dir),
-		origin
-	);
+	// Checks, those of the args alone first, before any git call
 	if (!force && target !== DEPLOY_TARGET_BRANCH) {
 		throw new TaskError(
 			`Warning! You are deploying to a custom target branch '${escape_controls(target)}',` +
@@ -111,6 +104,16 @@ export const run_deploy_task = async ({
 				` both locally and remotely, pass --dangerous to suppress this error.`
 		);
 	}
+	assert_git_ref_name(source, 'branch');
+	assert_git_ref_name(target, 'branch');
+	// the deploy dir is removed, emptied, and run git in below, so before anything changes,
+	// it must be somewhere Gro may own, and if it exists, a clone Gro made
+	const resolved_deploy_dir = resolve(deploy_dir);
+	await assert_deploy_dir_owned(
+		git,
+		await open_deploy_dir(fs_paths, fs_paths_options, resolved_deploy_dir),
+		origin
+	);
 	const clean_error_message = await git_check_clean_workspace(git);
 	if (clean_error_message) {
 		throw new TaskError(
