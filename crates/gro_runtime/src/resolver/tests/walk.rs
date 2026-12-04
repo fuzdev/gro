@@ -265,6 +265,43 @@ fn package_json_reads() {
     );
 }
 
+/// A `package.json` nested 128 deep, the outermost object counted, is
+/// invalid by the parser's recursion limit, and one 127 deep is read, in
+/// every build of the runtime, whatever another crate turns on of the
+/// parser's features.
+#[test]
+fn a_package_json_nested_128_deep_is_invalid() {
+    let nested = |depth: usize| -> &'static str {
+        let arrays = depth - 1;
+        format!(
+            r#"{{"type": "module", "x": {}{}}}"#,
+            "[".repeat(arrays),
+            "]".repeat(arrays)
+        )
+        .leak()
+    };
+    let importer = Url::parse("file:///w/proj/main.js").unwrap();
+    let mut tree = packages();
+    tree.files.insert("/w/proj/deep/package.json", nested(127));
+    tree.files.insert("/w/proj/deep/x.js", "");
+    assert_eq!(
+        from_entry(&tree, "./deep/x.js", &importer)
+            .unwrap()
+            .url
+            .as_str(),
+        "file:///w/proj/deep/x.js"
+    );
+    tree.files.insert("/w/proj/deep/package.json", nested(128));
+    let error = from_entry(&tree, "./deep/x.js", &importer).unwrap_err();
+    assert_eq!(
+        error.kind,
+        ResolveErrorKind::InvalidPackageJson {
+            path: PathBuf::from("/w/proj/deep/package.json"),
+            reason: "recursion limit exceeded at line 1 column 151".to_owned(),
+        }
+    );
+}
+
 /// A `node_modules` planted above a directory with no project root
 /// never resolves: the bound is found before any `node_modules` is
 /// looked up, and with none, a module gets no bare imports except a
