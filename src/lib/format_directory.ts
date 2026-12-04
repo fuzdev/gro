@@ -308,7 +308,8 @@ const collect_glob_files = async (
 	for (const pattern of patterns) {
 		// a pattern with glob syntax that can't be opened as a file, beneath a directory this
 		// user can't search: the glob's search lists that directory, whose failure names it,
-		// and a search that never reaches it, as past a symlink it skips, refuses the pattern
+		// and a search that never reaches it, as past a symlink it skips, throws the open's failure,
+		// naming the pattern as the path
 		let denied: FsError | null = null;
 		let literal: FormatFile | 'directory' | null;
 		try {

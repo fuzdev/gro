@@ -256,7 +256,7 @@ For more see [the tasks index](/src/docs/tasks.md),
 ## Develop
 
 ```bash
-npm i
+npm ci # the locked dependencies: the binary's build embeds the code cache of the locked peers' files
 npm run bootstrap # build `dist/`, this checkout's own Node gro - again after changes to `src/lib`
 ./dist/gro.js build # rebuilds `dist/`
 ./dist/gro.js test # make sure everything looks good - same as `npm test`

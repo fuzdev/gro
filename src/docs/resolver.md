@@ -90,7 +90,7 @@ That's the nearest one, as in Node, so a `package.json` in a subdirectory, a typ
   one naming a Node built-in (`"#fs": "fs"`) is refused as the built-in's own name is, with its fix, and fails the run when an `import()` of it is caught ([specifiers](#specifiers));
   one starting with `../` or `/`, a URL, or text that names no package (`.x`, a `#` specifier) is refused, as in Node,
   and as in Node, an array falls back past the first three but not past text that names no package.
-  A caught `import()` of an `"exports"` or `"imports"` target refused for starting with `../` or `/`, for a URL (`node:fs` included), for a `.`, `..`, `node_modules`, or empty segment, or for leaving its directory fails the run,
+  A caught `import()` of an `"exports"` or `"imports"` target refused for starting with `../` or `/`, for a URL (`node:fs` included), for a `.`, `..`, or `node_modules` segment (or an `"imports"` one for an empty segment, where an `"exports"` one loads), or for leaving its directory fails the run,
   and one of a target that names nothing (`"x.js"` in `"exports"`, `".x"` in `"imports"`) or isn't a target at all (a number), which Node refuses too, doesn't ([run](run.md#errors-and-exit-codes)).
   Of an array's invalid targets, the last decides, as it decides the error: `["../x.js", 1]` doesn't fail the run, and `[1, "../x.js"]` does.
 - **It stays inside** the directory of the `package.json` that maps it and the importer's root, on its real path,

@@ -311,6 +311,8 @@ An item only a `MessageChannel` could carry, such as a `ReadableStream`, is refu
 A buffer V8 can't detach (a `WebAssembly.Memory`'s) is refused as on Node, but only once the rest of the list has passed,
 so a list holding one and a later bad item throws the later item's error, where Node throws the buffer's.
 Options that aren't a dictionary, a `transfer` that isn't a list or holds a primitive, and a call with no value throw a `TypeError` as on Node, worded otherwise.
+A `Proxy` passed as the value itself has its `get` and `getOwnPropertyDescriptor` traps run, reading `deno_web`'s markers of what can't be cloned, before it's refused with Node's `DataCloneError`,
+where Node runs none; a `Proxy` nested in the value runs none either.
 
 `crypto.subtle.digest` digests as Node does, and every failure rejects its promise with Node's error,
 checked in Node's order: the receiver, which must be `crypto.subtle` itself, the argument count, a symbol for the algorithm, the data,
@@ -387,6 +389,8 @@ an `"exports"` or `"imports"` target starting with `../` or `/` or a URL like `n
 a refused scheme like `ext:` or `data:`, code compiled from a string, a Node built-in by a `node:` specifier, its bare name, or a `#` specifier the `"imports"` map to its bare name),
 the run fails, exiting 1 where it would have exited 0, whether or not the program caught the refusal, so a `try/catch` can't hide a probe for authority, an attempt to reach outside a package, or a departure from Node, where the program would take a path on gro it wouldn't take on Node,
 and so does a refused import in a module the `import()` loads.
+Failing the run for a caught refusal is a [review signal](glossary.md#review-signal), the refusal itself being what holds,
+and for a Node built-in a [guardrail](glossary.md#guardrail) against code that probes for Node and branches, which can detect Node unrecorded by reading a global instead.
 So does a call a builtin module refused for a grant its handle doesn't hold, caught or not:
 an environment variable outside the names an `env` handle may read, the root's being the ones `--allow-env=` granted,
 which throws `EnvError` `not_granted` and fails the run (an unset granted name, a `narrow` to a subset of the names, and an argument that is no name, a `TypeError`, don't);
