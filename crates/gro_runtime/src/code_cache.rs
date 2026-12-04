@@ -45,8 +45,9 @@
 //!   bytes between them
 //!
 //! [`CodeCache::decode`] checks a blob whole before it reads anything from
-//! it: its length, the zero bytes, and every entry's span inside the blob,
-//! aligned, nonempty, and after the one before.
+//! it: its length, the four zero bytes after the count, and every entry's
+//! span inside the blob, aligned, nonempty, and after the one before. The
+//! bytes between the caches are never read, so it doesn't check them.
 
 use std::fmt;
 

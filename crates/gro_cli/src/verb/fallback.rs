@@ -43,7 +43,7 @@ use std::os::unix::process::CommandExt as _;
 use std::path::Path;
 use std::process::Command;
 
-use gro_runtime::confine::{ConfineError, REQUIRED_LANDLOCK_ABI};
+use gro_runtime::confine::{ConfineError, REQUIRED_LANDLOCK_ABI, REQUIRED_LANDLOCK_LINUX};
 use gro_runtime::policy::{POLICY_FILE, TaskKeyFault, task_key_fault};
 use gro_runtime::resolver::{GRO_PACKAGE, InstalledPackage};
 use gro_runtime::verb::closure::{ClosureFallback, CommandClosure};
@@ -218,7 +218,7 @@ impl KernelLandlock {
 
 impl fmt::Display for KernelLandlock {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let floor = format!("ABI {REQUIRED_LANDLOCK_ABI} (Linux 6.12)");
+        let floor = format!("ABI {REQUIRED_LANDLOCK_ABI} (Linux {REQUIRED_LANDLOCK_LINUX})");
         match self {
             Self::Absent => write!(
                 f,

@@ -373,7 +373,8 @@ pub enum ConfineError {
     /// The kernel has no Landlock, or has it switched off.
     #[error(
         "the kernel {}, and the box's filesystem, network, and scope walls are Landlock's: \
-         the box needs Landlock ABI {REQUIRED_LANDLOCK_ABI} (Linux 6.12) or later",
+         the box needs Landlock ABI {REQUIRED_LANDLOCK_ABI} (Linux {REQUIRED_LANDLOCK_LINUX}) or \
+         later",
         if *.built { "has Landlock but it isn't enabled (it is missing from the boot's \
          `lsm=` list)" } else { "has no Landlock" }
     )]
@@ -384,8 +385,8 @@ pub enum ConfineError {
     /// The kernel's Landlock is older than the box needs.
     #[error(
         "the kernel's Landlock is ABI {abi}, below the ABI {REQUIRED_LANDLOCK_ABI} (Linux \
-         6.12) the box requires for its scope walls, which stop a signal to a process outside \
-         the box and a connection to an abstract unix socket outside it"
+         {REQUIRED_LANDLOCK_LINUX}) the box requires for its scope walls, which stop a signal \
+         to a process outside the box and a connection to an abstract unix socket outside it"
     )]
     LandlockAbi {
         /// The kernel's ABI.
@@ -483,6 +484,10 @@ fn listed(items: impl IntoIterator<Item = String>) -> String {
 /// The Landlock ABI the box requires, for its scope walls: the number of
 /// the ABI its rules are written for, for the messages.
 pub const REQUIRED_LANDLOCK_ABI: u32 = landlock::LANDLOCK_ABI as u32;
+
+/// The Linux release that brought [`REQUIRED_LANDLOCK_ABI`], for the
+/// messages that name it beside the ABI.
+pub const REQUIRED_LANDLOCK_LINUX: &str = "6.12";
 
 /// Installs the box `prepared`, for an engine whose JIT is `jit`, on the
 /// calling thread, the process's only one.
