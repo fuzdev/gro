@@ -7,9 +7,8 @@
 //! element its own data and text), the options (an object, each field its
 //! own data: `cwd`, an fs directory handle, `timeout_ms`, and, for a
 //! captured call, `max_bytes` and `stdin`), each a `TypeError` for what
-//! isn't one, and for a `stdin` that's a view of a detached buffer, whose
-//! message is the host's own where the Node module's is V8's. `signal`
-//! isn't built: given, it's a plain `Error`.
+//! isn't one, and for a `stdin` that's a view of a detached buffer.
+//! `signal` isn't built: given, it's a plain `Error`.
 //!
 //! Then the launch, on the isolate's thread, before the call returns its
 //! promise, so a launch that fails rejects it, `launch_failed`:
