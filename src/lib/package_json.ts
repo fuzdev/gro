@@ -124,7 +124,7 @@ export const package_json_sync = async (
 				package_json.exports = package_json_to_exports(exported_files.map((f) => f.path));
 			}
 			const mapped = await map_package_json(package_json);
-			return mapped ? parse_package_json(mapped) : mapped;
+			return mapped ? parse_mapped_package_json(mapped) : mapped;
 		},
 		dir,
 		write
@@ -375,6 +375,23 @@ const parse_package_json_file = async (
 		const error = new s.SchemaError(parsed.issues);
 		throw new TaskError(
 			`${print_package_json_path(fs_paths, dir)} fails the package.json schema:\n${error.message}`,
+			{ cause: error }
+		);
+	}
+	return to_original_key_order(parsed.value, value);
+};
+
+/**
+ * Parses what the config's `map_package_json` returned, preserving the order of its keys,
+ * refusing one that fails the schema as the config's mistake.
+ * @throws `TaskError` - when `value` fails the schema
+ */
+const parse_mapped_package_json = async (value: unknown): Promise<PackageJson> => {
+	const parsed = s.parse(await import_package_json_schema(), value);
+	if (!parsed.ok) {
+		const error = new s.SchemaError(parsed.issues);
+		throw new TaskError(
+			`the config's \`map_package_json\` returned a package.json that fails the package.json schema:\n${error.message}`,
 			{ cause: error }
 		);
 	}

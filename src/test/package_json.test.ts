@@ -282,6 +282,21 @@ describe('a package.json that is malformed or fails the schema', () => {
 		}
 	});
 
+	test("`package_json_sync` refuses a mapper's result failing the schema as the config's, writing nothing", async () => {
+		const project = create_mock_fs_dir('/project');
+		mock_tree(project, { 'package.json': '{"name": "a", "version": "1.0.0"}' });
+		const error = await to_error(() =>
+			package_json_sync(create_mock_project_fs_paths(project), (p) => ({ ...p, name: 1 }) as any)
+		);
+		assert.strictEqual(
+			error.message,
+			"the config's `map_package_json` returned a package.json that fails the package.json schema:\n" +
+				'name: expected string, received number'
+		);
+		assert(error.cause instanceof s.SchemaError);
+		assert.strictEqual(project.write.mock.calls.length, 0);
+	});
+
 	test('`package_json_load` with `parse` refuses one failing the schema, naming the file', async () => {
 		const project = create_mock_fs_dir('/project');
 		mock_tree(project, { 'sub/package.json': '{"name": 1}' });
