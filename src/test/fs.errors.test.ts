@@ -5,6 +5,7 @@ import {
 	mkdirSync,
 	readFileSync,
 	symlinkSync,
+	truncateSync,
 	writeFileSync
 } from 'node:fs';
 import { join } from 'node:path';
@@ -55,6 +56,17 @@ describe('error kinds', () => {
 		assert.instanceOf(error.cause, Error);
 		assert.strictEqual(error.cause.message, `../x climbs above ${sandbox.root}`);
 		assert.isUndefined(error.cause.cause);
+	});
+
+	test('`read_text_sync` refuses a file past `2 ** 31 - 1` bytes before reading it', () => {
+		// sparse, so it takes no space; a read of it would take gigabytes of memory
+		const path = join(sandbox.root, 'big');
+		writeFileSync(path, '');
+		truncateSync(path, 2 ** 31);
+		const error = assert_fs_error_throws(() => dir.read_text_sync('big'), 'io_error');
+		assert.strictEqual(error.message, `io_error: ${path}`);
+		// the module's own refusal, where a read that began would carry Node's error as its cause
+		assert.isUndefined(error.cause);
 	});
 
 	test('open_dir refuses a relative path and a non-directory', async () => {

@@ -100,7 +100,7 @@ const {
 	utimes,
 	writeFile
 } = node_fs_promises;
-const { lstatSync, readFileSync, readlinkSync, statSync } = node_fs;
+const { closeSync, fstatSync, lstatSync, openSync, readFileSync, readlinkSync, statSync } = node_fs;
 // libuv's `realpath`, a syscall per component, where `realpathSync` runs Node's JS walk
 const realpath_sync_native = node_fs.realpathSync.native;
 const { tmpdir } = node_os;
@@ -108,6 +108,9 @@ const { versions } = globalThis.process;
 const { dirname, isAbsolute } = node_path;
 const { compare: compare_bytes } = node_buffer.Buffer;
 const { isUint8Array: is_uint8_array } = node_util.types;
+
+// the most bytes a whole-file read reads, `readFile`'s limit, as on the runtime
+const MAX_READ_BYTES = 2 ** 31 - 1;
 
 // TODO: `FsFile` and `dir.open(path)`, a file handle for byte-level reads and writes
 // into caller buffers, the native-first byte path, once a caller needs one
@@ -1162,7 +1165,15 @@ class NodeFsReadDir implements FsReadDir {
 		const lexical = to_lexical_path(this.#root, path);
 		try {
 			const target = confine_sync(this.#root, path, lexical, true);
-			return readFileSync(to_op_path(target, lexical), 'utf8');
+			const fd = openSync(to_op_path(target, lexical), 'r');
+			try {
+				// the most `readFile` reads, which `readFileSync` doesn't check first, reading
+				// gigabytes before the string's limit refuses them, or running out of memory
+				if (fstatSync(fd).size > MAX_READ_BYTES) throw new FsError('io_error', lexical.path);
+				return readFileSync(fd, 'utf8');
+			} finally {
+				closeSync(fd);
+			}
 		} catch (error) {
 			throw to_fs_error(error, lexical.path);
 		}
