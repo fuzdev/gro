@@ -108,6 +108,26 @@
 //! or the snapshot is made ([`restrict`]), so no start makes a function for
 //! an op no script reads. `web_scripts` holds the two lists to the scripts.
 //!
+//! **The lazily loaded globals.** No snapshot holds the scripts of
+//! `URLPattern`, the streams, `Blob` and `File`, and the compression
+//! streams: each group's globals are accessors until a run first gets or
+//! sets one, which loads the group's script, its code cache handed by the
+//! loader (`crate::code_cache::scripts`), and makes each global of the group
+//! the data property an eager global is (`js/bootstrap.js` has the rules).
+//!
+//! **Every web script a run loads after the start goes through one
+//! function**, the bootstrap's `load`: `deno_core` hands each lazily loaded
+//! script the bootstrap object it was given last, and the bootstrap gives it
+//! one whose `core.loadExtScript` is `load` before it loads any script, so a
+//! global's first use and a web script's own load inside a function
+//! (a blob's stream, a transfer) both reach it. A run's first load is `deno_core`'s first call of
+//! `op_load_ext_script` since the start, which gives the ops their fast
+//! calls and ends the process when a call it makes into JS fails for want
+//! of stack, and a script cut short is left half run, so the outermost load
+//! of a script not yet loaded asks [`op_gro_check_headroom`] first, which
+//! throws V8's stack-overflow `RangeError` with too little stack left,
+//! before anything loads.
+//!
 //! The console's choices are the run's, never the snapshot's: which stream
 //! each level writes to and whether each stream is colored come from the
 //! run's [`ConsoleOptions`], which the embedder puts in the runtime's
@@ -139,6 +159,7 @@ use deno_core::{
 use crate::host::host_ops;
 use crate::host::native::Holder;
 use crate::host::stdio;
+use crate::loader::headroom::{Headroom, LAZY_SCRIPT_STACK};
 use crate::policy::Installed;
 use crate::resolver::{BUILTINS, builtin_rows, builtin_url};
 use crate::web_crypto::op_gro_digest;
@@ -408,20 +429,44 @@ fn op_gro_deny(state: &OpState) -> bool {
     *state.borrow::<Determinism>() == Determinism::Denied
 }
 
+/// Throws V8's own stack overflow, a `RangeError`, when less than
+/// [`LAZY_SCRIPT_STACK`] is left above V8's limit: what the bootstrap's
+/// load of a web script not yet loaded asks first, outside any other load
+/// (`js/bootstrap.js`), so a load too near the limit fails with nothing
+/// run, where it would end the process or leave its script half run
+/// (`loader/headroom.rs` has why and the measurement). Off glibc, where the limit isn't read, it never
+/// throws.
+#[op2]
+fn op_gro_check_headroom(scope: &v8::PinScope<'_, '_>) {
+    if Headroom::default().is_short_of(LAZY_SCRIPT_STACK)
+        && let Some(message) = v8::String::new(scope, STACK_OVERFLOW)
+    {
+        let error = v8::Exception::range_error(scope, message);
+        scope.throw_exception(error);
+    }
+}
+
+/// V8's message for a stack overflow, which [`op_gro_check_headroom`]
+/// throws as V8 would.
+const STACK_OVERFLOW: &str = "Maximum call stack size exceeded";
+
 /// The ops of gro's extension that make no check: the console's, which
 /// read only the run's own settings or write its output, eval's, which
-/// refuse, and `crypto.subtle.digest`'s, which hashes the bytes it's
-/// handed (`crate::web_crypto`). Every other op the extension registers,
-/// whatever its name, is a host op, declared through the choke point
-/// (`crate::host`); a test fails on one that is neither.
+/// refuse, `crypto.subtle.digest`'s, which hashes the bytes it's handed
+/// (`crate::web_crypto`), and the check of the stack left before a web
+/// script loads.
+/// Every other op the extension registers, whatever its name, is a host op,
+/// declared through the choke point (`crate::host`); a test fails on one
+/// that is neither.
 #[cfg(test)]
-pub const UNGATED_OPS: [&str; 6] = [
+pub const UNGATED_OPS: [&str; 7] = [
     "op_gro_color",
     "op_gro_console_stderr",
     "op_gro_print",
     "op_gro_deny",
     "op_gro_digest",
     "op_gro_refused",
+    "op_gro_check_headroom",
 ];
 
 /// What [`op_gro_refused`] throws.
@@ -568,7 +613,8 @@ deno_core::extension!(
         op_gro_print,
         op_gro_deny,
         op_gro_digest,
-        op_gro_refused
+        op_gro_refused,
+        op_gro_check_headroom
     ],
     customizer = |extension: &mut Extension| {
         // the macro's own `esm` list reads files from the build tree at runtime

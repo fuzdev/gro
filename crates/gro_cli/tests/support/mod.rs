@@ -698,3 +698,49 @@ fn place_executable(source: &Path, target: &Path) {
     set_mode(&copy, 0o755);
     std::fs::rename(&copy, target).unwrap();
 }
+
+/// Each first load of a web script swept up from the stack's limit, by its
+/// fixture in `lazy_stack/`: a lazily loaded global's first use, or a web
+/// script's own load inside a call; the type a use after the sweep gets;
+/// and whether eval runs it (eval deletes `Blob` and `File`).
+pub const LAZY_STACK_CASES: [(&str, &str, bool); 7] = [
+    ("url_pattern.js", "function", true),
+    ("streams.js", "function", true),
+    ("file.js", "function", false),
+    ("compression.js", "function", true),
+    ("transfer.js", "object", true),
+    ("blob_stream.js", "function", false),
+    ("text_stream.js", "object", true),
+];
+
+/// Holds what a sweep of a lazily loaded global's first use (`sweep.js`)
+/// printed, `result`, and the report lines on `stderr` (the code cache's
+/// report, `code_cache::testing`, which a test build's `fgro` prints with
+/// its variable set): the uses nearest the limit threw the engine's
+/// `RangeError`, the rest worked, nothing else failed, a use after the
+/// sweep gets `later`, and each script loaded was compiled once, so no
+/// load ran short and ran again.
+pub fn assert_swept(case: &str, result: &serde_json::Value, stderr: &str, later: &str) {
+    assert!(result["engine"].as_u64().unwrap() > 0, "{case}: {result}");
+    assert!(result["worked"].as_u64().unwrap() > 0, "{case}: {result}");
+    assert_eq!(result["other"], serde_json::json!([]), "{case}: {result}");
+    assert_eq!(result["later"], later, "{case}: {result}");
+    let prefix = gro_runtime::code_cache::testing::REPORT_PREFIX;
+    let mut compiled: Vec<&str> = stderr
+        .lines()
+        .filter_map(|line| line.strip_prefix(prefix))
+        .filter_map(|rest| rest.trim_start().split_once(' '))
+        .filter(|(what, _)| matches!(*what, "script" | "unscripted"))
+        .map(|(_, specifier)| specifier)
+        .collect();
+    assert!(
+        compiled
+            .iter()
+            .any(|specifier| specifier.starts_with("ext:deno_web/")),
+        "{case}: {stderr}"
+    );
+    let loads = compiled.len();
+    compiled.sort_unstable();
+    compiled.dedup();
+    assert_eq!(compiled.len(), loads, "{case}: {stderr}");
+}

@@ -128,8 +128,10 @@ fn eval_refuses_the_refused_ops_on_its_engines() {
 /// place in that process's table of external references, and a start
 /// reads the place in its own table, so an op the snapshot encodes by
 /// another op's place runs here as it would in `fgro`: a refused op as
-/// one eval keeps, or the other way. The runtimes start with no
-/// residual script, and the probe loads none.
+/// one eval keeps, or the other way. The runtimes start with the
+/// residual web scripts the build's `residual.txt` names, which a probe
+/// of the blob ops loads, so a refusal holds past the first load of a
+/// run, which makes the ops' fast calls again.
 #[test]
 #[ignore = "needs the snapshot `cargo xtask build` made, in the directory GRO_SNAPSHOT_DIR \
                 names: `cargo xtask build --verify` runs it"]
@@ -138,8 +140,18 @@ fn the_built_snapshot_refuses_the_refused_ops() {
         .unwrap_or_else(|| panic!("{BUILT_SNAPSHOT_DIR} names no directory"));
     let dir = TestDir::in_system_temp("built_snapshot");
     let file = dir.path().join("snapshot.bin");
-    std::fs::copy(PathBuf::from(built).join("snapshot.bin"), &file).unwrap();
-    std::fs::write(backing_scripts_file(&file), "[]").unwrap();
+    let built = PathBuf::from(built);
+    std::fs::copy(built.join("snapshot.bin"), &file).unwrap();
+    let scripts: Vec<(String, String)> = crate::code_cache::scripts::read_listed_scripts(&built)
+        .unwrap()
+        .into_iter()
+        .map(|script| (script.specifier, script.code))
+        .collect();
+    std::fs::write(
+        residual_scripts_file(&file),
+        serde_json::to_string(&scripts).unwrap(),
+    )
+    .unwrap();
     for (engine, _) in EVAL_ENGINES {
         assert_eval_refused(
             &eval_engine_results(&file, engine),

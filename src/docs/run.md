@@ -281,6 +281,9 @@ The ECMAScript globals, including `Intl`, `Temporal`, and `WebAssembly`, plus th
 - `AbortController`, `AbortSignal`, `Event`, `EventTarget`, `CustomEvent`, `ErrorEvent`, `PromiseRejectionEvent`, `DOMException`
 - `crypto`, with `crypto.subtle.digest` alone, for SHA-1, SHA-256, SHA-384, and SHA-512
 
+`URLPattern`, the streams, `Blob` and `File` (with `URL.createObjectURL` and `URL.revokeObjectURL`), and the compression streams are accessors until a run first gets or sets one of a group, which loads its code and makes each of the group a data property (one the program made non-configurable, freezing or sealing its owner, stays the accessor, and a static on `URL` the program deleted or redefined first stays as it left it).
+A use that first loads this code, a blob's first `stream()` and a transfer through `structuredClone` among them, runs it on the caller's stack: with too little stack left it throws a `RangeError`, as a call past the stack's limit does, and loads nothing.
+
 Absent by design are the [authority globals](glossary.md#authority-globals), which would reach outside the run:
 `fetch` is `net.fetch` on the `net` host module (built as its Node implementation, a builtin module on gro once `net` lands),
 `WebSocket` and `EventSource` would join it there when a consumer needs them,

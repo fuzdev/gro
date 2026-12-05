@@ -26,7 +26,7 @@ use crate::host::native::{
 };
 use crate::host::{HOST_OPS, NATIVE_MEMBERS};
 use crate::loader::graph::Recording;
-use crate::process_tests::{backing_scripts_file, make_startup_snapshot, run_test_in_child};
+use crate::process_tests::{make_startup_snapshot, residual_scripts_file, run_test_in_child};
 use crate::resolver::BUILTINS;
 use crate::test_support::TestDir;
 use crate::{ArgsGrant, EnvGrant, Grants};
@@ -82,17 +82,17 @@ const BUILT_SNAPSHOT_DIR: &str = "GRO_SNAPSHOT_DIR";
 
 /// The snapshot [`snapshot_child`]'s runtimes start from, read once from
 /// the file [`SNAPSHOT_START`] names, with the scripts in the file
-/// beside it as the residual table: the builtins' backing scripts, which
-/// the process that made the snapshot wrote there, so this process
-/// makes none, or none at all beside the build's snapshot. It comes
-/// with no other residual script, so a runtime started from it loads no
-/// web script the snapshot lacks.
+/// beside it as the residual table, as a binary embeds it: the web
+/// scripts the snapshot lacks and the builtins' backing scripts, which the
+/// process that made the snapshot wrote there, so this process makes
+/// none, or beside the build's snapshot its web scripts alone. It comes
+/// with no script cache.
 fn child_snapshot() -> StartupSnapshot {
     static SNAPSHOT: OnceLock<StartupSnapshot> = OnceLock::new();
     *SNAPSHOT.get_or_init(|| {
         let file = std::env::var_os(SNAPSHOT_START)
             .expect("a runtime starts from the snapshot only in `snapshot_child`'s process");
-        let scripts = std::fs::read_to_string(backing_scripts_file(Path::new(&file))).unwrap();
+        let scripts = std::fs::read_to_string(residual_scripts_file(Path::new(&file))).unwrap();
         let scripts: Vec<(String, String)> = serde_json::from_str(&scripts).unwrap();
         let table: Vec<(&'static str, &'static str)> = scripts
             .into_iter()

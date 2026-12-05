@@ -169,8 +169,7 @@ pub fn loadable_reads() -> BTreeMap<String, Vec<&'static str>> {
 }
 
 /// The walk starts from every source of gro's, the bootstrap among them,
-/// and reaches more than they name: a script another loads, and one loaded
-/// only inside a function.
+/// and reaches more than they name: a script another loads.
 #[test]
 fn the_walk_follows_the_scripts_a_script_names() {
     let sources = gro_sources();
@@ -183,9 +182,7 @@ fn the_walk_follows_the_scripts_a_script_names() {
     ] {
         assert!(loadable.contains_key(specifier), "{specifier}");
     }
-    for unnamed in ["00_infra.js", "02_structured_clone.js"] {
-        assert!(!BOOTSTRAP.contains(unnamed), "{unnamed}");
-    }
+    assert!(!BOOTSTRAP.contains("00_infra.js"));
     assert!(loadable.len() < declared_scripts().len());
 }
 

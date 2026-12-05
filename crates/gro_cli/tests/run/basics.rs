@@ -4,7 +4,8 @@
 use std::process::{Command, Stdio};
 
 use crate::support::{
-    fgro_command, spawn, web_crypto_expected, without_unboxed_note, wrapped_fgro_command,
+    LAZY_STACK_CASES, assert_swept, fgro_command, spawn, web_crypto_expected, without_unboxed_note,
+    wrapped_fgro_command,
 };
 use crate::{
     REFUSALS_FAIL, fgro_with_env, fixtures, fixtures_frame_url, fixtures_url, run, run_in,
@@ -520,4 +521,171 @@ fn dynamic_import_of_a_module_with_imports_and_from_string_code() {
         run.stderr,
         format!("error: import() refused: {refusal}\n{REFUSALS_FAIL}")
     );
+}
+
+/// The lazily loaded globals (`lazy_globals.js`): before any use, each
+/// group's globals are accessors, not enumerable, configurable, and the
+/// statics `09_file` puts on `URL` enumerable ones; a get makes every global
+/// of its group alone the web's data property, the value it returned; the
+/// text streams make their `TransformStream` from the global; a set makes
+/// its group's data properties and holds the value set, the statics then
+/// the script's; and a global the program deleted or redefined before its
+/// group loads stays as it left it.
+#[test]
+fn a_lazy_global_is_an_accessor_until_its_first_use() {
+    let accessor =
+        r#"{\"get\":\"function\",\"set\":\"function\",\"enumerable\":false,\"configurable\":true}"#;
+    let enumerable =
+        r#"{\"get\":\"function\",\"set\":\"function\",\"enumerable\":true,\"configurable\":true}"#;
+    let data = r#"{"value":"function","writable":true,"enumerable":false,"configurable":true}"#;
+    let quoted_data = data.replace('"', "\\\"");
+    let static_data =
+        r#"{\"value\":\"function\",\"writable\":true,\"enumerable\":true,\"configurable\":true}"#;
+    let expected = format!(
+        concat!(
+            r#"{{"before":{{"url_pattern":["{a}"],"streams":["{a}"],"file":["{a}"],"compression":["{a}"],"statics":["{e}"]}},"#,
+            r#""after_get":{{"value":"function","streams":["{qd}"],"same":true,"others":[["{a}"],["{a}"],["{a}"],["{e}"]]}},"#,
+            r#""text_streams":"gro","#,
+            r#""after_set":{{"file":[{d},{{"value":7,"writable":true,"enumerable":false,"configurable":true}}],"file_value":7,"statics":["{sd}"],"url":true}},"#,
+            r#""left_alone":{{"compression":[{d},null],"readable":true,"url_pattern":{{"value":"mine","writable":false,"enumerable":false,"configurable":true}}}}}}"#,
+            "\n"
+        ),
+        a = accessor,
+        e = enumerable,
+        d = data,
+        qd = quoted_data,
+        sd = static_data,
+    );
+    let run = run("lazy_globals.js");
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert_eq!(run.stdout, expected);
+}
+
+/// A lazily loaded global's script loaded otherwise than by a global
+/// (`lazy_globals_first.js`): the text streams as a run's first use of the
+/// streams (`lazy_text_streams.js`), which make a `TransformStream` from
+/// the global; a transfer through `structuredClone`, which loads the
+/// streams' script and leaves their globals accessors; a
+/// `TransformStream` the program set is the one the encoder stream makes,
+/// and with it deleted the encoder stream can't make one, as before the
+/// globals were lazy; and statics on `URL` the program redefined or
+/// deleted before `Blob`'s script loads stay as it left them.
+#[test]
+fn a_lazy_script_s_load_leaves_what_the_program_changed() {
+    let text = run("lazy_text_streams.js");
+    assert_eq!(text.code, 0, "{}", text.stderr);
+    assert_eq!(text.stdout, "gro true\n");
+    let run = run("lazy_globals_first.js");
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert_eq!(
+        run.stdout,
+        concat!(
+            r#"{"transfer":[8,0,"accessor"],"replaced":[1,1,2],"deleted":"ReferenceError","#,
+            r#""statics":["function","data 1 false","absent"]}"#,
+            "\n"
+        )
+    );
+}
+
+/// The lazily loaded globals in a realm the program hardened before their
+/// first use (`lazy_hardened/`): with `URL` frozen or made non-extensible,
+/// `Blob` and `File` work and the statics keep their place among `URL`'s
+/// keys, an assignment to a frozen one throwing V8's error through a
+/// subclass too; statics the program redefined, non-configurable, or
+/// deleted from a non-extensible `URL` stay as it left them, `Blob`
+/// working; with the global object frozen or sealed, each global works and
+/// stays the accessor, an assignment throwing V8's error, whatever the
+/// receiver, or held as the global's property would; the accessors are
+/// named as a web accessor's are, and a set through one lands on its
+/// receiver; the program's code a load reaches can't use the group it
+/// loads; and no
+/// setter on `Object.prototype` or `Array.prototype` hears what a script
+/// assigns to webidl's converters or the internals.
+#[test]
+fn a_hardened_realm_keeps_the_lazy_globals_working() {
+    let cases = [
+        (
+            "frozen_url.js",
+            concat!(
+                r#"{"sizes":[1,2],"url":true,"statics":["accessor false","accessor false"],"#,
+                r#""types":["function","function"],"keys":["createObjectURL","revokeObjectURL","mine"],"#,
+                r#""assign":"TypeError","#,
+                r#""subclass":"TypeError: Cannot assign to read only property 'createObjectURL' of function 'Sub'","#,
+                r#""frozen":true}"#
+            ),
+        ),
+        (
+            "extensible_url.js",
+            concat!(
+                r#"{"sizes":[1,2],"stream":"function","#,
+                r#""statics":["data function true true","data function true true"],"#,
+                r#""keys":["createObjectURL","revokeObjectURL","mine"]}"#
+            ),
+        ),
+        (
+            "program_statics.js",
+            concat!(
+                r#"{"sizes":[1,0],"statics":["data number false false","absent"],"#,
+                r#""keys":["createObjectURL","mine"]}"#
+            ),
+        ),
+        (
+            "frozen_global.js",
+            concat!(
+                r#"{"streams":["function",true],"same":true,"blob":2,"pattern":true,"#,
+                r#""compression":"object","shape":["accessor false","accessor false"],"#,
+                r#""assign":"TypeError: Cannot assign to read only property 'ReadableStream' of object '[object Object]'","#,
+                r#""receiver":"TypeError: false"}"#
+            ),
+        ),
+        (
+            "sealed_global.js",
+            r#"{"first":"function","assigned":5,"sibling":"function","shape":"accessor false"}"#,
+        ),
+        (
+            "receiver.js",
+            concat!(
+                r#"{"names":["get ReadableStream","set ReadableStream","get createObjectURL","set createObjectURL"],"#,
+                r#""global":[1,"function"],"static":[2,"function"]}"#
+            ),
+        ),
+        (
+            "reentrant.js",
+            concat!(
+                r#"{"seen":["TypeError: WritableStream was used while its own script loads"],"#,
+                r#""first":"function","later":"function"}"#
+            ),
+        ),
+        ("poison.js", "[]"),
+    ];
+    for (case, expected) in cases {
+        let run = run(&format!("lazy_hardened/{case}"));
+        assert_eq!(run.code, 0, "{case}: {}", run.stderr);
+        assert_eq!(run.stdout, format!("{expected}\n"), "{case}");
+    }
+}
+
+/// A web script's first load short of stack throws, and a later one works:
+/// for each group's first use, and each web script's own load inside a call
+/// (a transfer through `structuredClone`, a blob's stream, a text encoder
+/// stream), a first use started in each frame a frame apart up from the
+/// stack's limit (`lazy_stack/sweep.js`) throws the engine's own
+/// `RangeError` nearest the limit, where loading the script would end the
+/// process (the first load of a run makes the ops' fast calls and fails
+/// hard for want of stack) or cut its top level short, and works above,
+/// each script compiled once, the run ending with 0. The sweep starts a
+/// first use with every amount of stack left a frame apart, so a build
+/// whose scripts need more than `LAZY_SCRIPT_STACK` fails here.
+#[test]
+fn a_web_script_s_first_load_short_of_stack_throws_and_a_later_one_works() {
+    let report = gro_runtime::code_cache::testing::REPORT_ENV;
+    for (case, later, _) in LAZY_STACK_CASES {
+        let path = format!("lazy_stack/{case}");
+        let output = fgro_with_env(&["run", &path], &[(report, "1")]);
+        let stderr = String::from_utf8(without_unboxed_note(output.stderr)).unwrap();
+        assert_eq!(output.status.code(), Some(0), "{case}: {stderr}");
+        let stdout = String::from_utf8(output.stdout).unwrap();
+        let result: serde_json::Value = serde_json::from_str(&stdout).unwrap();
+        assert_swept(case, &result, &stderr, later);
+    }
 }

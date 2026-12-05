@@ -11,15 +11,27 @@ declare module 'ext:core/mod.js' {
 		isArrayBuffer: (value: unknown) => value is ArrayBuffer;
 		/** Whether `value` is a `DataView`, never a proxy of one. */
 		isDataView: (value: unknown) => value is DataView;
+		/** Every op, by name. */
+		ops: Record<string, unknown>;
 	};
+	/** The object every extension's script writes its internal hooks to. */
+	export const internals: object;
 	/** The intrinsics as the realm had them before any user code ran. */
 	export const primordials: {
 		/** `ArrayBuffer.prototype.detached`'s getter, called on `buffer`. */
 		ArrayBufferPrototypeGetDetached: (buffer: ArrayBuffer) => boolean;
 		DataViewPrototypeGetBuffer: (view: DataView) => ArrayBuffer;
 		DataViewPrototypeGetByteLength: (view: DataView) => number;
+		ObjectAssign: typeof Object.assign;
+		ObjectDefineProperty: typeof Object.defineProperty;
+		ObjectGetOwnPropertyDescriptor: typeof Object.getOwnPropertyDescriptor;
+		ObjectHasOwn: typeof Object.hasOwn;
+		ObjectIsFrozen: typeof Object.isFrozen;
+		ObjectSetPrototypeOf: typeof Object.setPrototypeOf;
 		PromiseReject: (reason: unknown) => Promise<never>;
 		PromiseResolve: <T>(value: T) => Promise<T>;
+		ReflectDeleteProperty: typeof Reflect.deleteProperty;
+		ReflectSet: typeof Reflect.set;
 		SafeSet: SetConstructor;
 		StringPrototypeCharCodeAt: (text: string, index: number) => number;
 		SymbolIterator: typeof Symbol.iterator;
@@ -28,6 +40,8 @@ declare module 'ext:core/mod.js' {
 }
 
 declare module 'ext:core/ops' {
+	/** Throws V8's stack-overflow `RangeError` when too little stack is left to load a web script. */
+	export const op_gro_check_headroom: () => void;
 	export const op_gro_color: (stderr: boolean) => boolean;
 	export const op_gro_console_stderr: () => boolean;
 	export const op_gro_deny: () => boolean;
@@ -38,4 +52,6 @@ declare module 'ext:core/ops' {
 	) => ArrayBuffer;
 	/** Writes a console message to stdout, or to stderr when `stderr` is true or the run sends every level there. */
 	export const op_gro_print: (message: string, stderr: boolean) => void;
+	/** Sets the bootstrap object `deno_core` hands each lazily loaded script. */
+	export const op_set_captured_bootstrap: (bootstrap: object) => void;
 }

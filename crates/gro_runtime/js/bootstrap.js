@@ -15,40 +15,414 @@
 //
 // This file must stay 7-bit ASCII: the build fails otherwise.
 
-import { core, primordials } from 'ext:core/mod.js';
+import { core, internals, primordials } from 'ext:core/mod.js';
 import {
+	op_gro_check_headroom,
 	op_gro_color,
 	op_gro_console_stderr,
 	op_gro_deny,
 	op_gro_digest,
-	op_gro_print
+	op_gro_print,
+	op_set_captured_bootstrap
 } from 'ext:core/ops';
 
-const load = core.loadExtScript;
 const {
 	ArrayBufferPrototypeGetDetached,
+	ObjectAssign,
+	ObjectDefineProperty,
+	ObjectGetOwnPropertyDescriptor,
+	ObjectHasOwn,
+	ObjectIsFrozen,
+	ObjectSetPrototypeOf,
 	PromiseReject,
 	PromiseResolve,
+	ReflectDeleteProperty,
+	ReflectSet,
 	SafeSet,
 	SymbolIterator,
 	TypeError: IntrinsicTypeError
 } = primordials;
 
+// The one way a web script loads after the snapshot: `deno_core` hands
+// each lazily loaded script the bootstrap object set here, so the script's
+// `core.loadExtScript`, whenever it runs, is `load`, as the bootstrap's own
+// loads are, and every web script a run loads, by whatever path (a lazily
+// loaded global's first use, a blob's stream, a transfer), loads through
+// it. Set before the bootstrap loads any script, so no script holds
+// `deno_core`'s own. The first load of a script not yet loaded, unless
+// it's nested in another's, checks the stack left first: a run's first load makes `deno_core` give the ops their fast
+// calls, which ends the process when a call it makes into JS fails for want
+// of stack, and a script cut short is left half run, so a load too near
+// V8's limit throws V8's own `RangeError` first, with nothing run. The
+// outermost load's check covers the loads nested in it, so a nested one
+// makes none, which would throw with the outer script half run
+// (`loader/headroom.rs` has the measurement). Fidelity, not a boundary: the
+// object is the bootstrap's alone, no program's code reaches it.
+
+/** The scripts loaded through `load`, by specifier. */
+const loaded = /** @type {Record<string, true>} */ (/** @type {unknown} */ ({ __proto__: null }));
+
+/** How many loads through `load` are running, each nested in the last. */
+let loading = 0;
+
+const load_ext_script = core.loadExtScript;
+
+/**
+ * The namespace a load of a script already loaded gets in place of the
+ * script's own while a lazy group's script loads (`settle`): the script's
+ * exports, but the one the group's statics are assigned on.
+ * @type {{specifier: string, namespace: any} | undefined}
+ */
+let stand_in;
+
+/**
+ * The namespace of the web script `specifier`, loaded the first time it's
+ * asked for, after the check of the stack left when no other load is
+ * running; or the stand-in's, when it names `specifier`.
+ * @param {string} specifier
+ * @returns {any}
+ */
+const load = (specifier) => {
+	if (stand_in !== undefined && stand_in.specifier === specifier) return stand_in.namespace;
+	if (loading === 0 && !(specifier in loaded)) op_gro_check_headroom();
+	loading++;
+	let namespace;
+	try {
+		namespace = load_ext_script(specifier);
+	} finally {
+		loading--;
+	}
+	loaded[specifier] = true;
+	return namespace;
+};
+
+op_set_captured_bootstrap({
+	__proto__: null,
+	primordials,
+	core: ObjectAssign({ __proto__: null }, core, {
+		ops: ObjectAssign({ __proto__: null }, core.ops),
+		loadExtScript: load
+	}),
+	internals
+});
+
 const console_ns = load('ext:deno_web/01_console.js');
 const url_ns = load('ext:deno_web/00_url.js');
-const url_pattern_ns = load('ext:deno_web/01_urlpattern.js');
 const dom_exception_ns = load('ext:deno_web/01_dom_exception.js');
 const event_ns = load('ext:deno_web/02_event.js');
 const timers_ns = load('ext:deno_web/02_timers.js');
 const abort_signal_ns = load('ext:deno_web/03_abort_signal.js');
 const base64_ns = load('ext:deno_web/05_base64.js');
-const streams_ns = load('ext:deno_web/06_streams.js');
 const text_encoding_ns = load('ext:deno_web/08_text_encoding.js');
-const file_ns = load('ext:deno_web/09_file.js');
 const message_port_ns = load('ext:deno_web/13_message_port.js');
-const compression_ns = load('ext:deno_web/14_compression.js');
 const performance_ns = load('ext:deno_web/15_performance.js');
 const webidl = load('ext:deno_webidl/00_webidl.js');
+// held by the snapshot, though nothing here reads it: `performance.mark` and
+// `performance.measure` clone a `detail` with it, and the streams' script
+// loads it, so the snapshot holding it costs a start less than either's
+// first use would cost loading it
+load('ext:deno_web/02_structured_clone.js');
+
+// Two objects every web script writes to as it loads, a lazily loaded one
+// after the program's code has run: webidl's registry of converters (an
+// array) and `deno_core`'s internals. With no prototype, a setter a
+// program puts on `Object.prototype` or `Array.prototype` under a name a
+// script assigns is never called with what it's assigned; no script reads
+// either through a prototype. A guardrail against a mistake, not a
+// boundary: the scripts' other writes to shared objects stay reachable.
+ObjectSetPrototypeOf(webidl.converters, null);
+ObjectSetPrototypeOf(internals, null);
+
+// The globals whose scripts no snapshot holds: each group's script loads at a
+// run's first get or set of one of its globals, so a run that uses none
+// deserializes none of it. Until then each global is an accessor, not
+// enumerable and configurable, whose first use loads the script (through
+// `load`, so a use too near V8's limit throws its `RangeError` with nothing
+// run) and makes every global of the group still its configurable accessor
+// the web's data property, as an eager one is; a global the program deleted
+// or redefined stays as the program left it, and one it made
+// non-configurable, freezing or sealing the global object, stays the
+// accessor, its get the script's value and its set the value's holder, but
+// for a frozen global object, whose set throws, as an assignment to a
+// frozen property does in a module. A set loads the script too, then sets
+// the value as an assignment to the data property would, on the receiver.
+// `09_file` also puts `createObjectURL` and `revokeObjectURL` on `URL` as it
+// loads, by assignment, so each is an accessor there until then, enumerable
+// as the assignment's property is. The script reads `URL` from `00_url`'s
+// namespace for those two assignments alone (`00_url`'s `URL` is read by
+// no other script that loads after the start), so while it loads, a load
+// of `00_url` gets a stand-in namespace whose `URL` is the group's holder
+// of values, and the script's assignments land there, never on `URL`. The load then
+// makes each static still its configurable accessor the data property the
+// assignment would have made, in its place among `URL`'s keys; one the
+// program deleted or redefined stays as it left it, as it would have had
+// the script loaded first, and a frozen `URL`'s stays the accessor, as a
+// frozen global's does.
+// `08_text_encoding` reads `TransformStream` as a global when a
+// `TextEncoderStream` or `TextDecoderStream` is made, so that first use is a
+// use of the streams. The loads run after the program's code has, so a
+// program's change to an intrinsic is in place when a script's top level
+// runs: fidelity, not a boundary, as the rest of the realm.
+
+/**
+ * A group of globals one script backs, the statics it assigns as it loads,
+ * the export of an already loaded script it reads their owner from, and its
+ * state in the run: each member's accessor by name, recorded so a load tells
+ * it from what the program put in its place, the value each member that
+ * stays an accessor holds (the statics' are the script's assignments),
+ * whether its script is loading, and the script's namespace once loaded. What runs after the program's code
+ * reads only own properties and null-prototype objects, so no change to an
+ * intrinsic's prototype reaches a decision here.
+ * @typedef {{
+ *   specifier: string,
+ *   names: Array<string>,
+ *   statics: Array<[any, string]>,
+ *   owner: [string, string] | undefined,
+ *   accessors: Record<string, PropertyDescriptor>,
+ *   values: Record<string, unknown>,
+ *   loading: boolean,
+ *   namespace: any
+ * }} LazyGroup
+ */
+
+/**
+ * @param {string} specifier
+ * @param {Array<string>} names
+ * @param {Array<[any, string]>} [statics]
+ * @param {[string, string]} [owner]
+ * @returns {LazyGroup}
+ */
+const lazy_group = (specifier, names, statics = [], owner = undefined) => ({
+	specifier,
+	names,
+	statics,
+	owner,
+	accessors: /** @type {any} */ ({ __proto__: null }),
+	values: /** @type {any} */ ({ __proto__: null }),
+	loading: false,
+	namespace: undefined
+});
+
+const url_pattern_group = lazy_group('ext:deno_web/01_urlpattern.js', ['URLPattern']);
+const streams_group = lazy_group('ext:deno_web/06_streams.js', [
+	'ReadableStream',
+	'ReadableStreamDefaultReader',
+	'ReadableStreamBYOBReader',
+	'ReadableStreamBYOBRequest',
+	'ReadableByteStreamController',
+	'ReadableStreamDefaultController',
+	'TransformStream',
+	'TransformStreamDefaultController',
+	'WritableStream',
+	'WritableStreamDefaultWriter',
+	'WritableStreamDefaultController',
+	'ByteLengthQueuingStrategy',
+	'CountQueuingStrategy'
+]);
+const file_group = lazy_group(
+	'ext:deno_web/09_file.js',
+	['Blob', 'File'],
+	[
+		[url_ns.URL, 'createObjectURL'],
+		[url_ns.URL, 'revokeObjectURL']
+	],
+	['ext:deno_web/00_url.js', 'URL']
+);
+const compression_group = lazy_group('ext:deno_web/14_compression.js', [
+	'CompressionStream',
+	'DecompressionStream'
+]);
+const LAZY_GROUPS = [url_pattern_group, streams_group, file_group, compression_group];
+
+/**
+ * `fields`, a descriptor written with a null prototype, as the descriptor it
+ * is: with no prototype, no property a program puts on `Object.prototype`
+ * is read as one of its fields.
+ * @param {object} fields
+ * @returns {PropertyDescriptor}
+ */
+const null_descriptor = (fields) => /** @type {PropertyDescriptor} */ (fields);
+
+/**
+ * Whether `owner`'s own `name` is `group`'s configurable accessor of it:
+ * one a load makes a data property.
+ * @param {LazyGroup} group
+ * @param {any} owner
+ * @param {string} name
+ */
+const is_settleable = (group, owner, name) => {
+	const descriptor = ObjectGetOwnPropertyDescriptor(owner, name);
+	return (
+		descriptor !== undefined &&
+		ObjectHasOwn(descriptor, 'get') &&
+		descriptor.get === group.accessors[name]?.get &&
+		descriptor.configurable === true
+	);
+};
+
+/**
+ * Whether `owner`'s own `name` is still `group`'s accessor of it after the
+ * load: a non-configurable one, which the load leaves.
+ * @param {LazyGroup} group
+ * @param {any} owner
+ * @param {string} name
+ */
+const is_accessor = (group, owner, name) => {
+	const descriptor = ObjectGetOwnPropertyDescriptor(owner, name);
+	return (
+		descriptor !== undefined &&
+		ObjectHasOwn(descriptor, 'get') &&
+		descriptor.get === group.accessors[name]?.get
+	);
+};
+
+/**
+ * Loads `group`'s script the first time it's asked for and makes each of its
+ * members still its configurable accessor the data property it would be had
+ * the script loaded eagerly: a global writable, configurable, not
+ * enumerable, with the script's value; a static the property the script's
+ * assignment made, with the value it assigned to the stand-in owner, or
+ * none where it assigned none. Returns the script's namespace. A use of the
+ * group while its script loads, by the program's code the script's top
+ * level reaches, throws a `TypeError`, as the script isn't there to use.
+ * @param {LazyGroup} group
+ * @param {string} name the member used
+ */
+const settle = (group, name) => {
+	if (group.namespace !== undefined) return group.namespace;
+	if (group.loading) {
+		throw new IntrinsicTypeError(`${name} was used while its own script loads`);
+	}
+	// another group's load may be running, its stand-in put back after
+	const previous = stand_in;
+	if (group.owner !== undefined) {
+		const [specifier, owner] = group.owner;
+		stand_in = {
+			specifier,
+			namespace: ObjectAssign({ __proto__: null }, load(specifier), {
+				[owner]: group.values
+			})
+		};
+	}
+	group.loading = true;
+	try {
+		group.namespace = load(group.specifier);
+	} finally {
+		group.loading = false;
+		stand_in = previous;
+	}
+	for (let i = 0; i < group.statics.length; i++) {
+		const [owner, name] = /** @type {[any, string]} */ (group.statics[i]);
+		if (!is_settleable(group, owner, name)) continue;
+		if (ObjectHasOwn(group.values, name)) {
+			ObjectDefineProperty(
+				owner,
+				name,
+				null_descriptor({
+					__proto__: null,
+					value: group.values[name],
+					writable: true,
+					enumerable: true,
+					configurable: true
+				})
+			);
+		} else {
+			ReflectDeleteProperty(owner, name);
+		}
+	}
+	for (let i = 0; i < group.names.length; i++) {
+		const name = /** @type {string} */ (group.names[i]);
+		if (!is_settleable(group, globalThis, name)) continue;
+		ObjectDefineProperty(
+			globalThis,
+			name,
+			null_descriptor({
+				__proto__: null,
+				value: group.namespace[name],
+				writable: true,
+				enumerable: false,
+				configurable: true
+			})
+		);
+	}
+	return group.namespace;
+};
+
+/**
+ * V8's message for an assignment to `name`, read-only, on `receiver`, as a
+ * module's assignment to a frozen property throws it: a function named by
+ * its name, where V8 prints its source.
+ * @param {string} name
+ * @param {unknown} receiver
+ */
+const read_only = (name, receiver) =>
+	typeof receiver === 'function'
+		? `Cannot assign to read only property '${name}' of function '${/** @type {Function} */ (receiver).name}'`
+		: `Cannot assign to read only property '${name}' of object '[object Object]'`;
+
+/**
+ * The accessor of `group`'s member `name` on `owner`, a global or a static,
+ * its getter recorded as the group's, its functions named `get <name>` and
+ * `set <name>` as a web accessor's are. Its get or set settles the group;
+ * the get then reads the member, and the set assigns it as an assignment
+ * to the data property would, on the receiver. A member the load leaves
+ * the accessor (a non-configurable one) gets the value it holds: a
+ * global's the script's until a set, a static's what the script assigned;
+ * its set throws V8's `TypeError` when its owner is frozen, whatever the
+ * receiver, as an assignment to a frozen property does in a module, and
+ * otherwise holds the value, or defines it on another receiver.
+ * @param {LazyGroup} group
+ * @param {any} owner
+ * @param {string} name
+ * @param {boolean} enumerable
+ * @returns {PropertyDescriptor}
+ */
+const lazy_accessor = (group, owner, name, enumerable) => {
+	const accessors = {
+		get [name]() {
+			settle(group, name);
+			if (ObjectHasOwn(group.values, name)) return group.values[name];
+			if (owner === globalThis) return group.namespace[name];
+			return is_accessor(group, owner, name) ? undefined : owner[name];
+		},
+		/** @param {unknown} value */
+		set [name](value) {
+			settle(group, name);
+			if (!is_accessor(group, owner, name)) {
+				ReflectSet(owner, name, value, this);
+			} else if (ObjectIsFrozen(owner)) {
+				throw new IntrinsicTypeError(read_only(name, this));
+			} else if (this !== owner) {
+				ObjectDefineProperty(
+					this,
+					name,
+					null_descriptor({
+						__proto__: null,
+						value,
+						writable: true,
+						enumerable: true,
+						configurable: true
+					})
+				);
+			} else {
+				group.values[name] = value;
+			}
+		}
+	};
+	const { get, set } = /** @type {PropertyDescriptor} */ (
+		ObjectGetOwnPropertyDescriptor(accessors, name)
+	);
+	const accessor = null_descriptor({ __proto__: null, get, set, enumerable, configurable: true });
+	group.accessors[name] = accessor;
+	return accessor;
+};
+
+// the statics, accessors on their owners until the group loads
+for (const group of LAZY_GROUPS) {
+	for (const [owner, name] of group.statics) {
+		Object.defineProperty(owner, name, lazy_accessor(group, owner, name, true));
+	}
+}
 
 // the run's console options, read from the host by `gro_start` when each run
 // starts; the snapshot carries only these placeholders, never a run's answer
@@ -318,7 +692,7 @@ const globals = {
 
 	URL: url_ns.URL,
 	URLSearchParams: url_ns.URLSearchParams,
-	URLPattern: url_pattern_ns.URLPattern,
+	URLPattern: url_pattern_group,
 
 	DOMException: dom_exception_ns.DOMException,
 	Event: event_ns.Event,
@@ -340,30 +714,30 @@ const globals = {
 	atob: base64_ns.atob,
 	btoa: base64_ns.btoa,
 
-	ReadableStream: streams_ns.ReadableStream,
-	ReadableStreamDefaultReader: streams_ns.ReadableStreamDefaultReader,
-	ReadableStreamBYOBReader: streams_ns.ReadableStreamBYOBReader,
-	ReadableStreamBYOBRequest: streams_ns.ReadableStreamBYOBRequest,
-	ReadableByteStreamController: streams_ns.ReadableByteStreamController,
-	ReadableStreamDefaultController: streams_ns.ReadableStreamDefaultController,
-	TransformStream: streams_ns.TransformStream,
-	TransformStreamDefaultController: streams_ns.TransformStreamDefaultController,
-	WritableStream: streams_ns.WritableStream,
-	WritableStreamDefaultWriter: streams_ns.WritableStreamDefaultWriter,
-	WritableStreamDefaultController: streams_ns.WritableStreamDefaultController,
-	ByteLengthQueuingStrategy: streams_ns.ByteLengthQueuingStrategy,
-	CountQueuingStrategy: streams_ns.CountQueuingStrategy,
+	ReadableStream: streams_group,
+	ReadableStreamDefaultReader: streams_group,
+	ReadableStreamBYOBReader: streams_group,
+	ReadableStreamBYOBRequest: streams_group,
+	ReadableByteStreamController: streams_group,
+	ReadableStreamDefaultController: streams_group,
+	TransformStream: streams_group,
+	TransformStreamDefaultController: streams_group,
+	WritableStream: streams_group,
+	WritableStreamDefaultWriter: streams_group,
+	WritableStreamDefaultController: streams_group,
+	ByteLengthQueuingStrategy: streams_group,
+	CountQueuingStrategy: streams_group,
 
 	TextEncoder: text_encoding_ns.TextEncoder,
 	TextDecoder: text_encoding_ns.TextDecoder,
 	TextEncoderStream: text_encoding_ns.TextEncoderStream,
 	TextDecoderStream: text_encoding_ns.TextDecoderStream,
 
-	Blob: file_ns.Blob,
-	File: file_ns.File,
+	Blob: file_group,
+	File: file_group,
 
-	CompressionStream: compression_ns.CompressionStream,
-	DecompressionStream: compression_ns.DecompressionStream,
+	CompressionStream: compression_group,
+	DecompressionStream: compression_group,
 
 	performance: performance_ns.performance,
 
@@ -376,14 +750,17 @@ const globals = {
 };
 
 // the web's shape for interface objects and operations: writable,
-// configurable, not enumerable
+// configurable, not enumerable; a lazy group's global its accessor until
+// its first use, in the same place among the global's keys
 for (const [name, value] of Object.entries(globals)) {
-	Object.defineProperty(globalThis, name, {
-		value,
-		writable: true,
-		enumerable: false,
-		configurable: true
-	});
+	const group = LAZY_GROUPS.find((group) => group === value);
+	Object.defineProperty(
+		globalThis,
+		name,
+		group === undefined
+			? { value, writable: true, enumerable: false, configurable: true }
+			: lazy_accessor(group, globalThis, name, false)
+	);
 }
 
 // The DOMException names an op's error can carry: deno_core builds an op's

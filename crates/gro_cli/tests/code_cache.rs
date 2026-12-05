@@ -264,6 +264,7 @@ fn each_engine_s_script_cache_holds_every_loadable_residual_script() {
         .iter()
         .filter(|(specifier, _)| is_cached(specifier))
         .count();
+    assert!(web > 0, "{web} of {}", scripts.len());
     assert!(
         scripts
             .iter()
@@ -281,5 +282,141 @@ fn each_engine_s_script_cache_holds_every_loadable_residual_script() {
                 "{engine:?} {specifier}"
             );
         }
+    }
+}
+
+/// A program that uses each lazily loaded global's group, and a transfer
+/// through `structuredClone`, printing what each made; `eval`'s module
+/// does the same but for `Blob`, which eval deletes, and exports it.
+const USES_LAZY: &str = "const buffer = new ArrayBuffer(1);\n\
+    const made = [\n\
+    \ttypeof new URLPattern({ pathname: '/a' }),\n\
+    \ttypeof new ReadableStream(),\n\
+    \ttypeof new CompressionStream('gzip'),\n\
+    \ttypeof structuredClone(buffer, { transfer: [buffer] }),\n\
+    \ttypeof (globalThis.Blob && new Blob(['b'])),\n\
+    ];\n\
+    console.log(made.join(' '));\n\
+    export default made;\n";
+
+/// The web scripts a run of [`USES_LAZY`] loads, and an eval's, without
+/// `Blob`'s.
+const LAZY_SCRIPTS: [&str; 4] = [
+    "ext:deno_web/01_urlpattern.js",
+    "ext:deno_web/06_streams.js",
+    "ext:deno_web/09_file.js",
+    "ext:deno_web/14_compression.js",
+];
+
+/// What [`USES_LAZY`] made, eval's `Blob` absent.
+const MADE: [&str; 5] = ["object", "object", "object", "object", "object"];
+
+/// What a run of [`USES_LAZY`] with `args` made, as it printed it on
+/// `stdout` or eval exported it, `Blob`'s left out of eval's, which has
+/// none, and put as a run's.
+fn made(args: &[&str], stdout: &str) -> [String; 5] {
+    let mut made: Vec<String> = if args[0] == "eval" {
+        let envelope: serde_json::Value = serde_json::from_str(stdout).unwrap();
+        let value = envelope["value"].as_array().unwrap();
+        assert_eq!(value[4], "undefined", "{stdout}");
+        value[..4]
+            .iter()
+            .map(|made| made.as_str().unwrap().to_owned())
+            .chain(["object".to_owned()])
+            .collect()
+    } else {
+        stdout.split_whitespace().map(ToOwned::to_owned).collect()
+    };
+    made.resize(5, String::new());
+    made.try_into().unwrap()
+}
+
+/// The engines' commands of [`USES_LAZY`]'s file, and the scripts each
+/// loads: `gro run`, eval, and eval with `--jit`.
+fn lazy_runs() -> [(&'static [&'static str], Vec<String>); 3] {
+    let scripts = |file: bool| -> Vec<String> {
+        LAZY_SCRIPTS
+            .iter()
+            .filter(|script| file || !script.ends_with("09_file.js"))
+            .map(|script| (*script).to_owned())
+            .collect()
+    };
+    [
+        (&["run", "lazy.js"], scripts(true)),
+        (&["eval", "lazy.js"], scripts(false)),
+        (&["eval", "lazy.js", "--jit"], scripts(false)),
+    ]
+}
+
+/// Each engine hands each web script a run loads after it starts the
+/// cache the build made of it on that engine, and V8 accepts it: `gro run`,
+/// eval, and eval with `--jit`, each a blob of its own, since V8 rejects a
+/// cache made under another engine's flags.
+#[test]
+#[cfg_attr(
+    not(feature = "snapshot"),
+    ignore = "a snapshot build embeds the script caches"
+)]
+fn each_engine_hands_each_lazily_loaded_script_its_own_cache() {
+    let project = project_with("script_cache_accepted", &[("lazy.js", USES_LAZY)]);
+    for (args, scripts) in lazy_runs() {
+        let (code, output, reported) = run_reporting(&project.0, args);
+        assert_eq!(code, Some(0), "{args:?}: {output}");
+        let stdout = output.lines().next().unwrap_or_default();
+        assert_eq!(made(args, stdout), MADE, "{args:?}: {output}");
+        let mut handed = reported.script.clone();
+        handed.sort_unstable();
+        assert_eq!(handed, scripts, "{args:?}: {output}");
+        assert!(
+            reported
+                .unscripted
+                .iter()
+                .all(|specifier| specifier.starts_with("ext:gro/")),
+            "{args:?}: {output}"
+        );
+        assert_eq!(
+            reported.rejected,
+            Vec::<String>::new(),
+            "{args:?}: {output}"
+        );
+        assert_eq!(reported.unknown, Vec::<String>::new(), "{args:?}: {output}");
+    }
+}
+
+/// Another engine's script cache is rejected, loudly: with the testing
+/// report's variable naming an engine other than each run's, the loader
+/// hands that engine's cache, V8 rejects each, the report names every
+/// script it rejected, and the run compiles each from its source and does
+/// what it does with its own.
+#[test]
+#[cfg_attr(
+    not(feature = "snapshot"),
+    ignore = "a snapshot build embeds the script caches"
+)]
+fn another_engine_s_script_cache_is_rejected_loudly() {
+    use gro_runtime::code_cache::testing::ENGINE_ENV;
+    let project = project_with("script_cache_rejected", &[("lazy.js", USES_LAZY)]);
+    let others = ["eval", "eval-jit", "run"];
+    for ((args, scripts), other) in lazy_runs().into_iter().zip(others) {
+        let mut command: Command = fgro_command(args);
+        command
+            .current_dir(&project.0)
+            .env(REPORT_ENV, "1")
+            .env(ENGINE_ENV, other);
+        for name in VERB_VARS {
+            command.env_remove(name);
+        }
+        let output = spawn(command, b"");
+        let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
+        let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+        let reported = reported(&stderr);
+        assert_eq!(output.status.code(), Some(0), "{args:?} {other}: {stderr}");
+        assert_eq!(made(args, &stdout), MADE, "{args:?} {other}: {stdout}");
+        let mut handed = reported.script.clone();
+        handed.sort_unstable();
+        assert_eq!(handed, scripts, "{args:?} {other}: {stderr}");
+        let mut rejected = reported.rejected;
+        rejected.sort_unstable();
+        assert_eq!(rejected, scripts, "{args:?} {other}: {stderr}");
     }
 }

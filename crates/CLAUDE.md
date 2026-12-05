@@ -324,11 +324,18 @@ and the contracts no one module doc owns.
   `crates/gro_runtime/tests/op_names.txt`, `dropped_op_names.txt`, and
   `refused_op_names.txt` pin them, so a `deno_core`/`deno_web` upgrade that
   adds an op fails until it's reviewed (`vendor/README.md`'s upgrade steps).
-- A start from the snapshot binds no op again (`skip_op_registration`), so
-  nothing may call `op_load_ext_script` or `op_lazy_load_esm` once a run has
-  started, and the runtime's tests start from a snapshot too, in child
-  processes, as `cargo xtask build --verify` runs them; `snapshot.rs`'s
-  module doc (§A start from the snapshot) has the rule and the tests.
+- A start from the snapshot binds no op again (`skip_op_registration`):
+  once a run has started, `op_load_ext_script` is called only through the
+  bootstrap's `load` (`js/bootstrap.js`), which every web script's
+  `core.loadExtScript` is, at the first load of a script the snapshot
+  doesn't hold (a lazily loaded global's first use, or a web script's own
+  load inside a function), after its check of the stack left
+  (`loader/headroom.rs`), since the first call makes the ops' fast calls
+  again and ends the process when that fails for want of stack; nothing
+  calls `op_lazy_load_esm`. The runtime's tests start from a snapshot too,
+  in child processes, as `cargo xtask build --verify` runs them;
+  `snapshot.rs`'s module doc (§A start from the snapshot) has the rule and
+  the tests.
 - No snapshot is made of ops eval's refusals can't land on:
   `snapshot::make_snapshot` fails when a refused op's function shares its
   address with another op's (`snapshot.rs`'s module doc has why).

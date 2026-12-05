@@ -35,6 +35,9 @@
 		{"name": "empty", "script": "empty.js", "warmup": 10, "weight": 2},
 		{"name": "console_log", "script": "console_log.js", "warmup": 10, "weight": 2},
 		{"name": "import_one", "script": "import_one.js", "warmup": 10, "weight": 2},
-		{"name": "import_builtins", "script": "import_builtins.js", "warmup": 10, "weight": 2, "runtimes": ["fgro"]}
+		{"name": "import_builtins", "script": "import_builtins.js", "warmup": 10, "weight": 2, "runtimes": ["fgro"]},
+		{"name": "first_stream", "script": "first_stream.js", "warmup": 10, "weight": 1},
+		{"name": "first_blob", "script": "first_blob.js", "warmup": 10, "weight": 1},
+		{"name": "first_mark_detail", "script": "first_mark_detail.js", "warmup": 10, "weight": 1}
 	]
 }

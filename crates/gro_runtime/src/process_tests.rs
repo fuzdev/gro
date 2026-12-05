@@ -183,18 +183,19 @@ for (const locale of locales) {
             let snapshot = make_snapshot(engine).unwrap();
             let file = PathBuf::from(std::env::var_os(SNAPSHOT_FILE).unwrap());
             std::fs::write(&file, snapshot.bytes).unwrap();
-            let scripts: Vec<(&str, &str)> = snapshot
+            let scripts: Vec<(&str, String)> = snapshot
                 .residual_lazy_js
                 .iter()
-                .filter_map(|source| match &source.code {
-                    ResidualCode::Text(script) => {
-                        Some((source.specifier.as_str(), script.as_str()))
-                    }
-                    ResidualCode::File(_) => None,
+                .map(|source| match &source.code {
+                    ResidualCode::Text(script) => (source.specifier.as_str(), script.clone()),
+                    ResidualCode::File(path) => (
+                        source.specifier.as_str(),
+                        std::fs::read_to_string(path).unwrap(),
+                    ),
                 })
                 .collect();
             std::fs::write(
-                backing_scripts_file(&file),
+                residual_scripts_file(&file),
                 serde_json::to_string(&scripts).unwrap(),
             )
             .unwrap();
@@ -320,16 +321,17 @@ pub fn run_test_in_child(test: &str, env: &[(&str, &OsStr)]) -> Output {
     output
 }
 
-/// The file beside the snapshot's at `snapshot` that holds the builtins'
-/// backing scripts the snapshot was made with, a JSON array of
+/// The file beside the snapshot's at `snapshot` that holds the residual
+/// scripts the snapshot was made with, the web extensions' read from the
+/// build machine and the builtins' backing scripts, a JSON array of
 /// `[specifier, script]` sorted by specifier.
-pub fn backing_scripts_file(snapshot: &Path) -> PathBuf {
-    snapshot.with_file_name("backing_scripts.json")
+pub fn residual_scripts_file(snapshot: &Path) -> PathBuf {
+    snapshot.with_file_name("residual_scripts.json")
 }
 
 /// Makes the startup snapshot of this build's extensions in `dir` and
-/// returns its file, the serialized heap alone, with the builtins' backing
-/// scripts beside it ([`backing_scripts_file`]). A child makes it: V8 makes
+/// returns its file, the serialized heap alone, with its residual scripts
+/// beside it ([`residual_scripts_file`]). A child makes it: V8 makes
 /// a snapshot only in a process that runs no other runtime.
 pub fn make_startup_snapshot(dir: &Path) -> PathBuf {
     let file = dir.join("snapshot.bin");

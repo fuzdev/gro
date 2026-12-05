@@ -1,8 +1,10 @@
 //! What eval's code sees: the JIT, code generation from strings, the locale,
-//! the console, and the pinned global names.
+//! the console, the pinned global names, and the lazily loaded globals'
+//! first use short of stack.
 
 use serde_json::json;
 
+use crate::support::{LAZY_STACK_CASES, assert_swept};
 use crate::{eval, eval_with, fixtures};
 
 /// Jitless by default, so `WebAssembly` is absent; `--jit` brings it.
@@ -163,4 +165,34 @@ fn lines(names: &[&str]) -> String {
     let mut text = names.join("\n");
     text.push('\n');
     text
+}
+
+/// A web script's first load short of stack throws, and a later one works,
+/// in eval as in a run (`run/lazy_stack/sweep.js`), on either engine: each
+/// case eval runs, swept up from the stack's limit a frame apart, throws the
+/// engine's `RangeError` nearest the limit and works above, each script
+/// compiled once.
+#[test]
+#[cfg_attr(
+    not(feature = "snapshot"),
+    ignore = "a confined eval needs a snapshot build"
+)]
+fn a_web_script_s_first_load_short_of_stack_throws_and_a_later_one_works() {
+    let report = gro_runtime::code_cache::testing::REPORT_ENV;
+    for (case, later, in_eval) in LAZY_STACK_CASES {
+        if !in_eval {
+            continue;
+        }
+        let path = format!("../run/lazy_stack/{case}");
+        for jit in [&[][..], &["--jit"]] {
+            let args = [&[path.as_str()][..], jit].concat();
+            let run = eval_with(&args, None, &[(report, "1")]);
+            assert_eq!(
+                run.code, 0,
+                "{case} {jit:?}: {}\n{}",
+                run.stdout, run.stderr
+            );
+            assert_swept(case, &run.envelope["value"], &run.stderr, later);
+        }
+    }
 }

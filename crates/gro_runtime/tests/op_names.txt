@@ -176,4 +176,5 @@ op_gro_print
 op_gro_deny
 op_gro_digest
 op_gro_refused
+op_gro_check_headroom
 op_gro_namespace
