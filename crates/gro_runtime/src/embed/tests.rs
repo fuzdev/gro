@@ -268,12 +268,12 @@ fn a_module_s_code_is_checked_when_read() {
             )
         };
         assert!(malformed(embed.get(refused).err()));
-        let (_, bytes, _) = embed.module(refused).unwrap();
+        let bytes = embed.module(refused).unwrap().code;
         assert_eq!(bytes.first(), Some(&0xff));
         assert!(malformed(code_text(bytes).err()));
         assert!(embed.iter().any(|module| malformed(module.err())));
         assert!(embed.get(read).unwrap().is_some(), "{read}");
-        let (_, bytes, _) = embed.module(read).unwrap();
+        let bytes = embed.module(read).unwrap().code;
         assert!(code_text(bytes).is_ok(), "{read}");
     }
     // a span inside a character: the path's end moved into `\u{e9}`

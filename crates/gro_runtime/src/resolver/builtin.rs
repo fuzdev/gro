@@ -26,6 +26,7 @@
 
 use std::borrow::Cow;
 use std::fmt;
+use std::sync::LazyLock;
 
 use super::specifier::to_plain_spelling;
 
@@ -248,20 +249,6 @@ impl HostModule {
             }
         }
     }
-
-    /// Whether `path` is its [`HostModule::file`], compared without making
-    /// the file's path, as a resolution from Gro's library asks for each
-    /// relative import.
-    fn is_file(self, path: &str) -> bool {
-        match self {
-            Self::Builtin(builtin) => {
-                gro_module_path(builtin.specifier).unwrap_or(builtin.specifier) == path
-            }
-            Self::Unbuilt(stem) => {
-                path.strip_suffix(".ts") == Some(gro_module_path(stem).unwrap_or(stem))
-            }
-        }
-    }
 }
 
 /// Every host module: the table's rows in its order, then the unbuilt ones.
@@ -274,10 +261,31 @@ pub fn host_modules() -> impl Iterator<Item = HostModule> {
 }
 
 /// The host module whose file is `path` in Gro's `src/lib`, if any
-/// ([`HostModule::file`]).
+/// ([`HostModule::file`]), by a binary search, since a resolution from
+/// Gro's library asks for each relative import.
 pub fn find_host_module_file(path: &str) -> Option<HostModule> {
-    host_modules().find(|module| module.is_file(path))
+    HOST_MODULE_FILES
+        .binary_search_by(|(file, _)| (**file).cmp(path))
+        .ok()
+        .and_then(|index| HOST_MODULE_FILES.get(index))
+        .map(|(_, module)| *module)
 }
+
+/// A host module and its file ([`HostModule::file`]).
+type HostModuleFile = (Cow<'static, str>, HostModule);
+
+/// Every host module by its file, in the files' order, made once.
+///
+/// Of two modules with one file, the first in [`host_modules`]' order
+/// stays: the sort is stable and the later is dropped.
+static HOST_MODULE_FILES: LazyLock<Box<[HostModuleFile]>> = LazyLock::new(|| {
+    let mut files: Vec<_> = host_modules()
+        .map(|module| (module.file(), module))
+        .collect();
+    files.sort_by(|(a, _), (b, _)| a.cmp(b));
+    files.dedup_by(|(later, _), (kept, _)| later == kept);
+    files.into_boxed_slice()
+});
 
 /// A module Gro has none of, whose members are modules of their own.
 #[derive(Debug, PartialEq, Eq)]

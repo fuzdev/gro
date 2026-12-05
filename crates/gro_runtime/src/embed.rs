@@ -562,10 +562,18 @@ pub fn encode(contents: &EmbedContents) -> Result<Vec<u8>, EmbedError> {
     Ok(blob)
 }
 
-/// A module of an embed as [`Embed::module`] finds it: `(path, code,
-/// code_cache)`, its code's bytes not yet checked as UTF-8
-/// ([`code_text`]).
-pub type ModuleEntry<'a> = (&'a str, &'a [u8], Option<&'a [u8]>);
+/// A module of an embed, as [`Embed::module`] finds it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ModuleEntry<'a> {
+    /// Its index, in its paths' order.
+    pub index: usize,
+    /// Its path, the blob's own.
+    pub path: &'a str,
+    /// Its code's bytes, not yet checked as UTF-8 ([`code_text`]).
+    pub code: &'a [u8],
+    /// Its code cache, when the embed is paired with one.
+    pub code_cache: Option<&'a [u8]>,
+}
 
 /// A decoded blob: the embedded modules, found by path, the modules left
 /// out, and the peers.
@@ -821,14 +829,13 @@ impl<'a> Embed<'a> {
         self.find(path).map(|index| self.code(index)).transpose()
     }
 
-    /// The module at `path`, relative to `lib/`, as `(path, code,
-    /// code_cache)`, its path the blob's own, if it holds one: its code's
-    /// bytes, unchecked, and its code cache when the embed is paired with
-    /// one.
+    /// The module at `path`, relative to `lib/`, if it holds one.
     pub fn module(&self, path: &str) -> Option<ModuleEntry<'a>> {
-        self.find(path).map(|index| {
-            let code_cache = self.code_cache.and_then(|cache| cache.get(index));
-            (self.path(index), self.bytes(index * 2 + 1), code_cache)
+        self.find(path).map(|index| ModuleEntry {
+            index,
+            path: self.path(index),
+            code: self.bytes(index * 2 + 1),
+            code_cache: self.code_cache.and_then(|cache| cache.get(index)),
         })
     }
 

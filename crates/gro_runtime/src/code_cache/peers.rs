@@ -240,10 +240,12 @@ pub fn peer_closure(
         let mut seen = HashSet::new();
         let mut queue = embed
             .iter()
-            .map(|module| {
+            .enumerate()
+            .map(|(index, module)| {
                 let (path, code) =
                     module.map_err(|error| CodeCacheError::Embed(Box::new(error)))?;
                 Ok(Importer::Embedded(EmbeddedModule {
+                    index,
                     path,
                     text: code.as_bytes(),
                     code_cache: None,

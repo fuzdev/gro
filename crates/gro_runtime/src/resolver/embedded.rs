@@ -94,6 +94,9 @@ const INTERNAL_DIR: &str = "internal/";
 /// A module of Gro's embedded library.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct EmbeddedModule {
+    /// Its index in the copy, in its paths' order, which keys a graph's
+    /// URL of it.
+    pub index: usize,
     /// Its path in Gro's `src/lib`.
     pub path: &'static str,
     /// Its code's bytes, stripped of its types when the copy was made, so
@@ -108,6 +111,7 @@ pub struct EmbeddedModule {
 impl std::fmt::Debug for EmbeddedModule {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("EmbeddedModule")
+            .field("index", &self.index)
             .field("path", &self.path)
             .field("text", &self.text.len())
             .field("code_cache", &self.code_cache.map(<[u8]>::len))
@@ -193,13 +197,12 @@ fn resolve_lib_path(
 /// The module at `path` in `embed`, with the path, code, and code cache
 /// it holds.
 fn find_embedded(embed: Embed<'static>, path: &str) -> Option<EmbeddedModule> {
-    embed
-        .module(path)
-        .map(|(path, text, code_cache)| EmbeddedModule {
-            path,
-            text,
-            code_cache,
-        })
+    embed.module(path).map(|module| EmbeddedModule {
+        index: module.index,
+        path: module.path,
+        text: module.code,
+        code_cache: module.code_cache,
+    })
 }
 
 /// The packages one graph's embedded modules resolved, each by its
@@ -495,19 +498,35 @@ pub(super) fn resolve_checkout_host_module(
 
 /// The path in `src/lib` that the relative `specifier` names from the
 /// module at `importer_path`, by its text alone: `.` segments dropped and
-/// each `..` taking the segment before it, or `None` past `src/lib`.
+/// each `..` taking the segment before it, an empty one included, or
+/// `None` past `src/lib`.
 fn join_lib_path(importer_path: &str, specifier: &str) -> Option<String> {
-    let mut segments: Vec<&str> = importer_path.split('/').collect();
-    // the importer's own name
-    segments.pop();
+    // the importer's directory, its own name dropped, as its segments and
+    // their count, which an empty segment makes no shorter
+    let (dir, mut segments) = importer_path
+        .rsplit_once('/')
+        .map_or(("", 0), |(dir, _)| (dir, dir.matches('/').count() + 1));
+    let mut path = String::with_capacity(importer_path.len() + specifier.len());
+    path.push_str(dir);
     for segment in specifier.split('/') {
         match segment {
             "." => {}
             ".." => {
-                segments.pop()?;
+                segments = segments.checked_sub(1)?;
+                path.truncate(if segments == 0 {
+                    0
+                } else {
+                    path.rfind('/').unwrap_or(0)
+                });
             }
-            segment => segments.push(segment),
+            segment => {
+                if segments > 0 {
+                    path.push('/');
+                }
+                path.push_str(segment);
+                segments += 1;
+            }
         }
     }
-    Some(segments.join("/"))
+    Some(path)
 }

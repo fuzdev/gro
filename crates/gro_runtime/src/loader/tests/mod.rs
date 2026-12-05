@@ -243,6 +243,7 @@ fn eval_s_import_refusal_names_its_importer_decoded() {
 fn an_embedded_module_s_code_is_checked_at_its_load() {
     let specifier = Url::parse("gro:lib/a.ts").unwrap();
     let module = |text: &'static [u8]| EmbeddedModule {
+        index: 0,
         path: "a.ts",
         text,
         code_cache: None,

@@ -365,6 +365,8 @@ fn an_embedded_module_s_relative_specifiers_resolve_by_text() {
         ),
         ("index.ts", "./task_error.ts", "task_error.ts"),
         ("index.ts", "./dir/../fs_paths.ts", "fs_paths.ts"),
+        ("index.ts", ".//../task_args.ts", "task_args.ts"),
+        ("dir/a.ts", "./x/..//../../index.ts", "index.ts"),
         ("internal/posix_path.ts", "../task_args.ts", "task_args.ts"),
     ] {
         let resolved = from_embedded(tree, &roots, importer, specifier);
@@ -453,6 +455,15 @@ fn an_embedded_module_s_relative_specifiers_resolve_by_text() {
             GroModuleFault::Missing,
         ),
         ("index.ts", "./", "", GroModuleFault::Missing),
+        // an empty segment is one, which a `..` takes
+        ("index.ts", ".//a.ts", "/a.ts", GroModuleFault::Missing),
+        (
+            "dir/a.ts",
+            "./x//../b.ts",
+            "dir/x/b.ts",
+            GroModuleFault::Missing,
+        ),
+        ("dir/a.ts", "..//b.ts", "/b.ts", GroModuleFault::Missing),
     ] {
         assert_eq!(
             from_embedded(tree, &roots, importer, specifier)
@@ -469,6 +480,7 @@ fn an_embedded_module_s_relative_specifiers_resolve_by_text() {
         ("index.ts", "../index.ts"),
         ("dir/a.ts", "../../index.ts"),
         ("dir/a.ts", "./../../dir/a.ts"),
+        ("index.ts", ".//../../index.ts"),
         ("index.ts", "/p/main.js"),
         ("index.ts", "file:///p/main.js"),
         ("index.ts", "gro:lib/task_args.ts"),

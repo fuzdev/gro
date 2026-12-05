@@ -793,11 +793,12 @@ fn peer_imports(afresh: bool, recording: Recording) -> (Graph, Vec<Result<Url, S
     .with_embed(Some(peer_embed));
     let embed = peer_embed().unwrap();
     for path in ["a.ts", "b.ts"] {
-        let (path, text, code_cache) = embed.module(path).unwrap();
+        let entry = embed.module(path).unwrap();
         let module = EmbeddedModule {
-            path,
-            text,
-            code_cache,
+            index: entry.index,
+            path: entry.path,
+            text: entry.code,
+            code_cache: entry.code_cache,
         };
         graph.admit_embedded(&module.url().unwrap(), module);
     }
@@ -864,6 +865,37 @@ fn peer_imports(afresh: bool, recording: Recording) -> (Graph, Vec<Result<Url, S
     })
     .collect();
     (graph, answers, tree.calls.get())
+}
+
+/// A graph's URL of each embedded module is the module's own, whichever
+/// was asked for first and however often.
+#[test]
+fn an_embedded_module_s_url_is_its_own() {
+    let project = Root {
+        dir: PathBuf::from("/p"),
+        origin: Origin::Project,
+    };
+    let mut graph = Graph::new(
+        &resolution("/p/main.js", &project),
+        Roots::new(project.dir.clone()),
+        Recording::Off,
+    );
+    let embed = peer_embed().unwrap();
+    let module = |path| {
+        let entry = embed.module(path).unwrap();
+        EmbeddedModule {
+            index: entry.index,
+            path: entry.path,
+            text: entry.code,
+            code_cache: entry.code_cache,
+        }
+    };
+    for path in ["b.ts", "a.ts", "b.ts", "a.ts"] {
+        let module = module(path);
+        let url = graph.embedded_url(&module).unwrap();
+        assert_eq!(url, module.url().unwrap());
+        assert_eq!(url.as_str(), format!("gro:lib/{path}"));
+    }
 }
 
 /// A graph holds the same record, and each import gets the same answer,

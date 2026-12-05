@@ -104,6 +104,9 @@ pub struct Graph {
     /// The package searches its resolutions made, used only when it
     /// records nothing.
     searches: PackageSearches,
+    /// The URL of each embedded module resolved, by its index in the
+    /// copy, made once.
+    embedded_urls: Vec<Option<Url>>,
     /// See [`Graph::failures`].
     failures: BTreeMap<FailureSite, Vec<Failure>>,
     /// The recorded URLs by their real path, which `Path`'s ordering
@@ -481,6 +484,7 @@ impl Graph {
             parsed: ParsedPackages::default(),
             peers: PeerResolutions::default(),
             searches: PackageSearches::default(),
+            embedded_urls: Vec::new(),
             failures: BTreeMap::new(),
             paths: None,
         }
@@ -585,6 +589,27 @@ impl Graph {
         if !self.records.contains_key(url) {
             self.record(url, Record::Embedded(module));
         }
+    }
+
+    /// The URL of the embedded `module` ([`EmbeddedModule::url`]), made the
+    /// first time it's asked for and kept by the module's index.
+    ///
+    /// # Errors
+    ///
+    /// Returns why the URL doesn't parse, which a path the copy holds never
+    /// makes.
+    pub fn embedded_url(&mut self, module: &EmbeddedModule) -> Result<Url, url::ParseError> {
+        if let Some(Some(url)) = self.embedded_urls.get(module.index) {
+            return Ok(url.clone());
+        }
+        let url = module.url()?;
+        if self.embedded_urls.len() <= module.index {
+            self.embedded_urls.resize(module.index + 1, None);
+        }
+        if let Some(kept) = self.embedded_urls.get_mut(module.index) {
+            *kept = Some(url.clone());
+        }
+        Ok(url)
     }
 
     /// The origin of the recorded module at `url`, if it is one: its root's

@@ -492,6 +492,10 @@ fn a_host_module_is_found_by_its_file() {
         "internal/fs.ts",
         "@fuzdev/gro/fs.ts",
         "",
+        // before every file, between two, and after every one
+        "!.ts",
+        "fs.tsx",
+        "~.ts",
     ] {
         assert_eq!(find_host_module_file(path), None, "{path}");
     }

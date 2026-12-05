@@ -220,7 +220,7 @@ fn resolve_embedded(
     reached: Reached,
 ) -> Result<ModuleSpecifier, Refused> {
     // the copy's paths parse, which its tests check
-    let url = module.url().map_err(|error| {
+    let url = graph.embedded_url(&module).map_err(|error| {
         Refused::new(
             FailureReason::Resolve(ResolveErrorKind::InvalidUrl(UrlFault::Join(error))),
             format!(
