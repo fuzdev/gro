@@ -61,7 +61,7 @@ impl ProjectPackage {
 ///
 /// Returns the failure to read or parse it, as resolution names it.
 pub fn read_project_package(
-    tree: &impl SourceTree,
+    tree: &(impl SourceTree + ?Sized),
     dir: &Path,
 ) -> Result<Option<ProjectPackage>, ResolveErrorKind> {
     let Some(package_json) = read_package_json(tree, dir)? else {
@@ -108,7 +108,7 @@ pub struct InstalledPackage {
 /// holding the package, a package with no `package.json`, and any failure to
 /// read one.
 pub fn read_installed_package(
-    tree: &impl SourceTree,
+    tree: &(impl SourceTree + ?Sized),
     project_dir: &Path,
     name: &str,
 ) -> Result<Option<InstalledPackage>, ResolveErrorKind> {
@@ -137,7 +137,7 @@ pub fn read_installed_package(
 /// Returns [`ResolveErrorKind::InvalidPackageName`] for a `name` that isn't
 /// a package's alone, and a world-writable directory holding the package.
 pub fn find_installed_root(
-    tree: &impl SourceTree,
+    tree: &(impl SourceTree + ?Sized),
     project_dir: &Path,
     name: &str,
 ) -> Result<Option<PathBuf>, ResolveErrorKind> {

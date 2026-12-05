@@ -289,7 +289,7 @@ impl PeerResolutions {
     reason = "the specifier and its importer, and the graph's state its resolution reads"
 )]
 pub fn resolve_from_embedded(
-    tree: &impl SourceTree,
+    tree: &dyn SourceTree,
     library: GroLibrary<'_>,
     specifier: &str,
     importer: &Url,
@@ -342,7 +342,7 @@ pub fn resolve_from_embedded(
 /// from the project root's `node_modules`, once its version is checked
 /// against the range of Gro's peer dependency of its name in `embed`.
 fn resolve_peer(
-    tree: &impl SourceTree,
+    tree: &(impl SourceTree + ?Sized),
     embed: Embed<'static>,
     specifier: &str,
     roots: &Roots,

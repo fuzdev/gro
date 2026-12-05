@@ -219,7 +219,7 @@ impl PackageJson {
 
 /// Looks up `path`, naming a symlink loop as one.
 pub(super) fn lookup(
-    tree: &impl SourceTree,
+    tree: &(impl SourceTree + ?Sized),
     path: &Path,
 ) -> Result<Option<Entry>, ResolveErrorKind> {
     tree.lookup(path).map_err(|error| {
@@ -262,7 +262,7 @@ fn read_error(path: &Path, error: &io::Error) -> ResolveErrorKind {
 /// which isn't opened; one swapped in after the lookup is opened without
 /// blocking and refused by its identity ([`read_checked`](super::read_checked)).
 pub(super) fn read_package_json(
-    tree: &impl SourceTree,
+    tree: &(impl SourceTree + ?Sized),
     dir: &Path,
 ) -> Result<Option<PackageJson>, ResolveErrorKind> {
     let path = dir.join("package.json");
@@ -344,7 +344,7 @@ pub(super) enum Walk<T> {
 /// Whether `dir` is world-writable, which ends every upward walk before
 /// anything in it is read.
 pub(super) fn is_world_writable(
-    tree: &impl SourceTree,
+    tree: &(impl SourceTree + ?Sized),
     dir: &Path,
 ) -> Result<bool, ResolveErrorKind> {
     tree.is_world_writable(dir)
@@ -360,7 +360,7 @@ pub(super) fn is_world_writable(
 /// directory checked nor its file read again. The directories below it are
 /// walked as any are, so a nearer `package.json` is still the scope.
 pub(super) fn package_scope<'k>(
-    tree: &impl SourceTree,
+    tree: &(impl SourceTree + ?Sized),
     dir: &Path,
     known: Option<&'k PackageJson>,
 ) -> Result<Walk<Cow<'k, PackageJson>>, ResolveErrorKind> {
@@ -397,7 +397,7 @@ pub(super) fn package_scope<'k>(
 /// directories up to it, which that walk checked and found no other
 /// `package.json` in, are neither checked nor read again, nor is its file.
 pub(super) fn find_bound<'s>(
-    tree: &impl SourceTree,
+    tree: &(impl SourceTree + ?Sized),
     dir: &Path,
     scope: Option<&'s PackageJson>,
     consulted: &mut Consulted,

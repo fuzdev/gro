@@ -19,7 +19,7 @@ const SUGGESTED_EXTENSIONS: [&str; 4] = ["ts", "js", "mjs", "mts"];
 /// specifier's text (a package's), whose messages name the path instead.
 /// `node_gro` is the Node gro a refusal's fix names.
 pub(super) fn find_module(
-    tree: &impl SourceTree,
+    tree: &(impl SourceTree + ?Sized),
     path: &Path,
     hint: Option<&str>,
     node_gro: NodeGroFix,
@@ -76,7 +76,7 @@ pub(super) fn find_module(
 /// `package.json` above it. `known` is the `package.json` that mapped a
 /// target, which the walk ends at ([`package_scope`]).
 pub(super) fn check_type(
-    tree: &impl SourceTree,
+    tree: &(impl SourceTree + ?Sized),
     real_path: &Path,
     known: Option<&PackageJson>,
     consulted: &mut Consulted,

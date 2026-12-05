@@ -35,7 +35,7 @@ use super::walk::{Consulted, Walk, find_bound, read_package_json};
 ///
 /// Returns a [`ResolveError`] when the path names no loadable module.
 pub fn resolve_entry(
-    tree: &impl SourceTree,
+    tree: &(impl SourceTree + ?Sized),
     path: &Path,
     cwd: &Path,
 ) -> Result<(Resolution, Roots), ResolveError> {
@@ -71,7 +71,7 @@ pub enum EntryBound {
 ///
 /// Returns a [`ResolveError`] when the path names no loadable module.
 pub fn resolve_entry_with_bound(
-    tree: &impl SourceTree,
+    tree: &(impl SourceTree + ?Sized),
     path: &Path,
     cwd: &Path,
 ) -> Result<(Resolution, Roots, EntryBound), ResolveError> {
@@ -120,7 +120,7 @@ pub fn resolve_entry_with_bound(
 
 /// The Node gro a fix for the entry at `path` names, by the roots its graph
 /// would start with: the checkout's in Gro's own checkout.
-fn entry_node_gro(tree: &impl SourceTree, path: &Path) -> NodeGroFix {
+fn entry_node_gro(tree: &(impl SourceTree + ?Sized), path: &Path) -> NodeGroFix {
     entry_roots(tree, path, &mut Consulted::default())
         .map_or(NodeGroFix::Installed, |(roots, ..)| NodeGroFix::of(&roots))
 }
@@ -129,7 +129,7 @@ fn entry_node_gro(tree: &impl SourceTree, path: &Path) -> NodeGroFix {
 /// the entry's own root among them, and how the project root was found (see
 /// [`resolve_entry`]).
 pub(super) fn entry_roots(
-    tree: &impl SourceTree,
+    tree: &(impl SourceTree + ?Sized),
     real_path: &Path,
     consulted: &mut Consulted,
 ) -> Result<(Roots, Root, EntryBound), ResolveErrorKind> {

@@ -78,7 +78,7 @@ pub(super) struct Mapped {
 /// self-reference reads. The target keeps the importer's root, and stays
 /// inside the directory that `package.json` was found in too.
 pub(super) fn resolve_import(
-    tree: &impl SourceTree,
+    tree: &(impl SourceTree + ?Sized),
     specifier: &str,
     importer_path: &Path,
     importer_root: &Root,
@@ -122,7 +122,7 @@ pub(super) fn resolve_import(
 /// unset, as for Gro's embedded library, which has no package around it,
 /// the search goes straight to `node_modules`.
 pub(super) fn resolve_package(
-    tree: &impl SourceTree,
+    tree: &(impl SourceTree + ?Sized),
     specifier: &str,
     importer_dir: &Path,
     self_reference: Option<&Root>,
@@ -213,7 +213,7 @@ pub(super) fn resolve_package(
 /// when a directory holding it is world-writable ([`check_holders`]): the
 /// directory it was found at and its real root, or `None` when it isn't there.
 pub(super) fn find_installed(
-    tree: &impl SourceTree,
+    tree: &(impl SourceTree + ?Sized),
     name: &str,
     project_dir: &Path,
 ) -> Result<Option<(PathBuf, PathBuf)>, ResolveErrorKind> {
@@ -247,7 +247,7 @@ pub(super) fn find_installed(
 /// directory winning: its `node_modules`, its directory as found, and its
 /// real root.
 fn find_in_node_modules(
-    tree: &impl SourceTree,
+    tree: &(impl SourceTree + ?Sized),
     name: &str,
     importer_dir: &Path,
     bound_dir: &Path,
@@ -276,7 +276,7 @@ fn find_in_node_modules(
 /// directories up to the project root `bound_dir` were checked by the walk
 /// to it.
 fn check_holders(
-    tree: &impl SourceTree,
+    tree: &(impl SourceTree + ?Sized),
     name: &str,
     importer_dir: &Path,
     bound_dir: &Path,
@@ -361,7 +361,7 @@ fn check_holders(
 /// a symlink may be on it, else `dir` itself; `None` when it is no
 /// directory now.
 fn real_dir<'d>(
-    tree: &impl SourceTree,
+    tree: &(impl SourceTree + ?Sized),
     dir: &'d Path,
     linked: bool,
 ) -> Result<Option<Cow<'d, Path>>, ResolveErrorKind> {
@@ -379,7 +379,7 @@ fn real_dir<'d>(
 /// above that directory is named as unsearched, the walk to it stopping at a
 /// world-writable directory as every walk does.
 fn package_not_found(
-    tree: &impl SourceTree,
+    tree: &(impl SourceTree + ?Sized),
     name: &str,
     dir: PathBuf,
     package_json: Option<PathBuf>,

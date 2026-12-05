@@ -295,7 +295,7 @@ pub enum Resolved {
 /// Returns a [`ResolveError`] when the specifier names no loadable module
 /// inside its root; its kind says why.
 pub(crate) fn resolve_from(
-    tree: &impl SourceTree,
+    tree: &dyn SourceTree,
     library: GroLibrary<'_>,
     specifier: &str,
     importer: &Url,
@@ -480,7 +480,7 @@ pub(crate) fn resolve_from(
     reason = "a target's package and path, and the graph's state its resolution reads"
 )]
 fn find_target(
-    tree: &impl SourceTree,
+    tree: &(impl SourceTree + ?Sized),
     package: Package,
     path: PathBuf,
     hint: Option<&str>,
@@ -549,7 +549,7 @@ struct Module<'a> {
 /// unless `loaded` says its URL has loaded ([`IsLoaded`]), which only a
 /// `.js` file's URL is asked, a refusal of it `refused`.
 fn to_resolution(
-    tree: &impl SourceTree,
+    tree: &(impl SourceTree + ?Sized),
     module: Module<'_>,
     mut consulted: Consulted,
     loaded: IsLoaded<'_>,
