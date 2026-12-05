@@ -1919,31 +1919,30 @@ dependencies = [
 
 [[package]]
 name = "tsv_css"
-version = "0.8.1"
+version = "0.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a4050a9e4fd5bfc141d3094b8ed2aa1f41c4795e28831091a742cdbf180cf7e6"
+checksum = "0516a637e153f7750debd0587b7de7f4bddc4b9b8b3e392c766bc5926176aa3a"
 dependencies = [
- "bumpalo",
  "tsv_lang",
 ]
 
 [[package]]
 name = "tsv_html"
-version = "0.8.1"
+version = "0.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "227417f658ac437298b19ceac98c2422af02bd508ab90b42c053916a067e36d7"
+checksum = "479ad37a801f42e594d5f9d303e5aa63abc7625bd29aac71f42ec54242fce756"
 
 [[package]]
 name = "tsv_ignore"
-version = "0.8.1"
+version = "0.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "01f657968a56fa1f86c7fe47d47244319a8e331a4dd3dd394cfb70dd27fc1727"
+checksum = "2998f48a9401301132029b44c987ca6c4ef0538c864934e6a4a01994becd5c60"
 
 [[package]]
 name = "tsv_lang"
-version = "0.8.1"
+version = "0.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "562f08eb04cd425786daaf60665c60b197217e2c50d847563e5d246c3588b234"
+checksum = "c9765dfb4c970bca7f161f2bdbf25dc837882731b77cd5296691c4be72e33a2a"
 dependencies = [
  "smallvec",
  "unicode-ident",
@@ -1953,11 +1952,10 @@ dependencies = [
 
 [[package]]
 name = "tsv_svelte"
-version = "0.8.1"
+version = "0.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6b0d04187bce4c55e88ba5939b54f9f5d8745aca928a73a68a343047691dec60"
+checksum = "09b20d5e02cebec8f67b1a47dc066f1a3eedb4784a67b54aeacb0db3b01a39f7"
 dependencies = [
- "bumpalo",
  "smallvec",
  "tsv_css",
  "tsv_html",
@@ -1967,11 +1965,10 @@ dependencies = [
 
 [[package]]
 name = "tsv_ts"
-version = "0.8.1"
+version = "0.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d353bd44d7b329dd5832219140ca9b618cfcf699ff0498d70bc4b9828d8983f8"
+checksum = "7de5f9238a02821867365650062f98dbb4c40affa0c0af14a41295fe80223a3d"
 dependencies = [
- "bumpalo",
  "smallvec",
  "tsv_lang",
  "unicode-ident",

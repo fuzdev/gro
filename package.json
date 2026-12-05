@@ -52,7 +52,7 @@
     "typescript"
   ],
   "dependencies": {
-    "@fuzdev/tsv": "^0.8.1",
+    "@fuzdev/tsv": "^0.9.0",
     "chokidar": "^6.0.0"
   },
   "peerDependencies": {

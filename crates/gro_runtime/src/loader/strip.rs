@@ -41,14 +41,14 @@ pub fn strip_module(source: &str, url: &Url) -> Result<String, StripRefusal> {
 
 /// Strips the types from `source`, the TypeScript module at `url`, as
 /// [`strip_module`] does, and reads its imports in the same parse
-/// (`tsv_ts::strip_with_imports_with_goal`, whose code is
+/// (`tsv_ts::strip_and_parse_imports_with_goal`, whose code is
 /// `tsv_ts::strip_with_goal`'s), returning the JS and the imports, or the
 /// refusal the load fails with. [`strip_module`]'s stack contract holds.
 pub fn strip_module_with_imports(
     source: &str,
     url: &Url,
 ) -> Result<(String, Imports), StripRefusal> {
-    match tsv_ts::strip_with_imports_with_goal(source, Goal::Module) {
+    match tsv_ts::strip_and_parse_imports_with_goal(source, Goal::Module) {
         Ok((stripped, imports)) => Ok((stripped.code, imports)),
         Err(error) => Err(strip_refusal(&error, url)),
     }
