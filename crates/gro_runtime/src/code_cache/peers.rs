@@ -238,21 +238,26 @@ pub fn peer_closure(
         let mut roots = Roots::new(project.clone());
         let mut peers = PeerResolutions::default();
         let mut seen = HashSet::new();
-        let mut queue: VecDeque<Importer> = embed
+        let mut queue = embed
             .iter()
-            .map(|(path, code)| {
-                Importer::Embedded(EmbeddedModule {
+            .map(|module| {
+                let (path, code) =
+                    module.map_err(|error| CodeCacheError::Embed(Box::new(error)))?;
+                Ok(Importer::Embedded(EmbeddedModule {
                     path,
-                    code,
+                    text: code.as_bytes(),
                     code_cache: None,
-                })
+                }))
             })
-            .collect();
+            .collect::<Result<VecDeque<Importer>, CodeCacheError>>()?;
         while let Some(importer) = queue.pop_front() {
             let (url, source, format) = match &importer {
                 Importer::Embedded(module) => {
                     let Ok(url) = module.url() else { continue };
-                    (url, Cow::Borrowed(module.code), ModuleFormat::JavaScript)
+                    let code = module
+                        .code()
+                        .map_err(|error| CodeCacheError::Embed(Box::new(error)))?;
+                    (url, Cow::Borrowed(code), ModuleFormat::JavaScript)
                 }
                 Importer::File { url, .. } => {
                     let Ok(path) = url.to_file_path() else {

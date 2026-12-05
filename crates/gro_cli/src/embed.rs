@@ -244,13 +244,13 @@ fn check_own_code_caches(
 /// other, else the first path left out of one and not the other, else
 /// `../package.json` when the peers differ.
 fn compare(embedded: &Embed<'_>, made: &Embed<'_>) -> Result<(), CliError> {
-    fn modules<'a>(embed: &Embed<'a>) -> Vec<(&'a str, &'a str)> {
+    fn modules<'a>(embed: &Embed<'a>) -> Result<Vec<(&'a str, &'a str)>, EmbedError> {
         embed.iter().collect()
     }
     fn left_out<'a>(embed: &Embed<'a>) -> Vec<(&'a str, &'a str)> {
         embed.left_out().map(|path| (path, "")).collect()
     }
-    let difference = first_difference(&modules(embedded), &modules(made))
+    let difference = first_difference(&modules(embedded)?, &modules(made)?)
         .or_else(|| first_difference(&left_out(embedded), &left_out(made)))
         .or_else(|| {
             embedded

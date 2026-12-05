@@ -236,3 +236,35 @@ fn eval_s_import_refusal_names_its_importer_decoded() {
          whatever it names. Fix: import the module with a static import"
     );
 }
+
+/// An embedded module whose code isn't UTF-8 is refused at its load, as
+/// the run's copy failing to load, and one whose code is loads.
+#[test]
+fn an_embedded_module_s_code_is_checked_at_its_load() {
+    let specifier = Url::parse("gro:lib/a.ts").unwrap();
+    let module = |text: &'static [u8]| EmbeddedModule {
+        path: "a.ts",
+        text,
+        code_cache: None,
+    };
+    let load = |text| load_embedded(&specifier, &RequestedModuleType::None, module(text));
+    let Err(refused) = load(b"export {};\xff") else {
+        panic!("code that isn't UTF-8 loaded");
+    };
+    let malformed = "the embed is malformed: a module's code isn't UTF-8";
+    assert_eq!(
+        *refused.reason,
+        FailureReason::Resolve(resolver::ResolveErrorKind::NoGroLibrary(Some(
+            malformed.into()
+        )))
+    );
+    assert!(
+        refused.message.starts_with(&format!(
+            "cannot load gro:lib/a.ts: this run's copy of Gro's library failed to load \
+             ({malformed})"
+        )),
+        "{}",
+        refused.message
+    );
+    assert!(load(b"export {};").is_ok());
+}

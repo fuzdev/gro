@@ -793,10 +793,10 @@ fn peer_imports(afresh: bool, recording: Recording) -> (Graph, Vec<Result<Url, S
     .with_embed(Some(peer_embed));
     let embed = peer_embed().unwrap();
     for path in ["a.ts", "b.ts"] {
-        let (path, code, code_cache) = embed.module(path).unwrap();
+        let (path, text, code_cache) = embed.module(path).unwrap();
         let module = EmbeddedModule {
             path,
-            code,
+            text,
             code_cache,
         };
         graph.admit_embedded(&module.url().unwrap(), module);

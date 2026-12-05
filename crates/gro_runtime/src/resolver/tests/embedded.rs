@@ -91,7 +91,7 @@ fn a_specifier_of_gro_s_package_is_gro_s_library_reading_nothing() {
             };
             assert_eq!(module.path, path);
             let code = TEST_EMBED_MODULES.iter().find(|(held, _)| *held == path);
-            assert_eq!(Some(module.code), code.map(|(_, code)| *code));
+            assert_eq!(Some(module.code().unwrap()), code.map(|(_, code)| *code));
             assert_eq!(module.url().unwrap().as_str(), format!("gro:lib/{path}"));
         }
         // the table first, as for every importer

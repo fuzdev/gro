@@ -49,12 +49,14 @@
 //!   each left-out module's path, in byte order; each peer's name then its
 //!   range, in the names' byte order
 //!
-//! [`Embed::decode`] checks a blob whole before it reads anything from it:
-//! the offsets in order from 0 and within the text, the text UTF-8 with every
-//! offset on a character's boundary, the module paths, the left-out paths,
-//! and the peers' names each strictly ascending, and no path both embedded
-//! and left out. A module, a left-out path, or a peer is then found by a
-//! binary search.
+//! [`Embed::decode`] checks a blob before it reads anything from it: the
+//! offsets in order from 0 and within the text, every span but a module's
+//! code UTF-8, the module paths, the left-out paths, and the peers' names
+//! each strictly ascending, and no path both embedded and left out. A
+//! module's code is checked as UTF-8 where it's read as text, a run's at
+//! the module's load (`EmbeddedModule::code`), so a run pays only for the
+//! modules it loads, and a span that isn't is refused there. A module, a
+//! left-out path, or a peer is found by a binary search.
 
 use std::cell::OnceCell;
 use std::collections::BTreeSet;
@@ -560,6 +562,11 @@ pub fn encode(contents: &EmbedContents) -> Result<Vec<u8>, EmbedError> {
     Ok(blob)
 }
 
+/// A module of an embed as [`Embed::module`] finds it: `(path, code,
+/// code_cache)`, its code's bytes not yet checked as UTF-8
+/// ([`code_text`]).
+pub type ModuleEntry<'a> = (&'a str, &'a [u8], Option<&'a [u8]>);
+
 /// A decoded blob: the embedded modules, found by path, the modules left
 /// out, and the peers.
 ///
@@ -569,8 +576,9 @@ pub fn encode(contents: &EmbedContents) -> Result<Vec<u8>, EmbedError> {
 pub struct Embed<'a> {
     /// The offsets, `2n + m + 2p + 1` little-endian `u32`s.
     offsets: &'a [u8],
-    /// The text the offsets index.
-    text: &'a str,
+    /// The text the offsets index, UTF-8 in every span [`Self::decode`]
+    /// checked, and in a module's code where [`Self::code`] checks it.
+    text: &'a [u8],
     /// The count of modules, `n`.
     modules: usize,
     /// The count of modules left out, `m`.
@@ -685,8 +693,6 @@ impl<'a> Embed<'a> {
             .filter(|len| *len <= rest.len())
             .ok_or(EmbedError::Malformed("it's shorter than its offsets"))?;
         let (offsets, text) = rest.split_at(offsets_len);
-        let text =
-            std::str::from_utf8(text).map_err(|_| EmbedError::Malformed("its text isn't UTF-8"))?;
         let embed = Self {
             offsets,
             text,
@@ -706,10 +712,8 @@ impl<'a> Embed<'a> {
             if offset < previous {
                 return Err(EmbedError::Malformed("its offsets aren't in order"));
             }
-            if !text.is_char_boundary(offset) {
-                return Err(EmbedError::Malformed(
-                    "an offset is past its text or inside a character",
-                ));
+            if offset > text.len() {
+                return Err(EmbedError::Malformed("an offset is past its text"));
             }
             previous = offset;
         }
@@ -718,23 +722,32 @@ impl<'a> Embed<'a> {
                 "its last offset isn't its text's length",
             ));
         }
-        let ascending = |len: usize, key: &dyn Fn(usize) -> &'a str| {
+        // a module's code is checked where it's read ([`Self::code`]); a
+        // span UTF-8 on its own starts and ends on a character's boundary
+        let is_code = |index: usize| index < modules * 2 && index % 2 == 1;
+        if (0..words - 1)
+            .filter(|index| !is_code(*index))
+            .any(|index| std::str::from_utf8(embed.bytes(index)).is_err())
+        {
+            return Err(EmbedError::Malformed("its text isn't UTF-8"));
+        }
+        let ascending = |len: usize, key: &dyn Fn(usize) -> &'a [u8]| {
             (1..len).all(|index| key(index - 1) < key(index))
         };
-        if !ascending(modules, &|index| embed.path(index)) {
+        if !ascending(modules, &|index| embed.bytes(index * 2)) {
             return Err(EmbedError::Malformed("its paths aren't strictly ascending"));
         }
-        if !ascending(left_out, &|index| embed.left_out_path(index)) {
+        if !ascending(left_out, &|index| embed.bytes(modules * 2 + index)) {
             return Err(EmbedError::Malformed(
                 "its left-out paths aren't strictly ascending",
             ));
         }
-        if !ascending(peers, &|index| embed.peer_name(index)) {
+        if !ascending(peers, &|index| embed.bytes(embed.peer_start(index))) {
             return Err(EmbedError::Malformed(
                 "its peers' names aren't strictly ascending",
             ));
         }
-        if embed.left_out().any(|path| embed.get(path).is_some()) {
+        if embed.left_out().any(|path| embed.find(path).is_some()) {
             return Err(EmbedError::Malformed(
                 "a path is both embedded and left out",
             ));
@@ -792,31 +805,53 @@ impl<'a> Embed<'a> {
         self.modules == 0
     }
 
+    /// Whether it holds a module at `path`, relative to `lib/`, reading
+    /// none of its code.
+    pub fn contains(&self, path: &str) -> bool {
+        self.find(path).is_some()
+    }
+
     /// The code of the module at `path`, relative to `lib/`, if it holds
     /// one.
-    pub fn get(&self, path: &str) -> Option<&'a str> {
-        search(self.modules, |index| self.path(index), path).map(|index| self.code(index))
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EmbedError::Malformed`] when its code isn't UTF-8.
+    pub fn get(&self, path: &str) -> Result<Option<&'a str>, EmbedError> {
+        self.find(path).map(|index| self.code(index)).transpose()
     }
 
     /// The module at `path`, relative to `lib/`, as `(path, code,
-    /// code_cache)`, its path the blob's own, if it holds one: its code
-    /// cache when the embed is paired with one.
-    pub fn module(&self, path: &str) -> Option<(&'a str, &'a str, Option<&'a [u8]>)> {
-        search(self.modules, |index| self.path(index), path).map(|index| {
+    /// code_cache)`, its path the blob's own, if it holds one: its code's
+    /// bytes, unchecked, and its code cache when the embed is paired with
+    /// one.
+    pub fn module(&self, path: &str) -> Option<ModuleEntry<'a>> {
+        self.find(path).map(|index| {
             let code_cache = self.code_cache.and_then(|cache| cache.get(index));
-            (self.path(index), self.code(index), code_cache)
+            (self.path(index), self.bytes(index * 2 + 1), code_cache)
         })
     }
 
-    /// Each module, `(path, code)`, in its paths' order.
-    pub fn iter(&self) -> impl Iterator<Item = (&'a str, &'a str)> + '_ {
-        (0..self.modules).map(|index| (self.path(index), self.code(index)))
+    /// Each module, `(path, code)`, in its paths' order, or the
+    /// [`EmbedError::Malformed`] of one whose code isn't UTF-8.
+    pub fn iter(&self) -> impl Iterator<Item = Result<(&'a str, &'a str), EmbedError>> + '_ {
+        (0..self.modules).map(|index| Ok((self.path(index), self.code(index)?)))
     }
 
     /// Whether `path`, relative to `lib/`, is a module left out to run only
     /// on Node.
     pub fn is_left_out(&self, path: &str) -> bool {
-        search(self.left_out, |index| self.left_out_path(index), path).is_some()
+        search(
+            self.left_out,
+            |index| self.bytes(self.modules * 2 + index),
+            path,
+        )
+        .is_some()
+    }
+
+    /// The index of the module at `path`, if it holds one.
+    fn find(&self, path: &str) -> Option<usize> {
+        search(self.modules, |index| self.bytes(index * 2), path)
     }
 
     /// Each module left out to run only on Node, by path, in order.
@@ -826,7 +861,7 @@ impl<'a> Embed<'a> {
 
     /// The range of Gro's peer dependency `name`, if it has one.
     pub fn peer_range(&self, name: &str) -> Option<&'a str> {
-        search(self.peers, |index| self.peer_name(index), name)
+        search(self.peers, |index| self.bytes(self.peer_start(index)), name)
             .map(|index| self.span(self.peer_start(index) + 1))
     }
 
@@ -846,12 +881,20 @@ impl<'a> Embed<'a> {
             .unwrap_or(usize::MAX)
     }
 
-    /// The text from the offset at `start` to the next, which
-    /// [`Self::decode`] checked are in order and on characters' boundaries.
-    fn span(&self, start: usize) -> &'a str {
+    /// The bytes from the offset at `start` to the next, which
+    /// [`Self::decode`] checked are in order and within the text.
+    fn bytes(&self, start: usize) -> &'a [u8] {
         self.text
             .get(self.offset(start)..self.offset(start + 1))
             .unwrap_or_default()
+    }
+
+    /// The text from the offset at `start` to the next, a span
+    /// [`Self::decode`] checked is UTF-8: a path, a left-out path, or a
+    /// peer's name or range, each short, so checked again here rather than
+    /// trusted, with no `unsafe`.
+    fn span(&self, start: usize) -> &'a str {
+        std::str::from_utf8(self.bytes(start)).unwrap_or_default()
     }
 
     /// The path of module `index`.
@@ -859,9 +902,9 @@ impl<'a> Embed<'a> {
         self.span(index * 2)
     }
 
-    /// The code of module `index`.
-    fn code(&self, index: usize) -> &'a str {
-        self.span(index * 2 + 1)
+    /// The code of module `index`, checked as UTF-8 now.
+    fn code(&self, index: usize) -> Result<&'a str, EmbedError> {
+        code_text(self.bytes(index * 2 + 1))
     }
 
     /// The path of left-out module `index`.
@@ -880,9 +923,19 @@ impl<'a> Embed<'a> {
     }
 }
 
+/// A module's code, `code`, as text: checked as UTF-8 now.
+///
+/// # Errors
+///
+/// Returns [`EmbedError::Malformed`] when it isn't UTF-8.
+pub fn code_text(code: &[u8]) -> Result<&str, EmbedError> {
+    std::str::from_utf8(code).map_err(|_| EmbedError::Malformed("a module's code isn't UTF-8"))
+}
+
 /// The index below `len` whose key is `target`, by a binary search over
-/// keys in strictly ascending order.
-fn search<'a>(len: usize, key: impl Fn(usize) -> &'a str, target: &str) -> Option<usize> {
+/// keys in strictly ascending byte order, the order of their text.
+fn search<'a>(len: usize, key: impl Fn(usize) -> &'a [u8], target: &str) -> Option<usize> {
+    let target = target.as_bytes();
     let mut low = 0;
     let mut high = len;
     while low < high {

@@ -117,18 +117,18 @@ fn an_embed_pairs_with_a_cache_of_its_modules() {
     };
     let embed_blob = encode_embed(&contents).unwrap();
     let embed = Embed::decode(&embed_blob).unwrap();
-    assert_eq!(embed.module("a.ts"), Some(("a.ts", "a", None)));
+    assert_eq!(embed.module("a.ts"), Some(("a.ts", &b"a"[..], None)));
     let blob = encode(&embed_key(&embed_blob), &caches(&[3, 2])).unwrap();
     let paired = embed
         .with_code_cache(CodeCache::decode(&blob).unwrap())
         .unwrap();
     assert_eq!(
         paired.module("a.ts"),
-        Some(("a.ts", "a", Some(&[1u8; 3][..])))
+        Some(("a.ts", &b"a"[..], Some(&[1u8; 3][..])))
     );
     assert_eq!(
         paired.module("b.ts"),
-        Some(("b.ts", "b", Some(&[2u8; 2][..])))
+        Some(("b.ts", &b"b"[..], Some(&[2u8; 2][..])))
     );
     let other = encode(&KEY, &caches(&[3])).unwrap();
     assert!(matches!(

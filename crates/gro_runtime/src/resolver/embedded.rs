@@ -60,7 +60,7 @@ use super::semver::{Version, VersionRange};
 use super::tree::SourceTree;
 use super::walk::Consulted;
 use super::{Conditions, Resolution, ResolveOptions, Resolved, find_target};
-use crate::embed::Embed;
+use crate::embed::{Embed, EmbedError, code_text};
 
 /// Gro's library as a resolution is handed it, as data.
 ///
@@ -96,9 +96,10 @@ const INTERNAL_DIR: &str = "internal/";
 pub struct EmbeddedModule {
     /// Its path in Gro's `src/lib`.
     pub path: &'static str,
-    /// Its code, stripped of its types when the copy was made, so it loads
-    /// as it is.
-    pub code: &'static str,
+    /// Its code's bytes, stripped of its types when the copy was made, so
+    /// it loads as it is, checked as UTF-8 where it's read
+    /// ([`EmbeddedModule::code`]).
+    pub text: &'static [u8],
     /// V8's cache of its compiled code, when the embedder paired one with
     /// the copy (`crate::code_cache`).
     pub code_cache: Option<&'static [u8]>,
@@ -108,13 +109,22 @@ impl std::fmt::Debug for EmbeddedModule {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("EmbeddedModule")
             .field("path", &self.path)
-            .field("code", &self.code.len())
+            .field("text", &self.text.len())
             .field("code_cache", &self.code_cache.map(<[u8]>::len))
             .finish()
     }
 }
 
 impl EmbeddedModule {
+    /// Its code, checked as UTF-8 now.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EmbedError::Malformed`] when it isn't UTF-8.
+    pub fn code(&self) -> Result<&'static str, EmbedError> {
+        code_text(self.text)
+    }
+
     /// Its URL, `gro:lib/<path>`.
     ///
     /// # Errors
@@ -168,7 +178,7 @@ fn resolve_lib_path(
         GroModuleFault::NodeOnly(node_gro)
     } else if path
         .strip_suffix(".js")
-        .is_some_and(|stem| embed.get(&format!("{stem}.ts")).is_some())
+        .is_some_and(|stem| embed.contains(&format!("{stem}.ts")))
     {
         GroModuleFault::JsSpelling
     } else {
@@ -185,9 +195,9 @@ fn resolve_lib_path(
 fn find_embedded(embed: Embed<'static>, path: &str) -> Option<EmbeddedModule> {
     embed
         .module(path)
-        .map(|(path, code, code_cache)| EmbeddedModule {
+        .map(|(path, text, code_cache)| EmbeddedModule {
             path,
-            code,
+            text,
             code_cache,
         })
 }

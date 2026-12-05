@@ -268,7 +268,8 @@ pub fn make_code_cache(
     .map_err(|error| CodeCacheError::Runtime(report(&error).to_string()))?;
     let mut caches = Vec::with_capacity(embed.len());
     deno_core::scope!(scope, runtime);
-    for (path, code) in embed.iter() {
+    for module in embed.iter() {
+        let (path, code) = module.map_err(|error| CodeCacheError::Embed(Box::new(error)))?;
         let url = format!("{EMBEDDED_URL_PREFIX}{path}");
         caches.push(compile_eagerly(scope, &url, code)?);
     }

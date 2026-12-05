@@ -56,18 +56,20 @@ fn a_blob_decodes_to_its_modules() {
     let blob = encode(&modules(&pairs)).unwrap();
     let embed = Embed::decode(&blob).unwrap();
     assert_eq!(embed.len(), pairs.len());
-    assert_eq!(embed.iter().collect::<Vec<_>>(), pairs);
+    assert_eq!(embed.iter().collect::<Result<Vec<_>, _>>().unwrap(), pairs);
     for (path, code) in pairs {
-        assert_eq!(embed.get(path), Some(code));
+        assert_eq!(embed.get(path).unwrap(), Some(code));
+        assert!(embed.contains(path));
     }
     for absent in ["", "a", "a.tsx", "c.ts", "internal/", "z.ts"] {
-        assert_eq!(embed.get(absent), None, "{absent}");
+        assert_eq!(embed.get(absent).unwrap(), None, "{absent}");
+        assert!(!embed.contains(absent));
     }
     let empty = encode(&EmbedContents::default()).unwrap();
     assert_eq!(empty, [0; 16]);
     let embed = Embed::decode(&empty).unwrap();
     assert!(embed.is_empty());
-    assert_eq!(embed.get("a.ts"), None);
+    assert_eq!(embed.get("a.ts").unwrap(), None);
     assert!(!embed.is_left_out("a.ts"));
     assert_eq!(embed.peer_range("a"), None);
 }
@@ -87,8 +89,8 @@ fn a_blob_decodes_to_its_left_out_modules_and_peers() {
     let blob = encode(&contents).unwrap();
     let embed = Embed::decode(&blob).unwrap();
     assert_eq!(embed.len(), 2);
-    assert_eq!(embed.get("a.ts"), Some("a"));
-    assert_eq!(embed.get("b.ts"), None);
+    assert_eq!(embed.get("a.ts").unwrap(), Some("a"));
+    assert_eq!(embed.get("b.ts").unwrap(), None);
     assert!(embed.is_left_out("b.ts"));
     assert!(embed.is_left_out("internal/z.ts"));
     for path in ["a.ts", "c.ts", "z.ts", "", "typescript"] {
@@ -175,9 +177,10 @@ fn decode_refuses_a_malformed_blob() {
         blob[at..at + 4].copy_from_slice(&value.to_le_bytes());
         blob
     };
+    // a path's text, which the decode reads, unlike a module's code
     let mut not_utf8 = good.clone();
-    let last = not_utf8.len() - 1;
-    not_utf8[last] = 0xff;
+    let path_start = good.len() - "a.tsxyb.tsz".len();
+    not_utf8[path_start] = 0xff;
     let mut split = encode(&modules(&[("a.ts", "\u{e9}")])).unwrap();
     // the path's end moved inside the code's two-byte character
     split[first + 4..first + 8].copy_from_slice(&5_u32.to_le_bytes());
@@ -195,7 +198,7 @@ fn decode_refuses_a_malformed_blob() {
         ]
         .concat()
     };
-    let cases: [(&str, Vec<u8>); 17] = [
+    let cases: [(&str, Vec<u8>); 19] = [
         ("empty", vec![]),
         ("short counts", vec![1, 0, 0, 0, 0, 0, 0, 0]),
         ("text before the first path", with(first, 1)),
@@ -205,6 +208,14 @@ fn decode_refuses_a_malformed_blob() {
         ("left-out count past usize", with(4, u32::MAX)),
         ("peer count past usize", with(8, u32::MAX)),
         ("an offset past the text", with(first + 4 * 4, 12)),
+        (
+            "a left-out path not UTF-8",
+            blob([0, 1, 0], &[0, 1], b"\xff"),
+        ),
+        (
+            "a peer's range not UTF-8",
+            blob([0, 0, 1], &[0, 1, 2], b"p\xff"),
+        ),
         ("offsets out of order", with(first + 4 * 2, 3)),
         ("last offset short", with(first + 4 * 4, 10)),
         ("text not UTF-8", not_utf8),
@@ -234,6 +245,44 @@ fn decode_refuses_a_malformed_blob() {
     }
     assert!(Embed::decode(&good).is_ok());
     assert!(Embed::decode(&blob([1, 1, 1], &[0, 4, 5, 9, 10, 12], b"a.tsxb.tsp^1")).is_ok());
+}
+
+/// A module's code is checked as UTF-8 when it's read as text, not when
+/// the blob decodes: a blob whose one module's code isn't decodes, finds
+/// the module, its bytes as they are, and refuses its code as text, while
+/// another module's code reads as it is.
+#[test]
+fn a_module_s_code_is_checked_when_read() {
+    let good = encode(&modules(&[("a.ts", "xy"), ("b.ts", "\u{e9}")])).unwrap();
+    // the text: `a.ts`, `xy`, `b.ts`, then the two bytes of `\u{e9}`
+    let text = good.len() - 12;
+    for (code, refused, read) in [(text + 4, "a.ts", "b.ts"), (text + 10, "b.ts", "a.ts")] {
+        let mut blob = good.clone();
+        blob[code] = 0xff;
+        let embed = Embed::decode(&blob).unwrap();
+        assert!(embed.contains(refused));
+        let malformed = |error: Option<EmbedError>| {
+            matches!(
+                error,
+                Some(EmbedError::Malformed("a module's code isn't UTF-8"))
+            )
+        };
+        assert!(malformed(embed.get(refused).err()));
+        let (_, bytes, _) = embed.module(refused).unwrap();
+        assert_eq!(bytes.first(), Some(&0xff));
+        assert!(malformed(code_text(bytes).err()));
+        assert!(embed.iter().any(|module| malformed(module.err())));
+        assert!(embed.get(read).unwrap().is_some(), "{read}");
+        let (_, bytes, _) = embed.module(read).unwrap();
+        assert!(code_text(bytes).is_ok(), "{read}");
+    }
+    // a span inside a character: the path's end moved into `\u{e9}`
+    let mut split = encode(&modules(&[("a.ts", "\u{e9}")])).unwrap();
+    split[COUNTS * WORD + 4..COUNTS * WORD + 8].copy_from_slice(&5_u32.to_le_bytes());
+    assert!(matches!(
+        Embed::decode(&split),
+        Err(EmbedError::Malformed(_))
+    ));
 }
 
 /// The runtime's host modules, as the check reads them: a row's and an
@@ -442,7 +491,10 @@ fn the_checkout_s_embed_is_its_stripped_modules() {
     let Sorted { embedded, left_out } = read_sort(&src.join(SORT_FILE)).unwrap();
     assert!(!embedded.is_empty());
     assert_eq!(
-        embed.iter().map(|(path, _)| path).collect::<Vec<_>>(),
+        embed
+            .iter()
+            .map(|module| module.unwrap().0)
+            .collect::<Vec<_>>(),
         embedded
     );
     assert!(!left_out.is_empty());
@@ -475,7 +527,7 @@ fn the_checkout_s_embed_is_its_stripped_modules() {
             .collect()
     };
     let mut stripped = 0;
-    for (path, code) in embed.iter() {
+    for (path, code) in embed.iter().map(Result::unwrap) {
         let source = std::fs::read_to_string(src.join(LIB_DIR).join(path)).unwrap();
         assert_eq!(lines(code), lines(&source), "{path}");
         stripped += usize::from(code != source);

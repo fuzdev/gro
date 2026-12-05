@@ -16,7 +16,7 @@ use super::strip::{StripRefusal, strip_module};
 use crate::BOM;
 use crate::file_id::FileId;
 use crate::resolver::{
-    self, EmbeddedModule, MAX_MODULE_SIZE, ModuleFormat, NodeGroFix, ReadRefusal,
+    self, EmbeddedModule, MAX_MODULE_SIZE, ModuleFormat, NodeGroFix, ReadRefusal, ResolveErrorKind,
 };
 use crate::stack::shown_url;
 
@@ -293,7 +293,8 @@ pub(super) fn load_generated(
 /// Serves the embedded `module` at `specifier` from its code as it is: the
 /// copy was stripped of its types when it was made, so it's never stripped
 /// again, and nothing is read. Imported with a `type`, it's refused as a JS
-/// file is.
+/// file is; code that isn't UTF-8, which the copy's decode leaves to the
+/// load, is refused as the copy failing to load.
 ///
 /// A module with a code cache hands V8 its bytes, borrowed from the
 /// binary's read-only data, where the build wrote them (`crate::code_cache`),
@@ -305,7 +306,12 @@ pub(super) fn load_embedded(
     module: EmbeddedModule,
 ) -> Result<(ModuleSource, Option<Loaded>), Refused> {
     check_requested(specifier, requested, ModuleFormat::JavaScript)?;
-    let code = ModuleSourceCode::String(FastString::from_static(module.code));
+    let code = module.code().map_err(|error| {
+        let kind = ResolveErrorKind::NoGroLibrary(Some(error.to_string().into()));
+        let message = format!("cannot load {specifier}: {kind}");
+        Refused::new(FailureReason::Resolve(kind), message)
+    })?;
+    let code = ModuleSourceCode::String(FastString::from_static(code));
     #[cfg(feature = "testing")]
     crate::code_cache::testing::served(specifier.as_str(), module.code_cache.is_some());
     let code_cache = module.code_cache.map(|data| SourceCodeCacheInfo {
