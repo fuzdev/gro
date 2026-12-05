@@ -37,7 +37,7 @@ pub(super) fn resolve_into(
     reached: Reached,
     attributed: bool,
 ) -> Result<ModuleSpecifier, Refused> {
-    let importer = Url::parse(referrer).map_err(|error| {
+    let importer = graph.importer_url(referrer).map_err(|error| {
         Refused::new(
             FailureReason::UnknownImporter,
             format!(

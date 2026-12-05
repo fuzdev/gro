@@ -867,6 +867,37 @@ fn peer_imports(afresh: bool, recording: Recording) -> (Graph, Vec<Result<Url, S
     (graph, answers, tree.calls.get())
 }
 
+/// A graph's URL of an importer is what its text parses to, whichever was
+/// asked for before: the same text again, another, or one that parses to
+/// another text, and a text that doesn't parse is refused each time.
+#[test]
+fn an_importer_s_url_is_what_its_text_parses_to() {
+    let mut graph = project_graph(&[]);
+    for referrer in [
+        "file:///a/x.js",
+        "file:///a/x.js",
+        "file:///a/y.js",
+        "FILE:///a/y.js",
+        "file:///a/y.js",
+        "file:///a/./x.js",
+        "gro:lib/a.ts",
+        "file:///a/x.js",
+    ] {
+        assert_eq!(
+            graph.importer_url(referrer),
+            Url::parse(referrer),
+            "{referrer}"
+        );
+    }
+    for _ in 0..2 {
+        assert!(graph.importer_url("not a url").is_err());
+    }
+    assert_eq!(
+        graph.importer_url("file:///a/x.js"),
+        Url::parse("file:///a/x.js")
+    );
+}
+
 /// A graph's URL of each embedded module is the module's own, whichever
 /// was asked for first and however often.
 #[test]

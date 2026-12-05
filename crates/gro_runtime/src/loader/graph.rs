@@ -107,6 +107,9 @@ pub struct Graph {
     /// The URL of each embedded module resolved, by its index in the
     /// copy, made once.
     embedded_urls: Vec<Option<Url>>,
+    /// The URL of the importer the last resolution parsed
+    /// ([`Graph::importer_url`]).
+    importer: Option<Url>,
     /// See [`Graph::failures`].
     failures: BTreeMap<FailureSite, Vec<Failure>>,
     /// The recorded URLs by their real path, which `Path`'s ordering
@@ -485,6 +488,7 @@ impl Graph {
             peers: PeerResolutions::default(),
             searches: PackageSearches::default(),
             embedded_urls: Vec::new(),
+            importer: None,
             failures: BTreeMap::new(),
             paths: None,
         }
@@ -589,6 +593,25 @@ impl Graph {
         if !self.records.contains_key(url) {
             self.record(url, Record::Embedded(module));
         }
+    }
+
+    /// The URL `referrer` parses to, kept for the next resolution, since
+    /// `deno_core` resolves a module's imports one after another, each
+    /// naming its importer by the same text: a referrer that is the kept
+    /// URL's text is that URL, which parsing it again would give.
+    ///
+    /// # Errors
+    ///
+    /// Returns why `referrer` doesn't parse.
+    pub fn importer_url(&mut self, referrer: &str) -> Result<Url, url::ParseError> {
+        if let Some(url) = &self.importer
+            && url.as_str() == referrer
+        {
+            return Ok(url.clone());
+        }
+        let url = Url::parse(referrer)?;
+        self.importer = Some(url.clone());
+        Ok(url)
     }
 
     /// The URL of the embedded `module` ([`EmbeddedModule::url`]), made the
