@@ -211,8 +211,9 @@ pub enum CliError {
          isn't supported yet"
     )]
     DriverPath(String),
-    /// An internal subcommand (`make-snapshot`, `make-embed`) without the
-    /// arguments it takes: its name and their usage.
+    /// An internal subcommand (`make-snapshot`, `make-embed`,
+    /// `make-script-cache`) without the arguments it takes: its name and
+    /// their usage.
     #[error("usage: {} {} {}", BINARY_NAME, .0, .1)]
     InternalUsage(&'static str, &'static str),
     /// An internal subcommand with a flag, so `--help` can't become a
@@ -260,8 +261,9 @@ pub enum CliError {
     /// binary's own didn't decode.
     #[error(transparent)]
     CodeCache(#[from] CodeCacheError),
-    /// `make-embed` in a binary that embeds no snapshot found none in the
-    /// directory it writes into, which the code cache is made from.
+    /// `make-embed` or `make-script-cache` in a binary that embeds no
+    /// snapshot found none in the directory it writes into, which the code
+    /// cache is made from.
     #[error(
         "failed to read the snapshot {}, which the code cache is made from: {source}",
         path.display()
@@ -274,12 +276,13 @@ pub enum CliError {
     },
     /// One of the binary's own code caches was made for other modules than
     /// the ones it holds: the embed's key isn't the embed's, or the peers'
-    /// isn't their entries'.
+    /// or an engine's script cache's isn't their entries'.
     #[error("this binary's code cache was made for other modules than the ones it holds")]
     CodeCacheUnkeyed,
     /// One of the binary's own code caches differs from the one
-    /// `make-embed` made, so it was made from another embed, other peer
-    /// files, or another snapshot, or by another V8.
+    /// `make-embed` or `make-script-cache` made, so it was made from
+    /// another embed, other peer files or scripts, or another snapshot, or
+    /// by another V8.
     #[error(
         "this binary's code cache differs from the one its snapshot and the sources make now: \
          it was built from other sources"

@@ -9,8 +9,9 @@
 //!
 //! 1. `cargo build -p gro_cli` builds the plain `fgro`, which runs
 //!    `fgro make-snapshot <target>/gro_snapshot/<profile>/`. That writes
-//!    `snapshot.bin` and `residual.rs` (the lazily loaded sources the snapshot
-//!    doesn't carry, embedded by absolute path). The step is skipped when it
+//!    `snapshot.bin`, `residual.rs` (the lazily loaded sources the snapshot
+//!    doesn't carry, embedded by absolute path), and `residual.txt` (their
+//!    specifiers, one a line). The step is skipped when it
 //!    last ran after the plain binary was built (a stamp file records the
 //!    run), since nothing else feeds the snapshot: the registry sources it
 //!    reads are immutable per version. The same sources make the same
@@ -29,10 +30,16 @@
 //!    read from the checkout's `node_modules`, which `npm ci` installs
 //!    (`gro_runtime::code_cache::peers`): `src/lib` changes with nearly
 //!    every commit, so a stamp would ship a stale embed, and making them
-//!    costs a fraction of a second. It too leaves identical files
-//!    untouched.
+//!    costs a fraction of a second. Then, for each engine a run or an eval
+//!    sets up, `fgro make-script-cache <engine> <dir>`, in a process set up
+//!    with that engine's flags, writes the engine's `script_cache_*.bin`, V8's
+//!    cache of the residual web scripts `residual.txt` names, compiled
+//!    lazily, as a run compiles them, by a runtime started from that
+//!    `snapshot.bin` (`gro_runtime::code_cache::scripts`). Each leaves
+//!    identical files untouched.
 //! 2. `cargo build -p gro_cli --features snapshot`, with `GRO_SNAPSHOT_DIR`
-//!    naming that directory, embeds the five, and the binary is hard-linked
+//!    naming that directory, embeds the snapshot's two files, the embed,
+//!    and the code caches, and the binary is hard-linked
 //!    to `<target>/gro_snapshot/<profile>/fgro`, so later plain builds,
 //!    which replace `<target>/<profile>/fgro`, leave it alone. The build also
 //!    embeds the checkout's commit through `GRO_COMMIT` ([`commit`]) and
@@ -40,8 +47,8 @@
 //!    ([`package_version`]), both read right before it, which
 //!    `fgro --version` prints and a script's `runtime_version` carries; cargo
 //!    tracks the variables, so a new commit, a change to the tree's
-//!    dirtiness, or a new version rebuilds `gro_cli`, as a changed
-//!    `embed.bin`, `code_cache.bin`, or `peer_cache.bin` does.
+//!    dirtiness, or a new version rebuilds `gro_cli`, as a changed embed or
+//!    code cache does.
 //!
 //! Between the stage-one build and `make-snapshot`, the V8 library copy is
 //! checked against the pin ([`crate::v8_archive::verify_linked`]), before any
@@ -64,7 +71,9 @@
 //! `make-embed` makes the embed it holds from the checkout's `src` now,
 //! module by module, and from its own snapshot the code caches it holds,
 //! the embed's keyed by that embed and the peers' by their entries, byte
-//! for byte ([`check_embed`]), clippy over the
+//! for byte, and its own `make-script-cache` each engine's script cache
+//! from its snapshot and the residual scripts it embeds, each in a process
+//! of its own ([`check_embed`]), clippy over the
 //! `snapshot` feature's code, alone and with `prices`, `gro_runtime`'s
 //! tests of its runtimes built with the build's profile, the one that
 //! starts them from the build's snapshot among them, `fgro`'s integration
@@ -145,8 +154,24 @@ pub const CODE_CACHE_FILE: &str = "code_cache.bin";
 /// which stage two embeds (`gro_runtime::code_cache::peers::PEER_CACHE_FILE`).
 pub const PEER_CACHE_FILE: &str = "peer_cache.bin";
 
-/// The files `fgro make-embed` writes.
-pub const EMBED_FILES: [&str; 3] = [EMBED_FILE, CODE_CACHE_FILE, PEER_CACHE_FILE];
+/// The engines `fgro make-script-cache` makes a script cache for, by the
+/// names it takes, and the file each writes beside the snapshot's, which
+/// stage two embeds (`gro_runtime::code_cache::scripts::ScriptEngine`).
+pub const SCRIPT_CACHES: [(&str, &str); 3] = [
+    ("run", "script_cache_run.bin"),
+    ("eval", "script_cache_eval.bin"),
+    ("eval-jit", "script_cache_eval_jit.bin"),
+];
+
+/// The files `fgro make-embed` and `fgro make-script-cache` write.
+pub const EMBED_FILES: [&str; 6] = [
+    EMBED_FILE,
+    CODE_CACHE_FILE,
+    PEER_CACHE_FILE,
+    SCRIPT_CACHES[0].1,
+    SCRIPT_CACHES[1].1,
+    SCRIPT_CACHES[2].1,
+];
 
 /// A snapshot build of `fgro`: the binary, and the `GRO_COMMIT` and
 /// `GRO_VERSION` it was built with, which [`verify`]'s builds repeat so they
@@ -303,27 +328,39 @@ pub fn build(
     })
 }
 
-/// Runs `binary`'s `make-embed` on the checkout's `src` into `dir`, which
-/// a plain binary makes the code cache in from the `snapshot.bin` there.
+/// Runs `binary`'s `make-embed` on the checkout's `src` into `dir`, then
+/// its `make-script-cache` for each engine, each in a process of its own,
+/// set up with that engine's flags: a plain binary makes the code caches in
+/// `dir` from the `snapshot.bin` there, its scripts the ones `residual.txt`
+/// there names.
 fn make_embed(root: &Path, binary: &Path, dir: &Path) -> StepResult {
     let src = root.join("src");
+    let dir_arg = dir.display().to_string();
+    let name = crate::cmd::relative(root, binary);
     crate::cmd::run_program(
         root,
         &[],
         binary,
-        &crate::cmd::relative(root, binary),
-        &[
-            "make-embed",
-            &src.display().to_string(),
-            &dir.display().to_string(),
-        ],
-    )
+        &name,
+        &["make-embed", &src.display().to_string(), &dir_arg],
+    )?;
+    for (engine, _) in SCRIPT_CACHES {
+        crate::cmd::run_program(
+            root,
+            &[],
+            binary,
+            &name,
+            &["make-script-cache", engine, &dir_arg],
+        )?;
+    }
+    Ok(())
 }
 
-/// The files `make-snapshot` writes, which stage two embeds.
-pub const SNAPSHOT_FILES: [&str; 2] = ["snapshot.bin", "residual.rs"];
+/// The files `make-snapshot` writes: the two stage two embeds, and the
+/// list of residual scripts a plain binary's `make-script-cache` reads.
+pub const SNAPSHOT_FILES: [&str; 3] = ["snapshot.bin", "residual.rs", "residual.txt"];
 
-/// Whether `snapshot.bin` and `residual.rs` exist in `dir` and stage one last
+/// Whether `make-snapshot`'s files exist in `dir` and stage one last
 /// ran (the `stamp`) after the plain binary was built.
 fn snapshot_is_current(dir: &Path, stamp: &Path, plain: &Path) -> bool {
     let modified = |path: &Path| {

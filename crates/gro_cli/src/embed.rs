@@ -19,18 +19,22 @@ use gro_runtime::snapshot::SNAPSHOT_FILE;
 use crate::error::CliError;
 use crate::snapshot::STARTUP_SNAPSHOT;
 
+/// Its contents aligned as the code cache's spans are
+/// (`gro_runtime::code_cache::ALIGN`), so V8 reads each cache where it lies
+/// rather than copying it.
+#[cfg(feature = "snapshot")]
+#[repr(C, align(8))]
+pub struct Aligned<T>(pub T);
+
+#[cfg(feature = "snapshot")]
+const _: () = assert!(align_of::<Aligned<u8>>() == gro_runtime::code_cache::ALIGN);
+
 /// The blobs `fgro make-embed` wrote, in the directory `GRO_SNAPSHOT_DIR`
 /// names: arrays, not references to them, so the binary holds no pointer
 /// to either for its loader to relocate at every start.
 #[cfg(feature = "snapshot")]
 mod embedded {
-    /// Its contents aligned as the code cache's spans are
-    /// (`gro_runtime::code_cache::ALIGN`), so V8 reads each cache where it
-    /// lies rather than copying it.
-    #[repr(C, align(8))]
-    pub struct Aligned<T>(pub T);
-
-    const _: () = assert!(align_of::<Aligned<u8>>() == gro_runtime::code_cache::ALIGN);
+    use super::Aligned;
 
     pub static EMBED: [u8; include_bytes!(concat!(env!("GRO_SNAPSHOT_DIR"), "/embed.bin")).len()] =
         *include_bytes!(concat!(env!("GRO_SNAPSHOT_DIR"), "/embed.bin"));

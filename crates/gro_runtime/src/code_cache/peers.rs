@@ -348,18 +348,42 @@ enum Importer {
 /// Returns what [`super::encode`] returns, or [`CodeCacheError::TooLarge`]
 /// for a file past a `u32`.
 pub fn encode_peers(peers: &[PeerSource], caches: &[Vec<u8>]) -> Result<Vec<u8>, CodeCacheError> {
-    if peers.len() != caches.len() {
+    let entries: Vec<([u8; KEY_LEN], usize)> = peers
+        .iter()
+        .map(|peer| {
+            (
+                *blake3::hash(peer.code.as_bytes()).as_bytes(),
+                peer.code.len(),
+            )
+        })
+        .collect();
+    encode_hashed(&entries, caches)
+}
+
+/// Encodes a blob in the peers' format of `entries`, each a hash and the
+/// length of what it hashes, and `caches`, one per entry in order: the
+/// format [`super::scripts`] shares, whose entries hash more than the code.
+///
+/// # Errors
+///
+/// Returns what [`super::encode`] returns, or [`CodeCacheError::TooLarge`]
+/// for a length past a `u32`.
+pub(super) fn encode_hashed(
+    entries: &[([u8; KEY_LEN], usize)],
+    caches: &[Vec<u8>],
+) -> Result<Vec<u8>, CodeCacheError> {
+    if entries.len() != caches.len() {
         return Err(CodeCacheError::Malformed(
             "the peers and their caches differ in count",
         ));
     }
     let word = |value: usize| u32::try_from(value).map_err(|_| CodeCacheError::TooLarge);
-    let mut blob = Vec::with_capacity(HEADER + peers.len() * ENTRY);
-    blob.extend_from_slice(&word(peers.len())?.to_le_bytes());
+    let mut blob = Vec::with_capacity(HEADER + entries.len() * ENTRY);
+    blob.extend_from_slice(&word(entries.len())?.to_le_bytes());
     blob.extend_from_slice(&[0; 4]);
-    for peer in peers {
-        blob.extend_from_slice(blake3::hash(peer.code.as_bytes()).as_bytes());
-        blob.extend_from_slice(&word(peer.code.len())?.to_le_bytes());
+    for (hash, len) in entries {
+        blob.extend_from_slice(hash);
+        blob.extend_from_slice(&word(*len)?.to_le_bytes());
         blob.extend_from_slice(&[0; 4]);
     }
     let key = *blake3::hash(&blob).as_bytes();
@@ -431,18 +455,27 @@ impl<'a> PeerCache<'a> {
     /// the build compiled one: hashed only when an entry has its length.
     #[must_use]
     pub fn find(&self, code: &[u8]) -> Option<&'a [u8]> {
-        let mut hash = None;
+        self.find_hashed(code.len(), || blake3::hash(code))
+    }
+
+    /// The cache of the entry of length `len` whose hash is `hash`'s, which
+    /// is called only when an entry has that length.
+    pub(super) fn find_hashed(
+        &self,
+        len: usize,
+        hash: impl FnOnce() -> blake3::Hash,
+    ) -> Option<&'a [u8]> {
+        let hashed = std::cell::LazyCell::new(hash);
         let entries = self.keyed[HEADER..].as_chunks::<ENTRY>().0;
         for (index, entry) in entries.iter().enumerate() {
-            let len = <[u8; 4]>::try_from(&entry[KEY_LEN..KEY_LEN + 4])
+            let entry_len = <[u8; 4]>::try_from(&entry[KEY_LEN..KEY_LEN + 4])
                 .ok()
                 .map(u32::from_le_bytes)
                 .and_then(|len| usize::try_from(len).ok());
-            if len != Some(code.len()) {
+            if entry_len != Some(len) {
                 continue;
             }
-            let hash = hash.get_or_insert_with(|| blake3::hash(code));
-            if hash.as_bytes() == &entry[..KEY_LEN] {
+            if hashed.as_bytes() == &entry[..KEY_LEN] {
                 return self.caches.get(index);
             }
         }

@@ -6,6 +6,9 @@
 //! loads get a cache of their own, made by the same runtime and handed by
 //! content ([`peers`]).
 //!
+//! The scripts `deno_core` loads lazily, after a run has started, get a
+//! cache of their own per engine ([`scripts`]).
+//!
 //! [`make_code_cache`] makes it in a process of its own, as the snapshot is
 //! made: a runtime started from the startup snapshot the binary embeds,
 //! on the engine a run has (`gro run` and a command of Gro's start with
@@ -92,6 +95,41 @@ pub enum CodeCacheError {
          {0:?}"
     )]
     EngineOptions(EngineOptions),
+    /// The process's engine doesn't set the flags of the engine a lazily
+    /// loaded script's cache is made for, so V8 would reject the cache in
+    /// that engine's runs.
+    #[error(
+        "the {engine} engine's script cache is made on that engine's flags, and this process's \
+         engine has {options:?}"
+    )]
+    ScriptEngine {
+        /// The engine's name.
+        engine: &'static str,
+        /// The options the process's engine has.
+        options: EngineOptions,
+    },
+    /// The list of residual scripts couldn't be read.
+    #[error(
+        "failed to read {}, the residual scripts the script cache is made of: {source}",
+        path.display()
+    )]
+    ResidualList {
+        /// The list's file.
+        path: std::path::PathBuf,
+        /// The failure reading it.
+        source: std::io::Error,
+    },
+    /// The list of residual scripts names one no web extension declares.
+    #[error("the residual script {0} isn't one a web extension declares")]
+    ResidualUndeclared(String),
+    /// A residual script's source couldn't be read.
+    #[error("failed to read the residual script {specifier}: {message}")]
+    ResidualRead {
+        /// Its specifier.
+        specifier: String,
+        /// Why.
+        message: String,
+    },
     /// The runtime didn't start from the snapshot.
     #[error("failed to start a runtime from the snapshot to make the code cache: {0}")]
     Runtime(String),
@@ -446,26 +484,76 @@ fn read_word(bytes: &[u8], start: usize) -> usize {
         .unwrap_or(usize::MAX)
 }
 
+/// Reads the variables of the `testing` feature's report now, once.
+///
+/// An embedder calls it before it clears its environment, as eval does
+/// before anything else reads a variable, so the report reaches an eval's
+/// tests with no variable left for the eval's own code. Without the
+/// feature, which the binary that ships never has, it reads nothing.
+pub fn read_testing_env() {
+    #[cfg(feature = "testing")]
+    testing::read_env();
+}
+
 /// What the loader reports of the code cache, for the tests.
 ///
 /// The tests hold every embedded module a run loads to the cache it was
-/// handed, and see each file handed a peer's: only with the `testing` feature, which only tests enable, and
-/// only when the variable `REPORT_ENV` is set, one line to stderr per
-/// event.
+/// handed, see each file handed a peer's, and each lazily loaded script
+/// handed its engine's cache or none: only with the `testing` feature,
+/// which only tests enable, and only when the variable `REPORT_ENV` is set,
+/// one line to stderr per event. `ENGINE_ENV` names the engine whose
+/// script cache the loader hands in place of the run's own, so a test sees
+/// V8 reject another engine's.
 #[cfg(feature = "testing")]
 pub mod testing {
     use std::sync::OnceLock;
 
+    use super::scripts::ScriptEngine;
+
     /// The variable that turns the report on.
     pub const REPORT_ENV: &str = "GRO_TESTING_CODE_CACHE";
+
+    /// The variable naming the engine whose script cache a run is handed,
+    /// by [`ScriptEngine::name`].
+    pub const ENGINE_ENV: &str = "GRO_TESTING_SCRIPT_CACHE_ENGINE";
 
     /// What each report line starts with.
     pub const REPORT_PREFIX: &str = "[gro testing] code cache";
 
-    /// Whether [`REPORT_ENV`] is set, read once.
+    /// The variables, read once: whether [`REPORT_ENV`] is set, and the
+    /// engine [`ENGINE_ENV`] names.
+    fn read() -> &'static (bool, Option<ScriptEngine>) {
+        static READ: OnceLock<(bool, Option<ScriptEngine>)> = OnceLock::new();
+        READ.get_or_init(|| {
+            let engine = std::env::var(ENGINE_ENV)
+                .ok()
+                .and_then(|name| ScriptEngine::from_name(&name));
+            (std::env::var_os(REPORT_ENV).is_some(), engine)
+        })
+    }
+
+    /// Reads the variables, if nothing has yet.
+    pub(crate) fn read_env() {
+        read();
+    }
+
+    /// Whether [`REPORT_ENV`] is set.
     fn enabled() -> bool {
-        static ENABLED: OnceLock<bool> = OnceLock::new();
-        *ENABLED.get_or_init(|| std::env::var_os(REPORT_ENV).is_some())
+        read().0
+    }
+
+    /// The engine [`ENGINE_ENV`] names, whose script cache the loader hands.
+    pub(crate) fn engine() -> Option<ScriptEngine> {
+        read().1
+    }
+
+    /// A lazily loaded script asked for its cache, `handed` whether its
+    /// engine's blob held one.
+    pub(crate) fn script(specifier: &str, handed: bool) {
+        if enabled() {
+            let what = if handed { "script" } else { "unscripted" };
+            eprintln!("{REPORT_PREFIX} {what} {specifier}");
+        }
     }
 
     /// An embedded module served, `handed` whether with a cache.
@@ -484,8 +572,8 @@ pub mod testing {
         }
     }
 
-    /// V8 rejected the cache a module was handed, and `deno_core` made
-    /// another.
+    /// V8 rejected the cache a module or a lazily loaded script was
+    /// handed, and `deno_core` made another.
     pub(crate) fn rejected(specifier: &str) {
         if enabled() {
             eprintln!("{REPORT_PREFIX} rejected {specifier}");
@@ -494,6 +582,7 @@ pub mod testing {
 }
 
 pub mod peers;
+pub mod scripts;
 
 #[cfg(test)]
 mod tests;

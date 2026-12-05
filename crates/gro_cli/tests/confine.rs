@@ -769,6 +769,7 @@ mod confined {
             snapshot: Some(StartupSnapshot {
                 bytes: embedded::SNAPSHOT,
                 residual_lazy_js: embedded::RESIDUAL_LAZY_JS,
+                script_caches: gro_runtime::code_cache::scripts::ScriptCaches::NONE,
             }),
             runtime: RuntimeInfo::new("0.0.0", None),
             timeout: Duration::from_secs(30),

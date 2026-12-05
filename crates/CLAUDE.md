@@ -21,8 +21,8 @@ arm (a `cfg` on the architecture or the C library is fine).
   `src/builtin_grants.json`, carried by `include_str!`, and a command's
   closure). Start at its `lib.rs`
 - `gro_cli` - the binary: its own words `run`, `eval`, `policy`, `--version`,
-  `--help` and `help`, and the internal `make-snapshot` and `make-embed`,
-  and the commands of Gro's; its `main.rs`'s module doc says which first
+  `--help` and `help`, and the internal `make-snapshot`, `make-embed`, and
+  `make-script-cache`, and the commands of Gro's; its `main.rs`'s module doc says which first
   argument is which, and where grant flags are refused, and maps the
   commands to their docs. The name it prints, in help, hints,
   errors, the version line, and `runtime_version`, is
@@ -121,6 +121,19 @@ and the contracts no one module doc owns.
   embed, checking no key, and the loader hands a file loaded from disk a
   cache only when its code matches an entry by length and BLAKE3, so V8
   never reads one beside other bytes. Its trust is the embed cache's.
+- The scripts' code cache (`gro_runtime::code_cache::scripts`) is V8's
+  bytecode of the snapshot's residual web scripts, compiled lazily as
+  `deno_core`'s `load_ext_script` compiles them (the body of a function of
+  `__bootstrap`), one blob per engine, since V8 rejects a cache made under
+  another engine's flags: `make-script-cache <engine>` makes each in a
+  process set up with that engine's flags, reading the scripts from the
+  binary's own table or, for a plain binary, the ones `residual.txt` names,
+  and stage two embeds the three with the snapshot (`StartupSnapshot`). A
+  runtime hands its loader the blob of its process's engine, and the
+  loader hands a script a cache only when its specifier and the BLAKE3 of
+  its source match an entry; a builtin's backing script gets none.
+  `--verify` remakes each blob in its engine's process and matches it byte
+  for byte. Its trust is the embed cache's.
 - The resolver (`resolver/`) is a pure module: no deno_core types, reading
   only through the `SourceTree` trait. The loader owns the admitted roots
   (`Roots`) and passes them into `resolve_from`, with Gro's library as data
@@ -435,7 +448,8 @@ byte, wherever the checkout is; `fgro` embeds its commit, so a dirty tree
 builds other bytes. The version it names is `package.json`'s, which xtask
 stamps (Cargo's stays `0.0.0`), its embed is made from `src/lib` and
 `package.json`'s peers, all committed, the embed's code cache from the
-embed and the snapshot, and the peers' from the snapshot and the installed
+embed and the snapshot, the scripts' from the snapshot and its residual
+scripts, and the peers' from the snapshot and the installed
 files `src/peer_cache.json` pins by BLAKE3, so nothing outside the commit
 reaches them but bytes the commit names; `check-reproducible` links the
 checkout's `node_modules` into its clone.

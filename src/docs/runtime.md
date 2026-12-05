@@ -356,7 +356,7 @@ As designed, except where marked built:
   and reads into a [command's closure](glossary.md#commands-closure) before any JS runs
   (built; [task](task.md#a-builtins-host-and-grants)).
 - `gro <command>` runs a command of Gro's (built, in the run's box):
-  gro keeps `run`, `eval`, `policy`, `--version`, `--help` and `help`, and the internal `make-snapshot` and `make-embed` for itself,
+  gro keeps `run`, `eval`, `policy`, `--version`, `--help` and `help`, and the internal `make-snapshot`, `make-embed`, and `make-script-cache` for itself,
   and [run](run.md#usage) says which first argument is which and where grant flags are refused;
   a bare `gro` lists the commands, and `gro -v` prints Gro's version while `gro --version` keeps gro's own line.
   Those two, exactly `gro` alone and `gro -v` alone, gro answers natively, running no JS:

@@ -5,9 +5,12 @@
 //! and V8 accepts each, so none is compiled from its source; a file is
 //! handed a peer's cache only when its code is that file's byte for byte,
 //! and only once the run has loaded Gro's library; in a plain build, which
-//! embeds no cache, none is handed one. `gro_runtime`'s `testing` feature,
-//! on in the `fgro` these tests run, reports each to stderr when the
-//! variable `code_cache::testing::REPORT_ENV` is set.
+//! embeds no cache, none is handed one. The snapshot's residual web
+//! scripts have a cache per engine, holding each of them and no builtin's
+//! backing script, which a backing script's load asks for and isn't
+//! handed. `gro_runtime`'s `testing` feature, on in the `fgro` these tests
+//! run, reports each to stderr when the variable
+//! `code_cache::testing::REPORT_ENV` is set.
 //!
 //! The snapshot build's cases run from `cargo xtask build --verify`. Their
 //! project links the checkout's `node_modules` whole, where Gro's embedded
@@ -32,13 +35,17 @@ const IMPORTS_GRO: &str = "import * as paths from '@fuzdev/gro/paths.ts';\n\
                            console.log(typeof paths.create_paths);\n";
 
 /// What a run reported of the code cache: the embedded modules handed a
-/// cache, those handed none, the files handed a peer's, and the modules
-/// whose cache V8 rejected, and any report line of another form.
+/// cache, those handed none, the files handed a peer's, the lazily loaded
+/// scripts handed their engine's cache and those handed none, and the
+/// modules and scripts whose cache V8 rejected, and any report line of
+/// another form.
 #[derive(Debug, Default)]
 struct Reported {
     handed: Vec<String>,
     none: Vec<String>,
     peer: Vec<String>,
+    script: Vec<String>,
+    unscripted: Vec<String>,
     rejected: Vec<String>,
     unknown: Vec<String>,
 }
@@ -54,6 +61,8 @@ fn reported(stderr: &str) -> Reported {
             Some(("handed", specifier)) => (&mut reported.handed, specifier),
             Some(("none", specifier)) => (&mut reported.none, specifier),
             Some(("peer", specifier)) => (&mut reported.peer, specifier),
+            Some(("script", specifier)) => (&mut reported.script, specifier),
+            Some(("unscripted", specifier)) => (&mut reported.unscripted, specifier),
             Some(("rejected", specifier)) => (&mut reported.rejected, specifier),
             _ => (&mut reported.unknown, line),
         };
@@ -230,4 +239,47 @@ fn a_plain_build_hands_no_cache() {
     assert_eq!(reported.peer, Vec::<String>::new(), "{output}");
     assert_eq!(reported.rejected, Vec::<String>::new(), "{output}");
     assert_eq!(reported.unknown, Vec::<String>::new(), "{output}");
+}
+
+/// The snapshot the binary under test embeds, and the script caches beside
+/// it, which `make-script-cache` wrote and the binary's own build embeds.
+#[cfg(feature = "snapshot")]
+mod embedded {
+    include!(concat!(env!("GRO_SNAPSHOT_DIR"), "/residual.rs"));
+
+    /// The directory the build wrote them in.
+    pub const DIR: &str = env!("GRO_SNAPSHOT_DIR");
+}
+
+/// Each engine's script cache holds a cache of each of the snapshot's
+/// residual web scripts a run can load, found by its specifier and source
+/// as the build embeds them, and none of a web script no run can load or a
+/// builtin's backing script, its entries keyed.
+#[test]
+#[cfg(feature = "snapshot")]
+fn each_engine_s_script_cache_holds_every_loadable_residual_script() {
+    use gro_runtime::code_cache::scripts::{ScriptCache, ScriptEngine, is_cached};
+    let scripts = embedded::RESIDUAL_LAZY_JS;
+    let web = scripts
+        .iter()
+        .filter(|(specifier, _)| is_cached(specifier))
+        .count();
+    assert!(
+        scripts
+            .iter()
+            .any(|(specifier, _)| specifier.starts_with("ext:deno_web/") && !is_cached(specifier))
+    );
+    for engine in ScriptEngine::ALL {
+        let blob = std::fs::read(Path::new(embedded::DIR).join(engine.file())).unwrap();
+        let cache = ScriptCache::decode(&blob).unwrap();
+        assert!(cache.is_keyed(), "{engine:?}");
+        assert_eq!(cache.len(), web, "{engine:?}");
+        for (specifier, source) in scripts {
+            assert_eq!(
+                cache.find(specifier, source).is_some(),
+                is_cached(specifier),
+                "{engine:?} {specifier}"
+            );
+        }
+    }
 }

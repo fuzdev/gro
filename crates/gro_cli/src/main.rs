@@ -83,13 +83,15 @@
 //!
 //! Features (the binary that ships never enables `phases` or `prices`):
 //!
-//! - `snapshot` embeds a startup snapshot and the embed of Gro's own library
+//! - `snapshot` embeds a startup snapshot with the code cache of its
+//!   residual web scripts per engine, and the embed of Gro's own library
 //!   (`embed`) with its code caches, its modules' and the peer files'
 //!   (`make-embed` reads those from `node_modules`: `npm ci` first), all
 //!   read from `GRO_SNAPSHOT_DIR`, the commit from
 //!   `GRO_COMMIT`, and the version from `GRO_VERSION`; `cargo xtask build`
 //!   makes it in two stages, the first running the internal
-//!   `fgro make-snapshot <dir>` and `fgro make-embed <src> <dir>`.
+//!   `fgro make-snapshot <dir>`, `fgro make-embed <src> <dir>`, and
+//!   `fgro make-script-cache <engine> <dir>` for each engine.
 //!   Without it, `gro` evaluates the runtime's sources at startup, reading
 //!   the web extensions' JS from the build tree, embeds no library but
 //!   makes its copy from the build tree's `src/` the first time a run needs
@@ -133,7 +135,7 @@ use crate::cli::{Invocation, Task};
 use crate::embed::make_embed;
 use crate::error::CliError;
 use crate::print::stdout_line;
-use crate::snapshot::make_snapshot;
+use crate::snapshot::{make_script_cache, make_snapshot};
 use crate::thread::run_on_sized_stack;
 
 /// The caller must change the arguments before re-running.
@@ -221,6 +223,7 @@ fn run(task: &Task) -> u8 {
         Task::Help(text) => stdout_line(text.trim_end()).map_err(CliError::Stdout),
         Task::MakeSnapshot(dir) => make_snapshot(dir),
         Task::MakeEmbed(src, dir) => make_embed(src, dir),
+        Task::MakeScriptCache(engine, dir) => make_script_cache(*engine, dir),
         Task::Policy => policy::list_policy(),
     };
     result.map_or_else(|error| error.report(), |()| 0)
@@ -279,6 +282,7 @@ mod tests {
             &["help"],
             &["make-snapshot", "dir"],
             &["make-embed", "src", "dir"],
+            &["make-script-cache", "run", "dir"],
         ] {
             assert!(
                 !matches!(cli::parse(args), Ok(Invocation::Verb(_))),
@@ -301,6 +305,11 @@ mod tests {
             (&["-A", "--help"], "-A", "--help"),
             (&["-A", "make-snapshot", "dir"], "-A", "make-snapshot"),
             (&["-A", "make-embed", "src", "dir"], "-A", "make-embed"),
+            (
+                &["-A", "make-script-cache", "eval", "dir"],
+                "-A",
+                "make-script-cache",
+            ),
             (
                 &["--allow-read=.", "eval", "a.js"],
                 "--allow-read=…",

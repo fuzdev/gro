@@ -189,6 +189,28 @@ fn the_walk_follows_the_scripts_a_script_names() {
     assert!(loadable.len() < declared_scripts().len());
 }
 
+/// The scripts the script cache is made of are the ones the walk reaches
+/// (`crate::code_cache::scripts::LOADABLE_WEB_SCRIPTS`), and a script loads
+/// another only by naming it as a literal, so the walk reaches every one a
+/// run can load.
+#[test]
+fn the_cached_scripts_are_the_ones_a_run_can_load() {
+    const LOAD: &str = "loadExtScript(";
+    let loadable = loadable();
+    let specifiers: Vec<&str> = loadable.keys().copied().collect();
+    assert_eq!(specifiers, crate::code_cache::scripts::LOADABLE_WEB_SCRIPTS);
+    for (specifier, source) in &loadable {
+        for (at, _) in source.match_indices(LOAD) {
+            let argument = source[at + LOAD.len()..].trim_start();
+            assert!(
+                argument.starts_with(['"', '\'']),
+                "{specifier} loads a script it doesn't name: {}",
+                &argument[..argument.len().min(40)]
+            );
+        }
+    }
+}
+
 /// The reader takes each destructured name, a renamed one by the name it
 /// reads, and refuses any other use of `ops`.
 #[test]

@@ -67,7 +67,10 @@
 //! read graph, is handed the code cache of a peer file of Gro's whose code
 //! it is byte for byte, once the run has loaded Gro's library, which holds
 //! that cache (`code_cache::peers`); one loaded before, and any other,
-//! compiles from its source.
+//! compiles from its source. A script `deno_core` loads lazily is handed
+//! the code cache the run's engine's blob holds of it, matched by its
+//! specifier and source (`code_cache::scripts`), which the runtime hands
+//! the loader as it starts; anything unmatched compiles from its source.
 //!
 //! An entry the embedder generated
 //! ([`GeneratedEntry`](crate::GeneratedEntry)) has no file either: it's
@@ -175,6 +178,7 @@ use url::Url;
 
 use crate::Authority;
 use crate::bootstrap::Instances;
+use crate::code_cache::scripts::ScriptCache;
 use crate::confine::BoxRoots;
 use crate::embed::{Embed, LoadEmbed};
 use crate::file_id::FileId;
@@ -260,6 +264,9 @@ pub struct Loader {
     /// Whether a Node built-in gro knows of was refused, by an import or
     /// `import.meta.resolve`, caught or not.
     node_builtin_refused: Cell<bool>,
+    /// The run's engine's blob of the lazily loaded scripts' code cache,
+    /// undecoded, empty for none ([`Loader::hand_script_cache`]).
+    script_cache: Cell<&'static [u8]>,
 }
 
 /// What a loader refuses beyond the resolver's rules, fixed when it is made.
@@ -357,7 +364,15 @@ impl Loader {
             instances: Instances::default(),
             headroom: Headroom::default(),
             node_builtin_refused: Cell::new(false),
+            script_cache: Cell::new(&[]),
         }
+    }
+
+    /// Hands the loader `blob`, the run's engine's blob of the lazily
+    /// loaded scripts' code cache (`code_cache::scripts`), which the
+    /// runtime picks as it starts, from its snapshot by its engine.
+    pub(crate) fn hand_script_cache(&self, blob: &'static [u8]) {
+        self.script_cache.set(blob);
     }
 
     /// The loader, its packages' `"exports"` and `"imports"` matching
@@ -902,10 +917,35 @@ impl ModuleLoader for Loader {
         ))
     }
 
-    /// V8 rejected the code cache a module was handed, an embedded module's
-    /// or a peer file's, and `deno_core` made `_code_cache` in its place,
-    /// which nothing keeps. Only the `testing` feature's report hears of it;
-    /// without it, `deno_core`'s default drops the cache too.
+    /// The cache of the script `deno_core` loads lazily at `specifier`,
+    /// whose source is `source` as `deno_core` keeps it, when the run's
+    /// engine's blob holds one for that specifier and source, byte for byte
+    /// (`code_cache::scripts`); none for anything unmatched, a builtin's
+    /// backing script among them, which compiles from its source.
+    fn get_code_cache(
+        &self,
+        specifier: &ModuleSpecifier,
+        source: &str,
+    ) -> Option<SourceCodeCacheInfo> {
+        let data = ScriptCache::decode(self.script_cache.get())
+            .ok()
+            .and_then(|cache| cache.find(specifier.as_str(), source));
+        #[cfg(feature = "testing")]
+        crate::code_cache::testing::script(specifier.as_str(), data.is_some());
+        Some(SourceCodeCacheInfo {
+            // the key `deno_core` hands back with a cache it made after a
+            // rejection, which the loader keeps none of: the cache is held
+            // to its source by its BLAKE3
+            hash: 0,
+            data: Some(Cow::Borrowed(data?)),
+        })
+    }
+
+    /// V8 rejected the code cache a module was handed, an embedded module's,
+    /// a peer file's, or a lazily loaded script's, and `deno_core` made
+    /// `_code_cache` in its place, which nothing keeps. Only the `testing`
+    /// feature's report hears of it; without it, `deno_core`'s default
+    /// drops the cache too.
     #[cfg(feature = "testing")]
     fn code_cache_ready(
         &self,

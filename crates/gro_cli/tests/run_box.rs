@@ -2252,6 +2252,7 @@ mod v8 {
                     snapshot: Some(StartupSnapshot {
                         bytes: embedded::SNAPSHOT,
                         residual_lazy_js: embedded::RESIDUAL_LAZY_JS,
+                        script_caches: gro_runtime::code_cache::scripts::ScriptCaches::NONE,
                     }),
                     ..RuntimeOptions::default()
                 };
@@ -2289,6 +2290,7 @@ mod v8 {
                     snapshot: Some(StartupSnapshot {
                         bytes: embedded::SNAPSHOT,
                         residual_lazy_js: embedded::RESIDUAL_LAZY_JS,
+                        script_caches: gro_runtime::code_cache::scripts::ScriptCaches::NONE,
                     }),
                     ..RuntimeOptions::default()
                 };

@@ -74,7 +74,8 @@ pub fn eval(args: EvalInvocation) -> u8 {
 ///    new opens
 /// 2. `phases::open`: a phases build's file, opened before the box
 /// 3. [`clear_env`]: the environment but `TZ`, so no library eval starts
-///    reads a variable (a phases or priced build has read its own by now)
+///    reads a variable (a phases or priced build has read its own by now,
+///    and a test build its code cache report's)
 /// 4. [`limit_memory`]: the default thread stack lowered
 ///    (`set_default_thread_stack`), then `RLIMIT_DATA` capped, before any
 ///    thread starts, so every thread and allocation after is under it
@@ -109,6 +110,8 @@ fn confine_eval(args: EvalInvocation) -> Result<(Prepass<BoxRoots>, EvalConfined
     // steps 1 to 4, in the order the doc gives
     let closed = unless_off(EvalDefault::CloseFds, close_inherited);
     phases::open();
+    // a test build's report reads its variables before they go
+    gro_runtime::code_cache::read_testing_env();
     let cleared = unless_off(EvalDefault::ClearEnv, clear_env);
     // a priced build that doesn't cap the limit reads the one it has
     let limited = if prices::off(EvalDefault::DataLimit) {

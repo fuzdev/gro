@@ -83,7 +83,7 @@ impl Default for EngineOptions {
 impl EngineOptions {
     /// The V8 flags these options set, as V8 parses them: empty when they
     /// set none.
-    fn v8_flags(&self) -> String {
+    pub(crate) fn v8_flags(&self) -> String {
         let mut flags = Vec::new();
         if self.jit == Jit::Off {
             flags.push("--jitless");
@@ -225,6 +225,11 @@ impl RunEngine {
     pub const fn engine(self) -> Engine {
         self.engine
     }
+}
+
+/// The options of the engine this process set up, if it has.
+pub(crate) fn current_options() -> Option<&'static EngineOptions> {
+    ENGINE.get().map(|setup| &setup.options)
 }
 
 /// [`init_engine`] in a process held in the run's box, `confined`,

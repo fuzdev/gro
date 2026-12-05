@@ -44,7 +44,7 @@ Arguments the command-line parser refuses before `run` reads its own, an unknown
 the first 16 arguments each printed by that rule and cut past 80 characters, then a count of the rest, and no other text, so the message doesn't say which argument was wrong;
 `eval` given no module, with nothing else wrong, prints `error: a module to evaluate is required` instead of that first line;
 a file whose name starts with `-` goes after `--`.
-`gro` keeps `run`, `eval`, `policy` (which lists the [policy file](authority.md#listing-it)), `--version`, `--help` and `help`, and the internal `make-snapshot` and `make-embed` as its own first arguments;
+`gro` keeps `run`, `eval`, `policy` (which lists the [policy file](authority.md#listing-it)), `--version`, `--help` and `help`, and the internal `make-snapshot`, `make-embed`, and `make-script-cache` as its own first arguments;
 every other first argument, a flag, a path, or `--` among them, and none, runs a command of Gro's ([runtime](runtime.md#gros-workflow-on-the-runtime); `gro` alone and `gro -v` alone are answered natively, running no JS),
 but for grant flags (`-A`, or any argument starting `--allow-`) before one of gro's own words but `run`:
 none of those words takes one, so they're refused before anything reads the project, exit 2, printing as
@@ -168,7 +168,7 @@ When the run ends, by `exit`, an uncaught error, or its event loop's end, every 
 A run that grants a program (`--allow-run=`, `--allow-run-in=`, or `-A`) raises its soft limit on open descriptors to the hard one as it starts, as Node does, so many children with their pipes fit,
 and each child inherits the raised limit; a raise the kernel refuses leaves the limit as it was and the run going, as on Node.
 Linux x86_64 only.
-A binary from `cargo xtask build` starts from its embedded snapshot, carries V8's code cache of Gro's own code and of the files of its peers that code loads, made from that snapshot when it was built, and runs anywhere,
+A binary from `cargo xtask build` starts from its embedded snapshot, carries V8's code cache of Gro's own code, of the files of its peers that code loads, and of the web scripts a run loads after it starts, made from that snapshot when it was built, and runs anywhere,
 while a plain `cargo build` runs only from its build tree, refuses every command of Gro's it would run in its box, which needs the snapshot, and runs `gro run` in no box, saying so.
 The snapshot build reads the peer files from `node_modules`, each held to the BLAKE3 `src/peer_cache.json` pins, so `npm ci` installs the locked dependencies first.
 The snapshot build is reproducible: a clean checkout of one commit, with the same toolchain (Rust's, and the system's C compiler and C library) and cargo home (whose registry paths the binary names), builds the same binary, byte for byte, from any path.

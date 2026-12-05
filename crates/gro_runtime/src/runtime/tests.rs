@@ -101,6 +101,7 @@ fn child_snapshot() -> StartupSnapshot {
         StartupSnapshot {
             bytes: Box::leak(std::fs::read(file).unwrap().into_boxed_slice()),
             residual_lazy_js: Box::leak(table.into_boxed_slice()),
+            script_caches: ScriptCaches::NONE,
         }
     })
 }

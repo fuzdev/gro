@@ -1124,3 +1124,37 @@ fn a_grant_flag_is_its_name_exactly_up_to_any_list() {
         assert_eq!(GrantFlag::parse(other), None, "{other}");
     }
 }
+
+/// `make-script-cache` takes an engine by its name and a directory, and
+/// refuses another engine's name, a missing or extra argument, and a flag
+/// with its usage.
+#[test]
+fn make_script_cache_takes_an_engine_and_a_directory() {
+    use gro_runtime::code_cache::scripts::ScriptEngine;
+    for engine in ScriptEngine::ALL {
+        match parse(&["make-script-cache", engine.name(), "dir"]) {
+            Ok(Invocation::Sized(Task::MakeScriptCache(parsed, dir))) => {
+                assert_eq!((parsed, dir.to_str()), (engine, Some("dir")));
+            }
+            _ => panic!("{engine:?}"),
+        }
+    }
+    for args in [
+        &["make-script-cache", "eval_jit", "dir"][..],
+        &["make-script-cache", "jit", "dir"],
+        &["make-script-cache", "run"],
+        &["make-script-cache", "run", "dir", "more"],
+    ] {
+        assert!(
+            matches!(
+                parse(args),
+                Err(CliError::InternalUsage("make-script-cache", _))
+            ),
+            "{args:?}"
+        );
+    }
+    assert!(matches!(
+        parse(&["make-script-cache", "run", "--help"]),
+        Err(CliError::InternalFlag("make-script-cache", _))
+    ));
+}

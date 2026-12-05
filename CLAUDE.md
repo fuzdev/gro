@@ -334,7 +334,7 @@ Crates (detail in [crates/CLAUDE.md](crates/CLAUDE.md#crates)):
 
 - `gro_runtime` - the JS host over a patched `deno_core`; start at its `lib.rs`
 - `gro_cli` - the binary: its own words `run`, `eval`, `policy`, `--version`, `--help` and `help`,
-  and the internal `make-snapshot` and `make-embed`, and a command of Gro's, like `gro check`,
+  and the internal `make-snapshot`, `make-embed`, and `make-script-cache`, and a command of Gro's, like `gro check`,
   run in the run's kernel box with every tool it starts
   ([box](src/docs/box.md#what-a-commands-box-admits)); which first argument is which, and where
   grant flags are refused, is `crates/gro_cli/src/main.rs`'s module doc; a bare `gro` lists the

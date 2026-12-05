@@ -7,6 +7,8 @@ use deno_core::{JsRuntime, SharedArrayBufferStore, v8};
 use gro_v8::ArrayBufferRecord;
 
 use crate::bootstrap::{self, Determinism, Ops};
+use crate::code_cache::scripts::{ScriptCaches, ScriptEngine};
+use crate::engine;
 use crate::host::HostData;
 use crate::host::blake3::Blake3State;
 use crate::host::error_class::ErrorClasses;
@@ -194,6 +196,19 @@ fn start(mut runtime: JsRuntime, console: ConsoleOptions, mode: Mode) -> Result<
     Ok(runtime)
 }
 
+/// The blob of `caches` made for the engine this process set up, empty
+/// where it set up none of theirs (`code_cache::scripts`); with the
+/// `testing` feature, the one its report's variable names instead.
+fn script_cache(caches: ScriptCaches) -> &'static [u8] {
+    #[cfg(feature = "testing")]
+    if let Some(engine) = crate::code_cache::testing::engine() {
+        return caches.get(engine);
+    }
+    engine::current_options()
+        .and_then(ScriptEngine::of)
+        .map_or(&[], |engine| caches.get(engine))
+}
+
 /// The isolate's parameters for an eval: the heap capped at
 /// `eval::HEAP_LIMIT`, and `Atomics.wait` refused.
 fn eval_create_params() -> v8::CreateParams {
@@ -216,6 +231,9 @@ fn new_runtime(
     create_params: Option<v8::CreateParams>,
 ) -> Result<JsRuntime, String> {
     let instances = loader.instances();
+    if let Some(snapshot) = snapshot {
+        loader.hand_script_cache(script_cache(snapshot.script_caches));
+    }
     let mut runtime = JsRuntime::try_new(deno_core::RuntimeOptions {
         module_loader: Some(loader),
         // the same list the snapshot was made from, in the same order, with

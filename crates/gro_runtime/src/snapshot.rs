@@ -18,7 +18,11 @@
 //! so there is no table of those.
 //!
 //! [`Snapshot::write_to`] writes a made snapshot as the two files the binary
-//! embeds, `snapshot.bin` and `residual.rs`.
+//! embeds, `snapshot.bin` and `residual.rs`, and `residual.txt`, the
+//! residual scripts' specifiers, which a binary with no snapshot of its own
+//! makes their code cache of. That cache, one blob per engine, is made
+//! from the snapshot by a runtime it starts (`crate::code_cache::scripts`),
+//! and the binary embeds it with the snapshot ([`StartupSnapshot`]).
 //!
 //! **The op functions' addresses.** A snapshot holds each op's function,
 //! and V8 writes a function there as an index into the runtime's table of
@@ -84,12 +88,20 @@ use deno_core::{Extension, ExtensionFileSourceCode, JsRuntime};
 
 use crate::BINARY_NAME;
 use crate::bootstrap::{self, Ops};
+use crate::code_cache::scripts::ScriptCaches;
 use crate::engine::Engine;
 
 /// The file [`Snapshot::write_to`] writes the serialized heap to, which the
 /// binary's build includes and its code cache is made from
 /// (`crate::code_cache`).
 pub const SNAPSHOT_FILE: &str = "snapshot.bin";
+
+/// The file [`Snapshot::write_to`] writes the residual scripts' specifiers
+/// to, one a line.
+///
+/// A build with no snapshot of its own reads it to make the lazily loaded
+/// scripts' code cache (`crate::code_cache::scripts`).
+pub const RESIDUAL_LIST_FILE: &str = "residual.txt";
 
 /// A snapshot to start from, as the binary embeds it.
 ///
@@ -102,6 +114,9 @@ pub struct StartupSnapshot {
     pub bytes: &'static [u8],
     /// The residual lazy scripts.
     pub residual_lazy_js: &'static [(&'static str, &'static str)],
+    /// The code cache of the residual web scripts, per engine, made from
+    /// this snapshot (`crate::code_cache::scripts`).
+    pub script_caches: ScriptCaches,
 }
 
 impl fmt::Debug for StartupSnapshot {
@@ -114,6 +129,7 @@ impl fmt::Debug for StartupSnapshot {
         f.debug_struct("StartupSnapshot")
             .field("bytes", &self.bytes.len())
             .field("residual_lazy_js", &specifiers)
+            .field("script_caches", &self.script_caches)
             .finish()
     }
 }
@@ -128,8 +144,9 @@ pub struct Snapshot {
 }
 
 impl Snapshot {
-    /// Writes `snapshot.bin` (the heap) and `residual.rs` (the residual
-    /// table, as Rust source) into `dir`, which must exist. A file already
+    /// Writes `snapshot.bin` (the heap), `residual.rs` (the residual
+    /// table, as Rust source), and `residual.txt` (the residual scripts'
+    /// specifiers, one a line) into `dir`, which must exist. A file already
     /// holding the same bytes is left as it is, so its unchanged modification
     /// time doesn't relink what embeds it: the same sources make the same
     /// snapshot.
@@ -155,9 +172,15 @@ impl Snapshot {
              pub static RESIDUAL_LAZY_JS: &[(&str, &str)] = &[\n{}];\n",
             residual_entries(&self.residual_lazy_js)?,
         );
+        let mut residual_list = String::new();
+        for source in &self.residual_lazy_js {
+            residual_list.push_str(&source.specifier);
+            residual_list.push('\n');
+        }
         for (name, content) in [
             (SNAPSHOT_FILE, &self.bytes[..]),
             ("residual.rs", residual_rs.as_bytes()),
+            (RESIDUAL_LIST_FILE, residual_list.as_bytes()),
         ] {
             let path = dir.join(name);
             if std::fs::read(&path).is_ok_and(|existing| existing == content) {
