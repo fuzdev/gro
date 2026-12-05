@@ -9,9 +9,7 @@
 // `MessagePort`, which wait for a consumer, plus `crypto` with `subtle.digest`
 // alone, made here over gro's own op; deno_web's `BroadcastChannel`
 // is a by-name channel, so it carries authority and is never installed here. `reportError`,
-// `self`, and the global object as an `EventTarget` wait for a consumer:
-// deno_web's `reportError` dispatches on a global event target this bootstrap
-// doesn't set up.
+// `self`, and the global object as an `EventTarget` wait for a consumer.
 //
 // This file must stay 7-bit ASCII: the build fails otherwise.
 
@@ -33,9 +31,12 @@ const {
 	ObjectGetOwnPropertyDescriptor,
 	ObjectHasOwn,
 	ObjectIsFrozen,
+	ObjectFreeze,
 	ObjectSetPrototypeOf,
+	PromisePrototypeThen,
 	PromiseReject,
 	PromiseResolve,
+	ReflectApply,
 	ReflectDeleteProperty,
 	ReflectSet,
 	SafeSet,
@@ -117,11 +118,44 @@ const text_encoding_ns = load('ext:deno_web/08_text_encoding.js');
 const message_port_ns = load('ext:deno_web/13_message_port.js');
 const performance_ns = load('ext:deno_web/15_performance.js');
 const webidl = load('ext:deno_webidl/00_webidl.js');
+
 // held by the snapshot, though nothing here reads it: `performance.mark` and
 // `performance.measure` clone a `detail` with it, and the streams' script
 // loads it, so the snapshot holding it costs a start less than either's
 // first use would cost loading it
 load('ext:deno_web/02_structured_clone.js');
+
+// deno_web reports a listener's throw by dispatching an `ErrorEvent` on the
+// global object it was handed, and calls `deno_core`'s report of an uncaught
+// error, which stops the run at once, only when that dispatch isn't canceled
+// or the report nests in another's. The global object isn't an event target,
+// so deno_web is handed this one instead, which no program reaches (deno_web
+// reads it otherwise only for a missing `this`, which a method's brand check
+// refuses). It answers the `ErrorEvent` as canceled, so nothing stops the
+// dispatch: the listeners after the one that threw run and `dispatchEvent`
+// returns; and it reports the listener's error as uncaught in a microtask
+// queued at the throw, so the run stops at the next microtask checkpoint,
+// where Node first runs the microtasks already queued. Fidelity, not a
+// boundary: a program's error ends its run either way.
+const error_event_error = /** @type {() => unknown} */ (
+	/** @type {PropertyDescriptor} */ (
+		ObjectGetOwnPropertyDescriptor(event_ns.ErrorEvent.prototype, 'error')
+	).get
+);
+event_ns.saveGlobalThisReference(
+	ObjectFreeze({
+		__proto__: null,
+		dispatchEvent: (/** @type {unknown} */ event) => {
+			const error = ReflectApply(error_event_error, event, []);
+			// with no prototype, `then` reads no `constructor` a program could
+			// have patched, so none of its code runs here
+			const job = PromiseResolve(undefined);
+			ObjectSetPrototypeOf(job, null);
+			PromisePrototypeThen(job, () => core.reportUnhandledException(error));
+			return false;
+		}
+	})
+);
 
 // Two objects every web script writes to as it loads, a lazily loaded one
 // after the program's code has run: webidl's registry of converters (an

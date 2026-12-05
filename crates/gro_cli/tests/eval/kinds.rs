@@ -353,6 +353,28 @@ fn a_throw_is_module_threw() {
     );
 }
 
+/// A listener's throw fails the evaluation with the program's own error,
+/// reported once the dispatch has finished, the listeners after it run,
+/// and the code that dispatched has run.
+#[test]
+#[cfg_attr(
+    not(feature = "snapshot"),
+    ignore = "a confined eval needs a snapshot build"
+)]
+fn a_listener_s_throw_is_module_threw() {
+    let run = eval(&["listener_throw.js"]);
+    run.assert_failed("module_threw", 1);
+    assert_eq!(run.stderr, "second listener\nafter dispatch\n");
+    assert!(
+        run.message().starts_with(&format!(
+            "Uncaught Error: mine\n    at EventTarget.<anonymous> ({}/listener_throw.js:5:8)\n",
+            fixtures_frame_url()
+        )),
+        "{}",
+        run.message()
+    );
+}
+
 /// A thrown `AggregateError`'s message holds its members in the form
 /// `gro run`'s report prints them, after its frames: each member, its
 /// frames, and its `cause`.

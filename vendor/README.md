@@ -333,10 +333,12 @@ Reportable upstream: yes, as an error reaching its catch unchanged.
 ### A termination inside a lazy load, kept
 
 A run is stopped by terminating its isolate: `gro eval`'s timeout and heap
-cap, and `deno_core`'s `reportUnhandledException`, which `deno_web`'s
-report of an exception can reach, a listener's throw among them. A
-termination while a lazily loaded script's top level runs (a program's
-setter that the script reaches, looping or reporting) came back from
+cap, and `deno_core`'s report of an uncaught error, which a listener's
+throw reaches at once only when its report nests inside another's
+(`reportException`'s own recursion guard), a getter run by the outer report
+dispatching. A termination while a lazily loaded script's top level runs (a
+program's setter that the script reaches, looping or reporting) came back
+from
 `ModuleMap::load_ext_script` as an error, `Uncaught null`, and the op
 threw it: V8's `ThrowException` clears the pending exception before it
 throws, so the termination was gone, and the program's `catch` and

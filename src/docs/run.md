@@ -292,7 +292,8 @@ Absent until a consumer needs them, with no grant involved, are `Headers`, `Requ
 the rest of Web Crypto (`crypto.getRandomValues`, `crypto.randomUUID`, and `SubtleCrypto` past `digest`),
 `self`, `navigator`, `location`, `reportError`, `MessageChannel`,
 `MessagePort`, and `FileReader`.
-The global object isn't an `EventTarget`, so there's no `addEventListener('unhandledrejection')`.
+The global object isn't an `EventTarget`, so there's no `addEventListener('unhandledrejection')` or `addEventListener('error')`:
+an event listener's throw is reported as an uncaught error in a microtask queued at the throw: the listeners after it run and `dispatchEvent` returns, and the run stops at the next microtask checkpoint, where Node first runs the microtasks already queued.
 It's still extensible, so a program can install a global of its own, and a free `fetch` is a plain `ReferenceError`,
 which the run's report follows with a hint naming the import ([below](#errors-and-exit-codes));
 the seal is designed ([authority](authority.md#by-construction-or-by-default)).

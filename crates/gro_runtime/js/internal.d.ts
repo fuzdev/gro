@@ -15,6 +15,8 @@ declare module 'ext:core/mod.js' {
 		isProxy: (value: unknown) => boolean;
 		/** Every op, by name. */
 		ops: Record<string, unknown>;
+		/** Reports `error` as uncaught, stopping the run before any more JS runs. */
+		reportUnhandledException: (error: unknown) => void;
 	};
 	/** The object every extension's script writes its internal hooks to. */
 	export const internals: object;
@@ -26,12 +28,18 @@ declare module 'ext:core/mod.js' {
 		DataViewPrototypeGetByteLength: (view: DataView) => number;
 		ObjectAssign: typeof Object.assign;
 		ObjectDefineProperty: typeof Object.defineProperty;
+		ObjectFreeze: typeof Object.freeze;
 		ObjectGetOwnPropertyDescriptor: typeof Object.getOwnPropertyDescriptor;
 		ObjectHasOwn: typeof Object.hasOwn;
 		ObjectIsFrozen: typeof Object.isFrozen;
 		ObjectSetPrototypeOf: typeof Object.setPrototypeOf;
+		PromisePrototypeThen: <T>(
+			promise: Promise<T>,
+			on_fulfilled: (value: T) => unknown
+		) => Promise<unknown>;
 		PromiseReject: (reason: unknown) => Promise<never>;
 		PromiseResolve: <T>(value: T) => Promise<T>;
+		ReflectApply: typeof Reflect.apply;
 		ReflectDeleteProperty: typeof Reflect.deleteProperty;
 		ReflectSet: typeof Reflect.set;
 		SafeSet: SetConstructor;

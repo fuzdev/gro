@@ -204,6 +204,43 @@ fn error_in_a_timer_exits_1() {
     );
 }
 
+/// A listener's throw is reported as the program's own uncaught error, as
+/// a throw in a timer or a microtask is, once the code that dispatched has
+/// run: the listeners after it run, and `dispatchEvent` returns, the event
+/// not canceled.
+#[test]
+fn a_listener_s_throw_is_reported_after_its_dispatch() {
+    let run = run("listener_throw.js");
+    assert_eq!(run.code, 1, "{}", run.stderr);
+    assert_eq!(
+        run.stdout,
+        "second listener\ndispatched true\nafter dispatch\n"
+    );
+    assert!(
+        run.stderr.starts_with(&format!(
+            "error: Uncaught Error: mine\n    at EventTarget.<anonymous> ({}/listener_throw.js:5:8)\n",
+            fixtures_frame_url()
+        )),
+        "{}",
+        run.stderr
+    );
+}
+
+/// The report of a listener's throw runs none of the program's code: a
+/// `Promise[Symbol.species]` that throws neither runs inside the dispatch
+/// nor stops it, and the program's own error is reported.
+#[test]
+fn a_listener_s_report_runs_no_program_species() {
+    let run = run("listener_species.js");
+    assert_eq!(run.code, 1, "{}", run.stderr);
+    assert_eq!(run.stdout, "dispatched true\n", "{}", run.stderr);
+    assert!(
+        run.stderr.starts_with("error: Uncaught Error: mine\n"),
+        "{}",
+        run.stderr
+    );
+}
+
 #[test]
 fn syntax_error_in_the_entry_has_its_position() {
     let run = run("syntax_error.mjs");

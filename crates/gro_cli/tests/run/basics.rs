@@ -734,20 +734,43 @@ fn a_throw_a_lazy_load_reaches_is_caught_as_thrown() {
     assert_eq!(stderr.matches(&entry).count(), 1, "{stderr}");
 }
 
+/// A listener's throw while a web script's top level runs, from a setter on
+/// `Object.prototype` the streams' script reaches as it loads
+/// (`lazy_hardened/listener_throw.js`), stops nothing: the load finishes,
+/// the first use returns, and the program's code runs to its end before
+/// the throw is reported as uncaught and fails the run.
+#[test]
+fn a_listener_s_throw_inside_a_lazy_load_is_reported_after_it() {
+    let run = run("lazy_hardened/listener_throw.js");
+    assert_eq!(run.code, 1, "{}", run.stderr);
+    assert_eq!(run.stdout, "returned\nfinally\nafter\n", "{}", run.stderr);
+    let stderr = String::from_utf8(without_unboxed_note(run.stderr.into_bytes())).unwrap();
+    assert!(
+        stderr.starts_with(&format!(
+            "error: Uncaught Error: from the listener\n    at EventTarget.<anonymous> ({}/lazy_hardened/listener_throw.js:7:8)\n",
+            fixtures_frame_url()
+        )),
+        "{stderr}"
+    );
+}
+
 /// A stop of the isolate while a web script's top level runs stays a stop,
-/// here `deno_core`'s `reportUnhandledException`, which `deno_web`'s report
-/// of a listener's throw reaches today, from a setter on `Object.prototype`
-/// the streams' script reaches as it loads (`lazy_hardened/stopped.js`):
-/// nothing of the program runs after it, neither the `catch` nor the
-/// `finally` around the first use, as outside a load, and the run fails
-/// with an uncaught error.
+/// here `deno_core`'s report of an uncaught error, which a listener's throw
+/// reaches at once when its report nests inside another's, from setters
+/// and getters on `Object.prototype` the streams' script and the outer
+/// report reach (`lazy_hardened/stopped.js`): nothing of the program runs
+/// after it, neither the `catch` nor the `finally` around the first use, as
+/// outside a load, and the run fails with the inner listener's error.
 #[test]
 fn a_stop_inside_a_lazy_load_stays_a_stop() {
     let run = run("lazy_hardened/stopped.js");
     assert_eq!(run.code, 1, "{}", run.stderr);
     assert_eq!(run.stdout, "", "{}", run.stderr);
     let stderr = String::from_utf8(without_unboxed_note(run.stderr.into_bytes())).unwrap();
-    assert!(stderr.starts_with("error: Uncaught "), "{stderr}");
+    assert!(
+        stderr.starts_with("error: Uncaught Error: inner"),
+        "{stderr}"
+    );
 }
 
 /// A load that fails while the isolate isn't stopping still throws

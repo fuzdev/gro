@@ -1,21 +1,44 @@
-// A listener's throw, reported while the streams' script loads (from a setter on
-// `Object.prototype` it reaches), stops the run: nothing after it runs, the catch and the finally
-// around the first use included, and the run fails with an uncaught error.
+// A listener's throw whose report nests inside another's stops the run at
+// once (deno_web's recursion guard reports it straight to `deno_core`), here
+// while the streams' script loads: the script's setter on `Object.prototype`
+// dispatches an event whose listener throws, and that report's read of a
+// getter on `Object.prototype` dispatches a second. Nothing after it runs,
+// neither the `catch` nor the `finally` around the first use.
 const target = new EventTarget();
-target.addEventListener('stop', () => {
-	throw new Error('from the listener');
+const inner = new EventTarget();
+inner.addEventListener('y', () => {
+	throw new Error('inner');
 });
+let armed = false;
+Object.defineProperty(Object.prototype, 'composed', {
+	configurable: true,
+	get() {
+		if (armed) {
+			armed = false;
+			inner.dispatchEvent(new Event('y'));
+		}
+		return undefined;
+	}
+});
+target.addEventListener('stop', () => {
+	throw new Error('outer');
+});
+let fired = false;
 Object.defineProperty(Object.prototype, Symbol.asyncIterator, {
 	configurable: true,
 	set() {
-		target.dispatchEvent(new Event('stop'));
+		if (!fired) {
+			fired = true;
+			armed = true;
+			target.dispatchEvent(new Event('stop'));
+		}
 	}
 });
 try {
 	new ReadableStream();
 	console.log('returned');
-} catch {
-	console.log('caught');
+} catch (e) {
+	console.log('caught', String(e));
 } finally {
 	console.log('finally');
 }
