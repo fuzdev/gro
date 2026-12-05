@@ -481,7 +481,16 @@ impl ModuleMap {
       )))
     })?;
 
-    let exports_global = self.load_ext_script(scope, &backing_specifier)?;
+    // gro patch: a backing script's throw converted, as a load whose caller isn't JS has nothing to rethrow it to
+    let exports_global = match self.load_ext_script(scope, &backing_specifier)? {
+      Ok(exports) => exports,
+      Err(exception) => {
+        v8::tc_scope!(let tc_scope, scope);
+        let exception = v8::Local::new(tc_scope, exception);
+        let err = JsError::from_v8_exception(tc_scope, exception);
+        return Err(CoreErrorKind::Js(err).into_box());
+      }
+    };
     let exports_local = v8::Local::new(scope, exports_global);
     let exports_obj = v8::Local::<v8::Object>::try_from(exports_local)
       .map_err(|_| {
@@ -528,11 +537,12 @@ impl ModuleMap {
   /// and re-evaluating polyfill IIFEs would clobber registered hooks and
   /// duplicate class identities. Circular dependencies are detected and
   /// cause an error.
+  // gro patch: the inner `Err` is the value the script's top level threw, unconverted, for the caller to rethrow
   pub(crate) fn load_ext_script(
     &self,
     scope: &mut v8::PinScope,
     specifier: &str,
-  ) -> Result<v8::Global<v8::Value>, CoreError> {
+  ) -> Result<Result<v8::Global<v8::Value>, v8::Global<v8::Value>>, CoreError> {
     crate::modules::import_graph::record_lazy_script(scope, specifier);
     let specifier_str = String::from(specifier);
     let data = self.data.borrow();
@@ -543,7 +553,7 @@ impl ModuleMap {
       if let Some(cached) =
         data.loaded_script_results.borrow().get(&specifier_key)
       {
-        return Ok(cached.clone());
+        return Ok(Ok(cached.clone()));
       }
     }
 
@@ -733,13 +743,17 @@ impl ModuleMap {
       None => {
         assert!(tc_scope.has_caught());
         let exception = tc_scope.exception().unwrap();
-        let err = JsError::from_v8_exception(tc_scope, exception);
         self
           .data
           .borrow()
           .lazy_script_loading
           .borrow_mut()
           .remove(&ModuleName::from(specifier_str.clone()));
+        // gro patch: what the top level threw goes back as it is, reading none of its properties, unless the isolate is terminating
+        if !tc_scope.has_terminated() && !tc_scope.is_execution_terminating() {
+          return Ok(Err(v8::Global::new(tc_scope, exception)));
+        }
+        let err = JsError::from_v8_exception(tc_scope, exception);
         return Err(CoreErrorKind::Js(err).into_box());
       }
     };
@@ -757,7 +771,7 @@ impl ModuleMap {
         .insert(ModuleName::from(specifier_str), result.clone());
     }
 
-    Ok(result)
+    Ok(Ok(result))
   }
 
   /// Stash the snapshot-time `__bootstrap` view registered from JS via

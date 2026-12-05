@@ -102,7 +102,7 @@ index 5bae182..062c57e 100644
  
      // Fast path: if the module is already loaded, resolve the import
 diff --git a/modules/map/ext_script.rs b/modules/map/ext_script.rs
-index 735f037..1a9b51d 100644
+index 735f037..1ad737c 100644
 --- a/modules/map/ext_script.rs
 +++ b/modules/map/ext_script.rs
 @@ -465,6 +465,10 @@ impl ModuleMap {
@@ -116,6 +116,75 @@ index 735f037..1a9b51d 100644
      let backing_specifier = {
        let data = self.data.borrow();
        let modules = data.synthetic_esm_modules.borrow();
+@@ -477,7 +481,16 @@ impl ModuleMap {
+       )))
+     })?;
+ 
+-    let exports_global = self.load_ext_script(scope, &backing_specifier)?;
++    // gro patch: a backing script's throw converted, as a load whose caller isn't JS has nothing to rethrow it to
++    let exports_global = match self.load_ext_script(scope, &backing_specifier)? {
++      Ok(exports) => exports,
++      Err(exception) => {
++        v8::tc_scope!(let tc_scope, scope);
++        let exception = v8::Local::new(tc_scope, exception);
++        let err = JsError::from_v8_exception(tc_scope, exception);
++        return Err(CoreErrorKind::Js(err).into_box());
++      }
++    };
+     let exports_local = v8::Local::new(scope, exports_global);
+     let exports_obj = v8::Local::<v8::Object>::try_from(exports_local)
+       .map_err(|_| {
+@@ -524,11 +537,12 @@ impl ModuleMap {
+   /// and re-evaluating polyfill IIFEs would clobber registered hooks and
+   /// duplicate class identities. Circular dependencies are detected and
+   /// cause an error.
++  // gro patch: the inner `Err` is the value the script's top level threw, unconverted, for the caller to rethrow
+   pub(crate) fn load_ext_script(
+     &self,
+     scope: &mut v8::PinScope,
+     specifier: &str,
+-  ) -> Result<v8::Global<v8::Value>, CoreError> {
++  ) -> Result<Result<v8::Global<v8::Value>, v8::Global<v8::Value>>, CoreError> {
+     crate::modules::import_graph::record_lazy_script(scope, specifier);
+     let specifier_str = String::from(specifier);
+     let data = self.data.borrow();
+@@ -539,7 +553,7 @@ impl ModuleMap {
+       if let Some(cached) =
+         data.loaded_script_results.borrow().get(&specifier_key)
+       {
+-        return Ok(cached.clone());
++        return Ok(Ok(cached.clone()));
+       }
+     }
+ 
+@@ -729,13 +743,17 @@ impl ModuleMap {
+       None => {
+         assert!(tc_scope.has_caught());
+         let exception = tc_scope.exception().unwrap();
+-        let err = JsError::from_v8_exception(tc_scope, exception);
+         self
+           .data
+           .borrow()
+           .lazy_script_loading
+           .borrow_mut()
+           .remove(&ModuleName::from(specifier_str.clone()));
++        // gro patch: what the top level threw goes back as it is, reading none of its properties, unless the isolate is terminating
++        if !tc_scope.has_terminated() && !tc_scope.is_execution_terminating() {
++          return Ok(Err(v8::Global::new(tc_scope, exception)));
++        }
++        let err = JsError::from_v8_exception(tc_scope, exception);
+         return Err(CoreErrorKind::Js(err).into_box());
+       }
+     };
+@@ -753,7 +771,7 @@ impl ModuleMap {
+         .insert(ModuleName::from(specifier_str), result.clone());
+     }
+ 
+-    Ok(result)
++    Ok(Ok(result))
+   }
+ 
+   /// Stash the snapshot-time `__bootstrap` view registered from JS via
 diff --git a/modules/module_map_data.rs b/modules/module_map_data.rs
 index a5070ed..ebccba8 100644
 --- a/modules/module_map_data.rs
@@ -179,10 +248,29 @@ index 73f76e0..9a953c6 100644
          .module_map_rc
          .build_synthetic_esm_module(
 diff --git a/ops_builtin_v8.rs b/ops_builtin_v8.rs
-index 7fb6b99..f5e78ce 100644
+index 7fb6b99..9977e46 100644
 --- a/ops_builtin_v8.rs
 +++ b/ops_builtin_v8.rs
-@@ -637,6 +637,30 @@ struct SerializeDeserialize<'a> {
+@@ -209,7 +209,17 @@ pub fn op_load_ext_script(
+   // this script captures the fast op overloads. No-op after the first call.
+   crate::runtime::bindings::ensure_fast_ops_upgraded(scope);
+   let module_map_rc = JsRealm::module_map_from(scope);
+-  module_map_rc.load_ext_script(scope, &specifier)
++  match module_map_rc.load_ext_script(scope, &specifier)? {
++    Ok(namespace) => Ok(namespace),
++    // gro patch: a script whose top level threw throws what it threw, the value itself, not a conversion of it
++    Err(exception) => {
++      let exception = v8::Local::new(scope, exception);
++      scope.throw_exception(exception);
++      // Dummy value, discarded because an exception is pending.
++      let undefined: v8::Local<v8::Value> = v8::undefined(scope).into();
++      Ok(v8::Global::new(scope, undefined))
++    }
++  }
+ }
+ 
+ /// Stash the snapshot-time `__bootstrap` view (a frozen clone of
+@@ -637,6 +647,30 @@ struct SerializeDeserialize<'a> {
    // indexes into this list.
    broadcast_shared_array_buffers:
      Option<Rc<RefCell<Vec<v8::SharedRef<v8::BackingStore>>>>>,
@@ -213,7 +301,7 @@ index 7fb6b99..f5e78ce 100644
  }
  
  impl v8::ValueSerializerImpl for SerializeDeserialize<'_> {
-@@ -682,6 +706,10 @@ impl v8::ValueSerializerImpl for SerializeDeserialize<'_> {
+@@ -682,6 +716,10 @@ impl v8::ValueSerializerImpl for SerializeDeserialize<'_> {
        Some(shared_array_buffer_store) => {
          let backing_store = shared_array_buffer.get_backing_store();
          let id = shared_array_buffer_store.insert(backing_store);
@@ -224,7 +312,7 @@ index 7fb6b99..f5e78ce 100644
          Some(id)
        }
        _ => None,
-@@ -821,12 +849,13 @@ impl v8::ValueDeserializerImpl for SerializeDeserialize<'_> {
+@@ -821,12 +859,13 @@ impl v8::ValueDeserializerImpl for SerializeDeserialize<'_> {
            .v8_string(scope)
            .unwrap();
          let ty = object.get(scope, key.into())?;
@@ -240,7 +328,7 @@ index 7fb6b99..f5e78ce 100644
          return res.to_object(scope);
        }
      } else if let Some(host_objects) = self.host_objects {
-@@ -881,6 +910,11 @@ pub fn op_serialize<'s, 'i>(
+@@ -881,6 +920,11 @@ pub fn op_serialize<'s, 'i>(
    let symbol = v8::Symbol::for_key(scope, key);
    let host_object_brand = Some(symbol);
  
@@ -252,7 +340,7 @@ index 7fb6b99..f5e78ce 100644
    let serialize_deserialize = Box::new(SerializeDeserialize {
      host_objects,
      error_callback,
-@@ -888,6 +922,8 @@ pub fn op_serialize<'s, 'i>(
+@@ -888,6 +932,8 @@ pub fn op_serialize<'s, 'i>(
      host_object_brand,
      deserializers: None,
      broadcast_shared_array_buffers: None,
@@ -261,7 +349,7 @@ index 7fb6b99..f5e78ce 100644
    });
    let value_serializer = v8::ValueSerializer::new(scope, serialize_deserialize);
    value_serializer.write_header();
-@@ -915,8 +951,10 @@ pub fn op_serialize<'s, 'i>(
+@@ -915,8 +961,10 @@ pub fn op_serialize<'s, 'i>(
        if let Some(shared_array_buffer_store) = &state.shared_array_buffer_store
        {
          if !buf.is_detachable() {
@@ -274,7 +362,7 @@ index 7fb6b99..f5e78ce 100644
            ));
          }
  
-@@ -929,6 +967,8 @@ pub fn op_serialize<'s, 'i>(
+@@ -929,6 +977,8 @@ pub fn op_serialize<'s, 'i>(
  
          let backing_store = buf.get_backing_store();
          let id = shared_array_buffer_store.insert(backing_store);
@@ -283,7 +371,7 @@ index 7fb6b99..f5e78ce 100644
          value_serializer.transfer_array_buffer(id, buf);
          buffers_to_detach.push(buf);
          let id = v8::Number::new(scope, id as f64).into();
-@@ -941,16 +981,24 @@ pub fn op_serialize<'s, 'i>(
+@@ -941,16 +991,24 @@ pub fn op_serialize<'s, 'i>(
  
    let ret = value_serializer.write_value(scope.get_current_context(), value);
  
@@ -313,7 +401,7 @@ index 7fb6b99..f5e78ce 100644
      let vector = value_serializer.release();
      Ok(vector.into())
    } else {
-@@ -1001,6 +1049,8 @@ pub fn op_deserialize<'s, 'i>(
+@@ -1001,6 +1059,8 @@ pub fn op_deserialize<'s, 'i>(
      host_object_brand,
      deserializers,
      broadcast_shared_array_buffers: None,
@@ -322,7 +410,7 @@ index 7fb6b99..f5e78ce 100644
    });
    let value_deserializer =
      v8::ValueDeserializer::new(scope, serialize_deserialize, &zero_copy);
-@@ -1072,6 +1122,8 @@ pub fn serialize_broadcast<'s, 'i>(
+@@ -1072,6 +1132,8 @@ pub fn serialize_broadcast<'s, 'i>(
      host_object_brand: Some(symbol),
      deserializers: None,
      broadcast_shared_array_buffers: Some(broadcast.clone()),
@@ -331,7 +419,7 @@ index 7fb6b99..f5e78ce 100644
    });
    let value_serializer = v8::ValueSerializer::new(scope, serialize_deserialize);
    value_serializer.write_header();
-@@ -1117,6 +1169,8 @@ pub fn deserialize_broadcast<'s, 'i>(
+@@ -1117,6 +1179,8 @@ pub fn deserialize_broadcast<'s, 'i>(
      broadcast_shared_array_buffers: Some(Rc::new(RefCell::new(
        shared_array_buffers,
      ))),
@@ -340,7 +428,7 @@ index 7fb6b99..f5e78ce 100644
    });
    let value_deserializer =
      v8::ValueDeserializer::new(scope, serialize_deserialize, data);
-@@ -1145,6 +1199,11 @@ pub fn op_structured_clone<'s, 'i>(
+@@ -1145,6 +1209,11 @@ pub fn op_structured_clone<'s, 'i>(
    let symbol = v8::Symbol::for_key(scope, key);
    let host_object_brand = Some(symbol);
  
@@ -352,7 +440,7 @@ index 7fb6b99..f5e78ce 100644
    let serialize_deserialize = Box::new(SerializeDeserialize {
      host_objects: None,
      error_callback: None,
-@@ -1152,6 +1211,8 @@ pub fn op_structured_clone<'s, 'i>(
+@@ -1152,6 +1221,8 @@ pub fn op_structured_clone<'s, 'i>(
      host_object_brand,
      deserializers: None,
      broadcast_shared_array_buffers: None,
@@ -361,7 +449,7 @@ index 7fb6b99..f5e78ce 100644
    });
    let value_serializer = v8::ValueSerializer::new(scope, serialize_deserialize);
    value_serializer.write_header();
-@@ -1179,6 +1240,8 @@ pub fn op_structured_clone<'s, 'i>(
+@@ -1179,6 +1250,8 @@ pub fn op_structured_clone<'s, 'i>(
      host_object_brand,
      deserializers,
      broadcast_shared_array_buffers: None,

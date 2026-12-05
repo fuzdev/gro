@@ -11,6 +11,8 @@ declare module 'ext:core/mod.js' {
 		isArrayBuffer: (value: unknown) => value is ArrayBuffer;
 		/** Whether `value` is a `DataView`, never a proxy of one. */
 		isDataView: (value: unknown) => value is DataView;
+		/** Whether `value` is a proxy, read without running any of its traps. */
+		isProxy: (value: unknown) => boolean;
 		/** Every op, by name. */
 		ops: Record<string, unknown>;
 	};

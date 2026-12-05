@@ -597,8 +597,9 @@ fn a_lazy_script_s_load_leaves_what_the_program_changed() {
 /// stays the accessor, an assignment throwing V8's error, whatever the
 /// receiver, or held as the global's property would; the accessors are
 /// named as a web accessor's are, and a set through one lands on its
-/// receiver; the program's code a load reaches can't use the group it
-/// loads; and no
+/// receiver, a function receiver named by its own `name` data property and
+/// never by a getter or a proxy's trap; the program's code a load reaches
+/// can't use the group it loads; and no
 /// setter on `Object.prototype` or `Array.prototype` hears what a script
 /// assigns to webidl's converters or the internals.
 #[test]
@@ -657,12 +658,80 @@ fn a_hardened_realm_keeps_the_lazy_globals_working() {
             ),
         ),
         ("poison.js", "[]"),
+        (
+            "frozen_name.js",
+            concat!(
+                r#"{"messages":["TypeError: Cannot assign to read only property 'revokeObjectURL' of function 'Plain'","#,
+                r#""TypeError: Cannot assign to read only property 'revokeObjectURL' of function ''","#,
+                r#""TypeError: Cannot assign to read only property 'revokeObjectURL' of function ''","#,
+                r#""TypeError: Cannot assign to read only property 'revokeObjectURL' of function ''"],"#,
+                r#""ran":0}"#
+            ),
+        ),
     ];
     for (case, expected) in cases {
         let run = run(&format!("lazy_hardened/{case}"));
         assert_eq!(run.code, 0, "{case}: {}", run.stderr);
         assert_eq!(run.stdout, format!("{expected}\n"), "{case}");
     }
+}
+
+/// A value the program's code throws while a web script's top level runs
+/// (a setter on `Object.prototype` the streams' script assigns through)
+/// reaches the program's `catch` as thrown (`lazy_hardened/thrown.js`):
+/// the same value, its class and properties kept, a primitive or `null`
+/// as itself, and one whose reads run the program's code (getters, a
+/// `Symbol.toPrimitive`, a trapping proxy, a revoked one) never read, each
+/// throw leaving the script to load at a later use, which works. A first
+/// use of `URLPattern` swept up from the stack's limit inside that setter,
+/// nested in the streams' load, throws only V8's own `RangeError` (`nested_stack.js`). Both run in a snapshot build, the
+/// only one that keeps a script's source past its first load. Uncaught,
+/// the program's error is reported as thrown, its frames once
+/// (`uncaught.js`).
+#[test]
+fn a_throw_a_lazy_load_reaches_is_caught_as_thrown() {
+    let cases = [
+        (
+            "thrown.js",
+            concat!(
+                r#"{"same":[true,true,true,true,true,true,true],"#,
+                r#""caught":["MyError Error: mine","Named Named: named","AggregateError AggregateError: aggregate","#,
+                r#""Error toString: to string","number 42","string text","object null"],"#,
+                r#""mine":[true,"E_MINE"],"quiet":[true,true,true,true],"reads":0,"#,
+                r#""later":"function","loaded":"function"}"#
+            ),
+        ),
+        (
+            "nested_stack.js",
+            concat!(
+                r#"{"kinds":["RangeError: Maximum call stack size exceeded","ok"],"#,
+                r#""streams":"function","later":true}"#
+            ),
+        ),
+    ];
+    // a build with no snapshot holds a lazily loaded script's source only
+    // until its first load, so a load a throw cut short (each of
+    // `thrown.js`'s, and a stack overflow in `nested_stack.js`'s top level)
+    // can't run again there
+    if cfg!(feature = "snapshot") {
+        for (case, expected) in cases {
+            let run = run(&format!("lazy_hardened/{case}"));
+            assert_eq!(run.code, 0, "{case}: {}", run.stderr);
+            assert_eq!(run.stdout, format!("{expected}\n"), "{case}");
+        }
+    }
+    let run = run("lazy_hardened/uncaught.js");
+    assert_eq!(run.code, 1, "{}", run.stderr);
+    let url = fixtures_frame_url();
+    let stderr = String::from_utf8(without_unboxed_note(run.stderr.into_bytes())).unwrap();
+    assert!(
+        stderr.starts_with(&format!(
+            "error: Uncaught (in promise) MyError: from the setter\n    at Object.set ({url}/lazy_hardened/uncaught.js:13:9)\n"
+        )),
+        "{stderr}"
+    );
+    let entry = format!("    at {url}/lazy_hardened/uncaught.js:16:1\n");
+    assert_eq!(stderr.matches(&entry).count(), 1, "{stderr}");
 }
 
 /// A web script's first load short of stack throws, and a later one works:

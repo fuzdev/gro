@@ -349,15 +349,31 @@ const settle = (group, name) => {
 };
 
 /**
+ * The name `read_only` prints for the function `fn`: its own `name` when
+ * that's a data property holding a string, else `''` (an accessor, another
+ * value, none, or a proxy), read without running a program's getter or
+ * trap.
+ * @param {Function} fn
+ * @returns {string}
+ */
+const function_name = (fn) => {
+	if (core.isProxy(fn)) return '';
+	const descriptor = ObjectGetOwnPropertyDescriptor(fn, 'name');
+	if (descriptor === undefined || !ObjectHasOwn(descriptor, 'value')) return '';
+	const value = descriptor.value;
+	return typeof value === 'string' ? value : '';
+};
+
+/**
  * V8's message for an assignment to `name`, read-only, on `receiver`, as a
  * module's assignment to a frozen property throws it: a function named by
- * its name, where V8 prints its source.
+ * its name (`function_name`), where V8 prints its source.
  * @param {string} name
  * @param {unknown} receiver
  */
 const read_only = (name, receiver) =>
 	typeof receiver === 'function'
-		? `Cannot assign to read only property '${name}' of function '${/** @type {Function} */ (receiver).name}'`
+		? `Cannot assign to read only property '${name}' of function '${function_name(receiver)}'`
 		: `Cannot assign to read only property '${name}' of object '[object Object]'`;
 
 /**

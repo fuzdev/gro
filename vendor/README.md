@@ -56,8 +56,9 @@ module, hands the loader an `import()`'s attributes, builds one module per
 synthetic module's specifier, gives each op's function addresses,
 registers the task queue's waker before it checks the queue, and leaves a
 failed structured clone's buffers where they were and a forged host
-object's clone failing rather than aborting, and names a JSON module that
-fails to parse in its error (the sections after the snapshot's).
+object's clone failing rather than aborting, names a JSON module that
+fails to parse in its error, and rethrows what a lazily loaded script's
+top level threw (the sections after the snapshot's).
 `cargo xtask build --verify` checks it, remaking the snapshot with the built
 `fgro` and comparing.
 
@@ -296,6 +297,36 @@ Node puts the module's path ahead of the message, `<path>: <message>`.
 `gro_runtime`'s `a_json_module_that_fails_to_parse_names_its_path` holds it.
 
 Reportable upstream: yes, as an error naming the file it's about.
+
+### A lazily loaded script's throw, rethrown
+
+`op_load_ext_script`, behind `loadExtScript`, runs a lazily loaded
+script's top level the first time it's asked for, and a throw there came
+back converted: `deno_core` read the value into a `JsError`, calling
+whatever getters its `cause`, `name`, `message`, and `stack` have, and the
+op's error path built a new error from its class and message, the whole
+stack. A throw there can be a program's, since a script that loads after
+the program's code has run can reach that code (a setter on
+`Object.prototype` it assigns through), and the program caught a plain
+`Error` whose message was its error's stack, `undefined` for an error
+whose name is its own class's, or `Error('Uncaught 42')` for `42`.
+
+- `modules/map/ext_script.rs`, `ModuleMap::load_ext_script`: a top level
+  that throws returns what it threw, untouched, beside its result, the
+  script taken out of the set of loading scripts first as before, so a
+  later load runs it again; a terminating isolate's error converts, as
+  `deno_core` converts it
+- `ops_builtin_v8.rs`, `op_load_ext_script`: throws that value, as
+  `op_serialize` rethrows a failed serialization's
+- `modules/map/ext_script.rs`, `ModuleMap::build_synthetic_esm_module`:
+  converts a backing script's throw as before, since a module load has no
+  caller in JS to throw it to
+
+A script that fails to compile, one not in the binary, and a circular
+load still throw `deno_core`'s errors. `gro_cli`'s
+`a_throw_a_lazy_load_reaches_is_caught_as_thrown` holds it.
+
+Reportable upstream: yes, as an error reaching its catch unchanged.
 
 ## Upgrading a vendored crate
 

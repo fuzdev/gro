@@ -84,11 +84,11 @@ pub const BUILTIN_IMPORT_STACK: usize = 96 * 1024;
 /// next load. Measured from the frame the check reads, each first load
 /// started a frame apart up from the limit, with the amount swept in steps
 /// of 1 KiB: the compression streams' first use needs most, their script
-/// loading the streams'. The sweep named below fails at 66,560 bytes in a
-/// debug build and passes at 67,584, and in the release build fails at
+/// loading the streams'. The sweep named below fails at 69,632 bytes in a
+/// debug build and passes at 70,656, and in the release build fails at
 /// 46,080 and passes at 47,104, alike in a run, an eval, and an eval with
 /// the JIT; below about 41 KiB in the release build the fast-call pass, not
-/// a top level, is cut short, and the process ends. 128 KiB leaves 62 KiB
+/// a top level, is cut short, and the process ends. 128 KiB leaves 59 KiB
 /// over the debug build's need and 82 KiB over the release build's. The
 /// sweep, `gro_cli`'s tests
 /// `a_web_script_s_first_load_short_of_stack_throws_and_a_later_one_works`
