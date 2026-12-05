@@ -143,7 +143,7 @@
 //! [`ModuleFormat`](crate::resolver::ModuleFormat) among it); recording in
 //! full, resolutions read through a [`RecordingTree`](reads::RecordingTree).
 //! Either way the graph keeps each `package.json`'s parse for the run
-//! ([`ParsedPackages`](crate::resolver::ParsedPackages)), so a settled file
+//! ([`ParsedPackages`]), so a settled file
 //! its lookup finds unchanged isn't read or parsed again.
 //! Recording changes nothing JS sees but how that tree treats a file read again
 //! mid-run: one rewritten in place is served its first read's bytes, and one
@@ -183,7 +183,8 @@ use crate::confine::BoxRoots;
 use crate::embed::{Embed, LoadEmbed};
 use crate::file_id::FileId;
 use crate::resolver::{
-    Conditions, DiskTree, EmbeddedModule, OutsideBoxFix, Resolution, Roots, SourceTree,
+    Conditions, DiskTree, EmbeddedModule, OutsideBoxFix, ParsedPackages, Resolution, Roots,
+    SourceTree,
 };
 use crate::stack::shown_url;
 use boxed::{BoxCheck, Boxed};
@@ -380,6 +381,17 @@ impl Loader {
     #[must_use]
     pub fn with_conditions(self, conditions: Conditions) -> Self {
         let graph = self.graph.into_inner().with_conditions(conditions);
+        Self {
+            graph: RefCell::new(graph),
+            ..self
+        }
+    }
+
+    /// The loader, its graph's resolutions served the `package.json` files
+    /// in `parsed` ([`Graph::with_parsed`]).
+    #[must_use]
+    pub fn with_parsed(self, parsed: ParsedPackages) -> Self {
+        let graph = self.graph.into_inner().with_parsed(parsed);
         Self {
             graph: RefCell::new(graph),
             ..self

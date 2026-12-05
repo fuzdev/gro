@@ -78,8 +78,8 @@ use gro_runtime::policy::{
 use gro_runtime::prose::{Conjunction, prose_list};
 use gro_runtime::resolver::{
     BUILTINS, Capability, Conditions, DiskTree, EntryBound, GRO_PACKAGE, InstalledPackage,
-    ProjectPackage, ResolveErrorKind, SPLIT_MODULES, find_builtin, normalize,
-    read_installed_package, read_project_package,
+    ParsedPackages, Parsing, ProjectPackage, ResolveErrorKind, SPLIT_MODULES, find_builtin,
+    normalize, read_installed_package, read_project_package,
 };
 use gro_runtime::verb::table::BuiltinGrantsTable;
 use gro_runtime::{
@@ -196,7 +196,11 @@ pub fn verb(cli_args: &[String]) -> u8 {
         binary_version: VERSION,
         root: &root,
     };
-    match plan(&inputs, &table, &DiskProject { root: &root }) {
+    let project = DiskProject {
+        root: &root,
+        parsed: ParsedPackages::default(),
+    };
+    match plan(&inputs, &table, &project) {
         // a bare `gro` and `gro -v` print natively, once the floor and the
         // policy file are read
         Ok(VerbPlan::Run(run)) => match NativeAnswer::of(cli_args) {
@@ -205,7 +209,7 @@ pub fn verb(cli_args: &[String]) -> u8 {
                 cli_args,
                 &answer.text(&table.summaries, VERSION),
             ),
-            None => run_boxed(RunStart::from(*run), cli_args),
+            None => run_boxed(RunStart::from(*run), cli_args, project.parsed),
         },
         Ok(VerbPlan::Fallback(fallback)) => exec_node_gro(
             &fallback,
@@ -229,15 +233,18 @@ pub fn is_production(node_env: Option<&OsStr>) -> bool {
     node_env == Some(OsStr::new("production"))
 }
 
-/// The project at `root`, read from the disk as resolution reads it.
+/// The project at `root`, read from the disk as resolution reads it, its
+/// parses kept for the run.
 struct DiskProject<'a> {
     /// The project's root, the working directory.
     root: &'a Path,
+    /// The `package.json` files its reads parsed.
+    parsed: ParsedPackages,
 }
 
 impl ProjectReads for DiskProject<'_> {
     fn package(&self) -> Result<Option<ProjectPackage>, ResolveErrorKind> {
-        read_project_package(&DiskTree, self.root)
+        read_project_package(&Parsing::new(&DiskTree, &self.parsed), self.root)
     }
 
     fn installed_gro(&self) -> Result<Option<InstalledPackage>, ResolveErrorKind> {
@@ -324,7 +331,7 @@ pub fn run_file(run: RunInvocation) -> u8 {
             Err(error) => return CliError::from(error).report(),
         };
     }
-    run_boxed(start, &[])
+    run_boxed(start, &[], ParsedPackages::default())
 }
 
 /// The refusal of `entry`'s project root when it is or holds `home`, the

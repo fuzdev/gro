@@ -24,7 +24,9 @@ use crate::loader::prepass::{ReadGraph, read_graph};
 use crate::loader::refused::Refusals;
 use crate::phases::{self, Phase};
 use crate::report::{Report, uncaught};
-use crate::resolver::{self, Conditions, DiskTree, EntryBound, Resolution, ResolveError, Roots};
+use crate::resolver::{
+    self, Conditions, DiskTree, EntryBound, ParsedPackages, Resolution, ResolveError, Roots,
+};
 use crate::runtime::{HostState, SpentRuntime, start_runtime};
 use crate::snapshot::StartupSnapshot;
 use crate::{Authority, ConsoleOptions, Grants, RuntimeOptions};
@@ -81,6 +83,10 @@ pub struct GeneratedEntry {
     /// Whether the project is Gro's own checkout, which a refusal of a Node
     /// built-in in it says ([`Roots::gro_checkout`]).
     pub gro_checkout: bool,
+    /// The `package.json` files the embedder parsed before the run, the
+    /// project's, which its resolutions are served while each lookup finds
+    /// the file unchanged ([`ParsedPackages`]).
+    pub parsed: ParsedPackages,
 }
 
 /// An entry module on disk, resolved with the roots its graph starts with
@@ -498,6 +504,7 @@ fn generated_main(
     let roots = Roots::new(entry.root.clone()).with_gro_checkout(entry.gro_checkout);
     let loader = Rc::new(
         Loader::generated(&url, entry.source.clone(), roots, recording)
+            .with_parsed(entry.parsed.clone())
             .with_authority(options.authority.clone())
             .with_embed(options.embed)
             .with_conditions(options.conditions),

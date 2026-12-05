@@ -867,6 +867,101 @@ fn peer_imports(afresh: bool, recording: Recording) -> (Graph, Vec<Result<Url, S
     (graph, answers, tree.calls.get())
 }
 
+/// A tree's reads of the project's `package.json`, counted.
+struct CountedReads<'a> {
+    tree: &'a MemoryTree,
+    reads: Cell<usize>,
+}
+
+impl SourceTree for CountedReads<'_> {
+    fn lookup(&self, path: &Path) -> io::Result<Option<Entry>> {
+        self.tree.lookup(path)
+    }
+
+    fn read(&self, path: &Path, id: FileId) -> io::Result<Vec<u8>> {
+        if path == Path::new("/p/package.json") {
+            self.reads.set(self.reads.get() + 1);
+        }
+        self.tree.read(path, id)
+    }
+
+    fn is_world_writable(&self, dir: &Path) -> io::Result<bool> {
+        self.tree.is_world_writable(dir)
+    }
+}
+
+/// The project at `/p`, its `package.json` `project`, installing the peer
+/// `dep`.
+fn peer_project(project: &'static str) -> MemoryTree {
+    MemoryTree {
+        files: BTreeMap::from([
+            ("/p/package.json", project),
+            (
+                "/p/node_modules/dep/package.json",
+                r#"{"name": "dep", "version": "1.0.0", "type": "module", "exports": {"./x.js": "./x.js"}}"#,
+            ),
+            ("/p/node_modules/dep/x.js", ""),
+        ]),
+        ..Default::default()
+    }
+}
+
+/// A project's `package.json` parsed before the run, as a command's
+/// pre-pass parses it, is served to the run's resolutions while its lookup
+/// finds the file unchanged, and read again once it changed: the graph of
+/// a generated entry is handed the parses, never trusting them. Rewritten
+/// to a type marker of another length, the project's root is no longer
+/// there, so the peer's search finds no project.
+#[test]
+fn a_package_json_parsed_before_the_run_is_served_until_it_changes() {
+    let project = r#"{"name": "app", "type": "module"}"#;
+    let before = peer_project(project);
+    let parsed = ParsedPackages::default();
+    resolver::read_project_package(&Parsing::new(&before, &parsed), Path::new("/p"))
+        .unwrap()
+        .unwrap();
+    let url = Url::parse(crate::GENERATED_ENTRY_URL).unwrap();
+    let resolve = |tree: &MemoryTree, parsed: &ParsedPackages| {
+        let mut graph = Graph::generated(
+            &url,
+            String::new(),
+            Roots::new(PathBuf::from("/p")),
+            Recording::Off,
+        )
+        .with_embed(Some(peer_embed))
+        .with_parsed(parsed.clone());
+        let embed = peer_embed().unwrap();
+        let entry = embed.module("a.ts").unwrap();
+        let module = EmbeddedModule {
+            index: entry.index,
+            path: entry.path,
+            text: entry.code,
+            code_cache: entry.code_cache,
+        };
+        let importer = module.url().unwrap();
+        graph.admit_embedded(&importer, module);
+        let tree = CountedReads {
+            tree,
+            reads: Cell::new(0),
+        };
+        let resolved = graph.resolve(&tree, "dep/x.js", &importer).unwrap();
+        let url = match resolved {
+            Ok(Resolved::Module(resolution)) => Some(resolution.url),
+            Ok(other) => panic!("not a module: {other:?}"),
+            Err(_) => None,
+        };
+        (url, tree.reads.get())
+    };
+    let x = Url::from_file_path("/p/node_modules/dep/x.js").unwrap();
+    assert_eq!(resolve(&before, &parsed), (Some(x.clone()), 0));
+    // a graph handed none reads it
+    assert_eq!(resolve(&before, &ParsedPackages::default()), (Some(x), 1));
+    // the same file, its identity kept, rewritten to another length
+    let after = peer_project(r#"{"type": "module"}"#);
+    assert_eq!(after.id("/p/package.json"), before.id("/p/package.json"));
+    assert_eq!(resolve(&after, &parsed), (None, 1));
+}
+
 /// A graph's URL of an importer is what its text parses to, whichever was
 /// asked for before: the same text again, another, or one that parses to
 /// another text, and a text that doesn't parse is refused each time.

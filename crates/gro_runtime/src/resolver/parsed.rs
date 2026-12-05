@@ -31,7 +31,11 @@ use super::tree::{Entry, SourceTree, Stamp};
 /// It is a cache, not a check: what it serves is what the same file's own
 /// read gave earlier in the run, and every path a resolution reaches is
 /// still found by its own fresh lookup.
-#[derive(Debug, Clone, Default)]
+///
+/// An embedder that read a project's `package.json` before its run hands
+/// the run the parses it made ([`crate::GeneratedEntry::parsed`]), which
+/// the run serves under the same rule.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ParsedPackages(RefCell<HashMap<PathBuf, Parsed>>);
 
 /// How long before a read a file must have last changed for its parse to be
@@ -52,7 +56,7 @@ impl Stamp {
 }
 
 /// A `package.json` a run parsed.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 struct Parsed {
     /// The identity its lookup found.
     id: FileId,

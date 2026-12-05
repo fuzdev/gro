@@ -150,7 +150,7 @@ use gro_runtime::phases::{self, Phase};
 use gro_runtime::policy::{AcceptedPackage, POLICY_FILE, Policy, PolicyError, accepted_packages};
 use gro_runtime::prices::{self, RunDefault};
 use gro_runtime::prose::{Conjunction, prose_list};
-use gro_runtime::resolver::{Conditions, DiskTree, InstalledPackage};
+use gro_runtime::resolver::{Conditions, DiskTree, InstalledPackage, ParsedPackages};
 use gro_runtime::{
     Authority, BINARY_NAME, DeniedWriteCause, FileEntry, GeneratedEntry, GrantedDir, PreparedEntry,
     ProgramGrant, RunPins,
@@ -620,11 +620,12 @@ fn temp_held_message(
 }
 
 /// Runs `run` in the run's box, in the order the [module doc](self)
-/// writes, returning the exit code; or where the box can't go up, for a
+/// writes, a command of Gro's handed `parsed`, the `package.json` files its
+/// plan parsed, returning the exit code; or where the box can't go up, for a
 /// command of Gro's on a kernel below the box's floor, execs the project's
 /// Node gro over `cli_args`, the command line as written, and for `gro
 /// run` runs in no box ([`unboxed`]).
-pub fn run_boxed(run: RunStart, cli_args: &[String]) -> u8 {
+pub fn run_boxed(run: RunStart, cli_args: &[String], parsed: ParsedPackages) -> u8 {
     let environment = ProcessEnvironment;
     let floor = match probed(&run) {
         Ok(floor) => floor,
@@ -637,7 +638,7 @@ pub fn run_boxed(run: RunStart, cli_args: &[String]) -> u8 {
     };
     phases::mark(Phase::Prepass);
     match boxed(&run, &packages, floor, &environment) {
-        Ok(boxed) => run_on_thread(&run, boxed),
+        Ok(boxed) => run_on_thread(&run, boxed, parsed),
         Err(Stopped::Failed(error)) => error.report(),
         // the panic has printed
         Err(Stopped::Panicked) => EXIT_PANIC,
@@ -1500,9 +1501,9 @@ fn tools_runs_clause(rules: &[WallRule]) -> String {
 }
 
 /// Step 14 of the [module doc](self): the run's thread, started once the
-/// box is up, which runs the run's entry on the engine the box made,
-/// returning the exit code.
-fn run_on_thread(run: &RunStart, boxed: Boxed) -> u8 {
+/// box is up, which runs the run's entry on the engine the box made, a
+/// generated one handed `parsed`, returning the exit code.
+fn run_on_thread(run: &RunStart, boxed: Boxed, parsed: ParsedPackages) -> u8 {
     let Boxed {
         confined,
         options,
@@ -1541,6 +1542,7 @@ fn run_on_thread(run: &RunStart, boxed: Boxed) -> u8 {
                             source,
                             root,
                             gro_checkout,
+                            parsed,
                         },
                         pins,
                         programs,

@@ -9,6 +9,7 @@ use super::builtins::granted;
 use super::embedded::TEST_EMBED;
 use crate::confine::Confinement;
 use crate::engine::{EngineOptions, init_engine};
+use crate::resolver::ParsedPackages;
 use crate::run::run_generated_on;
 use crate::test_support::{TestDir, never_exits};
 use crate::{
@@ -41,6 +42,7 @@ fn run_flagged(
         source: source.to_owned(),
         root: root.to_owned(),
         gro_checkout: false,
+        parsed: ParsedPackages::default(),
     };
     let cwd = cwd.to_owned();
     std::thread::Builder::new()

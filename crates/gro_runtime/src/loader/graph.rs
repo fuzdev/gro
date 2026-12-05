@@ -501,6 +501,15 @@ impl Graph {
         Self { conditions, ..self }
     }
 
+    /// The graph, its resolutions served the `package.json` files in
+    /// `parsed`, parsed before it was made, as it serves its own parses: a
+    /// file's only while its lookup finds the identity and stamp it was
+    /// parsed at ([`ParsedPackages`]).
+    #[must_use]
+    pub fn with_parsed(self, parsed: ParsedPackages) -> Self {
+        Self { parsed, ..self }
+    }
+
     /// The graph, its reads starting from `reads`, what the entry's
     /// resolution read and found absent, recording in full; off, `reads`
     /// is dropped.
