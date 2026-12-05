@@ -461,6 +461,39 @@ fn a_run_past_its_timeout_fails_as_timeout() {
     );
 }
 
+/// The timeout stops a run inside a web script's first load
+/// (`lazy_load_timeout.js`, a setter on `Object.prototype` the streams'
+/// script reaches loops, having written to stderr that it was reached) as
+/// it stops one anywhere else: the program's `catch` and `finally` around
+/// the use never run, each looping where it would, and the eval fails as
+/// `timeout` within a margin of it that covers the process's start and
+/// exit.
+#[test]
+#[cfg_attr(
+    not(feature = "snapshot"),
+    ignore = "a confined eval needs a snapshot build"
+)]
+fn the_timeout_stops_a_run_inside_a_lazy_load() {
+    let timeout = Duration::from_millis(200);
+    let started = Instant::now();
+    let run = eval(&[
+        "lazy_load_timeout.js",
+        "--timeout",
+        &timeout.as_millis().to_string(),
+    ]);
+    run.assert_failed("timeout", 1);
+    let elapsed = started.elapsed();
+    assert!(
+        run.stderr.contains("in the load\n"),
+        "the setter never ran: {}",
+        run.stderr
+    );
+    assert!(
+        elapsed < timeout + Duration::from_secs(10),
+        "the run stopped {elapsed:?} after the eval started, past its {timeout:?} timeout"
+    );
+}
+
 /// The timeout stops the serializer's walk, which runs no JS for a
 /// terminate to stop: this value's walk would outlast the test, and the stop
 /// comes promptly, within a margin of the timeout that covers the process's

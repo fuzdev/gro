@@ -209,16 +209,23 @@ pub fn op_load_ext_script(
   // this script captures the fast op overloads. No-op after the first call.
   crate::runtime::bindings::ensure_fast_ops_upgraded(scope);
   let module_map_rc = JsRealm::module_map_from(scope);
-  match module_map_rc.load_ext_script(scope, &specifier)? {
-    Ok(namespace) => Ok(namespace),
+  match module_map_rc.load_ext_script(scope, &specifier) {
+    Ok(Ok(namespace)) => Ok(namespace),
     // gro patch: a script whose top level threw throws what it threw, the value itself, not a conversion of it
-    Err(exception) => {
+    Ok(Err(exception)) => {
       let exception = v8::Local::new(scope, exception);
       scope.throw_exception(exception);
       // Dummy value, discarded because an exception is pending.
       let undefined: v8::Local<v8::Value> = v8::undefined(scope).into();
       Ok(v8::Global::new(scope, undefined))
     }
+    // gro patch: a load the isolate's termination cut short throws nothing, since a throw would replace the pending termination with an error the program can catch
+    Err(_) if scope.is_execution_terminating() => {
+      // Dummy value, discarded because the termination is pending.
+      let undefined: v8::Local<v8::Value> = v8::undefined(scope).into();
+      Ok(v8::Global::new(scope, undefined))
+    }
+    Err(error) => Err(error),
   }
 }
 

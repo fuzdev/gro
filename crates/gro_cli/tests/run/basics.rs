@@ -734,6 +734,38 @@ fn a_throw_a_lazy_load_reaches_is_caught_as_thrown() {
     assert_eq!(stderr.matches(&entry).count(), 1, "{stderr}");
 }
 
+/// A stop of the isolate while a web script's top level runs stays a stop,
+/// here `deno_core`'s `reportUnhandledException`, which `deno_web`'s report
+/// of a listener's throw reaches today, from a setter on `Object.prototype`
+/// the streams' script reaches as it loads (`lazy_hardened/stopped.js`):
+/// nothing of the program runs after it, neither the `catch` nor the
+/// `finally` around the first use, as outside a load, and the run fails
+/// with an uncaught error.
+#[test]
+fn a_stop_inside_a_lazy_load_stays_a_stop() {
+    let run = run("lazy_hardened/stopped.js");
+    assert_eq!(run.code, 1, "{}", run.stderr);
+    assert_eq!(run.stdout, "", "{}", run.stderr);
+    let stderr = String::from_utf8(without_unboxed_note(run.stderr.into_bytes())).unwrap();
+    assert!(stderr.starts_with("error: Uncaught "), "{stderr}");
+}
+
+/// A load that fails while the isolate isn't stopping still throws
+/// `deno_core`'s error: the streams' script loaded again from inside its
+/// own top level, through a setter on `Object.prototype` it reaches and a
+/// `CompressionStream`, whose script loads the streams
+/// (`lazy_hardened/circular.js`), throws the circular load's error, which
+/// the program catches.
+#[test]
+fn a_circular_lazy_load_throws_its_error() {
+    let run = run("lazy_hardened/circular.js");
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert_eq!(
+        run.stdout,
+        "Error: Circular dependency detected when loading script \"ext:deno_web/06_streams.js\"\n"
+    );
+}
+
 /// A web script's first load short of stack throws, and a later one works:
 /// for each group's first use, and each web script's own load inside a call
 /// (a transfer through `structuredClone`, a blob's stream, a text encoder

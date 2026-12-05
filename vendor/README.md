@@ -57,8 +57,9 @@ synthetic module's specifier, gives each op's function addresses,
 registers the task queue's waker before it checks the queue, and leaves a
 failed structured clone's buffers where they were and a forged host
 object's clone failing rather than aborting, names a JSON module that
-fails to parse in its error, and rethrows what a lazily loaded script's
-top level threw (the sections after the snapshot's).
+fails to parse in its error, rethrows what a lazily loaded script's
+top level threw, and leaves a termination inside that top level pending
+(the sections after the snapshot's).
 `cargo xtask build --verify` checks it, remaking the snapshot with the built
 `fgro` and comparing.
 
@@ -315,7 +316,8 @@ whose name is its own class's, or `Error('Uncaught 42')` for `42`.
   that throws returns what it threw, untouched, beside its result, the
   script taken out of the set of loading scripts first as before, so a
   later load runs it again; a terminating isolate's error converts, as
-  `deno_core` converts it
+  `deno_core` converts it, and the op throws nothing for it (the next
+  section)
 - `ops_builtin_v8.rs`, `op_load_ext_script`: throws that value, as
   `op_serialize` rethrows a failed serialization's
 - `modules/map/ext_script.rs`, `ModuleMap::build_synthetic_esm_module`:
@@ -327,6 +329,33 @@ load still throw `deno_core`'s errors. `gro_cli`'s
 `a_throw_a_lazy_load_reaches_is_caught_as_thrown` holds it.
 
 Reportable upstream: yes, as an error reaching its catch unchanged.
+
+### A termination inside a lazy load, kept
+
+A run is stopped by terminating its isolate: `gro eval`'s timeout and heap
+cap, and `deno_core`'s `reportUnhandledException`, which `deno_web`'s
+report of an exception can reach, a listener's throw among them. A
+termination while a lazily loaded script's top level runs (a program's
+setter that the script reaches, looping or reporting) came back from
+`ModuleMap::load_ext_script` as an error, `Uncaught null`, and the op
+threw it: V8's `ThrowException` clears the pending exception before it
+throws, so the termination was gone, and the program's `catch` and
+`finally` around the use ran, a loop there outliving the timeout.
+
+- `ops_builtin_v8.rs`, `op_load_ext_script`: an error while the isolate is
+  terminating throws nothing, so the termination goes on and the run ends
+  as one stopped anywhere else does
+
+A load from Rust, a builtin's backing script, still converts: none of a
+program's code runs in one, and `gro eval`, the run with a timeout and a
+heap cap, imports no builtin. `gro_cli`'s
+`the_timeout_stops_a_run_inside_a_lazy_load` and
+`a_stop_inside_a_lazy_load_stays_a_stop` hold it, and
+`a_circular_lazy_load_throws_its_error` that a load failing while the
+isolate isn't terminating still throws.
+
+Reportable upstream: yes, as a termination a lazy load turns into an
+error a program can catch.
 
 ## Upgrading a vendored crate
 
