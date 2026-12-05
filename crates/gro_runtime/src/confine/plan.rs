@@ -63,11 +63,12 @@
 //! program's own box takes only its own (`program.rs`). A run that writes the
 //! project's root (`gen`, `format`, `sync`, or a write flag naming the
 //! root) gets one write rule per top-level directory or regular file, but
-//! `.git`, `node_modules`, every dot-entry, every symlink, every regular
-//! file with more than one link, and every FIFO, socket, or device, each of
-//! the last three recorded ([`Skip`]); a top-level entry made later gets
-//! none. A run in check mode writes only its tool directories and its
-//! private directory.
+//! `.git`, `node_modules`, and every dot-entry, and, each recorded
+//! ([`Skip`]), every symlink, every regular file with more than one link,
+//! the project's policy file, found by its identity rather than its name
+//! ([`BoxFacts::policy_file`]), and every FIFO, socket, or device; a
+//! top-level entry made later gets none. A run in check mode writes only its
+//! tool directories and its private directory.
 //!
 //! Grant flags widen the box as they widen the realm: a read flag by real
 //! path, a write flag read and written beneath `/` (one naming the root is
@@ -113,12 +114,13 @@
 //! adversary is the project's code and tests, the tools and their
 //! children, and an engine exploit, and whose asset is everything the rules
 //! leave out (the home directory, `.git`, `node_modules`, the dot-entries,
-//! the root's entry set, the network beyond loopback). It is defeated by a
-//! write root a later unconfined command runs, by mode and time changes, by
-//! a hard link made outside the run, by a nested `.git` or `node_modules`
-//! under a written entry, which a rule on that entry can't leave out, and
-//! by a kernel bug. The refusals and the note are review signals the run's
-//! code could print as well.
+//! the policy file, the root's entry set, the network beyond loopback). It
+//! is defeated by a write root a later unconfined command runs, by mode and
+//! time changes, by a hard link made outside the run, by a nested `.git`,
+//! `node_modules`, or another project's policy file under a written entry,
+//! which a rule on that entry can't leave out, and by a kernel bug. The
+//! refusals and the note are review signals the run's code could print as
+//! well.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::{OsStr, OsString};
@@ -298,6 +300,12 @@ pub struct BoxFacts {
     /// Why git's home config or directories can't be read for the box, if
     /// they can't.
     pub git_fault: Option<GitFault>,
+    /// The top-level entry that is the project's policy file, by its name as
+    /// the root lists it: the regular file whose device and inode are those
+    /// of the file `gro.policy.json` opens to in the root, so a root that
+    /// folds case can't hold it under another spelling. None where there's
+    /// none, and for an entry in no project, which reads no policy file.
+    pub policy_file: Option<OsString>,
 }
 
 /// A top-level entry of the project's root.
@@ -663,6 +671,9 @@ pub enum Skip {
     /// A top-level FIFO, socket, or device, which a run writes through, not
     /// in.
     Other,
+    /// The project's policy file ([`BoxFacts::policy_file`]), which decides
+    /// what the next run accepts and lists, so no run writes it.
+    Policy,
 }
 
 /// Why a run can't be boxed as it's asked for, decided before anything is
@@ -1340,6 +1351,13 @@ impl BoxPlan {
                 continue;
             }
             let path = self.root.join(&entry.name);
+            if facts.policy_file.as_ref() == Some(&entry.name) {
+                self.skipped.push(Skipped {
+                    path,
+                    why: Skip::Policy,
+                });
+                continue;
+            }
             match entry.kind {
                 EntryKind::Directory | EntryKind::File { links: 1 } => {
                     self.beneath(

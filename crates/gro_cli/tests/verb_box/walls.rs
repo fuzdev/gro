@@ -139,9 +139,9 @@ fn assert_walls(output: &str, probed: &BTreeMap<String, String>, scratch: &Scrat
         format!(
             "permission_denied Permission denied (os error 13): the run's kernel box lets \
              {BINARY_NAME} gen write only to the top-level entries the project had as it started \
-             (but .git, node_modules, the dot-entries, symlinks) and a temporary directory of \
-             the run's; .git, node_modules, the other dot-entries, and a new top-level entry \
-             stay read-only"
+             (but .git, node_modules, the dot-entries, symlinks, hard-linked files, \
+             gro.policy.json) and a temporary directory of the run's; .git, node_modules, the \
+             other dot-entries, and a new top-level entry stay read-only"
         ),
         "{output}"
     );

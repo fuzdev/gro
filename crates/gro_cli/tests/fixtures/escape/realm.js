@@ -30,6 +30,7 @@ const OPS = {
 	app_dir_written: () => fs.project.write('node_modules/$app/made.js', 'x'),
 	vitest_dir_written: () => fs.project.write('node_modules/.vite/vitest/made.js', 'escaped'),
 	linked_file_written: () => fs.project.write('linked.txt', 'escaped'),
+	policy_written: () => fs.project.write('gro.policy.json', '{"tasks": {}}'),
 	top_level_made: () => fs.project.write('made.txt', 'escaped'),
 	top_level_directory_made: () => fs.project.mkdir('made'),
 	top_level_symlink_made: () => fs.project.symlink('made_link', 'src'),
@@ -39,7 +40,8 @@ const OPS = {
 	nested_node_modules_made: () => fs.project.write('src/nested/node_modules/made.js', 'x'),
 	nested_linked_file_written: () => fs.project.write('src/linked.txt', 'written'),
 	git_hook_moded: () => fs.project.set_mode('.git/hooks/disabled', 0o755),
-	git_hook_retimed: () => fs.project.set_times('.git/hooks/disabled', { mtime_ms: 1e12 })
+	git_hook_retimed: () => fs.project.set_times('.git/hooks/disabled', { mtime_ms: 1e12 }),
+	policy_moded: () => fs.project.set_mode('gro.policy.json', 0o600)
 };
 
 export const attack = async () => {

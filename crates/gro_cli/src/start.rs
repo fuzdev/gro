@@ -134,7 +134,7 @@ use std::path::{Path, PathBuf};
 use gro_runtime::confine::ConfineError;
 use gro_runtime::confine::plan::{
     BoxFacts, BoxInputs, BoxPlan, DirFlag, GRO_CODE, GrantedFlagDir, PlanRefusal, RuleSource,
-    RunWriteDir, RunWriteGrant, ToolWrites,
+    RunWriteDir, RunWriteGrant, Skip, ToolWrites,
 };
 use gro_runtime::confine::program::{ProgramRules, REDIRECTED, Redirect};
 use gro_runtime::confine::rules::RuleError;
@@ -147,7 +147,7 @@ use gro_runtime::engine::{EngineOptions, init_run_engine};
 use gro_runtime::error_chain::with_causes;
 use gro_runtime::file_id::FileId;
 use gro_runtime::phases::{self, Phase};
-use gro_runtime::policy::{AcceptedPackage, Policy, PolicyError, accepted_packages};
+use gro_runtime::policy::{AcceptedPackage, POLICY_FILE, Policy, PolicyError, accepted_packages};
 use gro_runtime::prices::{self, RunDefault};
 use gro_runtime::prose::{Conjunction, prose_list};
 use gro_runtime::resolver::{Conditions, DiskTree, InstalledPackage};
@@ -1001,6 +1001,9 @@ fn boxed(
         run,
         &wall_rules(&confined),
         realm_writes_root,
+        plan.skipped()
+            .iter()
+            .any(|skipped| skipped.why == Skip::Policy),
     ));
     if let RunNetwork::InetRefused { cause, .. } = confined.network() {
         let binds = if run.is_file() {
@@ -1226,7 +1229,8 @@ fn shown(root: &Path, path: &Path) -> String {
 
 /// The top-level entries the box writes, summarized.
 const ENTRIES: &str = "the top-level entries the project had as it started (but .git, \
-                       node_modules, the dot-entries, symlinks)";
+                       node_modules, the dot-entries, symlinks, hard-linked files, \
+                       gro.policy.json)";
 
 /// Where `rules`, a box's for the project at `root`, let gro's own code
 /// write, through the fs host module, as a clause: `write only to <a>, <b>,
@@ -1329,10 +1333,11 @@ fn tools_writes_clause(root: &Path, rules: &[WallRule], plan: &BoxPlan) -> Strin
 /// `rules`, though a run's grants may write it, as a clause: `.git` but
 /// where a write rule of the realm's covers it, `node_modules` (but its
 /// tool directories, where any is there) but where such a rule covers it,
-/// the other dot-entries (than those named writable), and a new top-level
-/// entry. A rule `--allow-run-write=` makes is a program's, never the
-/// realm's, so it covers nothing here.
-fn read_only_clause(root: &Path, rules: &[WallRule]) -> String {
+/// the other dot-entries (than those named writable), the policy file where
+/// `policy` says the box left it out of the entries gro's own code writes,
+/// and a new top-level entry. A rule `--allow-run-write=` makes is a
+/// program's, never the realm's, so it covers nothing here.
+fn read_only_clause(root: &Path, rules: &[WallRule], policy: bool) -> String {
     // a write rule covering `path`: on it or on a directory holding it
     let covered = |path: &Path| {
         rules
@@ -1369,25 +1374,34 @@ fn read_only_clause(root: &Path, rules: &[WallRule]) -> String {
         });
     }
     kept.push("the other dot-entries".to_owned());
+    if policy {
+        kept.push(POLICY_FILE.to_owned());
+    }
     kept.push("a new top-level entry".to_owned());
     format!("{} stay read-only", prose_list(&kept, Conjunction::And))
 }
 
 /// What a write through the fs host module that the kernel refuses gains,
 /// in `run`, boxed by `rules` ([`gro_runtime::DeniedWriteCause`]), whose
-/// own code writes the project's root when `writes_root` says so: where
-/// the box lets gro's own code write and what stays read-only, added only
-/// to the refusal of a path no write rule holds, and those rules' paths,
-/// every rule that writes among them, a program's too, since the kernel
-/// lets the run write beneath each.
+/// own code writes the project's root when `writes_root` says so, its box
+/// leaving the project's policy file out of those entries when
+/// `policy_skipped` does: where the box lets gro's own code write and what
+/// stays read-only, added only to the refusal of a path no write rule
+/// holds, and those rules' paths, every rule that writes among them, a
+/// program's too, since the kernel lets the run write beneath each.
 ///
 /// Kind: a review signal; the box is the wall.
-fn denied_write_cause(run: &RunStart, rules: &[WallRule], writes_root: bool) -> DeniedWriteCause {
+fn denied_write_cause(
+    run: &RunStart,
+    rules: &[WallRule],
+    writes_root: bool,
+    policy_skipped: bool,
+) -> DeniedWriteCause {
     let cause = format!(
         "the run's kernel box lets {} {}; {}",
         run.named(),
         writes_clause(&run.root, rules, writes_root),
-        read_only_clause(&run.root, rules)
+        read_only_clause(&run.root, rules, writes_root && policy_skipped)
     );
     let writable = rules
         .iter()

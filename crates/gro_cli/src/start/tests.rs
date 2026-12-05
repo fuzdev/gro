@@ -609,17 +609,30 @@ fn the_wall_texts_follow_the_rules() {
         wall("/dev/null", RuleSource::Device, true),
         wall("/tmp/gro-1-2", RuleSource::PrivateTemp, true),
     ];
-    let cause = super::denied_write_cause(&generating, &writing, true);
+    let cause = super::denied_write_cause(&generating, &writing, true, true);
     assert_eq!(
         cause.cause,
         format!(
             "the run's kernel box lets {BINARY_NAME} gen write only to the top-level entries the \
-             project had as it started (but .git, node_modules, the dot-entries, symlinks), \
-             .svelte-kit, node_modules/.vite/vitest, and a temporary directory of the run's; \
-             .git, node_modules but its tool directories, the other dot-entries, and a new \
-             top-level entry stay read-only"
+             project had as it started (but .git, node_modules, the dot-entries, symlinks, \
+             hard-linked files, gro.policy.json), .svelte-kit, node_modules/.vite/vitest, and a \
+             temporary directory of the run's; .git, node_modules but its tool directories, the \
+             other dot-entries, gro.policy.json, and a new top-level entry stay read-only"
         )
     );
+    // a project with no policy file, and one whose run's own code writes no
+    // root, where every top-level file is read-only to it: none named
+    for (writes_root, policy_skipped) in [(true, false), (false, true)] {
+        let cause = super::denied_write_cause(&generating, &writing, writes_root, policy_skipped);
+        assert!(
+            cause.cause.ends_with(
+                "; .git, node_modules but its tool directories, the other dot-entries, and a new \
+                 top-level entry stay read-only"
+            ),
+            "{writes_root} {policy_skipped}: {}",
+            cause.cause
+        );
+    }
     assert_eq!(
         cause.writable,
         [
@@ -674,7 +687,7 @@ fn the_wall_texts_follow_the_rules() {
         wall("/o", RuleSource::Flag(DirFlag::Write), true),
         wall("/p/out\u{1b}[2J", RuleSource::Flag(DirFlag::Write), true),
     ];
-    let cause = super::denied_write_cause(&generating, &flagged, false);
+    let cause = super::denied_write_cause(&generating, &flagged, false, false);
     assert_eq!(
         cause.cause,
         format!(
@@ -742,7 +755,7 @@ fn the_wall_texts_follow_the_rules() {
             ),
         ],
     );
-    let cause = super::denied_write_cause(&check, &programs, false);
+    let cause = super::denied_write_cause(&check, &programs, false, true);
     assert_eq!(
         cause.cause,
         format!(
@@ -769,7 +782,7 @@ fn the_wall_texts_follow_the_rules() {
     );
     // the entries are the realm's where it writes the root
     assert!(
-        super::denied_write_cause(&check, &programs, true)
+        super::denied_write_cause(&check, &programs, true, false)
             .cause
             .contains("write only to the top-level entries the project had as it started"),
     );
@@ -780,13 +793,15 @@ fn the_wall_texts_follow_the_rules() {
              run's, which lets them reach no network but the run's own loopback, write only to \
              a temporary directory of their own and to their own directories (git: the \
              top-level entries the project had as it started (but .git, node_modules, the \
-             dot-entries, symlinks), .git; svelte-kit: .svelte-kit; vi\\u{{1b}}[2Jtest: \
-             node_modules, /o; vitest: .svelte-kit/generated/dev, lib), and run only the \
-             system's programs, the programs the run grants, and what their temporary directory \
-             holds: a tool that hits a wall fails with EACCES, EXDEV, EPERM, or ENOSYS, or finds no network (ENETUNREACH, or \
-             EAI_AGAIN for a host name); --allow-run-write=<program>:<dirs> lets one of them \
-             (git or vitest) write more, --allow-read=, --allow-run=, and --allow-run-in= widen \
-             every box, and --allow-write= widens only what Gro's own code writes"
+             dot-entries, symlinks, hard-linked files, gro.policy.json), .git; svelte-kit: \
+             .svelte-kit; vi\\u{{1b}}[2Jtest: node_modules, /o; vitest: \
+             .svelte-kit/generated/dev, lib), and run only the system's programs, the \
+             programs the run grants, and what their temporary directory holds: a tool that \
+             hits a wall fails with EACCES, EXDEV, EPERM, or ENOSYS, or finds no network \
+             (ENETUNREACH, or EAI_AGAIN for a host name); --allow-run-write=<program>:<dirs> \
+             lets one of them (git or vitest) write more, --allow-read=, --allow-run=, and \
+             --allow-run-in= widen every box, and --allow-write= widens only what Gro's own code \
+             writes"
         )
     );
     // a lone program, and none
@@ -1093,7 +1108,7 @@ fn a_file_s_run_names_fgro_run_and_reads_git_s_files_only_for_git() {
         )
     );
     assert_eq!(
-        super::denied_write_cause(&cargo, &rules, false).cause,
+        super::denied_write_cause(&cargo, &rules, false, false).cause,
         format!(
             "the run's kernel box lets {BINARY_NAME} run write only to a temporary directory of \
              the run's; .git, node_modules, the other dot-entries, and a new top-level entry \

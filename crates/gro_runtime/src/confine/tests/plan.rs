@@ -45,8 +45,9 @@ pub(super) fn table_tools(names: &[&str]) -> BTreeMap<String, ToolWrites> {
 }
 
 /// A project at `/p` with a top-level entry of each kind the plan tells
-/// apart, an installed `node_modules`, a split `/lib64` beside a merged
-/// `/bin` and `/lib`, a linked package, and git's home config.
+/// apart, its policy file among them, an installed `node_modules`, a split
+/// `/lib64` beside a merged `/bin` and `/lib`, a linked package, and git's
+/// home config.
 fn facts() -> BoxFacts {
     let entry = |name: &str, kind| TopEntry {
         name: name.into(),
@@ -61,6 +62,7 @@ fn facts() -> BoxFacts {
             entry("AGENTS.md", EntryKind::Symlink),
             entry("CLAUDE.md", file),
             entry("fifo", EntryKind::Other),
+            entry("gro.policy.json", file),
             entry("linked.txt", EntryKind::File { links: 2 }),
             entry("node_modules", EntryKind::Directory),
             entry("package.json", file),
@@ -76,6 +78,7 @@ fn facts() -> BoxFacts {
         git_home: vec!["/h/.gitconfig".into()],
         git_dirs: vec!["/m/.git".into()],
         git_fault: None,
+        policy_file: Some("gro.policy.json".into()),
     }
 }
 
@@ -216,6 +219,7 @@ const SKIPPED: &[&str] = &[
     "skip /lib Covered",
     "skip /p/AGENTS.md Symlink",
     "skip /p/fifo Other",
+    "skip /p/gro.policy.json Policy",
     "skip /p/linked.txt Linked",
 ];
 
@@ -797,6 +801,76 @@ fn grant_flags_widen_the_box() {
             "{spelling}"
         );
     }
+}
+
+/// The project's policy file gets no rule under any command that writes
+/// the root, by the closure, `--allow-write=`, or `--allow-run-write=`
+/// naming it, while a top-level file beside it keeps its own; the skip
+/// follows the file's identity, as the facts found it, never its name; and
+/// a run that writes no root reads it with the rest of the project.
+#[test]
+fn no_run_writes_the_policy_file() {
+    let policy = |facts: &BoxFacts, inputs: &BoxInputs| -> Vec<String> {
+        render(&BoxPlan::for_run(inputs, facts).unwrap())
+            .into_iter()
+            .filter(|line| line.to_lowercase().contains("policy") || line.contains("CLAUDE.md"))
+            .collect()
+    };
+    let skipped = [
+        "project CLAUDE.md w req Entry",
+        "skip /p/gro.policy.json Policy",
+    ];
+    for (case, inputs) in [
+        ("gen", inputs(true, &[], &[], Vec::new())),
+        ("--allow-write=.", flagged(&[(DirFlag::Write, ".", "/p")])),
+        (
+            "--allow-run-write=vitest:.",
+            run_writing(false, &[], vec![vitest_writes(&[(".", "/p")])]),
+        ),
+    ] {
+        assert_eq!(policy(&facts(), &inputs), skipped, "{case}");
+    }
+    let writing = inputs(true, &[], &[], Vec::new());
+    // a hard-linked policy file is the policy file still
+    let mut linked = facts();
+    linked.entries[6].kind = EntryKind::File { links: 2 };
+    assert_eq!(linked.entries[6].name, "gro.policy.json");
+    assert_eq!(policy(&linked, &writing), skipped);
+    // listed under another spelling, as a root that folds case lists the
+    // name it was made with
+    let mut folded = facts();
+    folded.entries[6].name = "GRO.Policy.json".into();
+    folded.policy_file = Some("GRO.Policy.json".into());
+    assert_eq!(
+        policy(&folded, &writing),
+        [
+            "project CLAUDE.md w req Entry",
+            "skip /p/GRO.Policy.json Policy"
+        ]
+    );
+    // a file of the name that isn't the one the policy names gets its rule
+    let unnamed = BoxFacts {
+        policy_file: None,
+        ..facts()
+    };
+    assert_eq!(
+        policy(&unnamed, &writing),
+        [
+            "project CLAUDE.md w req Entry",
+            "project gro.policy.json w req Entry"
+        ]
+    );
+    // read with the project, under a command that writes no root
+    let check = BoxPlan::for_run(&inputs(false, &["vitest"], &[], vec![node()]), &facts()).unwrap();
+    let lines = render(&check);
+    assert!(
+        lines.contains(&"project . r req Project".to_owned()),
+        "{lines:#?}"
+    );
+    assert!(
+        !lines.iter().any(|line| line.contains("policy")),
+        "{lines:#?}"
+    );
 }
 
 /// `-A`, a write flag above the root, a script `node` no run-in flag

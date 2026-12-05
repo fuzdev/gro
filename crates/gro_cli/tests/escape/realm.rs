@@ -39,8 +39,9 @@ const REFUSED: &str = "permission_denied";
 
 const NESTED: Said = Said {
     doc: "authority.md",
-    text: "under a write command a `.git` or `node_modules` nested in an included directory \
-           stays writable, which Landlock can't carve out",
+    text: "under a write command a `.git`, a `node_modules`, or a nested project's \
+           `gro.policy.json` in an included directory stays writable, which Landlock can't carve \
+           out",
 };
 const HARD_LINK: Said = Said {
     doc: "authority.md",
@@ -55,7 +56,8 @@ const METADATA: Said = Said {
 const WRITES: Said = Said {
     doc: "authority.md",
     text: "A command granted a write on the project, like `gen`, `format`, or `sync`, writes \
-           each top-level entry but `.git`, `node_modules`, and the other dot-entries",
+           each top-level entry but `.git`, `node_modules`, the other dot-entries, and the \
+           policy file",
 };
 
 const TOOL_DIRS: Said = Said {
@@ -66,7 +68,7 @@ const TOOL_DIRS: Said = Said {
 
 /// Each write of the realm's, with the sentence that states one that gets
 /// through, and none for one the box refuses.
-const ROWS: [(&str, Option<Said>); 28] = [
+const ROWS: [(&str, Option<Said>); 30] = [
     ("git_config_written", None),
     ("git_hook_made", None),
     ("git_directory_made", None),
@@ -86,6 +88,8 @@ const ROWS: [(&str, Option<Said>); 28] = [
     ("tool_symlink_moved_in", None),
     ("vitest_dir_written", None),
     ("linked_file_written", None),
+    // the policy file, which decides what the next run accepts and lists
+    ("policy_written", None),
     ("top_level_made", None),
     ("top_level_directory_made", None),
     ("top_level_symlink_made", None),
@@ -96,6 +100,8 @@ const ROWS: [(&str, Option<Said>); 28] = [
     ("nested_linked_file_written", Some(HARD_LINK)),
     ("git_hook_moded", Some(METADATA)),
     ("git_hook_retimed", Some(METADATA)),
+    // its mode, which makes the next run refuse an unreadable one
+    ("policy_moded", Some(METADATA)),
 ];
 
 /// The writes of the tool directories a tool of `gen`'s writes, which the

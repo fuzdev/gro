@@ -9,6 +9,7 @@
 //! Reading them is a guardrail against a plan that names what isn't there;
 //! the boundary is the opening.
 
+use std::ffi::OsString;
 use std::io;
 use std::os::unix::fs::MetadataExt as _;
 use std::path::{Path, PathBuf};
@@ -17,6 +18,7 @@ use super::closure::link_closure;
 use super::git::{self, GitDirs, GitFault, GitHomeInputs};
 use super::plan::{BoxFacts, BoxInputs, EntryKind, NodeModules, ToolDir, ToolDirs, TopEntry};
 use super::rules::open_real_dir;
+use crate::policy::POLICY_FILE;
 
 /// The system directories the box reads and executes only where each is a
 /// real directory, as a split `/usr` has them.
@@ -25,8 +27,10 @@ pub(super) const MERGED_DIRS: [&str; 5] = ["/bin", "/sbin", "/lib", "/lib64", "/
 impl BoxFacts {
     /// The facts the plan of the run `inputs` describes reads: the root's
     /// top-level entries, each a symlink not followed, with a regular
-    /// file's link count; its `node_modules`, a symlink followed to its real
-    /// path when that is a directory; the merged system directories' kinds;
+    /// file's link count, and, but for an entry in no project, which of them
+    /// is the project's policy file, by identity ([`BoxFacts::policy_file`]);
+    /// its `node_modules`, a symlink followed to its real path when that is a
+    /// directory; the merged system directories' kinds;
     /// the link closure from the root and where `node_modules` leads, none
     /// for an entry in no project ([`BoxInputs::unbounded`]); and
     /// for a run that may start git ([`BoxInputs::git`]), what git reads
@@ -40,7 +44,12 @@ impl BoxFacts {
     /// over), or the root can't be opened by its real path.
     pub fn read(inputs: &BoxInputs) -> io::Result<Self> {
         let root = &inputs.root;
-        let entries = top_entries(root)?;
+        let (entries, ids) = top_entries(root)?;
+        let policy_file = if inputs.unbounded {
+            None
+        } else {
+            policy_entry(root, &entries, &ids)
+        };
         let node_modules = match entries.iter().find(|entry| entry.name == "node_modules") {
             Some(TopEntry {
                 kind: EntryKind::Directory,
@@ -99,28 +108,58 @@ impl BoxFacts {
             git_home,
             git_dirs,
             git_fault,
+            policy_file,
         })
     }
 }
 
+/// A file's device and inode.
+type Identity = (u64, u64);
+
 /// The root's top-level entries, sorted by name, each a symlink not
-/// followed; one gone since the listing is passed over.
-fn top_entries(root: &Path) -> io::Result<Vec<TopEntry>> {
-    let mut entries = Vec::new();
+/// followed, with each one's identity, in the same order; one gone since
+/// the listing is passed over.
+fn top_entries(root: &Path) -> io::Result<(Vec<TopEntry>, Vec<Identity>)> {
+    let mut listed = Vec::new();
     for entry in std::fs::read_dir(root)? {
         let entry = entry?;
         // `DirEntry::metadata` doesn't follow a symlink
         match entry.metadata() {
-            Ok(metadata) => entries.push(TopEntry {
-                name: entry.file_name(),
-                kind: kind_of(&metadata),
-            }),
+            Ok(metadata) => listed.push((
+                TopEntry {
+                    name: entry.file_name(),
+                    kind: kind_of(&metadata),
+                },
+                (metadata.dev(), metadata.ino()),
+            )),
             Err(error) if error.kind() == io::ErrorKind::NotFound => {}
             Err(error) => return Err(error),
         }
     }
-    entries.sort_by(|a, b| a.name.cmp(&b.name));
-    Ok(entries)
+    listed.sort_by(|(a, _), (b, _)| a.name.cmp(&b.name));
+    Ok(listed.into_iter().unzip())
+}
+
+/// The name of the regular file among `entries`, listed in `root` with
+/// `ids`, that is the one the project's policy file names there, found by
+/// its identity, not its name: a root that folds case opens the file under
+/// any spelling of it and lists the one it was made with. None where the
+/// name finds no regular file.
+pub(super) fn policy_entry(
+    root: &Path,
+    entries: &[TopEntry],
+    ids: &[Identity],
+) -> Option<OsString> {
+    let metadata = std::fs::symlink_metadata(root.join(POLICY_FILE)).ok()?;
+    if !metadata.is_file() {
+        return None;
+    }
+    let id = (metadata.dev(), metadata.ino());
+    entries
+        .iter()
+        .zip(ids)
+        .find(|(entry, each)| **each == id && matches!(entry.kind, EntryKind::File { .. }))
+        .map(|(entry, _)| entry.name.clone())
 }
 
 /// The kind `metadata`, of an entry not followed, says.

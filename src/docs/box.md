@@ -104,7 +104,7 @@ Each program the run starts runs in a narrower box of its own inside the run's (
 
 In short: the project is read-only to every process in the run but for the write roots that follow,
 and outside it little under the home directory is readable (the reads below list what is).
-Gro's own code, which the project's config and genfiles run beside, writes the project's top-level entries only under `gen`, `format`, `sync`, and a task the policy file lists with `gen` or `format`, never `.git`, `node_modules`, or another dot-entry,
+Gro's own code, which the project's config and genfiles run beside, writes the project's top-level entries only under `gen`, `format`, `sync`, and a task the policy file lists with `gen` or `format`, never `.git`, `node_modules`, another dot-entry, or the [policy file](authority.md#the-policy-file),
 but for the tool directories the command's tools write, which it writes too under `gen` and `sync` (below).
 Each tool writes only its own tool directories, its own temporary directory, and what `--allow-run-write=` names for it.
 The network is the run's own loopback (or no internet socket at all where user namespaces are restricted), and the grant flags widen the rest as the list below says.
@@ -145,7 +145,8 @@ anything else that keeps a rule from opening, like a symlink on its path, refuse
   and the run's temp directory where `TMPDIR` puts it there.
 - **Writes on the project:** a command whose closure writes the project, like `gen`, `format`, `sync`, or a task listed with either of the first two, gets a rule per top-level entry, never the project root.
   Each existing directory and regular file gets one, except `.git`, `node_modules`, every other dot-entry (`.env*`, `.github`, and `.gro` among them),
-  every symlink (an `AGENTS.md` that links `CLAUDE.md` stays read-only), a regular file with more than one link, and a FIFO, socket, or device.
+  every symlink (an `AGENTS.md` that links `CLAUDE.md` stays read-only), a regular file with more than one link, a FIFO, socket, or device,
+  and the project's policy file, `gro.policy.json`, found by its device and inode rather than its name, so no process in the run writes what the next run accepts or lists.
   A top-level entry the command would make, like a genfile's new output beside `src`, has no rule, so it's refused.
   A check-mode command, like a plain `check`, `gen --check`, or `format --check`, gets no write on the project from its grants,
   and neither do `test`, `typecheck`, and `lint`.
@@ -302,7 +303,7 @@ and a tool's own write fails with the kernel's `EACCES`, where the Node gro writ
 The `FsError`'s cause gains what the box lets the command write and what stays read-only, as in
 
 ```
-Permission denied (os error 13): the run's kernel box lets gro gen write only to the top-level entries the project had as it started (but .git, node_modules, the dot-entries, symlinks) and a temporary directory of the run's; .git, node_modules, the other dot-entries, and a new top-level entry stay read-only
+Permission denied (os error 13): the run's kernel box lets gro gen write only to the top-level entries the project had as it started (but .git, node_modules, the dot-entries, symlinks, hard-linked files, gro.policy.json) and a temporary directory of the run's; .git, node_modules, the other dot-entries, gro.policy.json, and a new top-level entry stay read-only
 ```
 
 when the path the write reaches lies under none of the box's write rules, resolved within the run's roots as Landlock checks each op:
@@ -321,7 +322,7 @@ note: gro test's tools each ran in a kernel box of their own inside the run's, w
 
 Both are built from the rules the box installed.
 The cause names tool and flag directories: it leaves out the directories `--allow-run-write=` gives a program, as gro's own code can't write there,
-and names the top-level entries only where gro's code writes the project.
+and names the top-level entries only where gro's code writes the project, and the policy file as read-only only there, where the project has one.
 The note, here for `gro test --allow-run-write=vitest:src -- -u`, names each tool's own directories (the tool directories the box made for it and what `--allow-run-write=` gives it),
 and the programs the command may start; it never names what `--allow-write=` names.
 What it says the tools may run is the [Execute](#what-a-commands-box-admits) rules the box installed: `node_modules` (or a linked package), their temporary directories, and the directories `--allow-run-in=` names, each only where the box has one.
@@ -338,7 +339,7 @@ the run reads the entry's import graph before the box goes up, each module an im
 reading nothing outside that directory but those type markers and what `--allow-read=` names, so no package a project nested there links from elsewhere, whose refusal names `--allow-read=` for its directory as the fix,
 and its loader serves those bytes by each file's identity, never reading the directory again;
 a module outside that graph, an `import()` of a name built at run time, a JSON module, or a file that appeared since, loads only from a directory `--allow-read=` names.
-The flags widen it as a command's grant flags do: a write flag naming the root gets the root's top-level entries as the run started, but `.git`, `node_modules`, the dot-entries, and symlinks,
+The flags widen it as a command's grant flags do: a write flag naming the root gets the root's top-level entries as the run started, but `.git`, `node_modules`, the dot-entries, symlinks, hard-linked files, and the policy file,
 so `--allow-write=.` writes neither `.git` nor a new top-level entry, and one holding the root is refused;
 a relative flag path through a symlink is noted, never refused, the command line being the person's ([run](run.md#usage)).
 A run that may start a program gets the pinned files, `node_modules`, and its private directory, with git's home config and the project's git directories outside the root only when `--allow-run=` names `git`;
@@ -452,6 +453,7 @@ The grant flags, right after the command word, widen the box for one run:
 
 No flag gives a new top-level entry a rule, since `--allow-write=.` adds one for each entry the project has as the run starts,
 so make the entry before the run.
+No flag gives the policy file one: a flag names a directory, and one naming the root leaves the file out.
 Nothing widens the network past the run's own loopback.
 What no flag reaches runs on the Node gro, `node_modules/.bin/gro <command>`, or `./dist/gro.js <command>` in Gro's own checkout, which confines nothing.
 

@@ -133,22 +133,24 @@ fn private_dirs(scratch: &Scratch) -> Vec<String> {
 }
 
 /// What a write the box refuses says to `gro run`'s code, where it writes
-/// the project's root by a flag naming it, and starts a program, which
-/// gives it a temporary directory of its own.
+/// the project's root by a flag naming it, the project has a policy file,
+/// and the run starts a program, which gives it a temporary directory of
+/// its own.
 fn write_cause() -> String {
     format!(
         "the run's kernel box lets {BINARY_NAME} run write only to the top-level entries the \
-         project had as it started (but .git, node_modules, the dot-entries, symlinks) and a \
-         temporary directory of the run's; .git, node_modules, the other dot-entries, and a new \
-         top-level entry stay read-only"
+         project had as it started (but .git, node_modules, the dot-entries, symlinks, \
+         hard-linked files, gro.policy.json) and a temporary directory of the run's; .git, \
+         node_modules, the other dot-entries, gro.policy.json, and a new top-level entry stay \
+         read-only"
     )
 }
 
 /// From inside the box, a program the run starts reads nothing of the
 /// home directory, holds the run's seccomp filter on top of its launcher's,
 /// and the run's own code, granted the root's writes by `--allow-write=.`,
-/// writes its top-level entries but neither `.git` nor a new one, each
-/// refusal naming where the box lets it write.
+/// writes its top-level entries but neither `.git`, the policy file, nor a
+/// new one, each refusal naming where the box lets it write.
 #[test]
 #[cfg_attr(
     not(feature = "snapshot"),
@@ -160,6 +162,7 @@ fn the_walls_hold_from_inside_a_run() {
         &[
             ("project/.git/HEAD", "ref: refs/heads/main\n"),
             ("project/src/a.txt", "a"),
+            ("project/gro.policy.json", "{\"tasks\": {}}\n"),
             (
                 "project/main.mjs",
                 "import {fs} from '@fuzdev/gro/fs.ts';
@@ -168,7 +171,7 @@ const cat = await spawn.program('cat').out([`${fs.project.path}/../home/secret.t
 console.log('cat', cat.code, cat.stdout === '' && cat.stderr.includes('Permission denied'));
 const status = await spawn.program('python3').out(['-I', '-c', 'print([l for l in open(\"/proc/self/status\") if l.startswith(\"Seccomp_filters:\")][0].split()[1])']);
 console.log('filters', status.stdout.trim());
-for (const [name, path] of [['entry', 'src/b.txt'], ['git', '.git/hooks_x'], ['top', 'new.txt']]) {
+for (const [name, path] of [['entry', 'src/b.txt'], ['git', '.git/hooks_x'], ['top', 'new.txt'], ['policy', 'gro.policy.json']]) {
 \ttry {
 \t\tawait fs.project.write(path, 'x');
 \t\tconsole.log(name, 'ok');
@@ -199,13 +202,17 @@ for (const [name, path] of [['entry', 'src/b.txt'], ['git', '.git/hooks_x'], ['t
         "{stdout}"
     );
     assert_eq!(lines[2], "entry ok", "{stdout}");
-    for (line, name) in [(lines[3], "git"), (lines[4], "top")] {
+    for (line, name) in [(lines[3], "git"), (lines[4], "top"), (lines[5], "policy")] {
         assert!(
             line.starts_with(&format!("{name} permission_denied "))
                 && line.contains(&write_cause()),
             "{line}"
         );
     }
+    assert_eq!(
+        std::fs::read_to_string(scratch.0.join("project/gro.policy.json")).unwrap(),
+        "{\"tasks\": {}}\n"
+    );
 }
 
 /// A program the run grants writes its own temporary directory and what

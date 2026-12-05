@@ -1,14 +1,15 @@
 //! Tests for the box's facts, read from scratch projects, and the plans
 //! they make.
 
+use std::os::unix::fs::MetadataExt as _;
 use std::path::{Path, PathBuf};
 
 use super::Scratch;
-use crate::confine::facts::MERGED_DIRS;
+use crate::confine::facts::{MERGED_DIRS, policy_entry};
 use crate::confine::git::GitRead;
 use crate::confine::plan::{
     BoxFacts, BoxInputs, BoxPlan, EntryKind, NodeModules, PlanRefusal, PlannedRule, RuleSource,
-    ToolDir, TopEntry,
+    Skip, ToolDir, TopEntry,
 };
 
 /// A run of the project at `root` with `HOME` at `home`, writing the root
@@ -135,6 +136,52 @@ fn the_facts_are_what_the_disk_holds() {
             project.join("planted")
         ]
     );
+}
+
+/// The project's policy file is found by identity: the entry the root
+/// lists for the file `gro.policy.json` opens to, a hard-linked one too,
+/// and the plan of a writing run skips it; none where it's absent, a
+/// symlink, or a directory, or for an entry in no project, which reads no
+/// policy file.
+#[test]
+fn the_policy_file_is_found_by_identity() {
+    let scratch = Scratch::new("facts_policy");
+    let project = scratch.dir("w/project");
+    let home = scratch.dir("w/home");
+    scratch.file("w/project/package.json");
+    let read = |writes| BoxFacts::read(&inputs(&project, &home, writes)).unwrap();
+    assert_eq!(read(false).policy_file, None);
+    scratch.file("w/project/gro.policy.json");
+    let facts = read(true);
+    assert_eq!(facts.policy_file, Some("gro.policy.json".into()));
+    let plan = BoxPlan::for_run(&inputs(&project, &home, true), &facts).unwrap();
+    let written: Vec<PathBuf> = plan
+        .rules()
+        .iter()
+        .filter(|rule| rule.source == RuleSource::Entry)
+        .map(opened)
+        .collect();
+    assert_eq!(written, [PathBuf::from("package.json")]);
+    assert!(
+        plan.skipped()
+            .iter()
+            .any(|skipped| skipped.path == project.join("gro.policy.json")
+                && skipped.why == Skip::Policy)
+    );
+    // a second name elsewhere leaves it the policy file
+    std::fs::hard_link(project.join("gro.policy.json"), home.join("second")).unwrap();
+    assert_eq!(read(true).policy_file, Some("gro.policy.json".into()));
+    let unbounded = BoxInputs {
+        unbounded: true,
+        ..inputs(&project, &home, true)
+    };
+    assert_eq!(BoxFacts::read(&unbounded).unwrap().policy_file, None);
+    std::fs::remove_file(project.join("gro.policy.json")).unwrap();
+    scratch.link(Path::new("package.json"), "w/project/gro.policy.json");
+    assert_eq!(read(true).policy_file, None);
+    std::fs::remove_file(project.join("gro.policy.json")).unwrap();
+    scratch.dir("w/project/gro.policy.json");
+    assert_eq!(read(true).policy_file, None);
 }
 
 /// A nested `vite.config.ts` with a `node_modules` of its own gets no rule
@@ -1179,5 +1226,41 @@ fn git_s_worktree_submodules_are_read_by_backlink() {
         facts
             .git_fault
             .is_some_and(|fault| fault.why.contains("isn't a submodule's")),
+    );
+}
+
+/// The policy file is the listed entry whose identity is the file
+/// `gro.policy.json` opens to, whatever name the root lists it under, as
+/// a root that folds case lists the name the file was made with.
+#[test]
+fn the_policy_entry_is_matched_by_identity() {
+    let scratch = Scratch::new("facts_policy_identity");
+    let project = scratch.dir("project");
+    scratch.file("project/gro.policy.json");
+    scratch.file("project/package.json");
+    let id = |name: &str| {
+        let metadata = std::fs::symlink_metadata(project.join(name)).unwrap();
+        (metadata.dev(), metadata.ino())
+    };
+    let listed = |name: &str| TopEntry {
+        name: name.into(),
+        kind: EntryKind::File { links: 1 },
+    };
+    assert_eq!(
+        policy_entry(
+            &project,
+            &[listed("GRO.Policy.json"), listed("package.json")],
+            &[id("gro.policy.json"), id("package.json")],
+        ),
+        Some("GRO.Policy.json".into())
+    );
+    // a listed entry of the name that isn't the file is no policy file
+    assert_eq!(
+        policy_entry(
+            &project,
+            &[listed("gro.policy.json")],
+            &[id("package.json")]
+        ),
+        None
     );
 }

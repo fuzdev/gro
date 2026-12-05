@@ -423,5 +423,5 @@ A directory a run may write.
 As designed, a project's are declared and accepted like any [grant](#grant) (`dist/`, `build/`, `.gro/`).
 In a run of `gro <command>` or `gro run` the run's [box](#box) sets them ([box](box.md#what-a-commands-box-admits));
 on `gro run` the realm's are each directory `--allow-write=` names, or `/` under `-A`, and each directory `fs.temp_dir` makes under `--allow-temp`, read and written, until it's disposed of,
-the box writing a flag naming the root only as its top-level entries as the run started, never `.git`, `node_modules`, another dot-entry, a symlink, or a new one.
+the box writing a flag naming the root only as its top-level entries as the run started, never `.git`, `node_modules`, another dot-entry, a symlink, a hard-linked file, the policy file, or a new one.
 A read root is the same for reads. On gro, each read or write root is one of the `fs` module's [roots](#root).

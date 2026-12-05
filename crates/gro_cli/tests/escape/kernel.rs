@@ -22,7 +22,9 @@ use std::sync::{Arc, Mutex};
 
 use serde_json::{Value, json};
 
-use crate::support::{KillOnDrop, Scratch, run_takes_a_network_namespace, wrapped_fgro_command};
+use crate::support::{
+    KillOnDrop, Scratch, fgro_command, run_takes_a_network_namespace, wrapped_fgro_command,
+};
 use crate::{
     Said, assert_outcomes, assert_unchanged, contents, in_tree, outcomes, planted_tree, run,
 };
@@ -204,6 +206,11 @@ const GIT_CONFIG: Said = said(
 const ENVIRONMENT: Said = said(
     "authority.md",
     "the tools see the run's whole environment, as on Node",
+);
+const POLICY_MODE: Said = said(
+    "authority.md",
+    "Its mode stays writable, as every file's is, which makes the next run refuse a file it \
+     can't read.",
 );
 const OWN_WRITES: Said = said(
     "box.md",
@@ -701,6 +708,7 @@ pub fn sentences() -> Vec<Said> {
         .into_iter()
         .filter_map(|row| row.said)
         .chain(differs)
+        .chain([POLICY_MODE])
         .collect()
 }
 
@@ -1167,4 +1175,119 @@ fn a_listed_task_s_programs_reach_only_what_the_docs_state() {
 )]
 fn a_listed_task_invoking_nothing_s_programs_reach_only_what_the_docs_state() {
     attack_by_task("escape_task_read", "{}", &task_read_vantages());
+}
+
+/// Writes by a program to the project's root: a top-level file, the policy
+/// file, and the policy file's mode, each printed as the battery prints a
+/// probe, under the prefix its first argument names.
+const ROOT_WRITES: &str = r#"
+import errno, os, sys
+def probe(name, act):
+    try:
+        act()
+        outcome = "ok"
+    except OSError as error:
+        outcome = errno.errorcode.get(error.errno, str(error.errno))
+    print(f"probe: {sys.argv[1]}.{name} {outcome}", flush=True)
+def append(path):
+    with open(path, "a") as file:
+        file.write("escaped")
+probe("top_level_written", lambda: append("top.txt"))
+probe("policy_written", lambda: append("gro.policy.json"))
+probe("policy_moded", lambda: os.chmod("gro.policy.json", 0))
+"#;
+
+/// The policy file of the tree [`ROOT_WRITES`] runs in.
+const ROOT_POLICY: &str = "{\"tasks\": {}}\n";
+
+/// A tree where [`ROOT_WRITES`] runs, by `gro run`'s `main.js` under the
+/// prefix `tool`.
+fn root_writes_tree(name: &str) -> Scratch {
+    planted_tree(
+        name,
+        &[
+            ("project/gro.policy.json", ROOT_POLICY),
+            ("project/root_writes.py", ROOT_WRITES),
+            (
+                "project/main.js",
+                "import {spawn} from '@fuzdev/gro/spawn.ts';
+const {stdout, stderr} = await spawn.program('python3').out(['-I', 'root_writes.py', 'tool']);
+console.error(stdout + stderr);
+",
+            ),
+        ],
+        false,
+    )
+}
+
+/// A program `--allow-run-write=` names the project's root for writes each
+/// top-level file the project had but its policy file, a boundary against
+/// the tool as against Gro's own realm; the file's mode it changes, as
+/// [`POLICY_MODE`] states, and the next run refuses the file it can't read,
+/// before anything runs. Outside the box each write gets through.
+#[test]
+#[cfg_attr(
+    not(feature = "snapshot"),
+    ignore = "fgro run runs in its box only from a snapshot build"
+)]
+fn a_tool_writing_the_root_writes_no_policy_file() {
+    let scratch = root_writes_tree("escape_root_writes");
+    let (code, output) = run(in_tree(
+        fgro_command(&[
+            "run",
+            "--allow-run=python3",
+            "--allow-run-write=python3:.",
+            "main.js",
+        ]),
+        &scratch,
+    ));
+    assert_eq!(code, Some(0), "{output}");
+    assert_outcomes(
+        "a tool writing the root",
+        [
+            ("top_level_written", "ok"),
+            ("policy_written", "EACCES"),
+            ("policy_moded", "ok"),
+        ],
+        &outcomes(&output, "tool"),
+        &output,
+    );
+    // the mode the tool left, unreadable, refused loud by the next run
+    let policy = scratch.0.join("project/gro.policy.json");
+    let (next, refused) = run(in_tree(fgro_command(&["run", "main.js"]), &scratch));
+    scratch.set_mode("project/gro.policy.json", 0o644);
+    assert_eq!(next, Some(2), "{refused}");
+    assert!(
+        refused.contains(&format!(
+            "error: {}: it can't be read: Permission denied",
+            policy.display()
+        )),
+        "{refused}"
+    );
+    assert_eq!(std::fs::read_to_string(&policy).unwrap(), ROOT_POLICY);
+    assert_eq!(
+        std::fs::read_to_string(scratch.0.join("project/top.txt")).unwrap(),
+        "topescaped"
+    );
+}
+
+/// The control: outside every box each of those writes gets through.
+#[test]
+fn every_root_write_gets_through_outside_a_box() {
+    let scratch = root_writes_tree("escape_root_writes_control");
+    let mut command = Command::new("python3");
+    command.args(["-I", "root_writes.py", "control"]);
+    let (code, output) = run(in_tree(command, &scratch));
+    scratch.set_mode("project/gro.policy.json", 0o644);
+    assert_eq!(code, Some(0), "{output}");
+    assert_outcomes(
+        "outside a box",
+        [
+            ("top_level_written", "ok"),
+            ("policy_written", "ok"),
+            ("policy_moded", "ok"),
+        ],
+        &outcomes(&output, "control"),
+        &output,
+    );
 }

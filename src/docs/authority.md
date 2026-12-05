@@ -134,7 +134,8 @@ No package is known to use it yet: a package that takes its capabilities as para
 - **Its packages widen no run.** A package holds only what's both accepted and granted to the run, checked as its import links,
   so what `packages` accepts changes nothing else: not what the project's modules hold, not the box, not a program, and not which Gro a command runs on.
   `tasks` decides two of those for one command, `gro task <path>` of a task it lists: that gro runs it rather than the Node gro, and that its run holds the grants of the builtins its entry lists ([its tasks](#its-tasks)).
-  (As one of the project's top-level entries, the file itself is writable in a box that writes those, like `gro gen`'s.)
+  No command gro runs in its box writes the file itself: the run's box leaves it out of the top-level entries it writes,
+  so a genfile under `gro gen` or a listed task can't change what the next run accepts or lists; the Node gro, an editor, or a shell still can.
   It holds for every run in the project that reads it, whatever the entry.
 - **An entry is one package**, the one at that name in the project root's own `node_modules`, by its real directory as the run starts,
   and what the directory's `package.json` names it decides nothing.
@@ -180,8 +181,11 @@ but a package that patches an intrinsic a project handle passes through catches 
 and so does a package handed a project handle, or importing an accepted package's reexport of its namespace.
 The run's box reads the whole project, so no boundary covers what the view keeps out.
 What `exit` and the streams do is the run's, so accepting them lets a package end the run and write what the terminal shows.
-The file itself is a [review signal](glossary.md#review-signal) to whoever reads its diff,
-and code that can write it, like a genfile under `gro gen` where the file is already there, decides what the next run accepts, as it does by writing `package.json` or the sources.
+The file itself is a [review signal](glossary.md#review-signal) to whoever reads its diff.
+No boxed run writes its contents: the run's box gives it no rule, a [boundary](glossary.md#boundary), the kernel's, against every process in the run,
+defeated by a second name for it made outside the run in a directory the run writes.
+A command gro leaves to the Node gro, an editor, or a shell still writes it, and decides what the next run accepts, as it does by writing `package.json` or the sources.
+Its mode stays writable, as every file's is, which makes the next run refuse a file it can't read.
 
 #### Its tasks
 
@@ -223,7 +227,7 @@ it runs in the shared realm, and a task defeats it in a few lines, by calling `i
 The failed run after a caught refusal of the Svelte config or the module graph is one too, and a task defeats both in a few lines, by setting the exit code from a timer that outlasts the run.
 Only what falls outside the listed builtins' grants is refused natively, at its first op:
 with `gen` listed, an invoke of `format` runs whole, while one of `test` fails when it starts `vitest`.
-Listing `gen` or `format` hands the task their write on the project, so it can rewrite this file, `package.json`, and the sources a later command runs
+Listing `gen` or `format` hands the task their write on the project, so it can rewrite `package.json` and the sources a later command runs, never this file
 ([the time-shifted write](#the-time-shifted-write)).
 The entry is a [review signal](glossary.md#review-signal), like the rest of the file.
 
@@ -404,7 +408,7 @@ drops the writes on the project of `check`'s `gen` and `format`, and of a `gen -
 so in the project a boxed `check` writes only its tools' own [tool directories](glossary.md#tool-directory), like `.svelte-kit` and the ones tools write in `node_modules`,
 a boxed `gen --check` no more than that, and a boxed `format --check` nothing,
 and a test or genfile any of them runs can't rewrite a source, a workflow, or `package.json`.
-A command granted a write on the project, like `gen`, `format`, or `sync`, writes each top-level entry but `.git`, `node_modules`, and the other dot-entries,
+A command granted a write on the project, like `gen`, `format`, or `sync`, writes each top-level entry but `.git`, `node_modules`, the other dot-entries, and the policy file,
 and under `gen` and `sync` Gro's own code writes their tools' tool directories too, `node_modules/$app` and `.svelte-kit` among them ([box](box.md#what-a-commands-box-admits)),
 and reaches as far as the next unconfined command that runs what it wrote.
 
@@ -434,7 +438,7 @@ What the release claims, on Linux with Landlock's sixth ABI:
 every command of Gro's that gro runs runs in a kernel [box](glossary.md#box) (built; a bare `gro` and `gro -v`, which gro answers natively, run no JS and need none),
 covering Gro's code, the project's config and genfiles, a task the policy file lists, and the tools it spawns, which inherit it,
 and each tool it spawns runs in a narrower box of its own inside it (built), writing only its own directories and what `--allow-run-write=` names for it.
-The project is read-only but for the command's write roots, nothing under the home directory is readable but the project's own trees, what git reads there, the programs the run pins, and what a grant flag names,
+The project is read-only but for the command's write roots, which never hold the policy file, nothing under the home directory is readable but the project's own trees, what git reads there, the programs the run pins, and what a grant flag names,
 and the network is a private one with only loopback, or, where unprivileged user namespaces are restricted, the host's with every internet socket refused.
 Inside the box the per-builtin grants are guardrails.
 [box](box.md#what-a-commands-box-admits) has the box's exact rules, and [a box for each tool](box.md#a-box-for-each-tool) each tool's.
@@ -470,7 +474,7 @@ What the release leaves is stated with it:
 - git's global config stays readable to every tool, with any credential or token kept in it
 - a write root is code the next unconfined command may run, as above:
   a tool directory's contents run later, like the modules in `.svelte-kit/generated/dev` that a dev server loads,
-  and under a write command a `.git` or `node_modules` nested in an included directory stays writable, which Landlock can't carve out
+  and under a write command a `.git`, a `node_modules`, or a nested project's `gro.policy.json` in an included directory stays writable, which Landlock can't carve out
 - a tool directory two tools write is each one's, so one can plant there what the other reads
   (svelte-check's and Vitest's `.svelte-kit/generated/dev`, the `node_modules/.vite-temp` of `svelte-kit`, svelte-check, and Vitest),
   and `svelte-kit` writes all of `.svelte-kit` and `node_modules/$app`;
@@ -491,7 +495,7 @@ What the release leaves is stated with it:
 - `gro run -A`, and `gro run` where Landlock can't hold the box or the build has no snapshot, run in no box, the script bounded by the runtime's own checks alone and every program it's granted by nothing, which the latter says unless `GRO_FALLBACK=command` refuses it
 - an entry in no project loads any JS or TypeScript module its imports name by a string literal; an `import()` of a name built at run time, of a module no string literal names, and a JSON module need `--allow-read=` naming its directory, which puts that directory in the box whole;
   and the graph is read by Gro's parser, so a module that parser reads differently from V8 fails to load, never loads more; an entry directly in the home directory loads any JS or TypeScript module under it that a string literal names, another checkout's among them
-- `gro run --allow-write=.` writes the root's top-level entries as the run started, never `.git`, `node_modules`, another dot-entry, a symlink, or a new one, and a `gro run` whose project root, found by a `package.json` or a `node_modules` at or above the entry, is or holds the home directory is refused
+- `gro run --allow-write=.` writes the root's top-level entries as the run started, never `.git`, `node_modules`, another dot-entry, a symlink, a hard-linked file, the policy file, or a new one, and a `gro run` whose project root, found by a `package.json` or a `node_modules` at or above the entry, is or holds the home directory is refused
 - a project that pins another Gro version runs on the Node gro, unboxed, unless `GRO_FALLBACK=command` is set
 - where Landlock is missing, off, or below its sixth ABI there's no box, and gro runs the Node gro, which confines nothing, and says why, unless `GRO_FALLBACK=command` is set, which refuses it
 - a `node` that's a script, like an asdf or nodenv shim, is refused before the box, and a native shim, like volta's, can't be told apart from `node` and fails inside it

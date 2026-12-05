@@ -500,8 +500,14 @@ fn an_entry_in_a_package_is_accepted_as_the_package() {
 }
 
 /// The file is read once, before any of the run: code that rewrites it widens
-/// the next run, never its own.
+/// the next run, never its own. Only a run in no box writes it, as a build
+/// with no snapshot runs `gro run`: the run's box leaves it out of what a
+/// flag naming the root writes (`run_boxed.rs`, the escape suite).
 #[test]
+#[cfg_attr(
+    feature = "snapshot",
+    ignore = "fgro run's box refuses the write, which a build with no snapshot runs in no box"
+)]
 fn a_run_s_own_rewrite_of_the_file_widens_only_the_next() {
     let main = format!(
         "import {{ fs }} from '@fuzdev/gro/fs.ts';\n\

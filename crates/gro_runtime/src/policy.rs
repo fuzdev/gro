@@ -35,7 +35,12 @@
 //! are frozen (asset: the project's files): a patched intrinsic a project
 //! handle passes through catches it. A listed task's grants are the verb's
 //! closure's, a boundary whose bound is the union its entry chose. The file
-//! itself, read in a diff, is a review signal.
+//! itself, read in a diff, is a review signal. No boxed run writes it: the
+//! run's box gives it no rule, a boundary, the kernel's, against every
+//! process in the run, defeated by a second name made outside the run in a
+//! directory the run writes; a command left to the Node gro, an editor, or a
+//! shell writes it, and its mode stays writable, which makes the next run
+//! refuse a file it can't read.
 
 pub mod listing;
 
@@ -243,8 +248,9 @@ pub enum PolicyFault {
 /// It's opened without blocking and without following a symlink at its name,
 /// and read only where that finds a regular file of at most
 /// [`MAX_POLICY_SIZE`] in a directory that isn't world-writable. A process
-/// outside the run that replaces it decides it, as it decides `package.json`;
-/// code in an earlier run that could write it did too.
+/// outside the run that replaces it decides it, as it decides `package.json`,
+/// and so does code an earlier run on the Node gro ran: no boxed run writes
+/// it, since the run's box gives it no rule (`confine::plan`).
 ///
 /// # Errors
 ///
