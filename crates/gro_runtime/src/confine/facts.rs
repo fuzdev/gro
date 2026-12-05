@@ -158,7 +158,7 @@ pub(super) fn policy_entry(
     entries
         .iter()
         .zip(ids)
-        .find(|(entry, each)| **each == id && matches!(entry.kind, EntryKind::File { .. }))
+        .find(|(_, each)| **each == id)
         .map(|(entry, _)| entry.name.clone())
 }
 
