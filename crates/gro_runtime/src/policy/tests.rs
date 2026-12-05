@@ -371,6 +371,23 @@ fn a_hard_linked_file_is_refused() {
     }
 }
 
+/// A file is read only with one link: a count of 0, which no file made on
+/// disk here reads, can't say whether another name holds it, and more than
+/// one is another name.
+#[test]
+fn a_link_count_other_than_one_is_refused() {
+    assert!(check_links(1).is_ok());
+    let zero = check_links(0).unwrap_err();
+    assert!(matches!(zero, PolicyFault::ZeroLinks));
+    assert_eq!(
+        zero.to_string(),
+        "its link count reads 0, so gro can't tell whether it has another name"
+    );
+    for links in [2, u64::MAX] {
+        assert!(matches!(check_links(links), Err(PolicyFault::Linked)));
+    }
+}
+
 /// A socket in the file's place is no file.
 #[test]
 fn a_socket_is_no_policy() {

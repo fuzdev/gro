@@ -236,6 +236,11 @@ pub enum PolicyFault {
          policy"
     )]
     Linked,
+    /// Its link count reads 0, as for a file unlinked between its open and
+    /// its `fstat`, or one on a filesystem that counts no links, so whether
+    /// another name holds it is unknown.
+    #[error("its link count reads 0, so gro can't tell whether it has another name")]
+    ZeroLinks,
     /// It's over [`MAX_POLICY_SIZE`].
     #[error("it's larger than {} MiB, the most a policy may be", MAX_POLICY_SIZE / (1024 * 1024))]
     TooLarge,
@@ -301,9 +306,7 @@ fn read_file(path: &Path, dir: &Path) -> Result<Option<Vec<u8>>, PolicyFault> {
     if !metadata.is_file() {
         return Err(PolicyFault::NotAFile);
     }
-    if metadata.nlink() != 1 {
-        return Err(PolicyFault::Linked);
-    }
+    check_links(metadata.nlink())?;
     let holder = std::fs::metadata(dir).map_err(PolicyFault::Unreadable)?;
     if holder.permissions().mode() & 0o002 != 0 {
         return Err(PolicyFault::WorldWritableDir);
@@ -316,6 +319,16 @@ fn read_file(path: &Path, dir: &Path) -> Result<Option<Vec<u8>>, PolicyFault> {
         return Err(PolicyFault::TooLarge);
     }
     Ok(Some(bytes))
+}
+
+/// Whether a policy file whose link count reads `links` may be read: with
+/// one link, its name in the root alone, which the run's box leaves out.
+const fn check_links(links: u64) -> Result<(), PolicyFault> {
+    match links {
+        1 => Ok(()),
+        0 => Err(PolicyFault::ZeroLinks),
+        _ => Err(PolicyFault::Linked),
+    }
 }
 
 /// The packages `policy` accepts, each found in the `node_modules` of the

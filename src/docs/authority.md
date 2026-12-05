@@ -163,7 +163,7 @@ No package is known to use it yet: a package that takes its capabilities as para
   and by every command of Gro's that runs on gro, the listing and a command's `--help` included, and by `gro task <path>` to decide where it runs, in the pre-pass.
   `gro run -A`, `gro eval`, an entry in no project, and the Node gro, whether run directly or as a fallback, read none.
 - **A file that's there is a policy, or the run is refused**, exit 2, before anything runs, naming the file and the JSON path of the fault:
-  a symlink, anything but a regular file, one with another name (a hard link), one over 1 MiB, one in a world-writable directory, JSON that isn't valid (a byte order mark before it included),
+  a symlink, anything but a regular file, one with another name (a hard link) or a link count that reads 0, one over 1 MiB, one in a world-writable directory, JSON that isn't valid (a byte order mark before it included),
   a key or a value it doesn't take, a key given twice, an entry that accepts nothing, one whose package is the project or a directory holding it, two that name one package,
   and an `fs` directory named twice or written where none of its entry's is read, a task key or `invokes` it doesn't take.
   A command reading it is refused whatever the file lists, so a malformed file refuses `gro task <path>` of an unlisted task too, which the Node gro would otherwise run.
