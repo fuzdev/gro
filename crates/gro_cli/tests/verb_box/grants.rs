@@ -383,11 +383,11 @@ fn a_write_flag_on_a_tool_directory_writes_it_plain() {
 /// `VICTIM` the link's target, then moves an entry between two directories
 /// of `.svelte-kit2` and from there into `.svelte-kit/generated/dev`,
 /// printing a refused move's kind with `_by_kernel` when the kernel
-/// refused it.
+/// refused it, its cause naming both ends first.
 const PLAIN_BY_NAME_GENFILE: &str = "import {fs} from '@fuzdev/gro/fs.ts';
 const say = (name, what) => console.error(`probe: ${name} ${what}`);
 const failed = (error) => {
-\tconst by_kernel = String(error?.cause?.message ?? error?.cause ?? '').startsWith('the kernel refused');
+\tconst by_kernel = / -> .+: the kernel refused/.test(String(error?.cause?.message ?? error?.cause ?? ''));
 \treturn `${error?.kind ?? error?.code ?? error}${by_kernel ? '_by_kernel' : ''}`;
 };
 const link = async (name, dir) => {

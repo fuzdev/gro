@@ -254,7 +254,10 @@ How each part is built is in the module docs of `crates/gro_runtime/src/host/fs.
   with `--allow-write=/o --allow-read=/o/r`, a handle on `/o` writes but doesn't read, and moving `secret.txt` to `r/secret.txt` would let the run read it.
   A move to where the grants allow less, or the same, is a move, and such a `rename` of nothing is `io_error` too, where Node's is `not_found`.
 - A `rename` the kernel refuses between two directories (`EXDEV`, which two mounts make, and so can a sandbox the process inherited) is `io_error`, its cause the kernel's words, where Node's is the same kind.
-  Of a missing entry or a non-directory, which could be either end's, the error names the destination when the source is there and the source when it isn't, as on Node.
+  Of a missing entry or a non-directory, which could be either end's, the error names the destination when the source is there and the source when it isn't, as on Node;
+  any other failure names the source, the kernel's refusal of the move at the destination included, but one opening the destination's directory, or reading its real path where the rule for a root's directory judges it, which names the destination.
+  The cause of a failure the OS reports, `EXDEV`'s included, names both ends before the OS's words, `<from> -> <to>: …`, where Node's cause is `<from> -> <to>` with the OS's error as its own cause;
+  a path leaving the handle is `outside_root` with its own cause, as on Node.
 - `copy` opens both ends beneath the handle, each a final symlink followed, and copies a regular file only, never waiting:
   a FIFO, a socket, or a device at either end, or inside a tree, is `io_error`, where the Node module waits on a FIFO and copies a device.
   What it makes takes its source's permission bits less the setuid, setgid, and sticky bits, as `write`'s mode does:
@@ -263,7 +266,8 @@ How each part is built is in the module docs of `crates/gro_runtime/src/host/fs.
   a symlink copied as the link, an entry over a directory or a directory over a file refused `io_error`, and a tree into itself refused, by real paths.
   A symlink copied over a symlink replaces it, where Node's `cp` follows the source link, outside the handle too, and fails when it dangles;
   and a file copied with `recursive` to a dangling symlink makes the link's target, or is `not_found` when the target's parent is missing, where Node's `cp` replaces the link.
-  Its error names `from` or `to`, never an entry inside, as on Node.
+  Its error names `from` or `to`, never an entry inside, as on Node: `to` for a path leaving the handle there, or a missing entry or a non-directory on the way when `from` is there, else `from`, a refusal at `to` included;
+  its cause names both ends as a `rename`'s does.
 - A `copy` takes neither half of the rule `remove` and `rename` keep.
   It never removes or replaces a directory, so a root's stays where it is.
   And it is a read and a write through one handle, which must do both:

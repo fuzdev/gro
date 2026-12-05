@@ -808,6 +808,26 @@ impl<'r> Op<'r> {
     fn failure(&self, end: &End, error: sys::OpError) -> Failure {
         op_failure(error, &end.requested, &self.handle_path, &end.target)
     }
+
+    /// What the failure at `end` of an op from `from` to `to`, `error`,
+    /// throws: [`Op::failure`]'s, but where it's the kind the OS said, its
+    /// cause names both ends before the OS's account, `from -> to: …`, as
+    /// the Node module's cause names them; a path leaving the handle,
+    /// `outside_root`, keeps its own cause, as the Node module's does.
+    fn failure_between(&self, end: &End, error: sys::OpError, from: &End, to: &End) -> Failure {
+        match self.failure(end, error) {
+            Failure::Fs {
+                kind,
+                path,
+                cause: Some(cause),
+            } if kind != FsErrorKind::OutsideRoot => Failure::Fs {
+                kind,
+                path,
+                cause: Some(format!("{} -> {}: {cause}", from.target, to.target)),
+            },
+            failure => failure,
+        }
+    }
 }
 
 /// A handle, as an op reads the one it's handed.

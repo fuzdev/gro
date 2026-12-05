@@ -525,7 +525,8 @@ pub fn remove(
 /// entry or a non-directory on the way, which could be either end's,
 /// the destination when the source is there (`lstat`, a slash after
 /// it kept), else the source; any other failure of the destination's
-/// parent's open, the destination, and any other, the source.
+/// parent's open, or of reading its real path, the destination, and any
+/// other, the source.
 pub fn rename(
     root: Arc<OwnedFd>,
     root_path: String,

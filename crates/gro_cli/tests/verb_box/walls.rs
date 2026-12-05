@@ -152,19 +152,32 @@ fn assert_walls(output: &str, probed: &BTreeMap<String, String>, scratch: &Scrat
     );
     // a write whose real destination is `.git`, through a rename, a copy, or
     // a symlink inside the project, names the box, as does removing a
-    // top-level entry, which the kernel checks by the project's own directory
-    for name in [
-        "renamed_into_git",
-        "copied_into_git",
-        "through_dir_link",
-        "through_file_link",
-        "renamed_out_of_git",
-        "removed_top_level",
+    // top-level entry, which the kernel checks by the project's own directory;
+    // a rename's or a copy's cause names both ends first
+    let p = std::fs::canonicalize(scratch.0.join("project")).unwrap();
+    let p = p.display();
+    for (name, ends) in [
+        (
+            "renamed_into_git",
+            format!("{p}/src/mv.txt -> {p}/.git/mv.txt: "),
+        ),
+        (
+            "copied_into_git",
+            format!("{p}/src/m.txt -> {p}/.git/cp.txt: "),
+        ),
+        ("through_dir_link", String::new()),
+        ("through_file_link", String::new()),
+        (
+            "renamed_out_of_git",
+            format!("{p}/.git/out.txt -> {p}/src/out.txt: "),
+        ),
+        ("removed_top_level", String::new()),
     ] {
         assert!(
-            probed[name].starts_with(
-                "permission_denied Permission denied (os error 13): the run's kernel box lets"
-            ),
+            probed[name].starts_with(&format!(
+                "permission_denied {ends}Permission denied (os error 13): the run's kernel box \
+                 lets"
+            )),
             "{name}: {output}"
         );
     }

@@ -150,7 +150,8 @@ fn write_cause() -> String {
 /// home directory, holds the run's seccomp filter on top of its launcher's,
 /// and the run's own code, granted the root's writes by `--allow-write=.`,
 /// writes its top-level entries but neither `.git`, the policy file, nor a
-/// new one, each refusal naming where the box lets it write.
+/// new one, each refusal naming where the box lets it write, and a copy or
+/// a rename to a new one names its source, its cause both ends.
 #[test]
 #[cfg_attr(
     not(feature = "snapshot"),
@@ -177,6 +178,14 @@ for (const [name, path] of [['entry', 'src/b.txt'], ['git', '.git/hooks_x'], ['t
 \t\tconsole.log(name, 'ok');
 \t} catch (error) {
 \t\tconsole.log(name, error.kind, error.cause?.message ?? '');
+\t}
+}
+for (const [name, call] of [['copy', () => fs.project.copy('src/a.txt', 'new.txt')], ['rename', () => fs.project.rename('src/a.txt', 'new.txt')]]) {
+\ttry {
+\t\tawait call();
+\t\tconsole.log(name, 'ok');
+\t} catch (error) {
+\t\tconsole.log(name, error.kind, error.path, error.cause?.message ?? '');
 \t}
 }
 ",
@@ -209,6 +218,20 @@ for (const [name, path] of [['entry', 'src/b.txt'], ['git', '.git/hooks_x'], ['t
             "{line}"
         );
     }
+    // a copy or rename refused at `to` names `from`, its cause both ends
+    let p = std::fs::canonicalize(scratch.0.join("project")).unwrap();
+    let p = p.display();
+    for (line, name) in [(lines[6], "copy"), (lines[7], "rename")] {
+        assert_eq!(
+            line,
+            format!(
+                "{name} permission_denied {p}/src/a.txt {p}/src/a.txt -> {p}/new.txt: \
+                 Permission denied (os error 13): {}",
+                write_cause()
+            ),
+        );
+    }
+    assert!(!scratch.0.join("project/new.txt").exists());
     assert_eq!(
         std::fs::read_to_string(scratch.0.join("project/gro.policy.json")).unwrap(),
         "{\"tasks\": {}}\n"

@@ -289,9 +289,9 @@ pub fn remove<'s>(
 /// its target. The handle's own directory at either end, a root's
 /// directory or one holding a root's at either end, and a move into a
 /// root that grants what the source's doesn't are refused `io_error`; a
-/// failure is named as the Node module names it ([`sys::rename`]), and
-/// the kernel's refusal to move between two directories (`EXDEV`) is
-/// `io_error`.
+/// failure is named as the Node module names it ([`sys::rename`]), its
+/// cause naming both ends (`Op::failure_between`), and the kernel's
+/// refusal to move between two directories (`EXDEV`) is `io_error`.
 pub fn rename<'s>(
     state: &OpState,
     scope: &v8::PinScope<'s, '_>,
@@ -330,8 +330,12 @@ pub fn rename<'s>(
             RenameEnd::To => &destination,
         };
         renamed.map_err(|error| match error {
-            sys::RenameError::Handle(error) => op.failure(&source, sys::OpError::Handle(error)),
-            sys::RenameError::At { end, error } => op.failure(at(end), sys::OpError::Target(error)),
+            sys::RenameError::Handle(error) => {
+                op.failure_between(&source, sys::OpError::Handle(error), &source, &destination)
+            }
+            sys::RenameError::At { end, error } => {
+                op.failure_between(at(end), sys::OpError::Target(error), &source, &destination)
+            }
             sys::RenameError::Refused(MoveRefusal::HoldsARoot(end)) => {
                 holds_a_root_failure(&at(end).target)
             }
@@ -541,7 +545,7 @@ fn link_target(
 /// links ([`sys::copy`]). It reads `from`, so it's refused `not_granted`
 /// naming `from` when the handle doesn't read, before the write is judged.
 /// A failure names `from` or `to`, never an entry inside, as the Node
-/// module names it.
+/// module names it, its cause naming both (`Op::failure_between`).
 pub fn copy<'s>(
     state: &OpState,
     scope: &v8::PinScope<'s, '_>,
@@ -569,13 +573,15 @@ pub fn copy<'s>(
             recursive,
         );
         copied.map_err(|error| match error {
-            sys::CopyError::Handle(error) => op.failure(&source, sys::OpError::Handle(error)),
+            sys::CopyError::Handle(error) => {
+                op.failure_between(&source, sys::OpError::Handle(error), &source, &destination)
+            }
             sys::CopyError::At { end, error } => {
                 let at = match end {
                     RenameEnd::From => &source,
                     RenameEnd::To => &destination,
                 };
-                op.failure(at, sys::OpError::Target(error))
+                op.failure_between(at, sys::OpError::Target(error), &source, &destination)
             }
         })?;
         Ok(v8::undefined(scope).into())

@@ -1,6 +1,7 @@
 //! The rule that no remove or rename moves a root's directory or gains a
-//! scope, a write's and a copy's paths judged by the handle's scope, and a
-//! handle refusing a path swapped or moved under it.
+//! scope, a write's and a copy's paths judged by the handle's scope, a
+//! handle refusing a path swapped or moved under it, and a failed copy's or
+//! rename's cause naming both ends.
 
 use std::path::Path;
 
@@ -626,4 +627,124 @@ fn fs_real_path_refuses_a_root_moved_since_it_opened() {
             "open_dir": ["rejected", "io_error", false],
         })
     );
+}
+
+/// The script [`fs_a_failed_copy_or_rename_names_both_ends_in_its_cause`]
+/// runs: each copy and rename that fails, through a handle on the
+/// directory given, as its kind, path, and cause, a JSON line.
+const FS_BOTH_ENDS: &str = "import { fs } from '@fuzdev/gro/fs.ts';
+import { args } from '@fuzdev/gro/args.ts';
+const o = await fs.open_dir(args[0]);
+const how = async (call) => {
+\ttry {
+\t\tawait call();
+\t\treturn ['ok'];
+\t} catch (error) {
+\t\treturn [error.kind, error.path, error.cause?.message ?? null];
+\t}
+};
+console.log(JSON.stringify({
+\tcopy_refused_at_to: await how(() => o.copy('a.txt', 'ro/b.txt')),
+\trename_refused_at_to: await how(() => o.rename('a.txt', 'ro/b.txt')),
+\tcopy_of_nothing: await how(() => o.copy('missing.txt', 'b.txt')),
+\trename_of_nothing: await how(() => o.rename('missing.txt', 'b.txt')),
+\tcopy_into_nothing: await how(() => o.copy('a.txt', 'missing/b.txt')),
+\trename_into_nothing: await how(() => o.rename('a.txt', 'missing/b.txt')),
+\tcopy_to_an_escape: await how(() => o.copy('a.txt', 'out/b.txt')),
+\trename_to_an_escape: await how(() => o.rename('a.txt', 'out/b.txt')),
+\t...(await (async () => {
+\t\tconst sub = await fs.open_dir(`${args[0]}/sub`);
+\t\tawait o.rename('sub', 'gone');
+\t\treturn {
+\t\t\tcopy_in_a_moved_handle: await how(() => sub.copy('x.txt', 'y.txt')),
+\t\t\trename_in_a_moved_handle: await how(() => sub.rename('x.txt', 'y.txt')),
+\t\t};
+\t})()),
+}));
+";
+
+/// A copy or a rename that fails names `from`, or `to` for a missing entry
+/// on the way when `from` is there, as the Node module does, and its cause
+/// names both ends, `from -> to`, before the OS's account: a refusal at
+/// `to`, which the error's path doesn't name, included, and a handle's
+/// directory moved away. A path leaving the handle is `outside_root` with
+/// its own cause, as on Node.
+#[test]
+fn fs_a_failed_copy_or_rename_names_both_ends_in_its_cause() {
+    let project = Scratch::new(
+        "fs_both_ends",
+        &[
+            (
+                "package.json",
+                "{\"name\": \"fs_both_ends\", \"type\": \"module\"}\n",
+            ),
+            ("main.js", FS_BOTH_ENDS),
+        ],
+    );
+    let o = Scratch::new(
+        "fs_both_ends_o",
+        &[("a.txt", "a"), ("ro/.keep", ""), ("sub/x.txt", "x")],
+    );
+    let elsewhere = Scratch::new("fs_both_ends_elsewhere", &[(".keep", "")]);
+    std::os::unix::fs::symlink(&elsewhere.0, o.path("out")).unwrap();
+    o.set_mode("ro", 0o555);
+    let root = o.0.display().to_string();
+    let mut command = fgro_command(&[
+        "run",
+        &format!("--allow-read={root}"),
+        &format!("--allow-write={root}"),
+        "main.js",
+        &root,
+    ]);
+    command.env_clear().current_dir(&project.0);
+    let output = spawn(command, b"");
+    o.set_mode("ro", 0o755);
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert_eq!(
+        String::from_utf8(without_unboxed_note(output.stderr)).unwrap(),
+        "",
+        "{stdout}"
+    );
+    assert_eq!(output.status.code(), Some(0));
+    let ended: Value = serde_json::from_str(&stdout).unwrap();
+    let (a, b, missing) = (o.path("a.txt"), o.path("ro/b.txt"), o.path("missing.txt"));
+    let (into, nothing) = (o.path("missing/b.txt"), o.path("b.txt"));
+    let denied = format!("{a} -> {b}: Permission denied (os error 13)");
+    let escape =
+        format!("out/b.txt resolves outside {root}: Invalid cross-device link (os error 18)");
+    let (moved_x, moved_y) = (o.path("sub/x.txt"), o.path("sub/y.txt"));
+    let gone = format!("{moved_x} -> {moved_y}: No such file or directory (os error 2)");
+    assert_eq!(
+        ended,
+        serde_json::json!({
+            "copy_refused_at_to": ["permission_denied", a, denied],
+            "rename_refused_at_to": ["permission_denied", a, denied],
+            "copy_of_nothing": [
+                "not_found",
+                missing,
+                format!("{missing} -> {nothing}: No such file or directory (os error 2)"),
+            ],
+            "rename_of_nothing": [
+                "not_found",
+                missing,
+                format!("{missing} -> {nothing}: No such file or directory (os error 2)"),
+            ],
+            "copy_into_nothing": [
+                "not_found",
+                into,
+                format!("{a} -> {into}: No such file or directory (os error 2)"),
+            ],
+            "rename_into_nothing": [
+                "not_found",
+                into,
+                format!("{a} -> {into}: No such file or directory (os error 2)"),
+            ],
+            "copy_to_an_escape": ["outside_root", "out/b.txt", escape],
+            "rename_to_an_escape": ["outside_root", "out/b.txt", escape],
+            "copy_in_a_moved_handle": ["not_found", moved_x, gone],
+            "rename_in_a_moved_handle": ["not_found", moved_x, gone],
+        })
+    );
+    assert!(!Path::new(&b).exists() && Path::new(&a).exists());
+    assert!(!elsewhere.0.join("b.txt").exists());
 }
