@@ -672,7 +672,7 @@ pub enum Skip {
     /// in.
     Other,
     /// The project's policy file ([`BoxFacts::policy_file`]), which decides
-    /// what the next run accepts and lists, so no run writes it.
+    /// what the next run accepts and lists, so the box gives it no rule.
     Policy,
 }
 

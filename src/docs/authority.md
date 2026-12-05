@@ -182,9 +182,10 @@ and so does a package handed a project handle, or importing an accepted package'
 The run's box reads the whole project, so no boundary covers what the view keeps out.
 What `exit` and the streams do is the run's, so accepting them lets a package end the run and write what the terminal shows.
 The file itself is a [review signal](glossary.md#review-signal) to whoever reads its diff.
-No boxed run writes its contents: the run's box gives it no rule, a [boundary](glossary.md#boundary), the kernel's, against every process in the run,
+No boxed run of its project writes its contents: the run's box gives it no rule, a [boundary](glossary.md#boundary), the kernel's, against every process in the run,
 and a file with a second name, which a run could write, is refused before anything runs.
-A command gro leaves to the Node gro or runs in no box (`gro run -A`, or a `gro run` where Landlock can't hold one), an editor, or a shell still writes it, and decides what the next run accepts, as it does by writing `package.json` or the sources.
+A command gro leaves to the Node gro or runs in no box (`gro run -A`, or a `gro run` where Landlock can't hold one), an editor, or a shell still writes it, and decides what the next run accepts, as it does by writing `package.json` or the sources,
+and so does another project's boxed run granted a write on a directory holding it, an outer project's write command among them, which Landlock can't carve out.
 Its mode stays writable, as every file's is, which makes the next run refuse a file it can't read.
 
 #### Its tasks

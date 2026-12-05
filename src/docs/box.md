@@ -463,7 +463,7 @@ The box is a [boundary](glossary.md#boundary), the kernel's, against the project
 and opening each rule and tool directory with every symlink refused is part of it, against a link planted by an earlier run.
 What defeats it: a write into a write root that a later unconfined command runs, the mode and time gap, a hard link made outside the run,
 a secret the rules let it read, like `.env*` in the project,
-a `.git` or `node_modules` nested inside an included directory, which Landlock can't carve out, what the run prints, and a kernel bug.
+a `.git`, a `node_modules`, or a nested project's `gro.policy.json` inside an included directory, which Landlock can't carve out, what the run prints, and a kernel bug.
 Every `note:` line and refusal message it prints is a [review signal](glossary.md#review-signal) the run's code can also print.
 Inside the box Gro's per-builtin grants stay [guardrails](glossary.md#guardrail).
 

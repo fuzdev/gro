@@ -35,12 +35,15 @@
 //! are frozen (asset: the project's files): a patched intrinsic a project
 //! handle passes through catches it. A listed task's grants are the verb's
 //! closure's, a boundary whose bound is the union its entry chose. The file
-//! itself, read in a diff, is a review signal. No boxed run writes it: the
-//! run's box gives it no rule, a boundary, the kernel's, against every
-//! process in the run, and one with a second name is refused before anything
-//! runs, since a run could write that name; a command left to the Node gro or
-//! run in no box (`gro run -A`), an editor, or a shell writes it, and its mode
-//! stays writable, which makes the next run refuse a file it can't read.
+//! itself, read in a diff, is a review signal. No boxed run of its project
+//! writes it: the run's box gives it no rule, a boundary, the kernel's,
+//! against every process in the run, and one with a second name is refused
+//! before anything runs, since a run could write that name; a command left to
+//! the Node gro or run in no box (`gro run -A`), an editor, or a shell writes
+//! it, and so does another project's boxed run granted a write on a
+//! directory holding it, an outer project's write command among them, which
+//! Landlock can't carve out; its mode stays writable, which makes the next
+//! run refuse a file it can't read.
 
 pub mod listing;
 
@@ -257,8 +260,10 @@ pub enum PolicyFault {
 /// and read only where that finds a regular file with one link, of at most
 /// [`MAX_POLICY_SIZE`], in a directory that isn't world-writable. A process
 /// outside the run that replaces it decides it, as it decides `package.json`,
-/// and so does code an earlier run on the Node gro or in no box ran: no boxed
-/// run writes it, since the run's box gives it no rule (`confine::plan`).
+/// and so does code an earlier run on the Node gro or in no box ran, or
+/// another project's boxed run granted a write on a directory holding it: no
+/// boxed run of its project writes it, since that run's box gives it no rule
+/// (`confine::plan`).
 ///
 /// # Errors
 ///
