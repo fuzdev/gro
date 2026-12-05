@@ -46,6 +46,12 @@ A linked package's real path has no `node_modules` in it, so only its admission 
   as the Node gro's loader adds it.
   The package is found by self-reference or in `node_modules`, walking up from the importer's real path
   to its project root.
+  A run that records nothing (every run but `gro eval`'s) searches once per importer's directory and package:
+  the package's next subpath from that directory is found where the first search ended,
+  its `package.json` looked up again (and parsed again if it changed),
+  but no walk, `node_modules` lookups, or world-writable checks are made again.
+  From that directory a package installed nearer, or a symlink to it pointed elsewhere while its old target remains, isn't found,
+  and a package whose holder turns world-writable during the run isn't refused.
 - **`#`** specifiers resolve through the `"imports"` of the nearest `package.json` ([imports](#imports)).
 - **Files on disk only,** but for the builtin modules. No `https:`, `jsr:`, or `npm:` imports,
   and Gro never pre-bundles a project's dependencies.

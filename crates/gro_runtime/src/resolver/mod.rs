@@ -120,6 +120,7 @@ pub use error::{
 pub(crate) use find::is_js;
 pub use format::{ModuleFormat, module_format};
 pub use node_builtin::BuiltinImporter;
+pub use package::PackageSearches;
 pub use parsed::{ParsedPackages, Parsing};
 pub use project::{
     InstalledPackage, ProjectPackage, find_installed_root, is_package_name, read_installed_package,
@@ -208,8 +209,8 @@ pub struct Resolution {
 pub type IsLoaded<'a> = &'a dyn Fn(&Url) -> bool;
 
 /// How one graph's resolutions run: the conditions its packages'
-/// `"exports"` and `"imports"` match, which of its URLs loaded, and
-/// whether it records what they read.
+/// `"exports"` and `"imports"` match, which of its URLs loaded, whether it
+/// records what they read, and the package searches they share.
 #[derive(Clone, Copy)]
 pub struct ResolveOptions<'a> {
     /// The conditions matched.
@@ -220,6 +221,9 @@ pub struct ResolveOptions<'a> {
     /// ([`Resolution::files_consulted`]); off, it keeps none, for a graph
     /// that records none.
     pub record: bool,
+    /// The graph's package searches ([`PackageSearches`]), which a
+    /// resolution replays and adds to only when it records nothing.
+    pub searches: Option<&'a PackageSearches>,
 }
 
 impl std::fmt::Debug for ResolveOptions<'_> {
@@ -227,6 +231,7 @@ impl std::fmt::Debug for ResolveOptions<'_> {
         f.debug_struct("ResolveOptions")
             .field("conditions", &self.conditions)
             .field("record", &self.record)
+            .field("searches", &self.searches)
             .finish_non_exhaustive()
     }
 }
@@ -238,6 +243,7 @@ impl Default for ResolveOptions<'_> {
             conditions: Conditions::default(),
             loaded: &none_loaded,
             record: true,
+            searches: None,
         }
     }
 }
@@ -307,6 +313,7 @@ pub(crate) fn resolve_from(
         conditions,
         loaded,
         record,
+        searches,
     } = options;
     let error = |kind| ResolveError {
         specifier: specifier.to_owned(),
@@ -400,6 +407,7 @@ pub(crate) fn resolve_from(
                 roots,
                 &mut consulted,
                 conditions,
+                searches.filter(|_| !record),
             )
             .map_err(error)?;
             let path = url_to_path(&package.url).map_err(error)?;

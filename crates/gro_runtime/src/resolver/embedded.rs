@@ -352,6 +352,7 @@ fn resolve_peer(
         conditions,
         loaded,
         record,
+        searches,
     } = options;
     let (name, _) = parse_package_name(specifier)?;
     let peer = |fault| ResolveErrorKind::GroPeer {
@@ -372,6 +373,7 @@ fn resolve_peer(
         roots,
         &mut consulted,
         conditions,
+        searches.filter(|_| !record),
     )
     .map_err(|kind| match kind {
         ResolveErrorKind::PackageNotFound { .. } => peer(PeerFault::Missing {

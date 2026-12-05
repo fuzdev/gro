@@ -13,7 +13,8 @@ use crate::loader::resolve::{Granting, resolve_into};
 use crate::resolver::test_tree::MemoryTree;
 use crate::resolver::{
     BUILTINS, BuiltinImporter, Entry, GroModuleFault, MapField, NodeGroFix, Origin, OutsideBoxFix,
-    PackageField, PackageFields, PeerFault, Reserved, SPLIT_MODULES, TargetFault, UrlFault,
+    PackageField, PackageFields, PeerFault, ReadRefusal, Reserved, SPLIT_MODULES, TargetFault,
+    UrlFault,
 };
 
 fn package(dir: &str, name: &str) -> Root {
@@ -745,21 +746,36 @@ impl SourceTree for Counted {
     }
 }
 
-/// What Gro's library's imports of its peer leave in a graph recording in
-/// full, imported and loaded as a run does, each resolved afresh when
-/// `afresh`, and the answers, and how many times the tree was read.
-fn peer_imports(afresh: bool) -> (Graph, Vec<Result<Url, String>>, usize) {
+/// What Gro's library's imports of its peer and the project's imports of
+/// packages leave in a graph recording as `recording` says, imported and
+/// loaded as a run does, each resolved afresh when `afresh`, and the
+/// answers, and how many times the tree was read.
+///
+/// The project's package is named as the peer is, with `"exports"`, so the
+/// project's import of that name is a self-reference, though the package
+/// search from the project's root found the peer for Gro's library.
+fn peer_imports(afresh: bool, recording: Recording) -> (Graph, Vec<Result<Url, String>>, usize) {
     let tree = Counted {
         tree: MemoryTree {
             files: BTreeMap::from([
-                ("/p/package.json", r#"{"name": "app", "type": "module"}"#),
+                (
+                    "/p/package.json",
+                    r#"{"name": "dep", "type": "module", "exports": {"./x.js": "./own.js"}}"#,
+                ),
                 ("/p/main.js", ""),
+                ("/p/own.js", ""),
                 (
                     "/p/node_modules/dep/package.json",
                     r#"{"name": "dep", "version": "1.0.0", "type": "module", "exports": {"./x.js": "./x.js", "./y.js": "./y.js"}}"#,
                 ),
                 ("/p/node_modules/dep/x.js", ""),
                 ("/p/node_modules/dep/y.js", ""),
+                (
+                    "/p/node_modules/lib/package.json",
+                    r#"{"name": "lib", "version": "2.0.0", "type": "module", "exports": {"./x.js": "./x.js", "./y.js": "./y.js"}}"#,
+                ),
+                ("/p/node_modules/lib/x.js", ""),
+                ("/p/node_modules/lib/y.js", ""),
             ]),
             ..Default::default()
         },
@@ -772,7 +788,7 @@ fn peer_imports(afresh: bool) -> (Graph, Vec<Result<Url, String>>, usize) {
     let mut graph = Graph::new(
         &resolution("/p/main.js", &project),
         Roots::new(project.dir.clone()),
-        Recording::Full,
+        recording,
     )
     .with_embed(Some(peer_embed));
     let embed = peer_embed().unwrap();
@@ -794,13 +810,24 @@ fn peer_imports(afresh: bool) -> (Graph, Vec<Result<Url, String>>, usize) {
         ("b.ts", "dep/missing.js"),
         ("a.ts", "dep/y.js"),
         ("a.ts", "dep/x.js"),
+        ("/p/main.js", "lib/x.js"),
+        ("/p/main.js", "lib/missing.js"),
+        ("/p/main.js", "lib/y.js"),
+        ("/p/main.js", "dep/x.js"),
+        ("/p/main.js", "dep/y.js"),
+        ("/p/main.js", "lib/x.js"),
     ]
     .into_iter()
     .map(|(importer, specifier)| {
         if afresh {
             graph.peers = PeerResolutions::default();
+            graph.searches = PackageSearches::default();
         }
-        let importer = format!("gro:lib/{importer}");
+        let importer = if importer.starts_with('/') {
+            Url::from_file_path(importer).unwrap().to_string()
+        } else {
+            format!("gro:lib/{importer}")
+        };
         let resolved = resolve_into(
             &mut graph,
             Granting {
@@ -839,28 +866,230 @@ fn peer_imports(afresh: bool) -> (Graph, Vec<Result<Url, String>>, usize) {
     (graph, answers, tree.calls.get())
 }
 
-/// A graph recording in full holds the same record, and each import gets
-/// the same answer, its refusal naming its own importer, whether Gro's
-/// library's imports of a peer are answered from the graph's earlier
-/// resolutions or each resolved afresh, which reads the tree more.
+/// A graph holds the same record, and each import gets the same answer,
+/// its refusal naming its own importer, whether Gro's library's imports of
+/// a peer and the project's of a package's subpaths are answered from the
+/// graph's earlier resolutions and package searches or each resolved
+/// afresh, which reads the tree more, recording in full or not.
 #[test]
-fn a_peer_answered_again_leaves_the_record_resolving_afresh_would() {
-    let (kept, kept_answers, kept_calls) = peer_imports(false);
-    let (afresh, afresh_answers, afresh_calls) = peer_imports(true);
-    assert_eq!(kept_answers, afresh_answers);
-    let refusal = |index: usize| kept_answers[index].as_ref().unwrap_err().as_str();
-    assert!(refusal(2).starts_with("cannot resolve 'dep/missing.js' from gro:lib/a.ts: "));
-    assert!(refusal(4).starts_with("cannot resolve 'dep/missing.js' from gro:lib/b.ts: "));
-    assert_eq!(
-        kept_answers[3],
-        Ok(Url::parse("file:///p/node_modules/dep/y.js").unwrap())
+fn a_package_answered_again_leaves_the_record_resolving_afresh_would() {
+    for recording in [Recording::Off, Recording::Full] {
+        let (kept, kept_answers, kept_calls) = peer_imports(false, recording);
+        let (afresh, afresh_answers, afresh_calls) = peer_imports(true, recording);
+        assert_eq!(kept_answers, afresh_answers, "{recording:?}");
+        let refusal = |index: usize| kept_answers[index].as_ref().unwrap_err().as_str();
+        assert!(refusal(2).starts_with("cannot resolve 'dep/missing.js' from gro:lib/a.ts: "));
+        assert!(refusal(4).starts_with("cannot resolve 'dep/missing.js' from gro:lib/b.ts: "));
+        assert!(refusal(8).starts_with("cannot resolve 'lib/missing.js' from file:///p/main.js: "));
+        assert!(refusal(11).starts_with("cannot resolve 'dep/y.js' from file:///p/main.js: "));
+        let url = |path: &str| Ok(Url::from_file_path(path).unwrap());
+        assert_eq!(kept_answers[3], url("/p/node_modules/dep/y.js"));
+        assert_eq!(kept_answers[9], url("/p/node_modules/lib/y.js"));
+        // the project's own package, by its self-reference
+        assert_eq!(kept_answers[10], url("/p/own.js"));
+        assert_eq!(kept.records, afresh.records);
+        assert_eq!(kept.edges, afresh.edges);
+        assert_eq!(kept.consulted, afresh.consulted);
+        assert_eq!(format!("{:?}", kept.reads), format!("{:?}", afresh.reads));
+        assert_eq!(kept.failures, afresh.failures);
+        assert_eq!(kept.roots, afresh.roots);
+        assert_eq!(kept.consulted.is_empty(), !recording.is_full());
+        assert!(kept_calls < afresh_calls, "{kept_calls} < {afresh_calls}");
+    }
+}
+
+/// The package `lib`'s subpaths, `lib/x.js` then `lib/y.js`, each resolved
+/// from the project's entry in a graph recording as `recording` says: in
+/// one graph, kept when `kept`, or each in a fresh graph.
+fn lib_subpaths(
+    tree: &MemoryTree,
+    recording: Recording,
+    kept: bool,
+) -> Vec<Result<Resolved, ResolveError>> {
+    let project = Root {
+        dir: PathBuf::from("/p"),
+        origin: Origin::Project,
+    };
+    let graph = || {
+        Graph::new(
+            &resolution("/p/main.js", &project),
+            Roots::new(project.dir.clone()),
+            recording,
+        )
+    };
+    let entry = Url::from_file_path("/p/main.js").unwrap();
+    let mut one = graph();
+    ["lib/x.js", "lib/y.js"]
+        .into_iter()
+        .map(|specifier| {
+            let mut fresh = graph();
+            let graph = if kept { &mut one } else { &mut fresh };
+            graph.resolve(tree, specifier, &entry).unwrap()
+        })
+        .collect()
+}
+
+/// A tree whose project installs the package `lib`, exporting `./x.js` and
+/// `./y.js`, with `world_writable` its world-writable directories.
+fn lib_tree(world_writable: Vec<&'static str>) -> MemoryTree {
+    MemoryTree {
+        files: BTreeMap::from([
+            ("/p/package.json", r#"{"name": "app", "type": "module"}"#),
+            ("/p/main.js", ""),
+            (
+                "/p/node_modules/lib/package.json",
+                r#"{"name": "lib", "version": "2.0.0", "type": "module", "exports": {"./x.js": "./x.js", "./y.js": "./y.js"}}"#,
+            ),
+            ("/p/node_modules/lib/x.js", ""),
+            ("/p/node_modules/lib/y.js", ""),
+        ]),
+        world_writable,
+        ..Default::default()
+    }
+}
+
+/// A package's second subpath resolves in a graph as it does in a fresh
+/// one, its files consulted included, recording in full or not; with a
+/// world-writable directory holding the package, both are refused.
+#[test]
+fn a_package_s_second_subpath_resolves_as_in_a_fresh_graph() {
+    for recording in [Recording::Off, Recording::Full] {
+        let tree = lib_tree(Vec::new());
+        let kept = lib_subpaths(&tree, recording, true);
+        assert_eq!(kept, lib_subpaths(&tree, recording, false), "{recording:?}");
+        let Ok(Resolved::Module(y)) = &kept[1] else {
+            panic!("lib/y.js resolves: {kept:?}");
+        };
+        assert_eq!(
+            y.url,
+            Url::from_file_path("/p/node_modules/lib/y.js").unwrap()
+        );
+        assert_eq!(y.files_consulted.is_empty(), !recording.is_full());
+        for holder in ["/p/node_modules", "/p/node_modules/lib"] {
+            let tree = lib_tree(vec![holder]);
+            for answer in lib_subpaths(&tree, recording, true) {
+                assert!(
+                    matches!(
+                        &answer,
+                        Err(ResolveError {
+                            kind: ResolveErrorKind::WorldWritablePackage { dir, .. },
+                            ..
+                        }) if dir == Path::new(holder)
+                    ),
+                    "{recording:?} {holder}: {answer:?}"
+                );
+            }
+        }
+    }
+}
+
+/// A package search kept by a graph that records nothing is replayed only
+/// once its `package.json` passes the tree's check again, as a kept parse
+/// is: a read the tree refuses now refuses the next subpath.
+#[test]
+fn a_kept_package_search_passes_the_tree_s_check_again() {
+    struct Refusing<'a> {
+        tree: &'a MemoryTree,
+        refuse: Cell<bool>,
+    }
+    impl SourceTree for Refusing<'_> {
+        fn lookup(&self, path: &Path) -> io::Result<Option<Entry>> {
+            self.tree.lookup(path)
+        }
+        fn read(&self, path: &Path, id: FileId) -> io::Result<Vec<u8>> {
+            self.check_read(path)?;
+            self.tree.read(path, id)
+        }
+        fn is_world_writable(&self, dir: &Path) -> io::Result<bool> {
+            self.tree.is_world_writable(dir)
+        }
+        fn check_read(&self, path: &Path) -> io::Result<()> {
+            if self.refuse.get() && path == Path::new("/p/node_modules/lib/package.json") {
+                return Err(ReadRefusal::OutsideGraph(path.to_owned()).into());
+            }
+            Ok(())
+        }
+    }
+    let memory = lib_tree(Vec::new());
+    let tree = Refusing {
+        tree: &memory,
+        refuse: Cell::new(false),
+    };
+    let project = Root {
+        dir: PathBuf::from("/p"),
+        origin: Origin::Project,
+    };
+    let mut graph = Graph::new(
+        &resolution("/p/main.js", &project),
+        Roots::new(project.dir.clone()),
+        Recording::Off,
     );
-    assert_eq!(kept.records, afresh.records);
-    assert_eq!(kept.edges, afresh.edges);
-    assert_eq!(kept.consulted, afresh.consulted);
-    assert_eq!(format!("{:?}", kept.reads), format!("{:?}", afresh.reads));
-    assert_eq!(kept.failures, afresh.failures);
-    assert_eq!(kept.roots, afresh.roots);
-    assert!(!kept.consulted.is_empty());
-    assert!(kept_calls < afresh_calls, "{kept_calls} < {afresh_calls}");
+    let entry = Url::from_file_path("/p/main.js").unwrap();
+    assert!(matches!(
+        graph.resolve(&tree, "lib/x.js", &entry),
+        Some(Ok(Resolved::Module(_)))
+    ));
+    tree.refuse.set(true);
+    let refused = graph.resolve(&tree, "lib/y.js", &entry).unwrap();
+    assert!(
+        matches!(
+            &refused,
+            Err(ResolveError {
+                kind: ResolveErrorKind::ReadOutsideGraph(path),
+                ..
+            }) if path == Path::new("/p/node_modules/lib/package.json")
+        ),
+        "{refused:?}"
+    );
+}
+
+/// A package search is kept by its importer's directory as well as the
+/// package's name: in one graph, an importer in another directory, with a
+/// nearer install of the package, finds its own, and the first importer
+/// still finds the project's.
+#[test]
+fn a_package_search_is_kept_per_importer_directory() {
+    let tree = MemoryTree {
+        files: BTreeMap::from([
+            ("/p/package.json", r#"{"name": "app", "type": "module"}"#),
+            ("/p/main.js", ""),
+            ("/p/a/m.js", ""),
+            (
+                "/p/node_modules/lib/package.json",
+                r#"{"name": "lib", "type": "module", "exports": {"./x.js": "./x.js"}}"#,
+            ),
+            ("/p/node_modules/lib/x.js", ""),
+            (
+                "/p/a/node_modules/lib/package.json",
+                r#"{"name": "lib", "type": "module", "exports": {"./x.js": "./x.js"}}"#,
+            ),
+            ("/p/a/node_modules/lib/x.js", ""),
+        ]),
+        ..Default::default()
+    };
+    let project = Root {
+        dir: PathBuf::from("/p"),
+        origin: Origin::Project,
+    };
+    let mut graph = Graph::new(
+        &resolution("/p/main.js", &project),
+        Roots::new(project.dir.clone()),
+        Recording::Off,
+    );
+    graph.admit(&resolution("/p/a/m.js", &project)).unwrap();
+    let root_of = |graph: &mut Graph, importer: &str| {
+        let importer = Url::from_file_path(importer).unwrap();
+        match graph.resolve(&tree, "lib/x.js", &importer).unwrap() {
+            Ok(Resolved::Module(resolution)) => resolution.root.dir,
+            other => panic!("lib/x.js resolves: {other:?}"),
+        }
+    };
+    for (importer, root) in [
+        ("/p/main.js", "/p/node_modules/lib"),
+        ("/p/a/m.js", "/p/a/node_modules/lib"),
+        ("/p/main.js", "/p/node_modules/lib"),
+        ("/p/a/m.js", "/p/a/node_modules/lib"),
+    ] {
+        assert_eq!(root_of(&mut graph, importer), Path::new(root), "{importer}");
+    }
 }

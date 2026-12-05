@@ -233,6 +233,7 @@ pub fn peer_closure(
             conditions,
             loaded: &|_| false,
             record: false,
+            searches: None,
         };
         let mut roots = Roots::new(project.clone());
         let mut peers = PeerResolutions::default();
