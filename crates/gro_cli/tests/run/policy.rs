@@ -434,6 +434,32 @@ fn a_run_outside_the_policy_reads_none() {
     assert_eq!(said(&run_in(&unbounded, "main.mjs")), (0, "ran\n", ""));
 }
 
+/// A policy file with another name refuses the run before anything runs,
+/// exit 2, whatever it holds, and runs again once the name is gone.
+#[test]
+fn a_hard_linked_file_runs_nothing() {
+    let fixtures = project("policy_linked", "console.log('ran');\n", Some(ALL));
+    assert_eq!(said(&run_in(&fixtures, "main.js")), (0, "ran\n", ""));
+    let other = fixtures.0.join("other.json");
+    std::fs::hard_link(fixtures.0.join(POLICY), &other).unwrap();
+    let run = run_in(&fixtures, "main.js");
+    assert_eq!(
+        (run.code, run.stdout.as_str(), run.stderr.as_str()),
+        (
+            2,
+            "",
+            format!(
+                "error: {}: it has another name (a hard link), and a run that can write that \
+                 name could change the policy\n",
+                fixtures.0.join(POLICY).display()
+            )
+            .as_str()
+        )
+    );
+    std::fs::remove_file(&other).unwrap();
+    assert_eq!(said(&run_in(&fixtures, "main.js")), (0, "ran\n", ""));
+}
+
 /// A world-writable project directory's file accepts nothing: an entry there
 /// is in no project, so its run reads none, where an entry inside its
 /// `node_modules`, whose project it is, is refused.

@@ -37,17 +37,17 @@
 //! closure's, a boundary whose bound is the union its entry chose. The file
 //! itself, read in a diff, is a review signal. No boxed run writes it: the
 //! run's box gives it no rule, a boundary, the kernel's, against every
-//! process in the run, defeated by a second name made outside the run in a
-//! directory the run writes; a command left to the Node gro, an editor, or a
-//! shell writes it, and its mode stays writable, which makes the next run
-//! refuse a file it can't read.
+//! process in the run, and one with a second name is refused before anything
+//! runs, since a run could write that name; a command left to the Node gro,
+//! an editor, or a shell writes it, and its mode stays writable, which makes
+//! the next run refuse a file it can't read.
 
 pub mod listing;
 
 use std::collections::HashSet;
 use std::fmt;
 use std::io::Read as _;
-use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
+use std::os::unix::fs::{MetadataExt as _, OpenOptionsExt as _, PermissionsExt as _};
 use std::path::{Path, PathBuf};
 
 use serde::de::{Deserialize, Deserializer, MapAccess, SeqAccess, Visitor};
@@ -225,6 +225,14 @@ pub enum PolicyFault {
     /// It's a directory, a FIFO, a socket, or a device.
     #[error("it isn't a regular file")]
     NotAFile,
+    /// It has more than one link: the run's box leaves the file out of what
+    /// it writes by its identity, but its other names lie in directories a
+    /// run may write.
+    #[error(
+        "it has another name (a hard link), and a run that can write that name could change the \
+         policy"
+    )]
+    Linked,
     /// It's over [`MAX_POLICY_SIZE`].
     #[error("it's larger than {} MiB, the most a policy may be", MAX_POLICY_SIZE / (1024 * 1024))]
     TooLarge,
@@ -246,8 +254,8 @@ pub enum PolicyFault {
 /// no packages where there's none.
 ///
 /// It's opened without blocking and without following a symlink at its name,
-/// and read only where that finds a regular file of at most
-/// [`MAX_POLICY_SIZE`] in a directory that isn't world-writable. A process
+/// and read only where that finds a regular file with one link, of at most
+/// [`MAX_POLICY_SIZE`], in a directory that isn't world-writable. A process
 /// outside the run that replaces it decides it, as it decides `package.json`,
 /// and so does code an earlier run on the Node gro ran: no boxed run writes
 /// it, since the run's box gives it no rule (`confine::plan`).
@@ -287,6 +295,9 @@ fn read_file(path: &Path, dir: &Path) -> Result<Option<Vec<u8>>, PolicyFault> {
     let metadata = file.metadata().map_err(PolicyFault::Unreadable)?;
     if !metadata.is_file() {
         return Err(PolicyFault::NotAFile);
+    }
+    if metadata.nlink() != 1 {
+        return Err(PolicyFault::Linked);
     }
     let holder = std::fs::metadata(dir).map_err(PolicyFault::Unreadable)?;
     if holder.permissions().mode() & 0o002 != 0 {

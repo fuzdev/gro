@@ -347,6 +347,30 @@ fn a_file_that_s_there_is_read_or_refused() {
     assert_eq!(read_policy(root).unwrap(), Policy::default());
 }
 
+/// A file with another name is refused, wherever that name is, since the
+/// box leaves out only the name in the root; one whose other name is gone
+/// is read again.
+#[test]
+fn a_hard_linked_file_is_refused() {
+    let dir = TestDir::on_disk("policy_linked");
+    let root = dir.path().join("root");
+    std::fs::create_dir_all(root.join("src")).unwrap();
+    let path = root.join(POLICY_FILE);
+    std::fs::write(&path, r#"{"packages": {}}"#).unwrap();
+    assert_eq!(read_policy(&root).unwrap(), Policy::default());
+    for other in [root.join("src/other.json"), dir.path().join("outside.json")] {
+        std::fs::hard_link(&path, &other).unwrap();
+        assert!(matches!(refused(&root), PolicyFault::Linked));
+        assert_eq!(
+            refused(&root).to_string(),
+            "it has another name (a hard link), and a run that can write that name could change \
+             the policy"
+        );
+        std::fs::remove_file(&other).unwrap();
+        assert_eq!(read_policy(&root).unwrap(), Policy::default());
+    }
+}
+
 /// A socket in the file's place is no file.
 #[test]
 fn a_socket_is_no_policy() {
