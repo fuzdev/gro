@@ -966,6 +966,15 @@ const replace_member = (owner, name, replace) => {
 	Object.defineProperty(owner, name, descriptor);
 };
 
+// `deny`'s stand-ins for `Intl.DateTimeFormat`'s formatters, which format the
+// present when given no date, are made inside it, so only eval pays for them:
+// each refuses that call and passes any other to the original. Each is a
+// method, as the original is, so it has no `prototype` and can't be
+// constructed, and its name and length are the original's, from its key and
+// its parameters: `''` for the function the `format` getter returns (the
+// original's `format` bound to its formatter), `get format` for the getter,
+// and `formatToParts`.
+
 /**
  * `determinism: deny`, eval's only mode: every operation that reads the
  * clock, randomness, or a fact of the machine, or schedules a timer,
@@ -1055,31 +1064,55 @@ const deny = () => {
 		replace_member(global, 'Date', () => GuardedDate);
 	}
 
-	// `Intl.DateTimeFormat` formats the present when given no date
+	// `Intl.DateTimeFormat` formats the present when given no date (the
+	// stand-ins are described above `deny`)
 	{
-		const prototype = Intl.DateTimeFormat.prototype;
-		/**
-		 * @param {string} shown
-		 * @param {(...args: Array<any>) => any} real
-		 */
-		const dated = (shown, real) =>
-			/** @this {any} */
-			function (/** @type {Array<any>} */ ...args) {
-				if (args[0] === undefined) throw refusal(`${shown} with no date`, 'clock');
-				return Reflect.apply(real, this, args);
-			};
-		replace_member(prototype, 'format', (get) =>
-			Object.defineProperty(
-				/** @this {any} */
-				function () {
-					return dated('Intl.DateTimeFormat format()', get.call(this));
-				},
-				'name',
-				{ value: 'get format' }
-			)
+		/** @param {(...args: Array<any>) => string} real */
+		const dated_format = (real) =>
+			({
+				/**
+				 * @this {any}
+				 * @param {unknown} date
+				 * @param {Array<unknown>} rest
+				 */
+				''(date, ...rest) {
+					if (date === undefined) {
+						throw refusal('Intl.DateTimeFormat format() with no date', 'clock');
+					}
+					return Reflect.apply(real, this, [date, ...rest]);
+				}
+			})[''];
+		replace_member(
+			Intl.DateTimeFormat.prototype,
+			'format',
+			(/** @type {() => (...args: Array<any>) => string} */ get) =>
+				Object.getOwnPropertyDescriptor(
+					{
+						/** @this {any} */
+						get format() {
+							return dated_format(get.call(this));
+						}
+					},
+					'format'
+				)?.get
 		);
-		replace_member(prototype, 'formatToParts', (real) =>
-			dated('Intl.DateTimeFormat formatToParts()', real)
+		replace_member(
+			Intl.DateTimeFormat.prototype,
+			'formatToParts',
+			(/** @type {(...args: Array<any>) => Array<unknown>} */ real) =>
+				({
+					/**
+					 * @this {any}
+					 * @param {unknown} date
+					 * @param {Array<unknown>} rest
+					 */
+					formatToParts(date, ...rest) {
+						if (date === undefined) {
+							throw refusal('Intl.DateTimeFormat formatToParts() with no date', 'clock');
+						}
+						return Reflect.apply(real, this, [date, ...rest]);
+					}
+				}).formatToParts
 		);
 	}
 

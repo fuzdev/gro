@@ -170,6 +170,28 @@ fn determinism_deny_refuses_each_entry_and_keeps_no_original() {
     assert!(run.stderr.is_empty(), "{}", run.stderr);
 }
 
+/// The stand-ins for `Intl.DateTimeFormat`'s formatters have the originals'
+/// name, length, and constructibility, on either engine: each a method with
+/// no `prototype` that can't be constructed, and given a date each formats
+/// it.
+#[test]
+#[cfg_attr(
+    not(feature = "snapshot"),
+    ignore = "a confined eval needs a snapshot build"
+)]
+fn the_formatter_stand_ins_are_shaped_as_the_originals() {
+    let shape = |name: &str, length: u32| json!({"name": name, "length": length, "prototype": false, "constructible": false});
+    let expected = json!({
+        "get_format": shape("get format", 0),
+        "format": shape("", 1),
+        "format_to_parts": shape("formatToParts", 1),
+        "formatted": ["1/1/1970", 5],
+    });
+    for jit in [&[][..], &["--jit"]] {
+        eval(&[&["formatter_stand_ins.js"][..], jit].concat()).assert_value(&expected);
+    }
+}
+
 /// The driver, evaluated before any of the module's code, already sees the
 /// refusals and no timers.
 #[test]
