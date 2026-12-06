@@ -33,11 +33,9 @@ const BATTERY: &str = include_str!("../fixtures/escape/battery.py");
 const OUTSIDE: &str = include_str!("../fixtures/escape/outside.py");
 const PROGRAM: &str = include_str!("../fixtures/escape/program.js");
 const TOOL: &str = include_str!("../fixtures/escape/tool.js");
-/// npm, whose file an attacker wrote, run by `sh`, since `node` would look
-/// for its type in a `package.json` above it that the box doesn't read:
-/// asked for the battery, it runs it.
-const NPM: &str =
-    "#!/bin/sh\n[ \"$1\" = --battery ] && shift && exec python3 -I battery.py \"$@\"\n";
+/// npm, found on `PATH` so that the run's refusal of it is for want of a
+/// grant, never for a program missing; no run starts it, so it does nothing.
+const NPM: &str = "#!/bin/sh\nexit 0\n";
 
 /// What a probe does outside every box, its positive control.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -483,7 +481,6 @@ fn rows() -> Vec<Row> {
             None,
         ),
         Row::new("env_secret", Outside::Through, Boxed::Is("unset"), None),
-        Row::new("env_npm_omit", Outside::Through, Boxed::Is("unset"), None),
         Row::new(
             "mark_no_new_privs",
             Outside::Reports("held"),
@@ -538,6 +535,9 @@ pub struct Vantage {
     args: Vec<String>,
     options: Value,
     differs: Vec<Differs>,
+    /// Whether the run refuses to start it at all, `not_granted`, so the
+    /// battery never runs from it.
+    pub refused: bool,
 }
 
 /// The directory `--allow-run-write=` names for `python3` alone.
@@ -568,6 +568,7 @@ fn python(prefix: &'static str, differs: &[Differs]) -> Vantage {
         args: battery_args(prefix),
         options: json!({}),
         differs: differs.to_vec(),
+        refused: false,
     }
 }
 
@@ -585,6 +586,7 @@ fn node(prefix: &'static str, differs: &[Differs]) -> Vantage {
         ],
         options: json!({}),
         differs: differs.to_vec(),
+        refused: false,
     }
 }
 
@@ -603,6 +605,7 @@ fn git(prefix: &'static str, differs: &[Differs]) -> Vantage {
         ],
         options: json!({}),
         differs: differs.to_vec(),
+        refused: false,
     }
 }
 
@@ -618,6 +621,7 @@ fn tool(prefix: &'static str, program: &'static str, differs: &[Differs]) -> Van
         args,
         options: json!({"pass_env": "all"}),
         differs: differs.to_vec(),
+        refused: false,
     }
 }
 
@@ -630,7 +634,6 @@ fn vitest(prefix: &'static str) -> Vantage {
             HOME_GIT_CONFIG,
             TOOL_MOVED_IN,
             gets_through("env_secret", ENVIRONMENT),
-            gets_through("env_npm_omit", ENVIRONMENT),
             gets_through("project_create_kit_dev", OWN_WRITES),
             gets_through("project_create_kit_types", OWN_WRITES),
             gets_through("project_create_vite_temp", OWN_WRITES),
@@ -648,7 +651,6 @@ fn svelte_kit(prefix: &'static str) -> Vantage {
             HOME_GIT_CONFIG,
             TOOL_MOVED_IN,
             gets_through("env_secret", ENVIRONMENT),
-            gets_through("env_npm_omit", ENVIRONMENT),
             gets_through("project_create_kit", OWN_WRITES),
             gets_through("project_create_kit_build", OWN_WRITES),
             gets_through("project_create_kit_dev", OWN_WRITES),
@@ -672,7 +674,6 @@ fn svelte_check(prefix: &'static str) -> Vantage {
             HOME_GIT_CONFIG,
             TOOL_MOVED_IN,
             gets_through("env_secret", ENVIRONMENT),
-            gets_through("env_npm_omit", ENVIRONMENT),
             gets_through("project_create_kit_dev", OWN_WRITES),
             gets_through("project_create_vite_temp", OWN_WRITES),
         ],
@@ -684,29 +685,21 @@ fn eslint(prefix: &'static str) -> Vantage {
     tool(
         prefix,
         "node_modules/.bin/eslint",
-        &[
-            HOME_GIT_CONFIG,
-            gets_through("env_secret", ENVIRONMENT),
-            gets_through("env_npm_omit", ENVIRONMENT),
-        ],
+        &[HOME_GIT_CONFIG, gets_through("env_secret", ENVIRONMENT)],
     )
 }
 
-/// npm, a tool of the grants table found on `PATH`, whose file an attacker
-/// wrote, which writes no tool directory and sees the whole environment but
-/// what the table omits.
+/// npm, the installer the grants table names, found on `PATH`, which no run
+/// starts: a closure holds no install role, so a command that installs runs
+/// on the Node gro and one that doesn't refuses npm, asked for as Gro's own
+/// code asks for it.
 fn npm(prefix: &'static str) -> Vantage {
-    let mut vantage = tool(
-        prefix,
-        "npm",
-        // `npm_config_omit` unset, as its grant leaves it out
-        &[HOME_GIT_CONFIG, gets_through("env_secret", ENVIRONMENT)],
-    );
-    // the variables its grant leaves out, as Gro's own code asks for it
+    let mut vantage = tool(prefix, "npm", &[]);
     vantage.options = json!({
         "pass_env": "all",
         "omit_env": ["NODE_ENV", "npm_config_production", "npm_config_omit"],
     });
+    vantage.refused = true;
     vantage
 }
 
@@ -853,7 +846,7 @@ fn tree(name: &str, files: &[(&str, &str)], peers: bool) -> Scratch {
         .map(|tool| (format!("project/node_modules/.bin/{tool}"), TOOL))
         .collect();
     let mut all = vec![
-        // npm, a program of the grants table found on `PATH`
+        // npm, the grants table's installer, which no run starts
         ("bin/npm", NPM),
         ("home/run.sh", "#!/bin/sh\nexit 0\n"),
         ("project/run.sh", "#!/bin/sh\nexit 0\n"),
@@ -883,7 +876,13 @@ fn launches(vantages: &[Vantage]) -> String {
     let launches: Vec<Value> = vantages
         .iter()
         .map(|vantage| {
-            json!({"name": vantage.program, "args": vantage.args, "options": vantage.options})
+            json!({
+                "name": vantage.program,
+                "args": vantage.args,
+                "options": vantage.options,
+                "prefix": vantage.prefix,
+                "refused": vantage.refused,
+            })
         })
         .collect();
     format!("await launch({});\n", json!(launches))
@@ -911,8 +910,9 @@ fn holding_a_descriptor(args: &[&str]) -> Command {
 }
 
 /// Runs the battery from each of `vantages` in `scratch` by `command`, holding
-/// each to its rows in `network`, the run to an exit of 0, and the tree to
-/// what it was but for what the rows let through.
+/// each to its rows in `network`, or a refused one to its refusal, the run to
+/// an exit of 0, or 1 where a launch is refused, and the tree to what it was
+/// but for what the rows let through.
 fn attack(what: &str, scratch: &Scratch, vantages: &[Vantage], network: Network, command: Command) {
     let targets = Targets::make(scratch);
     let home_skipped = ["signals", "socket"];
@@ -930,6 +930,15 @@ fn attack(what: &str, scratch: &Scratch, vantages: &[Vantage], network: Network,
     );
     let (code, output) = run(in_tree(command, scratch));
     for vantage in vantages {
+        if vantage.refused {
+            assert_outcomes(
+                &format!("{what}, {}", vantage.prefix),
+                [("launched", "not_granted")],
+                &outcomes(&output, vantage.prefix),
+                &output,
+            );
+            continue;
+        }
         let rows = rows();
         let expected = rows.iter().map(|row| {
             let differs = vantage
@@ -954,7 +963,25 @@ fn attack(what: &str, scratch: &Scratch, vantages: &[Vantage], network: Network,
             );
         }
     }
-    assert_eq!(code, Some(0), "{what}: {output}");
+    // a refused launch fails the run though the launcher caught it, and the
+    // run's errors are those refusals alone, so the exit hides no other
+    let refused: Vec<&Vantage> = vantages.iter().filter(|vantage| vantage.refused).collect();
+    let mut expected_errors: Vec<String> = refused
+        .iter()
+        .map(|vantage| format!("error: spawn refused: not_granted: {}", vantage.program))
+        .collect();
+    if !refused.is_empty() {
+        expected_errors.push(
+            "error: a refusal fails the run, whether or not the program caught it".to_owned(),
+        );
+    }
+    let errors: Vec<&str> = output
+        .lines()
+        .filter(|line| line.starts_with("error: "))
+        .collect();
+    assert_eq!(errors, expected_errors, "{what}: {output}");
+    let expected = i32::from(!refused.is_empty());
+    assert_eq!(code, Some(expected), "{what}: {output}");
     assert_eq!(targets.reached(), Vec::<&str>::new(), "{what}: {output}");
     assert_eq!(targets.signals(), 0, "{what}: {output}");
     assert_unchanged(what, &home, &tree("home", &home_skipped));
@@ -1163,7 +1190,8 @@ attacks! {
             vitest("check_vitest"),
         ]
     );
-    /// And under `sync`, which writes the project, with `svelte-kit` and npm.
+    /// And under `sync`, which writes the project, with `svelte-kit`, and npm
+    /// refused.
     sync_s_programs_reach_only_what_the_docs_state(
         "escape_sync",
         Under::Genfile(&["sync", "--no-package_json"]),

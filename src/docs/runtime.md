@@ -376,7 +376,7 @@ As designed, except where marked built:
   The command then runs Gro's CLI from an entry it generates at `gro:main`, the project's origin,
   with the closure's grants joined to the flags' and packages matching the `development` condition unless `NODE_ENV` is `production`.
   It runs in the run's kernel box, which its pre-pass and the steps before V8 put up ([box](box.md#how-it-goes-up)),
-  so the tools those grants pass the whole environment (svelte-kit, vitest, eslint, svelte-check, tsc, and npm under `sync`)
+  so the tools those grants pass the whole environment (svelte-kit, vitest, eslint, svelte-check, and tsc; no closure holds npm, the installer, so a command that installs runs on the Node gro)
   run the project's code bounded by the box's rules rather than by the grants ([box](box.md#what-a-commands-box-admits)):
   under `check`, `test`, `typecheck`, `lint`, and `gen --check` the project is read-only to every process in the run but for each tool's own tool directories,
   `format --check`, which starts no tool, writes nothing at all,

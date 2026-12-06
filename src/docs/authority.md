@@ -19,7 +19,7 @@
 > `gro run` runs in the run's kernel box, derived from its flags and its entry ([box](box.md#gro-run)), and `gro run -A` in none.
 > `gro <command>` runs Gro's own commands under the same check, in the same box.
 > Its grants are the command's closure, read natively and joined to the grant flags, and each program the closure grants gets the grants table's environment policy.
-> The tools that pass the whole environment (svelte-kit, vitest, eslint, svelte-check, tsc, and npm) run the project's code inside that box,
+> The tools that pass the whole environment (svelte-kit, vitest, eslint, svelte-check, and tsc) run the project's code inside that box,
 > bounded by its rules rather than by the grants ([box](box.md#what-a-commands-box-admits)).
 > The policy file accepts a package `args`, `exit`, `stdout`, `stderr`, and `fs`, held to what the run grants ([the policy file](#the-policy-file)); no package is known to use it yet; it lists the project's tasks `gro task <path>` runs on gro, each with the builtins it may invoke ([its tasks](#its-tasks)).
 > `gro policy` lists it against the host modules installed packages' files import ([listing it](#listing-it)).

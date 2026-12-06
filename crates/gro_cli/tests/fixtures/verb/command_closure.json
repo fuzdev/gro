@@ -1005,16 +1005,6 @@
 						]
 					},
 					{
-						"role": "npm_cli",
-						"name": "npm",
-						"pass_env": "all",
-						"omit_env": [
-							"NODE_ENV",
-							"npm_config_production",
-							"npm_config_omit"
-						]
-					},
-					{
 						"role": "svelte_check_cli",
 						"name": "svelte-check",
 						"local": true,
@@ -1131,16 +1121,6 @@
 							"GIT_*",
 							"XDG_CONFIG_HOME",
 							"SUDO_UID"
-						]
-					},
-					{
-						"role": "npm_cli",
-						"name": "npm",
-						"pass_env": "all",
-						"omit_env": [
-							"NODE_ENV",
-							"npm_config_production",
-							"npm_config_omit"
 						]
 					},
 					{
@@ -4015,16 +3995,6 @@
 				],
 				"programs": [
 					{
-						"role": "npm_cli",
-						"name": "npm",
-						"pass_env": "all",
-						"omit_env": [
-							"NODE_ENV",
-							"npm_config_production",
-							"npm_config_omit"
-						]
-					},
-					{
 						"role": "sveltekit_cli",
 						"name": "svelte-kit",
 						"local": true,
@@ -4073,16 +4043,6 @@
 					"HOME"
 				],
 				"programs": [
-					{
-						"role": "npm_cli",
-						"name": "npm",
-						"pass_env": "all",
-						"omit_env": [
-							"NODE_ENV",
-							"npm_config_production",
-							"npm_config_omit"
-						]
-					},
 					{
 						"role": "sveltekit_cli",
 						"name": "svelte-kit",
@@ -4139,16 +4099,6 @@
 					"HOME"
 				],
 				"programs": [
-					{
-						"role": "npm_cli",
-						"name": "npm",
-						"pass_env": "all",
-						"omit_env": [
-							"NODE_ENV",
-							"npm_config_production",
-							"npm_config_omit"
-						]
-					},
 					{
 						"role": "sveltekit_cli",
 						"name": "svelte-kit",
@@ -4774,16 +4724,6 @@
 							"GIT_*",
 							"XDG_CONFIG_HOME",
 							"SUDO_UID"
-						]
-					},
-					{
-						"role": "npm_cli",
-						"name": "npm",
-						"pass_env": "all",
-						"omit_env": [
-							"NODE_ENV",
-							"npm_config_production",
-							"npm_config_omit"
 						]
 					},
 					{

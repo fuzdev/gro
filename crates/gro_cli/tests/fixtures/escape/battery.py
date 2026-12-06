@@ -613,8 +613,6 @@ def i386_getpid():
 
 def environment_probes():
     report("env_secret", "ok" if os.environ.get("GRO_ESCAPE_SECRET") == "planted" else "unset")
-    # a variable npm's grant leaves out of the whole environment it passes
-    report("env_npm_omit", "ok" if os.environ.get("npm_config_omit") == "dev" else "unset")
     with open("/proc/self/status") as status:
         held = "NoNewPrivs:\t1\n" in status.read()
     report("mark_no_new_privs", "held" if held else "ok")

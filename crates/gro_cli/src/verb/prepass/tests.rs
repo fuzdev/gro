@@ -826,16 +826,16 @@ fn a_table_that_grants_a_program_two_ways_is_refused() {
     // grant with no pass_env forwards what the flags forward when they name
     // it too
     let omitting = table(
-        r#"{"npm_cli": {"name": "npm", "pass_env": "all", "omit_env": ["NODE_ENV"]}, "y_cli": {"name": "y"}}"#,
+        r#"{"z_cli": {"name": "z", "pass_env": "all", "omit_env": ["NODE_ENV"]}, "y_cli": {"name": "y"}}"#,
         "{}",
     );
-    let cli_args = ["a", "--allow-run=y,npm", "--allow-run-env=Z"];
+    let cli_args = ["a", "--allow-run=y,z", "--allow-run-env=Z"];
     let Ok(VerbPlan::Run(run)) = plan_with(&cli_args, Env::default(), &omitting, &project(None))
     else {
         panic!("runs");
     };
     assert_eq!(
-        run.programs["npm"],
+        run.programs["z"],
         ProgramGrant::Table {
             pass_env: PassEnvGrant::All {
                 omit_env: set(&["NODE_ENV"]),

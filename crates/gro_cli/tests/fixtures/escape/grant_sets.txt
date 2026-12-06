@@ -277,6 +277,7 @@ boxed, writing . in the project, reading the variables HOME
 boxed, writing . in the project, reading the variables HOME
   starts node_modules/.bin/svelte-kit, writing .svelte-kit node_modules/$app node_modules/.vite-temp, env all, omitting none, setting none
   by gro gen
+  by gro sync
   by gro task, listed invoking gen
   by gro task, listed invoking format gen
 
@@ -285,11 +286,6 @@ boxed, writing . in the project, reading the variables HOME
   starts node_modules/.bin/vitest, writing .svelte-kit/generated/dev .svelte-kit/types node_modules/.vite-temp node_modules/.vite/vitest, env all, omitting none, setting none
   by gro task, listed invoking gen test
   by gro task, listed invoking format gen test
-
-boxed, writing . in the project, reading the variables HOME
-  starts node_modules/.bin/svelte-kit, writing .svelte-kit node_modules/$app node_modules/.vite-temp, env all, omitting none, setting none
-  starts npm, writing none, env all, omitting NODE_ENV npm_config_production npm_config_omit, setting none
-  by gro sync
 
 on the Node gro: `task` lists the project's tasks, whose grants no table holds
   by gro task

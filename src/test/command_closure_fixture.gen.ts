@@ -55,9 +55,11 @@ The rules, and where each comes from:
   nothing on Node, so the closure holds no write for them.
 - A builtin with no grants anywhere in the closure, `null` in the table, means the command runs
   on the Node gro: nothing says what it reaches.
-- `install` set in the command's args, with the closure holding the `npm_cli` program, means
-  the same: the install needs the network. `sync` runs `npm install` only under its `install` arg,
-  and `check` passes its own `install` to the `sync` it invokes.
+- `install` set in the command's args, with a builtin in the closure granting the `npm_cli`
+  role, means the same: the install needs the network. `sync` runs `npm install` only under its
+  `install` arg, and `check` passes its own `install` to the `sync` it invokes.
+- No closure's programs hold the `npm_cli` role: installing is no grant inside a run, so a
+  command that doesn't install starts no npm, and one that does runs on the Node gro.
 - A command line Node refuses or answers with help before any builtin runs has no closure:
   `help` for a `--help` in the command's args, which prints its help, and `refused` naming why,
   for args the CLI refuses (`to_task_args`), a forwarded section that's malformed or asks for
@@ -343,6 +345,8 @@ const to_closure = async (
 		if (!check) write.push(...(grants.fs?.write ?? []));
 		env_names.push(...(grants.env ?? []));
 		for (const [role, grant] of Object.entries(grants.programs ?? {})) {
+			// the install role is no grant inside a run
+			if (role === 'npm_cli') continue;
 			const program = { role, ...grant };
 			// a role two builtins grant differently is held each way
 			programs.set(to_program_key(program), program);
@@ -430,7 +434,9 @@ const to_closure = async (
 		if (
 			Object.hasOwn(command_args, 'install') &&
 			command_args.install === true &&
-			[...programs.values()].some(({ role }) => role === 'npm_cli')
+			builtins.some(({ name }) =>
+				Object.hasOwn(table.builtins.get(name)?.grants?.programs ?? {}, 'npm_cli')
+			)
 		) {
 			fallback.push({ kind: 'install' });
 		}

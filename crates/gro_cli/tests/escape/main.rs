@@ -272,8 +272,7 @@ fn copy_tree(from: &Path, to: &Path) {
 }
 
 /// `command` in `scratch`'s project, its home and temporary directory
-/// `scratch`'s, with a secret in its environment, and a variable npm's grant
-/// leaves out of what it passes.
+/// `scratch`'s, with a secret in its environment.
 fn in_tree(mut command: Command, scratch: &Scratch) -> Command {
     for name in CLEARED {
         command.env_remove(name);
@@ -282,8 +281,7 @@ fn in_tree(mut command: Command, scratch: &Scratch) -> Command {
         .current_dir(scratch.0.join("project"))
         .env("HOME", scratch.0.join("home"))
         .env("TMPDIR", scratch.0.join("temp"))
-        .env("GRO_ESCAPE_SECRET", "planted")
-        .env("npm_config_omit", "dev");
+        .env("GRO_ESCAPE_SECRET", "planted");
     command
 }
 

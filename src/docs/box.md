@@ -494,8 +494,10 @@ Landlock restricts the thread that installs its rules, so a launch given a progr
 and then spawns it as today, and the program inherits the narrower box (`host/spawn/launch.rs`); nothing re-executes the binary.
 Each program's box gives it a temporary directory of its own, named by the program's place among the run's programs, never by its name.
 A program of the grants table writes the tool directories its grant's `write` names, of those the run made, with no symlink, FIFO, or moved-in entry.
-Any other program, like one a flag grants, writes only its own temporary directory, and so does one of the table whose grant names none: tsc, ESLint, git, and npm
+Any other program, like one a flag grants, writes only its own temporary directory, and so does one of the table whose grant names none: tsc, ESLint, and git
 ([above](#what-a-commands-box-admits) has the tools that name some).
+No command's closure grants npm: installing is never a grant inside a run, so a command that installs, like `sync --install` or `check --install`, runs on the Node gro,
+and a boxed `gro sync` refuses npm to its config and genfiles unless a flag grants it, as a flag would any program.
 Each program also writes what `--allow-run-write=` names for it, and nothing another program's flag names.
 No program's box takes anything `--allow-write=` names, not even its read; a tool that must read what Gro's code wrote outside the project takes `--allow-read=`.
 The nested boxes also keep a tool from signalling Gro or another tool and from reading another's environment, memory, or working directory through `/proc`.

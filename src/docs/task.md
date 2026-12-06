@@ -240,6 +240,8 @@ so a module re-exporting the `task` carries them:
   A role is the tool's name with `_cli` (`eslint_cli`, `npm_cli`, `vitest_cli`, `git_cli`),
   its dashes dropped or made underscores (`sveltekit_cli`, `svelte_check_cli`),
   the tool being the product when its program is named otherwise (`typescript_cli` runs `tsc`).
+  `npm_cli` is the install role, which no command's closure holds on gro:
+  a builtin grants it for an `install` arg, and that arg set makes the command run on the Node gro.
   A grant has the program's `name`, the only program the role runs,
   `local` for the project's own install, `node_modules/.bin/<name>`, never one on `PATH`,
   its environment as `SpawnProgramOptions` has it, `pass_env`, `omit_env`, and `env`,

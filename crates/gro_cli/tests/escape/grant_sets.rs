@@ -769,8 +769,9 @@ fn the_plans_are_what_the_docs_state() {
 /// holds, and each distinct program box has one in the kernel's battery,
 /// where refusals are attacked, and each kind of realm, by what each of the
 /// realm's writes gets, has one in the realm's. Each attack runs on gro, its
-/// vantages run programs its plan or the attack's grant flag grants, and a
-/// realm attack names the tool directories its box holds, and whether it
+/// vantages run programs its plan or the attack's grant flag grants, but a
+/// refused one, whose program neither grants and which counts as no box, and
+/// a realm attack names the tool directories its box holds, and whether it
 /// writes the project, as its plan does.
 #[test]
 fn every_plan_has_a_vantage() {
@@ -787,10 +788,12 @@ fn every_plan_has_a_vantage() {
                 .plan(&table)
                 .unwrap_or_else(|| panic!("{} runs on the Node gro, in no box", line.display()));
             for vantage in &vantages {
-                assert!(
-                    plan.programs.contains_key(vantage.program)
-                        || kernel::FLAG_PROGRAMS.contains(&vantage.program),
-                    "{}: nothing grants {}",
+                let granted = plan.programs.contains_key(vantage.program)
+                    || kernel::FLAG_PROGRAMS.contains(&vantage.program);
+                assert_eq!(
+                    granted,
+                    !vantage.refused,
+                    "{}: {}",
                     line.display(),
                     vantage.program
                 );
@@ -833,6 +836,7 @@ fn every_plan_has_a_vantage() {
         .flat_map(|(_, plan, vantages)| {
             vantages
                 .iter()
+                .filter(|vantage| !vantage.refused)
                 .map(|vantage| plan.program_box(vantage.program))
         })
         .collect();

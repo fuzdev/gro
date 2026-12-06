@@ -41,8 +41,12 @@
 //!   invoke marking it `check` (`gro gen --check`, `gro format --check`).
 //! - A builtin that declares no grants means the command runs on the Node
 //!   Gro ([`ClosureFallback::Ungranted`]), and so does `install` set in the
-//!   command's args with the `npm_cli` program in the closure
-//!   ([`ClosureFallback::Install`]).
+//!   command's args with a builtin in the closure granting the install role,
+//!   `npm_cli` ([`ClosureFallback::Install`]).
+//! - No closure's programs hold the install role: installing is no grant
+//!   inside a run, so a boxed `gro sync`, whose builtin grants the role for
+//!   its `install` arg, starts no npm. The command that installs is recorded
+//!   as its fallback instead.
 //!
 //! A command line that asks a builtin for its help alone ([`asks_help`])
 //! runs none of the builtin's code on Node, which prints the help from its
@@ -88,8 +92,8 @@ const GRO_COMMAND: &str = "gro";
 /// The program role whose closure runs an install, under `install`.
 const NPM_CLI_ROLE: &str = "npm_cli";
 
-/// The arg of the command that installs, with [`NPM_CLI_ROLE`] in its
-/// closure.
+/// The arg of the command that installs, with a builtin in its closure
+/// granting [`NPM_CLI_ROLE`].
 const INSTALL_ARG: &str = "install";
 
 /// The arg that runs a check-capable command in check mode.
@@ -171,18 +175,24 @@ pub enum ClosureFallback {
 }
 
 impl ClosureGrants {
-    /// Adds `grants`, without their writes when `check`.
+    /// Adds `grants`, without their writes when `check`, and without the
+    /// install role, which no run holds.
     fn add(&mut self, grants: &BuiltinTaskGrants, check: bool) {
         self.read.extend(grants.fs.read.iter().cloned());
         if !check {
             self.write.extend(grants.fs.write.iter().cloned());
         }
         self.env.extend(grants.env.iter().cloned());
-        self.programs
-            .extend(grants.programs.iter().map(|(role, grant)| ClosureProgram {
-                role: role.clone(),
-                grant: grant.clone(),
-            }));
+        self.programs.extend(
+            grants
+                .programs
+                .iter()
+                .filter(|(role, _)| *role != NPM_CLI_ROLE)
+                .map(|(role, grant)| ClosureProgram {
+                    role: role.clone(),
+                    grant: grant.clone(),
+                }),
+        );
         self.project_modules |= grants.project_modules;
         self.stdout |= grants.stdout;
         self.stderr |= grants.stderr;
@@ -208,19 +218,24 @@ pub fn command_closure(table: &BuiltinGrantsTable, cli_args: &[String]) -> Comma
                 if !args.fits(own) {
                     closure.check_turned_off.clear();
                 }
-                if args.flag(INSTALL_ARG, own)
-                    && closure
-                        .grants
-                        .programs
-                        .iter()
-                        .any(|program| program.role == NPM_CLI_ROLE)
-                {
+                if args.flag(INSTALL_ARG, own) && grants_install(table, &closure) {
                     closure.fallback.insert(ClosureFallback::Install);
                 }
             }
         }
     }
     closure
+}
+
+/// Whether a builtin `closure` runs grants the install role.
+fn grants_install(table: &BuiltinGrantsTable, closure: &CommandClosure) -> bool {
+    closure.builtins.iter().any(|builtin| {
+        table
+            .builtins
+            .get(&builtin.name)
+            .and_then(Option::as_ref)
+            .is_some_and(|grants| grants.programs.contains_key(NPM_CLI_ROLE))
+    })
 }
 
 /// The closure of a command line that runs no builtin, the listing's: the
@@ -969,6 +984,56 @@ mod tests {
                 builtin: "n".to_owned()
             }])
         );
+    }
+
+    /// No closure holds the install role: a command that installs runs on
+    /// the Node gro, and one that doesn't starts no installer, whether the
+    /// role is its own builtin's or one it invokes.
+    #[test]
+    fn no_closure_holds_the_install_role() {
+        let table = table(
+            r#"{
+                "a": {"invokes": {"s": {"when": "install"}}},
+                "s": {"programs": {"npm_cli": {"name": "npm"}, "x_cli": {"name": "x"}}}
+            }"#,
+        );
+        let s = closure(&table, &["s"]);
+        assert!(s.fallback.is_empty());
+        let roles: Vec<&str> = s.grants.programs.iter().map(|p| p.role.as_str()).collect();
+        assert_eq!(roles, ["x_cli"]);
+        assert_eq!(
+            closure(&table, &["s", "--install"]).fallback,
+            BTreeSet::from([ClosureFallback::Install])
+        );
+        assert_eq!(
+            closure(&table, &["a", "--install"]).fallback,
+            BTreeSet::from([ClosureFallback::Install])
+        );
+        assert!(closure(&table, &["a"]).fallback.is_empty());
+        assert!(task_closure(&table, &["s".to_owned()]).fallback.is_empty());
+        // and the carried table's, for every builtin with and without `install`
+        let carried = BuiltinGrantsTable::carried().unwrap();
+        for name in carried.builtins.keys() {
+            for cli_args in [vec![name.as_str()], vec![name.as_str(), "--install"]] {
+                let closure = closure(&carried, &cli_args);
+                assert!(
+                    closure
+                        .grants
+                        .programs
+                        .iter()
+                        .all(|program| program.role != "npm_cli"),
+                    "{cli_args:?}"
+                );
+            }
+            let task = task_closure(&carried, std::slice::from_ref(name));
+            assert!(
+                task.grants
+                    .programs
+                    .iter()
+                    .all(|program| program.role != "npm_cli"),
+                "{name}"
+            );
+        }
     }
 
     fn table_with_ungranted() -> BuiltinGrantsTable {
