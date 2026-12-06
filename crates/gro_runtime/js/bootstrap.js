@@ -500,6 +500,21 @@ console_ns.setNoColorFns(
 	)
 );
 
+// Calls made only so V8 compiles the deno_web functions they reach that
+// Gro's commands call: in a snapshot build they run as the snapshot is made,
+// which holds their bytecode, so no run compiles them (a build with no
+// snapshot runs them at each start). Each sets nothing a start reads: a
+// `TextEncoder` made and dropped, the console's stdout color question,
+// answered from the placeholders above, and the brand check
+// `performance.now` makes, of the `performance` the globals hold. The time
+// functions stay lazy, since calling one here would write the build's clock
+// into the snapshot, and so does the console's first print, whose
+// `ConsoleWrap` is a cppgc object deno_web can't make while a snapshot is
+// made.
+new text_encoding_ns.TextEncoder();
+console_ns.getStdoutNoColor();
+webidl.assertBranded(performance_ns.performance, performance_ns.Performance.prototype);
+
 // `structuredClone` with its transfer list checked before anything is
 // serialized: deno_web's checks the list only after, so a bad item threw
 // with the buffers before it already moved out. Each item is checked in
