@@ -1,6 +1,7 @@
 //! What eval's code sees: the JIT and `WebAssembly`'s streaming functions,
-//! code generation from strings, the locale, the console, the pinned global
-//! names, and the lazily loaded globals' first use short of stack.
+//! code generation from strings, the locale, the console, and the lazily
+//! loaded globals' first use short of stack; every global and member is
+//! `src/authority_map.json`'s, held by the escape suite.
 
 use serde_json::json;
 
@@ -107,78 +108,6 @@ fn crypto_subtle_digest_is_kept() {
     let expected = json!(crate::support::web_crypto_expected());
     eval(&["../run/web_crypto.js"]).assert_value(&expected);
     eval(&["../run/web_crypto.js", "--jit"]).assert_value(&expected);
-}
-
-/// Every global name eval's code sees, pinned: jitless in
-/// `global_names_jitless.txt`, and with `--jit` in `global_names.txt`, which
-/// adds only `WebAssembly`. Each is `gro run`'s list, `run/global_names.txt`,
-/// without the timers, `Blob`, and `File`, which eval deletes (and jitless,
-/// without `WebAssembly`). To accept a change deliberately, rerun it with
-/// `UPDATE_FIXTURES=1`, which writes both values over their files, one name
-/// a line, instead of comparing them, then checks the two lists against
-/// each other and `run`'s: `UPDATE_FIXTURES=1 cargo xtask build --verify`
-/// (update `run`'s list first).
-#[test]
-#[cfg_attr(
-    not(feature = "snapshot"),
-    ignore = "a confined eval needs a snapshot build"
-)]
-fn the_global_names_are_pinned() {
-    let names = |args: &[&str]| -> String {
-        let run = eval(args);
-        assert_eq!(run.code, 0, "{}\n{}", run.stdout, run.stderr);
-        let names: Vec<&str> = run.envelope["value"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|name| name.as_str().unwrap())
-            .collect();
-        lines(&names)
-    };
-    let (jitless_path, jit_path) = (
-        fixtures().join("global_names_jitless.txt"),
-        fixtures().join("global_names.txt"),
-    );
-    let (seen_jitless, seen_jit) = (
-        names(&["global_names.js"]),
-        names(&["global_names.js", "--jit"]),
-    );
-    if std::env::var_os("UPDATE_FIXTURES").is_some_and(|value| value == "1") {
-        std::fs::write(&jitless_path, &seen_jitless).unwrap();
-        std::fs::write(&jit_path, &seen_jit).unwrap();
-    }
-    let jitless = std::fs::read_to_string(&jitless_path).unwrap();
-    assert_eq!(
-        seen_jitless, jitless,
-        "the global names differ from tests/fixtures/eval/global_names_jitless.txt; update it \
-         only if the change is deliberate (see this test's doc)"
-    );
-    let jit = std::fs::read_to_string(&jit_path).unwrap();
-    assert_eq!(
-        seen_jit, jit,
-        "the global names differ from tests/fixtures/eval/global_names.txt; update it only if \
-         the change is deliberate (see this test's doc)"
-    );
-    let without_wasm: Vec<&str> = jit.lines().filter(|name| *name != "WebAssembly").collect();
-    assert_eq!(jitless, lines(&without_wasm));
-    let deleted = [
-        "Blob",
-        "File",
-        "clearInterval",
-        "clearTimeout",
-        "setInterval",
-        "setTimeout",
-    ];
-    let run = std::fs::read_to_string(fixtures().join("../run/global_names.txt")).unwrap();
-    let run: Vec<&str> = run.lines().filter(|name| !deleted.contains(name)).collect();
-    assert_eq!(jit, lines(&run));
-}
-
-/// `names`, one a line, each line ended.
-fn lines(names: &[&str]) -> String {
-    let mut text = names.join("\n");
-    text.push('\n');
-    text
 }
 
 /// A web script's first load short of stack throws, and a later one works,

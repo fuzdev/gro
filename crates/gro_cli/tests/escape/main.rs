@@ -20,6 +20,10 @@
 //!   command line's closure, held to what the docs say it writes and starts,
 //!   and each plan, program box, and command held to a vantage in the two
 //!   batteries above
+//! - `authority.rs`, the authority map, a review signal: every member a
+//!   program can reach in each kind of run classed by what it carries, held
+//!   to what each kind is, and the forgeries of the members the host reads
+//!   off any value or keeps a web object's state on
 //!
 //! A row that gets through is one the docs state, and quotes the sentence that
 //! states it, which the docs must hold.
@@ -42,6 +46,7 @@
 #[path = "../support/mod.rs"]
 mod support;
 
+mod authority;
 mod grant_sets;
 mod import;
 mod kernel;
@@ -407,6 +412,7 @@ fn unwrapped(text: &str) -> String {
 fn the_docs_state_what_gets_through() {
     let docs = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../src/docs");
     let sentences = [
+        authority::sentences(),
         kernel::sentences(),
         realm::sentences(),
         import::sentences(),

@@ -221,38 +221,8 @@ fn host_internals_are_not_visible() {
     );
 }
 
-/// Every global name user code sees, pinned in `global_names.txt`, one a line,
-/// sorted: a `deno_core` or V8 upgrade that adds a global (V8's flags have
-/// brought `Temporal` and `DisposableStack`) fails here rather than widening
-/// the surface silently. To accept a change deliberately, rerun it with
-/// `UPDATE_FIXTURES=1`, which writes the fixture's output over the file
-/// instead of asserting:
-/// `UPDATE_FIXTURES=1 cargo test -p gro_cli --test run the_global_names_are_pinned`.
-#[test]
-fn the_global_names_are_pinned() {
-    let run = run("global_names.js");
-    assert_eq!(run.code, 0, "{}", run.stderr);
-    let path = fixtures().join("global_names.txt");
-    if std::env::var_os("UPDATE_FIXTURES").is_some_and(|value| value == "1") {
-        std::fs::write(&path, &run.stdout).unwrap();
-        return;
-    }
-    let expected = std::fs::read_to_string(&path).unwrap();
-    let names = |text: &str| -> std::collections::BTreeSet<String> {
-        text.lines().map(str::to_owned).collect()
-    };
-    let (seen, pinned) = (names(&run.stdout), names(&expected));
-    let added: Vec<&String> = seen.difference(&pinned).collect();
-    let removed: Vec<&String> = pinned.difference(&seen).collect();
-    assert!(
-        added.is_empty() && removed.is_empty() && run.stdout == expected,
-        "the global names differ from tests/fixtures/run/global_names.txt\n  added: {added:?}\n  removed: {removed:?}\n\
-         update the file only if the change is deliberate (see this test's doc)"
-    );
-}
-
 /// What `Intl` and `Temporal` answer from the ICU data linked into V8,
-/// where `global_names.txt` pins only their names: a locale's dates,
+/// where `src/authority_map.json` pins only their members: a locale's dates,
 /// months, numbers, plurals, collation, word segments, and region names,
 /// a time zone's offset, values `Intl.supportedValuesOf` lists, and
 /// `Temporal`'s zones, arithmetic, formats, and calendars, `Temporal.Now`

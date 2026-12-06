@@ -40,6 +40,14 @@ Each is an import instead, if Gro implements it, like the network on the `net` [
 Every other web global is a [pure global](#pure-globals).
 Compare [host modules](#host-modules).
 
+## authority map
+
+`src/authority_map.json`, every member a program can reach in each kind of run, classed by what it carries,
+and the security gate's oracle ([authority](authority.md#the-authority-map)).
+A member is an ECMAScript intrinsic, a [pure global](#pure-globals)'s, one that observes the clock, randomness, a timer, the machine, or the garbage collector,
+one that writes output, a web class's internal state, a member the host reads or calls on any value, a global a library adds,
+or an [authority global](#authority-globals), which every kind lacks.
+
 ## boundary
 
 A protection that holds against code built to defeat it, because it's a native check, a separate process, or the kernel,
@@ -400,8 +408,10 @@ The grant sets are enumerated from the grants table with no run:
 each command line's closure is held to what the [box](box.md#what-a-commands-box-admits) says it writes and starts,
 the kernel's battery attacks each plan no other contains, each program's own box, and each command,
 and the realm's each kind of realm, by the writes that get through it.
+Its oracle is the [authority map](authority.md#the-authority-map), every member a program can reach in each kind of run, classed by what it carries,
+with the forgeries of what the host reads off any value and of the web classes' internal state.
 It's a [review signal](#review-signal): it samples, and proves nothing of a wall no row tries.
-The oracle of every web global and member, the handle probes past `fs`, a sweep of every killed syscall from inside the box,
+The handle probes past `fs`, a sweep of every killed syscall from inside the box,
 one of an escape sequence in confined output, and the type strip's fuzz are designed, not built.
 
 ## self-reference

@@ -331,6 +331,20 @@ and a module that patches a shared prototype can interpose on calls that pass th
 and so obtain capabilities it was never handed.
 A builtin module's own code passes through none of them: it runs when a run first imports the module, which can be after such a patch,
 and it takes every intrinsic it uses from references the runtime took before any user code ran, using none whose work reads a prototype such a patch can reach ([host modules](host_modules.md#native-requirements)).
+The web classes keep their internal state on symbol-keyed properties, which any holder can list and write,
+so code holding one of their objects can change it as only its class should:
+it can abort an `AbortSignal` it was handed without the `AbortController` that made it,
+make an `Event`'s `isTrusted` true,
+reach a `ReadableStream`'s controller through `Symbol.for('nodejs.webstreams.kState')` to enqueue into the stream, close it, or error it,
+and error a stream through its own `Symbol.for('nodejs.webstream.controllerErrorFunction')`.
+The brand webidl checks an object for is one of those keys, readable on any object that carries it,
+so a plain object carrying it on a class's prototype passes that class's brand checks;
+a member that checks its receiver another way, as `crypto.subtle` does, or that reads state the object lacks, still fails.
+The console hands a value's inspection method (`Symbol.for('Deno.privateCustomInspect')` or `Symbol.for('Deno.customInspect')`)
+the objects that enclose the value in what's printed, in every kind of run,
+so code whose object is logged inside another reaches the objects around it and everything they hold, such as a handle logged beside it.
+The [authority map](#the-authority-map) classes each of these keys that's a member, as a `slot` or a `hook`;
+`Symbol.for('Deno.customInspect')` is a key the console reads and no object has.
 Against a dependency treated as hostile the realm isn't the boundary,
 and freezing the intrinsics, adopted for confined runs, isn't built ([open questions](#open-questions)).
 
@@ -606,6 +620,28 @@ so they're set per run kind rather than granted.
 The working directory, the process's id, and the runtime's version are on that axis too, though they're imports
 (`cwd`, `pid`, and `runtime_version`, [host modules](host_modules.md#the-process-modules)): none reaches anything, so none takes a grant,
 and a package's module imports them as the project's does (built on gro, [host modules](host_modules.md#the-modules)), while an import of one is a fact of the graph a run kind can act on (designed).
+
+### The authority map
+
+`src/authority_map.json` classes every member a program can reach by naming it in each kind of run
+(`gro run`, `gro eval` jitless and with `--jit`, and a command's realm),
+from the global object and from the objects only a call reaches, like `crypto.subtle` or an instance of each web class.
+A member is an ECMAScript intrinsic (`ecma`), a [pure global](glossary.md#pure-globals)'s (`pure`),
+one that observes the clock, randomness, a timer, the machine's time zone or locale, or the garbage collector (`observes:<axis>`),
+one that writes stdout or stderr (`output:<stream>`),
+a web class's internal state (`slot`), a member the host's code reads or calls on any value (`hook:<reader>`),
+a global a library Gro loads adds (`library`),
+or an [authority global](glossary.md#authority-globals), by the test it meets (`authority:<test>`), which every kind lacks.
+For each kind the map records a member it lacks, and for eval one it refuses, fixes, or makes inert ([eval](eval.md#determinism)).
+The escape suite walks each kind and fails on a member the map doesn't class, a member that isn't where the map says,
+an authority global present, a member that observes what eval denies present in eval as itself,
+and a web class among the globals the walk makes no instance of.
+It calls each member the map says eval refuses, to see it refused.
+It's a [review signal](glossary.md#review-signal): it pins what a program can name, not what a member does.
+A member reached only by a call the walk doesn't make goes unseen,
+and so does a key the host reads off a value that's a member nowhere, like `Symbol.for('Deno.customInspect')`.
+The command kind samples one realm, a listed task's, after Gro's library has loaded,
+so a global a library adds only when a command uses it, like fuz_schema's registry of memoized unions, goes unseen too.
 
 ## Open questions
 
