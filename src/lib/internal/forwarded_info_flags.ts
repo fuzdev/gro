@@ -73,4 +73,4 @@ export const assert_no_implicit_rest_args = (
  * @param task_name - the builtin's name
  */
 export const to_own_section_reads = (task_name: string): string =>
-	`reads no section after \`--\` but a \`-- gro ${task_name} …\` one`;
+	`reads no section after \`--\` but a \`-- gro ${task_name} \u2026\` one`;

@@ -65,6 +65,12 @@ test('a genfile failing with a `TaskError` prints its message and no stack', asy
 	const output = await run_failing(new TaskError('the message with the fix'));
 	assert.equal(output.split('the message with the fix').length - 1, 2);
 	assert.notMatch(output, /^\s+at /m);
+	// the table's line, marked as an error, with an arrow to the message
+	assert.match(
+		output,
+		/\n\t🞩 {2}1\.0ms {2}\S*\/p\/src\/a\.gen\.ts → the message with the fix\n/,
+		output
+	);
 });
 
 test('a genfile failing with any other error keeps its stack', async () => {

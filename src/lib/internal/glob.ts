@@ -2,8 +2,8 @@
  * Glob patterns matched against `/`-separated paths as text, as `node:path`'s `matchesGlob`
  * matches them on POSIX, for the modules that load as a package on the runtime,
  * where `node:path` doesn't. The syntax is the common one: `*`, `?`, `[...]`, `**` as a
- * whole segment, and flat `{a,b}` alternatives. Extended globs (`@(…)`, `!(…)`, `+(…)`,
- * `*(…)`, `?(…)`), brace sequences (`{1..3}`), a brace group inside another (`{a,{b,c}}`),
+ * whole segment, and flat `{a,b}` alternatives. Extended globs (`@(...)`, `!(...)`, `+(...)`,
+ * `*(...)`, `?(...)`), brace sequences (`{1..3}`), a brace group inside another (`{a,{b,c}}`),
  * unbalanced braces, `${`, POSIX classes (`[[:alpha:]]`), a class range out of order
  * (`[z-a]`), and a `..` segment are refused, never matched as literal text or read another
  * way, so a pattern never silently matches less.
@@ -49,7 +49,7 @@ const REGEXP_SPECIAL_MATCHER = /[\\^$.*+?()[\]{}|/]/g;
 export const glob_to_matcher = (pattern: string, options: GlobOptions = {}): GlobMatcher => {
 	const { written = pattern } = options;
 	const normalized = pattern.replace(/\\/g, '/');
-	// the shell keeps `${…}` as written, as `matchesGlob` does, which the expansion doesn't follow
+	// the shell keeps `${...}` as written, as `matchesGlob` does, which the expansion doesn't follow
 	if (normalized.includes('${')) throw unsupported(written, 'a `${` brace');
 	const brace_fault = to_brace_fault(normalized);
 	if (brace_fault !== null) {

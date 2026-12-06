@@ -120,7 +120,7 @@ const has_escaped_character = (name: string): boolean => escape_controls(name) !
  * refusals for names it allows but a command reads as more than a branch: a leading `+`,
  * which forces a refspec, a leading `refs/`, which names a ref of any kind, and `@` and
  * `@{-1}`-style shorthands, which that command expands, and refusing a character gro's printer
- * escapes (`has_escaped_character`). A branch can still have a name like `feature/a.b` or `café`.
+ * escapes (`has_escaped_character`). A branch can still have a name like `feature/a.b`, or one with a letter outside ASCII.
  */
 const is_plain_git_ref_name = (name: string): boolean => {
 	if (name === 'HEAD' || name === '@' || /^(?:[-+]|refs\/)/.test(name)) return false;

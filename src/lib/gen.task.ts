@@ -255,9 +255,9 @@ interface GenStatus {
 
 const format_gen_status = (analyzed: AnalyzedGenResult | undefined): GenStatus => {
 	if (!analyzed) return { symbol: '?', color: 'gray', text: 'unknown' };
-	if (analyzed.is_new) return { symbol: '●', color: 'green', text: 'new' };
-	if (analyzed.has_changed) return { symbol: '◐', color: 'cyan', text: 'changed' };
-	return { symbol: '○', color: 'gray', text: 'unchanged' };
+	if (analyzed.is_new) return { symbol: '\u25cf', color: 'green', text: 'new' };
+	if (analyzed.has_changed) return { symbol: '\u25d0', color: 'cyan', text: 'changed' };
+	return { symbol: '\u25cb', color: 'gray', text: 'unchanged' };
 };
 
 interface OutputLine {
@@ -289,7 +289,7 @@ const collect_output_lines = (
 			}
 		} else {
 			output_lines.push({
-				status: { symbol: '🞩', color: 'red', text: 'error' },
+				status: { symbol: '\u{1f7a9}', color: 'red', text: 'error' },
 				elapsed: print_ms(result.elapsed),
 				source: print_path(result.id, root),
 				target: st(
@@ -320,7 +320,7 @@ const format_gen_output = (output_lines: Array<OutputLine>): string => {
 		const source_text = line.source.padEnd(max_source_length);
 		log_result += `\n\t${st(line.status.color, line.status.symbol)}  ${elapsed_text}  ${
 			source_text
-		} → ${line.target}`;
+		} \u2192 ${line.target}`;
 	}
 	return log_result;
 };

@@ -75,6 +75,15 @@ describe('invoke_task finish', () => {
 
 		const totals = lines.filter((line) => line.includes('🕒'));
 		assert.strictEqual(totals.length, 1, lines.join('\n'));
+		// each task's start, with an arrow, and its success, with a check mark
+		for (const glyph of ['→', '✓']) {
+			for (const file of ['outer.task.ts', 'inner.task.ts']) {
+				assert.ok(
+					lines.some((line) => line.includes(`] ${glyph} `) && line.includes(file)),
+					`${glyph} ${file}\n${lines.join('\n')}`
+				);
+			}
+		}
 		assert.notInclude(totals[0], 'inner.task.ts');
 		// the shared timings include the nested task's
 		assert.ok(lines.some((line) => line.includes('run task ') && line.includes('inner.task.ts')));

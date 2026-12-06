@@ -15,7 +15,7 @@ import { is_error_class_named } from './internal/error_class.ts';
 export interface TaskErrorOptions extends ErrorOptions {
 	/**
 	 * The code the CLI exits with when this error fails the task it invoked,
-	 * like `gro run`'s script's own, an integer 1–255; absent or any other value means `1`.
+	 * like `gro run`'s script's own, an integer from 1 to 255; absent or any other value means `1`.
 	 */
 	exit_code?: number;
 }
@@ -28,7 +28,7 @@ export interface TaskErrorOptions extends ErrorOptions {
 export class TaskError extends Error {
 	/**
 	 * The code the CLI exits with when this error fails the task it invoked,
-	 * an integer 1–255; absent or any other value means `1`.
+	 * an integer from 1 to 255; absent or any other value means `1`.
 	 */
 	readonly exit_code: number | undefined;
 

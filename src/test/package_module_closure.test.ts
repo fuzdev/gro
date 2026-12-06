@@ -20,6 +20,8 @@ and the embed's origin holds no grant, so each embedded module's static import c
 and no package outside `PACKAGE_MODULE_PACKAGES`, and loading it reads nothing of the process
 but what `EMBED_LOAD_READS` lists. A module in the embed's `reaches_node` group fails
 once it reaches none of those, until the embed takes it.
+Each embedded module is 7-bit ASCII, which the runtime hands V8 as it is, never copied;
+a string writes any other character as a `\u` escape, so it prints the same.
 
 Library modules a project imports as a package on the runtime, where a package holds no grant
 and `src/lib` reaches its host modules by relative path, so they'd load the Node files.
@@ -487,6 +489,13 @@ describe('the embed', () => {
 		for (const [label, list] of lists) {
 			assert.deepEqual(list, [...list].sort(), label);
 		}
+	});
+
+	test('embeds only 7-bit ASCII modules', () => {
+		const not_ascii = EMBED.embedded.filter((name) =>
+			readFileSync(join(paths.lib, name)).some((byte) => byte > 0x7f)
+		);
+		assert.deepEqual(not_ascii, [], 'holding a byte past 7-bit ASCII');
 	});
 
 	test('excludes the bodies of the builtins with no grants, and embeds every task module', () => {

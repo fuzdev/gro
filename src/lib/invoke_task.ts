@@ -274,7 +274,7 @@ export const invoke_task = async (
 	const total_timing = create_stopwatch();
 
 	log.info(
-		`→ ${st('cyan', task.name)} ${
+		`\u2192 ${st('cyan', task.name)} ${
 			(task.mod.task.summary && st('gray', task.mod.task.summary)) ?? ''
 		}`
 	);
@@ -303,7 +303,7 @@ export const invoke_task = async (
 	}
 	timing_to_run_task();
 	if (!result.ok) {
-		log.info(`${st('red', '🞩')} ${st('cyan', task.name)}`);
+		log.info(`${st('red', '\u{1f7a9}')} ${st('cyan', task.name)}`);
 		log_error_reasons(log, [result.reason]);
 		// an unexpected error's stack is logged here, once, as nothing above reports it
 		if (!is_task_error(result.error) && !is_reported_error(result.error)) log.error(result.error);
@@ -311,12 +311,12 @@ export const invoke_task = async (
 		// with the original as `cause` for a task that catches it
 		throw new ReportedError(undefined, { cause: result.error });
 	}
-	log.info(`✓ ${st('cyan', task.name)}`);
+	log.info(`\u2713 ${st('cyan', task.name)}`);
 
 	// only the top-level task prints the timings, which nested tasks share
 	if (owns_timings) {
 		print_timings(timings, log);
-		log.info(`🕒 ${print_ms(total_timing())}`);
+		log.info(`\u{1f552} ${print_ms(total_timing())}`);
 	}
 };
 

@@ -47,7 +47,7 @@ const is_escaped = (c: number): boolean =>
 /**
  * `text` with each control character (C0, DEL, C1), line or paragraph separator, and format
  * character (the zero-width and bidirectional formatting characters among them) written as its
- * `\u{…}` escape, the code point in lowercase hex, so it prints as one line that can't move the
+ * `\u{...}` escape, the code point in lowercase hex, so it prints as one line that can't move the
  * cursor, erase or hide a line, break one where a terminal or a reader would, hide itself, or
  * reorder what a terminal shows of the text around it. A lone surrogate passes through.
  * @param text - text to print, such as an error's message or a path

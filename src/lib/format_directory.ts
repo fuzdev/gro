@@ -22,7 +22,7 @@ import { escape_controls } from './escape_controls.ts';
 
 /**
  * File extensions the format sweep collects. `json` is intentionally omitted
- * for now — `format_file` can still format json when called directly (e.g. gen
+ * for now - `format_file` can still format json when called directly (e.g. gen
  * output), but `gro format` leaves json files untouched, since whole-value
  * reserialization diverges from other tools (e.g. array wrapping).
  */
@@ -35,7 +35,7 @@ const FORMATTABLE_MATCHER = new RegExp(`\\.(${FORMATTABLE_EXTENSIONS.join('|')})
  * Every Vite config filename is listed rather than just the `.js`/`.ts` one,
  * since which extension a project uses is Vite's call; the ones a project
  * doesn't have are skipped when read, the same as any other default root file it lacks.
- * `package.json` is intentionally omitted — `gro sync` owns its serialization
+ * `package.json` is intentionally omitted - `gro sync` owns its serialization
  * via `package_json_serialize` (2-space, matching the npm convention).
  * `tsconfig.json` is omitted because the sweep formats no json.
  */

@@ -12,7 +12,7 @@ import { escape_controls } from './escape_controls.ts';
  */
 
 /**
- * The most causes printed beneath an error; a longer chain ends with `…`.
+ * The most causes printed beneath an error; a longer chain ends with an ellipsis.
  */
 export const MAX_ERROR_CAUSES = 8;
 
@@ -22,7 +22,7 @@ export const MAX_ERROR_CAUSES = 8;
  * An `Error`'s message and a string are printed; the chain ends at any other value, at a cause
  * already printed, and past `MAX_ERROR_CAUSES`. A thrown value that isn't an `Error` prints as
  * `String` prints a primitive, and an object as its type in brackets (`[object]`). Control,
- * separator, and format characters (the bidirectional ones among them) are written as `\u{…}`
+ * separator, and format characters (the bidirectional ones among them) are written as `\u{...}`
  * escapes (`escape_controls`), so text the error's maker chose prints as one line that can't move
  * the cursor or reorder what a terminal shows. Never throws: a getter that throws, or a proxy,
  * ends the chain there.
@@ -47,7 +47,7 @@ export const format_error_causes = (error: unknown): string | null => {
 	let cause = read_cause(error);
 	while (cause !== undefined && !seen.has(cause)) {
 		if (printed.length === MAX_ERROR_CAUSES) {
-			printed.push('…');
+			printed.push('\u2026');
 			break;
 		}
 		const text = to_text(cause);

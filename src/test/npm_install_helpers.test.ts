@@ -18,6 +18,7 @@ import { TaskError } from '#lib/task_error.ts';
 import type { FsPaths } from '#lib/fs_paths.ts';
 import { create_project_fs_paths } from './fs_test_helpers.ts';
 import { create_mock_spawn, type MockSpawn } from './spawn_mocks.ts';
+import { create_mock_logger } from './test_helpers.ts';
 
 describe('NPM_CLI_PROGRAM_GRANT', () => {
 	test('is npm with the whole environment but the pruning names', () => {
@@ -113,9 +114,14 @@ describe('install_with_cache_healing', () => {
 			{ ok: true }, // cache clean
 			{ ok: true } // retry install
 		]);
+		const log = create_mock_logger();
 		const result = await install_with_cache_healing(to_install_programs(make_spawn()), {
-			run
+			run,
+			log
 		});
+		expect(vi.mocked(log.warn).mock.calls).toEqual([
+			['ETARGET detected — running `npm cache clean --force` and retrying']
+		]);
 		expect(result.ok).toBe(true);
 		expect(calls).toHaveLength(3);
 		expect(calls[1]!.args).toEqual(['cache', 'clean', '--force']);

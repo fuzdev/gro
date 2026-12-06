@@ -19,8 +19,8 @@ export interface FormatFileOptions {
 /**
  * Formats a string of source code in-process.
  * Passes the input through unchanged when the language is unsupported (an
- * expected no-op), but throws when the formatter rejects the source — e.g. a
- * syntax error — so callers can decide whether to log, skip, or fail rather
+ * expected no-op), but throws when the formatter rejects the source (e.g. a
+ * syntax error), so callers can decide whether to log, skip, or fail rather
  * than silently treating broken input as already-formatted.
  * @param content - the source to format
  * @param options - a `filepath` to infer the language, or an explicit `lang`
@@ -54,7 +54,7 @@ const unwrap_format_result = (result: TsvFormatResult): string => {
 /**
  * Formats JSON with tabs.
  * Passes non-strict JSON (e.g. JSONC like `tsconfig.json` with comments)
- * through unchanged rather than throwing — unparseable JSON is usually
+ * through unchanged rather than throwing, as unparseable JSON is usually
  * intentional, not a formatting error.
  * Forward-compatible with a future `tsv` JSON formatter.
  */
@@ -70,7 +70,7 @@ const format_json = (content: string): string => {
 
 /**
  * Infers the format language from a file path's extension.
- * Returns `null` for extensions Gro doesn't auto-format — including `json`,
+ * Returns `null` for extensions Gro doesn't auto-format, including `json`,
  * intentionally omitted for now so `gro format` and gen leave json untouched.
  * `format_file` still formats json when given an explicit `lang: 'json'`.
  */

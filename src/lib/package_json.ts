@@ -240,8 +240,8 @@ const is_index = (path: string): boolean => path === 'index.ts' || path === 'ind
 /**
  * The `internal/` convention: modules under an `internal/` directory ship in
  * dist so public modules can import them, but they're not part of the public
- * surface. Each internal directory gets a `"./…/internal/*": null` exports
- * entry blocking consumer imports (Node's explicit-exclusion form — the null
+ * surface. Each internal directory gets a `"./<dir>/internal/*": null` exports
+ * entry blocking consumer imports (Node's explicit-exclusion form: the null
  * key best-matches the directory's subpaths ahead of the broader wildcards;
  * exports keys allow a single `*`, hence one key per directory rather than an
  * any-depth pattern). Tooling honors the same signal: `svelte-docinfo` skips
@@ -249,7 +249,7 @@ const is_index = (path: string): boolean => path === 'index.ts' || path === 'ind
  * directories from analysis at any depth by default.
  *
  * Returns the blocking key for the path's outermost `internal` directory
- * segment (which covers any nested ones), or `null` for a public path — a
+ * segment (which covers any nested ones), or `null` for a public path; a
  * file merely *named* `internal` is public.
  */
 const internal_export_key = (path: string): string | null => {
@@ -266,7 +266,7 @@ const internal_export_key = (path: string): string | null => {
  * @param paths - the files of the exported directory, relative to it
  */
 export const package_json_to_exports = (paths: Array<string>): PackageJsonExports => {
-	// wildcard flags come from the public files only — internal files can't
+	// wildcard flags come from the public files only, as internal files can't
 	// justify a wildcard whose internal subpaths the null keys then block
 	const internal_keys: Set<string> = new Set();
 	const public_paths: Array<string> = [];

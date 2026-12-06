@@ -139,7 +139,7 @@ export const log_cli_error = (error: unknown, label: string): void => {
 
 /**
  * The code the CLI exits with for an uncaught error:
- * a `TaskError`'s `exit_code`, like `gro run`'s script's own, when it's an integer 1–255
+ * a `TaskError`'s `exit_code`, like `gro run`'s script's own, when it's an integer from 1 to 255
  * (a process exit code is a byte, so `256` would exit `0`)
  * and it's the uncaught error itself, as when thrown from `gro.config.ts` before any task runs,
  * or failed the task the CLI invoked (the `cause` of `invoke_task`'s `ReportedError`),

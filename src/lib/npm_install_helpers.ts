@@ -18,7 +18,7 @@ import { shell_quote_args } from './internal/shell_quote.ts';
 /**
  * Env vars that tell npm to skip devDependencies. We strip these from the
  * install subprocess env because gro's install step exists to make the project
- * buildable — and the build needs devDeps (TypeScript, Vite, svelte-kit's
+ * buildable, and the build needs devDeps (TypeScript, Vite, svelte-kit's
  * adapter packages, etc.). Inheriting `NODE_ENV=production` from the shell
  * prunes those packages and then `gro build` fails on the very next step with
  * an opaque "Cannot find package" error.
@@ -187,7 +187,7 @@ export interface InstallCacheHealingBaseOptions {
  * registry has propagated, npm's local cache may still hold stale
  * "404"/no-version metadata for it; clearing the cache forces a fresh metadata
  * fetch. This makes installs safe to run immediately after publishing an
- * upstream package — e.g. picking up a just-released dep in a
+ * upstream package, e.g. picking up a just-released dep in a
  * dependency-ordered publish chain, or `gro upgrade`-ing to a fresh `@latest`.
  *
  * The env is `NPM_CLI_PROGRAM_GRANT`'s so the build's devDependencies survive,
@@ -221,7 +221,7 @@ export const install_with_cache_healing = async (
 		return first;
 	}
 
-	log?.warn(st('yellow', 'ETARGET detected — running `npm cache clean --force` and retrying'));
+	log?.warn(st('yellow', 'ETARGET detected \u2014 running `npm cache clean --force` and retrying'));
 
 	const cache_clean = await run(program, ['cache', 'clean', '--force'], install_options);
 	if (!cache_clean.ok) {
@@ -307,7 +307,8 @@ export const gro_package_versions_load = async (
 
 /**
  * Lists the packages whose installed version differs between two snapshots,
- * formatted as `name before → after` and sorted by name.
+ * formatted as the name, the version before, an arrow, and the version after,
+ * sorted by name.
  *
  * @param before - the snapshot from before the install
  * @param after - the snapshot from after the install
@@ -321,7 +322,7 @@ export const gro_package_versions_diff = (
 	for (const name of new Set([...before.keys(), ...after.keys()])) {
 		const a = before.get(name) ?? null;
 		const b = after.get(name) ?? null;
-		if (a !== b) changed.push(`${name} ${a ?? 'none'} → ${b ?? 'none'}`);
+		if (a !== b) changed.push(`${name} ${a ?? 'none'} \u2192 ${b ?? 'none'}`);
 	}
 	return changed.sort();
 };
@@ -354,7 +355,7 @@ export type InstallOrThrowOptions = InstallCacheHealingOptions & {
 
 /**
  * `install_with_cache_healing` that throws a `TaskError` on failure instead of
- * returning the result — the shape every task callsite wants. The thrown
+ * returning the result, the shape every task callsite wants. The thrown
  * message names the exact command (including `install_args`), an optional
  * `context` clause, and the failure `detail`.
  *

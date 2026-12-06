@@ -447,6 +447,9 @@ describe('rewrite_dist_imports', () => {
 		assert.equal(result.rewritten, 2);
 		assert.equal(vi.mocked(log.warn).mock.calls.length, 1);
 		assert.include(String(vi.mocked(log.warn).mock.calls[0]![0]), 'broken.js');
+		assert.deepEqual(vi.mocked(log.debug).mock.calls, [
+			[`rewrote relative .ts→.js import specifiers in 2/${result.scanned} dist files`]
+		]);
 	});
 
 	test('returns zero rewrites for a missing directory', async () => {

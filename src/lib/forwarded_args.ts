@@ -107,7 +107,7 @@ export const to_unread_flag_sections = (
 
 /**
  * Whether `forwarded_argv` names the flag `name`, by a scan of flag names, not a parse:
- * `--name`, `--name=…`, `--no-name`, or `--no-name=…`,
+ * `--name`, `--name=<value>`, `--no-name`, or `--no-name=<value>`,
  * and a one-character `name` also as a short flag starting `-name`, like `-o` or `-odist`
  * (not a later letter of a group like `-wo`).
  * Tasks use it to drop a flag of their own that the user's forwarded text overrides.

@@ -27,13 +27,13 @@ This closes the gap so a flagless external consumer (no
 
 It deliberately does **not** rely on `tsc`'s `rewriteRelativeImportExtensions`:
 that flag rewrites only relative specifiers, so it can't carry a `#lib`/`#routes`
-subpath import — a non-relative `.ts` specifier is a hard error under it,
+subpath import - a non-relative `.ts` specifier is a hard error under it,
 which would force dissolving those imports into relative paths. With the rewrite
 owned here, source keeps its subpath imports and the flag stays off. The pass is
 idempotent, so it's a safe no-op on any `.js` `tsc` did happen to rewrite.
 
-Only **relative** specifiers (`./`, `../`) are rewritten. Bare `@fuzdev/…ts`
-specifiers are left alone — the package `exports` `.js`/`.ts` mirror resolves them
+Only **relative** specifiers (`./`, `../`) are rewritten. Bare `@fuzdev/*.ts`
+specifiers are left alone - the package `exports` `.js`/`.ts` mirror resolves them
 in both source and dist. Subpath imports (`#lib`, `#routes`) live only in
 non-published app/test code, never in `dist`. `.svelte` component imports and
 specifiers already ending in `.js` are likewise untouched.
@@ -91,7 +91,7 @@ const rewrite_svelte_ts_imports = (content: string): string =>
 		const rewritten = rewrite_relative_ts_imports(inner);
 		if (rewritten === inner) return full;
 		// replace via a function so `$`-sequences in the script (`$$props`, `$:`,
-		// `$&`, …) aren't interpreted as `String.prototype.replace` substitution patterns
+		// `$&`, ...) aren't interpreted as `String.prototype.replace` substitution patterns
 		return full.replace(inner, () => rewritten);
 	});
 
@@ -185,7 +185,7 @@ export const rewrite_dist_imports = async (
 
 	if (found.length) {
 		log?.debug(
-			`rewrote relative .ts→.js import specifiers in ${rewritten}/${found.length} dist files`
+			`rewrote relative .ts\u2192.js import specifiers in ${rewritten}/${found.length} dist files`
 		);
 	}
 
