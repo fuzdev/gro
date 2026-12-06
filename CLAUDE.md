@@ -494,7 +494,7 @@ Key utilities:
   list, and holds that each embedded module's static closure reaches no `node:` builtin, no granted
   host module, and no file the embed leaves out, linking only the grant-free host modules and error
   modules, and that it reads nothing of the process when it loads, but `invoke_task.ts` and
-  the CLI bodies that reach it, whose fuz_util `Logger` reads it (`EMBED_LOAD_READS`)
+  the CLI bodies that reach it, whose fuz_util `Logger` reads it (`EMBED_LOAD_READS`), and that each is 7-bit ASCII, which the runtime hands V8 uncopied, a printed glyph written as a `\u` escape
 - Git: `git.ts`, library code over a `git` `SpawnProgram` a root builds with `to_git_program`;
   a read of the local repo captures with `out`, anything that may prompt uses `run` (or `out` with
   `stdin: 'inherit'` when its output is needed), a caller's
