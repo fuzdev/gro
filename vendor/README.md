@@ -58,7 +58,8 @@ registers the task queue's waker before it checks the queue, and leaves a
 failed structured clone's buffers where they were and a forged host
 object's clone failing rather than aborting, names a JSON module that
 fails to parse in its error, rethrows what a lazily loaded script's
-top level threw, and leaves a termination inside that top level pending
+top level threw, leaves a termination inside that top level pending, and
+reads a module name's scheme without parsing it as a URL
 (the sections after the snapshot's).
 `cargo xtask build --verify` checks it, remaking the snapshot with the built
 `fgro` and comparing.
@@ -358,6 +359,36 @@ isolate isn't terminating still throws.
 
 Reportable upstream: yes, as a termination a lazy load turns into an
 error a program can catch.
+
+### An internal specifier, told without a URL parse
+
+`is_internal_module_specifier` parsed the whole name as a URL to read its
+scheme, for each module a run registers and, before it read the flags,
+for the referrer of each import `ModuleMap::resolve` resolves, so every
+import of a run parsed its referrer whole though the answer was `false`
+whenever no snapshot was being made and no internal module was loading.
+
+- `modules/map.rs`, `is_internal_module_specifier`: the scheme is the text
+  before the name's first `:`, since every name it's given is a serialized
+  URL: a module's name is the `ModuleSpecifier` its load resolved to, an
+  extension's literal specifier, or a synthetic module's name, and a
+  referrer is one of those, a script's name, which gro gives the same way,
+  or a name without a `:` (`.`, the empty string), which neither reading
+  finds internal. A debug build checks each answer
+  against the parse, so every name a debug test run passes holds them
+  equal
+- `modules/map.rs`, `ModuleMap::is_internal_referrer`: reads
+  `will_snapshot` and `loading_internal_modules` first, and the referrer's
+  scheme only when one is set; the answer is the same
+
+A name whose scheme a URL parse would normalize (an uppercase letter,
+leading spaces) or one no URL parses but whose text before the first `:` is
+`ext`, `node`, or `checkin` would read otherwise; no name gro registers or
+resolves from is either. `gro_cli`'s debug tests, run by
+`cargo xtask build --verify`, hold the two readings equal on every name
+they pass.
+
+Reportable upstream: yes, as a URL parse per import.
 
 ## Upgrading a vendored crate
 

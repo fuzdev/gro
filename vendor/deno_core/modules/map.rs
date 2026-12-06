@@ -80,10 +80,17 @@ fn is_internal_scheme(scheme: &str) -> bool {
 }
 
 pub(crate) fn is_internal_module_specifier(specifier: &str) -> bool {
-  let Ok(specifier) = ModuleSpecifier::parse(specifier) else {
-    return false;
-  };
-  is_internal_scheme(specifier.scheme())
+  // gro patch: a module name is a serialized URL, so its scheme is the text before its first `:`, read without parsing the URL; a debug build checks the reading against the parse
+  let internal = specifier
+    .split_once(':')
+    .is_some_and(|(scheme, _)| is_internal_scheme(scheme));
+  debug_assert_eq!(
+    internal,
+    ModuleSpecifier::parse(specifier)
+      .is_ok_and(|specifier| is_internal_scheme(specifier.scheme())),
+    "{specifier}"
+  );
+  internal
 }
 
 type CodeCacheReadyFuture = dyn Future<Output = ()>;
@@ -1551,10 +1558,11 @@ impl ModuleMap {
   }
 
   fn is_internal_referrer(&self, referrer: &str) -> bool {
-    if !is_internal_module_specifier(referrer) {
+    // gro patch: the flags first, so a run past its start, loading no internal module, reads no referrer's scheme
+    if !(self.will_snapshot || self.loading_internal_modules.get()) {
       return false;
     }
-    self.will_snapshot || self.loading_internal_modules.get()
+    is_internal_module_specifier(referrer)
   }
 
   /// Called by `module_resolve_callback` during module instantiation.

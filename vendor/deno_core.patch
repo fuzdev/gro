@@ -40,10 +40,32 @@ index cdf8de8..132f2fe 100644
  ) -> v8::Local<'s, v8::Private> {
    let name = v8_static_strings::CALL_SITE_EVALS.v8_string(scope).unwrap();
 diff --git a/modules/map.rs b/modules/map.rs
-index da47878..2477247 100644
+index da47878..9b3b6aa 100644
 --- a/modules/map.rs
 +++ b/modules/map.rs
-@@ -1101,6 +1101,8 @@ impl ModuleMap {
+@@ -80,10 +80,17 @@ fn is_internal_scheme(scheme: &str) -> bool {
+ }
+ 
+ pub(crate) fn is_internal_module_specifier(specifier: &str) -> bool {
+-  let Ok(specifier) = ModuleSpecifier::parse(specifier) else {
+-    return false;
+-  };
+-  is_internal_scheme(specifier.scheme())
++  // gro patch: a module name is a serialized URL, so its scheme is the text before its first `:`, read without parsing the URL; a debug build checks the reading against the parse
++  let internal = specifier
++    .split_once(':')
++    .is_some_and(|(scheme, _)| is_internal_scheme(scheme));
++  debug_assert_eq!(
++    internal,
++    ModuleSpecifier::parse(specifier)
++      .is_ok_and(|specifier| is_internal_scheme(specifier.scheme())),
++    "{specifier}"
++  );
++  internal
+ }
+ 
+ type CodeCacheReadyFuture = dyn Future<Output = ()>;
+@@ -1101,6 +1108,8 @@ impl ModuleMap {
        None => {
          assert!(tc_scope.has_caught());
          let exception = tc_scope.exception().unwrap();
@@ -52,7 +74,21 @@ index da47878..2477247 100644
          let exception = v8::Global::new(tc_scope, exception);
          return Err(ModuleError::Exception(exception));
        }
-@@ -1825,3 +1827,26 @@ pub fn script_origin<'s, 'i>(
+@@ -1549,10 +1558,11 @@ impl ModuleMap {
+   }
+ 
+   fn is_internal_referrer(&self, referrer: &str) -> bool {
+-    if !is_internal_module_specifier(referrer) {
++    // gro patch: the flags first, so a run past its start, loading no internal module, reads no referrer's scheme
++    if !(self.will_snapshot || self.loading_internal_modules.get()) {
+       return false;
+     }
+-    self.will_snapshot || self.loading_internal_modules.get()
++    is_internal_module_specifier(referrer)
+   }
+ 
+   /// Called by `module_resolve_callback` during module instantiation.
+@@ -1825,3 +1835,26 @@ pub fn script_origin<'s, 'i>(
      host_defined_options,
    )
  }
