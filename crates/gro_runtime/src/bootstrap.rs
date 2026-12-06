@@ -176,12 +176,17 @@ const BOOTSTRAP_ESM: &[ExtensionFileSource] = &[ExtensionFileSource::new(
 )];
 
 /// The specifier of the backing script of the builtin named `$specifier`, a
-/// literal.
+/// literal: [`BACKING_PREFIX`] and the specifier.
 macro_rules! backing_specifier {
     ($specifier:literal) => {
         concat!("ext:gro/builtin/", $specifier)
     };
 }
+
+/// What every backing script's name starts with, a row's and an
+/// instance's, and no other script's: the name the build compiles the
+/// backing scripts' code cache under (`crate::code_cache::scripts`).
+pub const BACKING_PREFIX: &str = backing_specifier!("");
 
 /// A row's backing specifier.
 macro_rules! backing_specifier_of_row {
@@ -780,7 +785,8 @@ mod tests {
     }
 
     /// Each row's backing script is named for its specifier, in the
-    /// table's order, in a scheme the resolver refuses from source.
+    /// table's order, in a scheme the resolver refuses from source, after
+    /// the prefix every backing script's name starts with.
     #[test]
     fn the_backing_specifiers_are_the_builtin_table_s() {
         let rows: Vec<String> = BUILTINS
@@ -788,6 +794,7 @@ mod tests {
             .map(|builtin| format!("ext:gro/builtin/{}", builtin.specifier))
             .collect();
         assert_eq!(BACKING_SPECIFIERS, rows);
+        assert_eq!(BACKING_PREFIX, "ext:gro/builtin/");
     }
 
     /// The backing scripts are one a row, each its row's, sorted by

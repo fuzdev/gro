@@ -7,8 +7,8 @@
 use std::path::Path;
 
 use gro_runtime::code_cache::scripts::{
-    ScriptCache, ScriptEngine, ScriptSource, is_cached, make_script_cache as make_blob,
-    read_listed_scripts,
+    ScriptCache, ScriptEngine, ScriptSource, backing_templates, is_cached,
+    make_script_cache as make_blob, read_listed_scripts,
 };
 use gro_runtime::confine::Confinement;
 use gro_runtime::engine::{EngineOptions, init_engine};
@@ -87,12 +87,14 @@ pub fn make_snapshot(dir: &Path) -> Result<(), CliError> {
     Ok(())
 }
 
-/// Writes `engine`'s code cache of the snapshot's residual web scripts into
-/// `dir`, creating it first: made on that engine's flags, set up here, by a
-/// runtime started from the startup snapshot this binary embeds or, for a
-/// binary that embeds none, from the `snapshot.bin` `make-snapshot` wrote
-/// into `dir`, its scripts the ones its table holds or `residual.txt`
-/// there names, read from the build tree as such a binary reads them
+/// Writes `engine`'s code cache of the snapshot's residual web scripts, and
+/// for a run's engine the builtins' backing templates, into `dir`, creating
+/// it first: made on that engine's flags, set up here, by a runtime started
+/// from the startup snapshot this binary embeds or, for a binary that
+/// embeds none, from the `snapshot.bin` `make-snapshot` wrote into `dir`,
+/// its scripts the ones its table holds or `residual.txt` there names, read
+/// from the build tree as such a binary reads them, and the backing
+/// templates its own table or a source start's holds
 /// (`gro_runtime::code_cache::scripts`). The file is left as it is when it
 /// holds the bytes already.
 ///
@@ -111,8 +113,8 @@ pub fn make_script_cache(engine: ScriptEngine, dir: &Path) -> Result<(), CliErro
     })?;
     let set_up = init_engine(Confinement::Unconfined, &engine.options())?;
     let (snapshot, scripts) = if let Some(snapshot) = STARTUP_SNAPSHOT {
-        let scripts = snapshot
-            .residual_lazy_js
+        let table = snapshot.residual_lazy_js;
+        let mut scripts: Vec<ScriptSource> = table
             .iter()
             .filter(|(specifier, _)| is_cached(specifier))
             .map(|(specifier, code)| ScriptSource {
@@ -120,6 +122,7 @@ pub fn make_script_cache(engine: ScriptEngine, dir: &Path) -> Result<(), CliErro
                 code: (*code).to_owned(),
             })
             .collect();
+        scripts.extend(backing_templates(engine, Some(table)));
         (snapshot.bytes, scripts)
     } else {
         let path = dir.join(SNAPSHOT_FILE);
@@ -127,7 +130,9 @@ pub fn make_script_cache(engine: ScriptEngine, dir: &Path) -> Result<(), CliErro
             std::fs::read(&path).map_err(|source| CliError::CodeCacheSnapshot { path, source })?;
         // held for the rest of the process, as an embedded one is
         let bytes: &'static [u8] = Box::leak(bytes.into_boxed_slice());
-        (bytes, read_listed_scripts(dir)?)
+        let mut scripts = read_listed_scripts(dir)?;
+        scripts.extend(backing_templates(engine, None));
+        (bytes, scripts)
     };
     let made = make_blob(set_up, engine, snapshot, &scripts)?;
     let file = dir.join(engine.file());

@@ -131,7 +131,12 @@ and the contracts no one module doc owns.
   and stage two embeds the three with the snapshot (`StartupSnapshot`). A
   runtime hands its loader the blob of its process's engine, and the
   loader hands a script a cache only when its specifier and the BLAKE3 of
-  its source match an entry; a builtin's backing script gets none.
+  its source match an entry. A run's blob also holds each builtin backing
+  template once, compiled under `bootstrap::BACKING_PREFIX`, no script's
+  name, and found by its source for any script named with that prefix: V8
+  names a script it deserializes by the origin it's compiled at, which is
+  how the namespace op knows the row, so a template's cache serves every
+  row and instance with its own namespace.
   `--verify` remakes each blob in its engine's process and matches it byte
   for byte. Its trust is the embed cache's.
 - The resolver (`resolver/`) is a pure module: no deno_core types, reading

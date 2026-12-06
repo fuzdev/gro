@@ -6,9 +6,9 @@
 //! handed a peer's cache only when its code is that file's byte for byte,
 //! and only once the run has loaded Gro's library; in a plain build, which
 //! embeds no cache, none is handed one. The snapshot's residual web
-//! scripts have a cache per engine, holding each of them and no builtin's
-//! backing script, which a backing script's load asks for and isn't
-//! handed. `gro_runtime`'s `testing` feature, on in the `fgro` these tests
+//! scripts have a cache per engine, holding each of them, and a run's
+//! holds each builtin backing template once, which every backing script a
+//! run loads is handed. `gro_runtime`'s `testing` feature, on in the `fgro` these tests
 //! run, reports each to stderr when the variable
 //! `code_cache::testing::REPORT_ENV` is set.
 //!
@@ -117,7 +117,9 @@ fn run_reporting(dir: &Path, args: &[&str]) -> (Option<i32>, String, Reported) {
 /// `--v`, a command of Gro's that runs on JS, `format --check`, and `gro run`
 /// of a program importing Gro's library load some, and none of them goes
 /// without its cache or has it rejected; each loads peer files from
-/// `node_modules`, each handed its cache, none rejected.
+/// `node_modules`, each handed its cache, none rejected; and each builtin
+/// the two commands import has its backing script handed its template's
+/// cache, accepted, no lazily loaded script going without.
 #[test]
 #[cfg_attr(
     not(feature = "snapshot"),
@@ -149,6 +151,20 @@ fn every_embedded_module_loaded_is_handed_its_cache_and_v8_accepts_it() {
             "{args:?}: {reported:?}"
         );
         assert_eq!(reported.none, Vec::<String>::new(), "{args:?}: {output}");
+        if matches!(args, ["--v"] | ["format", "--check"]) {
+            assert!(
+                reported
+                    .script
+                    .iter()
+                    .any(|script| script.starts_with("ext:gro/builtin/@fuzdev/gro/")),
+                "{args:?}: {output}"
+            );
+        }
+        assert_eq!(
+            reported.unscripted,
+            Vec::<String>::new(),
+            "{args:?}: {output}"
+        );
         assert_eq!(
             reported.rejected,
             Vec::<String>::new(),
@@ -253,12 +269,14 @@ mod embedded {
 
 /// Each engine's script cache holds a cache of each of the snapshot's
 /// residual web scripts a run can load, found by its specifier and source
-/// as the build embeds them, and none of a web script no run can load or a
-/// builtin's backing script, its entries keyed.
+/// as the build embeds them, and none of a web script no run can load, its
+/// entries keyed; a run's also holds each builtin backing template once,
+/// found for every backing script, and an eval's none.
 #[test]
 #[cfg(feature = "snapshot")]
 fn each_engine_s_script_cache_holds_every_loadable_residual_script() {
     use gro_runtime::code_cache::scripts::{ScriptCache, ScriptEngine, is_cached};
+    let is_backing = |specifier: &str| specifier.starts_with("ext:gro/builtin/");
     let scripts = embedded::RESIDUAL_LAZY_JS;
     let web = scripts
         .iter()
@@ -270,15 +288,25 @@ fn each_engine_s_script_cache_holds_every_loadable_residual_script() {
             .iter()
             .any(|(specifier, _)| specifier.starts_with("ext:deno_web/") && !is_cached(specifier))
     );
+    let mut templates: Vec<&str> = scripts
+        .iter()
+        .filter(|(specifier, _)| is_backing(specifier))
+        .map(|(_, source)| *source)
+        .collect();
+    templates.sort_unstable();
+    templates.dedup();
+    assert_eq!(templates.len(), 2, "{templates:?}");
     for engine in ScriptEngine::ALL {
+        let run = engine == ScriptEngine::Run;
         let blob = std::fs::read(Path::new(embedded::DIR).join(engine.file())).unwrap();
         let cache = ScriptCache::decode(&blob).unwrap();
         assert!(cache.is_keyed(), "{engine:?}");
-        assert_eq!(cache.len(), web, "{engine:?}");
+        let held = if run { web + templates.len() } else { web };
+        assert_eq!(cache.len(), held, "{engine:?}");
         for (specifier, source) in scripts {
             assert_eq!(
                 cache.find(specifier, source).is_some(),
-                is_cached(specifier),
+                is_cached(specifier) || run && is_backing(specifier),
                 "{engine:?} {specifier}"
             );
         }
@@ -367,11 +395,9 @@ fn each_engine_hands_each_lazily_loaded_script_its_own_cache() {
         let mut handed = reported.script.clone();
         handed.sort_unstable();
         assert_eq!(handed, scripts, "{args:?}: {output}");
-        assert!(
-            reported
-                .unscripted
-                .iter()
-                .all(|specifier| specifier.starts_with("ext:gro/")),
+        assert_eq!(
+            reported.unscripted,
+            Vec::<String>::new(),
             "{args:?}: {output}"
         );
         assert_eq!(

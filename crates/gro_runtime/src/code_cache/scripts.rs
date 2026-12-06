@@ -12,10 +12,21 @@
 //! (`ModuleLoader::get_code_cache`), and the loader hands one only when the
 //! run's engine has a blob and an entry of the blob matches the script by
 //! its specifier and the BLAKE3 of its source ([`ScriptCache::find`]):
-//! anything unmatched compiles from its source. A builtin's backing script
-//! loads through the same path and gets none: it's a function that asks
-//! the host for its namespace, which compiles in less than a cache's
-//! deserialization costs.
+//! anything unmatched compiles from its source.
+//!
+//! A builtin's backing script loads through the same path. Every row's
+//! script is one of two templates (`bootstrap/template.rs`), so a run's
+//! blob holds a cache of each template once, compiled under
+//! `bootstrap::BACKING_PREFIX`, the start of every backing script's name and no
+//! script's whole name, and the loader hands a script named with that
+//! prefix, a row's or an instance's, the cache of its source
+//! ([`ScriptCache::find`]). The cache carries no name a run reads: V8 gives
+//! the script it deserializes the name of the origin it's compiled at, the
+//! row's or the instance's, which is how the namespace op knows the row
+//! (`host/native.rs`), so no row's script is served another's namespace,
+//! and were the name kept it would be no row's, and the op would refuse
+//! it. Only a run's blob holds them, since an eval imports no builtin
+//! ([`ScriptEngine::caches_backing`]).
 //!
 //! [`make_script_cache`] makes a blob in a process of its own, set up with
 //! the flags of the engine it is for ([`ScriptEngine`]): V8 rejects a cache
@@ -44,7 +55,7 @@ use deno_core::{JsRuntime, v8};
 
 use super::peers::{PeerCache, encode_hashed};
 use super::{CodeCacheError, KEY_LEN};
-use crate::bootstrap::{self, Ops};
+use crate::bootstrap::{self, BACKING_PREFIX, Ops};
 use crate::confine::Jit;
 use crate::engine::{Engine, EngineOptions};
 use crate::report::report;
@@ -98,6 +109,14 @@ impl ScriptEngine {
             Self::Eval => "script_cache_eval.bin",
             Self::EvalJit => "script_cache_eval_jit.bin",
         }
+    }
+
+    /// Whether its blob holds the builtins' backing templates
+    /// ([`backing_templates`]): a run's alone, since an eval imports no
+    /// builtin.
+    #[must_use]
+    pub const fn caches_backing(self) -> bool {
+        matches!(self, Self::Run)
     }
 
     /// The options its engine is set up with.
@@ -188,9 +207,10 @@ pub const LOADABLE_WEB_SCRIPTS: [&str; 17] = [
     "ext:deno_webidl/00_webidl.js",
 ];
 
-/// Whether the build caches the residual script `specifier`: a web
-/// extension's that a run can load ([`LOADABLE_WEB_SCRIPTS`]), never a
-/// builtin's backing script (the module doc has why).
+/// Whether the build caches the residual web script `specifier`: a web
+/// extension's that a run can load ([`LOADABLE_WEB_SCRIPTS`]). A
+/// builtin's backing script is cached by its template
+/// ([`backing_templates`]).
 #[must_use]
 pub fn is_cached(specifier: &str) -> bool {
     LOADABLE_WEB_SCRIPTS.contains(&specifier)
@@ -231,6 +251,40 @@ pub fn read_listed_scripts(dir: &Path) -> Result<Vec<ScriptSource>, CodeCacheErr
     Ok(scripts)
 }
 
+/// The builtins' backing templates `engine`'s blob caches, each named
+/// `bootstrap::BACKING_PREFIX`, under which the build compiles it.
+///
+/// None for an engine that imports no builtin
+/// ([`ScriptEngine::caches_backing`]), and otherwise each distinct text
+/// among the backing scripts of `table`, in its order.
+///
+/// `table` is a snapshot's table of residual lazy scripts, a binary's own;
+/// with none, the table a runtime that starts without a snapshot makes,
+/// which holds the same texts.
+#[must_use]
+pub fn backing_templates(
+    engine: ScriptEngine,
+    table: Option<&[(&str, &str)]>,
+) -> Vec<ScriptSource> {
+    if !engine.caches_backing() {
+        return Vec::new();
+    }
+    let table = table.unwrap_or_else(|| bootstrap::source_backing_scripts());
+    let mut templates: Vec<ScriptSource> = Vec::new();
+    for (_, code) in table
+        .iter()
+        .filter(|(specifier, _)| specifier.starts_with(BACKING_PREFIX))
+    {
+        if !templates.iter().any(|template| template.code == *code) {
+            templates.push(ScriptSource {
+                specifier: BACKING_PREFIX.to_owned(),
+                code: (*code).to_owned(),
+            });
+        }
+    }
+    templates
+}
+
 /// The hash a blob's entry holds of the script `specifier` with `source`:
 /// the BLAKE3 of the specifier, a NUL, which no specifier holds, and the
 /// source.
@@ -267,9 +321,17 @@ impl<'a> ScriptCache<'a> {
 
     /// The cache of the script `specifier` whose source is `source`, byte
     /// for byte, if the build compiled one: hashed only when an entry has
-    /// the source's length.
+    /// the source's length. A backing script, named with
+    /// `bootstrap::BACKING_PREFIX`, is found by its source alone, as the prefix's,
+    /// the name its template's cache was compiled under
+    /// ([`backing_templates`]).
     #[must_use]
     pub fn find(&self, specifier: &str, source: &str) -> Option<&'a [u8]> {
+        let specifier = if specifier.starts_with(BACKING_PREFIX) {
+            BACKING_PREFIX
+        } else {
+            specifier
+        };
         self.0
             .find_hashed(source.len(), || script_hash(specifier, source))
     }

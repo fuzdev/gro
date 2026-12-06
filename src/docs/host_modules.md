@@ -769,7 +769,7 @@ or, under `gro <command>`, the command line without its grant flags;
 and `@fuzdev/gro/runtime_version.ts`, whose `runtime_version` is `gro/<version>+<commit>`, where Node's is `node/<version>`.
 `@fuzdev/gro/env_error.ts`, the env module's errors, and `@fuzdev/gro/stdio_error.ts`, the streams', are too ([below](#error-classes-on-gro)).
 A builtin module is no part of the startup snapshot: its exports are made natively, by a script that only asks the host for them,
-compiled and run when a run first imports the module,
+run when a run first imports the module, from V8's cache of it that a snapshot build carries,
 so a run that imports none pays for none, and `gro eval`, which imports none, never does.
 That first import can come after user code has patched the intrinsics, so the script
 names no global but `undefined` and reads no property of an intrinsic, taking what it reads from references the runtime took before any user code ran,

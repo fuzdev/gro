@@ -168,7 +168,7 @@ When the run ends, by `exit`, an uncaught error, or its event loop's end, every 
 A run that grants a program (`--allow-run=`, `--allow-run-in=`, or `-A`) raises its soft limit on open descriptors to the hard one as it starts, as Node does, so many children with their pipes fit,
 and each child inherits the raised limit; a raise the kernel refuses leaves the limit as it was and the run going, as on Node.
 Linux x86_64 only.
-A binary from `cargo xtask build` starts from its embedded snapshot, carries V8's code cache of Gro's own code, of the files of its peers that code loads, and of the web scripts a run loads after it starts, made from that snapshot when it was built, and runs anywhere,
+A binary from `cargo xtask build` starts from its embedded snapshot, carries V8's code cache of Gro's own code, of the files of its peers that code loads, and of the web scripts and builtin modules' scripts a run loads after it starts, made from that snapshot when it was built, and runs anywhere,
 while a plain `cargo build` runs only from its build tree, refuses every command of Gro's it would run in its box, which needs the snapshot, and runs `gro run` in no box, saying so.
 The snapshot build reads the peer files from `node_modules`, each held to the BLAKE3 `src/peer_cache.json` pins, so `npm ci` installs the locked dependencies first.
 The snapshot build is reproducible: a clean checkout of one commit, with the same toolchain (Rust's, and the system's C compiler and C library) and cargo home (whose registry paths the binary names), builds the same binary, byte for byte, from any path.

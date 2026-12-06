@@ -241,8 +241,8 @@ Each bullet marks what's built; anything unmarked past the omissions is designed
   Svelte, Vite, and SvelteKit stay the project's own dependencies, so gro carries Gro itself,
   never the project's compiler or framework.
 - **Startup.** A snapshot of the host (built) and lazy host init,
-  built for the builtin modules: a module's script is outside the snapshot, compiled and run when a run first imports its module,
-  so a run pays for the ones it imports.
+  built for the builtin modules: a module's script is outside the snapshot, run when a run first imports its module,
+  from V8's cache of it that a snapshot build makes, so a run pays for the ones it imports.
   A run or an eval that is over exits without tearing its runtime down (built), leaving the OS to reclaim it.
   A code cache entry is code to V8, so who writes the cache, and that a peer file's is handed only to the code it was made from, is the whole defense,
   and no run writes one: Gro's own code is embedded in the binary, its types stripped when the binary is built,
@@ -253,7 +253,7 @@ Each bullet marks what's built; anything unmarked past the omissions is designed
   matched by length and BLAKE3, so another version or a changed file compiles from source (built);
   each cache carries the binary's trust, as the snapshot does, and only the build writes it: no protection,
   as whoever writes the binary or the build's output chooses what V8 reads, and handing a peer's cache to other bytes takes a BLAKE3 second preimage;
-  `gro eval` and hermetic runs never read a cache.
+  `gro eval` and hermetic runs never read a module's cache.
   A writer outside the box, compiling from source itself, is the route if a measurement on third-party graphs shows a cache worth it,
   and a cache for unconfined runs is undecided ([box](box.md#open)).
 - **Fewer platform-isms** (designed). URL resolution with no path separators (built) and argv-only spawn

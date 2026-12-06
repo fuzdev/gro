@@ -69,8 +69,9 @@
 //! that cache (`code_cache::peers`); one loaded before, and any other,
 //! compiles from its source. A script `deno_core` loads lazily is handed
 //! the code cache the run's engine's blob holds of it, matched by its
-//! specifier and source (`code_cache::scripts`), which the runtime hands
-//! the loader as it starts; anything unmatched compiles from its source.
+//! specifier and source, a builtin's backing script by its template's
+//! source (`code_cache::scripts`), which the runtime hands the loader as it
+//! starts; anything unmatched compiles from its source.
 //!
 //! An entry the embedder generated
 //! ([`GeneratedEntry`](crate::GeneratedEntry)) has no file either: it's
@@ -931,9 +932,10 @@ impl ModuleLoader for Loader {
 
     /// The cache of the script `deno_core` loads lazily at `specifier`,
     /// whose source is `source` as `deno_core` keeps it, when the run's
-    /// engine's blob holds one for that specifier and source, byte for byte
-    /// (`code_cache::scripts`); none for anything unmatched, a builtin's
-    /// backing script among them, which compiles from its source.
+    /// engine's blob holds one for that specifier and source, byte for byte,
+    /// a builtin's backing script found by its template's source
+    /// (`code_cache::scripts`); none for anything unmatched, which compiles
+    /// from its source.
     fn get_code_cache(
         &self,
         specifier: &ModuleSpecifier,
