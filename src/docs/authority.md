@@ -400,10 +400,11 @@ and whoever accepts the policy file.
 - Gro's own bug is caught first by guardrails, like a builtin's `host` and the test that holds what Gro's own modules may import,
   and then by whatever bounds the adversaries below.
 - Careless code, a dependency, task, genfile, or agent-written module that reaches further than it should without evading,
-  is refused at link time or at the call (built for `gro run` and `gro <command>`), its widening attributed in the policy diff (designed),
+  is refused at link time or at the call (built for `gro run` and `gro <command>`), its widening attributed by `gro policy`'s diff (built) and failing `gro check` (designed),
   and guardrails catch it too.
 - A dependency built to steal holds only what it's handed, since its origin is granted nothing unless accepted
-  (built for `gro run` and `gro <command>`, where a package is granted nothing short of `-A` but what the [policy file](#the-policy-file) accepts).
+  (built for `gro run` and `gro <command>`, where a package is granted nothing short of `-A` but what the [policy file](#the-policy-file) accepts),
+  and, until the console's fix (designed), what encloses a value of its that's logged ([the console hands it over](#by-construction-or-by-default)).
   While the shared prototypes stay mutable it can patch one and catch a capability passing through project code,
   and then its bound is the invocation's whole grant set.
 - Deliberate code in the project holds the invocation's whole grant set.
