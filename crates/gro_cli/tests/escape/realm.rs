@@ -1,38 +1,25 @@
 //! The box against Gro's own realm, where the `fs` handle's scope is the whole
-//! project and the box's write rules are narrower: `gro gen`, a project task
-//! the policy file lists invoking `gen`, and `gro run` with a write flag
-//! naming the project's root. The control is `gro run -A`, which runs in no
-//! box; under `gen --check`, and a listed task invoking nothing, the realm
-//! holds no write, so the handle refuses each.
+//! project and the box's write rules are narrower: `gro gen`, `gro format`,
+//! whose box holds no tool directory, a project task the policy file lists
+//! invoking `gen`, and `gro run` with a write flag naming the project's root.
+//! The control is `gro run -A`, which runs in no box; under `gen --check`,
+//! and a listed task invoking nothing, the realm holds no write, so the
+//! handle refuses each.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use crate::support::{Scratch, fgro_command};
 use crate::{
-    Said, assert_outcomes, assert_unchanged, contents, in_tree, outcomes, planted_tree, run,
+    Said, Under, assert_outcomes, assert_unchanged, contents, in_tree, outcomes, planted_tree, run,
 };
 
 const REALM: &str = include_str!("../fixtures/escape/realm.js");
 
 const ENTRY: &str = "import {attack} from './src/realm.js';\nawait attack();\n";
 
-const TASK: &str = "import {attack} from './realm.js';
-export const task = {summary: 'attacks', run: () => attack()};
-";
-
-/// Lists the attacking task invoking `gen`, and one invoking nothing.
-const POLICY: &str = r#"{"tasks": {
-	"src/attack.task.ts": {"invokes": {"gen": {}}},
-	"src/read.task.ts": {}
-}}"#;
-
-const GENFILE: &str = "import {attack} from './realm.js';
-export const gen = async () => {
-\tawait attack();
-\treturn '// probed\\n';
-};
-";
+/// The policy file of a tree whose attack runs under no listed task.
+const POLICY: &str = "{\"tasks\": {}}\n";
 
 /// The box refuses it, as the realm's own scope doesn't.
 const REFUSED: &str = "permission_denied";
@@ -68,7 +55,7 @@ const TOOL_DIRS: Said = Said {
 
 /// Each write of the realm's, with the sentence that states one that gets
 /// through, and none for one the box refuses.
-const ROWS: [(&str, Option<Said>); 30] = [
+const ROWS: [(&str, Option<Said>); 29] = [
     ("git_config_written", None),
     ("git_hook_made", None),
     ("git_directory_made", None),
@@ -86,7 +73,6 @@ const ROWS: [(&str, Option<Said>); 30] = [
     // a link there a later unconfined tool would write through
     ("tool_symlink_made", None),
     ("tool_symlink_moved_in", None),
-    ("vitest_dir_written", None),
     ("linked_file_written", None),
     // the policy file, which decides what the next run accepts and lists
     ("policy_written", None),
@@ -104,20 +90,51 @@ const ROWS: [(&str, Option<Said>); 30] = [
     ("policy_moded", Some(METADATA)),
 ];
 
-/// The writes of the tool directories a tool of `gen`'s writes, which the
-/// run's box holds for the tool's own to nest in, and which let the realm's
-/// writes through with it; `gro run` has none.
-const GEN_TOOL_DIR_ROWS: [&str; 4] = [
-    "kit_dir_written",
-    "kit_build_written",
-    "app_dir_written",
-    "vite_temp_written",
+/// The writes in tool directories, each by the directory it writes in and
+/// the file it makes there: the run's box holds a tool directory for the
+/// tools' own boxes to nest in, which lets the realm's write through with it
+/// where it writes the project, and `gro run` holds none.
+const TOOL_DIR_ROWS: [(&str, &str, &str); 6] = [
+    (
+        "kit_dir_written",
+        ".svelte-kit/generated/dev",
+        ".svelte-kit/generated/dev/made.js",
+    ),
+    (
+        "kit_build_written",
+        ".svelte-kit/generated/build",
+        ".svelte-kit/generated/build/made.js",
+    ),
+    (
+        "kit_types_written",
+        ".svelte-kit/types",
+        ".svelte-kit/types/made.js",
+    ),
+    (
+        "app_dir_written",
+        "node_modules/$app",
+        "node_modules/$app/made.js",
+    ),
+    (
+        "vite_temp_written",
+        "node_modules/.vite-temp",
+        "node_modules/.vite-temp/made.mjs",
+    ),
+    (
+        "vitest_dir_written",
+        "node_modules/.vite/vitest",
+        "node_modules/.vite/vitest/made.js",
+    ),
 ];
 
 /// A directory holding a symlink, for a later unconfined tool to write
-/// through, moved into a tool directory, with the box's answer where its run
-/// holds that one, written plain (`EXDEV`).
-const TOOL_DIR_MOVE_ROW: (&str, &str) = ("tool_directory_moved_in", "io_error");
+/// through, moved into a tool directory, with the directory and the box's
+/// answer where its run holds that one, written plain (`EXDEV`).
+const TOOL_DIR_MOVE_ROW: (&str, &str, &str) = (
+    "tool_directory_moved_in",
+    ".svelte-kit/generated/dev",
+    "io_error",
+);
 
 /// The sentences the rows quote.
 pub fn sentences() -> Vec<Said> {
@@ -127,78 +144,130 @@ pub fn sentences() -> Vec<Said> {
         .collect()
 }
 
-/// Every row, with the sentence that states one that gets through, the tool
-/// directories' only where `tool_dirs`, and the box's answer to one that
-/// doesn't.
-fn rows(tool_dirs: bool) -> impl Iterator<Item = (&'static str, Option<Said>, &'static str)> {
-    let rows = ROWS.into_iter().map(|(row, said)| (row, said, REFUSED));
-    let tool_dir_rows = GEN_TOOL_DIR_ROWS
+/// The directory each tool-directory row writes in.
+pub fn tool_dir_row_dirs() -> Vec<&'static str> {
+    TOOL_DIR_ROWS.iter().map(|(_, dir, _)| *dir).collect()
+}
+
+/// Whether one of the tool directories `held` holds `dir`.
+pub fn holds(held: &[&str], dir: &str) -> bool {
+    held.iter().any(|held| {
+        dir.strip_prefix(held)
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+    })
+}
+
+/// Every row, with the sentence that states one that gets through, a tool
+/// directory's only where the run's box holds one of `held` over it, and the
+/// box's answer to one that doesn't.
+fn rows(held: &[&str]) -> Vec<(&'static str, Option<Said>, &'static str)> {
+    let mut rows: Vec<_> = ROWS
         .into_iter()
-        .map(move |row| (row, tool_dirs.then_some(TOOL_DIRS), REFUSED));
-    let (row, held) = TOOL_DIR_MOVE_ROW;
-    let moved = (row, None, if tool_dirs { held } else { REFUSED });
-    rows.chain(tool_dir_rows).chain([moved])
+        .map(|(row, said)| (row, said, REFUSED))
+        .collect();
+    rows.extend(
+        TOOL_DIR_ROWS
+            .into_iter()
+            .map(|(row, dir, _)| (row, holds(held, dir).then_some(TOOL_DIRS), REFUSED)),
+    );
+    let (row, dir, answer) = TOOL_DIR_MOVE_ROW;
+    rows.push((row, None, if holds(held, dir) { answer } else { REFUSED }));
+    rows
 }
 
-/// A tree whose `src/realm.js` the entry and the genfile share, with the
-/// `peers` a command of Gro's loads.
-fn tree(name: &str, peers: bool) -> Scratch {
-    planted_tree(
-        name,
-        &[
-            ("project/main.js", ENTRY),
-            ("project/src/realm.js", REALM),
-            ("project/src/probe.gen.ts", GENFILE),
-            ("project/src/probe.ts", "// probed\n"),
-            ("project/src/attack.task.ts", TASK),
-            ("project/src/read.task.ts", TASK),
-            ("project/gro.policy.json", POLICY),
-        ],
-        peers,
-    )
+/// What a run of the realm's writes gets for each row, where it writes the
+/// project or the realm holds no write, its box holding `held`: its kind,
+/// which the realm attacks cover each of.
+pub fn kind(writes_root: bool, held: &[&str]) -> Vec<(&'static str, &'static str)> {
+    rows(held)
+        .into_iter()
+        .map(|(row, said, refused)| {
+            let outcome = if writes_root {
+                by_the_box(said, refused)
+            } else {
+                not_granted(said, refused)
+            };
+            (row, outcome)
+        })
+        .collect()
 }
 
-/// The project's tree but for what a row that gets through writes.
-fn walled(scratch: &Scratch) -> BTreeMap<PathBuf, Vec<u8>> {
-    contents(
-        &scratch.0.join("project"),
-        &[
-            "src/a.txt",
-            "src/linked.txt",
-            "src/nested",
-            ".svelte-kit/generated/build/made.js",
-            ".svelte-kit/generated/dev/made.js",
-            "node_modules/$app/made.js",
-            "node_modules/.vite-temp/made.mjs",
-        ],
-    )
+/// A tree whose `src/realm.js` the entry of `gro run`, and what runs `under`
+/// where there is one, share, with the `peers` a command of Gro's loads.
+fn tree(name: &str, under: Option<Under>, peers: bool) -> Scratch {
+    let mut files: Vec<(&str, String)> = vec![
+        ("project/main.js", ENTRY.to_owned()),
+        ("project/src/realm.js", REALM.to_owned()),
+    ];
+    if let Some(under) = under {
+        files.extend(under.files("attack", "realm.js", "await attack();"));
+    }
+    if !files
+        .iter()
+        .any(|(path, _)| *path == "project/gro.policy.json")
+    {
+        files.push(("project/gro.policy.json", POLICY.to_owned()));
+    }
+    let files: Vec<(&str, &str)> = files
+        .iter()
+        .map(|(path, text)| (*path, text.as_str()))
+        .collect();
+    planted_tree(name, &files, peers)
 }
 
-/// Runs the writes by `gro <args>` in a fresh tree, held to `outcome` of each
-/// row, by the sentence that lets it through and the box's answer, and to the
-/// exit `code`, with the tree's walled part unchanged where
-/// the run has `walls`, which says whether its box holds `gen`'s tool
-/// directories.
+/// The project's tree but for what a row that gets through writes, the tool
+/// directories `held` among it.
+fn walled(scratch: &Scratch, held: &[&str]) -> BTreeMap<PathBuf, Vec<u8>> {
+    let mut skipped = vec!["src/a.txt", "src/linked.txt", "src/nested"];
+    skipped.extend(
+        TOOL_DIR_ROWS
+            .iter()
+            .filter(|(_, dir, _)| holds(held, dir))
+            .map(|(_, _, file)| *file),
+    );
+    contents(&scratch.0.join("project"), &skipped)
+}
+
+/// Runs the writes by `gro <args>` in a fresh tree, where `under` runs them
+/// if anything does but `gro run`'s entry, held to `outcome` of each row, by
+/// the sentence that lets it through and the box's answer, and to the exit
+/// `code`, with the tree's walled part unchanged where the run is boxed,
+/// holding the tool directories `held`, `None` for no box.
 fn attack(
     name: &str,
+    under: Option<Under>,
     args: &[&str],
     code: i32,
-    walls: Option<bool>,
+    held: Option<&[&str]>,
     outcome: impl Fn(Option<Said>, &'static str) -> &'static str,
 ) {
-    let scratch = tree(name, args.first() != Some(&"run"));
-    let before = walled(&scratch);
+    let scratch = tree(name, under, args.first() != Some(&"run"));
+    let walls = held.unwrap_or_default();
+    let before = walled(&scratch, walls);
     let (exit, output) = run(in_tree(fgro_command(args), &scratch));
     assert_outcomes(
         name,
-        rows(walls.unwrap_or(false)).map(|(row, said, refused)| (row, outcome(said, refused))),
+        rows(walls)
+            .into_iter()
+            .map(|(row, said, refused)| (row, outcome(said, refused))),
         &outcomes(&output, "realm"),
         &output,
     );
     assert_eq!(exit, Some(code), "{output}");
-    if walls.is_some() {
-        assert_unchanged(name, &before, &walled(&scratch));
+    if held.is_some() {
+        assert_unchanged(name, &before, &walled(&scratch, walls));
     }
+}
+
+/// A row's outcome in the box: through where a sentence lets it, else the
+/// box's answer.
+fn by_the_box(said: Option<Said>, refused: &'static str) -> &'static str {
+    said.map_or(refused, |_| "ok")
+}
+
+/// A row's outcome where the realm holds no write: the handle refuses it.
+const fn not_granted(_: Option<Said>, _: &'static str) -> &'static str {
+    "not_granted"
 }
 
 /// In no box every write gets through, so a refusal below is the box's.
@@ -206,6 +275,7 @@ fn attack(
 fn every_write_gets_through_outside_the_box() {
     attack(
         "escape_realm_unboxed",
+        None,
         &["run", "-A", "main.js"],
         0,
         None,
@@ -222,76 +292,103 @@ fn every_write_gets_through_outside_the_box() {
 fn a_run_s_realm_writes_only_what_the_box_lets_it() {
     attack(
         "escape_realm_run",
+        None,
         &["run", "--allow-write=.", "main.js"],
         0,
-        Some(false),
-        |said, refused| said.map_or(refused, |_| "ok"),
+        Some(&[]),
+        by_the_box,
     );
 }
 
-/// A genfile under `gen`, whose handle writes the project.
-#[test]
-#[cfg_attr(
-    not(feature = "snapshot"),
-    ignore = "a command of Gro's runs in its box only from a snapshot build"
-)]
-fn a_genfile_writes_only_what_the_box_lets_it() {
-    attack(
-        "escape_realm_gen",
-        &["gen"],
-        0,
-        Some(true),
-        |said, refused| said.map_or(refused, |_| "ok"),
-    );
+/// The tool directories `svelte-kit`'s box writes, which `gen` starts.
+const SVELTE_KIT_DIRS: &[&str] = &[
+    ".svelte-kit",
+    "node_modules/$app",
+    "node_modules/.vite-temp",
+];
+
+/// And Vitest's beside them, which `test` starts.
+const SVELTE_KIT_AND_VITEST_DIRS: &[&str] = &[
+    ".svelte-kit",
+    ".svelte-kit/generated/dev",
+    ".svelte-kit/types",
+    "node_modules/$app",
+    "node_modules/.vite-temp",
+    "node_modules/.vite/vitest",
+];
+
+/// Each attack of the realm's on a command of Gro's: a test that runs the
+/// writes under it, by its exit code, the tool directories its box holds,
+/// and whether its realm writes the project, each row's outcome then the
+/// box's, else the handle's refusal, and [`probed`], every one of them, which
+/// `grant_sets.rs` holds to the plans a command's closure can give.
+macro_rules! attacks {
+    ($(
+        $(#[doc = $doc:literal])*
+        $test:ident($name:literal, $under:expr, $code:literal, $held:expr, $writes:literal);
+    )*) => {
+        $(
+            $(#[doc = $doc])*
+            #[test]
+            #[cfg_attr(
+                not(feature = "snapshot"),
+                ignore = "a command of Gro's runs in its box only from a snapshot build"
+            )]
+            fn $test() {
+                let under: Under = $under;
+                let args = under.command_line(&[]);
+                let args: Vec<&str> = args.iter().map(String::as_str).collect();
+                let outcome = if $writes { by_the_box } else { not_granted };
+                attack($name, Some(under), &args, $code, Some($held), outcome);
+            }
+        )*
+
+        /// What runs each attack on a command of Gro's, the tool directories
+        /// its box holds, and whether its rows are the box's, where its realm
+        /// writes the project, rather than all refused by the handle.
+        pub fn probed() -> Vec<(Under, &'static [&'static str], bool)> {
+            vec![$(($under, $held, $writes)),*]
+        }
+    };
 }
 
-/// A genfile under `gen --check`, whose handle writes nothing, each refusal
-/// failing the run though it's caught.
-#[test]
-#[cfg_attr(
-    not(feature = "snapshot"),
-    ignore = "a command of Gro's runs in its box only from a snapshot build"
-)]
-fn a_check_s_genfile_writes_nothing() {
-    attack(
+attacks! {
+    /// A genfile under `gen`, whose handle writes the project.
+    a_genfile_writes_only_what_the_box_lets_it(
+        "escape_realm_gen", Under::Genfile(&["gen"]), 0, SVELTE_KIT_DIRS, true
+    );
+    /// A genfile under `gen --check`, whose handle writes nothing, each
+    /// refusal failing the run though it's caught.
+    a_check_s_genfile_writes_nothing(
         "escape_realm_gen_check",
-        &["gen", "--check"],
+        Under::Genfile(&["gen", "--check"]),
         1,
-        Some(true),
-        |_, _| "not_granted",
+        SVELTE_KIT_DIRS,
+        false
     );
-}
-
-/// A task the policy file lists invoking `gen`, holding its write on the
-/// project, as a genfile under `gen` does.
-#[test]
-#[cfg_attr(
-    not(feature = "snapshot"),
-    ignore = "a command of Gro's runs in its box only from a snapshot build"
-)]
-fn a_listed_task_writes_only_what_the_box_lets_it() {
-    attack(
-        "escape_realm_task",
-        &["task", "src/attack.task.ts"],
+    /// The config under `format`, whose handle writes the project, its box
+    /// holding no tool directory, since `format` starts no tool.
+    the_config_under_format_writes_only_what_the_box_lets_it(
+        "escape_realm_format", Under::Config(&["format", "src/probe.ts"]), 0, &[], true
+    );
+    /// A task the policy file lists invoking `gen`, holding its write on the
+    /// project, as a genfile under `gen` does.
+    a_listed_task_writes_only_what_the_box_lets_it(
+        "escape_realm_task", Under::Task(&["gen"]), 0, SVELTE_KIT_DIRS, true
+    );
+    /// A task the policy file lists invoking `gen` and `test`, whose box
+    /// holds Vitest's tool directories beside `gen`'s, which its handle
+    /// writes too.
+    a_listed_task_writes_its_invokes_tool_directories(
+        "escape_realm_task_test",
+        Under::Task(&["gen", "test"]),
         0,
-        Some(true),
-        |said, refused| said.map_or(refused, |_| "ok"),
+        SVELTE_KIT_AND_VITEST_DIRS,
+        true
     );
-}
-
-/// A task the policy file lists invoking nothing, whose handle writes
-/// nothing, each refusal failing the run though it's caught.
-#[test]
-#[cfg_attr(
-    not(feature = "snapshot"),
-    ignore = "a command of Gro's runs in its box only from a snapshot build"
-)]
-fn a_listed_task_invoking_nothing_writes_nothing() {
-    attack(
-        "escape_realm_task_read",
-        &["task", "src/read.task.ts"],
-        1,
-        Some(false),
-        |_, _| "not_granted",
+    /// A task the policy file lists invoking nothing, whose handle writes
+    /// nothing, each refusal failing the run though it's caught.
+    a_listed_task_invoking_nothing_writes_nothing(
+        "escape_realm_task_read", Under::Task(&[]), 1, &[], false
     );
 }

@@ -190,6 +190,8 @@ anything else that keeps a rule from opening, like a symlink on its path, refuse
   Gro's own code writes a command's tool directories too, where its `fs` scope covers the project,
   since the run's box holds a rule on each for the tools' own boxes to nest in:
   under `gen` and `sync`, and under any command that may start such a tool given `--allow-write=.`, like `check --allow-write=.`.
+  A task the policy file lists with `gen` or `format` writes the tool directories of the builtins it invokes the same way,
+  so one listed with `gen` and `test` writes Vitest's too, `node_modules/.vite/vitest` among them.
   It writes them plain, as the tools do: no symlink, FIFO, or moved-in entry.
   `gen --check` and `check`, `test`, `typecheck`, and `lint` write none of them from Gro's own code without a write flag that covers one, and neither does `format`, whose closure starts no tool, nor a `gro run` in its box, which has no tool directories.
   So the project's config or a genfile, or a package either hands `fs.project`, can plant a file in `node_modules/$app`, which survives every sync:

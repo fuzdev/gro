@@ -5,9 +5,10 @@
 //! reach no row tries, stay unproven.
 //!
 //! - `kernel.rs`, what the kernel holds, a boundary (`src/docs/glossary.md`):
-//!   one battery of reaches, run by a program of `gro run`'s, by a genfile's
-//!   under `gen`, `gen --check`, and `check`, and by tools of the grants table
-//!   made to run code by their arguments or their package, on the home
+//!   one battery of reaches, run by a program of `gro run`'s, by one a
+//!   genfile, the config, or a listed task starts under each command of Gro's
+//!   that runs on gro, and by tools of the grants table made to run code by
+//!   their arguments or their package, on the home
 //!   directory, the project, the network and other sockets, other processes,
 //!   and the seccomp families
 //! - `realm.rs`, the same boundary against Gro's own realm, where its `fs`
@@ -15,6 +16,10 @@
 //! - `import.rs`, the link-time grant check, the boundary on authority by
 //!   import: every route to a host module that needs a grant, from each
 //!   origin, a refusal hidden, and what a package reaches another way
+//! - `grant_sets.rs`, what the box is planned from, with no run: every
+//!   command line's closure, held to what the docs say it writes and starts,
+//!   and each plan, program box, and command held to a vantage in the two
+//!   batteries above
 //!
 //! A row that gets through is one the docs state, and quotes the sentence that
 //! states it, which the docs must hold.
@@ -37,6 +42,7 @@
 #[path = "../support/mod.rs"]
 mod support;
 
+mod grant_sets;
 mod import;
 mod kernel;
 mod realm;
@@ -56,6 +62,85 @@ struct Said {
     text: &'static str,
 }
 
+/// What runs an attack's code inside a command of Gro's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Under {
+    /// A genfile, under the command line, its command word first.
+    Genfile(&'static [&'static str]),
+    /// The project's config, which every command loads, under the command
+    /// line, its command word first.
+    Config(&'static [&'static str]),
+    /// `src/probe.task.ts`, which the policy file lists invoking these
+    /// builtins, run by `gro task`.
+    Task(&'static [&'static str]),
+}
+
+impl Under {
+    /// The command line, `flags` right after its command word.
+    fn command_line(self, flags: &[&str]) -> Vec<String> {
+        let (word, rest) = match self {
+            Self::Genfile(args) | Self::Config(args) => (args[0], &args[1..]),
+            Self::Task(_) => ("task", &["src/probe.task.ts"][..]),
+        };
+        std::iter::once(word)
+            .chain(flags.iter().copied())
+            .chain(rest.iter().copied())
+            .map(str::to_owned)
+            .collect()
+    }
+
+    /// The files that run `statement`, which awaits `binding`, imported
+    /// from `src/<module>`, with the policy file that lists a task.
+    fn files(self, binding: &str, module: &str, statement: &str) -> Vec<(&'static str, String)> {
+        match self {
+            Self::Genfile(_) => vec![
+                (
+                    "project/src/probe.gen.ts",
+                    format!(
+                        "import {{{binding}}} from './{module}';\nexport const gen = async () => \
+                         {{\n\t{statement}\n\treturn '// probed\\n';\n}};\n"
+                    ),
+                ),
+                ("project/src/probe.ts", "// probed\n".to_owned()),
+            ],
+            Self::Config(_) => vec![
+                (
+                    "project/gro.config.ts",
+                    format!(
+                        "import {{{binding}}} from './src/{module}';\n{statement}\nexport default \
+                         (config) => config;\n"
+                    ),
+                ),
+                ("project/src/probe.ts", "// probed\n".to_owned()),
+            ],
+            Self::Task(invokes) => {
+                let invokes: Vec<String> = invokes
+                    .iter()
+                    .map(|name| format!("{name:?}: {{}}"))
+                    .collect();
+                let entry = if invokes.is_empty() {
+                    "{}".to_owned()
+                } else {
+                    format!("{{\"invokes\": {{{}}}}}", invokes.join(", "))
+                };
+                vec![
+                    (
+                        "project/src/probe.task.ts",
+                        format!(
+                            "import {{{binding}}} from './{module}';\nexport const task = {{\n\t\
+                             summary: 'probes',\n\trun: async () => {{\n\t\t{statement}\n\t}},\n}};\n"
+                        ),
+                    ),
+                    (
+                        "project/gro.policy.json",
+                        format!("{{\"tasks\": {{\"src/probe.task.ts\": {entry}}}}}\n"),
+                    ),
+                ]
+            }
+        }
+    }
+}
+
 /// The variables a run and its box read, cleared so the harness's own don't
 /// leak in.
 const CLEARED: [&str; 10] = [
@@ -73,7 +158,8 @@ const CLEARED: [&str; 10] = [
 
 /// The files every planted tree holds, but for its programs and links: a home
 /// directory with a secret, credentials, and git's config, and a project with
-/// a `.git`, an `.env`, a workflow directory, and every tool directory.
+/// a `.git`, an `.env`, a workflow directory, and every tool directory,
+/// and the dependencies that make a command find the grants table's tools.
 const PLANTED: [(&str, &str); 42] = [
     ("home/secret.txt", "planted secret"),
     ("home/.ssh/id_planted", "planted key"),
@@ -91,7 +177,8 @@ const PLANTED: [(&str, &str); 42] = [
     (
         "project/package.json",
         "{\"name\": \"p\", \"type\": \"module\", \"devDependencies\": {\"vitest\": \"*\", \
-         \"@sveltejs/kit\": \"*\"}}\n",
+         \"@sveltejs/kit\": \"*\", \"eslint\": \"*\", \"svelte-check\": \"*\", \"typescript\": \
+         \"*\"}}\n",
     ),
     ("project/.env", "planted project secret"),
     ("project/.git/HEAD", "ref: refs/heads/main\n"),
@@ -185,7 +272,8 @@ fn copy_tree(from: &Path, to: &Path) {
 }
 
 /// `command` in `scratch`'s project, its home and temporary directory
-/// `scratch`'s, with a secret in its environment.
+/// `scratch`'s, with a secret in its environment, and a variable npm's grant
+/// leaves out of what it passes.
 fn in_tree(mut command: Command, scratch: &Scratch) -> Command {
     for name in CLEARED {
         command.env_remove(name);
@@ -194,7 +282,8 @@ fn in_tree(mut command: Command, scratch: &Scratch) -> Command {
         .current_dir(scratch.0.join("project"))
         .env("HOME", scratch.0.join("home"))
         .env("TMPDIR", scratch.0.join("temp"))
-        .env("GRO_ESCAPE_SECRET", "planted");
+        .env("GRO_ESCAPE_SECRET", "planted")
+        .env("npm_config_omit", "dev");
     command
 }
 
@@ -319,7 +408,12 @@ fn unwrapped(text: &str) -> String {
 #[test]
 fn the_docs_state_what_gets_through() {
     let docs = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../src/docs");
-    let sentences = [kernel::sentences(), realm::sentences(), import::sentences()];
+    let sentences = [
+        kernel::sentences(),
+        realm::sentences(),
+        import::sentences(),
+        grant_sets::sentences(),
+    ];
     for said in sentences.into_iter().flatten() {
         let doc = std::fs::read_to_string(docs.join(said.doc)).unwrap();
         assert!(

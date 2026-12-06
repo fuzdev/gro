@@ -391,7 +391,18 @@ Designed ([authority](authority.md#by-construction-or-by-default)); today the gl
 
 A suite of escape probes run under every grant set,
 the way the bench measures speed, to be passed by every milestone after `gro eval`.
-Designed; today's probes are `gro eval`'s acceptance tests.
+Built in part, as the binary's escape suite, which `cargo xtask build --verify` and CI run:
+one battery of the kernel's walls, run from each place hostile code runs
+(a program of `gro run`'s, one a genfile, the config, or a listed task starts under each command that runs on gro, and the grants table's tools made to run code),
+Gro's own realm writing against the box, and every route to a host module from each origin,
+each row that gets through quoting the sentence of these docs that states it.
+The grant sets are enumerated from the grants table with no run:
+each command line's closure is held to what the [box](box.md#what-a-commands-box-admits) says it writes and starts,
+the kernel's battery attacks each plan no other contains, each program's own box, and each command,
+and the realm's each kind of realm, by the writes that get through it.
+It's a [review signal](#review-signal): it samples, and proves nothing of a wall no row tries.
+The oracle of every web global and member, the handle probes past `fs`, a sweep of every killed syscall from inside the box,
+one of an escape sequence in confined output, and the type strip's fuzz are designed, not built.
 
 ## self-reference
 

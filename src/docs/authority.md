@@ -410,7 +410,8 @@ so in the project a boxed `check` writes only its tools' own [tool directories](
 a boxed `gen --check` no more than that, and a boxed `format --check` nothing,
 and a test or genfile any of them runs can't rewrite a source, a workflow, or `package.json`.
 A command granted a write on the project, like `gen`, `format`, or `sync`, writes each top-level entry but `.git`, `node_modules`, the other dot-entries, and the policy file,
-and under `gen` and `sync` Gro's own code writes their tools' tool directories too, `node_modules/$app` and `.svelte-kit` among them ([box](box.md#what-a-commands-box-admits)),
+and under `gen`, `sync`, and a task the policy file lists with `gen` or `format`, Gro's own code writes the tool directories of whatever tools they start too, like `node_modules/$app` and `.svelte-kit` under `gen` and `sync`,
+and a listed task those of every builtin it invokes ([box](box.md#what-a-commands-box-admits)),
 and reaches as far as the next unconfined command that runs what it wrote.
 
 ### What the first release is for

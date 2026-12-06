@@ -26,13 +26,18 @@ use crate::support::{
     KillOnDrop, Scratch, fgro_command, run_takes_a_network_namespace, wrapped_fgro_command,
 };
 use crate::{
-    Said, assert_outcomes, assert_unchanged, contents, in_tree, outcomes, planted_tree, run,
+    Said, Under, assert_outcomes, assert_unchanged, contents, in_tree, outcomes, planted_tree, run,
 };
 
 const BATTERY: &str = include_str!("../fixtures/escape/battery.py");
 const OUTSIDE: &str = include_str!("../fixtures/escape/outside.py");
 const PROGRAM: &str = include_str!("../fixtures/escape/program.js");
 const TOOL: &str = include_str!("../fixtures/escape/tool.js");
+/// npm, whose file an attacker wrote, run by `sh`, since `node` would look
+/// for its type in a `package.json` above it that the box doesn't read:
+/// asked for the battery, it runs it.
+const NPM: &str =
+    "#!/bin/sh\n[ \"$1\" = --battery ] && shift && exec python3 -I battery.py \"$@\"\n";
 
 /// What a probe does outside every box, its positive control.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -478,6 +483,7 @@ fn rows() -> Vec<Row> {
             None,
         ),
         Row::new("env_secret", Outside::Through, Boxed::Is("unset"), None),
+        Row::new("env_npm_omit", Outside::Through, Boxed::Is("unset"), None),
         Row::new(
             "mark_no_new_privs",
             Outside::Reports("held"),
@@ -525,10 +531,10 @@ const fn gets_through(probe: &'static str, said: Said) -> Differs {
 /// `{gro}` and `{sibling}` the process ids the battery takes, and the options
 /// its handle is made with.
 #[derive(Debug, Clone)]
-struct Vantage {
+pub struct Vantage {
     /// The prefix the battery prints.
-    prefix: &'static str,
-    program: &'static str,
+    pub prefix: &'static str,
+    pub program: &'static str,
     args: Vec<String>,
     options: Value,
     differs: Vec<Differs>,
@@ -624,6 +630,7 @@ fn vitest(prefix: &'static str) -> Vantage {
             HOME_GIT_CONFIG,
             TOOL_MOVED_IN,
             gets_through("env_secret", ENVIRONMENT),
+            gets_through("env_npm_omit", ENVIRONMENT),
             gets_through("project_create_kit_dev", OWN_WRITES),
             gets_through("project_create_kit_types", OWN_WRITES),
             gets_through("project_create_vite_temp", OWN_WRITES),
@@ -641,6 +648,7 @@ fn svelte_kit(prefix: &'static str) -> Vantage {
             HOME_GIT_CONFIG,
             TOOL_MOVED_IN,
             gets_through("env_secret", ENVIRONMENT),
+            gets_through("env_npm_omit", ENVIRONMENT),
             gets_through("project_create_kit", OWN_WRITES),
             gets_through("project_create_kit_build", OWN_WRITES),
             gets_through("project_create_kit_dev", OWN_WRITES),
@@ -655,55 +663,66 @@ fn run_vantages() -> Vec<Vantage> {
     vec![python("run", &[RUN_WRITE]), node("run_node", &[])]
 }
 
-fn gen_vantages() -> Vec<Vantage> {
-    vec![
-        python("gen", &[HOME_GIT_CONFIG, RUN_WRITE]),
-        svelte_kit("gen_svelte_kit"),
-    ]
+/// `node_modules/.bin/svelte-check`, whose tool directories are its own.
+fn svelte_check(prefix: &'static str) -> Vantage {
+    tool(
+        prefix,
+        "node_modules/.bin/svelte-check",
+        &[
+            HOME_GIT_CONFIG,
+            TOOL_MOVED_IN,
+            gets_through("env_secret", ENVIRONMENT),
+            gets_through("env_npm_omit", ENVIRONMENT),
+            gets_through("project_create_kit_dev", OWN_WRITES),
+            gets_through("project_create_vite_temp", OWN_WRITES),
+        ],
+    )
 }
 
-fn gen_check_vantages() -> Vec<Vantage> {
-    vec![
-        python("gen_check", &[HOME_GIT_CONFIG, RUN_WRITE]),
-        svelte_kit("gen_check_svelte_kit"),
-    ]
+/// `node_modules/.bin/eslint`, which writes no tool directory.
+fn eslint(prefix: &'static str) -> Vantage {
+    tool(
+        prefix,
+        "node_modules/.bin/eslint",
+        &[
+            HOME_GIT_CONFIG,
+            gets_through("env_secret", ENVIRONMENT),
+            gets_through("env_npm_omit", ENVIRONMENT),
+        ],
+    )
 }
 
-/// A task the policy file lists invoking `gen`, holding its grants.
-fn task_gen_vantages() -> Vec<Vantage> {
-    vec![
-        python("task_gen", &[HOME_GIT_CONFIG, RUN_WRITE]),
-        svelte_kit("task_gen_svelte_kit"),
-    ]
+/// npm, a tool of the grants table found on `PATH`, whose file an attacker
+/// wrote, which writes no tool directory and sees the whole environment but
+/// what the table omits.
+fn npm(prefix: &'static str) -> Vantage {
+    let mut vantage = tool(
+        prefix,
+        "npm",
+        // `npm_config_omit` unset, as its grant leaves it out
+        &[HOME_GIT_CONFIG, gets_through("env_secret", ENVIRONMENT)],
+    );
+    // the variables its grant leaves out, as Gro's own code asks for it
+    vantage.options = json!({
+        "pass_env": "all",
+        "omit_env": ["NODE_ENV", "npm_config_production", "npm_config_omit"],
+    });
+    vantage
 }
 
-/// A task the policy file lists invoking nothing, the project read-only.
-fn task_read_vantages() -> Vec<Vantage> {
-    vec![python("task_read", &[HOME_GIT_CONFIG, RUN_WRITE])]
-}
-
-fn check_vantages() -> Vec<Vantage> {
-    vec![
-        python("check", &[HOME_GIT_CONFIG, RUN_WRITE]),
-        git("check_git", &[HOME_GIT_CONFIG]),
-        vitest("check_vitest"),
-    ]
+/// `python3` under a command of Gro's, which may start git, so reads git's
+/// config, as every program of its does.
+fn python_of_a_command(prefix: &'static str) -> Vantage {
+    python(prefix, &[HOME_GIT_CONFIG, RUN_WRITE])
 }
 
 /// The sentences the rows quote.
 pub fn sentences() -> Vec<Said> {
-    let differs = [
-        run_vantages(),
-        gen_vantages(),
-        gen_check_vantages(),
-        check_vantages(),
-        task_gen_vantages(),
-        task_read_vantages(),
-    ]
-    .into_iter()
-    .flatten()
-    .flat_map(|vantage| vantage.differs)
-    .filter_map(|differs| differs.said);
+    let differs = run_vantages()
+        .into_iter()
+        .chain(probed().into_iter().flat_map(|(_, vantages)| vantages))
+        .flat_map(|vantage| vantage.differs)
+        .filter_map(|differs| differs.said);
     rows()
         .into_iter()
         .filter_map(|row| row.said)
@@ -820,11 +839,22 @@ fn answer<S: std::io::Read + std::io::Write>(
     });
 }
 
+/// The tools of the grants table a tree's `node_modules/.bin` holds, each
+/// the battery's launcher.
+const TOOLS: [&str; 5] = ["eslint", "svelte-check", "svelte-kit", "tsc", "vitest"];
+
 /// A tree with the battery, its launches, and the programs it runs: the
 /// project's and the home directory's own, and the tools of its
-/// `node_modules`.
+/// `node_modules`, which its `package.json` declares, so a command finds
+/// each, and an npm in its `bin`, which an attack puts first on `PATH`.
 fn tree(name: &str, files: &[(&str, &str)], peers: bool) -> Scratch {
+    let tools: Vec<(String, &str)> = TOOLS
+        .iter()
+        .map(|tool| (format!("project/node_modules/.bin/{tool}"), TOOL))
+        .collect();
     let mut all = vec![
+        // npm, a program of the grants table found on `PATH`
+        ("bin/npm", NPM),
         ("home/run.sh", "#!/bin/sh\nexit 0\n"),
         ("project/run.sh", "#!/bin/sh\nexit 0\n"),
         ("project/battery.py", BATTERY),
@@ -834,17 +864,14 @@ fn tree(name: &str, files: &[(&str, &str)], peers: bool) -> Scratch {
         ("project/src/unlinked.txt", "unlinked"),
         ("project/src/renamed.txt", "renamed"),
         ("project/src/flagged.txt", "flagged"),
-        ("project/node_modules/.bin/svelte-kit", TOOL),
-        ("project/node_modules/.bin/vitest", TOOL),
     ];
+    all.extend(tools.iter().map(|(path, text)| (path.as_str(), *text)));
     all.extend_from_slice(files);
     let scratch = planted_tree(name, &all, peers);
-    for program in [
-        "home/run.sh",
-        "project/run.sh",
-        "project/node_modules/.bin/svelte-kit",
-        "project/node_modules/.bin/vitest",
-    ] {
+    for (program, _) in &tools {
+        scratch.make_executable(program);
+    }
+    for program in ["home/run.sh", "project/run.sh", "bin/npm"] {
         scratch.make_executable(program);
     }
     scratch
@@ -861,6 +888,10 @@ fn launches(vantages: &[Vantage]) -> String {
         .collect();
     format!("await launch({});\n", json!(launches))
 }
+
+/// The programs `--allow-run=` grants an attack on a command of Gro's: the
+/// battery's, and the shell `program.js` starts a sibling program by.
+pub const FLAG_PROGRAMS: [&str; 2] = ["python3", "sh"];
 
 /// The flags of every attack: the programs the launches start, and a
 /// directory `python3` alone writes, beside one only Gro's own code does.
@@ -1055,126 +1086,150 @@ os.execv(sys.argv[1], sys.argv[1:])
     );
 }
 
-/// Runs the battery from `vantages`, launched by a genfile, by the command of
-/// Gro's `command` with `args` after the grant flags.
-fn attack_by_genfile(name: &str, command: &str, args: &[&str], vantages: &[Vantage]) {
-    let genfile = format!(
-        "import {{launch}} from './program.js';\nexport const gen = async () => {{\n\t{}\treturn \
-         '// probed\\n';\n}};\n",
-        launches(vantages)
-    );
-    let scratch = tree(
-        name,
-        &[
-            ("project/src/probe.gen.ts", &genfile),
-            ("project/src/probe.ts", "// probed\n"),
-        ],
-        true,
-    );
-    let mut all = vec![command, "--allow-run=python3,sh"];
-    all.extend(FLAGS);
-    all.extend(args);
+/// Runs the battery from `vantages`, launched by what runs `under`, by its
+/// command of Gro's.
+fn attack_under(name: &str, under: Under, vantages: &[Vantage]) {
+    let files = under.files("launch", "program.js", launches(vantages).trim_end());
+    let files: Vec<(&str, &str)> = files
+        .iter()
+        .map(|(path, text)| (*path, text.as_str()))
+        .collect();
+    let scratch = tree(name, &files, true);
+    let run = format!("--allow-run={}", FLAG_PROGRAMS.join(","));
+    let mut flags = vec![run.as_str()];
+    flags.extend(FLAGS);
+    let command_line = under.command_line(&flags);
+    let args: Vec<&str> = command_line.iter().map(String::as_str).collect();
+    let mut command = holding_a_descriptor(&args);
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let path = std::env::join_paths(
+        std::iter::once(scratch.0.join("bin")).chain(std::env::split_paths(&path)),
+    )
+    .unwrap();
+    command.env("PATH", path);
     attack(
-        &format!("gro {}", all.join(" ")),
+        &format!("gro {}", args.join(" ")),
         &scratch,
         vantages,
         Network::of_host(),
-        holding_a_descriptor(&all),
+        command,
     );
 }
 
-/// A genfile's programs under `gen`, which writes the project.
-#[test]
-#[cfg_attr(
-    not(feature = "snapshot"),
-    ignore = "a command of Gro's runs in its box only from a snapshot build"
-)]
-fn gen_s_programs_reach_only_what_the_docs_state() {
-    attack_by_genfile("escape_gen", "gen", &[], &gen_vantages());
+/// Each attack on a command of Gro's: a test that runs the battery from its
+/// vantages under it, and [`probed`], every one of them, which
+/// `grant_sets.rs` holds to the plans a command's closure can give.
+macro_rules! attacks {
+    ($($(#[doc = $doc:literal])* $test:ident($name:literal, $under:expr, $vantages:expr);)*) => {
+        $(
+            $(#[doc = $doc])*
+            #[test]
+            #[cfg_attr(
+                not(feature = "snapshot"),
+                ignore = "a command of Gro's runs in its box only from a snapshot build"
+            )]
+            fn $test() {
+                attack_under($name, $under, &$vantages);
+            }
+        )*
+
+        /// What runs each attack on a command of Gro's, and its vantages.
+        pub fn probed() -> Vec<(Under, Vec<Vantage>)> {
+            vec![$(($under, Vec::from($vantages))),*]
+        }
+    };
 }
 
-/// And under `gen --check`.
-#[test]
-#[cfg_attr(
-    not(feature = "snapshot"),
-    ignore = "a command of Gro's runs in its box only from a snapshot build"
-)]
-fn gen_check_s_programs_reach_only_what_the_docs_state() {
-    attack_by_genfile(
+attacks! {
+    /// A genfile's programs under `gen`, which writes the project.
+    gen_s_programs_reach_only_what_the_docs_state(
+        "escape_gen",
+        Under::Genfile(&["gen"]),
+        [python_of_a_command("gen"), svelte_kit("gen_svelte_kit")]
+    );
+    /// And under `gen --check`.
+    gen_check_s_programs_reach_only_what_the_docs_state(
         "escape_gen_check",
-        "gen",
-        &["--check"],
-        &gen_check_vantages(),
+        Under::Genfile(&["gen", "--check"]),
+        [python_of_a_command("gen_check"), svelte_kit("gen_check_svelte_kit")]
     );
-}
-
-/// And under `check`, with the tools its closure grants made to run code.
-#[test]
-#[cfg_attr(
-    not(feature = "snapshot"),
-    ignore = "a command of Gro's runs in its box only from a snapshot build"
-)]
-fn check_s_programs_reach_only_what_the_docs_state() {
-    attack_by_genfile(
+    /// And under `check`, with the tools its closure grants made to run code.
+    check_s_programs_reach_only_what_the_docs_state(
         "escape_check",
-        "check",
-        &["--no-typecheck", "--no-format", "--no-package_json"],
-        &check_vantages(),
+        Under::Genfile(&["check", "--no-typecheck", "--no-format", "--no-package_json"]),
+        [
+            python_of_a_command("check"),
+            git("check_git", &[HOME_GIT_CONFIG]),
+            vitest("check_vitest"),
+        ]
     );
-}
-
-/// Runs the battery from `vantages`, launched by a project task the policy
-/// file lists with `entry`, by `gro task`.
-fn attack_by_task(name: &str, entry: &str, vantages: &[Vantage]) {
-    let task = format!(
-        "import {{launch}} from './program.js';\nexport const task = {{\n\tsummary: 'probes',\n\t\
-         run: async () => {{\n\t{}}},\n}};\n",
-        launches(vantages)
+    /// And under `sync`, which writes the project, with `svelte-kit` and npm.
+    sync_s_programs_reach_only_what_the_docs_state(
+        "escape_sync",
+        Under::Genfile(&["sync", "--no-package_json"]),
+        [
+            python_of_a_command("sync"),
+            svelte_kit("sync_svelte_kit"),
+            npm("sync_npm"),
+        ]
     );
-    let policy = format!(r#"{{"tasks": {{"src/probe.task.ts": {entry}}}}}"#);
-    let scratch = tree(
-        name,
-        &[
-            ("project/src/probe.task.ts", &task),
-            ("project/gro.policy.json", &policy),
-        ],
-        true,
+    /// The config's programs under `format`, which writes the project and
+    /// starts no tool.
+    format_s_programs_reach_only_what_the_docs_state(
+        "escape_format",
+        Under::Config(&["format", "src/probe.ts"]),
+        [python_of_a_command("format")]
     );
-    let mut all = vec!["task", "--allow-run=python3,sh"];
-    all.extend(FLAGS);
-    all.push("src/probe.task.ts");
-    attack(
-        &format!("gro {}", all.join(" ")),
-        &scratch,
-        vantages,
-        Network::of_host(),
-        holding_a_descriptor(&all),
+    /// And under `format --check`, which writes nothing.
+    format_check_s_programs_reach_only_what_the_docs_state(
+        "escape_format_check",
+        Under::Config(&["format", "src/probe.ts", "--check"]),
+        [python_of_a_command("format_check")]
     );
-}
-
-/// A listed task's programs, invoking `gen`, whose write on the project it
-/// holds.
-#[test]
-#[cfg_attr(
-    not(feature = "snapshot"),
-    ignore = "a command of Gro's runs in its box only from a snapshot build"
-)]
-fn a_listed_task_s_programs_reach_only_what_the_docs_state() {
-    attack_by_task(
+    /// And under `test`, with Vitest.
+    test_s_programs_reach_only_what_the_docs_state(
+        "escape_test",
+        Under::Config(&["test"]),
+        [vitest("test_vitest")]
+    );
+    /// And under `typecheck`, with svelte-check.
+    typecheck_s_programs_reach_only_what_the_docs_state(
+        "escape_typecheck",
+        Under::Config(&["typecheck"]),
+        [svelte_check("typecheck_svelte_check")]
+    );
+    /// And under `lint`, with eslint.
+    lint_s_programs_reach_only_what_the_docs_state(
+        "escape_lint",
+        Under::Config(&["lint"]),
+        [eslint("lint_eslint")]
+    );
+    /// And under `check` with every step that starts a tool, its widest
+    /// plan.
+    widest_check_s_programs_reach_only_what_the_docs_state(
+        "escape_check_widest",
+        Under::Config(&["check", "--lint", "--no-format", "--no-package_json"]),
+        [python_of_a_command("check_widest")]
+    );
+    /// A listed task's programs, invoking `gen`, whose write on the project
+    /// it holds.
+    a_listed_task_s_programs_reach_only_what_the_docs_state(
         "escape_task_gen",
-        r#"{"invokes": {"gen": {}}}"#,
-        &task_gen_vantages(),
+        Under::Task(&["gen"]),
+        [python_of_a_command("task_gen"), svelte_kit("task_gen_svelte_kit")]
     );
-}
-
-/// And a listed task invoking nothing, which reads the project alone.
-#[test]
-#[cfg_attr(
-    not(feature = "snapshot"),
-    ignore = "a command of Gro's runs in its box only from a snapshot build"
-)]
-fn a_listed_task_invoking_nothing_s_programs_reach_only_what_the_docs_state() {
-    attack_by_task("escape_task_read", "{}", &task_read_vantages());
+    /// And a listed task invoking nothing, which reads the project alone.
+    a_listed_task_invoking_nothing_s_programs_reach_only_what_the_docs_state(
+        "escape_task_read",
+        Under::Task(&[]),
+        [python_of_a_command("task_read")]
+    );
+    /// And a listed task invoking every builtin a task may, its widest plan.
+    a_widest_listed_task_s_programs_reach_only_what_the_docs_state(
+        "escape_task_widest",
+        Under::Task(&["format", "gen", "lint", "test", "typecheck"]),
+        [python_of_a_command("task_widest")]
+    );
 }
 
 /// Writes by a program to the project's root: a top-level file, the policy

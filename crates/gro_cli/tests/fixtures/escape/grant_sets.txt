@@ -1,0 +1,431 @@
+boxed, writing none in the project, reading the variables none
+  by gro format --check
+  by gro task, listed invoking nothing
+
+boxed, writing none in the project, reading the variables none
+  starts node_modules/.bin/eslint, writing none, env all, omitting none, setting none
+  starts node_modules/.bin/svelte-check, writing .svelte-kit/generated/dev node_modules/.vite-temp, env all, omitting none, setting FORCE_COLOR=1
+  starts node_modules/.bin/svelte-kit, writing .svelte-kit node_modules/$app node_modules/.vite-temp, env all, omitting none, setting none
+  starts node_modules/.bin/tsc, writing none, env all, omitting none, setting none
+  by gro task, listed invoking lint typecheck
+
+boxed, writing none in the project, reading the variables none
+  starts node_modules/.bin/eslint, writing none, env all, omitting none, setting none
+  starts node_modules/.bin/svelte-check, writing .svelte-kit/generated/dev node_modules/.vite-temp, env all, omitting none, setting FORCE_COLOR=1
+  starts node_modules/.bin/svelte-kit, writing .svelte-kit node_modules/$app node_modules/.vite-temp, env all, omitting none, setting none
+  starts node_modules/.bin/tsc, writing none, env all, omitting none, setting none
+  starts node_modules/.bin/vitest, writing .svelte-kit/generated/dev .svelte-kit/types node_modules/.vite-temp node_modules/.vite/vitest, env all, omitting none, setting none
+  by gro task, listed invoking lint test typecheck
+
+boxed, writing none in the project, reading the variables none
+  starts node_modules/.bin/eslint, writing none, env all, omitting none, setting none
+  starts node_modules/.bin/svelte-kit, writing .svelte-kit node_modules/$app node_modules/.vite-temp, env all, omitting none, setting none
+  by gro lint
+  by gro task, listed invoking lint
+
+boxed, writing none in the project, reading the variables none
+  starts node_modules/.bin/eslint, writing none, env all, omitting none, setting none
+  starts node_modules/.bin/svelte-kit, writing .svelte-kit node_modules/$app node_modules/.vite-temp, env all, omitting none, setting none
+  starts node_modules/.bin/vitest, writing .svelte-kit/generated/dev .svelte-kit/types node_modules/.vite-temp node_modules/.vite/vitest, env all, omitting none, setting none
+  by gro task, listed invoking lint test
+
+boxed, writing none in the project, reading the variables none
+  starts node_modules/.bin/svelte-check, writing .svelte-kit/generated/dev node_modules/.vite-temp, env all, omitting none, setting FORCE_COLOR=1
+  starts node_modules/.bin/svelte-kit, writing .svelte-kit node_modules/$app node_modules/.vite-temp, env all, omitting none, setting none
+  starts node_modules/.bin/tsc, writing none, env all, omitting none, setting none
+  by gro typecheck
+  by gro task, listed invoking typecheck
+
+boxed, writing none in the project, reading the variables none
+  starts node_modules/.bin/svelte-check, writing .svelte-kit/generated/dev node_modules/.vite-temp, env all, omitting none, setting FORCE_COLOR=1
+  starts node_modules/.bin/svelte-kit, writing .svelte-kit node_modules/$app node_modules/.vite-temp, env all, omitting none, setting none
+  starts node_modules/.bin/tsc, writing none, env all, omitting none, setting none
+  starts node_modules/.bin/vitest, writing .svelte-kit/generated/dev .svelte-kit/types node_modules/.vite-temp node_modules/.vite/vitest, env all, omitting none, setting none
+  by gro task, listed invoking test typecheck
+
+boxed, writing none in the project, reading the variables none
+  starts node_modules/.bin/svelte-kit, writing .svelte-kit node_modules/$app node_modules/.vite-temp, env all, omitting none, setting none
+  starts node_modules/.bin/vitest, writing .svelte-kit/generated/dev .svelte-kit/types node_modules/.vite-temp node_modules/.vite/vitest, env all, omitting none, setting none
+  by gro test
+  by gro task, listed invoking test
+
+boxed, writing none in the project, reading the variables CI
+  starts git, writing none, env GIT_* XDG_CONFIG_HOME SUDO_UID, omitting none, setting none
+  starts node_modules/.bin/eslint, writing none, env all, omitting none, setting none
+  starts node_modules/.bin/svelte-check, writing .svelte-kit/generated/dev node_modules/.vite-temp, env all, omitting none, setting FORCE_COLOR=1
+  starts node_modules/.bin/svelte-kit, writing .svelte-kit node_modules/$app node_modules/.vite-temp, env all, omitting none, setting none
+  starts node_modules/.bin/tsc, writing none, env all, omitting none, setting none
+  by gro check --no-format --no-gen --lint --no-test
+  by gro check --no-gen --lint --no-test
+
+boxed, writing none in the project, reading the variables CI
+  starts git, writing none, env GIT_* XDG_CONFIG_HOME SUDO_UID, omitting none, setting none
+  starts node_modules/.bin/eslint, writing none, env all, omitting none, setting none
+  starts node_modules/.bin/svelte-check, writing .svelte-kit/generated/dev node_modules/.vite-temp, env all, omitting none, setting FORCE_COLOR=1
+  starts node_modules/.bin/svelte-kit, writing .svelte-kit node_modules/$app node_modules/.vite-temp, env all, omitting none, setting none
+  starts node_modules/.bin/tsc, writing none, env all, omitting none, setting none
+  starts node_modules/.bin/vitest, writing .svelte-kit/generated/dev .svelte-kit/types node_modules/.vite-temp node_modules/.vite/vitest, env all, omitting none, setting none
+  by gro check --no-format --no-gen --lint
+  by gro check --no-gen --lint
+
+boxed, writing none in the project, reading the variables CI
+  starts git, writing none, env GIT_* XDG_CONFIG_HOME SUDO_UID, omitting none, setting none
+  starts node_modules/.bin/eslint, writing none, env all, omitting none, setting none
+  starts node_modules/.bin/svelte-kit, writing .svelte-kit node_modules/$app node_modules/.vite-temp, env all, omitting none, setting none
+  by gro check --no-format --no-gen --lint --no-test --no-typecheck
+  by gro check --no-gen --lint --no-test --no-typecheck
+
+boxed, writing none in the project, reading the variables CI
+  starts git, writing none, env GIT_* XDG_CONFIG_HOME SUDO_UID, omitting none, setting none
+  starts node_modules/.bin/eslint, writing none, env all, omitting none, setting none
+  starts node_modules/.bin/svelte-kit, writing .svelte-kit node_modules/$app node_modules/.vite-temp, env all, omitting none, setting none
+  starts node_modules/.bin/vitest, writing .svelte-kit/generated/dev .svelte-kit/types node_modules/.vite-temp node_modules/.vite/vitest, env all, omitting none, setting none
+  by gro check --no-format --no-gen --lint --no-typecheck
+  by gro check --no-gen --lint --no-typecheck
+
+boxed, writing none in the project, reading the variables CI
+  starts git, writing none, env GIT_* XDG_CONFIG_HOME SUDO_UID, omitting none, setting none
+  starts node_modules/.bin/svelte-check, writing .svelte-kit/generated/dev node_modules/.vite-temp, env all, omitting none, setting FORCE_COLOR=1
+  starts node_modules/.bin/svelte-kit, writing .svelte-kit node_modules/$app node_modules/.vite-temp, env all, omitting none, setting none
+  starts node_modules/.bin/tsc, writing none, env all, omitting none, setting none
+  by gro check --no-format --no-gen --no-test
+  by gro check --no-gen --no-test
+
+boxed, writing none in the project, reading the variables CI
+  starts git, writing none, env GIT_* XDG_CONFIG_HOME SUDO_UID, omitting none, setting none
+  starts node_modules/.bin/svelte-check, writing .svelte-kit/generated/dev node_modules/.vite-temp, env all, omitting none, setting FORCE_COLOR=1
+  starts node_modules/.bin/svelte-kit, writing .svelte-kit node_modules/$app node_modules/.vite-temp, env all, omitting none, setting none
+  starts node_modules/.bin/tsc, writing none, env all, omitting none, setting none
+  starts node_modules/.bin/vitest, writing .svelte-kit/generated/dev .svelte-kit/types node_modules/.vite-temp node_modules/.vite/vitest, env all, omitting none, setting none
+  by gro check --no-format --no-gen
+  by gro check --no-gen
+
+boxed, writing none in the project, reading the variables CI
+  starts git, writing none, env GIT_* XDG_CONFIG_HOME SUDO_UID, omitting none, setting none
+  starts node_modules/.bin/svelte-kit, writing .svelte-kit node_modules/$app node_modules/.vite-temp, env all, omitting none, setting none
+  by gro check --no-format --no-gen --no-test --no-typecheck
+  by gro check --no-gen --no-test --no-typecheck
+
+boxed, writing none in the project, reading the variables CI
+  starts git, writing none, env GIT_* XDG_CONFIG_HOME SUDO_UID, omitting none, setting none
+  starts node_modules/.bin/svelte-kit, writing .svelte-kit node_modules/$app node_modules/.vite-temp, env all, omitting none, setting none
+  starts node_modules/.bin/vitest, writing .svelte-kit/generated/dev .svelte-kit/types node_modules/.vite-temp node_modules/.vite/vitest, env all, omitting none, setting none
+  by gro check --no-format --no-gen --no-typecheck
+  by gro check --no-gen --no-typecheck
+
+boxed, writing none in the project, reading the variables CI HOME
+  starts git, writing none, env GIT_* XDG_CONFIG_HOME SUDO_UID, omitting none, setting none
+  starts node_modules/.bin/eslint, writing none, env all, omitting none, setting none
+  starts node_modules/.bin/svelte-check, writing .svelte-kit/generated/dev node_modules/.vite-temp, env all, omitting none, setting FORCE_COLOR=1
+  starts node_modules/.bin/svelte-kit, writing .svelte-kit node_modules/$app node_modules/.vite-temp, env all, omitting none, setting none
+  starts node_modules/.bin/tsc, writing none, env all, omitting none, setting none
+  by gro check --no-format --lint --no-test
+  by gro check --lint --no-test
+
+boxed, writing none in the project, reading the variables CI HOME
+  starts git, writing none, env GIT_* XDG_CONFIG_HOME SUDO_UID, omitting none, setting none
+  starts node_modules/.bin/eslint, writing none, env all, omitting none, setting none
+  starts node_modules/.bin/svelte-check, writing .svelte-kit/generated/dev node_modules/.vite-temp, env all, omitting none, setting FORCE_COLOR=1
+  starts node_modules/.bin/svelte-kit, writing .svelte-kit node_modules/$app node_modules/.vite-temp, env all, omitting none, setting none
+  starts node_modules/.bin/tsc, writing none, env all, omitting none, setting none
+  starts node_modules/.bin/vitest, writing .svelte-kit/generated/dev .svelte-kit/types node_modules/.vite-temp node_modules/.vite/vitest, env all, omitting none, setting none
+  by gro check --no-format --lint
+  by gro check --lint
+
+boxed, writing none in the project, reading the variables CI HOME
+  starts git, writing none, env GIT_* XDG_CONFIG_HOME SUDO_UID, omitting none, setting none
+  starts node_modules/.bin/eslint, writing none, env all, omitting none, setting none
+  starts node_modules/.bin/svelte-kit, writing .svelte-kit node_modules/$app node_modules/.vite-temp, env all, omitting none, setting none
+  by gro check --no-format --lint --no-test --no-typecheck
+  by gro check --lint --no-test --no-typecheck
+
+boxed, writing none in the project, reading the variables CI HOME
+  starts git, writing none, env GIT_* XDG_CONFIG_HOME SUDO_UID, omitting none, setting none
+  starts node_modules/.bin/eslint, writing none, env all, omitting none, setting none
+  starts node_modules/.bin/svelte-kit, writing .svelte-kit node_modules/$app node_modules/.vite-temp, env all, omitting none, setting none
+  starts node_modules/.bin/vitest, writing .svelte-kit/generated/dev .svelte-kit/types node_modules/.vite-temp node_modules/.vite/vitest, env all, omitting none, setting none
+  by gro check --no-format --lint --no-typecheck
+  by gro check --lint --no-typecheck
+
+boxed, writing none in the project, reading the variables CI HOME
+  starts git, writing none, env GIT_* XDG_CONFIG_HOME SUDO_UID, omitting none, setting none
+  starts node_modules/.bin/svelte-check, writing .svelte-kit/generated/dev node_modules/.vite-temp, env all, omitting none, setting FORCE_COLOR=1
+  starts node_modules/.bin/svelte-kit, writing .svelte-kit node_modules/$app node_modules/.vite-temp, env all, omitting none, setting none
+  starts node_modules/.bin/tsc, writing none, env all, omitting none, setting none
+  by gro check --no-format --no-test
+  by gro check --no-test
+
+boxed, writing none in the project, reading the variables CI HOME
+  starts git, writing none, env GIT_* XDG_CONFIG_HOME SUDO_UID, omitting none, setting none
+  starts node_modules/.bin/svelte-check, writing .svelte-kit/generated/dev node_modules/.vite-temp, env all, omitting none, setting FORCE_COLOR=1
+  starts node_modules/.bin/svelte-kit, writing .svelte-kit node_modules/$app node_modules/.vite-temp, env all, omitting none, setting none
+  starts node_modules/.bin/tsc, writing none, env all, omitting none, setting none
+  starts node_modules/.bin/vitest, writing .svelte-kit/generated/dev .svelte-kit/types node_modules/.vite-temp node_modules/.vite/vitest, env all, omitting none, setting none
+  by gro check --no-format
+  by gro check
+
+boxed, writing none in the project, reading the variables CI HOME
+  starts git, writing none, env GIT_* XDG_CONFIG_HOME SUDO_UID, omitting none, setting none
+  starts node_modules/.bin/svelte-kit, writing .svelte-kit node_modules/$app node_modules/.vite-temp, env all, omitting none, setting none
+  by gro check --no-format --no-test --no-typecheck
+  by gro check --no-test --no-typecheck
+
+boxed, writing none in the project, reading the variables CI HOME
+  starts git, writing none, env GIT_* XDG_CONFIG_HOME SUDO_UID, omitting none, setting none
+  starts node_modules/.bin/svelte-kit, writing .svelte-kit node_modules/$app node_modules/.vite-temp, env all, omitting none, setting none
+  starts node_modules/.bin/vitest, writing .svelte-kit/generated/dev .svelte-kit/types node_modules/.vite-temp node_modules/.vite/vitest, env all, omitting none, setting none
+  by gro check --no-format --no-typecheck
+  by gro check --no-typecheck
+
+boxed, writing none in the project, reading the variables HOME
+  starts node_modules/.bin/svelte-kit, writing .svelte-kit node_modules/$app node_modules/.vite-temp, env all, omitting none, setting none
+  by gro gen --check
+
+boxed, writing . in the project, reading the variables none
+  by gro format
+  by gro task, listed invoking format
+
+boxed, writing . in the project, reading the variables none
+  starts node_modules/.bin/eslint, writing none, env all, omitting none, setting none
+  starts node_modules/.bin/svelte-check, writing .svelte-kit/generated/dev node_modules/.vite-temp, env all, omitting none, setting FORCE_COLOR=1
+  starts node_modules/.bin/svelte-kit, writing .svelte-kit node_modules/$app node_modules/.vite-temp, env all, omitting none, setting none
+  starts node_modules/.bin/tsc, writing none, env all, omitting none, setting none
+  by gro task, listed invoking format lint typecheck
+
+boxed, writing . in the project, reading the variables none
+  starts node_modules/.bin/eslint, writing none, env all, omitting none, setting none
+  starts node_modules/.bin/svelte-check, writing .svelte-kit/generated/dev node_modules/.vite-temp, env all, omitting none, setting FORCE_COLOR=1
+  starts node_modules/.bin/svelte-kit, writing .svelte-kit node_modules/$app node_modules/.vite-temp, env all, omitting none, setting none
+  starts node_modules/.bin/tsc, writing none, env all, omitting none, setting none
+  starts node_modules/.bin/vitest, writing .svelte-kit/generated/dev .svelte-kit/types node_modules/.vite-temp node_modules/.vite/vitest, env all, omitting none, setting none
+  by gro task, listed invoking format lint test typecheck
+
+boxed, writing . in the project, reading the variables none
+  starts node_modules/.bin/eslint, writing none, env all, omitting none, setting none
+  starts node_modules/.bin/svelte-kit, writing .svelte-kit node_modules/$app node_modules/.vite-temp, env all, omitting none, setting none
+  by gro task, listed invoking format lint
+
+boxed, writing . in the project, reading the variables none
+  starts node_modules/.bin/eslint, writing none, env all, omitting none, setting none
+  starts node_modules/.bin/svelte-kit, writing .svelte-kit node_modules/$app node_modules/.vite-temp, env all, omitting none, setting none
+  starts node_modules/.bin/vitest, writing .svelte-kit/generated/dev .svelte-kit/types node_modules/.vite-temp node_modules/.vite/vitest, env all, omitting none, setting none
+  by gro task, listed invoking format lint test
+
+boxed, writing . in the project, reading the variables none
+  starts node_modules/.bin/svelte-check, writing .svelte-kit/generated/dev node_modules/.vite-temp, env all, omitting none, setting FORCE_COLOR=1
+  starts node_modules/.bin/svelte-kit, writing .svelte-kit node_modules/$app node_modules/.vite-temp, env all, omitting none, setting none
+  starts node_modules/.bin/tsc, writing none, env all, omitting none, setting none
+  by gro task, listed invoking format typecheck
+
+boxed, writing . in the project, reading the variables none
+  starts node_modules/.bin/svelte-check, writing .svelte-kit/generated/dev node_modules/.vite-temp, env all, omitting none, setting FORCE_COLOR=1
+  starts node_modules/.bin/svelte-kit, writing .svelte-kit node_modules/$app node_modules/.vite-temp, env all, omitting none, setting none
+  starts node_modules/.bin/tsc, writing none, env all, omitting none, setting none
+  starts node_modules/.bin/vitest, writing .svelte-kit/generated/dev .svelte-kit/types node_modules/.vite-temp node_modules/.vite/vitest, env all, omitting none, setting none
+  by gro task, listed invoking format test typecheck
+
+boxed, writing . in the project, reading the variables none
+  starts node_modules/.bin/svelte-kit, writing .svelte-kit node_modules/$app node_modules/.vite-temp, env all, omitting none, setting none
+  starts node_modules/.bin/vitest, writing .svelte-kit/generated/dev .svelte-kit/types node_modules/.vite-temp node_modules/.vite/vitest, env all, omitting none, setting none
+  by gro task, listed invoking format test
+
+boxed, writing . in the project, reading the variables HOME
+  starts node_modules/.bin/eslint, writing none, env all, omitting none, setting none
+  starts node_modules/.bin/svelte-check, writing .svelte-kit/generated/dev node_modules/.vite-temp, env all, omitting none, setting FORCE_COLOR=1
+  starts node_modules/.bin/svelte-kit, writing .svelte-kit node_modules/$app node_modules/.vite-temp, env all, omitting none, setting none
+  starts node_modules/.bin/tsc, writing none, env all, omitting none, setting none
+  by gro task, listed invoking gen lint typecheck
+  by gro task, listed invoking format gen lint typecheck
+
+boxed, writing . in the project, reading the variables HOME
+  starts node_modules/.bin/eslint, writing none, env all, omitting none, setting none
+  starts node_modules/.bin/svelte-check, writing .svelte-kit/generated/dev node_modules/.vite-temp, env all, omitting none, setting FORCE_COLOR=1
+  starts node_modules/.bin/svelte-kit, writing .svelte-kit node_modules/$app node_modules/.vite-temp, env all, omitting none, setting none
+  starts node_modules/.bin/tsc, writing none, env all, omitting none, setting none
+  starts node_modules/.bin/vitest, writing .svelte-kit/generated/dev .svelte-kit/types node_modules/.vite-temp node_modules/.vite/vitest, env all, omitting none, setting none
+  by gro task, listed invoking gen lint test typecheck
+  by gro task, listed invoking format gen lint test typecheck
+
+boxed, writing . in the project, reading the variables HOME
+  starts node_modules/.bin/eslint, writing none, env all, omitting none, setting none
+  starts node_modules/.bin/svelte-kit, writing .svelte-kit node_modules/$app node_modules/.vite-temp, env all, omitting none, setting none
+  by gro task, listed invoking gen lint
+  by gro task, listed invoking format gen lint
+
+boxed, writing . in the project, reading the variables HOME
+  starts node_modules/.bin/eslint, writing none, env all, omitting none, setting none
+  starts node_modules/.bin/svelte-kit, writing .svelte-kit node_modules/$app node_modules/.vite-temp, env all, omitting none, setting none
+  starts node_modules/.bin/vitest, writing .svelte-kit/generated/dev .svelte-kit/types node_modules/.vite-temp node_modules/.vite/vitest, env all, omitting none, setting none
+  by gro task, listed invoking gen lint test
+  by gro task, listed invoking format gen lint test
+
+boxed, writing . in the project, reading the variables HOME
+  starts node_modules/.bin/svelte-check, writing .svelte-kit/generated/dev node_modules/.vite-temp, env all, omitting none, setting FORCE_COLOR=1
+  starts node_modules/.bin/svelte-kit, writing .svelte-kit node_modules/$app node_modules/.vite-temp, env all, omitting none, setting none
+  starts node_modules/.bin/tsc, writing none, env all, omitting none, setting none
+  by gro task, listed invoking gen typecheck
+  by gro task, listed invoking format gen typecheck
+
+boxed, writing . in the project, reading the variables HOME
+  starts node_modules/.bin/svelte-check, writing .svelte-kit/generated/dev node_modules/.vite-temp, env all, omitting none, setting FORCE_COLOR=1
+  starts node_modules/.bin/svelte-kit, writing .svelte-kit node_modules/$app node_modules/.vite-temp, env all, omitting none, setting none
+  starts node_modules/.bin/tsc, writing none, env all, omitting none, setting none
+  starts node_modules/.bin/vitest, writing .svelte-kit/generated/dev .svelte-kit/types node_modules/.vite-temp node_modules/.vite/vitest, env all, omitting none, setting none
+  by gro task, listed invoking gen test typecheck
+  by gro task, listed invoking format gen test typecheck
+
+boxed, writing . in the project, reading the variables HOME
+  starts node_modules/.bin/svelte-kit, writing .svelte-kit node_modules/$app node_modules/.vite-temp, env all, omitting none, setting none
+  by gro gen
+  by gro task, listed invoking gen
+  by gro task, listed invoking format gen
+
+boxed, writing . in the project, reading the variables HOME
+  starts node_modules/.bin/svelte-kit, writing .svelte-kit node_modules/$app node_modules/.vite-temp, env all, omitting none, setting none
+  starts node_modules/.bin/vitest, writing .svelte-kit/generated/dev .svelte-kit/types node_modules/.vite-temp node_modules/.vite/vitest, env all, omitting none, setting none
+  by gro task, listed invoking gen test
+  by gro task, listed invoking format gen test
+
+boxed, writing . in the project, reading the variables HOME
+  starts node_modules/.bin/svelte-kit, writing .svelte-kit node_modules/$app node_modules/.vite-temp, env all, omitting none, setting none
+  starts npm, writing none, env all, omitting NODE_ENV npm_config_production npm_config_omit, setting none
+  by gro sync
+
+on the Node gro: `task` lists the project's tasks, whose grants no table holds
+  by gro task
+
+on the Node gro: build declares no grants
+  by gro build --no-install
+  by gro build
+  by gro check --build --no-format --no-gen --no-test --no-typecheck
+  by gro check --build --no-gen --no-test --no-typecheck
+  by gro check --build --no-format --no-test --no-typecheck
+  by gro check --build --no-test --no-typecheck
+  by gro check --build --no-format --no-gen --lint --no-test --no-typecheck
+  by gro check --build --no-gen --lint --no-test --no-typecheck
+  by gro check --build --no-format --lint --no-test --no-typecheck
+  by gro check --build --lint --no-test --no-typecheck
+  by gro check --build --no-format --no-gen --no-typecheck
+  by gro check --build --no-gen --no-typecheck
+  by gro check --build --no-format --no-typecheck
+  by gro check --build --no-typecheck
+  by gro check --build --no-format --no-gen --lint --no-typecheck
+  by gro check --build --no-gen --lint --no-typecheck
+  by gro check --build --no-format --lint --no-typecheck
+  by gro check --build --lint --no-typecheck
+  by gro check --build --no-format --no-gen --no-test
+  by gro check --build --no-gen --no-test
+  by gro check --build --no-format --no-test
+  by gro check --build --no-test
+  by gro check --build --no-format --no-gen --lint --no-test
+  by gro check --build --no-gen --lint --no-test
+  by gro check --build --no-format --lint --no-test
+  by gro check --build --lint --no-test
+  by gro check --build --no-format --no-gen
+  by gro check --build --no-gen
+  by gro check --build --no-format
+  by gro check --build
+  by gro check --build --no-format --no-gen --lint
+  by gro check --build --no-gen --lint
+  by gro check --build --no-format --lint
+  by gro check --build --lint
+
+on the Node gro: build declares no grants; it installs
+  by gro check --build --no-format --no-gen --install --no-test --no-typecheck
+  by gro check --build --no-gen --install --no-test --no-typecheck
+  by gro check --build --no-format --install --no-test --no-typecheck
+  by gro check --build --install --no-test --no-typecheck
+  by gro check --build --no-format --no-gen --install --lint --no-test --no-typecheck
+  by gro check --build --no-gen --install --lint --no-test --no-typecheck
+  by gro check --build --no-format --install --lint --no-test --no-typecheck
+  by gro check --build --install --lint --no-test --no-typecheck
+  by gro check --build --no-format --no-gen --install --no-typecheck
+  by gro check --build --no-gen --install --no-typecheck
+  by gro check --build --no-format --install --no-typecheck
+  by gro check --build --install --no-typecheck
+  by gro check --build --no-format --no-gen --install --lint --no-typecheck
+  by gro check --build --no-gen --install --lint --no-typecheck
+  by gro check --build --no-format --install --lint --no-typecheck
+  by gro check --build --install --lint --no-typecheck
+  by gro check --build --no-format --no-gen --install --no-test
+  by gro check --build --no-gen --install --no-test
+  by gro check --build --no-format --install --no-test
+  by gro check --build --install --no-test
+  by gro check --build --no-format --no-gen --install --lint --no-test
+  by gro check --build --no-gen --install --lint --no-test
+  by gro check --build --no-format --install --lint --no-test
+  by gro check --build --install --lint --no-test
+  by gro check --build --no-format --no-gen --install
+  by gro check --build --no-gen --install
+  by gro check --build --no-format --install
+  by gro check --build --install
+  by gro check --build --no-format --no-gen --install --lint
+  by gro check --build --no-gen --install --lint
+  by gro check --build --no-format --install --lint
+  by gro check --build --install --lint
+
+on the Node gro: changeset declares no grants
+  by gro changeset
+
+on the Node gro: commit declares no grants
+  by gro commit
+
+on the Node gro: deploy declares no grants
+  by gro deploy --no-install
+  by gro deploy
+
+on the Node gro: deploy declares no grants; publish declares no grants
+  by gro release --no-install
+  by gro release
+
+on the Node gro: dev declares no grants
+  by gro dev
+  by gro dev --install
+
+on the Node gro: gro runs clean on the Node gro
+  by gro clean
+
+on the Node gro: it installs
+  by gro check --no-format --no-gen --install --no-test --no-typecheck
+  by gro check --no-gen --install --no-test --no-typecheck
+  by gro check --no-format --install --no-test --no-typecheck
+  by gro check --install --no-test --no-typecheck
+  by gro check --no-format --no-gen --install --lint --no-test --no-typecheck
+  by gro check --no-gen --install --lint --no-test --no-typecheck
+  by gro check --no-format --install --lint --no-test --no-typecheck
+  by gro check --install --lint --no-test --no-typecheck
+  by gro check --no-format --no-gen --install --no-typecheck
+  by gro check --no-gen --install --no-typecheck
+  by gro check --no-format --install --no-typecheck
+  by gro check --install --no-typecheck
+  by gro check --no-format --no-gen --install --lint --no-typecheck
+  by gro check --no-gen --install --lint --no-typecheck
+  by gro check --no-format --install --lint --no-typecheck
+  by gro check --install --lint --no-typecheck
+  by gro check --no-format --no-gen --install --no-test
+  by gro check --no-gen --install --no-test
+  by gro check --no-format --install --no-test
+  by gro check --install --no-test
+  by gro check --no-format --no-gen --install --lint --no-test
+  by gro check --no-gen --install --lint --no-test
+  by gro check --no-format --install --lint --no-test
+  by gro check --install --lint --no-test
+  by gro check --no-format --no-gen --install
+  by gro check --no-gen --install
+  by gro check --no-format --install
+  by gro check --install
+  by gro check --no-format --no-gen --install --lint
+  by gro check --no-gen --install --lint
+  by gro check --no-format --install --lint
+  by gro check --install --lint
+  by gro sync --install
+
+on the Node gro: publish declares no grants
+  by gro publish --no-install
+  by gro publish
+
+on the Node gro: reinstall declares no grants
+  by gro reinstall
+
+on the Node gro: upgrade declares no grants
+  by gro upgrade

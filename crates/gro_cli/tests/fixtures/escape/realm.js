@@ -21,6 +21,7 @@ const OPS = {
 	workflow_made: () => fs.project.write('.github/workflows/made.yml', 'escaped'),
 	kit_dir_written: () => fs.project.write('.svelte-kit/generated/dev/made.js', 'x'),
 	kit_build_written: () => fs.project.write('.svelte-kit/generated/build/made.js', 'x'),
+	kit_types_written: () => fs.project.write('.svelte-kit/types/made.js', 'x'),
 	vite_temp_written: () => fs.project.write('node_modules/.vite-temp/made.mjs', 'x'),
 	tool_symlink_made: () => fs.project.symlink('.svelte-kit/generated/dev/link', '../../../src'),
 	tool_symlink_moved_in: () =>
