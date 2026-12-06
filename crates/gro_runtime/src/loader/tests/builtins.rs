@@ -704,7 +704,7 @@ fn a_package_no_entry_can_name_is_told_why() {
             "a>b",
             "/p/node_modules/a>b",
             Unnameable::Name,
-            format!("no entry can name the package, since {key}"),
+            format!("no entry can name the package, because {key}"),
         ),
         (
             "/up/p/main.ts",
@@ -713,7 +713,7 @@ fn a_package_no_entry_can_name_is_told_why() {
             "up",
             "/up",
             Unnameable::HoldsProject,
-            "no entry can name the package, since its directory holds the project".to_owned(),
+            "no entry can name the package, because its directory holds the project".to_owned(),
         ),
         // installed in the root's `node_modules`, under another name
         (
@@ -755,7 +755,7 @@ fn a_package_no_entry_can_name_is_told_why() {
             "@fuzdev/gro",
             "/p/node_modules/@fuzdev/gro",
             Unnameable::Gro,
-            "no entry can name the package, since it's Gro itself".to_owned(),
+            "no entry can name the package, because it's Gro itself".to_owned(),
         ),
     ] {
         let (entry, roots) =

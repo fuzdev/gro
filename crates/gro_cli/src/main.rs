@@ -10,7 +10,8 @@
 //! - `gro eval <module> [--driver -] [--export NAME] [--jit] [--timeout MS]
 //!   [--graph]` evaluates a module to JSON data in a kernel box and prints
 //!   one envelope on stdout; the reference is `src/docs/eval.md`
-//! - `gro policy` lists the project's policy file against the host modules
+//! - `gro policy` diffs the project's policy file against what the modules
+//!   gro runs from the project reach, then lists it against the host modules
 //!   its installed packages' files import, running no JS and writing
 //!   nothing, in no box, exit 0 whatever it lists (`policy`, which has its
 //!   exit codes); the reference is `src/docs/authority.md` (§Listing it)

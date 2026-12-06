@@ -127,7 +127,7 @@ struct ReadModule {
 
 /// A module's code as the walk read it.
 #[derive(Debug)]
-struct ReadCode {
+pub(super) struct ReadCode {
     /// Its format.
     format: ModuleFormat,
     /// What V8 runs.
@@ -190,7 +190,7 @@ pub fn read_graph(
         if modules.contains_key(&path) {
             continue;
         }
-        let Some(ReadOne { read, imports }) = read_one(&url, id, &reach, recording) else {
+        let Some(ReadOne { read, imports, .. }) = read_one(&url, id, &reach, recording) else {
             continue;
         };
         modules.insert(path, ReadModule { id, read });
@@ -242,8 +242,14 @@ fn walk_reach(entry: &Resolution, root: &Path, read: &[PathBuf]) -> BoxRoots {
 /// path, returning its code, or the refusal its load gives, and the
 /// specifiers it imports, each with how it's reached; none for a JSON
 /// module, never read here, which imports nothing and loads only from a
-/// directory `--allow-read=` names.
-fn read_one(url: &Url, id: FileId, reach: &BoxCheck, recording: Recording) -> Option<ReadOne> {
+/// directory `--allow-read=` names. `gro policy`'s inference reads each
+/// module of a command's graph the same way (`walk.rs`).
+pub(super) fn read_one(
+    url: &Url,
+    id: FileId,
+    reach: &BoxCheck,
+    recording: Recording,
+) -> Option<ReadOne> {
     let (path, format) = match module_file(url) {
         Ok(ModuleFile { path, format }) => (path, format),
         Err(refused) => return Some(ReadOne::refused(refused)),
@@ -261,14 +267,18 @@ fn read_one(url: &Url, id: FileId, reach: &BoxCheck, recording: Recording) -> Op
     Some(if typescript {
         let source = decoded(bytes);
         match strip_module_with_imports(&source, url) {
-            Ok((code, imports)) => ReadOne {
-                read: Ok(ReadCode {
-                    format,
-                    code: Code::Text(code),
-                    hash,
-                }),
-                imports: specifiers(&imports, &source),
-            },
+            Ok((code, imports)) => {
+                let (imports, computed) = specifiers(&imports, &source);
+                ReadOne {
+                    read: Ok(ReadCode {
+                        format,
+                        code: Code::Text(code),
+                        hash,
+                    }),
+                    imports,
+                    computed,
+                }
+            }
             Err(refusal) => ReadOne::refused(strip_refused(refusal)),
         }
     } else {
@@ -278,9 +288,10 @@ fn read_one(url: &Url, id: FileId, reach: &BoxCheck, recording: Recording) -> Op
             js_module_imports(&source, url).map(|imports| specifiers(&imports, &source))
         };
         match imports {
-            Ok(imports) => ReadOne {
+            Ok((imports, computed)) => ReadOne {
                 read: Ok(ReadCode { format, code, hash }),
                 imports,
+                computed,
             },
             Err(refusal) => {
                 let failure = LoadFailure::ImportsUnread {
@@ -295,11 +306,13 @@ fn read_one(url: &Url, id: FileId, reach: &BoxCheck, recording: Recording) -> Op
 
 /// A module the walk read: its code, or the refusal its load gives, and
 /// the specifiers it imports, each with how it's reached.
-struct ReadOne {
+pub(super) struct ReadOne {
     /// Its code, or the refusal its load gives.
-    read: Result<ReadCode, Refused>,
+    pub(super) read: Result<ReadCode, Refused>,
     /// What it imports.
-    imports: Vec<(String, Reach)>,
+    pub(super) imports: Vec<(String, Reach)>,
+    /// Whether it has an `import()` of a name built at run time.
+    pub(super) computed: bool,
 }
 
 impl ReadOne {
@@ -308,27 +321,35 @@ impl ReadOne {
         Self {
             read: Err(refused),
             imports: Vec::new(),
+            computed: false,
         }
     }
 }
 
 /// The specifiers `imports`, read from `source`, name that load a module,
 /// each with how it's reached: a static import or a re-export but one only
-/// of types, and an `import()` of a string literal.
-fn specifiers(imports: &Imports, source: &str) -> Vec<(String, Reach)> {
-    loading_records(imports)
+/// of types, and an `import()` of a string literal; and whether one is an
+/// `import()` of a name built at run time.
+pub(super) fn specifiers(imports: &Imports, source: &str) -> (Vec<(String, Reach)>, bool) {
+    let mut computed = false;
+    let specifiers = loading_records(imports)
         .filter_map(|(record, reach)| {
-            let specifier = record.specifier_value(source)?;
+            let Some(specifier) = record.specifier_value(source) else {
+                computed = true;
+                return None;
+            };
             Some((Cow::into_owned(specifier), reach))
         })
-        .collect()
+        .collect();
+    (specifiers, computed)
 }
 
 /// The records of `imports` that load a module, each with how it's reached:
 /// a static import or a re-export but one only of types (`import {type A}`
 /// still loads its module), and an `import()`, whose specifier is a string
 /// literal or, with none, a name built at run time. The walk here and
-/// `gro policy`'s listing (`policy::listing`) read the same records.
+/// `gro policy`'s diff and listing (`policy::inference`, `policy::listing`)
+/// read the same records.
 pub fn loading_records(imports: &Imports) -> impl Iterator<Item = (&ImportRecord, Reach)> {
     imports
         .records

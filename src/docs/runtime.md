@@ -344,11 +344,12 @@ As designed, except where marked built:
   while the project's code in the same realm holds the whole union, which only the native checks and the run's box bound
   ([threat model](authority.md#threat-model)).
   A Node tool the invocation spawns is held by a box of its own inside the run's (built), by paths and the network, not by the grant set.
-- `gro check` is the project's check: it infers each task's and gen file's grants,
-  diffs them against the committed policy file, and fails on a widening until `gro policy accept` records it.
-  On the Node gro it runs advisory first, since Node enforces none of it.
-  Built so far is a listing alone, outside the check: `gro policy` prints what the file accepts against the host modules installed packages' files import,
-  a review signal that writes nothing ([authority](authority.md#listing-it)).
+- `gro check` on gro is the project's check: natively, before any JS, it infers what the packages that the config, the genfiles, and the listed tasks reach need,
+  diffs that against the committed policy file's packages and listed tasks, and fails on what needs acceptance until `gro policy accept` records it;
+  the Node gro's `check` says in one line that it didn't diff the file.
+  Built so far is the diff and a listing, outside the check: `gro policy` prints, on gro alone, the file against what the modules gro runs from the project reach,
+  the config, the genfiles, and the listed tasks, by origin with each kind's chain of imports,
+  then against the host modules installed packages' files import, a review signal that writes nothing ([authority](authority.md#listing-it)).
 - Gen files are hermetic by default, with each one's run kind shown in the task listing,
   so a gen file that stops being hermetic is a reviewed diff, and `gro gen --check` becomes a cache probe.
 - `publish`, `deploy`, `commit`, and `changeset` push and use credentials, so they're named unconfined phases.
@@ -483,10 +484,9 @@ where the host modules and grants land with their first consumer.
 
 - [x] on the Node gro, `gro task <path>` replaces the bare `gro <name>` task search
       and the loader is strict, so the scripts the Deno exit ported were written once, in the final shape
-- [ ] on the Node gro, `gro check` infers each task's grants
-      and diffs them against the committed policy file, labeled advisory,
-      since Node enforces none of it, and reports each grant the graph no longer imports,
-      the source for pruning the policy file
+- [ ] on gro, `gro check` diffs the policy file's packages and listed tasks against what the modules gro runs reach,
+      failing on what needs acceptance and reporting each acceptance nothing gro runs imports, the source for pruning the file
+      (built so far: the diff itself, in `gro policy`)
 - [ ] on the Node gro, a lint generated from the authority table,
       refusing free authority globals in code meant for the runtime, a portability check
 - [x] the Deno exit: config eval is on `gro eval`, and the stack's other Deno uses moved to Node,

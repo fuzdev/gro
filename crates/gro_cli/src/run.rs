@@ -252,7 +252,7 @@ impl ProjectReads for DiskProject<'_> {
     }
 
     fn policy(&self) -> Result<Policy, PolicyError> {
-        read_policy(self.root)
+        read_policy(self.root).map(Option::unwrap_or_default)
     }
 }
 
@@ -327,7 +327,7 @@ pub fn run_file(run: RunInvocation) -> u8 {
     // read once, before the box and any JS; an entry in no project reads none
     if !entry.is_unbounded() {
         start.policy_file = match read_policy(&start.root) {
-            Ok(policy) => policy,
+            Ok(policy) => policy.unwrap_or_default(),
             Err(error) => return CliError::from(error).report(),
         };
     }

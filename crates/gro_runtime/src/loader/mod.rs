@@ -162,6 +162,7 @@ pub mod reads;
 pub mod refused;
 mod resolve;
 pub mod strip;
+pub mod walk;
 
 use std::borrow::Cow;
 use std::cell::{Cell, RefCell};

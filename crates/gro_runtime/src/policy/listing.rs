@@ -50,77 +50,15 @@ use std::path::{Path, PathBuf};
 
 use tsv_ts::Goal;
 
-use super::{AcceptedPackage, Installed, Unnameable, check_nameable};
+use super::{AcceptedPackage, CAPABILITIES, Capabilities, Installed, Unnameable, check_nameable};
 use crate::loader::prepass::loading_records;
 use crate::resolver::{
-    Capability, GRO_PACKAGE, MAX_MODULE_SIZE, ModuleFormat, NodeGroFix, ResolveErrorKind,
-    SourceTree, find_builtin, module_format,
+    GRO_PACKAGE, MAX_MODULE_SIZE, ModuleFormat, NodeGroFix, ResolveErrorKind, SourceTree,
+    find_builtin, module_format,
 };
 
 /// The directory a project's packages are installed in.
 const NODE_MODULES: &str = "node_modules";
-
-/// Every kind of grant, in the order a listing names them.
-pub const CAPABILITIES: [Capability; 7] = [
-    Capability::Args,
-    Capability::Exit,
-    Capability::Stdout,
-    Capability::Stderr,
-    Capability::Env,
-    Capability::Fs,
-    Capability::Spawn,
-];
-
-/// A set of kinds of grant, listed in [`CAPABILITIES`]'s order.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct Capabilities(u8);
-
-impl Capabilities {
-    /// The bit of `capability`.
-    const fn bit(capability: Capability) -> u8 {
-        match capability {
-            Capability::Args => 1,
-            Capability::Exit => 1 << 1,
-            Capability::Stdout => 1 << 2,
-            Capability::Stderr => 1 << 3,
-            Capability::Env => 1 << 4,
-            Capability::Fs => 1 << 5,
-            Capability::Spawn => 1 << 6,
-        }
-    }
-
-    /// Adds `capability`.
-    pub const fn insert(&mut self, capability: Capability) {
-        self.0 |= Self::bit(capability);
-    }
-
-    /// Whether it holds `capability`.
-    pub const fn contains(self, capability: Capability) -> bool {
-        self.0 & Self::bit(capability) != 0
-    }
-
-    /// Whether it holds none.
-    pub const fn is_empty(self) -> bool {
-        self.0 == 0
-    }
-
-    /// Each it holds, in [`CAPABILITIES`]'s order.
-    pub fn iter(self) -> impl Iterator<Item = Capability> {
-        CAPABILITIES
-            .into_iter()
-            .filter(move |capability| self.contains(*capability))
-    }
-}
-
-impl FromIterator<Capability> for Capabilities {
-    fn from_iter<I: IntoIterator<Item = Capability>>(capabilities: I) -> Self {
-        let mut set = Self::default();
-        for capability in capabilities {
-            set.insert(capability);
-        }
-        set
-    }
-}
 
 /// One copy of a package the census read.
 #[derive(Debug, Clone, PartialEq, Eq)]

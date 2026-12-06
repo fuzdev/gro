@@ -3,7 +3,8 @@
 //! (`builtins`, the exit module in `exit`, and the grant-free ones in `observations`), import attributes (`attributes`), JSON modules (`json`), `import()` in code
 //! compiled from a string (`string_code`), the refusals that fail a
 //! run (`refused`), an entry on disk resolved before its run (`file`), and
-//! a run from an entry the embedder generated (`generated`).
+//! a run from an entry the embedder generated (`generated`), and the parity
+//! of `gro policy`'s inference with the link check (`inference`).
 
 use std::path::PathBuf;
 
@@ -21,6 +22,7 @@ mod exit;
 mod file;
 mod generated;
 mod graph;
+mod inference;
 mod instances;
 mod json;
 mod observations;

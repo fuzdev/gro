@@ -24,8 +24,10 @@
 //! by the search resolution uses. The name alone would be impersonable: any
 //! package can carry a directory of that name in a `node_modules` of its own.
 //!
-//! `gro policy` lists the file's packages against the host modules installed
-//! packages' files import ([`listing`]), reading it as a run does.
+//! `gro policy` diffs the file against what the modules gro runs from the
+//! project reach ([`inference`]), then lists its packages against the host
+//! modules installed packages' files import ([`listing`]), reading it as a
+//! run does.
 //!
 //! Kind: the link check the file feeds is a boundary, native, for obtaining a
 //! host module by importing it (adversary: a package built to steal; asset:
@@ -45,6 +47,7 @@
 //! Landlock can't carve out; its mode stays writable, which makes the next
 //! run refuse a file it can't read.
 
+pub mod inference;
 pub mod listing;
 
 use std::collections::HashSet;
@@ -96,6 +99,68 @@ pub const fn is_acceptable(capability: Capability) -> bool {
         | Capability::Stderr
         | Capability::Fs => true,
         Capability::Env | Capability::Spawn => false,
+    }
+}
+
+/// Every kind of grant, in the order `gro policy` names them.
+pub const CAPABILITIES: [Capability; 7] = [
+    Capability::Args,
+    Capability::Exit,
+    Capability::Stdout,
+    Capability::Stderr,
+    Capability::Env,
+    Capability::Fs,
+    Capability::Spawn,
+];
+
+/// A set of kinds of grant, listed in [`CAPABILITIES`]'s order.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Capabilities(u8);
+
+impl Capabilities {
+    /// The bit of `capability`.
+    const fn bit(capability: Capability) -> u8 {
+        match capability {
+            Capability::Args => 1,
+            Capability::Exit => 1 << 1,
+            Capability::Stdout => 1 << 2,
+            Capability::Stderr => 1 << 3,
+            Capability::Env => 1 << 4,
+            Capability::Fs => 1 << 5,
+            Capability::Spawn => 1 << 6,
+        }
+    }
+
+    /// Adds `capability`.
+    pub const fn insert(&mut self, capability: Capability) {
+        self.0 |= Self::bit(capability);
+    }
+
+    /// Whether it holds `capability`.
+    pub const fn contains(self, capability: Capability) -> bool {
+        self.0 & Self::bit(capability) != 0
+    }
+
+    /// Whether it holds none.
+    pub const fn is_empty(self) -> bool {
+        self.0 == 0
+    }
+
+    /// Each it holds, in [`CAPABILITIES`]'s order.
+    pub fn iter(self) -> impl Iterator<Item = Capability> {
+        CAPABILITIES
+            .into_iter()
+            .filter(move |capability| self.contains(*capability))
+    }
+}
+
+impl FromIterator<Capability> for Capabilities {
+    fn from_iter<I: IntoIterator<Item = Capability>>(capabilities: I) -> Self {
+        let mut set = Self::default();
+        for capability in capabilities {
+            set.insert(capability);
+        }
+        set
     }
 }
 
@@ -168,6 +233,11 @@ impl Policy {
         self.tasks
             .iter()
             .find_map(|(key, task)| (key == path).then_some(task))
+    }
+
+    /// Each task it lists, by its path, in the file's order.
+    pub fn tasks(&self) -> impl Iterator<Item = (&str, &PolicyTask)> {
+        self.tasks.iter().map(|(key, task)| (key.as_str(), task))
     }
 }
 
@@ -259,7 +329,8 @@ pub enum PolicyFault {
 }
 
 /// Reads the policy file of the project whose root is `root`, a real path:
-/// no packages where there's none.
+/// `None` where there's none, which accepts no package and lists no task,
+/// as `Policy::default()` does.
 ///
 /// It's opened without blocking and without following a symlink at its name,
 /// and read only where that finds a regular file with one link, of at most
@@ -273,14 +344,14 @@ pub enum PolicyFault {
 /// # Errors
 ///
 /// Returns why a file that's there isn't one ([`PolicyFault`]).
-pub fn read_policy(root: &Path) -> Result<Policy, PolicyError> {
+pub fn read_policy(root: &Path) -> Result<Option<Policy>, PolicyError> {
     let path = root.join(POLICY_FILE);
     let read = match read_file(&path, root) {
-        Ok(None) => return Ok(Policy::default()),
+        Ok(None) => return Ok(None),
         Ok(Some(bytes)) => parse_policy(&bytes),
         Err(fault) => Err(fault),
     };
-    read.map_err(|fault| PolicyError { path, fault })
+    read.map(Some).map_err(|fault| PolicyError { path, fault })
 }
 
 /// The bytes of the policy file at `path`, in the directory `dir`, `None`
@@ -388,6 +459,11 @@ pub fn accepted_packages(
     Ok(packages)
 }
 
+/// What [`Unnameable::Unread`] says, before why: the link check's message
+/// follows it with the resolver's, `gro policy`'s note with a short reason.
+pub const UNREAD_NAME: &str = "an entry names a package by its name in the project root's own \
+                               node_modules, and the one there by that name couldn't be found";
+
 /// Why no entry of a project's policy file can name a package.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Unnameable {
@@ -409,20 +485,16 @@ pub enum Unnameable {
 impl fmt::Display for Unnameable {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Gro => f.write_str("no entry can name the package, since it's Gro itself"),
-            Self::Name => write!(f, "no entry can name the package, since {KEY_IS}"),
-            Self::HoldsProject => {
-                f.write_str("no entry can name the package, since its directory holds the project")
-            }
+            Self::Gro => f.write_str("no entry can name the package, because it's Gro itself"),
+            Self::Name => write!(f, "no entry can name the package, because {KEY_IS}"),
+            Self::HoldsProject => f.write_str(
+                "no entry can name the package, because its directory holds the project",
+            ),
             Self::NotAtName => f.write_str(
                 "an entry names a package by its name in the project root's own node_modules, \
                  and this one isn't there by that name",
             ),
-            Self::Unread(kind) => write!(
-                f,
-                "an entry names a package by its name in the project root's own node_modules, \
-                 and the one there by that name couldn't be found: {kind}"
-            ),
+            Self::Unread(kind) => write!(f, "{UNREAD_NAME}: {kind}"),
         }
     }
 }

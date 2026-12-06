@@ -298,15 +298,15 @@ fn a_file_that_s_there_is_read_or_refused() {
     let dir = TestDir::on_disk("policy_read");
     let root = dir.path();
     let path = root.join(POLICY_FILE);
-    assert_eq!(read_policy(root).unwrap(), Policy::default());
+    assert_eq!(read_policy(root).unwrap(), None);
 
     std::fs::write(&path, r#"{"packages": {"a": {"args": true}}}"#).unwrap();
-    assert_eq!(read_policy(root).unwrap().packages.len(), 1);
+    assert_eq!(read_policy(root).unwrap().unwrap().packages.len(), 1);
     let mut text = r#"{"packages": {"a": {"args": true}}}"#.to_owned();
     let size = usize::try_from(MAX_POLICY_SIZE).unwrap();
     text.push_str(&" ".repeat(size - text.len()));
     std::fs::write(&path, &text).unwrap();
-    assert_eq!(read_policy(root).unwrap().packages.len(), 1);
+    assert_eq!(read_policy(root).unwrap().unwrap().packages.len(), 1);
     text.push(' ');
     std::fs::write(&path, &text).unwrap();
     assert!(matches!(refused(root), PolicyFault::TooLarge));
@@ -344,7 +344,7 @@ fn a_file_that_s_there_is_read_or_refused() {
         assert!(matches!(refused(root), PolicyFault::Unreadable(_)));
     }
     std::fs::remove_file(&path).unwrap();
-    assert_eq!(read_policy(root).unwrap(), Policy::default());
+    assert_eq!(read_policy(root).unwrap(), None);
 }
 
 /// A file with another name is refused, wherever that name is, since the
@@ -357,7 +357,7 @@ fn a_hard_linked_file_is_refused() {
     std::fs::create_dir_all(root.join("src")).unwrap();
     let path = root.join(POLICY_FILE);
     std::fs::write(&path, r#"{"packages": {}}"#).unwrap();
-    assert_eq!(read_policy(&root).unwrap(), Policy::default());
+    assert_eq!(read_policy(&root).unwrap(), Some(Policy::default()));
     for other in [root.join("src/other.json"), dir.path().join("outside.json")] {
         std::fs::hard_link(&path, &other).unwrap();
         assert!(matches!(refused(&root), PolicyFault::Linked));
@@ -367,7 +367,7 @@ fn a_hard_linked_file_is_refused() {
              the policy"
         );
         std::fs::remove_file(&other).unwrap();
-        assert_eq!(read_policy(&root).unwrap(), Policy::default());
+        assert_eq!(read_policy(&root).unwrap(), Some(Policy::default()));
     }
 }
 
@@ -407,7 +407,7 @@ fn a_world_writable_directory_holds_no_policy() {
     std::fs::create_dir(&root).unwrap();
     for mode in [0o777, 0o1777] {
         std::fs::set_permissions(&root, std::fs::Permissions::from_mode(mode)).unwrap();
-        assert_eq!(read_policy(&root).unwrap(), Policy::default());
+        assert_eq!(read_policy(&root).unwrap(), None);
         std::fs::write(root.join(POLICY_FILE), r#"{"packages": {}}"#).unwrap();
         assert!(matches!(refused(&root), PolicyFault::WorldWritableDir));
         std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o775)).unwrap();

@@ -22,8 +22,8 @@
 > The tools that pass the whole environment (svelte-kit, vitest, eslint, svelte-check, and tsc) run the project's code inside that box,
 > bounded by its rules rather than by the grants ([box](box.md#what-a-commands-box-admits)).
 > The policy file accepts a package `args`, `exit`, `stdout`, `stderr`, and `fs`, held to what the run grants ([the policy file](#the-policy-file)); no package is known to use it yet; it lists the project's tasks `gro task <path>` runs on gro, each with the builtins it may invoke ([its tasks](#its-tasks)).
-> `gro policy` lists it against the host modules installed packages' files import ([listing it](#listing-it)).
-> Not built: `net`, `watch`, `stdin`, the rest of the policy file (`env` and `spawn` for a package, and everything inferred or diffed), the deny overlays, and the seal;
+> `gro policy` diffs it against what the modules gro runs from the project reach, then lists it against the host modules installed packages' files import ([listing it](#listing-it)).
+> Not built: `net`, `watch`, `stdin`, the rest of the policy file (`env` and `spawn` for a package, the diff inside `gro check`, and an accept command), the deny overlays, and the seal;
 > the [roadmap](runtime.md#roadmap) says when, and [box](box.md) has the kernel layer under all of it.
 
 These terms carry this doc, and the [glossary](glossary.md) defines them and the others:
@@ -234,18 +234,43 @@ The entry is a [review signal](glossary.md#review-signal), like the rest of the 
 
 #### Listing it
 
-`gro policy`, run in a project's root, lists the file against the host modules its installed packages' files import, and takes no flags or arguments.
+`gro policy`, run in a project's root, diffs the file against what gro runs from the project, then lists it against the host modules its installed packages' files import, and takes no flags or arguments.
+
+The diff comes first. What gro runs from the project is `gro.config.ts`, each genfile under `src`
+(a module whose file name holds `.gen.`, in no directory named `node_modules`, `build`, or `dist`, or starting with `.`, as the default `search_filters` exclude them; a config's own filters aren't read),
+and each task the file lists, and before them Gro's own `binary_main`, which every command runs. Each one's graph is walked as a command resolves it:
+imported at the project's origin, its packages matching the `development` condition unless `NODE_ENV` is `production`,
+a specifier of Gro's package resolving to the binary's copy of Gro's library, whose modules are walked too, so the packages they reach, Gro's peers among them, count as their own,
+while of Gro's own modules only a package they name that gro refuses on a path of static imports is kept, because it fails every command and is the project's to fix: a peer not installed or out of Gro's range, once per peer whatever the subpaths, one linked back to the project, or one that doesn't resolve as a package. They hold no grant, and what else they refuse, like a peer Gro doesn't declare, or refuse only if an `import()` of theirs runs, is Gro's.
+It follows what a run loads: `import {type X}` loads its module, `import type` doesn't, and `export *` and an `import()` of a string literal do, even one in code that never runs.
+It walks the static imports first, breadth first, and then each `import()`, so a module that static imports reach is shown by a chain of static imports.
+For each origin, the project and each package by its real directory, it keeps the kinds of grant the host modules its modules import need,
+each with the chain of imports that first reached it from the first entry that did.
+The project's own modules hold every kind under a command, scoped at each call, so what they reach is told, never diffed.
+It prints, by package and kind of grant with each kind's chain, what needs acceptance (with `env`, `spawn`, and a host module not on gro yet, which can't be accepted for a package yet, and a copy no entry can name, saying so),
+what's accepted and imported by nothing gro runs (a package not installed, and a listed task with no file there, included),
+and each entry that fails on gro, with what refuses it: a Node built-in, a host module not on gro yet that the project imports, or an import that doesn't resolve or load on gro, each reached by static imports alone,
+with a short reason and no fix, each specifier quoted as JSON quotes it, so a module's own specifier can't end its quotes or start a line, and at most 20 fatal and 20 if-run refusals per entry with a count of the rest.
+Beneath each entry, a peer of Gro's that gro refuses is one row, and the modules on the way to what else is refused print as a tree in the order the walk reached them,
+each once and indented beneath the module importing it, with its refusals beneath it: its Node built-ins sharing one row, its host modules not on gro yet another, and any other refusal a row of its own.
+Past eight hops a module isn't indented further but shows its depth in brackets, so a deep chain prints a line per module, none wider than the last.
+When none of those holds, one line says the file matches what gro runs.
+Then it prints what gro refuses only if an `import()` on the way runs, and the entries that reach an `import()` of a computed name, by whose module it's in.
+
+The listing follows, of every installed package, whether gro runs it or not.
 It reads every package in the project's `node_modules`, a linked one at its real directory unless that is or holds the project or its `node_modules`, and each copy nested in another package's `node_modules` as its own, skipping Gro's own package;
 a top-level entry whose name starts with `.` is no package, but in such a directory, or where such a link leads, the `node_modules` in each directory is read, as a package manager's store keeps them (pnpm's `.pnpm`, Deno's `.deno`), each package once wherever the links to it are.
 No other link is followed (a store's link to a file, as `.bin` holds, isn't one of its entries), and one is counted unless it leads into a package it read.
-It parses each file a run loads as a JS or TypeScript module by its name (`.js`, `.mjs`, `.ts`, and `.mts`, but declaration files and Svelte modules; never a `.json`, which imports nothing) as a module, and counts the imports a run would load (`import {type X}` loads its module, `import type` doesn't).
+It parses each file a run loads as a JS or TypeScript module by its name (`.js`, `.mjs`, `.ts`, and `.mts`, but declaration files and Svelte modules; never a `.json`, which imports nothing) as a module, and counts the imports a run would load, as the diff does.
 It prints, by package and kind of grant, what's accepted and named, accepted and named by no file read (or not installed), named and not accepted, and named by a copy no entry can accept;
 then the packages with an `import()` of a computed name, and what it didn't read.
+
 It runs no JS, starts no runtime, and writes nothing, so it runs in no box, and the Node gro has no such command.
 It exits 0 whatever it finds, 2 for no project at the working directory or a policy file a run refuses (with the run's text), and 1 when the project's own `node_modules` can't be listed; a directory beneath it that can't be is counted.
-It's a [review signal](glossary.md#review-signal), and nothing enforces what it shows:
-it lists what files name by import, not what runs or what a package reaches.
-A computed `import()` is listed as unknown, not resolved, and a host module or a handle a package is handed, by a call or another package's re-export, what a patched intrinsic reaches,
+It's a [review signal](glossary.md#review-signal) and enforces nothing; the link check refuses what an import isn't granted.
+It reports what files name by import, not what runs or what a package reaches.
+A computed `import()` is reported as unknown, not resolved, an `import()` in code that never runs counts as reached,
+and a host module or a handle a module is handed, by a call or another package's re-export, what a patched intrinsic reaches, an import's attributes (a JSON module imported without `with {type: 'json'}` fails its load in a run, not here), a task the file doesn't list,
 a file it didn't read (behind a link it counts, in a directory it can't list, over 16 MiB, or one that doesn't parse as a module), and a file changed after it ran all get past it.
 It isn't part of `gro check`, and it prints no entry or command to paste: what to accept is the reader's.
 
