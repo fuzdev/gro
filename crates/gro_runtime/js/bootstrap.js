@@ -482,10 +482,19 @@ let color_stderr = false;
 
 // deno_web asks the first for the levels that go to stdout by default and the
 // second for the rest, so each answers for the stream its levels actually
-// write to
+// write to; each a function expression in parentheses, compiled as the
+// snapshot is made, as `gro_start` is, since a run that prints calls them
 console_ns.setNoColorFns(
-	() => !(all_to_stderr ? color_stderr : color_stdout),
-	() => !color_stderr
+	/** @type {() => boolean} */ (
+		function () {
+			return !(all_to_stderr ? color_stderr : color_stdout);
+		}
+	),
+	/** @type {() => boolean} */ (
+		function () {
+			return !color_stderr;
+		}
+	)
 );
 
 // `structuredClone` with its transfer list checked before anything is
@@ -733,11 +742,16 @@ const make_subtle = () => {
 
 /** @type {Record<string, unknown>} */
 const globals = {
-	console: new console_ns.Console((/** @type {string} */ message, /** @type {number} */ level) =>
-		// `warn`, `error`, and `trace` (levels 2 and up) go to stderr, and the
-		// host sends every level there when the run says so; a reader that has
-		// left loses the message, and any other failure throws
-		op_gro_print(message, level > 1)
+	// the printer, compiled as the snapshot is made, as `gro_start` is
+	console: new console_ns.Console(
+		/** @type {(message: string, level: number) => unknown} */ (
+			function (message, level) {
+				// `warn`, `error`, and `trace` (levels 2 and up) go to stderr, and the
+				// host sends every level there when the run says so; a reader that has
+				// left loses the message, and any other failure throws
+				return op_gro_print(message, level > 1);
+			}
+		)
 	),
 
 	URL: url_ns.URL,
@@ -837,18 +851,21 @@ for (const name of [
 // the steps that must happen in each run, never in a snapshot: the
 // runtime calls this once it has started, from a snapshot or not. deno_core
 // reads `Deno.core` while it starts from a snapshot, so the internals stay
-// until then.
-/** @type {any} */ (globalThis).__bootstrap.gro_start = () => {
-	performance_ns.setTimeOrigin();
-	all_to_stderr = op_gro_console_stderr();
-	color_stdout = op_gro_color(false);
-	color_stderr = op_gro_color(true);
-	if (op_gro_deny()) deny();
-	// deno_core's internals: `Deno.core` reaches every op, and gro has no
-	// `Deno` namespace. Hygiene, not a boundary: no grant check relies on this.
-	delete (/** @type {any} */ (globalThis).__bootstrap);
-	delete (/** @type {any} */ (globalThis).Deno);
-};
+// until then. A function expression in parentheses, which V8 compiles
+// eagerly, so the snapshot holds its bytecode and no run compiles it.
+/** @type {any} */ (globalThis).__bootstrap.gro_start = /** @type {() => void} */ (
+	function () {
+		performance_ns.setTimeOrigin();
+		all_to_stderr = op_gro_console_stderr();
+		color_stdout = op_gro_color(false);
+		color_stderr = op_gro_color(true);
+		if (op_gro_deny()) deny();
+		// deno_core's internals: `Deno.core` reaches every op, and gro has no
+		// `Deno` namespace. Hygiene, not a boundary: no grant check relies on this.
+		delete (/** @type {any} */ (globalThis).__bootstrap);
+		delete (/** @type {any} */ (globalThis).Deno);
+	}
+);
 
 // What `deny` says a refused operation would make depend on, after its name.
 const WHY = {
