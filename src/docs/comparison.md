@@ -287,7 +287,7 @@ Gro's cells for a feature start with one of these words:
 | npm packages                               | yes                     | yes                         | yes                     | built: ES modules with `exports` only           |
 | workers                                    | `worker_threads`        | Web Workers                 | Web Workers             | later, as an import, starting with only what its spawner hands it |
 | HTTP server                                | `node:http`             | `Deno.serve`                | `Bun.serve`             | planned, at the Node exit                       |
-| WebAssembly                                | yes                     | yes                         | yes                     | built: the JS API; `.wasm` imports designed     |
+| WebAssembly                                | yes                     | yes                         | yes                     | built: the JS API, its streaming functions rejecting until `Response` lands; `.wasm` imports designed |
 
 ### Toolchain
 

@@ -15,17 +15,20 @@
 
 import { core, internals, primordials } from 'ext:core/mod.js';
 import {
+	op_abort_wasm_streaming,
 	op_gro_check_headroom,
 	op_gro_color,
 	op_gro_console_stderr,
 	op_gro_deny,
 	op_gro_digest,
 	op_gro_print,
-	op_set_captured_bootstrap
+	op_set_captured_bootstrap,
+	op_set_wasm_streaming_callback
 } from 'ext:core/ops';
 
 const {
 	ArrayBufferPrototypeGetDetached,
+	ErrorCaptureStackTrace,
 	ObjectAssign,
 	ObjectDefineProperty,
 	ObjectGetOwnPropertyDescriptor,
@@ -848,6 +851,34 @@ for (const name of [
 	);
 }
 
+// What `WebAssembly.compileStreaming` and `instantiateStreaming` print
+// when they reject: each takes a `Response`, which gro has no global for.
+const WASM_STREAMING_REFUSAL =
+	"WebAssembly.compileStreaming() and instantiateStreaming() need a Response, which isn't a " +
+	"global yet; compile the module's bytes with WebAssembly.compile() or " +
+	'WebAssembly.instantiate()';
+
+// The handler V8's `WebAssembly.compileStreaming` and `instantiateStreaming`
+// hand their source to, with the id of the compile it would feed, once V8
+// has settled the source itself: a source that rejects rejects the call
+// with its own reason and never reaches here. Any value that does, since
+// there is no `Response`, aborts the compile with a `TypeError` the
+// caller's promise rejects with, its own frame dropped: V8 usually calls this
+// from a promise job at a microtask checkpoint, where that leaves no frame,
+// but a checkpoint `deno_core` runs inside an `import()` of a builtin keeps
+// the frames that made that call. Without a
+// handler `deno_core` ends the process at the call, so the start registers
+// this one in every run. A function expression in parentheses, compiled as
+// the snapshot is made, as `gro_start` is; the registration is the run's,
+// since `deno_core` keeps it in the realm's state, which no snapshot holds.
+const handle_wasm_streaming = /** @type {(source: unknown, rid: number) => void} */ (
+	function (_source, rid) {
+		const error = new IntrinsicTypeError(WASM_STREAMING_REFUSAL);
+		ErrorCaptureStackTrace(error, handle_wasm_streaming);
+		op_abort_wasm_streaming(rid, error);
+	}
+);
+
 // the steps that must happen in each run, never in a snapshot: the
 // runtime calls this once it has started, from a snapshot or not. deno_core
 // reads `Deno.core` while it starts from a snapshot, so the internals stay
@@ -856,6 +887,7 @@ for (const name of [
 /** @type {any} */ (globalThis).__bootstrap.gro_start = /** @type {() => void} */ (
 	function () {
 		performance_ns.setTimeOrigin();
+		op_set_wasm_streaming_callback(handle_wasm_streaming);
 		all_to_stderr = op_gro_console_stderr();
 		color_stdout = op_gro_color(false);
 		color_stderr = op_gro_color(true);

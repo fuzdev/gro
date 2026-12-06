@@ -3,6 +3,7 @@
 
 use gro_runtime::BINARY_NAME;
 
+use crate::support::WASM_STREAMING_REFUSAL;
 use crate::{fgro, fixtures, fixtures_frame_url, fixtures_url, run, run_in, temp_fixtures};
 
 // A top-level throw reads `Uncaught (in promise)` by design: evaluating a
@@ -187,6 +188,21 @@ fn unhandled_rejection_exits_1() {
             "error: Uncaught (in promise) Error: rejected\n    at {}/reject.js:1:16\n",
             fixtures_frame_url()
         )
+    );
+}
+
+/// A streaming compile's `TypeError` nothing catches is reported as any
+/// unhandled rejection is, exit 1, with no frame: here V8 calls the
+/// bootstrap's handler from a promise job at a microtask checkpoint, so the
+/// program's code is on no frame of it, and the handler's own is dropped.
+#[test]
+fn an_uncaught_wasm_streaming_refusal_exits_1_with_its_message_alone() {
+    let run = run("wasm_streaming_uncaught.js");
+    assert_eq!(run.code, 1);
+    assert!(run.stdout.is_empty());
+    assert_eq!(
+        run.stderr,
+        format!("error: Uncaught (in promise) TypeError: {WASM_STREAMING_REFUSAL}\n")
     );
 }
 

@@ -30,6 +30,13 @@ pub const DEADLINE: Duration = Duration::from_secs(60);
 /// the machine's memory.
 pub const MAX_RSS_KIB: u64 = 3 << 19;
 
+/// What `WebAssembly.compileStreaming` and `instantiateStreaming` reject
+/// with, in a run and in an eval with `--jit`: the message of the
+/// `TypeError` the bootstrap's streaming handler aborts the compile with.
+pub const WASM_STREAMING_REFUSAL: &str = "WebAssembly.compileStreaming() and \
+     instantiateStreaming() need a Response, which isn't a global yet; compile the module's \
+     bytes with WebAssembly.compile() or WebAssembly.instantiate()";
+
 /// The variable naming the defaults a priced build turns off,
 /// `gro_runtime::prices`'s, read only with its feature.
 pub const PRICES_OFF_ENV: &str = "GRO_PRICES_OFF";

@@ -26,6 +26,8 @@ declare module 'ext:core/mod.js' {
 		ArrayBufferPrototypeGetDetached: (buffer: ArrayBuffer) => boolean;
 		DataViewPrototypeGetBuffer: (view: DataView) => ArrayBuffer;
 		DataViewPrototypeGetByteLength: (view: DataView) => number;
+		/** `Error.captureStackTrace`: sets `error`'s stack to the current one, less `above` and the frames it called. */
+		ErrorCaptureStackTrace: (error: Error, above?: Function) => void;
 		ObjectAssign: typeof Object.assign;
 		ObjectDefineProperty: typeof Object.defineProperty;
 		ObjectFreeze: typeof Object.freeze;
@@ -50,6 +52,8 @@ declare module 'ext:core/mod.js' {
 }
 
 declare module 'ext:core/ops' {
+	/** Ends the streaming compile `rid` names, rejecting its promise with `error`. */
+	export const op_abort_wasm_streaming: (rid: number, error: unknown) => void;
 	/** Throws V8's stack-overflow `RangeError` when too little stack is left to load a web script. */
 	export const op_gro_check_headroom: () => void;
 	export const op_gro_color: (stderr: boolean) => boolean;
@@ -64,4 +68,8 @@ declare module 'ext:core/ops' {
 	export const op_gro_print: (message: string, stderr: boolean) => void;
 	/** Sets the bootstrap object `deno_core` hands each lazily loaded script. */
 	export const op_set_captured_bootstrap: (bootstrap: object) => void;
+	/** Sets the function V8's streaming compiles hand their settled source and their id to. */
+	export const op_set_wasm_streaming_callback: (
+		handler: (source: unknown, rid: number) => void
+	) => void;
 }

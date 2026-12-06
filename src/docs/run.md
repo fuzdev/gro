@@ -292,6 +292,9 @@ Absent until a consumer needs them, with no grant involved, are `Headers`, `Requ
 the rest of Web Crypto (`crypto.getRandomValues`, `crypto.randomUUID`, and `SubtleCrypto` past `digest`),
 `self`, `navigator`, `location`, `reportError`, `MessageChannel`,
 `MessagePort`, and `FileReader`.
+Without `Response`, `WebAssembly.compileStreaming` and `WebAssembly.instantiateStreaming` reject with a `TypeError` that names the fix,
+compiling the module's bytes with `WebAssembly.compile` or `WebAssembly.instantiate`;
+a source that rejects rejects them with its own reason, as on Node.
 The global object isn't an `EventTarget`, so there's no `addEventListener('unhandledrejection')` or `addEventListener('error')`:
 an event listener's throw is reported as an uncaught error in a microtask queued at the throw: the listeners after it run and `dispatchEvent` returns, and the run stops at the next microtask checkpoint, where Node first runs the microtasks already queued.
 It's still extensible, so a program can install a global of its own, and a free `fetch` is a plain `ReferenceError`,

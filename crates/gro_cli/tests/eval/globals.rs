@@ -1,10 +1,10 @@
-//! What eval's code sees: the JIT, code generation from strings, the locale,
-//! the console, the pinned global names, and the lazily loaded globals'
-//! first use short of stack.
+//! What eval's code sees: the JIT and `WebAssembly`'s streaming functions,
+//! code generation from strings, the locale, the console, the pinned global
+//! names, and the lazily loaded globals' first use short of stack.
 
 use serde_json::json;
 
-use crate::support::{LAZY_STACK_CASES, assert_swept};
+use crate::support::{LAZY_STACK_CASES, WASM_STREAMING_REFUSAL, assert_swept};
 use crate::{eval, eval_with, fixtures};
 
 /// Jitless by default, so `WebAssembly` is absent; `--jit` brings it.
@@ -16,6 +16,20 @@ use crate::{eval, eval_with, fixtures};
 fn webassembly_comes_only_with_the_jit() {
     eval(&["wasm.js"]).assert_value(&json!("undefined"));
     eval(&["wasm.js", "--jit"]).assert_value(&json!("object"));
+}
+
+/// With `--jit`, `WebAssembly.compileStreaming` and `instantiateStreaming`
+/// reject with the `TypeError` a run's do, since eval's start registers the
+/// same streaming handler, and a source that rejects with its own reason;
+/// jitless there is no `WebAssembly` to call.
+#[test]
+#[cfg_attr(
+    not(feature = "snapshot"),
+    ignore = "a confined eval needs a snapshot build"
+)]
+fn wasm_streaming_rejects_with_a_type_error_with_the_jit() {
+    let refusal = format!("TypeError: {WASM_STREAMING_REFUSAL}");
+    eval(&["wasm_streaming.js", "--jit"]).assert_value(&json!([refusal, refusal, "mine"]));
 }
 
 /// Code generation from strings throws an `EvalError` in both modes.
