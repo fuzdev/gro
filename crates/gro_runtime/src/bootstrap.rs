@@ -713,9 +713,10 @@ pub fn declared_extensions() -> Vec<Extension> {
 }
 
 /// Runs the bootstrap's per-run steps on a started runtime, from a snapshot
-/// or not: what a snapshot must not carry (the time origin, the console's
-/// [`ConsoleOptions`] and the run's [`Determinism`], which must be in the
-/// runtime's `OpState` by now, and denied, `determinism: deny`) and
+/// or not: what a snapshot must not carry (the time origin, the handler
+/// `WebAssembly.compileStreaming` and `instantiateStreaming` reject through,
+/// the console's [`ConsoleOptions`] and the run's [`Determinism`], which must
+/// be in the runtime's `OpState` by now, and denied, `determinism: deny`) and
 /// what `deno_core` still reads while it starts from one (`Deno.core`, removed
 /// here with `__bootstrap`).
 ///

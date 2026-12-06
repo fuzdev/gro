@@ -133,8 +133,9 @@
 //! `deno_web`'s JS is read from its crate's path on the build machine, so such
 //! a binary fails to start off its build tree. Started from a snapshot, it
 //! reads nothing from the build tree. Either way, the steps that must happen
-//! in each run, never in a snapshot (the time origin, the console's
-//! [`ConsoleOptions`], removing the internals from the global object), run
+//! in each run, never in a snapshot (the time origin, the WebAssembly
+//! streaming handler, the console's [`ConsoleOptions`], eval's determinism,
+//! removing the internals from the global object), run
 //! once the runtime has started.
 //!
 //! Linux-only, as are `gro_cli`, `gro_sys`, and `gro_bench`: the box is

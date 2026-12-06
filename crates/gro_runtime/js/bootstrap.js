@@ -878,7 +878,7 @@ const WASM_STREAMING_REFUSAL =
 // has settled the source itself: a source that rejects rejects the call
 // with its own reason and never reaches here. Any value that does, since
 // there is no `Response`, aborts the compile with a `TypeError` the
-// caller's promise rejects with, its own frame dropped: V8 usually calls this
+// caller's promise rejects with, its own frame dropped. V8 usually calls this
 // from a promise job at a microtask checkpoint, where that leaves no frame,
 // but a checkpoint `deno_core` runs inside an `import()` of a builtin keeps
 // the frames that made that call. Without a
