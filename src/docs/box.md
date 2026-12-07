@@ -540,7 +540,7 @@ but output is the remainder, and the design treats it as such:
 - the host prints grant diffs only from its own commands (`gro check`, `gro policy`), never inside a run's output stream,
   and their copyable fix is a fixed command with no arguments, which recomputes the diff itself,
   so copying a forged one widens nothing beyond the real diff (designed;
-  built so far, `gro policy` diffs and lists the [policy file](authority.md#listing-it) against what packages import, outside any run and any box, escaping every name and path, and prints no fix to copy);
+  built so far, `gro policy` diffs and lists the [policy file](authority.md#listing-it) against what packages import, outside any run and any box, and `gro check` on gro prints the same diff in its box before any JS runs ([in `gro check`](authority.md#in-gro-check)), each escaping every name and path and printing no fix to copy);
 - a child that inherits the terminal can't inject input, by the seccomp rule above.
 
 `gro eval` keeps its machine channel apart already: the envelope alone goes to stdout, as JSON, and console output to stderr.
