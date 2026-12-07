@@ -509,7 +509,8 @@ class Console {
 
   // The cppgc-backed implementation can't be created while snapshotting
   // (no cppgc heap exists yet), so it is created lazily on first use.
-  #getWrap() {
+  // gro patch: an arrow in parentheses, which V8 compiles as the console is made, so the snapshot holds its bytecode though it can't run there
+  #getWrap = (() => {
     if (this.#wrap === null) {
       this.#wrap = new ConsoleWrap(
         this.#printFunc,
@@ -520,7 +521,7 @@ class Console {
       this.#wrap.indentLevel = this.#indentLevel;
     }
     return this.#wrap;
-  }
+  });
 
   constructor(printFunc) {
     this.#printFunc = printFunc;
@@ -563,9 +564,10 @@ class Console {
   // maps to JS `null`. Console methods must return `undefined` per the spec
   // (e.g. the REPL prints the eval result of `console.log(1)` as `undefined`),
   // so these wrappers discard the wrap's return value.
-  log = (...args) => {
+  // gro patch: in parentheses, compiled as the console is made, as `#getWrap` is
+  log = ((...args) => {
     this.#getWrap().log(...new SafeArrayIterator(args));
-  };
+  });
 
   debug = (...args) => {
     this.#getWrap().debug(...new SafeArrayIterator(args));

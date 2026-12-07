@@ -505,15 +505,23 @@ console_ns.setNoColorFns(
 // which holds their bytecode, so no run compiles them (a build with no
 // snapshot runs them at each start). Each sets nothing a start reads: a
 // `TextEncoder` made and dropped, the console's stdout color question,
-// answered from the placeholders above, and the brand check
-// `performance.now` makes, of the `performance` the globals hold. The time
-// functions stay lazy, since calling one here would write the build's clock
-// into the snapshot, and so does the console's first print, whose
-// `ConsoleWrap` is a cppgc object deno_web can't make while a snapshot is
-// made.
+// answered from the placeholders above, and `performance.now` on no
+// receiver, whose brand check refuses it before the clock is read, so the
+// snapshot holds no reading. deno_web's functions that read the clock, and
+// the console's first print, whose `ConsoleWrap` is a cppgc object deno_web
+// can't make while a snapshot is made, are compiled with their scripts by
+// gro's deno_web patch instead, never run here.
 new text_encoding_ns.TextEncoder();
 console_ns.getStdoutNoColor();
-webidl.assertBranded(performance_ns.performance, performance_ns.Performance.prototype);
+let performance_now_refused = false;
+try {
+	ReflectApply(performance_ns.Performance.prototype.now, undefined, []);
+} catch {
+	performance_now_refused = true;
+}
+if (!performance_now_refused) {
+	throw new IntrinsicTypeError('performance.now read the clock on no receiver');
+}
 
 // `structuredClone` with its transfer list checked before anything is
 // serialized: deno_web's checks the list only after, so a bad item threw

@@ -473,6 +473,35 @@ program's when there was one.
 
 Reportable upstream: no, gro's.
 
+### Functions compiled with their scripts
+
+V8 compiles a function the first time it's called unless it's a function
+expression in parentheses, which it compiles with the function or script around it.
+gro's snapshot holds the bytecode of what ran while it was made, so a
+function a start or a first print calls is compiled there by being called,
+but deno_web's that read the clock would write the build's clock into the
+snapshot, and the console's print can't run while a snapshot is made,
+since the `ConsoleWrap` it makes is a cppgc object. Each run compiled them
+instead: `setTimeOrigin` at every start, `now` at the first
+`performance.now()`, which Gro's commands call, and the console's `log` and
+`#getWrap` at the first print.
+
+- `15_performance.js`, `setTimeOrigin` and `now`: function expressions in
+  parentheses, bound by `const`, where they were declarations; nothing
+  calls either before its line
+- `01_console.js`, `Console`'s `log` and `#getWrap`: arrows in
+  parentheses, so V8 compiles them when the console is made; `#getWrap` is
+  a private field holding the arrow, where it was a private method, the
+  same `this.#getWrap()` for each caller
+
+The snapshot holds their bytecode and no time: no clock is read while it's
+made. `gro_runtime`'s start still sets the time origin per process, which
+`gro_cli`'s `time_origin_is_per_process` holds, and
+`cargo xtask build --verify` that the snapshot is the same bytes when made
+again.
+
+Reportable upstream: no, it's for gro's snapshot.
+
 ## Upgrading a vendored crate
 
 1. Bump the version in the root `Cargo.toml`. `deno_core`, `deno_web`, and

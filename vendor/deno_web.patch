@@ -1,5 +1,5 @@
 diff --git a/01_console.js b/01_console.js
-index c771910..9666b98 100644
+index c771910..12148e3 100644
 --- a/01_console.js
 +++ b/01_console.js
 @@ -50,6 +50,8 @@ const {
@@ -47,6 +47,64 @@ index c771910..9666b98 100644
  }
  
  function makeCrossContextStylize(stylize) {
+@@ -505,7 +509,8 @@ class Console {
+ 
+   // The cppgc-backed implementation can't be created while snapshotting
+   // (no cppgc heap exists yet), so it is created lazily on first use.
+-  #getWrap() {
++  // gro patch: an arrow in parentheses, which V8 compiles as the console is made, so the snapshot holds its bytecode though it can't run there
++  #getWrap = (() => {
+     if (this.#wrap === null) {
+       this.#wrap = new ConsoleWrap(
+         this.#printFunc,
+@@ -516,7 +521,7 @@ class Console {
+       this.#wrap.indentLevel = this.#indentLevel;
+     }
+     return this.#wrap;
+-  }
++  });
+ 
+   constructor(printFunc) {
+     this.#printFunc = printFunc;
+@@ -559,9 +564,10 @@ class Console {
+   // maps to JS `null`. Console methods must return `undefined` per the spec
+   // (e.g. the REPL prints the eval result of `console.log(1)` as `undefined`),
+   // so these wrappers discard the wrap's return value.
+-  log = (...args) => {
++  // gro patch: in parentheses, compiled as the console is made, as `#getWrap` is
++  log = ((...args) => {
+     this.#getWrap().log(...new SafeArrayIterator(args));
+-  };
++  });
+ 
+   debug = (...args) => {
+     this.#getWrap().debug(...new SafeArrayIterator(args));
+diff --git a/15_performance.js b/15_performance.js
+index 9d09e3d..48efc82 100644
+--- a/15_performance.js
++++ b/15_performance.js
+@@ -58,15 +58,17 @@ const performanceObservers = [];
+ const hrU8 = new Uint8Array(8);
+ const hr = new Uint32Array(TypedArrayPrototypeGetBuffer(hrU8));
+ 
+-function setTimeOrigin() {
++// gro patch: a function expression in parentheses, which V8 compiles with the script, so the snapshot holds its bytecode without running it and reading the clock
++const setTimeOrigin = (function setTimeOrigin() {
+   op_time_origin(hrU8);
+   timeOrigin = hr[0] * 1000 + hr[1] / 1e6;
+-}
++});
+ 
+-function now() {
++// gro patch: a function expression in parentheses, which V8 compiles with the script, so the snapshot holds its bytecode without running it and reading the clock
++const now = (function now() {
+   op_now(hrU8);
+   return hr[0] * 1000 + hr[1] / 1e6;
+-}
++});
+ 
+ webidl.converters["PerformanceMarkOptions"] = webidl
+   .createDictionaryConverter(
 diff --git a/LICENSE b/LICENSE
 new file mode 100644
 index 0000000..262238f

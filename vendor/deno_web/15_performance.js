@@ -58,15 +58,17 @@ const performanceObservers = [];
 const hrU8 = new Uint8Array(8);
 const hr = new Uint32Array(TypedArrayPrototypeGetBuffer(hrU8));
 
-function setTimeOrigin() {
+// gro patch: a function expression in parentheses, which V8 compiles with the script, so the snapshot holds its bytecode without running it and reading the clock
+const setTimeOrigin = (function setTimeOrigin() {
   op_time_origin(hrU8);
   timeOrigin = hr[0] * 1000 + hr[1] / 1e6;
-}
+});
 
-function now() {
+// gro patch: a function expression in parentheses, which V8 compiles with the script, so the snapshot holds its bytecode without running it and reading the clock
+const now = (function now() {
   op_now(hrU8);
   return hr[0] * 1000 + hr[1] / 1e6;
-}
+});
 
 webidl.converters["PerformanceMarkOptions"] = webidl
   .createDictionaryConverter(
