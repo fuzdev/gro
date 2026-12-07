@@ -16,6 +16,7 @@ import type { ChildProcess } from 'node:child_process';
 
 import type { SpawnResult } from '../spawn.ts';
 import { SpawnError } from '../spawn_error.ts';
+import { dispose_abort_listener } from './abort_listener.ts';
 import { create_record, freeze_methods } from './records.ts';
 import type { OutputFeed } from './spawn_capture.ts';
 
@@ -421,15 +422,4 @@ const untrack_child = (watch: ChildWatch): void => {
 const drop_idle_hooks = (): void => {
 	if (running_groups + held_groups === 0) disarm_group_signal_hooks();
 	if (running_children.size + held_launches === 0) process_off('SIGTERM', on_host_signal);
-};
-
-/**
- * Never throws, so a forged signal's `removeEventListener` can't crash the host from an event.
- */
-export const dispose_abort_listener = (listener: Disposable | null): void => {
-	try {
-		listener?.[Symbol.dispose]();
-	} catch {
-		// nothing to report and nothing left to clean up
-	}
 };

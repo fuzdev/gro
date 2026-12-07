@@ -63,7 +63,10 @@ export const package_json_load = async (
 		return PACKAGE_JSON_EMPTY;
 	}
 	if (parse) {
-		package_json = await parse_package_json_file(fs_paths, dir, package_json);
+		package_json = await parse_package_json_from(
+			print_package_json_path(fs_paths, dir),
+			package_json
+		);
 	} else if (typeof package_json !== 'object' || package_json === null) {
 		return PACKAGE_JSON_EMPTY; // valid JSON that callers still read fields from
 	}
@@ -124,7 +127,12 @@ export const package_json_sync = async (
 				package_json.exports = package_json_to_exports(exported_files.map((f) => f.path));
 			}
 			const mapped = await map_package_json(package_json);
-			return mapped ? parse_mapped_package_json(mapped) : mapped;
+			return mapped
+				? parse_package_json_from(
+						"the config's `map_package_json` returned a package.json that",
+						mapped
+					)
+				: mapped;
 		},
 		dir,
 		write
@@ -222,7 +230,10 @@ export const package_json_update = async (
 			{ cause: error }
 		);
 	}
-	const original = await parse_package_json_file(fs_paths, dir, original_json);
+	const original = await parse_package_json_from(
+		print_package_json_path(fs_paths, dir),
+		original_json
+	);
 	const updated = await update(original, original_json);
 	if (updated === null) {
 		return { package_json: original, changed: false };
@@ -361,39 +372,18 @@ const print_package_json_path = (fs_paths: FsPaths, dir: string): string =>
 	print_path(posix_join(dir, PACKAGE_JSON_FILENAME), fs_paths.project.path);
 
 /**
- * Parses the JSON of the `package.json` in `dir` as `parse_package_json` does,
- * refusing one that fails the schema as the project's own mistake, naming the file.
+ * Parses a `package.json` value, preserving the order of its keys, refusing one that fails
+ * the schema as the mistake of whatever `source` names.
+ * @param source - what the value came from, printed before "fails the package.json schema"
  * @throws `TaskError` - when `value` fails the schema
  */
-const parse_package_json_file = async (
-	fs_paths: FsPaths,
-	dir: string,
-	value: unknown
-): Promise<PackageJson> => {
+const parse_package_json_from = async (source: string, value: unknown): Promise<PackageJson> => {
 	const parsed = s.parse(await import_package_json_schema(), value);
 	if (!parsed.ok) {
 		const error = new s.SchemaError(parsed.issues);
-		throw new TaskError(
-			`${print_package_json_path(fs_paths, dir)} fails the package.json schema:\n${error.message}`,
-			{ cause: error }
-		);
-	}
-	return to_original_key_order(parsed.value, value);
-};
-
-/**
- * Parses what the config's `map_package_json` returned, preserving the order of its keys,
- * refusing one that fails the schema as the config's mistake.
- * @throws `TaskError` - when `value` fails the schema
- */
-const parse_mapped_package_json = async (value: unknown): Promise<PackageJson> => {
-	const parsed = s.parse(await import_package_json_schema(), value);
-	if (!parsed.ok) {
-		const error = new s.SchemaError(parsed.issues);
-		throw new TaskError(
-			`the config's \`map_package_json\` returned a package.json that fails the package.json schema:\n${error.message}`,
-			{ cause: error }
-		);
+		throw new TaskError(`${source} fails the package.json schema:\n${error.message}`, {
+			cause: error
+		});
 	}
 	return to_original_key_order(parsed.value, value);
 };

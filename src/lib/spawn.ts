@@ -157,7 +157,6 @@
  */
 
 import * as node_child_process from 'node:child_process';
-import * as node_events from 'node:events';
 import * as node_util from 'node:util';
 import type { ChildProcess, SpawnOptions } from 'node:child_process';
 import type { Writable } from 'node:stream';
@@ -173,9 +172,9 @@ import {
 	to_captured_text,
 	type Capture
 } from './internal/spawn_capture.ts';
+import { dispose_abort_listener, listen_for_abort } from './internal/abort_listener.ts';
 import {
 	ChildWatch,
-	dispose_abort_listener,
 	release_hooks,
 	take_hooks,
 	to_launch_error,
@@ -201,10 +200,6 @@ import { SpawnError } from './spawn_error.ts';
 // copied at load rather than imported by name, since a named import of a builtin is a live
 // binding that `syncBuiltinESMExports` rebinds to whatever a caller assigned to the export
 const { spawn: node_spawn } = node_child_process;
-// a listener that `stopImmediatePropagation` can't reach, which a plain `addEventListener` isn't
-const { addAbortListener } = node_events as unknown as {
-	addAbortListener: (signal: AbortSignal, listener: () => void) => Disposable;
-};
 const { isSharedArrayBuffer, isUint8Array } = node_util.types;
 const { isArray } = Array;
 const { isSafeInteger } = Number;
@@ -678,18 +673,6 @@ const read_call_options = (raw: Readonly<Record<string, unknown>> | null): CallO
 		timeout_ms: read_timeout_ms(read_own(raw, 'timeout_ms')),
 		signal: read_signal(read_own(raw, 'signal'))
 	});
-
-/**
- * Listens for `signal`'s abort, surviving `stopImmediatePropagation`.
- * @throws `TypeError` - for a forged signal, one `instanceof` passes that can't take a listener
- */
-const listen_for_abort = (signal: AbortSignal, listener: () => void): Disposable => {
-	try {
-		return addAbortListener(signal, listener);
-	} catch (error) {
-		throw new TypeError('`signal` is an `AbortSignal`', { cause: error });
-	}
-};
 
 /**
  * Refuses a call whose signal already aborted, before anything starts.

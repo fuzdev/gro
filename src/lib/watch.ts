@@ -81,20 +81,16 @@
  * @module
  */
 
-import * as node_events from 'node:events';
 import * as node_fs from 'node:fs';
 import type { BigIntStats } from 'node:fs';
 import type { FSWatcher } from 'chokidar';
 
 import type { FsReadDir } from './fs.ts';
 import { FsError } from './fs_error.ts';
+import { dispose_abort_listener, listen_for_abort } from './internal/abort_listener.ts';
 import { to_fs_handle_resolve } from './internal/fs_handles.ts';
 import { create_record, freeze_methods, read_own } from './internal/records.ts';
 
-// a listener that `stopImmediatePropagation` can't reach, which a plain `addEventListener` isn't
-const { addAbortListener } = node_events as unknown as {
-	addAbortListener: (signal: AbortSignal, listener: () => void) => Disposable;
-};
 const { lstatSync } = node_fs;
 const { AbortSignal: AbortSignalClass } = globalThis;
 const { isSafeInteger } = Number;
@@ -274,26 +270,6 @@ const read_options = (
 		throw new TypeError('`max_pending` is a positive safe integer');
 	}
 	return { recursive, signal: signal ?? null, max_pending };
-};
-
-/**
- * Listens for `signal`'s abort, surviving `stopImmediatePropagation`.
- * @throws `TypeError` - for a forged signal, one `instanceof` passes that can't take a listener
- */
-const listen_for_abort = (signal: AbortSignal, listener: () => void): Disposable => {
-	try {
-		return addAbortListener(signal, listener);
-	} catch (error) {
-		throw new TypeError('`signal` is an `AbortSignal`', { cause: error });
-	}
-};
-
-const dispose_quietly = (disposable: Disposable | null): void => {
-	try {
-		disposable?.[Symbol.dispose]();
-	} catch {
-		// a forged signal's `removeEventListener` has nothing to report to
-	}
 };
 
 interface Waiter {
@@ -505,7 +481,7 @@ const watch_dir = async (dir: FsReadDir, raw_options?: WatchDirOptions): Promise
 	// as it's created, is for the root, which returns before anything stops
 	const stop = (): Promise<void> =>
 		(stopping ??= (async () => {
-			dispose_quietly(abort_listener);
+			dispose_abort_listener(abort_listener);
 			await watcher.close();
 		})());
 	// rejects `watch.dir` while it waits for chokidar's scan, which a root gone meanwhile never ends
@@ -595,7 +571,7 @@ const watch_dir = async (dir: FsReadDir, raw_options?: WatchDirOptions): Promise
 
 	const handle = freeze(new NodeWatcher(WATCHER_KEY, queue, stop));
 	if (signal !== null) {
-		dispose_quietly(abort_listener);
+		dispose_abort_listener(abort_listener);
 		abort_listener = listen_for_abort(signal, () => void handle.close());
 	}
 	return handle;
