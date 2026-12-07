@@ -2,7 +2,7 @@
 //! `gro policy`'s inference (`policy::inference`): each entry imported from
 //! the entry a command generates, at the project's origin, and each module
 //! read and its imports resolved by the loader's own steps, the pre-pass's
-//! read ([`read_one`]) and [`resolve_into`]. A module of Gro's embedded
+//! read ([`read_one`]) and its resolution ([`WalkMemo::resolve_into`]). A module of Gro's embedded
 //! library isn't parsed: its imports are the ones the copy carries, read
 //! from its code when the copy was made (`crate::embed`).
 //!
@@ -15,19 +15,21 @@ use std::path::{Path, PathBuf};
 
 use url::Url;
 
+use super::Refused;
 use super::boxed::BoxCheck;
-use super::graph::{FailureReason, Graph, Reach, Reached, Record, Recording};
+use super::graph::{FailureReason, Graph, Reach, Record, Recording};
 use super::prepass::{read_import_lines, read_one};
-use super::resolve::{Granting, resolve_into};
-use super::{Refused, Unshown};
+use super::walk_memo::WalkMemo;
 use crate::GENERATED_ENTRY_URL;
-use crate::bootstrap::Instances;
 use crate::embed::LoadEmbed;
 use crate::resolver::{
     Builtin, Conditions, DiskTree, Origin, OutsideBoxFix, ParsedPackages, Parsing, Roots,
 };
 
 /// A command's graph of a project's modules, walked one import at a time.
+///
+/// It keeps its lookups for its life ([`WalkMemo`]), so it lives only while
+/// no code runs.
 pub struct ImportWalk<'a> {
     /// The graph, its entry the one a command generates.
     graph: Graph,
@@ -39,6 +41,9 @@ pub struct ImportWalk<'a> {
     parsed: Option<&'a ParsedPackages>,
     /// Its own, where the caller hands none.
     own: ParsedPackages,
+    /// The lookups and directory modes its resolutions asked for, kept for
+    /// the walk, which runs no code ([`WalkMemo`]).
+    memo: WalkMemo,
 }
 
 /// What a module imports, read once.
@@ -94,6 +99,7 @@ impl<'a> ImportWalk<'a> {
             reach: BoxCheck::new(None, OutsideBoxFix::NoFlag),
             parsed,
             own: ParsedPackages::default(),
+            memo: WalkMemo::default(),
         }
     }
 
@@ -115,19 +121,13 @@ impl<'a> ImportWalk<'a> {
 
     /// `specifier`, imported by `referrer`, reached by `reach`.
     fn step(&mut self, specifier: &str, referrer: &str, reach: Reach) -> Step {
-        let granting = Granting {
-            authority: None,
-            instances: Instances::default(),
-        };
         let parsed = self.parsed.unwrap_or(&self.own);
-        let resolved = resolve_into::<Unshown>(
+        let resolved = self.memo.resolve_into(
             &mut self.graph,
-            granting,
             &Parsing::new(&DiskTree, parsed),
             specifier,
             referrer,
-            Reached::Import(reach),
-            false,
+            reach,
         );
         match resolved {
             Ok(url) => match self.graph.records().get(&url) {

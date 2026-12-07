@@ -72,16 +72,15 @@ use deno_core::{ModuleSource, ModuleSpecifier, RequestedModuleType};
 use tsv_ts::{ImportRecord, ImportRecordKind, Imports, TypeOnly};
 use url::Url;
 
+use super::Refused;
 use super::boxed::{BoxCheck, Boxed};
-use super::graph::{FailureReason, Graph, LoadFailure, Loaded, Reach, Reached, Record, Recording};
+use super::graph::{FailureReason, Graph, LoadFailure, Loaded, Reach, Record, Recording};
 use super::load::{
     Code, ModuleFile, ModuleRead, check_requested, decoded, load, module_file, module_source,
     read_module, strip_refused,
 };
-use super::resolve::{Granting, resolve_into};
 use super::strip::{js_module_imports, strip_module_with_imports};
-use super::{Refused, Unshown};
-use crate::bootstrap::Instances;
+use super::walk_memo::WalkMemo;
 use crate::code_cache::peers::PeerCache;
 use crate::confine::BoxRoots;
 use crate::file_id::FileId;
@@ -178,6 +177,8 @@ pub fn read_graph(
         }
     }
     let mut graph = Graph::new(entry, roots, Recording::Off).with_conditions(conditions);
+    // no code runs until the read ends ([`WalkMemo`])
+    let memo = WalkMemo::default();
     let mut modules = HashMap::new();
     let mut queue = VecDeque::from([entry.url.clone()]);
     while let Some(url) = queue.pop_front() {
@@ -198,18 +199,7 @@ pub fn read_graph(
         };
         modules.insert(path, ReadModule { id, read });
         for (specifier, reach) in imports {
-            let resolved = resolve_into::<Unshown>(
-                &mut graph,
-                Granting {
-                    authority: None,
-                    instances: Instances::default(),
-                },
-                &tree,
-                &specifier,
-                url.as_str(),
-                Reached::Import(reach),
-                false,
-            );
+            let resolved = memo.resolve_into(&mut graph, &tree, &specifier, url.as_str(), reach);
             if let Ok(resolved) = resolved
                 && resolved.scheme() == "file"
             {

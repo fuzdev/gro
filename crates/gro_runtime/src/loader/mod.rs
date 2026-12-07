@@ -163,6 +163,7 @@ pub mod refused;
 mod resolve;
 pub mod strip;
 pub mod walk;
+mod walk_memo;
 
 use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
