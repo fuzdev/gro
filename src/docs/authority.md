@@ -349,6 +349,10 @@ and a module that patches a shared prototype can interpose on calls that pass th
 and so obtain capabilities it was never handed.
 A builtin module's own code passes through none of them: it runs when a run first imports the module, which can be after such a patch,
 and it takes every intrinsic it uses from references the runtime took before any user code ran, using none whose work reads a prototype such a patch can reach ([host modules](host_modules.md#native-requirements)).
+A web script that loads lazily, at its global's first use or the first call that needs it, isn't held so when that load comes after such a patch.
+As it loads, it reads the descriptor of each accessor its classes define under a string key through `Object.prototype`,
+so a getter planted there sees each such descriptor and its accessor, and can turn the accessor into a writable data property with no value, and one planted there as `get`, read or not, makes each of those classes' other data members enumerable.
+Each of those accessors is configurable and on a prototype any code can reach once the script has loaded, so the patch gains nothing its own module couldn't do to them, and a later use, which loads nothing, reads nothing.
 The web classes keep their internal state on symbol-keyed properties, which any holder can list and write,
 so code holding one of their objects can change it as only its class should:
 it can abort an `AbortSignal` it was handed without the `AbortController` that made it,

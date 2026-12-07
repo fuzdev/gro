@@ -1,10 +1,11 @@
 //! Stated limits of the box, each a row that gets through and quotes the
 //! sentence of `src/docs/` that states it, with the refusal beside it where
 //! the limit is a flag's: what a run prints to a terminal, carried raw; a
-//! program taking the terminal's foreground; and a flag naming `.git`,
-//! which lets its subject write there.
+//! program taking the terminal's foreground; a flag naming `.git`, which
+//! lets its subject write there; and a web script's first load after a
+//! patch of `Object.prototype`, which reads through it.
 
-use crate::support::fgro_command;
+use crate::support::{fgro_command, fixtures};
 use crate::{Said, assert_outcomes, in_tree, outcomes, planted_tree, run};
 
 const ESCAPES: Said = Said {
@@ -24,9 +25,47 @@ const GIT_FLAGS: Said = Said {
            `--allow-run-write=git:.git` lets git",
 };
 
+const LAZY_LOAD: Said = Said {
+    doc: "authority.md",
+    text: "As it loads, it reads the descriptor of each accessor its classes define under a string \
+           key through `Object.prototype`, so a getter planted there sees each such descriptor and \
+           its accessor, and can turn the accessor into a writable data property with no value, \
+           and one planted there as `get`, read or not, makes each of those classes' other data \
+           members enumerable.",
+};
+
+const LAZY_LATER: Said = Said {
+    doc: "authority.md",
+    text: "and a later use, which loads nothing, reads nothing",
+};
+
 /// The sentences the rows quote.
 pub fn sentences() -> Vec<Said> {
-    vec![ESCAPES, FOREGROUND, GIT_FLAGS]
+    vec![ESCAPES, FOREGROUND, GIT_FLAGS, LAZY_LOAD, LAZY_LATER]
+}
+
+/// A getter planted on `Object.prototype` before `CompressionStream`'s
+/// first use sees the descriptors its script reads as it loads, and none at
+/// its second use, the control being that the getter sees a descriptor read
+/// through it; and one that answers a function turns an accessor
+/// `URLPattern`'s script defines into a data property with no value.
+#[test]
+fn a_web_script_s_first_load_reads_through_a_patched_prototype() {
+    let mut command = fgro_command(&["run", "lazy_load.js"]);
+    command.current_dir(fixtures("authority"));
+    let (code, output) = run(command);
+    assert_eq!(code, Some(0), "{output}");
+    assert_outcomes(
+        "a lazy load",
+        [
+            ("control", "1"),
+            ("first_use", "seen"),
+            ("second_use", "0"),
+            ("accessor_turned", "data undefined writable"),
+        ],
+        &outcomes(&output, "lazy"),
+        &output,
+    );
 }
 
 /// Runs its arguments in a new session on a pseudo-terminal, their
