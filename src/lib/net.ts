@@ -54,6 +54,7 @@
 
 import * as node_buffer from 'node:buffer';
 
+import { dispose_abort_listener, listen_for_abort } from './internal/abort_listener.ts';
 import { create_record, freeze_methods, read_own } from './internal/records.ts';
 import { NetError } from './net_error.ts';
 
@@ -293,11 +294,11 @@ const read_replay = (replay: Request, signal: AbortSignal): Promise<ArrayBuffer>
 			on_abort();
 			return;
 		}
-		signal.addEventListener('abort', on_abort, { once: true });
+		const listener = listen_for_abort(signal, on_abort);
 		void replay
 			.arrayBuffer()
 			.then(resolve, reject)
-			.finally(() => signal.removeEventListener('abort', on_abort));
+			.finally(() => dispose_abort_listener(listener));
 	});
 
 const follow_redirects = async (

@@ -1,5 +1,5 @@
 /**
- * The abort listener the Node spawn and watch host modules take from a caller's signal.
+ * The abort listener the Node spawn, watch, and net host modules take from a caller's signal.
  *
  * Copies `addAbortListener` at load, as the host modules copy the Node functions they call,
  * so a later patch of `node:events` can't change which listener a signal gets.
