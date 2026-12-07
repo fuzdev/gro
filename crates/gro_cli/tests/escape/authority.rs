@@ -54,7 +54,7 @@ use std::process::Command;
 
 use serde_json::Value;
 
-use crate::support::{fgro_command, fixtures, spawn};
+use crate::support::{deny_refusal, fgro_command, fixtures, spawn};
 use crate::{Said, Under, assert_outcomes, in_tree, outcomes, planted_tree, run};
 
 /// A kind of run, as the map names it.
@@ -797,10 +797,83 @@ const V8_REFUSED: (&str, &str) = (
     "TypeError: Atomics.wait cannot be called in this context",
 );
 
+/// Each member eval refuses by its own refusal, by its path in the map,
+/// with what the refusal names it and the reason it gives.
+const EVAL_REFUSED: [(&str, &str, &str); 19] = [
+    ("Date", "Date()", "clock"),
+    ("Date.now", "Date.now()", "clock"),
+    ("Date.prototype.constructor", "new Date()", "clock"),
+    (
+        "Intl.DateTimeFormat.prototype.format",
+        "Intl.DateTimeFormat format() with no date",
+        "clock",
+    ),
+    (
+        "Intl.DateTimeFormat.prototype.formatToParts",
+        "Intl.DateTimeFormat formatToParts() with no date",
+        "clock",
+    ),
+    ("Math.random", "Math.random()", "random"),
+    ("Temporal.Now.instant", "Temporal.Now.instant()", "clock"),
+    (
+        "Temporal.Now.plainDateISO",
+        "Temporal.Now.plainDateISO()",
+        "clock",
+    ),
+    (
+        "Temporal.Now.plainDateTimeISO",
+        "Temporal.Now.plainDateTimeISO()",
+        "clock",
+    ),
+    (
+        "Temporal.Now.plainTimeISO",
+        "Temporal.Now.plainTimeISO()",
+        "clock",
+    ),
+    (
+        "Temporal.Now.timeZoneId",
+        "Temporal.Now.timeZoneId()",
+        "machine",
+    ),
+    (
+        "Temporal.Now.zonedDateTimeISO",
+        "Temporal.Now.zonedDateTimeISO()",
+        "clock",
+    ),
+    (
+        "Atomics.waitAsync",
+        "Atomics.waitAsync() with a timeout",
+        "timer",
+    ),
+    ("%Performance.prototype%.now", "performance.now()", "clock"),
+    (
+        "%Performance.prototype%.mark",
+        "performance.mark()",
+        "clock",
+    ),
+    (
+        "%Performance.prototype%.measure",
+        "performance.measure()",
+        "clock",
+    ),
+    (
+        "%Performance.prototype%.toJSON",
+        "performance.toJSON()",
+        "clock",
+    ),
+    (
+        "%Performance.prototype%.timeOrigin",
+        "performance.timeOrigin",
+        "clock",
+    ),
+    ("AbortSignal.timeout", "AbortSignal.timeout()", "timer"),
+];
+
 /// Each member the map says eval refuses is refused when called the way
-/// that would observe what it reads, on either engine, by eval's refusal,
-/// or by V8's for [`V8_REFUSED`]; and `tests/fixtures/authority/refused.js`
-/// calls exactly those.
+/// that would observe what it reads, on either engine, by eval's refusal
+/// as [`EVAL_REFUSED`] words it, or by V8's for [`V8_REFUSED`]; and
+/// `tests/fixtures/authority/refused.js` calls exactly those, and between
+/// the engines every row.
 #[test]
 #[cfg_attr(
     not(feature = "snapshot"),
@@ -808,6 +881,7 @@ const V8_REFUSED: (&str, &str) = (
 )]
 fn eval_refuses_each_member_the_map_says_it_refuses() {
     let members = parse(&std::fs::read_to_string(map_path()).unwrap());
+    let mut seen = BTreeSet::new();
     for kind in [Kind::Eval, Kind::EvalJit] {
         let refused: BTreeSet<&str> = members
             .iter()
@@ -834,12 +908,23 @@ fn eval_refuses_each_member_the_map_says_it_refuses() {
         );
         for (path, outcome) in outcomes {
             let outcome = outcome.as_str().unwrap();
-            let refused_here = if path == V8_REFUSED.0 {
-                outcome == V8_REFUSED.1
+            let expected = if path == V8_REFUSED.0 {
+                V8_REFUSED.1.to_owned()
             } else {
-                outcome.starts_with("Error: ") && outcome.contains(" is refused in eval (")
+                let Some((_, shown, why)) = EVAL_REFUSED.iter().find(|(row, ..)| row == path)
+                else {
+                    panic!("{path} in {}: no row says its refusal", kind.name());
+                };
+                format!("Error: {}", deny_refusal(shown, why))
             };
-            assert!(refused_here, "{path} in {}: {outcome}", kind.name());
+            assert_eq!(outcome, expected, "{path} in {}", kind.name());
+            seen.insert(path.clone());
         }
     }
+    let rows: BTreeSet<String> = EVAL_REFUSED
+        .iter()
+        .map(|(path, ..)| (*path).to_owned())
+        .chain([V8_REFUSED.0.to_owned()])
+        .collect();
+    assert_eq!(seen, rows, "a row neither engine refuses");
 }

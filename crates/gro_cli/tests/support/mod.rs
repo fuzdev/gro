@@ -24,11 +24,52 @@ pub const FGRO: &str = env!("CARGO_BIN_EXE_fgro");
 /// for a debug build on a loaded machine.
 pub const DEADLINE: Duration = Duration::from_secs(60);
 
+/// The `--timeout` a test passes an eval it lets run long, the
+/// [`DEADLINE`] less a margin, so a hung eval is stopped by its own
+/// timeout, and the test sees eval's `timeout` failure rather than the
+/// harness's kill.
+pub const LONG_TIMEOUT: Duration = Duration::from_secs(DEADLINE.as_secs() - 5);
+
+/// [`LONG_TIMEOUT`] as `--timeout` takes it, in milliseconds.
+pub fn long_timeout() -> String {
+    LONG_TIMEOUT.as_millis().to_string()
+}
+
 /// The most resident memory a child may reach, in KiB, before it's killed
 /// and its test fails: 1.5 GiB, twice the most an eval heap test's child
 /// reaches, so a cap that stops holding fails its test rather than taking
 /// the machine's memory.
 pub const MAX_RSS_KIB: u64 = 3 << 19;
+
+/// The reason each operation eval's `determinism: deny` refuses gives, and
+/// the text after it, one per reason.
+const DENY_WHY: [(&str, &str); 4] = [
+    (
+        "clock",
+        "it reads the clock, so the value would differ from run to run; write the date or time \
+         as a literal with its offset, such as new Date('2026-01-01T00:00:00Z')",
+    ),
+    (
+        "random",
+        "it is random, so the value would differ from run to run; write the value as a literal, \
+         or derive it from the module's own data",
+    ),
+    (
+        "machine",
+        "it is a fact of this process or machine, so the value would differ from host to host",
+    ),
+    (
+        "timer",
+        "it schedules work on the clock, and eval has no timers; chain promise jobs instead",
+    ),
+];
+
+/// The message of eval's refusal of `shown` for `why`, one of
+/// [`DENY_WHY`]'s reasons.
+pub fn deny_refusal(shown: &str, why: &str) -> String {
+    let (_, text) = DENY_WHY.iter().find(|(reason, _)| *reason == why).unwrap();
+    format!("{shown} is refused in eval ({why}): {text}")
+}
 
 /// What `WebAssembly.compileStreaming` and `instantiateStreaming` reject
 /// with, in a run and in an eval with `--jit`: the message of the

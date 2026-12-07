@@ -283,6 +283,9 @@ mod tests {
         command
     }
 
+    /// The short deadline is the killed process's alone: the one meant to
+    /// finish within its deadline gets a watchdog of its own with a
+    /// minute's, which no scheduling stall on a loaded machine outlasts.
     #[test]
     fn a_process_past_its_deadline_is_killed_and_one_within_it_isnt() {
         let watchdog = Watchdog::start(Duration::from_millis(200)).unwrap();
@@ -300,6 +303,13 @@ mod tests {
             ),
             "{error}"
         );
+        // it keeps watching after a kill
+        let error = watchdog
+            .run(&mut sleep("60"), display, |mut child| child.wait())
+            .unwrap_err();
+        assert!(matches!(error, BenchError::TimedOut { .. }), "{error}");
+        drop(watchdog);
+        let watchdog = Watchdog::start(Duration::from_secs(60)).unwrap();
         let status = watchdog
             .run(&mut Command::new("true"), display, |mut child| child.wait())
             .unwrap()

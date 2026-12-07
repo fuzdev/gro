@@ -8,6 +8,7 @@ mod host_ops;
 mod native_members;
 mod ops;
 mod spawn_scopes;
+mod starts;
 
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
@@ -182,12 +183,22 @@ fn on_started_runtime<T: Send + 'static>(
 }
 
 /// Runs `test` on the runtime `make` builds over the loader of an empty
-/// entry in a fresh directory named for `name`, on the engine
-/// [`engine_options`] says, on a thread reserving [`STACK_SIZE`].
+/// entry in a fresh directory named for `name`, as [`on_loader`] does.
 fn on_made_runtime<T: Send + 'static>(
     name: &str,
     make: impl FnOnce(Rc<Loader>) -> JsRuntime + Send + 'static,
     test: impl FnOnce(&mut JsRuntime) -> T + Send + 'static,
+) -> T {
+    on_loader(name, move |loader| test(&mut make(loader)))
+}
+
+/// Runs `test` on the loader of an empty entry in a fresh directory named
+/// for `name`, on the engine [`engine_options`] says, on a thread
+/// reserving [`STACK_SIZE`] and inside a Tokio runtime, as a runtime's
+/// start needs.
+fn on_loader<T: Send + 'static>(
+    name: &str,
+    test: impl FnOnce(Rc<Loader>) -> T + Send + 'static,
 ) -> T {
     use crate::resolver::DiskTree;
 
@@ -206,8 +217,7 @@ fn on_made_runtime<T: Send + 'static>(
                 .build()
                 .unwrap();
             let _entered = tokio.enter();
-            let mut runtime = make(loader);
-            test(&mut runtime)
+            test(loader)
         })
         .unwrap()
         .join()
@@ -227,7 +237,7 @@ fn script_json(runtime: &mut JsRuntime, source: impl Into<String>) -> Value {
 type Probe = fn(Start) -> Value;
 
 /// What the child modules' tests ask of a runtime from either start, by name.
-const PROBES: [(&str, Probe); 7] = [
+const PROBES: [(&str, Probe); 8] = [
     ("op_functions", ops::op_functions),
     ("unregistered_reads", ops::unregistered_reads),
     ("host_ops", host_ops::host_ops_results),
@@ -235,6 +245,7 @@ const PROBES: [(&str, Probe); 7] = [
     ("builtin_imports", builtins::builtin_imports),
     ("error_classes", error_classes::error_classes),
     ("native_members", native_members::native_members),
+    ("web_script_reads", starts::web_script_reads),
 ];
 
 /// The probe eval's engines are asked: what eval refuses.

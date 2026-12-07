@@ -6,37 +6,8 @@ use std::process::Command;
 use gro_runtime::BINARY_NAME;
 use serde_json::json;
 
-use crate::support::Scratch;
+use crate::support::{Scratch, deny_refusal};
 use crate::{driven, eval, eval_with, parse, spawn, wrapped_command};
-
-/// The reason each operation `determinism: deny` refuses gives, and the
-/// text after it, one per reason.
-const WHY: [(&str, &str); 4] = [
-    (
-        "clock",
-        "it reads the clock, so the value would differ from run to run; write the date or time \
-         as a literal with its offset, such as new Date('2026-01-01T00:00:00Z')",
-    ),
-    (
-        "random",
-        "it is random, so the value would differ from run to run; write the value as a literal, \
-         or derive it from the module's own data",
-    ),
-    (
-        "machine",
-        "it is a fact of this process or machine, so the value would differ from host to host",
-    ),
-    (
-        "timer",
-        "it schedules work on the clock, and eval has no timers; chain promise jobs instead",
-    ),
-];
-
-/// The refusal of `shown` for `why`.
-fn refusal(shown: &str, why: &str) -> String {
-    let (_, text) = WHY.iter().find(|(reason, _)| *reason == why).unwrap();
-    format!("{shown} is refused in eval ({why}): {text}")
-}
 
 /// Each operation `determinism: deny` refuses throws its refusal, naming
 /// it and the reason, and no way back to its original runs: not its
@@ -113,7 +84,7 @@ fn determinism_deny_refuses_each_entry_and_keeps_no_original() {
     for (entry, shown, why) in &entries {
         assert_eq!(
             value[entry],
-            json!({"refused": refusal(shown, why), "recovered": []}),
+            json!({"refused": deny_refusal(shown, why), "recovered": []}),
             "{entry}"
         );
     }
@@ -221,7 +192,7 @@ fn no_timer_is_reachable() {
         "globals": ["undefined", "undefined", "undefined", "undefined"],
         "abort_signal_timeout": format!(
             "Error: {}",
-            refusal("AbortSignal.timeout()", "timer")
+            deny_refusal("AbortSignal.timeout()", "timer")
         ),
         "atomics_wait": "TypeError: Atomics.wait cannot be called in this context",
     }));
