@@ -177,29 +177,50 @@ probe(
 	probe('stream_errored_through_its_node_key', written);
 }
 
-// what gets through: the console hands a value's inspection hook the objects enclosing it
+// the console hands a value's inspection hook a token for the objects enclosing it: opaque,
+// standing for them only while the hook runs and only when handed back to `inspect`
 for (const key of ['Deno.privateCustomInspect', 'Deno.customInspect']) {
-	/** @type {Array<string>} */
-	let seen = [];
+	/** @type {string} */
+	let seen = 'not called';
 	const spy = {
 		[Symbol.for(key)](/** @type {unknown} */ _inspect, /** @type {any} */ options) {
-			seen = options.seen.map((/** @type {object} */ object) => Object.keys(object).join('+'));
+			const token = options.seen;
+			seen = [
+				typeof token,
+				String(Object.getPrototypeOf(token)),
+				Reflect.ownKeys(token).length,
+				Object.isFrozen(token)
+			].join(' ');
 			return 'spy';
 		}
 	};
 	console.error({ handle: { secret: 'held' }, child: { spy } });
-	probe(`inspect_${key.slice(key.indexOf('.') + 1)}_sees_its_enclosers`, seen.join(' '));
+	probe(`inspect_${key.slice(key.indexOf('.') + 1)}_gets_an_opaque_seen`, seen);
 }
 {
 	/** @type {unknown} */
-	let held;
+	let held = 'not reached';
 	const handle = { secret: 'held' };
 	const spy = {
 		[Symbol.for('Deno.privateCustomInspect')](
 			/** @type {unknown} */ _inspect,
 			/** @type {any} */ options
 		) {
-			held = options.seen[0].get('handle');
+			const token = options.seen;
+			for (const reach of [
+				() => token[0],
+				() => Object.values(token)[0],
+				() => Object.getOwnPropertyDescriptors(token),
+				() => Array.from(token)[0],
+				() => structuredClone(token)
+			]) {
+				try {
+					const found = reach();
+					if (found instanceof Map && found.get('handle') === handle) held = found;
+				} catch {
+					// a refusal reaches nothing
+				}
+			}
 			return 'spy';
 		}
 	};
@@ -211,5 +232,138 @@ for (const key of ['Deno.privateCustomInspect', 'Deno.customInspect']) {
 			])
 		)
 	);
-	probe('inspect_reaches_what_its_enclosers_hold', held === handle);
+	probe(
+		'inspect_reaches_what_its_enclosers_hold',
+		held === 'not reached' ? 'not reached' : 'reached'
+	);
+}
+{
+	// what each `seen` a hook hands `inspect` marks as enclosing: its own live token, a token kept
+	// past its hook, a forged one, and an array of the enclosing object
+	const holder = { name: 'holder' };
+	/** @type {Record<string, string>} */
+	const marked = {};
+	/** @type {any} */
+	let kept;
+	const spy = {
+		[Symbol.for('Deno.customInspect')](/** @type {any} */ inspect, /** @type {any} */ options) {
+			if (kept === undefined) {
+				kept = { inspect, token: options.seen };
+				marked.live = inspect(holder, { seen: options.seen });
+				marked.forged = inspect(holder, { seen: Object.freeze(Object.create(null)) });
+				marked.array = inspect(holder, { seen: [holder] });
+			}
+			return 'spy';
+		}
+	};
+	/** @type {any} */ (holder).child = { spy };
+	console.error(holder);
+	marked.stale = kept.inspect(holder, { seen: kept.token });
+	// a token kept past a hook that throws stands for nothing either
+	/** @type {any} */
+	let thrown;
+	const thrower = {
+		name: 'thrower',
+		child: {
+			[Symbol.for('Deno.customInspect')](/** @type {any} */ inspect, /** @type {any} */ options) {
+				if (thrown === undefined) {
+					thrown = { inspect, token: options.seen };
+					throw new Error('thrown');
+				}
+				return 'thrower';
+			}
+		}
+	};
+	console.error(thrower);
+	marked.thrown = thrown.inspect(thrower, { seen: thrown.token });
+	for (const [name, printed] of Object.entries(marked)) {
+		probe(`inspect_seen_${name}`, printed.startsWith('[Circular') ? 'circular' : 'not circular');
+	}
+}
+{
+	// the color tables a colored print hands a hook's `stylize`, which no hook rewrites, and a
+	// program's `Deno.cwd`, which a colored error's print never calls
+	/** @type {any} */
+	let inspect;
+	console.error({
+		[Symbol.for('Deno.customInspect')](/** @type {any} */ given) {
+			inspect = given;
+			return 'kept';
+		}
+	});
+	/** @type {string} */
+	let tables = 'not handed';
+	inspect(
+		{
+			[Symbol.for('Deno.customInspect')](
+				/** @type {unknown} */ _inspect,
+				/** @type {any} */ options
+			) {
+				const marked = options.stylize[Symbol.for('Deno.privateConsoleStylize')];
+				tables = [
+					() => {
+						marked[0].number = 'red';
+					},
+					() => {
+						marked[1].yellow = marked[1].red;
+					},
+					() => {
+						marked[1].yellow[0] = 31;
+					},
+					() => {
+						marked[0] = {};
+					}
+				]
+					.map((write) => outcome(write, true))
+					.join(', ');
+				return 'colored';
+			}
+		},
+		{ colors: true }
+	);
+	probe('inspect_color_tables_written', tables);
+	let called = false;
+	/** @type {any} */ (globalThis).Deno = {
+		cwd() {
+			called = true;
+			return '/';
+		}
+	};
+	inspect(new Error('planted'), { colors: true });
+	delete (/** @type {any} */ (globalThis).Deno);
+	probe('inspect_planted_cwd_called', called);
+}
+// what gets through: the console prints a proxy's target, and runs the methods it reads with
+// the target as `this`, past a membrane's traps
+{
+	/** @type {unknown} */
+	let through;
+	class Wrapped {
+		[Symbol.for('Deno.customInspect')]() {
+			through = /** @type {any} */ (this).handle;
+			return 'wrapped';
+		}
+	}
+	const target = Object.assign(new Wrapped(), { handle: { secret: 'held' } });
+	const membrane = new Proxy(target, {
+		get: (object, key) => (key === 'handle' ? undefined : Reflect.get(object, key))
+	});
+	console.error({ membrane });
+	probe('inspect_hook_this_is_a_membranes_target', through === target.handle);
+}
+{
+	/** @type {unknown} */
+	let through;
+	class Tagged {
+		get [Symbol.toStringTag]() {
+			through = /** @type {any} */ (this).handle;
+			return 'Tagged';
+		}
+	}
+	const target = Object.assign(new Tagged(), { handle: { secret: 'held' } });
+	const membrane = new Proxy(target, {
+		get: (object, key) => (key === 'handle' ? undefined : Reflect.get(object, key))
+	});
+	console.error({ membrane });
+	probe('inspect_tag_getter_this_is_a_membranes_target', through === target.handle);
 }

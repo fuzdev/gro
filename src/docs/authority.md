@@ -340,9 +340,10 @@ and error a stream through its own `Symbol.for('nodejs.webstream.controllerError
 The brand webidl checks an object for is one of those keys, readable on any object that carries it,
 so a plain object carrying it on a class's prototype passes that class's brand checks;
 a member that checks its receiver another way, as `crypto.subtle` does, or that reads state the object lacks, still fails.
-The console hands a value's inspection method (`Symbol.for('Deno.privateCustomInspect')` or `Symbol.for('Deno.customInspect')`)
-the objects that enclose the value in what's printed, in every kind of run,
-so code whose object is logged inside another reaches the objects around it and everything they hold, such as a handle logged beside it.
+The console prints a `Proxy` as its target, and runs a value's inspection method (`Symbol.for('Deno.privateCustomInspect')` or `Symbol.for('Deno.customInspect')`)
+and its class's `Symbol.toStringTag` getter with the target as `this`, past a membrane's traps, in every kind of run,
+so code whose object is logged behind a membrane reaches what the membrane hides of it.
+The objects that enclose a value in what's printed, the method gets as an opaque token, which stands for them only while it runs and only to the console.
 The [authority map](#the-authority-map) classes each of these keys that's a member, as a `slot` or a `hook`;
 `Symbol.for('Deno.customInspect')` is a key the console reads and no object has.
 Against a dependency treated as hostile the realm isn't the boundary,
@@ -404,7 +405,7 @@ and whoever accepts the policy file.
   and guardrails catch it too.
 - A dependency built to steal holds only what it's handed, since its origin is granted nothing unless accepted
   (built for `gro run` and `gro <command>`, where a package is granted nothing short of `-A` but what the [policy file](#the-policy-file) accepts),
-  and, until the console's fix (designed), what encloses a value of its that's logged ([the console hands it over](#by-construction-or-by-default)).
+  and, when its object is logged behind a membrane, what the membrane hides of it ([the console prints the target](#by-construction-or-by-default)).
   While the shared prototypes stay mutable it can patch one and catch a capability passing through project code,
   and then its bound is the invocation's whole grant set.
 - Deliberate code in the project holds the invocation's whole grant set.

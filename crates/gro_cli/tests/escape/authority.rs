@@ -32,7 +32,7 @@
 //! [`forgeries_are_refused_and_what_gets_through_is_stated`] holds the
 //! members classed `hook` and `slot` to what a forgery of them gets, and
 //! what a holder reaches through them, which gets through, to the sentences
-//! that state it; [`an_inspection_hook_reaches_its_enclosers_in_eval`] holds
+//! that state it; [`an_inspection_hook_reaches_no_encloser_in_eval`] holds
 //! the inspection hook's reach in eval too.
 //!
 //! Kind: a review signal. It pins what a program can name, not what a member
@@ -204,8 +204,7 @@ const CLASSES: [(&str, &str); 18] = [
     ),
     (
         "hook:inspect",
-        "a method the console calls on a value it prints, or what it hands that method, the \
-         objects enclosing the value among them",
+        "a method the console calls on a value it prints, or what it hands that method",
     ),
     (
         "hook:node_streams",
@@ -642,15 +641,11 @@ const STREAM_ERRORED: Said = said(
 const BRAND: Said =
     said("so a plain object carrying it on a class's prototype passes that class's brand checks");
 
-const ENCLOSERS: Said = said(
-    "The console hands a value's inspection method \
-     (`Symbol.for('Deno.privateCustomInspect')` or `Symbol.for('Deno.customInspect')`) the \
-     objects that enclose the value in what's printed, in every kind of run",
-);
-
-const WHAT_ENCLOSERS_HOLD: Said = said(
-    "so code whose object is logged inside another reaches the objects around it and everything \
-     they hold, such as a handle logged beside it",
+const MEMBRANE: Said = said(
+    "The console prints a `Proxy` as its target, and runs a value's inspection method \
+     (`Symbol.for('Deno.privateCustomInspect')` or `Symbol.for('Deno.customInspect')`) and its \
+     class's `Symbol.toStringTag` getter with the target as `this`, past a membrane's traps, in \
+     every kind of run",
 );
 
 /// Each forgery's outcome, and the sentence that states one that gets
@@ -715,19 +710,40 @@ fn rows() -> Vec<(&'static str, &'static str, Option<Said>)> {
             Some(STREAM_ERRORED),
         ),
         (
-            "inspect_privateCustomInspect_sees_its_enclosers",
-            "handle+child spy",
-            Some(ENCLOSERS),
+            "inspect_privateCustomInspect_gets_an_opaque_seen",
+            "object null 0 true",
+            None,
         ),
         (
-            "inspect_customInspect_sees_its_enclosers",
-            "handle+child spy",
-            Some(ENCLOSERS),
+            "inspect_customInspect_gets_an_opaque_seen",
+            "object null 0 true",
+            None,
         ),
         (
             "inspect_reaches_what_its_enclosers_hold",
+            "not reached",
+            None,
+        ),
+        ("inspect_seen_live", "circular", None),
+        ("inspect_seen_forged", "not circular", None),
+        ("inspect_seen_array", "not circular", None),
+        ("inspect_seen_stale", "not circular", None),
+        ("inspect_seen_thrown", "not circular", None),
+        (
+            "inspect_color_tables_written",
+            "threw TypeError, threw TypeError, threw TypeError, threw TypeError",
+            None,
+        ),
+        ("inspect_planted_cwd_called", "false", None),
+        (
+            "inspect_hook_this_is_a_membranes_target",
             "true",
-            Some(WHAT_ENCLOSERS_HOLD),
+            Some(MEMBRANE),
+        ),
+        (
+            "inspect_tag_getter_this_is_a_membranes_target",
+            "true",
+            Some(MEMBRANE),
         ),
     ]
 }
@@ -741,8 +757,9 @@ pub fn sentences() -> Vec<Said> {
 
 /// A forged host-object brand, transfer, or webidl brand gets each row's
 /// refusal, and what a holder of a web object reaches through the keys its
-/// class keeps state on, or a value's inspection method through the
-/// console, gets through as the docs state.
+/// class keeps state on, or through the console's print of a proxy, gets
+/// through as the docs state, and an inspection method gets an opaque token
+/// for what encloses its value.
 #[test]
 fn forgeries_are_refused_and_what_gets_through_is_stated() {
     let mut command = fgro_command(&["run", "forgery.js"]);
@@ -757,19 +774,19 @@ fn forgeries_are_refused_and_what_gets_through_is_stated() {
     );
 }
 
-/// An inspection method reaches what encloses the value in eval as in a
-/// run, on either engine.
+/// An inspection method reaches nothing that encloses the value in eval,
+/// as in a run, on either engine.
 #[test]
 #[cfg_attr(
     not(feature = "snapshot"),
     ignore = "a confined eval needs a snapshot build"
 )]
-fn an_inspection_hook_reaches_its_enclosers_in_eval() {
+fn an_inspection_hook_reaches_no_encloser_in_eval() {
     for jit in [&[][..], &["--jit"]] {
         let mut command = fgro_command(&[&["eval", "inspect_eval.js"][..], jit].concat());
         command.current_dir(fixtures("authority"));
         let envelope: Value = serde_json::from_str(&succeeded("eval", command)).unwrap();
-        assert_eq!(envelope["value"], Value::Bool(true), "{envelope}");
+        assert_eq!(envelope["value"], Value::from("not reached"), "{envelope}");
     }
 }
 

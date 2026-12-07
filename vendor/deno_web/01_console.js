@@ -50,6 +50,8 @@ const {
   ObjectAssign,
   ObjectCreate,
   ObjectDefineProperty,
+  // gro patch: to make the color tables read-only
+  ObjectFreeze,
   ObjectIs,
   ObjectPrototype,
   ObjectPrototypeIsPrototypeOf,
@@ -204,6 +206,10 @@ defineColorAlias("hidden", "conceal");
 defineColorAlias("inverse", "swapColors");
 defineColorAlias("inverse", "swapcolors");
 defineColorAlias("doubleunderline", "doubleUnderline");
+// gro patch: the tables are read-only, so no code a print hands them rewrites a later print's colors
+ObjectFreeze(styles);
+for (const key in colors) ObjectFreeze(colors[key]);
+ObjectFreeze(colors);
 
 // ---------------------------------------------------------------------------
 // stylize helpers
@@ -233,7 +239,8 @@ function createStylizeWithColor(styles, colors) {
   }
   ObjectDefineProperty(stylizeWithColor, stylizeMarker, {
     __proto__: null,
-    value: [styles, colors],
+    // gro patch: the pair is read-only, as each table is
+    value: ObjectFreeze([styles, colors]),
     enumerable: false,
   });
   return stylizeWithColor;
@@ -251,12 +258,9 @@ function getURLPrototype() {
   return _URLPrototype;
 }
 
+// gro patch: no working directory, since gro has no `Deno` global and a program's `Deno.cwd` is never called
 function getCwd() {
-  try {
-    return Deno.cwd();
-  } catch {
-    return undefined;
-  }
+  return undefined;
 }
 
 function makeCrossContextStylize(stylize) {

@@ -394,14 +394,8 @@ fn apply_options<'s>(
         }
       }
       "seen" => {
-        // Shared seen array (custom-inspect hooks pass the live ctx back).
-        if let Ok(arr) = v8::Local::<v8::Array>::try_from(v) {
-          let mut seen = Vec::with_capacity(capacity_hint(arr.length()));
-          for i in 0..arr.length() {
-            if let Some(item) = arr.get_index(scope, i) {
-              seen.push(item);
-            }
-          }
+        // gro patch: only a hook's live token maps to the enclosing objects; any other value is ignored
+        if let Some(seen) = inspect::seen_of(scope, v) {
           ctx.seen = seen;
         }
       }

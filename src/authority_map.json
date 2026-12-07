@@ -11,7 +11,7 @@
 		"pure": "a web member that carries no authority",
 		"slot": "a web class's internal state or method, on a key any holder can list",
 		"hook:clone": "the key the serializer reads off any value to clone it as a host object, `Symbol.for('Deno.core.hostObject')`",
-		"hook:inspect": "a method the console calls on a value it prints, or what it hands that method, the objects enclosing the value among them",
+		"hook:inspect": "a method the console calls on a value it prints, or what it hands that method",
 		"hook:node_streams": "a member the streams keep for Node's streams, on a key any code can make",
 		"library": "a global a library Gro loads adds, on a key any code can make",
 		"observes:clock": "reads the clock",

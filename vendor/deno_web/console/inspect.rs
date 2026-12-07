@@ -711,13 +711,13 @@ fn try_custom_inspect<'s, 'i>(
       let func = js_get(scope, inspect_target_obj, sym.into())?;
       if let Ok(func) = v8::Local::<v8::Function>::try_from(func) {
         // return String(value[customInspect](inspect, ctx));
-        let ctx_obj = materialize_ctx(scope, intr, ctx)?;
+        let (ctx_obj, seen) = materialize_ctx(scope, intr, ctx)?;
         let inspect_fn = intr.inspect_fn(scope);
         let ret =
-          js_call(scope, func, value, &[inspect_fn.into(), ctx_obj.into()])?;
-        // Read back state the hook may have changed through nested
-        // `inspect(..., ctx)` calls (seen/circular are shared in JS).
-        readback_ctx(scope, ctx, ctx_obj);
+          js_call(scope, func, value, &[inspect_fn.into(), ctx_obj.into()]);
+        // gro patch: the hook's `seen` token maps to nothing once it returns or throws
+        end_seen(scope, seen);
+        let ret = ret?;
         let s = {
           v8::tc_scope!(tc, scope);
           match ret.to_string(tc) {
@@ -998,7 +998,7 @@ pub fn materialize_ctx<'s, 'i>(
   scope: &mut v8::PinScope<'s, 'i>,
   intr: &Intrinsics<'_>,
   ctx: &mut Ctx<'s>,
-) -> R<v8::Local<'s, v8::Object>> {
+) -> R<(v8::Local<'s, v8::Object>, v8::Local<'s, v8::Array>)> {
   let obj = get_user_options(scope, intr, ctx, false)?;
   set_num(scope, obj, "indentationLvl", ctx.indentation_lvl as f64);
   set_num(scope, obj, "currentDepth", ctx.current_depth);
@@ -1014,10 +1014,15 @@ pub fn materialize_ctx<'s, 'i>(
     ctx.quotes.iter().map(|q| v8_str(scope, q).into()).collect();
   let quotes = v8::Array::new_with_elements(scope, &quote_vals);
   set_prop(scope, obj, "quotes", quotes.into());
-  // seen (shared identity matters for circular detection in nested calls)
+  // gro patch: `seen` is an opaque token, never the enclosing objects, which `seen_of` maps back to them while the hook runs
   let seen_vals: Vec<v8::Local<v8::Value>> = ctx.seen.clone();
   let seen = v8::Array::new_with_elements(scope, &seen_vals);
-  set_prop(scope, obj, "seen", seen.into());
+  let null: v8::Local<v8::Value> = v8::null(scope).into();
+  let token = v8::Object::with_prototype_and_properties(scope, null, &[], &[]);
+  let key = seen_key(scope);
+  token.set_private(scope, key, seen.into());
+  token.set_integrity_level(scope, v8::IntegrityLevel::Frozen);
+  set_prop(scope, obj, "seen", token.into());
   // budget
   let budget = v8::Object::new(scope);
   for (k, v) in &ctx.budget {
@@ -1028,27 +1033,35 @@ pub fn materialize_ctx<'s, 'i>(
   set_prop(scope, obj, "budget", budget.into());
   let inspect_fn = intr.inspect_fn(scope);
   set_prop(scope, obj, "inspect", inspect_fn.into());
-  Ok(obj)
+  Ok((obj, seen))
 }
 
-/// Read back `seen` mutations after a custom-inspect hook ran (nested
-/// inspect calls share the array in the JS implementation; we re-sync).
-fn readback_ctx<'s>(
+// gro patch: the key of a `seen` token's stack, a V8 private symbol no script can name
+fn seen_key<'s>(scope: &mut v8::PinScope<'s, '_>) -> v8::Local<'s, v8::Private> {
+  let name = v8_str(scope, "deno_web.console.seen");
+  v8::Private::for_api(scope, Some(name))
+}
+
+/// gro patch: the enclosing objects a live `seen` token stands for, or none for any other value
+pub fn seen_of<'s>(
   scope: &mut v8::PinScope<'s, '_>,
-  ctx: &mut Ctx<'s>,
-  ctx_obj: v8::Local<'s, v8::Object>,
+  value: v8::Local<'s, v8::Value>,
+) -> Option<Vec<v8::Local<'s, v8::Value>>> {
+  let token = v8::Local::<v8::Object>::try_from(value).ok()?;
+  let key = seen_key(scope);
+  let stack = token.get_private(scope, key)?;
+  let stack = v8::Local::<v8::Array>::try_from(stack).ok()?;
+  Some((0..stack.length()).filter_map(|i| stack.get_index(scope, i)).collect())
+}
+
+// gro patch: a `seen` token stands for no object once its hook has returned
+fn end_seen<'s>(
+  scope: &mut v8::PinScope<'s, '_>,
+  seen: v8::Local<'s, v8::Array>,
 ) {
-  if let Some(seen) = try_get_str(scope, ctx_obj, "seen") {
-    if let Ok(arr) = v8::Local::<v8::Array>::try_from(seen) {
-      let mut new_seen = Vec::with_capacity(arr.length() as usize);
-      for i in 0..arr.length() {
-        if let Some(v) = arr.get_index(scope, i) {
-          new_seen.push(v);
-        }
-      }
-      ctx.seen = new_seen;
-    }
-  }
+  let length = v8_str(scope, "length");
+  let zero = v8::Integer::new(scope, 0);
+  seen.set(scope, length.into(), zero.into());
 }
 
 // ---------------------------------------------------------------------------

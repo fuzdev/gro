@@ -422,6 +422,57 @@ with no replacement. The snapshot is the same bytes.
 
 Reportable upstream: no, a policy of gro's.
 
+### An inspection hook's `seen`, a token
+
+The console hands a value's inspection method
+(`Symbol.for('Deno.privateCustomInspect')` or
+`Symbol.for('Deno.customInspect')`) its options, and their `seen` was the
+stack of objects enclosing the value in what's printed, read back after the
+method returned. So a method inside `{handle, child: {spy}}` reached the
+handle and everything it held, and could rewrite the stack for the rest of
+the print.
+
+- `console/inspect.rs`, `materialize_ctx`: `seen` is a frozen object with
+  no prototype and no property a script can name; the stack is under a V8
+  private symbol on it (`seen_key`), and the function returns the stack
+  with the options
+- `console/inspect.rs`, `try_custom_inspect`: empties that stack once the
+  method returns or throws (`end_seen`), so a token kept past its method
+  stands for nothing; `readback_ctx` is gone
+- `console/inspect.rs`, `seen_of`, added: the stack a live token stands
+  for, and nothing for any other value
+- `console/mod.rs`, `apply_options`: a `seen` option sets the stack only
+  through `seen_of`, so a method that hands its options back to `inspect`
+  keeps `[Circular]`, and any other value, an array included, is ignored
+
+Every printed byte is the same, `[Circular]` through the web classes' own
+methods included. `gro_cli`'s authority rows (`tests/escape/authority.rs`)
+hold it.
+
+Reportable upstream: yes, as a method reaching the objects around it.
+
+### The color tables, read-only
+
+A method's options carry `stylize`, which holds the console's color
+tables under `Symbol.for('Deno.privateConsoleStylize')`, and a method
+could rewrite a table, recoloring every later print.
+
+- `01_console.js`: freezes `styles`, `colors`, and each color's pair once
+  they're defined, and the pair of tables `createStylizeWithColor` marks
+  its function with (`ObjectFreeze`, taken from the primordials)
+
+Reportable upstream: yes, as one print's code changing another's output.
+
+### No `Deno.cwd`
+
+`getCwd`, which colored error stacks read to mark the working directory,
+called `globalThis.Deno.cwd`. gro has no `Deno` global, so it was a
+program's when there was one.
+
+- `01_console.js`, `getCwd`: returns `undefined`
+
+Reportable upstream: no, gro's.
+
 ## Upgrading a vendored crate
 
 1. Bump the version in the root `Cargo.toml`. `deno_core`, `deno_web`, and
