@@ -73,7 +73,16 @@
 //!   copy of `fuz_util`'s collection whose `node_modules` is laid out as a
 //!   real install's: Gro's peers the commands load, copied from the
 //!   checkout's own `node_modules`, beside stubs for the breadth of
-//!   `fuz_util`'s. The Node row is the process the Node gro's launcher
+//!   `fuz_util`'s. Two rows run `check` in a committed project shaped like
+//!   an app with genfiles (`genfiles/`: `#lib/*` imports, genfiles over a
+//!   shared spec module that imports `svelte/server` and `fuz_schema`, one
+//!   over a `fuz_util` module, and their outputs committed), its packages
+//!   copied from the checkout's `node_modules`, never linked, so they
+//!   resolve as installed ones: `genfiles` with the `workspace` row's
+//!   flags, where the policy diff's walk of package JS is about half of
+//!   the command, and `genfiles_gen` the same with gen on, which loads the
+//!   genfiles the walk read (no `vite.config`, so no `svelte-kit sync`). Each
+//!   copy is a git repository of its own, for `--workspace`. The Node row is the process the Node gro's launcher
 //!   (`gro.js`) spawns, with the flags it
 //!   spawns it with: `node --import` the checkout's `dist/register.js`
 //!   (the launcher imports a `data:` module that registers the same

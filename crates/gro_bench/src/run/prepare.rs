@@ -203,8 +203,8 @@ pub(super) struct Copies {
     pub(super) entries: BTreeMap<String, PathBuf>,
     /// The copy's root each workload of args runs from, by workload name.
     pub(super) dirs: BTreeMap<String, PathBuf>,
-    /// Each package copied into a collection's `node_modules`, as
-    /// `name@version` ([`installed_as`]).
+    /// Each package copied into a collection's or a project's
+    /// `node_modules`, as `name@version` ([`installed_as`]).
     pub(super) packages: BTreeSet<String>,
 }
 
@@ -438,7 +438,8 @@ fn backdate_files(dir: &Path, skip: &Path, date: SystemTime) -> Result<(), Bench
 }
 
 /// Copies each workload's project into `<work_dir>/projects/<workload>`
-/// ([`materialize_project`]), adding the copies to `copies`.
+/// ([`materialize_project`]), committing the copy when the workload names
+/// `git` ([`commit_copy`]), and adds the copies to `copies`.
 fn materialize_projects(
     suite: &Suite,
     dir: &Path,
@@ -456,7 +457,15 @@ fn materialize_projects(
             dir,
             work_dir,
         )?;
+        if workload.git {
+            commit_copy(&copy.root)?;
+        }
         copies.files.extend(copy.files);
+        copies.packages.extend(
+            copy.packages
+                .iter()
+                .map(|(name, from)| installed_as(name, from)),
+        );
         match copy.entry {
             Some(entry) => copies.entries.insert(workload.name.clone(), entry),
             None => copies.dirs.insert(workload.name.clone(), copy.root.clone()),

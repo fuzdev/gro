@@ -1,0 +1,14 @@
+{
+	"name": "genfiles",
+	"version": "0.0.1",
+	"private": true,
+	"type": "module",
+	"imports": {
+		"#lib/*": "./src/lib/*"
+	},
+	"peerDependencies": {
+		"@fuzdev/fuz_schema": ">=0.6.1",
+		"@fuzdev/fuz_util": ">=0.84.0",
+		"svelte": "^5"
+	}
+}

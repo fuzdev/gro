@@ -455,6 +455,29 @@ fn a_project_holds_its_script_and_names_its_links() {
     let project = parsed.workloads[0].project.as_ref().unwrap();
     assert_eq!(project.stub_packages, 3);
     assert_eq!(project.links.len(), 2);
+    assert!(project.packages.is_empty());
+    // copied packages beside links, and a git repository of the copy
+    let parsed = parse(&suite(
+        r#"{"name": "w", "args": [], "git": true, "project": {"dir": "p", "stub_packages": 3, "packages": {"@a/b": "../b", "c": "../c"}, "links": {"d": "../d"}}}"#,
+    ))
+    .unwrap();
+    let workload = &parsed.workloads[0];
+    assert!(workload.git);
+    let project = workload.project.as_ref().unwrap();
+    assert_eq!(project.packages.keys().collect::<Vec<_>>(), ["@a/b", "c"]);
+    // no copied package, no key: a suite copying none hashes as before
+    let unwritten = parse(&suite(
+        r#"{"name": "w", "args": [], "project": {"dir": "p", "packages": {}}}"#,
+    ))
+    .unwrap();
+    let absent = parse(&suite(
+        r#"{"name": "w", "args": [], "project": {"dir": "p"}}"#,
+    ))
+    .unwrap();
+    assert_eq!(unwritten.config_hash(), absent.config_hash());
+    let serialized = serde_json::to_string(&absent.workloads[0]).unwrap();
+    assert!(!serialized.contains(r#""packages""#), "{serialized}");
+    assert_ne!(parsed.config_hash(), absent.config_hash());
     for (workload, says) in [
         (
             r#"{"name": "w", "script": "q/zap.ts", "project": {"dir": "p"}}"#,
@@ -491,6 +514,22 @@ fn a_project_holds_its_script_and_names_its_links() {
         (
             r#"{"name": "w", "script": "p/z.ts", "project": {"dir": "p", "stub_packages": 3, "links": {"stub_0002": "x"}}}"#,
             "stub packages",
+        ),
+        (
+            r#"{"name": "w", "script": "p/z.ts", "project": {"dir": "p", "packages": {"@a": "x"}}}"#,
+            "copies `@a`, which isn't a package name",
+        ),
+        (
+            r#"{"name": "w", "script": "p/z.ts", "project": {"dir": "p", "packages": {"../a": "x"}}}"#,
+            "isn't a package name",
+        ),
+        (
+            r#"{"name": "w", "script": "p/z.ts", "project": {"dir": "p", "stub_packages": 3, "packages": {"stub_0000": "x"}}}"#,
+            "copies `stub_0000`, which is one of the 3 stub packages",
+        ),
+        (
+            r#"{"name": "w", "script": "p/z.ts", "project": {"dir": "p", "packages": {"a": "x"}, "links": {"a": "y"}}}"#,
+            "both copies and links `a`",
         ),
     ] {
         assert!(
@@ -757,22 +796,50 @@ fn the_verb_suites_are_valid() {
         (gate.against.as_str(), &gate.runtimes),
         ("node", &vec!["fgro".to_owned()])
     );
+    // the box priced on the collection's boxed rows, not the genfiles'
     let boxed: Vec<_> = verb
         .workloads
         .iter()
-        .filter(|workload| !matches!(workload.name.as_str(), "listing" | "version"))
+        .filter(|workload| {
+            workload.collection.is_some()
+                && !matches!(workload.name.as_str(), "listing" | "version")
+        })
         .collect();
     assert_eq!(priced.workloads.iter().collect::<Vec<_>>(), boxed);
     assert!(gate.workloads.iter().any(|name| name == "cli_version"));
     assert_eq!(verb.corpora, priced.corpora);
+    let mut genfiles = Vec::new();
     for workload in &verb.workloads {
         // a command run from the copy's root, a real install's layout
-        // in its node_modules
+        // in its node_modules: every package copied, none linked
         assert!(workload.script.is_none() && workload.args.is_some());
+        if let Some(project) = &workload.project {
+            assert_eq!(project.dir, Path::new("genfiles"));
+            assert!(project.links.is_empty());
+            assert!(project.packages.contains_key("@fuzdev/fuz_util"));
+            assert!(project.packages.contains_key("svelte"));
+            // a clean workspace of the copy's own, for `--workspace`
+            assert!(workload.git);
+            genfiles.push(workload.args.clone().unwrap());
+            continue;
+        }
         assert_eq!(workload.collection.as_deref(), Some("fuz_util"));
         let node_modules = workload.node_modules.as_ref().unwrap();
         assert!(node_modules.packages.contains_key("@fuzdev/fuz_util"));
     }
+    // the genfile rows: the `workspace` row's flags, then the same with gen on
+    let workspace = verb
+        .workloads
+        .iter()
+        .find(|workload| workload.name == "workspace")
+        .and_then(|workload| workload.args.clone())
+        .unwrap();
+    let gen_on: Vec<String> = workspace
+        .iter()
+        .filter(|arg| *arg != "--no-gen")
+        .cloned()
+        .collect();
+    assert_eq!(genfiles, [workspace, gen_on]);
     let prices = priced.prices.as_ref().unwrap();
     let fgro = verb.runtimes.iter().find(|r| r.name == "fgro").unwrap();
     for runtime in &priced.runtimes {
@@ -852,7 +919,7 @@ fn a_workload_names_a_script_or_args_and_a_copy_for_args() {
     invalid(
         r#"{"name": "s", "version": 1, "samples": 2, "runtimes": [{"name": "r", "program": "r"}],
                 "workloads": [{"name": "w", "script": "w.js", "git": true}]}"#,
-        "only of a collection's copy",
+        "only of a collection's or a project's copy",
     );
     invalid(
         &suite(

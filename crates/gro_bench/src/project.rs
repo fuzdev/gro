@@ -4,11 +4,13 @@
 //!
 //! The copy holds the committed directory's files as they are, then a
 //! `node_modules` the run writes: `stub_packages` stub packages, each a
-//! directory holding only a `package.json`, and a symlink for each of the
-//! project's `links`, to a checkout outside the copy. A runtime that walks a
+//! directory holding only a `package.json`, a copy of each of the project's
+//! `packages`, from an installed package's directory, and a symlink for each
+//! of its `links`, to a checkout outside the copy. A runtime that walks a
 //! project's `node_modules` (a box computing its link closure) walks the
-//! stubs as it would a real install's top level, and follows each link into
-//! the checkout and its own `node_modules`, as in real use.
+//! stubs as it would a real install's top level, resolves a copied package
+//! as an installed one, and follows each link into the checkout and its own
+//! `node_modules`, as in real use of a linked package.
 //!
 //! Only regular files and directories are copied: a symlink or other special
 //! file in the committed directory, or a `node_modules` at its root, which the
@@ -37,6 +39,9 @@ pub struct ProjectCopy {
     pub files: Vec<PathBuf>,
     /// The workload's script in the copy, if it runs one.
     pub entry: Option<PathBuf>,
+    /// Each package copied into its `node_modules`, by name, with the
+    /// installed directory it was copied from.
+    pub packages: Vec<(String, PathBuf)>,
 }
 
 /// The least size a [`write_data_module`] can be asked for: its header and
@@ -110,7 +115,9 @@ pub(crate) fn is_stub_name(name: &str, count: u32) -> bool {
 /// # Errors
 ///
 /// Fails with [`BenchError::ProjectLinkMissing`] when a link's checkout
-/// doesn't exist or isn't a directory (checked before anything is written),
+/// doesn't exist or isn't a directory, [`BenchError::PackageMissing`] when a
+/// copied package's directory doesn't (both checked before anything is
+/// written),
 /// [`BenchError::ProjectEntry`] when the committed directory holds something
 /// the copy doesn't support, [`BenchError::ProjectFilesUnpinned`] when the
 /// copied files don't hash to the project's `blake3` ([`project_blake3`]),
@@ -153,6 +160,7 @@ pub fn materialize_project(
         }
         links.push((package, resolved));
     }
+    let packages = resolve_packages(workload, &project.packages, suite_dir)?;
     let write_error = |path: &Path| {
         let path = path.to_owned();
         move |source| BenchError::Write { path, source }
@@ -204,12 +212,21 @@ pub fn materialize_project(
         workload,
         &root,
         project.stub_packages,
-        &[],
+        &packages,
         &links,
     )?);
     // validation puts the script inside the project's directory
     let entry = script.map(|script| root.join(script.strip_prefix(&project.dir).unwrap_or(script)));
-    Ok(ProjectCopy { root, files, entry })
+    let packages = packages
+        .into_iter()
+        .map(|(name, from)| (name.clone(), from))
+        .collect();
+    Ok(ProjectCopy {
+        root,
+        files,
+        entry,
+        packages,
+    })
 }
 
 /// Each package of `packages` resolved to its installed directory.
@@ -433,7 +450,7 @@ mod tests {
     }
 
     #[test]
-    fn writes_the_files_stubs_and_links_and_refuses_a_missing_checkout() {
+    fn writes_the_files_stubs_packages_and_links_and_refuses_a_missing_one() {
         let base = std::env::temp_dir().join(format!("gro_bench_project_{}", std::process::id()));
         let suite_dir = base.join("suite");
         fs::create_dir_all(suite_dir.join("p/lib")).unwrap();
@@ -442,10 +459,18 @@ mod tests {
         fs::write(suite_dir.join("p/lib/a.ts"), "export {};\n").unwrap();
         fs::create_dir_all(base.join("checkout")).unwrap();
         let checkout = base.join("checkout").canonicalize().unwrap();
+        fs::create_dir_all(base.join("installed/copied/dist")).unwrap();
+        fs::write(base.join("installed/copied/package.json"), "{}\n").unwrap();
+        fs::write(base.join("installed/copied/dist/a.js"), "export {};\n").unwrap();
+        let installed_dir = base.join("installed/copied").canonicalize().unwrap();
         let mut project = Project {
             dir: PathBuf::from("p"),
             blake3: project_blake3("w", &suite_dir.join("p")).unwrap(),
             stub_packages: 3,
+            packages: BTreeMap::from([(
+                "@s/copied".to_owned(),
+                PathBuf::from("../installed/copied"),
+            )]),
             links: BTreeMap::from([("@s/linked".to_owned(), PathBuf::from("../checkout"))]),
             generate: BTreeMap::from([(
                 PathBuf::from("gen/data.js"),
@@ -467,6 +492,12 @@ mod tests {
         let listed = crate::collection::list_paths(&root).unwrap();
         let link = fs::read_link(root.join("node_modules/@s/linked")).unwrap();
         let stub = fs::read_to_string(root.join("node_modules/stub_0002/package.json")).unwrap();
+        // a copy, never a link
+        let copied = fs::symlink_metadata(root.join("node_modules/@s/copied"))
+            .unwrap()
+            .file_type();
+        let copied_file =
+            fs::read_to_string(root.join("node_modules/@s/copied/dist/a.js")).unwrap();
         let generated = fs::read(root.join("gen/data.js")).unwrap();
         // a committed file at a generated path is refused
         fs::create_dir_all(suite_dir.join("p/gen")).unwrap();
@@ -486,6 +517,15 @@ mod tests {
         project.blake3 = pin;
         project.generate.clear();
 
+        project.packages = BTreeMap::from([("y".to_owned(), PathBuf::from("../nope"))]);
+        let missing_package = materialize_project(
+            "w",
+            &project,
+            Some(Path::new("p/main.ts")),
+            &suite_dir,
+            &work,
+        );
+        project.packages.clear();
         project.links = BTreeMap::from([("x".to_owned(), PathBuf::from("../nope"))]);
         let missing = materialize_project(
             "w",
@@ -531,6 +571,10 @@ mod tests {
                 "main.ts",
                 "node_modules",
                 "node_modules/@s",
+                "node_modules/@s/copied",
+                "node_modules/@s/copied/dist",
+                "node_modules/@s/copied/dist/a.js",
+                "node_modules/@s/copied/package.json",
                 "node_modules/@s/linked",
                 "node_modules/stub_0000",
                 "node_modules/stub_0000/package.json",
@@ -541,8 +585,16 @@ mod tests {
                 "package.json",
             ]
         );
-        // the copied files, the generated one, and the stubs' manifests, not the link
-        assert_eq!(copy.files.len(), 7);
+        // the copied files, the generated one, the stubs' manifests, and
+        // the copied package's files, not the link
+        assert_eq!(copy.files.len(), 9);
+        assert!(copied.is_dir(), "{copied:?}");
+        assert_eq!(copied_file, "export {};\n");
+        assert_eq!(copy.packages, [("@s/copied".to_owned(), installed_dir)]);
+        assert!(
+            matches!(missing_package, Err(BenchError::PackageMissing { ref package, .. }) if package == "y"),
+            "{missing_package:?}"
+        );
         assert_eq!(generated, data_module(1000));
         assert!(
             matches!(collides, Err(BenchError::ProjectEntry { .. })),

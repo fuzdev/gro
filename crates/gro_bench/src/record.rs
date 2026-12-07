@@ -87,8 +87,8 @@ pub struct RunRecord {
     /// names. Absent before version 9, and left out of the line when empty.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub projects: BTreeMap<String, String>,
-    /// Each package a workload's `node_modules` copied into a collection's
-    /// copy, as `name@version` from its `package.json` (`name` alone when it
+    /// Each package a workload copied into a collection's or a project's
+    /// `node_modules`, as `name@version` from its `package.json` (`name` alone when it
     /// names no version): unpinned, since it's copied from an install the
     /// suite doesn't pin, and recorded so a record names what its workloads
     /// loaded. Absent before version 10, and left out of the line when

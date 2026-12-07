@@ -355,13 +355,14 @@ pub struct Workload {
     /// Absent writes none, and serializes as no key.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub node_modules: Option<NodeModules>,
-    /// Whether the run makes its collection's copy a git repository of its
-    /// own, every file committed but its `node_modules`, which the
-    /// repository ignores, so a command that reads the workspace (`check
-    /// --workspace`) reads a clean one of the copy's own, never the checkout
-    /// the copy sits in: every workload naming the collection says the same.
-    /// False serializes as no key, so the config hash of a suite that names
-    /// none doesn't depend on the field.
+    /// Whether the run makes its collection's or project's copy a git
+    /// repository of its own, every file committed but its `node_modules`,
+    /// which the repository ignores, so a command that reads the workspace
+    /// (`check --workspace`) reads a clean one of the copy's own, never the
+    /// checkout the copy sits in: every workload naming a collection says the
+    /// same of it (a project's copy is its workload's own). False serializes
+    /// as no key, so the config hash of a suite that names none doesn't
+    /// depend on the field.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub git: bool,
     /// A committed project the workload runs inside: the run copies it fresh,
@@ -424,7 +425,8 @@ pub struct NodeModules {
     pub packages: BTreeMap<String, PathBuf>,
 }
 
-/// A workload's project, `{"dir": …, "stub_packages": N, "links": {…}}`.
+/// A workload's project,
+/// `{"dir": …, "stub_packages": N, "packages": {…}, "links": {…}}`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Project {
@@ -444,6 +446,16 @@ pub struct Project {
     /// breadth of a real project's to walk.
     #[serde(default)]
     pub stub_packages: u32,
+    /// Packages copied into the copy's `node_modules`, as a
+    /// [`NodeModules`]' `packages` are: by package name, each from an
+    /// installed package's directory given relative to the suite file's
+    /// directory, its regular files and directories, as a real install lays
+    /// one out. A runtime resolves a copied package as it does an installed
+    /// one, where a linked one's real path lies outside the copy. A missing
+    /// directory fails the run. Absent serializes as no key, so the config
+    /// hash of a suite that copies none doesn't depend on the field.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub packages: BTreeMap<String, PathBuf>,
     /// Packages linked into the copy's `node_modules`, by package name (`a`
     /// or `@scope/a`), each a symlink to a checkout given relative to the
     /// suite file's directory. A missing checkout fails the run.
@@ -660,7 +672,8 @@ impl Suite {
 
     /// Checks each workload's `project`: no `collection` beside it, a name
     /// that's one plain path segment (it names the copy), a script inside
-    /// its directory by plain segments, links naming packages, and a pin
+    /// its directory by plain segments, links and copies naming packages,
+    /// none both, and a pin
     /// that's a blake3 hash in lowercase hex, the same for every workload
     /// sharing the directory.
     fn validate_projects(&self) -> Result<(), BenchError> {
@@ -715,18 +728,30 @@ impl Suite {
                     project.dir.display()
                 ));
             }
-            for name in project.links.keys() {
+            let named = project
+                .links
+                .keys()
+                .map(|name| ("links", name))
+                .chain(project.packages.keys().map(|name| ("copies", name)));
+            for (verb, name) in named {
                 if !is_package_name(name) {
                     return invalid(format!(
-                        "links `{name}`, which isn't a package name (`a` or `@scope/a`)"
+                        "{verb} `{name}`, which isn't a package name (`a` or `@scope/a`)"
                     ));
                 }
                 if crate::project::is_stub_name(name, project.stub_packages) {
                     return invalid(format!(
-                        "links `{name}`, which is one of the {} stub packages its `node_modules` gets",
+                        "{verb} `{name}`, which is one of the {} stub packages its `node_modules` gets",
                         project.stub_packages
                     ));
                 }
+            }
+            if let Some(name) = project
+                .packages
+                .keys()
+                .find(|name| project.links.contains_key(*name))
+            {
+                return invalid(format!("both copies and links `{name}`"));
             }
             for (path, generate) in &project.generate {
                 let in_node_modules = path
@@ -820,9 +845,9 @@ impl Suite {
         let mut git: BTreeMap<&str, bool> = BTreeMap::new();
         for workload in &self.workloads {
             let Some(collection) = &workload.collection else {
-                if workload.git {
+                if workload.git && workload.project.is_none() {
                     return Err(BenchError::SuiteInvalid(format!(
-                        "the workload `{}` names `git`, which the run makes only of a collection's copy",
+                        "the workload `{}` names `git`, which the run makes only of a collection's or a project's copy",
                         workload.name
                     )));
                 }

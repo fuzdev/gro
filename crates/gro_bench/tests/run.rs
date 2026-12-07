@@ -525,13 +525,17 @@ fn commit_all(dir: &Path) {
 }
 
 /// A project workload runs its script from a fresh copy holding the
-/// committed files, the stubs, and the links.
+/// committed files, the stubs, the copied packages, and the links, made a
+/// git repository of its own when the workload names `git`.
 #[test]
 fn a_project_workload_runs_from_a_fresh_copy() {
-    // it runs only beside its copy's node_modules, with the stubs and the link
+    // it runs only beside its copy's node_modules, with the stubs, the
+    // copied package (a directory, not a link), and the link, in a copy
+    // that is a git repository
     let entry = "cd \"$(dirname \"$0\")\" && test -f node_modules/stub_0001/package.json \
         && test ! -e node_modules/stub_0002 && test -f node_modules/linked/marker \
-        && test -f lib/x.sh\n";
+        && test -f node_modules/copied/marker && test ! -L node_modules/copied \
+        && test -f .git/HEAD && test -f lib/x.sh\n";
     let dir = scratch("project", &[]);
     fs::create_dir_all(dir.join("p/lib")).unwrap();
     fs::write(dir.join("p/main.sh"), entry).unwrap();
@@ -540,13 +544,22 @@ fn a_project_workload_runs_from_a_fresh_copy() {
     fs::write(dir.join("checkout/marker"), "").unwrap();
     commit_all(&dir.join("checkout"));
     let sha = git(&dir.join("checkout"), &["rev-parse", "HEAD"]);
+    fs::create_dir_all(dir.join("installed/copied")).unwrap();
+    fs::write(dir.join("installed/copied/marker"), "").unwrap();
+    fs::write(
+        dir.join("installed/copied/package.json"),
+        r#"{"version": "1.2.3"}"#,
+    )
+    .unwrap();
     let mut suite = suite(vec![sh(Vec::new())], &["p/main.sh"], 2);
     suite.workloads[0].name = "proj".to_owned();
+    suite.workloads[0].git = true;
     let pin = project_blake3("proj", &dir.join("p")).unwrap();
     suite.workloads[0].project = Some(Project {
         dir: PathBuf::from("p"),
         blake3: pin.clone(),
         stub_packages: 2,
+        packages: BTreeMap::from([("copied".to_owned(), PathBuf::from("installed/copied"))]),
         links: BTreeMap::from([("linked".to_owned(), PathBuf::from("checkout"))]),
         generate: BTreeMap::new(),
     });
@@ -575,6 +588,8 @@ fn a_project_workload_runs_from_a_fresh_copy() {
         record.projects,
         BTreeMap::from([("p".to_owned(), pin.clone())])
     );
+    // the copied package, by its version
+    assert_eq!(record.packages, BTreeSet::from(["copied@1.2.3".to_owned()]));
     match &unpinned {
         BenchError::ProjectFilesUnpinned {
             workload,
@@ -628,6 +643,7 @@ fn a_linked_checkout_changing_mid_run_discards_it() {
         dir: PathBuf::from("p"),
         blake3: project_blake3("proj", &dir.join("p")).unwrap(),
         stub_packages: 0,
+        packages: BTreeMap::new(),
         links: BTreeMap::from([("linked".to_owned(), PathBuf::from("checkout"))]),
         generate: BTreeMap::new(),
     });
