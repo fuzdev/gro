@@ -3,9 +3,9 @@
 use deno_core::ModuleSpecifier;
 use url::Url;
 
-use super::Refused;
 use super::grant::{GrantRefusal, PackageRefusal, check_grant};
 use super::graph::{FailureReason, Graph, LoadFailure, Reached};
+use super::{RefusalMessage, Refused};
 use crate::Authority;
 use crate::bootstrap::Instances;
 use crate::host::native::Holder;
@@ -28,7 +28,7 @@ pub(super) struct Granting<'a> {
 /// as [`Loader::resolve_reached`](super::Loader::resolve_reached) describes,
 /// an import of a builtin checked against `granting`, and refused with
 /// import attributes when `attributed`.
-pub(super) fn resolve_into(
+pub(super) fn resolve_into<M: RefusalMessage>(
     graph: &mut Graph,
     granting: Granting<'_>,
     tree: &impl SourceTree,
@@ -36,40 +36,41 @@ pub(super) fn resolve_into(
     referrer: &str,
     reached: Reached,
     attributed: bool,
-) -> Result<ModuleSpecifier, Refused> {
+) -> Result<ModuleSpecifier, Refused<M>> {
     let importer = graph.importer_url(referrer).map_err(|error| {
-        Refused::new(
-            FailureReason::UnknownImporter,
-            format!(
-                "cannot resolve '{specifier}': the importer '{referrer}' is not a URL: {error}"
-            ),
-        )
+        Refused::of(FailureReason::UnknownImporter, || {
+            format!("cannot resolve '{specifier}': the importer '{referrer}' is not a URL: {error}")
+        })
     })?;
     let refused = |error: ResolveError| {
-        let message = error.to_string();
-        Refused::new(FailureReason::Resolve(error.kind), message)
+        let message = M::build(|| error.to_string());
+        Refused {
+            reason: Box::new(FailureReason::Resolve(error.kind)),
+            message,
+        }
     };
     // every importer was resolved here first, the entry by `Loader::new`
     let Some(resolved) = graph.resolve(tree, specifier, &importer) else {
-        return Err(Refused::new(
-            FailureReason::UnknownImporter,
+        return Err(Refused::of(FailureReason::UnknownImporter, || {
             format!(
                 "cannot resolve '{specifier}': the importer '{referrer}' was never resolved",
                 referrer = shown_url(referrer)
-            ),
-        ));
+            )
+        }));
     };
     let mut resolution = match resolved.map_err(refused)? {
         Resolved::Module(resolution) => resolution,
         // before its grant is checked, recording nothing of it
         Resolved::Builtin(builtin) if attributed => {
-            return Err(Refused::new(
+            return Err(Refused::of(
                 FailureReason::Load(LoadFailure::BuiltinAttributes(builtin)),
-                format!(
-                    "cannot import '{specifier}' from {}: a builtin module takes no import \
-                     attributes",
-                    shown_url(referrer)
-                ),
+                || {
+                    format!(
+                        "cannot import '{specifier}' from {}: a builtin module takes no import \
+                         attributes",
+                        shown_url(referrer)
+                    )
+                },
             ));
         }
         Resolved::Builtin(builtin) => {
@@ -103,7 +104,7 @@ pub(super) fn resolve_into(
 /// refusal), recorded with the edge to it, the URL of the instance the run
 /// declared for the importer's package where there's one; for
 /// `import.meta.resolve`, the row's, unchecked, since it imports nothing.
-fn resolve_builtin(
+fn resolve_builtin<M: RefusalMessage>(
     graph: &mut Graph,
     granting: Granting<'_>,
     tree: &impl SourceTree,
@@ -111,15 +112,17 @@ fn resolve_builtin(
     specifier: &str,
     importer: &Url,
     reached: Reached,
-) -> Result<ModuleSpecifier, Refused> {
+) -> Result<ModuleSpecifier, Refused<M>> {
     // the table's URLs parse, which its tests check
     let url = Url::parse(builtin.url).map_err(|error| {
-        Refused::new(
+        Refused::of(
             FailureReason::Resolve(ResolveErrorKind::InvalidUrl(UrlFault::Join(error))),
-            format!(
-                "cannot resolve '{specifier}': its URL {} is invalid: {error}",
-                builtin.url
-            ),
+            || {
+                format!(
+                    "cannot resolve '{specifier}': its URL {} is invalid: {error}",
+                    builtin.url
+                )
+            },
         )
     })?;
     let Reached::Import(reach) = reached else {
@@ -134,31 +137,26 @@ fn resolve_builtin(
     let origin = graph
         .origin(importer)
         .expect("the importer `Graph::resolve` resolved from has an origin");
-    if let Err(refusal) = check_grant(graph, granting.authority, tree, builtin, importer, origin) {
-        let message = format!(
-            "cannot import '{specifier}' from {}: {}",
-            shown_url(importer.as_str()),
-            refusal.reason(graph, builtin)
-        );
-        return Err(Refused::new(
-            FailureReason::NotGranted { builtin, refusal },
+    let not_granted = |refusal: GrantRefusal| {
+        let message = M::build(|| {
+            format!(
+                "cannot import '{specifier}' from {}: {}",
+                shown_url(importer.as_str()),
+                refusal.reason(graph, builtin)
+            )
+        });
+        Refused {
+            reason: Box::new(FailureReason::NotGranted { builtin, refusal }),
             message,
-        ));
+        }
+    };
+    if let Err(refusal) = check_grant(graph, granting.authority, tree, builtin, importer, origin) {
+        return Err(not_granted(refusal));
     }
     let url = match instance_url(graph, granting, builtin, importer, origin) {
         Ok(Some(instance)) => instance,
         Ok(None) => url,
-        Err(refusal) => {
-            let message = format!(
-                "cannot import '{specifier}' from {}: {}",
-                shown_url(importer.as_str()),
-                refusal.reason(graph, builtin)
-            );
-            return Err(Refused::new(
-                FailureReason::NotGranted { builtin, refusal },
-                message,
-            ));
-        }
+        Err(refusal) => return Err(not_granted(refusal)),
     };
     graph.admit_builtin(&url, builtin);
     graph.link(importer, specifier, reach, &url);
@@ -212,21 +210,23 @@ fn instance_url(
 /// The URL of the embedded `module`, which `specifier` named, imported by
 /// `importer`: for an import, recorded with the edge to it; for
 /// `import.meta.resolve`, as it is, since it imports nothing.
-fn resolve_embedded(
+fn resolve_embedded<M: RefusalMessage>(
     graph: &mut Graph,
     module: EmbeddedModule,
     specifier: &str,
     importer: &Url,
     reached: Reached,
-) -> Result<ModuleSpecifier, Refused> {
+) -> Result<ModuleSpecifier, Refused<M>> {
     // the copy's paths parse, which its tests check
     let url = graph.embedded_url(&module).map_err(|error| {
-        Refused::new(
+        Refused::of(
             FailureReason::Resolve(ResolveErrorKind::InvalidUrl(UrlFault::Join(error))),
-            format!(
-                "cannot resolve '{specifier}': Gro's module {} has no valid URL: {error}",
-                module.path
-            ),
+            || {
+                format!(
+                    "cannot resolve '{specifier}': Gro's module {} has no valid URL: {error}",
+                    module.path
+                )
+            },
         )
     })?;
     let Reached::Import(reach) = reached else {

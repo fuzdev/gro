@@ -8,6 +8,7 @@ use std::sync::LazyLock;
 use super::*;
 use crate::bootstrap::Instances;
 use crate::embed::{Embed, EmbedError, encode};
+use crate::loader::Unshown;
 use crate::loader::grant::GrantRefusal;
 use crate::loader::resolve::{Granting, resolve_into};
 use crate::resolver::test_tree::{LoggingTree, MemoryTree};
@@ -799,7 +800,7 @@ fn peer_imports(afresh: bool, recording: Recording) -> (Graph, Vec<Result<Url, S
         } else {
             format!("gro:lib/{importer}")
         };
-        let resolved = resolve_into(
+        let resolved = resolve_into::<String>(
             &mut graph,
             Granting {
                 authority: None,
@@ -1200,5 +1201,61 @@ fn a_package_search_is_kept_per_importer_directory() {
         ("/p/a/m.js", "/p/a/node_modules/lib"),
     ] {
         assert_eq!(root_of(&mut graph, importer), Path::new(root), "{importer}");
+    }
+}
+
+/// A walk's refusal keeps the reason the loader's refusal of the same import
+/// has: a builtin refused for want of a grant, a Node built-in, and a
+/// missing file, each from a project module, with the loader's message
+/// naming the specifier.
+#[test]
+fn a_walk_s_refusal_keeps_the_loader_s_reason() {
+    let tree = MemoryTree {
+        files: BTreeMap::from([
+            ("/p/package.json", r#"{"name": "p", "type": "module"}"#),
+            ("/p/main.js", ""),
+        ]),
+        ..Default::default()
+    };
+    let project = Root {
+        dir: PathBuf::from("/p"),
+        origin: Origin::Project,
+    };
+    let graph = || {
+        Graph::new(
+            &resolution("/p/main.js", &project),
+            Roots::new(project.dir.clone()),
+            Recording::Off,
+        )
+    };
+    let granting = Granting {
+        authority: None,
+        instances: Instances::default(),
+    };
+    let importer = Url::from_file_path("/p/main.js").unwrap();
+    let reached = Reached::Import(Reach::Static);
+    for specifier in [BUILTINS[0].specifier, "node:fs", "./missing.js"] {
+        let shown = resolve_into::<String>(
+            &mut graph(),
+            granting,
+            &tree,
+            specifier,
+            importer.as_str(),
+            reached,
+            false,
+        )
+        .unwrap_err();
+        let unshown = resolve_into::<Unshown>(
+            &mut graph(),
+            granting,
+            &tree,
+            specifier,
+            importer.as_str(),
+            reached,
+            false,
+        )
+        .unwrap_err();
+        assert_eq!(shown.reason, unshown.reason, "{specifier}");
+        assert!(shown.message.contains(specifier), "{}", shown.message);
     }
 }

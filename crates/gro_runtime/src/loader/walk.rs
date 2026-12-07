@@ -15,11 +15,11 @@ use std::path::{Path, PathBuf};
 
 use url::Url;
 
-use super::Refused;
 use super::boxed::BoxCheck;
 use super::graph::{FailureReason, Graph, Reach, Reached, Record, Recording};
 use super::prepass::{read_import_lines, read_one};
 use super::resolve::{Granting, resolve_into};
+use super::{Refused, Unshown};
 use crate::GENERATED_ENTRY_URL;
 use crate::bootstrap::Instances;
 use crate::embed::LoadEmbed;
@@ -120,7 +120,7 @@ impl<'a> ImportWalk<'a> {
             instances: Instances::default(),
         };
         let parsed = self.parsed.unwrap_or(&self.own);
-        let resolved = resolve_into(
+        let resolved = resolve_into::<Unshown>(
             &mut self.graph,
             granting,
             &Parsing::new(&DiskTree, parsed),

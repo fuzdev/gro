@@ -72,7 +72,6 @@ use deno_core::{ModuleSource, ModuleSpecifier, RequestedModuleType};
 use tsv_ts::{ImportRecord, ImportRecordKind, Imports, TypeOnly};
 use url::Url;
 
-use super::Refused;
 use super::boxed::{BoxCheck, Boxed};
 use super::graph::{FailureReason, Graph, LoadFailure, Loaded, Reach, Reached, Record, Recording};
 use super::load::{
@@ -81,6 +80,7 @@ use super::load::{
 };
 use super::resolve::{Granting, resolve_into};
 use super::strip::{js_module_imports, strip_module_with_imports};
+use super::{Refused, Unshown};
 use crate::bootstrap::Instances;
 use crate::code_cache::peers::PeerCache;
 use crate::confine::BoxRoots;
@@ -198,7 +198,7 @@ pub fn read_graph(
         };
         modules.insert(path, ReadModule { id, read });
         for (specifier, reach) in imports {
-            let resolved = resolve_into(
+            let resolved = resolve_into::<Unshown>(
                 &mut graph,
                 Granting {
                     authority: None,

@@ -316,15 +316,16 @@ enum Source {
 
 /// A failed resolution or load: the reason as data, which the graph records
 /// when it records failures ([`Graph::fail`]), and the message of the error
-/// `deno_core` rethrows to JS.
+/// `deno_core` rethrows to JS, or [`Unshown`] for a walk that keeps only the
+/// reason.
 #[derive(Debug, Clone)]
-struct Refused {
+struct Refused<M = String> {
     /// Why, boxed, since it can hold a
     /// [`crate::resolver::ResolveErrorKind`], and a failure
     /// is the rare path.
     reason: Box<FailureReason>,
     /// The message JS sees.
-    message: String,
+    message: M,
 }
 
 impl Refused {
@@ -336,6 +337,42 @@ impl Refused {
             reason: Box::new(reason),
             message,
         }
+    }
+}
+
+impl<M: RefusalMessage> Refused<M> {
+    /// A refusal for `reason`, its message made by `message` only where `M`
+    /// is one that's shown.
+    fn of(reason: FailureReason, message: impl FnOnce() -> String) -> Self {
+        Self {
+            message: M::build(message),
+            reason: Box::new(reason),
+        }
+    }
+}
+
+/// A refusal's message, built only by a caller that shows it: the loader's,
+/// for the error it rethrows to JS ([`String`]), and never by a walk that
+/// keeps only the reason ([`Unshown`]), which meets a refused import at
+/// every builtin it reaches and would format each message only to drop it.
+trait RefusalMessage {
+    /// The message `message` makes, or none.
+    fn build(message: impl FnOnce() -> String) -> Self;
+}
+
+impl RefusalMessage for String {
+    fn build(message: impl FnOnce() -> Self) -> Self {
+        message()
+    }
+}
+
+/// No message: a refusal whose reason alone is kept.
+#[derive(Debug, Clone, Copy)]
+struct Unshown;
+
+impl RefusalMessage for Unshown {
+    fn build(_message: impl FnOnce() -> String) -> Self {
+        Self
     }
 }
 
