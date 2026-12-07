@@ -1,6 +1,7 @@
 //! Tests for confinement: shared scratch directories here, then the link
 //! closure, the BPF interpreter and the seccomp tables and filters read by
-//! it (eval's, the tree assembler's, and the run's denylist), the Landlock
+//! it (eval's, the tree assembler's, and the run's denylist), eval's filters
+//! in the kernel, the Landlock
 //! floor, the rules, the run's steps, and a program's own box, by topic.
 
 use std::path::{Path, PathBuf};
@@ -21,6 +22,8 @@ mod program;
 mod rules;
 mod run;
 mod seccomp;
+#[cfg(target_arch = "x86_64")]
+mod sweep;
 mod tree;
 
 /// A fresh directory under the system's temporary directory (see

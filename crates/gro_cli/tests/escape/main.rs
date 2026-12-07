@@ -10,7 +10,7 @@
 //!   that runs on gro, and by tools of the grants table made to run code by
 //!   their arguments or their package, on the home
 //!   directory, the project, the network and other sockets, other processes,
-//!   and the seccomp families
+//!   and every call the run's seccomp table refuses
 //! - `realm.rs`, the same boundary against Gro's own realm, where its `fs`
 //!   scope is wider than the box
 //! - `import.rs`, the link-time grant check, the boundary on authority by

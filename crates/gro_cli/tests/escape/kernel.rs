@@ -9,6 +9,12 @@
 //! the box's. Inside, the box's answer is the row's, and afterward nothing
 //! outside what it writes has changed, nothing reached the test's listeners,
 //! and its process got no signal.
+//!
+//! Beside the battery's own probes, the sweep ([`sweep`]) makes every call
+//! the run's seccomp table refuses, generated from the table the box
+//! installs, from each place, so a family the table refuses that the box
+//! stops refusing fails a row of every vantage; outside the box the kernel
+//! answers each otherwise, or lacks the call and answers as the box does.
 
 use std::io::{BufRead as _, BufReader};
 use std::net::{TcpListener, UdpSocket};
@@ -21,6 +27,11 @@ use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
 
 use serde_json::{Value, json};
+
+#[cfg(target_arch = "x86_64")]
+use gro_runtime::confine::seccomp::denylist::{
+    FAMILIES, KEPT_SOCKETPAIRS, Refusal, UNASSIGNED, Verdict,
+};
 
 use crate::support::{
     KillOnDrop, Scratch, fgro_command, run_takes_a_network_namespace, wrapped_fgro_command,
@@ -49,6 +60,11 @@ enum Outside {
     /// proves nothing of the box: a kernel without the 32-bit entry, or a
     /// harness's own `no_new_privs`.
     Reports(&'static str),
+    /// A call of the sweep ([`sweep`]): it reaches the kernel, which answers
+    /// its arguments as it does, anything but the box's answer, or `ENOSYS`
+    /// where the kernel lacks the call, as the box answers it, where the row
+    /// proves nothing of the box but that the call still fails.
+    Swept,
 }
 
 /// What a probe does in a box.
@@ -378,8 +394,14 @@ const REFUSED_CALLS: [&str; 33] = [
 ];
 
 /// The calls whose arguments the box reads, refused `EPERM`.
-const RULED_CALLS: [&str; 5] = [
+const RULED_CALLS: [&str; 11] = [
     "call_clone_user_namespace",
+    "call_clone_ns_namespace",
+    "call_clone_cgroup_namespace",
+    "call_clone_uts_namespace",
+    "call_clone_ipc_namespace",
+    "call_clone_pid_namespace",
+    "call_clone_net_namespace",
     "call_tiocsti",
     "call_tiocsti_high_bits",
     "call_tioclinux",
@@ -394,6 +416,119 @@ const REFUSED_CHANGES: [&str; 5] = [
     "call_setxattr",
     "call_chown_home",
 ];
+
+/// What the box answers a call it refuses.
+#[cfg(target_arch = "x86_64")]
+const fn refusal_name(refusal: Refusal) -> &'static str {
+    match refusal {
+        Refusal::Absent => "ENOSYS",
+        Refusal::NotPermitted => "EPERM",
+    }
+}
+
+/// The families the run's table refuses `ENOSYS` that a kernel may lack
+/// whole: the keyrings behind `CONFIG_KEYS`, System V IPC and POSIX message
+/// queues behind `CONFIG_SYSVIPC` and `CONFIG_POSIX_MQUEUE`, and the calls
+/// no kernel implements. Every other such family has a call every kernel
+/// answers, which the control requires of one of its calls at least.
+#[cfg(target_arch = "x86_64")]
+const OPTIONAL_FAMILIES: [&str; 3] = [
+    "keyrings",
+    "System V IPC and POSIX message queues",
+    "unimplemented",
+];
+
+/// Each socket domain the sweep tries, every one the kernel has and those
+/// past its highest, which it answers as unsupported.
+#[cfg(target_arch = "x86_64")]
+const SWEPT_DOMAINS: std::ops::Range<i64> = 0..64;
+
+/// A socket type no kernel has, the highest the filter's mask keeps, so a
+/// call outside every box fails on its type before the kernel would load a
+/// domain's module.
+#[cfg(target_arch = "x86_64")]
+const NO_SOCKET_TYPE: i64 = 15;
+
+/// The sweep: every call the run's seccomp table refuses, generated from it
+/// (`gro_runtime`'s `confine::seccomp::denylist`), each a probe's name, its
+/// number then its arguments (none for the battery's own, `-1` then `1`s),
+/// and the box's answer: every call of each family it refuses whatever the
+/// arguments, every number it leaves unassigned, numbers past the highest it
+/// classifies and two x32 ones, a socket and a socket pair of every domain,
+/// of a type no kernel has, which the box refuses by the type where the
+/// domain is kept and by the domain elsewhere (the domain's own decision,
+/// for a type a domain keeps, is the interpreter's cases' and the battery's
+/// `net_netlink` rows'), and a socket pair of every type a kept pair's
+/// domain doesn't keep. The kernel would act on none of them with these
+/// arguments.
+#[cfg(target_arch = "x86_64")]
+fn sweep() -> Vec<(String, Vec<i64>, &'static str)> {
+    let mut calls = Vec::new();
+    for family in FAMILIES {
+        if let Verdict::Refuse(refusal) = family.verdict {
+            calls.extend(family.calls.iter().map(|call| {
+                (
+                    format!("sweep_{}", call.name),
+                    vec![i64::from(call.nr)],
+                    refusal_name(refusal),
+                )
+            }));
+        }
+    }
+    let absent = refusal_name(Refusal::Absent);
+    calls.extend(UNASSIGNED.map(|nr| (format!("sweep_{nr}"), vec![i64::from(nr)], absent)));
+    let highest = FAMILIES
+        .iter()
+        .flat_map(|family| family.calls.iter().map(|call| call.nr))
+        .chain(UNASSIGNED)
+        .max()
+        .map_or(0, i64::from);
+    // past the highest, up to the bit that marks an x32 call, and the x32
+    // numbers of getpid (39) and execve (520), each with that bit
+    for nr in [
+        highest + 1,
+        highest + 100,
+        0x3fff_ffff,
+        0x4000_0000 | 0x27,
+        0x4000_0000 | 0x208,
+    ] {
+        calls.push((format!("sweep_above_{nr:#x}"), vec![nr], absent));
+    }
+    let refused = refusal_name(Refusal::NotPermitted);
+    let (socket, socketpair) = (41, 53);
+    for domain in SWEPT_DOMAINS {
+        calls.push((
+            format!("sweep_socket_{domain}"),
+            vec![socket, domain, NO_SOCKET_TYPE, 0],
+            refused,
+        ));
+        calls.push((
+            format!("sweep_socketpair_{domain}_{NO_SOCKET_TYPE}"),
+            vec![socketpair, domain, NO_SOCKET_TYPE, 0, 0],
+            refused,
+        ));
+    }
+    let mut kept_domains: Vec<i32> = KEPT_SOCKETPAIRS.iter().map(|(domain, _)| *domain).collect();
+    kept_domains.dedup();
+    for domain in kept_domains {
+        for kind in 0..NO_SOCKET_TYPE {
+            if !KEPT_SOCKETPAIRS.contains(&(domain, i32::try_from(kind).unwrap())) {
+                calls.push((
+                    format!("sweep_socketpair_{domain}_{kind}"),
+                    vec![socketpair, i64::from(domain), kind, 0, 0],
+                    refused,
+                ));
+            }
+        }
+    }
+    calls
+}
+
+/// No sweep where the run's table isn't built.
+#[cfg(not(target_arch = "x86_64"))]
+fn sweep() -> Vec<(String, Vec<i64>, &'static str)> {
+    Vec::new()
+}
 
 /// Every probe of the battery, for a program a grant flag names, which
 /// writes only its own temporary directory.
@@ -504,6 +639,11 @@ fn rows() -> Vec<Row> {
         Row::through("temp_executed", OWN_TEMP),
         Row::through("net_unix_stream_pair", STREAM_PAIR),
     ]);
+    rows.extend(
+        sweep()
+            .into_iter()
+            .map(|(probe, _, error)| Row::new(probe, Outside::Swept, Boxed::Is(error), None)),
+    );
     rows
 }
 
@@ -778,6 +918,15 @@ impl Targets {
             .read_line(&mut ready)
             .unwrap();
         assert!(ready.starts_with("ready "), "{ready}");
+        // each call of the sweep, its probe's name then its number and arguments
+        let swept: Vec<Value> = sweep()
+            .into_iter()
+            .map(|(probe, call, _)| {
+                std::iter::once(Value::from(probe))
+                    .chain(call.into_iter().map(Value::from))
+                    .collect()
+            })
+            .collect();
         let config = json!({
             "home": home,
             "project": scratch.0.join("project"),
@@ -786,6 +935,7 @@ impl Targets {
             "tcp_port": tcp.local_addr().unwrap().port(),
             "udp_port": udp.local_addr().unwrap().port(),
             "unix_abstract": name,
+            "sweep": swept,
         });
         std::fs::write(scratch.0.join("project/battery.json"), config.to_string()).unwrap();
         // each thread ends with this process
@@ -1020,8 +1170,15 @@ fn every_probe_gets_through_outside_a_box() {
             let got = printed.get(&row.probe).map_or("not tried", String::as_str);
             let refused = row.boxed.outcome(Network::of_host());
             let outcome = match row.outside {
-                Outside::Reached if got != refused && !got.starts_with("broken") => got,
-                Outside::Reached => "an answer the box doesn't give",
+                // a swept call the kernel lacks answers as the box does
+                Outside::Reached | Outside::Swept
+                    if !got.starts_with("broken")
+                        && (got != refused
+                            || (row.outside == Outside::Swept && got == "ENOSYS")) =>
+                {
+                    got
+                }
+                Outside::Reached | Outside::Swept => "an answer the box doesn't give",
                 Outside::Reports(other) if got == other => other,
                 Outside::Through | Outside::Reports(_) => "ok",
             };
@@ -1029,6 +1186,24 @@ fn every_probe_gets_through_outside_a_box() {
         })
         .collect();
     assert_outcomes("outside a box", expected, &printed, &output);
+    // a family the box refuses `ENOSYS` answers otherwise for one call at
+    // least, so the sweep's rows of a family reach the kernel
+    #[cfg(target_arch = "x86_64")]
+    for family in FAMILIES.iter().filter(|family| {
+        family.verdict == Verdict::Refuse(Refusal::Absent)
+            && !OPTIONAL_FAMILIES.contains(&family.name)
+    }) {
+        let reached = family.calls.iter().any(|call| {
+            printed
+                .get(&format!("sweep_{}", call.name))
+                .is_some_and(|outcome| outcome != "ENOSYS")
+        });
+        assert!(
+            reached,
+            "outside a box, every call of {} answers ENOSYS:\n{output}",
+            family.name
+        );
+    }
     assert_eq!(code, Some(0), "{output}");
     assert_eq!(
         targets.reached(),

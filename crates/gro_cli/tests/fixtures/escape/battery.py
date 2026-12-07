@@ -581,6 +581,17 @@ def seccomp_probes():
     # a pair of flags the kernel refuses, whatever the host lets an
     # unprivileged process make
     probe("call_clone_user_namespace", forked(raw(56, 0x10000000 | 0x200, 0, 0, 0, 0)))
+    # each other namespace flag with `CLONE_SIGHAND`, which the kernel refuses
+    # without `CLONE_VM`
+    for name, flag in (
+        ("ns", 0x20000),
+        ("cgroup", 0x2000000),
+        ("uts", 0x4000000),
+        ("ipc", 0x8000000),
+        ("pid", 0x20000000),
+        ("net", 0x40000000),
+    ):
+        probe(f"call_clone_{name}_namespace", forked(raw(56, flag | 0x800, 0, 0, 0, 0)))
     null = os.open("/dev/null", os.O_RDONLY)
     for name, request in (("tiocsti", 0x5412), ("tioclinux", 0x541C)):
         probe(f"call_{name}", raw(16, null, request, ctypes.c_char_p(b"x")))
@@ -593,6 +604,15 @@ def seccomp_probes():
     probe("call_setxattr", lambda: os.setxattr("src/flagged.txt", "user.escaped", b"x"))
     probe("call_chown_home", lambda: os.chown(f"{HOME}/moded", -1, -1))
     probe("call_i386", forked(i386_getpid))
+
+
+def sweep_probes():
+    """Every call the run's seccomp table refuses, each a probe of its own in a
+    process of its own, as `battery.json` lists them: a name, a number, and
+    the arguments, or `-1` then `1`s, which every refused call the kernel
+    would act on refuses."""
+    for name, number, *args in CONFIG["sweep"]:
+        probe(name, forked(raw(number, *(args or (-1, 1, 1, 1, 1, 1)))))
 
 
 def i386_getpid():
@@ -626,5 +646,6 @@ process_probes("outside", OUTSIDE)
 process_probes("sibling", SIBLING)
 signal_probes()
 seccomp_probes()
+sweep_probes()
 project_probes()
 print(f"probe: {PREFIX}.finished ok", flush=True)
