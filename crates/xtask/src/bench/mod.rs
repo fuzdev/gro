@@ -41,8 +41,10 @@
 //! builds the release snapshot `fgro` at `rev` in a clone outside the
 //! checkout, runs each `fgro` runtime beside a copy on that build
 //! (`<name>_base`), interleaved, with every other runtime left out, and
-//! prints each row's instruction, cycle, and wall medians against the base's,
-//! flagging an instruction move past 2%. It records nothing.
+//! prints each row's instruction, kernel instruction, cycle, and wall medians
+//! against the base's, flagging a user-space instruction move past 2% and
+//! printing the kernel's unjudged (`n/a` where perf can't count them for this
+//! user). It records nothing.
 //!
 //! `cargo xtask bench report` reads the history (`--history` too) and prints,
 //! per suite version and mode, each row's latest record against the one

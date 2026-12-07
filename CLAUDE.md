@@ -403,9 +403,11 @@ the only one that starts a program, pricing a program's box and its
 launch. The A/B runs alone, with
 nothing else loading the machine. It builds the release `fgro` at that revision in a
 clone outside the checkout, runs each `fgro` row beside the base copy
-interleaved, prints instruction, cycle, and wall medians against the base's,
-and records nothing. An instruction move past 2% needs a written reason in
-review. The suites read checkouts beside gro's, as their recorded runs do:
+interleaved, prints user and kernel instruction, cycle, and wall medians
+against the base's, and records nothing. A user instruction move past 2%
+needs a written reason in review, and so does a large kernel move, which the
+table prints beside it unflagged (`n/a` where perf can't count the kernel for
+this user). The suites read checkouts beside gro's, as their recorded runs do:
 `../corpora` (the baseline's module graph and the verb's project),
 `../zap` (eval's driver and recipes), and `../fuz_forge` (eval's `forge2`
 config); the verb's also copies Gro's peers from the checkout's own

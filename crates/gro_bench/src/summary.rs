@@ -3,6 +3,7 @@
 
 use std::fmt::Write as _;
 
+use crate::counters::KERNEL_EVENT;
 use crate::record::{Metric, RunRecord};
 use crate::report::{INSTRUCTIONS_FLAG, RSS_FLOOR_MARGIN, kib_to_mb, memory_cells};
 use crate::stats::ratio_deviation;
@@ -17,17 +18,34 @@ pub const BESIDE: &str = "deno";
 
 /// An A/B's table, and how many of its rows it flagged.
 ///
-/// Each row's median instructions, cycles, and wall time against its base
-/// copy's (the runtime named with `base_suffix`), an instruction move past
-/// [`INSTRUCTIONS_FLAG`] (the perf rule's 2%) either way, as a
-/// [`ratio_deviation`], flagged.
+/// Each row's median instructions, kernel instructions, cycles, and wall
+/// time against its base copy's (the runtime named with `base_suffix`), an
+/// instruction move past [`INSTRUCTIONS_FLAG`] (the perf rule's 2%) either
+/// way, as a [`ratio_deviation`], flagged. The kernel's instructions are
+/// printed beside the user's and never flagged: the rule judges user space.
+/// A run whose perf couldn't count the kernel prints `n/a` in their columns,
+/// never a count.
 pub fn ab_table(record: &RunRecord, base_suffix: &str) -> (String, usize) {
     let mut out = String::new();
     let width = runtime_width(record);
+    let kernel_counted = record
+        .counters
+        .as_ref()
+        .is_some_and(|tool| tool.events.iter().any(|event| event == KERNEL_EVENT));
     let _ = writeln!(
         out,
-        "{:<width$} {:<16} {:>14} {:>14} {:>9} {:>9} {:>9}",
-        "runtime", "workload", "instructions", "base", "x instr", "x cycles", "x wall"
+        // two spaces after `x instr`, where a row prints its flag
+        "{:<width$} {:<16} {:>14} {:>14} {:>9}  {:>14} {:>14} {:>9} {:>9} {:>9}",
+        "runtime",
+        "workload",
+        "instructions",
+        "base",
+        "x instr",
+        "kernel instr",
+        "base kernel",
+        "x kernel",
+        "x cycles",
+        "x wall"
     );
     let mut flagged = 0;
     for row in &record.rows {
@@ -52,27 +70,49 @@ pub fn ab_table(record: &RunRecord, base_suffix: &str) -> (String, usize) {
                 |(head, base)| format!("{:.4}x", head / base),
             )
         };
+        let kernel = both(
+            row.kernel_instructions.as_ref(),
+            base.kernel_instructions.as_ref(),
+        );
+        let unavailable = || "n/a".to_owned();
+        let (kernel_head, kernel_base, kernel_ratio) = if kernel_counted {
+            (
+                count(median(row.kernel_instructions.as_ref())),
+                count(median(base.kernel_instructions.as_ref())),
+                ratio(kernel),
+            )
+        } else {
+            (unavailable(), unavailable(), unavailable())
+        };
         let _ = writeln!(
             out,
-            "{:<width$} {:<16} {:>14} {:>14} {:>9}{} {:>9} {:>8.4}x",
+            "{:<width$} {:<16} {:>14} {:>14} {:>9}{} {:>14} {:>14} {:>9} {:>9} {:>8.4}x",
             row.runtime,
             row.workload,
             count(instructions.map(|(head, _)| head)),
             count(median(base.instructions.as_ref())),
             ratio(instructions),
             if moved { "!" } else { " " },
+            kernel_head,
+            kernel_base,
+            kernel_ratio,
             ratio(both(row.cycles.as_ref(), base.cycles.as_ref())),
             row.wall_ns.stats.median / base.wall_ns.stats.median,
         );
     }
     let _ = writeln!(
         out,
-        "(user-space medians, this checkout over the base; the noise row's instructions sat {} apart; `!` marks a move past {:.0}%, which needs a written reason)",
+        "(medians, this checkout over the base, user space but the kernel columns; the noise row's instructions sat {} apart; `!` marks a user-space instruction move past {:.0}%, which needs a written reason; kernel instructions print beside it unflagged, and a large move of theirs needs one too{})",
         record.noise.instructions_median_deviation.map_or_else(
             || "-".to_owned(),
             |deviation| format!("{:.3}%", deviation * 100.0)
         ),
-        INSTRUCTIONS_FLAG * 100.0
+        INSTRUCTIONS_FLAG * 100.0,
+        if kernel_counted {
+            ""
+        } else {
+            "; n/a: perf couldn't count the kernel's instructions for this user"
+        }
     );
     (out, flagged)
 }
@@ -415,7 +455,7 @@ fn mb(bytes: u64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::record::{Mode, NoiseRecord, RowRecord, RuntimeInfo};
+    use crate::record::{CounterTool, Mode, NoiseRecord, RowRecord, RuntimeInfo};
     use crate::test_support::{self, metric, run_record};
 
     /// A row of `runtime` on `workload` at `ms` milliseconds, counted at
@@ -515,6 +555,22 @@ mod tests {
         )
     }
 
+    /// [`counted_record`] as a run whose perf counted the kernel too, each
+    /// row's kernel instructions given by `kernel`, in its rows' order.
+    fn kernel_counted_record(kernel: [u64; 4]) -> RunRecord {
+        let mut record = counted_record();
+        record.counters = Some(CounterTool {
+            version: "perf version 6.12".to_owned(),
+            events: ["instructions:u", "cycles:u", "instructions:k"]
+                .map(str::to_owned)
+                .to_vec(),
+        });
+        for (row, count) in record.rows.iter_mut().zip(kernel) {
+            row.kernel_instructions = Some(metric(vec![count, count]));
+        }
+        record
+    }
+
     const SUITE_GATE: &str =
         r#", "gate": {"runtimes": ["fgro"], "against": "deno", "workloads": ["warm"]}"#;
 
@@ -546,18 +602,40 @@ mod tests {
         assert_eq!(gate(&suite(""), &fgro_only, fgro), "");
     }
 
+    /// The kernel's move is printed, never flagged: the warm row's kernel
+    /// halves and the cold row's doubles, and only the warm row's user move
+    /// past 2% counts.
     #[test]
     fn the_ab_table_is_pinned_and_counts_its_flags() {
-        assert_eq!(ab_table(&counted_record(), "_base"), (AB.to_owned(), 1));
+        assert_eq!(
+            ab_table(
+                &kernel_counted_record([500_000, 1_000_000, 4_000_000, 2_000_000]),
+                "_base"
+            ),
+            (AB.to_owned(), 1)
+        );
+    }
+
+    /// A run whose perf counted user space alone prints its kernel columns
+    /// `n/a` and says why, never a count, whatever its rows hold.
+    #[test]
+    fn an_ab_run_without_the_kernel_prints_it_unavailable() {
+        let mut record = kernel_counted_record([1, 2, 3, 4]);
+        record.counters = Some(CounterTool {
+            version: "perf version 6.12".to_owned(),
+            events: ["instructions:u", "cycles:u"].map(str::to_owned).to_vec(),
+        });
+        assert_eq!(ab_table(&record, "_base"), (AB_USER_ONLY.to_owned(), 1));
     }
 
     /// A row lacking counts prints `-` where they'd go, never `NaN`, and
     /// isn't flagged.
     #[test]
     fn an_ab_row_lacking_counts_prints_a_dash() {
-        let mut record = counted_record();
+        let mut record = kernel_counted_record([1, 2, 3, 4]);
         record.rows[2].instructions = None;
         record.rows[2].cycles = None;
+        record.rows[2].kernel_instructions = None;
         let (table, flagged) = ab_table(&record, "_base");
         assert_eq!(flagged, 1);
         assert!(!table.contains("NaN"), "{table}");
@@ -567,7 +645,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             cold,
-            "fgro      cold                          -        2010005         -          -   1.0000x"
+            "fgro      cold                          -        2010005         -               -              4         -         -   1.0000x"
         );
     }
 
@@ -640,9 +718,14 @@ reported only, in the summary above: node_compile_cache, node
 (medians, same session; the noise row (fgro warm against its copy) sat 1.25% apart, and each row's mad above bounds its own spread)
 ";
 
-    const AB: &str = r"runtime   workload           instructions           base   x instr  x cycles    x wall
-fgro      warm                    1000005        1030005   0.9709x!   0.9709x   1.0000x
-fgro      cold                    2000005        2010005   0.9950x    0.9950x   1.0000x
-(user-space medians, this checkout over the base; the noise row's instructions sat 0.040% apart; `!` marks a move past 2%, which needs a written reason)
+    const AB: &str = r"runtime   workload           instructions           base   x instr    kernel instr    base kernel  x kernel  x cycles    x wall
+fgro      warm                    1000005        1030005   0.9709x!         500000        1000000   0.5000x   0.9709x   1.0000x
+fgro      cold                    2000005        2010005   0.9950x         4000000        2000000   2.0000x   0.9950x   1.0000x
+(medians, this checkout over the base, user space but the kernel columns; the noise row's instructions sat 0.040% apart; `!` marks a user-space instruction move past 2%, which needs a written reason; kernel instructions print beside it unflagged, and a large move of theirs needs one too)
+";
+    const AB_USER_ONLY: &str = r"runtime   workload           instructions           base   x instr    kernel instr    base kernel  x kernel  x cycles    x wall
+fgro      warm                    1000005        1030005   0.9709x!            n/a            n/a       n/a   0.9709x   1.0000x
+fgro      cold                    2000005        2010005   0.9950x             n/a            n/a       n/a   0.9950x   1.0000x
+(medians, this checkout over the base, user space but the kernel columns; the noise row's instructions sat 0.040% apart; `!` marks a user-space instruction move past 2%, which needs a written reason; kernel instructions print beside it unflagged, and a large move of theirs needs one too; n/a: perf couldn't count the kernel's instructions for this user)
 ";
 }
