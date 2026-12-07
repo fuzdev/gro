@@ -46,7 +46,7 @@
 //!    plan (`HOME` and gro's version); then the project's policy file, read
 //!    once for the run where step 4 didn't, refused when it doesn't take it,
 //!    which the run carries, with whether it diffs that file before its
-//!    entry runs, `gro check` unless `--no-policy` ([`diffs_policy`]):
+//!    entry runs, `gro check` unless `--no-policy_diff` ([`diffs_policy`]):
 //!    [`VerbPlan::Run`]. A fallback reads none but `gro task <path>`'s.
 //!
 //! A flag's list is checked only for a run: a fallback passes the command
@@ -227,7 +227,7 @@ pub struct VerbRun {
     /// entry names.
     pub listed_task: Option<ListedTask>,
     /// Whether it diffs the policy file before its entry runs: `gro check`
-    /// unless `--no-policy` ([`diffs_policy`]).
+    /// unless `--no-policy_diff` ([`diffs_policy`]).
     pub policy_step: PolicyStep,
 }
 
@@ -235,7 +235,7 @@ pub struct VerbRun {
 /// runs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PolicyStep {
-    /// It does: `gro check` unless `--no-policy`.
+    /// It does: `gro check` unless `--no-policy_diff`.
     Diff,
     /// It doesn't.
     Skip,

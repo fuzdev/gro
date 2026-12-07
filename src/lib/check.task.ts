@@ -47,9 +47,9 @@ const POLICY_FILENAME = 'gro.policy.json';
 const POLICY_NOT_DIFFED = `the Node gro doesn't diff ${POLICY_FILENAME} against what gro runs here; gro check on gro does`;
 
 /**
- * What `check` says when `--no-policy` skips gro's diff of a policy file the project has.
+ * What `check` says when `--no-policy_diff` skips gro's diff of a policy file the project has.
  */
-const POLICY_SKIPPED = `--no-policy skips diffing ${POLICY_FILENAME} against what gro runs here`;
+const POLICY_SKIPPED = `--no-policy_diff skips diffing ${POLICY_FILENAME} against what gro runs here`;
 
 /** @nodocs */
 export const Args = s.object({
@@ -85,8 +85,8 @@ export const Args = s.object({
 		meta(s.boolean, { description: 'opt into installing packages first, with gro sync' }),
 		false
 	),
-	policy: s.with_default(meta(s.boolean, { description: 'dual of no-policy' }), true),
-	'no-policy': s.with_default(
+	policy_diff: s.with_default(meta(s.boolean, { description: 'dual of no-policy_diff' }), true),
+	'no-policy_diff': s.with_default(
 		meta(s.boolean, {
 			description: `opt out of diffing ${POLICY_FILENAME} against what gro runs, which gro does first`
 		}),
@@ -152,9 +152,9 @@ export interface CheckOptions {
 	 */
 	raw_rest_args: ReadonlyArray<string>;
 	/**
-	 * Whether the CLI diffed the project's policy file before `check` ran, unless `--no-policy`,
-	 * the context's `diffs_policy`: gro does, failing the command on what the file could accept,
-	 * and the Node gro doesn't.
+	 * Whether the CLI diffed the project's policy file before `check` ran, unless
+	 * `--no-policy_diff`, the context's `diffs_policy`: gro does, failing the command on what the
+	 * file could accept, and the Node gro doesn't.
 	 */
 	diffs_policy: boolean;
 }
@@ -195,13 +195,13 @@ export const run_check = async (
 		lockfile,
 		install,
 		workspace,
-		policy
+		policy_diff
 	} = args;
 	const paths = create_paths(fs_paths.project.path);
 
 	// gro diffs the policy file natively before any of this runs, and a skip is never silent
-	if (!(policy && diffs_policy) && (await fs_paths.project.exists(POLICY_FILENAME))) {
-		log.info(policy ? POLICY_NOT_DIFFED : POLICY_SKIPPED);
+	if (!(policy_diff && diffs_policy) && (await fs_paths.project.exists(POLICY_FILENAME))) {
+		log.info(policy_diff ? POLICY_NOT_DIFFED : POLICY_SKIPPED);
 	}
 
 	// linting is opt-in, so forwarded args for the linter without `--lint` fail before any step,

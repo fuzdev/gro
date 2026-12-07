@@ -19,7 +19,7 @@ const NONE = {
 	lockfile: false,
 	install: false,
 	workspace: false,
-	policy: true
+	policy_diff: true
 } as unknown as Args;
 
 test('`check` marks its invokes of `gen` and `format` check-mode, each a builtin that writes', () => {

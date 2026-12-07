@@ -226,7 +226,8 @@ const create_binary_platform = (
 		cli_name,
 		vitest_module_cache,
 		listed_task,
-		// gro diffs the policy file on the run's thread, before `gro check`'s entry runs, unless `--no-policy`
+		// gro diffs the policy file on the run's thread, before `gro check`'s entry runs,
+		// unless `--no-policy_diff`
 		diffs_policy: true
 	};
 };

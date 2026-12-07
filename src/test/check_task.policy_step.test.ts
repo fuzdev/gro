@@ -8,8 +8,8 @@ import { create_mock_fs_dir, create_mock_fs_paths } from './fs_mocks.ts';
 /*
 
 gro diffs the policy file natively before `check` runs, and the Node gro doesn't, so `check` says
-so in one line where the project has a policy file, as it does when `--no-policy` skips the diff
-on either: a skip is never silent, and a project with no file hears nothing.
+so in one line where the project has a policy file, as it does when `--no-policy_diff` skips the
+diff on either: a skip is never silent, and a project with no file hears nothing.
 
 */
 
@@ -29,10 +29,10 @@ const NONE = {
 
 const NOT_DIFFED =
 	"the Node gro doesn't diff gro.policy.json against what gro runs here; gro check on gro does";
-const SKIPPED = '--no-policy skips diffing gro.policy.json against what gro runs here';
+const SKIPPED = '--no-policy_diff skips diffing gro.policy.json against what gro runs here';
 
 const logged = async (
-	policy: boolean,
+	policy_diff: boolean,
 	diffs_policy: boolean,
 	has_file: boolean
 ): Promise<{ info: Array<unknown>; asked: Array<unknown> }> => {
@@ -47,7 +47,7 @@ const logged = async (
 		log
 	};
 	await run_check(
-		{ ...NONE, policy },
+		{ ...NONE, policy_diff },
 		{ map_package_json: null, raw_rest_args: [], diffs_policy },
 		deps
 	);
@@ -62,7 +62,7 @@ test('on the Node gro, `check` says it diffed no policy file, only where there i
 	assert.deepEqual((await logged(true, false, false)).info, []);
 });
 
-test('`--no-policy` says it skipped the diff of a policy file on gro and the Node gro', async () => {
+test('`--no-policy_diff` says it skipped the diff of a policy file on gro and the Node gro', async () => {
 	assert.deepEqual((await logged(false, true, true)).info, [SKIPPED]);
 	assert.deepEqual((await logged(false, false, true)).info, [SKIPPED]);
 	assert.deepEqual((await logged(false, true, false)).info, []);

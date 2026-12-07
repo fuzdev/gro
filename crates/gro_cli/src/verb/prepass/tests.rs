@@ -1518,29 +1518,29 @@ fn a_run_s_other_refusals_come_before_the_policy_file() {
     ));
 }
 
-/// `check` diffs the policy file before its entry runs, its `policy` arg on
-/// by default, and nothing else does: not `check --no-policy`, given
-/// directly or in a forwarded `gro check` section, nor `check` with args
-/// Node refuses, its `--help` among them, nor another builtin.
+/// `check` diffs the policy file before its entry runs, its `policy_diff`
+/// arg on by default, and nothing else does: not `check --no-policy_diff`,
+/// given directly or in a forwarded `gro check` section, nor `check` with
+/// args Node refuses, its `--help` among them, nor another builtin.
 #[test]
 fn only_check_diffs_the_policy_file() {
     let step = |cli_args: &[&str]| run(cli_args).policy_step;
     for cli_args in [
         &["check"][..],
         &["check", "--no-test"],
-        &["check", "--no-policy", "--policy"],
-        &["check", "--", "gro", "check", "--policy"],
-        &["check", "--", "gro", "test", "--no-policy"],
+        &["check", "--no-policy_diff", "--policy_diff"],
+        &["check", "--", "gro", "check", "--policy_diff"],
+        &["check", "--", "gro", "test", "--no-policy_diff"],
     ] {
         assert_eq!(step(cli_args), PolicyStep::Diff, "{cli_args:?}");
     }
     for cli_args in [
-        &["check", "--no-policy"][..],
-        &["check", "--policy", "--no-policy"],
-        &["check", "--", "gro", "check", "--no-policy"],
+        &["check", "--no-policy_diff"][..],
+        &["check", "--policy_diff", "--no-policy_diff"],
+        &["check", "--", "gro", "check", "--no-policy_diff"],
         &["check", "--help"],
         &["check", "--unknown"],
-        &["check", "--policy=1"],
+        &["check", "--policy_diff=1"],
         &["format", "--check"],
         &["gen", "--check"],
         &[],

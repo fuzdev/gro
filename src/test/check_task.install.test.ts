@@ -22,7 +22,7 @@ const NONE = {
 	lockfile: false,
 	install: false,
 	workspace: false,
-	policy: true
+	policy_diff: true
 } as unknown as Args;
 
 const PACKAGE_JSON = '{"name": "x", "version": "0.0.0", "dependencies": {"a": "^1.0.0"}}\n';

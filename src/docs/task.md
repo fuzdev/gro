@@ -5,7 +5,7 @@
 
 > Where it's going: on the [runtime](runtime.md), `gro task <path>` and the builtin subcommands stay,
 > and `gro check` on gro diffs the committed policy file against what the modules gro runs from the project import, natively, before any of it runs,
-> failing on a need an entry of the file could accept (`--no-policy` skips it; [authority](authority.md#in-gro-check));
+> failing on a need an entry of the file could accept (`--no-policy_diff` skips it; [authority](authority.md#in-gro-check));
 > `gro policy` prints the same diff, then lists the file against what installed packages import, and fails nothing ([authority](authority.md#listing-it)).
 
 ## contents

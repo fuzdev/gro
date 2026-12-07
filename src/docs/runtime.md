@@ -347,7 +347,7 @@ As designed, except where marked built:
 - `gro check` on gro is the project's check (built): natively, in its box before any JS, it infers what the packages reached by what gro runs from the project need,
   Gro's `binary_main`, which every command runs, the config, the genfiles, and the listed tasks,
   diffs that against the committed policy file, and fails on a need an entry of the file could accept, printing what no edit to it accepts apart, without failing;
-  `--no-policy` skips it, and the Node gro's `check` says in one line that it didn't diff the file ([authority](authority.md#in-gro-check)).
+  `--no-policy_diff` skips it, and the Node gro's `check` says in one line that it didn't diff the file ([authority](authority.md#in-gro-check)).
   `gro policy` prints the same diff on gro alone, by origin with each kind's chain of imports,
   then the file against the host modules installed packages' files import, a review signal that writes nothing ([authority](authority.md#listing-it));
   recording what the diff names is by hand until `gro policy accept` is built.

@@ -36,7 +36,7 @@ const ON = {
 	lockfile: false,
 	install: false,
 	workspace: false,
-	policy: true
+	policy_diff: true
 } as unknown as Args;
 
 const invoked_with = async (args: Partial<Args>): Promise<Array<string>> => {

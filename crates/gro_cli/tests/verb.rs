@@ -1407,9 +1407,9 @@ fn diffed_project(name: &str, genfile: &str, dep: &str) -> Scratch {
 /// `check` on gro diffs the policy file before anything else runs, and
 /// fails, exit 1, printing the diff's rows, on a package that needs what
 /// the file could accept, with no file as with one that doesn't accept it;
-/// the file accepting it passes, and `--no-policy`, given directly or in a
-/// forwarded `gro check` section, skips the diff, saying so only where the
-/// project has a file.
+/// the file accepting it passes, and `--no-policy_diff`, given directly or
+/// in a forwarded `gro check` section, skips the diff, saying so only where
+/// the project has a file.
 #[test]
 #[cfg_attr(
     not(feature = "snapshot"),
@@ -1438,7 +1438,7 @@ fn check_fails_on_a_need_the_policy_file_could_accept() {
 "
         )
     };
-    let skipped = "--no-policy skips diffing gro.policy.json against what gro runs here";
+    let skipped = "--no-policy_diff skips diffing gro.policy.json against what gro runs here";
     for file in [None, Some(r#"{"packages": {"dep": {"exit": true}}}"#)] {
         if let Some(file) = file {
             std::fs::write(&path, file).unwrap();
@@ -1447,8 +1447,12 @@ fn check_fails_on_a_need_the_policy_file_could_accept() {
         assert_eq!(code, Some(1), "{file:?}: {stdout}{stderr}");
         assert_eq!(stdout, "", "{file:?}: no JS ran");
         assert!(stderr.ends_with(&rows(file)), "{file:?}: {stderr}");
-        let no_policy = [&CHECK_DIFF_ONLY[..], &["--no-policy"]].concat();
-        let forwarded = [&CHECK_DIFF_ONLY[..], &["--", "gro", "check", "--no-policy"]].concat();
+        let no_policy = [&CHECK_DIFF_ONLY[..], &["--no-policy_diff"]].concat();
+        let forwarded = [
+            &CHECK_DIFF_ONLY[..],
+            &["--", "gro", "check", "--no-policy_diff"],
+        ]
+        .concat();
         for args in [no_policy, forwarded] {
             let (code, stdout, stderr) = run(fgro_in(&project.0, &args));
             assert_eq!(code, Some(0), "{file:?} {args:?}: {stdout}{stderr}");

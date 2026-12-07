@@ -100,7 +100,7 @@ export interface GroPlatform {
 	readonly listed_task: ListedTask | null;
 	/**
 	 * Whether the CLI diffs the project's policy file before `gro check` runs, unless
-	 * `--no-policy`, which `check` reads so it says when no diff ran: gro does, natively,
+	 * `--no-policy_diff`, which `check` reads so it says when no diff ran: gro does, natively,
 	 * and the Node gro never does.
 	 */
 	readonly diffs_policy: boolean;

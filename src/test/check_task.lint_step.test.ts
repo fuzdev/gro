@@ -44,7 +44,7 @@ const NONE = {
 	lockfile: false,
 	install: false,
 	workspace: false,
-	policy: true
+	policy_diff: true
 } as unknown as Args;
 
 const create_deps = (): CheckDeps => ({

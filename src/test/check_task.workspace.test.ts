@@ -19,7 +19,7 @@ const ARGS = {
 	lockfile: false,
 	install: false,
 	workspace: true,
-	policy: true
+	policy_diff: true
 } as unknown as Args;
 
 const create_deps = (git: SpawnProgram | null): CheckDeps => ({

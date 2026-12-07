@@ -288,7 +288,7 @@ What needs what no edit to the file accepts, and what it accepts that nothing im
 `env` and `spawn` already fail a run that imports them statically, at link, and an unused acceptance is the reader's to prune.
 A need reached only by an `import()` fails it as a static one does, since a later run can take that `import()`.
 It prints nothing when the file matches, and nothing of the entries that fail on gro, which the commands that run them report themselves, or of the listing, or of the `import()`s of a computed name.
-`--no-policy` skips it, given directly or in a forwarded `-- gro check` section, and `check` says so in one line where the project has a file;
+`--no-policy_diff` skips it, given directly or in a forwarded `-- gro check` section, and `check` says so in one line where the project has a file;
 the Node gro's `check` diffs nothing and says that in one line where the project has a file.
 The step is a [review signal](glossary.md#review-signal), as `gro policy` is: it enforces nothing, and what gets past `gro policy` gets past it.
 

@@ -103,12 +103,12 @@ const CHECK_ARG: &str = "check";
 const HELP_ARG: &str = "help";
 
 /// The builtin that diffs the project's policy file on gro before it runs,
-/// unless its `policy` arg is off.
+/// unless its `policy_diff` arg is off.
 pub const CHECK_COMMAND: &str = "check";
 
 /// The arg of [`CHECK_COMMAND`] that turns its diff of the policy file off
 /// by its `no-` dual.
-const POLICY_ARG: &str = "policy";
+const POLICY_ARG: &str = "policy_diff";
 
 /// A command line's closure.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -303,7 +303,7 @@ pub fn to_task_path(path: &str, root: &str) -> String {
         .join("/")
 }
 
-/// Whether `cli_args` run [`CHECK_COMMAND`] with its `policy` arg on.
+/// Whether `cli_args` run [`CHECK_COMMAND`] with its `policy_diff` arg on.
 ///
 /// The args are read from `table` as [`command_closure`] reads a command's,
 /// the last `-- gro check` section's merged over the direct ones, and must

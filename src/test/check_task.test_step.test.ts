@@ -52,7 +52,7 @@ const DEFAULT_ARGS = {
 	lockfile: false,
 	install: false,
 	workspace: false,
-	policy: true
+	policy_diff: true
 } as unknown as Args;
 
 /**
