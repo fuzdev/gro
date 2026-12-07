@@ -1,5 +1,6 @@
 use super::*;
-use crate::embed::{EmbedContents, ModuleEntry, encode as encode_embed};
+use crate::embed::{ModuleEntry, encode as encode_embed};
+use crate::test_support::embed_contents;
 
 const KEY: [u8; KEY_LEN] = [7; KEY_LEN];
 
@@ -108,13 +109,7 @@ fn decode_refuses_a_malformed_blob() {
 /// and one of another count of modules is refused.
 #[test]
 fn an_embed_pairs_with_a_cache_of_its_modules() {
-    let contents = EmbedContents {
-        modules: vec![
-            ("a.ts".to_owned(), "a".to_owned()),
-            ("b.ts".to_owned(), "b".to_owned()),
-        ],
-        ..EmbedContents::default()
-    };
+    let contents = embed_contents(&[("a.ts", "a"), ("b.ts", "b")], &[], &[]);
     let embed_blob = encode_embed(&contents).unwrap();
     let embed = Embed::decode(&embed_blob).unwrap();
     let entry = |index, path, code, code_cache| ModuleEntry {

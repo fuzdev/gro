@@ -1,15 +1,6 @@
 use super::*;
 use crate::resolver::{BUILTINS, UNBUILT_HOST_MODULES};
-
-fn modules(pairs: &[(&str, &str)]) -> EmbedContents {
-    EmbedContents {
-        modules: pairs
-            .iter()
-            .map(|(path, code)| ((*path).to_owned(), (*code).to_owned()))
-            .collect(),
-        ..EmbedContents::default()
-    }
-}
+use crate::test_support::embed_contents;
 
 /// A run's copy is loaded once, the first time it's asked for, and a
 /// load that failed is that failure every time after; a run handed none
@@ -53,7 +44,7 @@ fn a_blob_decodes_to_its_modules() {
         ("internal/c.ts", "// \u{2013} a dash\nexport {};\n"),
         ("internal/d.ts", "x"),
     ];
-    let blob = encode(&modules(&pairs)).unwrap();
+    let blob = encode(&embed_contents(&pairs, &[], &[])).unwrap();
     let embed = Embed::decode(&blob).unwrap();
     assert_eq!(embed.len(), pairs.len());
     assert_eq!(embed.iter().collect::<Result<Vec<_>, _>>().unwrap(), pairs);
@@ -78,14 +69,11 @@ fn a_blob_decodes_to_its_modules() {
 /// found by its path or name, and nothing else is found as one.
 #[test]
 fn a_blob_decodes_to_its_left_out_modules_and_peers() {
-    let contents = EmbedContents {
-        left_out: vec!["b.ts".to_owned(), "internal/z.ts".to_owned()],
-        peers: vec![
-            ("@fuzdev/fuz_util".to_owned(), ">=0.83.0".to_owned()),
-            ("typescript".to_owned(), "^6".to_owned()),
-        ],
-        ..modules(&[("a.ts", "a"), ("c.ts", "c")])
-    };
+    let contents = embed_contents(
+        &[("a.ts", "a"), ("c.ts", "c")],
+        &["b.ts", "internal/z.ts"],
+        &[("@fuzdev/fuz_util", ">=0.83.0"), ("typescript", "^6")],
+    );
     let blob = encode(&contents).unwrap();
     let embed = Embed::decode(&blob).unwrap();
     assert_eq!(embed.len(), 2);
@@ -115,11 +103,11 @@ fn a_blob_decodes_to_its_left_out_modules_and_peers() {
 /// each module's imports after its code.
 #[test]
 fn a_blob_is_the_counts_the_offsets_and_the_text() {
-    let contents = EmbedContents {
-        left_out: vec!["c.ts".to_owned()],
-        peers: vec![("p".to_owned(), "^1".to_owned())],
-        ..modules(&[("a.ts", "xy"), ("b.ts", "import 'q';")])
-    };
+    let contents = embed_contents(
+        &[("a.ts", "xy"), ("b.ts", "import 'q';")],
+        &["c.ts"],
+        &[("p", "^1")],
+    );
     let blob = encode(&contents).unwrap();
     let mut expected = Vec::new();
     for count in [2_u32, 1, 1] {
@@ -145,7 +133,12 @@ fn a_module_carries_its_imports() {
                 export * from '@fuzdev/fuz_util/x.ts';\n\
                 const b = await import('./b.ts');\n\
                 const c = await import(name);\n";
-    let blob = encode(&modules(&[("m.ts", code), ("n.ts", "export {};")])).unwrap();
+    let blob = encode(&embed_contents(
+        &[("m.ts", code), ("n.ts", "export {};")],
+        &[],
+        &[],
+    ))
+    .unwrap();
     let embed = Embed::decode(&blob).unwrap();
     let imports = embed.module("m.ts").unwrap().imports;
     assert_eq!(
@@ -175,7 +168,7 @@ fn a_module_carries_its_imports() {
     for code in ["import (((", "import 'a\\nb';"] {
         assert!(
             matches!(
-                encode(&modules(&[("m.ts", code)])),
+                encode(&embed_contents(&[("m.ts", code)], &[], &[])),
                 Err(EmbedError::Malformed(_))
             ),
             "{code}"
@@ -187,29 +180,19 @@ fn a_module_carries_its_imports() {
 fn encode_refuses_lists_out_of_order() {
     for pairs in [[("b.ts", ""), ("a.ts", "")], [("a.ts", ""), ("a.ts", "")]] {
         assert!(matches!(
-            encode(&modules(&pairs)),
+            encode(&embed_contents(&pairs, &[], &[])),
             Err(EmbedError::Malformed(_))
         ));
     }
-    let owned = |paths: &[&str]| paths.iter().map(|path| (*path).to_owned()).collect();
     for left_out in [&["b.ts", "a.ts"][..], &["a.ts", "a.ts"], &["m.ts"]] {
-        let contents = EmbedContents {
-            left_out: owned(left_out),
-            ..modules(&[("m.ts", "")])
-        };
+        let contents = embed_contents(&[("m.ts", "")], left_out, &[]);
         assert!(
             matches!(encode(&contents), Err(EmbedError::Malformed(_))),
             "{left_out:?}"
         );
     }
     for names in [["b", "a"], ["a", "a"]] {
-        let contents = EmbedContents {
-            peers: names
-                .iter()
-                .map(|name| ((*name).to_owned(), "^1".to_owned()))
-                .collect(),
-            ..EmbedContents::default()
-        };
+        let contents = embed_contents(&[], &[], &names.map(|name| (name, "^1")));
         assert!(
             matches!(encode(&contents), Err(EmbedError::Malformed(_))),
             "{names:?}"
@@ -221,7 +204,7 @@ fn encode_refuses_lists_out_of_order() {
 /// from it, never read past or panicked on.
 #[test]
 fn decode_refuses_a_malformed_blob() {
-    let good = encode(&modules(&[("a.ts", "xy"), ("b.ts", "z")])).unwrap();
+    let good = encode(&embed_contents(&[("a.ts", "xy"), ("b.ts", "z")], &[], &[])).unwrap();
     // the first offset, after the three counts
     let first = COUNTS * WORD;
     let with = |at: usize, value: u32| {
@@ -234,10 +217,11 @@ fn decode_refuses_a_malformed_blob() {
     let path_start = good.len() - "a.tsxyb.tsz".len();
     not_utf8[path_start] = 0xff;
     // a module's imports, which the decode reads too
-    let mut imports_not_utf8 = encode(&modules(&[("a.ts", "import 'q';")])).unwrap();
+    let mut imports_not_utf8 =
+        encode(&embed_contents(&[("a.ts", "import 'q';")], &[], &[])).unwrap();
     let last = imports_not_utf8.len() - 2;
     imports_not_utf8[last] = 0xff;
-    let mut split = encode(&modules(&[("a.ts", "\u{e9}")])).unwrap();
+    let mut split = encode(&embed_contents(&[("a.ts", "\u{e9}")], &[], &[])).unwrap();
     // the path's end moved inside the code's two-byte character
     split[first + 4..first + 8].copy_from_slice(&5_u32.to_le_bytes());
     let blob = |counts: [u32; 3], offsets: &[u32], text: &[u8]| {
@@ -310,7 +294,12 @@ fn decode_refuses_a_malformed_blob() {
 /// another module's code reads as it is.
 #[test]
 fn a_module_s_code_is_checked_when_read() {
-    let good = encode(&modules(&[("a.ts", "xy"), ("b.ts", "\u{e9}")])).unwrap();
+    let good = encode(&embed_contents(
+        &[("a.ts", "xy"), ("b.ts", "\u{e9}")],
+        &[],
+        &[],
+    ))
+    .unwrap();
     // the text: `a.ts`, `xy`, `b.ts`, then the two bytes of `\u{e9}`
     let text = good.len() - 12;
     for (code, refused, read) in [(text + 4, "a.ts", "b.ts"), (text + 10, "b.ts", "a.ts")] {
@@ -334,7 +323,7 @@ fn a_module_s_code_is_checked_when_read() {
         assert!(code_text(bytes).is_ok(), "{read}");
     }
     // a span inside a character: the path's end moved into `\u{e9}`
-    let mut split = encode(&modules(&[("a.ts", "\u{e9}")])).unwrap();
+    let mut split = encode(&embed_contents(&[("a.ts", "\u{e9}")], &[], &[])).unwrap();
     split[COUNTS * WORD + 4..COUNTS * WORD + 8].copy_from_slice(&5_u32.to_le_bytes());
     assert!(matches!(
         Embed::decode(&split),

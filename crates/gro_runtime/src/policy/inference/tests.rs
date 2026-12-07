@@ -6,10 +6,10 @@ use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
 use super::*;
-use crate::embed::{Embed, EmbedContents, EmbedError, encode};
+use crate::embed::{Embed, EmbedError, encode};
 use crate::policy::{accepted_packages, parse_policy};
 use crate::resolver::DiskTree;
-use crate::test_support::TestDir;
+use crate::test_support::{TestDir, embed_contents};
 
 /// A package `name` whose `index.js` is `source`.
 fn package(name: &str, source: &str) -> [(String, String); 2] {
@@ -558,14 +558,8 @@ fn a_file_accepting_what_is_reached_matches() {
 /// isn't there, statically, and a name built at run time.
 fn library() -> Result<Embed<'static>, EmbedError> {
     static BLOB: LazyLock<Vec<u8>> = LazyLock::new(|| {
-        let owned = |pairs: &[(&str, &str)]| {
-            pairs
-                .iter()
-                .map(|(a, b)| ((*a).to_owned(), (*b).to_owned()))
-                .collect()
-        };
-        encode(&EmbedContents {
-            modules: owned(&[
+        encode(&embed_contents(
+            &[
                 ("binary_main.ts", "import './cli.ts';\n"),
                 (
                     "cli.ts",
@@ -578,14 +572,14 @@ const load = (url) => import(url);
 if (Math.random() > 2) await import('gone_peer/x.js');
 ",
                 ),
-            ]),
-            left_out: Vec::new(),
-            peers: owned(&[
+            ],
+            &[],
+            &[
                 ("absent_peer", "^2"),
                 ("gone_peer", "^1"),
                 ("peer_pkg", "^1"),
-            ]),
-        })
+            ],
+        ))
         .expect("the test library encodes")
     });
     Embed::decode(&BLOB)
@@ -944,23 +938,22 @@ fn a_fatal_chain_is_static_and_refusals_follow_the_walk() {
 /// range Gro can't read, and one out of its range.
 fn peers_library() -> Result<Embed<'static>, EmbedError> {
     static BLOB: LazyLock<Vec<u8>> = LazyLock::new(|| {
-        encode(&EmbedContents {
-            modules: vec![(
-                "binary_main.ts".to_owned(),
+        encode(&embed_contents(
+            &[(
+                "binary_main.ts",
                 "import 'self_peer/x.js';\nimport 'undeclared';\nimport 'unread_range';\nimport 'old_peer';\n\
-                 import 'no_exports';\nimport 'no_package_json';\nimport 'no_target';\n"
-                    .to_owned(),
+                 import 'no_exports';\nimport 'no_package_json';\nimport 'no_target';\n",
             )],
-            left_out: Vec::new(),
-            peers: vec![
-                ("no_exports".to_owned(), "^1".to_owned()),
-                ("no_package_json".to_owned(), "^1".to_owned()),
-                ("no_target".to_owned(), "^1".to_owned()),
-                ("old_peer".to_owned(), "^2".to_owned()),
-                ("self_peer".to_owned(), "^1".to_owned()),
-                ("unread_range".to_owned(), "not a range".to_owned()),
+            &[],
+            &[
+                ("no_exports", "^1"),
+                ("no_package_json", "^1"),
+                ("no_target", "^1"),
+                ("old_peer", "^2"),
+                ("self_peer", "^1"),
+                ("unread_range", "not a range"),
             ],
-        })
+        ))
         .expect("the test library encodes")
     });
     Embed::decode(&BLOB)

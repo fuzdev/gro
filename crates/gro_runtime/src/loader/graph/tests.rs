@@ -7,15 +7,16 @@ use std::sync::LazyLock;
 
 use super::*;
 use crate::bootstrap::Instances;
-use crate::embed::{Embed, EmbedContents, EmbedError, encode};
+use crate::embed::{Embed, EmbedError, encode};
 use crate::loader::grant::GrantRefusal;
 use crate::loader::resolve::{Granting, resolve_into};
-use crate::resolver::test_tree::MemoryTree;
+use crate::resolver::test_tree::{LoggingTree, MemoryTree};
 use crate::resolver::{
     BUILTINS, BuiltinImporter, Entry, GroModuleFault, MapField, NodeGroFix, Origin, OutsideBoxFix,
     PackageField, PackageFields, PeerFault, ReadRefusal, Reserved, SPLIT_MODULES, TargetFault,
     UrlFault,
 };
+use crate::test_support::embed_contents;
 
 fn package(dir: &str, name: &str) -> Root {
     Root {
@@ -707,43 +708,14 @@ fn the_refusals_by_rule_are_the_ones_that_guard_the_run() {
 /// Gro's library, with `a.ts` and `b.ts` and the peer `dep` at `^1`.
 fn peer_embed() -> Result<Embed<'static>, EmbedError> {
     static BLOB: LazyLock<Vec<u8>> = LazyLock::new(|| {
-        let owned = |pairs: &[(&str, &str)]| {
-            pairs
-                .iter()
-                .map(|(a, b)| ((*a).to_owned(), (*b).to_owned()))
-                .collect()
-        };
-        encode(&EmbedContents {
-            modules: owned(&[("a.ts", ""), ("b.ts", "")]),
-            left_out: Vec::new(),
-            peers: owned(&[("dep", "^1")]),
-        })
+        encode(&embed_contents(
+            &[("a.ts", ""), ("b.ts", "")],
+            &[],
+            &[("dep", "^1")],
+        ))
         .expect("the embed encodes")
     });
     Embed::decode(&BLOB)
-}
-
-/// A tree's lookups and reads, counted.
-struct Counted {
-    tree: MemoryTree,
-    calls: Cell<usize>,
-}
-
-impl SourceTree for Counted {
-    fn lookup(&self, path: &Path) -> io::Result<Option<Entry>> {
-        self.calls.set(self.calls.get() + 1);
-        self.tree.lookup(path)
-    }
-
-    fn read(&self, path: &Path, id: FileId) -> io::Result<Vec<u8>> {
-        self.calls.set(self.calls.get() + 1);
-        self.tree.read(path, id)
-    }
-
-    fn is_world_writable(&self, dir: &Path) -> io::Result<bool> {
-        self.calls.set(self.calls.get() + 1);
-        self.tree.is_world_writable(dir)
-    }
 }
 
 /// What Gro's library's imports of its peer and the project's imports of
@@ -755,32 +727,29 @@ impl SourceTree for Counted {
 /// project's import of that name is a self-reference, though the package
 /// search from the project's root found the peer for Gro's library.
 fn peer_imports(afresh: bool, recording: Recording) -> (Graph, Vec<Result<Url, String>>, usize) {
-    let tree = Counted {
-        tree: MemoryTree {
-            files: BTreeMap::from([
-                (
-                    "/p/package.json",
-                    r#"{"name": "dep", "type": "module", "exports": {"./x.js": "./own.js"}}"#,
-                ),
-                ("/p/main.js", ""),
-                ("/p/own.js", ""),
-                (
-                    "/p/node_modules/dep/package.json",
-                    r#"{"name": "dep", "version": "1.0.0", "type": "module", "exports": {"./x.js": "./x.js", "./y.js": "./y.js"}}"#,
-                ),
-                ("/p/node_modules/dep/x.js", ""),
-                ("/p/node_modules/dep/y.js", ""),
-                (
-                    "/p/node_modules/lib/package.json",
-                    r#"{"name": "lib", "version": "2.0.0", "type": "module", "exports": {"./x.js": "./x.js", "./y.js": "./y.js"}}"#,
-                ),
-                ("/p/node_modules/lib/x.js", ""),
-                ("/p/node_modules/lib/y.js", ""),
-            ]),
-            ..Default::default()
-        },
-        calls: Cell::new(0),
-    };
+    let tree = LoggingTree::new(MemoryTree {
+        files: BTreeMap::from([
+            (
+                "/p/package.json",
+                r#"{"name": "dep", "type": "module", "exports": {"./x.js": "./own.js"}}"#,
+            ),
+            ("/p/main.js", ""),
+            ("/p/own.js", ""),
+            (
+                "/p/node_modules/dep/package.json",
+                r#"{"name": "dep", "version": "1.0.0", "type": "module", "exports": {"./x.js": "./x.js", "./y.js": "./y.js"}}"#,
+            ),
+            ("/p/node_modules/dep/x.js", ""),
+            ("/p/node_modules/dep/y.js", ""),
+            (
+                "/p/node_modules/lib/package.json",
+                r#"{"name": "lib", "version": "2.0.0", "type": "module", "exports": {"./x.js": "./x.js", "./y.js": "./y.js"}}"#,
+            ),
+            ("/p/node_modules/lib/x.js", ""),
+            ("/p/node_modules/lib/y.js", ""),
+        ]),
+        ..Default::default()
+    });
     let project = Root {
         dir: PathBuf::from("/p"),
         origin: Origin::Project,
@@ -865,30 +834,7 @@ fn peer_imports(afresh: bool, recording: Recording) -> (Graph, Vec<Result<Url, S
         }
     })
     .collect();
-    (graph, answers, tree.calls.get())
-}
-
-/// A tree's reads of the project's `package.json`, counted.
-struct CountedReads<'a> {
-    tree: &'a MemoryTree,
-    reads: Cell<usize>,
-}
-
-impl SourceTree for CountedReads<'_> {
-    fn lookup(&self, path: &Path) -> io::Result<Option<Entry>> {
-        self.tree.lookup(path)
-    }
-
-    fn read(&self, path: &Path, id: FileId) -> io::Result<Vec<u8>> {
-        if path == Path::new("/p/package.json") {
-            self.reads.set(self.reads.get() + 1);
-        }
-        self.tree.read(path, id)
-    }
-
-    fn is_world_writable(&self, dir: &Path) -> io::Result<bool> {
-        self.tree.is_world_writable(dir)
-    }
+    (graph, answers, tree.paths().len())
 }
 
 /// The project at `/p`, its `package.json` `project`, installing the peer
@@ -942,17 +888,19 @@ fn a_package_json_parsed_before_the_run_is_served_until_it_changes() {
         };
         let importer = module.url().unwrap();
         graph.admit_embedded(&importer, module);
-        let tree = CountedReads {
-            tree,
-            reads: Cell::new(0),
-        };
+        let tree = LoggingTree::new(tree.clone());
         let resolved = graph.resolve(&tree, "dep/x.js", &importer).unwrap();
         let url = match resolved {
             Ok(Resolved::Module(resolution)) => Some(resolution.url),
             Ok(other) => panic!("not a module: {other:?}"),
             Err(_) => None,
         };
-        (url, tree.reads.get())
+        let reads = tree
+            .reads()
+            .iter()
+            .filter(|path| *path == Path::new("/p/package.json"))
+            .count();
+        (url, reads)
     };
     let x = Url::from_file_path("/p/node_modules/dep/x.js").unwrap();
     assert_eq!(resolve(&before, &parsed), (Some(x.clone()), 0));

@@ -1,5 +1,7 @@
-//! A source tree in memory, for the resolver's and the loader's tests.
+//! A source tree in memory, for the resolver's and the loader's tests, and
+//! one that logs what a test asked of it.
 
+use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::io;
 use std::path::{Component, Path, PathBuf};
@@ -20,7 +22,7 @@ use crate::resolver::{Entry, MAX_PACKAGE_JSON_SIZE, ReadRefusal, SourceTree, Sta
 /// steps up from the real path found so far, not from the path as written.
 /// So a symlink's key is a real path: one under a linked directory is never
 /// reached, as on disk, where it would be inside the link's target.
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub struct MemoryTree {
     pub files: BTreeMap<&'static str, &'static str>,
     pub dirs: Vec<&'static str>,
@@ -153,5 +155,97 @@ impl MemoryTree {
             return Ok(None);
         }
         Ok(Some(real))
+    }
+}
+
+/// What a [`LoggingTree`] was asked.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Call {
+    Lookup(PathBuf),
+    Read(PathBuf),
+    WorldWritable(PathBuf),
+}
+
+impl Call {
+    /// The path the call named.
+    pub fn path(&self) -> &Path {
+        match self {
+            Self::Lookup(path) | Self::Read(path) | Self::WorldWritable(path) => path,
+        }
+    }
+}
+
+/// A [`MemoryTree`] that logs every call made of it, in order, so a test
+/// can count or compare what a resolution or a load asked. A directory
+/// [`LoggingTree::set_world_writable`] names is world-writable beside the
+/// inner tree's, settable between resolutions.
+pub struct LoggingTree {
+    pub tree: MemoryTree,
+    calls: RefCell<Vec<Call>>,
+    world_writable: Cell<Option<&'static str>>,
+}
+
+impl LoggingTree {
+    pub fn new(tree: MemoryTree) -> Self {
+        Self {
+            tree,
+            calls: RefCell::default(),
+            world_writable: Cell::new(None),
+        }
+    }
+
+    /// The calls since the last take, clearing the log.
+    pub fn take(&self) -> Vec<Call> {
+        self.calls.take()
+    }
+
+    /// The path of each call logged, of any kind.
+    pub fn paths(&self) -> Vec<PathBuf> {
+        self.calls
+            .borrow()
+            .iter()
+            .map(|call| call.path().to_owned())
+            .collect()
+    }
+
+    /// The path of each read logged.
+    pub fn reads(&self) -> Vec<PathBuf> {
+        self.calls
+            .borrow()
+            .iter()
+            .filter_map(|call| match call {
+                Call::Read(path) => Some(path.clone()),
+                Call::Lookup(_) | Call::WorldWritable(_) => None,
+            })
+            .collect()
+    }
+
+    /// Makes `dir` world-writable beside the inner tree's directories, or
+    /// none with `None`.
+    pub fn set_world_writable(&self, dir: Option<&'static str>) {
+        self.world_writable.set(dir);
+    }
+}
+
+impl SourceTree for LoggingTree {
+    fn lookup(&self, path: &Path) -> io::Result<Option<Entry>> {
+        self.calls.borrow_mut().push(Call::Lookup(path.to_owned()));
+        self.tree.lookup(path)
+    }
+
+    fn read(&self, path: &Path, id: FileId) -> io::Result<Vec<u8>> {
+        self.calls.borrow_mut().push(Call::Read(path.to_owned()));
+        self.tree.read(path, id)
+    }
+
+    fn is_world_writable(&self, dir: &Path) -> io::Result<bool> {
+        self.calls
+            .borrow_mut()
+            .push(Call::WorldWritable(dir.to_owned()));
+        Ok(self
+            .world_writable
+            .get()
+            .is_some_and(|extra| dir == Path::new(extra))
+            || self.tree.is_world_writable(dir)?)
     }
 }

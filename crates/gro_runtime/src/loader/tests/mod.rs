@@ -10,7 +10,7 @@ use super::reads::RecordingTree;
 use super::*;
 use crate::file_id::FileId;
 use crate::resolver::test_tree::MemoryTree;
-use crate::resolver::{self, Entry, ModuleFormat};
+use crate::resolver::{self, ModuleFormat};
 use crate::test_support::TestDir;
 
 mod boxed;

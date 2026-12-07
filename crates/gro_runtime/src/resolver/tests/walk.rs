@@ -6,7 +6,7 @@ use url::Url;
 
 use super::{MODULE, from_entry, package, packages, resolve, roots};
 use crate::file_id::FileId;
-use crate::resolver::test_tree::MemoryTree;
+use crate::resolver::test_tree::{LoggingTree, MemoryTree};
 use crate::resolver::{
     ConsultedFile, DiskTree, Entry, EntryBound, MAX_PACKAGE_JSON_SIZE, PackageField, PackageFields,
     PackageSearchBound, ResolveErrorKind, SourceTree, resolve_entry, resolve_entry_with_bound,
@@ -125,38 +125,14 @@ fn the_search_ends_at_a_package_json_that_is_not_a_type_marker() {
     );
 }
 
-/// A tree that records the path of each read.
-struct CountingTree {
-    tree: MemoryTree,
-    reads: std::cell::RefCell<Vec<PathBuf>>,
-}
-
-impl SourceTree for CountingTree {
-    fn lookup(&self, path: &Path) -> io::Result<Option<Entry>> {
-        self.tree.lookup(path)
-    }
-
-    fn read(&self, path: &Path, id: FileId) -> io::Result<Vec<u8>> {
-        self.reads.borrow_mut().push(path.to_owned());
-        self.tree.read(path, id)
-    }
-
-    fn is_world_writable(&self, dir: &Path) -> io::Result<bool> {
-        self.tree.is_world_writable(dir)
-    }
-}
-
 /// The importer's scope, read for a self-reference, isn't read again
 /// when the search passes its directory.
 #[test]
 fn the_scope_is_read_once() {
-    let tree = CountingTree {
-        tree: packages(),
-        reads: std::cell::RefCell::default(),
-    };
+    let tree = LoggingTree::new(packages());
     let importer = Url::parse("file:///w/proj/dist/esm/x.js").unwrap();
     resolve(&tree, "t", &importer, &roots(&tree.tree, &importer)).unwrap();
-    let reads = tree.reads.borrow();
+    let reads = tree.reads();
     let scope_reads = reads
         .iter()
         .filter(|path| *path == Path::new("/w/proj/dist/esm/package.json"))
@@ -379,10 +355,7 @@ fn shared() -> MemoryTree {
 /// `"type"` scope, and not its `node_modules`.
 #[test]
 fn a_world_writable_directory_ends_every_walk() {
-    let tree = CountingTree {
-        tree: shared(),
-        reads: std::cell::RefCell::default(),
-    };
+    let tree = LoggingTree::new(shared());
     let loose = Url::parse("file:///shared/loose/config.ts").unwrap();
     let from = |specifier| from_entry(&tree, specifier, &loose);
     let no_project_root = ResolveErrorKind::NoProjectRoot {
@@ -440,7 +413,7 @@ fn a_world_writable_directory_ends_every_walk() {
             }),
         }
     );
-    let reads = tree.reads.borrow();
+    let reads = tree.reads();
     assert!(
         reads
             .iter()
@@ -516,30 +489,27 @@ fn a_world_writable_importer_dir_gets_relative_imports_only() {
 /// A project with packages installed under `/p/node_modules`: `foo`
 /// with a `.mjs` main, a `.js` subpath, and a `dist/` subpath, and the
 /// scoped `@s/bar`. The world-writable directories are `world_writable`.
-fn installed(world_writable: Vec<&'static str>) -> CountingTree {
-    CountingTree {
-        tree: MemoryTree {
-            files: BTreeMap::from([
-                ("/p/package.json", r#"{"name": "proj", "type": "module"}"#),
-                ("/p/main.ts", ""),
-                (
-                    "/p/node_modules/foo/package.json",
-                    r#"{"type": "module", "exports": {".": "./i.mjs", "./x.js": "./x.js", "./d.mjs": "./dist/d.mjs"}}"#,
-                ),
-                ("/p/node_modules/foo/i.mjs", ""),
-                ("/p/node_modules/foo/x.js", ""),
-                ("/p/node_modules/foo/dist/d.mjs", ""),
-                (
-                    "/p/node_modules/@s/bar/package.json",
-                    r#"{"exports": "./i.mjs"}"#,
-                ),
-                ("/p/node_modules/@s/bar/i.mjs", ""),
-            ]),
-            world_writable,
-            ..MemoryTree::default()
-        },
-        reads: std::cell::RefCell::default(),
-    }
+fn installed(world_writable: Vec<&'static str>) -> LoggingTree {
+    LoggingTree::new(MemoryTree {
+        files: BTreeMap::from([
+            ("/p/package.json", r#"{"name": "proj", "type": "module"}"#),
+            ("/p/main.ts", ""),
+            (
+                "/p/node_modules/foo/package.json",
+                r#"{"type": "module", "exports": {".": "./i.mjs", "./x.js": "./x.js", "./d.mjs": "./dist/d.mjs"}}"#,
+            ),
+            ("/p/node_modules/foo/i.mjs", ""),
+            ("/p/node_modules/foo/x.js", ""),
+            ("/p/node_modules/foo/dist/d.mjs", ""),
+            (
+                "/p/node_modules/@s/bar/package.json",
+                r#"{"exports": "./i.mjs"}"#,
+            ),
+            ("/p/node_modules/@s/bar/i.mjs", ""),
+        ]),
+        world_writable,
+        ..MemoryTree::default()
+    })
 }
 
 /// A package the search finds through a world-writable directory is
@@ -568,7 +538,7 @@ fn a_package_through_a_world_writable_dir_is_refused() {
             },
             "{dir} {specifier}"
         );
-        let reads = tree.reads.borrow();
+        let reads = tree.reads();
         assert!(
             reads.iter().all(|path| !path.starts_with(dir)),
             "{dir} {specifier} {reads:?}"
@@ -1102,23 +1072,20 @@ fn a_world_writable_holder_ends_the_walk_for_the_bound() {
         r#"{"name": "foo", "exports": "./i.mjs"}"#,
         r#"{"name": "bar", "exports": "./i.mjs"}"#,
     );
-    let tree = CountingTree {
-        tree: MemoryTree {
-            files: BTreeMap::from([
-                ("/shared/node_modules/foo/package.json", foo),
-                ("/shared/node_modules/foo/i.mjs", ""),
-                ("/shared/node_modules/bar/package.json", bar),
-                ("/shared/node_modules/bar/i.mjs", ""),
-                ("/shared/h/node_modules/foo/package.json", foo),
-                ("/shared/h/node_modules/foo/i.mjs", ""),
-                ("/shared/h/node_modules/bar/package.json", bar),
-                ("/shared/h/node_modules/bar/i.mjs", ""),
-            ]),
-            world_writable: vec!["/shared"],
-            ..MemoryTree::default()
-        },
-        reads: std::cell::RefCell::default(),
-    };
+    let tree = LoggingTree::new(MemoryTree {
+        files: BTreeMap::from([
+            ("/shared/node_modules/foo/package.json", foo),
+            ("/shared/node_modules/foo/i.mjs", ""),
+            ("/shared/node_modules/bar/package.json", bar),
+            ("/shared/node_modules/bar/i.mjs", ""),
+            ("/shared/h/node_modules/foo/package.json", foo),
+            ("/shared/h/node_modules/foo/i.mjs", ""),
+            ("/shared/h/node_modules/bar/package.json", bar),
+            ("/shared/h/node_modules/bar/i.mjs", ""),
+        ]),
+        world_writable: vec!["/shared"],
+        ..MemoryTree::default()
+    });
     let held = Url::parse("file:///shared/node_modules/foo/i.mjs").unwrap();
     let error = from_entry(&tree, "bar", &held).unwrap_err();
     assert_eq!(
@@ -1140,7 +1107,7 @@ fn a_world_writable_holder_ends_the_walk_for_the_bound() {
         from_entry(&tree, "bar", &below).unwrap().url.as_str(),
         "file:///shared/h/node_modules/bar/i.mjs"
     );
-    let reads = tree.reads.borrow();
+    let reads = tree.reads();
     assert!(
         reads
             .iter()

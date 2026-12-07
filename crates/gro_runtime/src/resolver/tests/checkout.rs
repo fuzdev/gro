@@ -3,15 +3,13 @@
 //! specifier, gets that builtin, as from Gro's library, and nothing else
 //! changes.
 
-use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use url::Url;
 
-use super::builtins::Watched;
 use super::{resolve_any, roots};
-use crate::resolver::test_tree::MemoryTree;
+use crate::resolver::test_tree::{LoggingTree, MemoryTree};
 use crate::resolver::{
     NodeGroFix, Origin, PackageField, Reserved, ResolveErrorKind, Resolved, Root, find_builtin,
     resolve_entry,
@@ -113,10 +111,7 @@ fn a_host_module_s_own_file_is_its_builtin_in_gro_s_checkout() {
 /// and a `#` specifier reads only the `package.json` that maps it.
 #[test]
 fn a_checkout_s_host_module_reads_nothing_for_a_path() {
-    let watched = Watched {
-        tree: checkout(GRO_PACKAGE_JSON),
-        calls: RefCell::default(),
-    };
+    let watched = LoggingTree::new(checkout(GRO_PACKAGE_JSON));
     let roots = roots(&watched.tree, &genfile());
     for specifier in ["./fs.ts", "/p/src/lib/fs.ts", "file:///p/src/lib/fs.ts"] {
         let resolved = resolve_any(&watched, specifier, &genfile(), &roots).unwrap();
@@ -124,22 +119,14 @@ fn a_checkout_s_host_module_reads_nothing_for_a_path() {
             matches!(resolved, Resolved::Builtin(_)),
             "{specifier}: {resolved:?}"
         );
-        assert_eq!(
-            *watched.calls.borrow(),
-            Vec::<PathBuf>::new(),
-            "{specifier}"
-        );
+        assert_eq!(watched.paths(), Vec::<PathBuf>::new(), "{specifier}");
     }
     let resolved = resolve_any(&watched, "#lib/fs.ts", &genfile(), &roots).unwrap();
     assert!(matches!(resolved, Resolved::Builtin(_)), "{resolved:?}");
     assert!(
-        watched
-            .calls
-            .borrow()
-            .iter()
-            .all(|path| !path.ends_with("fs.ts")),
+        watched.paths().iter().all(|path| !path.ends_with("fs.ts")),
         "{:?}",
-        watched.calls.borrow()
+        watched.paths()
     );
 }
 

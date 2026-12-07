@@ -5,12 +5,12 @@
 use std::sync::LazyLock;
 
 use super::builtins::{granted, run_files, run_linked_outcome};
-use crate::embed::{Embed, EmbedContents, EmbedError, LoadEmbed, encode};
+use crate::embed::{Embed, EmbedError, LoadEmbed, encode};
 use crate::loader::grant::GrantRefusal;
 use crate::loader::graph::{FailureReason, Record};
 use crate::policy::{AcceptedGrants, AcceptedPackage, Installed};
 use crate::resolver::{GroModuleFault, NodeGroFix, Origin, ResolveErrorKind, find_builtin};
-use crate::test_support::never_exits;
+use crate::test_support::{embed_contents, never_exits};
 use crate::{ArgsGrant, Authority, RunError, RuntimeOptions};
 
 /// The modules of [`test_embed`]: one that imports a grant-free row and a
@@ -49,14 +49,11 @@ const MODULES: [(&str, &str); 7] = [
 /// out, and `util_pkg` its one peer.
 pub(super) fn test_embed() -> Result<Embed<'static>, EmbedError> {
     static BLOB: LazyLock<Vec<u8>> = LazyLock::new(|| {
-        encode(&EmbedContents {
-            modules: MODULES
-                .iter()
-                .map(|(path, code)| ((*path).to_owned(), (*code).to_owned()))
-                .collect(),
-            left_out: vec!["invoke.ts".to_owned()],
-            peers: vec![("util_pkg".to_owned(), "^1".to_owned())],
-        })
+        encode(&embed_contents(
+            &MODULES,
+            &["invoke.ts"],
+            &[("util_pkg", "^1")],
+        ))
         .expect("the test embed encodes")
     });
     Embed::decode(&BLOB)

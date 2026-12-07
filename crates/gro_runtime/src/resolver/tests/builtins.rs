@@ -1,21 +1,18 @@
 //! The builtin table: its rows, and a bare specifier it names resolving to
 //! the builtin ahead of any package, reading nothing.
 
-use std::cell::RefCell;
 use std::collections::BTreeMap;
-use std::io;
 use std::path::{Path, PathBuf};
 
 use url::Url;
 
 use super::{kind, resolve, resolve_any, resolve_gro, roots};
 use crate::BINARY_NAME;
-use crate::file_id::FileId;
-use crate::resolver::test_tree::MemoryTree;
+use crate::resolver::test_tree::{LoggingTree, MemoryTree};
 use crate::resolver::{
-    BUILTINS, Capability, Entry, HostModule, NodeGroFix, Origin, Reserved, ResolveErrorKind,
-    Resolved, Root, SPLIT_MODULES, SourceTree, SplitModule, UNBUILT_HOST_MODULES, find_builtin,
-    find_host_module_file, find_reserved, gro_module_path, host_modules,
+    BUILTINS, Capability, HostModule, NodeGroFix, Origin, Reserved, ResolveErrorKind, Resolved,
+    Root, SPLIT_MODULES, SplitModule, UNBUILT_HOST_MODULES, find_builtin, find_host_module_file,
+    find_reserved, gro_module_path, host_modules,
 };
 
 /// The table's rows, pinned: a row added, removed, or regranted fails here
@@ -180,29 +177,6 @@ fn every_row_is_well_formed() {
     }
 }
 
-/// A tree that records every call, of any kind.
-pub(super) struct Watched {
-    pub(super) tree: MemoryTree,
-    pub(super) calls: RefCell<Vec<PathBuf>>,
-}
-
-impl SourceTree for Watched {
-    fn lookup(&self, path: &Path) -> io::Result<Option<Entry>> {
-        self.calls.borrow_mut().push(path.to_owned());
-        self.tree.lookup(path)
-    }
-
-    fn read(&self, path: &Path, id: FileId) -> io::Result<Vec<u8>> {
-        self.calls.borrow_mut().push(path.to_owned());
-        self.tree.read(path, id)
-    }
-
-    fn is_world_writable(&self, dir: &Path) -> io::Result<bool> {
-        self.calls.borrow_mut().push(dir.to_owned());
-        self.tree.is_world_writable(dir)
-    }
-}
-
 /// A project named `@fuzdev/gro` exporting `./args.ts` itself, with the
 /// npm package installed too and a package `dep` beside it, so a package
 /// lookup of the builtin's specifier would succeed twice over.
@@ -246,16 +220,13 @@ fn a_table_hit_reads_nothing() {
             linked: false,
         },
     });
-    let watched = Watched {
-        tree,
-        calls: RefCell::default(),
-    };
+    let watched = LoggingTree::new(tree);
     for importer in ["file:///p/main.js", "file:///p/node_modules/dep/index.js"] {
         let importer = Url::parse(importer).unwrap();
         let resolved = resolve_any(&watched, "@fuzdev/gro/args.ts", &importer, &roots);
         assert_eq!(resolved, Ok(Resolved::Builtin(&BUILTINS[0])), "{importer}");
     }
-    assert_eq!(*watched.calls.borrow(), Vec::<PathBuf>::new());
+    assert_eq!(watched.paths(), Vec::<PathBuf>::new());
 }
 
 /// Only the exact specifier is the builtin: another spelling of Gro's is a
@@ -551,10 +522,7 @@ fn a_reserved_specifier_is_refused_reading_nothing() {
             .kind,
         ResolveErrorKind::NoGroLibrary(None)
     );
-    let watched = Watched {
-        tree,
-        calls: RefCell::default(),
-    };
+    let watched = LoggingTree::new(tree);
     for importer in ["file:///p/main.js", "file:///p/node_modules/dep/index.js"] {
         let importer = Url::parse(importer).unwrap();
         for (specifier, reserved, message) in [
@@ -642,7 +610,7 @@ fn a_reserved_specifier_is_refused_reading_nothing() {
             }
         }
     }
-    assert_eq!(*watched.calls.borrow(), Vec::<PathBuf>::new());
+    assert_eq!(watched.paths(), Vec::<PathBuf>::new());
 }
 
 /// A builtin's or reserved specifier respelled, as URL parsing and the
@@ -831,10 +799,7 @@ fn a_respelled_specifier_is_refused_reading_nothing() {
             linked: false,
         },
     });
-    let watched = Watched {
-        tree,
-        calls: RefCell::default(),
-    };
+    let watched = LoggingTree::new(tree);
     for importer in ["file:///p/main.js", "file:///p/node_modules/dep/index.js"] {
         let importer = Url::parse(importer).unwrap();
         for (specifier, reserved) in [
@@ -868,7 +833,7 @@ fn a_respelled_specifier_is_refused_reading_nothing() {
             "{importer}: {resolved:?}"
         );
     }
-    assert_eq!(*watched.calls.borrow(), Vec::<PathBuf>::new());
+    assert_eq!(watched.paths(), Vec::<PathBuf>::new());
 }
 
 /// Every spelling a package's `"exports"` turns into a table module's file

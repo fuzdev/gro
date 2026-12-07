@@ -5,6 +5,7 @@ use std::collections::BTreeSet;
 
 use super::super::graph::{Edge, FailureSite, Loaded, ModuleTypeMismatch, StripFailure};
 use super::*;
+use crate::resolver::test_tree::LoggingTree;
 use crate::resolver::{PackageField, PackageFields, ResolveErrorKind};
 
 fn url(path: &str) -> Url {
@@ -117,27 +118,6 @@ fn the_consulted_files_are_the_union_of_every_resolution() {
     );
 }
 
-/// A tree that counts its reads.
-struct Counting {
-    tree: MemoryTree,
-    reads: Cell<usize>,
-}
-
-impl SourceTree for Counting {
-    fn lookup(&self, path: &Path) -> io::Result<Option<Entry>> {
-        self.tree.lookup(path)
-    }
-
-    fn read(&self, path: &Path, id: FileId) -> io::Result<Vec<u8>> {
-        self.reads.set(self.reads.get() + 1);
-        self.tree.read(path, id)
-    }
-
-    fn is_world_writable(&self, dir: &Path) -> io::Result<bool> {
-        self.tree.is_world_writable(dir)
-    }
-}
-
 /// Resolves `bar` from the entry and from a module in a subdirectory,
 /// recording as `recording` says, and returns the graph and how many
 /// reads reached the tree.
@@ -146,10 +126,7 @@ fn resolve_bar_twice(recording: Recording) -> (Graph, usize) {
     tree.files.insert("/p/src/deep.ts", "");
     let (entry, roots) =
         resolver::resolve_entry(&tree, Path::new("/p/main.ts"), Path::new("/")).unwrap();
-    let tree = Counting {
-        tree,
-        reads: Cell::new(0),
-    };
+    let tree = LoggingTree::new(tree);
     let loader = Loader::new(&entry, roots, recording);
     loader
         .resolve_reached(&tree, "bar", MAIN, STATIC, false)
@@ -160,7 +137,7 @@ fn resolve_bar_twice(recording: Recording) -> (Graph, usize) {
     loader
         .resolve_reached(&tree, "bar", deep.as_str(), STATIC, false)
         .unwrap();
-    (loader.into_graph(), tree.reads.get())
+    (loader.into_graph(), tree.reads().len())
 }
 
 /// Recording in full, each `package.json` is read once however many

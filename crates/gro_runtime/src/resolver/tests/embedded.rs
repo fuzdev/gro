@@ -10,10 +10,10 @@ use std::path::{Path, PathBuf};
 
 use url::Url;
 
-use super::builtins::{Watched, shadowed};
+use super::builtins::shadowed;
 use super::{TEST_EMBED_MODULES, resolve_any, resolve_gro, roots, test_library};
 use crate::file_id::FileId;
-use crate::resolver::test_tree::MemoryTree;
+use crate::resolver::test_tree::{LoggingTree, MemoryTree};
 use crate::resolver::{
     BUILTINS, Conditions, Entry, GroModuleFault, NodeGroFix, Origin, PeerFault, PeerResolutions,
     Reserved, ResolveError, ResolveErrorKind, ResolveOptions, Resolved, Root, Roots, SourceTree,
@@ -24,7 +24,7 @@ use crate::resolver::{
 /// `.ts` file of its own, with an installed `@fuzdev/gro` exporting every
 /// one of its own too, each holding the files the test embed does, and a
 /// package `dep` admitted beside it.
-fn planted() -> (Watched, Roots) {
+fn planted() -> (LoggingTree, Roots) {
     let mut files = shadowed().files;
     let exports = r#"{"name": "@fuzdev/gro", "type": "module", "exports": {".": "./index.ts", "./*.ts": "./*.ts", "./*.js": "./*.ts"}}"#;
     files.insert("/p/package.json", exports);
@@ -51,10 +51,7 @@ fn planted() -> (Watched, Roots) {
             linked: false,
         },
     });
-    let watched = Watched {
-        tree,
-        calls: RefCell::default(),
-    };
+    let watched = LoggingTree::new(tree);
     (watched, roots)
 }
 
@@ -100,7 +97,7 @@ fn a_specifier_of_gro_s_package_is_gro_s_library_reading_nothing() {
             Ok(Resolved::Builtin(&BUILTINS[0]))
         );
     }
-    assert_eq!(*watched.calls.borrow(), Vec::<PathBuf>::new());
+    assert_eq!(watched.paths(), Vec::<PathBuf>::new());
 }
 
 /// What Gro's library doesn't serve is refused by kind, naming the module,
@@ -183,7 +180,7 @@ fn what_gro_s_library_doesn_t_serve_is_refused_by_kind() {
             assert!(error.kind.is_refusal(), "{specifier}");
         }
     }
-    assert_eq!(*watched.calls.borrow(), Vec::<PathBuf>::new());
+    assert_eq!(watched.paths(), Vec::<PathBuf>::new());
     let main = Url::parse(IMPORTERS[0]).unwrap();
     let message = |specifier| {
         resolve_gro(&watched, specifier, &main, &roots)
@@ -273,7 +270,7 @@ fn without_a_copy_only_the_table_s_specifiers_resolve() {
             }
         );
     }
-    assert_eq!(*watched.calls.borrow(), Vec::<PathBuf>::new());
+    assert_eq!(watched.paths(), Vec::<PathBuf>::new());
     // a copy that failed to load is refused with its reason
     let main = Url::parse(IMPORTERS[0]).unwrap();
     let error = crate::resolver::resolve_from(
@@ -511,7 +508,7 @@ fn an_embedded_module_s_relative_specifiers_resolve_by_text() {
             .kind,
         ResolveErrorKind::Empty
     );
-    assert_eq!(*watched.calls.borrow(), Vec::<PathBuf>::new());
+    assert_eq!(watched.paths(), Vec::<PathBuf>::new());
 }
 
 /// An embedded module's bare specifiers: the table's and Gro's package's
@@ -557,7 +554,7 @@ fn an_embedded_module_s_bare_specifiers_are_the_table_gro_or_a_package() {
             fault: GroModuleFault::Internal,
         }
     );
-    assert_eq!(*watched.calls.borrow(), Vec::<PathBuf>::new());
+    assert_eq!(watched.paths(), Vec::<PathBuf>::new());
 }
 
 /// A project named `dep`, exporting `./x.js` itself, with `dep` installed
@@ -718,10 +715,7 @@ fn an_embedded_module_s_package_is_a_peer_in_its_range() {
         );
     }
     let (tree, roots) = project_with("other", Some("1.0.0"));
-    let watched = Watched {
-        tree,
-        calls: RefCell::default(),
-    };
+    let watched = LoggingTree::new(tree);
     let error = resolve_from_embedded(
         &watched,
         test_library(),
@@ -733,7 +727,7 @@ fn an_embedded_module_s_package_is_a_peer_in_its_range() {
         &mut PeerResolutions::default(),
     )
     .unwrap_err();
-    assert_eq!(*watched.calls.borrow(), Vec::<PathBuf>::new());
+    assert_eq!(watched.paths(), Vec::<PathBuf>::new());
     assert_eq!(
         error.kind,
         ResolveErrorKind::GroPeer {
@@ -889,14 +883,11 @@ fn from_embedded_in(
 #[test]
 fn an_embedded_module_s_package_is_answered_once() {
     let (tree, mut roots) = project_with("dep", Some("1.0.0"));
-    let watched = Watched {
-        tree,
-        calls: RefCell::default(),
-    };
+    let watched = LoggingTree::new(tree);
     let mut peers = PeerResolutions::default();
     let plain = Conditions::default();
     let mut answer = |roots: &Roots, importer_path: &str, conditions: Conditions| {
-        watched.calls.borrow_mut().clear();
+        watched.take();
         let resolved = from_embedded_in(
             &watched,
             roots,
@@ -906,7 +897,7 @@ fn an_embedded_module_s_package_is_answered_once() {
             &mut peers,
         )
         .unwrap();
-        (resolved, !watched.calls.borrow().is_empty())
+        (resolved, !watched.paths().is_empty())
     };
     let (first, read) = answer(&roots, "index.ts", plain);
     assert!(read);
@@ -1041,10 +1032,7 @@ fn project_with_lib() -> (MemoryTree, Roots) {
 #[test]
 fn an_embedded_module_s_package_follows_the_roots_admitted_in_it() {
     let (tree, mut roots) = project_with_lib();
-    let watched = Watched {
-        tree,
-        calls: RefCell::default(),
-    };
+    let watched = LoggingTree::new(tree);
     let mut peers = PeerResolutions::default();
     let plain = Conditions::default();
     let first = from_embedded_in(
@@ -1070,7 +1058,7 @@ fn an_embedded_module_s_package_follows_the_roots_admitted_in_it() {
     };
     // beside it, sorted after it
     roots.admit(package("/p/node_modules/dep-x"));
-    watched.calls.borrow_mut().clear();
+    watched.take();
     let again = from_embedded_in(
         &watched,
         &roots,
@@ -1080,7 +1068,7 @@ fn an_embedded_module_s_package_follows_the_roots_admitted_in_it() {
         &mut peers,
     );
     assert_eq!(again.unwrap(), first);
-    assert_eq!(*watched.calls.borrow(), Vec::<PathBuf>::new());
+    assert_eq!(watched.paths(), Vec::<PathBuf>::new());
     roots.admit(package("/p/node_modules/dep/lib"));
     let inside = from_embedded_in(
         &watched,

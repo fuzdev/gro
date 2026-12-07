@@ -1,14 +1,35 @@
-//! The directories the crate's disk tests write in, and the grants their
-//! runs hold.
+//! The directories the crate's disk tests write in, the grants their runs
+//! hold, and the contents of the embeds they encode.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
+use crate::embed::EmbedContents;
 use crate::snapshot::WebScripts;
 use crate::{
     ArgsGrant, Authority, EnvGrant, Exit, ExitGrant, FsGrant, Grants, ProgramGrant, SpawnGrant,
     StderrGrant, StdoutGrant,
 };
+
+/// The contents of an embed: its modules, `(path, code)`, the paths left
+/// out, and the peers, `(name, range)`, each in the order given.
+pub fn embed_contents(
+    modules: &[(&str, &str)],
+    left_out: &[&str],
+    peers: &[(&str, &str)],
+) -> EmbedContents {
+    let owned_pairs = |pairs: &[(&str, &str)]| {
+        pairs
+            .iter()
+            .map(|(a, b)| ((*a).to_owned(), (*b).to_owned()))
+            .collect()
+    };
+    EmbedContents {
+        modules: owned_pairs(modules),
+        left_out: left_out.iter().map(|path| (*path).to_owned()).collect(),
+        peers: owned_pairs(peers),
+    }
+}
 
 /// `deno_web`'s scripts in the vendored crate, read by every runtime a
 /// test starts without a snapshot, made once for the process.

@@ -22,7 +22,7 @@ use std::sync::LazyLock;
 
 use url::Url;
 
-use crate::embed::{Embed, EmbedContents, encode};
+use crate::embed::{Embed, encode};
 use crate::resolver::entry::entry_roots;
 use crate::resolver::test_tree::MemoryTree;
 use crate::resolver::walk::Consulted;
@@ -30,6 +30,7 @@ use crate::resolver::{
     GroLibrary, Resolution, ResolveError, ResolveErrorKind, ResolveOptions, Resolved, Roots,
     SourceTree, importer_path, resolve_from,
 };
+use crate::test_support::embed_contents;
 
 /// Resolves as `resolve_from` does, the importer's root found as the one
 /// its path is inside ([`Roots::containing`]), which must be one.
@@ -101,20 +102,11 @@ pub(super) const TEST_EMBED_PEERS: [(&str, &str); 4] = [
 /// The blob of [`test_library`], made once.
 fn test_blob() -> Embed<'static> {
     static BLOB: LazyLock<Vec<u8>> = LazyLock::new(|| {
-        let owned = |pairs: &[(&str, &str)]| {
-            pairs
-                .iter()
-                .map(|(a, b)| ((*a).to_owned(), (*b).to_owned()))
-                .collect()
-        };
-        encode(&EmbedContents {
-            modules: owned(&TEST_EMBED_MODULES),
-            left_out: TEST_EMBED_LEFT_OUT
-                .iter()
-                .map(|path| (*path).to_owned())
-                .collect(),
-            peers: owned(&TEST_EMBED_PEERS),
-        })
+        encode(&embed_contents(
+            &TEST_EMBED_MODULES,
+            &TEST_EMBED_LEFT_OUT,
+            &TEST_EMBED_PEERS,
+        ))
         .expect("the test embed encodes")
     });
     Embed::decode(&BLOB).expect("the test embed decodes")

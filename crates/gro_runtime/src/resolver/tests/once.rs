@@ -2,74 +2,17 @@
 //! mode, no lookup, and no `package.json` twice, every directory a walk
 //! passes still checked, and nothing kept from one resolution to the next.
 
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
-use std::io;
 use std::path::{Path, PathBuf};
 
 use url::Url;
 
 use super::from_entry;
-use crate::file_id::FileId;
-use crate::resolver::test_tree::MemoryTree;
+use crate::resolver::test_tree::{Call, LoggingTree, MemoryTree};
 use crate::resolver::{
-    Entry, NodeGroFix, Resolution, ResolveErrorKind, ResolveOptions, Resolved, SourceTree,
-    resolve_from,
+    NodeGroFix, Resolution, ResolveErrorKind, ResolveOptions, Resolved, resolve_from,
 };
-
-/// What a resolution asked of its tree.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
-enum Call {
-    Lookup(PathBuf),
-    Read(PathBuf),
-    WorldWritable(PathBuf),
-}
-
-/// A tree that logs every call, its world-writable directories `extra`
-/// beside the inner tree's, settable between resolutions.
-struct LoggingTree {
-    tree: MemoryTree,
-    calls: RefCell<Vec<Call>>,
-    extra: Cell<Option<&'static str>>,
-}
-
-impl LoggingTree {
-    fn new(tree: MemoryTree) -> Self {
-        Self {
-            tree,
-            calls: RefCell::default(),
-            extra: Cell::new(None),
-        }
-    }
-
-    /// The calls since the last take.
-    fn take(&self) -> Vec<Call> {
-        self.calls.take()
-    }
-}
-
-impl SourceTree for LoggingTree {
-    fn lookup(&self, path: &Path) -> io::Result<Option<Entry>> {
-        self.calls.borrow_mut().push(Call::Lookup(path.to_owned()));
-        self.tree.lookup(path)
-    }
-
-    fn read(&self, path: &Path, id: FileId) -> io::Result<Vec<u8>> {
-        self.calls.borrow_mut().push(Call::Read(path.to_owned()));
-        self.tree.read(path, id)
-    }
-
-    fn is_world_writable(&self, dir: &Path) -> io::Result<bool> {
-        self.calls
-            .borrow_mut()
-            .push(Call::WorldWritable(dir.to_owned()));
-        Ok(self
-            .extra
-            .get()
-            .is_some_and(|extra| dir == Path::new(extra))
-            || self.tree.is_world_writable(dir)?)
-    }
-}
 
 /// A project at `/p` mapping `#lib/*` into `src/lib` and its own
 /// `proj/self.js`, with `foo` and the scoped `@s/bar` installed, each a
@@ -255,9 +198,9 @@ fn a_directory_made_world_writable_refuses_the_next_resolution() {
     let importer = Url::from_file_path("/p/src/lib/main.ts").unwrap();
     let roots = super::roots(&tree, &importer);
     for dir in ["/p/src", "/p/node_modules", "/p/node_modules/foo/dist"] {
-        tree.extra.set(None);
+        tree.set_world_writable(None);
         super::resolve(&tree, "foo/x.js", &importer, &roots).unwrap();
-        tree.extra.set(Some(dir));
+        tree.set_world_writable(Some(dir));
         let error = super::resolve(&tree, "foo/x.js", &importer, &roots).unwrap_err();
         match dir {
             "/p/src" => assert_eq!(

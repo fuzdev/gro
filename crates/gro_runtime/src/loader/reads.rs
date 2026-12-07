@@ -154,50 +154,26 @@ mod tests {
     use std::collections::BTreeMap;
 
     use super::*;
-    use crate::resolver::test_tree::MemoryTree;
-
-    /// A tree that counts its reads.
-    struct Counting {
-        tree: MemoryTree,
-        reads: Cell<usize>,
-    }
-
-    impl SourceTree for Counting {
-        fn lookup(&self, path: &Path) -> io::Result<Option<Entry>> {
-            self.tree.lookup(path)
-        }
-
-        fn read(&self, path: &Path, id: FileId) -> io::Result<Vec<u8>> {
-            self.reads.set(self.reads.get() + 1);
-            self.tree.read(path, id)
-        }
-
-        fn is_world_writable(&self, dir: &Path) -> io::Result<bool> {
-            self.tree.is_world_writable(dir)
-        }
-    }
+    use crate::resolver::test_tree::{LoggingTree, MemoryTree};
 
     /// A file is read once: a later read of the same identity is served the
     /// first's bytes, the hash is theirs, one of another identity is
     /// refused, and a failed read records nothing.
     #[test]
     fn a_file_is_read_once_and_hashed() {
-        let counting = Counting {
-            tree: MemoryTree {
-                files: BTreeMap::from([("/p/package.json", "{}"), ("/p/x.json", "[]")]),
-                ..MemoryTree::default()
-            },
-            reads: Cell::new(0),
-        };
+        let logging = LoggingTree::new(MemoryTree {
+            files: BTreeMap::from([("/p/package.json", "{}"), ("/p/x.json", "[]")]),
+            ..MemoryTree::default()
+        });
         let path = Path::new("/p/package.json");
-        let id = counting.tree.id("/p/package.json").unwrap();
+        let id = logging.tree.id("/p/package.json").unwrap();
         let mut reads = Reads::default();
         {
-            let tree = RecordingTree::new(&counting, &mut reads);
+            let tree = RecordingTree::new(&logging, &mut reads);
             assert_eq!(tree.read(path, id).unwrap(), b"{}");
             assert_eq!(tree.read(path, id).unwrap(), b"{}");
-            assert_eq!(counting.reads.get(), 1);
-            let other = counting.tree.id("/p/x.json").unwrap();
+            assert_eq!(logging.reads().len(), 1);
+            let other = logging.tree.id("/p/x.json").unwrap();
             let error = tree.read(path, other).unwrap_err();
             assert_eq!(
                 ReadRefusal::of(&error),
@@ -209,7 +185,7 @@ mod tests {
                 ReadRefusal::of(&error),
                 Some(&ReadRefusal::ReplacedSinceLookup)
             );
-            assert_eq!(counting.reads.get(), 2);
+            assert_eq!(logging.reads().len(), 2);
             tree.note_absent(Path::new("/p/a/package.json"));
             tree.note_absent(Path::new("/p/a/package.json"));
         }
