@@ -528,8 +528,8 @@ so a dependency's output could forge a denial, a diff, or a copyable fix in the 
 A Deno-style permission prompt on the same terminal is the sharpest case of this, and Gro has no prompts,
 but output is the remainder, and the design treats it as such:
 
-- confined console output to a terminal has its control characters escaped, apart from the colors the host itself emits;
-  a run that needs raw terminal output (a TUI) takes a grant for it;
+- confined console output to a terminal has its control characters escaped, apart from the colors the host itself emits,
+  and a run that needs raw terminal output (a TUI) takes a grant for it (designed; today gro escapes none, [run](run.md#usage));
   a child that inherits the terminal writes to it raw, so its output is outside this escaping unless the host pipes it;
 - a run's hints of what would let a refusal through print as it ends, each made from what the host recorded of a refusal, never from a message's text:
   a hint names a flag, with a variable's or a program's name, or, for what the [policy file](authority.md#the-policy-file) could accept, a package's and the kind of grant.

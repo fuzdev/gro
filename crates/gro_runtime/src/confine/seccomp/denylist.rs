@@ -39,8 +39,10 @@
 //! table, the [`UNASSIGNED`] numbers included, and every number above it
 //! fails with `ENOSYS`, so a call a newer kernel adds is refused until the
 //! table classifies it, and so is an x32 call (`nr | 0x40000000`). A call
-//! from another architecture kills the process. The kernel runs one call
-//! without consulting any filter: `uretprobe`, which the table allows.
+//! from another architecture kills the process. A kernel that passes it
+//! through runs one call without consulting any filter: `uretprobe`, which
+//! the table allows, and which ends a process that makes it anywhere but the
+//! kernel's own trampoline.
 //!
 //! Unlike eval's allowlist, which allows only what its census saw, the
 //! denylist allows what tools ordinarily do (spawning, files, sockets that
