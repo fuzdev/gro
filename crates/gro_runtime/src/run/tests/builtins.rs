@@ -110,7 +110,7 @@ fn run_granted(name: &str, source: &str, args: &[&str]) -> (Result<(), RunError>
         authority: granted(),
         args: args.iter().map(ToString::to_string).collect(),
         exit_step: Some(never_exits),
-        ..RuntimeOptions::default()
+        ..crate::test_support::source_options()
     };
     run_files(name, &[("main.mjs", source)], options)
 }
@@ -291,7 +291,7 @@ fn an_ungranted_import_is_refused_naming_the_grant() {
     let (result, graph) = run_files(
         "ungranted_static",
         &[("main.mjs", main)],
-        RuntimeOptions::default(),
+        crate::test_support::source_options(),
     );
     let Err(RunError::Uncaught(report)) = result else {
         panic!("{result:?}");
@@ -316,7 +316,7 @@ fn an_ungranted_import_is_refused_naming_the_grant() {
     let (result, graph) = run_files(
         "ungranted_dynamic",
         &[("main.mjs", main)],
-        RuntimeOptions::default(),
+        crate::test_support::source_options(),
     );
     assert!(result.is_ok(), "{result:?}");
     assert_not_granted(&graph, "main.mjs", Reach::Dynamic, &GrantRefusal::Run);
@@ -409,7 +409,7 @@ for (const url of [import.meta.resolve('{ARGS}'), resolve()]) {{
         authority: granted(),
         args: vec!["a".to_owned()],
         exit_step: Some(never_exits),
-        ..RuntimeOptions::default()
+        ..crate::test_support::source_options()
     };
     let (result, graph) = run_files("package_dynamic", &files, options.clone());
     assert!(result.is_ok(), "{result:?}");
@@ -500,7 +500,7 @@ try {{
         authority: Authority::Unconfined,
         args: vec!["a".to_owned()],
         exit_step: Some(never_exits),
-        ..RuntimeOptions::default()
+        ..crate::test_support::source_options()
     };
     let (outcome, graph) = run_linked_outcome("package_unconfined", &files, &[], options);
     assert!(outcome.result.is_ok(), "{:?}", outcome.result);
@@ -559,7 +559,7 @@ if (JSON.stringify(results) !== expected) throw new Error(JSON.stringify(results
         authority: granted(),
         args: vec!["a".to_owned()],
         exit_step: Some(never_exits),
-        ..RuntimeOptions::default()
+        ..crate::test_support::source_options()
     };
     let (result, _) = run_files("source_phase", &files, options.clone());
     assert!(result.is_ok(), "{result:?}");
@@ -590,7 +590,7 @@ fn an_import_of_a_builtin_with_attributes_is_refused() {
         authority: granted(),
         args: vec!["a".to_owned()],
         exit_step: Some(never_exits),
-        ..RuntimeOptions::default()
+        ..crate::test_support::source_options()
     };
     let cases = [
         (
@@ -612,7 +612,7 @@ fn an_import_of_a_builtin_with_attributes_is_refused() {
         (
             "ungranted",
             "import { args } from '@fuzdev/gro/args.ts' with { type: 'json' };\n",
-            RuntimeOptions::default(),
+            crate::test_support::source_options(),
         ),
     ];
     for (case, main, options) in cases {
@@ -701,13 +701,17 @@ fn a_checkout_s_host_module_file_is_its_builtin_and_takes_no_attributes() {
         authority: granted(),
         args: vec!["a".to_owned()],
         exit_step: Some(never_exits),
-        ..RuntimeOptions::default()
+        ..crate::test_support::source_options()
     };
     for (case, specifier, options) in [
         ("path", "./src/lib/args.ts", options.clone()),
         ("hash", "#lib/args.ts", options.clone()),
         // ungranted, the attributes are refused before the grant is checked
-        ("ungranted", "./src/lib/args.ts", RuntimeOptions::default()),
+        (
+            "ungranted",
+            "./src/lib/args.ts",
+            crate::test_support::source_options(),
+        ),
     ] {
         let main = format!("import {{ args }} from '{specifier}' with {{ type: 'json' }};\n");
         let mut files = CHECKOUT.to_vec();
@@ -784,7 +788,7 @@ fn a_checkout_s_imported_svelte_module_names_the_checkout_s_node_gro() {
         let (result, graph) = run_files(
             &format!("checkout_svelte_{case}"),
             &files,
-            RuntimeOptions::default(),
+            crate::test_support::source_options(),
         );
         let Err(RunError::Uncaught(report)) = result else {
             panic!("{case}: {result:?}");
@@ -895,7 +899,7 @@ for (const reach of [hop, where]) {
         authority: granted(),
         args: vec!["SECRET".to_owned()],
         exit_step: Some(never_exits),
-        ..RuntimeOptions::default()
+        ..crate::test_support::source_options()
     };
     let (result, graph) = run_linked("project_by_name", &files, &SELF_LINK, options.clone());
     assert!(result.is_ok(), "{result:?}");
@@ -1005,7 +1009,7 @@ for (const [specifier, words] of cases) {
         let options = RuntimeOptions {
             authority,
             exit_step: Some(never_exits),
-            ..RuntimeOptions::default()
+            ..crate::test_support::source_options()
         };
         let (result, graph) = run_files(&format!("reserved_{case}"), &files, options);
         assert!(result.is_ok(), "{case}: {result:?}");
@@ -1038,7 +1042,11 @@ for (const [specifier, words] of cases) {
         "import { args } from '@fuzdev/gro/args.js';\nexport default args;\n",
     ));
     files.push(("main.mjs", "import 'dep/static.js';\n"));
-    let (result, graph) = run_files("reserved_static", &files, RuntimeOptions::default());
+    let (result, graph) = run_files(
+        "reserved_static",
+        &files,
+        crate::test_support::source_options(),
+    );
     let Err(RunError::Uncaught(report)) = result else {
         panic!("{result:?}");
     };
@@ -1060,7 +1068,7 @@ for (const [specifier, words] of cases) {
     let options = RuntimeOptions {
         authority: granted(),
         exit_step: Some(never_exits),
-        ..RuntimeOptions::default()
+        ..crate::test_support::source_options()
     };
     let (result, graph) = run_files("reserved_static_split", &files, options);
     let Err(RunError::Uncaught(report)) = result else {
@@ -1141,7 +1149,7 @@ for (const neighbor of [await import('@fuzdev/gro/fs_paths.ts'), await load('@fu
             authority,
             embed: super::embedded::TEST_EMBED,
             exit_step: Some(never_exits),
-            ..RuntimeOptions::default()
+            ..crate::test_support::source_options()
         };
         let (result, _) = run_files(&format!("respelled_{case}"), &files, options);
         assert!(result.is_ok(), "{case}: {result:?}");
@@ -1166,7 +1174,7 @@ for (const neighbor of [await import('@fuzdev/gro/fs_paths.ts'), await load('@fu
         let options = RuntimeOptions {
             authority: granted(),
             exit_step: Some(never_exits),
-            ..RuntimeOptions::default()
+            ..crate::test_support::source_options()
         };
         let (result, graph) = run_files(&format!("respelled_static_{case}"), &files, options);
         let Err(RunError::Uncaught(report)) = result else {

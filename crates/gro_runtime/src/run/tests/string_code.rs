@@ -141,7 +141,7 @@ fn an_import_in_code_compiled_from_a_string_is_refused() {
     let options = RuntimeOptions {
         authority: granted(),
         exit_step: Some(never_exits),
-        ..RuntimeOptions::default()
+        ..crate::test_support::source_options()
     };
     let (result, graph) = run_files("string_code", &FILES, options);
     assert!(result.is_ok(), "{result:?}");

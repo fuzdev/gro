@@ -72,7 +72,7 @@ use crate::loader::{Loader, Rules};
 use crate::phases;
 use crate::prices::{self, EvalDefault};
 use crate::runtime::SpentRuntime;
-use crate::snapshot::StartupSnapshot;
+use crate::snapshot::{StartupSnapshot, WebScripts};
 
 /// The driver's URL: a scheme the resolver refuses, so no module can import
 /// it, and no path on disk.
@@ -131,6 +131,9 @@ pub struct EvalOptions {
     pub jit: Jit,
     /// The snapshot to start from, as for `gro run`.
     pub snapshot: Option<StartupSnapshot>,
+    /// Where a start without a snapshot reads `deno_web`'s scripts, as for
+    /// `gro run`.
+    pub web_scripts: Option<WebScripts>,
     /// The runtime the envelope reports.
     pub runtime: RuntimeInfo,
     /// How long the run may take, from the runtime's start to the drain's
@@ -352,6 +355,7 @@ fn options(entry: &Path, cwd: &Path) -> EvalOptions {
         driver: None,
         jit: Jit::Off,
         snapshot: None,
+        web_scripts: Some(crate::test_support::web_scripts()),
         runtime: RuntimeInfo::new("0.0.0", None),
         timeout: DEFAULT_TIMEOUT,
         backstop: None,

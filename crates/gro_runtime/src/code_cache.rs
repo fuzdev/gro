@@ -259,7 +259,7 @@ pub fn make_code_cache(
     let mut runtime = JsRuntime::try_new(deno_core::RuntimeOptions {
         // the list the snapshot was made from, whose ops' places its
         // functions are written by
-        extensions: bootstrap::extensions(Ops::Kept),
+        extensions: bootstrap::extensions(Ops::Kept, None),
         startup_snapshot: Some(snapshot),
         // as a run's start: the snapshot holds every op's function
         skip_op_registration: true,

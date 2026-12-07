@@ -99,7 +99,7 @@ use crate::embed::load_embed;
 use crate::error::{CliError, DirFault, HomeRootBy};
 use crate::listing::NativeAnswer;
 use crate::print::{escape_controls, shell_quote, stderr_line};
-use crate::snapshot::STARTUP_SNAPSHOT;
+use crate::snapshot::{STARTUP_SNAPSHOT, build_web_scripts};
 use crate::start::{BoxStartError, RunStart, StartEntry, answer_natively, run_boxed};
 use crate::thread::{Joined, on_sized_thread};
 use crate::verb::fallback::{FallbackPolicy, GRO_FALLBACK, exec_node_gro};
@@ -1413,6 +1413,7 @@ pub fn runtime_options(
         exit_step: Some(exit_now),
         conditions: spec.conditions,
         snapshot: STARTUP_SNAPSHOT,
+        web_scripts: build_web_scripts(),
         embed: Some(load_embed),
         console: color::console_options(),
         args: spec.args.to_vec(),

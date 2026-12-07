@@ -21,7 +21,7 @@ use crate::loader::Loader;
 use crate::phases::{self, Phase};
 use crate::prices::{self, EvalDefault};
 use crate::report::{report, report_js};
-use crate::snapshot::StartupSnapshot;
+use crate::snapshot::{StartupSnapshot, WebScripts};
 use crate::stack;
 use crate::{Authority, ConsoleOptions, StartError, eval};
 
@@ -111,7 +111,8 @@ pub struct HostState {
 }
 
 /// Starts `gro run`'s runtime over `loader` from `snapshot` when there is
-/// one, its native members holding `host` and the loader's record of refusals,
+/// one, else from the sources with `deno_web`'s read from `web_scripts`
+/// ([`crate::RuntimeOptions::web_scripts`]), its native members holding `host` and the loader's record of refusals,
 /// and runs the bootstrap's per-run steps with the console as `console`
 /// says, returning why either failed. Must run inside a tokio runtime,
 /// which `deno_core` drives its event loop with.
@@ -123,6 +124,7 @@ pub struct HostState {
 /// report of what failed when the runtime or its bootstrap fails.
 pub fn start_runtime(
     snapshot: Option<StartupSnapshot>,
+    web_scripts: Option<WebScripts>,
     console: ConsoleOptions,
     host: HostState,
     loader: Rc<Loader>,
@@ -140,7 +142,7 @@ pub fn start_runtime(
     let refusals = loader.refusal_log();
     let instances = loader.instances();
     let mut runtime =
-        new_runtime(snapshot, loader, Mode::Run, None).map_err(StartError::Runtime)?;
+        new_runtime(snapshot, web_scripts, loader, Mode::Run, None).map_err(StartError::Runtime)?;
     // before any code of a program's runs
     let namespaces = NativeNamespaces::new(&mut runtime);
     let state = runtime.op_state();
@@ -168,11 +170,18 @@ pub fn start_runtime(
 /// find none, so each refuses.
 pub fn start_eval_runtime(
     snapshot: Option<StartupSnapshot>,
+    web_scripts: Option<WebScripts>,
     console: ConsoleOptions,
     loader: Rc<Loader>,
 ) -> Result<(JsRuntime, ArrayBufferRecord), String> {
     let (create_params, record) = gro_v8::record_array_buffers(eval_create_params());
-    let runtime = new_runtime(snapshot, loader, Mode::Eval, Some(create_params))?;
+    let runtime = new_runtime(
+        snapshot,
+        web_scripts,
+        loader,
+        Mode::Eval,
+        Some(create_params),
+    )?;
     Ok((start(runtime, console, Mode::Eval)?, record))
 }
 
@@ -220,16 +229,28 @@ fn eval_create_params() -> v8::CreateParams {
     }
 }
 
-/// A runtime over `loader` from `snapshot` when there is one, its isolate
-/// built from `create_params` (V8's defaults with none), its extensions as
+/// Why a start with no snapshot failed when it was given no web scripts.
+const NO_WEB_SCRIPTS: &str = "a start without a snapshot reads deno_web's scripts from disk, \
+                              and none was given the directory to read them from";
+
+/// A runtime over `loader` from `snapshot` when there is one, else from
+/// the extensions' sources with `deno_web`'s read from `web_scripts`, its
+/// isolate built from `create_params` (V8's defaults with none), its extensions as
 /// `mode` says, with the instances the loader's authority declares, before
 /// the bootstrap's per-run steps.
 fn new_runtime(
     snapshot: Option<StartupSnapshot>,
+    web_scripts: Option<WebScripts>,
     loader: Rc<Loader>,
     mode: Mode,
     create_params: Option<v8::CreateParams>,
 ) -> Result<JsRuntime, String> {
+    // a start from a snapshot reads no web script from disk
+    let web_scripts = match (snapshot, web_scripts) {
+        (Some(_), _) => None,
+        (None, Some(web_scripts)) => Some(web_scripts),
+        (None, None) => return Err(NO_WEB_SCRIPTS.to_owned()),
+    };
     let instances = loader.instances();
     if let Some(snapshot) = snapshot {
         loader.hand_script_cache(script_cache(snapshot.script_caches));
@@ -244,6 +265,7 @@ fn new_runtime(
             } else {
                 Ops::Kept
             },
+            web_scripts,
         )),
         startup_snapshot: snapshot.map(|snapshot| snapshot.bytes),
         // the scripts no snapshot holds, the builtins' backing scripts among

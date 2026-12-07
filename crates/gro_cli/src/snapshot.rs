@@ -12,7 +12,7 @@ use gro_runtime::code_cache::scripts::{
 };
 use gro_runtime::confine::Confinement;
 use gro_runtime::engine::{EngineOptions, init_engine};
-use gro_runtime::snapshot::{SNAPSHOT_FILE, StartupSnapshot};
+use gro_runtime::snapshot::{SNAPSHOT_FILE, StartupSnapshot, WebScripts};
 
 use crate::error::CliError;
 
@@ -69,13 +69,40 @@ pub const STARTUP_SNAPSHOT: Option<StartupSnapshot> = Some(StartupSnapshot {
 #[cfg(not(feature = "snapshot"))]
 pub const STARTUP_SNAPSHOT: Option<StartupSnapshot> = None;
 
+/// Where this binary reads `deno_web`'s scripts when it starts without a
+/// snapshot: the vendored crate in the checkout it was built from, for a
+/// build that embeds no snapshot; never in a snapshot build, which reads
+/// none, so the build tree's path isn't baked into the binary that ships.
+#[cfg(not(feature = "snapshot"))]
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "the snapshot build's form, the same signature, returns none"
+)]
+pub fn build_web_scripts() -> Option<WebScripts> {
+    static SCRIPTS: std::sync::OnceLock<WebScripts> = std::sync::OnceLock::new();
+    Some(*SCRIPTS.get_or_init(|| {
+        WebScripts::in_dir(Path::new(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../vendor/deno_web"
+        )))
+    }))
+}
+
+/// Where this binary reads `deno_web`'s scripts when it starts without a
+/// snapshot: nowhere, since a snapshot build always starts from its own.
+#[cfg(feature = "snapshot")]
+pub const fn build_web_scripts() -> Option<WebScripts> {
+    None
+}
+
 /// Writes `snapshot.bin` and `residual.rs` into `dir`, creating it first so an
-/// unwritable directory fails before the snapshot is built.
+/// unwritable directory fails before the snapshot is built, reading
+/// `deno_web`'s scripts from `web_scripts`, the vendored crate's directory.
 ///
 /// # Errors
 ///
 /// Returns why the directory, the engine, or the snapshot failed.
-pub fn make_snapshot(dir: &Path) -> Result<(), CliError> {
+pub fn make_snapshot(web_scripts: &Path, dir: &Path) -> Result<(), CliError> {
     std::fs::create_dir_all(dir).map_err(|source| CliError::OutputDir {
         path: dir.to_owned(),
         source,
@@ -83,7 +110,7 @@ pub fn make_snapshot(dir: &Path) -> Result<(), CliError> {
     // the engine `gro run` sets up
     let engine = init_engine(Confinement::Unconfined, &EngineOptions::default())?;
     // the xtask's stamp decides when to rerun
-    gro_runtime::snapshot::make_snapshot(engine)?.write_to(dir)?;
+    gro_runtime::snapshot::make_snapshot(engine, WebScripts::in_dir(web_scripts))?.write_to(dir)?;
     Ok(())
 }
 
@@ -130,7 +157,7 @@ pub fn make_script_cache(engine: ScriptEngine, dir: &Path) -> Result<(), CliErro
             std::fs::read(&path).map_err(|source| CliError::CodeCacheSnapshot { path, source })?;
         // held for the rest of the process, as an embedded one is
         let bytes: &'static [u8] = Box::leak(bytes.into_boxed_slice());
-        let mut scripts = read_listed_scripts(dir)?;
+        let mut scripts = read_listed_scripts(dir, build_web_scripts())?;
         scripts.extend(backing_templates(engine, None));
         (bytes, scripts)
     };

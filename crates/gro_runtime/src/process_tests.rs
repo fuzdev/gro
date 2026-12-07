@@ -21,7 +21,7 @@ use crate::bootstrap::{self, Ops};
 use crate::confine::Confinement;
 use crate::engine::{Engine, EngineError, EngineOptions, init_engine};
 use crate::resolver::BUILTINS;
-use crate::snapshot::{OpFunction, ResidualCode, SnapshotError, make_snapshot, make_snapshot_of};
+use crate::snapshot::{OpFunction, SnapshotError, make_snapshot, make_snapshot_of};
 use crate::test_support::TestDir;
 use crate::{
     Authority, ConsoleOptions, ConsoleRouting, Grants, PassEnvGrant, ProgramGrant, RuntimeOptions,
@@ -108,7 +108,7 @@ fn spawn_all_case() {
         .into_iter()
         .map(|(name, value)| (name.to_owned(), value.to_owned()))
         .collect(),
-        ..RuntimeOptions::default()
+        ..crate::test_support::source_options()
     };
     let engine = init_engine(Confinement::Unconfined, &EngineOptions::default()).unwrap();
     run_source(engine, "spawn_all", SPAWN_ALL_SOURCE, options);
@@ -117,7 +117,7 @@ fn spawn_all_case() {
 fn console_case(console: ConsoleOptions) {
     let options = RuntimeOptions {
         console,
-        ..RuntimeOptions::default()
+        ..crate::test_support::source_options()
     };
     let engine = init_engine(Confinement::Unconfined, &EngineOptions::default()).unwrap();
     run_source(engine, "console", CONSOLE_SOURCE, options);
@@ -175,24 +175,18 @@ for (const locale of locales) {
 \tif (locale !== 'fr-CA') throw new Error(`the locale is ${locale}`);
 }
 ",
-                RuntimeOptions::default(),
+                crate::test_support::source_options(),
             );
         }
         "snapshot" => {
             let engine = init_engine(Confinement::Unconfined, &EngineOptions::default()).unwrap();
-            let snapshot = make_snapshot(engine).unwrap();
+            let snapshot = make_snapshot(engine, crate::test_support::web_scripts()).unwrap();
             let file = PathBuf::from(std::env::var_os(SNAPSHOT_FILE).unwrap());
             std::fs::write(&file, snapshot.bytes).unwrap();
             let scripts: Vec<(&str, String)> = snapshot
                 .residual_lazy_js
                 .iter()
-                .map(|source| match &source.code {
-                    ResidualCode::Text(script) => (source.specifier.as_str(), script.clone()),
-                    ResidualCode::File(path) => (
-                        source.specifier.as_str(),
-                        std::fs::read_to_string(path).unwrap(),
-                    ),
-                })
+                .map(|source| (source.specifier.as_str(), source.code.clone()))
                 .collect();
             std::fs::write(
                 residual_scripts_file(&file),
@@ -253,7 +247,7 @@ const MERGED_REFUSED: &str = "op_now";
 /// the functions of [`MERGED_KEPT`], so the two ops' functions are at one
 /// address each, as a build that merged them leaves the two.
 fn extensions_merging_a_refused_op() -> Vec<Extension> {
-    let mut extensions = bootstrap::extensions(Ops::Kept);
+    let mut extensions = bootstrap::extensions(Ops::Kept, Some(crate::test_support::web_scripts()));
     let kept = Cell::new(None);
     let merge = move |op: OpDecl| {
         if op.name == MERGED_KEPT {
@@ -280,7 +274,7 @@ fn extensions_importing_a_builtin() -> Vec<Extension> {
         "import * as namespace from '{}';\nglobalThis.namespace = namespace;\n",
         BUILTINS[0].url
     );
-    let mut extensions = bootstrap::extensions(Ops::Kept);
+    let mut extensions = bootstrap::extensions(Ops::Kept, Some(crate::test_support::web_scripts()));
     extensions.push(Extension {
         name: "test_builtin_import",
         esm_files: Cow::Owned(vec![ExtensionFileSource::new_computed(

@@ -67,7 +67,7 @@ fn assert_attribute_failures(
 /// package's import of the project by name all get the attribute's refusal.
 #[test]
 fn a_static_import_with_another_key_is_refused_before_it_resolves() {
-    let ungranted = RuntimeOptions::default;
+    let ungranted = crate::test_support::source_options;
     let cases: [(&str, &str, &str, RuntimeOptions); 7] = [
         ("file", "./who.mjs", "{ x: 'y' }", granted_options()),
         ("missing", "./missing.mjs", "{ x: 'y' }", granted_options()),
@@ -153,7 +153,7 @@ fn granted_options() -> RuntimeOptions {
     RuntimeOptions {
         authority: granted(),
         exit_step: Some(never_exits),
-        ..RuntimeOptions::default()
+        ..crate::test_support::source_options()
     }
 }
 

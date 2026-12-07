@@ -91,7 +91,7 @@
 //!   read from `GRO_SNAPSHOT_DIR`, the commit from
 //!   `GRO_COMMIT`, and the version from `GRO_VERSION`; `cargo xtask build`
 //!   makes it in two stages, the first running the internal
-//!   `fgro make-snapshot <dir>`, `fgro make-embed <src> <dir>`, and
+//!   `fgro make-snapshot <web-scripts> <dir>`, `fgro make-embed <src> <dir>`, and
 //!   `fgro make-script-cache <engine> <dir>` for each engine.
 //!   Without it, `gro` evaluates the runtime's sources at startup, reading
 //!   the web extensions' JS from the build tree, embeds no library but
@@ -222,7 +222,7 @@ fn run(task: &Task) -> u8 {
     let result = match task {
         Task::Version => stdout_line(version::version_line()).map_err(CliError::Stdout),
         Task::Help(text) => stdout_line(text.trim_end()).map_err(CliError::Stdout),
-        Task::MakeSnapshot(dir) => make_snapshot(dir),
+        Task::MakeSnapshot(web_scripts, dir) => make_snapshot(web_scripts, dir),
         Task::MakeEmbed(src, dir) => make_embed(src, dir),
         Task::MakeScriptCache(engine, dir) => make_script_cache(*engine, dir),
         Task::Policy => policy::list_policy(),
@@ -281,7 +281,7 @@ mod tests {
             &["--version"],
             &["--help"],
             &["help"],
-            &["make-snapshot", "dir"],
+            &["make-snapshot", "web", "dir"],
             &["make-embed", "src", "dir"],
             &["make-script-cache", "run", "dir"],
         ] {
@@ -304,7 +304,11 @@ mod tests {
             (&["--allow-read=.", "policy"], "--allow-read=…", "policy"),
             (&["-A", "help"], "-A", "help"),
             (&["-A", "--help"], "-A", "--help"),
-            (&["-A", "make-snapshot", "dir"], "-A", "make-snapshot"),
+            (
+                &["-A", "make-snapshot", "web", "dir"],
+                "-A",
+                "make-snapshot",
+            ),
             (&["-A", "make-embed", "src", "dir"], "-A", "make-embed"),
             (
                 &["-A", "make-script-cache", "eval", "dir"],
@@ -390,9 +394,10 @@ mod tests {
         assert_eq!(code(&["run", "--allow-env=A=1", "a.js"]), EXIT_USAGE);
         assert_eq!(code(&["--version", "run", "a.js"]), EXIT_USAGE);
         assert_eq!(code(&["make-snapshot"]), EXIT_USAGE);
-        assert_eq!(code(&["make-snapshot", "a", "b"]), EXIT_USAGE);
-        assert_eq!(code(&["make-snapshot", "--help"]), EXIT_USAGE);
-        assert_eq!(code(&["make-snapshot", "-x"]), EXIT_USAGE);
+        assert_eq!(code(&["make-snapshot", "web"]), EXIT_USAGE);
+        assert_eq!(code(&["make-snapshot", "web", "a", "b"]), EXIT_USAGE);
+        assert_eq!(code(&["make-snapshot", "web", "--help"]), EXIT_USAGE);
+        assert_eq!(code(&["make-snapshot", "-x", "dir"]), EXIT_USAGE);
         assert_eq!(code(&["make-embed"]), EXIT_USAGE);
         assert_eq!(code(&["make-embed", "src"]), EXIT_USAGE);
         assert_eq!(code(&["make-embed", "src", "a", "b"]), EXIT_USAGE);
@@ -427,14 +432,16 @@ mod tests {
         assert_eq!(
             message(&["make-snapshot"]),
             (
-                format!("usage: {BINARY_NAME} make-snapshot <dir>"),
+                format!("usage: {BINARY_NAME} make-snapshot <web-scripts> <dir>"),
                 EXIT_USAGE
             )
         );
         assert_eq!(
-            message(&["make-snapshot", "-x"]),
+            message(&["make-snapshot", "-x", "dir"]),
             (
-                format!("usage: {BINARY_NAME} make-snapshot <dir> (it takes no flags)"),
+                format!(
+                    "usage: {BINARY_NAME} make-snapshot <web-scripts> <dir> (it takes no flags)"
+                ),
                 EXIT_USAGE
             )
         );

@@ -130,8 +130,9 @@
 //! `gro`'s kernel box removes those three.
 //!
 //! Without a [`RuntimeOptions::snapshot`], the runtime starts from source:
-//! `deno_web`'s JS is read from its crate's path on the build machine, so such
-//! a binary fails to start off its build tree. Started from a snapshot, it
+//! `deno_web`'s JS is read from the directory [`RuntimeOptions::web_scripts`]
+//! names on the build machine, so such a binary fails to start off its build
+//! tree. Started from a snapshot, it
 //! reads nothing from the build tree. Either way, the steps that must happen
 //! in each run, never in a snapshot (the time origin, the WebAssembly
 //! streaming handler, the console's [`ConsoleOptions`], eval's determinism,
@@ -182,7 +183,7 @@ use std::path::PathBuf;
 use crate::file_id::FileId;
 use crate::policy::AcceptedPackage;
 use crate::resolver::Capability;
-use crate::snapshot::StartupSnapshot;
+use crate::snapshot::{StartupSnapshot, WebScripts};
 
 pub use crate::free_global::FreeGlobal;
 pub use crate::host::exit::{Exit, ExitStep};
@@ -270,8 +271,12 @@ pub struct RuntimeOptions {
     pub conditions: resolver::Conditions,
     /// The snapshot to start from, made by [`snapshot::make_snapshot`] from
     /// this same build. Without one, the runtime evaluates its extensions'
-    /// sources at startup.
+    /// sources at startup, reading `deno_web`'s from [`Self::web_scripts`].
     pub snapshot: Option<StartupSnapshot>,
+    /// Where a start without a [`Self::snapshot`] reads `deno_web`'s
+    /// scripts from; a start with neither fails. A start from a snapshot
+    /// reads none.
+    pub web_scripts: Option<WebScripts>,
     /// Where the console writes and whether it colors.
     pub console: ConsoleOptions,
     /// The script's arguments, every one after the entry on the command

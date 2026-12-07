@@ -39,7 +39,7 @@ fn run_project(name: &str, files: &[(&str, &str)], links: &[(&str, &str)]) -> (E
     let options = RuntimeOptions {
         authority: granted(),
         exit_step: Some(never_exits),
-        ..RuntimeOptions::default()
+        ..crate::test_support::source_options()
     };
     let entry = dir.join("main.mjs");
     let cwd = dir.clone();
@@ -178,7 +178,7 @@ fn the_refusals_are_listed_whatever_the_graph_records() {
     let options = RuntimeOptions {
         authority: granted(),
         exit_step: Some(never_exits),
-        ..RuntimeOptions::default()
+        ..crate::test_support::source_options()
     };
     let (off, off_url) = run_project("recording_off", &classes(), &SELF_LINK);
     let off_dir = url::Url::parse(&off_url).unwrap().to_file_path().unwrap();
@@ -750,7 +750,7 @@ for (const call of [() => fs.project.read_text('d.txt'), () => fs.project.write(
     let options = RuntimeOptions {
         authority: granted(),
         exit_step: Some(never_exits),
-        ..RuntimeOptions::default()
+        ..crate::test_support::source_options()
     };
     let entry = dir.join("main.mjs");
     let outcome = std::thread::Builder::new()

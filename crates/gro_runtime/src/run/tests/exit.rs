@@ -16,7 +16,7 @@ fn granted() -> RuntimeOptions {
     RuntimeOptions {
         authority: authority(),
         exit_step: Some(never_exits),
-        ..RuntimeOptions::default()
+        ..crate::test_support::source_options()
     }
 }
 
@@ -89,7 +89,7 @@ fn a_run_granting_exit_needs_a_step() {
         "exit_ungranted_no_step",
         &[("main.mjs", "")],
         &[],
-        RuntimeOptions::default(),
+        crate::test_support::source_options(),
     )
     .0;
     ended.result.unwrap();
@@ -173,7 +173,7 @@ for (const fn of [ns.exit, ns.set_exit_code]) {{
 }}"
     );
     run_granted("exit_granted", &source).result.unwrap();
-    let options = RuntimeOptions::default();
+    let options = crate::test_support::source_options();
     let (ended, _) = run_linked_outcome("exit_ungranted", &[("main.mjs", &source)], &[], options);
     let report = failure(&ended);
     assert!(

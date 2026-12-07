@@ -8,14 +8,19 @@
 //! `--verify` checks the first two ([`verify`]).
 //!
 //! 1. `cargo build -p gro_cli` builds the plain `fgro`, which runs
-//!    `fgro make-snapshot <target>/gro_snapshot/<profile>/`. That writes
+//!    `fgro make-snapshot <checkout>/vendor/deno_web <target>/gro_snapshot/<profile>/`,
+//!    reading the vendored `deno_web`'s scripts from the directory it's
+//!    given, so the snapshot build compiles in no path of the checkout. That writes
 //!    `snapshot.bin`, `residual.rs` (the lazily loaded sources the snapshot
-//!    doesn't carry, embedded by absolute path), and `residual.txt` (their
-//!    specifiers, one a line). The step is skipped when it
-//!    last ran after the plain binary was built (a stamp file records the
-//!    run), since nothing else feeds the snapshot: the registry sources it
-//!    reads are immutable per version. The same sources make the same
-//!    snapshot, byte for byte (gro patches `deno_core` for it, see
+//!    doesn't carry, each by its text), and `residual.txt` (their
+//!    specifiers, one a line). The step is skipped when it last ran after
+//!    the plain binary was built and after each vendored `deno_web` script
+//!    last changed (a stamp file records the run), since nothing else feeds
+//!    the snapshot: the registry sources it reads are immutable per
+//!    version, a change to a vendored crate's Rust rebuilds the plain
+//!    binary, and cargo, which tracks only what rustc reads, doesn't see a
+//!    change to a vendored script, whose path alone rustc reads. The same
+//!    sources make the same snapshot, byte for byte (gro patches `deno_core` for it, see
 //!    `vendor/README.md`), and a rerun leaves identical files untouched, so
 //!    it relinks stage two only when the snapshot changed. Then, on every
 //!    build and outside the stamp, the plain `fgro` runs
@@ -83,7 +88,8 @@
 //! phases and prices tests with each feature too ([`INTEGRATION_TESTS`]),
 //! and a fixture run
 //! with the cargo registry's sources (`$CARGO_HOME/registry/src`), the
-//! vendored `deno_core`, gro's own extension sources, and `src/lib` hidden
+//! vendored `deno_core` and `deno_web`, gro's own extension sources, and
+//! `src/lib` hidden
 //! (tmpfs mounts in a private user and mount namespace, `unshare -rm`), its
 //! output compared with a run that can see them. The fixture is TypeScript, so the
 //! strip runs off the build tree too. A machine without unprivileged user
@@ -259,7 +265,9 @@ pub fn build(
     crate::check::verify_linked_step(&dirs.build, profile)?;
     let plain = dirs.target.join(profile.dir()).join("fgro");
     let stamp = dir.join("stage_one.stamp");
-    if snapshot_is_current(&dir, &stamp, &plain) {
+    let scripts = crate::builder_paths::vendored_scripts(root)?;
+    let scripts: Vec<PathBuf> = scripts.iter().map(|script| root.join(script)).collect();
+    if snapshot_is_current(&dir, &stamp, &plain, &scripts) {
         println!(
             "\n[xtask] the snapshot in {dir_arg} was made by the current {}",
             crate::cmd::relative(root, &plain)
@@ -271,7 +279,7 @@ pub fn build(
             &[],
             &plain,
             &crate::cmd::relative(root, &plain),
-            &["make-snapshot", &dir_arg],
+            &["make-snapshot", &web_scripts_arg(root), &dir_arg],
             Stdio::null(),
         )?;
         // identical outputs aren't rewritten, so the stamp records when it ran
@@ -356,20 +364,36 @@ fn make_embed(root: &Path, binary: &Path, dir: &Path) -> StepResult {
     Ok(())
 }
 
+/// The vendored `deno_web`'s directory, whose scripts `make-snapshot`
+/// runs, as its argument: never compiled into the binary, so builds of one
+/// commit from two checkouts are the same.
+fn web_scripts_arg(root: &Path) -> String {
+    root.join(crate::builder_paths::VENDORED_SCRIPTS)
+        .display()
+        .to_string()
+}
+
 /// The files `make-snapshot` writes: the two stage two embeds, and the
 /// list of residual scripts a plain binary's `make-script-cache` reads.
 pub const SNAPSHOT_FILES: [&str; 3] = ["snapshot.bin", "residual.rs", "residual.txt"];
 
 /// Whether `make-snapshot`'s files exist in `dir` and stage one last
-/// ran (the `stamp`) after the plain binary was built.
-fn snapshot_is_current(dir: &Path, stamp: &Path, plain: &Path) -> bool {
+/// ran (the `stamp`) after the plain binary was built and after each of
+/// `scripts` last changed: the vendored scripts the snapshot reads, which
+/// cargo doesn't track, since rustc reads only their paths.
+fn snapshot_is_current(dir: &Path, stamp: &Path, plain: &Path, scripts: &[PathBuf]) -> bool {
     let modified = |path: &Path| {
         fs::metadata(path)
             .and_then(|metadata| metadata.modified())
             .ok()
     };
+    let Some(ran) = modified(stamp) else {
+        return false;
+    };
     SNAPSHOT_FILES.iter().all(|file| dir.join(file).is_file())
-        && matches!((modified(stamp), modified(plain)), (Some(ran), Some(built)) if ran > built)
+        && std::iter::once(plain)
+            .chain(scripts.iter().map(PathBuf::as_path))
+            .all(|input| modified(input).is_some_and(|changed| ran > changed))
 }
 
 /// `gro_cli`'s integration tests as [`verify`] runs them against the
@@ -544,7 +568,7 @@ fn reproduce(root: &Path, binary: &Path) -> StepResult {
         &[],
         binary,
         &crate::cmd::relative(root, binary),
-        &["make-snapshot", &fresh_arg],
+        &["make-snapshot", &web_scripts_arg(root), &fresh_arg],
         Stdio::null(),
     )?;
     for file in SNAPSHOT_FILES {
@@ -613,7 +637,7 @@ fn check_embed(root: &Path, binary: &Path) -> StepResult {
 }
 
 /// Runs the smoke fixture with `binary` twice, once seeing the build tree and
-/// once with the registry's sources, the vendored `deno_core`, and gro's
+/// once with the registry's sources, the vendored crates, and gro's
 /// extension sources hidden, and fails unless both succeed with the same
 /// output.
 fn off_build_tree(root: &Path, binary: &Path) -> StepResult {
@@ -621,25 +645,22 @@ fn off_build_tree(root: &Path, binary: &Path) -> StepResult {
     let gro_js = root.join("crates/gro_runtime/js");
     // the embed's sources, which a snapshot build never reads from disk
     let gro_lib = root.join("src/lib");
-    // the patched deno_core, a path dependency, so its sources sit in the checkout
+    // the patched crates, path dependencies, so their sources sit in the
+    // checkout, `deno_web`'s JS among them
     let deno_core = root.join("vendor/deno_core");
-    // every crate's sources, the `deno_web` and `deno_webidl` JS among them
+    let deno_web = root.join("vendor/deno_web");
+    // every other crate's sources, the `deno_webidl` JS among them
     let registry = cargo_home().join("registry/src");
-    // a residual source must vanish with it, or the check proves nothing
-    let residual = binary.with_file_name("residual.rs");
-    let probe_source = registry_source(&residual).ok_or_else(|| {
-        XtaskError::Failed(format!(
-            "no residual source path in {} to check the hiding with",
-            residual.display()
-        ))
-    })?;
-    if !probe_source.starts_with(&registry) {
-        return Err(XtaskError::Failed(format!(
-            "{} isn't under {}, the registry sources this check hides",
-            probe_source.display(),
-            registry.display()
-        )));
-    }
+    // a residual script's file must vanish with it, or the check proves nothing
+    let residual = binary.with_file_name("residual.txt");
+    let probe_source = residual_web_script(&residual)
+        .map(|name| deno_web.join(name))
+        .ok_or_else(|| {
+            XtaskError::Failed(format!(
+                "no residual deno_web script in {} to check the hiding with",
+                residual.display()
+            ))
+        })?;
 
     // the mechanism first, so a machine without it fails as such, not as a fixture failure
     let probe = Command::new("unshare")
@@ -658,11 +679,12 @@ fn off_build_tree(root: &Path, binary: &Path) -> StepResult {
     }
 
     println!(
-        "\n[xtask] {} run {SMOKE_FIXTURE}, seeing the build tree and then with {}, {}, {}, and \
-         {} hidden",
+        "\n[xtask] {} run {SMOKE_FIXTURE}, seeing the build tree and then with {}, {}, {}, {}, \
+         and {} hidden",
         crate::cmd::relative(root, binary),
         registry.display(),
         crate::cmd::relative(root, &deno_core),
+        crate::cmd::relative(root, &deno_web),
         crate::cmd::relative(root, &gro_js),
         crate::cmd::relative(root, &gro_lib)
     );
@@ -670,19 +692,23 @@ fn off_build_tree(root: &Path, binary: &Path) -> StepResult {
         .args(["run", SMOKE_FIXTURE])
         .current_dir(&fixtures)
         .output();
-    // tmpfs over all four, then prove the files are gone, and `src/lib`
-    // empty, before running
+    // tmpfs over all five, then prove the files are gone, and the registry
+    // and `src/lib` empty, before running
     let script = "mount -t tmpfs tmpfs \"$1\" && mount -t tmpfs tmpfs \"$2\" \
-                  && mount -t tmpfs tmpfs \"$3\" && mount -t tmpfs tmpfs \"$4\" || exit 90\n\
-                  for hidden in \"$5\" \"$6\" \"$7\"; do\n\
+                  && mount -t tmpfs tmpfs \"$3\" && mount -t tmpfs tmpfs \"$4\" \
+                  && mount -t tmpfs tmpfs \"$5\" || exit 90\n\
+                  for hidden in \"$6\" \"$7\" \"$8\"; do\n\
                   if [ -e \"$hidden\" ]; then echo \"still visible: $hidden\" >&2; exit 91; fi\n\
                   done\n\
-                  if [ -n \"$(ls -A \"$4\")\" ]; then echo \"still visible: $4\" >&2; exit 91; fi\n\
-                  exec \"$8\" run \"$9\"";
+                  for empty in \"$1\" \"$5\"; do\n\
+                  if [ -n \"$(ls -A \"$empty\")\" ]; then echo \"still visible: $empty\" >&2; exit 91; fi\n\
+                  done\n\
+                  exec \"$9\" run \"${10}\"";
     let hidden = Command::new("unshare")
         .args(["-rm", "sh", "-c", script, "sh"])
         .arg(&registry)
         .arg(&deno_core)
+        .arg(&deno_web)
         .arg(&gro_js)
         .arg(&gro_lib)
         .arg(&probe_source)
@@ -719,15 +745,15 @@ fn describe(output: &std::io::Result<Output>) -> String {
     }
 }
 
-/// The first source path `residual.rs` embeds, a file in the cargo registry,
-/// to check the hiding with. It parses the format
-/// `gro_runtime::snapshot::Snapshot::write_to` writes, which names this as its
-/// second reader.
-fn registry_source(residual: &Path) -> Option<PathBuf> {
-    let residual = fs::read_to_string(residual).ok()?;
-    let start = residual.find("include_str!(\"")? + "include_str!(\"".len();
-    let end = start + residual[start..].find("\")")?;
-    Some(PathBuf::from(&residual[start..end]))
+/// The file name of the first `deno_web` script `residual.txt` lists, one
+/// the binary embeds and its build read from the vendored crate, to check
+/// the hiding with.
+fn residual_web_script(list: &Path) -> Option<String> {
+    fs::read_to_string(list)
+        .ok()?
+        .lines()
+        .find_map(|specifier| specifier.strip_prefix("ext:deno_web/"))
+        .map(ToOwned::to_owned)
 }
 
 /// Cargo's home: `CARGO_HOME`, else `~/.cargo`.
@@ -745,6 +771,55 @@ fn cargo_home() -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The snapshot is current only when its stamp is newer than the plain
+    /// binary and every vendored script, and its files exist.
+    #[test]
+    fn a_script_changed_after_the_stamp_makes_the_snapshot_stale() {
+        let dir =
+            std::env::temp_dir().join(format!("xtask_snapshot_current_{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let at = |name: &str, seconds: u64| {
+            let path = dir.join(name);
+            let file = fs::File::create(&path).unwrap();
+            file.set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(seconds))
+                .unwrap();
+            path
+        };
+        for file in SNAPSHOT_FILES {
+            at(file, 1);
+        }
+        let stamp = at("stage_one.stamp", 10);
+        let plain = at("fgro", 5);
+        let script = at("a.js", 5);
+        assert!(snapshot_is_current(
+            &dir,
+            &stamp,
+            &plain,
+            std::slice::from_ref(&script)
+        ));
+        let newer = at("b.js", 20);
+        assert!(!snapshot_is_current(
+            &dir,
+            &stamp,
+            &plain,
+            &[script.clone(), newer]
+        ));
+        let rebuilt = at("fgro", 20);
+        assert!(!snapshot_is_current(
+            &dir,
+            &stamp,
+            &rebuilt,
+            std::slice::from_ref(&script)
+        ));
+        assert!(!snapshot_is_current(
+            &dir,
+            &dir.join("none"),
+            &plain,
+            &[script]
+        ));
+        fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn commit_value_marks_a_dirty_tree() {

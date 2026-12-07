@@ -58,8 +58,9 @@ pub(super) fn evaluate(
     };
     let mut started = None;
     let result = event_loop.block_on(async {
-        let (runtime, array_buffers) = start_eval_runtime(options.snapshot, CONSOLE, loader)
-            .map_err(|message| Failed::new(Step::Start, message))?;
+        let (runtime, array_buffers) =
+            start_eval_runtime(options.snapshot, options.web_scripts, CONSOLE, loader)
+                .map_err(|message| Failed::new(Step::Start, message))?;
         let runtime = started.insert(runtime);
         run_steps(runtime, options, entry, driver_url, stopped, array_buffers).await
     });

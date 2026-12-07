@@ -28,7 +28,7 @@ use crate::resolver::{
     self, Conditions, DiskTree, EntryBound, ParsedPackages, Resolution, ResolveError, Roots,
 };
 use crate::runtime::{HostState, SpentRuntime, start_runtime};
-use crate::snapshot::StartupSnapshot;
+use crate::snapshot::{StartupSnapshot, WebScripts};
 use crate::{Authority, ConsoleOptions, Grants, RuntimeOptions};
 
 /// Why a run failed.
@@ -613,6 +613,7 @@ fn run_resolved(
     let (result, mut runtime) = run_loaded(
         engine,
         options.snapshot,
+        options.web_scripts,
         options.console,
         host,
         entry,
@@ -703,13 +704,15 @@ fn outcome(
 }
 
 /// Runs the entry at `entry`, resolved into `loader`'s graph, on a runtime
-/// started from `snapshot` when there is one, its console as `console` says,
+/// started from `snapshot` when there is one, else from the sources with
+/// `deno_web`'s read from `web_scripts`, its console as `console` says,
 /// its native members holding `host`, returning the result with the runtime, once
 /// one was made. `_engine` is the proof the engine was set up before V8
 /// initializes.
 fn run_loaded(
     _engine: Engine,
     snapshot: Option<StartupSnapshot>,
+    web_scripts: Option<WebScripts>,
     console: ConsoleOptions,
     host: HostState,
     entry: &Url,
@@ -724,7 +727,7 @@ fn run_loaded(
     };
     let mut started = None;
     let result = event_loop.block_on(async {
-        let runtime = started.insert(start_runtime(snapshot, console, host, loader)?);
+        let runtime = started.insert(start_runtime(snapshot, web_scripts, console, host, loader)?);
         let id = runtime
             .load_main_es_module(entry)
             .await

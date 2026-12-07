@@ -181,6 +181,7 @@ fn on_cases<T: Send + 'static>(
             tokio.block_on(async {
                 let mut runtime = start_runtime(
                     None,
+                    Some(crate::test_support::web_scripts()),
                     ConsoleOptions::default(),
                     HostState::default(),
                     loader,

@@ -507,8 +507,6 @@ dependencies = [
 [[package]]
 name = "deno_web"
 version = "0.291.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8658d7955894408e10b53018f651435ca6418b873be2e0b7d98224f3493c20f2"
 dependencies = [
  "async-trait",
  "brotli",

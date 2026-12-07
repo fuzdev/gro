@@ -36,7 +36,7 @@ fn run_flagged(
         embed: TEST_EMBED,
         exit_step: Some(never_exits),
         args: vec!["check".to_owned()],
-        ..RuntimeOptions::default()
+        ..crate::test_support::source_options()
     };
     let entry = GeneratedEntry {
         source: source.to_owned(),

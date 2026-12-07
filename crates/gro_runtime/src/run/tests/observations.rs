@@ -28,7 +28,7 @@ fn ungranted() -> RuntimeOptions {
     RuntimeOptions {
         authority: Authority::default(),
         runtime_version: VERSION.to_owned(),
-        ..RuntimeOptions::default()
+        ..crate::test_support::source_options()
     }
 }
 

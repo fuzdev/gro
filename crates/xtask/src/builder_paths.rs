@@ -14,6 +14,8 @@
 //!   run on Node
 //! - [`CARRIED`]: gro's extension source and `deno_core`'s own, which the
 //!   snapshot holds, and the grants table the runtime includes
+//! - every script of the vendored `deno_web` ([`VENDORED_SCRIPTS`]), a
+//!   superset of the ones the snapshot holds and the binary embeds
 //!
 //! It reads the modules as written, a superset of what the embed keeps:
 //! the type strip blanks types and the comments inside them, so a root in
@@ -24,8 +26,8 @@
 //! release step stays the check of the binary itself. A file the binary
 //! carries that [`CARRIED`] doesn't list defeats it, as does any text it
 //! doesn't see: what the binary takes from outside the
-//! checkout (the registry's `deno_web` and `deno_webidl` scripts, the
-//! dependencies' panic locations), Rust's own string literals, or the
+//! checkout (the registry's `deno_webidl` script, the dependencies' panic
+//! locations), Rust's own string literals, or the
 //! paths a build writes in. A runner directory the release reads from an
 //! environment variable this scan's environment doesn't set, or sets
 //! otherwise, it doesn't see either: on GitHub's hosted runners each is
@@ -72,6 +74,10 @@ pub const CARRIED: [&str; 7] = [
     "vendor/deno_core/02_timers.js",
     "vendor/deno_core/mod.js",
 ];
+
+/// The directory of the vendored crate whose scripts the binary carries,
+/// relative to the root: each `.js` file directly in it is scanned.
+pub const VENDORED_SCRIPTS: &str = "vendor/deno_web";
 
 /// The embed's data file, relative to the root.
 const SORT_FILE: &str = "src/embed.json";
@@ -133,7 +139,8 @@ fn scan(root: &Path, roots: &[String]) -> StepResult {
     let files = embedded
         .iter()
         .map(|path| format!("src/lib/{path}"))
-        .chain(CARRIED.iter().map(|&file| file.to_owned()));
+        .chain(CARRIED.iter().map(|&file| file.to_owned()))
+        .chain(vendored_scripts(root)?);
     for file in files {
         found.extend(hits(roots, &file, &read(&root.join(&file))?));
     }
@@ -145,6 +152,26 @@ fn scan(root: &Path, roots: &[String]) -> StepResult {
     }
     println!("[xtask] the text the binary carries holds no builder path");
     Ok(())
+}
+
+/// Each `.js` file directly in [`VENDORED_SCRIPTS`], relative to the root,
+/// sorted.
+pub fn vendored_scripts(root: &Path) -> Result<Vec<String>, XtaskError> {
+    let dir = root.join(VENDORED_SCRIPTS);
+    let entries = fs::read_dir(&dir).map_err(|error| XtaskError::io("read", &dir, error))?;
+    let mut scripts = Vec::new();
+    for entry in entries {
+        let path = entry
+            .map_err(|error| XtaskError::io("read", &dir, error))?
+            .path();
+        if path.extension().is_some_and(|extension| extension == "js")
+            && let Some(name) = path.file_name().and_then(|name| name.to_str())
+        {
+            scripts.push(format!("{VENDORED_SCRIPTS}/{name}"));
+        }
+    }
+    scripts.sort_unstable();
+    Ok(scripts)
 }
 
 /// The paths of one of `embed.json`'s lists, `name`.
@@ -273,6 +300,7 @@ mod tests {
         for file in CARRIED {
             write(file, "\n");
         }
+        write(&format!("{VENDORED_SCRIPTS}/a.js"), "\n");
         let error = check(&root).unwrap_err().to_string();
         fs::remove_dir_all(&root).unwrap();
         assert!(
@@ -311,6 +339,10 @@ mod tests {
         for file in CARRIED {
             write(file, "a\nb\n'/.rustup/x'\n");
         }
+        // each vendored script is read, and a file beside them that isn't one isn't
+        write(&format!("{VENDORED_SCRIPTS}/b.js"), "'/root/x'\n");
+        write(&format!("{VENDORED_SCRIPTS}/a.js"), "\n/Users/x\n");
+        write(&format!("{VENDORED_SCRIPTS}/lib.rs"), "// /home/\n");
         // a runner directory, and the hosted runners' tool cache, with none set
         write("src/lib/b.ts", "// /tc/x\n/opt/hostedtoolcache/node\n");
         let roots = {
@@ -330,13 +362,18 @@ mod tests {
                  src/lib/internal/root/n.ts (its path): /root/\n  \
                  src/lib/a.ts:2: /home/\n  \
                  src/lib/b.ts:1: /tc/\n  \
-                 src/lib/b.ts:2: /opt/hostedtoolcache/{carried}"
+                 src/lib/b.ts:2: /opt/hostedtoolcache/{carried}\n  \
+                 vendor/deno_web/a.js:2: /Users/\n  \
+                 vendor/deno_web/b.js:1: /root/"
             )
         );
         write("src/lib/a.ts", "// like /srv/app\n");
         write("src/lib/b.ts", "export const b = 1;\n");
         for file in CARRIED {
             write(file, "\n");
+        }
+        for script in ["a.js", "b.js"] {
+            write(&format!("{VENDORED_SCRIPTS}/{script}"), "\n");
         }
         write(
             SORT_FILE,
@@ -392,6 +429,22 @@ mod tests {
             .filter(|file| file.starts_with("vendor/deno_core/"))
             .collect();
         assert_eq!(named, carried);
+    }
+
+    /// The vendored scripts the scan reads hold the console's, which the
+    /// snapshot runs, and only `.js` files of that directory.
+    #[test]
+    fn the_vendored_scripts_are_deno_web_s() {
+        let scripts = vendored_scripts(&crate::root()).unwrap();
+        assert!(scripts.contains(&"vendor/deno_web/01_console.js".to_owned()));
+        assert!(scripts.iter().all(|script| {
+            Path::new(script)
+                .extension()
+                .is_some_and(|extension| extension == "js")
+                && script
+                    .strip_prefix("vendor/deno_web/")
+                    .is_some_and(|name| !name.contains('/'))
+        }));
     }
 
     #[test]

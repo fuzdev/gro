@@ -771,6 +771,7 @@ mod confined {
                 residual_lazy_js: embedded::RESIDUAL_LAZY_JS,
                 script_caches: gro_runtime::code_cache::scripts::ScriptCaches::NONE,
             }),
+            web_scripts: None,
             runtime: RuntimeInfo::new("0.0.0", None),
             timeout: Duration::from_secs(30),
             backstop: None,

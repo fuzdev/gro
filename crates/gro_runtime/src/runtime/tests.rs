@@ -130,7 +130,14 @@ fn on_runtime<T: Send + 'static>(
         &format!("{name}_{start:?}"),
         move |loader| {
             let create_params = (mode == Mode::Eval).then(eval_create_params);
-            new_runtime(snapshot, loader, mode, create_params).unwrap()
+            new_runtime(
+                snapshot,
+                Some(crate::test_support::web_scripts()),
+                loader,
+                mode,
+                create_params,
+            )
+            .unwrap()
         },
         test,
     )
@@ -150,8 +157,24 @@ fn on_started_runtime<T: Send + 'static>(
         move |loader| {
             let console = ConsoleOptions::default();
             match mode {
-                Mode::Eval => start_eval_runtime(None, console, loader).unwrap().0,
-                Mode::Run => start_runtime(None, console, HostState::default(), loader).unwrap(),
+                Mode::Eval => {
+                    start_eval_runtime(
+                        None,
+                        Some(crate::test_support::web_scripts()),
+                        console,
+                        loader,
+                    )
+                    .unwrap()
+                    .0
+                }
+                Mode::Run => start_runtime(
+                    None,
+                    Some(crate::test_support::web_scripts()),
+                    console,
+                    HostState::default(),
+                    loader,
+                )
+                .unwrap(),
             }
         },
         test,

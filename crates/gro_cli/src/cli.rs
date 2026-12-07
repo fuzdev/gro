@@ -1126,8 +1126,10 @@ pub enum Task {
     Version,
     /// `--help`, of `gro` or a subcommand: argh's text, for stdout.
     Help(String),
-    /// `make-snapshot <dir>`.
-    MakeSnapshot(PathBuf),
+    /// `make-snapshot <web-scripts> <dir>`: the vendored `deno_web`'s
+    /// directory, whose scripts the snapshot runs, and the directory to
+    /// write into.
+    MakeSnapshot(PathBuf, PathBuf),
     /// `make-embed <src> <dir>`: the checkout's `src/` and the directory
     /// to write into.
     MakeEmbed(PathBuf, PathBuf),
@@ -1214,8 +1216,8 @@ pub fn parse(args: &[&str]) -> Result<Invocation, CliError> {
         ));
     }
     if args.first() == Some(&MAKE_SNAPSHOT) {
-        let [dir] = internal_args(args, MAKE_SNAPSHOT, "<dir>")?;
-        return Ok(Invocation::Sized(Task::MakeSnapshot(dir)));
+        let [web_scripts, dir] = internal_args(args, MAKE_SNAPSHOT, "<web-scripts> <dir>")?;
+        return Ok(Invocation::Sized(Task::MakeSnapshot(web_scripts, dir)));
     }
     if args.first() == Some(&MAKE_EMBED) {
         let [src, dir] = internal_args(args, MAKE_EMBED, "<src> <dir>")?;

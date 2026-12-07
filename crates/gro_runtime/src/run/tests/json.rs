@@ -14,7 +14,7 @@ fn options() -> RuntimeOptions {
     RuntimeOptions {
         authority: run_authority(),
         exit_step: Some(never_exits),
-        ..RuntimeOptions::default()
+        ..crate::test_support::source_options()
     }
 }
 

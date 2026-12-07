@@ -1,0 +1,104 @@
+diff --git a/LICENSE b/LICENSE
+new file mode 100644
+index 0000000..262238f
+--- /dev/null
++++ b/LICENSE
+@@ -0,0 +1,21 @@
++MIT License
++
++Copyright (c) 2018-2026 the Deno authors
++
++Permission is hereby granted, free of charge, to any person obtaining a copy
++of this software and associated documentation files (the "Software"), to deal
++in the Software without restriction, including without limitation the rights
++to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
++copies of the Software, and to permit persons to whom the Software is
++furnished to do so, subject to the following conditions:
++
++The above copyright notice and this permission notice shall be included in all
++copies or substantial portions of the Software.
++
++THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
++IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
++FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
++AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
++LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
++OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
++SOFTWARE.
+diff --git a/lib.rs b/lib.rs
+index b058f97..22876cf 100644
+--- a/lib.rs
++++ b/lib.rs
+@@ -163,36 +163,7 @@ deno_core::extension!(deno_web,
+     image_data::ImageData,
+     console::Console,
+   ],
+-  lazy_loaded_esm = [
+-    "locks.js",
+-    "webtransport.js",
+-  ],
+-  lazy_loaded_js = [
+-    "00_infra.js",
+-    "00_url.js",
+-    "01_broadcast_channel.js",
+-    "01_console.js",
+-    "01_dom_exception.js",
+-    "01_mimesniff.js",
+-    "01_urlpattern.js",
+-    "02_event.js",
+-    "02_structured_clone.js",
+-    "02_timers.js",
+-    "03_abort_signal.js",
+-    "04_global_interfaces.js",
+-    "05_base64.js",
+-    "06_streams.js",
+-    "08_text_encoding.js",
+-    "09_file.js",
+-    "10_filereader.js",
+-    "12_location.js",
+-    "13_message_port.js",
+-    "14_compression.js",
+-    "15_performance.js",
+-    "16_image_data.js",
+-    "17_geometry.js",
+-    "18_css_stylesheet.js",
+-  ],
++  // gro patch: no lazy scripts here, whose paths would compile in the build machine's; the embedder declares LAZY_LOADED_JS from the directory it reads them in, and loads no lazy ES module
+   options = {
+     blob_store: Arc<dyn BlobStoreTrait>,
+     maybe_location: Option<Url>,
+@@ -211,6 +182,34 @@ deno_core::extension!(deno_web,
+   }
+ );
+ 
++// gro patch: the lazily loaded scripts by file name, in this crate's directory, for the embedder to declare
++pub const LAZY_LOADED_JS: &[&str] = &[
++  "00_infra.js",
++  "00_url.js",
++  "01_broadcast_channel.js",
++  "01_console.js",
++  "01_dom_exception.js",
++  "01_mimesniff.js",
++  "01_urlpattern.js",
++  "02_event.js",
++  "02_structured_clone.js",
++  "02_timers.js",
++  "03_abort_signal.js",
++  "04_global_interfaces.js",
++  "05_base64.js",
++  "06_streams.js",
++  "08_text_encoding.js",
++  "09_file.js",
++  "10_filereader.js",
++  "12_location.js",
++  "13_message_port.js",
++  "14_compression.js",
++  "15_performance.js",
++  "16_image_data.js",
++  "17_geometry.js",
++  "18_css_stylesheet.js",
++];
++
+ #[derive(Debug, thiserror::Error, deno_error::JsError)]
+ pub enum WebError {
+   #[class("DOMExceptionInvalidCharacterError")]

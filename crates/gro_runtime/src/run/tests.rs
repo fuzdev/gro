@@ -13,7 +13,7 @@ use crate::confine::Confinement;
 use crate::engine::{EngineOptions, init_engine};
 use crate::loader::graph::Recording;
 use crate::test_support::TestDir;
-use crate::{RunPins, RuntimeOptions, STACK_SIZE, bootstrap};
+use crate::{RunPins, STACK_SIZE, bootstrap};
 
 mod attributes;
 mod builtins;
@@ -45,8 +45,14 @@ const DENO_CORE_SPECIFIERS: [&str; 6] = [
     "ext:core/02_timers.js",
 ];
 
-/// Named by `deno_web`'s `webtransport.js` and in no linked extension.
-const UNLINKED_SPECIFIERS: [&str; 1] = ["ext:deno_net/03_quic.js"];
+/// Known to no linked extension: `ext:deno_net/03_quic.js`, which
+/// `deno_web`'s `webtransport.js` imports, and `deno_web`'s lazy ES modules,
+/// which gro's patch leaves undeclared.
+const UNLINKED_SPECIFIERS: [&str; 3] = [
+    "ext:deno_net/03_quic.js",
+    "ext:deno_web/locks.js",
+    "ext:deno_web/webtransport.js",
+];
 
 /// Every `ext:` specifier this build knows: `deno_core`'s own, and each
 /// module, script, lazy module, and synthetic module the extensions
@@ -58,7 +64,7 @@ fn ext_specifiers() -> Vec<String> {
         .chain(&UNLINKED_SPECIFIERS)
         .map(ToString::to_string)
         .collect();
-    for extension in bootstrap::declared_extensions() {
+    for extension in bootstrap::declared_extensions(Some(crate::test_support::web_scripts())) {
         for files in [
             &extension.js_files,
             &extension.esm_files,
@@ -87,7 +93,9 @@ fn run_source(name: &str, source: &str) -> Result<(), RunError> {
     let cwd = dir.path().to_owned();
     std::thread::Builder::new()
         .stack_size(STACK_SIZE)
-        .spawn(move || run_main(engine, &RuntimeOptions::default(), &entry, &cwd).result)
+        .spawn(move || {
+            run_main(engine, &crate::test_support::source_options(), &entry, &cwd).result
+        })
         .unwrap()
         .join()
         .unwrap()
@@ -105,7 +113,7 @@ fn loader_shares(name: &str, end: fn(crate::SpentRuntime)) -> (usize, usize, boo
     std::thread::Builder::new()
         .stack_size(STACK_SIZE)
         .spawn(move || {
-            let options = RuntimeOptions::default();
+            let options = crate::test_support::source_options();
             let engine = init_engine(Confinement::Unconfined, &EngineOptions::default()).unwrap();
             let resolved = resolve_file_entry(&entry, &cwd).unwrap();
             let resolved = resolved.prepare(&options.authority, options.conditions);
@@ -294,7 +302,9 @@ fn a_dynamic_import_failing_to_read_rejects_with_a_type_error() {
     let cwd = dir.path().to_owned();
     let result = std::thread::Builder::new()
         .stack_size(STACK_SIZE)
-        .spawn(move || run_main(engine, &RuntimeOptions::default(), &entry, &cwd).result)
+        .spawn(move || {
+            run_main(engine, &crate::test_support::source_options(), &entry, &cwd).result
+        })
         .unwrap()
         .join()
         .unwrap();

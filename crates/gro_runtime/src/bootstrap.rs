@@ -162,6 +162,7 @@ use crate::host::stdio;
 use crate::loader::headroom::{Headroom, LAZY_SCRIPT_STACK};
 use crate::policy::Installed;
 use crate::resolver::{BUILTINS, builtin_rows, builtin_url};
+use crate::snapshot::WebScripts;
 use crate::web_crypto::op_gro_digest;
 use crate::{Authority, ConsoleOptions, ConsoleRouting};
 
@@ -660,8 +661,8 @@ pub enum Ops {
 /// changes. The runtime's tests import every `ext:` and `builtin:`
 /// specifier the build knows and expect the refusal, and pin the kept
 /// synthetic names to the table's URLs.
-pub fn extensions(ops: Ops) -> Vec<Extension> {
-    restrict(declared_extensions(), ops)
+pub fn extensions(ops: Ops, web_scripts: Option<WebScripts>) -> Vec<Extension> {
+    restrict(declared_extensions(web_scripts), ops)
 }
 
 /// `extensions` with each one's lazy ES modules dropped; unless it is gro's,
@@ -698,18 +699,20 @@ fn kept<T: Copy>(declared: &[T], names: &[&str], name: impl Fn(&T) -> &'static s
 }
 
 /// The extensions as their crates declare them, before [`extensions`] drops
-/// the modules user code could reach and the ops no script reads.
-pub fn declared_extensions() -> Vec<Extension> {
-    vec![
-        deno_webidl::deno_webidl::init(),
-        deno_web::deno_web::init(
-            std::sync::Arc::new(deno_web::BlobStore::default()),
-            None,
-            false,
-            deno_web::InMemoryBroadcastChannel::default(),
-        ),
-        gro::init(),
-    ]
+/// the modules user code could reach and the ops no script reads, with
+/// `deno_web`'s lazily loaded scripts read from `web_scripts`. A start from
+/// a snapshot, which reads none of them from disk, passes `None`, and its
+/// `deno_web` declares none: `deno_core` skips each such script at a start
+/// from a snapshot whatever its path.
+pub fn declared_extensions(web_scripts: Option<WebScripts>) -> Vec<Extension> {
+    let mut web = deno_web::deno_web::init(
+        std::sync::Arc::new(deno_web::BlobStore::default()),
+        None,
+        false,
+        deno_web::InMemoryBroadcastChannel::default(),
+    );
+    web.lazy_loaded_js_files = Cow::Borrowed(web_scripts.map_or(&[], WebScripts::files));
+    vec![deno_webidl::deno_webidl::init(), web, gro::init()]
 }
 
 /// Runs the bootstrap's per-run steps on a started runtime, from a snapshot
@@ -759,7 +762,7 @@ mod tests {
     #[test]
     fn the_kept_synthetic_modules_are_the_builtin_table_s() {
         for ops in [Ops::Kept, Ops::Refused] {
-            let extensions = extensions(ops);
+            let extensions = extensions(ops, Some(crate::test_support::web_scripts()));
             let modules = synthetic_modules(&extensions);
             let names: Vec<&str> = modules.iter().map(|(name, _)| *name).collect();
             let urls: Vec<&str> = BUILTINS.iter().map(|builtin| builtin.url).collect();
@@ -854,7 +857,7 @@ mod tests {
     #[test]
     fn the_web_extensions_register_the_kept_ops_and_classes() {
         for ops in [Ops::Kept, Ops::Refused] {
-            let extensions = extensions(ops);
+            let extensions = extensions(ops, Some(crate::test_support::web_scripts()));
             let web = || {
                 extensions
                     .iter()

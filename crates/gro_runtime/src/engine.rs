@@ -388,7 +388,7 @@ mod tests {
     use super::{EngineError, EngineOptions, init_engine};
     use crate::confine::{BoxRoots, Confinement, EvalConfined, Jit};
     use crate::test_support::TestDir;
-    use crate::{RuntimeOptions, STACK_SIZE, run_main};
+    use crate::{STACK_SIZE, run_main};
 
     /// How many times V8 has asked [`fill_entropy`](super::fill_entropy) in
     /// this process. Only V8 calls it, so a count above zero means V8 has the
@@ -406,7 +406,9 @@ mod tests {
         let cwd = dir.path().to_owned();
         let result = std::thread::Builder::new()
             .stack_size(STACK_SIZE)
-            .spawn(move || run_main(engine, &RuntimeOptions::default(), &entry, &cwd).result)
+            .spawn(move || {
+                run_main(engine, &crate::test_support::source_options(), &entry, &cwd).result
+            })
             .unwrap()
             .join()
             .unwrap();

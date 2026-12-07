@@ -59,7 +59,7 @@ use crate::bootstrap::{self, BACKING_PREFIX, Ops};
 use crate::confine::Jit;
 use crate::engine::{Engine, EngineOptions};
 use crate::report::report;
-use crate::snapshot::RESIDUAL_LIST_FILE;
+use crate::snapshot::{RESIDUAL_LIST_FILE, WebScripts};
 
 /// The parameter `deno_core` compiles a lazily loaded script's body with,
 /// which it calls with its bootstrap object.
@@ -219,6 +219,9 @@ pub fn is_cached(specifier: &str) -> bool {
 /// The residual web scripts `<dir>/residual.txt` names that the build
 /// caches ([`is_cached`]), each read from its file on the build machine.
 ///
+/// `deno_web`'s are read in `web_scripts`: with none, `deno_web` declares
+/// no script, and each it lists is undeclared.
+///
 /// That's where a runtime with no snapshot reads the web extensions'
 /// sources, so it's what a binary that embeds no snapshot makes its script
 /// caches of (`crate::snapshot::RESIDUAL_LIST_FILE`).
@@ -227,11 +230,14 @@ pub fn is_cached(specifier: &str) -> bool {
 ///
 /// Returns why the list or a script couldn't be read, or names a script no
 /// web extension declares.
-pub fn read_listed_scripts(dir: &Path) -> Result<Vec<ScriptSource>, CodeCacheError> {
+pub fn read_listed_scripts(
+    dir: &Path,
+    web_scripts: Option<WebScripts>,
+) -> Result<Vec<ScriptSource>, CodeCacheError> {
     let path = dir.join(RESIDUAL_LIST_FILE);
     let list = std::fs::read_to_string(&path)
         .map_err(|source| CodeCacheError::ResidualList { path, source })?;
-    let extensions = bootstrap::extensions(Ops::Kept);
+    let extensions = bootstrap::extensions(Ops::Kept, web_scripts);
     let mut scripts = Vec::new();
     for specifier in list.lines().filter(|specifier| is_cached(specifier)) {
         let file = extensions
@@ -372,7 +378,7 @@ pub fn make_script_cache(
     }
     let mut runtime = JsRuntime::try_new(deno_core::RuntimeOptions {
         // the list the snapshot was made from, as a run's start
-        extensions: bootstrap::extensions(Ops::Kept),
+        extensions: bootstrap::extensions(Ops::Kept, None),
         startup_snapshot: Some(snapshot),
         skip_op_registration: true,
         ..Default::default()

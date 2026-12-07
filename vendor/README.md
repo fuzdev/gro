@@ -390,14 +390,47 @@ they pass.
 
 Reportable upstream: yes, as a URL parse per import.
 
+## deno_web
+
+- upstream: `deno_web` 0.291.0, the `.crate` published on crates.io, SHA-256
+  `8658d7955894408e10b53018f651435ca6418b873be2e0b7d98224f3493c20f2` (the
+  checksum crates.io's index records for it)
+- patch: [deno_web.patch](deno_web.patch)
+- `LICENSE`, added: the MIT text the crate's file headers name, which the
+  published crate doesn't ship
+
+### The lazy scripts, declared by the embedder
+
+`deno_core`'s `extension!` declares each lazily loaded script by a path
+it builds from `env!("CARGO_MANIFEST_DIR")`, which `--remap-path-prefix`
+doesn't rewrite. Vendored, that's the checkout's directory, so the binary
+named the path of the checkout it was built in, and builds of one commit
+from two checkouts differed.
+
+- `lib.rs`, the `extension!` call: declares no `lazy_loaded_js` and no
+  `lazy_loaded_esm`
+- `lib.rs`, `LAZY_LOADED_JS`, added: the scripts by file name, in the
+  declared order
+
+gro declares the scripts from the directory the build names when it runs
+(`gro_runtime::snapshot::WebScripts`), and a start from a snapshot
+declares none, since it reads none from disk. gro loads none of the lazy
+ES modules, `locks.js` and `webtransport.js`, so their declaration goes
+with no replacement. The snapshot is the same bytes.
+`cargo xtask build --verify`'s run with the build tree hidden and
+`cargo xtask check-reproducible` hold it.
+
+Reportable upstream: no, a policy of gro's.
+
 ## Upgrading a vendored crate
 
-1. Bump the version in the root `Cargo.toml` (for `deno_core`, with `deno_web`
-   and `deno_webidl`). For `deno_core`, move the `v8` pin with it when the
-   new version needs another `v8`: its `v8` dependency is the `deno_v8`
-   crate, a wrapper that re-exports `v8`, and the V8 archive's pin moves
-   too (`crates/xtask/src/v8_archive.rs`, and the path `.cargo/config.toml`
-   names). Then `cargo update -p <name>` each crate whose version moved.
+1. Bump the version in the root `Cargo.toml`. `deno_core`, `deno_web`, and
+   `deno_webidl` are one release line and move together, so upgrading either
+   vendored crate re-vendors both by the steps below. For `deno_core`, move
+   the `v8` pin with it when the new version needs another `v8`: its `v8`
+   dependency is the `deno_v8` crate, a wrapper that re-exports `v8`, and
+   the V8 archive's pin moves too (`crates/xtask/src/v8_archive.rs`, and the
+   path `.cargo/config.toml` names). Then `cargo update -p <name>` each crate whose version moved.
    With the old copy still patched in, cargo warns the patch is unused and
    locks the registry crate at the index's checksum; `cargo fetch` then
    downloads the new `.crate`s and verifies each against it.

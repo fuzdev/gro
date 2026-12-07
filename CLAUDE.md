@@ -332,7 +332,7 @@ box live there and in each crate's module docs.
 
 Crates (detail in [crates/CLAUDE.md](crates/CLAUDE.md#crates)):
 
-- `gro_runtime` - the JS host over a patched `deno_core`; start at its `lib.rs`
+- `gro_runtime` - the JS host over patched `deno_core` and `deno_web`; start at its `lib.rs`
 - `gro_cli` - the binary: its own words `run`, `eval`, `policy`, `--version`, `--help` and `help`,
   and the internal `make-snapshot`, `make-embed`, and `make-script-cache`, and a command of Gro's, like `gro check`,
   run in the run's kernel box with every tool it starts
@@ -346,7 +346,7 @@ Crates (detail in [crates/CLAUDE.md](crates/CLAUDE.md#crates)):
 - `xtask` - dev automation (`cargo xtask`)
 
 **Vendored crates.** `vendor/` holds patched copies of published crates
-(today only `deno_core`), wired through `[patch.crates-io]` and outside the
+(`deno_core` and `deno_web`), wired through `[patch.crates-io]` and outside the
 workspace and its checks. [vendor/README.md](vendor/README.md) is the index
 of every patch and the upgrade procedure; edit vendored code only as a
 marked `// gro patch:` ([vendor/CLAUDE.md](vendor/CLAUDE.md)). `check-rust`

@@ -71,7 +71,7 @@ pub(super) fn run_dep(
         },
         exit_step: Some(never_exits),
         temp_dir: temp_dir.map(Path::to_path_buf),
-        ..RuntimeOptions::default()
+        ..crate::test_support::source_options()
     };
     let entry = dir.join("main.mjs");
     std::thread::Builder::new()
@@ -866,7 +866,7 @@ if (await (await fs.open_dir(globalThis.two_temp)).read_text('a.txt') !== 'A') t
         },
         exit_step: Some(never_exits),
         temp_dir: Some(temp.path().to_path_buf()),
-        ..RuntimeOptions::default()
+        ..crate::test_support::source_options()
     };
     let entry = dir.join("main.mjs");
     let ended = std::thread::Builder::new()

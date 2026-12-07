@@ -23,7 +23,7 @@ const BOOTSTRAP: &str = include_str!("../../js/bootstrap.js");
 /// Every source of gro's, where the walk starts: its extension's modules,
 /// the bootstrap among them.
 fn gro_sources() -> Vec<String> {
-    declared_extensions()
+    declared_extensions(Some(crate::test_support::web_scripts()))
         .iter()
         .filter(|extension| extension.name == "gro")
         .flat_map(|extension| {
@@ -52,7 +52,7 @@ fn ext_literals(source: &str) -> Vec<&str> {
 /// Every lazy script the web extensions declare, by specifier, with its
 /// file on the build machine.
 fn declared_scripts() -> BTreeMap<&'static str, &'static str> {
-    declared_extensions()
+    declared_extensions(Some(crate::test_support::web_scripts()))
         .iter()
         .filter(|extension| extension.name != "gro")
         .flat_map(|extension| extension.lazy_loaded_js_files.iter())
@@ -67,7 +67,7 @@ fn declared_scripts() -> BTreeMap<&'static str, &'static str> {
 /// specifier.
 pub fn loadable() -> BTreeMap<&'static str, String> {
     let declared = declared_scripts();
-    let web: Vec<String> = declared_extensions()
+    let web: Vec<String> = declared_extensions(Some(crate::test_support::web_scripts()))
         .iter()
         .filter(|extension| extension.name != "gro")
         .map(|extension| format!("ext:{}/", extension.name))
@@ -245,7 +245,7 @@ const { op_b } = core.ops;
 fn the_kept_web_ops_are_the_ones_a_loadable_script_reads() {
     let reads = loadable_reads();
     let registered: Vec<&str> = include_str!("../../tests/op_names.txt").lines().collect();
-    let declared: Vec<&str> = declared_extensions()
+    let declared: Vec<&str> = declared_extensions(Some(crate::test_support::web_scripts()))
         .iter()
         .filter(|extension| extension.name != "gro")
         .flat_map(|extension| {
@@ -286,7 +286,7 @@ fn the_kept_web_ops_are_the_ones_a_loadable_script_reads() {
 #[test]
 fn the_dropped_web_ops_are_pinned() {
     let mut dropped: Vec<&str> = Vec::new();
-    for extension in declared_extensions() {
+    for extension in declared_extensions(Some(crate::test_support::web_scripts())) {
         if extension.name == "gro" {
             continue;
         }

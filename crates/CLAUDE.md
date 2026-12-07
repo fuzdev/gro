@@ -13,11 +13,11 @@ crate map, the commands, and the perf rule; this file holds what an editor of
 crate root holds a `compile_error!` for any other OS, and none has a non-Linux
 arm (a `cfg` on the architecture or the C library is fine).
 
-- `gro_runtime` - the JS host: a deno_core `JsRuntime` (deno_core patched,
-  in `vendor/`) with `deno_webidl`, `deno_web`, and Gro's bootstrap
-  extension; the resolver, the loader, the builtin modules, the host ops
-  behind them (`host/`), the engine, the box (`confine/`), `gro eval`'s
-  protocol (`eval/`), and the verb's pre-pass (`verb/`: the grants table
+- `gro_runtime` - the JS host: a deno_core `JsRuntime` with `deno_webidl`,
+  `deno_web`, and Gro's bootstrap extension (deno_core and deno_web
+  patched, in `vendor/`); the resolver, the loader, the builtin modules,
+  the host ops behind them (`host/`), the engine, the box (`confine/`),
+  `gro eval`'s protocol (`eval/`), and the verb's pre-pass (`verb/`: the grants table
   `src/builtin_grants.json`, carried by `include_str!`, and a command's
   closure). Start at its `lib.rs`
 - `gro_cli` - the binary: its own words `run`, `eval`, `policy`, `--version`,

@@ -72,7 +72,13 @@ check('an op was made again', globalThis.core_ops.op_gro_color === globalThis.op
                 .build()
                 .unwrap();
             tokio.block_on(async {
-                let mut runtime = new_runtime(snapshot, loader, Mode::Run, None)?;
+                let mut runtime = new_runtime(
+                    snapshot,
+                    Some(crate::test_support::web_scripts()),
+                    loader,
+                    Mode::Run,
+                    None,
+                )?;
                 // a fast op's function, and the object the remaking writes to
                 runtime
                     .execute_script(

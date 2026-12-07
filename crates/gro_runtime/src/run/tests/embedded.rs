@@ -96,7 +96,7 @@ fn options(authority: Authority) -> RuntimeOptions {
         authority,
         embed: TEST_EMBED,
         exit_step: Some(never_exits),
-        ..RuntimeOptions::default()
+        ..crate::test_support::source_options()
     }
 }
 

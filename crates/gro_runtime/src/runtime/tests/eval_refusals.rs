@@ -142,11 +142,14 @@ fn the_built_snapshot_refuses_the_refused_ops() {
     let file = dir.path().join("snapshot.bin");
     let built = PathBuf::from(built);
     std::fs::copy(built.join("snapshot.bin"), &file).unwrap();
-    let scripts: Vec<(String, String)> = crate::code_cache::scripts::read_listed_scripts(&built)
-        .unwrap()
-        .into_iter()
-        .map(|script| (script.specifier, script.code))
-        .collect();
+    let scripts: Vec<(String, String)> = crate::code_cache::scripts::read_listed_scripts(
+        &built,
+        Some(crate::test_support::web_scripts()),
+    )
+    .unwrap()
+    .into_iter()
+    .map(|script| (script.specifier, script.code))
+    .collect();
     std::fs::write(
         residual_scripts_file(&file),
         serde_json::to_string(&scripts).unwrap(),

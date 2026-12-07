@@ -4,10 +4,29 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
+use crate::snapshot::WebScripts;
 use crate::{
     ArgsGrant, Authority, EnvGrant, Exit, ExitGrant, FsGrant, Grants, ProgramGrant, SpawnGrant,
     StderrGrant, StdoutGrant,
 };
+
+/// `deno_web`'s scripts in the vendored crate, read by every runtime a
+/// test starts without a snapshot, made once for the process.
+pub fn web_scripts() -> WebScripts {
+    static SCRIPTS: std::sync::OnceLock<WebScripts> = std::sync::OnceLock::new();
+    *SCRIPTS.get_or_init(|| {
+        WebScripts::in_dir(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../vendor/deno_web"))
+    })
+}
+
+/// A run's options for a test, starting from the sources, as
+/// `RuntimeOptions::default()` but with [`web_scripts`].
+pub fn source_options() -> crate::RuntimeOptions {
+    crate::RuntimeOptions {
+        web_scripts: Some(web_scripts()),
+        ..crate::RuntimeOptions::default()
+    }
+}
 
 /// The exit step of a test's run, which no test's program reaches: a
 /// program whose `exit` is given a code ends its process, so those run in

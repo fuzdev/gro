@@ -143,7 +143,7 @@ fn run(
                 .collect(),
         },
         exit_step: Some(never_exits),
-        ..RuntimeOptions::default()
+        ..crate::test_support::source_options()
     };
     let entry = root.join(entry);
     let cwd = root.to_owned();

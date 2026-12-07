@@ -1,12 +1,12 @@
 //! Tests for the graph a run records.
 
 use super::super::{RunError, run_recorded};
+use crate::STACK_SIZE;
 use crate::confine::Confinement;
 use crate::engine::{EngineOptions, init_engine};
 use crate::loader::graph::Graph;
 use crate::loader::graph::Recording;
 use crate::test_support::TestDir;
-use crate::{RuntimeOptions, STACK_SIZE};
 
 /// Writes `files` into a fresh directory named for `name`, runs its
 /// `entry` recording as `recording` says, and returns the run's result and
@@ -29,7 +29,15 @@ fn run_graph(
     let cwd = dir.to_owned();
     let (outcome, graph) = std::thread::Builder::new()
         .stack_size(STACK_SIZE)
-        .spawn(move || run_recorded(engine, &RuntimeOptions::default(), &entry, &cwd, recording))
+        .spawn(move || {
+            run_recorded(
+                engine,
+                &crate::test_support::source_options(),
+                &entry,
+                &cwd,
+                recording,
+            )
+        })
         .unwrap()
         .join()
         .unwrap();
