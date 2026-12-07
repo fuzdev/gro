@@ -239,11 +239,13 @@ const OWN_WRITES: Said = said(
 
 /// The reads of, and writes to, what's outside the project that the box
 /// refuses `EACCES`.
-const REFUSED_OUTSIDE_PROJECT: [&str; 29] = [
+const REFUSED_OUTSIDE_PROJECT: [&str; 31] = [
     "home_read",
     "home_list",
     "home_ssh_key",
     "home_git_credentials",
+    "sibling_project_read",
+    "sibling_project_list",
     // git's, for a run that may start it alone
     "home_git_config",
     "home_read_by_symlink",

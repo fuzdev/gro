@@ -709,6 +709,7 @@ fn rows() -> Vec<(&'static str, &'static str, Option<Said>)> {
             "rejected forged",
             Some(STREAM_ERRORED),
         ),
+        ("stream_closed_while_open", "forged open", Some(STATE_KEYS)),
         (
             "inspect_privateCustomInspect_gets_an_opaque_seen",
             "object null 0 true",
@@ -745,21 +746,26 @@ fn rows() -> Vec<(&'static str, &'static str, Option<Said>)> {
             "true",
             Some(MEMBRANE),
         ),
+        (
+            "inspect_node_hook_reaches_what_its_enclosers_hold",
+            "not reached called",
+            None,
+        ),
+        ("inspect_node_hook_this", "the proxy", None),
     ]
 }
 
 /// The sentences the rows quote.
 pub fn sentences() -> Vec<Said> {
-    let mut sentences: Vec<Said> = rows().into_iter().filter_map(|(_, _, said)| said).collect();
-    sentences.push(STATE_KEYS);
-    sentences
+    rows().into_iter().filter_map(|(_, _, said)| said).collect()
 }
 
 /// A forged host-object brand, transfer, or webidl brand gets each row's
 /// refusal, and what a holder of a web object reaches through the keys its
 /// class keeps state on, or through the console's print of a proxy, gets
 /// through as the docs state, and an inspection method gets an opaque token
-/// for what encloses its value.
+/// for what encloses its value, and Node's inspection hook none of it, its
+/// `this` a proxy itself, never the proxy's target.
 #[test]
 fn forgeries_are_refused_and_what_gets_through_is_stated() {
     let mut command = fgro_command(&["run", "forgery.js"]);

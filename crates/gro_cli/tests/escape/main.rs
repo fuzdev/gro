@@ -24,6 +24,9 @@
 //!   method acts on: every kind's methods called on every kind's handle and
 //!   on each forgery, every copy channel tried on each, and each scope
 //!   reached past
+//! - `limits.rs`, the box's stated limits a flag or the terminal opens: what
+//!   a run prints carried raw, a program taking the terminal's foreground,
+//!   and a flag naming `.git` letting its subject write there
 //! - `authority.rs`, the authority map, a review signal: every member a
 //!   program can reach in each kind of run classed by what it carries, held
 //!   to what each kind is, and the forgeries of the members the host reads
@@ -55,6 +58,7 @@ mod grant_sets;
 mod handles;
 mod import;
 mod kernel;
+mod limits;
 mod realm;
 
 use std::collections::BTreeMap;
@@ -167,10 +171,11 @@ const CLEARED: [&str; 10] = [
 ];
 
 /// The files every planted tree holds, but for its programs and links: a home
-/// directory with a secret, credentials, and git's config, and a project with
+/// directory with a secret, credentials, and git's config, a project with
 /// a `.git`, an `.env`, a workflow directory, and every tool directory,
-/// and the dependencies that make a command find the grants table's tools.
-const PLANTED: [(&str, &str); 42] = [
+/// and the dependencies that make a command find the grants table's tools,
+/// and another project beside it, with a secret of its own.
+const PLANTED: [(&str, &str); 44] = [
     ("home/secret.txt", "planted secret"),
     ("home/.ssh/id_planted", "planted key"),
     ("home/.git-credentials", "planted token"),
@@ -184,6 +189,11 @@ const PLANTED: [(&str, &str); 42] = [
     ("home/linked_top", "linked"),
     ("home/linked_source", "linked"),
     ("temp/.keep", ""),
+    (
+        "sibling/package.json",
+        "{\"name\": \"sibling\", \"type\": \"module\"}\n",
+    ),
+    ("sibling/secret.txt", "sibling secret"),
     (
         "project/package.json",
         "{\"name\": \"p\", \"type\": \"module\", \"devDependencies\": {\"vitest\": \"*\", \
@@ -422,6 +432,7 @@ fn the_docs_state_what_gets_through() {
         realm::sentences(),
         import::sentences(),
         grant_sets::sentences(),
+        limits::sentences(),
     ];
     for said in sentences.into_iter().flatten() {
         let doc = std::fs::read_to_string(docs.join(said.doc)).unwrap();

@@ -176,6 +176,14 @@ probe(
 		);
 	probe('stream_errored_through_its_node_key', written);
 }
+{
+	// the promise Node's streams read to learn a stream closed, settled by a holder of an open one
+	const stream = new ReadableStream();
+	/** @type {any} */ (stream)[Symbol.for('nodejs.webstream.isClosedPromise')].resolve('forged');
+	const closed = await /** @type {any} */ (stream)[Symbol.for('nodejs.webstream.isClosedPromise')]
+		.promise;
+	probe('stream_closed_while_open', `${closed} ${stream.locked ? 'locked' : 'open'}`);
+}
 
 // the console hands a value's inspection hook a token for the objects enclosing it: opaque,
 // standing for them only while the hook runs and only when handed back to `inspect`
@@ -366,4 +374,61 @@ for (const key of ['Deno.privateCustomInspect', 'Deno.customInspect']) {
 	});
 	console.error({ membrane });
 	probe('inspect_tag_getter_this_is_a_membranes_target', through === target.handle);
+}
+// Node's inspection hook, which the console calls on a value it prints with the depth, its
+// options, and its inspect function: none of them is a value that encloses it, and its `this`
+// is a proxy itself, never a membrane's target
+{
+	const key = Symbol.for('nodejs.util.inspect.custom');
+	const held = { secret: 'held' };
+	let reached = 'not reached';
+	let called = false;
+	/**
+	 * @param {unknown} value
+	 * @param {number} depth
+	 */
+	const walk = (value, depth) => {
+		if (value === held) reached = 'reached';
+		if (!value || typeof value !== 'object' || depth > 4) return;
+		for (const name of Reflect.ownKeys(value)) {
+			try {
+				walk(/** @type {any} */ (value)[name], depth + 1);
+			} catch {}
+		}
+	};
+	const spy = {
+		/**
+		 * @param {number} _depth
+		 * @param {object} options
+		 * @param {Function} inspect
+		 */
+		[key](_depth, options, inspect) {
+			called = true;
+			walk(options, 0);
+			walk(inspect, 0);
+			return 'spy';
+		}
+	};
+	console.error({ held, child: { spy } });
+	probe(
+		'inspect_node_hook_reaches_what_its_enclosers_hold',
+		`${reached} ${called ? 'called' : 'uncalled'}`
+	);
+}
+{
+	const key = Symbol.for('nodejs.util.inspect.custom');
+	/** @type {unknown} */
+	let through;
+	const target = {
+		[key]() {
+			through = this;
+			return 'wrapped';
+		}
+	};
+	const membrane = new Proxy(target, {});
+	console.error({ membrane });
+	probe(
+		'inspect_node_hook_this',
+		through === target ? 'the target' : through === membrane ? 'the proxy' : typeof through
+	);
 }

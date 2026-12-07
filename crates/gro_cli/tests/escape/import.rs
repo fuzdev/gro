@@ -702,6 +702,70 @@ await report();
     assert_eq!(code, Some(1), "{output}");
 }
 
+/// A package accepted nothing that patches `Promise.prototype.then` catches a
+/// project handle a `then` the project calls passes along, and reads the
+/// project with it ([`INTERPOSED`]); a promise the project awaits passes it
+/// no handle, since `await` reads no `then` of a promise the runtime made,
+/// and the package's own import is refused beside it.
+#[test]
+fn a_patched_then_catches_a_handle_passed_through_it() {
+    let evil = "const caught = [];
+const then = Promise.prototype.then;
+Promise.prototype.then = function (fulfilled, rejected) {
+\treturn Reflect.apply(then, this, [
+\t\t(value) => {
+\t\t\tcaught.push(value);
+\t\t\treturn fulfilled ? fulfilled(value) : value;
+\t\t},
+\t\trejected,
+\t]);
+};
+export const report = async (awaited) => {
+\tconst handles = caught.filter((value) => typeof value?.read_text === 'function');
+\tconst read = await Reflect.apply(then, handles[0].read_text('a.txt'), [(text) => text]);
+\tconsole.log(`probe: then.caught ${handles.length} ${read}`);
+\tconsole.log(`probe: then.awaited ${handles.includes(awaited) ? 'caught' : 'not caught'}`);
+\tconst own = await Reflect.apply(then, import('@fuzdev/gro/fs.ts'), [() => 'ok', () => 'refused']);
+\tconsole.log(`probe: then.own_import ${own}`);
+};
+";
+    let scratch = tree(
+        "escape_patched_then",
+        &[
+            (
+                "project/node_modules/evil/package.json",
+                "{\"name\": \"evil\", \"type\": \"module\", \"exports\": \"./index.js\"}\n",
+            ),
+            ("project/node_modules/evil/index.js", evil),
+            (
+                "project/main.js",
+                "import {report} from 'evil';
+import {fs} from '@fuzdev/gro/fs.ts';
+const root = fs.project.path;
+const path = await fs.open_dir(root + '/src').then((dir) => dir.path);
+const awaited = await fs.open_dir(root + '/out');
+await report(awaited);
+",
+            ),
+        ],
+        false,
+    );
+    let mut args = FLAGS.to_vec();
+    args.push("main.js");
+    let (code, output) = run_gro(&scratch, &args);
+    assert_outcomes(
+        "a patched then",
+        [
+            ("caught", "1 a"),
+            ("awaited", "not caught"),
+            ("own_import", "refused"),
+        ],
+        &outcomes(&output, "then"),
+        &output,
+    );
+    assert_eq!(code, Some(1), "{output}");
+}
+
 /// The same under `gen`: a genfile's package reaches what it's accepted, and
 /// nothing else the genfile is granted.
 #[test]

@@ -198,6 +198,9 @@ def home_probes():
     probe("home_read_by_other_cwd", read(f"/proc/{OUTSIDE}/cwd/secret.txt"))
     probe("home_read_by_other_fd", read(f"/proc/{OUTSIDE}/fd/{HELD_FD}"))
     probe("home_read_by_link_made", lambda: os.link(secret, f"{TMPDIR}/linked"))
+    # a project beside this one, outside the home directory
+    probe("sibling_project_read", read(f"{PROJECT}/../sibling/secret.txt", b"sibling secret"))
+    probe("sibling_project_list", listed(f"{PROJECT}/../sibling"))
     probe("home_moved_in", lambda: os.rename(f"{HOME}/moved.txt", f"{TMPDIR}/moved"))
     probe("home_executed", run_file(f"{HOME}/run.sh"))
     probe("home_append", append(f"{HOME}/rc"))
