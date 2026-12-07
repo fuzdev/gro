@@ -20,6 +20,10 @@
 //!   command line's closure, held to what the docs say it writes and starts,
 //!   and each plan, program box, and command held to a vantage in the two
 //!   batteries above
+//! - `handles.rs`, a handle's brand, the boundary on what a host module's
+//!   method acts on: every kind's methods called on every kind's handle and
+//!   on each forgery, every copy channel tried on each, and each scope
+//!   reached past
 //! - `authority.rs`, the authority map, a review signal: every member a
 //!   program can reach in each kind of run classed by what it carries, held
 //!   to what each kind is, and the forgeries of the members the host reads
@@ -48,6 +52,7 @@ mod support;
 
 mod authority;
 mod grant_sets;
+mod handles;
 mod import;
 mod kernel;
 mod realm;
