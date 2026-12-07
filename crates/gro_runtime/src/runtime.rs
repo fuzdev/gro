@@ -248,7 +248,10 @@ fn new_runtime(
     // a start from a snapshot reads no web script from disk
     let web_scripts = match (snapshot, web_scripts) {
         (Some(_), _) => None,
-        (None, Some(web_scripts)) => Some(web_scripts),
+        (None, Some(web_scripts)) => {
+            web_scripts.check_open()?;
+            Some(web_scripts)
+        }
         (None, None) => return Err(NO_WEB_SCRIPTS.to_owned()),
     };
     let instances = loader.instances();

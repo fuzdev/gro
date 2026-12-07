@@ -1129,7 +1129,7 @@ pub enum Task {
     /// `make-snapshot <web-scripts> <dir>`: the vendored `deno_web`'s
     /// directory, whose scripts the snapshot runs, and the directory to
     /// write into.
-    MakeSnapshot(PathBuf, PathBuf),
+    MakeSnapshot(String, PathBuf),
     /// `make-embed <src> <dir>`: the checkout's `src/` and the directory
     /// to write into.
     MakeEmbed(PathBuf, PathBuf),
@@ -1140,8 +1140,8 @@ pub enum Task {
     Policy,
 }
 
-/// The `N` paths an internal subcommand takes, `args` its name and them,
-/// `usage` naming them.
+/// The `N` arguments an internal subcommand takes, `args` its name and
+/// them, `usage` naming them.
 ///
 /// # Errors
 ///
@@ -1152,7 +1152,7 @@ fn internal_args<const N: usize>(
     args: &[&str],
     name: &'static str,
     usage: &'static str,
-) -> Result<[PathBuf; N], CliError> {
+) -> Result<[String; N], CliError> {
     let paths: &[&str; N] = args
         .get(1..)
         .and_then(|paths| paths.try_into().ok())
@@ -1160,7 +1160,7 @@ fn internal_args<const N: usize>(
     if paths.iter().any(|path| path.starts_with('-')) {
         return Err(CliError::InternalFlag(name, usage));
     }
-    Ok(paths.map(PathBuf::from))
+    Ok(paths.map(str::to_owned))
 }
 
 /// The refusal of `args` when they start with grant flags and the first
@@ -1217,20 +1217,27 @@ pub fn parse(args: &[&str]) -> Result<Invocation, CliError> {
     }
     if args.first() == Some(&MAKE_SNAPSHOT) {
         let [web_scripts, dir] = internal_args(args, MAKE_SNAPSHOT, "<web-scripts> <dir>")?;
-        return Ok(Invocation::Sized(Task::MakeSnapshot(web_scripts, dir)));
+        return Ok(Invocation::Sized(Task::MakeSnapshot(
+            web_scripts,
+            PathBuf::from(dir),
+        )));
     }
     if args.first() == Some(&MAKE_EMBED) {
         let [src, dir] = internal_args(args, MAKE_EMBED, "<src> <dir>")?;
-        return Ok(Invocation::Sized(Task::MakeEmbed(src, dir)));
+        return Ok(Invocation::Sized(Task::MakeEmbed(
+            PathBuf::from(src),
+            PathBuf::from(dir),
+        )));
     }
     if args.first() == Some(&MAKE_SCRIPT_CACHE) {
         const USAGE: &str = "<run|eval|eval-jit> <dir>";
         let [engine, dir] = internal_args(args, MAKE_SCRIPT_CACHE, USAGE)?;
-        let engine = engine
-            .to_str()
-            .and_then(ScriptEngine::from_name)
+        let engine = ScriptEngine::from_name(&engine)
             .ok_or(CliError::InternalUsage(MAKE_SCRIPT_CACHE, USAGE))?;
-        return Ok(Invocation::Sized(Task::MakeScriptCache(engine, dir)));
+        return Ok(Invocation::Sized(Task::MakeScriptCache(
+            engine,
+            PathBuf::from(dir),
+        )));
     }
     match Args::from_args(&[BINARY_NAME], args) {
         Ok(Args {

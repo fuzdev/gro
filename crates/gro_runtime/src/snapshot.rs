@@ -110,33 +110,67 @@ use crate::engine::Engine;
 /// binary names no path of the machine that built it, and builds of one
 /// commit from two checkouts are the same bytes: it's the vendored crate's
 /// own (`vendor/deno_web/`), whose scripts `deno_web` names
-/// (`deno_web::LAZY_LOADED_JS`). A directory that lacks one fails the
-/// first read of it: the making of a snapshot names the file, and a start
-/// fails with the read's error.
+/// (`deno_web::LAZY_LOADED_JS`). Its path is text, since `deno_core` takes
+/// each script's path as a `str`. A directory that lacks one fails before
+/// it's read: the making of a snapshot names the file, and a start without
+/// a snapshot names the directory and the file.
 #[derive(Debug, Clone, Copy)]
 pub struct WebScripts {
+    /// The directory the scripts are read from.
+    dir: &'static str,
     /// The scripts as `deno_core` declares them, each `ext:deno_web/` and
     /// its file name, read from its path in the directory.
     files: &'static [ExtensionFileSource],
 }
 
 impl WebScripts {
-    /// The scripts in `dir`. Their specifiers and paths are held for the
-    /// rest of the process, as `deno_core` takes them, so a process makes
-    /// this once for a directory.
+    /// The scripts in `dir`. The directory, and the scripts' specifiers and
+    /// paths, are held for the rest of the process, as `deno_core` takes
+    /// them, so a process makes this once for a directory.
     #[must_use]
-    pub fn in_dir(dir: &Path) -> Self {
+    pub fn in_dir(dir: &str) -> Self {
+        let dir: &'static str = dir.to_owned().leak();
         let files: Vec<ExtensionFileSource> = deno_web::LAZY_LOADED_JS
             .iter()
             .map(|name| {
                 let specifier: &'static str = format!("ext:deno_web/{name}").leak();
-                let path: &'static str = dir.join(name).to_string_lossy().into_owned().leak();
+                let path: &'static str = format!("{dir}/{name}").leak();
                 ExtensionFileSource::loaded_during_snapshot(specifier, path)
             })
             .collect();
         Self {
+            dir,
             files: files.leak(),
         }
+    }
+
+    /// Opens each script and checks it's a regular file, so a start
+    /// without a snapshot that can't read one says which, where
+    /// `deno_core`'s read of it fails with the system's error alone. A
+    /// directory opens, and only its read fails.
+    ///
+    /// # Errors
+    ///
+    /// Returns the message naming the directory, the first script that
+    /// doesn't open or isn't a regular file, and why.
+    pub(crate) fn check_open(self) -> Result<(), String> {
+        for file in self.files {
+            let ExtensionFileSourceCode::LoadedFromFsDuringSnapshot(path) = file.code else {
+                continue;
+            };
+            let fault = match std::fs::File::open(path).and_then(|opened| opened.metadata()) {
+                Ok(info) if info.is_file() => continue,
+                Ok(_) => "isn't a regular file".to_owned(),
+                Err(error) => format!("doesn't open: {error}"),
+            };
+            let name = path.rsplit('/').next().unwrap_or(path);
+            return Err(format!(
+                "a start without a snapshot reads deno_web's scripts from {}, and its {name} \
+                 {fault}",
+                self.dir
+            ));
+        }
+        Ok(())
     }
 
     /// The scripts as `deno_web`'s extension declares them.
@@ -525,6 +559,51 @@ fn read_ascii(path: &str) -> Result<String, SnapshotError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A start without a snapshot names the script that doesn't open, the
+    /// last in the declared order here, and passes a directory holding them
+    /// all.
+    #[test]
+    fn check_open_names_the_script_that_doesnt_open() {
+        let dir = crate::test_support::TestDir::in_system_temp("check_open");
+        let root = dir.path().to_str().unwrap().to_owned();
+        let missing = *deno_web::LAZY_LOADED_JS.last().unwrap();
+        for name in deno_web::LAZY_LOADED_JS {
+            if *name != missing {
+                std::fs::write(dir.path().join(name), "").unwrap();
+            }
+        }
+        let error = WebScripts::in_dir(&root).check_open().unwrap_err();
+        assert_eq!(
+            error,
+            format!(
+                "a start without a snapshot reads deno_web's scripts from {root}, and its \
+                 {missing} doesn't open: No such file or directory (os error 2)"
+            )
+        );
+        std::fs::write(dir.path().join(missing), "").unwrap();
+        assert_eq!(WebScripts::in_dir(&root).check_open(), Ok(()));
+    }
+
+    /// A script that's a directory opens, so the check names it as not a
+    /// regular file, where `deno_core`'s read would fail naming no path.
+    #[test]
+    fn check_open_names_a_script_that_isnt_a_regular_file() {
+        let dir = crate::test_support::TestDir::in_system_temp("check_open_dir");
+        let root = dir.path().to_str().unwrap().to_owned();
+        let first = deno_web::LAZY_LOADED_JS[0];
+        std::fs::create_dir(dir.path().join(first)).unwrap();
+        for name in &deno_web::LAZY_LOADED_JS[1..] {
+            std::fs::write(dir.path().join(name), "").unwrap();
+        }
+        assert_eq!(
+            WebScripts::in_dir(&root).check_open(),
+            Err(format!(
+                "a start without a snapshot reads deno_web's scripts from {root}, and its \
+                 {first} isn't a regular file"
+            ))
+        );
+    }
 
     /// An op with a slow function alone.
     const fn slow(name: &'static str, slow: usize) -> OpFunctions {

@@ -259,7 +259,7 @@ const STATUSES: [(Status, &str, &str); 4] = [
     (
         Status::Absent,
         "absent",
-        "the kind lacks it, or alone, every kind does",
+        "the kind lacks it, and written alone, with no kind, every kind lacks it",
     ),
     (
         Status::Refused,

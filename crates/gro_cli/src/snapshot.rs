@@ -81,10 +81,10 @@ pub const STARTUP_SNAPSHOT: Option<StartupSnapshot> = None;
 pub fn build_web_scripts() -> Option<WebScripts> {
     static SCRIPTS: std::sync::OnceLock<WebScripts> = std::sync::OnceLock::new();
     Some(*SCRIPTS.get_or_init(|| {
-        WebScripts::in_dir(Path::new(concat!(
+        WebScripts::in_dir(concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/../../vendor/deno_web"
-        )))
+        ))
     }))
 }
 
@@ -102,7 +102,7 @@ pub const fn build_web_scripts() -> Option<WebScripts> {
 /// # Errors
 ///
 /// Returns why the directory, the engine, or the snapshot failed.
-pub fn make_snapshot(web_scripts: &Path, dir: &Path) -> Result<(), CliError> {
+pub fn make_snapshot(web_scripts: &str, dir: &Path) -> Result<(), CliError> {
     std::fs::create_dir_all(dir).map_err(|source| CliError::OutputDir {
         path: dir.to_owned(),
         source,

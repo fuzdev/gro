@@ -36,7 +36,10 @@ pub fn embed_contents(
 pub fn web_scripts() -> WebScripts {
     static SCRIPTS: std::sync::OnceLock<WebScripts> = std::sync::OnceLock::new();
     *SCRIPTS.get_or_init(|| {
-        WebScripts::in_dir(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../vendor/deno_web"))
+        WebScripts::in_dir(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../vendor/deno_web"
+        ))
     })
 }
 

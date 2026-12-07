@@ -27,7 +27,7 @@
 		"unclassified": "walked but not yet classed, which fails until it is"
 	},
 	"statuses": {
-		"absent": "the kind lacks it, or alone, every kind does",
+		"absent": "the kind lacks it, and written alone, with no kind, every kind lacks it",
 		"refused": "eval refuses the call that would observe what it reads, keeping its shape",
 		"fixed": "eval runs only under the time zone `UTC` and the locale `en-US`, so what it reads is the same on every host",
 		"inert": "eval keeps it but makes what it observes unobservable"
