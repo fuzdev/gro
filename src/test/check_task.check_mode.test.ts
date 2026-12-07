@@ -18,7 +18,8 @@ const NONE = {
 	build: false,
 	lockfile: false,
 	install: false,
-	workspace: false
+	workspace: false,
+	policy: true
 } as unknown as Args;
 
 test('`check` marks its invokes of `gen` and `format` check-mode, each a builtin that writes', () => {
@@ -41,6 +42,7 @@ test('`check` runs `gen` and `format` in check mode', async () => {
 		config: { map_package_json: null },
 		invoke_task,
 		raw_rest_args: [],
+		diffs_policy: true,
 		log: create_mock_logger(),
 		host: {
 			fs_paths: create_mock_fs_paths(),

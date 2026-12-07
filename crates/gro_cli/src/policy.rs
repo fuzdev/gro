@@ -2,7 +2,8 @@
 //! project, then against the host modules the files of its installed
 //! packages import, printed to stdout (`gro_runtime::policy::inference`
 //! walks what gro runs, and `gro_runtime::policy::listing` reads and sorts
-//! the packages).
+//! the packages). `gro check` prints the same diff's sections of the file
+//! ([`check_policy`], run by `crate::start`'s policy step).
 //!
 //! It runs no JS, starts no V8, and writes nothing, so it runs in no box,
 //! on the thread every such command gets ([`crate::thread`]). The project
@@ -30,21 +31,21 @@ use std::path::Path;
 
 use gro_runtime::BINARY_NAME;
 use gro_runtime::policy::inference::{
-    Chain, EntryKind, EntryRefusal, Holder, Hop, InferOptions, Inference, InferredEntry, Need,
-    Needs, NeedsAcceptance, PolicyDiff, RefusalWhy, RunEntries, diff, infer, json_quoted,
+    Chain, EntryKind, EntryRefusal, Holder, Hop, InferOptions, Inference, InferredEntry, Link,
+    Need, Needs, NeedsAcceptance, PolicyDiff, RefusalWhy, RunEntries, diff, infer, json_quoted,
     resolve_reason, run_entries, unbuilt_name,
 };
 use gro_runtime::policy::listing::{
     Census, CensusError, Listed, NotRead, PolicyListing, Unnamed, census, list,
 };
 use gro_runtime::policy::{
-    Capabilities, POLICY_FILE, Policy, UNREAD_NAME, Unnameable, accepted_packages, is_acceptable,
-    read_policy,
+    AcceptedPackage, Capabilities, POLICY_FILE, Policy, UNREAD_NAME, Unnameable, accepted_packages,
+    is_acceptable, read_policy,
 };
 use gro_runtime::prose::{Conjunction, prose_list};
 use gro_runtime::resolver::{
-    Capability, Conditions, DiskTree, GRO_PACKAGE, MAX_MODULE_SIZE, ResolveErrorKind,
-    read_project_package,
+    Capability, Conditions, DiskTree, GRO_PACKAGE, MAX_MODULE_SIZE, ParsedPackages,
+    ResolveErrorKind, read_project_package,
 };
 use thiserror::Error;
 
@@ -121,6 +122,7 @@ pub fn list_policy() -> Result<(), CliError> {
         },
         embed: Some(load_embed),
         gro_checkout,
+        parsed: None,
     };
     let inference = infer(&root, &entries, options);
     let policy_diff = diff(&DiskTree, &root, &packages, &inference);
@@ -136,6 +138,61 @@ pub fn list_policy() -> Result<(), CliError> {
     let mut out = render_diff(file, &entries, &inference, &policy_diff, &root);
     out.push_str(&render(&listing, census.as_ref(), &root, file));
     stdout_line(out).map_err(CliError::Stdout)
+}
+
+/// What `gro check` prints of its diff of the policy file before its entry
+/// runs, and whether the diff fails it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PolicyCheck {
+    /// The file's sections of the diff ([`render_check`]), each line ending
+    /// in a newline, empty when the file matches.
+    pub text: String,
+    /// Whether a package needs what the file doesn't accept it and an entry
+    /// could.
+    pub fails: bool,
+}
+
+/// Diffs the policy file of the project at `root`, a real path, `policy`
+/// parsed and `packages` those it accepts, against what gro runs from the
+/// project, for `gro check`: what gro runs ([`run_entries`]) walked as the
+/// command resolves it, under the `development` condition where
+/// `development`, a specifier of Gro's package resolving to the binary's
+/// copy of Gro's library ([`infer`]), then sorted against the file
+/// ([`diff`]) and rendered ([`render_check`]).
+///
+/// Its strips recurse with a module's nesting, on the caller's stack, which
+/// must hold tsv's contract, as a run's thread does.
+pub fn check_policy(
+    root: &Path,
+    policy: &Policy,
+    packages: &[AcceptedPackage],
+    gro_checkout: bool,
+    development: bool,
+    parsed: &ParsedPackages,
+) -> PolicyCheck {
+    let entries = run_entries(root, Some(policy));
+    let options = InferOptions {
+        conditions: Conditions { development },
+        embed: Some(load_embed),
+        gro_checkout,
+        parsed: Some(parsed),
+    };
+    let inference = infer(root, &entries, options);
+    render_check(&diff(&DiskTree, root, packages, &inference), root)
+}
+
+/// What `gro check` prints of `policy_diff`, of the project at `root`: the
+/// file's sections as `gro policy` prints them, what needs acceptance, what
+/// no edit to the file accepts, and what it accepts that nothing gro runs
+/// imports, which fail it only for the first; not the listing, nor what
+/// the entries' graphs refuse, which the commands that run them report.
+pub fn render_check(policy_diff: &PolicyDiff, root: &Path) -> PolicyCheck {
+    let mut text = String::new();
+    push_file_sections(&mut text, policy_diff, root);
+    PolicyCheck {
+        text,
+        fails: !policy_diff.needs_acceptance.is_empty(),
+    }
 }
 
 /// What the diff prints, each line ending in a newline: `file` is whether
@@ -182,35 +239,7 @@ pub fn render_diff(
             prose_list(&need_names(&inference.project), Conjunction::And)
         );
     }
-    if !policy_diff.needs_acceptance.is_empty() {
-        out.push_str("needs acceptance:\n");
-        for package in &policy_diff.needs_acceptance {
-            push_needs_acceptance(&mut out, package, root);
-        }
-    }
-    if !policy_diff.unreached.is_empty() || !policy_diff.gone_tasks.is_empty() {
-        out.push_str("accepted, imported by nothing gro runs:\n");
-        for (listed, why) in &policy_diff.unreached {
-            let why = match why {
-                Unnamed::Read => String::new(),
-                Unnamed::NotInstalled => " (not installed)".to_owned(),
-                Unnamed::Unread(kind) => {
-                    format!(
-                        " (not found, because {})",
-                        escape_controls(&resolve_reason(kind, root))
-                    )
-                }
-            };
-            push_listed(&mut out, listed, &why);
-        }
-        for task in &policy_diff.gone_tasks {
-            let _ = writeln!(
-                out,
-                "  {}, listed with no file there",
-                escape_controls(task)
-            );
-        }
-    }
+    push_file_sections(&mut out, policy_diff, root);
     let fails = inference.entries.iter().any(InferredEntry::fails);
     if fails {
         out.push_str("fails on gro:\n");
@@ -269,8 +298,55 @@ pub fn render_diff(
     out
 }
 
+/// Pushes the sections of `policy_diff` that are the file's: what needs
+/// acceptance, what needs what no edit to the file accepts, and what it
+/// accepts that nothing gro runs imports, with the tasks it lists that are
+/// gone, each under its header, and none that's empty.
+fn push_file_sections(out: &mut String, policy_diff: &PolicyDiff, root: &Path) {
+    if !policy_diff.needs_acceptance.is_empty() {
+        out.push_str(NEEDS_ACCEPTANCE);
+        for package in &policy_diff.needs_acceptance {
+            push_needs_acceptance(out, package, root);
+        }
+    }
+    if !policy_diff.cannot_accept.is_empty() {
+        let _ = writeln!(out, "needs what {POLICY_FILE} can't accept:");
+        for package in &policy_diff.cannot_accept {
+            push_needs_acceptance(out, package, root);
+        }
+    }
+    if !policy_diff.unreached.is_empty() || !policy_diff.gone_tasks.is_empty() {
+        out.push_str("accepted, imported by nothing gro runs:\n");
+        for (listed, why) in &policy_diff.unreached {
+            let why = match why {
+                Unnamed::Read => String::new(),
+                Unnamed::NotInstalled => " (not installed)".to_owned(),
+                Unnamed::Unread(kind) => {
+                    format!(
+                        " (not found, because {})",
+                        escape_controls(&resolve_reason(kind, root))
+                    )
+                }
+            };
+            push_listed(out, listed, &why);
+        }
+        for task in &policy_diff.gone_tasks {
+            let _ = writeln!(
+                out,
+                "  {}, listed with no file there",
+                escape_controls(task)
+            );
+        }
+    }
+}
+
+/// The header of the packages that need what the file doesn't accept them
+/// and an entry could.
+const NEEDS_ACCEPTANCE: &str = "needs acceptance:\n";
+
 /// Pushes the rows of `package`, which needs what the file doesn't accept
-/// it: its kinds, why some can't be accepted, and each one's chain.
+/// it: its kinds, why some can't be accepted, and each one's chain, a need
+/// its chain's last module imports by an `import()` marked so.
 fn push_needs_acceptance(out: &mut String, package: &NeedsAcceptance, root: &Path) {
     let needs = &package.needs;
     let mut notes = Vec::new();
@@ -329,7 +405,13 @@ fn push_needs_acceptance(out: &mut String, package: &NeedsAcceptance, root: &Pat
         .chain(needs.unbuilt.iter().map(|stem| Need::Unbuilt(stem)));
     for need in all {
         if let Some(chain) = needs.chain(need) {
-            let _ = writeln!(out, "    {}: {}", need_name(need), shown_chain(chain, root));
+            let by_import = if chain.last_by_import { BY_IMPORT } else { "" };
+            let _ = writeln!(
+                out,
+                "    {}{by_import}: {}",
+                need_name(need),
+                shown_chain(chain, root)
+            );
         }
     }
 }
@@ -405,8 +487,8 @@ struct RefusalTree<'a> {
 
 /// A module in a [`RefusalTree`].
 struct RefusalNode<'a> {
-    /// The module.
-    hop: &'a Hop,
+    /// The module, with how its importer imports it.
+    link: &'a Link,
     /// The modules it imports on the way to a refusal, in the order reached.
     children: Vec<usize>,
     /// What it imports that's refused, in the order reached.
@@ -418,26 +500,26 @@ impl<'a> RefusalTree<'a> {
     fn of(refusals: &[&'a EntryRefusal]) -> Self {
         let mut nodes: Vec<RefusalNode<'a>> = Vec::new();
         for refusal in refusals {
-            let Some((first, rest)) = refusal.chain.0.split_first() else {
+            let Some((first, rest)) = refusal.chain.links.split_first() else {
                 continue;
             };
             if nodes.is_empty() {
                 nodes.push(RefusalNode {
-                    hop: first,
+                    link: first,
                     children: Vec::new(),
                     refusals: Vec::new(),
                 });
             }
             let mut at = 0;
-            for hop in rest {
+            for link in rest {
                 let found = nodes[at]
                     .children
                     .iter()
                     .copied()
-                    .find(|child| nodes[*child].hop == hop);
+                    .find(|child| nodes[*child].link == link);
                 at = found.unwrap_or_else(|| {
                     nodes.push(RefusalNode {
-                        hop,
+                        link,
                         children: Vec::new(),
                         refusals: Vec::new(),
                     });
@@ -463,7 +545,7 @@ impl<'a> RefusalTree<'a> {
                 4
             } else {
                 let arrow = 3 * depth.min(TREE_DEPTH) + 1;
-                let hop = shown_hop(node.hop, root);
+                let hop = shown_link(node.link, root);
                 if depth > TREE_DEPTH {
                     let _ = writeln!(out, "{:arrow$}-> [{depth}] {hop}", "");
                 } else {
@@ -481,31 +563,35 @@ impl<'a> RefusalTree<'a> {
 
 /// The rows of `refusals`, all of one importing module: the Node built-ins
 /// in one row and the host modules not on gro yet in another, each where
-/// its first is, and any other refusal in a row of its own.
+/// its first is, those imported by an `import()` apart from the rest and
+/// marked so, and any other refusal in a row of its own.
 fn refusal_rows(refusals: &[&EntryRefusal]) -> Vec<String> {
     let mut rows = Vec::new();
-    let mut builtins: Option<usize> = None;
-    let mut unbuilt: Option<usize> = None;
+    // by whether they're Node built-ins, then whether by an `import()`
+    let mut slots: [[Option<usize>; 2]; 2] = [[None; 2]; 2];
     for refusal in refusals {
         let Some(specifier) = &refusal.specifier else {
             rows.push(Row::Text(entry_row(&refusal.why)));
             continue;
         };
         let specifier = quoted(specifier);
-        let (slot, builtin) = match &refusal.why {
-            RefusalWhy::NodeBuiltin => (&mut builtins, true),
-            RefusalWhy::Unbuilt => (&mut unbuilt, false),
+        let by_import = refusal.chain.last_by_import;
+        let builtin = match &refusal.why {
+            RefusalWhy::NodeBuiltin => true,
+            RefusalWhy::Unbuilt => false,
             why => {
-                rows.push(Row::Text(import_row(&specifier, why)));
+                rows.push(Row::Text(import_row(&specifier, by_import, why)));
                 continue;
             }
         };
+        let slot = &mut slots[usize::from(builtin)][usize::from(by_import)];
         if let Some(Row::Joined { specifiers, .. }) = slot.and_then(|at| rows.get_mut(at)) {
             specifiers.push(specifier);
         } else {
             *slot = Some(rows.len());
             rows.push(Row::Joined {
                 builtin,
+                by_import,
                 specifiers: vec![specifier],
             });
         }
@@ -515,6 +601,7 @@ fn refusal_rows(refusals: &[&EntryRefusal]) -> Vec<String> {
             Row::Text(text) => text,
             Row::Joined {
                 builtin,
+                by_import,
                 specifiers,
             } => {
                 let noun = match (builtin, specifiers.len()) {
@@ -523,8 +610,9 @@ fn refusal_rows(refusals: &[&EntryRefusal]) -> Vec<String> {
                     (false, 1) => "a host module not on gro yet",
                     (false, _) => "host modules not on gro yet",
                 };
+                let by_import = if by_import { BY_IMPORT } else { "" };
                 format!(
-                    "imports {}, {noun}",
+                    "imports {}{by_import}, {noun}",
                     prose_list(&specifiers, Conjunction::And)
                 )
             }
@@ -541,28 +629,41 @@ enum Row {
     Joined {
         /// Whether they're Node built-ins.
         builtin: bool,
+        /// Whether they're imported by an `import()`.
+        by_import: bool,
         /// Each, quoted.
         specifiers: Vec<String>,
     },
 }
 
-/// The row of an import of `specifier`, quoted, refused for `why`, neither
-/// a Node built-in nor a host module not on gro yet.
-fn import_row(specifier: &str, why: &RefusalWhy) -> String {
+/// What marks an import that's an `import()`, after what it imports.
+const BY_IMPORT: &str = " by import()";
+
+/// What marks a module of a chain its importer imports by an `import()`,
+/// before its path.
+const IMPORT_CALL: &str = "import() ";
+
+/// The row of an import of `specifier`, quoted, by an `import()` where
+/// `by_import`, refused for `why`, neither a Node built-in nor a host module
+/// not on gro yet.
+fn import_row(specifier: &str, by_import: bool, why: &RefusalWhy) -> String {
+    let by_import = if by_import { BY_IMPORT } else { "" };
     match why {
         RefusalWhy::Unresolved(why) | RefusalWhy::Peer { why, .. } => format!(
-            "imports {specifier}, which gro refuses, because {}",
+            "imports {specifier}{by_import}, which gro refuses, because {}",
             escape_controls(why)
         ),
         RefusalWhy::Unparsed => {
-            format!("imports {specifier}, which doesn't parse as a module on gro")
+            format!("imports {specifier}{by_import}, which doesn't parse as a module on gro")
         }
         RefusalWhy::Unloaded(why) => format!(
-            "imports {specifier}, which doesn't load on gro, because {}",
+            "imports {specifier}{by_import}, which doesn't load on gro, because {}",
             escape_controls(why)
         ),
-        RefusalWhy::NodeBuiltin => format!("imports {specifier}, a Node built-in"),
-        RefusalWhy::Unbuilt => format!("imports {specifier}, a host module not on gro yet"),
+        RefusalWhy::NodeBuiltin => format!("imports {specifier}{by_import}, a Node built-in"),
+        RefusalWhy::Unbuilt => {
+            format!("imports {specifier}{by_import}, a host module not on gro yet")
+        }
     }
 }
 
@@ -623,15 +724,25 @@ fn need_name(need: Need) -> String {
     }
 }
 
-/// `chain`'s modules, a file shown as [`shown_path`] shows it and escaped
-/// and one of Gro's library by its specifier, joined by ` -> `.
+/// `chain`'s modules, each as [`shown_link`] shows it, joined by ` -> `.
 fn shown_chain(chain: &Chain, root: &Path) -> String {
     chain
-        .0
+        .links
         .iter()
-        .map(|hop| shown_hop(hop, root))
+        .map(|link| shown_link(link, root))
         .collect::<Vec<_>>()
         .join(" -> ")
+}
+
+/// `link`'s module as [`shown_hop`] shows it, after `import() ` where its
+/// importer imports it by an `import()`.
+fn shown_link(link: &Link, root: &Path) -> String {
+    let hop = shown_hop(&link.hop, root);
+    if link.by_import {
+        format!("{IMPORT_CALL}{hop}")
+    } else {
+        hop
+    }
 }
 
 /// `hop`: a file shown as [`shown_path`] shows it and escaped, and a module

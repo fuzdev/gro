@@ -241,16 +241,27 @@ fn check_own_code_caches(
 
 /// Fails unless `embedded` holds what `made` holds, naming the first
 /// difference: the first path whose module differs or is in one and not the
-/// other, else the first path left out of one and not the other, else
-/// `../package.json` when the peers differ.
+/// other, else the first whose import lines differ, else the first path
+/// left out of one and not the other, else `../package.json` when the
+/// peers differ.
 fn compare(embedded: &Embed<'_>, made: &Embed<'_>) -> Result<(), CliError> {
     fn modules<'a>(embed: &Embed<'a>) -> Result<Vec<(&'a str, &'a str)>, EmbedError> {
         embed.iter().collect()
+    }
+    fn imports<'a>(embed: &Embed<'a>) -> Vec<(&'a str, &'a str)> {
+        embed
+            .iter()
+            .filter_map(|module| {
+                let (path, _) = module.ok()?;
+                embed.module(path).map(|module| (path, module.imports))
+            })
+            .collect()
     }
     fn left_out<'a>(embed: &Embed<'a>) -> Vec<(&'a str, &'a str)> {
         embed.left_out().map(|path| (path, "")).collect()
     }
     let difference = first_difference(&modules(embedded)?, &modules(made)?)
+        .or_else(|| first_difference(&imports(embedded), &imports(made)))
         .or_else(|| first_difference(&left_out(embedded), &left_out(made)))
         .or_else(|| {
             embedded
@@ -452,6 +463,32 @@ mod tests {
             Some("d.ts")
         );
         assert_eq!(stale(&[]).as_deref(), Some("a.ts"));
+    }
+
+    /// [`compare`] names a module whose import lines differ though its code
+    /// doesn't: lines forged in place, which the decode checks no key of.
+    #[test]
+    fn compare_names_a_module_whose_import_lines_differ() {
+        let contents = EmbedContents {
+            modules: vec![
+                ("a.ts".to_owned(), "import './x.ts';\n".to_owned()),
+                ("b.ts".to_owned(), "import './y.ts';\n".to_owned()),
+            ],
+            ..EmbedContents::default()
+        };
+        let made = gro_runtime::embed::encode(&contents).unwrap();
+        let mut forged = made.clone();
+        let at = forged
+            .windows(8)
+            .position(|window| window == b"s./y.ts\n")
+            .unwrap();
+        forged[at + 3] = b'z';
+        let embedded = Embed::decode(&forged).unwrap();
+        assert_eq!(embedded.module("b.ts").unwrap().imports, "s./z.ts\n");
+        match compare(&embedded, &Embed::decode(&made).unwrap()) {
+            Err(CliError::EmbedStale { path }) => assert_eq!(path, "b.ts"),
+            other => panic!("{other:?}"),
+        }
     }
 
     /// Past the modules, [`compare`] names the first path left out of one

@@ -79,7 +79,9 @@
 //!     the engine only a box makes: a command of Gro's generated entry
 //!     names where the plan gives Vitest its module cache
 //!     (`BoxPlan::vitest_module_cache`), and `gro run`'s file, resolved
-//!     and prepared before the box.
+//!     and prepared before the box. `gro check` first diffs the project's
+//!     policy file on that thread, before the engine starts, and may end
+//!     there ([`policy_step`]).
 //!
 //! A bare `gro` and `gro -v`, whose answers gro prints natively, run no
 //! JS and take none of these steps but step 3's floor probe and its finding
@@ -151,6 +153,7 @@ use gro_runtime::policy::{AcceptedPackage, POLICY_FILE, Policy, PolicyError, acc
 use gro_runtime::prices::{self, RunDefault};
 use gro_runtime::prose::{Conjunction, prose_list};
 use gro_runtime::resolver::{Conditions, DiskTree, InstalledPackage, ParsedPackages};
+use gro_runtime::verb::closure::CHECK_COMMAND;
 use gro_runtime::{
     Authority, BINARY_NAME, DeniedWriteCause, FileEntry, GeneratedEntry, GrantedDir, PreparedEntry,
     ProgramGrant, RunPins,
@@ -158,8 +161,9 @@ use gro_runtime::{
 use gro_sys::private_dir::PrivateDirError;
 use thiserror::Error;
 
-use crate::cli::{FlagDirs, RUN, RunGrant};
+use crate::cli::{FlagDirs, POLICY, RUN, RunGrant};
 use crate::error::{CliError, Unboxed};
+use crate::policy::check_policy;
 use crate::print::{escape_controls, stderr_line, stdout_line};
 use crate::run::{
     DirCheck, Ending, Environment, NODE_ENV, ProcessEnvironment, authority, entry_dir_flag, finish,
@@ -171,7 +175,7 @@ use crate::thread::{Joined, on_sized_thread};
 use crate::verb::entry::main_entry;
 use crate::verb::fallback::{FallbackPolicy, FallbackReason, KernelLandlock, exec_node_gro};
 use crate::verb::prepass::{
-    INSTALL_GRO, ListedTask, NodeGro, binary_command_with, command_line, command_of,
+    INSTALL_GRO, ListedTask, NodeGro, PolicyStep, binary_command_with, command_line, command_of,
     floor_fallback, unconfined_spelling,
 };
 use crate::{EXIT_FAILURE, EXIT_PANIC, EXIT_USAGE};
@@ -259,6 +263,9 @@ pub enum StartEntry {
         /// The project task it runs, when the policy file lists it, which
         /// the entry names.
         listed_task: Option<ListedTask>,
+        /// Whether it diffs the policy file before the entry runs
+        /// ([`policy_step`]).
+        policy_step: PolicyStep,
     },
     /// `gro run`'s file, resolved before the box, with the roots its
     /// graph starts with.
@@ -638,7 +645,7 @@ pub fn run_boxed(run: RunStart, cli_args: &[String], parsed: ParsedPackages) -> 
     };
     phases::mark(Phase::Prepass);
     match boxed(&run, &packages, floor, &environment) {
-        Ok(boxed) => run_on_thread(&run, boxed, parsed),
+        Ok(boxed) => run_on_thread(&run, boxed, parsed, packages),
         Err(Stopped::Failed(error)) => error.report(),
         // the panic has printed
         Err(Stopped::Panicked) => EXIT_PANIC,
@@ -1502,8 +1509,15 @@ fn tools_runs_clause(rules: &[WallRule]) -> String {
 
 /// Step 14 of the [module doc](self): the run's thread, started once the
 /// box is up, which runs the run's entry on the engine the box made, a
-/// generated one handed `parsed`, returning the exit code.
-fn run_on_thread(run: &RunStart, boxed: Boxed, parsed: ParsedPackages) -> u8 {
+/// generated one handed `parsed`, returning the exit code; for a command
+/// that diffs the policy file, whose accepted `packages` these are, after
+/// [`policy_step`], which can end it first.
+fn run_on_thread(
+    run: &RunStart,
+    boxed: Boxed,
+    parsed: ParsedPackages,
+    packages: Vec<AcceptedPackage>,
+) -> u8 {
     let Boxed {
         confined,
         options,
@@ -1529,7 +1543,17 @@ fn run_on_thread(run: &RunStart, boxed: Boxed, parsed: ParsedPackages) -> u8 {
             walls: Some(walls),
         },
     };
+    let diffs_policy = matches!(
+        run.entry,
+        StartEntry::Generated {
+            policy_step: PolicyStep::Diff,
+            ..
+        }
+    );
     let ran = on_sized_thread(BINARY_NAME.to_owned(), move || {
+        if diffs_policy && let Some(code) = policy_step(run, &packages, &parsed) {
+            return code;
+        }
         let started = init_run_engine(confined, &EngineOptions::default())
             .map_err(CliError::Engine)
             .map(|engine| {
@@ -1560,6 +1584,54 @@ fn run_on_thread(run: &RunStart, boxed: Boxed, parsed: ParsedPackages) -> u8 {
         Joined::Unstarted(error) => CliError::from(BoxStartError::Thread(error)).report(),
         Joined::Panicked => EXIT_PANIC,
     }
+}
+
+/// `gro check`'s diff of the project's policy file, whose accepted
+/// `packages` these are, against what gro runs from `run`'s project
+/// ([`check_policy`]), on the run's thread in its box before the engine
+/// starts, so the tsv parse of the project's and its packages' files runs
+/// where every other read of them does, and no JS has run, its resolutions
+/// sharing the run's `parsed` `package.json` files: it prints the
+/// file's sections of the diff to stderr, and returns the exit code that
+/// ends the command when a package needs what the file doesn't accept it
+/// and an entry could ([`CliError::PolicyNeedsAcceptance`]); else, with
+/// rows printed, a note that the command goes on.
+///
+/// Kind: a review signal (adversary: a careless dependency or an agent's
+/// drift widening what the file must accept; asset: a reviewer's picture of
+/// it). It enforces nothing: the link check refuses what an import isn't
+/// granted, whatever this prints.
+fn policy_step(
+    run: &RunStart,
+    packages: &[AcceptedPackage],
+    parsed: &ParsedPackages,
+) -> Option<u8> {
+    let checked = check_policy(
+        &run.root,
+        &run.policy_file,
+        packages,
+        run.gro_checkout(),
+        run.development,
+        parsed,
+    );
+    if checked.text.is_empty() {
+        return None;
+    }
+    stderr_line(checked.text.trim_end());
+    if checked.fails {
+        return Some(CliError::PolicyNeedsAcceptance.report());
+    }
+    stderr_line(policy_step_note());
+    None
+}
+
+/// The note after `gro check`'s rows of its diff of the policy file when
+/// none fails it.
+fn policy_step_note() -> String {
+    format!(
+        "note: {BINARY_NAME} {CHECK_COMMAND} goes on, because no package needs what {POLICY_FILE} \
+         could accept ({BINARY_NAME} {POLICY} prints the whole diff)"
+    )
 }
 
 /// The hint a command of Gro's prints when it failed after the resolver

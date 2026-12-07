@@ -10,8 +10,8 @@ use gro_runtime::{BINARY_NAME, EnvPattern, PassEnvGrant, ProgramGrant};
 use gro_runtime::policy::{Policy, PolicyError, PolicyFault, parse_policy};
 
 use super::{
-    FallbackGro, ListedTask, NodeGro, ProjectReads, TableFault, VerbError, VerbFallback,
-    VerbInputs, VerbPlan, VerbRun, binary_command_with, plan,
+    FallbackGro, ListedTask, NodeGro, PolicyStep, ProjectReads, TableFault, VerbError,
+    VerbFallback, VerbInputs, VerbPlan, VerbRun, binary_command_with, plan,
 };
 use crate::cli::{FlagDirs, GrantListError, RunGrant};
 use crate::verb::fallback::{FallbackReason, UnlistedTask};
@@ -1516,4 +1516,35 @@ fn a_run_s_other_refusals_come_before_the_policy_file() {
         planned_in(&["check", "--allow-run-env=X"], Env::default(), &project),
         Err(VerbError::RunEnvNoProgram { .. })
     ));
+}
+
+/// `check` diffs the policy file before its entry runs, its `policy` arg on
+/// by default, and nothing else does: not `check --no-policy`, given
+/// directly or in a forwarded `gro check` section, nor `check` with args
+/// Node refuses, its `--help` among them, nor another builtin.
+#[test]
+fn only_check_diffs_the_policy_file() {
+    let step = |cli_args: &[&str]| run(cli_args).policy_step;
+    for cli_args in [
+        &["check"][..],
+        &["check", "--no-test"],
+        &["check", "--no-policy", "--policy"],
+        &["check", "--", "gro", "check", "--policy"],
+        &["check", "--", "gro", "test", "--no-policy"],
+    ] {
+        assert_eq!(step(cli_args), PolicyStep::Diff, "{cli_args:?}");
+    }
+    for cli_args in [
+        &["check", "--no-policy"][..],
+        &["check", "--policy", "--no-policy"],
+        &["check", "--", "gro", "check", "--no-policy"],
+        &["check", "--help"],
+        &["check", "--unknown"],
+        &["check", "--policy=1"],
+        &["format", "--check"],
+        &["gen", "--check"],
+        &[],
+    ] {
+        assert_eq!(step(cli_args), PolicyStep::Skip, "{cli_args:?}");
+    }
 }

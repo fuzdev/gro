@@ -82,6 +82,7 @@ use super::load::{
 use super::resolve::{Granting, resolve_into};
 use super::strip::{js_module_imports, strip_module_with_imports};
 use crate::bootstrap::Instances;
+use crate::code_cache::peers::PeerCache;
 use crate::confine::BoxRoots;
 use crate::file_id::FileId;
 use crate::resolver::{
@@ -190,7 +191,9 @@ pub fn read_graph(
         if modules.contains_key(&path) {
             continue;
         }
-        let Some(ReadOne { read, imports, .. }) = read_one(&url, id, &reach, recording) else {
+        // an entry in no project has no copy of Gro's library, nor its peers
+        let Some(ReadOne { read, imports, .. }) = read_one(&url, id, &reach, recording, None)
+        else {
             continue;
         };
         modules.insert(path, ReadModule { id, read });
@@ -243,12 +246,16 @@ fn walk_reach(entry: &Resolution, root: &Path, read: &[PathBuf]) -> BoxRoots {
 /// specifiers it imports, each with how it's reached; none for a JSON
 /// module, never read here, which imports nothing and loads only from a
 /// directory `--allow-read=` names. `gro policy`'s inference reads each
-/// module of a command's graph the same way (`walk.rs`).
+/// module of a command's graph the same way (`walk.rs`), handing `peers`,
+/// the peer files the binary pins: a JS module whose bytes are one of them
+/// isn't parsed, its imports the import lines the build read from those
+/// bytes ([`PeerCache::imports`]).
 pub(super) fn read_one(
     url: &Url,
     id: FileId,
     reach: &BoxCheck,
     recording: Recording,
+    peers: Option<PeerCache<'_>>,
 ) -> Option<ReadOne> {
     let (path, format) = match module_file(url) {
         Ok(ModuleFile { path, format }) => (path, format),
@@ -282,11 +289,17 @@ pub(super) fn read_one(
             Err(refusal) => ReadOne::refused(strip_refused(refusal)),
         }
     } else {
+        // a peer file the build pinned carries its import lines, read from
+        // these bytes when the binary was built
+        let pinned = peers.and_then(|peers| peers.imports(&bytes));
         let code = Code::of_bytes(bytes);
-        let imports = {
-            let source = code.text();
-            js_module_imports(&source, url).map(|imports| specifiers(&imports, &source))
-        };
+        let imports = pinned.map_or_else(
+            || {
+                let source = code.text();
+                js_module_imports(&source, url).map(|imports| specifiers(&imports, &source))
+            },
+            |lines| Ok(read_import_lines(lines)),
+        );
         match imports {
             Ok((imports, computed)) => ReadOne {
                 read: Ok(ReadCode { format, code, hash }),
@@ -342,6 +355,70 @@ pub(super) fn specifiers(imports: &Imports, source: &str) -> (Vec<(String, Reach
         })
         .collect();
     (specifiers, computed)
+}
+
+/// The import lines of the module whose `source` parsed to `imports`: a
+/// line for each specifier that loads a module ([`specifiers`]), in its
+/// code's order, led by `s` for a static import or re-export and `d` for an
+/// `import()` of a string literal, then a line `?` where it has an
+/// `import()` of a name built at run time. What a build carries of a module
+/// it knows the code of, Gro's embedded library (`crate::embed`) and the
+/// peer files it pins (`crate::code_cache::peers`), so a walk of them
+/// parses none at run time ([`read_import_lines`]). None when a specifier
+/// holds a line break.
+pub fn import_lines(imports: &Imports, source: &str) -> Option<String> {
+    let (specifiers, computed) = specifiers(imports, source);
+    let mut text = String::new();
+    for (specifier, reach) in specifiers {
+        if specifier.contains(['\n', '\r']) {
+            return None;
+        }
+        text.push(match reach {
+            Reach::Static => STATIC_IMPORT,
+            Reach::Dynamic => DYNAMIC_IMPORT,
+        });
+        text.push_str(&specifier);
+        text.push('\n');
+    }
+    if computed {
+        text.push(COMPUTED_IMPORT);
+        text.push('\n');
+    }
+    Some(text)
+}
+
+/// What leads an import line of a static import or re-export.
+const STATIC_IMPORT: char = 's';
+
+/// What leads an import line of an `import()` of a string literal.
+const DYNAMIC_IMPORT: char = 'd';
+
+/// The import line of an `import()` of a name built at run time.
+const COMPUTED_IMPORT: char = '?';
+
+/// The imports import lines `text` hold ([`import_lines`]), each specifier
+/// with how it's reached, and whether there's an `import()` of a name
+/// built at run time; a line that's none of those is passed over, which no
+/// text [`import_lines`] made holds.
+pub fn read_import_lines(text: &str) -> (Vec<(String, Reach)>, bool) {
+    let mut computed = false;
+    let imports = text
+        .lines()
+        .filter_map(|line| {
+            let mut chars = line.chars();
+            let reach = match chars.next()? {
+                STATIC_IMPORT => Reach::Static,
+                DYNAMIC_IMPORT => Reach::Dynamic,
+                COMPUTED_IMPORT => {
+                    computed = true;
+                    return None;
+                }
+                _ => return None,
+            };
+            Some((chars.as_str().to_owned(), reach))
+        })
+        .collect();
+    (imports, computed)
 }
 
 /// The records of `imports` that load a module, each with how it's reached:

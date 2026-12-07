@@ -36,6 +36,21 @@ import type {
 
 const TEST_FILES_PRINTED_MAX = 5;
 
+/**
+ * The project's policy file, which gro reads and the Node gro doesn't.
+ */
+const POLICY_FILENAME = 'gro.policy.json';
+
+/**
+ * What `check` says on the Node gro in a project with a policy file, which only gro diffs.
+ */
+const POLICY_NOT_DIFFED = `the Node gro doesn't diff ${POLICY_FILENAME} against what gro runs here; gro check on gro does`;
+
+/**
+ * What `check` says when `--no-policy` skips gro's diff of a policy file the project has.
+ */
+const POLICY_SKIPPED = `--no-policy skips diffing ${POLICY_FILENAME} against what gro runs here`;
+
 /** @nodocs */
 export const Args = s.object({
 	typecheck: s.with_default(meta(s.boolean, { description: 'dual of no-typecheck' }), true),
@@ -68,6 +83,13 @@ export const Args = s.object({
 	),
 	install: s.with_default(
 		meta(s.boolean, { description: 'opt into installing packages first, with gro sync' }),
+		false
+	),
+	policy: s.with_default(meta(s.boolean, { description: 'dual of no-policy' }), true),
+	'no-policy': s.with_default(
+		meta(s.boolean, {
+			description: `opt out of diffing ${POLICY_FILENAME} against what gro runs, which gro does first`
+		}),
 		false
 	),
 	workspace: s.with_default(
@@ -111,10 +133,10 @@ export const task: BuiltinTask<Args, typeof grants> = {
 	summary: 'check that everything is ready to commit',
 	Args,
 	grants,
-	run: ({ task_args, config, raw_rest_args, invoke_task, log, host }) =>
+	run: ({ task_args, config, raw_rest_args, diffs_policy, invoke_task, log, host }) =>
 		run_check(
 			task_args,
-			{ map_package_json: config.map_package_json, raw_rest_args },
+			{ map_package_json: config.map_package_json, raw_rest_args, diffs_policy },
 			{ fs_paths: host.fs_paths, env: host.env, programs: host.programs, invoke_task, log }
 		)
 };
@@ -129,6 +151,12 @@ export interface CheckOptions {
 	 * and whose `gro lint` or `eslint` section, given with `--lint`, asks for the linter.
 	 */
 	raw_rest_args: ReadonlyArray<string>;
+	/**
+	 * Whether the CLI diffed the project's policy file before `check` ran, unless `--no-policy`,
+	 * the context's `diffs_policy`: gro does, failing the command on what the file could accept,
+	 * and the Node gro doesn't.
+	 */
+	diffs_policy: boolean;
 }
 
 /**
@@ -153,7 +181,7 @@ export const run_check = async (
 	options: CheckOptions,
 	deps: CheckDeps
 ): Promise<void> => {
-	const { map_package_json, raw_rest_args } = options;
+	const { map_package_json, raw_rest_args, diffs_policy } = options;
 	const { fs_paths, env, programs, invoke_task, log } = deps;
 	const {
 		typecheck,
@@ -166,9 +194,15 @@ export const run_check = async (
 		force_build,
 		lockfile,
 		install,
-		workspace
+		workspace,
+		policy
 	} = args;
 	const paths = create_paths(fs_paths.project.path);
+
+	// gro diffs the policy file natively before any of this runs, and a skip is never silent
+	if (!(policy && diffs_policy) && (await fs_paths.project.exists(POLICY_FILENAME))) {
+		log.info(policy ? POLICY_NOT_DIFFED : POLICY_SKIPPED);
+	}
 
 	// linting is opt-in, so forwarded args for the linter without `--lint` fail before any step,
 	// rather than being dropped

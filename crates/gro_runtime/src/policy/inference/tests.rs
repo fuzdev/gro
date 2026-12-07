@@ -120,7 +120,7 @@ import 'inner';
     .unwrap();
     std::fs::write(
         beta.join("index.js"),
-        "import {fs} from '@fuzdev/gro/fs.ts';\nimport 'node:os';\nimport './broken.js';\n",
+        "import {fs} from '@fuzdev/gro/fs.ts';\nimport {spawn} from '@fuzdev/gro/spawn.ts';\nimport 'node:os';\nimport './broken.js';\n",
     )
     .unwrap();
     std::fs::write(beta.join("broken.js"), "import (((\n").unwrap();
@@ -135,7 +135,28 @@ fn chain(base: &Path, shown: &[&str]) -> Chain {
 
 /// The chain of the files `paths`.
 fn files(paths: impl IntoIterator<Item = PathBuf>) -> Chain {
-    Chain(paths.into_iter().map(Hop::File).collect())
+    Chain::of_static(paths.into_iter().map(Hop::File))
+}
+
+/// The chain of the files `paths`, those at `by_import` imported by an
+/// `import()`, and its last module importing what it reaches by one where
+/// `last_by_import`.
+fn marked(
+    paths: impl IntoIterator<Item = PathBuf>,
+    by_import: &[usize],
+    last_by_import: bool,
+) -> Chain {
+    Chain {
+        links: paths
+            .into_iter()
+            .enumerate()
+            .map(|(at, path)| Link {
+                hop: Hop::File(path),
+                by_import: by_import.contains(&at),
+            })
+            .collect(),
+        last_by_import,
+    }
 }
 
 /// The config, each genfile under `src` but those in a skipped directory or
@@ -223,12 +244,27 @@ fn each_origin_s_needs_have_their_chains() {
                 name: "beta".to_owned(),
                 root: beta.clone(),
                 needs: Needs {
-                    capabilities: std::iter::once(Capability::Fs).collect(),
+                    capabilities: [Capability::Fs, Capability::Spawn].into_iter().collect(),
                     unbuilt: Vec::new(),
-                    chains: vec![(
-                        Need::Grant(Capability::Fs),
-                        files([root.join("src/a.gen.ts"), beta.join("index.js")]),
-                    )],
+                    // reached only by an `import()`, marked
+                    chains: vec![
+                        (
+                            Need::Grant(Capability::Fs),
+                            marked(
+                                [root.join("src/a.gen.ts"), beta.join("index.js")],
+                                &[1],
+                                false
+                            ),
+                        ),
+                        (
+                            Need::Grant(Capability::Spawn),
+                            marked(
+                                [root.join("src/a.gen.ts"), beta.join("index.js")],
+                                &[1],
+                                false
+                            ),
+                        ),
+                    ],
                 },
             },
             InferredPackage {
@@ -287,7 +323,7 @@ fn each_entry_keeps_what_gro_refuses() {
                 specifier: Some("node:fs".to_owned()),
                 fatal: false,
                 why: RefusalWhy::NodeBuiltin,
-                chain: project(&["src/a.gen.ts"]),
+                chain: marked([root.join("src/a.gen.ts")], &[], true),
             },
             EntryRefusal {
                 specifier: Some("node:path".to_owned()),
@@ -300,20 +336,28 @@ fn each_entry_keeps_what_gro_refuses() {
                 specifier: Some("node:os".to_owned()),
                 fatal: false,
                 why: RefusalWhy::NodeBuiltin,
-                chain: files([
-                    root.join("src/a.gen.ts"),
-                    dir.path().join("beta_checkout/index.js")
-                ]),
+                chain: marked(
+                    [
+                        root.join("src/a.gen.ts"),
+                        dir.path().join("beta_checkout/index.js"),
+                    ],
+                    &[1],
+                    false
+                ),
             },
             // a module only an `import()` reaches that doesn't parse
             EntryRefusal {
                 specifier: Some("./broken.js".to_owned()),
                 fatal: false,
                 why: RefusalWhy::Unparsed,
-                chain: files([
-                    root.join("src/a.gen.ts"),
-                    dir.path().join("beta_checkout/index.js")
-                ]),
+                chain: marked(
+                    [
+                        root.join("src/a.gen.ts"),
+                        dir.path().join("beta_checkout/index.js"),
+                    ],
+                    &[1],
+                    false
+                ),
             },
         ]
     );
@@ -382,10 +426,13 @@ fn an_entry_that_doesn_t_load_is_refused_itself() {
 
 /// The diff sorts the packages reached against the file by the package at
 /// each entry's real root: a kind the entry doesn't accept, and every kind
-/// of a package no entry names, needs acceptance, with why no entry can name
-/// a nested copy, an entry of its name accepting it included; what an entry
-/// accepts that nothing reached imports, a package not installed included,
-/// is listed by kind, beside the gone tasks.
+/// of a package no entry names, needs acceptance where an entry could accept
+/// it, a kind a package can be accepted of a copy an entry can name, and
+/// else is what no edit to the file accepts, a host module not on gro yet
+/// and a nested copy, with why no entry can name it, an entry of its name
+/// accepting it included; what an entry accepts that nothing reached
+/// imports, a package not installed included, is listed by kind, beside the
+/// gone tasks.
 #[test]
 fn the_diff_sorts_the_packages_against_the_file() {
     let (dir, root) = fixture("inference_diff");
@@ -394,23 +441,32 @@ fn the_diff_sorts_the_packages_against_the_file() {
     let entries = run_entries(&root, Some(&policy));
     let inference = infer(&root, &entries, InferOptions::default());
     let policy_diff = diff(&DiskTree, &root, &packages, &inference);
-    let found: Vec<(&str, Vec<Need>, Option<&Unnameable>)> = policy_diff
-        .needs_acceptance
-        .iter()
-        .map(|package| {
-            (
-                package.name.as_str(),
-                package.needs.chains.iter().map(|(need, _)| *need).collect(),
-                package.unnameable.as_ref(),
-            )
-        })
-        .collect();
+    let sorted = |packages: &[NeedsAcceptance]| -> Vec<(String, Vec<Need>, Option<Unnameable>)> {
+        packages
+            .iter()
+            .map(|package| {
+                (
+                    package.name.clone(),
+                    package.needs.chains.iter().map(|(need, _)| *need).collect(),
+                    package.unnameable.clone(),
+                )
+            })
+            .collect()
+    };
     assert_eq!(
-        found,
+        sorted(&policy_diff.needs_acceptance),
+        [("beta".to_owned(), vec![Need::Grant(Capability::Fs)], None)]
+    );
+    assert_eq!(
+        sorted(&policy_diff.cannot_accept),
         [
-            ("beta", vec![Need::Grant(Capability::Fs)], None),
             (
-                "gamma",
+                "beta".to_owned(),
+                vec![Need::Grant(Capability::Spawn)],
+                None
+            ),
+            (
+                "gamma".to_owned(),
                 vec![
                     Need::Grant(Capability::Env),
                     Need::Unbuilt("@fuzdev/gro/net")
@@ -418,9 +474,9 @@ fn the_diff_sorts_the_packages_against_the_file() {
                 None
             ),
             (
-                "inner",
+                "inner".to_owned(),
                 vec![Need::Grant(Capability::Exit)],
-                Some(&Unnameable::NotAtName)
+                Some(Unnameable::NotAtName)
             ),
         ]
     );
@@ -429,10 +485,14 @@ fn the_diff_sorts_the_packages_against_the_file() {
         policy_diff.needs_acceptance[0]
             .needs
             .chain(Need::Grant(Capability::Fs)),
-        Some(&files([
-            root.join("src/a.gen.ts"),
-            dir.path().join("beta_checkout/index.js")
-        ]))
+        Some(&marked(
+            [
+                root.join("src/a.gen.ts"),
+                dir.path().join("beta_checkout/index.js")
+            ],
+            &[1],
+            false
+        ))
     );
     let unreached: Vec<(&str, Vec<Capability>, &Unnamed)> = policy_diff
         .unreached
@@ -565,7 +625,7 @@ fn gro_s_library_is_walked_into_the_packages_it_reaches() {
     };
     let inference = infer(root, &entries, options);
     let peer = root.join("node_modules/peer_pkg/e.js");
-    let through_main = Chain(vec![
+    let through_main = Chain::of_static(vec![
         Hop::Gro("binary_main.ts"),
         Hop::Gro("cli.ts"),
         Hop::File(peer.clone()),
@@ -594,16 +654,16 @@ fn gro_s_library_is_walked_into_the_packages_it_reaches() {
     for (entry, to_cli, chain) in [
         (
             main,
-            Chain(vec![Hop::Gro("binary_main.ts"), Hop::Gro("cli.ts")]),
+            Chain::of_static(vec![Hop::Gro("binary_main.ts"), Hop::Gro("cli.ts")]),
             through_main,
         ),
         (
             config,
-            Chain(vec![
+            Chain::of_static(vec![
                 Hop::File(root.join("gro.config.ts")),
                 Hop::Gro("cli.ts"),
             ]),
-            Chain(vec![
+            Chain::of_static(vec![
                 Hop::File(root.join("gro.config.ts")),
                 Hop::Gro("cli.ts"),
                 Hop::File(peer),
@@ -866,7 +926,7 @@ fn a_fatal_chain_is_static_and_refusals_follow_the_walk() {
         specifier: Some(specifier.to_owned()),
         fatal: true,
         why: RefusalWhy::NodeBuiltin,
-        chain: Chain(chain),
+        chain: Chain::of_static(chain),
     };
     // walked: x, a, c, a1, b; `b` by `a`'s static import, not x's `import()`
     assert_eq!(
@@ -887,11 +947,15 @@ fn peers_library() -> Result<Embed<'static>, EmbedError> {
         encode(&EmbedContents {
             modules: vec![(
                 "binary_main.ts".to_owned(),
-                "import 'self_peer/x.js';\nimport 'undeclared';\nimport 'unread_range';\nimport 'old_peer';\n"
+                "import 'self_peer/x.js';\nimport 'undeclared';\nimport 'unread_range';\nimport 'old_peer';\n\
+                 import 'no_exports';\nimport 'no_package_json';\nimport 'no_target';\n"
                     .to_owned(),
             )],
             left_out: Vec::new(),
             peers: vec![
+                ("no_exports".to_owned(), "^1".to_owned()),
+                ("no_package_json".to_owned(), "^1".to_owned()),
+                ("no_target".to_owned(), "^1".to_owned()),
                 ("old_peer".to_owned(), "^2".to_owned()),
                 ("self_peer".to_owned(), "^1".to_owned()),
                 ("unread_range".to_owned(), "not a range".to_owned()),
@@ -926,6 +990,16 @@ fn a_peer_linked_to_the_project_is_kept_and_gro_s_own_faults_are_not() {
             r#"{"name": "old_peer", "version": "1.0.0", "type": "module", "exports": "./i.js"}"#,
         ),
         ("node_modules/old_peer/i.js", "export {};\n"),
+        (
+            "node_modules/no_exports/package.json",
+            r#"{"name": "no_exports", "version": "1.0.0", "type": "module"}"#,
+        ),
+        ("node_modules/no_exports/index.js", "export {};\n"),
+        ("node_modules/no_package_json/index.js", "export {};\n"),
+        (
+            "node_modules/no_target/package.json",
+            r#"{"name": "no_target", "version": "1.0.0", "type": "module", "exports": "./gone.js"}"#,
+        ),
     ] {
         let path = root.join(path);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -937,7 +1011,7 @@ fn a_peer_linked_to_the_project_is_kept_and_gro_s_own_faults_are_not() {
         ..InferOptions::default()
     };
     let inference = infer(root, &run_entries(root, None), options);
-    let main = Chain(vec![Hop::Gro("binary_main.ts")]);
+    let main = Chain::of_static(vec![Hop::Gro("binary_main.ts")]);
     assert_eq!(
         inference.entries[0].refused,
         [
@@ -956,8 +1030,97 @@ fn a_peer_linked_to_the_project_is_kept_and_gro_s_own_faults_are_not() {
                     name: "old_peer".to_owned(),
                     why: "Gro needs it at \"^2\", and \"1.0.0\" is installed".to_owned(),
                 },
+                chain: main.clone(),
+            },
+            // a peer installed malformed is the project's install to fix
+            EntryRefusal {
+                specifier: Some("no_exports".to_owned()),
+                fatal: true,
+                why: RefusalWhy::Unresolved("no_exports declares no \"exports\"".to_owned()),
+                chain: main.clone(),
+            },
+            EntryRefusal {
+                specifier: Some("no_package_json".to_owned()),
+                fatal: true,
+                why: RefusalWhy::Unresolved(
+                    "node_modules/no_package_json has no package.json".to_owned(),
+                ),
+                chain: main.clone(),
+            },
+            EntryRefusal {
+                specifier: Some("no_target".to_owned()),
+                fatal: true,
+                why: RefusalWhy::Unresolved("nothing is there".to_owned()),
                 chain: main,
             },
         ]
+    );
+}
+
+/// A need an earlier entry reaches only by an `import()` keeps the chain of
+/// static imports a later entry reaches it by, and an `import()` of the
+/// host module itself marks the chain's end.
+#[test]
+fn a_static_chain_replaces_one_through_an_import() {
+    let dir = TestDir::on_disk("inference_static_chain");
+    let root = dir.path();
+    for (path, source) in [
+        ("package.json", r#"{"name": "p", "type": "module"}"#),
+        (
+            "gro.config.ts",
+            "if (Math.random() > 2) await import('dep');\nimport 'lazy';\n",
+        ),
+        ("src/a.gen.ts", "import 'dep';\n"),
+        (
+            "node_modules/dep/package.json",
+            r#"{"name": "dep", "type": "module", "exports": "./index.js"}"#,
+        ),
+        (
+            "node_modules/dep/index.js",
+            "import {fs} from '@fuzdev/gro/fs.ts';\n",
+        ),
+        (
+            "node_modules/lazy/package.json",
+            r#"{"name": "lazy", "type": "module", "exports": "./index.js"}"#,
+        ),
+        (
+            "node_modules/lazy/index.js",
+            "export const load = () => import('@fuzdev/gro/stdout.ts');\n",
+        ),
+    ] {
+        let path = root.join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, source).unwrap();
+    }
+    let inference = infer(root, &run_entries(root, None), InferOptions::default());
+    let needs: Vec<(&str, &Needs)> = inference
+        .packages
+        .iter()
+        .map(|package| (package.name.as_str(), &package.needs))
+        .collect();
+    let [("dep", dep), ("lazy", lazy)] = needs.as_slice() else {
+        panic!("dep and lazy: {needs:#?}");
+    };
+    assert_eq!(
+        dep.chain(Need::Grant(Capability::Fs)),
+        Some(&marked(
+            [
+                root.join("src/a.gen.ts"),
+                root.join("node_modules/dep/index.js")
+            ],
+            &[],
+            false
+        ))
+    );
+    assert_eq!(
+        lazy.chain(Need::Grant(Capability::Stdout)),
+        Some(&marked(
+            [
+                root.join("gro.config.ts"),
+                root.join("node_modules/lazy/index.js")
+            ],
+            &[],
+            true
+        ))
     );
 }

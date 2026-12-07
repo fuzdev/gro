@@ -72,7 +72,8 @@ export const create_test_platform = (): GroPlatform => ({
 	gro: TEST_GRO_PACKAGE,
 	cli_name: 'gro',
 	vitest_module_cache: null,
-	listed_task: null
+	listed_task: null,
+	diffs_policy: false
 });
 
 /**
@@ -141,7 +142,8 @@ export const create_mock_builtin_context = async <
 		),
 		raw_rest_args: Object.freeze(raw_rest_args),
 		host,
-		vitest_module_cache: options.vitest_module_cache ?? null
+		vitest_module_cache: options.vitest_module_cache ?? null,
+		diffs_policy: false
 	};
 };
 

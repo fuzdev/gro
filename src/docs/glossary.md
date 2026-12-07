@@ -249,6 +249,7 @@ and one in code compiled from a string, which has no importer of its own, is ref
 Inference proposes; the loader enforces.
 What a grant reaches past the defaults, like named hosts or a read root outside the project, is [declared](#declared).
 A global would defeat it, since any expression can name one, which is why Gro has no [authority globals](#authority-globals).
+`gro policy` and `gro check` on gro diff what it proposes for the packages against the [policy file](#policy-file), each `import()` on a chain marked ([authority](authority.md#listing-it)).
 
 ## interposition
 
@@ -320,8 +321,9 @@ It isn't a release binary's hash pin, the hash a caller checks the binary's file
 The committed record of the grants accepted in review, `gro.policy.json` at a project's root.
 Built so far, it accepts a package the grants that scope nothing and `fs`, the directories it reads and writes, each held to what the run grants, and its packages widen no run ([authority](authority.md#the-policy-file)).
 It also lists the tasks `gro task <path>` runs on gro, each with the builtins it may invoke, whose grants its run holds ([authority](authority.md#its-tasks)).
-Designed, it also accepts packages `env` and `spawn`, and the project's check (`gro check`) diffs it like a lockfile, failing on a widening until a person accepts it;
-it names a spawn grant's programs, while each one's pin, a real path that differs per machine, lives in a local file that isn't committed.
+The project's check on gro (`gro check`) diffs it like a lockfile, failing on a widening an entry could accept until a person accepts it ([authority](authority.md#in-gro-check)).
+Designed, it also accepts packages `env` and `spawn`, which then fail the check too,
+and it names a spawn grant's programs, while each one's pin, a real path that differs per machine, lives in a local file that isn't committed.
 
 ## pre-pass
 
@@ -368,7 +370,7 @@ against [interposition](#interposition), not a way to grant authority, and never
 
 ## review signal
 
-Something that reports without enforcing, like the install check `gro check` runs, a grant diff, or the policy file.
+Something that reports without enforcing, like the install check `gro check` runs, the policy file's diff it runs on gro, or the policy file.
 The docs and the CLI name each one as a signal, with what evades it, never as a [boundary](#boundary) or a [guardrail](#guardrail).
 
 ## root

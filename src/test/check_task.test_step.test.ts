@@ -51,7 +51,8 @@ const DEFAULT_ARGS = {
 	build: false,
 	lockfile: false,
 	install: false,
-	workspace: false
+	workspace: false,
+	policy: true
 } as unknown as Args;
 
 /**
@@ -79,7 +80,11 @@ const create_ctx = (
 });
 
 const run = (ctx: CheckRun): Promise<void> =>
-	run_check(ctx.args, { map_package_json: null, raw_rest_args: ctx.raw_rest_args }, ctx.deps);
+	run_check(
+		ctx.args,
+		{ map_package_json: null, raw_rest_args: ctx.raw_rest_args, diffs_policy: true },
+		ctx.deps
+	);
 
 const get_task_error = async (ctx: CheckRun): Promise<string> => {
 	try {

@@ -304,6 +304,8 @@
 			"lockfile": true,
 			"no-lockfile": false,
 			"install": false,
+			"policy": true,
+			"no-policy": false,
 			"workspace": false
 		},
 		"clean": {

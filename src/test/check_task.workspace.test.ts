@@ -18,7 +18,8 @@ const ARGS = {
 	build: false,
 	lockfile: false,
 	install: false,
-	workspace: true
+	workspace: true,
+	policy: true
 } as unknown as Args;
 
 const create_deps = (git: SpawnProgram | null): CheckDeps => ({
@@ -30,7 +31,7 @@ const create_deps = (git: SpawnProgram | null): CheckDeps => ({
 });
 
 const run = (deps: CheckDeps): Promise<void> =>
-	run_check(ARGS, { map_package_json: null, raw_rest_args: [] }, deps);
+	run_check(ARGS, { map_package_json: null, raw_rest_args: [], diffs_policy: true }, deps);
 
 const get_error = async (deps: CheckDeps): Promise<unknown> => {
 	try {

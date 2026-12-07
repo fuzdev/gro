@@ -599,3 +599,55 @@ fn a_json_module_loads_only_beneath_a_directory_read_from_disk() {
             .contains("a .json file loads only as a JSON module"),
     );
 }
+
+/// A JS module whose bytes are a pinned peer file's takes its imports from
+/// the import lines the build read from those bytes, never parsing them,
+/// and one whose bytes differ, even at the same length, is parsed: the
+/// lines here are forged in place (the decode checks no key), so the
+/// module reads as importing what the lines say, not what its code does.
+#[test]
+fn a_pinned_peer_s_import_lines_stand_in_for_its_parse() {
+    use crate::code_cache::peers::{PeerCache, PeerSource, encode_peers};
+    use crate::resolver::OutsideBoxFix;
+    let pinned = "import 'q';\n";
+    let peers = [PeerSource {
+        path: "p/0.js".to_owned(),
+        code: pinned.to_owned(),
+    }];
+    let mut blob = encode_peers(&peers, &[vec![1, 2, 3]]).unwrap();
+    let at = blob
+        .windows(3)
+        .position(|window| window == b"sq\n")
+        .unwrap();
+    blob[at + 1] = b'r';
+    let cache = PeerCache::decode(&blob).unwrap();
+    let dir = TestDir::on_disk("pinned_peer_lines");
+    let read = |name: &str, code: &str| {
+        let path = dir.path().join(name);
+        std::fs::write(&path, code).unwrap();
+        let path = path.canonicalize().unwrap();
+        let id = FileId::of(&std::fs::metadata(&path).unwrap());
+        let url = Url::from_file_path(&path).unwrap();
+        let read = tsv_ts::run_with_stack(|| {
+            let reach = BoxCheck::new(None, OutsideBoxFix::NoFlag);
+            super::super::prepass::read_one(&url, id, &reach, Recording::Off, Some(cache))
+        })
+        .unwrap()
+        .unwrap();
+        assert!(read.read.is_ok(), "{name}");
+        (read.imports, read.computed)
+    };
+    assert_eq!(
+        read("pinned.js", pinned),
+        (vec![("r".to_owned(), Reach::Static)], false)
+    );
+    // the same length, one byte off, and a byte longer
+    assert_eq!(
+        read("same_length.js", "import 'p';\n"),
+        (vec![("p".to_owned(), Reach::Static)], false)
+    );
+    assert_eq!(
+        read("longer.js", "import 'q';\n\n"),
+        (vec![("q".to_owned(), Reach::Static)], false)
+    );
+}

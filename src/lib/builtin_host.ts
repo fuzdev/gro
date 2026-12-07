@@ -248,7 +248,7 @@ export type BuiltinInvokeTask<TName extends keyof GroBuiltinTasks> = <TInvoked e
 
 /**
  * A builtin task's context: a project task's, its `invoke_task` typed by its grants' `invokes`,
- * the `host` cut by its grants, and the platform's `vitest_module_cache`.
+ * the `host` cut by its grants, and the platform's `vitest_module_cache` and `diffs_policy`.
  */
 export interface BuiltinTaskContext<
 	TArgs = object,
@@ -261,6 +261,11 @@ export interface BuiltinTaskContext<
 	 * the platform's `vitest_module_cache`.
 	 */
 	vitest_module_cache: string | null;
+	/**
+	 * Whether the CLI diffs the project's policy file before `gro check` runs,
+	 * the platform's `diffs_policy`.
+	 */
+	diffs_policy: boolean;
 }
 
 /**

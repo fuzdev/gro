@@ -111,7 +111,10 @@ and the contracts no one module doc owns.
   plain `cargo xtask build` is consistent because one `make-embed` writes
   both files. V8 reads it unhardened, so no file, variable, or flag hands a
   run other bytes: it carries the binary's trust, as the snapshot does, and
-  protects nothing.
+  protects nothing. The embed also carries each module's imports, parsed
+  by tsv when `make-embed` writes it (`embed.rs`'s layout), so the policy
+  walk reads them and parses no embedded code: the embed's own bytes, under
+  the same trust.
 - The peers' code cache (`gro_runtime::code_cache::peers`) is the same
   runtime's cache of the files of Gro's peers the embed loads, which
   `src/peer_cache.json` pins by BLAKE3; `make-embed` reads them from the
@@ -120,7 +123,10 @@ and the contracts no one module doc owns.
   the run's resolver and prints the list to pin. A run decodes it with the
   embed, checking no key, and the loader hands a file loaded from disk a
   cache only when its code matches an entry by length and BLAKE3, so V8
-  never reads one beside other bytes. Its trust is the embed cache's.
+  never reads one beside other bytes. Its trust is the embed cache's. Each
+  entry carries the file's imports, parsed when the cache was made, which
+  the policy walk reads in place of a parse only for a file whose
+  bytes match that entry the same way.
 - The scripts' code cache (`gro_runtime::code_cache::scripts`) is V8's
   bytecode of the snapshot's residual web scripts, compiled lazily as
   `deno_core`'s `load_ext_script` compiles them (the body of a function of

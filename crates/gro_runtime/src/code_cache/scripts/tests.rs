@@ -7,9 +7,13 @@ fn blob(scripts: &[(&str, &str)]) -> (Vec<u8>, Vec<Vec<u8>>) {
     let caches: Vec<Vec<u8>> = (0..scripts.len())
         .map(|index| vec![u8::try_from(index + 1).unwrap(); index + 3])
         .collect();
-    let entries: Vec<([u8; KEY_LEN], usize)> = scripts
+    let entries: Vec<HashedEntry> = scripts
         .iter()
-        .map(|(specifier, source)| (*script_hash(specifier, source).as_bytes(), source.len()))
+        .map(|(specifier, source)| HashedEntry {
+            hash: *script_hash(specifier, source).as_bytes(),
+            len: source.len(),
+            text: String::new(),
+        })
         .collect();
     (encode_hashed(&entries, &caches).unwrap(), caches)
 }

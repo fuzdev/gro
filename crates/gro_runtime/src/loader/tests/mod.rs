@@ -246,6 +246,7 @@ fn an_embedded_module_s_code_is_checked_at_its_load() {
         index: 0,
         path: "a.ts",
         text,
+        imports: "",
         code_cache: None,
     };
     let load = |text| load_embedded(&specifier, &RequestedModuleType::None, module(text));

@@ -3,7 +3,8 @@
 //! the entry a command generates, at the project's origin, and each module
 //! read and its imports resolved by the loader's own steps, the pre-pass's
 //! read ([`read_one`]) and [`resolve_into`]. A module of Gro's embedded
-//! library is read from its code, as the loader serves it.
+//! library isn't parsed: its imports are the ones the copy carries, read
+//! from its code when the copy was made (`crate::embed`).
 //!
 //! It imports no builtin: an import of one resolves as eval's would, refused
 //! with the builtin named, which is how the walk learns what a module
@@ -17,20 +18,27 @@ use url::Url;
 use super::Refused;
 use super::boxed::BoxCheck;
 use super::graph::{FailureReason, Graph, Reach, Reached, Record, Recording};
-use super::prepass::{read_one, specifiers};
+use super::prepass::{read_import_lines, read_one};
 use super::resolve::{Granting, resolve_into};
-use super::strip::js_module_imports;
 use crate::GENERATED_ENTRY_URL;
 use crate::bootstrap::Instances;
 use crate::embed::LoadEmbed;
-use crate::resolver::{Builtin, Conditions, DiskTree, Origin, OutsideBoxFix, Roots};
+use crate::resolver::{
+    Builtin, Conditions, DiskTree, Origin, OutsideBoxFix, ParsedPackages, Parsing, Roots,
+};
 
 /// A command's graph of a project's modules, walked one import at a time.
-pub struct ImportWalk {
+pub struct ImportWalk<'a> {
     /// The graph, its entry the one a command generates.
     graph: Graph,
     /// The reads' check, which admits every read.
     reach: BoxCheck,
+    /// The `package.json` files its resolutions parsed, shared with the
+    /// caller's where it hands some, so a run after the walk reads them
+    /// once.
+    parsed: Option<&'a ParsedPackages>,
+    /// Its own, where the caller hands none.
+    own: ParsedPackages,
 }
 
 /// What a module imports, read once.
@@ -59,15 +67,18 @@ pub enum Step {
     },
 }
 
-impl ImportWalk {
+impl<'a> ImportWalk<'a> {
     /// A walk of the project whose root is `root`, a real path, Gro's own
     /// checkout when `gro_checkout`, its packages matching `conditions`, a
-    /// specifier of Gro's package resolving to the copy `embed` gives.
+    /// specifier of Gro's package resolving to the copy `embed` gives, its
+    /// resolutions sharing `parsed`, the `package.json` files parsed so far,
+    /// where it's given ([`ParsedPackages`]'s rule).
     pub fn new(
         root: PathBuf,
         gro_checkout: bool,
         conditions: Conditions,
         embed: Option<LoadEmbed>,
+        parsed: Option<&'a ParsedPackages>,
     ) -> Self {
         #[expect(
             clippy::expect_used,
@@ -81,6 +92,8 @@ impl ImportWalk {
         Self {
             graph,
             reach: BoxCheck::new(None, OutsideBoxFix::NoFlag),
+            parsed,
+            own: ParsedPackages::default(),
         }
     }
 
@@ -106,10 +119,11 @@ impl ImportWalk {
             authority: None,
             instances: Instances::default(),
         };
+        let parsed = self.parsed.unwrap_or(&self.own);
         let resolved = resolve_into(
             &mut self.graph,
             granting,
-            &DiskTree,
+            &Parsing::new(&DiskTree, parsed),
             specifier,
             referrer,
             Reached::Import(reach),
@@ -141,10 +155,17 @@ impl ImportWalk {
     pub fn read(&self, url: &Url) -> Result<ModuleImports, Step> {
         let module = match self.graph.records().get(url) {
             Some(Record::Module(module)) => module,
-            Some(Record::Embedded(module)) => return Ok(embedded_imports(url, module.code().ok())),
+            Some(Record::Embedded(module)) => {
+                let (imports, computed) = read_import_lines(module.imports);
+                return Ok(ModuleImports { imports, computed });
+            }
             _ => return Ok(ModuleImports::default()),
         };
-        match read_one(url, module.file_id, &self.reach, Recording::Off) {
+        let peers = self
+            .graph
+            .loaded_embed()
+            .and_then(|embed| embed.peer_cache());
+        match read_one(url, module.file_id, &self.reach, Recording::Off, peers) {
             None => Ok(ModuleImports::default()),
             Some(read) => match read.read {
                 Ok(_) => Ok(ModuleImports {
@@ -174,21 +195,4 @@ impl ImportWalk {
             _ => None,
         }
     }
-}
-
-/// What the embedded module at `url`, whose code is `code`, imports: its
-/// code is JS already stripped, read as the pre-pass reads a JS module's;
-/// nothing for code that isn't UTF-8 or doesn't parse, which its load
-/// refuses in the run, Gro's own fault and no project's.
-fn embedded_imports(url: &Url, code: Option<&str>) -> ModuleImports {
-    let Some(code) = code else {
-        return ModuleImports::default();
-    };
-    js_module_imports(code, url).map_or_else(
-        |_| ModuleImports::default(),
-        |imports| {
-            let (imports, computed) = specifiers(&imports, code);
-            ModuleImports { imports, computed }
-        },
-    )
 }

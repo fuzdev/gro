@@ -10,7 +10,11 @@
 //! specifier naming one is refused as that rather than as a module Gro
 //! doesn't have, and carries the `peerDependencies` of Gro's
 //! `package.json`, the packages the embedded modules import from the
-//! project and the versions they need.
+//! project and the versions they need. Each module carries its imports too,
+//! read from its code when the blob is made ([`encode`]), by the records a
+//! run loads (`loader::prepass::loading_records`), so a walk of Gro's
+//! library (`gro policy`'s and `gro check`'s diff, `policy::inference`)
+//! parses none of its modules at run time: they're constant per binary.
 //!
 //! [`make_embed`] makes the blob from a checkout's `src/` directory, which
 //! holds `embed.json` and `lib/`, with the checkout's `package.json` beside
@@ -41,17 +45,21 @@
 //! throughout:
 //!
 //! - the count of modules, `n`, of modules left out, `m`, and of peers, `p`
-//! - `2n + m + 2p + 1` offsets into the text, each span's start, the last
-//!   offset the text's length: module `i`'s path at `2i` and its code at
-//!   `2i + 1`, left-out module `j`'s path at `2n + j`, and peer `k`'s name
-//!   at `2n + m + 2k` and its range at `2n + m + 2k + 1`
-//! - the text: each module's path then its code, in the paths' byte order;
-//!   each left-out module's path, in byte order; each peer's name then its
-//!   range, in the names' byte order
+//! - `3n + m + 2p + 1` offsets into the text, each span's start, the last
+//!   offset the text's length: module `i`'s path at `3i`, its code at
+//!   `3i + 1`, and its imports at `3i + 2`, left-out module `j`'s path at
+//!   `3n + j`, and peer `k`'s name at `3n + m + 2k` and its range at
+//!   `3n + m + 2k + 1`
+//! - the text: each module's path, its code, then its imports, in the
+//!   paths' byte order; each left-out module's path, in byte order; each
+//!   peer's name then its range, in the names' byte order
+//!
+//! A module's imports are its import lines (`loader::prepass::import_lines`);
+//! a specifier holding a line break is refused when the blob is made.
 //!
 //! [`Embed::decode`] checks a blob before it reads anything from it: the
 //! offsets in order from 0 and within the text, every span but a module's
-//! code UTF-8, the module paths, the left-out paths, and the peers' names
+//! code UTF-8 (its imports included), the module paths, the left-out paths, and the peers' names
 //! each strictly ascending, and no path both embedded and left out. A
 //! module's code is checked as UTF-8 where it's read as text, a run's at
 //! the module's load (`EmbeddedModule::code`), so a run pays only for the
@@ -69,9 +77,10 @@ use url::Url;
 
 use crate::code_cache::peers::PeerCache;
 use crate::code_cache::{CodeCache, CodeCacheError};
-use crate::loader::strip::strip_module;
+use crate::loader::prepass::import_lines;
+use crate::loader::strip::{js_module_imports, strip_module};
 use crate::resolver::semver::VersionRange;
-use crate::resolver::{GroLibrary, host_modules};
+use crate::resolver::{EMBEDDED_URL_PREFIX, GroLibrary, host_modules};
 
 /// The name of the blob's file, which the binary's build includes.
 pub const EMBED_FILE: &str = "embed.bin";
@@ -497,13 +506,14 @@ pub struct EmbedContents {
     pub peers: Vec<(String, String)>,
 }
 
-/// The blob of `contents`.
+/// The blob of `contents`, each module's imports read from its code.
 ///
 /// # Errors
 ///
-/// Returns [`EmbedError::Malformed`] when a list isn't strictly ascending
-/// or a path is both embedded and left out, and [`EmbedError::TooLarge`]
-/// past what an offset names.
+/// Returns [`EmbedError::Malformed`] when a list isn't strictly ascending,
+/// a path is both embedded and left out, a module's code doesn't parse for
+/// its imports, or a specifier holds a line break, and
+/// [`EmbedError::TooLarge`] past what an offset names.
 pub fn encode(contents: &EmbedContents) -> Result<Vec<u8>, EmbedError> {
     let EmbedContents {
         modules,
@@ -533,9 +543,14 @@ pub fn encode(contents: &EmbedContents) -> Result<Vec<u8>, EmbedError> {
         ));
     }
     let offset = |value: usize| u32::try_from(value).map_err(|_| EmbedError::TooLarge);
+    let imports = modules
+        .iter()
+        .map(|(path, code)| imports_text(path, code))
+        .collect::<Result<Vec<_>, _>>()?;
     let spans: Vec<&str> = modules
         .iter()
-        .flat_map(|(path, code)| [path.as_str(), code.as_str()])
+        .zip(&imports)
+        .flat_map(|((path, code), imports)| [path.as_str(), code.as_str(), imports.as_str()])
         .chain(left_out.iter().map(String::as_str))
         .chain(
             peers
@@ -562,6 +577,21 @@ pub fn encode(contents: &EmbedContents) -> Result<Vec<u8>, EmbedError> {
     Ok(blob)
 }
 
+/// The imports of the module at `path` whose code is `code`, as the blob
+/// holds them ([`import_lines`]).
+///
+/// # Errors
+///
+/// Returns [`EmbedError::Malformed`] when the code doesn't parse for its
+/// imports or a specifier holds a line break.
+fn imports_text(path: &str, code: &str) -> Result<String, EmbedError> {
+    let url = Url::parse(&format!("{EMBEDDED_URL_PREFIX}{path}"))
+        .map_err(|_| EmbedError::Malformed("a module's path isn't a URL's"))?;
+    let imports = js_module_imports(code, &url)
+        .map_err(|_| EmbedError::Malformed("a module's code doesn't parse for its imports"))?;
+    import_lines(&imports, code).ok_or(EmbedError::Malformed("a specifier holds a line break"))
+}
+
 /// A module of an embed, as [`Embed::module`] finds it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ModuleEntry<'a> {
@@ -571,6 +601,8 @@ pub struct ModuleEntry<'a> {
     pub path: &'a str,
     /// Its code's bytes, not yet checked as UTF-8 ([`code_text`]).
     pub code: &'a [u8],
+    /// Its imports, its import lines (`loader::prepass::read_import_lines`).
+    pub imports: &'a str,
     /// Its code cache, when the embed is paired with one.
     pub code_cache: Option<&'a [u8]>,
 }
@@ -582,7 +614,7 @@ pub struct ModuleEntry<'a> {
 /// peer files' ([`Embed::with_code_cache`], [`Embed::with_peer_cache`]).
 #[derive(Clone, Copy)]
 pub struct Embed<'a> {
-    /// The offsets, `2n + m + 2p + 1` little-endian `u32`s.
+    /// The offsets, `3n + m + 2p + 1` little-endian `u32`s.
     offsets: &'a [u8],
     /// The text the offsets index, UTF-8 in every span [`Self::decode`]
     /// checked, and in a module's code where [`Self::code`] checks it.
@@ -670,6 +702,9 @@ const WORD: usize = 4;
 /// The counts that lead a blob.
 const COUNTS: usize = 3;
 
+/// The spans of each module: its path, its code, and its imports.
+const SPANS: usize = 3;
+
 impl<'a> Embed<'a> {
     /// Decodes `blob`, checking it whole first, as the module doc says.
     ///
@@ -691,7 +726,7 @@ impl<'a> Embed<'a> {
             return Err(too_many);
         };
         let words = modules
-            .checked_mul(2)
+            .checked_mul(SPANS)
             .and_then(|words| words.checked_add(left_out))
             .and_then(|words| words.checked_add(peers.checked_mul(2)?))
             .and_then(|words| words.checked_add(1))
@@ -732,7 +767,7 @@ impl<'a> Embed<'a> {
         }
         // a module's code is checked where it's read ([`Self::code`]); a
         // span UTF-8 on its own starts and ends on a character's boundary
-        let is_code = |index: usize| index < modules * 2 && index % 2 == 1;
+        let is_code = |index: usize| index < modules * SPANS && index % SPANS == 1;
         if (0..words - 1)
             .filter(|index| !is_code(*index))
             .any(|index| std::str::from_utf8(embed.bytes(index)).is_err())
@@ -742,10 +777,10 @@ impl<'a> Embed<'a> {
         let ascending = |len: usize, key: &dyn Fn(usize) -> &'a [u8]| {
             (1..len).all(|index| key(index - 1) < key(index))
         };
-        if !ascending(modules, &|index| embed.bytes(index * 2)) {
+        if !ascending(modules, &|index| embed.bytes(index * SPANS)) {
             return Err(EmbedError::Malformed("its paths aren't strictly ascending"));
         }
-        if !ascending(left_out, &|index| embed.bytes(modules * 2 + index)) {
+        if !ascending(left_out, &|index| embed.bytes(modules * SPANS + index)) {
             return Err(EmbedError::Malformed(
                 "its left-out paths aren't strictly ascending",
             ));
@@ -834,7 +869,8 @@ impl<'a> Embed<'a> {
         self.find(path).map(|index| ModuleEntry {
             index,
             path: self.path(index),
-            code: self.bytes(index * 2 + 1),
+            code: self.bytes(index * SPANS + 1),
+            imports: self.span(index * SPANS + 2),
             code_cache: self.code_cache.and_then(|cache| cache.get(index)),
         })
     }
@@ -850,7 +886,7 @@ impl<'a> Embed<'a> {
     pub fn is_left_out(&self, path: &str) -> bool {
         search(
             self.left_out,
-            |index| self.bytes(self.modules * 2 + index),
+            |index| self.bytes(self.modules * SPANS + index),
             path,
         )
         .is_some()
@@ -858,7 +894,7 @@ impl<'a> Embed<'a> {
 
     /// The index of the module at `path`, if it holds one.
     fn find(&self, path: &str) -> Option<usize> {
-        search(self.modules, |index| self.bytes(index * 2), path)
+        search(self.modules, |index| self.bytes(index * SPANS), path)
     }
 
     /// Each module left out to run only on Node, by path, in order.
@@ -897,31 +933,31 @@ impl<'a> Embed<'a> {
     }
 
     /// The text from the offset at `start` to the next, a span
-    /// [`Self::decode`] checked is UTF-8: a path, a left-out path, or a
-    /// peer's name or range, each short, so checked again here rather than
-    /// trusted, with no `unsafe`.
+    /// [`Self::decode`] checked is UTF-8: a path, a module's imports, a
+    /// left-out path, or a peer's name or range, each short, so checked
+    /// again here rather than trusted, with no `unsafe`.
     fn span(&self, start: usize) -> &'a str {
         std::str::from_utf8(self.bytes(start)).unwrap_or_default()
     }
 
     /// The path of module `index`.
     fn path(&self, index: usize) -> &'a str {
-        self.span(index * 2)
+        self.span(index * SPANS)
     }
 
     /// The code of module `index`, checked as UTF-8 now.
     fn code(&self, index: usize) -> Result<&'a str, EmbedError> {
-        code_text(self.bytes(index * 2 + 1))
+        code_text(self.bytes(index * SPANS + 1))
     }
 
     /// The path of left-out module `index`.
     fn left_out_path(&self, index: usize) -> &'a str {
-        self.span(self.modules * 2 + index)
+        self.span(self.modules * SPANS + index)
     }
 
     /// The offset index of peer `index`'s name.
     const fn peer_start(&self, index: usize) -> usize {
-        self.modules * 2 + self.left_out + index * 2
+        self.modules * SPANS + self.left_out + index * 2
     }
 
     /// The name of peer `index`.

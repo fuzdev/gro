@@ -798,6 +798,7 @@ fn peer_imports(afresh: bool, recording: Recording) -> (Graph, Vec<Result<Url, S
             index: entry.index,
             path: entry.path,
             text: entry.code,
+            imports: entry.imports,
             code_cache: entry.code_cache,
         };
         graph.admit_embedded(&module.url().unwrap(), module);
@@ -936,6 +937,7 @@ fn a_package_json_parsed_before_the_run_is_served_until_it_changes() {
             index: entry.index,
             path: entry.path,
             text: entry.code,
+            imports: entry.imports,
             code_cache: entry.code_cache,
         };
         let importer = module.url().unwrap();
@@ -1013,6 +1015,7 @@ fn an_embedded_module_s_url_is_its_own() {
             index: entry.index,
             path: entry.path,
             text: entry.code,
+            imports: entry.imports,
             code_cache: entry.code_cache,
         }
     };

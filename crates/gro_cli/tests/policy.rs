@@ -321,6 +321,47 @@ read 4 files of 4 packages in node_modules
     );
 }
 
+/// Every `import()` on a chain is marked, a module's before its path and
+/// the host module's after the need, and what no edit to the file accepts
+/// prints apart from what needs acceptance.
+#[test]
+fn an_import_call_is_marked_and_what_no_entry_accepts_prints_apart() {
+    let scratch = Scratch::new(
+        "policy_marks",
+        &with_peers(&[
+            ("package.json", r#"{"name": "p", "type": "module"}"#),
+            ("gro.policy.json", r#"{"packages": {}}"#),
+            (
+                "gro.config.ts",
+                "if (Math.random() > 2) await import('lazy');\n",
+            ),
+            (
+                "node_modules/lazy/package.json",
+                r#"{"name": "lazy", "type": "module", "exports": "./index.js"}"#,
+            ),
+            (
+                "node_modules/lazy/index.js",
+                "import {env} from '@fuzdev/gro/env.ts';\n\
+                 export const out = () => import('@fuzdev/gro/stdout.ts');\n",
+            ),
+        ]),
+    );
+    let (code, stdout, stderr) = parts(&policy(&scratch.0, &[]));
+    assert_eq!((code, stderr.as_str()), (0, ""), "{stdout}");
+    let diff = stdout.split(LISTING).next().unwrap();
+    assert_eq!(
+        diff,
+        "gro runs gro.config.ts here
+needs acceptance:
+  lazy: stdout
+    stdout by import(): gro.config.ts -> import() node_modules/lazy/index.js
+needs what gro.policy.json can't accept:
+  lazy: env (env can't be accepted for a package yet)
+    env: gro.config.ts -> import() node_modules/lazy/index.js
+"
+    );
+}
+
 /// A specifier is printed quoted as JSON quotes it, so one a package writes
 /// to read as a line of gro's, a fix to paste, or a terminal's control
 /// can't end its quotes or start a line, and a refusal's reason is gro's

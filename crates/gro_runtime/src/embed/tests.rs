@@ -111,24 +111,76 @@ fn a_blob_decodes_to_its_left_out_modules_and_peers() {
     );
 }
 
-/// The layout the module doc gives: the counts, the offsets, the text.
+/// The layout the module doc gives: the counts, the offsets, the text,
+/// each module's imports after its code.
 #[test]
 fn a_blob_is_the_counts_the_offsets_and_the_text() {
     let contents = EmbedContents {
         left_out: vec!["c.ts".to_owned()],
         peers: vec![("p".to_owned(), "^1".to_owned())],
-        ..modules(&[("a.ts", "xy"), ("b.ts", "z")])
+        ..modules(&[("a.ts", "xy"), ("b.ts", "import 'q';")])
     };
     let blob = encode(&contents).unwrap();
     let mut expected = Vec::new();
     for count in [2_u32, 1, 1] {
         expected.extend_from_slice(&count.to_le_bytes());
     }
-    for offset in [0_u32, 4, 6, 10, 11, 15, 16, 18] {
+    for offset in [0_u32, 4, 6, 6, 10, 21, 24, 28, 29, 31] {
         expected.extend_from_slice(&offset.to_le_bytes());
     }
-    expected.extend_from_slice(b"a.tsxyb.tszc.tsp^1");
+    expected.extend_from_slice(b"a.tsxyb.tsimport 'q';sq\nc.tsp^1");
     assert_eq!(blob, expected);
+}
+
+/// Each module carries its imports, read from its code when the blob is
+/// made by the records a run loads: a static import or re-export, an
+/// `import()` of a string literal, and a mark for one of a computed name,
+/// never an `import type`; a module whose code doesn't parse, or whose
+/// specifier holds a line break, isn't encoded.
+#[test]
+fn a_module_carries_its_imports() {
+    let code = "import a from './a.ts';\n\
+                import type {T} from 'types';\n\
+                import {type U} from 'typed';\n\
+                export * from '@fuzdev/fuz_util/x.ts';\n\
+                const b = await import('./b.ts');\n\
+                const c = await import(name);\n";
+    let blob = encode(&modules(&[("m.ts", code), ("n.ts", "export {};")])).unwrap();
+    let embed = Embed::decode(&blob).unwrap();
+    let imports = embed.module("m.ts").unwrap().imports;
+    assert_eq!(
+        imports,
+        "s./a.ts\nstyped\ns@fuzdev/fuz_util/x.ts\nd./b.ts\n?\n"
+    );
+    assert_eq!(
+        crate::loader::prepass::read_import_lines(imports),
+        (
+            vec![
+                ("./a.ts".to_owned(), crate::loader::graph::Reach::Static),
+                ("typed".to_owned(), crate::loader::graph::Reach::Static),
+                (
+                    "@fuzdev/fuz_util/x.ts".to_owned(),
+                    crate::loader::graph::Reach::Static
+                ),
+                ("./b.ts".to_owned(), crate::loader::graph::Reach::Dynamic),
+            ],
+            true
+        )
+    );
+    assert_eq!(embed.module("n.ts").unwrap().imports, "");
+    assert_eq!(
+        crate::loader::prepass::read_import_lines(""),
+        (Vec::new(), false)
+    );
+    for code in ["import (((", "import 'a\\nb';"] {
+        assert!(
+            matches!(
+                encode(&modules(&[("m.ts", code)])),
+                Err(EmbedError::Malformed(_))
+            ),
+            "{code}"
+        );
+    }
 }
 
 #[test]
@@ -181,6 +233,10 @@ fn decode_refuses_a_malformed_blob() {
     let mut not_utf8 = good.clone();
     let path_start = good.len() - "a.tsxyb.tsz".len();
     not_utf8[path_start] = 0xff;
+    // a module's imports, which the decode reads too
+    let mut imports_not_utf8 = encode(&modules(&[("a.ts", "import 'q';")])).unwrap();
+    let last = imports_not_utf8.len() - 2;
+    imports_not_utf8[last] = 0xff;
     let mut split = encode(&modules(&[("a.ts", "\u{e9}")])).unwrap();
     // the path's end moved inside the code's two-byte character
     split[first + 4..first + 8].copy_from_slice(&5_u32.to_le_bytes());
@@ -198,7 +254,7 @@ fn decode_refuses_a_malformed_blob() {
         ]
         .concat()
     };
-    let cases: [(&str, Vec<u8>); 19] = [
+    let cases: [(&str, Vec<u8>); 20] = [
         ("empty", vec![]),
         ("short counts", vec![1, 0, 0, 0, 0, 0, 0, 0]),
         ("text before the first path", with(first, 1)),
@@ -207,7 +263,7 @@ fn decode_refuses_a_malformed_blob() {
         ("count past usize", with(0, u32::MAX)),
         ("left-out count past usize", with(4, u32::MAX)),
         ("peer count past usize", with(8, u32::MAX)),
-        ("an offset past the text", with(first + 4 * 4, 12)),
+        ("an offset past the text", with(first + 4 * 6, 12)),
         (
             "a left-out path not UTF-8",
             blob([0, 1, 0], &[0, 1], b"\xff"),
@@ -217,12 +273,13 @@ fn decode_refuses_a_malformed_blob() {
             blob([0, 0, 1], &[0, 1, 2], b"p\xff"),
         ),
         ("offsets out of order", with(first + 4 * 2, 3)),
-        ("last offset short", with(first + 4 * 4, 10)),
+        ("last offset short", with(first + 4 * 6, 10)),
         ("text not UTF-8", not_utf8),
+        ("a module's imports not UTF-8", imports_not_utf8),
         ("an offset inside a character", split),
         (
             "paths out of order",
-            blob([2, 0, 0], &[0, 4, 6, 10, 11], b"b.tsxya.tsz"),
+            blob([2, 0, 0], &[0, 4, 6, 6, 10, 11, 11], b"b.tsxya.tsz"),
         ),
         (
             "left-out paths out of order",
@@ -234,7 +291,7 @@ fn decode_refuses_a_malformed_blob() {
         ),
         (
             "a path embedded and left out",
-            blob([1, 1, 0], &[0, 4, 5, 9], b"a.tsxa.ts"),
+            blob([1, 1, 0], &[0, 4, 5, 5, 9], b"a.tsxa.ts"),
         ),
     ];
     for (name, blob) in cases {
@@ -244,7 +301,7 @@ fn decode_refuses_a_malformed_blob() {
         );
     }
     assert!(Embed::decode(&good).is_ok());
-    assert!(Embed::decode(&blob([1, 1, 1], &[0, 4, 5, 9, 10, 12], b"a.tsxb.tsp^1")).is_ok());
+    assert!(Embed::decode(&blob([1, 1, 1], &[0, 4, 5, 5, 9, 10, 12], b"a.tsxb.tsp^1")).is_ok());
 }
 
 /// A module's code is checked as UTF-8 when it's read as text, not when

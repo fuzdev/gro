@@ -1367,3 +1367,136 @@ fn a_refused_policy_file_comes_before_a_refused_a() {
     assert_eq!(code, Some(2), "{stderr}");
     assert!(stderr.starts_with("error: -A would run"), "{stderr}");
 }
+
+/// `check` with every step but the policy file's diff turned off, so what it
+/// prints is the diff's, and no genfile runs.
+const CHECK_DIFF_ONLY: [&str; 7] = [
+    "check",
+    "--no-typecheck",
+    "--no-test",
+    "--no-gen",
+    "--no-format",
+    "--no-package_json",
+    "--no-lockfile",
+];
+
+/// A project whose genfile `genfile` reaches the package `dep`, whose
+/// `index.js` is `dep`, beside links to Gro's peers in the checkout's
+/// `node_modules`.
+fn diffed_project(name: &str, genfile: &str, dep: &str) -> Scratch {
+    let project = Scratch::new(
+        name,
+        &[
+            ("package.json", r#"{"name": "p", "type": "module"}"#),
+            (
+                "node_modules/dep/package.json",
+                r#"{"name": "dep", "type": "module", "exports": "./index.js"}"#,
+            ),
+            ("node_modules/dep/index.js", dep),
+            ("src/lib/x.gen.ts", genfile),
+        ],
+    );
+    for package in ["@fuzdev/fuz_util", "@fuzdev/fuz_schema", "esm-env"] {
+        let link = project.0.join("node_modules").join(package);
+        std::fs::create_dir_all(link.parent().unwrap()).unwrap();
+        std::os::unix::fs::symlink(checkout_node_modules().join(package), link).unwrap();
+    }
+    project
+}
+
+/// `check` on gro diffs the policy file before anything else runs, and
+/// fails, exit 1, printing the diff's rows, on a package that needs what
+/// the file could accept, with no file as with one that doesn't accept it;
+/// the file accepting it passes, and `--no-policy`, given directly or in a
+/// forwarded `gro check` section, skips the diff, saying so only where the
+/// project has a file.
+#[test]
+#[cfg_attr(
+    not(feature = "snapshot"),
+    ignore = "a command of Gro's runs on gro only from a snapshot build"
+)]
+fn check_fails_on_a_need_the_policy_file_could_accept() {
+    let project = diffed_project(
+        "verb_check_policy",
+        "import 'dep';\nexport const gen = () => '';\n",
+        "import { fs } from '@fuzdev/gro/fs.ts';\nexport const a = fs;\n",
+    );
+    let path = project.0.join("gro.policy.json");
+    // a file's entry that accepts what nothing imports prints for pruning
+    let rows = |file: Option<&str>| {
+        let unreached = if file.is_some() {
+            "accepted, imported by nothing gro runs:\n  dep: exit\n"
+        } else {
+            ""
+        };
+        format!(
+            "needs acceptance:
+  dep: fs
+    fs: src/lib/x.gen.ts -> node_modules/dep/index.js
+{unreached}error: {BINARY_NAME} check fails because gro.policy.json doesn't accept what the \
+             packages above need ({BINARY_NAME} policy prints the whole diff)
+"
+        )
+    };
+    let skipped = "--no-policy skips diffing gro.policy.json against what gro runs here";
+    for file in [None, Some(r#"{"packages": {"dep": {"exit": true}}}"#)] {
+        if let Some(file) = file {
+            std::fs::write(&path, file).unwrap();
+        }
+        let (code, stdout, stderr) = run(fgro_in(&project.0, &CHECK_DIFF_ONLY));
+        assert_eq!(code, Some(1), "{file:?}: {stdout}{stderr}");
+        assert_eq!(stdout, "", "{file:?}: no JS ran");
+        assert!(stderr.ends_with(&rows(file)), "{file:?}: {stderr}");
+        let no_policy = [&CHECK_DIFF_ONLY[..], &["--no-policy"]].concat();
+        let forwarded = [&CHECK_DIFF_ONLY[..], &["--", "gro", "check", "--no-policy"]].concat();
+        for args in [no_policy, forwarded] {
+            let (code, stdout, stderr) = run(fgro_in(&project.0, &args));
+            assert_eq!(code, Some(0), "{file:?} {args:?}: {stdout}{stderr}");
+            assert!(!stderr.contains("needs acceptance"), "{args:?}: {stderr}");
+            assert_eq!(
+                stdout.contains(skipped),
+                file.is_some(),
+                "{file:?} {args:?}: {stdout}"
+            );
+            assert!(!stdout.contains(NOT_DIFFED), "{args:?}: {stdout}");
+        }
+    }
+    std::fs::write(&path, r#"{"packages": {"dep": {"fs": {"read": ["."]}}}}"#).unwrap();
+    let (code, stdout, stderr) = run(fgro_in(&project.0, &CHECK_DIFF_ONLY));
+    assert_eq!(code, Some(0), "{stdout}{stderr}");
+    assert!(!stderr.contains("needs acceptance"), "{stderr}");
+    assert!(!stdout.contains(skipped), "{stdout}");
+    // gro diffed it, so gro's own `check` says nothing of the Node gro's line
+    assert!(!stdout.contains(NOT_DIFFED), "{stdout}");
+}
+
+/// The line the Node gro's `check` prints where the project has a policy
+/// file, which gro's never does.
+const NOT_DIFFED: &str = "the Node gro doesn't diff gro.policy.json";
+
+/// What no edit to the policy file accepts, a kind no package can be
+/// accepted yet, prints apart, its chain's `import()` marked, and `check`
+/// goes on, saying why.
+#[test]
+#[cfg_attr(
+    not(feature = "snapshot"),
+    ignore = "a command of Gro's runs on gro only from a snapshot build"
+)]
+fn check_goes_on_past_a_need_no_edit_accepts() {
+    let project = diffed_project(
+        "verb_check_policy_env",
+        "await import('dep');\nexport const gen = () => '';\n",
+        "import { env } from '@fuzdev/gro/env.ts';\nexport const a = env;\n",
+    );
+    let (code, stdout, stderr) = run(fgro_in(&project.0, &CHECK_DIFF_ONLY));
+    assert_eq!(code, Some(0), "{stdout}{stderr}");
+    let rows = format!(
+        "needs what gro.policy.json can't accept:
+  dep: env (env can't be accepted for a package yet)
+    env: src/lib/x.gen.ts -> import() node_modules/dep/index.js
+note: {BINARY_NAME} check goes on, because no package needs what gro.policy.json could \
+         accept ({BINARY_NAME} policy prints the whole diff)
+"
+    );
+    assert!(stderr.contains(&rows), "{stderr}");
+}

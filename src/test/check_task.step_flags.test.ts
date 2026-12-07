@@ -35,7 +35,8 @@ const ON = {
 	build: false,
 	lockfile: false,
 	install: false,
-	workspace: false
+	workspace: false,
+	policy: true
 } as unknown as Args;
 
 const invoked_with = async (args: Partial<Args>): Promise<Array<string>> => {
@@ -47,7 +48,11 @@ const invoked_with = async (args: Partial<Args>): Promise<Array<string>> => {
 		invoke_task,
 		log: create_mock_logger()
 	};
-	await run_check({ ...ON, ...args }, { map_package_json: null, raw_rest_args: [] }, deps);
+	await run_check(
+		{ ...ON, ...args },
+		{ map_package_json: null, raw_rest_args: [], diffs_policy: true },
+		deps
+	);
 	return invoke_task.mock.calls.map((call) => (call as Array<unknown>)[0] as string);
 };
 

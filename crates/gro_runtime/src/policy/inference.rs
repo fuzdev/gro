@@ -27,18 +27,24 @@
 //! declare, or refuse only if an `import()` of theirs runs, is Gro's. For
 //! each origin, the project and each package by
 //! its real root, it keeps the kinds of grant the host modules its modules
-//! import need and the host modules not on gro yet, each with the first
-//! chain of imports that reached it, the shortest from the first entry that
-//! did; and for each entry, what gro refuses on the way (a Node built-in, a
+//! import need and the host modules not on gro yet, each with a chain of
+//! imports that reached it, the shortest from the first entry that did, the
+//! first of static imports alone where one reached it, so an `import()` met
+//! first doesn't hide a static reach; and for each entry, what gro refuses on the way (a Node built-in, a
 //! host module the project imports that isn't on gro yet, an import that
 //! doesn't resolve or a module that doesn't load), fatal when every import
 //! from the entry to it is static, at most [`MAX_REFUSALS`] of each with a
 //! count of the rest, ordered by the modules on their way in the order the
 //! walk reached them, and the origins with an `import()` of a computed
-//! name. [`diff`] then sorts the packages against what the file accepts, by
-//! the identity the link check uses (`loader/grant.rs`): an entry accepts
-//! the package at its real root, and a copy no entry can name
-//! ([`check_nameable`]) says why.
+//! name. Every chain marks each import on it that's an `import()` ([`Link`],
+//! [`Chain::last_by_import`]). [`diff`] then sorts the packages against what
+//! the file accepts, by the identity the link check uses
+//! (`loader/grant.rs`): an entry accepts the package at its real root, and a
+//! copy no entry can name ([`check_nameable`]) says why. What a package needs
+//! that an entry could accept, a kind a package can be accepted
+//! ([`is_acceptable`]) of a copy an entry can name, is kept apart from what
+//! no edit to the file clears: `env` and `spawn`, a host module not on gro
+//! yet, and anything a copy no entry can name needs.
 //!
 //! The project's own modules hold every kind under a command, scoped at each
 //! call, so what they reach is told, never diffed.
@@ -63,13 +69,14 @@ use url::Url;
 use super::listing::{Listed, Unnamed};
 use super::{
     AcceptedPackage, CAPABILITIES, Capabilities, Installed, Policy, Unnameable, check_nameable,
+    is_acceptable,
 };
 use crate::embed::LoadEmbed;
 use crate::loader::graph::{FailureReason, LoadFailure, Reach, StripFailure};
 use crate::loader::walk::{ImportWalk, ModuleImports, Step};
 use crate::resolver::{
     Capability, Conditions, GRO_PACKAGE, GroModuleFault, MAX_MODULE_SIZE, ModuleFormat, NodeGroFix,
-    Origin, PeerFault, Reserved, ResolveErrorKind, SourceTree, module_format,
+    Origin, ParsedPackages, PeerFault, Reserved, ResolveErrorKind, SourceTree, module_format,
 };
 
 /// The project's config, in its root.
@@ -238,10 +245,53 @@ pub enum Hop {
     Gro(&'static str),
 }
 
+/// One module of a chain, with how the module before it imports it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Link {
+    /// The module.
+    pub hop: Hop,
+    /// Whether the module before it imports it by an `import()`; never the
+    /// entry.
+    pub by_import: bool,
+}
+
 /// A chain of imports: an entry first, each module it imports in turn, and
 /// last the module that imports what the chain reaches.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Chain(pub Vec<Hop>);
+pub struct Chain {
+    /// The modules, the entry first.
+    pub links: Vec<Link>,
+    /// Whether the last module imports what the chain reaches by an
+    /// `import()`.
+    pub last_by_import: bool,
+}
+
+impl Chain {
+    /// The chain of `hops`, each imported statically.
+    pub fn of_static(hops: impl IntoIterator<Item = Hop>) -> Self {
+        Self {
+            links: hops
+                .into_iter()
+                .map(|hop| Link {
+                    hop,
+                    by_import: false,
+                })
+                .collect(),
+            last_by_import: false,
+        }
+    }
+
+    /// Whether no import on it is an `import()`.
+    pub fn is_static(&self) -> bool {
+        !self.last_by_import && self.links.iter().all(|link| !link.by_import)
+    }
+
+    /// This chain, its last module importing what it reaches as `reach`.
+    fn reaching(mut self, reach: Reach) -> Self {
+        self.last_by_import = reach != Reach::Static;
+        self
+    }
+}
 
 /// What an origin's modules need.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -251,14 +301,23 @@ pub struct Needs {
     /// The host modules not on gro yet, by their specifiers without the
     /// extension, sorted.
     pub unbuilt: Vec<&'static str>,
-    /// Each need with the first chain that reached it.
+    /// Each need with the first chain of static imports that reached it, or
+    /// with none, the first chain that did.
     pub chains: Vec<(Need, Chain)>,
 }
 
 impl Needs {
-    /// Adds `need`, reached by the chain `chain` makes when it's new.
+    /// Adds `need`, reached by the chain `chain` makes when it's new, or
+    /// when that's static and the chain it has isn't, so an `import()` an
+    /// earlier entry's walk met doesn't hide a static reach.
     fn add(&mut self, need: Need, chain: impl FnOnce() -> Chain) {
-        if self.chains.iter().any(|(had, _)| *had == need) {
+        if let Some(at) = self.chains.iter().position(|(had, _)| *had == need) {
+            if !self.chains[at].1.is_static() {
+                let chain = chain();
+                if chain.is_static() {
+                    self.chains[at].1 = chain;
+                }
+            }
             return;
         }
         match need {
@@ -386,13 +445,17 @@ pub struct Inference {
 
 /// How [`infer`] resolves, as the command does.
 #[derive(Debug, Clone, Copy, Default)]
-pub struct InferOptions {
+pub struct InferOptions<'a> {
     /// The conditions packages match.
     pub conditions: Conditions,
     /// Gro's library, which a specifier of Gro's package resolves to.
     pub embed: Option<LoadEmbed>,
     /// Whether the project is Gro's own checkout.
     pub gro_checkout: bool,
+    /// The `package.json` files parsed so far, which the walk's
+    /// resolutions share and add to, so a run after it reads them once
+    /// (`ParsedPackages`'s rule); none for a walk of its own.
+    pub parsed: Option<&'a ParsedPackages>,
 }
 
 /// The most refusals an entry keeps of each kind, fatal and not, so a graph
@@ -434,12 +497,13 @@ struct Start<'a> {
 ///
 /// Its strips recurse with a module's nesting, on the caller's stack, which
 /// must hold tsv's contract (`tsv_ts::STACK_SIZE`), as a load's does.
-pub fn infer(project: &Path, entries: &RunEntries, options: InferOptions) -> Inference {
+pub fn infer(project: &Path, entries: &RunEntries, options: InferOptions<'_>) -> Inference {
     let mut walk = ImportWalk::new(
         project.to_owned(),
         options.gro_checkout,
         options.conditions,
         options.embed,
+        options.parsed,
     );
     let mut starts = Vec::new();
     if options.embed.is_some() {
@@ -478,7 +542,7 @@ pub fn infer(project: &Path, entries: &RunEntries, options: InferOptions) -> Inf
                     specifier: None,
                     fatal: true,
                     why: refusal_why(&reason, project),
-                    chain: Chain(vec![start.hop]),
+                    chain: Chain::of_static([start.hop]),
                 });
                 inferred.push(out);
                 continue;
@@ -492,7 +556,7 @@ pub fn infer(project: &Path, entries: &RunEntries, options: InferOptions) -> Inf
         // breadth first over static imports, then each `import()` in the
         // order met, with what it reaches statically before the next, so a
         // module static imports reach has a static chain
-        let mut parents = HashMap::<Url, (Url, String)>::new();
+        let mut parents = HashMap::<Url, (Url, String, Reach)>::new();
         let mut order = vec![entry_url.clone()];
         let mut seen = HashSet::from([entry_url.clone()]);
         let mut dynamic = Vec::<(Url, String, Url)>::new();
@@ -514,7 +578,10 @@ pub fn infer(project: &Path, entries: &RunEntries, options: InferOptions) -> Inf
                     if *reach != Reach::Static {
                         dynamic.push((url.clone(), specifier.clone(), module.clone()));
                     } else if seen.insert(module.clone()) {
-                        parents.insert(module.clone(), (url.clone(), specifier.clone()));
+                        parents.insert(
+                            module.clone(),
+                            (url.clone(), specifier.clone(), Reach::Static),
+                        );
                         order.push(module.clone());
                     }
                 }
@@ -524,7 +591,7 @@ pub fn infer(project: &Path, entries: &RunEntries, options: InferOptions) -> Inf
             };
             next_dynamic += 1;
             if seen.insert(module.clone()) {
-                parents.insert(module.clone(), (importer, specifier));
+                parents.insert(module.clone(), (importer, specifier, Reach::Dynamic));
                 order.push(module);
             }
         }
@@ -537,7 +604,7 @@ pub fn infer(project: &Path, entries: &RunEntries, options: InferOptions) -> Inf
         let place = |url: &Url| {
             let mut at = vec![position[url]];
             let mut url = url;
-            while let Some((importer, _)) = parents.get(url) {
+            while let Some((importer, ..)) = parents.get(url) {
                 at.push(position[importer]);
                 url = importer;
             }
@@ -579,7 +646,7 @@ pub fn infer(project: &Path, entries: &RunEntries, options: InferOptions) -> Inf
                                 specifier: Some(specifier.clone()),
                                 fatal,
                                 why: refusal_why(reason, project),
-                                chain: chain(url),
+                                chain: chain(url).reaching(*reach),
                             })
                         {
                             places.push(place(url));
@@ -594,11 +661,11 @@ pub fn infer(project: &Path, entries: &RunEntries, options: InferOptions) -> Inf
                 Ok(read) => read,
                 Err(Step::Refused { reason, .. }) => {
                     let fatal = statics.contains(url);
-                    let importer = parents.get(url).map_or(url, |(importer, _)| importer);
+                    let importer = parents.get(url).map_or(url, |(importer, ..)| importer);
                     let kept = keep(&mut out, fatal, || {
                         let (specifier, chain) = match parents.get(url) {
-                            Some((importer, specifier)) => {
-                                (Some(specifier.clone()), chain(importer))
+                            Some((importer, specifier, reach)) => {
+                                (Some(specifier.clone()), chain(importer).reaching(*reach))
                             }
                             None => (None, chain(url)),
                         };
@@ -638,7 +705,7 @@ pub fn infer(project: &Path, entries: &RunEntries, options: InferOptions) -> Inf
                 match step {
                     Step::Builtin(builtin) => {
                         if let Some(capability) = builtin.grant {
-                            needs.add(Need::Grant(capability), || chain(url));
+                            needs.add(Need::Grant(capability), || chain(url).reaching(*reach));
                         }
                     }
                     Step::Refused {
@@ -649,7 +716,7 @@ pub fn infer(project: &Path, entries: &RunEntries, options: InferOptions) -> Inf
                             }),
                         ..
                     } if matches!(holder, Holder::Package(_)) => {
-                        needs.add(Need::Unbuilt(stem), || chain(url));
+                        needs.add(Need::Unbuilt(stem), || chain(url).reaching(*reach));
                     }
                     Step::Refused { reason, .. } => {
                         let fatal = statics.contains(url) && *reach == Reach::Static;
@@ -658,7 +725,7 @@ pub fn infer(project: &Path, entries: &RunEntries, options: InferOptions) -> Inf
                                 specifier: Some(specifier.clone()),
                                 fatal,
                                 why: refusal_why(reason, project),
-                                chain: chain(url),
+                                chain: chain(url).reaching(*reach),
                             })
                         {
                             places.push(place(url));
@@ -710,38 +777,88 @@ fn keep(entry: &mut InferredEntry, fatal: bool, refusal: impl FnOnce() -> EntryR
 }
 
 /// Whether `reason`, refusing an import of Gro's own library, is the
-/// project's to fix: a peer of Gro's that isn't installed or is out of
-/// Gro's range, one installed as a link back to the project itself, or one
-/// that doesn't resolve as a package by its own `package.json` and files.
-/// Anything else is Gro's, like a peer Gro doesn't declare or whose range
-/// it can't read.
+/// project's to fix: what its install holds where Gro's library looks for a
+/// package, a peer of Gro's that isn't installed or is out of Gro's range,
+/// one installed as a link back to the project itself, or one whose
+/// `package.json`, files, or directories don't resolve or load as a module.
+/// Anything Gro's own specifiers or build decide is Gro's, like a peer Gro
+/// doesn't declare or whose range it can't read, a module of Gro's that
+/// isn't there, or a specifier no package lookup reads. Every kind is named,
+/// so a new one is sorted here before it builds; one that can't be told
+/// apart prints.
 const fn is_the_project_s(reason: &FailureReason) -> bool {
-    matches!(
-        reason,
-        FailureReason::Resolve(
-            ResolveErrorKind::GroPeer { fault, .. }
-        ) if matches!(**fault, PeerFault::Missing { .. } | PeerFault::OutOfRange { .. })
-    ) || matches!(
-        reason,
-        FailureReason::Resolve(
-            ResolveErrorKind::GroImportsProject { .. }
-                | ResolveErrorKind::NoPackageJson(_)
-                | ResolveErrorKind::InvalidPackageJson { .. }
-                | ResolveErrorKind::NoExports { .. }
-                | ResolveErrorKind::NotExported { .. }
-                | ResolveErrorKind::NoMatchingCondition { .. }
-                | ResolveErrorKind::InvalidTarget { .. }
-                | ResolveErrorKind::Target { .. }
-                | ResolveErrorKind::WorldWritablePackage { .. }
-                | ResolveErrorKind::SymlinkLoop(_)
-                | ResolveErrorKind::Io { .. }
-        )
-    )
+    use ResolveErrorKind as K;
+    let kind = match reason {
+        FailureReason::Resolve(kind) => kind,
+        FailureReason::Load(_) => return true,
+        FailureReason::UnknownImporter
+        | FailureReason::NotGranted { .. }
+        | FailureReason::DriverImport
+        | FailureReason::DynamicImport
+        | FailureReason::StringCompiledImport => return false,
+    };
+    match kind {
+        K::GroPeer { fault, .. } => match **fault {
+            PeerFault::Missing { .. } | PeerFault::OutOfRange { .. } => true,
+            PeerFault::Undeclared | PeerFault::UnreadRange(_) => false,
+        },
+        K::GroImportsProject { .. }
+        | K::NoProjectRoot { .. }
+        | K::PackageNotFound { .. }
+        | K::WorldWritablePackage { .. }
+        | K::NoPackageJson(_)
+        | K::InvalidPackageJson { .. }
+        | K::NoExports { .. }
+        | K::NotExported { .. }
+        | K::NoMatchingCondition { .. }
+        | K::InvalidTarget { .. }
+        | K::InvalidSubpath { .. }
+        | K::Target { .. }
+        | K::ImportTarget { .. }
+        | K::NoExtension { .. }
+        | K::NotFound { .. }
+        | K::NotAFile
+        | K::CommonJs
+        | K::NotModuleType { .. }
+        | K::NoTypeScope { .. }
+        | K::Jsx
+        | K::Declaration
+        | K::SvelteModule(_)
+        | K::UnsupportedExtension(_)
+        | K::OutsideRoot { .. }
+        | K::IntoNodeModules { .. }
+        | K::IntoPackageRoot { .. }
+        | K::PackageImportsProject { .. }
+        | K::InNoPackage(_)
+        | K::RootConflict { .. }
+        | K::SymlinkLoop(_)
+        | K::Io { .. }
+        | K::ReadReplacedSinceFirstRead(_)
+        | K::ReadReplacedSinceLookup(_)
+        | K::ReadOutsideBox(..)
+        | K::ReadOutsideGraph(_) => true,
+        K::NodeBuiltin { .. }
+        | K::ImportsNodeBuiltin { .. }
+        | K::Registry
+        | K::Remote
+        | K::UnsupportedScheme(_)
+        | K::InvalidImportSpecifier
+        | K::NoImportScope { .. }
+        | K::ImportNotDefined { .. }
+        | K::ImportsPackage { .. }
+        | K::Reserved { .. }
+        | K::GroModule { .. }
+        | K::NoGroLibrary(_)
+        | K::OutsideGroLibrary
+        | K::Empty
+        | K::InvalidUrl(_)
+        | K::InvalidPackageName => false,
+    }
 }
 
 /// The module at `url`'s imports, each resolved, or the refusal its load
 /// gives.
-fn steps_of(walk: &mut ImportWalk, url: &Url) -> Result<Steps, Step> {
+fn steps_of(walk: &mut ImportWalk<'_>, url: &Url) -> Result<Steps, Step> {
     let ModuleImports { imports, computed } = walk.read(url)?;
     let steps = imports
         .into_iter()
@@ -774,23 +891,37 @@ fn static_modules(entry: &Url, modules: &HashMap<Url, Result<Steps, Step>>) -> H
 }
 
 /// The chain from the entry to the module at `url`, by `parents`, each
-/// module's first importer, each hop as `walk` resolved it.
-fn chain_to(url: &Url, parents: &HashMap<Url, (Url, String)>, walk: &ImportWalk) -> Chain {
-    let mut urls = vec![url];
-    while let Some((importer, _)) = urls.last().and_then(|url| parents.get(*url)) {
-        urls.push(importer);
+/// module's first importer, with how it imported it, each hop as `walk`
+/// resolved it; what the last module imports, static.
+fn chain_to(
+    url: &Url,
+    parents: &HashMap<Url, (Url, String, Reach)>,
+    walk: &ImportWalk<'_>,
+) -> Chain {
+    let mut links = vec![(url, false)];
+    let mut at = url;
+    while let Some((importer, _, reach)) = parents.get(at) {
+        if let Some(last) = links.last_mut() {
+            last.1 = *reach != Reach::Static;
+        }
+        links.push((importer, false));
+        at = importer;
     }
-    Chain(
-        urls.into_iter()
+    Chain {
+        links: links
+            .into_iter()
             .rev()
-            .filter_map(|url| {
-                walk.gro_path(url).map_or_else(
-                    || url.to_file_path().ok().map(Hop::File),
-                    |path| Some(Hop::Gro(path)),
-                )
+            .filter_map(|(url, by_import)| {
+                walk.gro_path(url)
+                    .map_or_else(
+                        || url.to_file_path().ok().map(Hop::File),
+                        |path| Some(Hop::Gro(path)),
+                    )
+                    .map(|hop| Link { hop, by_import })
             })
             .collect(),
-    )
+        last_by_import: false,
+    }
 }
 
 /// Why `reason` refuses, short, any path shown relative to `root` where
@@ -1081,9 +1212,14 @@ pub struct NeedsAcceptance {
 /// A project's policy file against what gro runs from it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct PolicyDiff {
-    /// Packages reached that need what the file doesn't accept them, by
-    /// name, then root.
+    /// Packages reached that need what the file doesn't accept them and an
+    /// entry of it could: a kind a package can be accepted, of a copy an
+    /// entry can name, by name, then root.
     pub needs_acceptance: Vec<NeedsAcceptance>,
+    /// Packages reached that need what no edit to the file accepts: a kind
+    /// no package can be accepted yet, a host module not on gro yet, or
+    /// anything of a copy no entry can name, by name, then root.
+    pub cannot_accept: Vec<NeedsAcceptance>,
     /// What the file accepts that nothing gro runs imports, by name, with
     /// why.
     pub unreached: Vec<(Listed, Unnamed)>,
@@ -1095,7 +1231,10 @@ impl PolicyDiff {
     /// Whether the file accepts what the packages reached need and nothing
     /// more, and lists no task that's gone.
     pub const fn matches(&self) -> bool {
-        self.needs_acceptance.is_empty() && self.unreached.is_empty() && self.gone_tasks.is_empty()
+        self.needs_acceptance.is_empty()
+            && self.cannot_accept.is_empty()
+            && self.unreached.is_empty()
+            && self.gone_tasks.is_empty()
     }
 }
 
@@ -1109,38 +1248,60 @@ pub fn diff(
     inference: &Inference,
 ) -> PolicyDiff {
     let mut needs_acceptance = Vec::new();
+    let mut cannot_accept = Vec::new();
     for package in &inference.packages {
         let entry = packages
             .iter()
             .find(|accepted| accepted.is_at(&package.root));
         let accepted =
             |capability: Capability| entry.is_some_and(|entry| entry.accepted.accepts(capability));
-        let mut needs = Needs::default();
-        for capability in package.needs.capabilities.iter() {
-            if !accepted(capability) {
-                let need = Need::Grant(capability);
-                needs.add(need, || chain_of(&package.needs, need));
-            }
-        }
-        for stem in &package.needs.unbuilt {
-            let need = Need::Unbuilt(stem);
-            needs.add(need, || chain_of(&package.needs, need));
-        }
-        if needs.is_empty() {
+        let unaccepted = package
+            .needs
+            .capabilities
+            .iter()
+            .any(|capability| !accepted(capability));
+        if !unaccepted && package.needs.unbuilt.is_empty() {
             continue;
         }
         let unnameable = match entry {
             Some(_) => None,
             None => check_nameable(tree, project, &package.name, &package.root).err(),
         };
-        needs_acceptance.push(NeedsAcceptance {
-            name: entry.map_or_else(|| package.name.clone(), |entry| entry.name.clone()),
-            root: package.root.clone(),
-            needs,
-            unnameable,
-        });
+        let mut clearable = Needs::default();
+        let mut uncleared = Needs::default();
+        for capability in package.needs.capabilities.iter() {
+            if accepted(capability) {
+                continue;
+            }
+            let need = Need::Grant(capability);
+            let sorted = if is_acceptable(capability) && unnameable.is_none() {
+                &mut clearable
+            } else {
+                &mut uncleared
+            };
+            sorted.add(need, || chain_of(&package.needs, need));
+        }
+        for stem in &package.needs.unbuilt {
+            let need = Need::Unbuilt(stem);
+            uncleared.add(need, || chain_of(&package.needs, need));
+        }
+        let name = entry.map_or_else(|| package.name.clone(), |entry| entry.name.clone());
+        for (needs, sorted) in [
+            (clearable, &mut needs_acceptance),
+            (uncleared, &mut cannot_accept),
+        ] {
+            if !needs.is_empty() {
+                sorted.push(NeedsAcceptance {
+                    name: name.clone(),
+                    root: package.root.clone(),
+                    needs,
+                    unnameable: unnameable.clone(),
+                });
+            }
+        }
     }
     needs_acceptance.sort_by(|a, b| (&a.name, &a.root).cmp(&(&b.name, &b.root)));
+    cannot_accept.sort_by(|a, b| (&a.name, &a.root).cmp(&(&b.name, &b.root)));
     let mut unreached = Vec::new();
     for package in packages {
         let reached = inference
@@ -1175,6 +1336,7 @@ pub fn diff(
     unreached.sort_by(|a, b| a.0.name.cmp(&b.0.name));
     PolicyDiff {
         needs_acceptance,
+        cannot_accept,
         unreached,
         gone_tasks: inference.gone_tasks.clone(),
     }
@@ -1182,7 +1344,10 @@ pub fn diff(
 
 /// The chain that reached `need` in `needs`, empty where none did.
 fn chain_of(needs: &Needs, need: Need) -> Chain {
-    needs.chain(need).cloned().unwrap_or(Chain(Vec::new()))
+    needs
+        .chain(need)
+        .cloned()
+        .unwrap_or_else(|| Chain::of_static([]))
 }
 
 #[cfg(test)]

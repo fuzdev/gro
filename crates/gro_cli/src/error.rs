@@ -7,16 +7,17 @@ use std::path::PathBuf;
 use gro_runtime::code_cache::CodeCacheError;
 use gro_runtime::embed::EmbedError;
 use gro_runtime::engine::EngineError;
-use gro_runtime::policy::PolicyError;
+use gro_runtime::policy::{POLICY_FILE, PolicyError};
 use gro_runtime::prices::PricesError;
 use gro_runtime::resolver::GRO_PACKAGE;
 use gro_runtime::snapshot::SnapshotError;
+use gro_runtime::verb::closure::CHECK_COMMAND;
 use gro_runtime::verb::table::TableError;
 use gro_runtime::{BINARY_NAME, RunError};
 use thiserror::Error;
 
 use crate::cli::{
-    ALLOW_RUN, ALLOW_RUN_WRITE, GrantListError, ListFlag, RUN, run_env_without_run,
+    ALLOW_RUN, ALLOW_RUN_WRITE, GrantListError, ListFlag, POLICY, RUN, run_env_without_run,
     run_write_without_run,
 };
 use crate::policy::ListingError;
@@ -29,6 +30,14 @@ use crate::{EXIT_FAILURE, EXIT_USAGE};
 /// Why `gro` failed, outside eval's envelope.
 #[derive(Debug, Error)]
 pub enum CliError {
+    /// `gro check`'s diff of the policy file found a package that needs
+    /// what the file doesn't accept it and an entry of it could, its rows
+    /// printed above.
+    #[error(
+        "{BINARY_NAME} {CHECK_COMMAND} fails because {POLICY_FILE} doesn't accept what the \
+         packages above need ({BINARY_NAME} {POLICY} prints the whole diff)"
+    )]
+    PolicyNeedsAcceptance,
     /// A priced build's switches name a default there is none of.
     #[error(transparent)]
     Prices(#[from] PricesError),
@@ -534,7 +543,8 @@ impl CliError {
             | Self::Table(_)
             | Self::NodeGroExec { .. }
             | Self::Run(_)
-            | Self::Stdout(_) => EXIT_FAILURE,
+            | Self::Stdout(_)
+            | Self::PolicyNeedsAcceptance => EXIT_FAILURE,
         }
     }
 

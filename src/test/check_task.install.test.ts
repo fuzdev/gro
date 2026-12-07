@@ -21,7 +21,8 @@ const NONE = {
 	build: false,
 	lockfile: false,
 	install: false,
-	workspace: false
+	workspace: false,
+	policy: true
 } as unknown as Args;
 
 const PACKAGE_JSON = '{"name": "x", "version": "0.0.0", "dependencies": {"a": "^1.0.0"}}\n';
@@ -65,7 +66,7 @@ const run = async (
 	try {
 		await run_check(
 			{ ...NONE, ...args },
-			{ map_package_json: null, raw_rest_args: [], ...options },
+			{ map_package_json: null, raw_rest_args: [], diffs_policy: true, ...options },
 			{
 				fs_paths: await create_project_fs_paths(dir),
 				env: { get: () => undefined },

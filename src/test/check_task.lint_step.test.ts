@@ -43,7 +43,8 @@ const NONE = {
 	build: false,
 	lockfile: false,
 	install: false,
-	workspace: false
+	workspace: false,
+	policy: true
 } as unknown as Args;
 
 const create_deps = (): CheckDeps => ({
@@ -59,7 +60,11 @@ const run = (
 	args: Partial<Args> = {},
 	raw_rest_args: ReadonlyArray<string> = []
 ): Promise<void> =>
-	run_check({ ...NONE, ...args }, { map_package_json: null, raw_rest_args }, deps);
+	run_check(
+		{ ...NONE, ...args },
+		{ map_package_json: null, raw_rest_args, diffs_policy: true },
+		deps
+	);
 
 const get_task_error = async (deps: CheckDeps): Promise<unknown> => {
 	try {

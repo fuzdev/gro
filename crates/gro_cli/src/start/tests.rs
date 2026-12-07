@@ -108,6 +108,7 @@ fn run(
         version: String::new(),
         policy_file: Policy::default(),
         listed_task: None,
+        policy_step: crate::verb::prepass::PolicyStep::Skip,
     })
 }
 

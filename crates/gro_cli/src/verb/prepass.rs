@@ -45,8 +45,9 @@
 //!    ([`resolve_run_writes`]), and what the entry names beside the box's
 //!    plan (`HOME` and gro's version); then the project's policy file, read
 //!    once for the run where step 4 didn't, refused when it doesn't take it,
-//!    which the run carries: [`VerbPlan::Run`]. A fallback reads none but
-//!    `gro task <path>`'s.
+//!    which the run carries, with whether it diffs that file before its
+//!    entry runs, `gro check` unless `--no-policy` ([`diffs_policy`]):
+//!    [`VerbPlan::Run`]. A fallback reads none but `gro task <path>`'s.
 //!
 //! A flag's list is checked only for a run: a fallback passes the command
 //! line to the Node gro as written, which takes the flags and warns.
@@ -74,7 +75,7 @@ use gro_runtime::prose::{Conjunction, prose_list};
 use gro_runtime::resolver::{GRO_PACKAGE, InstalledPackage, ProjectPackage, ResolveErrorKind};
 use gro_runtime::verb::closure::{
     CommandClosure, TASK_VERB, asks_help, cli_row_closure, command_closure, command_word,
-    is_task_path_input, project_task_path, task_closure, to_task_path,
+    diffs_policy, is_task_path_input, project_task_path, task_closure, to_task_path,
 };
 use gro_runtime::verb::table::{BuiltinGrantsTable, BuiltinProgramGrant, PassEnv};
 use gro_runtime::{
@@ -225,6 +226,19 @@ pub struct VerbRun {
     /// The project task it runs, when the policy file lists it, which the
     /// entry names.
     pub listed_task: Option<ListedTask>,
+    /// Whether it diffs the policy file before its entry runs: `gro check`
+    /// unless `--no-policy` ([`diffs_policy`]).
+    pub policy_step: PolicyStep,
+}
+
+/// Whether a command's run diffs the project's policy file before its entry
+/// runs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PolicyStep {
+    /// It does: `gro check` unless `--no-policy`.
+    Diff,
+    /// It doesn't.
+    Skip,
 }
 
 /// A command's run on the project's Node gro.
@@ -824,6 +838,11 @@ pub fn plan(
         None => reads.policy()?,
     };
     let home = inputs.home.map(|home| home.to_string_lossy().into_owned());
+    let policy_step = if diffs_policy(table, &split.cli_args) {
+        PolicyStep::Diff
+    } else {
+        PolicyStep::Skip
+    };
     Ok(VerbPlan::Run(Box::new(VerbRun {
         cli_args: split.cli_args,
         grant_flags: split.grant_flags,
@@ -846,6 +865,7 @@ pub fn plan(
         version: inputs.binary_version.to_owned(),
         policy_file,
         listed_task,
+        policy_step,
     })))
 }
 
@@ -937,6 +957,7 @@ impl From<VerbRun> for RunStart {
                 node_gro: run.node_gro,
                 gro_checkout: run.gro_checkout,
                 listed_task: run.listed_task,
+                policy_step: run.policy_step,
             },
         }
     }

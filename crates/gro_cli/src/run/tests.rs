@@ -1279,6 +1279,7 @@ fn a_verb_s_run_grants_its_closure_s_programs_by_their_policies() {
         version: String::new(),
         policy_file: gro_runtime::policy::Policy::default(),
         listed_task: None,
+        policy_step: crate::verb::prepass::PolicyStep::Skip,
     };
     let options = |run: &VerbRun, environment: &TestEnvironment| {
         runtime_options(

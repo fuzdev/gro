@@ -103,6 +103,9 @@ pub struct EmbeddedModule {
     /// it loads as it is, checked as UTF-8 where it's read
     /// ([`EmbeddedModule::code`]).
     pub text: &'static [u8],
+    /// Its imports, as the copy carries them, read from its code when the
+    /// copy was made (`crate::loader::prepass::read_import_lines`).
+    pub imports: &'static str,
     /// V8's cache of its compiled code, when the embedder paired one with
     /// the copy (`crate::code_cache`).
     pub code_cache: Option<&'static [u8]>,
@@ -114,6 +117,7 @@ impl std::fmt::Debug for EmbeddedModule {
             .field("index", &self.index)
             .field("path", &self.path)
             .field("text", &self.text.len())
+            .field("imports", &self.imports.lines().count())
             .field("code_cache", &self.code_cache.map(<[u8]>::len))
             .finish()
     }
@@ -201,6 +205,7 @@ fn find_embedded(embed: Embed<'static>, path: &str) -> Option<EmbeddedModule> {
         index: module.index,
         path: module.path,
         text: module.code,
+        imports: module.imports,
         code_cache: module.code_cache,
     })
 }

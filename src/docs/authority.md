@@ -22,8 +22,8 @@
 > The tools that pass the whole environment (svelte-kit, vitest, eslint, svelte-check, and tsc) run the project's code inside that box,
 > bounded by its rules rather than by the grants ([box](box.md#what-a-commands-box-admits)).
 > The policy file accepts a package `args`, `exit`, `stdout`, `stderr`, and `fs`, held to what the run grants ([the policy file](#the-policy-file)); no package is known to use it yet; it lists the project's tasks `gro task <path>` runs on gro, each with the builtins it may invoke ([its tasks](#its-tasks)).
-> `gro policy` diffs it against what the modules gro runs from the project reach, then lists it against the host modules installed packages' files import ([listing it](#listing-it)).
-> Not built: `net`, `watch`, `stdin`, the rest of the policy file (`env` and `spawn` for a package, the diff inside `gro check`, and an accept command), the deny overlays, and the seal;
+> `gro policy` diffs it against what the modules gro runs from the project reach, then lists it against the host modules installed packages' files import ([listing it](#listing-it)), and `gro check` on gro fails first on a need the file could accept ([in `gro check`](#in-gro-check)).
+> Not built: `net`, `watch`, `stdin`, the rest of the policy file (`env` and `spawn` for a package, and an accept command), the deny overlays, and the seal;
 > the [roadmap](runtime.md#roadmap) says when, and [box](box.md) has the kernel layer under all of it.
 
 These terms carry this doc, and the [glossary](glossary.md) defines them and the others:
@@ -245,16 +245,20 @@ while of Gro's own modules only a package they name that gro refuses on a path o
 It follows what a run loads: `import {type X}` loads its module, `import type` doesn't, and `export *` and an `import()` of a string literal do, even one in code that never runs.
 It walks the static imports first, breadth first, and then each `import()`, so a module that static imports reach is shown by a chain of static imports.
 For each origin, the project and each package by its real directory, it keeps the kinds of grant the host modules its modules import need,
-each with the chain of imports that first reached it from the first entry that did.
+each with a chain of imports that reached it from the first entry that did, the first made of static imports alone where one reached it,
+so an `import()` an earlier entry's walk met doesn't hide a static reach.
+Every `import()` on a chain is marked: a module one imports shows `import() ` before its path, and an import that is one, of a host module or of what's refused, shows ` by import()` after it.
 The project's own modules hold every kind under a command, scoped at each call, so what they reach is told, never diffed.
-It prints, by package and kind of grant with each kind's chain, what needs acceptance (with `env`, `spawn`, and a host module not on gro yet, which can't be accepted for a package yet, and a copy no entry can name, saying so),
+With no file, a line says so first, and the diff reads it as one that accepts no package and lists no task.
+It prints, by package and kind of grant with each kind's chain, what needs acceptance, which an entry of the file could accept: a kind a package can be accepted, of a copy an entry can name;
+then apart, what needs what the file can't accept: `env`, `spawn`, and a host module not on gro yet, saying they can't be accepted for a package yet, and anything a copy no entry can name needs, saying why;
 what's accepted and imported by nothing gro runs (a package not installed, and a listed task with no file there, included),
 and each entry that fails on gro, with what refuses it: a Node built-in, a host module not on gro yet that the project imports, or an import that doesn't resolve or load on gro, each reached by static imports alone,
 with a short reason and no fix, each specifier quoted as JSON quotes it, so a module's own specifier can't end its quotes or start a line, and at most 20 fatal and 20 if-run refusals per entry with a count of the rest.
-Beneath each entry, a peer of Gro's that gro refuses is one row, and the modules on the way to what else is refused print as a tree in the order the walk reached them,
+Beneath each entry, a peer of Gro's that isn't installed or is out of Gro's range is one row whatever the subpaths Gro imports, while one installed but refused another way (linked back to the project, or with no `"exports"`) is a row per specifier, and the modules on the way to what else is refused print as a tree in the order the walk reached them,
 each once and indented beneath the module importing it, with its refusals beneath it: its Node built-ins sharing one row, its host modules not on gro yet another, and any other refusal a row of its own.
 Past eight hops a module isn't indented further but shows its depth in brackets, so a deep chain prints a line per module, none wider than the last.
-When none of those holds, one line says the file matches what gro runs.
+When none of those holds and gro runs a module of the project's own, one line says the file matches what gro runs.
 Then it prints what gro refuses only if an `import()` on the way runs, and the entries that reach an `import()` of a computed name, by whose module it's in.
 
 The listing follows, of every installed package, whether gro runs it or not.
@@ -272,7 +276,21 @@ It reports what files name by import, not what runs or what a package reaches.
 A computed `import()` is reported as unknown, not resolved, an `import()` in code that never runs counts as reached,
 and a host module or a handle a module is handed, by a call or another package's re-export, what a patched intrinsic reaches, an import's attributes (a JSON module imported without `with {type: 'json'}` fails its load in a run, not here), a task the file doesn't list,
 a file it didn't read (behind a link it counts, in a directory it can't list, over 16 MiB, or one that doesn't parse as a module), and a file changed after it ran all get past it.
-It isn't part of `gro check`, and it prints no entry or command to paste: what to accept is the reader's.
+It prints no entry or command to paste: what to accept is the reader's.
+
+#### In `gro check`
+
+`gro check` on gro diffs the file the same way before anything else of it runs, on its own thread in the run's box before the engine starts,
+so no JS has run, not the config's, and the strip reads the project's and its packages' files where every other read of them is boxed.
+It prints the file's sections of the diff to stderr, what needs acceptance, what needs what the file can't accept, and what's accepted and imported by nothing gro runs,
+and fails, exit 1, when a package needs what an entry of the file could accept, with no file as with one, ending on a line that says so and names `gro policy`.
+What needs what no edit to the file accepts, and what it accepts that nothing imports, print without failing it, ending on a `note:` that it goes on:
+`env` and `spawn` already fail a run that imports them statically, at link, and an unused acceptance is the reader's to prune.
+A need reached only by an `import()` fails it as a static one does, since a later run can take that `import()`.
+It prints nothing when the file matches, and nothing of the entries that fail on gro, which the commands that run them report themselves, or of the listing, or of the `import()`s of a computed name.
+`--no-policy` skips it, given directly or in a forwarded `-- gro check` section, and `check` says so in one line where the project has a file;
+the Node gro's `check` diffs nothing and says that in one line where the project has a file.
+The step is a [review signal](glossary.md#review-signal), as `gro policy` is: it enforces nothing, and what gets past `gro policy` gets past it.
 
 ### Run kinds
 
@@ -401,7 +419,7 @@ and whoever accepts the policy file.
 - Gro's own bug is caught first by guardrails, like a builtin's `host` and the test that holds what Gro's own modules may import,
   and then by whatever bounds the adversaries below.
 - Careless code, a dependency, task, genfile, or agent-written module that reaches further than it should without evading,
-  is refused at link time or at the call (built for `gro run` and `gro <command>`), its widening attributed by `gro policy`'s diff (built) and failing `gro check` (designed),
+  is refused at link time or at the call (built for `gro run` and `gro <command>`), its widening attributed by `gro policy`'s diff and failing `gro check` on gro (built),
   and guardrails catch it too.
 - A dependency built to steal holds only what it's handed, since its origin is granted nothing unless accepted
   (built for `gro run` and `gro <command>`, where a package is granted nothing short of `-A` but what the [policy file](#the-policy-file) accepts),

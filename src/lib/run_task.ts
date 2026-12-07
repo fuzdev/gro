@@ -56,7 +56,7 @@ export type RunTaskResult =
  * become its fields of the same name, and the platform's `gro` its `gro`,
  * and `fs_paths`, `import_module`, `host_root`, and `platform` pass to the tasks it invokes,
  * never onto its context, but for a builtin's `host`, cut from them by its `grants`,
- * and its `vitest_module_cache`, the platform's.
+ * and its `vitest_module_cache` and `diffs_policy`, the platform's.
  */
 export interface RunTaskOptions {
 	/**
@@ -242,6 +242,7 @@ export const run_task = async (
 		const builtin_ctx = ctx as BuiltinTaskContext<Args>;
 		builtin_ctx.host = create_builtin_host(host_root, grants, { fs_paths, import_module });
 		builtin_ctx.vitest_module_cache = platform.vitest_module_cache;
+		builtin_ctx.diffs_policy = platform.diffs_policy;
 	}
 
 	// Run the task.

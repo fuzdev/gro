@@ -60,8 +60,9 @@ fn files_of_one_length_find_their_own_caches() {
     assert_eq!(cache.find(b"dddd"), None);
 }
 
-/// The blob is the module doc's: the count, each entry's hash and length,
-/// then the caches keyed by what comes before them.
+/// The blob is the module doc's: the count and the text's length, each
+/// entry's hash, length, and text's length, then the caches keyed by what
+/// comes before them.
 #[test]
 fn the_peers_blob_s_layout_is_the_module_doc_s() {
     let peers = sources(&["abc", "de"]);
@@ -79,6 +80,83 @@ fn the_peers_blob_s_layout_is_the_module_doc_s() {
     let caches = CodeCache::decode(&blob[end..]).unwrap();
     assert_eq!(caches.key(), blake3::hash(&blob[..end]).as_bytes());
     assert_eq!(caches.get(1), Some(&made[1][..]));
+}
+
+/// Each file carries its import lines, read from its code when the blob is
+/// made, found by its code as its cache is, and laid out after the entries,
+/// padded so the caches stay aligned; a file whose code doesn't parse isn't
+/// encoded.
+#[test]
+fn a_peer_s_import_lines_are_found_by_its_code() {
+    let first = "import './a.js';\nexport * from 'x';\nawait import('y');\nimport(z);\n";
+    let peers = sources(&[first, "export const b = 1;\n", "import 'q';"]);
+    let made = caches(&peers);
+    let blob = encode_peers(&peers, &made).unwrap();
+    let cache = PeerCache::decode(&blob).unwrap();
+    assert!(cache.is_keyed());
+    assert_eq!(
+        cache.imports(first.as_bytes()),
+        Some("s./a.js\nsx\ndy\n?\n")
+    );
+    assert_eq!(cache.imports(b"export const b = 1;\n"), Some(""));
+    assert_eq!(cache.imports(b"import 'q';"), Some("sq\n"));
+    assert_eq!(cache.imports(b"import 'r';"), None);
+    assert_eq!(cache.find(b"import 'q';"), Some(&made[2][..]));
+    // the header's text length, each entry's, and the text, padded to 8
+    let text = "s./a.js\nsx\ndy\n?\nsq\n";
+    assert_eq!(blob[4..8], u32::try_from(text.len()).unwrap().to_le_bytes());
+    assert_eq!(
+        blob[8 + KEY_LEN + 4..8 + ENTRY],
+        16_u32.to_le_bytes(),
+        "the first entry's text"
+    );
+    let entries_end = 8 + 3 * ENTRY;
+    assert_eq!(
+        &blob[entries_end..entries_end + text.len()],
+        text.as_bytes()
+    );
+    let end = (entries_end + text.len()).next_multiple_of(8);
+    assert!(
+        blob[entries_end + text.len()..end]
+            .iter()
+            .all(|byte| *byte == 0)
+    );
+    let decoded = CodeCache::decode(&blob[end..]).unwrap();
+    assert_eq!(decoded.key(), blake3::hash(&blob[..end]).as_bytes());
+    assert!(matches!(
+        encode_peers(&sources(&["import ((("]), &[vec![1]]),
+        Err(CodeCacheError::Malformed(_))
+    ));
+    // a padding byte that isn't zero, and text that isn't UTF-8
+    let mut padded = blob.clone();
+    padded[end - 1] = 1;
+    assert!(matches!(
+        PeerCache::decode(&padded),
+        Err(CodeCacheError::Malformed(_))
+    ));
+    let mut not_utf8 = blob;
+    not_utf8[entries_end] = 0xff;
+    assert!(matches!(
+        PeerCache::decode(&not_utf8),
+        Err(CodeCacheError::Malformed(_))
+    ));
+    // entries whose text lengths sum to the text's, one ending inside a
+    // character
+    let peers = sources(&["import 'é';", "import 'q';"]);
+    let blob = encode_peers(&peers, &caches(&peers)).unwrap();
+    assert_eq!(
+        PeerCache::decode(&blob)
+            .unwrap()
+            .imports("import 'é';".as_bytes()),
+        Some("sé\n")
+    );
+    let mut split = blob;
+    split[8 + KEY_LEN + 4..8 + ENTRY].copy_from_slice(&2_u32.to_le_bytes());
+    split[8 + ENTRY + KEY_LEN + 4..8 + 2 * ENTRY].copy_from_slice(&5_u32.to_le_bytes());
+    assert!(matches!(
+        PeerCache::decode(&split),
+        Err(CodeCacheError::Malformed(_))
+    ));
 }
 
 /// A blob whose shape is wrong doesn't decode; one whose entries changed

@@ -246,12 +246,7 @@ fn a_refusal_exits_by_whose_change_it_needs() {
 
 /// What a chain of `paths` is.
 fn chain(paths: &[&str]) -> Chain {
-    Chain(
-        paths
-            .iter()
-            .map(|path| Hop::File(PathBuf::from(path)))
-            .collect(),
-    )
+    Chain::of_static(paths.iter().map(|path| Hop::File(PathBuf::from(path))))
 }
 
 /// What `needs` holds, each with its chain.
@@ -295,6 +290,22 @@ fn inferred(shown: &str, kind: EntryKind) -> InferredEntry {
     }
 }
 
+/// The chain of `paths`, those at `by_import` imported by an `import()`, and
+/// its last module importing what it reaches by one where `last_by_import`.
+fn marked(paths: &[&str], by_import: &[usize], last_by_import: bool) -> Chain {
+    Chain {
+        links: paths
+            .iter()
+            .enumerate()
+            .map(|(at, path)| Link {
+                hop: Hop::File(PathBuf::from(path)),
+                by_import: by_import.contains(&at),
+            })
+            .collect(),
+        last_by_import,
+    }
+}
+
 /// A refusal of `specifier` at the end of `paths`.
 fn refusal(specifier: Option<&str>, fatal: bool, why: RefusalWhy, paths: &[&str]) -> EntryRefusal {
     EntryRefusal {
@@ -307,10 +318,13 @@ fn refusal(specifier: Option<&str>, fatal: bool, why: RefusalWhy, paths: &[&str]
 
 /// Every state of the diff prints, in order: what gro runs, what the
 /// project's own modules reach, what needs acceptance with each kind's
-/// chain, what's accepted and imported by nothing gro runs, the entries
+/// chain, what needs what no edit to the file accepts, what's accepted and
+/// imported by nothing gro runs, the entries
 /// that fail on gro, then what's refused only if an `import()` runs and
 /// the computed imports, each name and path escaped and a path beneath the
-/// project shown relative to it, and no matching line.
+/// project shown relative to it, every `import()` on a chain marked, and no
+/// matching line; `gro check` prints the file's sections alone, failing only
+/// for what needs acceptance.
 #[test]
 fn a_diff_prints_each_state() {
     let root = PathBuf::from("/p");
@@ -332,7 +346,7 @@ fn a_diff_prints_each_state() {
                     specifier: Some("x\"\nFix: y\u{1b}".to_owned()),
                     fatal: true,
                     why: RefusalWhy::Unresolved("no such package is installed".to_owned()),
-                    chain: Chain(vec![
+                    chain: Chain::of_static(vec![
                         Hop::Gro("binary_main.ts"),
                         Hop::Gro("cli.ts"),
                         Hop::File(PathBuf::from("/p/node_modules/peer/e.js")),
@@ -365,7 +379,22 @@ fn a_diff_prints_each_state() {
                         RefusalWhy::Unbuilt,
                         &[data, "/p/src/lib/watching.ts"],
                     ),
-                ],
+                    refusal(
+                        Some("node:url"),
+                        false,
+                        RefusalWhy::NodeBuiltin,
+                        &[data, "/p/src/lib/watching.ts"],
+                    ),
+                ]
+                .into_iter()
+                .map(|refusal| {
+                    let last = refusal.specifier.as_deref() == Some("node:util");
+                    EntryRefusal {
+                        chain: marked(&[data, "/p/src/lib/watching.ts"], &[1], last),
+                        ..refusal
+                    }
+                })
+                .collect(),
                 computed: vec![Holder::Project, Holder::Package("svelte\u{1b}".to_owned())],
                 ..inferred("src/routes/data.gen.ts", EntryKind::Genfile)
             },
@@ -409,7 +438,10 @@ fn a_diff_prints_each_state() {
                         RefusalWhy::NodeBuiltin,
                         &[report, "/p/src/lib/util.ts", "/p/src/lib/deep.ts"],
                     ),
-                    refusal(Some("./broken.js"), false, RefusalWhy::Unparsed, &[report]),
+                    EntryRefusal {
+                        chain: marked(&[report], &[], true),
+                        ..refusal(Some("./broken.js"), false, RefusalWhy::Unparsed, &[report])
+                    },
                 ],
                 ..inferred("src/lib/report.task.ts", EntryKind::ListedTask)
             },
@@ -419,8 +451,50 @@ fn a_diff_prints_each_state() {
         gone_tasks: entries.gone_tasks.clone(),
     };
     let repos = "/p/node_modules/@fuzdev/fuz_repos/dist";
+    let lazy = Chain {
+        links: vec![
+            Link {
+                hop: Hop::File(PathBuf::from(config)),
+                by_import: false,
+            },
+            Link {
+                hop: Hop::File(PathBuf::from("/p/src/lib/lazy.ts")),
+                by_import: true,
+            },
+            Link {
+                hop: Hop::File(PathBuf::from("/p/node_modules/@scope/files/err.js")),
+                by_import: false,
+            },
+        ],
+        last_by_import: true,
+    };
+    let mut files_needs = needs(&[(
+        Need::Grant(Capability::Stdout),
+        &[config, "/p/node_modules/@scope/files/log.js"],
+    )]);
+    files_needs.capabilities.insert(Capability::Stderr);
+    files_needs
+        .chains
+        .push((Need::Grant(Capability::Stderr), lazy));
     let policy_diff = PolicyDiff {
         needs_acceptance: vec![
+            NeedsAcceptance {
+                name: "@scope/files".to_owned(),
+                root: PathBuf::from("/p/node_modules/@scope/files"),
+                needs: files_needs,
+                unnameable: None,
+            },
+            NeedsAcceptance {
+                name: "fetcher".to_owned(),
+                root: PathBuf::from("/p/node_modules/fetcher"),
+                needs: needs(&[(
+                    Need::Grant(Capability::Fs),
+                    &[data, "/p/node_modules/fetcher/a.js"],
+                )]),
+                unnameable: None,
+            },
+        ],
+        cannot_accept: vec![
             NeedsAcceptance {
                 name: "@fuzdev/fuz_repos".to_owned(),
                 root: PathBuf::from("/p/node_modules/@fuzdev/fuz_repos"),
@@ -441,22 +515,9 @@ fn a_diff_prints_each_state() {
                 unnameable: None,
             },
             NeedsAcceptance {
-                name: "@scope/files".to_owned(),
-                root: PathBuf::from("/p/node_modules/@scope/files"),
-                needs: needs(&[(
-                    Need::Grant(Capability::Stdout),
-                    &[config, "/p/node_modules/@scope/files/log.js"],
-                )]),
-                unnameable: None,
-            },
-            NeedsAcceptance {
                 name: "fetcher".to_owned(),
                 root: PathBuf::from("/p/node_modules/fetcher"),
                 needs: needs(&[
-                    (
-                        Need::Grant(Capability::Fs),
-                        &[data, "/p/node_modules/fetcher/a.js"],
-                    ),
                     (
                         Need::Unbuilt("@fuzdev/gro/net"),
                         &[data, "/p/node_modules/fetcher/b.js"],
@@ -503,19 +564,19 @@ fn a_diff_prints_each_state() {
         ],
         gone_tasks: vec!["src/lib/gone\u{1b}.task.ts".to_owned()],
     };
-    assert_eq!(
-        render_diff(true, &entries, &inference, &policy_diff, &root),
-        "gro runs gro.config.ts, 1 genfile, and 1 listed task here
-the project's own modules reach fs
-needs acceptance:
+    let file_sections = "needs acceptance:
+  @scope/files: stdout, stderr
+    stdout: gro.config.ts -> node_modules/@scope/files/log.js
+    stderr by import(): gro.config.ts -> import() src/lib/lazy.ts -> \
+         node_modules/@scope/files/err.js
+  fetcher: fs
+    fs: src/routes/data.gen.ts -> node_modules/fetcher/a.js
+needs what gro.policy.json can't accept:
   @fuzdev/fuz_repos: env, spawn (env and spawn can't be accepted for a package yet)
     env: src/lib/report.task.ts -> node_modules/@fuzdev/fuz_repos/dist/env.js
     spawn: src/lib/report.task.ts -> node_modules/@fuzdev/fuz_repos/dist/index.js -> \
          node_modules/@fuzdev/fuz_repos/dist/git.js
-  @scope/files: stdout
-    stdout: gro.config.ts -> node_modules/@scope/files/log.js
-  fetcher: fs, net, stdin (net and stdin aren't on gro yet)
-    fs: src/routes/data.gen.ts -> node_modules/fetcher/a.js
+  fetcher: net, stdin (net and stdin aren't on gro yet)
     net: src/routes/data.gen.ts -> node_modules/fetcher/b.js
     stdin: src/routes/data.gen.ts -> node_modules/fetcher/c.js
   inner at node_modules/a/node_modules/inner: exit (a copy no entry can accept)
@@ -529,7 +590,13 @@ accepted, imported by nothing gro runs:
   old_pkg: stdout (not installed)
   odd: args (not found, because it's no valid package name)
   src/lib/gone\\u{1b}.task.ts, listed with no file there
-fails on gro:
+";
+    assert_eq!(
+        render_diff(true, &entries, &inference, &policy_diff, &root),
+        format!(
+            "gro runs gro.config.ts, 1 genfile, and 1 listed task here
+the project's own modules reach fs
+{file_sections}fails on gro:
   @fuzdev/gro/binary_main.ts, which every command runs
     -> @fuzdev/gro/cli.ts
        -> node_modules/peer/e.js
@@ -549,14 +616,56 @@ fails on gro:
          imports \"node:fs\", a Node built-in
 refused if its import() runs:
   src/routes/data.gen.ts
-    -> src/lib/watching.ts
+    -> import() src/lib/watching.ts
       imports \"@fuzdev/gro/watch.ts\" and \"@fuzdev/gro/net.ts\", host modules not on gro yet
-      imports \"node:util\", a Node built-in
+      imports \"node:util\" by import(), a Node built-in
+      imports \"node:url\", a Node built-in
   src/lib/report.task.ts (listed)
-    imports \"./broken.js\", which doesn't parse as a module on gro
+    imports \"./broken.js\" by import(), which doesn't parse as a module on gro
 an import() of a computed name, unknown to this diff:
-  src/routes/data.gen.ts, in the project and svelte\\u{1b}
+  src/routes/data.gen.ts, in the project and svelte\\u{{1b}}
 "
+        )
+    );
+    // `gro check` prints the file's sections alone, failing on what needs
+    // acceptance and on nothing else
+    assert_eq!(
+        render_check(&policy_diff, &root),
+        PolicyCheck {
+            text: file_sections.to_owned(),
+            fails: true,
+        }
+    );
+    let cleared = PolicyDiff {
+        needs_acceptance: Vec::new(),
+        ..policy_diff
+    };
+    let checked = render_check(&cleared, &root);
+    assert!(!checked.fails);
+    assert!(
+        checked
+            .text
+            .starts_with("needs what gro.policy.json can't accept:\n"),
+        "{}",
+        checked.text
+    );
+    let pruned = PolicyDiff {
+        unreached: Vec::new(),
+        gone_tasks: Vec::new(),
+        ..cleared
+    };
+    assert!(!render_check(&pruned, &root).fails);
+    assert!(
+        !render_check(&pruned, &root)
+            .text
+            .contains("accepted, imported")
+    );
+    assert_eq!(
+        render_check(&PolicyDiff::default(), &root),
+        PolicyCheck {
+            text: String::new(),
+            fails: false,
+        }
     );
 }
 

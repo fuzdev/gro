@@ -102,6 +102,14 @@ const CHECK_ARG: &str = "check";
 /// The arg that asks a builtin for its help.
 const HELP_ARG: &str = "help";
 
+/// The builtin that diffs the project's policy file on gro before it runs,
+/// unless its `policy` arg is off.
+pub const CHECK_COMMAND: &str = "check";
+
+/// The arg of [`CHECK_COMMAND`] that turns its diff of the policy file off
+/// by its `no-` dual.
+const POLICY_ARG: &str = "policy";
+
 /// A command line's closure.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CommandClosure {
@@ -293,6 +301,25 @@ pub fn to_task_path(path: &str, root: &str) -> String {
         .chain(to[common..].iter().copied())
         .collect::<Vec<_>>()
         .join("/")
+}
+
+/// Whether `cli_args` run [`CHECK_COMMAND`] with its `policy` arg on.
+///
+/// The args are read from `table` as [`command_closure`] reads a command's,
+/// the last `-- gro check` section's merged over the direct ones, and must
+/// be args its `Args` hold, since Node runs no builtin for args it refuses,
+/// a `--help` among them.
+///
+/// `cli_args` are the args after the CLI's own path with the grant flags
+/// split off.
+pub fn diffs_policy(table: &BuiltinGrantsTable, cli_args: &[String]) -> bool {
+    match to_command(cli_args) {
+        Command::Builtin { name, args } if name == CHECK_COMMAND => {
+            let own = table.args_of(&name);
+            args.fits(own) && args.flag(POLICY_ARG, own)
+        }
+        Command::None | Command::ProjectTask(_) | Command::Builtin { .. } => false,
+    }
 }
 
 /// Whether `cli_args` ask the builtin their command word names for its help

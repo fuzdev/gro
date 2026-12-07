@@ -121,6 +121,7 @@ fn an_embed_pairs_with_a_cache_of_its_modules() {
         index,
         path,
         code,
+        imports: "",
         code_cache,
     };
     assert_eq!(

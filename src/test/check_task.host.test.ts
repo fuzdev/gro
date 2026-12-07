@@ -17,7 +17,8 @@ const NONE = {
 	build: false,
 	lockfile: false,
 	install: false,
-	workspace: false
+	workspace: false,
+	policy: true
 } as unknown as Args;
 
 const create_host = () => ({
@@ -37,6 +38,7 @@ const run = async (
 		config: { map_package_json: null },
 		invoke_task,
 		raw_rest_args,
+		diffs_policy: true,
 		log: create_mock_logger(),
 		host
 	} as unknown as BuiltinTaskContext<Args, typeof task.grants>);

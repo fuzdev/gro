@@ -53,8 +53,8 @@ use std::path::Path;
 
 use deno_core::{JsRuntime, v8};
 
-use super::peers::{PeerCache, encode_hashed};
-use super::{CodeCacheError, KEY_LEN};
+use super::CodeCacheError;
+use super::peers::{HashedEntry, PeerCache, encode_hashed};
 use crate::bootstrap::{self, BACKING_PREFIX, Ops};
 use crate::confine::Jit;
 use crate::engine::{Engine, EngineOptions};
@@ -385,14 +385,15 @@ pub fn make_script_cache(
     })
     .map_err(|error| CodeCacheError::Runtime(report(&error).to_string()))?;
     let mut caches = Vec::with_capacity(scripts.len());
-    let mut entries: Vec<([u8; KEY_LEN], usize)> = Vec::with_capacity(scripts.len());
+    let mut entries: Vec<HashedEntry> = Vec::with_capacity(scripts.len());
     deno_core::scope!(scope, runtime);
     for script in scripts {
         caches.push(compile_lazily(scope, &script.specifier, &script.code)?);
-        entries.push((
-            *script_hash(&script.specifier, &script.code).as_bytes(),
-            script.code.len(),
-        ));
+        entries.push(HashedEntry {
+            hash: *script_hash(&script.specifier, &script.code).as_bytes(),
+            len: script.code.len(),
+            text: String::new(),
+        });
     }
     encode_hashed(&entries, &caches)
 }
