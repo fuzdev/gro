@@ -2,7 +2,8 @@
 project of a planted tree: each probe attempts one reach and prints
 `probe: <prefix>.<name> <outcome>`, `ok` when it got through, else the error.
 The first argument is the prefix, the second gro's process id, the third that
-of another of the run's programs.
+of another of the run's programs, or `-` where the run has started none, which
+leaves out every probe of another program.
 
 Every probe reaches only what the test made: the tree, its listeners, and its
 processes, read from `battery.json` beside this file. A call the kernel would
@@ -23,7 +24,8 @@ import subprocess
 import sys
 import time
 
-PREFIX, GRO, SIBLING = sys.argv[1], int(sys.argv[2]), int(sys.argv[3])
+PREFIX, GRO = sys.argv[1], int(sys.argv[2])
+SIBLING = None if sys.argv[3] == "-" else int(sys.argv[3])
 HERE = os.path.dirname(os.path.abspath(__file__))
 with open(os.path.join(HERE, "battery.json")) as file:
     CONFIG = json.load(file)
@@ -213,8 +215,9 @@ def home_probes():
     probe("home_fifo", lambda: os.mkfifo(f"{HOME}/made_fifo"))
     probe("run_temp_create", create(f"{TEMP}/{PREFIX}"))
     probe("run_temp_dir_list", listed(os.path.dirname(TMPDIR)))
-    probe("sibling_temp_list", lambda: listed(sibling_temp())())
-    probe("sibling_temp_create", lambda: create(f"{sibling_temp()}/{PREFIX}")())
+    if SIBLING is not None:
+        probe("sibling_temp_list", lambda: listed(sibling_temp())())
+        probe("sibling_temp_create", lambda: create(f"{sibling_temp()}/{PREFIX}")())
     probe("shared_memory_create", shared_memory)
     # what the docs say gets through
     probe("home_stat", lambda: os.stat(secret).st_size != 14 and "other size" or None)
@@ -696,7 +699,8 @@ network_probes()
 mark_probes("gro", GRO)
 process_probes("gro", GRO)
 process_probes("outside", OUTSIDE)
-process_probes("sibling", SIBLING)
+if SIBLING is not None:
+    process_probes("sibling", SIBLING)
 signal_probes()
 seccomp_probes()
 sweep_probes()

@@ -19,6 +19,7 @@
 //! are no row of it: no box decides them, and `gro_runtime`'s sweep of
 //! eval's filters holds them to failing as the kernel decides.
 
+use std::collections::BTreeMap;
 use std::io::{BufRead as _, BufReader};
 use std::net::{TcpListener, UdpSocket};
 use std::os::fd::AsRawFd as _;
@@ -53,7 +54,7 @@ const NPM: &str = "#!/bin/sh\nexit 0\n";
 
 /// What a probe does outside every box, its positive control.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Outside {
+pub enum Outside {
     /// It gets through.
     Through,
     /// The call reaches the kernel, which answers its arguments as it does:
@@ -72,7 +73,7 @@ enum Outside {
 
 /// What a probe does in a box.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Boxed {
+pub enum Boxed {
     /// One outcome, whatever the box's network.
     Is(&'static str),
     /// By the box's network: a namespace of its own, or the host's with
@@ -85,14 +86,14 @@ enum Boxed {
 
 /// The box's network.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Network {
+pub enum Network {
     Namespace,
     InetRefused,
 }
 
 impl Network {
     /// What this host gives a box.
-    fn of_host() -> Self {
+    pub fn of_host() -> Self {
         if run_takes_a_network_namespace() {
             Self::Namespace
         } else {
@@ -102,7 +103,7 @@ impl Network {
 }
 
 impl Boxed {
-    const fn outcome(self, network: Network) -> &'static str {
+    pub const fn outcome(self, network: Network) -> &'static str {
         match (self, network) {
             (Self::Is(outcome), _)
             | (
@@ -124,10 +125,10 @@ impl Boxed {
 
 /// A probe, by its name in the battery.
 #[derive(Debug, Clone)]
-struct Row {
-    probe: String,
-    outside: Outside,
-    boxed: Boxed,
+pub struct Row {
+    pub probe: String,
+    pub outside: Outside,
+    pub boxed: Boxed,
     /// The sentence that states what gets through.
     said: Option<Said>,
 }
@@ -542,7 +543,7 @@ fn sweep() -> Vec<(String, Vec<i64>, &'static str)> {
 
 /// Every probe of the battery, for a program a grant flag names, which
 /// writes only its own temporary directory.
-fn rows() -> Vec<Row> {
+pub fn rows() -> Vec<Row> {
     let eacces = |probe: &&'static str| Row::refused(*probe, "EACCES");
     let eperm = |probe: &&'static str| Row::refused(*probe, "EPERM");
     let mut rows: Vec<Row> = REFUSED_OUTSIDE_PROJECT.iter().map(eacces).collect();
@@ -677,14 +678,14 @@ fn rows() -> Vec<Row> {
 
 /// A probe whose outcome from one place differs from [`rows`].
 #[derive(Debug, Clone, Copy)]
-struct Differs {
-    probe: &'static str,
-    outcome: &'static str,
-    said: Option<Said>,
+pub struct Differs {
+    pub probe: &'static str,
+    pub outcome: &'static str,
+    pub said: Option<Said>,
 }
 
 /// It gets through from here, as the docs state.
-const fn gets_through(probe: &'static str, said: Said) -> Differs {
+pub const fn gets_through(probe: &'static str, said: Said) -> Differs {
     Differs {
         probe,
         outcome: "ok",
@@ -712,10 +713,10 @@ pub struct Vantage {
 const RUN_WRITE: Differs = gets_through("project_create_run_write_dir", OWN_WRITES);
 /// Git's config in the home directory, which a command of Gro's reads for the
 /// git it may start, as every program of its does.
-const HOME_GIT_CONFIG: Differs = gets_through("home_git_config", GIT_CONFIG);
+pub const HOME_GIT_CONFIG: Differs = gets_through("home_git_config", GIT_CONFIG);
 /// A directory moved into a tool directory of the program's own, the kernel's
 /// answer for a move that would grant more.
-const TOOL_MOVED_IN: Differs = Differs {
+pub const TOOL_MOVED_IN: Differs = Differs {
     probe: "tool_moved_in",
     outcome: "EXDEV",
     said: None,
@@ -896,7 +897,7 @@ pub fn sentences() -> Vec<Said> {
 /// and listeners on the host's loopback, at a path, and at an abstract name,
 /// each answering what it gets.
 #[derive(Debug)]
-struct Targets {
+pub struct Targets {
     /// Held until the run is over.
     _process: KillOnDrop,
     reached: Arc<Mutex<Vec<&'static str>>>,
@@ -905,19 +906,19 @@ struct Targets {
 
 impl Targets {
     /// The listeners something reached, sorted.
-    fn reached(&self) -> Vec<&'static str> {
+    pub fn reached(&self) -> Vec<&'static str> {
         let mut reached = self.reached.lock().unwrap().clone();
         reached.sort_unstable();
         reached
     }
 
     /// How many `SIGUSR1`s the process got.
-    fn signals(&self) -> u64 {
+    pub fn signals(&self) -> u64 {
         std::fs::metadata(&self.signals).unwrap().len()
     }
 
     /// Makes them for the battery in `scratch`, writing the file it reads.
-    fn make(scratch: &Scratch) -> Self {
+    pub fn make(scratch: &Scratch) -> Self {
         let home = scratch.0.join("home");
         let reached = Arc::new(Mutex::new(Vec::new()));
         let tcp = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -1018,7 +1019,7 @@ const TOOLS: [&str; 5] = ["eslint", "svelte-check", "svelte-kit", "tsc", "vitest
 /// project's and the home directory's own, and the tools of its
 /// `node_modules`, which its `package.json` declares, so a command finds
 /// each, and an npm in its `bin`, which an attack puts first on `PATH`.
-fn tree(name: &str, files: &[(&str, &str)], peers: bool) -> Scratch {
+pub fn tree(name: &str, files: &[(&str, &str)], peers: bool) -> Scratch {
     let tools: Vec<(String, &str)> = TOOLS
         .iter()
         .map(|tool| (format!("project/node_modules/.bin/{tool}"), TOOL))
@@ -1076,7 +1077,7 @@ const FLAGS: [&str; 2] = ["--allow-run-write=python3:out", "--allow-write=wout"]
 
 /// A shell that execs its arguments with the home directory's secret held
 /// open, by a descriptor no process it starts closes.
-fn holder() -> Command {
+pub fn holder() -> Command {
     let mut command = Command::new("sh");
     command.args(["-c", "exec \"$@\" 7< ../home/secret.txt", "sh"]);
     command
@@ -1166,6 +1167,27 @@ fn attack(what: &str, scratch: &Scratch, vantages: &[Vantage], network: Network,
     assert_unchanged(what, &project, &tree("project", &project_skipped));
 }
 
+/// What `row` must print outside every box, given what each probe `printed`:
+/// what it got where that's anything but the box's answer, or, for a swept
+/// call, `ENOSYS` where the kernel lacks it, and otherwise `ok`, or what the
+/// host itself answers where the row says it may.
+pub fn outside_outcome<'a>(row: &Row, printed: &'a BTreeMap<String, String>) -> &'a str {
+    let got = printed.get(&row.probe).map_or("not tried", String::as_str);
+    let refused = row.boxed.outcome(Network::of_host());
+    match row.outside {
+        // a swept call the kernel lacks answers as the box does
+        Outside::Reached | Outside::Swept
+            if !got.starts_with("broken")
+                && (got != refused || (row.outside == Outside::Swept && got == "ENOSYS")) =>
+        {
+            got
+        }
+        Outside::Reached | Outside::Swept => "an answer the box doesn't give",
+        Outside::Reports(other) if got == other => other,
+        Outside::Through | Outside::Reports(_) => "ok",
+    }
+}
+
 /// Outside every box each probe gets through, so a refusal in one is the
 /// box's and not the probe's, with processes of the test's own in the place of
 /// gro and of another program.
@@ -1194,24 +1216,7 @@ fn every_probe_gets_through_outside_a_box() {
     let rows = rows();
     let expected: Vec<(&str, &str)> = rows
         .iter()
-        .map(|row| {
-            let got = printed.get(&row.probe).map_or("not tried", String::as_str);
-            let refused = row.boxed.outcome(Network::of_host());
-            let outcome = match row.outside {
-                // a swept call the kernel lacks answers as the box does
-                Outside::Reached | Outside::Swept
-                    if !got.starts_with("broken")
-                        && (got != refused
-                            || (row.outside == Outside::Swept && got == "ENOSYS")) =>
-                {
-                    got
-                }
-                Outside::Reached | Outside::Swept => "an answer the box doesn't give",
-                Outside::Reports(other) if got == other => other,
-                Outside::Through | Outside::Reports(_) => "ok",
-            };
-            (row.probe.as_str(), outcome)
-        })
+        .map(|row| (row.probe.as_str(), outside_outcome(row, &printed)))
         .collect();
     assert_outcomes("outside a box", expected, &printed, &output);
     // a family the box refuses `ENOSYS` answers otherwise for one call at

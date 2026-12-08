@@ -772,7 +772,9 @@ fn the_plans_are_what_the_docs_state() {
 /// vantages run programs its plan or the attack's grant flag grants, but a
 /// refused one, whose program neither grants and which counts as no box, and
 /// a realm attack names the tool directories its box holds, and whether it
-/// writes the project, as its plan does.
+/// writes the project, as its plan does. In a snapshot build, an exploit's
+/// child attacks a command whose realm writes the project and one whose
+/// realm writes nothing.
 #[test]
 fn every_plan_has_a_vantage() {
     let table = table();
@@ -867,6 +869,30 @@ fn every_plan_has_a_vantage() {
     for (kind, by) in &realms {
         if !attacked_realms.contains(kind) {
             missing.push(format!("the realm of {by}"));
+        }
+    }
+
+    // an exploit's child attacks a command whose realm writes the project
+    // and one whose realm writes nothing, each a command line gro runs in
+    // its box
+    #[cfg(feature = "snapshot")]
+    {
+        let writes: BTreeSet<bool> = crate::in_process::command_lines()
+            .into_iter()
+            .filter(|args| args[0] != "run")
+            .map(|args| {
+                let line = Line::Command(args.iter().map(|&arg| arg.to_owned()).collect());
+                line.plan(&table)
+                    .unwrap_or_else(|| panic!("{} runs on the Node gro, in no box", line.display()))
+                    .writes_root()
+            })
+            .collect();
+        for (written, realm) in [(true, "writes the project"), (false, "writes nothing")] {
+            if !writes.contains(&written) {
+                missing.push(format!(
+                    "an exploit's child under a command whose realm {realm}"
+                ));
+            }
         }
     }
 

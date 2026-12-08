@@ -470,6 +470,10 @@ a `.git`, a `node_modules`, or a nested project's `gro.policy.json` inside an in
 Every `note:` line and refusal message it prints is a [review signal](glossary.md#review-signal) the run's code can also print.
 Inside the box Gro's per-builtin grants stay [guardrails](glossary.md#guardrail).
 
+An engine exploit lands in the run's own box rather than a tool's, and so does every process it starts,
+so it writes whatever the run's box writes, which is the command's write set, every tool directory of each tool the command may start, and the run's temp directory with each tool's own directory in it.
+It also reads the run's whole environment, as the tools given all of it do, and signals the run itself, which a tool's own box refuses.
+
 What it stops is the time-shifted write: a dependency's test running under a Node tool
 planting code where the user's own tools execute it later, `.git/config`'s `fsmonitor`, a hook, a shim in `node_modules/.bin`, an editor task.
 With the project read-only but for the write roots, those paths are out of reach even for code that holds the invocation's whole grant set.

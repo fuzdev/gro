@@ -13,6 +13,9 @@
 //!   and every call the run's seccomp table refuses
 //! - `realm.rs`, the same boundary against Gro's own realm, where its `fs`
 //!   scope is wider than the box
+//! - `in_process.rs`, the same battery run by an exploit's child, a process
+//!   started from inside gro's own once its box is up, holding the run's box
+//!   alone, against the binary that ships
 //! - `import.rs`, the link-time grant check, the boundary on authority by
 //!   import: every route to a host module that needs a grant, from each
 //!   origin, a refusal hidden, and what a package reaches another way
@@ -43,10 +46,12 @@
 //!
 //! The rows in the box run only from a snapshot build, from `cargo xtask
 //! build --verify`, and are ignored in a plain `cargo test`, which runs their
-//! controls. Both need `python3`, and the rows in the box Landlock ABI 6, the
+//! controls; a plain build leaves `in_process.rs` out whole, its control
+//! included.
+//! Both need `python3`, and the rows in the box Landlock ABI 6, the
 //! checkout's `node_modules` for a command of Gro's, whose peers Gro's library
 //! takes from there, and a `node` on `PATH` that is the runtime itself, not a
-//! version manager's shim.
+//! version manager's shim; `in_process.rs` needs a C compiler too.
 
 #![expect(clippy::unwrap_used, reason = "a test's setup fails by panicking")]
 
@@ -57,6 +62,8 @@ mod authority;
 mod grant_sets;
 mod handles;
 mod import;
+#[cfg(feature = "snapshot")]
+mod in_process;
 mod kernel;
 mod limits;
 mod realm;
@@ -433,8 +440,12 @@ fn the_docs_state_what_gets_through() {
         import::sentences(),
         grant_sets::sentences(),
         limits::sentences(),
-    ];
-    for said in sentences.into_iter().flatten() {
+    ]
+    .concat();
+    // the in-process vantage's, which runs only the shipped file
+    #[cfg(feature = "snapshot")]
+    let sentences = [sentences, in_process::sentences()].concat();
+    for said in sentences {
         let doc = std::fs::read_to_string(docs.join(said.doc)).unwrap();
         assert!(
             unwrapped(&doc).contains(&unwrapped(said.text)),
