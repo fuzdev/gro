@@ -116,6 +116,9 @@ const ENOSYS: i32 = 38;
 const ENETUNREACH: i32 = 101;
 const ECONNREFUSED: i32 = 111;
 
+/// `O_PATH`, a handle that names a file and opens nothing.
+const O_PATH: i32 = 0o10_000_000;
+
 /// `CAP_SETPCAP`, which dropping the bounding set takes.
 const CAP_SETPCAP: u32 = 8;
 
@@ -131,6 +134,8 @@ const CASES: &[&str] = &[
     "threads_harden",
     "threads_confine",
     "socket_held",
+    "file_held_writable",
+    "file_held_read",
     "stdin_tcp",
     "stdin_tcp_connected",
     "stdin_udp",
@@ -430,6 +435,12 @@ fn expected(case: &str) -> String {
             line("read outside: ok");
             line(&format!("seccomp filters: {}", support::own_filters()));
         }
+        "file_held_writable" => {
+            line(&format!("network: {network}"));
+            line("refused: outside/secret.txt, outside/held.txt open for writing");
+            line("read outside: ok");
+            line(&format!("seccomp filters: {}", support::own_filters()));
+        }
         "stdin_tcp" | "stdin_tcp_connected" | "stdin_udp" | "stdin_unix_datagram" => {
             line(&format!("network: {network}"));
             line("refused: a stdio socket on [0]");
@@ -438,7 +449,7 @@ fn expected(case: &str) -> String {
             line(&format!("network: {network}"));
             line("refused: a descriptor hiding files on [0]");
         }
-        "stdout_stream" => {
+        "stdout_stream" | "file_held_read" => {
             line(&format!("network: {network}"));
             line("confined");
         }
@@ -614,6 +625,11 @@ fn run_case(
             if case == "program_box_umask" {
                 // a umask that takes the owner's own bits off
                 r#"umask 0277 && ulimit -Sn 256 && exec "$0" child "$1" "$2" "$3" 3<"$4""#
+            } else if case == "file_held_read" {
+                // inherited open for writing, which the first step closes,
+                // and stdin a file open for reading and writing, which the
+                // launcher chose
+                r#"ulimit -Sn 256 && exec "$0" child "$1" "$2" "$3" 3>>"$4" 0<>"$4""#
             } else {
                 r#"ulimit -Sn 256 && exec "$0" child "$1" "$2" "$3" 3<"$4""#
             },
@@ -1086,6 +1102,73 @@ fn child(case: &str, scratch: &Path, port: u16) {
                 "seccomp filters: {}",
                 status_field(&status, "Seccomp_filters:")
             ));
+        }
+        "file_held_writable" => {
+            let prepared = prepared(&project);
+            // files opened for writing between the steps, one outside the
+            // box's rules: Landlock checks only an open
+            let appending = std::fs::File::options()
+                .append(true)
+                .open(&outside)
+                .unwrap();
+            let held = scratch.join("outside/held.txt");
+            let read_write = std::fs::File::options()
+                .read(true)
+                .write(true)
+                .create(true)
+                .truncate(true)
+                .open(&held)
+                .unwrap();
+            let real = std::fs::canonicalize(scratch).unwrap();
+            match prepared.confine() {
+                Err(gro_runtime::confine::ConfineError::WritableHeld { files }) => {
+                    let fds: Vec<_> = files.iter().map(|file| file.fd).collect();
+                    assert_eq!(
+                        fds,
+                        [
+                            std::os::fd::AsRawFd::as_raw_fd(&appending),
+                            std::os::fd::AsRawFd::as_raw_fd(&read_write)
+                        ]
+                    );
+                    let paths: Vec<_> = files
+                        .iter()
+                        .map(|file| file.path.strip_prefix(&real).unwrap().display().to_string())
+                        .collect();
+                    say(&format!("refused: {} open for writing", paths.join(", ")));
+                }
+                other => panic!("not refused for the files: {other:?}"),
+            }
+            std::fs::remove_file(&held).unwrap();
+            // nothing was installed
+            say(&format!(
+                "read outside: {}",
+                outcome(std::fs::read(&outside))
+            ));
+            let status = std::fs::read_to_string("/proc/self/status").unwrap();
+            say(&format!(
+                "seccomp filters: {}",
+                status_field(&status, "Seccomp_filters:")
+            ));
+        }
+        "file_held_read" => {
+            use std::os::unix::fs::OpenOptionsExt as _;
+
+            let prepared = prepared(&project);
+            // a file outside the rules open for reading, an `O_PATH` handle,
+            // a directory, and a pipe's end open for writing, none of which
+            // a write past the walls reaches
+            let _read_only = std::fs::File::open(&outside).unwrap();
+            let _handle = std::fs::File::options()
+                .read(true)
+                .custom_flags(O_PATH)
+                .open(&outside)
+                .unwrap();
+            let _directory = std::fs::File::open(scratch).unwrap();
+            let (_reader, _writer) = std::io::pipe().unwrap();
+            match prepared.confine() {
+                Ok(_) => say("confined"),
+                Err(error) => panic!("refused: {error}"),
+            }
         }
         "stdin_tcp"
         | "stdin_tcp_connected"

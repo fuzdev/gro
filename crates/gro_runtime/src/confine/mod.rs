@@ -369,6 +369,18 @@ pub enum ConfineError {
         /// The descriptors, in ascending order.
         fds: Vec<i32>,
     },
+    /// The process holds a file above stderr open for writing, which stays
+    /// writable past the box: Landlock checks only an open.
+    #[error(
+        "the process holds {}, which would stay writable past the box's walls, since Landlock \
+         checks a file only when it's opened: the run's box goes up holding no file open for \
+         writing above stderr",
+        writable(.files)
+    )]
+    WritableHeld {
+        /// The files, in ascending order of their descriptors.
+        files: Vec<gro_sys::WritableFile>,
+    },
     /// The process's descriptors couldn't be listed and read.
     #[error("failed to read the process's descriptors before the box")]
     DescriptorsUnread(#[source] io::Error),
@@ -437,6 +449,7 @@ impl ConfineError {
             | Self::SocketHeld { .. }
             | Self::StdioSocket { .. }
             | Self::HidingHeld { .. }
+            | Self::WritableHeld { .. }
             | Self::DescriptorsUnread(_)
             | Self::LandlockPartial => false,
         }
@@ -452,6 +465,29 @@ fn held(one: &str, many: &str, fds: &[i32]) -> String {
             "{many} (descriptors {})",
             prose_list(
                 &fds.iter().map(ToString::to_string).collect::<Vec<_>>(),
+                Conjunction::And
+            )
+        ),
+    }
+}
+
+/// The files `files` named with their descriptors, for a message:
+/// `/a open for writing (descriptor 5)`, `/a (descriptor 5) and /b
+/// (descriptor 7) open for writing`.
+fn writable(files: &[gro_sys::WritableFile]) -> String {
+    match files {
+        [file] => format!(
+            "{} open for writing (descriptor {})",
+            file.path.display(),
+            file.fd
+        ),
+        _ => format!(
+            "{} open for writing",
+            prose_list(
+                &files
+                    .iter()
+                    .map(|file| format!("{} (descriptor {})", file.path.display(), file.fd))
+                    .collect::<Vec<_>>(),
                 Conjunction::And
             )
         ),

@@ -108,7 +108,7 @@ pub mod signal;
 
 pub use env::{clear_env_except, remove_env, set_env};
 pub use fds::{
-    UnboxedDescriptors, cloexec_inherited_fds, close_inherited_fds,
+    UnboxedDescriptors, WritableFile, cloexec_inherited_fds, close_inherited_fds,
     socket_is_connected_unix_stream, unboxed_descriptors, unboxed_stdio,
 };
 pub use limits::{

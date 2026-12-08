@@ -1,8 +1,10 @@
 //! Closing, marking close-on-exec, and listing the descriptors above stderr,
-//! and finding the sockets among them.
+//! and finding the sockets and the files open for writing among them.
 
 use std::ffi::OsString;
 use std::io;
+use std::os::unix::ffi::OsStrExt as _;
+use std::path::{Path, PathBuf};
 
 use crate::context;
 use crate::thread::thread_count;
@@ -252,25 +254,46 @@ pub struct UnboxedDescriptors {
     /// them with the credentials they were made with: an `io_uring`
     /// instance, whose registered files need no descriptor of their own.
     pub hiding: Vec<libc::c_int>,
+    /// Files above stderr open for writing, which stay writable past a box's
+    /// walls: Landlock checks only an open.
+    pub writable: Vec<WritableFile>,
 }
 
 impl UnboxedDescriptors {
     /// Whether the process holds none.
     pub const fn is_empty(&self) -> bool {
-        self.sockets.is_empty() && self.stdio_sockets.is_empty() && self.hiding.is_empty()
+        self.sockets.is_empty()
+            && self.stdio_sockets.is_empty()
+            && self.hiding.is_empty()
+            && self.writable.is_empty()
     }
+}
+
+/// A descriptor naming a file, open for writing: its link in
+/// `/proc/self/fd` a path, its access mode `O_WRONLY` or `O_RDWR`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WritableFile {
+    /// The descriptor.
+    pub fd: libc::c_int,
+    /// The file's path, as `/proc/self/fd` links it: ` (deleted)` ends the
+    /// path of one removed since it was opened.
+    pub path: PathBuf,
 }
 
 /// The descriptors the process holds that a box going up would leave past
 /// its walls ([`UnboxedDescriptors`]).
 ///
 /// It lists `/proc/self/fd` and reads each descriptor named there: its
-/// link, for an `io_uring`, its `fstat`, for a socket, and for a socket on
+/// link, for an `io_uring` and for a file; above stderr, for a file, its
+/// access mode (`F_GETFL`); its `fstat`, for a socket; and for a socket on
 /// stdin, stdout, or stderr, its domain, its type, its peer, and whether it
 /// listens.
 ///
 /// For a box that must go up holding none: its walls gate only what's made
-/// after them. A connected unix stream on stdio is allowed, since it
+/// after them. A file on stdio is allowed, as the launcher chose it, and so
+/// is a pipe's end and an anonymous inode's (an `eventfd`, an `epoll`, a
+/// `pidfd`) above stderr open for writing, since a write to one reaches no
+/// file. A connected unix stream on stdio is allowed, since it
 /// reaches only its peer, which the launcher chose, as a pipe does, and
 /// can't be disconnected. It lists,
 /// rather than trying every number up to the open-files limit, which a
@@ -299,18 +322,34 @@ pub fn unboxed_descriptors() -> io::Result<UnboxedDescriptors> {
     let mut unboxed = UnboxedDescriptors::default();
     let gone = |error: &io::Error| matches!(error.raw_os_error(), Some(libc::EBADF | libc::ENOENT));
     for fd in fds {
-        match std::fs::read_link(format!("/proc/self/fd/{fd}")) {
+        let link = match std::fs::read_link(format!("/proc/self/fd/{fd}")) {
             Ok(link) if link.as_os_str() == "anon_inode:[io_uring]" => {
                 unboxed.hiding.push(fd);
                 continue;
             }
-            Ok(_) => {}
+            Ok(link) => link,
             Err(error) if gone(&error) => continue,
             Err(error) => {
                 return Err(context(
                     &format!("failed to read descriptor {fd}'s link"),
                     &error,
                 ));
+            }
+        };
+        if fd > libc::STDERR_FILENO && names_a_file(&link) {
+            match status_flags(fd) {
+                Ok(flags) if is_writable_file(&link, flags) => {
+                    unboxed.writable.push(WritableFile { fd, path: link });
+                    continue;
+                }
+                Ok(_) => {}
+                Err(error) if gone(&error) => continue,
+                Err(error) => {
+                    return Err(context(
+                        &format!("failed to read descriptor {fd}'s flags"),
+                        &error,
+                    ));
+                }
             }
         }
         let socket = match is_socket(fd) {
@@ -328,6 +367,39 @@ pub fn unboxed_descriptors() -> io::Result<UnboxedDescriptors> {
         }
     }
     Ok(unboxed)
+}
+
+/// Whether a descriptor linked as `link` in `/proc/self/fd` and opened
+/// with the status flags `flags` (`F_GETFL`) is a file open for writing.
+///
+/// It names a file when its link is a path: a regular file, a device, a
+/// named FIFO, or a memfd (a directory opens for reading only). A pipe, a
+/// socket, and an anonymous inode link as a name like `pipe:[7]`, never a
+/// path. The link decides, not `fstat`'s file type, which can't tell a pipe
+/// from a named FIFO. An `O_PATH` handle reads as `O_RDONLY`.
+fn is_writable_file(link: &Path, flags: libc::c_int) -> bool {
+    names_a_file(link) && matches!(flags & libc::O_ACCMODE, libc::O_WRONLY | libc::O_RDWR)
+}
+
+/// Whether `/proc/self/fd` links a descriptor as `link`, a path.
+fn names_a_file(link: &Path) -> bool {
+    link.as_os_str().as_bytes().first() == Some(&b'/')
+}
+
+/// The status flags of the descriptor `fd`, by `fcntl(F_GETFL)`.
+#[expect(
+    unsafe_code,
+    reason = "std reads no descriptor's status flags by its number, and a libc call is `unsafe`"
+)]
+fn status_flags(fd: libc::c_int) -> io::Result<libc::c_int> {
+    // SAFETY: `F_GETFL` takes no argument and reads or writes none of this
+    // process's memory; the number needn't be open (it fails with `EBADF`)
+    let flags = unsafe { libc::fcntl(fd, libc::F_GETFL) };
+    if flags == -1 {
+        Err(io::Error::last_os_error())
+    } else {
+        Ok(flags)
+    }
 }
 
 /// The descriptors of stdin, stdout, and stderr a box would leave past its
@@ -545,6 +617,103 @@ mod tests {
             assert!(unboxed.sockets.contains(&socket), "{socket}: {unboxed:?}");
         }
         assert!(!unboxed.sockets.contains(&file.as_raw_fd()), "{unboxed:?}");
+    }
+
+    /// A file above stderr open for writing, write-only, read-write, or
+    /// appending, is listed with its path; one open for reading, an
+    /// `O_PATH` handle, a directory, a pipe's write end, and an `eventfd`
+    /// aren't.
+    #[test]
+    fn unboxed_descriptors_lists_files_open_for_writing() {
+        use std::os::fd::{AsRawFd as _, FromRawFd as _, OwnedFd};
+        use std::os::unix::fs::OpenOptionsExt as _;
+
+        let dir = std::fs::canonicalize(std::env::temp_dir())
+            .unwrap()
+            .join(format!("gro_sys_writable_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("held");
+        let write_only = std::fs::File::create(&path).unwrap();
+        let read_write = std::fs::File::options()
+            .read(true)
+            .write(true)
+            .open(&path)
+            .unwrap();
+        let appending = std::fs::File::options().append(true).open(&path).unwrap();
+        let read_only = std::fs::File::open(&path).unwrap();
+        let handle = std::fs::File::options()
+            .read(true)
+            .custom_flags(libc::O_PATH)
+            .open(&path)
+            .unwrap();
+        let directory = std::fs::File::open(&dir).unwrap();
+        let (_reader, writer) = std::io::pipe().unwrap();
+        // SAFETY: `eventfd` takes two integers and returns a new descriptor
+        // or -1, which the assertion refuses before it's owned
+        #[expect(unsafe_code, reason = "std makes no eventfd")]
+        let event = unsafe {
+            let fd = libc::eventfd(0, libc::EFD_CLOEXEC);
+            assert!(fd >= 0);
+            OwnedFd::from_raw_fd(fd)
+        };
+        let unboxed = super::unboxed_descriptors().unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+        for file in [&write_only, &read_write, &appending] {
+            let listed = super::WritableFile {
+                fd: file.as_raw_fd(),
+                path: path.clone(),
+            };
+            assert!(
+                unboxed.writable.contains(&listed),
+                "{listed:?}: {unboxed:?}"
+            );
+        }
+        for fd in [
+            read_only.as_raw_fd(),
+            handle.as_raw_fd(),
+            directory.as_raw_fd(),
+            writer.as_raw_fd(),
+            event.as_raw_fd(),
+        ] {
+            assert!(
+                !unboxed.writable.iter().any(|file| file.fd == fd),
+                "{fd}: {unboxed:?}"
+            );
+        }
+    }
+
+    /// A descriptor is a file open for writing when its link is a path and
+    /// its access mode writes, whatever its other flags; a pipe, a socket,
+    /// or an anonymous inode isn't, nor an `O_PATH` handle.
+    #[test]
+    fn a_file_open_for_writing_is_a_path_whose_access_mode_writes() {
+        use std::path::Path;
+
+        for (link, flags, writable) in [
+            ("/a", libc::O_WRONLY, true),
+            ("/a", libc::O_RDWR, true),
+            (
+                "/a",
+                libc::O_WRONLY | libc::O_APPEND | libc::O_CLOEXEC,
+                true,
+            ),
+            ("/memfd:x (deleted)", libc::O_RDWR, true),
+            ("/dev/null", libc::O_WRONLY, true),
+            ("/a", libc::O_RDONLY, false),
+            ("/a", libc::O_PATH | libc::O_CLOEXEC, false),
+            ("/a", libc::O_RDONLY | libc::O_DIRECTORY, false),
+            ("pipe:[7]", libc::O_WRONLY, false),
+            ("socket:[7]", libc::O_RDWR, false),
+            ("anon_inode:[eventfd]", libc::O_RDWR, false),
+            ("anon_inode:[pidfd]", libc::O_RDWR, false),
+            ("", libc::O_RDWR, false),
+        ] {
+            assert_eq!(
+                super::is_writable_file(Path::new(link), flags),
+                writable,
+                "{link} {flags:o}"
+            );
+        }
     }
 
     /// Only a connected unix stream reaches only its peer: not a listener,

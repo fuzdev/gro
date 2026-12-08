@@ -387,7 +387,7 @@ pub enum BoxStartError {
         node_gro: NodeGro,
     },
     /// A step of the box refused, or failed, before it went up.
-    #[error("{}", with_causes(.0))]
+    #[error("{}", escape_controls(&with_causes(.0)))]
     Confine(ConfineError),
     /// A step before the box failed.
     #[error("{}", with_causes(.0))]

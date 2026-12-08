@@ -140,7 +140,8 @@ fn an_installed_box_keeps_its_rules_as_data() {
 }
 
 /// A refusal of what the box would miss names each descriptor, in the
-/// singular or the plural, and a standard stream by its name.
+/// singular or the plural, a standard stream by its name, and a file open
+/// for writing by its path.
 #[test]
 fn a_held_descriptor_s_refusal_names_it() {
     for (error, says) in [
@@ -167,6 +168,30 @@ fn a_held_descriptor_s_refusal_names_it() {
         (
             ConfineError::StdioSocket { fds: vec![0] },
             "; give it a file, a pipe, or /dev/null",
+        ),
+        (
+            ConfineError::WritableHeld {
+                files: vec![gro_sys::WritableFile {
+                    fd: 5,
+                    path: "/a".into(),
+                }],
+            },
+            "holds /a open for writing (descriptor 5), which would stay writable",
+        ),
+        (
+            ConfineError::WritableHeld {
+                files: vec![
+                    gro_sys::WritableFile {
+                        fd: 5,
+                        path: "/a".into(),
+                    },
+                    gro_sys::WritableFile {
+                        fd: 7,
+                        path: "/b (deleted)".into(),
+                    },
+                ],
+            },
+            "holds /a (descriptor 5) and /b (deleted) (descriptor 7) open for writing, which",
         ),
     ] {
         let message = error.to_string();

@@ -1,10 +1,11 @@
 //! Phase timings: a timestamp at each phase boundary of a run, for the
 //! measurement harness, recorded only under the `phases` cargo feature.
 //!
-//! Without the feature, [`start`], [`mark`], [`open`], and [`finish`] are
-//! empty and inlined away, so a default build carries no clock read, no
-//! static, and no environment read for them. The binary that ships never
-//! enables it; `cargo xtask bench --phases` builds a binary that does.
+//! Without the feature, [`start`], [`mark`], [`open`], [`held`], and
+//! [`finish`] are empty and inlined away, so a default build carries no
+//! clock read, no static, and no environment read for them. The binary that
+//! ships never enables it; `cargo xtask bench --phases` builds a binary that
+//! does.
 //!
 //! With it, [`start`] reads the wall clock (`CLOCK_REALTIME`, as nanoseconds
 //! since the Unix epoch) and the monotonic clock once, back to back, at the
@@ -241,6 +242,15 @@ mod enabled {
         }
     }
 
+    pub fn held() -> Option<std::os::fd::RawFd> {
+        use std::os::fd::AsRawFd as _;
+
+        match &state().output {
+            Output::File(file) => Some(file.as_raw_fd()),
+            Output::Unopened | Output::None => None,
+        }
+    }
+
     pub fn finish() {
         mark(Phase::Exit);
         open();
@@ -305,6 +315,21 @@ pub fn open() {
 #[cfg(not(feature = "phases"))]
 #[inline]
 pub const fn open() {}
+
+/// The descriptor of the file [`open`] opened, which a confined process
+/// holds open for writing across its box: the one such file the run's box
+/// takes (`confine::run`), in a build that never ships.
+#[cfg(feature = "phases")]
+pub fn held() -> Option<std::os::fd::RawFd> {
+    enabled::held()
+}
+
+/// The phases file's descriptor: none without the `phases` feature.
+#[cfg(not(feature = "phases"))]
+#[inline]
+pub const fn held() -> Option<std::os::fd::RawFd> {
+    None
+}
 
 /// Marks [`Phase::Exit`] and writes every mark to the file [`open`] opened,
 /// opening it first when nothing has. Call it last, just before the

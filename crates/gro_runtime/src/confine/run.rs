@@ -74,12 +74,14 @@
 //! would miss: a socket above stderr, which keeps the network it was made in; a
 //! socket on stdin, stdout, or stderr unless it's a connected unix stream,
 //! which reaches only its peer (a connected internet stream can be
-//! disconnected, then connect elsewhere or listen); and a descriptor that holds
+//! disconnected, then connect elsewhere or listen); a descriptor that holds
 //! other files out of the scan's sight, acting on them with the credentials it
 //! was made with (an `io_uring` instance, whose registered files need no
-//! descriptor). A file opened for writing isn't refused, and stays writable
-//! past Landlock, which checks only an open: the caller holds none across the
-//! box.
+//! descriptor); and a file above stderr open for writing, which would stay
+//! writable past Landlock, since it checks only an open. A pipe's end and an
+//! anonymous inode (an `eventfd`, an `epoll`) open for writing reach no file,
+//! and pass. The one file it takes open for writing is a `phases` build's
+//! (`crate::phases`), which writes its marks there at exit and never ships.
 //!
 //! The box, installed by [`RunPrepared::confine`] on the calling thread:
 //!
@@ -117,9 +119,10 @@
 //! only what's opened after them, and a descriptor without close-on-exec passes
 //! to every program the run starts, a socket on the host's network among them.
 //! What passes it is a descriptor the process opens between the steps, of which
-//! the scan before the box refuses a socket and a descriptor that hides files,
-//! never a file opened for writing, and stdio, which the launcher chose (a
-//! socket there only as a connected unix stream). Marking the process not
+//! the scan before the box refuses a socket, a descriptor that hides files, and
+//! a file open for writing. It passes a file open for reading, which stays
+//! readable past the walls, and stdio, which the launcher chose (a socket there
+//! only as a connected unix stream). Marking the process not
 //! dumpable keeps a program the run starts from reading the run's own `/proc`
 //! files (its environment, its memory): the plan grants `/proc` read, and
 //! Landlock refuses those reads only to a process outside the domain, so the
@@ -147,6 +150,7 @@ use super::plan::{Anchor, BoxPlan, Opening};
 use super::program::{ProgramRules, ProgramWrites};
 use super::rules::{BoxRules, InstalledRule, RuleError};
 use super::{ConfineError, NetForm, Threads, alone};
+use crate::phases;
 use crate::prices::{self, RunDefault};
 
 /// The kernel's Landlock, probed and found at the floor the box needs, with
@@ -613,12 +617,13 @@ impl RunPrepared {
     /// Returns [`ConfineError::Threads`] when the process has another
     /// thread, or [`ConfineError::ThreadsUnread`] when its count can't be
     /// read, [`ConfineError::SocketHeld`], [`ConfineError::StdioSocket`],
-    /// or [`ConfineError::HidingHeld`] when it holds a descriptor the walls
-    /// would miss, or [`ConfineError::DescriptorsUnread`] when its
-    /// descriptors can't be read, before anything is installed; or an error
-    /// naming the wall the kernel can't hold (checked before any is installed) or that failed
-    /// to install, after which the process may hold part of the box and
-    /// must run nothing it was to confine.
+    /// [`ConfineError::HidingHeld`], or [`ConfineError::WritableHeld`] when
+    /// it holds a descriptor the walls would miss, or
+    /// [`ConfineError::DescriptorsUnread`] when its descriptors can't be
+    /// read, before anything is installed; or an error naming the wall the
+    /// kernel can't hold (checked before any is installed) or that failed to
+    /// install, after which the process may hold part of the box and must
+    /// run nothing it was to confine.
     pub fn confine(self) -> Result<RunConfined, ConfineError> {
         alone()?;
         let unboxed = gro_sys::unboxed_descriptors().map_err(ConfineError::DescriptorsUnread)?;
@@ -636,6 +641,14 @@ impl RunPrepared {
             return Err(ConfineError::HidingHeld {
                 fds: unboxed.hiding,
             });
+        }
+        // a phases build holds its file across the box to write the marks
+        // at exit (`phases::held`)
+        let phases_file = phases::held();
+        let mut writable = unboxed.writable;
+        writable.retain(|file| Some(file.fd) != phases_file);
+        if !writable.is_empty() {
+            return Err(ConfineError::WritableHeld { files: writable });
         }
         let form = self.network.form();
         // the filter is assembled first, so one that can't be fails before
