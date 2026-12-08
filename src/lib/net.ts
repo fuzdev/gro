@@ -64,6 +64,7 @@ const {
 	Headers: HeadersClass,
 	URL: URLClass
 } = globalThis;
+const { any: abort_signal_any } = AbortSignal;
 const { Buffer: NodeBuffer } = node_buffer;
 const { clone: response_clone } = Response.prototype;
 const { versions } = globalThis.process;
@@ -258,12 +259,29 @@ const is_stream_body = (body: BodyInit | null | undefined): boolean =>
 	typeof (body as unknown as AsyncIterable<unknown>)[Symbol.asyncIterator] === 'function';
 
 /**
+ * The signal a caller gave, which the `Request` built from `input` and `init` follows:
+ * `init`'s when it names one, else the input `Request`'s, else none.
+ */
+const to_caller_signal = (
+	input: string | URL | Request,
+	init: RequestInit | undefined
+): AbortSignal | null => {
+	const signal = init?.signal;
+	if (signal !== undefined) return signal;
+	return input instanceof RequestClass ? input.signal : null;
+};
+
+/**
  * Sends `request` with its redirect mode and dispatcher set by this module. undici's init
  * dictionary reads a key the init doesn't own through `Object.prototype`, even for a null-prototype
  * init, so this names those two and the request's own fields a polluted key would replace.
  * `body: null` keeps the `Request`'s body. A non-empty init resets a `Request`'s referrer.
  */
-const send_request = (request: Request, redirect: RequestRedirect): Promise<Response> =>
+const send_request = (
+	request: Request,
+	redirect: RequestRedirect,
+	signal: AbortSignal
+): Promise<Response> =>
 	native_fetch(
 		request,
 		create_record({
@@ -271,7 +289,7 @@ const send_request = (request: Request, redirect: RequestRedirect): Promise<Resp
 			dispatcher: HOST_DISPATCHER,
 			referrer: request.referrer,
 			referrerPolicy: request.referrerPolicy,
-			signal: request.signal,
+			signal,
 			method: request.method,
 			headers: request.headers,
 			body: null,
@@ -305,7 +323,8 @@ const follow_redirects = async (
 	allowed: Allowed | null,
 	first: Request,
 	first_url: URL,
-	body_is_stream: boolean
+	body_is_stream: boolean,
+	signal: AbortSignal
 ): Promise<Response> => {
 	let has_body = first.body !== null;
 	let stream_body = has_body && body_is_stream;
@@ -318,7 +337,7 @@ const follow_redirects = async (
 		const headers = new HeadersClass(first.headers);
 		let body: ArrayBuffer | null = null;
 		for (let hops = 0; ; hops++) {
-			const response = await send_request(send, 'manual');
+			const response = await send_request(send, 'manual', signal);
 			const next = to_redirect_url(response, url);
 			if (next === null) return hops === 0 ? response : mark_redirected(response);
 			await response.body?.cancel().catch(ignore_error);
@@ -348,7 +367,7 @@ const follow_redirects = async (
 			}
 			// bytes, not the stream, so the hop keeps `Content-Length` and `keepalive`
 			if (has_body && replay !== null) {
-				body = await read_replay(replay, first.signal);
+				body = await read_replay(replay, signal);
 				replay = null;
 			}
 			url = next;
@@ -358,7 +377,7 @@ const follow_redirects = async (
 					method,
 					headers,
 					body,
-					signal: first.signal,
+					signal,
 					credentials: first.credentials,
 					mode: first.mode,
 					cache: first.cache,
@@ -377,7 +396,10 @@ const follow_redirects = async (
 
 /**
  * Sends one request built from the input once, so a stateful `toString` can't differ between
- * the check and the send.
+ * the check and the send. Every send carries a signal derived from the caller's with
+ * `AbortSignal.any`, which Node aborts before dispatching the caller's event, so the abort
+ * reaches the send and the response's body whatever the caller's own listeners do, where Node 24's
+ * undici follows the caller's signal with a plain listener that `stopImmediatePropagation` stops.
  */
 const net_fetch = async (
 	allowed: Allowed | null,
@@ -387,8 +409,11 @@ const net_fetch = async (
 	const request = new RequestClass(input, init);
 	const url = new URLClass(request.url);
 	check_url(allowed, url);
-	if (request.redirect !== 'follow') return send_request(request, request.redirect);
-	return follow_redirects(allowed, request, url, is_stream_body(init?.body));
+	const caller_signal = to_caller_signal(input, init);
+	const signal = abort_signal_any(caller_signal === null ? [] : [caller_signal]);
+	return request.redirect === 'follow'
+		? follow_redirects(allowed, request, url, is_stream_body(init?.body), signal)
+		: send_request(request, request.redirect, signal);
 };
 
 class NodeNet implements Net {

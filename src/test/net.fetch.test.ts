@@ -1,5 +1,6 @@
 import { describe, test, assert, beforeEach, afterEach, vi } from 'vitest';
 import * as http from 'node:http';
+import { getEventListeners } from 'node:events';
 
 import { fetch_value } from '@fuzdev/fuz_util/fetch.ts';
 
@@ -80,6 +81,11 @@ const start_server = (name: 'a' | 'b'): Promise<TestServer> =>
 const route = (req: http.IncomingMessage, res: http.ServerResponse): void => {
 	const url = new URL(req.url!, 'http://x');
 	if (url.pathname === '/stall') return; // never answers, for the abort test
+	if (url.pathname === '/partial') {
+		// a response whose body never ends, so only an abort stops its read
+		res.write('partial');
+		return;
+	}
 	if (url.pathname === '/redirect_stall') {
 		// a redirect whose body never ends, so the hop has to cancel it
 		res.statusCode = 302;
@@ -469,6 +475,107 @@ describe('a polluted `signal`', () => {
 
 	test("doesn't replace the caller's on a hop", async () => {
 		await assert_caller_aborts(redirect(302, '/stall'), 2);
+	});
+});
+
+describe("a caller's listener that stops the abort event", () => {
+	// added before the fetch, so it runs ahead of any plain listener the fetch adds
+	const stop_abort_event = (signal: AbortSignal): void => {
+		signal.addEventListener('abort', (event) => event.stopImmediatePropagation());
+	};
+
+	const assert_aborts = async (
+		signal_owner: AbortController,
+		promise: Promise<unknown>,
+		hits_before_abort: number
+	): Promise<void> => {
+		const reason = new Error('stopped');
+		while (hits_on('a').length < hits_before_abort) {
+			await new Promise((resolve) => setTimeout(resolve, 5));
+		}
+		signal_owner.abort(reason);
+		assert.strictEqual(await to_rejection(promise), reason);
+	};
+
+	test("doesn't stop the abort of a first send", async () => {
+		const controller = new AbortController();
+		stop_abort_event(controller.signal);
+		await assert_aborts(
+			controller,
+			granted().fetch(`${A}/stall`, { signal: controller.signal }),
+			1
+		);
+	});
+
+	test("doesn't stop the abort of a hop", async () => {
+		const controller = new AbortController();
+		stop_abort_event(controller.signal);
+		const promise = granted().fetch(redirect(302, '/stall'), { signal: controller.signal });
+		await assert_aborts(controller, promise, 2);
+	});
+
+	test("doesn't stop the abort of a `manual` send", async () => {
+		const controller = new AbortController();
+		stop_abort_event(controller.signal);
+		const promise = granted().fetch(`${A}/stall`, {
+			signal: controller.signal,
+			redirect: 'manual'
+		});
+		await assert_aborts(controller, promise, 1);
+	});
+
+	test("doesn't stop the abort of a `Request` input, on its own signal", async () => {
+		const controller = new AbortController();
+		const request = new Request(`${A}/stall`, { signal: controller.signal });
+		stop_abort_event(request.signal);
+		await assert_aborts(controller, granted().fetch(request), 1);
+	});
+
+	test("doesn't stop the abort of a response's body", async () => {
+		const controller = new AbortController();
+		stop_abort_event(controller.signal);
+		const res = await granted().fetch(`${A}/partial`, { signal: controller.signal });
+		await assert_aborts(controller, res.text(), 1);
+	});
+
+	test('an aborted signal keeps its default reason', async () => {
+		const controller = new AbortController();
+		stop_abort_event(controller.signal);
+		const promise = granted().fetch(`${A}/stall`, { signal: controller.signal });
+		while (hits_on('a').length < 1) await new Promise((resolve) => setTimeout(resolve, 5));
+		controller.abort();
+		const error = await to_rejection(promise);
+		assert.strictEqual(error, controller.signal.reason);
+		assert.instanceOf(error, DOMException);
+		assert.strictEqual(error.name, 'AbortError');
+	});
+
+	test('a signal aborted before the call rejects with its reason, sending nothing', async () => {
+		const controller = new AbortController();
+		stop_abort_event(controller.signal);
+		const reason = new Error('already');
+		controller.abort(reason);
+		const error = await to_rejection(granted().fetch(`${A}/stall`, { signal: controller.signal }));
+		assert.strictEqual(error, reason);
+		assert.strictEqual(hits.length, 0);
+	});
+
+	test("leaves no listener of this module's on the caller's signal once a fetch settles", async () => {
+		// the `Request` a fetch builds from the init adds undici's own listener, its to remove
+		const undici_listeners = (): number => {
+			const controller = new AbortController();
+			new Request(A, { signal: controller.signal }); // eslint-disable-line no-new
+			return getEventListeners(controller.signal, 'abort').length;
+		};
+		const resolved = new AbortController();
+		const res = await granted().fetch(`${A}/final`, { signal: resolved.signal });
+		await res.text();
+		assert.strictEqual(getEventListeners(resolved.signal, 'abort').length, undici_listeners());
+		const rejected = new AbortController();
+		await assert_rejects_type(
+			granted().fetch(redirect(302, '/final'), { signal: rejected.signal, redirect: 'error' })
+		);
+		assert.strictEqual(getEventListeners(rejected.signal, 'abort').length, undici_listeners());
 	});
 });
 
