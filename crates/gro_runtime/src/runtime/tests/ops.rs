@@ -259,7 +259,7 @@ const {ops} = Deno.core;
 JSON.stringify([
 \tread(() => atob('!')),
 \tread(() => ops.op_base64_atob('!')),
-\t...['IndexSizeError', 'InvalidCharacterError', 'InvalidStateError', 'OperationError', 'SyntaxError'].map(
+\t...['DataCloneError', 'IndexSizeError', 'InvalidCharacterError', 'InvalidStateError', 'OperationError', 'SyntaxError'].map(
 \t\t(name) => read(() => { throw Deno.core.buildCustomError(`DOMException${name}`, 'm'); })
 \t)
 ])";
@@ -274,6 +274,7 @@ JSON.stringify([
         [
             "InvalidCharacterError 5: Failed to decode base64",
             "InvalidCharacterError 5: Failed to decode base64",
+            "DataCloneError 25: m",
             "IndexSizeError 1: m",
             "InvalidCharacterError 5: m",
             "InvalidStateError 11: m",
