@@ -12,8 +12,11 @@
 //!    ([`crate::builder_paths`]), the V8 archive, as `fetch-v8`, and the
 //!    vendored crates, each its published crate plus its patch
 //!    ([`crate::vendor::check`])
-//! 2. the Rust gates: `cargo fmt`, `cargo clippy` (again with the `phases`
-//!    and `prices` features on `gro_runtime` and `gro_cli`), `cargo test`
+//! 2. the Rust gates: `cargo fmt`, `cargo clippy` (again for `gro_runtime`
+//!    and `gro_sys` with their `testing` features off, as the release builds
+//!    them, which the workspace's run turns on through `gro_cli`'s
+//!    dev-dependencies, and again with the `phases` and `prices` features on
+//!    `gro_runtime` and `gro_cli`), `cargo test`
 //!    (again for `gro_runtime`'s unit tests with the features), and
 //!    `cargo doc`, with warnings denied; after clippy, the first build, the
 //!    V8 library copy it left is checked before the tests run V8 code
@@ -200,6 +203,26 @@ pub fn check_rust(root: &Path) -> StepResult {
             "clippy",
             "--locked",
             "--workspace",
+            "--all-targets",
+            "--",
+            "-D",
+            "warnings",
+        ],
+    )?;
+    // `gro_cli`'s dev-dependencies turn `testing` on for both crates in every `--all-targets`
+    // clippy that selects `gro_cli`, so their code without it, as the release builds them,
+    // goes unlinted there
+    run(
+        root,
+        &[],
+        "cargo",
+        &[
+            "clippy",
+            "--locked",
+            "-p",
+            "gro_runtime",
+            "-p",
+            "gro_sys",
             "--all-targets",
             "--",
             "-D",
