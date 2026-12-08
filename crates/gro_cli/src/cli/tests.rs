@@ -2,10 +2,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use gro_runtime::BINARY_NAME;
 
-use super::{
-    DirFlagFault, EnvFlagFault, FlagDirs, GrantListError, Invocation, ListFlag, RUN_DESCRIPTION,
-    RunEnvFlagFault, RunFlagFault, RunGrant, Task, parse, run_help,
-};
+use super::run_flags::{DirFlagFault, EnvFlagFault, GrantListError, RunEnvFlagFault, RunFlagFault};
+use super::{FlagDirs, Invocation, ListFlag, RUN_DESCRIPTION, RunGrant, Task, parse, run_help};
 use crate::EXIT_USAGE;
 use crate::error::CliError;
 

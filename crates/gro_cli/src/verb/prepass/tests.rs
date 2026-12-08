@@ -14,7 +14,8 @@ use super::{
     FallbackGro, ListedTask, NodeGro, PolicyStep, ProjectReads, TableFault, VerbError,
     VerbFallback, VerbInputs, VerbPlan, VerbRun, binary_command_with, plan,
 };
-use crate::cli::{FlagDirs, GrantListError, RunGrant};
+use crate::cli::run_flags::GrantListError;
+use crate::cli::{FlagDirs, RunGrant};
 use crate::verb::fallback::{FallbackReason, UnlistedTask};
 use crate::verb::grant_flags::GrantFlagsError;
 

@@ -16,9 +16,9 @@ use gro_runtime::verb::table::TableError;
 use gro_runtime::{BINARY_NAME, RunError};
 use thiserror::Error;
 
+use crate::cli::run_flags::GrantListError;
 use crate::cli::{
-    ALLOW_RUN, ALLOW_RUN_WRITE, GrantListError, ListFlag, POLICY, RUN, run_env_without_run,
-    run_write_without_run,
+    ALLOW_RUN, ALLOW_RUN_WRITE, ListFlag, POLICY, RUN, run_env_without_run, run_write_without_run,
 };
 use crate::policy::ListingError;
 use crate::print::{echo_argument, escape_controls, stderr_line};

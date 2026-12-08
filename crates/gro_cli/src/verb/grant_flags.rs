@@ -21,9 +21,10 @@ use gro_runtime::BINARY_NAME;
 use gro_runtime::verb::closure::{RUN_TASK_NAME, is_task_path_input};
 use thiserror::Error;
 
+use crate::cli::run_flags::GrantListError;
 use crate::cli::{
-    ALLOW_ALL, ALLOW_TEMP, FlagDirs, GrantFlag, GrantListError, ListFlag, RUN, RunGrant,
-    RunGrantBuilder, is_grant_flag_like, run_env_without_run, run_write_without_run,
+    ALLOW_ALL, ALLOW_TEMP, FlagDirs, GrantFlag, ListFlag, RUN, RunGrant, RunGrantBuilder,
+    is_grant_flag_like, run_env_without_run, run_write_without_run,
 };
 use crate::print::{echo_argument, escape_controls};
 
@@ -284,7 +285,8 @@ mod tests {
     use gro_runtime::EnvPattern;
 
     use super::{GrantFlagsError, split_grant_flags, to_run_grant};
-    use crate::cli::{DirFlagFault, FlagDirs, GrantListError, ListFlag, RunGrant};
+    use crate::cli::run_flags::{DirFlagFault, GrantListError};
+    use crate::cli::{FlagDirs, ListFlag, RunGrant};
     use crate::verb::tests::{has_fields, read_fixture, strings};
 
     /// The refusal's kind as the fixture names it, the flag it names, and
