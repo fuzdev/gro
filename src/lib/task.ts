@@ -22,7 +22,7 @@ export interface Task<
 	TArgsSchema extends Schema<Args, Args> = Schema<Args, Args>, // TODO improve type? separate input/output?
 	TReturn = unknown
 > {
-	run: (ctx: TaskContext<TArgs>) => TReturn | Promise<TReturn>; // TODO unused return value
+	run: (ctx: TaskContext<TArgs>) => TReturn | Promise<TReturn>;
 	summary?: string;
 	Args?: TArgsSchema;
 }
