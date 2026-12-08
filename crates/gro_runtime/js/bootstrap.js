@@ -283,23 +283,6 @@ const LAZY_GROUPS = [url_pattern_group, streams_group, file_group, compression_g
 const null_descriptor = (fields) => /** @type {PropertyDescriptor} */ (fields);
 
 /**
- * Whether `owner`'s own `name` is `group`'s configurable accessor of it:
- * one a load makes a data property.
- * @param {LazyGroup} group
- * @param {any} owner
- * @param {string} name
- */
-const is_settleable = (group, owner, name) => {
-	const descriptor = ObjectGetOwnPropertyDescriptor(owner, name);
-	return (
-		descriptor !== undefined &&
-		ObjectHasOwn(descriptor, 'get') &&
-		descriptor.get === group.accessors[name]?.get &&
-		descriptor.configurable === true
-	);
-};
-
-/**
  * Whether `owner`'s own `name` is still `group`'s accessor of it after the
  * load: a non-configurable one, which the load leaves.
  * @param {LazyGroup} group
@@ -324,6 +307,10 @@ const is_accessor = (group, owner, name) => {
  * none where it assigned none. Returns the script's namespace. A use of the
  * group while its script loads, by the program's code the script's top
  * level reaches, throws a `TypeError`, as the script isn't there to use.
+ * Whether a member is still its configurable accessor is checked in place,
+ * not by a helper: V8 compiles each function the snapshot holds unrun only
+ * when a run first calls it, so a helper would be one more compile at a
+ * group's first use, and one more function every start deserializes.
  * @param {LazyGroup} group
  * @param {string} name the member used
  */
@@ -352,7 +339,15 @@ const settle = (group, name) => {
 	}
 	for (let i = 0; i < group.statics.length; i++) {
 		const [owner, name] = /** @type {[any, string]} */ (group.statics[i]);
-		if (!is_settleable(group, owner, name)) continue;
+		const descriptor = ObjectGetOwnPropertyDescriptor(owner, name);
+		if (
+			descriptor === undefined ||
+			!ObjectHasOwn(descriptor, 'get') ||
+			descriptor.get !== group.accessors[name]?.get ||
+			descriptor.configurable !== true
+		) {
+			continue;
+		}
 		if (ObjectHasOwn(group.values, name)) {
 			ObjectDefineProperty(
 				owner,
@@ -371,7 +366,15 @@ const settle = (group, name) => {
 	}
 	for (let i = 0; i < group.names.length; i++) {
 		const name = /** @type {string} */ (group.names[i]);
-		if (!is_settleable(group, globalThis, name)) continue;
+		const descriptor = ObjectGetOwnPropertyDescriptor(globalThis, name);
+		if (
+			descriptor === undefined ||
+			!ObjectHasOwn(descriptor, 'get') ||
+			descriptor.get !== group.accessors[name]?.get ||
+			descriptor.configurable !== true
+		) {
+			continue;
+		}
 		ObjectDefineProperty(
 			globalThis,
 			name,
