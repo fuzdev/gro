@@ -107,6 +107,17 @@
         `Unable to build custom error for "${className}"\n  ${e.message}`,
       );
     }
+    // gro patch: an error no builder made is an Error named for its class, as a fast call's is
+    if (error === undefined) {
+      error = new Error(message);
+      ObjectDefineProperty(error, "name", {
+        __proto__: null,
+        value: className,
+        writable: true,
+        enumerable: true,
+        configurable: true,
+      });
+    }
     // Strip buildCustomError() calls from stack trace
     if (typeof error == "object") {
       ErrorCaptureStackTrace(error, buildCustomError);

@@ -283,3 +283,82 @@ JSON.stringify([
         ]
     );
 }
+
+/// What an op's error becomes on a runtime started as `start` says, by
+/// each of the two ways an op throws one: its slow call's,
+/// `deno_core::error::to_v8_error`, which calls the class's builder, and
+/// its fast call's, `throw_js_error_class`, which builds it natively. The
+/// errors are an io error's `BrokenPipe`, a class nothing registers a
+/// builder for, and its `Interrupted`, one `deno_core` registers.
+pub(super) fn op_errors(start: Start) -> Value {
+    on_runtime("op_errors", start, Mode::Run, |runtime| {
+        {
+            deno_core::scope!(scope, runtime);
+            let errors = [
+                std::io::Error::new(std::io::ErrorKind::BrokenPipe, "the reader is gone"),
+                std::io::Error::new(std::io::ErrorKind::Interrupted, "cut short"),
+            ];
+            let mut values = vec![];
+            for error in &errors {
+                values.push(deno_core::error::to_v8_error(scope, error));
+                v8::tc_scope!(let tc, scope);
+                deno_core::error::throw_js_error_class(tc, error);
+                let thrown = tc.exception().unwrap();
+                tc.reset();
+                values.push(thrown);
+            }
+            let values = v8::Array::new_with_elements(scope, &values);
+            let global = scope.get_current_context().global(scope);
+            let key = v8::String::new(scope, "op_errors").unwrap();
+            global.set(scope, key.into(), values.into());
+        }
+        script_json(
+            runtime,
+            "JSON.stringify(globalThis.op_errors.map((error) => error instanceof Error ? {
+	error: true,
+	prototype: Object.getPrototypeOf(error) === Error.prototype ? 'Error' : Object.getPrototypeOf(error).constructor.name,
+	name: Object.getOwnPropertyDescriptor(error, 'name'),
+	message: error.message,
+	stack: error.stack.split('\\n')[0],
+	code: error.code,
+	keys: error[Symbol.for('errorAdditionalPropertyKeys')] ?? null,
+	builder_frame: error.stack.includes('buildCustomError'),
+} : String(error)))",
+        )
+    })
+}
+
+/// An op's error of a class with no builder is an `Error` named for the
+/// class, with its message, additional properties, and a stack that
+/// starts at the caller, from either start and by either call; a
+/// registered class's is its class's by either call.
+#[test]
+fn an_op_s_error_of_a_class_with_no_builder_is_an_error_named_for_it() {
+    let broken_pipe = json!({
+        "error": true,
+        "prototype": "Error",
+        "name": {"value": "BrokenPipe", "writable": true, "enumerable": true, "configurable": true},
+        "message": "the reader is gone",
+        "stack": "BrokenPipe: the reader is gone",
+        "code": "EPIPE",
+        "keys": ["code"],
+        "builder_frame": false,
+    });
+    let interrupted = json!({
+        "error": true,
+        "prototype": "Interrupted",
+        "name": {"value": "Interrupted", "writable": true, "enumerable": true, "configurable": true},
+        "message": "cut short",
+        "stack": "Interrupted: cut short",
+        "code": "EINTR",
+        "keys": ["code"],
+        "builder_frame": false,
+    });
+    for start in STARTS {
+        assert_eq!(
+            probed("op_errors", start),
+            json!([broken_pipe, broken_pipe, interrupted, interrupted]),
+            "{start:?}"
+        );
+    }
+}

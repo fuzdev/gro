@@ -58,8 +58,9 @@ registers the task queue's waker before it checks the queue, and leaves a
 failed structured clone's buffers where they were and a forged host
 object's clone failing rather than aborting, names a JSON module that
 fails to parse in its error, rethrows what a lazily loaded script's
-top level threw, leaves a termination inside that top level pending, and
-reads a module name's scheme without parsing it as a URL
+top level threw, leaves a termination inside that top level pending,
+reads a module name's scheme without parsing it as a URL, and makes an
+op's error of a class with no builder an `Error` named for the class
 (the sections after the snapshot's).
 `cargo xtask build --verify` checks it, remaking the snapshot with the built
 `fgro` and comparing.
@@ -389,6 +390,29 @@ resolves from is either. `gro_cli`'s debug tests, run by
 they pass.
 
 Reportable upstream: yes, as a URL parse per import.
+
+### An op's error of a class with no builder, named for it
+
+An op's error reaches JS by one of two paths. A slow call's goes through
+`buildCustomError`, which calls the builder registered for the error's
+class and returned `undefined` when none was, so the op threw `undefined`
+and its message was lost. A fast call's is built natively
+(`build_js_error_class_exception` in `error.rs`), which falls back to an
+`Error` named for the class. Of the io-specific classes `deno_error` gives an io error
+by its kind (`BrokenPipe`, `NotFound`, `AlreadyExists`, and the rest), only
+`Interrupted` has a builder, and `op_print` returns one: a write to a
+stream whose reader is gone raises `BrokenPipe`.
+
+- `00_infra.js`, `buildCustomError`: when no builder made an error, makes
+  an `Error` of the message whose own `name`, writable, enumerable, and
+  configurable, is the class, as the fast call's path does; the stack and
+  additional properties follow as for any other
+
+`gro_runtime`'s
+`an_op_s_error_of_a_class_with_no_builder_is_an_error_named_for_it` holds
+the two paths equal from either start.
+
+Reportable upstream: yes, as an op's error lost to `undefined`.
 
 ## deno_web
 

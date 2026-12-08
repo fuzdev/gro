@@ -237,9 +237,10 @@ fn script_json(runtime: &mut JsRuntime, source: impl Into<String>) -> Value {
 type Probe = fn(Start) -> Value;
 
 /// What the child modules' tests ask of a runtime from either start, by name.
-const PROBES: [(&str, Probe); 8] = [
+const PROBES: [(&str, Probe); 9] = [
     ("op_functions", ops::op_functions),
     ("unregistered_reads", ops::unregistered_reads),
+    ("op_errors", ops::op_errors),
     ("host_ops", host_ops::host_ops_results),
     ("refused_ops", eval_refusals::refused_ops_results),
     ("builtin_imports", builtins::builtin_imports),

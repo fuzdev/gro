@@ -1,3 +1,25 @@
+diff --git a/00_infra.js b/00_infra.js
+index 4dbcb4b..1f34f7c 100644
+--- a/00_infra.js
++++ b/00_infra.js
+@@ -107,6 +107,17 @@
+         `Unable to build custom error for "${className}"\n  ${e.message}`,
+       );
+     }
++    // gro patch: an error no builder made is an Error named for its class, as a fast call's is
++    if (error === undefined) {
++      error = new Error(message);
++      ObjectDefineProperty(error, "name", {
++        __proto__: null,
++        value: className,
++        writable: true,
++        enumerable: true,
++        configurable: true,
++      });
++    }
+     // Strip buildCustomError() calls from stack trace
+     if (typeof error == "object") {
+       ErrorCaptureStackTrace(error, buildCustomError);
 diff --git a/LICENSE b/LICENSE
 new file mode 100644
 index 0000000..262238f
