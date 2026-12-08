@@ -96,7 +96,8 @@ fn every_first_argument_but_the_binary_s_own_is_a_command_of_gro_s() {
 }
 
 /// A bare `gro` and `gro -v` are answered natively, the bytes Gro's CLI
-/// prints on gro, its label colored, reading neither the config nor Gro's
+/// prints on gro, plain when piped and colored under `FORCE_COLOR=1`, as
+/// Gro's CLI decides its colors, reading neither the config nor Gro's
 /// peers, so a broken config and a project that installs no peers fail
 /// neither, and printing no note of the box's for a linked
 /// `node_modules`, nor holding stdio to the box's rules; any other spelling
@@ -107,7 +108,7 @@ fn every_first_argument_but_the_binary_s_own_is_a_command_of_gro_s() {
     ignore = "a command of Gro's runs on gro only from a snapshot build"
 )]
 fn the_listing_and_v_are_answered_natively() {
-    let label = "\x1b[90m[\x1b[39m\x1b[35mgro\x1b[39m\x1b[90m]\x1b[39m";
+    let label = "[gro]";
     let version_line = format!("{label} v{}\n", version());
     let broken = ("gro.config.ts", "export default {\n");
     let unlinked = Scratch::new(
@@ -134,6 +135,31 @@ fn the_listing_and_v_are_answered_natively() {
         let (code, stdout, stderr) = run(fgro_in(&project.0, &["--v"]));
         assert_eq!(code, Some(1), "{stdout}{stderr}");
     }
+    // colored, each in the bytes Gro's CLI colors them with
+    let colored = |args: &[&str]| {
+        let mut command = fgro_in(&unlinked.0, args);
+        command.env("FORCE_COLOR", "1");
+        run(command)
+    };
+    assert_eq!(
+        colored(&["-v"]),
+        (
+            Some(0),
+            format!(
+                "\x1b[90m[\x1b[39m\x1b[35mgro\x1b[39m\x1b[90m]\x1b[39m \x1b[90mv\x1b[39m\x1b[36m{}\x1b[39m\n",
+                version()
+            ),
+            String::new()
+        )
+    );
+    let (code, stdout, stderr) = colored(&[]);
+    assert_eq!((code, stderr.as_str()), (Some(0), ""), "{stdout}");
+    assert!(
+        stdout.starts_with("\x1b[90m[\x1b[39m\x1b[35mgro\x1b[39m\x1b[90m]\x1b[39m \n\n")
+            && stdout.contains("\n\x1b[36mcheck")
+            && stdout.contains("\n\x1b[90mRun a builtin:\x1b[39m "),
+        "{stdout}"
+    );
     // a socket on stdin, which the box refuses, refuses `--v` and not `-v`
     for (args, code) in [(&["-v"][..], 0), (&["--v"], 2)] {
         let socket = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
@@ -276,14 +302,7 @@ fn a_plain_build_answers_the_listing_and_v() {
     let (code, stdout, stderr) = run(fgro_in(&project.0, &["-v"]));
     assert_eq!(
         (code, stdout, stderr),
-        (
-            Some(0),
-            format!(
-                "\x1b[90m[\x1b[39m\x1b[35mgro\x1b[39m\x1b[90m]\x1b[39m v{}\n",
-                version()
-            ),
-            String::new()
-        )
+        (Some(0), format!("[gro] v{}\n", version()), String::new())
     );
     let (code, stdout, stderr) = run(fgro_in(&project.0, &[]));
     assert_eq!((code, stderr.as_str()), (Some(0), ""), "{stdout}");

@@ -10,18 +10,12 @@
 	"cases": [
 		{
 			"name": "listing",
-			"args": [],
-			"differs": [
-				"logger_colors"
-			]
+			"args": []
 		},
 		{
 			"name": "version",
 			"args": [
 				"-v"
-			],
-			"differs": [
-				"logger_colors"
 			]
 		},
 		{

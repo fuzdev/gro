@@ -204,7 +204,7 @@ pub fn verb(cli_args: &[String]) -> u8 {
             Some(answer) => answer_natively(
                 RunStart::from(*run),
                 cli_args,
-                &answer.text(&table.summaries, VERSION),
+                &answer.text(&table.summaries, VERSION, color::colors()),
             ),
             None => run_boxed(RunStart::from(*run), cli_args, project.parsed),
         },

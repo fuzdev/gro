@@ -78,6 +78,15 @@ pub fn console_options() -> ConsoleOptions {
     }
 }
 
+/// Whether Gro's CLI colors its output: both streams' [`console_options`]
+/// colored, the one decision its logger and its printed styles take, so
+/// what gro answers natively matches what Gro's CLI prints on the runtime,
+/// where the root reads it as `stdout.colors && stderr.colors`.
+pub fn colors() -> bool {
+    let options = console_options();
+    options.color_stdout && options.color_stderr
+}
+
 #[cfg(test)]
 mod tests {
     use std::ffi::OsString;
