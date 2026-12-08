@@ -436,6 +436,18 @@ what it needs: its kernel rows run from `--verify`, and their controls outside
 the box, with the import rows, in both builds. A row that stops holding
 is a bug in gro until it's shown to be one in the suite, and a row that gets
 through quotes the sentence of `src/docs/` that states it.
+The static imports and re-exports Gro reads of a module before it runs
+are held to the module requests V8 makes of it (an `import()` V8 requests
+only when it runs, so its half rests on the loader's refusal), and their
+reads to a deadline and a clean refusal past tsv's depth limits on a
+load's stack, by `gro_runtime`'s
+`loader/tests/v8_requests.rs`: over Gro's own `src/` in every
+`cargo test`, and over a corpora checkout's collections and installed
+packages in an ignored test run by hand, with `GRO_TEST_CORPORA` naming the
+checkout, since CI has none; run it whenever the `tsv_ts` or `v8`
+dependency is upgraded, since the agreement changes only with tsv's parse,
+V8's, or `loading_records`. tsv's `fuzz:packages` mutates the same
+packages' code against the strip's own invariants.
 `--verify` names each of `gro_cli`'s integration tests with the features it
 runs under (`INTEGRATION_TESTS` in `crates/xtask/src/snapshot.rs`), and an
 xtask unit test fails on a file of `crates/gro_cli/tests/` no run names.

@@ -20,6 +20,7 @@ mod loaded;
 mod prepass;
 mod recording;
 mod roots;
+mod v8_requests;
 mod walk_memo;
 
 /// A project at `/p` with `bar` installed and `lnk` linked to a checkout
