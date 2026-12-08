@@ -324,12 +324,11 @@ fn refusal(specifier: Option<&str>, fatal: bool, why: RefusalWhy, paths: &[&str]
 /// Every state of the diff prints, in order: what gro runs, what the
 /// project's own modules reach, what needs acceptance with each kind's
 /// chain, what needs what no edit to the file accepts, what's accepted and
-/// imported by nothing gro runs, the entries
-/// that fail on gro, then what's refused only if an `import()` runs and
-/// the computed imports, each name and path escaped and a path beneath the
-/// project shown relative to it, every `import()` on a chain marked, and no
-/// matching line; `gro check` prints the file's sections alone, failing only
-/// for what needs acceptance.
+/// needed by nothing gro runs, the entries that fail on gro, then what's
+/// refused only if an `import()` runs and the computed imports, each name
+/// and path escaped and a path beneath the project shown relative to it,
+/// every `import()` on a chain marked, and no matching line; `gro check`
+/// prints the file's sections alone, failing only for what needs acceptance.
 #[test]
 fn a_diff_prints_each_state() {
     let root = PathBuf::from("/p");
@@ -556,7 +555,7 @@ fn a_diff_prints_each_state() {
                 unnameable: Some(Unnameable::HoldsProject),
             },
         ],
-        unreached: vec![
+        unneeded: vec![
             (listed("ok", &[Capability::Exit]), Unnamed::Read),
             (
                 listed("old_pkg", &[Capability::Stdout]),
@@ -590,7 +589,7 @@ needs what gro.policy.json can't accept:
          because its directory holds the project)
     args: src/routes/data.gen.ts -> /elsewhere/e/i.js
     net: src/routes/data.gen.ts -> /elsewhere/e/i.js
-accepted, imported by nothing gro runs:
+accepted, needed by nothing gro runs:
   ok: exit
   old_pkg: stdout (not installed)
   odd: args (not found, because it's no valid package name)
@@ -655,7 +654,7 @@ an import() of a computed name, unknown to this diff:
         checked.text
     );
     let pruned = PolicyDiff {
-        unreached: Vec::new(),
+        unneeded: Vec::new(),
         gone_tasks: Vec::new(),
         ..cleared
     };

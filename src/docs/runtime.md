@@ -488,7 +488,7 @@ where the host modules and grants land with their first consumer.
 - [x] on the Node gro, `gro task <path>` replaces the bare `gro <name>` task search
       and the loader is strict, so the scripts the Deno exit ported were written once, in the final shape
 - [x] on gro, `gro check` diffs the policy file's packages and listed tasks against what the modules gro runs reach,
-      failing on what needs acceptance and reporting each acceptance nothing gro runs imports, the source for pruning the file
+      failing on what needs acceptance and reporting each acceptance nothing gro runs needs, the source for pruning the file
 - [ ] on the Node gro, a lint generated from the authority table,
       refusing free authority globals in code meant for the runtime, a portability check
 - [x] the Deno exit: config eval is on `gro eval`, and the stack's other Deno uses moved to Node,

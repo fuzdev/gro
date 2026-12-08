@@ -140,7 +140,7 @@ fn a_project_s_packages_list_against_its_policy_file() {
             0,
             format!(
                 "{RUNS_NOTHING}
-accepted, imported by nothing gro runs:
+accepted, needed by nothing gro runs:
   a: exit, stdout
   gone: args (not installed)
 {LISTING}
@@ -238,7 +238,7 @@ fn a_project_with_nothing_installed_lists_nothing() {
 
 /// The diff comes first, over what gro runs from the project: what its own
 /// modules reach, a package's kind the file doesn't accept with the chain
-/// that reached it, what the file accepts that nothing gro runs imports,
+/// that reached it, what the file accepts that nothing gro runs needs,
 /// and a listed task that fails on gro; once the file accepts what's
 /// reached and the task loads, one line says it matches.
 #[test]
@@ -276,7 +276,7 @@ the project's own modules reach fs
 needs acceptance:
   pkg: stdout
     stdout: gro.config.ts -> node_modules/pkg/index.js
-accepted, imported by nothing gro runs:
+accepted, needed by nothing gro runs:
   pkg: exit
 fails on gro:
   src/t.task.ts (listed)

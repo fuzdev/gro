@@ -434,7 +434,7 @@ fn an_entry_that_doesn_t_load_is_refused_itself() {
 /// else is what no edit to the file accepts, a host module not on gro yet
 /// and a nested copy, with why no entry can name it, an entry of its name
 /// accepting it included; what an entry accepts that nothing reached
-/// imports, a package not installed included, is listed by kind, beside the
+/// needs, a package not installed included, is listed by kind, beside the
 /// gone tasks.
 #[test]
 fn the_diff_sorts_the_packages_against_the_file() {
@@ -497,8 +497,8 @@ fn the_diff_sorts_the_packages_against_the_file() {
             false
         ))
     );
-    let unreached: Vec<(&str, Vec<Capability>, &Unnamed)> = policy_diff
-        .unreached
+    let unneeded: Vec<(&str, Vec<Capability>, &Unnamed)> = policy_diff
+        .unneeded
         .iter()
         .map(|(listed, why)| {
             (
@@ -509,7 +509,7 @@ fn the_diff_sorts_the_packages_against_the_file() {
         })
         .collect();
     assert_eq!(
-        unreached,
+        unneeded,
         [
             ("beta", vec![Capability::Args], &Unnamed::Read),
             ("inner", vec![Capability::Exit], &Unnamed::NotInstalled),

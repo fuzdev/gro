@@ -123,7 +123,7 @@ pub fn render_diff(
 
 /// Pushes the sections of `policy_diff` that are the file's: what needs
 /// acceptance, what needs what no edit to the file accepts, and what it
-/// accepts that nothing gro runs imports, with the tasks it lists that are
+/// accepts that nothing gro runs needs, with the tasks it lists that are
 /// gone, each under its header, and none that's empty.
 pub(super) fn push_file_sections(out: &mut String, policy_diff: &PolicyDiff, root: &Path) {
     if !policy_diff.needs_acceptance.is_empty() {
@@ -138,9 +138,9 @@ pub(super) fn push_file_sections(out: &mut String, policy_diff: &PolicyDiff, roo
             push_needs_acceptance(out, package, root);
         }
     }
-    if !policy_diff.unreached.is_empty() || !policy_diff.gone_tasks.is_empty() {
-        out.push_str("accepted, imported by nothing gro runs:\n");
-        for (listed, why) in &policy_diff.unreached {
+    if !policy_diff.unneeded.is_empty() || !policy_diff.gone_tasks.is_empty() {
+        out.push_str("accepted, needed by nothing gro runs:\n");
+        for (listed, why) in &policy_diff.unneeded {
             let why = match why {
                 Unnamed::Read => String::new(),
                 Unnamed::NotInstalled => " (not installed)".to_owned(),

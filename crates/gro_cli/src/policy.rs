@@ -186,7 +186,7 @@ pub fn check_policy(
 /// What `gro check` prints of `policy_diff`, of the project at `root`: the
 /// file's sections as `gro policy` prints them, what needs acceptance, what
 /// no edit to the file accepts, and what it accepts that nothing gro runs
-/// imports, which fail it only for the first; not the listing, nor what
+/// needs, which fail it only for the first; not the listing, nor what
 /// the entries' graphs refuse, which the commands that run them report.
 pub fn render_check(policy_diff: &PolicyDiff, root: &Path) -> PolicyCheck {
     let mut text = String::new();

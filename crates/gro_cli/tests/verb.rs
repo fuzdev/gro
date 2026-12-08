@@ -1422,10 +1422,10 @@ fn check_fails_on_a_need_the_policy_file_could_accept() {
         "import { fs } from '@fuzdev/gro/fs.ts';\nexport const a = fs;\n",
     );
     let path = project.0.join("gro.policy.json");
-    // a file's entry that accepts what nothing imports prints for pruning
+    // a file's entry that accepts what nothing needs prints for pruning
     let rows = |file: Option<&str>| {
-        let unreached = if file.is_some() {
-            "accepted, imported by nothing gro runs:\n  dep: exit\n"
+        let unneeded = if file.is_some() {
+            "accepted, needed by nothing gro runs:\n  dep: exit\n"
         } else {
             ""
         };
@@ -1433,7 +1433,7 @@ fn check_fails_on_a_need_the_policy_file_could_accept() {
             "needs acceptance:
   dep: fs
     fs: src/lib/x.gen.ts -> node_modules/dep/index.js
-{unreached}error: {BINARY_NAME} check fails because gro.policy.json doesn't accept what the \
+{unneeded}error: {BINARY_NAME} check fails because gro.policy.json doesn't accept what the \
              packages above need ({BINARY_NAME} policy prints the whole diff)
 "
         )

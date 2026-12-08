@@ -252,7 +252,7 @@ The project's own modules hold every kind under a command, scoped at each call, 
 With no file, a line says so first, and the diff reads it as one that accepts no package and lists no task.
 It prints, by package and kind of grant with each kind's chain, what needs acceptance, which an entry of the file could accept: a kind a package can be accepted, of a copy an entry can name;
 then apart, what needs what the file can't accept: `env`, `spawn`, and a host module not on gro yet, saying they can't be accepted for a package yet, and anything a copy no entry can name needs, saying why;
-what's accepted and imported by nothing gro runs (a package not installed, and a listed task with no file there, included),
+what's accepted and needed by nothing gro runs (a package not installed, and a listed task with no file there, included),
 and each entry that fails on gro, with what refuses it: a Node built-in, a host module not on gro yet that the project imports, or an import that doesn't resolve or load on gro, each reached by static imports alone,
 with a short reason and no fix, each specifier quoted as JSON quotes it, so a module's own specifier can't end its quotes or start a line, and at most 20 fatal and 20 if-run refusals per entry with a count of the rest.
 Beneath each entry, a peer of Gro's that isn't installed or is out of Gro's range is one row whatever the subpaths Gro imports, while one installed but refused another way (linked back to the project, or with no `"exports"`) is a row per specifier, and the modules on the way to what else is refused print as a tree in the order the walk reached them,
@@ -282,9 +282,9 @@ It prints no entry or command to paste: what to accept is the reader's.
 
 `gro check` on gro diffs the file the same way before anything else of it runs, on its own thread in the run's box before the engine starts,
 so no JS has run, not the config's, and the strip reads the project's and its packages' files where every other read of them is boxed.
-It prints the file's sections of the diff to stderr, what needs acceptance, what needs what the file can't accept, and what's accepted and imported by nothing gro runs,
+It prints the file's sections of the diff to stderr, what needs acceptance, what needs what the file can't accept, and what's accepted and needed by nothing gro runs,
 and fails, exit 1, when a package needs what an entry of the file could accept, with no file as with one, ending on a line that says so and names `gro policy`.
-What needs what no edit to the file accepts, and what it accepts that nothing imports, print without failing it, ending on a `note:` that it goes on:
+What needs what no edit to the file accepts, and what it accepts that nothing needs, print without failing it, ending on a `note:` that it goes on:
 `env` and `spawn` already fail a run that imports them statically, at link, and an unused acceptance is the reader's to prune.
 A need reached only by an `import()` fails it as a static one does, since a later run can take that `import()`.
 It prints nothing when the file matches, and nothing of the entries that fail on gro, which the commands that run them report themselves, or of the listing, or of the `import()`s of a computed name.

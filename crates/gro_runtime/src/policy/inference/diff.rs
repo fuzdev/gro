@@ -1,6 +1,7 @@
-//! The diff of what the entries reach against what the policy file accepts:
-//! the packages that need what it doesn't accept them, what it accepts that
-//! nothing reached, and the tasks it lists that are gone.
+//! The diff of what the entries reach against what the policy file accepts.
+//!
+//! It sorts the packages that need what the file doesn't accept them, what it
+//! accepts that nothing reached needs, and the tasks it lists that are gone.
 
 use std::path::{Path, PathBuf};
 
@@ -36,9 +37,9 @@ pub struct PolicyDiff {
     /// no package can be accepted yet, a host module not on gro yet, or
     /// anything of a copy no entry can name, by name, then root.
     pub cannot_accept: Vec<NeedsAcceptance>,
-    /// What the file accepts that nothing gro runs imports, by name, with
+    /// What the file accepts that nothing gro runs needs, by name, with
     /// why.
-    pub unreached: Vec<(Listed, Unnamed)>,
+    pub unneeded: Vec<(Listed, Unnamed)>,
     /// The listed tasks with no file there.
     pub gone_tasks: Vec<String>,
 }
@@ -49,7 +50,7 @@ impl PolicyDiff {
     pub const fn matches(&self) -> bool {
         self.needs_acceptance.is_empty()
             && self.cannot_accept.is_empty()
-            && self.unreached.is_empty()
+            && self.unneeded.is_empty()
             && self.gone_tasks.is_empty()
     }
 }
@@ -118,9 +119,9 @@ pub fn diff(
     }
     needs_acceptance.sort_by(|a, b| (&a.name, &a.root).cmp(&(&b.name, &b.root)));
     cannot_accept.sort_by(|a, b| (&a.name, &a.root).cmp(&(&b.name, &b.root)));
-    let mut unreached = Vec::new();
+    let mut unneeded = Vec::new();
     for package in packages {
-        let reached = inference
+        let needed = inference
             .packages
             .iter()
             .find(|inferred| package.is_at(&inferred.root))
@@ -130,7 +131,7 @@ pub fn diff(
         let unnamed: Capabilities = CAPABILITIES
             .into_iter()
             .filter(|capability| {
-                package.accepted.accepts(*capability) && !reached.contains(*capability)
+                package.accepted.accepts(*capability) && !needed.contains(*capability)
             })
             .collect();
         if unnamed.is_empty() {
@@ -141,7 +142,7 @@ pub fn diff(
             Installed::Unread(kind) => Unnamed::Unread(kind.clone()),
             Installed::At(_) => Unnamed::Read,
         };
-        unreached.push((
+        unneeded.push((
             Listed {
                 name: package.name.clone(),
                 capabilities: unnamed,
@@ -149,11 +150,11 @@ pub fn diff(
             why,
         ));
     }
-    unreached.sort_by(|a, b| a.0.name.cmp(&b.0.name));
+    unneeded.sort_by(|a, b| a.0.name.cmp(&b.0.name));
     PolicyDiff {
         needs_acceptance,
         cannot_accept,
-        unreached,
+        unneeded,
         gone_tasks: inference.gone_tasks.clone(),
     }
 }
