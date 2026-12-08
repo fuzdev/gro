@@ -5,7 +5,8 @@ use std::os::unix::fs::symlink;
 use std::path::Path;
 
 use super::*;
-use crate::policy::{AcceptedGrants, accepted_packages, parse_policy};
+use crate::policy::parse::parse_policy;
+use crate::policy::{AcceptedGrants, accepted_packages};
 use crate::resolver::{Capability, DiskTree};
 use crate::test_support::TestDir;
 use crate::{ArgsGrant, StdoutGrant};

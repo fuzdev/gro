@@ -3,8 +3,10 @@
 use std::os::unix::fs::symlink;
 use std::os::unix::net::UnixListener;
 
+use super::parse::parse_policy;
 use super::*;
 use crate::resolver::test_tree::MemoryTree;
+use crate::resolver::{BUILTINS, gro_module_path};
 use crate::test_support::TestDir;
 
 /// The message of the fault `text` is refused for.

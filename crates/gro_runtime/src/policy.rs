@@ -5,7 +5,8 @@
 //! and any JS, finds each package ([`accepted_packages`]), and hands them to
 //! the run ([`Authority::Confined`](crate::Authority)).
 //! `src/docs/authority.md` §The policy file has the format and the rules;
-//! this covers how the host holds them.
+//! this covers how the host holds them. Its parsing is [`parse`]'s; the rules
+//! a key is held to ([`task_key_fault`], `name_fault`) are here.
 //!
 //! Its `packages` widen no run. A package it accepts holds the overlap of
 //! what's accepted and what the run grants the project, checked as an import
@@ -49,18 +50,17 @@
 
 pub mod inference;
 pub mod listing;
+pub mod parse;
 
-use std::collections::HashSet;
 use std::fmt;
 use std::io::Read as _;
 use std::os::unix::fs::{MetadataExt as _, OpenOptionsExt as _, PermissionsExt as _};
 use std::path::{Path, PathBuf};
 
-use serde::de::{Deserialize, Deserializer, MapAccess, SeqAccess, Visitor};
+use parse::parse_policy;
 
 use crate::resolver::{
-    BUILTINS, Capability, GRO_PACKAGE, ResolveErrorKind, SourceTree, UNBUILT_HOST_MODULES,
-    find_installed_root, gro_module_path, is_package_name,
+    Capability, GRO_PACKAGE, ResolveErrorKind, SourceTree, find_installed_root, is_package_name,
 };
 use crate::{ArgsGrant, ExitGrant, StderrGrant, StdoutGrant};
 
@@ -535,238 +535,6 @@ pub fn package_path(name: &str) -> String {
     format!("{PACKAGES}[{}]", serde_json::Value::from(name))
 }
 
-/// A JSON value as the policy reads one: an object's members in order, a key
-/// given twice kept twice, so the reading of it decides nothing.
-enum Node {
-    /// An object.
-    Object(Vec<(String, Self)>),
-    /// An array.
-    Array(Vec<Self>),
-    /// A string.
-    Text(String),
-    /// `true`.
-    True,
-    /// Anything else.
-    Other,
-}
-
-impl<'de> Deserialize<'de> for Node {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        deserializer.deserialize_any(NodeVisitor)
-    }
-}
-
-/// [`Node`]'s visitor.
-struct NodeVisitor;
-
-impl<'de> Visitor<'de> for NodeVisitor {
-    type Value = Node;
-
-    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("a JSON value")
-    }
-
-    fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Node, A::Error> {
-        let mut members = Vec::new();
-        while let Some(member) = map.next_entry()? {
-            members.push(member);
-        }
-        Ok(Node::Object(members))
-    }
-
-    fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Node, A::Error> {
-        let mut elements = Vec::new();
-        while let Some(element) = seq.next_element()? {
-            elements.push(element);
-        }
-        Ok(Node::Array(elements))
-    }
-
-    fn visit_bool<E>(self, value: bool) -> Result<Node, E> {
-        Ok(if value { Node::True } else { Node::Other })
-    }
-
-    fn visit_i64<E>(self, _: i64) -> Result<Node, E> {
-        Ok(Node::Other)
-    }
-
-    fn visit_u64<E>(self, _: u64) -> Result<Node, E> {
-        Ok(Node::Other)
-    }
-
-    fn visit_f64<E>(self, _: f64) -> Result<Node, E> {
-        Ok(Node::Other)
-    }
-
-    fn visit_str<E>(self, value: &str) -> Result<Node, E> {
-        Ok(Node::Text(value.to_owned()))
-    }
-
-    fn visit_unit<E>(self) -> Result<Node, E> {
-        Ok(Node::Other)
-    }
-}
-
-/// The policy `bytes` holds.
-///
-/// # Errors
-///
-/// Returns the first fault in it, in the file's order, naming its JSON path.
-pub fn parse_policy(bytes: &[u8]) -> Result<Policy, PolicyFault> {
-    let shape = |text: String| Err(PolicyFault::Shape(text));
-    let top = match serde_json::from_slice(bytes).map_err(PolicyFault::Json)? {
-        Node::Object(members) => members,
-        Node::Array(_) | Node::Text(_) | Node::True | Node::Other => {
-            return shape("it must be an object".to_owned());
-        }
-    };
-    if top.is_empty() {
-        return shape(format!(
-            "it accepts nothing: name \"{PACKAGES}\" or \"{TASKS}\", or remove the file"
-        ));
-    }
-    let mut packages: Option<Vec<(String, Node)>> = None;
-    let mut tasks: Option<Vec<(String, Node)>> = None;
-    let mut tasks_first = false;
-    for (key, value) in top {
-        let section = match key.as_str() {
-            PACKAGES => &mut packages,
-            TASKS => {
-                tasks_first |= packages.is_none();
-                &mut tasks
-            }
-            _ => {
-                return shape(format!(
-                    "{} isn't a key here: the ones taken are \"{PACKAGES}\" and \"{TASKS}\"",
-                    key_path("", &key)
-                ));
-            }
-        };
-        if section.is_some() {
-            return shape(format!("{key} is given twice"));
-        }
-        let Node::Object(members) = value else {
-            return shape(format!("{key} must be an object"));
-        };
-        *section = Some(members);
-    }
-    let mut policy = Policy::default();
-    let (packages, tasks) = (packages.unwrap_or_default(), tasks.unwrap_or_default());
-    if tasks_first {
-        policy.tasks = parse_tasks(tasks)?;
-        policy.packages = parse_packages(packages)?;
-    } else {
-        policy.packages = parse_packages(packages)?;
-        policy.tasks = parse_tasks(tasks)?;
-    }
-    Ok(policy)
-}
-
-/// What each package of `entries`, the file's `packages`, is accepted, or
-/// the first fault.
-fn parse_packages(
-    entries: Vec<(String, Node)>,
-) -> Result<Vec<(String, AcceptedGrants)>, PolicyFault> {
-    let mut packages = Vec::new();
-    let mut names = HashSet::new();
-    for (name, entry) in entries {
-        let path = package_path(&name);
-        if let Some(fault) = name_fault(&name) {
-            return Err(PolicyFault::Shape(format!("{path} {}", fault.text())));
-        }
-        if !names.insert(name.clone()) {
-            return Err(PolicyFault::Shape(format!("{path} is given twice")));
-        }
-        let Node::Object(grants) = entry else {
-            return Err(PolicyFault::Shape(format!("{path} must be an object")));
-        };
-        let accepted = parse_grants(&path, grants).map_err(PolicyFault::Shape)?;
-        packages.push((name, accepted));
-    }
-    Ok(packages)
-}
-
-/// Each task of `entries`, the file's `tasks`, by its key, or the first
-/// fault.
-fn parse_tasks(entries: Vec<(String, Node)>) -> Result<Vec<(String, PolicyTask)>, PolicyFault> {
-    let mut tasks = Vec::new();
-    let mut keys = HashSet::new();
-    for (key, entry) in entries {
-        let path = task_entry_path(&key);
-        if task_key_fault(&key).is_some() {
-            return Err(PolicyFault::Shape(format!(
-                "{path} names no task a policy can list: a task is names joined by \"/\", \
-                 relative to the project root, ending in .task.ts or .task.js, with no empty \
-                 name, control character, \".\", \"..\", \"\\\", or glob character (*, ?, [, {{), \
-                 none starting with \"~\", and none named node_modules, whose tasks run on the \
-                 Node gro"
-            )));
-        }
-        if !keys.insert(key.clone()) {
-            return Err(PolicyFault::Shape(format!("{path} is given twice")));
-        }
-        let task = parse_task(&path, entry).map_err(PolicyFault::Shape)?;
-        tasks.push((key, task));
-    }
-    Ok(tasks)
-}
-
-/// The task entry at the JSON path `path`, `value`, or what's wrong with it:
-/// an object whose one key, `invokes`, is an object naming each builtin the
-/// task may invoke, each of [`LISTABLE`], once, with `{}`; `{}` invokes none.
-fn parse_task(path: &str, value: Node) -> Result<PolicyTask, String> {
-    let Node::Object(members) = value else {
-        return Err(format!("{path} must be an object"));
-    };
-    let mut task = PolicyTask::default();
-    let mut invokes_seen = false;
-    for (key, value) in members {
-        let key_path = key_path(path, &key);
-        if key != INVOKES {
-            return Err(format!(
-                "{key_path} isn't a key here: the only one is \"{INVOKES}\""
-            ));
-        }
-        if invokes_seen {
-            return Err(format!("{key_path} is given twice"));
-        }
-        invokes_seen = true;
-        let Node::Object(invokes) = value else {
-            return Err(format!(
-                "{key_path} must be an object, each key a builtin the task may invoke"
-            ));
-        };
-        if invokes.is_empty() {
-            return Err(format!(
-                "{key_path} lists nothing: name a builtin or remove it"
-            ));
-        }
-        for (name, options) in invokes {
-            let invoke_path = self::key_path(&key_path, &name);
-            if !LISTABLE.contains(&name.as_str()) {
-                return Err(format!(
-                    "{invoke_path} is no builtin a listed task invokes: it invokes only \
-                     {LISTABLE_TEXT}"
-                ));
-            }
-            if task.invokes.contains(&name) {
-                return Err(format!("{invoke_path} is given twice"));
-            }
-            let Node::Object(options) = options else {
-                return Err(format!("{invoke_path} must be {{}}"));
-            };
-            if let Some((option, _)) = options.first() {
-                return Err(format!(
-                    "{} isn't a key here: an invoke takes no options",
-                    self::key_path(&invoke_path, option)
-                ));
-            }
-            task.invokes.push(name);
-        }
-    }
-    Ok(task)
-}
-
 /// What's wrong with a task's path as a key of the policy file's `tasks`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TaskKeyFault {
@@ -803,138 +571,6 @@ pub fn task_entry_path(key: &str) -> String {
     format!("{TASKS}[{}]", serde_json::Value::from(key))
 }
 
-/// What the entry at the JSON path `path`, holding `members`, accepts, or
-/// what's wrong with it.
-fn parse_grants(path: &str, members: Vec<(String, Node)>) -> Result<AcceptedGrants, String> {
-    if members.is_empty() {
-        return Err(format!(
-            "{path} accepts nothing: name a grant or remove the entry"
-        ));
-    }
-    let mut accepted = AcceptedGrants::default();
-    for (key, value) in members {
-        let grant_path = key_path(path, &key);
-        let capability = match Kind::of(&key) {
-            Kind::Acceptable(capability) => capability,
-            Kind::NotYet => {
-                return Err(format!(
-                    "{grant_path} can't be accepted for a package yet, only {ACCEPTABLE} can"
-                ));
-            }
-            Kind::GrantFree => {
-                return Err(format!(
-                    "{grant_path} needs no grant, so every package may import it: remove it"
-                ));
-            }
-            Kind::Unknown => {
-                return Err(format!(
-                    "{grant_path} is no kind of grant: a package can be accepted {ACCEPTABLE}"
-                ));
-            }
-        };
-        if accepted.accepts(capability) {
-            return Err(format!("{grant_path} is given twice"));
-        }
-        if capability == Capability::Fs {
-            accepted.fs = Some(parse_fs(&grant_path, value)?);
-            continue;
-        }
-        if !matches!(value, Node::True) {
-            return Err(format!("{grant_path} must be true"));
-        }
-        match capability {
-            Capability::Args => accepted.args = Some(ArgsGrant {}),
-            Capability::Exit => accepted.exit = Some(ExitGrant {}),
-            Capability::Stdout => accepted.stdout = Some(StdoutGrant {}),
-            Capability::Stderr => accepted.stderr = Some(StderrGrant {}),
-            // `fs` is read above, and none other is acceptable
-            Capability::Fs | Capability::Env | Capability::Spawn => {}
-        }
-    }
-    Ok(accepted)
-}
-
-/// The keys an entry's `fs` takes, as a message lists them.
-const FS_KEYS: &str = "\"read\", \"write\", and \"temp\"";
-
-/// What an entry's `fs` at the JSON path `path`, `value`, accepts, or
-/// what's wrong with it: an object of `read` and `write`, each a list of
-/// directories ([`directory_fault`]), each named once, every written one at
-/// or beneath a read one, and `temp`, `true`.
-fn parse_fs(path: &str, value: Node) -> Result<PackageFsGrant, String> {
-    let Node::Object(members) = value else {
-        return Err(format!("{path} must be an object of {FS_KEYS}"));
-    };
-    if members.is_empty() {
-        return Err(format!(
-            "{path} accepts nothing: name a directory or temp, or remove it"
-        ));
-    }
-    let mut fs = PackageFsGrant::default();
-    let mut seen: Vec<String> = Vec::new();
-    for (key, value) in members {
-        let key_path = key_path(path, &key);
-        if !matches!(key.as_str(), "read" | "write" | "temp") {
-            return Err(format!(
-                "{key_path} isn't a key here: the ones taken are {FS_KEYS}"
-            ));
-        }
-        if seen.contains(&key) {
-            return Err(format!("{key_path} is given twice"));
-        }
-        seen.push(key.clone());
-        match key.as_str() {
-            "temp" if matches!(value, Node::True) => fs.temp = true,
-            "temp" => return Err(format!("{key_path} must be true")),
-            "read" => fs.read = parse_directories(&key_path, value)?,
-            _ => fs.write = parse_directories(&key_path, value)?,
-        }
-    }
-    let read_path = key_path(path, "read");
-    for (at, dir) in fs.write.iter().enumerate() {
-        if !fs.read.iter().any(|read| directory_holds(read, dir)) {
-            return Err(format!(
-                "{}[{at}] is at or beneath no directory {read_path} names: a package is accepted \
-                 a write only where it's accepted a read",
-                key_path(path, "write")
-            ));
-        }
-    }
-    Ok(fs)
-}
-
-/// The directories the list at the JSON path `path`, `value`, names, or
-/// what's wrong with it.
-fn parse_directories(path: &str, value: Node) -> Result<Vec<String>, String> {
-    let Node::Array(elements) = value else {
-        return Err(format!("{path} must be an array of directories"));
-    };
-    if elements.is_empty() {
-        return Err(format!(
-            "{path} lists nothing: name a directory or remove it"
-        ));
-    }
-    let mut dirs: Vec<String> = Vec::new();
-    for (at, element) in elements.into_iter().enumerate() {
-        let Node::Text(dir) = element else {
-            return Err(format!("{path}[{at}] must be a string"));
-        };
-        if directory_fault(&dir) {
-            return Err(format!(
-                "{path}[{at}] names no directory a package can be accepted: a directory is \".\" \
-                 or names joined by \"/\", relative to the project root, with no empty name, \
-                 control character, \".\", \"..\", \"\\\", or glob character (*, ?, [, {{), and \
-                 none starting with \"~\""
-            ));
-        }
-        if dirs.contains(&dir) {
-            return Err(format!("{path}[{at}] is given twice"));
-        }
-        dirs.push(dir);
-    }
-    Ok(dirs)
-}
-
 /// Whether `dir` is no directory an entry's `fs` takes: `.`, or names joined
 /// by `/`, none empty, `.`, or `..`, none holding a control character, `\`,
 /// or a glob character (`*`, `?`, `[`, `{`), and none starting with `~`, so
@@ -953,50 +589,6 @@ fn directory_fault(dir: &str) -> bool {
             || name.contains(['\\', '*', '?', '[', '{'])
             || name.contains(char::is_control)
     })
-}
-
-/// Whether the accepted directory `outer` is `inner` or holds it, by their
-/// text, `.` holding every one.
-fn directory_holds(outer: &str, inner: &str) -> bool {
-    outer == "."
-        || inner
-            .strip_prefix(outer)
-            .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
-}
-
-/// What a key of an entry names.
-enum Kind {
-    /// A grant a package can be accepted.
-    Acceptable(Capability),
-    /// A grant, or a host module not built yet, that no package can be.
-    NotYet,
-    /// A host module that needs no grant.
-    GrantFree,
-    /// Nothing.
-    Unknown,
-}
-
-impl Kind {
-    /// What `key` names: a host module, by its file's name without the
-    /// extension, as a grant is named.
-    fn of(key: &str) -> Self {
-        let builtin = BUILTINS.iter().find(|builtin| {
-            gro_module_path(builtin.specifier).and_then(|file| file.strip_suffix(".ts"))
-                == Some(key)
-        });
-        match builtin.map(|builtin| builtin.grant) {
-            Some(Some(capability)) if is_acceptable(capability) => Self::Acceptable(capability),
-            Some(Some(_)) => Self::NotYet,
-            Some(None) => Self::GrantFree,
-            None if UNBUILT_HOST_MODULES
-                .iter()
-                .any(|stem| gro_module_path(stem) == Some(key)) =>
-            {
-                Self::NotYet
-            }
-            None => Self::Unknown,
-        }
-    }
 }
 
 /// What a key of an entry is, as a message says it.
@@ -1032,17 +624,6 @@ fn name_fault(name: &str) -> Option<NameFault> {
     }
     let reserved = |c: char| matches!(c, '>' | '*') || c.is_whitespace() || c.is_control();
     (!is_package_name(name) || name.contains(reserved)).then_some(NameFault::Name)
-}
-
-/// The JSON path of the member `key` of the object at `path`, the empty path
-/// the top level's.
-fn key_path(path: &str, key: &str) -> String {
-    let plain = !key.is_empty() && key.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_');
-    match (plain, path.is_empty()) {
-        (true, true) => key.to_owned(),
-        (true, false) => format!("{path}.{key}"),
-        (false, _) => format!("{path}[{}]", serde_json::Value::from(key)),
-    }
 }
 
 #[cfg(test)]

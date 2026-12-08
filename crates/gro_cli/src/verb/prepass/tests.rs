@@ -7,7 +7,8 @@ use gro_runtime::resolver::{InstalledPackage, ProjectPackage, ResolveErrorKind};
 use gro_runtime::verb::table::BuiltinGrantsTable;
 use gro_runtime::{BINARY_NAME, EnvPattern, PassEnvGrant, ProgramGrant};
 
-use gro_runtime::policy::{Policy, PolicyError, PolicyFault, parse_policy};
+use gro_runtime::policy::parse::parse_policy;
+use gro_runtime::policy::{Policy, PolicyError, PolicyFault};
 
 use super::{
     FallbackGro, ListedTask, NodeGro, PolicyStep, ProjectReads, TableFault, VerbError,
