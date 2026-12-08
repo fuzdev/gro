@@ -37,6 +37,13 @@
 //! filter `python3` installs before the case starts stands in for, since
 //! this kernel allows it.
 //!
+//! And one limit the docs state: a child that sets `PR_SET_PDEATHSIG`
+//! while the launch's short-lived thread still runs is killed when that
+//! thread ends. The case holds the thread at its last step until the child
+//! has set it, so the order is fixed, and a child that sets it once that
+//! thread is gone lives, its parent then the run's main thread. The parent
+//! checks `src/docs/box.md` still states it.
+//!
 //! The binary runs without libtest's harness, whose threads would refuse
 //! the box. Every case needs Landlock ABI 6, and fails below it. Each child
 //! starts under `env --default-signal`, so the signals are at their
@@ -56,7 +63,7 @@ use std::os::fd::AsFd as _;
 use std::os::unix::process::ExitStatusExt as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -98,6 +105,11 @@ const HERD_MAX_DELAY_MS: u64 = 25;
 
 /// The program every case launches, and its argument.
 const SLEEP: [&str; 2] = ["/usr/bin/sleep", "600"];
+
+/// The sentence of `src/docs/box.md` the `pdeathsig` case pins.
+const PDEATHSIG_STATED: &str = "A child that sets `PR_SET_PDEATHSIG` while the short-lived \
+                                thread that started it still runs is killed when that thread \
+                                ends";
 
 /// The matrix's thread the `SIGTERM` goes to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -192,6 +204,11 @@ const CASES: &[(&str, &str)] = &[
          ending the run is handed on to, so a child started there could outlive the run: \
          Operation not permitted (os error 1)\nno child started\n",
     ),
+    (
+        "pdeathsig",
+        "set while its launch's thread runs: killed by signal 9 as the thread ends\n\
+         set once its launch's thread is gone: alive\n",
+    ),
 ];
 
 fn main() {
@@ -228,6 +245,13 @@ fn parent(herd_runs: usize) {
             .then(|| format!("{status}\ngot:\n{stdout}\nexpected:\n{expected}\nstderr: {stderr}"));
         report(case, failed);
     }
+    let docs = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../src/docs/box.md");
+    let stated =
+        unwrapped(&std::fs::read_to_string(docs).unwrap()).contains(&unwrapped(PDEATHSIG_STATED));
+    report(
+        "pdeathsig_stated",
+        (!stated).then(|| format!("src/docs/box.md doesn't say: {PDEATHSIG_STATED}")),
+    );
     for &case in MATRIX {
         report(case, signaled(case, &scratch.0, None).err());
     }
@@ -252,6 +276,11 @@ fn parent(herd_runs: usize) {
         );
     }
     assert!(failures.is_empty(), "\n{}", failures.join("\n"));
+}
+
+/// `text`, its runs of whitespace one space each.
+fn unwrapped(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// The next number below `bound` of a linear congruential sequence.
@@ -410,13 +439,15 @@ fn is_alive(pid: u32) -> bool {
         .iter()
         .flat_map(|arg| [arg.as_bytes(), b"\0"].concat())
         .collect();
-    if cmdline != expected {
-        return false;
-    }
+    cmdline == expected && !has_ended(pid)
+}
+
+/// Whether the unreaped child `pid` has ended, a zombie, whatever it runs.
+fn has_ended(pid: u32) -> bool {
     let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap_or_default();
     // the state follows the command's name, in parentheses
     let state = stat.rsplit_once(") ").map(|(_, rest)| rest.chars().next());
-    !matches!(state, None | Some(Some('Z' | 'X') | None))
+    matches!(state, None | Some(Some('Z' | 'X') | None))
 }
 
 /// The children of `printed` alive once [`GONE`] has passed for each, each
@@ -561,11 +592,20 @@ static STEPS: Mutex<Vec<(LaunchStep, i32)>> = Mutex::new(Vec::new());
 /// the parent checks it whatever the signal ends.
 static PRINT_CHILDREN: AtomicBool = AtomicBool::new(false);
 
+/// Whether the observer holds the next launch at its last step until its
+/// child runs [`SLEEP`], for the `pdeathsig` case.
+static HOLD_UNTIL_EXEC: AtomicBool = AtomicBool::new(false);
+
+/// The child of the launch [`HOLD_UNTIL_EXEC`] holds.
+static HELD_CHILD: AtomicU32 = AtomicU32::new(0);
+
 /// The observer of every launch's steps: checks the thread holds a slot
 /// reserved and not armed exactly between the reservation and the arming,
 /// records each step, and at the armed injection's step sends the `SIGTERM` to its
 /// thread, once, then holds a launch with its slot reserved for
-/// [`HOLD`], so the handler's wait for the arming is what kills its child.
+/// [`HOLD`], so the handler's wait for the arming is what kills its child;
+/// and holds the launch [`HOLD_UNTIL_EXEC`] marks at its arming until its
+/// child runs [`SLEEP`].
 fn observe(step: LaunchStep) {
     let reserving = gro_sys::signal::reserving_on_this_thread();
     let expected = u32::from(matches!(
@@ -581,6 +621,16 @@ fn observe(step: LaunchStep) {
         && PRINT_CHILDREN.load(Ordering::SeqCst)
     {
         say(&format!("child {pid}"));
+    }
+    if let LaunchStep::Spawned(pid) = step {
+        HELD_CHILD.store(pid, Ordering::SeqCst);
+    }
+    if matches!(step, LaunchStep::Armed) && HOLD_UNTIL_EXEC.swap(false, Ordering::SeqCst) {
+        let pid = HELD_CHILD.load(Ordering::SeqCst);
+        assert!(
+            until(GONE, || is_alive(pid)),
+            "the held child {pid} never ran"
+        );
     }
     let Some(injection) = INJECTION.get() else {
         return;
@@ -618,6 +668,7 @@ fn child(case: &str, scratch: &Path) {
         "sigblk" => sigblk(&first),
         "writes" => writes(&first, scratch),
         "hand_off_refused" => hand_off_refused(&first),
+        "pdeathsig" => pdeathsig(&first),
         _ => panic!("no case {case}"),
     }
 }
@@ -814,4 +865,83 @@ fn hand_off_refused(program_box: &ProgramBox) {
     } else {
         "no child started"
     });
+}
+
+/// The threads of this process.
+fn thread_count() -> usize {
+    std::fs::read_dir("/proc/self/task").unwrap().count()
+}
+
+/// Waits, at most `limit`, until `done`; whether it came.
+fn until(limit: Duration, done: impl Fn() -> bool) -> bool {
+    let start = Instant::now();
+    while !done() {
+        if start.elapsed() >= limit {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    true
+}
+
+/// A child launched in a box that sets `PR_SET_PDEATHSIG` to `SIGKILL`,
+/// `setpriv` setting it before it runs [`SLEEP`], while the launch's thread
+/// is held at its last step, is killed as the thread ends; one that sets it
+/// only once that thread is gone, released by a line on its stdin, lives.
+fn pdeathsig(program_box: &ProgramBox) {
+    let setpriv = |command: &mut Command| {
+        command
+            .args(["--pdeathsig", "KILL"])
+            .args(SLEEP)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+    };
+    let mut held = Command::new("/usr/bin/setpriv");
+    setpriv(&mut held);
+    held.stdin(Stdio::null());
+    HOLD_UNTIL_EXEC.store(true, Ordering::SeqCst);
+    let Spawned {
+        mut child, guard, ..
+    } = spawn_held(&mut held, true, Some(program_box)).unwrap();
+    let pid = child.id();
+    let killed = until(GONE, || has_ended(pid));
+    if !killed {
+        child.kill().unwrap();
+    }
+    assert!(guard.release());
+    let status = child.wait().unwrap();
+    let outcome = match status.signal() {
+        _ if !killed => "alive".to_owned(),
+        Some(signal) => format!("killed by signal {signal} as the thread ends"),
+        None => status.to_string(),
+    };
+    say(&format!("set while its launch's thread runs: {outcome}"));
+
+    let mut later = Command::new("/usr/bin/sh");
+    later
+        .args(["-c", r#"read -r go && exec /usr/bin/setpriv "$@""#, "sh"])
+        .stdin(Stdio::piped());
+    setpriv(&mut later);
+    let threads = thread_count();
+    let mut spawned = spawn_held(&mut later, true, Some(program_box)).unwrap();
+    let pid = spawned.child.id();
+    // the join returns before the kernel hands the ended thread's children
+    // on, and a death signal set in between still fires, so the child is
+    // released only once the thread is gone from the process
+    let joined = until(GONE, || thread_count() == threads);
+    let mut stdin = spawned.child.stdin.take().unwrap();
+    stdin.write_all(b"go\n").unwrap();
+    drop(stdin);
+    let ran = until(GONE, || is_alive(pid));
+    // time for a death signal the set would bring
+    std::thread::sleep(HOLD);
+    say(&format!(
+        "set once its launch's thread is gone: {}",
+        if joined && ran && is_alive(pid) {
+            "alive"
+        } else {
+            "dead"
+        }
+    ));
+    end(spawned);
 }
