@@ -1,5 +1,6 @@
 import { describe, test, assert } from 'vitest';
 import { isatty } from 'node:tty';
+import { log_colors_detect, type LogColorsEnv } from '@fuzdev/fuz_util/log.ts';
 
 import {
 	create_process_output,
@@ -9,10 +10,8 @@ import {
 } from '#lib/internal/process_output.ts';
 
 // The rows of the rule `gro_cli`'s `color.rs` decides the console's color by, each held here
-// against the Node copy, so the two runtimes' `colors` follow one rule.
-// TODO once gro's fuz_util peer exports `log_colors_detect`, hold it equal over these rows to both
-// streams' `colors` together: `resolve_color_env(v, () => stdout) && resolve_color_env(v, () => stderr)`
-// for `v = to_color_env(env)`
+// against the Node copy, so the two runtimes' `colors` follow one rule, and the same rows hold
+// fuz_util's `log_colors_detect` to both streams' `colors` together, the decision Gro's CLI takes.
 
 /**
  * Whether a stream is colored with only `vars` set, on a terminal or not.
@@ -81,6 +80,39 @@ describe('the color rule', () => {
 		assert.ok(resolve_color_env('terminal', () => true));
 		assert.ok(!resolve_color_env('terminal', () => false));
 	});
+});
+
+// every row above, with each var a row sets
+const ROWS: ReadonlyArray<ColorEnvVars> = [
+	{},
+	...['', '1', '2', '3', 'true', '0', 'false', 'yes', 'TRUE', ' 1'].map((FORCE_COLOR) => ({
+		FORCE_COLOR
+	})),
+	{ FORCE_COLOR: '1', NO_COLOR: '1', NODE_DISABLE_COLORS: '1', CLAUDECODE: '1', TERM: 'dumb' },
+	...(['NO_COLOR', 'NODE_DISABLE_COLORS', 'CLAUDECODE'] as const).flatMap((name) =>
+		['1', '0', ''].map((value) => ({ [name]: value }))
+	),
+	{ TERM: 'dumb' },
+	{ TERM: 'xterm-256color' },
+	{ TERM: '' },
+	...['CLICOLOR', 'CLICOLOR_FORCE', 'COLORTERM'].flatMap((name) =>
+		['0', '1'].map((value) => ({ [name]: value }))
+	)
+];
+
+test("fuz_util's `log_colors_detect` is both streams' colors together, row for row", () => {
+	for (const vars of ROWS) {
+		const color_env = to_color_env(vars);
+		for (const stdout of [true, false]) {
+			for (const stderr of [true, false]) {
+				assert.strictEqual(
+					log_colors_detect(vars as LogColorsEnv, { stdout, stderr }),
+					resolve_color_env(color_env, () => stdout) && resolve_color_env(color_env, () => stderr),
+					`${JSON.stringify(vars)} ${stdout} ${stderr}`
+				);
+			}
+		}
+	}
 });
 
 describe('a handle', () => {

@@ -100,11 +100,19 @@ describe('typecheck task waits for svelte-check', () => {
 	});
 });
 
-test("svelte-check's output goes to the host's streams, the working directory replaced", async () => {
+/**
+ * Runs the task with svelte-check writing `out_text` and `err_text`, into streams colored as
+ * `colors` says, returning what each stream got.
+ */
+const run_captured = async (
+	out_text: string,
+	err_text: string,
+	colors: { stdout: boolean; stderr: boolean } = { stdout: false, stderr: false }
+): Promise<{ out: string; err: string }> => {
 	const decoder = new TextDecoder();
-	const to_capture = (written: Array<string>): ProcessOutput => ({
+	const to_capture = (written: Array<string>, colored: boolean): ProcessOutput => ({
 		is_terminal: false,
-		colors: false,
+		colors: colored,
 		write: async (data: string | Uint8Array) => {
 			written.push(typeof data === 'string' ? data : decoder.decode(data));
 			return true;
@@ -125,18 +133,43 @@ test("svelte-check's output goes to the host's streams, the working directory re
 	const run = Promise.resolve(
 		task.run(
 			await create_mock_builtin_context(task, ARGS, {
-				stdout: to_capture(out),
-				stderr: to_capture(err)
+				stdout: to_capture(out, colors.stdout),
+				stderr: to_capture(err, colors.stderr)
 			})
 		)
 	);
 	await wait(0);
-	stdout.push(new TextEncoder().encode('error in /project/src/a.ts\n'));
-	stderr.push(new TextEncoder().encode('warning in /project/src/b.ts\n'));
+	stdout.push(new TextEncoder().encode(out_text));
+	stderr.push(new TextEncoder().encode(err_text));
 	stdout.end();
 	stderr.end();
 	await run;
-	assert.include(out.join(''), 'error in ./src/a.ts');
-	assert.notInclude(out.join(''), 'warning');
-	assert.include(err.join(''), 'warning in ./src/b.ts');
+	return { out: out.join(''), err: err.join('') };
+};
+
+test("svelte-check's output goes to the host's streams, the working directory replaced", async () => {
+	const { out, err } = await run_captured(
+		'error in /project/src/a.ts\n',
+		'warning in /project/src/b.ts\n'
+	);
+	assert.include(out, 'error in ./src/a.ts');
+	assert.notInclude(out, 'warning');
+	assert.include(err, 'warning in ./src/b.ts');
+});
+
+test("svelte-check's forced colors are kept only when both of the host's streams are colored", async () => {
+	const out_text = '\x1b[31merror\x1b[39m in /project/src/a.ts\n';
+	const err_text = '\x1b[33mwarning\x1b[39m\n';
+	const kept = await run_captured(out_text, err_text, { stdout: true, stderr: true });
+	assert.strictEqual(kept.out, '\x1b[31merror\x1b[39m in ./src/a.ts\n');
+	assert.strictEqual(kept.err, err_text);
+	for (const colors of [
+		{ stdout: true, stderr: false },
+		{ stdout: false, stderr: true },
+		{ stdout: false, stderr: false }
+	]) {
+		const stripped = await run_captured(out_text, err_text, colors);
+		assert.strictEqual(stripped.out, 'error in ./src/a.ts\n', JSON.stringify(colors));
+		assert.strictEqual(stripped.err, 'warning\n', JSON.stringify(colors));
+	}
 });

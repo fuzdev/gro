@@ -38,20 +38,22 @@ export const paths = create_paths(process.cwd());
 
 /**
  * A `BuiltinHostRoot` whose handles throw on any use, for a test whose tasks get no `host`,
- * so a task that reaches one fails rather than running on real handles.
+ * so a task that reaches one fails rather than running on real handles,
+ * but for each output stream's `colors`, `false`, which `gro_main` reads to configure colors.
  */
 export const create_throwing_builtin_host_root = (): BuiltinHostRoot => {
-	const create_stub = <T extends object>(label: string): T =>
-		new Proxy({} as T, {
-			get: (_target, key) => {
+	const create_stub = <T extends object>(label: string, data: object = {}): T =>
+		new Proxy(data as T, {
+			get: (target, key) => {
+				if (Object.hasOwn(target, key)) return Reflect.get(target, key);
 				throw Error(`the throwing builtin host root's \`${label}\` was used: ${String(key)}`);
 			}
 		});
 	return {
 		env: create_stub('env'),
 		spawn: create_stub('spawn'),
-		stdout: create_stub('stdout'),
-		stderr: create_stub('stderr')
+		stdout: create_stub('stdout', { colors: false }),
+		stderr: create_stub('stderr', { colors: false })
 	};
 };
 

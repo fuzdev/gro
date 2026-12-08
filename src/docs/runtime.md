@@ -387,8 +387,6 @@ As designed, except where marked built:
   The declared differences from the Node gro follow, first those of gro itself, then those of the box;
   a differential test (`crates/gro_cli/tests/verb_differential.rs`) holds gro's output for a set of commands to what the Node gro prints,
   normalizing only the differences here that each case names.
-  Gro's logger colors its output even under `NO_COLOR` or when piped.
-  It also ignores `PUBLIC_LOG_LEVEL`, which sets the Node gro's log level, and `VITEST`, which silences the Node gro's logger.
   `gro --help` and `gro help` print gro's own help, where the Node gro's list the builtins.
   The console prints a string inside an array or object with double quotes, where Node's prints single ones,
   so a list Gro logs, like `gen`'s files, reads differently.

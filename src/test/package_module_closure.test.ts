@@ -17,8 +17,11 @@ A new file fails until it's sorted.
 An embedded module's relative import of a host module or its error module is the runtime's builtin,
 and the embed's origin holds no grant, so each embedded module's static import closure,
 `import type` erased, holds no `node:` builtin, no granted host module, no file the embed leaves out,
-and no package outside `PACKAGE_MODULE_PACKAGES`, and loading it reads nothing of the process
-but what `EMBED_LOAD_READS` lists. A module in the embed's `reaches_node` group fails
+and no package outside `PACKAGE_MODULE_PACKAGES`, and loading it reads nothing of the process,
+its packages resolved under the `development` condition, as both gros load them outside
+`NODE_ENV=production`; under it esm-env's fallback reads `NODE_ENV` from a `process` global,
+which gro has none of, and the CLI bodies' rows without the condition hold that it reads nothing else.
+A module in the embed's `reaches_node` group fails
 once it reaches none of those, until the embed takes it.
 Each embedded module is 7-bit ASCII, which the runtime hands V8 as it is, never copied;
 a string writes any other character as a `\u` escape, so it prints the same.
@@ -123,18 +126,6 @@ const PACKAGE_MODULES = [
 	'task_logging.ts',
 	'task_registry.ts'
 ];
-
-// the embedded modules that read the process when they load, each with what it reads,
-// so the test of each fails once it reads nothing
-const EMBED_LOAD_READS: ReadonlyMap<string, ReadonlyArray<string>> = new Map([
-	// fuz_util's `log.ts`, imported for `Logger` as a value, reads `PUBLIC_LOG_LEVEL` and `VITEST`
-	// from a `process` global when it loads, which the runtime has none of
-	['invoke_task.ts', ['env', 'process']],
-	// and through `invoke_task.ts`, the CLI's body
-	['gro_main.ts', ['env', 'process']],
-	// and through `gro_main.ts`, the body of gro's root
-	['binary_main.ts', ['env', 'process']]
-]);
 
 // the builtin tasks that take their handles from their `host`, the ones with grants
 const BUILTIN_TASKS = Object.entries(GRO_BUILTIN_TASK_GRANTS)
@@ -423,15 +414,23 @@ const to_builtin_task_violations = (entry: string): Array<string> => {
 	return violations;
 };
 
-const { run_fixture_json } = use_fixture_runner('');
+const { run_node, write_fixture } = use_fixture_runner('');
 
 /**
  * What of the global `process` loading the module `name` in `src/lib` reads,
- * the modules `preloaded` loaded first, unwatched.
+ * the modules `preloaded` loaded first, unwatched,
+ * its packages resolved under the `development` condition when `development`,
+ * as both gros load them outside `NODE_ENV=production`, where `esm-env` reads no `NODE_ENV`.
  */
-const to_load_reads = (name: string, preloaded: ReadonlyArray<string> = []): unknown =>
-	run_fixture_json(
-		`for (const url of ${JSON.stringify(preloaded.map((id) => to_lib_url(relative(paths.lib, id))))}) {
+const to_load_reads = (
+	name: string,
+	preloaded: ReadonlyArray<string> = [],
+	development = true
+): unknown => {
+	const result = run_node([
+		...(development ? ['--conditions=development'] : []),
+		write_fixture(
+			`for (const url of ${JSON.stringify(preloaded.map((id) => to_lib_url(relative(paths.lib, id))))}) {
 			await import(url);
 		 }
 		 const real = globalThis.process;
@@ -446,7 +445,11 @@ const to_load_reads = (name: string, preloaded: ReadonlyArray<string> = []): unk
 		 await import(${JSON.stringify(to_lib_url(name))});
 		 Object.defineProperty(globalThis, 'process', {configurable: true, writable: true, value: real});
 		 console.log(JSON.stringify([...reads].sort()));`
-	);
+		)
+	]);
+	assert.strictEqual(result.status, 0, result.stderr);
+	return JSON.parse(result.stdout);
+};
 
 /**
  * Every file of `src/lib`, relative to it.
@@ -535,9 +538,12 @@ describe('the embed', () => {
 	// a file the embed leaves out, and a package beyond a package module's
 	test('finds what a root and an excluded module reach', () => {
 		const violations = to_closure_violations(join(paths.lib, 'invoke.ts'), EMBED_RULES);
-		assert.include(violations, 'node:util <- src/lib/invoke.ts');
 		assert.include(violations, 'src/lib/fs.ts <- src/lib/invoke.ts');
 		assert.include(violations, 'src/lib/internal/node_platform.ts <- src/lib/invoke.ts');
+		assert.include(
+			to_closure_violations(join(paths.lib, 'register.ts'), EMBED_RULES),
+			'node:module <- src/lib/register.ts'
+		);
 		assert.include(
 			to_closure_violations(join(paths.lib, 'library_load.ts'), EMBED_RULES),
 			'package svelte-docinfo <- src/lib/library_load.ts'
@@ -553,9 +559,16 @@ describe('the embed', () => {
 
 		// the grant-free host modules and their error modules are builtins on the runtime,
 		// built before any module loads, so what their Node files read when they load is theirs
-		const reads = EMBED_LOAD_READS.get(name) ?? [];
-		test(`${name} reads ${reads.length ? reads.join(', ') : 'nothing'} of the process when it loads`, () => {
-			assert.deepEqual(to_load_reads(name, [...EMBED_BUILTINS]), reads);
+		test(`${name} reads nothing of the process when it loads`, () => {
+			assert.deepEqual(to_load_reads(name, [...EMBED_BUILTINS]), []);
+		});
+	}
+
+	// with no condition, as under `NODE_ENV=production`, fuz_util's `log.ts` loads esm-env's
+	// fallback, which reads `NODE_ENV` through a `process` global, and nothing else is read
+	for (const name of ['invoke_task.ts', 'gro_main.ts', 'binary_main.ts']) {
+		test(`${name} reads only \`process.env\` when it loads with no condition`, () => {
+			assert.deepEqual(to_load_reads(name, [...EMBED_BUILTINS], false), ['env', 'process']);
 		});
 	}
 

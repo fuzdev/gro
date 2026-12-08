@@ -38,14 +38,15 @@ errors and exit codes. Where it lives:
 
 - The CLI's body - `gro_main` (`gro_main.ts`), a package module a root of the CLI calls
   (`invoke.ts`, the Node root) with what it opened (`GroMainDeps`: the args, the `FsPaths`, the `BuiltinHostRoot`, the
-  project loader, the `GroPlatform`): it parses the args, loads the config through its own
+  project loader, the `GroPlatform`, the root's `PUBLIC_LOG_LEVEL`): it configures fuz_util's
+  `Logger` and `st` once, colored when both streams' `colors` are, then parses the args, loads the config through its own
   host cut by `GRO_CLI_GRANTS` (declared in the summaries genfile, emitted beside the builtins'
   grants, held by every command's closure), and calls `invoke_cli`; the root reports what it throws with
   `log_cli_error` and exits with `to_exit_code`. `invoke.ts` is the Node root: the
-  `process` listeners, Node's `styleText` for fuz_util's `st`, and the exit's flush.
+  `process` listeners and the exit's flush.
   `binary_main` (`binary_main.ts`, embedded) is the body of gro's CLI root, made for the
   entry gro generates for a command to call with its `BinaryMainDeps`: the granted host
-  modules, `HOME`, gro's version, an `import_url` that imports a project module from the
+  modules, `HOME`, `PUBLIC_LOG_LEVEL` as gro read it, gro's version, an `import_url` that imports a project module from the
   entry's origin, the binary's name, the command line and its command on the project's Node gro
   as a refusal names them, Vitest's module cache in the run's box, whether gro diffed the policy file before the entry ran (`diffs_policy`), and the project task the policy file lists when the command runs one (`listed_task`); it builds the `FsPaths`, the project loader, and a platform
   whose module graph and Svelte config refuse naming the Node run, and sets the exit code from
@@ -497,8 +498,9 @@ Key utilities:
   modules that still reach Node. `src/test/package_module_closure.test.ts` fails on a file in no
   list, and holds that each embedded module's static closure reaches no `node:` builtin, no granted
   host module, and no file the embed leaves out, linking only the grant-free host modules and error
-  modules, and that it reads nothing of the process when it loads, but `invoke_task.ts` and
-  the CLI bodies that reach it, whose fuz_util `Logger` reads it (`EMBED_LOAD_READS`), and that each is 7-bit ASCII, which the runtime hands V8 uncopied, a printed glyph written as a `\u` escape
+  modules, and that it reads nothing of the process when it loads under the `development`
+  condition, as both gros load packages outside `NODE_ENV=production` (under it esm-env's fallback
+  reads `NODE_ENV` from a `process` global, which gro has none of), and that each is 7-bit ASCII, which the runtime hands V8 uncopied, a printed glyph written as a `\u` escape
 - Git: `git.ts`, library code over a `git` `SpawnProgram` a root builds with `to_git_program`;
   a read of the local repo captures with `out`, anything that may prompt uses `run` (or `out` with
   `stdin: 'inherit'` when its output is needed), a caller's

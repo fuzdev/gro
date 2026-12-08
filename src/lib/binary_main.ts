@@ -77,6 +77,10 @@ export interface BinaryMainDeps {
 	 */
 	readonly home: string | undefined;
 	/**
+	 * `PUBLIC_LOG_LEVEL` as gro read it, unparsed, the CLI's `log_level`, absent when it's unset.
+	 */
+	readonly log_level: string | undefined;
+	/**
 	 * The binary's version, every task's context's `gro.version`.
 	 */
 	readonly version: string;
@@ -162,6 +166,7 @@ export const binary_main = async (deps: BinaryMainDeps): Promise<void> => {
 			fs_paths: create_fs_paths(fs, { cwd: deps.cwd(), home: deps.home }),
 			host_root: { env, spawn, stdout, stderr },
 			import_module: (id) => import_url(to_file_url(id)),
+			log_level: deps.log_level,
 			platform: create_binary_platform(
 				deps.version,
 				deps.cli_name,

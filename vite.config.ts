@@ -33,6 +33,10 @@ export default defineConfig({
 		vite_plugin_pkg_json()
 	],
 	optimizeDeps: { exclude: ['@fuzdev/blake3-wasm'] },
-	// the host's `FORCE_COLOR` would color the output the tests read
-	test: { env: { FORCE_COLOR: '0' } }
+	test: {
+		// the host's `FORCE_COLOR` would color the output the tests read
+		env: { FORCE_COLOR: '0' },
+		// quiets every logger the tests make
+		setupFiles: ['src/test/vitest_setup.ts']
+	}
 });

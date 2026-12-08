@@ -1,4 +1,4 @@
-import { strip_end } from '@fuzdev/fuz_util/string.ts';
+import { strip_ansi, strip_end } from '@fuzdev/fuz_util/string.ts';
 
 import type { ProcessOutput } from './stdout.ts';
 import type { SpawnChild } from './spawn.ts';
@@ -69,27 +69,38 @@ const pipe_mapped = async (
 };
 
 /**
- * Configures process output handling with path replacements while preserving ANSI colors.
+ * Maps a child's piped output to `targets` with `cwd` replaced, keeping its ANSI codes when
+ * `colors` and stripping them when not, so a child forced to color writes plain output where the
+ * caller's output isn't colored.
  * The output is mapped a whole line at a time, so a path split across two reads is replaced,
  * and `cwd` is replaced only where its last segment ends, so `/a/proj` leaves `/a/proj2` alone.
  * @param replacement - what `cwd` becomes in the output, inserted as is
  * @param cwd - the absolute path to replace
  * @param targets - where the output goes
+ * @param colors - whether to keep the output's ANSI codes, as when both targets are colored
  * @returns a promise that resolves once the child's output has ended and been written
  */
-export const configure_colored_output_with_path_replacement = (
+export const map_child_process_output_cwd = (
 	child: SpawnChild,
 	replacement: string,
 	cwd: string,
-	targets: ChildOutputTargets
+	targets: ChildOutputTargets,
+	colors: boolean
 ): Promise<void> => {
+	const color = colors ? (data: string): string => data : strip_ansi;
 	// Escape special characters in the cwd for regexp safety
 	const cwd_escaped = strip_end(cwd, '/').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-	// a cwd of `/` names every path, so none is shortened
-	if (!cwd_escaped) return pipe_both(child, (data) => data, targets, false);
+	// a cwd of `/` names every path, so none is shortened, and only a stripped output is mapped by
+	// line, so no ANSI code is split across two reads
+	if (!cwd_escaped) return pipe_both(child, color, targets, !colors);
 	// not followed by a character that would continue its last segment's name
 	const cwd_reg_exp = new RegExp(cwd_escaped + '(?![\\p{L}\\p{N}_.\\-+@~%=#])', 'gu');
 
 	// a function, so a `$` in the replacement is never read as a pattern
-	return pipe_both(child, (data) => data.replace(cwd_reg_exp, () => replacement), targets, true);
+	return pipe_both(
+		child,
+		(data) => color(data).replace(cwd_reg_exp, () => replacement),
+		targets,
+		true
+	);
 };

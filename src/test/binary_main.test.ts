@@ -1,5 +1,6 @@
 import { test, assert, vi, afterEach } from 'vitest';
-import { Logger } from '@fuzdev/fuz_util/log.ts';
+import { Logger, configure_log_colors, configure_log_level } from '@fuzdev/fuz_util/log.ts';
+import { configure_print_colors } from '@fuzdev/fuz_util/print.ts';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -14,6 +15,11 @@ import { create_throwing_builtin_host_root } from './test_helpers.ts';
 
 afterEach(() => {
 	vi.restoreAllMocks();
+	// `gro_main` configures fuz_util's defaults for the whole worker, so each goes back to the
+	// setup's
+	configure_log_colors(null);
+	configure_print_colors(null);
+	configure_log_level('off');
 });
 
 interface BinaryRun {
@@ -32,6 +38,7 @@ interface BinaryRun {
  * @param listed_task - the project task the policy file lists, as gro handed it
  * @param diffs_policy - whether gro diffed the policy file, as gro handed it
  * @param host_root - the host's handles, by default each throwing on use
+ * @param log_level - `PUBLIC_LOG_LEVEL` as gro read it
  */
 const run = async (
 	args: Array<string>,
@@ -42,7 +49,8 @@ const run = async (
 	command_line = 'xgro',
 	listed_task: { entry: string; invokes: Array<string> } | null = null,
 	diffs_policy = false,
-	host_root: BuiltinHostRoot = create_throwing_builtin_host_root()
+	host_root: BuiltinHostRoot = create_throwing_builtin_host_root(),
+	log_level?: string
 ): Promise<BinaryRun & { dir: string }> => {
 	const temp = realpathSync(mkdtempSync(join(tmpdir(), 'binary_main_')));
 	const dir = join(temp, dir_name);
@@ -69,6 +77,7 @@ const run = async (
 				return import_url(url);
 			},
 			home: undefined,
+			log_level,
 			version: '1.2.3-binary',
 			cli_name: 'xgro',
 			command_line,
@@ -381,3 +390,52 @@ test('a caught refusal fails the run even after the code patches `Set.prototype`
 	}
 });
 /* eslint-enable no-extend-native */
+
+test("colors follow the output streams gro's entry hands, both colored or plain", async () => {
+	silence_logs();
+	for (const [stdout, stderr] of [
+		[true, true],
+		[true, false],
+		[false, true]
+	] as const) {
+		const root = create_throwing_builtin_host_root();
+		await run(
+			['--version'],
+			{},
+			() => Promise.reject(Error('no import')),
+			undefined,
+			undefined,
+			undefined,
+			undefined,
+			undefined,
+			{ ...root, stdout: { colors: stdout } as never, stderr: { colors: stderr } as never }
+		);
+		assert.strictEqual(new Logger('x').colors, stdout && stderr, `${stdout} ${stderr}`);
+	}
+});
+
+test("the level gro's entry hands sets the CLI's, and one that is none fails the run", async () => {
+	const { error } = silence_logs();
+	const level = async (log_level: string | undefined) =>
+		(
+			await run(
+				['--version'],
+				{},
+				() => Promise.reject(Error('no import')),
+				undefined,
+				undefined,
+				undefined,
+				undefined,
+				undefined,
+				undefined,
+				log_level
+			)
+		).exit_codes;
+	assert.deepEqual(await level('error'), []);
+	assert.strictEqual(new Logger('x').level, 'error');
+	assert.deepEqual(await level('bogus'), [1]);
+	assert.include(
+		String(error.mock.calls[0]![0]),
+		"`PUBLIC_LOG_LEVEL` is 'bogus', not one of off, error, warn, info, debug"
+	);
+});

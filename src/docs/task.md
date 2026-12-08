@@ -80,9 +80,20 @@ $ gro check
 # Runs the project task at `src/lib/some/file.task.ts`.
 $ gro task src/lib/some/file.task.ts arg1 arg2 --arg3 example
 
-# Without colors, on the Node gro:
+# Without colors:
 $ NO_COLOR=1 gro check
+
+# Only errors:
+$ PUBLIC_LOG_LEVEL=error gro check
 ```
+
+The CLI colors its logger and printed styles by [run](run.md#errors-and-exit-codes)'s rule for the console,
+colored only when both stdout and stderr are.
+`PUBLIC_LOG_LEVEL` (`off`, `error`, `warn`, `info`, or `debug`) sets the CLI's log level,
+every task's logger's included, `debug` by default, or `info` under `NODE_ENV=production`;
+any other value is an error before the config loads.
+gro reads it natively, as it reads `HOME`, and hands it to Gro's CLI, so no run is granted it,
+and with it set a bare `gro` and `gro -v` run Gro's CLI rather than answering natively.
 
 A name that's no builtin is an error listing the builtins,
 with the hint `gro task src/lib/foo.task.ts`, saying whether that file exists.

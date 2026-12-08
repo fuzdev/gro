@@ -121,9 +121,6 @@ enum Difference {
     /// `node_modules` is followed, ..., with a `note:` line naming where
     /// it leads": the line, first on stderr, removed.
     LinkedNodeModules,
-    /// "Gro's logger colors its output even under `NO_COLOR` or when
-    /// piped": every SGR sequence removed.
-    LoggerColors,
     /// "The console prints a string inside an array or object with double
     /// quotes, where Node's prints single ones": an inspected array's
     /// strings requoted.
@@ -143,7 +140,6 @@ impl Difference {
     fn parse(name: &str) -> Self {
         match name {
             "linked_node_modules" => Self::LinkedNodeModules,
-            "logger_colors" => Self::LoggerColors,
             "console_quotes" => Self::ConsoleQuotes,
             "binary_version" => Self::BinaryVersion,
             "check_turned_off_refused" => Self::CheckTurnedOffRefused,
@@ -248,27 +244,6 @@ fn normalize_durations(text: &str) -> String {
     out
 }
 
-/// `text` without its SGR sequences, `ESC [ digits and ; m`.
-fn strip_sgr(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    let mut rest = text;
-    while let Some(start) = rest.find("\x1b[") {
-        out.push_str(&rest[..start]);
-        let after = &rest[start + 2..];
-        let params = after
-            .find(|c: char| !(c.is_ascii_digit() || c == ';'))
-            .unwrap_or(after.len());
-        if after[params..].starts_with('m') {
-            rest = &after[params + 1..];
-        } else {
-            out.push_str("\x1b[");
-            rest = after;
-        }
-    }
-    out.push_str(rest);
-    out
-}
-
 /// `text` with each string of an inspected array, `"..."` after `[ ` or
 /// `, ` and before ` ]` or `,`, holding no quote or backslash, in the
 /// single quotes Node's console prints.
@@ -341,7 +316,6 @@ fn apply(
                     actual.stderr = actual.stderr[line..].to_owned();
                 }
             }
-            Difference::LoggerColors => actual = actual.map(strip_sgr),
             Difference::ConsoleQuotes => actual = actual.map(requote_inspected),
             Difference::BinaryVersion => {
                 let prefix = format!("{BINARY_NAME} {version} (commit ");
@@ -534,13 +508,5 @@ fn an_inspected_array_s_strings_are_requoted() {
     assert_eq!(
         requote_inspected(r#"files [ "/a b", "/c" ] and "x" ["y"] [ "it's" ]"#),
         r#"files [ '/a b', '/c' ] and "x" ["y"] [ "it's" ]"#
-    );
-}
-
-#[test]
-fn sgr_sequences_are_stripped() {
-    assert_eq!(
-        strip_sgr("\x1b[90m[\x1b[39mgro\x1b[1;2m]\x1b[K"),
-        "[gro]\x1b[K"
     );
 }

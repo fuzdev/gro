@@ -106,6 +106,7 @@ fn run(
         may_start: BTreeSet::new(),
         development: true,
         home: None,
+        log_level: None,
         version: String::new(),
         policy_file: Policy::default(),
         listed_task: None,

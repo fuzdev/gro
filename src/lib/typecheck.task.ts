@@ -6,7 +6,7 @@ import { plural } from '@fuzdev/fuz_util/string.ts';
 import { has_forwarded_flag, to_forwarded_argv } from './forwarded_args.ts';
 import { assert_no_forwarded_info_flag } from './internal/forwarded_info_flags.ts';
 import type { ProcessOutput } from './stdout.ts';
-import { configure_colored_output_with_path_replacement } from './child_process_logging.ts';
+import { map_child_process_output_cwd } from './child_process_logging.ts';
 import {
 	spawn_cli,
 	spawn_cli_process,
@@ -59,7 +59,8 @@ const grants = {
 			name: SVELTE_CHECK_CLI,
 			local: true,
 			pass_env: 'all',
-			// for svelte-check's colors through the pipe its output is mapped on
+			// for svelte-check's colors through the pipe its output is mapped on, stripped where
+			// the output isn't colored
 			env: { FORCE_COLOR: '1' },
 			// SvelteKit's plugin writes the dev server's manifest as the config resolves,
 			// which Vite bundles first
@@ -156,12 +157,13 @@ export const run_typecheck = async (
 			{ stdio: ['inherit', 'pipe', 'pipe'] }
 		);
 
-		// Configure process output with path replacement while preserving colors
-		const output_written = configure_colored_output_with_path_replacement(
+		// svelte-check is forced to color, so its colors are stripped where the output isn't colored
+		const output_written = map_child_process_output_cwd(
 			svelte_check_child,
 			path_replacement,
 			cwd,
-			{ stdout, stderr }
+			{ stdout, stderr },
+			stdout.colors && stderr.colors
 		);
 		const [svelte_check_result] = await Promise.all([svelte_check_child.closed, output_written]);
 

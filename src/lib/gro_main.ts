@@ -7,22 +7,29 @@
  * since on gro the pre-pass splits them off before any JS runs,
  * then parses the CLI args, loads the project's config, and invokes what the args name,
  * the CLI's primary concept, a task; to learn more about them, see `src/docs/task.md`.
- * It imports no host module itself, reads nothing of the process itself,
- * and configures nothing global:
- * the root opens the handles, picks the project loader and the platform, and configures
- * fuz_util's print colors, if it colors at all, before it calls `gro_main`, and it reports what
- * `gro_main` throws with `log_cli_error`, taking the exit code from `to_exit_code`:
+ * It imports no host module itself and reads nothing of the process itself:
+ * the root opens the handles, reads the log level, and picks the project loader and the platform,
+ * and before anything logs `gro_main` configures fuz_util's `Logger` and `st` once from them,
+ * colored when both output streams' `colors` are, at the root's level,
+ * for every logger the run makes, a task's own included.
+ * The root reports what `gro_main` throws with `log_cli_error`,
+ * taking the exit code from `to_exit_code`:
  * `invoke.ts` exits with it, and `binary_main` sets it, so the run ends on its own.
  *
  * @module
  */
 
-import { Logger } from '@fuzdev/fuz_util/log.ts';
-import { st } from '@fuzdev/fuz_util/print.ts';
+import {
+	Logger,
+	configure_log_colors,
+	configure_log_level,
+	type LogLevel
+} from '@fuzdev/fuz_util/log.ts';
+import { configure_print_colors, st, style_text_ansi } from '@fuzdev/fuz_util/print.ts';
 
 import { invoke_cli, type GroPlatform } from './invoke_task.ts';
 import { to_grant_flags, to_raw_rest_args, to_task_args, type CliTaskArgs } from './task_args.ts';
-import { ReportedError, is_reported_error, is_task_error } from './task_error.ts';
+import { ReportedError, TaskError, is_reported_error, is_task_error } from './task_error.ts';
 import { load_gro_config } from './gro_config.ts';
 import { create_builtin_host, type BuiltinHostRoot } from './builtin_host.ts';
 import { GRO_CLI_GRANTS } from './gro_builtin_tasks.ts';
@@ -60,6 +67,11 @@ export interface GroMainDeps {
 	 * Creates the module graph, loads the Svelte config, and names the running Gro.
 	 */
 	readonly platform: GroPlatform;
+	/**
+	 * `PUBLIC_LOG_LEVEL` as the root read it, the level of every logger the run makes,
+	 * `undefined` when it's unset, leaving fuz_util's default.
+	 */
+	readonly log_level: string | undefined;
 }
 
 /**
@@ -70,6 +82,14 @@ export interface GroMainDeps {
  */
 export const gro_main = async (deps: GroMainDeps): Promise<void> => {
 	const { fs_paths, host_root, import_module, platform } = deps;
+
+	// once, before anything logs, one decision for both streams, since a styled string can't know
+	// which stream it's written to
+	const colors = host_root.stdout.colors && host_root.stderr.colors;
+	configure_log_colors(colors);
+	configure_print_colors(colors ? style_text_ansi : null);
+	configure_log_level(to_cli_log_level(deps.log_level));
+
 	const host = create_builtin_host(host_root, GRO_CLI_GRANTS, { fs_paths, import_module });
 
 	// a root that enforces grant flags would strip them before calling this,
@@ -105,6 +125,20 @@ export const gro_main = async (deps: GroMainDeps): Promise<void> => {
 		import_module,
 		host_root,
 		platform
+	);
+};
+
+const LOG_LEVELS: ReadonlyArray<LogLevel> = ['off', 'error', 'warn', 'info', 'debug'];
+
+/**
+ * `PUBLIC_LOG_LEVEL`'s value as a `LogLevel`, unset or empty leaving fuz_util's default.
+ * @throws `TaskError` for any other value, before the config or any task loads
+ */
+const to_cli_log_level = (value: string | undefined): LogLevel | undefined => {
+	if (!value) return undefined;
+	if ((LOG_LEVELS as ReadonlyArray<string>).includes(value)) return value as LogLevel;
+	throw new TaskError(
+		`\`PUBLIC_LOG_LEVEL\` is '${escape_controls(value)}', not one of ${LOG_LEVELS.join(', ')}`
 	);
 };
 

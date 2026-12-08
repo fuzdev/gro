@@ -2,7 +2,7 @@ import { describe, test, assert, vi, afterEach } from 'vitest';
 import { wait } from '@fuzdev/fuz_util/async.ts';
 
 import {
-	configure_colored_output_with_path_replacement,
+	map_child_process_output_cwd,
 	map_child_process_output,
 	type ChildOutputTargets
 } from '#lib/child_process_logging.ts';
@@ -108,15 +108,16 @@ describe('map_child_process_output', () => {
 	});
 });
 
-describe('configure_colored_output_with_path_replacement', () => {
+describe('map_child_process_output_cwd', () => {
 	test('replaces the cwd, trailing slash and regexp characters included, keeping colors', async () => {
 		const { out, targets } = capture_output();
 		const stdout = create_mock_stream();
-		const written = configure_colored_output_with_path_replacement(
+		const written = map_child_process_output_cwd(
 			create_mock_child({ stdout: stdout.stream }),
 			'.',
 			'/a.b/c/',
-			targets
+			targets,
+			true
 		);
 		stdout.push(new TextEncoder().encode('\x1b[31m/a.b/c/x.ts\x1b[0m /axb/c/y.ts'));
 		stdout.end();
@@ -127,15 +128,17 @@ describe('configure_colored_output_with_path_replacement', () => {
 	const replace = async (
 		cwd: string,
 		chunks: Array<string>,
-		replacement = '.'
+		replacement = '.',
+		colors = true
 	): Promise<{ out: string; writes: Array<string> }> => {
 		const { out, targets } = capture_output();
 		const stdout = create_mock_stream();
-		const written = configure_colored_output_with_path_replacement(
+		const written = map_child_process_output_cwd(
 			create_mock_child({ stdout: stdout.stream }),
 			replacement,
 			cwd,
-			targets
+			targets,
+			colors
 		);
 		for (const chunk of chunks) stdout.push(new TextEncoder().encode(chunk));
 		stdout.end();
@@ -171,5 +174,20 @@ describe('configure_colored_output_with_path_replacement', () => {
 	test('a cwd of `/` shortens nothing', async () => {
 		const { out } = await replace('/', ['/a/x.ts\n']);
 		assert.strictEqual(out, '/a/x.ts\n');
+	});
+
+	test('strips ANSI codes when uncolored, a cwd of `/` too, and keeps them when colored', async () => {
+		const colored = '\x1b[31m/a/proj/x.ts\x1b[39m \x1b[1;33mwarn\x1b[0m\n';
+		for (const cwd of ['/a/proj', '/']) {
+			const kept = (await replace(cwd, [colored], '.', true)).out;
+			assert.include(kept, '\x1b[31m', cwd);
+			const { out } = await replace(cwd, [colored], '.', false);
+			assert.strictEqual(out, `${cwd === '/' ? '/a/proj' : '.'}/x.ts warn\n`, cwd);
+		}
+		// a code split across two reads is stripped whole
+		const split = await replace('/a/proj', ['\x1b[3', '1mred\x1b[39m\n'], '.', false);
+		assert.strictEqual(split.out, 'red\n');
+		const split_root = await replace('/', ['\x1b[3', '1mred\x1b[39m\n'], '.', false);
+		assert.strictEqual(split_root.out, 'red\n');
 	});
 });

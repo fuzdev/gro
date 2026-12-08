@@ -15,7 +15,7 @@
 //! **A command of gro's** ([`verb`]) is planned on the main thread before
 //! any thread starts (`verb::prepass`), from the command line, the grants
 //! table, the project at the working directory, and `GRO_FALLBACK`,
-//! `NODE_ENV`, and `HOME`, read here once: it runs on gro from its
+//! `NODE_ENV`, `HOME`, and `PUBLIC_LOG_LEVEL`, read here once: it runs on gro from its
 //! generated entry in the run's kernel box, which its process enters on
 //! the main thread before the run's thread starts (`start`), so the
 //! project's code, the tools it grants, and an exploit of the engine are
@@ -180,16 +180,18 @@ pub fn verb(cli_args: &[String]) -> u8 {
         Ok(table) => table,
         Err(error) => return CliError::Table(error).report(),
     };
-    let (fallback, node_env, home) = (
+    let (fallback, node_env, home, log_level) = (
         environment.var(GRO_FALLBACK),
         environment.var(NODE_ENV),
         environment.var("HOME"),
+        environment.var(PUBLIC_LOG_LEVEL),
     );
     let inputs = VerbInputs {
         cli_args,
         fallback: fallback.as_deref(),
         node_env: node_env.as_deref(),
         home: home.as_deref(),
+        log_level: log_level.as_deref(),
         binary_version: VERSION,
         root: &root,
     };
@@ -200,7 +202,7 @@ pub fn verb(cli_args: &[String]) -> u8 {
     match plan(&inputs, &table, &project) {
         // a bare `gro` and `gro -v` print natively, once the floor and the
         // policy file are read
-        Ok(VerbPlan::Run(run)) => match NativeAnswer::of(cli_args) {
+        Ok(VerbPlan::Run(run)) => match NativeAnswer::of(cli_args, log_level.as_deref()) {
             Some(answer) => answer_natively(
                 RunStart::from(*run),
                 cli_args,
@@ -222,6 +224,12 @@ pub fn verb(cli_args: &[String]) -> u8 {
 /// The variable that turns off the `development` condition when it's
 /// `production`, for a verb's run and the Node gro alike.
 pub const NODE_ENV: &str = "NODE_ENV";
+
+/// The variable that sets the level of Gro's CLI's logger, which gro reads
+/// for its generated entry to hand Gro's CLI as it was set, and which a
+/// bare `gro` and `gro -v` leave to Gro's CLI when it's set
+/// ([`NativeAnswer::of`]).
+pub const PUBLIC_LOG_LEVEL: &str = "PUBLIC_LOG_LEVEL";
 
 /// Whether `node_env`, [`NODE_ENV`]'s value if it's set, is `production`,
 /// under which neither a verb's run nor the Node gro's loader matches the

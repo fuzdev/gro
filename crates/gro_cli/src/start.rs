@@ -175,7 +175,7 @@ use crate::run::{
 };
 use crate::snapshot::STARTUP_SNAPSHOT;
 use crate::thread::{Joined, on_sized_thread};
-use crate::verb::entry::main_entry;
+use crate::verb::entry::{EntryVars, main_entry};
 use crate::verb::fallback::{FallbackPolicy, FallbackReason, KernelLandlock, exec_node_gro};
 use crate::verb::prepass::{
     INSTALL_GRO, ListedTask, NodeGro, PolicyStep, binary_command_with, command_line, command_of,
@@ -257,6 +257,8 @@ pub enum StartEntry {
     Generated {
         /// `HOME`, if it's set.
         home: Option<String>,
+        /// `PUBLIC_LOG_LEVEL`, if it's set.
+        log_level: Option<String>,
         /// `gro`'s version.
         version: String,
         /// The project's Node gro, which a message and the entry name.
@@ -909,12 +911,20 @@ fn boxed(
         StartEntry::File(entry) => Ok(prepared(entry, &authority, spec.conditions)?),
         StartEntry::Generated {
             home,
+            log_level,
             version,
             node_gro,
             listed_task,
             policy_step,
             ..
-        } => Err((home, version, *node_gro, *policy_step, listed_task)),
+        } => Err((
+            home,
+            log_level,
+            version,
+            *node_gro,
+            *policy_step,
+            listed_task,
+        )),
     };
     let inputs = box_inputs(
         run,
@@ -1032,9 +1042,12 @@ fn boxed(
     let walls = walls_note(run, &wall_rules(&confined), &plan, confined.network());
     let entry = match entry {
         Ok(file) => BoxedEntry::File(Box::new(file)),
-        Err((home, version, node_gro, policy_step, listed_task)) => {
+        Err((home, log_level, version, node_gro, policy_step, listed_task)) => {
             BoxedEntry::Generated(main_entry(
-                home.as_deref(),
+                EntryVars {
+                    home: home.as_deref(),
+                    log_level: log_level.as_deref(),
+                },
                 version,
                 plan.vitest_module_cache().as_deref(),
                 node_gro,

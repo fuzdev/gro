@@ -23,7 +23,12 @@ use gro_runtime::BINARY_NAME;
 use support::{Scratch, fgro_command, spawn, version};
 
 /// The variables the verb reads, cleared so the harness's own don't leak in.
-const VERB_VARS: [&str; 3] = ["GRO_FALLBACK", "NODE_ENV", "FAKE_NODE_RECORD"];
+const VERB_VARS: [&str; 4] = [
+    "GRO_FALLBACK",
+    "NODE_ENV",
+    "PUBLIC_LOG_LEVEL",
+    "FAKE_NODE_RECORD",
+];
 
 /// The checkout's `node_modules`, where Gro's peers are installed.
 fn checkout_node_modules() -> PathBuf {
@@ -101,7 +106,8 @@ fn every_first_argument_but_the_binary_s_own_is_a_command_of_gro_s() {
 /// peers, so a broken config and a project that installs no peers fail
 /// neither, and printing no note of the box's for a linked
 /// `node_modules`, nor holding stdio to the box's rules; any other spelling
-/// of `-v`, like `--v`, runs Gro's CLI, which fails on each.
+/// of `-v`, like `--v`, runs Gro's CLI, which fails on each, and so do both
+/// under a `PUBLIC_LOG_LEVEL` that's set, which Gro's CLI applies.
 #[test]
 #[cfg_attr(
     not(feature = "snapshot"),
@@ -160,6 +166,30 @@ fn the_listing_and_v_are_answered_natively() {
             && stdout.contains("\n\x1b[90mRun a builtin:\x1b[39m "),
         "{stdout}"
     );
+    // a log level that's set leaves both to Gro's CLI, which needs Gro's
+    // peers, and which applies it, or refuses one that's none as the Node
+    // gro does
+    let configured = linked_project("verb_native_level", &[]);
+    let leveled = |args: &[&str], level: &str| {
+        let mut command = fgro_in(&configured.0, args);
+        command.env("PUBLIC_LOG_LEVEL", level);
+        run(command)
+    };
+    for args in [&[][..], &["-v"]] {
+        let (code, stdout, stderr) = leveled(args, "warn");
+        assert_eq!((code, stdout.as_str()), (Some(0), ""), "{args:?}: {stderr}");
+        assert!(!stderr.contains("[gro]"), "{args:?}: {stderr}");
+        let (code, stdout, stderr) = leveled(args, "bogus");
+        assert_eq!(code, Some(1), "{args:?}: {stdout}{stderr}");
+        assert!(
+            stderr.contains(
+                "`PUBLIC_LOG_LEVEL` is 'bogus', not one of off, error, warn, info, debug"
+            ),
+            "{args:?}: {stderr}"
+        );
+    }
+    // an empty one is unset, so both are still answered natively
+    assert_eq!(leveled(&["-v"], ""), (Some(0), version_line, String::new()));
     // a socket on stdin, which the box refuses, refuses `--v` and not `-v`
     for (args, code) in [(&["-v"][..], 0), (&["--v"], 2)] {
         let socket = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
@@ -195,6 +225,55 @@ fn format_check_runs_on_the_binary() {
     assert_eq!(
         std::fs::read_to_string(project.0.join("src/lib/b.ts")).unwrap(),
         "export const   b=1\n"
+    );
+}
+
+/// Gro's CLI on gro colors its logger and its printed styles only as both
+/// streams are colored, plain when piped and colored under
+/// `FORCE_COLOR=1`, and logs at the level `PUBLIC_LOG_LEVEL` sets, which
+/// gro reads natively and hands it.
+#[test]
+#[cfg_attr(
+    not(feature = "snapshot"),
+    ignore = "a command of Gro's runs on gro only from a snapshot build"
+)]
+fn the_cli_s_colors_and_level_follow_the_process() {
+    let project = linked_project(
+        "verb_colors_level",
+        &[("src/lib/a.ts", "export const a = 1;\n")],
+    );
+    let format_check = |vars: &[(&str, &str)]| {
+        let mut command = fgro_in(&project.0, &["format", "--check"]);
+        command.envs(vars.iter().copied());
+        run(command)
+    };
+    for vars in [&[][..], &[("NO_COLOR", "1")], &[("FORCE_COLOR", "0")]] {
+        let (code, stdout, stderr) = format_check(vars);
+        assert_eq!(code, Some(0), "{vars:?}: {stdout}{stderr}");
+        assert!(
+            stdout.contains("[format] invoking format"),
+            "{vars:?}: {stdout}"
+        );
+        assert!(
+            !stdout.contains('\x1b') && !stderr.contains('\x1b'),
+            "{vars:?}: {stdout}{stderr}"
+        );
+    }
+    let (code, stdout, stderr) = format_check(&[("FORCE_COLOR", "1")]);
+    assert_eq!(code, Some(0), "{stdout}{stderr}");
+    assert!(
+        stdout.contains(
+            "\x1b[90m[\x1b[39m\x1b[35mformat\x1b[39m\x1b[90m]\x1b[39m invoking \x1b[36mformat\x1b[39m"
+        ),
+        "{stdout}"
+    );
+    let (code, stdout, stderr) = format_check(&[("PUBLIC_LOG_LEVEL", "error")]);
+    assert_eq!((code, stdout.as_str()), (Some(0), ""), "{stderr}");
+    let (code, stdout, stderr) = format_check(&[("PUBLIC_LOG_LEVEL", "bogus")]);
+    assert_eq!(code, Some(1), "{stdout}{stderr}");
+    assert!(
+        stderr.contains("`PUBLIC_LOG_LEVEL` is 'bogus', not one of off, error, warn, info, debug"),
+        "{stderr}"
     );
 }
 
@@ -310,6 +389,13 @@ fn a_plain_build_answers_the_listing_and_v() {
     // any other spelling runs Gro's CLI, which a plain build refuses
     let (code, _, stderr) = run(fgro_in(&project.0, &["--v"]));
     assert_eq!(code, Some(1), "{stderr}");
+    // and so does either under a log level that's set, which Gro's CLI applies
+    for args in [&[][..], &["-v"]] {
+        let mut command = fgro_in(&project.0, args);
+        command.env("PUBLIC_LOG_LEVEL", "info");
+        let (code, _, stderr) = run(command);
+        assert_eq!(code, Some(1), "{args:?}: {stderr}");
+    }
     // a policy file that's refused refuses both, as every command
     std::fs::write(project.0.join("gro.policy.json"), "nope").unwrap();
     for args in [&[][..], &["-v"]] {

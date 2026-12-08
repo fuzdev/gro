@@ -8,12 +8,14 @@
 //! are the grants table's (`gro_runtime::verb::table`), which the genfile
 //! writes from the TS summaries. Every other spelling of either, like
 //! `-vx`, `--v`, or `-v` with another argument, runs Gro's CLI as any
-//! command does.
+//! command does, and so do both under a `PUBLIC_LOG_LEVEL` that's set and
+//! not empty, which Gro's CLI applies and checks.
 //!
 //! The verb's differential (`tests/verb_differential.rs`) holds both to what
 //! the Node gro prints.
 
 use std::collections::BTreeMap;
+use std::ffi::OsStr;
 use std::fmt::Write as _;
 
 use gro_runtime::BINARY_NAME;
@@ -67,8 +69,13 @@ pub enum NativeAnswer {
 impl NativeAnswer {
     /// The answer for `cli_args`, the args after the binary's own path as
     /// written: none, or `-v` alone. Any other command line, grant flags
-    /// included, has none.
-    pub fn of(cli_args: &[String]) -> Option<Self> {
+    /// included, has none, and so does either under `log_level`,
+    /// `PUBLIC_LOG_LEVEL`, set and non-empty, which Gro's CLI parses, and
+    /// under which it may print nothing or refuse the value.
+    pub fn of(cli_args: &[String], log_level: Option<&OsStr>) -> Option<Self> {
+        if log_level.is_some_and(|level| !level.is_empty()) {
+            return None;
+        }
         match cli_args {
             [] => Some(Self::Listing),
             [only] if only == "-v" => Some(Self::Version),
@@ -153,9 +160,9 @@ mod tests {
     /// it.
     #[test]
     fn only_the_bare_listing_and_v_alone_are_answered() {
-        assert_eq!(NativeAnswer::of(&[]), Some(NativeAnswer::Listing));
+        assert_eq!(NativeAnswer::of(&[], None), Some(NativeAnswer::Listing));
         assert_eq!(
-            NativeAnswer::of(&args(&["-v"])),
+            NativeAnswer::of(&args(&["-v"]), None),
             Some(NativeAnswer::Version)
         );
         for cli_args in [
@@ -173,8 +180,30 @@ mod tests {
             &["check"],
             &[""],
         ] {
-            assert_eq!(NativeAnswer::of(&args(cli_args)), None, "{cli_args:?}");
+            assert_eq!(
+                NativeAnswer::of(&args(cli_args), None),
+                None,
+                "{cli_args:?}"
+            );
         }
+    }
+
+    /// A `PUBLIC_LOG_LEVEL` that's set leaves both to Gro's CLI, which
+    /// applies it or refuses it; an empty one, which it reads as unset,
+    /// doesn't.
+    #[test]
+    fn a_log_level_that_is_set_leaves_both_to_gro_s_cli() {
+        for level in ["info", "error", "bogus", " "] {
+            let level = Some(OsStr::new(level));
+            assert_eq!(NativeAnswer::of(&[], level), None, "{level:?}");
+            assert_eq!(NativeAnswer::of(&args(&["-v"]), level), None, "{level:?}");
+        }
+        let empty = Some(OsStr::new(""));
+        assert_eq!(NativeAnswer::of(&[], empty), Some(NativeAnswer::Listing));
+        assert_eq!(
+            NativeAnswer::of(&args(&["-v"]), empty),
+            Some(NativeAnswer::Version)
+        );
     }
 
     /// `-v` prints the logger's label and the version, plain, or colored

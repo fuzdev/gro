@@ -19,6 +19,7 @@ await binary_main({
 	set_exit_code,
 	import_url: (url) => import(url),
 	home: '/home/fixture',
+	log_level: 'warn',
 	version: '0.0.0-fixture',
 	cli_name: '{binary}',
 	command_line: '{binary} gen',

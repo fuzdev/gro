@@ -502,6 +502,8 @@ Whether a stream is colored is decided once per process, in order:
 `CLICOLOR`, `CLICOLOR_FORCE`, and `COLORTERM` aren't read.
 A run's code reads each stream's decision as `stdout.colors` and `stderr.colors`,
 so it can color its own output as the console does with no grant of these variables.
+Gro's CLI, its logger and its printed styles, follows this rule on both gros as one decision for both streams,
+colored only when both are, since a styled string can't know which stream it's written to.
 
 | exit           | when                                                                                                                                                         |
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |

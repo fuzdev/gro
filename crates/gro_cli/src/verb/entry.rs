@@ -6,8 +6,9 @@
 //! grant-free `cwd`, and Gro's `binary_main`, and makes one call, handing it
 //! those, an `import_url` written here so a project module's `import()`
 //! runs from the entry, whose origin is the project's, and the values
-//! that follow. `HOME`, as gro read it natively, is a string literal, or
-//! `undefined` when it's unset. Gro's version, the binary's name, and the
+//! that follow. `HOME` and `PUBLIC_LOG_LEVEL`, as gro read them natively,
+//! are each a string literal, or `undefined` when it's unset, the level
+//! as it was set, which Gro's CLI parses. Gro's version, the binary's name, and the
 //! command line as a refusal names it are each a string literal. The
 //! command line's command on the project's Node gro, and where the run's
 //! box gives Vitest its module cache, from the run's plan, are each a
@@ -20,7 +21,7 @@
 //! `binary_main` fails the run.
 //!
 //! `tests/fixtures/verb/main_entry.ts` holds its text for a fixed `HOME`,
-//! version, command line, Node gro, module cache, and policy step, the
+//! log level, version, command line, Node gro, module cache, and policy step, the
 //! binary's name written `{binary}`, which `cargo xtask check-js` typechecks
 //! against Gro's types (`js/tsconfig.json`), so a change to
 //! `BinaryMainDeps` fails there until the text follows.
@@ -32,8 +33,18 @@ use gro_runtime::BINARY_NAME;
 
 use super::prepass::{ListedTask, NodeGro, PolicyStep, command_line, command_of};
 
-/// The entry's text: `home`, the `HOME` gro read, `undefined` when
-/// it's unset, `version`, gro's, the binary's name
+/// The variables gro read natively that the entry names, each as it was
+/// read, `None` when it's unset.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct EntryVars<'a> {
+    /// `HOME`.
+    pub home: Option<&'a str>,
+    /// `PUBLIC_LOG_LEVEL`, unparsed, which Gro's CLI parses.
+    pub log_level: Option<&'a str>,
+}
+
+/// The entry's text: `vars`, each `undefined` when it's unset,
+/// `version`, gro's, the binary's name
 /// ([`BINARY_NAME`]), the command line `cli_args`, its grant flags split
 /// off, as a message names it ([`command_line`]), the command that runs it
 /// on `node_gro` ([`NodeGro::command`]), `null` when the project has none,
@@ -47,7 +58,7 @@ use super::prepass::{ListedTask, NodeGro, PolicyStep, command_line, command_of};
 /// gro's own, quoted and escaped ([`crate::print::shell_quote`]), so Gro's
 /// code prints them as it's handed them and spells nothing itself.
 pub fn main_entry(
-    home: Option<&str>,
+    vars: EntryVars<'_>,
     version: &str,
     vitest_module_cache: Option<&Path>,
     node_gro: NodeGro,
@@ -55,7 +66,10 @@ pub fn main_entry(
     policy_step: PolicyStep,
     listed_task: Option<&ListedTask>,
 ) -> String {
-    let home = home.map_or_else(|| "undefined".to_owned(), js_string);
+    let home = vars.home.map_or_else(|| "undefined".to_owned(), js_string);
+    let log_level = vars
+        .log_level
+        .map_or_else(|| "undefined".to_owned(), js_string);
     let command_line = js_string(&command_line(command_of(cli_args).as_deref()));
     let node_command = node_gro
         .command(cli_args)
@@ -100,6 +114,7 @@ await binary_main({{
 \tset_exit_code,
 \timport_url: (url) => import(url),
 \thome: {home},
+\tlog_level: {log_level},
 \tversion: {version},
 \tcli_name: {cli_name},
 \tcommand_line: {command_line},
@@ -145,12 +160,13 @@ mod tests {
     use std::os::unix::ffi::OsStrExt as _;
     use std::path::Path;
 
-    use super::{BINARY_NAME, js_string, main_entry};
+    use super::{BINARY_NAME, EntryVars, js_string, main_entry};
     use crate::verb::prepass::{ListedTask, NodeGro, PolicyStep};
 
-    /// The fixture's `HOME`, version, and module cache, which no machine's
+    /// The fixture's `HOME`, log level, version, and module cache, which no machine's
     /// are, and its command line.
     const FIXTURE_HOME: &str = "/home/fixture";
+    const FIXTURE_LOG_LEVEL: &str = "warn";
     const FIXTURE_VERSION: &str = "0.0.0-fixture";
     const FIXTURE_CACHE: &str = "/home/fixture/p/node_modules/.vite/vitest/boxed-module-cache";
     const FIXTURE_ARGS: [&str; 2] = ["gen", "src/lib/x.gen.ts"];
@@ -169,7 +185,10 @@ mod tests {
             .unwrap()
             .replace("{binary}", BINARY_NAME);
         let entry = main_entry(
-            Some(FIXTURE_HOME),
+            EntryVars {
+                home: Some(FIXTURE_HOME),
+                log_level: Some(FIXTURE_LOG_LEVEL),
+            },
             FIXTURE_VERSION,
             Some(Path::new(FIXTURE_CACHE)),
             NodeGro::Installed,
@@ -186,7 +205,7 @@ mod tests {
     #[test]
     fn an_unset_home_is_undefined() {
         let entry = main_entry(
-            None,
+            EntryVars::default(),
             "1.2.3",
             None,
             NodeGro::Installed,
@@ -195,11 +214,36 @@ mod tests {
             None,
         );
         assert!(entry.contains("\thome: undefined,\n"), "{entry}");
+        assert!(entry.contains("\tlog_level: undefined,\n"), "{entry}");
         assert!(entry.contains("\tversion: '1.2.3',\n"), "{entry}");
         assert!(
             entry.contains(&format!("\tcli_name: '{BINARY_NAME}',\n")),
             "{entry}"
         );
+    }
+
+    /// The log level is written as it was set, for Gro's CLI to parse, a
+    /// value that's none escaped into one string literal.
+    #[test]
+    fn the_log_level_is_written_as_it_was_set() {
+        for (level, literal) in [("error", "'error'"), ("", "''"), ("x'\n", "'x\\'\\u000a'")] {
+            let entry = main_entry(
+                EntryVars {
+                    home: None,
+                    log_level: Some(level),
+                },
+                "1.2.3",
+                None,
+                NodeGro::Installed,
+                &[],
+                PolicyStep::Skip,
+                None,
+            );
+            assert!(
+                entry.contains(&format!("\tlog_level: {literal},\n")),
+                "{level:?}: {entry}"
+            );
+        }
     }
 
     /// No module cache, or one whose path isn't UTF-8, is `null`, which
@@ -209,7 +253,7 @@ mod tests {
         let not_utf8 = Path::new(OsStr::from_bytes(b"/p/\xff/boxed-module-cache"));
         for cache in [None, Some(not_utf8)] {
             let entry = main_entry(
-                None,
+                EntryVars::default(),
                 "1.2.3",
                 cache,
                 NodeGro::Installed,
@@ -227,7 +271,7 @@ mod tests {
     fn the_module_cache_is_one_string_literal() {
         let cache = Path::new("/p/it's\n/boxed-module-cache");
         let entry = main_entry(
-            None,
+            EntryVars::default(),
             "1.2.3",
             Some(cache),
             NodeGro::Installed,
@@ -254,7 +298,7 @@ mod tests {
             (NodeGro::Absent, "null"),
         ] {
             let entry = main_entry(
-                None,
+                EntryVars::default(),
                 "1.2.3",
                 None,
                 node_gro,
@@ -280,7 +324,7 @@ mod tests {
     #[test]
     fn the_command_line_is_quoted_and_escaped_as_the_binary_spells_it() {
         let entry = main_entry(
-            None,
+            EntryVars::default(),
             "1.2.3",
             None,
             NodeGro::Installed,
@@ -299,7 +343,7 @@ mod tests {
             "{entry}"
         );
         let listing = main_entry(
-            None,
+            EntryVars::default(),
             "1.2.3",
             None,
             NodeGro::Checkout,
@@ -322,7 +366,7 @@ mod tests {
     #[test]
     fn the_listed_task_is_its_entry_or_null() {
         let entry = main_entry(
-            None,
+            EntryVars::default(),
             "1.2.3",
             None,
             NodeGro::Installed,
@@ -333,7 +377,7 @@ mod tests {
         assert!(entry.contains("\tlisted_task: null\n});"), "{entry}");
         let listed = |invokes: &[&str]| {
             main_entry(
-                None,
+                EntryVars::default(),
                 "1.2.3",
                 None,
                 NodeGro::Installed,
@@ -367,7 +411,7 @@ mod tests {
     fn diffs_policy_is_the_policy_step() {
         for (policy_step, literal) in [(PolicyStep::Diff, "true"), (PolicyStep::Skip, "false")] {
             let entry = main_entry(
-                None,
+                EntryVars::default(),
                 "1.2.3",
                 None,
                 NodeGro::Installed,

@@ -111,6 +111,7 @@ fn plan_with(
         fallback: env.fallback.map(OsStr::new),
         node_env: env.node_env.map(OsStr::new),
         home: Some(OsStr::new("/home/u")),
+        log_level: None,
         binary_version: VERSION,
         root: Path::new(ROOT),
     };

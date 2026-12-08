@@ -31,12 +31,11 @@ test(
 		const result = spawnSync(
 			process.execPath,
 			spawn_with_loader_args(LOADER_SOURCE_PATH, INVOKE_SOURCE_PATH, ['gen'], undefined),
-			// the logger goes quiet under `VITEST`, and a child inherits it
 			{
 				...SPAWN_SYNC_BOUNDS,
 				cwd: dir,
 				encoding: 'utf8',
-				env: { ...process.env, NO_COLOR: '1', VITEST: '' }
+				env: { ...process.env, NO_COLOR: '1' }
 			}
 		);
 
@@ -49,6 +48,69 @@ test(
 
 const invoke_args = (argv: Array<string>): Array<string> =>
 	spawn_with_loader_args(LOADER_SOURCE_PATH, INVOKE_SOURCE_PATH, argv, undefined);
+
+describe("the CLI's colors and log level", () => {
+	// `gro --version` in a bare project with only `vars` set beside `PATH`, piped
+	const version = async (
+		vars: Record<string, string>
+	): Promise<{ status: number | null; stdout: string; stderr: string }> => {
+		const dir = await mkdtemp(join(tmpdir(), 'gro_invoke_colors_'));
+		onTestFinished(() => rm(dir, { recursive: true, force: true }));
+		await writeFile(join(dir, 'package.json'), '{"type": "module"}\n');
+		const { status, stdout, stderr } = spawnSync(process.execPath, invoke_args(['--version']), {
+			...SPAWN_SYNC_BOUNDS,
+			cwd: dir,
+			encoding: 'utf8',
+			env: { PATH: process.env.PATH ?? '', ...vars }
+		});
+		return { status, stdout, stderr };
+	};
+
+	test(
+		'piped, the logger and its styles are plain, and colored under `FORCE_COLOR=1`, `NO_COLOR` too',
+		async () => {
+			const plain: Array<Record<string, string>> = [
+				{},
+				{ NO_COLOR: '1' },
+				{ FORCE_COLOR: '0' },
+				{ CLAUDECODE: '1' }
+			];
+			for (const vars of plain) {
+				const { status, stdout, stderr } = await version(vars);
+				assert.strictEqual(status, 0, stderr);
+				assert.match(stdout, /^\[gro\] v\d/, JSON.stringify(vars));
+				assert.notInclude(stdout + stderr, '\x1b', JSON.stringify(vars));
+			}
+			const { status, stdout, stderr } = await version({ FORCE_COLOR: '1', NO_COLOR: '1' });
+			assert.strictEqual(status, 0, stderr);
+			// the logger's label and `st`'s styles both
+			const colored_prefix =
+				'\x1b[90m[\x1b[39m\x1b[35mgro\x1b[39m\x1b[90m]\x1b[39m \x1b[90mv\x1b[39m\x1b[36m';
+			assert.ok(stdout.startsWith(colored_prefix), JSON.stringify(stdout));
+			assert.match(stdout.slice(colored_prefix.length), /^\d/);
+		},
+		TEST_TIMEOUT_MD
+	);
+
+	test(
+		'`PUBLIC_LOG_LEVEL` sets the level, and one that is none fails before anything runs',
+		async () => {
+			const quiet = await version({ PUBLIC_LOG_LEVEL: 'error' });
+			assert.strictEqual(quiet.status, 0, quiet.stderr);
+			// Node may warn on stderr of its own, so only the logger's output is read there
+			assert.strictEqual(quiet.stdout, '');
+			assert.notInclude(quiet.stderr, '[gro]');
+			const bogus = await version({ PUBLIC_LOG_LEVEL: 'bogus' });
+			assert.strictEqual(bogus.status, 1);
+			assert.include(
+				bogus.stdout + bogus.stderr,
+				"`PUBLIC_LOG_LEVEL` is 'bogus', not one of off, error, warn, info, debug"
+			);
+			assert.notMatch(bogus.stdout + bogus.stderr, /^\s+at /m);
+		},
+		TEST_TIMEOUT_MD
+	);
+});
 
 describe('SvelteKit sync without SvelteKit in the dependencies', () => {
 	const KIT = { '@sveltejs/kit': '3' };
@@ -169,8 +231,7 @@ const to_shell_word = (arg: string): string => `'${arg.replaceAll("'", `'\\''`)}
 const pipeline = (argv: Array<string>, redirect: string, rest: string): string =>
 	[process.execPath, ...invoke_args(argv)].map(to_shell_word).join(' ') + ' ' + redirect + rest;
 
-// the logger goes quiet under `VITEST`, and a child inherits it
-const cli_env = (): NodeJS.ProcessEnv => ({ ...process.env, NO_COLOR: '1', VITEST: '' });
+const cli_env = (): NodeJS.ProcessEnv => ({ ...process.env, NO_COLOR: '1' });
 
 const create_project = async (prefix: string): Promise<string> => {
 	const dir = await mkdtemp(join(tmpdir(), prefix));

@@ -1,5 +1,6 @@
 import { test, assert, vi, afterEach } from 'vitest';
-import { Logger } from '@fuzdev/fuz_util/log.ts';
+import { Logger, configure_log_colors, configure_log_level } from '@fuzdev/fuz_util/log.ts';
+import { configure_print_colors, st } from '@fuzdev/fuz_util/print.ts';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -21,6 +22,11 @@ import { create_test_platform, create_throwing_builtin_host_root } from './test_
 afterEach(() => {
 	vi.restoreAllMocks();
 	stderr_writes = [];
+	// `gro_main` configures fuz_util's defaults for the whole worker, so each goes back to the
+	// setup's
+	configure_log_colors(null);
+	configure_print_colors(null);
+	configure_log_level('off');
 });
 
 // what a run writes to the root's stderr, the throwing root's other handles left as they are
@@ -30,7 +36,12 @@ const run = async (
 	args: Array<string>,
 	version = '0.0.0-test',
 	package_json = '{"name": "x"}',
-	project: { gro_config?: string; import_module?: ImportModule } = {}
+	project: {
+		gro_config?: string;
+		import_module?: ImportModule;
+		colors?: { stdout: boolean; stderr: boolean };
+		log_level?: string;
+	} = {}
 ): Promise<void> => {
 	const dir = mkdtempSync(join(tmpdir(), 'gro_main_'));
 	try {
@@ -44,7 +55,9 @@ const run = async (
 			fs_paths: await create_project_fs_paths(dir),
 			host_root: {
 				...create_throwing_builtin_host_root(),
+				stdout: { colors: project.colors?.stdout ?? false } as never,
 				stderr: {
+					colors: project.colors?.stderr ?? false,
 					write: (data: string) => {
 						stderr_writes.push(data);
 						return Promise.resolve(true);
@@ -52,7 +65,8 @@ const run = async (
 				} as never
 			},
 			import_module: project.import_module ?? import_module_node,
-			platform: { ...create_test_platform(), gro: { version, dir: null } }
+			platform: { ...create_test_platform(), gro: { version, dir: null } },
+			log_level: project.log_level
 		});
 	} finally {
 		rmSync(dir, { recursive: true });
@@ -63,6 +77,92 @@ test("`--version` prints the version of the Gro the root's platform names", asyn
 	const info = vi.spyOn(Logger.prototype, 'info').mockImplementation(() => undefined);
 	await run(['--version'], '9.8.7-test');
 	assert.ok(info.mock.calls.some((call) => String(call[0]).includes('9.8.7-test')));
+});
+
+test('colors the logger and `st` only when both output streams are colored', async () => {
+	vi.spyOn(Logger.prototype, 'info').mockImplementation(() => undefined);
+	for (const [stdout, stderr] of [
+		[true, true],
+		[true, false],
+		[false, true],
+		[false, false]
+	] as const) {
+		// configured the other way first, so each run's own decision is what's read
+		configure_log_colors(!(stdout && stderr));
+		configure_print_colors(stdout && stderr ? null : (_, text) => `<${text}>`);
+		await run(['--version'], undefined, undefined, { colors: { stdout, stderr } });
+		const colors = stdout && stderr;
+		assert.strictEqual(new Logger('x').colors, colors, `${stdout} ${stderr}`);
+		assert.strictEqual(
+			st('red', 'a'),
+			colors ? '\u001b[31ma\u001b[39m' : 'a',
+			`${stdout} ${stderr}`
+		);
+	}
+});
+
+test('colors are configured before the grant flags are read, so their usage error is colored', async () => {
+	const error = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+	await run(['--allow-read=.', 'check'], undefined, undefined, {
+		colors: { stdout: true, stderr: true }
+	}).catch(() => undefined);
+	assert.strictEqual(error.mock.calls.length, 1);
+	assert.include(String(error.mock.calls[0]![0]), '\u001b[31m`--allow-read=.` comes before');
+});
+
+test("the root's log level sets every logger's, unset leaving fuz_util's default", async () => {
+	vi.spyOn(Logger.prototype, 'info').mockImplementation(() => undefined);
+	await run(['--version'], undefined, undefined, { log_level: 'error' });
+	assert.strictEqual(new Logger('x').level, 'error');
+	await run(['--version'], undefined, undefined, { log_level: 'warn' });
+	assert.strictEqual(new Logger('x').level, 'warn');
+	const default_level = (configure_log_level(null), new Logger('x').level);
+	configure_log_level('off');
+	for (const log_level of [undefined, '']) {
+		await run(['--version'], undefined, undefined, { log_level });
+		assert.strictEqual(new Logger('x').level, default_level, String(log_level));
+	}
+});
+
+test('a log level that is none is a usage error before the config loads', async () => {
+	vi.spyOn(Logger.prototype, 'info').mockImplementation(() => undefined);
+	const imported: Array<string> = [];
+	for (const log_level of ['bogus', 'toString', 'INFO']) {
+		let thrown: unknown;
+		try {
+			await run(['--version'], undefined, undefined, {
+				log_level,
+				gro_config: 'export default {};\n',
+				import_module: (id) => {
+					imported.push(id);
+					return import_module_node(id);
+				}
+			});
+		} catch (e) {
+			thrown = e;
+		}
+		assert.instanceOf(thrown, TaskError, log_level);
+		assert.strictEqual(
+			thrown.message,
+			`\`PUBLIC_LOG_LEVEL\` is '${log_level}', not one of off, error, warn, info, debug`
+		);
+	}
+	assert.deepEqual(imported, []);
+	// the level the setup configured is kept
+	assert.strictEqual(new Logger('x').level, 'off');
+	// the config loads with a level that is one
+	await run(['--version'], undefined, undefined, {
+		log_level: 'info',
+		gro_config: 'export default {};\n',
+		import_module: (id) => {
+			imported.push(id);
+			return import_module_node(id);
+		}
+	});
+	assert.ok(
+		imported.some((id) => id.endsWith('/gro.config.ts')),
+		String(imported)
+	);
 });
 
 test('a usage error is reported once, with no stack, and thrown as reported', async () => {
@@ -218,6 +318,7 @@ test('on the Node gro a task that catches a failed read of the Svelte config or 
 			args: ['task', 'src/x.task.ts'],
 			fs_paths: await create_project_fs_paths(dir),
 			host_root: create_throwing_builtin_host_root(),
+			log_level: undefined,
 			import_module: (id) =>
 				id.endsWith('/src/x.task.ts')
 					? Promise.resolve({

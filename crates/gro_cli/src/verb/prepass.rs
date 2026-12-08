@@ -110,6 +110,8 @@ pub struct VerbInputs<'a> {
     pub node_env: Option<&'a OsStr>,
     /// `HOME`, if it's set.
     pub home: Option<&'a OsStr>,
+    /// `PUBLIC_LOG_LEVEL`, if it's set.
+    pub log_level: Option<&'a OsStr>,
     /// `gro`'s version, which the project's installed Gro must be to
     /// run on gro.
     pub binary_version: &'a str,
@@ -220,6 +222,9 @@ pub struct VerbRun {
     /// `HOME`, if it's set, which the entry names
     /// (`super::entry::main_entry`).
     pub home: Option<String>,
+    /// `PUBLIC_LOG_LEVEL`, if it's set, which the entry names as it was
+    /// read, for Gro's CLI to parse.
+    pub log_level: Option<String>,
     /// `gro`'s version, which the entry names.
     pub version: String,
     /// The project's policy file, read once, which the run carries.
@@ -839,6 +844,11 @@ pub fn plan(
         None => reads.policy()?,
     };
     let home = inputs.home.map(|home| home.to_string_lossy().into_owned());
+    // read lossily, as `HOME` is: every level is ASCII, so Gro's CLI
+    // refuses a value that wasn't UTF-8 as the replaced text it reads
+    let log_level = inputs
+        .log_level
+        .map(|level| level.to_string_lossy().into_owned());
     let policy_step = if diffs_policy(table, &split.cli_args) {
         PolicyStep::Diff
     } else {
@@ -863,6 +873,7 @@ pub fn plan(
         may_start,
         development: !is_production(inputs.node_env),
         home,
+        log_level,
         version: inputs.binary_version.to_owned(),
         policy_file,
         listed_task,
@@ -954,6 +965,7 @@ impl From<VerbRun> for RunStart {
             policy_file: run.policy_file,
             entry: StartEntry::Generated {
                 home: run.home,
+                log_level: run.log_level,
                 version: run.version,
                 node_gro: run.node_gro,
                 gro_checkout: run.gro_checkout,

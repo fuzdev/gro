@@ -1,6 +1,3 @@
-import { configure_print_colors } from '@fuzdev/fuz_util/print.ts';
-import { styleText } from 'node:util';
-
 import { gro_main, log_cli_error, to_exit_code } from './gro_main.ts';
 import { fs } from './fs.ts';
 import { spawn } from './spawn.ts';
@@ -18,10 +15,10 @@ import { create_node_platform } from './internal/node_platform.ts';
 /*
 
 This module is the Node gro CLI's entry, its composition root:
-the fs, env, spawn, and stream host modules, the project loader, and the platform enter here,
+the fs, env, spawn, and stream host modules, `PUBLIC_LOG_LEVEL`, the project loader, and the platform enter here,
 and `gro_main` (`gro_main.ts`) runs what the CLI args name with them.
-Only the Node-only parts stay here: the listeners on the global `process`,
-the colors of Node's `styleText`, and the exit's flush.
+Only the Node-only parts stay here: the listeners on the global `process`
+and the exit's flush.
 
 */
 
@@ -53,10 +50,6 @@ listen_to_node_process((err, origin) => {
 	void flush_output().finally(() => exit(to_exit_code(err)));
 });
 
-if (!env.get('NO_COLOR')) {
-	configure_print_colors(styleText);
-}
-
 const fs_paths = create_fs_paths(fs, { cwd: cwd(), home: env.get('HOME') });
 
 await gro_main({
@@ -64,5 +57,6 @@ await gro_main({
 	fs_paths,
 	host_root: { env, spawn, stdout, stderr },
 	import_module: import_module_node,
-	platform: await create_node_platform(fs_paths)
+	platform: await create_node_platform(fs_paths),
+	log_level: env.get('PUBLIC_LOG_LEVEL')
 });
