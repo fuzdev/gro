@@ -27,17 +27,19 @@
 //!
 //! Above the rows, a note marks a compared record that ran another config of
 //! the suite, ran on another machine, read other files of a workload project
-//! (`projects`, naming each), or read another state of a checkout outside the
-//! suite's own (`checkouts`, naming each): a script read from a sibling
-//! checkout can move a row with the config unchanged. A project's files are
-//! pinned in the config, so a project note comes with the config note,
-//! naming what in the config moved.
+//! (`projects`, naming each), read another state of a checkout outside the
+//! suite's own (`checkouts`, naming each), or copied other versions of the
+//! packages its workloads load (`packages`, naming each with both versions):
+//! a script read from a sibling checkout, or a package copied from an
+//! install the suite doesn't pin, can move a row with the config unchanged.
+//! A project's files are pinned in the config, so a project note comes with
+//! the config note, naming what in the config moved.
 //!
 //! A line it can't read (not JSON, a version newer than this harness, a shape
 //! that doesn't parse) is named and skipped, never fatal; a line of an older
 //! version reads as a wall run with what it lacks left empty.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
 use crate::record::{MachineQuiet, Metric, Mode, RECORD_VERSION, RowRecord, RunRecord};
@@ -199,6 +201,16 @@ fn write_series(out: &mut String, name: &str, version: u32, mode: Mode, records:
                 );
             }
         }
+        if let Some(other) = other {
+            let moved = moved_packages(other, latest);
+            if !moved.is_empty() {
+                let _ = writeln!(
+                    out,
+                    "  (the {label} record copied other versions of {}, so its rows may differ)",
+                    moved.join(", ")
+                );
+            }
+        }
         if let Some(other) = other
             && other.machine != latest.machine
         {
@@ -281,6 +293,40 @@ fn moved_checkouts(other: &RunRecord, latest: &RunRecord) -> Vec<String> {
         })
         .map(|(path, _)| format!("`{path}`"))
         .collect()
+}
+
+/// The packages both records copied whose versions differ between `other`
+/// and `latest`, each named backticked with the versions `other` copied, then
+/// `→` and the ones `latest` did: a reinstall beside the suite moves them
+/// with nothing pinned changing. A package only one of them copied implies
+/// another config, which its own note covers, and a record from before
+/// packages were recorded has none.
+fn moved_packages(other: &RunRecord, latest: &RunRecord) -> Vec<String> {
+    let other = package_versions(&other.packages);
+    package_versions(&latest.packages)
+        .into_iter()
+        .filter_map(|(name, versions)| {
+            let other = other.get(name)?;
+            (*other != versions)
+                .then(|| format!("`{name}` {} → {}", other.join(" "), versions.join(" ")))
+        })
+        .collect()
+}
+
+/// Each package of `packages`, recorded as `name@version` or `name` alone
+/// ([`RunRecord::packages`]), by its name, with the versions copied under it
+/// in order, `no version` for one copied without; a scoped name's own `@`
+/// begins it, so the version follows the last `@` past the first character.
+fn package_versions(packages: &BTreeSet<String>) -> BTreeMap<&str, Vec<&str>> {
+    let mut versions: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+    for package in packages {
+        let (name, version) = match package.rfind('@') {
+            Some(at) if at > 0 => (&package[..at], &package[at + 1..]),
+            _ => (package.as_str(), "no version"),
+        };
+        versions.entry(name).or_default().push(version);
+    }
+    versions
 }
 
 /// The peak memory table: each row's median and largest peak in MB, the

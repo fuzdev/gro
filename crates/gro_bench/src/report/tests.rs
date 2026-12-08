@@ -184,6 +184,57 @@ fn a_moved_project_is_noted_by_its_directory() {
 }
 
 #[test]
+fn a_moved_package_is_noted_with_both_versions() {
+    let with = |packages: &[&str]| {
+        let mut record = record("a", MachineQuiet::Unchecked, 10_000_000, None);
+        record.packages = packages.iter().map(|&package| package.to_owned()).collect();
+        record
+    };
+    let lines = |records: &[RunRecord]| records.iter().map(RunRecord::to_line).collect::<String>();
+    // the same versions: no note
+    let same = report(&lines(&[
+        with(&["svelte@5.1.0", "@sveltejs/kit@2.0.0", "clsx"]),
+        with(&["svelte@5.1.0", "@sveltejs/kit@2.0.0", "clsx"]),
+    ]));
+    assert!(!same.contains("other versions"), "{same}");
+    // a reinstall moved svelte, a scoped package, and two named with no
+    // version, one of them scoped, with the config hash unchanged; a package
+    // only one record copied isn't named
+    let moved = report(&lines(&[
+        with(&[
+            "svelte@5.1.0",
+            "@sveltejs/kit@2.0.0",
+            "clsx",
+            "@fuzdev/x",
+            "devalue@5.0.0",
+        ]),
+        with(&[
+            "svelte@5.2.0",
+            "@sveltejs/kit@2.1.0",
+            "clsx@2.1.1",
+            "@fuzdev/x@1.0.0",
+            "devalue@5.0.0",
+            "new@1.0.0",
+        ]),
+    ]));
+    assert!(
+        moved.contains(
+            "(the previous record copied other versions of `@fuzdev/x` no version → 1.0.0, \
+             `@sveltejs/kit` 2.0.0 → 2.1.0, `clsx` no version → 2.1.1, `svelte` 5.1.0 → 5.2.0, so its rows may differ)"
+        ),
+        "{moved}"
+    );
+    assert!(!moved.contains("another config"), "{moved}");
+    assert!(
+        !moved.contains("`devalue`") && !moved.contains("`new`"),
+        "{moved}"
+    );
+    // a record from before packages were recorded
+    let none = report(&lines(&[with(&[]), with(&["svelte@5.2.0"])]));
+    assert!(!none.contains("other versions"), "{none}");
+}
+
+#[test]
 fn flags_an_instruction_move_past_two_percent() {
     let lines = [
         record("a", MachineQuiet::Unchecked, 10_000_000, Some(1_000_000)),
