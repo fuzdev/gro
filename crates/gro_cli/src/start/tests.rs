@@ -568,8 +568,8 @@ fn a_planted_path_exits_2_and_a_failed_step_1() {
 }
 
 /// A rule as the wall texts read it.
-fn wall(path: &str, source: RuleSource, writes: bool) -> super::WallRule {
-    super::WallRule {
+fn wall(path: &str, source: RuleSource, writes: bool) -> super::walls::WallRule {
+    super::walls::WallRule {
         path: PathBuf::from(path),
         source,
         writes,
@@ -610,7 +610,7 @@ fn the_wall_texts_follow_the_rules() {
         wall("/dev/null", RuleSource::Device, true),
         wall("/tmp/gro-1-2", RuleSource::PrivateTemp, true),
     ];
-    let cause = super::denied_write_cause(&generating, &writing, true, true);
+    let cause = super::walls::denied_write_cause(&generating, &writing, true, true);
     assert_eq!(
         cause.cause,
         format!(
@@ -624,7 +624,8 @@ fn the_wall_texts_follow_the_rules() {
     // a project with no policy file, and one whose run's own code writes no
     // root, where every top-level file is read-only to it: none named
     for (writes_root, policy_skipped) in [(true, false), (false, true)] {
-        let cause = super::denied_write_cause(&generating, &writing, writes_root, policy_skipped);
+        let cause =
+            super::walls::denied_write_cause(&generating, &writing, writes_root, policy_skipped);
         assert!(
             cause.cause.ends_with(
                 "; .git, node_modules but its tool directories, the other dot-entries, and a new \
@@ -666,7 +667,7 @@ fn the_wall_texts_follow_the_rules() {
         Vec::new(),
     );
     assert_eq!(
-        super::walls_note(&check, &checking, &table, &RunNetwork::Namespace),
+        super::walls::walls_note(&check, &checking, &table, &RunNetwork::Namespace),
         format!(
             "note: {BINARY_NAME} check's tools each ran in a kernel box of their own inside the \
              run's, which lets them reach no network but the run's own loopback, write only to \
@@ -688,7 +689,7 @@ fn the_wall_texts_follow_the_rules() {
         wall("/o", RuleSource::Flag(DirFlag::Write), true),
         wall("/p/out\u{1b}[2J", RuleSource::Flag(DirFlag::Write), true),
     ];
-    let cause = super::denied_write_cause(&generating, &flagged, false, false);
+    let cause = super::walls::denied_write_cause(&generating, &flagged, false, false);
     assert_eq!(
         cause.cause,
         format!(
@@ -756,7 +757,7 @@ fn the_wall_texts_follow_the_rules() {
             ),
         ],
     );
-    let cause = super::denied_write_cause(&check, &programs, false, true);
+    let cause = super::walls::denied_write_cause(&check, &programs, false, true);
     assert_eq!(
         cause.cause,
         format!(
@@ -783,12 +784,12 @@ fn the_wall_texts_follow_the_rules() {
     );
     // the entries are the realm's where it writes the root
     assert!(
-        super::denied_write_cause(&check, &programs, true, false)
+        super::walls::denied_write_cause(&check, &programs, true, false)
             .cause
             .contains("write only to the top-level entries the project had as it started"),
     );
     assert_eq!(
-        super::walls_note(&check, &programs, &named, &RunNetwork::Namespace),
+        super::walls::walls_note(&check, &programs, &named, &RunNetwork::Namespace),
         format!(
             "note: {BINARY_NAME} check's tools each ran in a kernel box of their own inside the \
              run's, which lets them reach no network but the run's own loopback, write only to \
@@ -809,12 +810,12 @@ fn the_wall_texts_follow_the_rules() {
     let mut alone = check.clone();
     alone.may_start = set(&["vitest"]);
     assert!(
-        super::walls_note(&alone, &checking, &table, &RunNetwork::Namespace)
+        super::walls::walls_note(&alone, &checking, &table, &RunNetwork::Namespace)
             .contains("lets one of them (vitest) write more"),
     );
     alone.may_start = set(&["eslint", "git", "vitest"]);
     assert!(
-        super::walls_note(&alone, &checking, &table, &RunNetwork::Namespace)
+        super::walls::walls_note(&alone, &checking, &table, &RunNetwork::Namespace)
             .contains("lets one of them (eslint, git, or vitest) write more"),
     );
     // only programs found beneath an exec root, which no name reaches and
@@ -822,7 +823,7 @@ fn the_wall_texts_follow_the_rules() {
     alone.may_start = BTreeSet::new();
     let found = spawning_plan(BTreeMap::new(), Vec::new());
     assert_eq!(
-        super::walls_note(&alone, &checking, &found, &RunNetwork::Namespace),
+        super::walls::walls_note(&alone, &checking, &found, &RunNetwork::Namespace),
         format!(
             "note: {BINARY_NAME} check's tools each ran in a kernel box of their own inside the \
              run's, which lets them reach no network but the run's own loopback, write only to \
@@ -833,7 +834,7 @@ fn the_wall_texts_follow_the_rules() {
              --allow-write= widens only what Gro's own code writes"
         )
     );
-    let inet = super::walls_note(
+    let inet = super::walls::walls_note(
         &check,
         &[wall("/p", RuleSource::Project, false)],
         &found,
@@ -854,7 +855,7 @@ fn the_wall_texts_follow_the_rules() {
         "{inet}"
     );
     assert_eq!(
-        super::walls_note(
+        super::walls::walls_note(
             &check,
             &[wall("/p", RuleSource::Project, false)],
             &found,
@@ -870,7 +871,7 @@ fn the_wall_texts_follow_the_rules() {
         wall("/p/tools", RuleSource::Flag(DirFlag::RunIn), false),
         wall("/tmp/gro-1-2", RuleSource::PrivateTemp, true),
     ];
-    let note = super::walls_note(&alone, &running, &found, &RunNetwork::Namespace);
+    let note = super::walls::walls_note(&alone, &running, &found, &RunNetwork::Namespace);
     assert!(
         note.contains(
             ", and run only the system's programs, the programs the run grants, and what \
@@ -879,7 +880,7 @@ fn the_wall_texts_follow_the_rules() {
         ),
         "{note}"
     );
-    let note = super::walls_note(&alone, &running[2..3], &found, &RunNetwork::Namespace);
+    let note = super::walls::walls_note(&alone, &running[2..3], &found, &RunNetwork::Namespace);
     assert!(
         note.contains(
             ", and run only the system's programs, the programs the run grants, and what the \
@@ -1095,7 +1096,7 @@ fn a_file_s_run_names_fgro_run_and_reads_git_s_files_only_for_git() {
         wall("/tmp/gro-1-2", RuleSource::PrivateTemp, true),
     ];
     assert_eq!(
-        super::walls_note(&cargo, &rules, &plan, &RunNetwork::Namespace),
+        super::walls::walls_note(&cargo, &rules, &plan, &RunNetwork::Namespace),
         format!(
             "note: {BINARY_NAME} run's programs each ran in a kernel box of their own inside the \
              run's, which lets them reach no network but the run's own loopback, write only to \
@@ -1109,7 +1110,7 @@ fn a_file_s_run_names_fgro_run_and_reads_git_s_files_only_for_git() {
         )
     );
     assert_eq!(
-        super::denied_write_cause(&cargo, &rules, false, false).cause,
+        super::walls::denied_write_cause(&cargo, &rules, false, false).cause,
         format!(
             "the run's kernel box lets {BINARY_NAME} run write only to a temporary directory of \
              the run's; .git, node_modules, the other dot-entries, and a new top-level entry \
