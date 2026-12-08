@@ -1,4 +1,6 @@
 //! Why a specifier didn't resolve, and the message each reason carries.
+//!
+//! Each reason's message, the `Display` of [`ResolveErrorKind`] and [`UrlFault`], is [`message`]'s.
 
 use std::fmt;
 use std::io;

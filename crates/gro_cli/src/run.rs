@@ -62,6 +62,8 @@
 //! and `XDG_*` data, cache, and state directories into the run's private
 //! directory, where it has one, before it reads any of the above
 //! (`start`).
+//!
+//! What a run's refusals print is [`refusals`]'s.
 
 mod refusals;
 

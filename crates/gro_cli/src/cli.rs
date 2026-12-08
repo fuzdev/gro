@@ -5,6 +5,8 @@
 //! other command line a command of gro's, which argh never sees either, and
 //! [`parse`], which reads them once into an [`Invocation`], refusing grant
 //! flags before one of gro's own words ([`BINARY_WORDS`]) but `run`.
+//!
+//! The grant flags' list grammar and its faults are [`run_flags`]'s.
 
 pub mod run_flags;
 

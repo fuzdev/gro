@@ -127,6 +127,8 @@
 //! `GRO_FALLBACK=command` refusing it a boundary, a native check before
 //! anything runs. Every note and refusal here is a review signal the run's
 //! code could print as well.
+//!
+//! The box's prose, its walls note and denied-write cause, is [`walls`]'s.
 
 mod walls;
 
