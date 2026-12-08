@@ -398,7 +398,7 @@ Confined eval runs only from a snapshot build, so
 They need Landlock ABI 6 and fail below it, naming the kernel's ABI, and
 the case of an unset `TZ` needs unprivileged user and mount namespaces,
 failing where the host refuses them, as `--verify`'s off-build-tree run does.
-`tests/run_box.rs`, harness off too, takes the run's box's steps in a
+`tests/run_box/`, harness off too, takes the run's box's steps in a
 child and reads it from inside and from outside: its cases run in any
 build, but those that start V8 under the box, which need a snapshot.
 They need Landlock ABI 6, and expect the network form the host's settings

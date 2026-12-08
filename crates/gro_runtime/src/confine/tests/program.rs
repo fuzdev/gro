@@ -1,7 +1,7 @@
 //! Tests for a program's own box that hold without installing it: what it
 //! takes of the run's rules, the handles the run's box keeps for it, and
 //! its temporary directory. The box installed is tested from inside a
-//! process holding the run's, harness off (`gro_cli`'s `tests/run_box.rs`).
+//! process holding the run's, harness off (`gro_cli`'s `tests/run_box/`).
 
 use std::collections::BTreeMap;
 use std::os::fd::AsFd as _;

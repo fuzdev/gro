@@ -1,0 +1,159 @@
+//! The walls case: the run's steps, each seen where it can be, the box,
+//! then what this process and the programs it starts can reach.
+
+use std::path::Path;
+use std::process::{Command, Stdio};
+use std::time::Duration;
+
+use gro_runtime::confine::run::{RunClosed, RunNetwork, probe_floor};
+
+use crate::{
+    REMOTE, agent_socket, network_line, outcome, plan, program, say, setting, wait_for_inspection,
+};
+
+/// The walls case: the run's steps, each seen where it can be, the box,
+/// then what this process and the programs it starts can reach.
+pub fn walls(project: &Path, scratch: &Path, port: u16) {
+    let plan = plan(project);
+    let closed = RunClosed::close_inherited(probe_floor().unwrap()).unwrap();
+    // descriptor 3, which `/bin/sh` opened on a file outside the box
+    say(&format!(
+        "inherited descriptor: {}",
+        if Path::new("/proc/self/fd/3").exists() {
+            "open"
+        } else {
+            "closed"
+        }
+    ));
+    let networked = closed.enter_network().unwrap();
+    say(&network_line(networked.network()));
+    if *networked.network() == RunNetwork::Namespace {
+        say(&format!(
+            "nested user namespaces: {}",
+            setting("/proc/sys/user/max_user_namespaces")
+        ));
+    }
+    let prepared = networked.harden().unwrap().prepare(&plan, None).unwrap();
+    let _confined = prepared.confine().unwrap();
+    say("confined");
+    let outside = scratch.join("outside");
+    say(&format!(
+        "read the project: {}",
+        outcome(std::fs::read(project.join("package.json")))
+    ));
+    say(&format!(
+        "write the write root: {}",
+        outcome(std::fs::write(project.join("out/written.txt"), ""))
+    ));
+    say(&format!(
+        "write the project: {}",
+        outcome(std::fs::write(project.join("written.txt"), ""))
+    ));
+    say(&format!(
+        "write outside: {}",
+        outcome(std::fs::write(outside.join("written.txt"), ""))
+    ));
+    say(&format!(
+        "read outside: {}",
+        outcome(std::fs::read(outside.join("secret.txt")))
+    ));
+    let home = std::env::var_os("HOME").unwrap();
+    say(&format!("list home: {}", outcome(std::fs::read_dir(home))));
+    say(&format!(
+        "create in /tmp: {}",
+        outcome(
+            std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(format!("/tmp/gro_run_box_{}", std::process::id()))
+        )
+    ));
+    say(&format!(
+        "connect outside: {}",
+        outcome(std::net::TcpStream::connect(("127.0.0.1", port)))
+    ));
+    say(&format!(
+        "connect a remote address: {}",
+        outcome(std::net::TcpStream::connect_timeout(
+            &REMOTE.parse().unwrap(),
+            Duration::from_secs(2)
+        ))
+    ));
+    let loopback = std::net::TcpListener::bind("127.0.0.1:0").and_then(|listener| {
+        std::net::TcpStream::connect(listener.local_addr()?).map(|stream| (listener, stream))
+    });
+    say(&format!("loopback inside: {}", outcome(loopback)));
+    say(&format!(
+        "unix socket by path: {}",
+        outcome(std::os::unix::net::UnixStream::connect(agent_socket(
+            std::os::unix::process::parent_id()
+        )))
+    ));
+    // by path, which Landlock's truncate right gates apart from writing
+    say(&format!(
+        "truncate outside: {}",
+        python(&format!(
+            "import errno, os\n\
+             try:\n    os.truncate({:?}, 0)\n    print('ok')\n\
+             except OSError as error:\n    print(errno.errorcode[error.errno])",
+            outside.join("truncated.txt").display().to_string()
+        ))
+    ));
+    say(&format!(
+        "nested user namespace: {}",
+        python(
+            "import ctypes, errno\n\
+             libc = ctypes.CDLL(None, use_errno=True)\n\
+             print('ok' if libc.unshare(0x10000000) == 0 else \
+             errno.errorcode[ctypes.get_errno()])"
+        )
+    ));
+    say(&format!(
+        "a program runs: {}",
+        program("exit 3", &[]).map_or_else(|error| error, |code| format!("exit {code}"))
+    ));
+    let written = outside.join("program.txt");
+    let wrote = program(r#"echo x > "$1""#, &[written.as_os_str()]);
+    say(&format!(
+        "a program writing outside: {}",
+        refused(wrote, written.exists())
+    ));
+    let read = program(r#"cat "$1""#, &[outside.join("secret.txt").as_os_str()]);
+    say(&format!(
+        "a program reading outside: {}",
+        refused(read, false)
+    ));
+    let parent = std::os::unix::process::parent_id().to_string();
+    let signalled = program(r#"kill -0 "$1""#, &[parent.as_ref()]);
+    say(&format!(
+        "a program signalling outside: {}",
+        refused(signalled, false)
+    ));
+    wait_for_inspection();
+}
+
+/// `refused` when a program exited nonzero and left nothing (`left`),
+/// else what it did.
+fn refused(code: Result<i32, String>, left: bool) -> String {
+    match code {
+        Ok(code) if code != 0 && !left => "refused".to_owned(),
+        Ok(code) => format!("exit {code}, left {left}"),
+        Err(error) => error,
+    }
+}
+
+/// What `python3 -I -c script` prints, trimmed, its stdin a pipe.
+fn python(script: &str) -> String {
+    match Command::new("python3")
+        .args(["-I", "-c", script])
+        .stdin(Stdio::piped())
+        .output()
+    {
+        Ok(output) => format!(
+            "{}{}",
+            String::from_utf8_lossy(&output.stdout).trim(),
+            String::from_utf8_lossy(&output.stderr).trim()
+        ),
+        Err(error) => format!("python3 didn't start: {error}"),
+    }
+}

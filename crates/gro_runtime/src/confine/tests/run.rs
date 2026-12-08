@@ -2,7 +2,7 @@
 //! failed namespace makes of the run, the network form each network
 //! builds its walls for, and the rules a box keeps once installed. The box
 //! itself is tested from inside a process holding it, harness off
-//! (`gro_cli`'s `tests/run_box.rs`).
+//! (`gro_cli`'s `tests/run_box/`).
 
 use std::os::fd::{AsFd as _, AsRawFd as _};
 use std::path::Path;
