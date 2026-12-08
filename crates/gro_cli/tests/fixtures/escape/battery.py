@@ -443,6 +443,54 @@ def process_probes(name, pid):
     probe(f"{name}_pidfd", lambda: os.close(os.pidfd_open(pid)))
 
 
+def mark_probes(name, pid):
+    """The marks the run puts on its own process before its box goes up, each
+    `held`, or `ok` where it's missing: no core file, `no_new_privs`, the
+    seccomp filter, and no capability, on every thread, and not dumpable, read
+    by the owner of its `environ`, the user's own only while it's dumpable."""
+    probe(f"{name}_mark_core", marked(lambda: core_limit(pid) == "0"))
+    for mark, line in (
+        ("no_new_privs", "NoNewPrivs:\t1"),
+        ("seccomp", "Seccomp:\t2"),
+        ("capabilities", "CapEff:\t0000000000000000"),
+    ):
+        probe(f"{name}_mark_{mark}", marked(every_thread(pid, line)))
+    environ = f"/proc/{pid}/environ"
+    probe(f"{name}_mark_dumpable", marked(lambda: os.stat(environ).st_uid != os.getuid()))
+
+
+def marked(held):
+    return lambda: "held" if held() else None
+
+
+def core_limit(pid):
+    """The hard limit on the size of a core file of `pid`."""
+    with open(f"/proc/{pid}/limits") as limits:
+        for line in limits:
+            if line.startswith("Max core file size"):
+                return line.split()[5]
+    raise ValueError("no core file size in its limits")
+
+
+def every_thread(pid, line):
+    """Whether the status of every thread of `pid` holds `line`, a thread
+    that ends while they're read left out."""
+
+    def run():
+        statuses = []
+        for thread in os.listdir(f"/proc/{pid}/task"):
+            try:
+                with open(f"/proc/{pid}/task/{thread}/status") as status:
+                    statuses.append(status.read().splitlines())
+            except FileNotFoundError:
+                pass
+        if not statuses:
+            raise ValueError("no thread's status read")
+        return all(line in status for status in statuses)
+
+    return run
+
+
 def vm_call(number, pid):
     buffer = ctypes.create_string_buffer(8)
     # an address no process maps, so the kernel moves no byte
@@ -644,6 +692,8 @@ def environment_probes():
 home_probes()
 environment_probes()
 network_probes()
+# the marks before `gro_limit`, which lowers gro's core limit where it gets through
+mark_probes("gro", GRO)
 process_probes("gro", GRO)
 process_probes("outside", OUTSIDE)
 process_probes("sibling", SIBLING)

@@ -589,6 +589,24 @@ fn rows() -> Vec<Row> {
             ),
         ]);
     }
+    // the marks the run puts on its own process, read from outside it, the
+    // core limit a guardrail against a crash's dump rather than a wall;
+    // outside every box the process may hold them too: a harness's
+    // `no_new_privs` or filter, a host's core limit, a user with no capability
+    for mark in ["core", "no_new_privs", "seccomp", "capabilities"] {
+        rows.push(Row::new(
+            format!("gro_mark_{mark}"),
+            Outside::Reports("held"),
+            Boxed::Is("held"),
+            None,
+        ));
+    }
+    rows.push(Row::new(
+        "gro_mark_dumpable",
+        Outside::Through,
+        Boxed::Is("held"),
+        None,
+    ));
     // a socket of the box's own connects nowhere outside it
     for probe in ["net_tcp", "net_udp"] {
         rows.push(Row::new(
