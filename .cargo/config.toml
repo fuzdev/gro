@@ -18,4 +18,14 @@ RUSTY_V8_ARCHIVE = { value = "target/rusty_v8/v150.4.0/librusty_v8_simdutf_relea
 # floor: an older loader refuses the binary by its `GLIBC_ABI_DT_RELR`
 # version. `RUSTFLAGS` or `CARGO_ENCODED_RUSTFLAGS` in the environment
 # replaces this list, and this list overrides any `build.rustflags`.
-rustflags = ["-C", "link-arg=-Wl,-z,pack-relative-relocs"]
+#
+# `--icf=safe`: lld folds identical functions and read-only data only where an
+# object's address-significance table says no code compares their addresses.
+# V8's objects carry that table, so the fold reaches V8's C++ (Chromium links
+# V8 with the stronger `--icf=all`, and V8's external-reference table allows
+# folded addresses); rustc writes none, so lld folds no Rust function and the
+# flag moves no Rust address. It cuts about 4.7 MB from the release binary and
+# about 10,700 relative relocations applied at each start. It runs on every
+# link, debug and test builds included, and a `perf` profile shows one symbol
+# for each set of V8 functions folded into one.
+rustflags = ["-C", "link-arg=-Wl,-z,pack-relative-relocs", "-C", "link-arg=-Wl,--icf=safe"]

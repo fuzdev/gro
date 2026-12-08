@@ -364,9 +364,9 @@ library at the path `.cargo/config.toml` sets as `RUSTY_V8_ARCHIVE`, so the
 that path, unchecked, and doesn't recopy it when the file changes. On a fresh
 checkout run `cargo xtask fetch-v8` (or any xtask that builds) before plain
 cargo; it verifies the pinned SHA-256 (`crates/xtask/src/v8_archive.rs`).
-`.cargo/config.toml` also links with `-z pack-relative-relocs`; `RUSTFLAGS`
-or `CARGO_ENCODED_RUSTFLAGS` in the environment replaces its flags and drops
-it.
+`.cargo/config.toml` also links with `-z pack-relative-relocs` and
+`--icf=safe`; `RUSTFLAGS` or `CARGO_ENCODED_RUSTFLAGS` in the environment
+replaces its flags and drops both.
 
 **Commands.** The toolchain is pinned in `rust-toolchain.toml`. Each
 command's steps are its module's doc under `crates/xtask/src/` (`main.rs`
