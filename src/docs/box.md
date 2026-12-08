@@ -281,6 +281,7 @@ anything else that keeps a rule from opening, like a symlink on its path, refuse
   changing a file's owner, group, or extended attributes, with mode and time changes and attribute flags set by `ioctl` or `file_setattr` left a stated gap;
   injecting terminal input (`TIOCSTI`, `TIOCLINUX`); another process's memory (`ptrace`, `process_vm_*`) and resource limits, with its scheduling left a stated gap; as defense in depth, the kernel's wider surface (BPF, performance counters, `io_uring`, loading a kernel or module, opening a file by handle) and the machine's administration;
   and every number above the table's, so a call a newer kernel adds is refused until it's classified.
+  A kernel may run `uretprobe` and, on some newer kernels, the call numbered 336 without consulting any filter, and each fails with an error or ends the process with `SIGILL` when code in the box makes it anywhere but where the kernel makes it itself.
 - **`/proc`:** readable, whole and read-only, so Node's process APIs (like `process.memoryUsage()`) behave as they do on Node.
   A rule can't name `/proc/self` for a child, since the handle names whichever process opened it, so the choice is all of `/proc` or none.
   Boxed code sees the command line and status of every process your user can see, as any unconfined `dev` does, and gets a handle from `pidfd_open` on one outside the box, which can't signal it,

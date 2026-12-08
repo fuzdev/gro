@@ -13,9 +13,10 @@
 //!
 //! Eval runs no code but JS, so no program in its box can make a call: this
 //! is the filters in the kernel, not the box's own process. A call the
-//! allowlist allows isn't made, nor `uretprobe`, which a kernel that passes
-//! it through runs without consulting any filter, ending the process with
-//! `SIGILL` when it's made anywhere but the kernel's own trampoline.
+//! allowlist allows isn't made. The calls a kernel may run without
+//! consulting any filter ([`UNFILTERED`]) are decided as refused but made
+//! apart, under both filters, and held only to failing as the kernel
+//! decides: an error, or the child ended by `SIGILL`.
 //!
 //! The control: the calls both eval's filters and the run's table refuse,
 //! and those the killing filter kills, each made with the same arguments in
@@ -31,7 +32,7 @@ use seccompiler::sock_filter;
 
 use super::bpf::{audit_arch, decide};
 use crate::confine::Jit;
-use crate::confine::seccomp::denylist::{FAMILIES, UNASSIGNED, Verdict};
+use crate::confine::seccomp::denylist::{FAMILIES, UNASSIGNED, UNFILTERED, Verdict};
 use crate::confine::seccomp::seccomp_filters;
 
 /// Calls every `x86_64` kernel has, all killed in eval's box, which the
@@ -150,12 +151,13 @@ fn caller(
     (output.status.signal(), outcomes)
 }
 
-/// The call a kernel that passes it through runs without consulting any
-/// filter, ending the process with `SIGILL` when it's made anywhere but the
-/// kernel's own trampoline.
-const UNFILTERED: &str = "uretprobe";
+/// Whether `outcome` is how a kernel fails a call of [`UNFILTERED`], with
+/// the filters or without them: an error, or its child ended by `SIGILL`.
+fn fails_unfiltered(outcome: &str) -> bool {
+    outcome == "SIGILL" || outcome.starts_with('E')
+}
 
-/// Every number the sweep makes: each of the run's table, its unassigned
+/// Every number the sweep decides and makes: each of the run's table, its unassigned
 /// ones among them, but [`UNFILTERED`], then numbers past its highest, up to
 /// the bit that marks an x32 call, and the x32 numbers of `getpid` (39)
 /// and `execve` (520), each with that bit.
@@ -163,12 +165,12 @@ fn numbers() -> Vec<u32> {
     let mut numbers: Vec<u32> = FAMILIES
         .iter()
         .flat_map(|family| family.calls.iter())
-        .filter(|call| call.name != UNFILTERED)
         .map(|call| call.nr)
         .chain(UNASSIGNED)
         .collect();
     numbers.sort_unstable();
     let highest = numbers.last().copied().unwrap_or(0);
+    numbers.retain(|nr| !UNFILTERED.contains(nr));
     numbers.extend([
         highest + 1,
         highest + 100,
@@ -192,7 +194,9 @@ fn refused_by_the_run() -> Vec<u32> {
 /// Every call eval's filters refuse, in either engine's box, fails in the
 /// kernel as the interpreter reads the filters: `ENOSYS` from the
 /// allowlist, the process ended by `SIGSYS` for one the killing filter
-/// kills; outside every filter the kernel answers them otherwise.
+/// kills; outside every filter the kernel answers them otherwise. Each call
+/// a kernel may run past every filter fails in either box too, as the
+/// kernel decides.
 #[test]
 fn the_kernel_refuses_every_call_eval_refuses() {
     const ENOSYS: u32 = libc::SECCOMP_RET_ERRNO | libc::ENOSYS.unsigned_abs();
@@ -216,6 +220,17 @@ fn the_kernel_refuses_every_call_eval_refuses() {
                 other => panic!("{jit:?}: {nr} decided {other:x?}"),
             }
         }
+        for nr in UNFILTERED {
+            let call = libc::c_long::from(nr);
+            assert_eq!(
+                (
+                    decide(&killing, arch, call, ARGS),
+                    decide(&allowing, arch, call, ARGS)
+                ),
+                (ALLOW, ENOSYS),
+                "{jit:?}: {nr}"
+            );
+        }
         assert!(!refused.is_empty() && !killed.is_empty(), "{jit:?}");
         let made: Vec<u32> = refused.iter().chain(&killed).copied().collect();
         let (signal, outcomes) = caller("boxed", &filters, &made);
@@ -226,6 +241,17 @@ fn the_kernel_refuses_every_call_eval_refuses() {
             .chain(killed.iter().map(|nr| (*nr, "SIGSYS".to_owned())))
             .collect();
         assert_eq!(outcomes, expected, "{jit:?}");
+        let (signal, outcomes) = caller("boxed", &filters, &UNFILTERED);
+        assert_eq!(signal, None, "{jit:?}: {outcomes:?}");
+        assert_eq!(
+            outcomes.keys().copied().collect::<Vec<_>>(),
+            UNFILTERED,
+            "{jit:?}: {outcomes:?}"
+        );
+        assert!(
+            outcomes.values().all(|outcome| fails_unfiltered(outcome)),
+            "{jit:?}, the calls a kernel may run past every filter: {outcomes:?}"
+        );
         let run_refuses = refused_by_the_run();
         controlled.extend(
             refused

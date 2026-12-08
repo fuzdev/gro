@@ -154,7 +154,8 @@ fn absent_calls() -> Vec<u32> {
     calls
 }
 
-/// The numbers no `x86_64` call has, written apart from [`UNASSIGNED`].
+/// The numbers no `x86_64` call has in the headers the table is held to,
+/// written apart from [`UNASSIGNED`].
 const UNASSIGNED_NUMBERS: std::ops::RangeInclusive<u32> = 336..=423;
 
 /// The calls refused `EPERM` whole: the ownership and extended-attribute

@@ -48,10 +48,11 @@ pub(super) const KILLED_CALLS: [libc::c_long; 16] = [
 /// missing from it and from the calls allowed by their arguments
 /// ([`KEPT_PRCTLS`], [`KEPT_FCNTLS`], [`KEPT_IOCTLS`], [`KEPT_SOCKETPAIR`], a
 /// `clone` that starts a thread, setting no flag in [`CLONE_NAMESPACES`], and
-/// the [`MAPPING_CALLS`]) fails with `ENOSYS`, but `uretprobe`, which a
-/// kernel that passes it through runs without consulting any filter, ending
-/// the process with `SIGILL` when it's made anywhere but the kernel's own
-/// trampoline.
+/// the [`MAPPING_CALLS`]) fails with `ENOSYS`, but the calls a kernel may
+/// run without consulting any filter ([`denylist::UNFILTERED`]: `uretprobe`,
+/// and 336 on some newer kernels), each of which fails with an error or
+/// ends the process with `SIGILL` made anywhere but where the kernel makes
+/// it itself, as the kernel decides.
 ///
 /// `sched_getaffinity`, `sched_getparam`, and `sched_getscheduler` take any
 /// process, since glibc names the caller by its thread id, not 0: for
