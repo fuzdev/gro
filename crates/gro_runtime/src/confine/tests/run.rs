@@ -10,9 +10,10 @@ use std::path::Path;
 use gro_sys::namespace::{MapStep, NamespaceError, Refusal};
 
 use super::Scratch;
-use crate::confine::plan::{RuleSource, ToolDir};
+use crate::confine::plan::RuleSource;
 use crate::confine::rules::{BoxRules, Kind, Need, Rights};
 use crate::confine::run::{RunNetwork, RunStepError, network_refused};
+use crate::confine::tool_dirs::ToolDir;
 use crate::confine::{ConfineError, NetForm, Threads};
 
 /// A namespace failed for another thread fails the run as the caller's

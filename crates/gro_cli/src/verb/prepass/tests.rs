@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
-use gro_runtime::confine::plan::ToolDir;
+use gro_runtime::confine::tool_dirs::ToolDir;
 use gro_runtime::resolver::{InstalledPackage, ProjectPackage, ResolveErrorKind};
 use gro_runtime::verb::table::BuiltinGrantsTable;
 use gro_runtime::{BINARY_NAME, EnvPattern, PassEnvGrant, ProgramGrant};

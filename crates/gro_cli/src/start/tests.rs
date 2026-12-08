@@ -5,8 +5,9 @@ use std::path::{Path, PathBuf};
 use gro_runtime::confine::ConfineError;
 use gro_runtime::confine::plan::{
     BoxFacts, BoxInputs, BoxPlan, DirFlag, GRO_CODE, GrantedFlagDir, PlanRefusal, RootWriter,
-    RuleSource, RunWriteDir, RunWriteGrant, ToolDir, ToolWrites,
+    RuleSource, RunWriteDir, RunWriteGrant, ToolWrites,
 };
+use gro_runtime::confine::tool_dirs::ToolDir;
 use gro_runtime::policy::Policy;
 use gro_runtime::resolver::InstalledPackage;
 use gro_runtime::{BINARY_NAME, RunPins};

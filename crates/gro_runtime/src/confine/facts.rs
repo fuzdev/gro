@@ -16,8 +16,9 @@ use std::path::{Path, PathBuf};
 
 use super::closure::link_closure;
 use super::git::{self, GitDirs, GitFault, GitHomeInputs};
-use super::plan::{BoxFacts, BoxInputs, EntryKind, NodeModules, ToolDir, ToolDirs, TopEntry};
+use super::plan::{BoxFacts, BoxInputs, EntryKind, NodeModules, TopEntry};
 use super::rules::open_real_dir;
+use super::tool_dirs::{ToolDir, ToolDirs};
 use crate::policy::POLICY_FILE;
 
 /// The system directories the box reads and executes only where each is a

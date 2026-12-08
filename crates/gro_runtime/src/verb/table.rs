@@ -19,7 +19,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Deserializer};
 use thiserror::Error;
 
-use crate::confine::plan::ToolDir;
+use crate::confine::tool_dirs::ToolDir;
 
 /// `src/builtin_grants.json`, as the binary carries it.
 pub const BUILTIN_GRANTS_JSON: &str = include_str!("../../../../src/builtin_grants.json");
@@ -408,7 +408,7 @@ pub(crate) fn test_summaries(builtins: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::{BuiltinGrantsTable, PassEnv, TableError, test_args, test_summaries};
-    use crate::confine::plan::ToolDir;
+    use crate::confine::tool_dirs::ToolDir;
 
     /// A table of `builtins`, the JSON of each builtin's row by name, with an
     /// empty CLI row and [`test_args`].

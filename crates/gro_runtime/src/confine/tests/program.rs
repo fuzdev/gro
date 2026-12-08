@@ -10,11 +10,12 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use super::Scratch;
-use crate::confine::plan::{DirFlag, RuleSource, ToolDir, ToolDirs};
+use crate::confine::plan::{DirFlag, RuleSource};
 use crate::confine::program::{
     ProgramBox, ProgramBoxError, ProgramBoxes, ProgramRules, ProgramWrites, program_rights,
 };
 use crate::confine::rules::{BoxRules, InstalledRule, Need, Rights};
+use crate::confine::tool_dirs::{ToolDir, ToolDirs};
 
 /// The tool directories a program of the table writing all of
 /// `.svelte-kit` writes.

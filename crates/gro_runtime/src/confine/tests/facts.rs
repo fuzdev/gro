@@ -9,8 +9,9 @@ use crate::confine::facts::{MERGED_DIRS, policy_entry};
 use crate::confine::git::GitRead;
 use crate::confine::plan::{
     BoxFacts, BoxInputs, BoxPlan, EntryKind, NodeModules, PlanRefusal, PlannedRule, RuleSource,
-    Skip, ToolDir, TopEntry,
+    Skip, TopEntry,
 };
+use crate::confine::tool_dirs::ToolDir;
 
 /// A run of the project at `root` with `HOME` at `home`, writing the root
 /// when `writes`.

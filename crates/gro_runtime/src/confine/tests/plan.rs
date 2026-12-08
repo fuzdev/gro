@@ -7,10 +7,11 @@ use std::path::PathBuf;
 use crate::confine::plan::{
     Anchor, BoxFacts, BoxInputs, BoxPlan, DirFlag, EntryKind, GRO_CODE, GrantedFlagDir,
     NodeModules, Opening, PlanRefusal, PlannedRule, ProgramFile, RootWriter, RuleSource,
-    RunWriteDir, RunWriteGrant, Skip, ToolDir, ToolDirs, ToolWrites, TopEntry,
+    RunWriteDir, RunWriteGrant, Skip, ToolWrites, TopEntry,
 };
 use crate::confine::program::ProgramWrites;
 use crate::confine::rules::{Need, RealRights, Rights};
+use crate::confine::tool_dirs::{ToolDir, ToolDirs};
 use crate::verb::table::BuiltinGrantsTable;
 
 /// `names` as a set.

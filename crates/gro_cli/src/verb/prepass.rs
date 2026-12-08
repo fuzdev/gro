@@ -69,7 +69,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
-use gro_runtime::confine::plan::{ToolDir, ToolWrites};
+use gro_runtime::confine::plan::ToolWrites;
+use gro_runtime::confine::tool_dirs::ToolDir;
 use gro_runtime::policy::{Policy, PolicyError};
 use gro_runtime::prose::{Conjunction, prose_list};
 use gro_runtime::resolver::{GRO_PACKAGE, InstalledPackage, ProjectPackage, ResolveErrorKind};

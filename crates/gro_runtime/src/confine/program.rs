@@ -108,8 +108,9 @@ use gro_sys::beneath::{self, Last, Links, OpenAs};
 
 use super::ConfineError;
 use super::landlock::{self, TcpWall};
-use super::plan::{DirFlag, RuleSource, ToolDirs, holds};
+use super::plan::{DirFlag, RuleSource, holds};
 use super::rules::{InstalledRule, Kind, Rights};
+use super::tool_dirs::ToolDirs;
 use crate::error_chain::with_causes;
 
 /// What a program's box writes beyond its own temporary directory: its
