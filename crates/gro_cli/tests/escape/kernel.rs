@@ -16,7 +16,7 @@
 //! stops refusing fails a row of every vantage; outside the box the kernel
 //! answers each otherwise, or lacks the call and answers as the box does.
 //! The calls a kernel may run without consulting any filter (`UNFILTERED`)
-//! are no row of it: no box decides them, and `gro_runtime`'s sweep of
+//! are no row of it: the table allows them, and `gro_runtime`'s sweep of
 //! eval's filters holds them to failing as the kernel decides.
 
 use std::collections::BTreeMap;
@@ -34,7 +34,7 @@ use serde_json::{Value, json};
 
 #[cfg(target_arch = "x86_64")]
 use gro_runtime::confine::seccomp::denylist::{
-    FAMILIES, KEPT_SOCKETPAIRS, Refusal, UNASSIGNED, UNFILTERED, Verdict,
+    FAMILIES, KEPT_SOCKETPAIRS, Refusal, UNASSIGNED, Verdict,
 };
 
 use crate::support::{
@@ -459,8 +459,7 @@ const NO_SOCKET_TYPE: i64 = 15;
 /// (`gro_runtime`'s `confine::seccomp::denylist`), each a probe's name, its
 /// number then its arguments (none for the battery's own, `-1` then `1`s),
 /// and the box's answer: every call of each family it refuses whatever the
-/// arguments, every number it leaves unassigned but those a kernel may run
-/// without consulting any filter (`UNFILTERED`), numbers past the highest it
+/// arguments, every number it leaves unassigned, numbers past the highest it
 /// classifies and two x32 ones, a socket and a socket pair of every domain,
 /// of a type no kernel has, which the box refuses by the type where the
 /// domain is kept and by the domain elsewhere (the domain's own decision,
@@ -483,11 +482,7 @@ fn sweep() -> Vec<(String, Vec<i64>, &'static str)> {
         }
     }
     let absent = refusal_name(Refusal::Absent);
-    calls.extend(
-        UNASSIGNED
-            .filter(|nr| !UNFILTERED.contains(nr))
-            .map(|nr| (format!("sweep_{nr}"), vec![i64::from(nr)], absent)),
-    );
+    calls.extend(UNASSIGNED.map(|nr| (format!("sweep_{nr}"), vec![i64::from(nr)], absent)));
     let highest = FAMILIES
         .iter()
         .flat_map(|family| family.calls.iter().map(|call| call.nr))

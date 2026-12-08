@@ -232,7 +232,7 @@ The walls, in order:
   `bpf`, `perf_event_open`, `userfaultfd`, the `kexec` calls, the `io_uring` calls, and the kernel module calls,
   since nothing in the runtime makes them: a tripwire for code that escaped the engine.
   The second is an allowlist: the calls the runtime makes once the box is up pass,
-  and every other call fails with `ENOSYS`, but those a kernel may run past every filter, `uretprobe` and, on some newer kernels, the call numbered 336, each of which fails with an error or ends the process with `SIGILL` made anywhere but where the kernel makes it itself.
+  and every other call fails with `ENOSYS`, but those a kernel may run past every filter, the uprobe trampoline's `uretprobe` and `uprobe`, each of which fails with an error or ends the process with `SIGILL` made anywhere but where the kernel makes it itself.
   The allowed calls (the ones the census saw, then their siblings, each sibling with its reason in the source) cover memory (`madvise`, `mremap`, `munmap`, and the rest),
   threads and their futexes, the clock, sleeping, signal handlers and `abort`, `read`, `write`, `openat`, `close`, `lseek`,
   `statx` (and `fstat` and `newfstatat`, std's fallback), `readlink`, `uname`,

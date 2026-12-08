@@ -41,10 +41,9 @@
 //! table classifies it, and so is an x32 call (`nr | 0x40000000`). A call
 //! from another architecture kills the process. The exception is the
 //! kernel's: it may run the [`UNFILTERED`] calls without consulting any
-//! filter (`uretprobe`, which the table allows, and 336, which it leaves
-//! unassigned), and each, made anywhere but where the kernel makes it
-//! itself, fails with an error or ends the process with `SIGILL`, as the
-//! kernel decides.
+//! filter (`uretprobe` and `uprobe`, which the table allows), and each,
+//! made anywhere but where the kernel makes it itself, fails with an error
+//! or ends the process with `SIGILL`, as the kernel decides.
 //!
 //! Unlike eval's allowlist, which allows only what its census saw, the
 //! denylist allows what tools ordinarily do (spawning, files, sockets that
@@ -74,27 +73,26 @@ use crate::confine::NetForm;
 /// call: `EM_X86_64`, 64-bit, little-endian.
 const AUDIT_ARCH_X86_64: u32 = 0xc000_003e;
 
-/// The numbers no `x86_64` call has in the kernel headers the table is held
-/// to.
+/// The numbers no `x86_64` call has: past `uprobe`, the last of the
+/// architecture's own numbering, to the numbering every architecture shares,
+/// which starts at 424.
 ///
-/// They run past `uretprobe`, the last of the architecture's own numbering
-/// there, to the numbering every architecture shares, which starts at 424.
 /// A kernel without a call answers its number `ENOSYS` itself; the filter
 /// answers first. A newer kernel may assign one, as it may a number above
 /// the highest classified, and the filter refuses it until the table
-/// classifies it, but for one the kernel runs without consulting any filter
-/// ([`UNFILTERED`]).
-pub const UNASSIGNED: RangeInclusive<u32> = 336..=423;
+/// classifies it.
+pub const UNASSIGNED: RangeInclusive<u32> = 337..=423;
 
 /// The calls a kernel may run without consulting any seccomp filter, so
 /// neither the run's filter nor eval's decides them.
 ///
 /// `uretprobe` (335), which the uprobe trampoline makes as a probed
-/// function returns, and 336, which some kernels newer than the headers the
-/// table is held to run the same way, though the table leaves it
-/// [`UNASSIGNED`]. Made anywhere but where the kernel makes it itself, each
-/// fails with an error, or ends the process with `SIGILL`, as the kernel
-/// decides.
+/// function returns, and `uprobe` (336), which it makes as a probed
+/// instruction runs. Made anywhere but where the kernel makes it itself,
+/// each fails with an error, or ends the process with `SIGILL`, as the
+/// kernel decides, so neither lends the run anything, and the table allows
+/// both: refused, a kernel that has a call but consults the filter for it
+/// would refuse the trampoline's own call in a probed program in the box.
 pub const UNFILTERED: [u32; 2] = [335, 336];
 
 /// The `ioctl` requests refused: pushing bytes into a terminal's input
@@ -738,9 +736,10 @@ pub static FAMILIES: &[Family] = &[
             call(317, "seccomp"),
             call(322, "execveat"),
             call(334, "rseq"),
-            // the uprobe trampoline's return, which a kernel may run without
-            // consulting the filter (`UNFILTERED`)
+            // the uprobe trampoline's return and its probe, which a kernel
+            // may run without consulting the filter (`UNFILTERED`)
             call(335, "uretprobe"),
+            call(336, "uprobe"),
             call(424, "pidfd_send_signal"),
             call(434, "pidfd_open"),
             call(444, "landlock_create_ruleset"),

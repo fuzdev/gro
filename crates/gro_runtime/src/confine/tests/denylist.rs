@@ -8,7 +8,7 @@ use super::bpf::{check_classic, run};
 use crate::confine::NetForm;
 use crate::confine::seccomp::denylist::{
     ArgRule, FAMILIES, INET_DOMAINS, KEPT_INET_SOCKETS, KEPT_PERSONALITIES, KEPT_SOCKETPAIRS,
-    REFUSED_IOCTLS, Refusal, UNASSIGNED, Verdict, denylist_filter,
+    REFUSED_IOCTLS, Refusal, UNASSIGNED, UNFILTERED, Verdict, denylist_filter,
 };
 
 /// The highest call number the table classifies: `file_setattr`.
@@ -154,9 +154,8 @@ fn absent_calls() -> Vec<u32> {
     calls
 }
 
-/// The numbers no `x86_64` call has in the headers the table is held to,
-/// written apart from [`UNASSIGNED`].
-const UNASSIGNED_NUMBERS: std::ops::RangeInclusive<u32> = 336..=423;
+/// The numbers no `x86_64` call has, written apart from [`UNASSIGNED`].
+const UNASSIGNED_NUMBERS: std::ops::RangeInclusive<u32> = 337..=423;
 
 /// The calls refused `EPERM` whole: the ownership and extended-attribute
 /// calls.
@@ -278,6 +277,27 @@ fn the_table_names_the_kernel_headers_calls() {
         count += 1;
     }
     assert!(count > 300, "{path} named only {count} calls");
+}
+
+/// The calls a kernel may run without consulting any filter are the uprobe
+/// trampoline's, which the table names and allows, so no box's verdict on
+/// them differs from the kernel's.
+#[test]
+fn the_table_allows_the_unfiltered_calls() {
+    let allowed: BTreeMap<u32, &str> = FAMILIES
+        .iter()
+        .filter(|family| matches!(family.verdict, Verdict::Allow))
+        .flat_map(|family| family.calls)
+        .map(|call| (call.nr, call.name))
+        .collect();
+    let unfiltered: Vec<(u32, Option<&str>)> = UNFILTERED
+        .iter()
+        .map(|nr| (*nr, allowed.get(nr).copied()))
+        .collect();
+    assert_eq!(
+        unfiltered,
+        [(335, Some("uretprobe")), (336, Some("uprobe"))]
+    );
 }
 
 /// The rules' values, pinned.
