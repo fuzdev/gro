@@ -1,9 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::{
-    Failure, Fault, GrantedProgram, PassEnv, ProgramOptions, SpawnNeed, check_forwarding, launch,
-    program_env,
-};
+use super::env::{PassEnv, ProgramOptions, check_forwarding, program_env};
+use super::{Failure, Fault, GrantedProgram, SpawnNeed, launch};
 use crate::{CHILD_BASE_ENV, EnvPattern, EnvPatternFault, EnvVars, PassEnvGrant, ProgramGrant};
 
 /// What the embedder read for children, in order.
