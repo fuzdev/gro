@@ -976,15 +976,6 @@ const replace_member = (owner, name, replace) => {
 	Object.defineProperty(owner, name, descriptor);
 };
 
-// `deny`'s stand-ins for `Intl.DateTimeFormat`'s formatters, which format the
-// present when given no date, are made inside it, so only eval pays for them:
-// each refuses that call and passes any other to the original. Each is a
-// method, as the original is, so it has no `prototype` and can't be
-// constructed, and its name and length are the original's, from its key and
-// its parameters: `''` for the function the `format` getter returns (the
-// original's `format` bound to its formatter), `get format` for the getter,
-// and `formatToParts`.
-
 /**
  * `determinism: deny`, eval's only mode: every operation that reads the
  * clock, randomness, or a fact of the machine, or schedules a timer,
@@ -1074,8 +1065,14 @@ const deny = () => {
 		replace_member(global, 'Date', () => GuardedDate);
 	}
 
-	// `Intl.DateTimeFormat` formats the present when given no date (the
-	// stand-ins are described above `deny`)
+	// the stand-ins for `Intl.DateTimeFormat`'s formatters, which format the
+	// present when given no date, are made here, inside `deny`, so only eval
+	// pays for them: each refuses that call and passes any other to the
+	// original. Each is a method, as the original is, so it has no
+	// `prototype` and can't be constructed, and its name and length are the
+	// original's, from its key and its parameters: `''` for the function the
+	// `format` getter returns (the original's `format` bound to its
+	// formatter), `get format` for the getter, and `formatToParts`.
 	{
 		/** @param {(...args: Array<any>) => string} real */
 		const dated_format = (real) =>
