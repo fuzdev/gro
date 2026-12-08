@@ -5,12 +5,11 @@
 use std::path::Path;
 
 use gro_runtime::confine::Confinement;
+use gro_runtime::confine::plan::{BoxFacts, BoxInputs, BoxPlan};
+use gro_runtime::confine::run::{RunClosed, probe_floor};
 use gro_runtime::engine::{EngineOptions, init_engine};
 use gro_runtime::snapshot::StartupSnapshot;
 use gro_runtime::{RuntimeOptions, STACK_SIZE, run_main};
-
-use gro_runtime::confine::plan::{BoxFacts, BoxInputs, BoxPlan};
-use gro_runtime::confine::run::{RunClosed, probe_floor};
 
 use crate::{outcome, prepared, say, wait_for_inspection};
 

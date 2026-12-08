@@ -1,5 +1,6 @@
-//! The walls case: the run's steps, each seen where it can be, the box,
-//! then what this process and the programs it starts can reach.
+//! The walls case and the helpers it reports through: `refused`, a
+//! call's outcome as one line, and `python`, what a script run under
+//! `python3` prints.
 
 use std::path::Path;
 use std::process::{Command, Stdio};
