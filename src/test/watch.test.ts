@@ -540,6 +540,42 @@ describe('ending', () => {
 		assert.deepEqual(await ended, []);
 	});
 
+	test("`signal` ends the iteration when the caller's earlier listener stops the event", async () => {
+		const controller = new AbortController();
+		controller.signal.addEventListener('abort', (event) => event.stopImmediatePropagation());
+		const watcher = await watch.dir(sandbox.dir, { signal: controller.signal });
+		watchers.push(watcher);
+		const iterator = watcher[Symbol.asyncIterator]();
+		controller.abort();
+		let timer: ReturnType<typeof setTimeout> | undefined;
+		const timeout = new Promise<'timeout'>((resolve) => {
+			timer = setTimeout(() => resolve('timeout'), EVENT_TIMEOUT_MS);
+		});
+		const result = await Promise.race([iterator.next(), timeout]);
+		clearTimeout(timer);
+		assert.deepEqual(result, { done: true, value: undefined });
+	});
+
+	test("`signal` rejects a watch not yet in place when the caller's earlier listener stops the event", async () => {
+		const controller = new AbortController();
+		const { signal } = controller;
+		signal.addEventListener('abort', (event) => event.stopImmediatePropagation());
+		const reason = new Error('stop');
+		// aborts as soon as `watch.dir` listens, before chokidar can report the watch in place
+		const add_listener = signal.addEventListener.bind(signal);
+		signal.addEventListener = (...args: Parameters<AbortSignal['addEventListener']>) => {
+			add_listener(...args);
+			controller.abort(reason);
+		};
+		let error: unknown;
+		try {
+			watchers.push(await watch.dir(sandbox.dir, { signal }));
+		} catch (e) {
+			error = e;
+		}
+		assert.strictEqual(error, reason);
+	});
+
 	test('a `signal` already aborted rejects with its reason', async () => {
 		const reason = new Error('stop');
 		let error: unknown;

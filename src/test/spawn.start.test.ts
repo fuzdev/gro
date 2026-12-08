@@ -804,6 +804,18 @@ describe('timeout_ms and signal', () => {
 		);
 	});
 
+	test("a signal still stops a run when the caller's earlier listener stops the event", async () => {
+		const program = program_of('slow', 'exec sleep 100');
+		const controller = new AbortController();
+		controller.signal.addEventListener('abort', (event) => event.stopImmediatePropagation());
+		// a timeout far past the abort's stop, so a stop that never comes fails as `timed_out`
+		const call = program.out([], { signal: controller.signal, timeout_ms: 20_000 });
+		await sleep(20);
+		controller.abort();
+		const result = await call;
+		assert.strictEqual(result.kind, 'aborted');
+	});
+
 	test('a signal already aborted starts nothing and throws `launch_failed`', async () => {
 		const marker = join(sandbox.base, 'marker');
 		const program = program_of('marks', `touch '${marker}'`);
