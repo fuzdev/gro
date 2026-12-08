@@ -23,9 +23,10 @@
 //!
 //! Exit codes are the xtask's contract: `0` success; `2` the caller must
 //! change something before re-running, since unchanged it fails the same way
-//! (a usage error, flags that don't combine, a wrong or failed `fgro` build,
-//! a crossed budget, a bench's input, which
-//! `gro_bench::error::BenchError::is_input_error` lists, and a vendored crate
+//! (a usage error, a checkout whose path isn't UTF-8, flags that don't
+//! combine, a wrong or failed `fgro` build, a crossed budget, a bench's
+//! input, which `gro_bench::error::BenchError::is_input_error` lists, and a
+//! vendored crate
 //! that isn't its published crate plus its patch, or that `vendor/README.md`
 //! doesn't describe, a checkout or environment `check-reproducible` can't
 //! hold to its claim, and a builder path in the text the binary carries);
@@ -72,6 +73,23 @@ fn root() -> PathBuf {
         .unwrap_or(&manifest)
         .to_path_buf();
     root.canonicalize().unwrap_or(root)
+}
+
+/// Refuses a `root` that isn't UTF-8, naming it: cargo, which the xtask
+/// runs from the root, refuses such a workspace itself, and the paths the
+/// xtask hands a program as text from the root or from `cargo metadata`'s
+/// JSON (`make-snapshot`'s arguments, the `GRO_SNAPSHOT_DIR` that `gro_cli`
+/// reads with `env!`) are then the path itself.
+fn utf8_root(root: PathBuf) -> Result<PathBuf, String> {
+    if root.to_str().is_some() {
+        Ok(root)
+    } else {
+        Err(format!(
+            "[xtask] the checkout's path is not valid UTF-8, which cargo and the snapshot \
+             build need: {}",
+            root.display()
+        ))
+    }
 }
 
 /// The caller must change the suite (or a program it names) before re-running.
@@ -263,7 +281,13 @@ fn main() -> ExitCode {
         Ok(xtask) => xtask,
         Err(code) => return code,
     };
-    let root = root();
+    let root = match utf8_root(root()) {
+        Ok(root) => root,
+        Err(message) => {
+            eprintln!("{message}");
+            return ExitCode::from(EXIT_INPUT);
+        }
+    };
     let result = match xtask.command {
         Subcommand::Check(Check {}) => check::check(&root),
         Subcommand::CheckRust(CheckRust {}) => check::check_rust(&root),
@@ -302,6 +326,24 @@ mod tests {
         let root = root();
         assert_eq!(root, root.canonicalize().unwrap());
         assert!(root.join("Cargo.toml").is_file());
+    }
+
+    /// A root that isn't UTF-8 is refused naming it, before any path
+    /// derived from it reaches a program as text.
+    #[test]
+    fn a_root_that_isnt_utf8_is_refused() {
+        use std::os::unix::ffi::OsStrExt as _;
+        let root = PathBuf::from(std::ffi::OsStr::from_bytes(b"/home/a\xffb/gro"));
+        assert_eq!(
+            utf8_root(root),
+            Err(
+                "[xtask] the checkout's path is not valid UTF-8, which cargo and the snapshot \
+                 build need: /home/a\u{fffd}b/gro"
+                    .to_owned()
+            )
+        );
+        let root = PathBuf::from("/home/\u{e9}/gro");
+        assert_eq!(utf8_root(root.clone()), Ok(root));
     }
 
     #[test]
