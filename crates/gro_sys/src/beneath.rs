@@ -124,16 +124,21 @@
 //! and descriptors are `Send` and `Sync`, so a caller can make it on any
 //! thread.
 
+mod dirents;
+mod openat2;
+
 use std::ffi::{CStr, CString, OsStr, OsString};
 use std::fs::File;
 use std::io::{self, Read as _};
-use std::os::fd::{AsFd as _, AsRawFd as _, BorrowedFd, FromRawFd as _, OwnedFd};
+use std::os::fd::{AsFd as _, AsRawFd as _, BorrowedFd, OwnedFd};
 use std::os::unix::ffi::{OsStrExt as _, OsStringExt as _};
 use std::os::unix::fs::MetadataExt as _;
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::context;
+use dirents::{getdents64, parse_dirents};
+pub use openat2::check_openat2;
+use openat2::openat2;
 
 /// The most times [`open`] retries an `openat2` that failed with `EAGAIN`,
 /// a rename or a mount racing a `..` of the walk, before returning it.
@@ -1167,70 +1172,6 @@ const NO_WAIT: libc::c_int = libc::O_NOCTTY | libc::O_NONBLOCK;
 /// The resolve flags of every `openat2` here.
 const BENEATH: u64 = libc::RESOLVE_BENEATH | libc::RESOLVE_NO_MAGICLINKS;
 
-/// `openat2(dir, path, flags | O_CLOEXEC, mode, resolve)`, retrying an
-/// interrupted call, and an `EAGAIN` [`RACE_RETRIES`] times; an `ENOSYS`
-/// becomes an error saying what's missing.
-#[expect(
-    unsafe_code,
-    reason = "std has no `openat2`, and a raw system call and adopting a descriptor are `unsafe`"
-)]
-fn openat2(
-    dir: BorrowedFd<'_>,
-    path: &CStr,
-    flags: libc::c_int,
-    mode: u32,
-    resolve: u64,
-) -> io::Result<OwnedFd> {
-    // SAFETY: an all-zero `open_how` is a valid value of the struct of
-    // integers, and any field a later `libc` adds stays zero, which the
-    // kernel reads as unset
-    let mut how: libc::open_how = unsafe { std::mem::zeroed() };
-    how.flags = u64::from((flags | libc::O_CLOEXEC).cast_unsigned());
-    how.mode = u64::from(mode);
-    how.resolve = resolve;
-    retry_races(|| {
-        // SAFETY: `openat2` reads only the path, a live NUL-terminated
-        // string, and `how`, a live local whose size is passed with it, and
-        // takes the directory's descriptor, borrowed for the call; it writes
-        // none of this process's memory
-        let result = unsafe {
-            libc::syscall(
-                libc::SYS_openat2,
-                dir.as_raw_fd(),
-                path.as_ptr(),
-                &raw const how,
-                size_of::<libc::open_how>(),
-            )
-        };
-        if result < 0 {
-            return Err(io::Error::last_os_error());
-        }
-        let fd = libc::c_int::try_from(result)
-            .map_err(|_| io::Error::other("openat2 returned a descriptor past an int"))?;
-        // SAFETY: the kernel just returned `fd`, a new descriptor that
-        // nothing else in the process holds, so the `OwnedFd` is its one
-        // owner
-        Ok(unsafe { OwnedFd::from_raw_fd(fd) })
-    })
-    .map_err(|error| to_openat2_error(error, check_openat2))
-}
-
-/// Makes `call` again while it fails with `EINTR`, and at most
-/// [`RACE_RETRIES`] times more while it fails with `EAGAIN`, then returns
-/// what it last returned.
-fn retry_races<T>(mut call: impl FnMut() -> io::Result<T>) -> io::Result<T> {
-    let mut races = 0;
-    loop {
-        match call() {
-            Err(error) if error.raw_os_error() == Some(libc::EINTR) => {}
-            Err(error) if error.raw_os_error() == Some(libc::EAGAIN) && races < RACE_RETRIES => {
-                races += 1;
-            }
-            result => return result,
-        }
-    }
-}
-
 /// Whether `error`, from any call here, is a path leaving the descriptor's
 /// tree: a raw `EXDEV`, which no call here returns for anything else.
 ///
@@ -1238,179 +1179,6 @@ fn retry_races<T>(mut call: impl FnMut() -> io::Result<T>) -> io::Result<T> {
 /// ([`Last::rename_to`]) has the same kind and no OS code.
 pub fn is_escape(error: &io::Error) -> bool {
     error.raw_os_error() == Some(libc::EXDEV)
-}
-
-/// Checks that the kernel serves `openat2` to this process, the call every
-/// path here resolves by.
-///
-/// A caller makes it at its first use, so the Linux 5.6 floor is met there
-/// rather than at the first call that needs `openat2` (a call on a single
-/// name doesn't).
-///
-/// It makes one `openat2` the kernel refuses as malformed (`EINVAL`) before
-/// reading any argument, so it opens and touches nothing; a seccomp filter
-/// refusing `openat2` answers first, with a code of its own. Once it finds
-/// `openat2` unserved, it says so again without a call, since a filter can
-/// be added to a process but never removed.
-///
-/// # Errors
-///
-/// Returns an error of kind [`io::ErrorKind::Unsupported`], with no OS
-/// code, when `openat2` isn't served.
-pub fn check_openat2() -> io::Result<()> {
-    check_once(&UNSERVED, probe_openat2)
-}
-
-/// Set once [`check_openat2`] finds `openat2` unserved, which stays so.
-static UNSERVED: AtomicBool = AtomicBool::new(false);
-
-/// [`check_openat2`] over its record, `unserved`, and its call, `probe`:
-/// the probe is made until it once fails, and never after.
-fn check_once(unserved: &AtomicBool, probe: impl FnOnce() -> io::Result<()>) -> io::Result<()> {
-    if unserved.load(Ordering::Relaxed) {
-        return Err(unavailable(&"an earlier check found it unserved"));
-    }
-    probe().map_err(|error| {
-        unserved.store(true, Ordering::Relaxed);
-        unavailable(&error)
-    })
-}
-
-/// `openat2`'s error as [`open`] returns it: an `ENOSYS`, or an `EPERM`
-/// when [`check_openat2`] finds `openat2` unserved (a seccomp filter
-/// refusing it with `EPERM`), says what's missing and keeps no OS code, so
-/// no caller reads it as any other unsupported call or as a refused
-/// permission; any other is as the kernel gave it.
-fn to_openat2_error(error: io::Error, check: impl FnOnce() -> io::Result<()>) -> io::Error {
-    match error.raw_os_error() {
-        Some(libc::ENOSYS) => unavailable(&error),
-        Some(libc::EPERM) if check().is_err() => unavailable(&error),
-        _ => error,
-    }
-}
-
-/// The error saying `openat2` is missing, `cause` the call's error or why
-/// no call was made.
-fn unavailable(cause: &dyn std::fmt::Display) -> io::Error {
-    io::Error::new(
-        io::ErrorKind::Unsupported,
-        format!(
-            "openat2 is unavailable, which takes Linux 5.6 or later and no seccomp filter \
-             refusing it, and no path opens without it: {cause}"
-        ),
-    )
-}
-
-/// One `openat2` with a size below any `open_how`'s: `Ok` when the kernel
-/// answers it, with `EINVAL`, else the answer.
-#[expect(
-    unsafe_code,
-    reason = "std has no `openat2`, and a raw system call is `unsafe`"
-)]
-fn probe_openat2() -> io::Result<()> {
-    // SAFETY: with a size of 0 the kernel returns `EINVAL` before reading
-    // the path or `how`, both null, and opens nothing; a filter's answer
-    // reads nothing either
-    let result = unsafe {
-        libc::syscall(
-            libc::SYS_openat2,
-            libc::AT_FDCWD,
-            std::ptr::null::<libc::c_char>(),
-            std::ptr::null::<libc::open_how>(),
-            0usize,
-        )
-    };
-    to_probe_answer(result, io::Error::last_os_error())
-}
-
-/// What a probe's `result` and the error it left say: `Ok` for the kernel's
-/// `EINVAL`, else the answer as an error.
-fn to_probe_answer(result: libc::c_long, error: io::Error) -> io::Result<()> {
-    if result != -1 {
-        Err(io::Error::other(format!(
-            "openat2 answered {result} to a call the kernel refuses"
-        )))
-    } else if error.raw_os_error() == Some(libc::EINVAL) {
-        Ok(())
-    } else {
-        Err(error)
-    }
-}
-
-/// `getdents64(fd, buffer)`: the bytes of records the kernel wrote, 0 at the
-/// directory's end.
-#[expect(
-    unsafe_code,
-    reason = "std reads a directory only by its path, and a raw system call is `unsafe`"
-)]
-fn getdents64(fd: BorrowedFd<'_>, buffer: &mut [u8]) -> io::Result<usize> {
-    // SAFETY: `getdents64` writes at most `buffer.len()` bytes into the
-    // buffer, a live mutable slice, and takes the descriptor, borrowed for
-    // the call
-    let result = unsafe {
-        libc::syscall(
-            libc::SYS_getdents64,
-            fd.as_raw_fd(),
-            buffer.as_mut_ptr(),
-            buffer.len(),
-        )
-    };
-    if result < 0 {
-        return Err(io::Error::last_os_error());
-    }
-    usize::try_from(result).map_err(|_| io::Error::other("getdents64 returned past a usize"))
-}
-
-/// Where a `linux_dirent64` record's fields lie: `d_ino` (8 bytes), `d_off`
-/// (8), `d_reclen` (2), `d_type` (1), then the NUL-terminated name.
-const DIRENT_RECLEN: usize = 16;
-const DIRENT_TYPE: usize = 18;
-const DIRENT_NAME: usize = 19;
-
-/// Appends each entry of `records`, `getdents64`'s bytes, to `entries`, but
-/// `.` and `..`.
-///
-/// # Errors
-///
-/// Returns an error of kind [`io::ErrorKind::InvalidData`] for a record
-/// whose length runs past the bytes or whose name has no NUL.
-fn parse_dirents(records: &[u8], entries: &mut Vec<DirEntry>) -> io::Result<()> {
-    let invalid = || {
-        io::Error::new(
-            io::ErrorKind::InvalidData,
-            "getdents64 wrote a record that doesn't parse",
-        )
-    };
-    let mut rest = records;
-    while !rest.is_empty() {
-        let reclen = rest
-            .get(DIRENT_RECLEN..DIRENT_RECLEN + 2)
-            .map(|bytes| usize::from(u16::from_ne_bytes([bytes[0], bytes[1]])))
-            .ok_or_else(invalid)?;
-        let record = rest
-            .get(..reclen)
-            .filter(|record| record.len() > DIRENT_NAME)
-            .ok_or_else(invalid)?;
-        let name = &record[DIRENT_NAME..];
-        let name = &name[..name
-            .iter()
-            .position(|&byte| byte == 0)
-            .ok_or_else(invalid)?];
-        if name != b"." && name != b".." {
-            entries.push(DirEntry {
-                name: OsString::from_vec(name.to_vec()),
-                kind: match record[DIRENT_TYPE] {
-                    libc::DT_REG => Some(FileKind::File),
-                    libc::DT_DIR => Some(FileKind::Directory),
-                    libc::DT_LNK => Some(FileKind::Symlink),
-                    libc::DT_UNKNOWN => None,
-                    _ => Some(FileKind::Other),
-                },
-            });
-        }
-        rest = &rest[reclen..];
-    }
-    Ok(())
 }
 
 /// `unlinkat(parent, name, flags)`.

@@ -10,7 +10,7 @@ use std::os::unix::ffi::OsStrExt as _;
 fn a_missing_openat2_says_so() {
     let checks = std::cell::Cell::new(0);
     let to_error = |code, is_served: bool| {
-        super::to_openat2_error(io::Error::from_raw_os_error(code), || {
+        super::openat2::to_openat2_error(io::Error::from_raw_os_error(code), || {
             checks.set(checks.get() + 1);
             if is_served {
                 Ok(())
@@ -56,7 +56,7 @@ fn a_missing_openat2_says_so() {
 /// needs, and the check says so, by a probe that opens nothing.
 #[test]
 fn openat2_is_served_here() {
-    super::probe_openat2().unwrap();
+    super::openat2::probe_openat2().unwrap();
     super::check_openat2().unwrap();
 }
 
@@ -67,7 +67,7 @@ fn only_an_unserved_openat2_is_recorded() {
     let unserved = std::sync::atomic::AtomicBool::new(false);
     let probes = std::cell::Cell::new(0);
     let check = |served: bool| {
-        super::check_once(&unserved, || {
+        super::openat2::check_once(&unserved, || {
             probes.set(probes.get() + 1);
             if served {
                 Ok(())
@@ -100,7 +100,8 @@ fn only_an_unserved_openat2_is_recorded() {
 /// code, or a result a refused call never has, says it wasn't.
 #[test]
 fn only_einval_answers_the_probe() {
-    let answer = |result, code| super::to_probe_answer(result, io::Error::from_raw_os_error(code));
+    let answer =
+        |result, code| super::openat2::to_probe_answer(result, io::Error::from_raw_os_error(code));
     assert!(answer(-1, libc::EINVAL).is_ok());
     for (result, code) in [
         (-1, libc::ENOSYS),
@@ -136,7 +137,7 @@ fn an_eagain_is_retried_a_bounded_number_of_times() {
     }
     // a retry past the bound would see `ENOENT`, not `EAGAIN`
     let mut calls = 0;
-    let result: io::Result<()> = super::retry_races(|| {
+    let result: io::Result<()> = super::openat2::retry_races(|| {
         calls += 1;
         error(if calls > 1000 {
             libc::ENOENT
@@ -148,7 +149,7 @@ fn an_eagain_is_retried_a_bounded_number_of_times() {
     assert_eq!(calls, super::RACE_RETRIES + 1);
 
     let mut calls = 0;
-    let result = super::retry_races(|| {
+    let result = super::openat2::retry_races(|| {
         calls += 1;
         match calls {
             n if n % 2 == 0 => error(libc::EINTR),
@@ -159,7 +160,7 @@ fn an_eagain_is_retried_a_bounded_number_of_times() {
     assert_eq!(result.unwrap(), 2 * super::RACE_RETRIES + 1);
 
     let mut calls = 0;
-    let result: io::Result<()> = super::retry_races(|| {
+    let result: io::Result<()> = super::openat2::retry_races(|| {
         calls += 1;
         error(libc::EXDEV)
     });
@@ -303,7 +304,7 @@ fn dirent_records_parse_or_fail() {
     good.extend(record(b"f\xff\0", libc::DT_REG, 24));
     good.resize(48, 0);
     let mut entries = Vec::new();
-    super::parse_dirents(&good, &mut entries).unwrap();
+    super::dirents::parse_dirents(&good, &mut entries).unwrap();
     assert_eq!(
         entries,
         [super::DirEntry {
@@ -317,7 +318,7 @@ fn dirent_records_parse_or_fail() {
         record(b"f", libc::DT_REG, 20),
         vec![0u8; 10],
     ] {
-        let error = super::parse_dirents(&bad, &mut Vec::new()).unwrap_err();
+        let error = super::dirents::parse_dirents(&bad, &mut Vec::new()).unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::InvalidData, "{bad:?}");
     }
 }
