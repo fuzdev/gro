@@ -1,4 +1,4 @@
-import { styleText as st } from 'node:util';
+import { st } from '@fuzdev/fuz_util/print.ts';
 
 import type { TaskContext } from '../task.ts';
 import type { Args } from '../publish.task.ts';

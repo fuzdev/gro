@@ -1,4 +1,4 @@
-import { styleText as st } from 'node:util';
+import { st } from '@fuzdev/fuz_util/print.ts';
 import { join, resolve } from 'node:path';
 
 import type { TaskContext } from '../task.ts';

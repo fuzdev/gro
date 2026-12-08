@@ -1,4 +1,4 @@
-import { styleText as st } from 'node:util';
+import { st } from '@fuzdev/fuz_util/print.ts';
 import { analyzeFromFiles } from 'svelte-docinfo';
 import svelte_docinfo_package_json from 'svelte-docinfo/package.json' with { type: 'json' };
 import type { Logger } from '@fuzdev/fuz_util/log.ts';
@@ -165,13 +165,13 @@ export const library_cache_read = async (
 			parsed.version === LIBRARY_CACHE_VERSION &&
 			parsed.svelte_docinfo_version === SVELTE_DOCINFO_VERSION
 		) {
-			log?.debug('library cache hit', st('dim', `(${cache_path} @ ${key})`));
+			log?.debug('library cache hit', st('gray', `(${cache_path} @ ${key})`));
 			return { library_json: parsed.library_json, package_json: parsed.package_json };
 		}
-		log?.debug('library cache stale', st('dim', `(${cache_path})`));
+		log?.debug('library cache stale', st('gray', `(${cache_path})`));
 	} catch {
 		// Corrupted or unreadable cache - fall through to re-analyze.
-		log?.debug('library cache unreadable, re-analyzing', st('dim', `(${cache_path})`));
+		log?.debug('library cache unreadable, re-analyzing', st('gray', `(${cache_path})`));
 	}
 	return null;
 };
@@ -206,11 +206,11 @@ export const library_cache_write = async (
 		};
 		const cache_file = await fs_paths.open_path(cache_path);
 		await cache_file.dir.write(cache_file.path, JSON.stringify(data, null, '\t') + '\n');
-		log?.debug('library cache written', st('dim', `(${cache_path})`));
+		log?.debug('library cache written', st('gray', `(${cache_path})`));
 	} catch (error) {
 		log?.warn(
 			st('yellow', 'failed to write library cache'),
-			st('dim', `(${format_error_detail(error)})`)
+			st('gray', `(${format_error_detail(error)})`)
 		);
 	}
 };
@@ -272,7 +272,7 @@ export const library_load_from_repo = async (
 		);
 	}
 
-	log?.info('analyzing library', st('dim', `(${repo_dir})`));
+	log?.info('analyzing library', st('gray', `(${repo_dir})`));
 
 	// Read and validate the repo's package.json directly (not the CWD's).
 	const package_json_path = posix_join(repo_dir, 'package.json');

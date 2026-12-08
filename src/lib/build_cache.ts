@@ -1,4 +1,4 @@
-import { styleText as st } from 'node:util';
+import { st } from '@fuzdev/fuz_util/print.ts';
 import * as s from '@fuzdev/fuz_schema/schema.ts';
 import { meta } from '@fuzdev/fuz_schema/meta.ts';
 import type { Logger } from '@fuzdev/fuz_util/log.ts';
@@ -201,7 +201,7 @@ export const save_build_cache_metadata = async (
 		// Cache writes are optional - log warning but don't fail the build
 		log.warn(
 			st('yellow', 'Failed to save build cache'),
-			st('dim', `(${format_error_detail(error)})`)
+			st('gray', `(${format_error_detail(error)})`)
 		);
 	}
 };
@@ -320,7 +320,7 @@ export const is_build_cache_valid = async (
 		return false;
 	}
 
-	log.info(st('green', 'Build cache valid'), st('dim', `(from ${metadata.timestamp})`));
+	log.info(st('green', 'Build cache valid'), st('gray', `(from ${metadata.timestamp})`));
 	return true;
 };
 

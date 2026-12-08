@@ -1,4 +1,4 @@
-import { styleText as st } from 'node:util';
+import { st } from '@fuzdev/fuz_util/print.ts';
 import type { Logger } from '@fuzdev/fuz_util/log.ts';
 
 import type { TaskContext } from '../task.ts';
@@ -156,7 +156,7 @@ export const run_build_task = async (ctx: TaskContext<Args>): Promise<void> => {
 		if (cache_valid) {
 			log.info(
 				st('cyan', 'skipping build, cache is valid'),
-				st('dim', '(use --force_build to rebuild)')
+				st('gray', '(use --force_build to rebuild)')
 			);
 			return;
 		}
@@ -228,7 +228,7 @@ export const run_build_task = async (ctx: TaskContext<Args>): Promise<void> => {
 			log.warn(
 				st('yellow', 'git commit changed during build'),
 				st(
-					'dim',
+					'gray',
 					`(${format_commit_hash(initial_commit)} → ${format_commit_hash(current_commit)})`
 				),
 				'- cache not saved'

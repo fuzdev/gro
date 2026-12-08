@@ -1,4 +1,4 @@
-import { styleText as st } from 'node:util';
+import { st } from '@fuzdev/fuz_util/print.ts';
 import type { WrittenConfig } from '@changesets/types';
 import { join } from 'node:path';
 
