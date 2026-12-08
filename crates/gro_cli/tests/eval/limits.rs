@@ -467,14 +467,17 @@ fn a_run_past_its_timeout_fails_as_timeout() {
 /// it stops one anywhere else: the program's `catch` and `finally` around
 /// the use never run, each looping where it would, and the eval fails as
 /// `timeout` within a margin of it that covers the process's start and
-/// exit.
+/// exit. The run must reach the setter before the timeout fires, so the
+/// timeout is seconds long, far wider than a scheduling stall on a loaded
+/// machine; the fixture loops wherever it's stopped, so a longer one pins
+/// the same stop.
 #[test]
 #[cfg_attr(
     not(feature = "snapshot"),
     ignore = "a confined eval needs a snapshot build"
 )]
 fn the_timeout_stops_a_run_inside_a_lazy_load() {
-    let timeout = Duration::from_millis(200);
+    let timeout = Duration::from_secs(5);
     let started = Instant::now();
     let run = eval(&[
         "lazy_load_timeout.js",
