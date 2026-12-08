@@ -14,6 +14,7 @@ export const create_mock_process_output = (): MockProcessOutput => {
 	const written: Array<string | Uint8Array> = [];
 	return {
 		is_terminal: false,
+		colors: false,
 		written,
 		write: async (data) => {
 			written.push(data);

@@ -1164,13 +1164,13 @@
 			},
 			{
 				"at": "/handle/own",
-				"fgro": {"is_terminal": {"type": "boolean", "writable": false, "enumerable": true, "configurable": false}},
-				"why": "is_terminal is the handle's own frozen data, asked of the OS once when the run first imports the module, where Node's is a getter on the prototype that asks each time"
+				"fgro": {"is_terminal": {"type": "boolean", "writable": false, "enumerable": true, "configurable": false}, "colors": {"type": "boolean", "writable": false, "enumerable": true, "configurable": false}},
+				"why": "is_terminal and colors are the handle's own frozen data, each fixed when the run first imports the module, colors from the console's decision when the run started, where Node's are getters on the prototype that ask the descriptor each time"
 			},
 			{
 				"at": "/prototype/own",
 				"fgro": {"write": {"type": "function", "writable": false, "enumerable": true, "configurable": false}},
-				"why": "a handle's prototype is the host's frozen null-prototype record of native methods, each an enumerable property as an object literal's is, with no constructor and no getter, is_terminal being the handle's own"
+				"why": "a handle's prototype is the host's frozen null-prototype record of native methods, each an enumerable property as an object literal's is, with no constructor and no getter, is_terminal and colors being the handle's own"
 			},
 			{
 				"at": "/receivers/other",
@@ -1191,13 +1191,13 @@
 			},
 			{
 				"at": "/handle/own",
-				"fgro": {"is_terminal": {"type": "boolean", "writable": false, "enumerable": true, "configurable": false}},
-				"why": "is_terminal is the handle's own frozen data, asked of the OS once when the run first imports the module, where Node's is a getter on the prototype that asks each time"
+				"fgro": {"is_terminal": {"type": "boolean", "writable": false, "enumerable": true, "configurable": false}, "colors": {"type": "boolean", "writable": false, "enumerable": true, "configurable": false}},
+				"why": "is_terminal and colors are the handle's own frozen data, each fixed when the run first imports the module, colors from the console's decision when the run started, where Node's are getters on the prototype that ask the descriptor each time"
 			},
 			{
 				"at": "/prototype/own",
 				"fgro": {"write": {"type": "function", "writable": false, "enumerable": true, "configurable": false}},
-				"why": "a handle's prototype is the host's frozen null-prototype record of native methods, each an enumerable property as an object literal's is, with no constructor and no getter, is_terminal being the handle's own"
+				"why": "a handle's prototype is the host's frozen null-prototype record of native methods, each an enumerable property as an object literal's is, with no constructor and no getter, is_terminal and colors being the handle's own"
 			},
 			{
 				"at": "/receivers/other",

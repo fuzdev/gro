@@ -215,11 +215,12 @@ pub const SPAWN_OUTPUT_ITERATOR: HandleKind = HandleKind {
 };
 
 /// The stdout host module's handle, its `ProcessOutput`, holding whether
-/// the stream is a terminal as its `is_terminal`.
+/// the stream is a terminal as its `is_terminal`, and whether output to it
+/// is colored as its `colors`.
 pub const STDOUT: HandleKind = HandleKind {
     brand: "@fuzdev/gro/stdout.ts#ProcessOutput",
     parent: None,
-    fields: &[Field::data("is_terminal")],
+    fields: &[Field::data("is_terminal"), Field::data("colors")],
 };
 
 /// The stderr host module's handle, a `ProcessOutput` as the stdout host
@@ -228,7 +229,7 @@ pub const STDOUT: HandleKind = HandleKind {
 pub const STDERR: HandleKind = HandleKind {
     brand: "@fuzdev/gro/stderr.ts#ProcessOutput",
     parent: None,
-    fields: &[Field::data("is_terminal")],
+    fields: &[Field::data("is_terminal"), Field::data("colors")],
 };
 
 impl HandleKind {

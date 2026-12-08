@@ -743,7 +743,12 @@ None of that is built: under `gro run` each is the real value.
   Data that's neither a well-formed string nor bytes is a `TypeError`.
   Any other write failure, like a full disk, rejects with `StdioError` of kind `io_error`.
   Their type is `ProcessOutput`, declared in `stdout.ts`; `stdin`'s is `ProcessInput`.
-- Each stream has `is_terminal`, read from its descriptor without creating the stream.
+- Each stream has `is_terminal`, read from its descriptor without creating the stream,
+  and `colors`, whether output to it is colored, by the rule gro's console decides by ([run](run.md#errors-and-exit-codes)).
+  A root hands it to whatever colors its output, which then needs no grant of the color variables.
+  On Node it's gro's rule, its variables read once when the module loads and the descriptor asked on each read,
+  and Node's own console and `styleText` decide by rules of their own (`CI`, `TMUX`, `TERM`'s color depth, never `CLAUDECODE`),
+  so what `console.log` colors on Node can differ from `colors`.
 - `pid` is for display and for naming what only this process writes, like a temporary or lock file;
   nothing in the host modules takes a pid, so holding one reaches no process.
   `runtime_version` is opaque, like `node/v24.14.0`, for display and for keying a cache by the runtime that made it, compared for equality only.
@@ -843,6 +848,8 @@ A reader gone (`EPIPE`, or `ECONNRESET` from a socket) resolves `false`, as the 
 any other failure rejects with `StdioError` `io_error`, its `target` the stream and its `cause` an `Error` holding what the OS said, as on Node, whose `cause` is its own error.
 A call on anything but the module's own handle rejects with a `TypeError`, as on Node, and so does a call on the other stream's handle, which Node writes to that handle's stream.
 `is_terminal` is the handle's own frozen data, asked of the OS once, when the run first imports the module, where Node's is a getter on the prototype that asks each time.
+`colors` is the handle's own frozen data too, the console's own decision for the stream, fixed when the run starts.
+The runtime reads it from the console's options and never decides it again, so a run's code colors exactly as its console does.
 A closed descriptor 1 or 2 is open on `/dev/null` by the time a run starts, so writes to it succeed and go nowhere.
 
 #### env on gro

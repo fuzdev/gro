@@ -24,8 +24,8 @@ const to_invocation = (overrides: Partial<BuiltinHostInvocation> = {}): BuiltinH
 	...overrides
 });
 
-const stdout = { is_terminal: false } as ProcessOutput;
-const stderr = { is_terminal: false } as ProcessOutput;
+const stdout = { is_terminal: false, colors: false } as ProcessOutput;
+const stderr = { is_terminal: false, colors: false } as ProcessOutput;
 
 const create_root = (): BuiltinHostRoot & {
 	program: ReturnType<typeof vi.fn>;

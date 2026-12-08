@@ -29,7 +29,9 @@ describe('stderr', () => {
 			failures: Array<string>;
 		};
 		assert.deepEqual(failures, []);
-		for (const name of ['stderr.is_terminal', 'stderr.write']) assert.include(seen, name);
+		for (const name of ['stderr.is_terminal', 'stderr.colors', 'stderr.write']) {
+			assert.include(seen, name);
+		}
 	});
 
 	test('is frozen, with no thenable surface', () => {

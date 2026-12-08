@@ -166,13 +166,33 @@ describe('stdout', () => {
 		assert.strictEqual(run_fixture_json('console.log(JSON.stringify(stdout.is_terminal));'), false);
 	});
 
+	test('`colors` follows the color variables on a pipe, as gro decides', () => {
+		const colors = (env: Record<string, string>): unknown =>
+			run_fixture_json('console.log(JSON.stringify([stdout.colors, stderr.colors]));', { env });
+		assert.deepEqual(colors({}), [false, false]);
+		assert.deepEqual(colors({ FORCE_COLOR: '1' }), [true, true]);
+		assert.deepEqual(colors({ FORCE_COLOR: '1', NO_COLOR: '1' }), [true, true]);
+		assert.deepEqual(colors({ FORCE_COLOR: '0' }), [false, false]);
+		assert.deepEqual(colors({ NO_COLOR: '1' }), [false, false]);
+	});
+
+	test('`colors` reads the variables once, when the module loads', () => {
+		const result = run_fixture_json(
+			`process.env.FORCE_COLOR = '1';
+			 console.log(JSON.stringify(stdout.colors));`
+		);
+		assert.strictEqual(result, false);
+	});
+
 	test('no method or getter acts on a borrowed receiver', () => {
 		const { seen, failures } = run_fixture_json(to_check_handles_body('{ stdout }')) as {
 			seen: Array<string>;
 			failures: Array<string>;
 		};
 		assert.deepEqual(failures, []);
-		for (const name of ['stdout.is_terminal', 'stdout.write']) assert.include(seen, name);
+		for (const name of ['stdout.is_terminal', 'stdout.colors', 'stdout.write']) {
+			assert.include(seen, name);
+		}
 	});
 
 	test('is frozen, with no thenable surface', () => {

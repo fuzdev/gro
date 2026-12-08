@@ -25,8 +25,12 @@
 //! [`STDOUT`](super::handle::STDOUT) or [`STDERR`](super::handle::STDERR),
 //! holding `is_terminal`, read once when the run first imports the module,
 //! as `pid` is, as its own data: Node's is a getter on the prototype that
-//! asks each time. Its state is which stream, plain data; it holds no
-//! descriptor, since the process's own are the only ones written.
+//! asks each time. Beside it, `colors` is whether output to the stream is
+//! colored, the console's own decision for it, read from the run's
+//! [`ConsoleOptions`] and never decided again here, so a run's code colors
+//! exactly as its console does and the runtime still reads no environment.
+//! Its state is which stream, plain data; it holds no descriptor, since the
+//! process's own are the only ones written.
 //!
 //! `write(data)` reads its data natively ([`read_chunk`]): a string as
 //! UTF-8, a lone surrogate a `TypeError`, or a `Uint8Array`, copied, one of
@@ -50,6 +54,7 @@ use deno_core::{OpState, v8};
 use super::error_class::{DeclaredFamily, ErrorClasses};
 use super::handle::{self, HandleKind};
 use super::{ChunkMessages, NO_ERROR_CLASSES, read_chunk, string, throw_error, throw_type_error};
+use crate::ConsoleOptions;
 
 /// The first pause before a write the descriptor refused for now is tried
 /// again.
@@ -89,6 +94,18 @@ impl Stream {
             Self::Stdout => "stdout",
             Self::Stderr => "stderr",
         }
+    }
+
+    /// Whether output to it is colored, as the run's [`ConsoleOptions`] in
+    /// `state` decided; uncolored in a runtime given none, as their default
+    /// is.
+    fn colors(self, state: &OpState) -> bool {
+        state
+            .try_borrow::<ConsoleOptions>()
+            .is_some_and(|console| match self {
+                Self::Stdout => console.color_stdout,
+                Self::Stderr => console.color_stderr,
+            })
     }
 
     /// Whether it's a terminal, asked of the OS now.
@@ -176,17 +193,27 @@ pub fn is_reader_gone(error: &io::Error) -> bool {
 }
 
 /// The handle of `stream`, of `kind` and `prototype`: its state the
-/// stream's name, and whether the stream is a terminal as its
-/// `is_terminal`, asked of the OS now.
+/// stream's name, whether the stream is a terminal as its `is_terminal`,
+/// asked of the OS now, and whether output to it is colored as its
+/// `colors`, the run's [`ConsoleOptions`] for it.
 pub fn output<'s>(
+    state: &OpState,
     scope: &v8::PinScope<'s, '_>,
     kind: &'static HandleKind,
     prototype: v8::Local<'s, v8::Object>,
     stream: Stream,
 ) -> Option<v8::Local<'s, v8::Value>> {
-    let state = string(scope, stream.name())?;
+    let name = string(scope, stream.name())?;
     let is_terminal = v8::Boolean::new(scope, stream.is_terminal());
-    handle::make(scope, kind, prototype, state.into(), &[is_terminal.into()]).map(Into::into)
+    let colors = v8::Boolean::new(scope, stream.colors(state));
+    handle::make(
+        scope,
+        kind,
+        prototype,
+        name.into(),
+        &[is_terminal.into(), colors.into()],
+    )
+    .map(Into::into)
 }
 
 /// `write(data)` called on `receiver`, a handle of `kind`, the handle of

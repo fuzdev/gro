@@ -513,7 +513,8 @@ describe('a mismatch fails, naming the member', () => {
 			[
 				`export stderr is handle ${output} on gro, data on Node`,
 				`method of ${output} write (function 1) is on gro only`,
-				`data of ${output} is_terminal (data) is on gro only`
+				`data of ${output} is_terminal (data) is on gro only`,
+				`data of ${output} colors (data) is on gro only`
 			]
 		);
 	});

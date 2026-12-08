@@ -946,7 +946,7 @@ native_members! {
     value stdout(state, _granted: StdoutGrant; scope) for "@fuzdev/gro/stdout.ts"
         handle STDOUT(prototype)
     {
-        stdio::output(scope, &STDOUT, prototype, stdio::Stream::Stdout)
+        stdio::output(state, scope, &STDOUT, prototype, stdio::Stream::Stdout)
     }
 
     /// `stdout.write(data)`, called on `handle` ([`stdio::write`]).
@@ -961,7 +961,7 @@ native_members! {
     value stderr(state, _granted: StderrGrant; scope) for "@fuzdev/gro/stderr.ts"
         handle STDERR(prototype)
     {
-        stdio::output(scope, &STDERR, prototype, stdio::Stream::Stderr)
+        stdio::output(state, scope, &STDERR, prototype, stdio::Stream::Stderr)
     }
 
     /// `stderr.write(data)`, called on `handle` ([`stdio::write`]).

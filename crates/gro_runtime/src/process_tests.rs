@@ -25,7 +25,7 @@ use crate::snapshot::{OpFunction, SnapshotError, make_snapshot, make_snapshot_of
 use crate::test_support::TestDir;
 use crate::{
     Authority, ConsoleOptions, ConsoleRouting, Grants, PassEnvGrant, ProgramGrant, RuntimeOptions,
-    STACK_SIZE, SpawnGrant, run_main,
+    STACK_SIZE, SpawnGrant, StderrGrant, StdoutGrant, run_main,
 };
 
 /// The full path of [`child`] in the test binary, which libtest's `--exact`
@@ -45,6 +45,13 @@ console.info(1002);
 console.debug(1003);
 console.warn(1004);
 console.error(1005);
+";
+
+/// Prints whether output to each stream is colored, as its handle says, on
+/// a line of its own.
+const COLORS_SOURCE: &str = "import { stdout } from '@fuzdev/gro/stdout.ts';
+import { stderr } from '@fuzdev/gro/stderr.ts';
+console.log(`colors ${stdout.colors} ${stderr.colors}`);
 ";
 
 /// The locale the locale case sets: one no host is likely to default to, so
@@ -123,6 +130,20 @@ fn console_case(console: ConsoleOptions) {
     run_source(engine, "console", CONSOLE_SOURCE, options);
 }
 
+fn colors_case(console: ConsoleOptions) {
+    let options = RuntimeOptions {
+        console,
+        authority: Authority::confined(Grants {
+            stdout: Some(StdoutGrant {}),
+            stderr: Some(StderrGrant {}),
+            ..Grants::default()
+        }),
+        ..crate::test_support::source_options()
+    };
+    let engine = init_engine(Confinement::Unconfined, &EngineOptions::default()).unwrap();
+    run_source(engine, "colors", COLORS_SOURCE, options);
+}
+
 /// The child: runs the case [`CASE`] names, and nothing when it's unset, as
 /// in the parent's own run.
 #[test]
@@ -144,6 +165,15 @@ fn child() {
             routing: ConsoleRouting::Stderr,
             color_stderr: true,
             color_stdout: false,
+        }),
+        "colors_default" => colors_case(ConsoleOptions::default()),
+        "colors_stdout" => colors_case(ConsoleOptions {
+            color_stdout: true,
+            ..ConsoleOptions::default()
+        }),
+        "colors_stderr" => colors_case(ConsoleOptions {
+            color_stderr: true,
+            ..ConsoleOptions::default()
         }),
         "spawn_all" => spawn_all_case(),
         "locale" => {
@@ -395,6 +425,27 @@ fn the_console_can_write_every_level_to_stderr() {
     assert!(stdout.is_empty(), "{stdout:?}");
     let colored: Vec<String> = (1001..=1005).map(|n| number(n, true)).collect();
     assert_eq!(stderr, colored);
+}
+
+/// The `colors` line [`COLORS_SOURCE`] printed in `case`.
+fn colors_line(case: &str) -> String {
+    let output = run_child(case);
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    stdout
+        .lines()
+        .find(|line| line.starts_with("colors "))
+        .expect("the colors case prints its colors line")
+        .to_owned()
+}
+
+/// Each stream's `colors` is the run's console options for that stream,
+/// not the other's and not whether it's a terminal: the child's streams
+/// are pipes, so only the options can turn either on.
+#[test]
+fn each_stream_s_colors_is_the_console_s_decision_for_it() {
+    assert_eq!(colors_line("colors_default"), "colors false false");
+    assert_eq!(colors_line("colors_stdout"), "colors true false");
+    assert_eq!(colors_line("colors_stderr"), "colors false true");
 }
 
 /// A program granted the whole environment is passed it, a variable its

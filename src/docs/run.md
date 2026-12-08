@@ -500,6 +500,8 @@ Whether a stream is colored is decided once per process, in order:
 - otherwise each stream is colored only when it's a terminal
 
 `CLICOLOR`, `CLICOLOR_FORCE`, and `COLORTERM` aren't read.
+A run's code reads each stream's decision as `stdout.colors` and `stderr.colors`,
+so it can color its own output as the console does with no grant of these variables.
 
 | exit           | when                                                                                                                                                         |
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |

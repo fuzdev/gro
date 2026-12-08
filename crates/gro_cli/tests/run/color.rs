@@ -1,7 +1,7 @@
 //! Color decided per stream: the off variables, `TERM`, `FORCE_COLOR`, and a
 //! pseudo-terminal.
 
-use std::process::Command;
+use std::process::{Command, Output};
 
 use crate::support::{COLOR_VARS, Scratch, spawn, without_unboxed_note};
 use crate::{fgro_with_env, fixtures};
@@ -10,9 +10,14 @@ use crate::{fgro_with_env, fixtures};
 /// `env` set and `redirect` (a shell redirection, or empty) applied inside the
 /// terminal, returning what reached the terminal.
 fn run_on_terminal(env: &[(&str, &str)], redirect: &str) -> String {
+    run_file_on_terminal("console.js", env, redirect)
+}
+
+/// Runs the fixture `file` as [`run_on_terminal`] runs `console.js`.
+fn run_file_on_terminal(file: &str, env: &[(&str, &str)], redirect: &str) -> String {
     // probed once per test binary, not once per call
     static SCRIPT_PROBED: std::sync::OnceLock<()> = std::sync::OnceLock::new();
-    let command = format!("'{}' run console.js {redirect}", env!("CARGO_BIN_EXE_fgro"));
+    let command = format!("'{}' run {file} {redirect}", env!("CARGO_BIN_EXE_fgro"));
     let mut script = Command::new("script");
     script
         .args(["-qec", &command, "/dev/null"])
@@ -105,4 +110,52 @@ fn force_color_colors_a_pipe_and_its_other_values_do_not() {
 fn force_color_of_another_value_turns_a_terminal_off() {
     let output = run_on_terminal(&[("FORCE_COLOR", "0")], "");
     assert!(!output.contains('\x1b'), "{output:?}");
+}
+
+/// The line `colors.js` prints in `text`: each stream's `colors`, then what
+/// the console's inspection hook was told through `console.log` and through
+/// `console.error`.
+fn colors_line(text: &str) -> &str {
+    text.lines()
+        .find_map(|line| line.trim_end_matches('\r').strip_prefix("colors "))
+        .expect("colors.js prints its colors line")
+}
+
+/// What `colors.js` printed piped, with `env` set.
+fn piped_colors(env: &[(&str, &str)]) -> String {
+    let Output { status, stdout, .. } = fgro_with_env(&["run", "colors.js"], env);
+    assert!(status.success(), "{env:?}");
+    colors_line(&String::from_utf8(stdout).unwrap()).to_owned()
+}
+
+/// Each stream's `colors` is the console's own decision for it: what the
+/// inspection hook is told for a value logged to that stream, under each
+/// variable that decides it, on a pipe and on a terminal, per stream.
+#[test]
+fn each_stream_s_colors_is_the_console_s_decision() {
+    assert_eq!(piped_colors(&[]), "[false,false,false,false]");
+    assert_eq!(
+        piped_colors(&[("FORCE_COLOR", "1")]),
+        "[true,true,true,true]"
+    );
+    assert_eq!(
+        piped_colors(&[("FORCE_COLOR", "1"), ("NO_COLOR", "1")]),
+        "[true,true,true,true]"
+    );
+    assert_eq!(
+        piped_colors(&[("FORCE_COLOR", "0")]),
+        "[false,false,false,false]"
+    );
+    assert_eq!(
+        piped_colors(&[("NO_COLOR", "1")]),
+        "[false,false,false,false]"
+    );
+
+    let on_terminal = run_file_on_terminal("colors.js", &[], "");
+    assert_eq!(colors_line(&on_terminal), "[true,true,true,true]");
+    let on_terminal = run_file_on_terminal("colors.js", &[("NO_COLOR", "1")], "");
+    assert_eq!(colors_line(&on_terminal), "[false,false,false,false]");
+    // stderr to a file, so only stdout is a terminal
+    let on_terminal = run_file_on_terminal("colors.js", &[], "2>/dev/null");
+    assert_eq!(colors_line(&on_terminal), "[true,false,true,false]");
 }

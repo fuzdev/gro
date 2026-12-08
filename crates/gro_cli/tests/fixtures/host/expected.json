@@ -21771,6 +21771,11 @@
 						"enumerable": false,
 						"configurable": false
 					},
+					"colors": {
+						"accessor": true,
+						"enumerable": false,
+						"configurable": false
+					},
 					"write": {
 						"type": "function",
 						"writable": false,
@@ -21781,6 +21786,7 @@
 			},
 			"frozen": true,
 			"is_terminal": false,
+			"colors": false,
 			"write": {
 				"type": "function",
 				"prototype": "Function.prototype",
@@ -21919,6 +21925,11 @@
 						"enumerable": false,
 						"configurable": false
 					},
+					"colors": {
+						"accessor": true,
+						"enumerable": false,
+						"configurable": false
+					},
 					"write": {
 						"type": "function",
 						"writable": false,
@@ -21929,6 +21940,7 @@
 			},
 			"frozen": true,
 			"is_terminal": false,
+			"colors": false,
 			"write": {
 				"type": "function",
 				"prototype": "Function.prototype",

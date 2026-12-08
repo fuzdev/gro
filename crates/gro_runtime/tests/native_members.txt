@@ -100,4 +100,6 @@
 @fuzdev/gro/spawn.ts stderr data of @fuzdev/gro/spawn.ts#SpawnChild handle @fuzdev/gro/spawn.ts#AsyncIterable grant spawn
 @fuzdev/gro/spawn.ts stdin data of @fuzdev/gro/spawn.ts#SpawnChild handle @fuzdev/gro/spawn.ts#SpawnStdin grant spawn
 @fuzdev/gro/stdout.ts is_terminal data of @fuzdev/gro/stdout.ts#ProcessOutput data grant stdout
+@fuzdev/gro/stdout.ts colors data of @fuzdev/gro/stdout.ts#ProcessOutput data grant stdout
 @fuzdev/gro/stderr.ts is_terminal data of @fuzdev/gro/stderr.ts#ProcessOutput data grant stderr
+@fuzdev/gro/stderr.ts colors data of @fuzdev/gro/stderr.ts#ProcessOutput data grant stderr

@@ -104,6 +104,7 @@ test("svelte-check's output goes to the host's streams, the working directory re
 	const decoder = new TextDecoder();
 	const to_capture = (written: Array<string>): ProcessOutput => ({
 		is_terminal: false,
+		colors: false,
 		write: async (data: string | Uint8Array) => {
 			written.push(typeof data === 'string' ? data : decoder.decode(data));
 			return true;

@@ -63,6 +63,7 @@ export const output_case = async (ns, name, other) => {
 		prototype: describe(Object.getPrototypeOf(handle)),
 		frozen: Object.isFrozen(handle),
 		is_terminal: handle.is_terminal,
+		colors: handle.colors,
 		write: describe(write),
 		write_name: write.name,
 		write_length: write.length,
