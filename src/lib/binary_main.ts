@@ -103,6 +103,11 @@ export interface BinaryMainDeps {
 	 */
 	readonly vitest_module_cache: string | null;
 	/**
+	 * Whether gro diffed the policy file on the run's thread before the entry ran, as the run's
+	 * plan says, the platform's `diffs_policy`: `gro check` unless `--no-policy_diff`.
+	 */
+	readonly diffs_policy: boolean;
+	/**
 	 * The project task `gro.policy.json` lists that the command runs, its entry's key and the
 	 * builtins it lists, or `null` for any other command, the platform's `listed_task`.
 	 */
@@ -163,6 +168,7 @@ export const binary_main = async (deps: BinaryMainDeps): Promise<void> => {
 				deps.command_line,
 				deps.node_command,
 				deps.vitest_module_cache,
+				deps.diffs_policy,
 				listed_task,
 				fail
 			)
@@ -189,6 +195,7 @@ export const binary_main = async (deps: BinaryMainDeps): Promise<void> => {
  * @param command_line - the command line as the refusals name it
  * @param node_command - the command that runs it on the project's Node gro, `null` when it has none
  * @param vitest_module_cache - where the run's box gives Vitest its module cache, if anywhere
+ * @param diffs_policy - whether gro diffed the policy file before the entry ran
  * @param listed_task - the project task the policy file lists that the command runs, if any
  * @param fail - records the line that fails the run after a refusal its code caught
  */
@@ -198,6 +205,7 @@ const create_binary_platform = (
 	command_line: string,
 	node_command: string | null,
 	vitest_module_cache: string | null,
+	diffs_policy: boolean,
 	listed_task: ListedTask | null,
 	fail: (line: string) => void
 ): GroPlatform => {
@@ -225,9 +233,7 @@ const create_binary_platform = (
 		gro: { version, dir: null },
 		cli_name,
 		vitest_module_cache,
-		listed_task,
-		// gro diffs the policy file on the run's thread, before `gro check`'s entry runs,
-		// unless `--no-policy_diff`
-		diffs_policy: true
+		diffs_policy,
+		listed_task
 	};
 };

@@ -9,6 +9,7 @@ import { binary_main } from '#lib/binary_main.ts';
 import { fs } from '#lib/fs.ts';
 import { TaskError, is_task_error } from '#lib/task_error.ts';
 import type { TaskContext } from '#lib/task.ts';
+import type { BuiltinHostRoot } from '#lib/builtin_host.ts';
 import { create_throwing_builtin_host_root } from './test_helpers.ts';
 
 afterEach(() => {
@@ -29,6 +30,8 @@ interface BinaryRun {
  * @param node_command - the command on the project's Node gro that gro spelled, `null` for none
  * @param command_line - the command line as gro spelled it
  * @param listed_task - the project task the policy file lists, as gro handed it
+ * @param diffs_policy - whether gro diffed the policy file, as gro handed it
+ * @param host_root - the host's handles, by default each throwing on use
  */
 const run = async (
 	args: Array<string>,
@@ -37,7 +40,9 @@ const run = async (
 	dir_name = 'project',
 	node_command: string | null = 'node_modules/.bin/gro',
 	command_line = 'xgro',
-	listed_task: { entry: string; invokes: Array<string> } | null = null
+	listed_task: { entry: string; invokes: Array<string> } | null = null,
+	diffs_policy = false,
+	host_root: BuiltinHostRoot = create_throwing_builtin_host_root()
 ): Promise<BinaryRun & { dir: string }> => {
 	const temp = realpathSync(mkdtempSync(join(tmpdir(), 'binary_main_')));
 	const dir = join(temp, dir_name);
@@ -48,7 +53,6 @@ const run = async (
 		for (const [path, contents] of Object.entries(project)) {
 			writeFileSync(join(dir, path), contents);
 		}
-		const host_root = create_throwing_builtin_host_root();
 		await binary_main({
 			args,
 			fs: { ...fs, project: await fs.open_dir(dir) },
@@ -70,6 +74,7 @@ const run = async (
 			command_line,
 			node_command,
 			vitest_module_cache: null,
+			diffs_policy,
 			listed_task
 		});
 	} finally {
@@ -204,6 +209,35 @@ for (const [node_command, node_run] of node_runs) {
 		}
 	});
 }
+
+test("`check` reads whether gro diffed the policy file from what gro's entry hands", async () => {
+	const not_diffed =
+		"the Node gro doesn't diff gro.policy.json against what gro runs here; gro check on gro does";
+	// `check`'s host is cut from these, each handle throwing on use, and the run fails on the first
+	const throwing = create_throwing_builtin_host_root();
+	const host_root: BuiltinHostRoot = {
+		...throwing,
+		env: { narrow: () => throwing.env } as unknown as BuiltinHostRoot['env']
+	};
+	for (const diffs_policy of [true, false]) {
+		const { info } = silence_logs();
+		const { exit_codes } = await run(
+			['check'],
+			{ 'gro.policy.json': '{}' },
+			() => Promise.reject(Error('no import')),
+			'project',
+			'node_modules/.bin/gro check',
+			'xgro check',
+			null,
+			diffs_policy,
+			host_root
+		);
+		assert.deepEqual(exit_codes, [1]);
+		const said = info.mock.calls.some((call) => call.join(' ').includes(not_diffed));
+		assert.strictEqual(said, !diffs_policy, `diffs_policy: ${diffs_policy}`);
+		vi.restoreAllMocks();
+	}
+});
 
 /**
  * A project task module whose run invokes `name`, catching a failure into `caught` when `catches`.

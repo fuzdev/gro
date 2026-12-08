@@ -266,7 +266,7 @@ pub enum StartEntry {
         /// the entry names.
         listed_task: Option<ListedTask>,
         /// Whether it diffs the policy file before the entry runs
-        /// ([`policy_step`]).
+        /// ([`policy_step`]), which the entry names.
         policy_step: PolicyStep,
     },
     /// `gro run`'s file, resolved before the box, with the roots its
@@ -910,8 +910,9 @@ fn boxed(
             version,
             node_gro,
             listed_task,
+            policy_step,
             ..
-        } => Err((home, version, *node_gro, listed_task)),
+        } => Err((home, version, *node_gro, *policy_step, listed_task)),
     };
     let inputs = box_inputs(
         run,
@@ -1029,14 +1030,17 @@ fn boxed(
     let walls = walls_note(run, &wall_rules(&confined), &plan, confined.network());
     let entry = match entry {
         Ok(file) => BoxedEntry::File(Box::new(file)),
-        Err((home, version, node_gro, listed_task)) => BoxedEntry::Generated(main_entry(
-            home.as_deref(),
-            version,
-            plan.vitest_module_cache().as_deref(),
-            node_gro,
-            &run.cli_args,
-            listed_task.as_ref(),
-        )),
+        Err((home, version, node_gro, policy_step, listed_task)) => {
+            BoxedEntry::Generated(main_entry(
+                home.as_deref(),
+                version,
+                plan.vitest_module_cache().as_deref(),
+                node_gro,
+                &run.cli_args,
+                policy_step,
+                listed_task.as_ref(),
+            ))
+        }
     };
     Ok(Boxed {
         confined,
