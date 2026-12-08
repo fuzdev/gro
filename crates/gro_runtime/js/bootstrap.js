@@ -307,88 +307,89 @@ const is_accessor = (group, owner, name) => {
  * none where it assigned none. Returns the script's namespace. A use of the
  * group while its script loads, by the program's code the script's top
  * level reaches, throws a `TypeError`, as the script isn't there to use.
- * Whether a member is still its configurable accessor is checked in place,
- * not by a helper: V8 compiles each function the snapshot holds unrun only
- * when a run first calls it, so a helper would be one more compile at a
- * group's first use, and one more function every start deserializes.
- * @param {LazyGroup} group
- * @param {string} name the member used
+ * A function expression in parentheses, which V8 compiles eagerly, so the
+ * snapshot holds its bytecode and a run's first use of a group compiles none
+ * of it. Whether a member is still its configurable accessor is checked in
+ * place, not by a helper, which would be one more function every start
+ * deserializes.
  */
-const settle = (group, name) => {
-	if (group.namespace !== undefined) return group.namespace;
-	if (group.loading) {
-		throw new IntrinsicTypeError(`${name} was used while its own script loads`);
-	}
-	// another group's load may be running, its stand-in put back after
-	const previous = stand_in;
-	if (group.owner !== undefined) {
-		const [specifier, owner] = group.owner;
-		stand_in = {
-			specifier,
-			namespace: ObjectAssign({ __proto__: null }, load(specifier), {
-				[owner]: group.values
-			})
-		};
-	}
-	group.loading = true;
-	try {
-		group.namespace = load(group.specifier);
-	} finally {
-		group.loading = false;
-		stand_in = previous;
-	}
-	for (let i = 0; i < group.statics.length; i++) {
-		const [owner, name] = /** @type {[any, string]} */ (group.statics[i]);
-		const descriptor = ObjectGetOwnPropertyDescriptor(owner, name);
-		if (
-			descriptor === undefined ||
-			!ObjectHasOwn(descriptor, 'get') ||
-			descriptor.get !== group.accessors[name]?.get ||
-			descriptor.configurable !== true
-		) {
-			continue;
+const settle = /** @type {(group: LazyGroup, name: string) => any} */ (
+	function (group, name) {
+		if (group.namespace !== undefined) return group.namespace;
+		if (group.loading) {
+			throw new IntrinsicTypeError(`${name} was used while its own script loads`);
 		}
-		if (ObjectHasOwn(group.values, name)) {
+		// another group's load may be running, its stand-in put back after
+		const previous = stand_in;
+		if (group.owner !== undefined) {
+			const [specifier, owner] = group.owner;
+			stand_in = {
+				specifier,
+				namespace: ObjectAssign({ __proto__: null }, load(specifier), {
+					[owner]: group.values
+				})
+			};
+		}
+		group.loading = true;
+		try {
+			group.namespace = load(group.specifier);
+		} finally {
+			group.loading = false;
+			stand_in = previous;
+		}
+		for (let i = 0; i < group.statics.length; i++) {
+			const [owner, name] = /** @type {[any, string]} */ (group.statics[i]);
+			const descriptor = ObjectGetOwnPropertyDescriptor(owner, name);
+			if (
+				descriptor === undefined ||
+				!ObjectHasOwn(descriptor, 'get') ||
+				descriptor.get !== group.accessors[name]?.get ||
+				descriptor.configurable !== true
+			) {
+				continue;
+			}
+			if (ObjectHasOwn(group.values, name)) {
+				ObjectDefineProperty(
+					owner,
+					name,
+					null_descriptor({
+						__proto__: null,
+						value: group.values[name],
+						writable: true,
+						enumerable: true,
+						configurable: true
+					})
+				);
+			} else {
+				ReflectDeleteProperty(owner, name);
+			}
+		}
+		for (let i = 0; i < group.names.length; i++) {
+			const name = /** @type {string} */ (group.names[i]);
+			const descriptor = ObjectGetOwnPropertyDescriptor(globalThis, name);
+			if (
+				descriptor === undefined ||
+				!ObjectHasOwn(descriptor, 'get') ||
+				descriptor.get !== group.accessors[name]?.get ||
+				descriptor.configurable !== true
+			) {
+				continue;
+			}
 			ObjectDefineProperty(
-				owner,
+				globalThis,
 				name,
 				null_descriptor({
 					__proto__: null,
-					value: group.values[name],
+					value: group.namespace[name],
 					writable: true,
-					enumerable: true,
+					enumerable: false,
 					configurable: true
 				})
 			);
-		} else {
-			ReflectDeleteProperty(owner, name);
 		}
+		return group.namespace;
 	}
-	for (let i = 0; i < group.names.length; i++) {
-		const name = /** @type {string} */ (group.names[i]);
-		const descriptor = ObjectGetOwnPropertyDescriptor(globalThis, name);
-		if (
-			descriptor === undefined ||
-			!ObjectHasOwn(descriptor, 'get') ||
-			descriptor.get !== group.accessors[name]?.get ||
-			descriptor.configurable !== true
-		) {
-			continue;
-		}
-		ObjectDefineProperty(
-			globalThis,
-			name,
-			null_descriptor({
-				__proto__: null,
-				value: group.namespace[name],
-				writable: true,
-				enumerable: false,
-				configurable: true
-			})
-		);
-	}
-	return group.namespace;
-};
+);
 
 /**
  * The name `read_only` prints for the function `fn`: its own `name` when
