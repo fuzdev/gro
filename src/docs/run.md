@@ -295,9 +295,11 @@ the rest of Web Crypto (`crypto.getRandomValues`, `crypto.randomUUID`, and `Subt
 Without `Response`, `WebAssembly.compileStreaming` and `WebAssembly.instantiateStreaming` reject with a `TypeError` that names the fix,
 compiling the module's bytes with `WebAssembly.compile` or `WebAssembly.instantiate`;
 a source that rejects rejects them with its own reason, as on Node.
-The global object isn't an `EventTarget`, so there's no `addEventListener('unhandledrejection')` or `addEventListener('error')`:
-an event listener's throw is reported as an uncaught error in a microtask queued at the throw: the listeners after it run and `dispatchEvent` returns, and the run stops at the next microtask checkpoint, where Node first runs the microtasks already queued.
-It's still extensible, so a program can install a global of its own, and a free `fetch` is a plain `ReferenceError`,
+The global object isn't an `EventTarget`, so there's no `addEventListener('unhandledrejection')` or `addEventListener('error')`,
+and an event listener's throw is reported as an uncaught error from a microtask queued at the throw.
+The listeners after it run and `dispatchEvent` returns, and the run stops when the queue reaches that microtask, after the microtasks queued before the throw.
+On Node it depends on where the dispatch runs. In a microtask, as at an ES module's top level or after an `await`, Node reports it only once the microtask queue is empty, so the microtasks queued after the dispatch and the code after a later `await` run first; in a callback the event loop calls, such as a timer's, Node reports it as the callback returns, before any queued microtask runs.
+The global object is still extensible, so a program can install a global of its own, and a free `fetch` is a plain `ReferenceError`,
 which the run's report follows with a hint naming the import ([below](#errors-and-exit-codes));
 the seal is designed ([authority](authority.md#by-construction-or-by-default)).
 

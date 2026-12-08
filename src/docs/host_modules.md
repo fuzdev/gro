@@ -1507,6 +1507,10 @@ A builtin module's script runs the first time a run imports it, and an `import()
 so a first `import()` started with less than 96 KiB of stack left runs the script from the event loop instead, with nearly the whole stack,
 and settles from the event loop, after the current turn's microtasks and before a 0 ms timer, where one started shallower settles in the turn;
 every import of the module gets the one module, however the first ones interleave.
+Called from a callback the event loop runs, such as a timer's, and not from a microtask or a module's evaluation,
+a first `import()` that runs the script on the caller's stack also empties the microtask queue before it returns,
+where Node runs those microtasks after the call returns,
+so on gro an uncaught error in one of them stops the run before the code after the call.
 Nearest the stack's limit, as for any `import()` there, the import can reject with the engine's own `RangeError`,
 which can also leave a promise the program never saw rejected and unhandled, failing the run.
 A builtin module throws nothing as it loads, so nothing it does then is left half-done, or done twice to any effect:
