@@ -760,7 +760,10 @@ describe('builtin exports rebound after load', () => {
 		mkdirSync(join(sandbox.root, 'sub'));
 		try {
 			// every path its own real path, which would skip the walk
-			fs_promises.realpath = async (path: string) => path;
+			fs_promises.realpath = async (path: string, options: unknown) =>
+				(options as { encoding?: string } | undefined)?.encoding === 'buffer'
+					? Buffer.from(path)
+					: path;
 			// the absolute link reported as a directory, which would walk through it
 			node_fs.lstatSync = (path: string, options: unknown) =>
 				lstatSync(path.endsWith('/abslink') ? join(sandbox.root, 'sub') : path, options);
@@ -770,6 +773,25 @@ describe('builtin exports rebound after load', () => {
 		} finally {
 			fs_promises.realpath = realpath;
 			node_fs.lstatSync = lstatSync;
+			syncBuiltinESMExports();
+		}
+	});
+
+	test("`syncBuiltinESMExports` can't rebind the `readlinkSync` the walk copied at load", async () => {
+		const require = createRequire(import.meta.url);
+		const node_fs = require('node:fs');
+		const { readlinkSync } = node_fs;
+		symlinkSync(join(sandbox.outside, 'secret.txt'), join(sandbox.root, 'abslink'));
+		try {
+			// the absolute link reported as a relative one that dangles, so the walk would hand
+			// the op the link's own path and the kernel would follow its real target
+			node_fs.readlinkSync = (path: string, options: unknown) =>
+				path.endsWith('/abslink') ? Buffer.from('missing') : readlinkSync(path, options);
+			syncBuiltinESMExports();
+			await assert_fs_error_rejects(dir.read_text('abslink'), 'outside_root');
+			assert_fs_error_throws(() => dir.read_text_sync('abslink'), 'outside_root');
+		} finally {
+			node_fs.readlinkSync = readlinkSync;
 			syncBuiltinESMExports();
 		}
 	});
