@@ -5,10 +5,12 @@ use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
+use super::diff::{NeedsAcceptance, PolicyDiff, diff};
 use super::*;
 use crate::embed::{Embed, EmbedError, encode};
-use crate::policy::accepted_packages;
+use crate::policy::listing::Unnamed;
 use crate::policy::parse::parse_policy;
+use crate::policy::{Unnameable, accepted_packages};
 use crate::resolver::DiskTree;
 use crate::test_support::{TestDir, embed_contents};
 

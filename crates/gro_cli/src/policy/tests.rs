@@ -2,9 +2,14 @@
 
 use std::path::PathBuf;
 
-use gro_runtime::policy::inference::{InferredEntry, NeedsAcceptance, RunEntry};
+use gro_runtime::policy::inference::diff::NeedsAcceptance;
+use gro_runtime::policy::inference::{
+    Chain, EntryKind, EntryRefusal, Holder, Hop, Inference, InferredEntry, Link, Need, Needs,
+    RefusalWhy, RunEntries, RunEntry,
+};
 use gro_runtime::policy::listing::{PackageCopy, Unacceptable};
 
+use super::diff::{TREE_DEPTH, render_diff};
 use super::*;
 
 /// `capabilities` as a set.
