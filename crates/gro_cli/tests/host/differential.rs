@@ -214,8 +214,11 @@ struct Sockets(Vec<(PathBuf, std::os::unix::net::UnixListener)>);
 
 impl Sockets {
     /// A socket listening at each of `paths`, relative to `dir`, a socket an
-    /// earlier run left there removed first.
+    /// earlier run left there removed first. Each binds through its
+    /// directory's descriptor, `/proc/self/fd/<fd>/<name>`, so the address
+    /// fits `sun_path` however long the checkout's path is.
     fn listen(dir: &Path, paths: &[String]) -> Self {
+        use std::os::fd::AsRawFd as _;
         use std::os::unix::fs::FileTypeExt as _;
         Self(
             paths
@@ -226,7 +229,14 @@ impl Sockets {
                     {
                         std::fs::remove_file(&at).unwrap();
                     }
-                    let listener = std::os::unix::net::UnixListener::bind(&at)
+                    let (Some(parent), Some(name)) = (at.parent(), at.file_name()) else {
+                        panic!("{}: no directory and name", at.display());
+                    };
+                    let parent = std::fs::File::open(parent)
+                        .unwrap_or_else(|error| panic!("{}: {error}", parent.display()));
+                    let address =
+                        Path::new(&format!("/proc/self/fd/{}", parent.as_raw_fd())).join(name);
+                    let listener = std::os::unix::net::UnixListener::bind(&address)
                         .unwrap_or_else(|error| panic!("{}: {error}", at.display()));
                     (at, listener)
                 })
