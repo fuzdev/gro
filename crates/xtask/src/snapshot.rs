@@ -13,13 +13,16 @@
 //!    given, so the snapshot build compiles in no path of the checkout. That writes
 //!    `snapshot.bin`, `residual.rs` (the lazily loaded sources the snapshot
 //!    doesn't carry, each by its text), and `residual.txt` (their
-//!    specifiers, one a line). The step is skipped when it last ran after
-//!    the plain binary was built and after each vendored `deno_web` script
-//!    last changed (a stamp file records the run), since nothing else feeds
-//!    the snapshot: the registry sources it reads are immutable per
+//!    specifiers, one a line). The step is skipped when its last run read
+//!    the same plain binary and vendored `deno_web` scripts, byte for byte
+//!    (a stamp file records the BLAKE3 of what it read), since nothing else
+//!    feeds the snapshot: the registry sources it reads are immutable per
 //!    version, a change to a vendored crate's Rust rebuilds the plain
 //!    binary, and cargo, which tracks only what rustc reads, doesn't see a
-//!    change to a vendored script, whose path alone rustc reads. The same
+//!    change to a vendored script, whose path alone rustc reads. The stamp
+//!    keys on content, not times, because cargo keeps a build per set of
+//!    flags, toolchain, and locked dependencies, and switching back to one
+//!    puts its older binary in place with its old modification time. The same
 //!    sources make the same snapshot, byte for byte (gro patches `deno_core` for it, see
 //!    `vendor/README.md`), and a rerun leaves identical files untouched, so
 //!    it relinks stage two only when the snapshot changed. Then, on every
@@ -96,6 +99,7 @@
 //! namespaces fails that check rather than skipping it.
 
 use std::fs;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
@@ -266,13 +270,16 @@ pub fn build(
     let plain = dirs.target.join(profile.dir()).join("fgro");
     let stamp = dir.join("stage_one.stamp");
     let scripts = crate::builder_paths::vendored_scripts(root)?;
-    let scripts: Vec<PathBuf> = scripts.iter().map(|script| root.join(script)).collect();
-    if snapshot_is_current(&dir, &stamp, &plain, &scripts) {
+    let key = snapshot_key(root, &plain, &scripts)?;
+    if snapshot_is_current(&dir, &stamp, &key) {
         println!(
             "\n[xtask] the snapshot in {dir_arg} was made by the current {}",
             crate::cmd::relative(root, &plain)
         );
     } else {
+        // a run that fails partway leaves no stamp to pair its files with
+        // the binary that made them before
+        remove_stamp(&stamp)?;
         // its stdout carries only deno_core's progress lines; its errors go to stderr
         crate::cmd::run_program_to(
             root,
@@ -282,8 +289,7 @@ pub fn build(
             &["make-snapshot", &web_scripts_arg(root), &dir_arg],
             Stdio::null(),
         )?;
-        // identical outputs aren't rewritten, so the stamp records when it ran
-        fs::write(&stamp, b"").map_err(|error| XtaskError::io("write", &stamp, error))?;
+        fs::write(&stamp, &key).map_err(|error| XtaskError::io("write", &stamp, error))?;
     }
     // every build, outside the stamp: the embed follows `src/lib`, which
     // the plain binary doesn't
@@ -377,23 +383,61 @@ fn web_scripts_arg(root: &Path) -> String {
 /// list of residual scripts a plain binary's `make-script-cache` reads.
 pub const SNAPSHOT_FILES: [&str; 3] = ["snapshot.bin", "residual.rs", "residual.txt"];
 
-/// Whether `make-snapshot`'s files exist in `dir` and stage one last
-/// ran (the `stamp`) after the plain binary was built and after each of
-/// `scripts` last changed: the vendored scripts the snapshot reads, which
-/// cargo doesn't track, since rustc reads only their paths.
-fn snapshot_is_current(dir: &Path, stamp: &Path, plain: &Path, scripts: &[PathBuf]) -> bool {
-    let modified = |path: &Path| {
-        fs::metadata(path)
-            .and_then(|metadata| metadata.modified())
-            .ok()
-    };
-    let Some(ran) = modified(stamp) else {
-        return false;
-    };
+/// Whether `make-snapshot`'s files exist in `dir` and the `stamp` its last
+/// run wrote holds `key`, the [`snapshot_key`] of the binary and scripts the
+/// build has now.
+fn snapshot_is_current(dir: &Path, stamp: &Path, key: &str) -> bool {
     SNAPSHOT_FILES.iter().all(|file| dir.join(file).is_file())
-        && std::iter::once(plain)
-            .chain(scripts.iter().map(PathBuf::as_path))
-            .all(|input| modified(input).is_some_and(|changed| ran > changed))
+        && fs::read_to_string(stamp).is_ok_and(|ran| ran == key)
+}
+
+/// The BLAKE3, in hex, of what `make-snapshot` reads: the `plain` binary's
+/// bytes, then each of `scripts`, the vendored scripts relative to `root`,
+/// by its path and its bytes. Each path ends in a NUL and each file's bytes
+/// follow their length, so no two sets of inputs hash alike by moving bytes
+/// between them.
+fn snapshot_key(root: &Path, plain: &Path, scripts: &[String]) -> Result<String, XtaskError> {
+    let mut hasher = blake3::Hasher::new();
+    hash_file(&mut hasher, plain)?;
+    for script in scripts {
+        // a path holds no NUL, so the byte ends it
+        hasher.update(script.as_bytes());
+        hasher.update(&[0]);
+        hash_file(&mut hasher, &root.join(script))?;
+    }
+    Ok(hasher.finalize().to_hex().to_string())
+}
+
+/// Adds `path`'s length and then its bytes to `hasher`, streamed: a debug
+/// `fgro` is hundreds of megabytes.
+fn hash_file(hasher: &mut blake3::Hasher, path: &Path) -> StepResult {
+    let file = fs::File::open(path).map_err(|error| XtaskError::io("open", path, error))?;
+    let len = file
+        .metadata()
+        .map_err(|error| XtaskError::io("read", path, error))?
+        .len();
+    hasher.update(&len.to_le_bytes());
+    let mut file = file.take(len);
+    hasher
+        .update_reader(&mut file)
+        .map_err(|error| XtaskError::io("read", path, error))?;
+    if file.limit() != 0 {
+        return Err(XtaskError::Failed(format!(
+            "{} changed while it was hashed",
+            path.display()
+        )));
+    }
+    Ok(())
+}
+
+/// Removes the `stamp`, if there is one.
+fn remove_stamp(stamp: &Path) -> StepResult {
+    match fs::remove_file(stamp) {
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+            Err(XtaskError::io("remove", stamp, error))
+        }
+        _ => Ok(()),
+    }
 }
 
 /// `gro_cli`'s integration tests as [`verify`] runs them against the
@@ -772,52 +816,74 @@ fn cargo_home() -> PathBuf {
 mod tests {
     use super::*;
 
-    /// The snapshot is current only when its stamp is newer than the plain
-    /// binary and every vendored script, and its files exist.
+    /// The snapshot is current only when its files exist and its stamp
+    /// holds the key of the plain binary and vendored scripts by content:
+    /// a binary put back in place with its old modification time, as cargo
+    /// does on switching back to an earlier build's flags, is still read.
     #[test]
-    fn a_script_changed_after_the_stamp_makes_the_snapshot_stale() {
+    fn the_snapshot_is_current_only_for_the_inputs_it_was_made_from() {
         let dir =
             std::env::temp_dir().join(format!("xtask_snapshot_current_{}", std::process::id()));
-        fs::create_dir_all(&dir).unwrap();
-        let at = |name: &str, seconds: u64| {
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("scripts")).unwrap();
+        let write = |name: &str, contents: &[u8]| {
             let path = dir.join(name);
-            let file = fs::File::create(&path).unwrap();
-            file.set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(seconds))
+            fs::write(&path, contents).unwrap();
+            // an old time on every input, as a binary cargo puts back has
+            let file = fs::File::options().write(true).open(&path).unwrap();
+            file.set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(5))
                 .unwrap();
             path
         };
         for file in SNAPSHOT_FILES {
-            at(file, 1);
+            write(file, b"");
         }
-        let stamp = at("stage_one.stamp", 10);
-        let plain = at("fgro", 5);
-        let script = at("a.js", 5);
-        assert!(snapshot_is_current(
-            &dir,
-            &stamp,
-            &plain,
-            std::slice::from_ref(&script)
-        ));
-        let newer = at("b.js", 20);
-        assert!(!snapshot_is_current(
-            &dir,
-            &stamp,
-            &plain,
-            &[script.clone(), newer]
-        ));
-        let rebuilt = at("fgro", 20);
-        assert!(!snapshot_is_current(
-            &dir,
-            &stamp,
-            &rebuilt,
-            std::slice::from_ref(&script)
-        ));
-        assert!(!snapshot_is_current(
-            &dir,
-            &dir.join("none"),
-            &plain,
-            &[script]
-        ));
+        let plain = write("fgro", b"binary one");
+        write("scripts/a.js", b"script a");
+        let scripts = vec!["scripts/a.js".to_owned()];
+        let stamp = dir.join("stage_one.stamp");
+        let key = snapshot_key(&dir, &plain, &scripts).unwrap();
+        assert!(!snapshot_is_current(&dir, &stamp, &key));
+        fs::write(&stamp, &key).unwrap();
+        assert!(snapshot_is_current(&dir, &stamp, &key));
+        assert_eq!(snapshot_key(&dir, &plain, &scripts).unwrap(), key);
+
+        // another binary, older than the stamp
+        write("fgro", b"binary two");
+        let rebuilt = snapshot_key(&dir, &plain, &scripts).unwrap();
+        assert!(!snapshot_is_current(&dir, &stamp, &rebuilt));
+        write("fgro", b"binary one");
+
+        // a script edited, older than the stamp
+        write("scripts/a.js", b"script A");
+        let edited = snapshot_key(&dir, &plain, &scripts).unwrap();
+        assert!(!snapshot_is_current(&dir, &stamp, &edited));
+        write("scripts/a.js", b"script a");
+
+        // a script added, and one renamed
+        write("scripts/b.js", b"");
+        let added = vec!["scripts/a.js".to_owned(), "scripts/b.js".to_owned()];
+        assert_ne!(snapshot_key(&dir, &plain, &added).unwrap(), key);
+        write("scripts/c.js", b"script a");
+        let renamed = vec!["scripts/c.js".to_owned()];
+        assert_ne!(snapshot_key(&dir, &plain, &renamed).unwrap(), key);
+
+        // the same bytes in one stream, a script's path and bytes moved into
+        // the binary
+        let merged = write("merged", b"binary onescripts/a.js\0script a");
+        assert_ne!(snapshot_key(&dir, &merged, &[]).unwrap(), key);
+        assert_eq!(snapshot_key(&dir, &plain, &scripts).unwrap(), key);
+
+        // a missing output
+        fs::remove_file(dir.join(SNAPSHOT_FILES[0])).unwrap();
+        assert!(!snapshot_is_current(&dir, &stamp, &key));
+        write(SNAPSHOT_FILES[0], b"");
+
+        // a removed stamp, and a missing input
+        remove_stamp(&stamp).unwrap();
+        remove_stamp(&stamp).unwrap();
+        assert!(!snapshot_is_current(&dir, &stamp, &key));
+        assert!(snapshot_key(&dir, &dir.join("none"), &scripts).is_err());
         fs::remove_dir_all(&dir).unwrap();
     }
 

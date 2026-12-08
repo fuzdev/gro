@@ -2307,6 +2307,7 @@ name = "xtask"
 version = "0.0.0"
 dependencies = [
  "argh",
+ "blake3",
  "gro_bench",
  "serde_json",
  "thiserror",
