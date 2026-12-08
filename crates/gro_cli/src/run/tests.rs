@@ -436,7 +436,7 @@ fn the_fs_grant_reaches_a_confined_run_only() {
 fn the_hints_name_env_s_variables_and_fs_s_kinds() {
     use gro_runtime::{FsNeed, NeededGrant, Refusals};
 
-    use super::grant_hints;
+    use super::refusals::grant_hints;
 
     let hints = |needed: &[NeededGrant], more_names: bool| {
         grant_hints(
@@ -520,7 +520,7 @@ fn the_policy_s_hint_names_packages_and_kinds() {
     use gro_runtime::{NameKind, NeededGrant, Refusals};
 
     let hints = |needed: &[(&str, Capability)], more: bool| {
-        super::grant_hints(
+        super::refusals::grant_hints(
             &Refusals {
                 needed: needed
                     .iter()
@@ -663,7 +663,7 @@ fn accepted_packages_widen_no_run() {
 fn each_free_global_s_hint_says_what_stands_for_it() {
     use gro_runtime::{BINARY_NAME, FreeGlobal};
 
-    use super::free_global_hint;
+    use super::refusals::free_global_hint;
 
     let hints: Vec<String> = FreeGlobal::ALL.into_iter().map(free_global_hint).collect();
     let host = "a run reaches the system through Gro's host modules, each an import, like \
@@ -706,7 +706,7 @@ fn the_module_hints_name_the_flag_first() {
     use gro_runtime::resolver::Capability;
     use gro_runtime::{NeededGrant, Refusals};
 
-    use super::grant_hints;
+    use super::refusals::grant_hints;
 
     let hints = grant_hints(
         &Refusals {
@@ -739,7 +739,8 @@ fn the_module_hints_name_the_flag_first() {
 fn the_import_graph_hint_names_the_entry_s_directory() {
     use gro_runtime::{NeededGrant, Refusals};
 
-    use super::{EntryDir, grant_hints};
+    use super::EntryDir;
+    use super::refusals::grant_hints;
 
     let refused = Refusals {
         needed: vec![NeededGrant::EntryDirImport],
@@ -790,7 +791,7 @@ fn the_import_graph_hint_names_the_entry_s_directory() {
 fn the_spawn_hints_name_plain_programs_and_variables() {
     use gro_runtime::{FsNeed, NameKind, NeededGrant, Refusals};
 
-    use super::grant_hints;
+    use super::refusals::grant_hints;
 
     let hints = |needed: &[NeededGrant], more_names: &[NameKind]| {
         grant_hints(
@@ -866,7 +867,7 @@ fn the_spawn_hints_name_plain_programs_and_variables() {
 fn a_listed_refusal_names_what_refused_it_and_an_fs_one_its_need() {
     use gro_runtime::{FsNeed, Refusal, RefusedBy};
 
-    use super::refusal_line;
+    use super::refusals::refusal_line;
 
     let line = |by: RefusedBy, message: &str| {
         refusal_line(&Refusal {
@@ -1563,7 +1564,7 @@ fn a_package_s_fs_refusal_names_the_package_and_its_entry() {
     use gro_runtime::resolver::Capability;
     use gro_runtime::{FsNeed, NeededGrant, Refusal, Refusals, RefusedBy};
 
-    use super::{grant_hints, refusal_line};
+    use super::refusals::{grant_hints, refusal_line};
 
     let line = |need: Option<FsNeed>| {
         refusal_line(&Refusal {

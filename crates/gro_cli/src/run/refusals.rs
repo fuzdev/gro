@@ -1,0 +1,497 @@
+//! What a run's refusals print: one line for each refusal
+//! ([`report_refused`]), then the hints naming the grants the refused
+//! calls needed ([`grant_hints`]), and the hint for a global the run's code
+//! used free ([`free_global_hint`]).
+
+use gro_runtime::policy::{POLICY_FILE, package_path};
+use gro_runtime::prose::{Conjunction, prose_list};
+use gro_runtime::resolver::{BUILTINS, Capability, SPLIT_MODULES, find_builtin};
+use gro_runtime::{
+    BINARY_NAME, FreeGlobal, FsNeed, NameKind, NeededGrant, Refusal, Refusals, RefusedBy,
+};
+
+use super::EntryDir;
+use crate::cli::{
+    ALLOW_ENV, ALLOW_READ, ALLOW_RUN, ALLOW_RUN_ENV, ALLOW_RUN_IN, ALLOW_TEMP, ALLOW_WRITE,
+};
+use crate::print::{escape_controls, shell_quote, stderr_line};
+
+/// What follows a run's refusals on stderr, however many and however the
+/// run ended: a refusal fails the run, and a program can't catch its way
+/// out of one.
+const REFUSALS_FAIL: &str = "error: a refusal fails the run, whether or not the program caught it";
+
+/// Prints to stderr each refusal `refused` lists, one line each
+/// ([`refusal_line`]), then one line counting the refusals it doesn't
+/// list, then, when there were any, [`REFUSALS_FAIL`]; then the hints
+/// saying what grants the refused calls' needs ([`grant_hints`]), naming
+/// `entry_dir` for one in the entry's own directory, if any does, which the
+/// refusal that is the run's uncaught error, not listed, has too.
+pub(super) fn report_refused(refused: &Refusals, entry_dir: Option<&EntryDir>) {
+    for refusal in &refused.listed {
+        stderr_line(refusal_line(refusal));
+    }
+    match refused.unlisted {
+        0 => {}
+        1 => stderr_line("error: 1 more refusal, not listed"),
+        more => stderr_line(format_args!("error: {more} more refusals, not listed")),
+    }
+    if !refused.is_empty() {
+        stderr_line(REFUSALS_FAIL);
+    }
+    for hint in grant_hints(refused, entry_dir) {
+        stderr_line(hint);
+    }
+}
+
+/// A listed refusal's line, escaped ([`escape_controls`]): `error:
+/// import() refused: <message>`, `error: env refused: <message>`, `error:
+/// spawn refused: <message>`, or `error: fs refused <need>: <message>`,
+/// the need in its hint's words, `error: fs refused package '<name>'
+/// <need>: <message>` for a package's handle.
+/// `src/docs/run.md` §Errors and exit codes states the rules.
+pub(super) fn refusal_line(refusal: &Refusal) -> String {
+    let message = escape_controls(&refusal.message);
+    match refusal.by {
+        RefusedBy::Import => format!("error: import() refused: {message}"),
+        RefusedBy::Env => format!("error: env refused: {message}"),
+        RefusedBy::Spawn => format!("error: spawn refused: {message}"),
+        RefusedBy::Fs(need) => {
+            let need = match need {
+                Some(FsNeed::Read | FsNeed::EntryDirRead) => "a read",
+                Some(FsNeed::LinkTarget) if refusal.package.is_some() => {
+                    "a symlink leaving a directory it's accepted"
+                }
+                Some(FsNeed::LinkTarget) => "a symlink leaving its root",
+                Some(FsNeed::Write | FsNeed::EntryDirWrite) => "a write",
+                Some(FsNeed::OpenDir) if refusal.package.is_some() => "what its handle lacks",
+                Some(FsNeed::OpenDir) => "what the run grants",
+                Some(FsNeed::Temp) => "a temporary directory",
+                None => "what no grant allows",
+            };
+            let whose = refusal.package.as_deref().map_or_else(String::new, |name| {
+                format!("package '{}' ", escape_controls(name))
+            });
+            format!("error: fs refused {whose}{need}: {message}")
+        }
+    }
+}
+
+/// The hint lines saying what grants the refused calls' needs
+/// (`refused.needed`), made of that data, never of a listed message: for
+/// each builtin module imported that the run's grants lack the
+/// row of, the flag that grants it ([`module_hint`]), naming no name; one
+/// naming each grant the policy file could accept for a package that
+/// imported what needs it ([`package_hint`]); one
+/// for `--allow-env=` naming each variable that's a [`hint_name`], one for
+/// `--allow-run=` naming each program that's a [`hint_program`], and one
+/// for `--allow-run-env=` naming each variable that's a [`hint_name`], a
+/// glob never, each saying `some of what` when it can't show every name
+/// of its kind; then each fs line once, then the exec root's, fixed text
+/// naming no path but the project's root where it's the entry's own
+/// directory, with no project's `package.json` at or above it, which the
+/// embedder resolved, never a path the program chose: `entry_dir`, with the
+/// flag's value naming it ([`entry_dir_flag`](super::entry_dir_flag)), each quoted for a shell, or
+/// none where the run can't name it or a flag can't list it as one
+/// directory (it holds a `,`), which the fixed read and write lines stand
+/// in for.
+/// `src/docs/run.md` §Errors and exit codes states the rules.
+pub(super) fn grant_hints(refused: &Refusals, entry_dir: Option<&EntryDir>) -> Vec<String> {
+    let mut names: Vec<&str> = Vec::new();
+    let mut programs: Vec<&str> = Vec::new();
+    let mut forwarded: Vec<&str> = Vec::new();
+    let more = |kind: NameKind| refused.more_names.contains(&kind);
+    let (mut some_env, mut some_run, mut some_run_env) = (
+        more(NameKind::Env),
+        more(NameKind::Run),
+        more(NameKind::RunEnv),
+    );
+    let (mut read, mut link, mut write, mut open_dir, mut temp, mut run_in) =
+        (false, false, false, false, false, false);
+    let (mut entry_read, mut entry_write, mut entry_import) = (false, false, false);
+    let mut hints: Vec<String> = refused
+        .needed
+        .iter()
+        .filter_map(|needed| match needed {
+            NeededGrant::Module(capability) => module_hint(*capability),
+            _ => None,
+        })
+        .collect();
+    hints.extend(package_hint(refused));
+    hints.extend(package_fs_hint(refused));
+    hints.extend(refused.needed.iter().filter_map(|needed| match needed {
+        NeededGrant::PackageFs { name, need } if hint_package(name) => {
+            Some(package_fs_need_hint(name, *need))
+        }
+        _ => None,
+    }));
+    for needed in &refused.needed {
+        match needed {
+            NeededGrant::Module(_)
+            | NeededGrant::Package { .. }
+            | NeededGrant::PackageFs { .. } => {}
+            NeededGrant::Env(name) if hint_name(name) => names.push(name),
+            NeededGrant::Env(_) => some_env = true,
+            NeededGrant::Run(name) if hint_program(name) => programs.push(name),
+            NeededGrant::Run(_) => some_run = true,
+            NeededGrant::RunEnv(name) if hint_name(name) => forwarded.push(name),
+            NeededGrant::RunEnv(_) => some_run_env = true,
+            NeededGrant::Fs(FsNeed::Read) => read = true,
+            NeededGrant::Fs(FsNeed::LinkTarget) => link = true,
+            NeededGrant::Fs(FsNeed::Write) => write = true,
+            NeededGrant::Fs(FsNeed::OpenDir) => open_dir = true,
+            NeededGrant::Fs(FsNeed::Temp) => temp = true,
+            NeededGrant::Fs(FsNeed::EntryDirRead) => entry_read = true,
+            NeededGrant::Fs(FsNeed::EntryDirWrite) => entry_write = true,
+            NeededGrant::RunIn => run_in = true,
+            NeededGrant::EntryDirImport => entry_import = true,
+        }
+    }
+    for (flag, listed, some, refused_by) in [
+        (ALLOW_ENV, names, some_env, "env"),
+        (ALLOW_RUN, programs, some_run, "spawn"),
+        (ALLOW_RUN_ENV, forwarded, some_run_env, "spawn"),
+    ] {
+        if !listed.is_empty() {
+            let what = if some { "some of what" } else { "what" };
+            hints.push(format!(
+                "hint: add {flag}={} to grant {what} {refused_by} refused",
+                listed.join(",")
+            ));
+        }
+    }
+    // the entry's own directory by its flag, where the run names it and
+    // the flag can list it as one directory
+    let named = entry_dir.filter(|dir| !dir.flag.contains(','));
+    if named.is_none() {
+        read |= entry_read;
+        write |= entry_write;
+    }
+    let named_read = named
+        .filter(|_| entry_read)
+        .map(|dir| entry_dir_hint(false, dir));
+    let named_write = named
+        .filter(|_| entry_write)
+        .map(|dir| entry_dir_hint(true, dir));
+    hints.extend(named_read);
+    if entry_import {
+        hints.push(entry_dir_import_hint(named));
+    }
+    if read {
+        hints.push(format!(
+            "hint: add {ALLOW_READ} naming the directory to grant what fs refused"
+        ));
+    }
+    if link {
+        hints.push(
+            "hint: fs refused a symlink leaving its root \
+             (an absolute target, or a .. above the root, even one leading back in): \
+             make the link relative within its root, \
+             or open its target's directory by its own path with fs.open_dir"
+                .to_owned(),
+        );
+    }
+    hints.extend(named_write);
+    if write {
+        hints.push(format!(
+            "hint: add {ALLOW_WRITE} naming the directory to grant what fs refused, \
+             then open it with fs.open_dir and write through that handle"
+        ));
+    }
+    if open_dir {
+        hints.push(
+            "hint: the run grants what fs refused: \
+             open the directory with fs.open_dir and use that handle"
+                .to_owned(),
+        );
+    }
+    if temp {
+        hints.push(format!("hint: add {ALLOW_TEMP} to grant what fs refused"));
+    }
+    if run_in {
+        hints.push(format!(
+            "hint: add {ALLOW_RUN_IN} naming the directory to grant what spawn refused"
+        ));
+    }
+    hints
+}
+
+/// The hint for a refusal in the project's root where it's the entry's own
+/// directory, `dir`, with no project's `package.json` at or above it (a
+/// type marker's isn't one): the write flag where `write`, else the read
+/// flag, naming it as [`entry_dir_flag`](super::entry_dir_flag) does, quoted for a shell
+/// ([`shell_quote`]), and its path escaped. A write's says what the flag
+/// leaves out in the run's kernel box: the per-entry set, which a new
+/// top-level entry isn't in.
+fn entry_dir_hint(write: bool, dir: &EntryDir) -> String {
+    let (flag, verb, rest) = if write {
+        (
+            ALLOW_WRITE,
+            "writes",
+            "; in the run's kernel box a new entry at its top level stays read-only, so write in \
+             a directory already there",
+        )
+    } else {
+        (ALLOW_READ, "reads", "")
+    };
+    format!(
+        "hint: {} is in no project: {}. The run {verb} the entry's directory only as a flag \
+         grants: add {} to grant what fs refused{rest}",
+        escape_controls(&dir.root),
+        no_project_reason(dir),
+        shell_quote(&format!("{flag}={}", dir.flag))
+    )
+}
+
+/// Why the entry's directory, `dir`, is in no project: no project's
+/// `package.json` at or above the entry, or the walk for one stopped at a
+/// world-writable directory, which hides one in it or above it.
+fn no_project_reason(dir: &EntryDir) -> String {
+    dir.stopped_at.as_deref().map_or_else(
+        || {
+            "no package.json at or above the entry holds more than \"type\" or \"sideEffects\""
+                .to_owned()
+        },
+        |stopped_at| {
+            format!(
+                "the search for a package.json at or above the entry stopped at {}, which is \
+                 world-writable, so nothing in it or above it is read. When the project's \
+                 package.json is in it or above it, remove that directory's other-write bit \
+                 (chmod o-w)",
+                escape_controls(stopped_at)
+            )
+        },
+    )
+}
+
+/// The hint for a module the loader refused, or a `package.json` it didn't
+/// read, past the import graph an entry in no project's run read before it
+/// started, or a JS module there whose imports tsv couldn't read: the read
+/// flag naming its directory, `dir`, as [`entry_dir_hint`] names it, or,
+/// where the run can't name it, the fixed line.
+fn entry_dir_import_hint(dir: Option<&EntryDir>) -> String {
+    dir.map_or_else(
+        || {
+            format!(
+                "hint: add {ALLOW_READ} naming the entry's directory to load its modules from \
+                 disk"
+            )
+        },
+        |dir| {
+            format!(
+                "hint: {} is in no project: {}. The run loads only the import graph it read \
+                 before it started: add {} to load from disk in the entry's directory",
+                escape_controls(&dir.root),
+                no_project_reason(dir),
+                shell_quote(&format!("{ALLOW_READ}={}", dir.flag))
+            )
+        },
+    )
+}
+
+/// The hint for `global`, which the run's uncaught error says was free:
+/// what of Gro's stands for it, from the builtin table, so it follows the
+/// table as host modules land. `src/docs/run.md` §Errors and exit codes
+/// states the set.
+pub(super) fn free_global_hint(global: FreeGlobal) -> String {
+    let what = match global {
+        FreeGlobal::Process => {
+            let built: Vec<String> = SPLIT_MODULES
+                .iter()
+                .filter(|split| split.stem == "@fuzdev/gro/process")
+                .flat_map(|split| split.modules.iter())
+                .filter(|module| find_builtin(module).is_some())
+                .map(|module| format!("'{module}'"))
+                .collect();
+            format!(
+                "Gro's process modules are imports, and {BINARY_NAME} has {}",
+                prose_list(&built, Conjunction::And)
+            )
+        }
+        FreeGlobal::Deno | FreeGlobal::Bun => "a run reaches the system through Gro's host \
+             modules, each an import, like '@fuzdev/gro/fs.ts', '@fuzdev/gro/spawn.ts', and \
+             '@fuzdev/gro/env.ts'"
+            .to_owned(),
+        FreeGlobal::Require => "it loads ES modules only, so use import or import()".to_owned(),
+        FreeGlobal::Dirname => "use import.meta.dirname".to_owned(),
+        FreeGlobal::Filename => "use import.meta.filename".to_owned(),
+        FreeGlobal::Global => "use globalThis".to_owned(),
+        FreeGlobal::Buffer => {
+            "use Uint8Array, with TextEncoder and TextDecoder for text".to_owned()
+        }
+        FreeGlobal::Fetch => {
+            let net = "@fuzdev/gro/net.ts";
+            if find_builtin(net).is_some() {
+                format!("the network is an import, net.fetch from '{net}'")
+            } else {
+                format!(
+                    "the network is an import, net.fetch from '{net}', which isn't on \
+                     {BINARY_NAME} yet"
+                )
+            }
+        }
+    };
+    format!(
+        "hint: {BINARY_NAME} has no global '{}': {what}",
+        global.name()
+    )
+}
+
+/// The hint naming the flag that grants a builtin module needing
+/// `capability`, which the project imported and the run's grants lack:
+/// `--allow-env` for `env`, `--allow-run` or `--allow-run-in` for `spawn`,
+/// naming no name, since the import says none; none for the rows `gro
+/// run` grants the project whatever its flags.
+fn module_hint(capability: Capability) -> Option<String> {
+    let flags = match capability {
+        Capability::Env => format!("{ALLOW_ENV} naming each variable the run reads"),
+        Capability::Spawn => format!(
+            "{ALLOW_RUN} naming each program the run starts, \
+             or {ALLOW_RUN_IN} naming a directory holding them,"
+        ),
+        Capability::Args
+        | Capability::Exit
+        | Capability::Stdout
+        | Capability::Stderr
+        | Capability::Fs => return None,
+    };
+    let specifier = BUILTINS
+        .iter()
+        .find(|builtin| builtin.grant == Some(capability))?
+        .specifier;
+    Some(format!(
+        "hint: add {flags} to grant the import of '{specifier}'"
+    ))
+}
+
+/// The hint naming what the policy file could accept for the packages that
+/// imported what needs it, if any did: each package's kind of grant by its
+/// JSON path in the file, a package's that's a [`hint_package`], saying `some
+/// of what` when it can't show each, and none when it can show none. `fs`,
+/// whose entry is an object, not `true`, has its own line
+/// ([`package_fs_hint`]).
+fn package_hint(refused: &Refusals) -> Option<String> {
+    let needs = refused.needed.iter().filter_map(|needed| match needed {
+        NeededGrant::Package { name, capability } if *capability != Capability::Fs => {
+            Some((name, capability))
+        }
+        _ => None,
+    });
+    let mut some = refused.more_names.contains(&NameKind::Package);
+    let mut paths = Vec::new();
+    for (name, capability) in needs {
+        if hint_package(name) {
+            paths.push(format!("{}.{capability}", package_path(name)));
+        } else {
+            some = true;
+        }
+    }
+    (!paths.is_empty()).then(|| {
+        let what = if some { "some of what" } else { "what" };
+        format!(
+            "hint: set {} to true in the project's {POLICY_FILE} to grant {what} packages imported",
+            prose_list(&paths, Conjunction::And)
+        )
+    })
+}
+
+/// The hint naming the packages whose import of `fs` the policy file could
+/// let through by accepting them `fs`, by each one's JSON path in the file,
+/// as [`package_hint`] names them.
+fn package_fs_hint(refused: &Refusals) -> Option<String> {
+    let mut some = refused.more_names.contains(&NameKind::Package);
+    let mut paths = Vec::new();
+    for needed in &refused.needed {
+        if let NeededGrant::Package {
+            name,
+            capability: Capability::Fs,
+        } = needed
+        {
+            if hint_package(name) {
+                paths.push(format!("{}.fs", package_path(name)));
+            } else {
+                some = true;
+            }
+        }
+    }
+    (!paths.is_empty()).then(|| {
+        let what = if some { "some of what" } else { "what" };
+        format!(
+            "hint: add {}, naming the directories each reads and writes, in the project's \
+             {POLICY_FILE} to grant {what} packages imported",
+            prose_list(&paths, Conjunction::And)
+        )
+    })
+}
+
+/// The hint for what `fs` refused the package `name`, a [`hint_package`],
+/// for want of `need`: the JSON path in the policy file that would accept
+/// it, never a directory, or the handle that does it already.
+fn package_fs_need_hint(name: &str, need: FsNeed) -> String {
+    let path = package_path(name);
+    let refused = format!("what fs refused package '{name}'");
+    match need {
+        FsNeed::Read | FsNeed::EntryDirRead => format!(
+            "hint: add the directory to {path}.fs.read in the project's {POLICY_FILE} to grant \
+             {refused}"
+        ),
+        FsNeed::Write | FsNeed::EntryDirWrite => format!(
+            "hint: add the directory to {path}.fs.write, at or beneath one {path}.fs.read \
+             names, in the project's {POLICY_FILE} to grant {refused}"
+        ),
+        FsNeed::Temp => format!(
+            "hint: set {path}.fs.temp to true in the project's {POLICY_FILE} to grant {refused}"
+        ),
+        FsNeed::OpenDir => format!(
+            "hint: {refused} is granted it: open the directory with fs.open_dir and use that \
+             handle"
+        ),
+        FsNeed::LinkTarget => format!(
+            "hint: fs refused package '{name}' a symlink leaving a directory {POLICY_FILE} \
+             accepts it: accept the target by its own path, or keep the link within the \
+             directory"
+        ),
+    }
+}
+
+/// Whether the hint names the package `name`: an npm name's letters, digits,
+/// `.`, `_`, `~`, and `-`, starting with a letter or a digit, after a scope of
+/// the same or none, so it's never a path or a key the policy file refuses.
+fn hint_package(name: &str) -> bool {
+    let part = |part: &str| {
+        part.bytes()
+            .next()
+            .is_some_and(|b| b.is_ascii_alphanumeric())
+            && part
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"._~-".contains(&b))
+    };
+    name.strip_prefix('@').map_or_else(
+        || part(name),
+        |scoped| {
+            scoped
+                .split_once('/')
+                .is_some_and(|(scope, name)| part(scope) && part(name))
+        },
+    )
+}
+
+/// Whether the hint names `name`: ASCII letters, digits, and `_` only
+/// (`src/docs/run.md` §Errors and exit codes has why).
+fn hint_name(name: &str) -> bool {
+    !name.is_empty() && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+}
+
+/// Whether the hint names the program `name`: a plain name, of ASCII
+/// letters, digits, `.`, `_`, `+`, and `-`, starting with a letter or a
+/// digit, so a shell passes it as printed, it's never taken for a flag,
+/// and it's never `.` or `..`; a name holding `/` is a path, which the
+/// hint leaves to its reader.
+fn hint_program(name: &str) -> bool {
+    name.bytes()
+        .next()
+        .is_some_and(|b| b.is_ascii_alphanumeric())
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"._+-".contains(&b))
+}
