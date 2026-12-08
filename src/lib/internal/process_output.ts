@@ -8,7 +8,7 @@
  * it, private fields being the only state.
  *
  * `colors` follows the rule gro's console decides color by, a private copy of it here
- * (`to_color_env`), the variables read once when this module loads and the descriptor asked on each
+ * (`to_color_env`), the variables read once, on the first read of `colors`, and the descriptor asked on each
  * read, only when the variables leave the decision to it.
  *
  * @module
@@ -83,18 +83,25 @@ export const to_color_env = (vars: ColorEnvVars): ColorEnv => {
 export const resolve_color_env = (color_env: ColorEnv, is_terminal: () => boolean): boolean =>
 	color_env === 'on' || (color_env === 'terminal' && is_terminal());
 
-const { env: process_env } = host_process;
+let process_color_env: ColorEnv | null = null;
 
 /**
- * The process environment's verdict, read once when the module loads.
+ * The process environment's verdict, read on the first read of either stream's `colors` and kept,
+ * so loading the module reads nothing of the process.
  */
-const PROCESS_COLOR_ENV: ColorEnv = to_color_env({
-	FORCE_COLOR: process_env.FORCE_COLOR,
-	NO_COLOR: process_env.NO_COLOR,
-	NODE_DISABLE_COLORS: process_env.NODE_DISABLE_COLORS,
-	CLAUDECODE: process_env.CLAUDECODE,
-	TERM: process_env.TERM
-});
+const to_process_color_env = (): ColorEnv => {
+	if (process_color_env === null) {
+		const { env } = host_process;
+		process_color_env = to_color_env({
+			FORCE_COLOR: env.FORCE_COLOR,
+			NO_COLOR: env.NO_COLOR,
+			NODE_DISABLE_COLORS: env.NODE_DISABLE_COLORS,
+			CLAUDECODE: env.CLAUDECODE,
+			TERM: env.TERM
+		});
+	}
+	return process_color_env;
+};
 
 const DETACHED = "stdio can't write a view of a detached buffer";
 
@@ -138,10 +145,10 @@ const is_reader_gone = (error: Error): boolean => {
 class NodeProcessOutput implements ProcessOutput {
 	readonly #target: 'stdout' | 'stderr';
 	readonly #fd: number;
-	readonly #color_env: ColorEnv;
+	readonly #color_env: ColorEnv | null;
 	#stream: NodeJS.WriteStream | null = null;
 
-	constructor(key: symbol, target: 'stdout' | 'stderr', fd: number, color_env: ColorEnv) {
+	constructor(key: symbol, target: 'stdout' | 'stderr', fd: number, color_env: ColorEnv | null) {
 		check_handle_key(key);
 		this.#target = target;
 		this.#fd = fd;
@@ -153,7 +160,7 @@ class NodeProcessOutput implements ProcessOutput {
 	}
 
 	get colors(): boolean {
-		return resolve_color_env(this.#color_env, () => isatty(this.#fd));
+		return resolve_color_env(this.#color_env ?? to_process_color_env(), () => isatty(this.#fd));
 	}
 
 	/**
@@ -194,11 +201,11 @@ freeze(NodeProcessOutput);
 
 /**
  * The handle of the output stream `target` on descriptor `fd`, frozen, colored as `color_env`
- * says, by default the process environment's verdict read when this module loaded.
+ * says, by default (`null`) the process environment's verdict, read on the first read of `colors`.
  * The stdout and stderr host modules each call it once, when they load.
  */
 export const create_process_output = (
 	target: 'stdout' | 'stderr',
 	fd: 1 | 2,
-	color_env: ColorEnv = PROCESS_COLOR_ENV
+	color_env: ColorEnv | null = null
 ): ProcessOutput => freeze(new NodeProcessOutput(HANDLE_KEY, target, fd, color_env));

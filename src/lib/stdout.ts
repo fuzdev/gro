@@ -42,7 +42,7 @@ export interface ProcessOutput {
 	 * `FORCE_COLOR` set turns it on for `''`, `1`, `2`, `3`, or `true` and off otherwise; else
 	 * `NO_COLOR`, `NODE_DISABLE_COLORS`, or `CLAUDECODE` set non-empty, or `TERM` of `dumb`, turns
 	 * it off; else it's on only on a terminal. On gro the whole decision is fixed when the run
-	 * starts; on Node the variables are read when the module loads and the descriptor on each read.
+	 * starts; on Node the variables are read once, on the first read of `colors`, and the descriptor on each read.
 	 * A root hands it to whatever colors its output, so that output needs no grant of the variables.
 	 */
 	readonly colors: boolean;

@@ -176,12 +176,14 @@ describe('stdout', () => {
 		assert.deepEqual(colors({ NO_COLOR: '1' }), [false, false]);
 	});
 
-	test('`colors` reads the variables once, when the module loads', () => {
+	test('`colors` reads the variables once, on the first read, never at load', () => {
 		const result = run_fixture_json(
 			`process.env.FORCE_COLOR = '1';
-			 console.log(JSON.stringify(stdout.colors));`
+			 const first = [stdout.colors, stderr.colors];
+			 process.env.FORCE_COLOR = '0';
+			 console.log(JSON.stringify([...first, stdout.colors, stderr.colors]));`
 		);
-		assert.strictEqual(result, false);
+		assert.deepEqual(result, [true, true, true, true]);
 	});
 
 	test('no method or getter acts on a borrowed receiver', () => {

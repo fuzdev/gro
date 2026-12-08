@@ -746,7 +746,7 @@ None of that is built: under `gro run` each is the real value.
 - Each stream has `is_terminal`, read from its descriptor without creating the stream,
   and `colors`, whether output to it is colored, by the rule gro's console decides by ([run](run.md#errors-and-exit-codes)).
   A root hands it to whatever colors its output, which then needs no grant of the color variables.
-  On Node it's gro's rule, its variables read once when the module loads and the descriptor asked on each read,
+  On Node it's gro's rule, its variables read once, on the first read of `colors`, and the descriptor asked on each read,
   and Node's own console and `styleText` decide by rules of their own (`CI`, `TMUX`, `TERM`'s color depth, never `CLAUDECODE`),
   so what `console.log` colors on Node can differ from `colors`.
 - `pid` is for display and for naming what only this process writes, like a temporary or lock file;
