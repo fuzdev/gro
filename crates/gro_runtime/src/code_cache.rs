@@ -489,12 +489,16 @@ fn read_word(bytes: &[u8], start: usize) -> usize {
 ///
 /// An embedder calls it before it clears its environment, as eval does
 /// before anything else reads a variable, so the report reaches an eval's
-/// tests with no variable left for the eval's own code. Without the
-/// feature, which the binary that ships never has, it reads nothing.
+/// tests with no variable left for the eval's own code.
+#[cfg(feature = "testing")]
 pub fn read_testing_env() {
-    #[cfg(feature = "testing")]
     testing::read_env();
 }
+
+/// Reads nothing: the `testing` feature's report variables are read only
+/// with that feature, which the binary that ships never has.
+#[cfg(not(feature = "testing"))]
+pub const fn read_testing_env() {}
 
 /// What the loader reports of the code cache, for the tests.
 ///
