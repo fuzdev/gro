@@ -48,8 +48,9 @@
  *   The twin's confinement is a guardrail against mistakes, not a boundary.
  * - Intrinsics stay pollutable: code that patches `String.prototype`, `Array.prototype`,
  *   or `Promise` after this module loads runs inside its ops. The walk refuses a segment
- *   holding a `/`, so a forged segment can't climb out, and the Node functions it calls
- *   are copied at load, so `syncBuiltinESMExports` can't rebind them.
+ *   holding a `/`, so a forged segment can't climb out, and the Node functions it and its
+ *   walk (`internal/fs_confine.ts`) call are copied at load, so `syncBuiltinESMExports`
+ *   can't rebind them.
  * - A handle opened on `/proc` follows its magic links, which the kernel resolves
  *   without a path the walk can check.
  * - `fs.open_dir` and `fs.real_path` take any absolute path, checked against no grant.
@@ -71,9 +72,27 @@ import * as node_os from 'node:os';
 import * as node_path from 'node:path';
 import * as node_util from 'node:util';
 
-import { FsError, is_own_fs_error, type FsErrorKind } from './fs_error.ts';
+import { FsError } from './fs_error.ts';
 import { to_checked_cwd } from './internal/cwd.ts';
-import { register_fs_handle, type FsHandleResolution } from './internal/fs_handles.ts';
+import {
+	assert_path_string,
+	code_of,
+	confine,
+	confine_sync,
+	decode_name,
+	is_not_found,
+	realpath_text,
+	resolve_beneath_sync,
+	to_fs_error,
+	to_kind,
+	to_lexical_path,
+	to_op_path,
+	to_root,
+	utf8_decoder,
+	type LexicalPath,
+	type Root
+} from './internal/fs_confine.ts';
+import { register_fs_handle } from './internal/fs_handles.ts';
 import { compare_code_points } from './internal/code_points.ts';
 import { create_record, freeze_methods } from './internal/records.ts';
 
@@ -90,7 +109,6 @@ const {
 	opendir,
 	readFile,
 	readlink,
-	realpath,
 	rename,
 	rm,
 	rmdir,
@@ -100,9 +118,7 @@ const {
 	utimes,
 	writeFile
 } = node_fs_promises;
-const { closeSync, fstatSync, lstatSync, openSync, readFileSync, readlinkSync, statSync } = node_fs;
-// libuv's `realpath`, a syscall per component, where `realpathSync` runs Node's JS walk
-const realpath_sync_native = node_fs.realpathSync.native;
+const { closeSync, fstatSync, lstatSync, openSync, readFileSync, statSync } = node_fs;
 const { tmpdir } = node_os;
 const { versions } = globalThis.process;
 const { dirname, isAbsolute } = node_path;
@@ -401,54 +417,6 @@ export interface Fs {
 	temp_dir(prefix?: string): Promise<FsDir & AsyncDisposable>;
 }
 
-// the most symlinks one path resolution follows, Linux's own limit
-const MAX_SYMLINKS = 40;
-
-// the most bytes Linux takes in a path, its NUL included
-const PATH_MAX = 4096;
-
-const to_kind = (code: unknown): FsErrorKind => {
-	switch (code) {
-		case 'ENOENT':
-			return 'not_found';
-		case 'EEXIST':
-			return 'already_exists';
-		case 'EACCES':
-		case 'EPERM':
-			return 'permission_denied';
-		case 'ENOTDIR':
-			return 'not_a_directory';
-		case 'EISDIR':
-		case 'ERR_FS_EISDIR':
-			return 'is_a_directory';
-		case 'ENOTEMPTY':
-			return 'not_empty';
-		default:
-			return 'io_error';
-	}
-};
-
-const code_of = (error: unknown): unknown =>
-	typeof error === 'object' && error !== null ? (error as { code?: unknown }).code : undefined;
-
-const is_not_found = (error: unknown): boolean =>
-	code_of(error) === 'ENOENT' || (is_own_fs_error(error) && error.kind === 'not_found');
-
-/**
- * Classifies a Node error by its code, naming `path`, the path the op reports,
- * the Node error its `cause`.
- * An `FsError` passes through when it already names `path` or is `outside_root`,
- * which names the path as requested; one from inside a walk, naming a path the walk
- * resolved, is rewrapped to name `path`, the one naming the resolved path its `cause`.
- */
-const to_fs_error = (error: unknown, path: string): FsError => {
-	if (is_own_fs_error(error)) {
-		if (error.path === path || error.kind === 'outside_root') return error;
-		return new FsError(error.kind, path, { cause: error });
-	}
-	return new FsError(to_kind(code_of(error)), path, { cause: error });
-};
-
 const to_file_kind = (s: Stats | Dirent<string | Buffer>): FileKind =>
 	s.isFile() ? 'file' : s.isDirectory() ? 'directory' : s.isSymbolicLink() ? 'symlink' : 'other';
 
@@ -468,48 +436,6 @@ const to_bytes = (buffer: Uint8Array<ArrayBuffer>): Uint8Array<ArrayBuffer> =>
 	buffer.byteOffset === 0 && buffer.byteLength === buffer.buffer.byteLength
 		? new Uint8Array(buffer.buffer)
 		: new Uint8Array(buffer);
-
-/**
- * A directory's real path and what a path must start with to be inside it.
- */
-interface Root {
-	path: string;
-	prefix: string;
-}
-
-const to_root = (real_path: string): Root => ({
-	path: real_path,
-	prefix: real_path === '/' ? '/' : real_path + '/'
-});
-
-/**
- * A path requested beneath a handle, resolved lexically.
- */
-interface LexicalPath {
-	/**
-	 * The absolute path, its `.` and `..` segments resolved, with no trailing `/`.
-	 */
-	path: string;
-	/**
-	 * The segments beneath the root, none of them `.` or `..`.
-	 */
-	segments: Array<string>;
-	/**
-	 * Whether the request ended in `/`, `/.`, or `/..`, so the entry must be a directory,
-	 * as the kernel reads a trailing `/`.
-	 */
-	dir: boolean;
-}
-
-/**
- * Refuses a path that isn't a string, holds a NUL byte, or isn't well-formed Unicode,
- * whose lone surrogates would encode as U+FFFD and name a different entry than it spells.
- */
-const assert_path_string = (path: string): void => {
-	if (typeof path !== 'string') throw new TypeError('fs paths are strings');
-	if (path.includes('\0')) throw new TypeError('fs paths hold no NUL byte');
-	if (!path.isWellFormed()) throw new TypeError('fs paths are well-formed Unicode');
-};
 
 // the latest time a `Date` holds, in milliseconds since the epoch
 const MAX_TIME_MS = 8.64e15;
@@ -604,358 +530,10 @@ const assert_link_target = (target: string): void => {
 	if (!target.isWellFormed()) throw new TypeError('fs symlink targets are well-formed Unicode');
 };
 
-/**
- * Refuses a path segment holding a `/`, which no split of a path makes, so a segment forged
- * by a polluted intrinsic (`split`, `pop`, an array iterator) is never taken as one component.
- * Checked by index, which no prototype can intercept.
- */
-const assert_segment = (name: unknown, requested: string): string => {
-	if (typeof name !== 'string') {
-		throw to_outside_error(requested, `${requested} yields a path segment that is not a string`);
-	}
-	for (let i = 0; i < name.length; i++) {
-		if (name[i] === '/') {
-			throw to_outside_error(
-				requested,
-				`${requested} yields the path segment ${name}, which holds a \`/\``
-			);
-		}
-	}
-	return name;
-};
-
-/**
- * Resolves `requested` lexically beneath `root`, refusing an absolute path
- * and one whose `..` segments climb above it.
- * @throws `TypeError` - for a path that isn't a well-formed string or holds a NUL byte
- * @throws `FsError` - `outside_root`
- */
-const to_lexical_path = (root: Root, requested: string): LexicalPath => {
-	assert_path_string(requested);
-	if (requested.startsWith('/')) {
-		throw to_outside_error(requested, `absolute path ${requested}`);
-	}
-	const parts = requested.split('/');
-	const segments: Array<string> = [];
-	for (const segment of parts) {
-		if (segment === '' || segment === '.') continue;
-		if (segment === '..') {
-			if (segments.length === 0) {
-				throw to_outside_error(requested, `${requested} climbs above ${root.path}`);
-			}
-			segments.pop();
-		} else {
-			segments.push(assert_segment(segment, requested));
-		}
-	}
-	if (segments.length === 0) return { path: root.path, segments, dir: false };
-	const last = parts.at(-1);
-	return {
-		path: root.prefix + segments.join('/'),
-		segments,
-		dir: last === '' || last === '.' || last === '..'
-	};
-};
-
-// the path an op runs on, keeping a requested trailing `/` so the kernel requires a directory
-const to_op_path = (target: string, lexical: LexicalPath): string =>
-	lexical.dir ? target + '/' : target;
-
 const to_root_error = (lexical: LexicalPath, verb: string): FsError =>
 	new FsError('io_error', lexical.path, {
 		cause: new Error(`the handle's own directory can't be ${verb}: ${lexical.path}`)
 	});
-
-/*
-
-Confinement, matching `openat2` with `RESOLVE_BENEATH`. The requested path's `..` segments are
-resolved lexically first (`to_lexical_path`), then the path is walked from the handle's root
-one component at a time: a symlink is read and its target walked in its place, an absolute
-target is `outside_root`, and a `..` in a target that would climb above the root is
-`outside_root`, even when the path would land back inside. With `follow` the final component
-is followed too; without it the walk stops at the final component, for ops that act on a
-symlink itself.
-
-The walk returns the path the op should use: the real path of an existing entry, so the op
-follows no symlink the walk didn't see, or for a missing one its real parent joined with the
-rest. A final symlink whose target is missing returns the link's own path, so the op follows it
-as the kernel would (`create_new` then reports `'exists'`, as `O_EXCL` does).
-
-A component the walk passes through must be a directory, as the kernel requires, so a
-symlink to `a.txt/` or `a.txt/..` is `not_a_directory`, never the file or the root.
-
-Async confinement first tries `realpath`: a path that is its own real path holds no symlink,
-which settles the common case in one call. A missing final component whose parent is its own real
-path, and that `lstat` finds no symlink at, settles in two more, so a miss skips the walk.
-When an async op passes `existing`, nothing being at the path is `not_found` at once, without
-the final op, unless the path may be too long for the kernel, which the final op then reports;
-a sync miss constructs no error to spare, so the sync ops don't.
-
-The walk is synchronous, in the async ops too, so its `lstat`s and `readlink`s don't each cost a
-trip through the libuv threadpool. An async op's walk runs after `realpath` has just resolved
-the same components, which leaves them in the kernel's dentry cache, so it blocks the event
-loop only for those lookups, and on a network or FUSE filesystem for however long the server
-takes to revalidate them, bounded by the path's components and `MAX_SYMLINKS`.
-
-A real path beneath the root's prefix can't have come through a symlink in the root's own
-path, since a real path holds no symlink, so the walk skips the root re-check after one.
-Reads use `lstatSync` with `throwIfNoEntry: false`, so a missing entry constructs no error.
-
-*/
-
-// `outside_root` naming the path as requested, `explanation` its `cause`
-const to_outside_error = (requested: string, explanation: string): FsError =>
-	new FsError('outside_root', requested, { cause: new Error(explanation) });
-
-const to_moved_root_error = (root: Root, requested: string, root_real: string): FsError =>
-	to_outside_error(
-		requested,
-		`${requested} resolves through the moved ${root.path} to ${root_real}`
-	);
-
-const to_absolute_link_error = (requested: string, link: string, target: string): FsError =>
-	to_outside_error(
-		requested,
-		`${requested} reaches the absolute symlink ${link} -> ${target}, which a handle never follows`
-	);
-
-const to_climb_error = (root: Root, requested: string, link: string | null): FsError =>
-	to_outside_error(
-		requested,
-		link === null
-			? `${requested} climbs above ${root.path}`
-			: `${requested} climbs above ${root.path} through the symlink ${link}`
-	);
-
-const to_symlinks_error = (path: string): FsError =>
-	new FsError('io_error', path, { cause: new Error(`too many symlinks at ${path}`) });
-
-/**
- * The state of one walk beneath a root. Segments are popped from the end of `stack`.
- */
-interface Walk {
-	current: string;
-	stack: Array<string>;
-	links: number;
-	// the last symlink whose target the walk entered, for the climb error
-	last_link: string | null;
-	// a symlink met as the final component, returned when its target is missing
-	final_link: string | null;
-}
-
-const create_walk = (root: Root, segments: Array<string>): Walk => ({
-	current: root.path,
-	stack: segments.toReversed(),
-	links: 0,
-	last_link: null,
-	final_link: null
-});
-
-/**
- * Takes the walk's next segment, applying `.` and `..`.
- * @returns the next component's path, or `null` when the segment needs no lookup
- */
-const step_walk = (root: Root, requested: string, walk: Walk): string | null => {
-	const name = assert_segment(walk.stack.pop(), requested);
-	if (name === '' || name === '.') return null;
-	if (name === '..') {
-		if (walk.current === root.path) throw to_climb_error(root, requested, walk.last_link);
-		walk.current = dirname(walk.current);
-		return null;
-	}
-	return walk.current === '/' ? '/' + name : walk.current + '/' + name;
-};
-
-/**
- * The path for a component the walk found missing: the rest of the path can't hold a symlink.
- */
-const to_missing_path = (walk: Walk, next: string): string => {
-	if (walk.stack.includes('..')) {
-		// a symlink target climbing out of a missing directory, which the kernel can't walk either
-		throw new FsError('not_found', next);
-	}
-	if (walk.final_link !== null) return walk.final_link;
-	return walk.stack.length === 0 ? next : next + '/' + walk.stack.toReversed().join('/');
-};
-
-// fatal, so bytes that aren't UTF-8 throw rather than decode to U+FFFD,
-// and with `ignoreBOM`, so a leading BOM is kept as part of the name
-const utf8_decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
-
-/**
- * Decodes a symlink target or entry name read as bytes, refusing one that isn't UTF-8:
- * decoded lossily, its U+FFFD would name a different entry than the kernel follows.
- * The refusal is `io_error`, not `outside_root`, since nothing showed the bytes leave the
- * handle; the runtime's native op, which never decodes them, follows such a link.
- */
-const decode_name = (bytes: Uint8Array, path: string, what: string): string => {
-	try {
-		return utf8_decoder.decode(bytes);
-	} catch {
-		throw new FsError('io_error', path, {
-			cause: new Error(`${path} ${what} ${to_escaped_bytes(bytes)}, which isn't UTF-8`)
-		});
-	}
-};
-
-/**
- * A path's real path, read as bytes and decoded as UTF-8, so a real path that isn't
- * fails with `io_error` rather than decoding to U+FFFD and naming a different path.
- */
-const realpath_text = async (path: string): Promise<string> =>
-	decode_name(await realpath(path, { encoding: 'buffer' }), path, 'has the real path');
-
-const realpath_text_sync = (path: string): string =>
-	decode_name(realpath_sync_native(path, { encoding: 'buffer' }), path, 'has the real path');
-
-// printable ASCII as itself, every other byte as `\xNN`
-const to_escaped_bytes = (bytes: Uint8Array): string => {
-	let text = '';
-	for (const byte of bytes) {
-		text +=
-			byte >= 0x20 && byte < 0x7f && byte !== 0x5c
-				? String.fromCharCode(byte)
-				: '\\x' + byte.toString(16).padStart(2, '0');
-	}
-	return text;
-};
-
-/**
- * Takes a symlink's target into the walk in place of the link.
- * The target is read as bytes and must be UTF-8, so the walk follows the bytes the kernel would.
- */
-const enter_link = (
-	requested: string,
-	walk: Walk,
-	link: string,
-	target_bytes: Uint8Array
-): void => {
-	if (++walk.links > MAX_SYMLINKS) throw to_symlinks_error(link);
-	const target = decode_name(target_bytes, link, 'is a symlink to');
-	if (target.startsWith('/')) throw to_absolute_link_error(requested, link, target);
-	if (walk.stack.length === 0) walk.final_link ??= link;
-	walk.last_link = link;
-	const parts = target.split('/');
-	for (let i = parts.length - 1; i >= 0; i--) walk.stack.push(parts[i]!);
-};
-
-/**
- * Whether nothing is at `path` and its parent holds no symlink, so the path is inside any
- * root it lexically is: a parent that is its own real path has no symlink to leave through,
- * and `lstat` finds a final symlink, dangling or not, which the walk must see.
- * Synchronous, since `realpath` just failed on these components and left them cached.
- */
-const is_missing_beneath_real_parent = (path: string): boolean => {
-	const parent = dirname(path);
-	try {
-		return (
-			realpath_text_sync(parent) === parent &&
-			lstatSync(path, { throwIfNoEntry: false }) === undefined
-		);
-	} catch {
-		return false;
-	}
-};
-
-/**
- * Whether the kernel can't refuse `path` as too long, a requested trailing `/` and the NUL
- * counted. `path` is the whole op path, root included, and always well-formed text whose
- * UTF-8 bytes are what the op passes, at most 3 per UTF-16 code unit. Checked before answering
- * a miss without the final op, which alone would report `ENAMETOOLONG`.
- */
-const is_within_path_max = (path: string): boolean => path.length * 3 + 2 <= PATH_MAX;
-
-/**
- * The walk, once the fast path hasn't settled the path. Synchronous for sync and async ops alike.
- * @param real - the real path the fast path found, or `null` when it failed
- * @param existing - see `confine`
- */
-const confine_walk = (
-	root: Root,
-	requested: string,
-	lexical: LexicalPath,
-	follow: boolean,
-	real: string | null,
-	existing: boolean
-): string => {
-	// a real path beneath the prefix holds no symlink, so the root's own path has none
-	if (real === null || !real.startsWith(root.prefix)) {
-		const root_real = realpath_text_sync(root.path);
-		if (root_real !== root.path) throw to_moved_root_error(root, requested, root_real);
-	}
-	const walk = create_walk(root, lexical.segments);
-	while (walk.stack.length > 0) {
-		const next = step_walk(root, requested, walk);
-		if (next === null) continue;
-		if (!follow && walk.stack.length === 0) return next;
-		let s: Stats | undefined;
-		try {
-			// `undefined` when missing; `lstatSync` throws `ENOTDIR` instead
-			s = lstatSync(next, { throwIfNoEntry: false });
-		} catch (error) {
-			if (code_of(error) === 'ENOTDIR') return to_missing_path(walk, next);
-			throw error;
-		}
-		if (s === undefined) {
-			const missing = to_missing_path(walk, next);
-			if (existing && is_within_path_max(missing)) throw new FsError('not_found', lexical.path);
-			return missing;
-		}
-		if (s.isSymbolicLink()) {
-			enter_link(requested, walk, next, readlinkSync(next, { encoding: 'buffer' }));
-		} else {
-			// a component the walk passes through must be a directory, as the kernel requires
-			if (walk.stack.length > 0 && !s.isDirectory()) throw new FsError('not_a_directory', next);
-			walk.current = next;
-		}
-	}
-	return walk.current;
-};
-
-/**
- * Finds the path beneath `root` an op should run on.
- * @param existing - the op needs an entry at the path, so a miss throws `not_found`
- * here rather than returning a path for the op to fail on, sparing the final op
- * when the path is short enough that the op couldn't fail another way
- */
-const confine = async (
-	root: Root,
-	requested: string,
-	lexical: LexicalPath,
-	follow: boolean,
-	existing = false
-): Promise<string> => {
-	const { path } = lexical;
-	const head = follow || path === root.path ? path : dirname(path);
-	let real: string | null = null;
-	try {
-		real = await realpath_text(head);
-		if (real === head) return path;
-	} catch (error) {
-		// missing, or not a directory, which the walk sorts out, but for the common miss
-		if (
-			code_of(error) === 'ENOENT' &&
-			head === path &&
-			path !== root.path &&
-			is_missing_beneath_real_parent(path)
-		) {
-			if (existing && is_within_path_max(path)) throw new FsError('not_found', path);
-			return path;
-		}
-	}
-	return confine_walk(root, requested, lexical, follow, real, existing);
-};
-
-/**
- * The sync twin of `confine`, always walking. A `realpath` fast path here constructs an
- * error on every miss, which measured costlier than the `lstat`s it saves on a hit.
- */
-const confine_sync = (
-	root: Root,
-	requested: string,
-	lexical: LexicalPath,
-	follow: boolean
-): string => confine_walk(root, requested, lexical, follow, null, false);
 
 /**
  * Why a sync stat found nothing at `target`, a path a walk returned. Node's `statSync`
@@ -1014,22 +592,6 @@ const stat_sync_beneath = (root: Root, path: string, options?: FsStatOptions): F
 	const kind = to_missing_kind_sync(root, target, lexical.dir);
 	if (kind === 'not_found') return null;
 	throw new FsError(kind, lexical.path);
-};
-
-/**
- * Resolves `path` beneath `root` as every op does, following a final symlink, for another host
- * module holding the handle (`internal/fs_handles.ts`).
- * @throws `TypeError` - for a path that isn't a well-formed string or holds a NUL byte
- * @throws `FsError` - `outside_root`, or the kind the walk met, naming the requested path
- */
-const resolve_beneath_sync = (root: Root, path: string): FsHandleResolution => {
-	const lexical = to_lexical_path(root, path);
-	try {
-		const target = confine_sync(root, path, lexical, true);
-		return Object.freeze({ found_path: lexical.path, op_path: to_op_path(target, lexical) });
-	} catch (error) {
-		throw to_fs_error(error, lexical.path);
-	}
 };
 
 // the key only this module holds, so a handle's `constructor` can't make another handle

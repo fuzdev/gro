@@ -1278,7 +1278,7 @@ These exist because the Node implementation resolves paths itself, in JS, before
   checked by index, so a segment a polluted `split`, `pop`, or array iterator forged is `outside_root`.
 - Inside an op, errors are classified by a private brand, never `instanceof`,
   so no `Symbol.hasInstance` runs mid-op.
-- The Node functions the module calls are copied at load,
+- The Node functions the module and its walk (`internal/fs_confine.ts`) call are copied at load,
   so `syncBuiltinESMExports` can't rebind them under a handle.
 - The walk is synchronous, in the async ops too, reading components `realpath` just resolved,
   so a path through a symlink doesn't pay a threadpool trip per component.
