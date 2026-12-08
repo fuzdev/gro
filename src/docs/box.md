@@ -405,7 +405,7 @@ an exploit of the engine under an entry in no project reads the modules of the i
 9. It sets the run's environment, the temp and XDG variables pointed into the private directory and the vendored `deno_core`'s diagnostic variables removed,
    and puts `SIGCHLD` back at its default, so each tool it starts is reaped by its own handle.
 10. It opens the rules from the same plan, so a rule and the pin it admits can't name different files,
-    refuses, exit 1, a process holding a socket above stderr, a socket on stdio other than a connected unix stream, an `io_uring`, or a file above stderr open for writing, which would stay writable past the walls since Landlock checks a file only when it's opened (a correct run holds none of them),
+    refuses, exit 1, a process holding a socket above stderr, an `io_uring`, or a file above stderr open for writing, which would stay writable past the walls since Landlock checks a file only when it's opened (a correct run holds none of them),
     installs Landlock and the denylist, prints the network's `note:` line when there's no namespace, and starts V8 on a thread of its own.
 
 A bare `gro` and `gro -v`, which gro answers natively, running no JS ([runtime](runtime.md#gros-workflow-on-the-runtime)),

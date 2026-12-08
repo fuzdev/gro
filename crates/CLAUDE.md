@@ -456,7 +456,8 @@ The tests that run `fgro` run the one `cargo test` builds for them
 features of `gro_runtime` and `gro_sys` that `gro_cli`'s dev-dependencies
 turn on, unlike the binary that ships; under `--verify` that one is built
 with the `snapshot` feature, and only the off-build-tree run
-(`off_build_tree`) checks the shipped file itself.
+(`off_build_tree`) and the escape suite's in-process vantage
+(`tests/escape/in_process.rs`, which needs `cc`) check the shipped file itself.
 `cargo test -p gro_sys` alone turns on none of `gro_sys`'s features, so it
 skips `tests/child.rs`, which requires `child`, and `tests/signal.rs`'s
 cases behind `testing` (the hand-off to the main thread among them); a

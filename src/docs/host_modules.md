@@ -1423,6 +1423,7 @@ It documents each gap rather than weakening the API to match, and its checks are
   and a narrowed `Env` holds only the code that uses it.
 - The root `Env` allows every name. The runtime's holds only the granted names, and a name outside them throws `not_granted`.
 - The snapshot is taken when `env.ts` loads, so a write to `process.env` made before that shows.
+- `stdout` and `stderr` read the color variables from `process.env` on the first read of either's `colors` and keep them, so a write to them, or a `process.env` replaced, before that read shows.
 - `args` under `node -e` and `node -p` depends on the undocumented `process._eval`, since no documented API says the process has no script.
 - `exit` in a Node worker ends the thread rather than the process.
 - Node's writes to pipes are asynchronous, queued in memory behind a slow reader, and `exit` drops any not yet accepted,
