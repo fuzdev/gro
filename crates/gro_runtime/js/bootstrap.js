@@ -137,9 +137,11 @@ load('ext:deno_web/02_structured_clone.js');
 // refuses). It answers the `ErrorEvent` as canceled, so nothing stops the
 // dispatch: the listeners after the one that threw run and `dispatchEvent`
 // returns; and it reports the listener's error as uncaught in a microtask
-// queued at the throw, so the run stops at the next microtask checkpoint,
-// where Node first runs the microtasks already queued. Fidelity, not a
-// boundary: a program's error ends its run either way.
+// queued at the throw, so the run stops when the queue reaches it, where Node
+// reports it as the callback the dispatch ran in returns: before the queued
+// microtasks from a callback of the event loop's, after the whole queue from a
+// microtask. Fidelity, not a boundary: a program's error ends its run either
+// way.
 const error_event_error = /** @type {() => unknown} */ (
 	/** @type {PropertyDescriptor} */ (
 		ObjectGetOwnPropertyDescriptor(event_ns.ErrorEvent.prototype, 'error')
