@@ -148,7 +148,7 @@ anything else that keeps a rule from opening, like a symlink on its path, refuse
   every symlink (an `AGENTS.md` that links `CLAUDE.md` stays read-only), a regular file with more than one link, a FIFO, socket, or device,
   and the project's policy file, `gro.policy.json`, found by its device and inode rather than its name, so no process in the run writes the file the policy was as the run started.
   A rule holds the file its entry was as the run started, not the name, so a top-level file the run may write that a process outside the run renames onto `gro.policy.json` is written under that name, and the next run accepts and lists what the run wrote there.
-  Renaming the project's entries takes a process [outside the model](authority.md#outside-the-model).
+  Renaming the project's top-level entries takes a process [outside the model](authority.md#outside-the-model).
   A top-level entry the command would make, like a genfile's new output beside `src`, has no rule, so it's refused.
   A check-mode command, like a plain `check`, `gen --check`, or `format --check`, gets no write on the project from its grants,
   and neither do `test`, `typecheck`, and `lint`.

@@ -570,9 +570,9 @@ What the release leaves is stated with it:
 
 ### Outside the model
 
-- a process outside the run that can already rename or replace the project's root, its entries, or what a grant flag names,
+- a process outside the run that can already rename or replace anything in the project, its root included, or what a grant flag names,
   since a flag's directory is held to the real path, identity, and nesting it had as the run started, the project's root to none
-  ([host modules](host_modules.md#fs-on-gro)), and the box's rules to the files the entries were as the run started,
+  ([host modules](host_modules.md#fs-on-gro)), and the box's rules to the files its top-level entries were as the run started,
   so a top-level file the run may write renamed onto the policy file's name is written ([box](box.md#what-a-commands-box-admits)),
   and nothing more is claimed against such a process
 - a second run cooperating with the first
