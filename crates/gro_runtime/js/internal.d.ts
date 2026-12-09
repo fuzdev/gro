@@ -15,6 +15,19 @@ declare module 'ext:core/mod.js' {
 		isProxy: (value: unknown) => boolean;
 		/** Every op, by name. */
 		ops: Record<string, unknown>;
+		/**
+		 * Queues `tick.callback` on the next-tick queue, which runs once the
+		 * callback the event loop is in returns, before that callback's
+		 * microtasks, or once the microtask queue drains when queued from a
+		 * microtask or the entry's module graph's evaluation, as Node's
+		 * `process.nextTick`.
+		 */
+		queueNextTick: (tick: {
+			__proto__: null;
+			callback: () => void;
+			args: undefined;
+			snapshot: undefined;
+		}) => void;
 		/** Reports `error` as uncaught, stopping the run before any more JS runs. */
 		reportUnhandledException: (error: unknown) => void;
 	};
@@ -35,10 +48,6 @@ declare module 'ext:core/mod.js' {
 		ObjectHasOwn: typeof Object.hasOwn;
 		ObjectIsFrozen: typeof Object.isFrozen;
 		ObjectSetPrototypeOf: typeof Object.setPrototypeOf;
-		PromisePrototypeThen: <T>(
-			promise: Promise<T>,
-			on_fulfilled: (value: T) => unknown
-		) => Promise<unknown>;
 		PromiseReject: (reason: unknown) => Promise<never>;
 		PromiseResolve: <T>(value: T) => Promise<T>;
 		ReflectApply: typeof Reflect.apply;

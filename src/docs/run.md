@@ -296,9 +296,11 @@ Without `Response`, `WebAssembly.compileStreaming` and `WebAssembly.instantiateS
 compiling the module's bytes with `WebAssembly.compile` or `WebAssembly.instantiate`;
 a source that rejects rejects them with its own reason, as on Node.
 The global object isn't an `EventTarget`, so there's no `addEventListener('unhandledrejection')` or `addEventListener('error')`,
-and an event listener's throw is reported as an uncaught error from a microtask queued at the throw.
-The listeners after it run and `dispatchEvent` returns, and the run stops when the queue reaches that microtask, after the microtasks queued before the throw.
-On Node it depends on where the dispatch runs. In a microtask, as at an ES module's top level or after an `await`, Node reports it only once the microtask queue is empty, so the microtasks queued after the dispatch and the code after a later `await` run first; in a callback the event loop calls, such as a timer's, Node reports it as the callback returns, before any queued microtask runs.
+and an event listener's throw is reported as an uncaught error where Node reports it, from a next tick queued at the throw.
+The listeners after it run and `dispatchEvent` returns, and where the run stops depends on where the dispatch ran:
+in a microtask, as at the top level of a module in the entry's graph or after an `await`, once the microtask queue is empty, so the microtasks queued after the dispatch and the code after a later `await` run first;
+in a callback the event loop calls, such as a timer's, as the callback returns, before any microtask it queued runs.
+In the evaluation of a module an `import()` loads, it differs from Node: the throw is reported before the microtasks that evaluation queued, where Node runs them, and the importer's code after the `import()`, first.
 The global object is still extensible, so a program can install a global of its own, and a free `fetch` is a plain `ReferenceError`,
 which the run's report follows with a hint naming the import ([below](#errors-and-exit-codes));
 the seal is designed ([authority](authority.md#by-construction-or-by-default)).
@@ -357,7 +359,8 @@ or an unhandled rejection, then V8's frames as `at file:///path:line:column`,
 then each `cause` as `Caused by:` with its frames.
 A rejection no one handled is reported once the jobs queued beside it have run, before the event loop's next turn runs a timer or settles a task, as Node reports one once the microtask queue drains.
 A module's own throw, at its top level or after an `await`, is reported over the rejections of the jobs that ran in the same drain, as on Node,
-while a `queueMicrotask` callback's throw or a listener's in that drain, each an uncaught error, is reported over it: Node reports the callback's too, but the module's over the listener's.
+while a `queueMicrotask` callback's throw in that drain, an uncaught error, is reported over it, as on Node.
+A listener's throw is reported under a module's own throw from the same drain, in its evaluation or a later turn, and over the rejections no one handled, as on Node.
 An `AggregateError`'s members follow its frames, and a cause's its own, in the form `console.error` prints them, Node's:
 `{`, then `[errors]: [` with each member four spaces deeper, its frames, its `cause` as `[cause]:`, and its own members beneath it, then `]` and `}`,
 so no line of a member's text starts shallower than the member's first.

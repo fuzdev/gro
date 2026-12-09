@@ -349,6 +349,90 @@ fn a_listener_s_report_runs_no_program_species() {
     );
 }
 
+/// A listener's throw is reported where Node reports it, from its
+/// next-tick queue: once the microtask queue is empty when the dispatch ran
+/// in a microtask or the module's evaluation, so the microtasks queued
+/// after it and the code after a later `await` run first, and as a timer's
+/// callback returns when it ran there, before the callback's microtasks.
+#[test]
+fn a_listener_s_throw_is_reported_where_node_reports_it() {
+    let url = fixtures_frame_url();
+    for (file, stdout, position) in [
+        (
+            "listener_throw_at_top_level.js",
+            "sync after dispatch\nmicrotask queued before dispatch\nmicrotask queued after dispatch\nafter await\n",
+            "6:8",
+        ),
+        (
+            "listener_throw_in_microtask.js",
+            "sync after dispatch\nmicrotask queued before dispatch\nmicrotask queued after dispatch\n",
+            "6:9",
+        ),
+        ("listener_throw_in_timer.js", "sync after dispatch\n", "6:9"),
+    ] {
+        let run = run(file);
+        assert_eq!(run.code, 1, "{file}: {}", run.stderr);
+        assert_eq!(run.stdout, stdout, "{file}");
+        assert!(
+            run.stderr.starts_with(&format!(
+                "error: Uncaught Error: listener\n    at EventTarget.<anonymous> ({url}/{file}:{position})\n"
+            )),
+            "{file}: {}",
+            run.stderr
+        );
+    }
+}
+
+/// An index accessor the program puts on `Array.prototype` reaches no slot
+/// of the queue the report of a listener's throw waits in: it neither takes
+/// the report nor hands the queue a tick of its own, and the throw is
+/// reported before a later timer runs. A guardrail against a program's own
+/// patch, not a boundary.
+#[test]
+fn a_program_s_index_accessor_reaches_no_queued_report() {
+    let run = run("listener_throw_prototype_slot.js");
+    assert_eq!(run.code, 1, "{}", run.stderr);
+    assert_eq!(run.stdout, "captured false\n", "{}", run.stderr);
+    assert!(
+        run.stderr.starts_with(&format!(
+            "error: Uncaught Error: listener\n    at EventTarget.<anonymous> ({}/listener_throw_prototype_slot.js:25:8)\n",
+            fixtures_frame_url()
+        )),
+        "{}",
+        run.stderr
+    );
+}
+
+/// A module's own throw is reported over a listener's from the same drain,
+/// in its evaluation or in a later turn, as on Node, and a listener's over
+/// the rejections no one handled from its drain, before its dispatch or
+/// after.
+#[test]
+fn a_listener_s_throw_is_reported_between_a_module_s_throw_and_rejections() {
+    let url = fixtures_frame_url();
+    for (file, line) in [
+        ("listener_throw_before_throw.js", 8),
+        ("listener_throw_before_later_throw.js", 9),
+    ] {
+        let run = run(file);
+        assert_eq!(run.code, 1, "{file}");
+        assert_eq!(
+            run.stderr,
+            format!("error: Uncaught (in promise) Error: top\n    at {url}/{file}:{line}:7\n"),
+            "{file}"
+        );
+    }
+    let rejections = run("listener_throw_beside_rejections.js");
+    assert_eq!(rejections.code, 1);
+    assert!(
+        rejections.stderr.starts_with(&format!(
+            "error: Uncaught Error: listener\n    at EventTarget.<anonymous> ({url}/listener_throw_beside_rejections.js:6:8)\n"
+        )),
+        "{}",
+        rejections.stderr
+    );
+}
+
 #[test]
 fn syntax_error_in_the_entry_has_its_position() {
     let run = run("syntax_error.mjs");

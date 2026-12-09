@@ -62,9 +62,10 @@ top level threw, leaves a termination inside that top level pending,
 reads a module name's scheme without parsing it as a URL, makes an
 op's error of a class with no builder an `Error` named for the class,
 runs none of an importer's queued jobs inside a first `import()` of
-a builtin, and reports a module's throw over its drain's other unhandled
-rejections and a drain's rejections before the next turn's work (the
-sections after the snapshot's).
+a builtin, reports a module's throw over its drain's other unhandled
+rejections and a drain's rejections before the next turn's work, and
+runs a next tick before a drain's rejections but under a module's throw,
+its queue's slots with no prototype (the sections after the snapshot's).
 `cargo xtask build --verify` checks it, remaking the snapshot with the built
 `fgro` and comparing.
 
@@ -480,8 +481,9 @@ where Node reports them once the microtask queue drains.
 The match is by the reason's identity (`same_value`, SameValue, so a
 thrown `NaN` matches too), which a thrown object keeps: V8 rejects the handler's promise with the value it threw. A
 primitive reason can match a job's rejection of an equal value, which prints
-the same. A `queueMicrotask` callback's or a listener's throw is a dispatched
-exception, not a rejection, and keeps being reported first.
+the same. A `queueMicrotask` callback's throw is a dispatched exception,
+not a rejection, and keeps being reported first; a listener's is reported
+from a next tick (the next section).
 
 `gro_cli`'s `a_module_s_throw_is_reported_over_its_jobs_rejections`,
 `a_rejection_before_a_module_s_throw_is_reported`, and eval's
@@ -490,6 +492,41 @@ exception, not a rejection, and keeps being reported first.
 
 Reportable upstream: yes, as an unhandled rejection order that differs from
 Node's.
+
+### A next tick before a drain's rejections, under a module's throw
+
+gro's bootstrap reports an event listener's throw from `deno_core`'s
+next-tick queue, as Node reports it from `process.nextTick`. Node runs its
+ticks before it reports a rejection no one handled, and reports a module's
+throw as the microtask queue drains, so over a tick queued before it. The
+loop dispatched a drain's pending rejections at its turn's start before any
+tick ran, and ran a tick before a module evaluation's rejection reached the
+report.
+
+- `runtime/jsruntime.rs`, `poll_event_loop_inner`: before the turn's start
+  dispatches the pending rejections, a scheduled tick is drained, which runs
+  the ticks, then the jobs, then the rejections, as the 2d phase's drain
+  does
+- `runtime/jsruntime.rs`, `drain_next_tick_and_macrotasks`: before the slow
+  path runs the ticks, the pending rejections are dispatched when a module
+  evaluation rejected (`module_evaluation_rejections` holds its reason), so
+  its throw, taken first, is the report, at every site that drains ticks
+- `00_infra.js`, `FixedCircularBuffer`'s constructor: the queue's slots get
+  no prototype, so a hole's read and write in `push` and `shift`, which only
+  index `list`, reach no index accessor a program put on `Array.prototype`
+  or `Object.prototype`, which took the queued report or handed the queue a
+  tick of the program's. A guardrail against a program's patch of its own
+  realm, not a boundary
+
+gro's code queues no tick but the listener's report, so the two
+`jsruntime.rs` sites change nothing for a run whose listeners never throw.
+`gro_cli`'s
+`a_listener_s_throw_is_reported_between_a_module_s_throw_and_rejections`
+holds those two, and `a_program_s_index_accessor_reaches_no_queued_report`
+the slots.
+
+Reportable upstream: yes, as Node's order of a next tick, a module's throw,
+and an unhandled rejection.
 
 ## deno_web
 

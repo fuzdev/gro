@@ -14,6 +14,7 @@
     ObjectAssign,
     ObjectDefineProperty,
     ObjectFreeze,
+    ObjectSetPrototypeOf, // gro patch: for the queue's slots below
     Promise,
     PromiseReject,
     PromiseResolve,
@@ -490,6 +491,8 @@
       this.bottom = 0;
       this.top = 0;
       this.list = new Array(kQueueSize);
+      // gro patch: the slots with no prototype, so a hole's read and write reach no index accessor a program put on `Array.prototype` or `Object.prototype`, which could take or replace a queued tick
+      ObjectSetPrototypeOf(this.list, null);
       this.next = null;
     }
     isEmpty() {

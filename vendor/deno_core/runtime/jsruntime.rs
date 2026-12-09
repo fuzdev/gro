@@ -2474,6 +2474,10 @@ impl JsRuntime {
     // gro patch: the jobs already queued drained, as a call the embedder made since the last turn leaves them, then the rejections that drain left since the last report, reported before this turn's tasks, timers, and ops run, as Node reports them once the queue drains, so a later drain's rejections are their own batch
     {
       let context_state = &self.inner.main_realm.0.context_state;
+      // gro patch: the next-tick queue run first, then its jobs and the rejections, as Node runs its ticks before it reports a rejection
+      if context_state.has_tick_scheduled() {
+        Self::drain_next_tick_and_macrotasks(scope, context_state)?;
+      }
       v8::tc_scope!(let tc_scope, scope);
       if !context_state.has_tick_scheduled() {
         tc_scope.perform_microtask_checkpoint();
@@ -3763,6 +3767,16 @@ impl JsRuntime {
       {
         return Ok(());
       }
+    }
+
+    // gro patch: a module evaluation's rejection reported before the ticks run, as Node reports a module's throw as the microtask queue drains, over a tick queued before it
+    if !context_state
+      .exception_state
+      .module_evaluation_rejections
+      .borrow()
+      .is_empty()
+    {
+      Self::dispatch_rejections(scope, context_state, &context_state.exception_state)?;
     }
 
     // Slow path: a nextTick or rejection is pending. Cross into JS to run

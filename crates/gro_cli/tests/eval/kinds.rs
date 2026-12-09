@@ -408,6 +408,40 @@ fn a_listener_s_throw_is_module_threw() {
     );
 }
 
+/// A listener's throw in the module's evaluation fails it once the
+/// microtask queue is empty, the microtasks queued after the dispatch run,
+/// as Node reports it; the module's own throw is its failure over the
+/// listener's.
+#[test]
+#[cfg_attr(
+    not(feature = "snapshot"),
+    ignore = "a confined eval needs a snapshot build"
+)]
+fn a_listener_s_throw_fails_the_evaluation_once_its_jobs_ran() {
+    let url = fixtures_frame_url();
+    let order = eval(&["listener_throw_order.js"]);
+    order.assert_failed("module_threw", 1);
+    assert_eq!(
+        order.stderr,
+        "sync after dispatch\nmicrotask queued before dispatch\nmicrotask queued after dispatch\n"
+    );
+    assert!(
+        order.message().starts_with(&format!(
+            "Uncaught Error: listener\n    at EventTarget.<anonymous> ({url}/listener_throw_order.js:5:8)\n"
+        )),
+        "{}",
+        order.message()
+    );
+    let top = eval(&["listener_throw_before_throw.js"]);
+    top.assert_failed("module_threw", 1);
+    assert_eq!(
+        top.message(),
+        format!(
+            "Uncaught (in promise) Error: top\n    at {url}/listener_throw_before_throw.js:7:7"
+        )
+    );
+}
+
 /// A thrown `AggregateError`'s message holds its members in the form
 /// `gro run`'s report prints them, after its frames: each member, its
 /// frames, and its `cause`.

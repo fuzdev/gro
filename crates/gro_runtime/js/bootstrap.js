@@ -37,7 +37,6 @@ const {
 	ObjectIsFrozen,
 	ObjectFreeze,
 	ObjectSetPrototypeOf,
-	PromisePrototypeThen,
 	PromiseReject,
 	PromiseResolve,
 	ReflectApply,
@@ -137,12 +136,20 @@ load('ext:deno_web/02_structured_clone.js');
 // reads it otherwise only for a missing `this`, which a method's brand check
 // refuses). It answers the `ErrorEvent` as canceled, so nothing stops the
 // dispatch: the listeners after the one that threw run and `dispatchEvent`
-// returns; and it reports the listener's error as uncaught in a microtask
-// queued at the throw, so the run stops when the queue reaches it, where Node
-// reports it as the callback the dispatch ran in returns: before the queued
-// microtasks from a callback of the event loop's, after the whole queue from a
-// microtask. Fidelity, not a boundary: a program's error ends its run either
-// way.
+// returns; and it reports the listener's error as uncaught from `deno_core`'s
+// next-tick queue, as Node reports it from `process.nextTick`: once the
+// callback the event loop called returns, before that callback's microtasks,
+// and once the microtask queue is empty when the dispatch ran in a microtask
+// or the evaluation of the entry's module graph; in the evaluation of a
+// module an `import()` loads, before that drain's microtasks, where Node runs
+// them first. A module's own throw is reported over it, and it over a
+// rejection no one handled (`deno_core`'s event loop, gro's patch). The
+// queue's slots and the tick have no prototype (gro's patch of `deno_core`'s
+// queue), so an index accessor or other property a program puts on
+// `Array.prototype` or `Object.prototype` neither takes the tick nor hands the
+// queue one of its own. A guardrail against a program's patch of its own
+// realm, not a boundary: deno_web's dispatch itself reads such properties, and
+// a program's error ends its run either way.
 const error_event_error = /** @type {() => unknown} */ (
 	/** @type {PropertyDescriptor} */ (
 		ObjectGetOwnPropertyDescriptor(event_ns.ErrorEvent.prototype, 'error')
@@ -153,11 +160,12 @@ event_ns.saveGlobalThisReference(
 		__proto__: null,
 		dispatchEvent: (/** @type {unknown} */ event) => {
 			const error = ReflectApply(error_event_error, event, []);
-			// with no prototype, `then` reads no `constructor` a program could
-			// have patched, so none of its code runs here
-			const job = PromiseResolve(undefined);
-			ObjectSetPrototypeOf(job, null);
-			PromisePrototypeThen(job, () => core.reportUnhandledException(error));
+			core.queueNextTick({
+				__proto__: null,
+				callback: () => core.reportUnhandledException(error),
+				args: undefined,
+				snapshot: undefined
+			});
 			return false;
 		}
 	})

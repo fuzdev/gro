@@ -1,8 +1,16 @@
 diff --git a/00_infra.js b/00_infra.js
-index 4dbcb4b..1f34f7c 100644
+index 4dbcb4b..37c561f 100644
 --- a/00_infra.js
 +++ b/00_infra.js
-@@ -107,6 +107,17 @@
+@@ -14,6 +14,7 @@
+     ObjectAssign,
+     ObjectDefineProperty,
+     ObjectFreeze,
++    ObjectSetPrototypeOf, // gro patch: for the queue's slots below
+     Promise,
+     PromiseReject,
+     PromiseResolve,
+@@ -107,6 +108,17 @@
          `Unable to build custom error for "${className}"\n  ${e.message}`,
        );
      }
@@ -20,6 +28,15 @@ index 4dbcb4b..1f34f7c 100644
      // Strip buildCustomError() calls from stack trace
      if (typeof error == "object") {
        ErrorCaptureStackTrace(error, buildCustomError);
+@@ -479,6 +491,8 @@
+       this.bottom = 0;
+       this.top = 0;
+       this.list = new Array(kQueueSize);
++      // gro patch: the slots with no prototype, so a hole's read and write reach no index accessor a program put on `Array.prototype` or `Object.prototype`, which could take or replace a queued tick
++      ObjectSetPrototypeOf(this.list, null);
+       this.next = null;
+     }
+     isEmpty() {
 diff --git a/LICENSE b/LICENSE
 new file mode 100644
 index 0000000..262238f
@@ -701,7 +718,7 @@ index 7347315..7273ac6 100644
      {
        let ctx = self.context().open(scope);
 diff --git a/runtime/jsruntime.rs b/runtime/jsruntime.rs
-index b859b91..d53f6c5 100644
+index b859b91..3793448 100644
 --- a/runtime/jsruntime.rs
 +++ b/runtime/jsruntime.rs
 @@ -1817,6 +1817,11 @@ impl JsRuntime {
@@ -761,13 +778,17 @@ index b859b91..d53f6c5 100644
    /// Executes traditional, non-ECMAScript-module JavaScript code, This code executes in
    /// the global scope by default, and it is possible to maintain local JS state and invoke
    /// this method multiple times.
-@@ -2442,6 +2471,23 @@ impl JsRuntime {
+@@ -2442,6 +2471,27 @@ impl JsRuntime {
      let has_inspector = self.inner.state.has_inspector.get();
      self.inner.state.waker.register(cx.waker());
  
 +    // gro patch: the jobs already queued drained, as a call the embedder made since the last turn leaves them, then the rejections that drain left since the last report, reported before this turn's tasks, timers, and ops run, as Node reports them once the queue drains, so a later drain's rejections are their own batch
 +    {
 +      let context_state = &self.inner.main_realm.0.context_state;
++      // gro patch: the next-tick queue run first, then its jobs and the rejections, as Node runs its ticks before it reports a rejection
++      if context_state.has_tick_scheduled() {
++        Self::drain_next_tick_and_macrotasks(scope, context_state)?;
++      }
 +      v8::tc_scope!(let tc_scope, scope);
 +      if !context_state.has_tick_scheduled() {
 +        tc_scope.perform_microtask_checkpoint();
@@ -785,7 +806,7 @@ index b859b91..d53f6c5 100644
      // Pre-phase: Inspector + drain foreground tasks + microtask checkpoint
      if has_inspector {
        self.inspector().poll_sessions_from_event_loop(cx);
-@@ -3665,11 +3711,8 @@ impl JsRuntime {
+@@ -3665,11 +3715,8 @@ impl JsRuntime {
        return Ok(());
      }
  
@@ -799,6 +820,23 @@ index b859b91..d53f6c5 100644
  
      let mut args: SmallVec<[v8::Local<v8::Value>; 16]> =
        SmallVec::with_capacity(rejections.len() * 3);
+@@ -3722,6 +3769,16 @@ impl JsRuntime {
+       }
+     }
+ 
++    // gro patch: a module evaluation's rejection reported before the ticks run, as Node reports a module's throw as the microtask queue drains, over a tick queued before it
++    if !context_state
++      .exception_state
++      .module_evaluation_rejections
++      .borrow()
++      .is_empty()
++    {
++      Self::dispatch_rejections(scope, context_state, &context_state.exception_state)?;
++    }
++
+     // Slow path: a nextTick or rejection is pending. Cross into JS to run
+     // `drainTicks`, which goes straight to `processTicksAndRejections` given
+     // the flags above.
 diff --git a/runtime/snapshot.rs b/runtime/snapshot.rs
 index fb31eca..ccabeb4 100644
 --- a/runtime/snapshot.rs
