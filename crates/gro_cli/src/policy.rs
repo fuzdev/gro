@@ -329,7 +329,7 @@ const LISTING_HEADER: &str = "every installed package's files, whether gro runs 
 const REVIEW_SIGNAL: &str = "this lists what files import by name, a review signal; it doesn't \
                              see what a module is handed by a call or a re-export, what a \
                              computed import() or a patched intrinsic reaches, an unlisted task, \
-                             or a file changed after it ran";
+                             a gro run script, or a file changed after it ran";
 
 /// What a listing says where the project has no `node_modules`.
 const NO_NODE_MODULES: &str = "the project has no node_modules, so no package's files were read";

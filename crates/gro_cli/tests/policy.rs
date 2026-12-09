@@ -35,7 +35,8 @@ fn parts(output: &Output) -> (i32, String, String) {
 /// What `gro policy` says it can't see, its last line.
 const SIGNAL: &str = "this lists what files import by name, a review signal; it doesn't see what \
                       a module is handed by a call or a re-export, what a computed import() or a \
-                      patched intrinsic reaches, an unlisted task, or a file changed after it ran";
+                      patched intrinsic reaches, an unlisted task, a gro run script, or a file \
+                      changed after it ran";
 
 /// The line between the diff and the listing.
 const LISTING: &str = "every installed package's files, whether gro runs them or not:";

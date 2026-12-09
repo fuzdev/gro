@@ -274,7 +274,7 @@ It exits 0 whatever it finds, 2 for no project at the working directory or a pol
 It's a [review signal](glossary.md#review-signal) and enforces nothing; the link check refuses what an import isn't granted.
 It reports what files name by import, not what runs or what a package reaches.
 A computed `import()` is reported as unknown, not resolved, an `import()` in code that never runs counts as reached,
-and a host module or a handle a module is handed, by a call or another package's re-export, what a patched intrinsic reaches, an import's attributes (a JSON module imported without `with {type: 'json'}` fails its load in a run, not here), a task the file doesn't list,
+and a host module or a handle a module is handed, by a call or another package's re-export, what a patched intrinsic reaches, an import's attributes (a JSON module imported without `with {type: 'json'}` fails its load in a run, not here), a task the file doesn't list, a `gro run` script (the diff walks none),
 a file it didn't read (behind a link it counts, in a directory it can't list, over 16 MiB, or one that doesn't parse as a module), and a file changed after it ran all get past it.
 It prints no entry or command to paste: what to accept is the reader's.
 
@@ -285,7 +285,7 @@ so no JS has run, not the config's, and the strip reads the project's and its pa
 It prints the file's sections of the diff to stderr, what needs acceptance, what needs what the file can't accept, and what's accepted and needed by nothing gro runs,
 and fails, exit 1, when a package needs what an entry of the file could accept, with no file as with one, ending on a line that says so and names `gro policy`.
 What needs what no edit to the file accepts, and what it accepts that nothing needs, print without failing it, ending on a `note:` that it goes on:
-`env` and `spawn` already fail a run that imports them statically, at link, and an unused acceptance is the reader's to prune.
+`env` and `spawn` already fail a run that imports them statically, at link, and an acceptance needed by nothing gro runs is the reader's to prune, once no `gro run` script needs it, since the diff walks none.
 A need reached only by an `import()` fails it as a static one does, since a later run can take that `import()`.
 It prints nothing when the file matches, and nothing of the entries that fail on gro, which the commands that run them report themselves, or of the listing, or of the `import()`s of a computed name.
 `--no-policy_diff` skips it, given directly or in a forwarded `-- gro check` section, and `check` says so in one line where the project has a file;

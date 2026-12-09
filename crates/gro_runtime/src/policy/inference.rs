@@ -56,8 +56,9 @@
 //! handle, by a call or a package's re-export, a patched intrinsic, an
 //! import's attributes (a JSON module imported without `with {type:
 //! 'json'}` fails its load in a run, not here), a task the file doesn't
-//! list, and a file changed after it read all evade it. It enforces
-//! nothing: the link check refuses what an import isn't granted.
+//! list, a `gro run` script, which [`run_entries`] never finds, and a file
+//! changed after it read all evade it. It enforces nothing: the link check
+//! refuses what an import isn't granted.
 
 pub mod diff;
 

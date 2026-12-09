@@ -194,7 +194,7 @@ fn the_header_and_the_last_line_say_what_it_is() {
         REVIEW_SIGNAL,
         "this lists what files import by name, a review signal; it doesn't see what a module is \
          handed by a call or a re-export, what a computed import() or a patched intrinsic \
-         reaches, an unlisted task, or a file changed after it ran"
+         reaches, an unlisted task, a gro run script, or a file changed after it ran"
     );
 }
 
