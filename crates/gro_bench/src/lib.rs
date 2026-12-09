@@ -94,11 +94,11 @@
 //!   real one's packages sit in scopes too, and it installs no
 //!   `@fuzdev/gro`, whose `package.json` the verb's pre-pass reads in a real
 //!   project. A row's kernel instructions grow with how deep the copy's path
-//!   lies, since the loader resolves each module's path a `readlink` per
-//!   component, so they read lower for a project at a shallower path, and
-//!   the box's kernel prices are shares of them. In a phases run, the box's
-//!   steps are phases of their own (`network`, `sweep`, `facts`, `plan`,
-//!   `confine`).
+//!   lies, since the kernel walks each module's path a component at a time
+//!   when the loader opens it, so they read lower for a project at a
+//!   shallower path, and the box's kernel prices are shares of them. In a
+//!   phases run, the box's steps are phases of their own (`network`,
+//!   `sweep`, `facts`, `plan`, `confine`).
 //! - `verb_prices`: the priced build with every
 //!   step of the box taken and as one variant per step turned off (the
 //!   namespace, the sweep, Landlock, the filter), and with all four off

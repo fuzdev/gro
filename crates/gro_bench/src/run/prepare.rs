@@ -261,8 +261,8 @@ fn materialize_collections(
                 path: work_dir.to_owned(),
                 source,
             })?;
-            // one segment per collection, short, since a module's
-            // resolution costs a `readlink` per component of its path
+            // one segment per collection, short, since the kernel walks a
+            // module's path a component at a time when the loader opens it
             let root = work_dir.join("corpora").join(collection);
             // every package resolved first, so a missing one fails before
             // any write
