@@ -251,10 +251,16 @@ impl ModuleMap {
       let handle_local = v8::Local::new(scope, handle);
       if handle_local.get_status() == v8::ModuleStatus::Instantiated {
         let value = handle_local.evaluate(scope).unwrap();
-        if !self.evaluating_top_level.get() {
-          scope.perform_microtask_checkpoint();
-        }
+        // gro patch: no microtask checkpoint, which ran the importer's queued jobs inside its `import()`; the promise is settled on return
         let promise = v8::Local::<v8::Promise>::try_from(value).unwrap();
+        if promise.state() == v8::PromiseState::Pending {
+          return Err(
+            JsErrorBox::generic(format!(
+              "synthetic module {module_specifier} did not settle when evaluated"
+            ))
+            .into(),
+          );
+        }
         let result = promise.result(scope);
         if !result.is_undefined() {
           return Err(
@@ -270,10 +276,16 @@ impl ModuleMap {
     let handle = self.get_handle(module_id).unwrap();
     let handle_local = v8::Local::new(scope, handle);
     let value = handle_local.evaluate(scope).unwrap();
-    if !self.evaluating_top_level.get() {
-      scope.perform_microtask_checkpoint();
-    }
+    // gro patch: no microtask checkpoint, which ran the importer's queued jobs inside its `import()`; the promise is settled on return
     let promise = v8::Local::<v8::Promise>::try_from(value).unwrap();
+    if promise.state() == v8::PromiseState::Pending {
+      return Err(
+        JsErrorBox::generic(format!(
+          "synthetic module {module_specifier} did not settle when evaluated"
+        ))
+        .into(),
+      );
+    }
     let result = promise.result(scope);
     if !result.is_undefined() {
       return Err(

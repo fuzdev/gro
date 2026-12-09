@@ -59,9 +59,10 @@ failed structured clone's buffers where they were and a forged host
 object's clone failing rather than aborting, names a JSON module that
 fails to parse in its error, rethrows what a lazily loaded script's
 top level threw, leaves a termination inside that top level pending,
-reads a module name's scheme without parsing it as a URL, and makes an
-op's error of a class with no builder an `Error` named for the class
-(the sections after the snapshot's).
+reads a module name's scheme without parsing it as a URL, makes an
+op's error of a class with no builder an `Error` named for the class,
+and runs none of an importer's queued jobs inside a first `import()` of
+a builtin (the sections after the snapshot's).
 `cargo xtask build --verify` checks it, remaking the snapshot with the built
 `fgro` and comparing.
 
@@ -413,6 +414,34 @@ stream whose reader is gone raises `BrokenPipe`.
 the two paths equal from either start.
 
 Reportable upstream: yes, as an op's error lost to `undefined`.
+
+### No microtask checkpoint inside a builtin's `import()`
+
+An evaluation-phase `import()` of a synthetic module nothing has evaluated
+builds and evaluates it inside the call, and then performed a microtask
+checkpoint before it read the evaluation's promise, unless a top-level
+evaluation was running. The checkpoint ran every job the importer had
+queued, so a `.then` queued just before a first `import()` of a builtin in
+a timer had run when the call returned, where Node runs it after.
+
+- `modules/map/ext_script.rs`, `ModuleMap::lazy_load_synthetic_esm_module`:
+  no checkpoint at either evaluation, of a cached module or of one just
+  built; a promise still pending is an error rather than a read of its
+  result, which V8 refuses on a pending promise
+
+The promise is settled when `evaluate` returns: building the module
+evaluates it already, and its evaluation steps
+(`synthetic_module_evaluation_steps` in `modules/map.rs`) return a promise
+resolved with `undefined`, which V8 keeps as the module's. Every synthetic
+module gro builds goes through that build, so the cached branch, a module
+registered but not evaluated, isn't reached. The lazy ESM paths keep their
+checkpoints: gro registers no lazy ESM source.
+
+`gro_cli`'s `a_first_import_of_a_builtin_runs_no_queued_job_inside_the_call`
+holds it for every builtin.
+
+Reportable upstream: yes, as run-to-completion broken inside an `import()`
+of an extension's module.
 
 ## deno_web
 

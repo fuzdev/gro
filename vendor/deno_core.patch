@@ -160,10 +160,50 @@ index 5bae182..062c57e 100644
  
      // Fast path: if the module is already loaded, resolve the import
 diff --git a/modules/map/ext_script.rs b/modules/map/ext_script.rs
-index 735f037..1ad737c 100644
+index 735f037..b7e78cb 100644
 --- a/modules/map/ext_script.rs
 +++ b/modules/map/ext_script.rs
-@@ -465,6 +465,10 @@ impl ModuleMap {
+@@ -251,10 +251,16 @@ impl ModuleMap {
+       let handle_local = v8::Local::new(scope, handle);
+       if handle_local.get_status() == v8::ModuleStatus::Instantiated {
+         let value = handle_local.evaluate(scope).unwrap();
+-        if !self.evaluating_top_level.get() {
+-          scope.perform_microtask_checkpoint();
+-        }
++        // gro patch: no microtask checkpoint, which ran the importer's queued jobs inside its `import()`; the promise is settled on return
+         let promise = v8::Local::<v8::Promise>::try_from(value).unwrap();
++        if promise.state() == v8::PromiseState::Pending {
++          return Err(
++            JsErrorBox::generic(format!(
++              "synthetic module {module_specifier} did not settle when evaluated"
++            ))
++            .into(),
++          );
++        }
+         let result = promise.result(scope);
+         if !result.is_undefined() {
+           return Err(
+@@ -270,10 +276,16 @@ impl ModuleMap {
+     let handle = self.get_handle(module_id).unwrap();
+     let handle_local = v8::Local::new(scope, handle);
+     let value = handle_local.evaluate(scope).unwrap();
+-    if !self.evaluating_top_level.get() {
+-      scope.perform_microtask_checkpoint();
+-    }
++    // gro patch: no microtask checkpoint, which ran the importer's queued jobs inside its `import()`; the promise is settled on return
+     let promise = v8::Local::<v8::Promise>::try_from(value).unwrap();
++    if promise.state() == v8::PromiseState::Pending {
++      return Err(
++        JsErrorBox::generic(format!(
++          "synthetic module {module_specifier} did not settle when evaluated"
++        ))
++        .into(),
++      );
++    }
+     let result = promise.result(scope);
+     if !result.is_undefined() {
+       return Err(
+@@ -465,6 +477,10 @@ impl ModuleMap {
      scope: &mut v8::PinScope,
      specifier: &str,
    ) -> Result<ModuleId, CoreError> {
@@ -174,7 +214,7 @@ index 735f037..1ad737c 100644
      let backing_specifier = {
        let data = self.data.borrow();
        let modules = data.synthetic_esm_modules.borrow();
-@@ -477,7 +481,16 @@ impl ModuleMap {
+@@ -477,7 +493,16 @@ impl ModuleMap {
        )))
      })?;
  
@@ -192,7 +232,7 @@ index 735f037..1ad737c 100644
      let exports_local = v8::Local::new(scope, exports_global);
      let exports_obj = v8::Local::<v8::Object>::try_from(exports_local)
        .map_err(|_| {
-@@ -524,11 +537,12 @@ impl ModuleMap {
+@@ -524,11 +549,12 @@ impl ModuleMap {
    /// and re-evaluating polyfill IIFEs would clobber registered hooks and
    /// duplicate class identities. Circular dependencies are detected and
    /// cause an error.
@@ -206,7 +246,7 @@ index 735f037..1ad737c 100644
      crate::modules::import_graph::record_lazy_script(scope, specifier);
      let specifier_str = String::from(specifier);
      let data = self.data.borrow();
-@@ -539,7 +553,7 @@ impl ModuleMap {
+@@ -539,7 +565,7 @@ impl ModuleMap {
        if let Some(cached) =
          data.loaded_script_results.borrow().get(&specifier_key)
        {
@@ -215,7 +255,7 @@ index 735f037..1ad737c 100644
        }
      }
  
-@@ -729,13 +743,17 @@ impl ModuleMap {
+@@ -729,13 +755,17 @@ impl ModuleMap {
        None => {
          assert!(tc_scope.has_caught());
          let exception = tc_scope.exception().unwrap();
@@ -234,7 +274,7 @@ index 735f037..1ad737c 100644
          return Err(CoreErrorKind::Js(err).into_box());
        }
      };
-@@ -753,7 +771,7 @@ impl ModuleMap {
+@@ -753,7 +783,7 @@ impl ModuleMap {
          .insert(ModuleName::from(specifier_str), result.clone());
      }
  

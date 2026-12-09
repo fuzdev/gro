@@ -1,6 +1,7 @@
 //! Every builtin's first import started short of stack
 //! (`tests/fixtures/host/forced/`), and every builtin imported in one turn
-//! and around an `import defer`: each import gets the one module.
+//! and around an `import defer`: each import gets the one module. A first
+//! import from a timer runs none of its caller's queued jobs inside the call.
 
 use gro_runtime::resolver::BUILTINS;
 use serde_json::Value;
@@ -134,6 +135,64 @@ fn every_import_of_a_builtin_in_a_turn_gets_one_module() {
         serde_json::json!({"imported": 0, "errors": ["ReferenceError"]})
     );
     assert_eq!(rows.len(), 7, "{rows:?}");
+}
+
+/// A first `import()` of a builtin runs none of its caller's queued jobs:
+/// for every row of the table, each in a timer of its own, a job queued
+/// just before the call hasn't run when the call returns, and runs after
+/// it, before the import settles, as Node orders an `import()` of one of
+/// its builtins. `deno_core` builds and evaluates the module inside the
+/// call, and checked its promise after a microtask checkpoint there, which
+/// ran the job first (`deno_core` patched, `vendor/README.md`).
+#[test]
+fn a_first_import_of_a_builtin_runs_no_queued_job_inside_the_call() {
+    let specifiers: Vec<&str> = BUILTINS.iter().map(|builtin| builtin.specifier).collect();
+    let main = format!(
+        "const specifiers = {};
+const rows = [];
+const next = (i) => {{
+\tif (i === specifiers.length) {{
+\t\tconsole.log(JSON.stringify(rows));
+\t\treturn;
+\t}}
+\tsetTimeout(() => {{
+\t\tconst specifier = specifiers[i];
+\t\tconst order = [];
+\t\tPromise.resolve().then(() => order.push('job'));
+\t\tconst imported = import(specifier);
+\t\torder.push('returned');
+\t\timported.then(() => {{
+\t\t\torder.push('imported');
+\t\t\trows.push({{ specifier, order }});
+\t\t\tnext(i + 1);
+\t\t}});
+\t}}, 0);
+}};
+next(0);
+",
+        serde_json::to_string(&specifiers).unwrap()
+    );
+    let project = Scratch::new(
+        "queued",
+        &[
+            (
+                "package.json",
+                "{\"name\": \"queued\", \"type\": \"module\"}\n",
+            ),
+            ("main.js", &main),
+        ],
+    );
+    let rows = run_printing(&project, "main.js");
+    let rows = rows.as_array().unwrap();
+    assert_eq!(rows.len(), BUILTINS.len(), "{rows:?}");
+    for (row, builtin) in rows.iter().zip(BUILTINS) {
+        assert_eq!(row["specifier"], builtin.specifier, "{row}");
+        assert_eq!(
+            row["order"],
+            serde_json::json!(["returned", "job", "imported"]),
+            "{row}"
+        );
+    }
 }
 
 /// Every import of a builtin gets one module, an `import.defer()` between
