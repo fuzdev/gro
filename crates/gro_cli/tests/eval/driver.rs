@@ -97,6 +97,19 @@ fn the_driver_evaluates_before_the_config() {
         .assert_value(&json!({"patched_since": true, "captured": "[1]"}));
 }
 
+/// A rejection the driver's call, or its `after_drain`, handles in a job of
+/// the drain it made it in is no failure, as on Node: the event loop runs
+/// the jobs such a call queued before it reports what they left unhandled.
+#[test]
+#[cfg_attr(
+    not(feature = "snapshot"),
+    ignore = "a confined eval needs a snapshot build"
+)]
+fn a_driver_s_rejection_handled_in_its_drain_is_no_failure() {
+    driven("value.js", "await_handled.js").assert_value(&json!("caught"));
+    driven("value.js", "after_drain_handled.js").assert_value(&json!("drained"));
+}
+
 /// A builder call the config makes after its default export returned, and
 /// catches, still fails the eval through the driver's `after_drain`.
 #[test]

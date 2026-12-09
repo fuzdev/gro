@@ -353,6 +353,39 @@ fn a_throw_is_module_threw() {
     );
 }
 
+/// A module's own throw is its `module_threw` over the rejections of the
+/// jobs that ran in the drain it threw in, as on Node: as it runs, after an
+/// `await` that settles in that drain, or in a later turn; a rejection of
+/// an earlier drain is the error, reported before the turn that would
+/// resume the module.
+#[test]
+#[cfg_attr(
+    not(feature = "snapshot"),
+    ignore = "a confined eval needs a snapshot build"
+)]
+fn a_module_s_throw_is_module_threw_over_its_jobs_rejections() {
+    let url = fixtures_frame_url();
+    for (file, line) in [
+        ("throw_after_jobs.js", 8),
+        ("throw_after_jobs_await.js", 8),
+        ("throw_after_jobs_later_turn.js", 10),
+    ] {
+        let run = eval(&[file, "--jit"]);
+        run.assert_failed("module_threw", 1);
+        assert_eq!(
+            run.message(),
+            format!("Uncaught (in promise) Error: top\n    at {url}/{file}:{line}:7"),
+            "{file}"
+        );
+    }
+    let run = eval(&["reject_before_throw.js", "--jit"]);
+    run.assert_failed("module_threw", 1);
+    assert_eq!(
+        run.message(),
+        format!("Uncaught (in promise) TypeError: early\n    at {url}/reject_before_throw.js:6:8")
+    );
+}
+
 /// A listener's throw fails the evaluation with the program's own error,
 /// reported once the dispatch has finished, the listeners after it run,
 /// and the code that dispatched has run.

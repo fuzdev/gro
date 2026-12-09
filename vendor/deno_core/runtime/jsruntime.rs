@@ -2471,6 +2471,23 @@ impl JsRuntime {
     let has_inspector = self.inner.state.has_inspector.get();
     self.inner.state.waker.register(cx.waker());
 
+    // gro patch: the jobs already queued drained, as a call the embedder made since the last turn leaves them, then the rejections that drain left since the last report, reported before this turn's tasks, timers, and ops run, as Node reports them once the queue drains, so a later drain's rejections are their own batch
+    {
+      let context_state = &self.inner.main_realm.0.context_state;
+      v8::tc_scope!(let tc_scope, scope);
+      if !context_state.has_tick_scheduled() {
+        tc_scope.perform_microtask_checkpoint();
+      }
+      if let Some(exception) = tc_scope.exception() {
+        return Poll::Ready(Err(
+          exception_to_err_result::<()>(tc_scope, exception, false, true)
+            .unwrap_err()
+            .into(),
+        ));
+      }
+      Self::dispatch_rejections(tc_scope, context_state, &context_state.exception_state)?;
+    }
+
     // Pre-phase: Inspector + drain foreground tasks + microtask checkpoint
     if has_inspector {
       self.inspector().poll_sessions_from_event_loop(cx);
@@ -3694,11 +3711,8 @@ impl JsRuntime {
       return Ok(());
     }
 
-    let mut pending_rejections =
-      exception_state.pending_promise_rejections.borrow_mut();
-    let mut rejections = VecDeque::default();
-    std::mem::swap(&mut *pending_rejections, &mut rejections);
-    drop(pending_rejections);
+    // gro patch: taken with a module evaluation's rejection first (`take_pending_promise_rejections`)
+    let rejections = exception_state.take_pending_promise_rejections(scope);
 
     let mut args: SmallVec<[v8::Local<v8::Value>; 16]> =
       SmallVec::with_capacity(rejections.len() * 3);

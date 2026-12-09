@@ -158,6 +158,12 @@ impl ModuleMap {
           sender.module_map.pending_mod_evaluation.set(false);
           sender.module_map.module_waker.wake();
           _ = sender.sender.take().unwrap().send(Ok(()));
+          // gro patch: the reason rethrown, so the rejection it makes is reported ahead of its batch's other rejections, as Node reports a module's throw
+          let reason = v8::Global::new(scope, args.get(0));
+          JsRealm::exception_state_from_scope(scope)
+            .module_evaluation_rejections
+            .borrow_mut()
+            .push(reason);
           scope.throw_exception(args.get(0));
         },
       )

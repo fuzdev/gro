@@ -61,8 +61,10 @@ fails to parse in its error, rethrows what a lazily loaded script's
 top level threw, leaves a termination inside that top level pending,
 reads a module name's scheme without parsing it as a URL, makes an
 op's error of a class with no builder an `Error` named for the class,
-and runs none of an importer's queued jobs inside a first `import()` of
-a builtin (the sections after the snapshot's).
+runs none of an importer's queued jobs inside a first `import()` of
+a builtin, and reports a module's throw over its drain's other unhandled
+rejections and a drain's rejections before the next turn's work (the
+sections after the snapshot's).
 `cargo xtask build --verify` checks it, remaking the snapshot with the built
 `fgro` and comparing.
 
@@ -442,6 +444,52 @@ holds it for every builtin.
 
 Reportable upstream: yes, as run-to-completion broken inside an `import()`
 of an extension's module.
+
+### A module's throw over its jobs' rejections, a drain's rejections first
+
+Evaluating a module that throws settles its evaluation and rethrows the
+reason from the evaluation promise's rejection handler (`mod_evaluate`'s
+`on_rejected`), so the throw reaches the unhandled rejections queued behind
+those of the jobs that ran before the handler, and the loop reported a
+job's. Node reports the module's throw. And the loop reported a drain's
+unhandled rejections only after its next turn's tasks, timers, and ops had
+run, so a timer due by then, or a task that resumed the module, ran first,
+where Node reports them once the microtask queue drains.
+
+- `runtime/exception_state.rs`: `module_evaluation_rejections`, the reasons
+  module evaluations rejected with, cleared in `prepare_to_destroy`, and
+  `take_pending_promise_rejections`, which takes the pending rejections
+  with each whose reason is the same value as one of those first,
+  consuming it
+- `modules/map/evaluation.rs`, `mod_evaluate`'s `on_rejected`: records the
+  reason before rethrowing it, the value the rejection it makes carries
+- `runtime/jsruntime.rs`, `dispatch_rejections`, and `ops_builtin_v8.rs`,
+  `op_drain_pending_rejections`, the two paths that hand rejections to JS:
+  take them through `take_pending_promise_rejections`
+- `runtime/jsruntime.rs`, `poll_event_loop_inner`: before the turn's
+  foreground tasks, a microtask checkpoint, as the pre-phase's, runs the
+  jobs a call the embedder made since the last turn queued (eval's driver
+  calls run no checkpoint of their own), then the pending rejections are
+  dispatched, so a batch holds one drain's rejections, as far as the loop's
+  phases separate them, and a rejection a job of that drain handles isn't
+  reported. An
+  exception dispatched since the last turn leaves execution terminating, so
+  the handler's call stops at once and the dispatched exception is the
+  turn's error, as before
+
+The match is by the reason's identity (`same_value`, SameValue, so a
+thrown `NaN` matches too), which a thrown object keeps: V8 rejects the handler's promise with the value it threw. A
+primitive reason can match a job's rejection of an equal value, which prints
+the same. A `queueMicrotask` callback's or a listener's throw is a dispatched
+exception, not a rejection, and keeps being reported first.
+
+`gro_cli`'s `a_module_s_throw_is_reported_over_its_jobs_rejections`,
+`a_rejection_before_a_module_s_throw_is_reported`, and eval's
+`a_module_s_throw_is_module_threw_over_its_jobs_rejections` and
+`a_driver_s_rejection_handled_in_its_drain_is_no_failure` hold it.
+
+Reportable upstream: yes, as an unhandled rejection order that differs from
+Node's.
 
 ## deno_web
 

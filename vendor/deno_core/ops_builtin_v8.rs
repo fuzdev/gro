@@ -261,7 +261,8 @@ pub fn op_drain_pending_rejections<'s>(
   scope: &mut v8::PinScope<'s, '_>,
 ) -> v8::Local<'s, v8::Value> {
   let exception_state = JsRealm::exception_state_from_scope(scope);
-  let mut pending = exception_state.pending_promise_rejections.borrow_mut();
+  // gro patch: taken with a module evaluation's rejection first (`take_pending_promise_rejections`)
+  let mut pending = exception_state.take_pending_promise_rejections(scope);
   if pending.is_empty() {
     return v8::undefined(scope).into();
   }

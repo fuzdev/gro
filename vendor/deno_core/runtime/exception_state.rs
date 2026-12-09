@@ -23,6 +23,8 @@ pub(crate) struct ExceptionState {
   >,
   pub(crate) pending_handled_promise_rejections:
     RefCell<VecDeque<(v8::Global<v8::Promise>, v8::Global<v8::Value>)>>,
+  // gro patch: what each module evaluation that rejected threw, so its unhandled rejection is reported ahead of those its jobs made in the same batch
+  pub(crate) module_evaluation_rejections: RefCell<Vec<v8::Global<v8::Value>>>,
   pub(crate) js_build_custom_error_cb:
     RefCell<Option<v8::Global<v8::Function>>>,
   /// Map of registered error class name to its constructor (the JS
@@ -48,6 +50,8 @@ impl ExceptionState {
     self.js_handled_promise_rejection_cb.borrow_mut().take();
     self.js_format_exception_cb.borrow_mut().take();
     self.pending_promise_rejections.borrow_mut().clear();
+    // gro patch: the module evaluations' reasons are V8 handles too
+    self.module_evaluation_rejections.borrow_mut().clear();
     self.dispatched_exception.set(None);
   }
 
@@ -114,6 +118,40 @@ impl ExceptionState {
     }
     .as_ref()
     .map(|global| v8::Local::new(scope, global))
+  }
+
+  // gro patch: the pending unhandled rejections, taken with each module evaluation's own rejection first, matched by its reason's identity (SameValue), so the module's throw is reported over the rejections its jobs made in the same drain, as Node reports it
+  #[allow(clippy::type_complexity, reason = "complex type is necessary here")]
+  pub(crate) fn take_pending_promise_rejections(
+    &self,
+    scope: &mut v8::PinScope,
+  ) -> VecDeque<(
+    v8::Global<v8::Promise>,
+    v8::Global<v8::Value>,
+    v8::Global<v8::Value>,
+  )> {
+    let rejections =
+      std::mem::take(&mut *self.pending_promise_rejections.borrow_mut());
+    let mut reasons = self.module_evaluation_rejections.borrow_mut();
+    if reasons.is_empty() {
+      return rejections;
+    }
+    let mut first = VecDeque::new();
+    let mut rest = VecDeque::new();
+    for rejection in rejections {
+      let value = v8::Local::new(scope, &rejection.1);
+      let found = reasons
+        .iter()
+        .position(|reason| v8::Local::new(scope, reason).same_value(value));
+      if let Some(index) = found {
+        reasons.remove(index);
+        first.push_back(rejection);
+      } else {
+        rest.push_back(rejection);
+      }
+    }
+    first.append(&mut rest);
+    first
   }
 
   /// Tracks this promise rejection until we have a chance to give it to the unhandled promise rejection handler.

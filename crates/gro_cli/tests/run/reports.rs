@@ -178,6 +178,98 @@ fn a_frame_whose_path_holds_a_line_break_prints_whole() {
     );
 }
 
+/// A module's own throw is its report over the rejections of the jobs that
+/// ran in the drain it threw in, which reach the event loop first, as on
+/// Node: as it runs, after an `await` that settles in that drain, or in a
+/// later turn.
+#[test]
+fn a_module_s_throw_is_reported_over_its_jobs_rejections() {
+    let url = fixtures_frame_url();
+    for (file, line) in [
+        ("throw_after_jobs.js", 8),
+        ("throw_after_jobs_await.js", 8),
+        ("throw_after_jobs_later_turn.js", 9),
+    ] {
+        let run = run(file);
+        assert_eq!(run.code, 1, "{file}");
+        assert_eq!(
+            run.stderr,
+            format!("error: Uncaught (in promise) Error: top\n    at {url}/{file}:{line}:7\n"),
+            "{file}"
+        );
+    }
+    // matched as the same value, which `NaN` is to itself
+    let nan = run("throw_nan_after_jobs.js");
+    assert_eq!(nan.code, 1);
+    assert_eq!(nan.stderr, "error: Uncaught (in promise) NaN\n");
+}
+
+/// The module's error reported over its jobs' rejections is read once, by
+/// the report: its getters run as often as on Node, the report shows what
+/// they returned, and one that throws prints nothing of its own.
+#[test]
+fn a_module_s_throw_over_its_jobs_is_read_once() {
+    let url = fixtures_frame_url();
+    let getters = run("throw_after_jobs_getters.js");
+    assert_eq!(getters.code, 1);
+    assert_eq!(getters.stdout, "message read 1\nmessage read 2\n");
+    assert_eq!(
+        getters.stderr,
+        format!(
+            "error: Uncaught (in promise) Error: m1\n    at {url}/throw_after_jobs_getters.js:5:15\n"
+        )
+    );
+    let throwing = run("throw_after_jobs_throwing_getter.js");
+    assert_eq!(throwing.code, 1);
+    assert_eq!(
+        throwing.stderr,
+        format!(
+            "error: Uncaught (in promise) Error\n    at {url}/throw_after_jobs_throwing_getter.js:3:15\n"
+        )
+    );
+}
+
+/// A rejection of the evaluation's drain is reported before the event
+/// loop's next turn runs a timer due by then, as on Node, so a throw the
+/// timer would resume never runs, and neither does the timer's callback.
+#[test]
+fn a_rejection_before_a_module_s_throw_is_reported() {
+    let url = fixtures_frame_url();
+    let early = run("reject_before_throw.js");
+    assert_eq!(early.code, 1);
+    assert_eq!(
+        early.stderr,
+        format!(
+            "error: Uncaught (in promise) TypeError: early\n    at {url}/reject_before_throw.js:5:8\n"
+        )
+    );
+    let timer = run("reject_before_timer.js");
+    assert_eq!(timer.code, 1);
+    assert!(timer.stdout.is_empty(), "{}", timer.stdout);
+    assert_eq!(
+        timer.stderr,
+        format!(
+            "error: Uncaught (in promise) Error: rejected\n    at {url}/reject_before_timer.js:3:16\n"
+        )
+    );
+}
+
+/// A `queueMicrotask` callback's throw in the evaluation's drain is the
+/// report over the module's throw, an uncaught error as on Node.
+#[test]
+fn a_microtask_s_throw_is_reported_over_a_module_s_throw() {
+    let run = run("microtask_throw_before_throw.js");
+    assert_eq!(run.code, 1);
+    assert!(
+        run.stderr.starts_with(&format!(
+            "error: Uncaught TypeError: micro\n    at {}/microtask_throw_before_throw.js:4:8\n",
+            fixtures_frame_url()
+        )),
+        "{}",
+        run.stderr
+    );
+}
+
 #[test]
 fn unhandled_rejection_exits_1() {
     let run = run("reject.js");

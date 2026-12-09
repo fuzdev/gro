@@ -355,6 +355,9 @@ Errors print to stderr prefixed `error:`.
 An uncaught error prints `Uncaught Error: message`, read `Uncaught (in promise)` for a module's top-level throw
 or an unhandled rejection, then V8's frames as `at file:///path:line:column`,
 then each `cause` as `Caused by:` with its frames.
+A rejection no one handled is reported once the jobs queued beside it have run, before the event loop's next turn runs a timer or settles a task, as Node reports one once the microtask queue drains.
+A module's own throw, at its top level or after an `await`, is reported over the rejections of the jobs that ran in the same drain, as on Node,
+while a `queueMicrotask` callback's throw or a listener's in that drain, each an uncaught error, is reported over it: Node reports the callback's too, but the module's over the listener's.
 An `AggregateError`'s members follow its frames, and a cause's its own, in the form `console.error` prints them, Node's:
 `{`, then `[errors]: [` with each member four spaces deeper, its frames, its `cause` as `[cause]:`, and its own members beneath it, then `]` and `}`,
 so no line of a member's text starts shallower than the member's first.

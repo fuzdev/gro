@@ -159,6 +159,23 @@ index 5bae182..062c57e 100644
      );
  
      // Fast path: if the module is already loaded, resolve the import
+diff --git a/modules/map/evaluation.rs b/modules/map/evaluation.rs
+index 52d7434..19ec7fa 100644
+--- a/modules/map/evaluation.rs
++++ b/modules/map/evaluation.rs
+@@ -158,6 +158,12 @@ impl ModuleMap {
+           sender.module_map.pending_mod_evaluation.set(false);
+           sender.module_map.module_waker.wake();
+           _ = sender.sender.take().unwrap().send(Ok(()));
++          // gro patch: the reason rethrown, so the rejection it makes is reported ahead of its batch's other rejections, as Node reports a module's throw
++          let reason = v8::Global::new(scope, args.get(0));
++          JsRealm::exception_state_from_scope(scope)
++            .module_evaluation_rejections
++            .borrow_mut()
++            .push(reason);
+           scope.throw_exception(args.get(0));
+         },
+       )
 diff --git a/modules/map/ext_script.rs b/modules/map/ext_script.rs
 index 735f037..b7e78cb 100644
 --- a/modules/map/ext_script.rs
@@ -346,7 +363,7 @@ index 73f76e0..9a953c6 100644
          .module_map_rc
          .build_synthetic_esm_module(
 diff --git a/ops_builtin_v8.rs b/ops_builtin_v8.rs
-index 7fb6b99..1b5323e 100644
+index 7fb6b99..922bf8b 100644
 --- a/ops_builtin_v8.rs
 +++ b/ops_builtin_v8.rs
 @@ -209,7 +209,24 @@ pub fn op_load_ext_script(
@@ -375,7 +392,17 @@ index 7fb6b99..1b5323e 100644
  }
  
  /// Stash the snapshot-time `__bootstrap` view (a frozen clone of
-@@ -637,6 +654,30 @@ struct SerializeDeserialize<'a> {
+@@ -244,7 +261,8 @@ pub fn op_drain_pending_rejections<'s>(
+   scope: &mut v8::PinScope<'s, '_>,
+ ) -> v8::Local<'s, v8::Value> {
+   let exception_state = JsRealm::exception_state_from_scope(scope);
+-  let mut pending = exception_state.pending_promise_rejections.borrow_mut();
++  // gro patch: taken with a module evaluation's rejection first (`take_pending_promise_rejections`)
++  let mut pending = exception_state.take_pending_promise_rejections(scope);
+   if pending.is_empty() {
+     return v8::undefined(scope).into();
+   }
+@@ -637,6 +655,30 @@ struct SerializeDeserialize<'a> {
    // indexes into this list.
    broadcast_shared_array_buffers:
      Option<Rc<RefCell<Vec<v8::SharedRef<v8::BackingStore>>>>>,
@@ -406,7 +433,7 @@ index 7fb6b99..1b5323e 100644
  }
  
  impl v8::ValueSerializerImpl for SerializeDeserialize<'_> {
-@@ -682,6 +723,10 @@ impl v8::ValueSerializerImpl for SerializeDeserialize<'_> {
+@@ -682,6 +724,10 @@ impl v8::ValueSerializerImpl for SerializeDeserialize<'_> {
        Some(shared_array_buffer_store) => {
          let backing_store = shared_array_buffer.get_backing_store();
          let id = shared_array_buffer_store.insert(backing_store);
@@ -417,7 +444,7 @@ index 7fb6b99..1b5323e 100644
          Some(id)
        }
        _ => None,
-@@ -821,12 +866,13 @@ impl v8::ValueDeserializerImpl for SerializeDeserialize<'_> {
+@@ -821,12 +867,13 @@ impl v8::ValueDeserializerImpl for SerializeDeserialize<'_> {
            .v8_string(scope)
            .unwrap();
          let ty = object.get(scope, key.into())?;
@@ -433,7 +460,7 @@ index 7fb6b99..1b5323e 100644
          return res.to_object(scope);
        }
      } else if let Some(host_objects) = self.host_objects {
-@@ -881,6 +927,11 @@ pub fn op_serialize<'s, 'i>(
+@@ -881,6 +928,11 @@ pub fn op_serialize<'s, 'i>(
    let symbol = v8::Symbol::for_key(scope, key);
    let host_object_brand = Some(symbol);
  
@@ -445,7 +472,7 @@ index 7fb6b99..1b5323e 100644
    let serialize_deserialize = Box::new(SerializeDeserialize {
      host_objects,
      error_callback,
-@@ -888,6 +939,8 @@ pub fn op_serialize<'s, 'i>(
+@@ -888,6 +940,8 @@ pub fn op_serialize<'s, 'i>(
      host_object_brand,
      deserializers: None,
      broadcast_shared_array_buffers: None,
@@ -454,7 +481,7 @@ index 7fb6b99..1b5323e 100644
    });
    let value_serializer = v8::ValueSerializer::new(scope, serialize_deserialize);
    value_serializer.write_header();
-@@ -915,8 +968,10 @@ pub fn op_serialize<'s, 'i>(
+@@ -915,8 +969,10 @@ pub fn op_serialize<'s, 'i>(
        if let Some(shared_array_buffer_store) = &state.shared_array_buffer_store
        {
          if !buf.is_detachable() {
@@ -467,7 +494,7 @@ index 7fb6b99..1b5323e 100644
            ));
          }
  
-@@ -929,6 +984,8 @@ pub fn op_serialize<'s, 'i>(
+@@ -929,6 +985,8 @@ pub fn op_serialize<'s, 'i>(
  
          let backing_store = buf.get_backing_store();
          let id = shared_array_buffer_store.insert(backing_store);
@@ -476,7 +503,7 @@ index 7fb6b99..1b5323e 100644
          value_serializer.transfer_array_buffer(id, buf);
          buffers_to_detach.push(buf);
          let id = v8::Number::new(scope, id as f64).into();
-@@ -941,16 +998,24 @@ pub fn op_serialize<'s, 'i>(
+@@ -941,16 +999,24 @@ pub fn op_serialize<'s, 'i>(
  
    let ret = value_serializer.write_value(scope.get_current_context(), value);
  
@@ -506,7 +533,7 @@ index 7fb6b99..1b5323e 100644
      let vector = value_serializer.release();
      Ok(vector.into())
    } else {
-@@ -1001,6 +1066,8 @@ pub fn op_deserialize<'s, 'i>(
+@@ -1001,6 +1067,8 @@ pub fn op_deserialize<'s, 'i>(
      host_object_brand,
      deserializers,
      broadcast_shared_array_buffers: None,
@@ -515,7 +542,7 @@ index 7fb6b99..1b5323e 100644
    });
    let value_deserializer =
      v8::ValueDeserializer::new(scope, serialize_deserialize, &zero_copy);
-@@ -1072,6 +1139,8 @@ pub fn serialize_broadcast<'s, 'i>(
+@@ -1072,6 +1140,8 @@ pub fn serialize_broadcast<'s, 'i>(
      host_object_brand: Some(symbol),
      deserializers: None,
      broadcast_shared_array_buffers: Some(broadcast.clone()),
@@ -524,7 +551,7 @@ index 7fb6b99..1b5323e 100644
    });
    let value_serializer = v8::ValueSerializer::new(scope, serialize_deserialize);
    value_serializer.write_header();
-@@ -1117,6 +1186,8 @@ pub fn deserialize_broadcast<'s, 'i>(
+@@ -1117,6 +1187,8 @@ pub fn deserialize_broadcast<'s, 'i>(
      broadcast_shared_array_buffers: Some(Rc::new(RefCell::new(
        shared_array_buffers,
      ))),
@@ -533,7 +560,7 @@ index 7fb6b99..1b5323e 100644
    });
    let value_deserializer =
      v8::ValueDeserializer::new(scope, serialize_deserialize, data);
-@@ -1145,6 +1216,11 @@ pub fn op_structured_clone<'s, 'i>(
+@@ -1145,6 +1217,11 @@ pub fn op_structured_clone<'s, 'i>(
    let symbol = v8::Symbol::for_key(scope, key);
    let host_object_brand = Some(symbol);
  
@@ -545,7 +572,7 @@ index 7fb6b99..1b5323e 100644
    let serialize_deserialize = Box::new(SerializeDeserialize {
      host_objects: None,
      error_callback: None,
-@@ -1152,6 +1228,8 @@ pub fn op_structured_clone<'s, 'i>(
+@@ -1152,6 +1229,8 @@ pub fn op_structured_clone<'s, 'i>(
      host_object_brand,
      deserializers: None,
      broadcast_shared_array_buffers: None,
@@ -554,7 +581,7 @@ index 7fb6b99..1b5323e 100644
    });
    let value_serializer = v8::ValueSerializer::new(scope, serialize_deserialize);
    value_serializer.write_header();
-@@ -1179,6 +1257,8 @@ pub fn op_structured_clone<'s, 'i>(
+@@ -1179,6 +1258,8 @@ pub fn op_structured_clone<'s, 'i>(
      host_object_brand,
      deserializers,
      broadcast_shared_array_buffers: None,
@@ -576,6 +603,69 @@ index 16bf704..fe634a6 100644
      ) {
        // Short-circuit if the module is already cached and we know it won't error.
        return Some(promise);
+diff --git a/runtime/exception_state.rs b/runtime/exception_state.rs
+index 440ad83..d38dbbc 100644
+--- a/runtime/exception_state.rs
++++ b/runtime/exception_state.rs
+@@ -23,6 +23,8 @@ pub(crate) struct ExceptionState {
+   >,
+   pub(crate) pending_handled_promise_rejections:
+     RefCell<VecDeque<(v8::Global<v8::Promise>, v8::Global<v8::Value>)>>,
++  // gro patch: what each module evaluation that rejected threw, so its unhandled rejection is reported ahead of those its jobs made in the same batch
++  pub(crate) module_evaluation_rejections: RefCell<Vec<v8::Global<v8::Value>>>,
+   pub(crate) js_build_custom_error_cb:
+     RefCell<Option<v8::Global<v8::Function>>>,
+   /// Map of registered error class name to its constructor (the JS
+@@ -48,6 +50,8 @@ impl ExceptionState {
+     self.js_handled_promise_rejection_cb.borrow_mut().take();
+     self.js_format_exception_cb.borrow_mut().take();
+     self.pending_promise_rejections.borrow_mut().clear();
++    // gro patch: the module evaluations' reasons are V8 handles too
++    self.module_evaluation_rejections.borrow_mut().clear();
+     self.dispatched_exception.set(None);
+   }
+ 
+@@ -116,6 +120,40 @@ impl ExceptionState {
+     .map(|global| v8::Local::new(scope, global))
+   }
+ 
++  // gro patch: the pending unhandled rejections, taken with each module evaluation's own rejection first, matched by its reason's identity (SameValue), so the module's throw is reported over the rejections its jobs made in the same drain, as Node reports it
++  #[allow(clippy::type_complexity, reason = "complex type is necessary here")]
++  pub(crate) fn take_pending_promise_rejections(
++    &self,
++    scope: &mut v8::PinScope,
++  ) -> VecDeque<(
++    v8::Global<v8::Promise>,
++    v8::Global<v8::Value>,
++    v8::Global<v8::Value>,
++  )> {
++    let rejections =
++      std::mem::take(&mut *self.pending_promise_rejections.borrow_mut());
++    let mut reasons = self.module_evaluation_rejections.borrow_mut();
++    if reasons.is_empty() {
++      return rejections;
++    }
++    let mut first = VecDeque::new();
++    let mut rest = VecDeque::new();
++    for rejection in rejections {
++      let value = v8::Local::new(scope, &rejection.1);
++      let found = reasons
++        .iter()
++        .position(|reason| v8::Local::new(scope, reason).same_value(value));
++      if let Some(index) = found {
++        reasons.remove(index);
++        first.push_back(rejection);
++      } else {
++        rest.push_back(rejection);
++      }
++    }
++    first.append(&mut rest);
++    first
++  }
++
+   /// Tracks this promise rejection until we have a chance to give it to the unhandled promise rejection handler.
+   /// This performs the role of `HostPromiseRejectionTracker` from https://262.ecma-international.org/14.0/#sec-host-promise-rejection-tracker.
+   ///
 diff --git a/runtime/jsrealm.rs b/runtime/jsrealm.rs
 index 7347315..7273ac6 100644
 --- a/runtime/jsrealm.rs
@@ -611,7 +701,7 @@ index 7347315..7273ac6 100644
      {
        let ctx = self.context().open(scope);
 diff --git a/runtime/jsruntime.rs b/runtime/jsruntime.rs
-index b859b91..e327495 100644
+index b859b91..d53f6c5 100644
 --- a/runtime/jsruntime.rs
 +++ b/runtime/jsruntime.rs
 @@ -1817,6 +1817,11 @@ impl JsRuntime {
@@ -671,6 +761,44 @@ index b859b91..e327495 100644
    /// Executes traditional, non-ECMAScript-module JavaScript code, This code executes in
    /// the global scope by default, and it is possible to maintain local JS state and invoke
    /// this method multiple times.
+@@ -2442,6 +2471,23 @@ impl JsRuntime {
+     let has_inspector = self.inner.state.has_inspector.get();
+     self.inner.state.waker.register(cx.waker());
+ 
++    // gro patch: the jobs already queued drained, as a call the embedder made since the last turn leaves them, then the rejections that drain left since the last report, reported before this turn's tasks, timers, and ops run, as Node reports them once the queue drains, so a later drain's rejections are their own batch
++    {
++      let context_state = &self.inner.main_realm.0.context_state;
++      v8::tc_scope!(let tc_scope, scope);
++      if !context_state.has_tick_scheduled() {
++        tc_scope.perform_microtask_checkpoint();
++      }
++      if let Some(exception) = tc_scope.exception() {
++        return Poll::Ready(Err(
++          exception_to_err_result::<()>(tc_scope, exception, false, true)
++            .unwrap_err()
++            .into(),
++        ));
++      }
++      Self::dispatch_rejections(tc_scope, context_state, &context_state.exception_state)?;
++    }
++
+     // Pre-phase: Inspector + drain foreground tasks + microtask checkpoint
+     if has_inspector {
+       self.inspector().poll_sessions_from_event_loop(cx);
+@@ -3665,11 +3711,8 @@ impl JsRuntime {
+       return Ok(());
+     }
+ 
+-    let mut pending_rejections =
+-      exception_state.pending_promise_rejections.borrow_mut();
+-    let mut rejections = VecDeque::default();
+-    std::mem::swap(&mut *pending_rejections, &mut rejections);
+-    drop(pending_rejections);
++    // gro patch: taken with a module evaluation's rejection first (`take_pending_promise_rejections`)
++    let rejections = exception_state.take_pending_promise_rejections(scope);
+ 
+     let mut args: SmallVec<[v8::Local<v8::Value>; 16]> =
+       SmallVec::with_capacity(rejections.len() * 3);
 diff --git a/runtime/snapshot.rs b/runtime/snapshot.rs
 index fb31eca..ccabeb4 100644
 --- a/runtime/snapshot.rs
