@@ -110,9 +110,13 @@ It runs only on Linux, with Landlock ABI 6 or later (Linux 6.12), from a build w
   longer than 64 KiB is cut to it, at a character boundary, and named by its length, `aaa… (134217728 bytes)`.
   Neither cap has a flag.
 - **The timeout** stops the run after `--timeout` milliseconds, 10000 by default, and fails it as `timeout`.
-  It counts from the runtime's start to the drain's end, and stops JS and the serializer's walk;
-  a module load in progress finishes first, and so does a builtin call in progress
-  (one long `JSON.stringify`, say), bounded by the heap's cap, so a stop can come seconds late.
+  It counts from the runtime's start to the drain's end, and holds whether the run is running JS or waiting.
+  It stops running JS and the serializer's walk, and ends a wait with no JS running,
+  as on a promise only a background job of V8's would settle
+  (with `--jit`, a `WebAssembly.compileStreaming` whose source never settles keeps the event loop waiting on its compile).
+  The graph's load in progress finishes first, since the loader reads each module without waiting,
+  and so does a builtin call in progress (one long `JSON.stringify`, say),
+  bounded by the heap's cap, so a stop can come seconds late.
   Console output goes to stderr, and a write blocks while stderr's reader isn't reading,
   which the timeout can't interrupt: a caller drains stderr while the eval runs.
 

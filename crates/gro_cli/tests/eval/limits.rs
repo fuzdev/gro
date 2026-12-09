@@ -8,7 +8,8 @@ use serde_json::{Value, json};
 
 use crate::support::Scratch;
 use crate::{
-    Eval, eval, eval_long, fixtures, long_timeout, memory_heavy_turn, parse, spawn, wrapped_command,
+    Eval, eval, eval_long, eval_with, fixtures, long_timeout, memory_heavy_turn, parse, spawn,
+    wrapped_command,
 };
 
 /// `size` bytes of a module whose first line is `first`, padded with a
@@ -516,4 +517,62 @@ fn the_timeout_stops_the_serializer_walk() {
         elapsed < timeout + Duration::from_secs(10),
         "the walk stopped {elapsed:?} after the eval started, past its {timeout:?} timeout"
     );
+}
+
+/// The timeout stops a run that waits with no JS running, as `timeout`, at
+/// the deadline: with the JIT, a streaming compile whose source never
+/// settles leaves V8 a job open in the background, which keeps the event
+/// loop polling with nothing for the watchdog's terminate to stop. Each
+/// step the eval awaits fails at the timeout, within a margin that covers
+/// the process's start and exit: the drain (`wasm_never_drain.js`), the
+/// module's evaluation (`wasm_never_await.js`), and a driver's evaluation,
+/// call, and `after_drain`.
+#[test]
+#[cfg_attr(
+    not(feature = "snapshot"),
+    ignore = "a confined eval needs a snapshot build"
+)]
+fn the_timeout_stops_a_run_waiting_with_no_js_running() {
+    let timeout = Duration::from_millis(500);
+    let timeout_ms = timeout.as_millis().to_string();
+    let message =
+        format!("the eval ran past its timeout of {timeout_ms} ms, and the run was stopped");
+    for (module, driver) in [
+        ("wasm_never_drain.js", None),
+        ("wasm_never_await.js", None),
+        ("value.js", Some("wasm_never_evaluate.js")),
+        ("value.js", Some("wasm_never_call.js")),
+        ("value.js", Some("wasm_never_after_drain.js")),
+    ] {
+        let mut args = vec![module, "--jit", "--timeout", &timeout_ms];
+        if driver.is_some() {
+            args.extend(["--driver", "-"]);
+        }
+        let started = Instant::now();
+        let run = eval_with(&args, driver, &[]);
+        let elapsed = started.elapsed();
+        run.assert_failed("timeout", 1);
+        assert_eq!(run.message(), message, "{module} {driver:?}");
+        assert!(
+            elapsed >= timeout,
+            "{module} {driver:?} stopped {elapsed:?} after the eval started, before its \
+             {timeout:?} timeout"
+        );
+        assert!(
+            elapsed < timeout + Duration::from_secs(10),
+            "{module} {driver:?} stopped {elapsed:?} after the eval started, past its \
+             {timeout:?} timeout"
+        );
+    }
+}
+
+/// A compile V8 runs in the background and settles still finishes within the
+/// timeout: the race at the deadline leaves a wait that ends alone.
+#[test]
+#[cfg_attr(
+    not(feature = "snapshot"),
+    ignore = "a confined eval needs a snapshot build"
+)]
+fn a_background_compile_that_settles_completes_within_the_timeout() {
+    eval(&["wasm_compile.js", "--jit", "--timeout", "5000"]).assert_value(&json!(true));
 }

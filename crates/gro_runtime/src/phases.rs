@@ -92,8 +92,8 @@ pub enum Phase {
     /// The bootstrap's per-run steps, which in eval install
     /// `determinism: deny`.
     Bootstrap,
-    /// Eval's guards: the heap watch, the timeout's watchdog thread, and the
-    /// time zone check.
+    /// Eval's guards: the heap watch, the timeout's deadline with its
+    /// watchdog thread, and the time zone check.
     Guards,
     /// Eval's driver loaded, evaluated, and its exports read.
     Driver,

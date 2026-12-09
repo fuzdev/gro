@@ -1,5 +1,8 @@
 //! The eval's run: the runtime started over the loader, the driver loaded,
-//! the entry's graph evaluated, and the value serialized and drained.
+//! the entry's graph evaluated, and the value serialized and drained, each
+//! step the run awaits racing the timeout's deadline (`limits.rs`'s
+//! [`Deadline`]), so a wait with no JS running ends at the timeout as
+//! running JS does.
 
 use std::pin::Pin;
 use std::rc::Rc;
@@ -11,7 +14,7 @@ use gro_v8::ArrayBufferRecord;
 use url::Url;
 
 use super::failure::{Failed, Step};
-use super::limits::{self, HeapReach, Stopped, Watchdog};
+use super::limits::{self, Deadline, HeapReach, Stopped};
 use super::{
     AFTER_DRAIN, DEFAULT_EXPORT, EvalOptions, MAX_ENVELOPE_SIZE, TIME_ZONE, UTC_EPOCH, serialize,
 };
@@ -69,8 +72,9 @@ pub(super) fn evaluate(
 }
 
 /// Runs the eval's steps on `runtime`, whose array buffers' allocator
-/// `array_buffers` records, from the heap's watch and the timeout's watchdog
+/// `array_buffers` records, from the heap's watch and the timeout's deadline
 /// to the drain, returning the value as JSON text, or the step that failed.
+/// Each step it awaits races the deadline ([`within`]).
 #[expect(
     clippy::future_not_send,
     reason = "a runtime stays on its thread, driven by a current-thread tokio runtime"
@@ -91,12 +95,12 @@ async fn run_steps(
             HeapReach::of(options),
         );
     }
-    // stopped, and joined, when the eval returns
-    let _watchdog = if prices::off(EvalDefault::Watchdog) {
+    // its watchdog stopped, and joined, when the eval returns
+    let deadline = if prices::off(EvalDefault::Watchdog) {
         None
     } else {
         Some(
-            Watchdog::start(runtime, options.timeout, stopped.clone()).map_err(|error| {
+            Deadline::start(runtime, options.timeout, stopped.clone()).map_err(|error| {
                 Failed::new(
                     Step::Start,
                     format!("failed to start the timeout's watchdog: {error}"),
@@ -108,32 +112,40 @@ async fn run_steps(
         check_time_zone(runtime)?;
     }
     phases::mark(phases::Phase::Guards);
+    let deadline = deadline.as_ref();
     let driver = match &options.driver {
         Some(source) => {
-            let driver = load_driver(runtime, driver_url, source).await?;
+            let driver = load_driver(runtime, driver_url, source, deadline).await?;
             phases::mark(phases::Phase::Driver);
             Some(driver)
         }
         None => None,
     };
-    let id = runtime
-        .load_main_es_module(entry)
-        .await
-        .map_err(|error| Failed::core(Step::Load, &error))?;
+    let load = runtime.load_main_es_module(entry);
+    let id = within(deadline, Step::Load, async {
+        load.await.map_err(|error| Failed::core(Step::Load, &error))
+    })
+    .await?;
     phases::mark(phases::Phase::Load);
     let evaluation = runtime.mod_evaluate(id);
-    settle(runtime, evaluation)
-        .await
-        .map_err(|unsettled| unsettled.failed(Step::Evaluate, "the module's evaluation"))?;
+    within(deadline, Step::Evaluate, async {
+        settle(runtime, evaluation)
+            .await
+            .map_err(|unsettled| unsettled.failed(Step::Evaluate, "the module's evaluation"))
+    })
+    .await?;
     let namespace = runtime
         .get_module_namespace(id)
         .map_err(|error| Failed::core(Step::Internal, &error))?;
     let value = if let Some(driver) = &driver {
         let namespace = to_value(runtime, &namespace);
         let call = runtime.call_with_args(&driver.default, &[namespace]);
-        settle(runtime, call)
-            .await
-            .map_err(|unsettled| unsettled.failed(Step::Call, "the driver's call"))?
+        within(deadline, Step::Call, async {
+            settle(runtime, call)
+                .await
+                .map_err(|unsettled| unsettled.failed(Step::Call, "the driver's call"))
+        })
+        .await?
     } else {
         let name = options.export.as_deref().unwrap_or(DEFAULT_EXPORT);
         read_export(runtime, &namespace, name, Step::Evaluate)?.ok_or_else(|| {
@@ -146,18 +158,24 @@ async fn run_steps(
     phases::mark(phases::Phase::Evaluate);
     let json = serialize_value(runtime, &value, stopped)?;
     phases::mark(phases::Phase::Serialize);
-    runtime
-        .run_event_loop(PollEventLoopOptions::default())
-        .await
-        .map_err(|error| Failed::core(Step::Drain, &error))?;
+    let drain = runtime.run_event_loop(PollEventLoopOptions::default());
+    within(deadline, Step::Drain, async {
+        drain
+            .await
+            .map_err(|error| Failed::core(Step::Drain, &error))
+    })
+    .await?;
     if let Some(after_drain) = driver
         .as_ref()
         .and_then(|driver| driver.after_drain.as_ref())
     {
         let call = runtime.call(after_drain);
-        settle(runtime, call)
-            .await
-            .map_err(|unsettled| unsettled.failed(Step::Drain, "the driver's after_drain"))?;
+        within(deadline, Step::Drain, async {
+            settle(runtime, call)
+                .await
+                .map_err(|unsettled| unsettled.failed(Step::Drain, "the driver's after_drain"))
+        })
+        .await?;
     }
     phases::mark(phases::Phase::Drain);
     Ok(json)
@@ -217,22 +235,32 @@ fn read_script(runtime: &mut JsRuntime, source: FastStaticString) -> Result<Stri
     Ok(v8::Local::new(scope, read).to_rust_string_lossy(scope))
 }
 
-/// Loads and evaluates the driver from `source` at `url`, and reads the
-/// exports the host calls.
+/// Loads and evaluates the driver from `source` at `url`, each step racing
+/// `deadline` ([`within`]), and reads the exports the host calls.
 #[expect(
     clippy::future_not_send,
     reason = "a runtime stays on its thread, driven by a current-thread tokio runtime"
 )]
-async fn load_driver(runtime: &mut JsRuntime, url: &Url, source: &[u8]) -> Result<Driver, Failed> {
+async fn load_driver(
+    runtime: &mut JsRuntime,
+    url: &Url,
+    source: &[u8],
+    deadline: Option<&Deadline>,
+) -> Result<Driver, Failed> {
     let source = String::from_utf8_lossy(source).into_owned();
-    let id = runtime
-        .load_side_es_module_from_code(url, source)
-        .await
-        .map_err(|error| Failed::core(Step::DriverLoad, &error))?;
+    let load = runtime.load_side_es_module_from_code(url, source);
+    let id = within(deadline, Step::DriverLoad, async {
+        load.await
+            .map_err(|error| Failed::core(Step::DriverLoad, &error))
+    })
+    .await?;
     let evaluation = runtime.mod_evaluate(id);
-    settle(runtime, evaluation)
-        .await
-        .map_err(|unsettled| unsettled.failed(Step::DriverEvaluate, "the driver's evaluation"))?;
+    within(deadline, Step::DriverEvaluate, async {
+        settle(runtime, evaluation)
+            .await
+            .map_err(|unsettled| unsettled.failed(Step::DriverEvaluate, "the driver's evaluation"))
+    })
+    .await?;
     let namespace = runtime
         .get_module_namespace(id)
         .map_err(|error| Failed::core(Step::Internal, &error))?;
@@ -329,6 +357,26 @@ fn serialize_value(
             thrown: None,
         },
     )
+}
+
+/// `future`'s result, unless `deadline` passes first, which records the
+/// timeout ([`Deadline::race`]) and fails `step`, a failure the envelope
+/// reports as the stop. With no deadline (a priced build's), `future`
+/// alone.
+async fn within<T>(
+    deadline: Option<&Deadline>,
+    step: Step,
+    future: impl Future<Output = Result<T, Failed>>,
+) -> Result<T, Failed> {
+    let Some(deadline) = deadline else {
+        return future.await;
+    };
+    deadline.race(future).await.unwrap_or_else(|| {
+        Err(Failed::new(
+            step,
+            "the timeout passed while the step was waiting",
+        ))
+    })
 }
 
 /// Why a future the event loop drives didn't settle.

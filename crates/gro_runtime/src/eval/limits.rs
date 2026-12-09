@@ -1,11 +1,11 @@
 //! Eval's limits: the heap cap, with its near-heap-limit callback and the
 //! out-of-memory backstop, the process's memory cap, and the timeout's
-//! watchdog.
+//! deadline.
 //!
-//! Both limits stop the run's JS the same way, by asking V8 to terminate
-//! execution, and both say why in one [`Stopped`], which the envelope's
-//! kind is read from, never the message V8 or `deno_core` reports. The
-//! first to stop the run is the one reported.
+//! Each limit stops the run's JS the same way, by asking V8 to terminate
+//! execution, the timeout ending a wait as well, and each says why in one
+//! [`Stopped`], which the envelope's kind is read from, never the message V8
+//! or `deno_core` reports. The first to stop the run is the one reported.
 //!
 //! - **The heap.** The isolate's heap is capped at [`HEAP_LIMIT`]. Near the
 //!   cap, V8 calls the callback [`watch_heap`] installs, which records why
@@ -37,9 +37,19 @@
 //!   its own threads, which calls no isolate's handler, and a Rust
 //!   allocation, whose failure handler stable Rust can't set, abort the
 //!   process with no envelope.
-//! - **The timeout.** A [`Watchdog`] thread holds the isolate's thread-safe
-//!   handle and terminates execution at the deadline, recording
-//!   [`Stop::Timeout`], unless the eval ends first.
+//! - **The timeout.** A [`Deadline`] is one instant, the timeout from the
+//!   runtime's start, held two ways. Its [`Watchdog`] thread holds the
+//!   isolate's thread-safe handle and terminates execution at it, which
+//!   stops running JS. A wait runs no JS, so a terminate has nothing to
+//!   stop: a promise only a background job of V8's would settle keeps
+//!   `deno_core`'s event loop polling with no JS running (a
+//!   `WebAssembly.compileStreaming` whose source never settles holds its
+//!   compile job open), so each step the eval awaits, on the eval's own
+//!   tokio runtime, races the same instant
+//!   ([`Deadline::race`]) and is dropped unfinished past it. Either records
+//!   [`Stop::Timeout`], unless the eval ends first. A step that doesn't
+//!   wait isn't cut: the graph's load, whose loader reads each module
+//!   without waiting, finishes first.
 //!
 //! The serializer's walk is Rust, which no terminate interrupts: it checks
 //! [`Stopped`] once per batch.
@@ -50,7 +60,7 @@ use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Arc, OnceLock};
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use deno_core::{JsRuntime, v8};
 use gro_v8::ArrayBufferRecord;
@@ -461,11 +471,64 @@ extern "C" fn oom_backstop(_location: *const std::ffi::c_char, details: &v8::Oom
     gro_sys::exit_now(1);
 }
 
+/// The timeout's deadline: the instant the [`Watchdog`] terminates the
+/// run's JS at, and the instant each step the eval awaits races
+/// ([`Deadline::race`]), so the run stops at the timeout wherever its thread
+/// is, running JS or waiting. Dropping it stops the watchdog.
+#[derive(Debug)]
+pub(super) struct Deadline {
+    /// The instant, or `None` for a timeout past what an [`Instant`] holds,
+    /// which never passes.
+    at: Option<Instant>,
+    /// The run's stops, where a wait that passes the deadline records it.
+    stopped: Stopped,
+    /// Terminates the run's JS at the deadline.
+    _watchdog: Watchdog,
+}
+
+impl Deadline {
+    /// Starts the deadline `timeout` from now, with its watchdog over
+    /// `runtime`'s isolate.
+    ///
+    /// # Errors
+    ///
+    /// Returns the error when the watchdog's thread can't be spawned.
+    pub(super) fn start(
+        runtime: &mut JsRuntime,
+        timeout: Duration,
+        stopped: Stopped,
+    ) -> std::io::Result<Self> {
+        let at = Instant::now().checked_add(timeout);
+        let watchdog = Watchdog::start(runtime, at, stopped.clone())?;
+        Ok(Self {
+            at,
+            stopped,
+            _watchdog: watchdog,
+        })
+    }
+
+    /// `future`'s output, or `None` when the deadline passes first, which
+    /// records [`Stop::Timeout`] and drops `future` unfinished, whatever it
+    /// was waiting on left as it was. `future` is polled before the deadline
+    /// is checked, so one ready at the deadline settles, and the stop the
+    /// watchdog recorded at the same instant still decides the envelope.
+    pub(super) async fn race<F: Future>(&self, future: F) -> Option<F::Output> {
+        let Some(at) = self.at else {
+            return Some(future.await);
+        };
+        let output = tokio::time::timeout_at(at.into(), future).await.ok();
+        if output.is_none() {
+            self.stopped.set(Stop::Timeout);
+        }
+        output
+    }
+}
+
 /// The timeout's watchdog: a thread that terminates the isolate's
 /// execution at the deadline, recording [`Stop::Timeout`], unless it's
 /// dropped first. Dropping it stops the thread and waits for it.
 #[derive(Debug)]
-pub(super) struct Watchdog {
+struct Watchdog {
     /// Dropped to wake the thread before the deadline.
     cancel: Option<mpsc::Sender<()>>,
     /// The thread.
@@ -473,14 +536,15 @@ pub(super) struct Watchdog {
 }
 
 impl Watchdog {
-    /// Starts the watchdog over `runtime`'s isolate, `timeout` from now.
+    /// Starts the watchdog over `runtime`'s isolate, terminating it at `at`,
+    /// or never for `None`.
     ///
     /// # Errors
     ///
     /// Returns the error when the thread can't be spawned.
-    pub(super) fn start(
+    fn start(
         runtime: &mut JsRuntime,
-        timeout: Duration,
+        at: Option<Instant>,
         stopped: Stopped,
     ) -> std::io::Result<Self> {
         let handle = runtime.v8_isolate().thread_safe_handle();
@@ -489,7 +553,13 @@ impl Watchdog {
             .name(format!("{BINARY_NAME}-watchdog"))
             .stack_size(WATCHDOG_STACK_SIZE)
             .spawn(move || {
-                if cancelled.recv_timeout(timeout) == Err(RecvTimeoutError::Timeout) {
+                let Some(at) = at else {
+                    // only a cancel ends the wait
+                    let _ = cancelled.recv();
+                    return;
+                };
+                let left = at.saturating_duration_since(Instant::now());
+                if cancelled.recv_timeout(left) == Err(RecvTimeoutError::Timeout) {
                     stopped.set(Stop::Timeout);
                     handle.terminate_execution();
                 }

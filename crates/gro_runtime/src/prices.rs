@@ -74,7 +74,8 @@ pub enum EvalDefault {
     HeapCap,
     /// The near-heap-limit callback and the out-of-memory backstop.
     HeapWatch,
-    /// The timeout's watchdog thread.
+    /// The timeout: its watchdog thread, and the deadline each step the
+    /// eval awaits races.
     Watchdog,
     /// The check that the time zone is UTC.
     UtcCheck,
