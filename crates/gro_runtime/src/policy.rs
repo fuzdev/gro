@@ -40,8 +40,10 @@
 //! closure's, a boundary whose bound is the union its entry chose. The file
 //! itself, read in a diff, is a review signal. No boxed run of its project
 //! writes it: the run's box gives it no rule, a boundary, the kernel's,
-//! against every process in the run, and one with a second name is refused
-//! before anything runs, since a run could write that name; a command left to
+//! against every process in the run (a top-level file the run may write,
+//! renamed onto its name by a process outside the run, outside the threat
+//! model, is written), and one with a second name is refused before
+//! anything runs, since a run could write that name; a command left to
 //! the Node gro or run in no box (`gro run -A`), an editor, or a shell writes
 //! it, and so does another project's boxed run granted a write on a
 //! directory holding it, an outer project's write command among them, which

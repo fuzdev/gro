@@ -116,7 +116,8 @@
 //! leave out (the home directory, `.git`, `node_modules`, the dot-entries,
 //! the policy file, the root's entry set, the network beyond loopback). It
 //! is defeated by a write root a later unconfined command runs, by mode and
-//! time changes, by a hard link made outside the run, by a nested `.git`,
+//! time changes, by a hard link made outside the run or a top-level file
+//! renamed onto the policy file's name from outside it, by a nested `.git`,
 //! `node_modules`, or another project's policy file under a written entry,
 //! which a rule on that entry can't leave out, and by a kernel bug. The
 //! refusals and the note are review signals the run's code could print as
