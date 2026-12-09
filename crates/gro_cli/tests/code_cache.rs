@@ -268,13 +268,13 @@ mod embedded {
 }
 
 /// Each engine's script cache holds a cache of each of the snapshot's
-/// residual web scripts a run can load, found by its specifier and source
-/// as the build embeds them, and none of a web script no run can load, its
-/// entries keyed; a run's also holds each builtin backing template once,
-/// found for every backing script, and an eval's none.
+/// residual web scripts, found by its specifier and source as the build
+/// embeds them, its entries keyed, every residual script being a web
+/// script or a backing script; a run's also holds each builtin backing
+/// template once, found for every backing script, and an eval's none.
 #[test]
 #[cfg(feature = "snapshot")]
-fn each_engine_s_script_cache_holds_every_loadable_residual_script() {
+fn each_engine_s_script_cache_holds_every_residual_web_script() {
     use gro_runtime::code_cache::scripts::{ScriptCache, ScriptEngine, is_cached};
     let is_backing = |specifier: &str| specifier.starts_with("ext:gro/builtin/");
     let scripts = embedded::RESIDUAL_LAZY_JS;
@@ -283,11 +283,9 @@ fn each_engine_s_script_cache_holds_every_loadable_residual_script() {
         .filter(|(specifier, _)| is_cached(specifier))
         .count();
     assert!(web > 0, "{web} of {}", scripts.len());
-    assert!(
-        scripts
-            .iter()
-            .any(|(specifier, _)| specifier.starts_with("ext:deno_web/") && !is_cached(specifier))
-    );
+    for (specifier, _) in scripts {
+        assert!(is_cached(specifier) != is_backing(specifier), "{specifier}");
+    }
     let mut templates: Vec<&str> = scripts
         .iter()
         .filter(|(specifier, _)| is_backing(specifier))

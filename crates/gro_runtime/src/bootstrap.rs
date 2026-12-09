@@ -100,13 +100,17 @@
 //! `deno_core` builds from the class name the op gives; with no builder, such
 //! an error reaches JS as `undefined`.
 //!
-//! **The web ops.** `deno_web` declares ops and classes for more of the web
-//! than the bootstrap installs (the geometry and stylesheet classes,
-//! `ImageData`, the broadcast channel, the lock manager). The runtime
-//! registers the ones on [`WEB_OPS`] and [`WEB_CLASSES`], which a script it
-//! can load reads, and drops the rest from the extension before the runtime
-//! or the snapshot is made ([`restrict`]), so no start makes a function for
-//! an op no script reads. `web_scripts` holds the two lists to the scripts.
+//! **The web ops.** gro builds `deno_web` without its modules for more of the
+//! web than the bootstrap installs (the geometry and stylesheet classes,
+//! `ImageData`, the broadcast channel, the lock manager: gro's patch,
+//! `vendor/README.md`), and the crate still declares a few ops no script
+//! the runtime loads reads (base64url's among them). The runtime registers
+//! the ops on [`WEB_OPS`] and the classes on [`WEB_CLASSES`], which a script
+//! it can load reads, and drops the rest from the extension before the
+//! runtime or the snapshot is made ([`restrict`]), so no start makes a
+//! function for an op no script reads, and an op or class a `deno_web`
+//! upgrade adds is dropped until it's reviewed. `web_scripts` holds the two
+//! lists to the scripts.
 //!
 //! **The lazily loaded globals.** No snapshot holds the scripts of
 //! `URLPattern`, the streams, `Blob` and `File`, and the compression
@@ -705,12 +709,8 @@ fn kept<T: Copy>(declared: &[T], names: &[&str], name: impl Fn(&T) -> &'static s
 /// `deno_web` declares none: `deno_core` skips each such script at a start
 /// from a snapshot whatever its path.
 pub fn declared_extensions(web_scripts: Option<WebScripts>) -> Vec<Extension> {
-    let mut web = deno_web::deno_web::init(
-        std::sync::Arc::new(deno_web::BlobStore::default()),
-        None,
-        false,
-        deno_web::InMemoryBroadcastChannel::default(),
-    );
+    let mut web =
+        deno_web::deno_web::init(std::sync::Arc::new(deno_web::BlobStore::default()), None);
     web.lazy_loaded_js_files = Cow::Borrowed(web_scripts.map_or(&[], WebScripts::files));
     vec![deno_webidl::deno_webidl::init(), web, gro::init()]
 }

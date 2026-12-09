@@ -183,19 +183,26 @@ fn the_walk_follows_the_scripts_a_script_names() {
         assert!(loadable.contains_key(specifier), "{specifier}");
     }
     assert!(!BOOTSTRAP.contains("00_infra.js"));
-    assert!(loadable.len() < declared_scripts().len());
 }
 
-/// The scripts the script cache is made of are the ones the walk reaches
-/// (`crate::code_cache::scripts::LOADABLE_WEB_SCRIPTS`), and a script loads
-/// another only by naming it as a literal, so the walk reaches every one a
-/// run can load.
+/// The web scripts the runtime declares (`deno_web`'s from
+/// `crate::snapshot::DENO_WEB_SCRIPTS`) are the ones the walk reaches, and
+/// a script loads another only by naming it as a literal, so the runtime
+/// declares every script a run can load and no other: the build caches
+/// each it declares (`crate::code_cache::scripts::is_cached`).
 #[test]
-fn the_cached_scripts_are_the_ones_a_run_can_load() {
+fn the_declared_scripts_are_the_ones_a_run_can_load() {
     const LOAD: &str = "loadExtScript(";
     let loadable = loadable();
     let specifiers: Vec<&str> = loadable.keys().copied().collect();
-    assert_eq!(specifiers, crate::code_cache::scripts::LOADABLE_WEB_SCRIPTS);
+    let declared: Vec<&str> = declared_scripts().keys().copied().collect();
+    assert_eq!(specifiers, declared);
+    for specifier in &specifiers {
+        assert!(
+            crate::code_cache::scripts::is_cached(specifier),
+            "{specifier}"
+        );
+    }
     for (specifier, source) in &loadable {
         for (at, _) in source.match_indices(LOAD) {
             let argument = source[at + LOAD.len()..].trim_start();

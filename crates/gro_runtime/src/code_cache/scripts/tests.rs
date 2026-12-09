@@ -82,14 +82,14 @@ fn an_engine_is_found_by_its_flags() {
     assert_eq!(files.len(), ScriptEngine::ALL.len());
 }
 
-/// The web extensions' scripts a run can load are cached, one no run can
-/// load and a builtin's backing script not.
+/// The web extensions' scripts are cached by their source, and a
+/// builtin's backing script not.
 #[test]
-fn only_the_loadable_web_scripts_are_cached() {
+fn the_web_scripts_are_cached_and_a_backing_script_not() {
     assert!(is_cached("ext:deno_web/06_streams.js"));
     assert!(is_cached("ext:deno_webidl/00_webidl.js"));
-    assert!(!is_cached("ext:deno_web/16_image_data.js"));
     assert!(!is_cached("ext:gro/builtin/@fuzdev/gro/args.ts"));
+    assert!(!is_cached(BACKING_PREFIX));
 }
 
 /// A builtin's backing script, a row's or an instance's, is found by its

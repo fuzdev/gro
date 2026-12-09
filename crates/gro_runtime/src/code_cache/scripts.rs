@@ -2,9 +2,10 @@
 //! `deno_core` loads after a run has started, made at build time beside the
 //! embed's ([`super`]), one blob per engine.
 //!
-//! The scripts are the snapshot's residual web scripts a run can load, the
-//! ones of `deno_webidl` and `deno_web` it doesn't carry
-//! ([`LOADABLE_WEB_SCRIPTS`]), which a run's first
+//! The scripts are the snapshot's residual web scripts, the ones of
+//! `deno_webidl` and `deno_web` it doesn't carry ([`is_cached`]), each one
+//! a run can load, since the runtime declares no other
+//! (`crate::snapshot::DENO_WEB_SCRIPTS`), which a run's first
 //! `core.loadExtScript` of each compiles (`deno_core`'s `load_ext_script`):
 //! the source wrapped as the body of a function of one parameter,
 //! `__bootstrap`, compiled by `compile_function` at an origin named by its
@@ -181,39 +182,21 @@ pub struct ScriptSource {
     pub code: String,
 }
 
-/// The web extensions' scripts a run can load, by specifier, sorted.
-///
-/// They're the ones the bootstrap names and each one a script among them
-/// names, the only way a script loads one. A test walks them from the
-/// scripts' sources (`bootstrap::web_scripts`) and holds the two equal.
-/// The others, a script no run can load, the build caches none of.
-pub const LOADABLE_WEB_SCRIPTS: [&str; 17] = [
-    "ext:deno_web/00_infra.js",
-    "ext:deno_web/00_url.js",
-    "ext:deno_web/01_console.js",
-    "ext:deno_web/01_dom_exception.js",
-    "ext:deno_web/01_urlpattern.js",
-    "ext:deno_web/02_event.js",
-    "ext:deno_web/02_structured_clone.js",
-    "ext:deno_web/02_timers.js",
-    "ext:deno_web/03_abort_signal.js",
-    "ext:deno_web/05_base64.js",
-    "ext:deno_web/06_streams.js",
-    "ext:deno_web/08_text_encoding.js",
-    "ext:deno_web/09_file.js",
-    "ext:deno_web/13_message_port.js",
-    "ext:deno_web/14_compression.js",
-    "ext:deno_web/15_performance.js",
-    "ext:deno_webidl/00_webidl.js",
-];
+/// The prefixes of the web extensions' scripts, `deno_webidl`'s and
+/// `deno_web`'s.
+const WEB_SCRIPT_PREFIXES: [&str; 2] = ["ext:deno_webidl/", "ext:deno_web/"];
 
-/// Whether the build caches the residual web script `specifier`: a web
-/// extension's that a run can load ([`LOADABLE_WEB_SCRIPTS`]). A
-/// builtin's backing script is cached by its template
-/// ([`backing_templates`]).
+/// Whether the build caches the residual script `specifier` by its own
+/// source: a web extension's.
+///
+/// A run can load each of those, since the runtime declares no other
+/// (`crate::snapshot::DENO_WEB_SCRIPTS`). A builtin's backing script is
+/// cached by its template ([`backing_templates`]).
 #[must_use]
 pub fn is_cached(specifier: &str) -> bool {
-    LOADABLE_WEB_SCRIPTS.contains(&specifier)
+    WEB_SCRIPT_PREFIXES
+        .iter()
+        .any(|prefix| specifier.starts_with(prefix))
 }
 
 /// The residual web scripts `<dir>/residual.txt` names that the build

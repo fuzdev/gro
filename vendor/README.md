@@ -433,18 +433,47 @@ from two checkouts differed.
 
 - `lib.rs`, the `extension!` call: declares no `lazy_loaded_js` and no
   `lazy_loaded_esm`
-- `lib.rs`, `LAZY_LOADED_JS`, added: the scripts by file name, in the
-  declared order
 
-gro declares the scripts from the directory the build names when it runs
-(`gro_runtime::snapshot::WebScripts`), and a start from a snapshot
-declares none, since it reads none from disk. gro loads none of the lazy
-ES modules, `locks.js` and `webtransport.js`, so their declaration goes
-with no replacement. The snapshot is the same bytes.
+gro declares the scripts a run can load, by file name
+(`gro_runtime::snapshot::DENO_WEB_SCRIPTS`), from the directory the build
+names when it runs (`gro_runtime::snapshot::WebScripts`), and a start from
+a snapshot declares none, since it reads none from disk. gro loads none of
+the lazy ES modules, `locks.js` and `webtransport.js`, so their declaration
+goes with no replacement. The snapshot is the same bytes.
 `cargo xtask build --verify`'s run with the build tree hidden and
 `cargo xtask check-reproducible` hold it.
 
 Reportable upstream: no, a policy of gro's.
+
+### Only the modules gro loads
+
+`deno_web` carries web APIs gro installs no global for: the geometry
+classes (`DOMMatrix` and its kin), the stylesheet classes, `ImageData`,
+`BroadcastChannel`, and the lock manager. Upstream declares and links
+their ops and classes, which no gro runtime registers, and the geometry
+module's CSS parsing needs `cssparser`.
+
+- `lib.rs`, the `mod` list: no `broadcast_channel`, `css_stylesheet`,
+  `css_value`, `f64`, `geometry`, `image_data`, or `locks`, and no
+  `pub use` of `create_css_style_sheet` or `InMemoryBroadcastChannel`
+- `lib.rs`, the `extension!` call: none of those modules' ops or classes,
+  no `enable_css_parser_features` or `bc` option, and none of their state
+- `Cargo.toml`: no `cssparser` dependency, which only `css_value.rs` and
+  `geometry.rs` use
+
+The modules' files stay as published, compiled by nothing, so the patch
+reapplies over an upstream change to them. The scripts of these APIs
+(`01_broadcast_channel.js`, `16_image_data.js`, `17_geometry.js`,
+`18_css_stylesheet.js`) and the others no script gro loads names
+(`01_mimesniff.js`, `04_global_interfaces.js`, `10_filereader.js`,
+`12_location.js`) stay too, undeclared (the lazy scripts' entry above).
+An upgrade whose kept code uses a module left out fails to compile, and
+one whose loaded script names a script gro doesn't declare fails
+`gro_runtime`'s walk of the scripts (`bootstrap/web_scripts.rs`). The
+crate's own benches still call `init` with the two options; they're
+never built.
+
+Reportable upstream: no, gro's.
 
 ### An inspection hook's `seen`, a token
 

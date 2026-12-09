@@ -60,8 +60,7 @@ features = ["ffi-api"]
 [dependencies.bytes]
 version = "1.11.1"
 
-[dependencies.cssparser]
-version = "0.36.0"
+# gro patch: no cssparser, which only the modules lib.rs leaves out use
 
 [dependencies.deno_core]
 version = "0.413.0"

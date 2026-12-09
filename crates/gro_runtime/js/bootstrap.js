@@ -7,9 +7,10 @@
 // The set is the part of the WinterTC minimum common API that deno_web carries
 // (`fetch` lives in another crate, not linked), less `MessageChannel` and
 // `MessagePort`, which wait for a consumer, plus `crypto` with `subtle.digest`
-// alone, made here over gro's own op; deno_web's `BroadcastChannel`
-// is a by-name channel, so it carries authority and is never installed here. `reportError`,
-// `self`, and the global object as an `EventTarget` wait for a consumer.
+// alone, made here over gro's own op. `BroadcastChannel` is a by-name
+// channel, so it carries authority, and gro builds deno_web without it.
+// `reportError`, `self`, and the global object as an `EventTarget` wait for a
+// consumer.
 //
 // This file must stay 7-bit ASCII: the build fails otherwise.
 

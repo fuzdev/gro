@@ -99,6 +99,34 @@ use crate::bootstrap::{self, Ops};
 use crate::code_cache::scripts::ScriptCaches;
 use crate::engine::Engine;
 
+/// The scripts of `deno_web` a run can load, by file name, sorted.
+///
+/// They're the ones the bootstrap names and each one a script among them
+/// names, the only way a script loads one. The runtime declares these and
+/// no other of the crate's, so no other is read, held in a snapshot, or
+/// embedded. The tests of `bootstrap::web_scripts` walk the scripts from
+/// the bootstrap and hold the walk to this list: a script it names that the
+/// list lacks fails the walk, and one on the list it doesn't reach fails
+/// the comparison.
+pub const DENO_WEB_SCRIPTS: [&str; 16] = [
+    "00_infra.js",
+    "00_url.js",
+    "01_console.js",
+    "01_dom_exception.js",
+    "01_urlpattern.js",
+    "02_event.js",
+    "02_structured_clone.js",
+    "02_timers.js",
+    "03_abort_signal.js",
+    "05_base64.js",
+    "06_streams.js",
+    "08_text_encoding.js",
+    "09_file.js",
+    "13_message_port.js",
+    "14_compression.js",
+    "15_performance.js",
+];
+
 /// Where `deno_web`'s lazily loaded scripts are read from disk.
 ///
 /// The making of a snapshot reads them, and so does a runtime that starts
@@ -109,11 +137,11 @@ use crate::engine::Engine;
 /// The directory is given when the build runs, never compiled in, so a
 /// binary names no path of the machine that built it, and builds of one
 /// commit from two checkouts are the same bytes: it's the vendored crate's
-/// own (`vendor/deno_web/`), whose scripts `deno_web` names
-/// (`deno_web::LAZY_LOADED_JS`). Its path is text, since `deno_core` takes
-/// each script's path as a `str`. A directory that lacks one fails before
-/// it's read: the making of a snapshot names the file, and a start without
-/// a snapshot names the directory and the file.
+/// own (`vendor/deno_web/`), holding [`DENO_WEB_SCRIPTS`]. Its path is
+/// text, since `deno_core` takes each script's path as a `str`. A
+/// directory that lacks one fails before it's read: the making of a
+/// snapshot names the file, and a start without a snapshot names the
+/// directory and the file.
 #[derive(Debug, Clone, Copy)]
 pub struct WebScripts {
     /// The directory the scripts are read from.
@@ -130,7 +158,7 @@ impl WebScripts {
     #[must_use]
     pub fn in_dir(dir: &str) -> Self {
         let dir: &'static str = dir.to_owned().leak();
-        let files: Vec<ExtensionFileSource> = deno_web::LAZY_LOADED_JS
+        let files: Vec<ExtensionFileSource> = DENO_WEB_SCRIPTS
             .iter()
             .map(|name| {
                 let specifier: &'static str = format!("ext:deno_web/{name}").leak();
@@ -567,8 +595,8 @@ mod tests {
     fn check_open_names_the_script_that_doesnt_open() {
         let dir = crate::test_support::TestDir::in_system_temp("check_open");
         let root = dir.path().to_str().unwrap().to_owned();
-        let missing = *deno_web::LAZY_LOADED_JS.last().unwrap();
-        for name in deno_web::LAZY_LOADED_JS {
+        let missing = *DENO_WEB_SCRIPTS.last().unwrap();
+        for name in &DENO_WEB_SCRIPTS {
             if *name != missing {
                 std::fs::write(dir.path().join(name), "").unwrap();
             }
@@ -591,9 +619,9 @@ mod tests {
     fn check_open_names_a_script_that_isnt_a_regular_file() {
         let dir = crate::test_support::TestDir::in_system_temp("check_open_dir");
         let root = dir.path().to_str().unwrap().to_owned();
-        let first = deno_web::LAZY_LOADED_JS[0];
+        let first = DENO_WEB_SCRIPTS[0];
         std::fs::create_dir(dir.path().join(first)).unwrap();
-        for name in &deno_web::LAZY_LOADED_JS[1..] {
+        for name in &DENO_WEB_SCRIPTS[1..] {
             std::fs::write(dir.path().join(name), "").unwrap();
         }
         assert_eq!(
