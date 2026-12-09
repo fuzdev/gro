@@ -143,7 +143,9 @@ No package is known to use it yet: a package that takes its capabilities as para
   so a transitive dependency installed only beneath another package can't be accepted;
   one reached by a second name, through a link, is the same package, and one installed after the run started is accepted from the next run.
   An entry accepts a directory, not its contents: a module written there before it's first imported, by code that can write it, holds what the package is accepted.
-  A key is a package's whole name, with no subpath, `>`, `*`, or whitespace, and never `@fuzdev/gro`, whose library holds no grant.
+  A key is a package's whole name in npm's ASCII form, of letters, digits, `.`, `_`, `~`, and `-`, uppercase included, each part, the scope's and the name's, starting with a letter or a digit,
+  so no key holds a subpath or a non-ASCII character that reads as another, and never `@fuzdev/gro`, whose library holds no grant.
+  A copy installed under a name outside that form is one no entry can name, which the link check, `gro check`'s diff, and `gro policy` say.
   An entry whose package isn't installed, or that nothing imports, refuses nothing.
 - **A package's `fs` is its own.** A package accepted `fs` imports a namespace of its own,
   and each handle it makes acts as the package wherever it goes, whoever calls it, while a project handle handed to it acts as the project's.

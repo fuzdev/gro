@@ -215,8 +215,8 @@ fn a_kind_no_package_can_be_accepted_is_refused() {
     }
 }
 
-/// A key is a package's whole name, as resolution takes one, with none of the
-/// characters a wider key would need; and Gro's is none.
+/// A key is a package's whole name in npm's ASCII form, so none reads as
+/// another or as more than a name, uppercase taken; and Gro's is none.
 #[test]
 fn a_key_is_one_package_s_name() {
     let entry = |name: &str| {
@@ -252,14 +252,36 @@ fn a_key_is_one_package_s_name() {
         "a\u{a0}",
         "a\u{0}",
         "a\u{1b}[31m",
+        // a bidi override, a Cyrillic homoglyph, a blank filler
+        "a\u{202e}b",
+        "\u{441}hal",
+        "\u{3164}",
+        "a\u{3164}",
+        "\u{fc}",
+        "@a/\u{fc}",
+        // npm's legacy characters
+        "a!",
+        "a(b)",
+        "a'b",
+        // each part starts with a letter or a digit
+        "_a",
+        "-a",
+        "~a",
+        "@_a/b",
+        "@a/_b",
+        "@a/.b",
+        "@.a/b",
+        "@-a/b",
     ] {
         assert_eq!(
             fault(&entry(name)),
             format!(
-                "packages[{}] names no package: a key is a package's whole name, with no subpath, \
-                 '>', '*', or whitespace",
+                "packages[{}] names no package: a key is a package's whole name in npm's ASCII \
+                 form, of letters, digits, '.', '_', '~', and '-', each part starting with a \
+                 letter or a digit, scoped or not",
                 serde_json::Value::from(name)
-            )
+            ),
+            "{name}"
         );
     }
     assert_eq!(
@@ -274,7 +296,13 @@ fn a_key_is_one_package_s_name() {
         "@a/b",
         "@fuzdev/gro_x",
         "A",
-        "\u{fc}",
+        "React",
+        "@Scope/Name.js",
+        "0a",
+        "a.",
+        "a_",
+        "a~",
+        "@a0/9-b",
     ] {
         assert_eq!(packages(&entry(name)).len(), 1, "{name}");
     }
@@ -572,6 +600,19 @@ fn an_entry_can_name_what_the_file_takes() {
             Unnameable::Gro,
         ),
         ("a>b", "/w/p/node_modules/a>b", Unnameable::Name),
+        (
+            "a\u{202e}b",
+            "/w/p/node_modules/a\u{202e}b",
+            Unnameable::Name,
+        ),
+        (
+            "\u{441}hal",
+            "/w/p/node_modules/\u{441}hal",
+            Unnameable::Name,
+        ),
+        ("\u{3164}", "/w/p/node_modules/\u{3164}", Unnameable::Name),
+        ("a!", "/w/p/node_modules/a!", Unnameable::Name),
+        ("_a", "/w/p/node_modules/_a", Unnameable::Name),
         (
             "held",
             "/w/p/node_modules/held",

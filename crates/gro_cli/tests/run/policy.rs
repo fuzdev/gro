@@ -200,8 +200,16 @@ fn a_refused_file_runs_nothing() {
         ),
         (
             r#"{"packages": {"dep>x": {"args": true}}}"#,
-            "packages[\"dep>x\"] names no package: a key is a package's whole name, with no \
-             subpath, '>', '*', or whitespace",
+            "packages[\"dep>x\"] names no package: a key is a package's whole name in npm's \
+             ASCII form, of letters, digits, '.', '_', '~', and '-', each part starting with a \
+             letter or a digit, scoped or not",
+        ),
+        // a bidi override prints escaped, as a key the file refuses
+        (
+            "{\"packages\": {\"a\\u202eb\": {\"args\": true}}}",
+            "packages[\"a\\u{202e}b\"] names no package: a key is a package's whole name in \
+             npm's ASCII form, of letters, digits, '.', '_', '~', and '-', each part starting \
+             with a letter or a digit, scoped or not",
         ),
         // a control character prints as JSON escapes it
         (

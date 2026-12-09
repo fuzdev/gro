@@ -59,9 +59,7 @@ use std::path::{Path, PathBuf};
 
 use parse::parse_policy;
 
-use crate::resolver::{
-    Capability, GRO_PACKAGE, ResolveErrorKind, SourceTree, find_installed_root, is_package_name,
-};
+use crate::resolver::{Capability, GRO_PACKAGE, ResolveErrorKind, SourceTree, find_installed_root};
 use crate::{ArgsGrant, ExitGrant, StderrGrant, StdoutGrant};
 
 /// The policy file's name, in a project's root.
@@ -592,13 +590,15 @@ fn directory_fault(dir: &str) -> bool {
 }
 
 /// What a key of an entry is, as a message says it.
-const KEY_IS: &str = "a key is a package's whole name, with no subpath, '>', '*', or whitespace";
+const KEY_IS: &str = "a key is a package's whole name in npm's ASCII form, of letters, digits, \
+                      '.', '_', '~', and '-', each part starting with a letter or a digit, \
+                      scoped or not";
 
 /// What's wrong with a name as an entry's.
 enum NameFault {
     /// It's Gro's own package, whose library holds no grant.
     Gro,
-    /// It's no package's whole name.
+    /// It's no name in npm's ASCII form ([`is_npm_name`]).
     Name,
 }
 
@@ -616,14 +616,45 @@ impl NameFault {
 
 /// What's wrong with `name` as an entry's, or none.
 ///
-/// An entry names one whole package, whose name resolution takes, with the
-/// characters a wider form of key would need refused, and never Gro's own.
+/// An entry names one whole package by an [`is_npm_name`], never Gro's own.
 fn name_fault(name: &str) -> Option<NameFault> {
     if name == GRO_PACKAGE {
         return Some(NameFault::Gro);
     }
-    let reserved = |c: char| matches!(c, '>' | '*') || c.is_whitespace() || c.is_control();
-    (!is_package_name(name) || name.contains(reserved)).then_some(NameFault::Name)
+    (!is_npm_name(name)).then_some(NameFault::Name)
+}
+
+/// Whether `name` is a package's whole name in npm's ASCII form: letters of
+/// either case, digits, `.`, `_`, `~`, and `-`, starting with a letter or a
+/// digit, after a scope of the same and `/` or none.
+///
+/// It's the one set of names a policy key takes and a hint prints, so what a
+/// reader sees is what it names: no subpath, no character a shell, a glob,
+/// or a wider form of key would read otherwise, and nothing that reads as
+/// another name by a non-ASCII character (a bidi control, a homoglyph, a
+/// blank filler); ASCII lookalikes like `I` and `l` are the reader's.
+/// Resolution takes each such name and more
+/// ([`is_package_name`](crate::resolver::is_package_name)); npm's other
+/// legacy characters (`!`, `'`, `(`, `)`, `*`) are left out, each part
+/// starts with a letter or a digit so none reads as a flag or a hidden
+/// name, and uppercase, which older packages still carry, is taken.
+pub fn is_npm_name(name: &str) -> bool {
+    let part = |part: &str| {
+        part.bytes()
+            .next()
+            .is_some_and(|b| b.is_ascii_alphanumeric())
+            && part
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"._~-".contains(&b))
+    };
+    name.strip_prefix('@').map_or_else(
+        || part(name),
+        |scoped| {
+            scoped
+                .split_once('/')
+                .is_some_and(|(scope, name)| part(scope) && part(name))
+        },
+    )
 }
 
 #[cfg(test)]

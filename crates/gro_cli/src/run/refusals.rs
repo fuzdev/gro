@@ -3,7 +3,7 @@
 //! calls needed ([`grant_hints`]), and the hint for a global the run's code
 //! used free ([`free_global_hint`]).
 
-use gro_runtime::policy::{POLICY_FILE, package_path};
+use gro_runtime::policy::{POLICY_FILE, is_npm_name, package_path};
 use gro_runtime::prose::{Conjunction, prose_list};
 use gro_runtime::resolver::{BUILTINS, Capability, SPLIT_MODULES, find_builtin};
 use gro_runtime::{
@@ -120,7 +120,7 @@ pub(super) fn grant_hints(refused: &Refusals, entry_dir: Option<&EntryDir>) -> V
     hints.extend(package_hint(refused));
     hints.extend(package_fs_hint(refused));
     hints.extend(refused.needed.iter().filter_map(|needed| match needed {
-        NeededGrant::PackageFs { name, need } if hint_package(name) => {
+        NeededGrant::PackageFs { name, need } if is_npm_name(name) => {
             Some(package_fs_need_hint(name, *need))
         }
         _ => None,
@@ -366,9 +366,9 @@ fn module_hint(capability: Capability) -> Option<String> {
 
 /// The hint naming what the policy file could accept for the packages that
 /// imported what needs it, if any did: each package's kind of grant by its
-/// JSON path in the file, a package's that's a [`hint_package`], saying `some
-/// of what` when it can't show each, and none when it can show none. `fs`,
-/// whose entry is an object, not `true`, has its own line
+/// JSON path in the file, of a package whose name [`is_npm_name`] takes,
+/// saying `some of what` when it can't show each, and none when it can show
+/// none. `fs`, whose entry is an object, not `true`, has its own line
 /// ([`package_fs_hint`]).
 fn package_hint(refused: &Refusals) -> Option<String> {
     let needs = refused.needed.iter().filter_map(|needed| match needed {
@@ -380,7 +380,7 @@ fn package_hint(refused: &Refusals) -> Option<String> {
     let mut some = refused.more_names.contains(&NameKind::Package);
     let mut paths = Vec::new();
     for (name, capability) in needs {
-        if hint_package(name) {
+        if is_npm_name(name) {
             paths.push(format!("{}.{capability}", package_path(name)));
         } else {
             some = true;
@@ -407,7 +407,7 @@ fn package_fs_hint(refused: &Refusals) -> Option<String> {
             capability: Capability::Fs,
         } = needed
         {
-            if hint_package(name) {
+            if is_npm_name(name) {
                 paths.push(format!("{}.fs", package_path(name)));
             } else {
                 some = true;
@@ -424,9 +424,9 @@ fn package_fs_hint(refused: &Refusals) -> Option<String> {
     })
 }
 
-/// The hint for what `fs` refused the package `name`, a [`hint_package`],
-/// for want of `need`: the JSON path in the policy file that would accept
-/// it, never a directory, or the handle that does it already.
+/// The hint for what `fs` refused the package `name`, one [`is_npm_name`]
+/// takes, for want of `need`: the JSON path in the policy file that would
+/// accept it, never a directory, or the handle that does it already.
 fn package_fs_need_hint(name: &str, need: FsNeed) -> String {
     let path = package_path(name);
     let refused = format!("what fs refused package '{name}'");
@@ -452,28 +452,6 @@ fn package_fs_need_hint(name: &str, need: FsNeed) -> String {
              directory"
         ),
     }
-}
-
-/// Whether the hint names the package `name`: an npm name's letters, digits,
-/// `.`, `_`, `~`, and `-`, starting with a letter or a digit, after a scope of
-/// the same or none, so it's never a path or a key the policy file refuses.
-fn hint_package(name: &str) -> bool {
-    let part = |part: &str| {
-        part.bytes()
-            .next()
-            .is_some_and(|b| b.is_ascii_alphanumeric())
-            && part
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b"._~-".contains(&b))
-    };
-    name.strip_prefix('@').map_or_else(
-        || part(name),
-        |scoped| {
-            scoped
-                .split_once('/')
-                .is_some_and(|(scope, name)| part(scope) && part(name))
-        },
-    )
 }
 
 /// Whether the hint names `name`: ASCII letters, digits, and `_` only

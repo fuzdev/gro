@@ -807,3 +807,54 @@ fn a_store_s_links_go_through_the_link_rule() {
         }
     );
 }
+
+/// A copy installed under a name outside npm's ASCII form is one no entry
+/// can name, while an uppercase name is one an entry can.
+#[test]
+fn a_copy_named_outside_npm_s_form_is_unnameable() {
+    let dir = TestDir::on_disk("listing_unnameable_name");
+    let root = project(
+        &dir,
+        &[
+            ("node_modules/_a/x.js", "import '@fuzdev/gro/args.ts';"),
+            (
+                "node_modules/a\u{202e}b/x.js",
+                "import '@fuzdev/gro/exit.ts';",
+            ),
+            (
+                "node_modules/\u{441}hal/x.js",
+                "import '@fuzdev/gro/stdout.ts';",
+            ),
+            ("node_modules/React/x.js", "import '@fuzdev/gro/stderr.ts';"),
+        ],
+    );
+    let census = census(&root).unwrap().unwrap();
+    let listing = list(&DiskTree, &root, &[], &census);
+    assert_eq!(
+        listing.named_unaccepted,
+        [Listed {
+            name: "React".to_owned(),
+            capabilities: std::iter::once(Capability::Stderr).collect(),
+        }]
+    );
+    let mut unacceptable: Vec<_> = listing
+        .unacceptable
+        .iter()
+        .map(|copy| {
+            (
+                copy.name.as_str(),
+                kinds(copy.capabilities),
+                copy.why.clone(),
+            )
+        })
+        .collect();
+    unacceptable.sort_by(|a, b| a.0.cmp(b.0));
+    assert_eq!(
+        unacceptable,
+        [
+            ("_a", vec!["args".to_owned()], Unnameable::Name),
+            ("a\u{202e}b", vec!["exit".to_owned()], Unnameable::Name),
+            ("\u{441}hal", vec!["stdout".to_owned()], Unnameable::Name),
+        ]
+    );
+}

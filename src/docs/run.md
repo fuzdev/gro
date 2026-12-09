@@ -426,7 +426,7 @@ A package's import of a builtin module, or Gro's library's, has none of these, s
 Then, for what the [policy file](authority.md#the-policy-file) could accept, `hint: set packages["a"].stdout and packages["b"].exit to true in the project's gro.policy.json to grant what packages imported`,
 naming each package, by its key in the file, and the kind of grant, distinct, in the order each was first refused, the first 8:
 only a package whose entry would let its import through, the one in the project root's own `node_modules` importing a kind the file accepts,
-and only one named in ASCII letters, digits, `.`, `_`, `~`, and `-`, its scope's `@` and `/` aside, each part starting with a letter or a digit.
+and so only one named as a key is, in npm's ASCII form ([the policy file](authority.md#the-policy-file)).
 It reads `some of what packages imported` when it can't name them all, and with no package it can name there's no line.
 `fs`, whose entry is an object, has its own line by the same rules, `hint: add packages["a"].fs, naming the directories each reads and writes, in the project's gro.policy.json to grant what packages imported`.
 Then, for what `fs` refused a package accepted it, one line per package and kind, in the order each was first refused, each naming the entry's JSON path and never a directory:

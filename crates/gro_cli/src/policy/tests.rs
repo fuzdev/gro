@@ -91,7 +91,8 @@ named, not accepted:
 named by a copy no entry can accept:
   f at node_modules/e/node_modules/f: args
   g\\u{{1b}}h at /elsewhere/node_modules/g\\u{{1b}}h: env (no entry can name the package, because a key is a \
-         package's whole name, with no subpath, '>', '*', or whitespace)
+         package's whole name in npm's ASCII form, of letters, digits, '.', '_', '~', and '-', \
+         each part starting with a letter or a digit, scoped or not)
 unknown, an import() of a computed name:
   a, \\u{{202e}}z
 read 340 files of 12 packages in node_modules; not read: 1 link it doesn't follow, to \

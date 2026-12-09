@@ -690,7 +690,8 @@ fn a_package_no_entry_can_name_is_told_why() {
     tree.links.insert("/up/p/node_modules/up", "/up");
     tree.world_writable.push("/p/node_modules/held");
     let evil = "file:///p/node_modules/evil/i.mjs";
-    let key = "a key is a package's whole name, with no subpath, '>', '*', or whitespace";
+    let key = "a key is a package's whole name in npm's ASCII form, of letters, digits, '.', \
+               '_', '~', and '-', each part starting with a letter or a digit, scoped or not";
     let held = ResolveErrorKind::WorldWritablePackage {
         name: "held".to_owned(),
         dir: PathBuf::from("/p/node_modules/held"),

@@ -1120,3 +1120,70 @@ fn a_static_chain_replaces_one_through_an_import() {
         ))
     );
 }
+
+/// A package reached under a name outside npm's ASCII form needs what no
+/// edit to the file accepts, because no entry can name it, while an
+/// uppercase name needs acceptance an entry could give.
+#[test]
+fn a_copy_named_outside_npm_s_form_needs_what_no_edit_accepts() {
+    let dir = TestDir::on_disk("inference_unnameable_name");
+    let root = dir.path().join("project");
+    let mut files = vec![
+        (
+            "package.json".to_owned(),
+            r#"{"name": "p", "type": "module"}"#.to_owned(),
+        ),
+        (
+            "gro.config.ts".to_owned(),
+            "import '_a';\nimport 'a\u{202e}b';\nimport 'React';\n".to_owned(),
+        ),
+    ];
+    files.extend(package("_a", "import '@fuzdev/gro/args.ts';\n"));
+    files.extend(package("a\u{202e}b", "import '@fuzdev/gro/exit.ts';\n"));
+    files.extend(package("React", "import '@fuzdev/gro/stdout.ts';\n"));
+    for (path, source) in files {
+        let path = root.join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, source).unwrap();
+    }
+    let entries = run_entries(&root, None);
+    let inference = infer(&root, &entries, InferOptions::default());
+    let policy_diff = diff(&DiskTree, &root, &[], &inference);
+    let sorted = |packages: &[NeedsAcceptance]| -> Vec<(String, Vec<Need>, Option<Unnameable>)> {
+        let mut sorted: Vec<_> = packages
+            .iter()
+            .map(|package| {
+                (
+                    package.name.clone(),
+                    package.needs.chains.iter().map(|(need, _)| *need).collect(),
+                    package.unnameable.clone(),
+                )
+            })
+            .collect();
+        sorted.sort_by(|a, b| a.0.cmp(&b.0));
+        sorted
+    };
+    assert_eq!(
+        sorted(&policy_diff.needs_acceptance),
+        [(
+            "React".to_owned(),
+            vec![Need::Grant(Capability::Stdout)],
+            None
+        )]
+    );
+    assert_eq!(
+        sorted(&policy_diff.cannot_accept),
+        [
+            (
+                "_a".to_owned(),
+                vec![Need::Grant(Capability::Args)],
+                Some(Unnameable::Name)
+            ),
+            (
+                "a\u{202e}b".to_owned(),
+                vec![Need::Grant(Capability::Exit)],
+                Some(Unnameable::Name)
+            ),
+        ]
+    );
+}
