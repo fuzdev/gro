@@ -308,6 +308,39 @@ fn a_key_is_one_package_s_name() {
     }
 }
 
+/// Every name a policy key takes is one resolution takes, so an entry never
+/// names what no lookup can find. Every string up to five characters over
+/// the characters the two rules read differently is held to both.
+#[test]
+fn a_key_s_name_is_a_package_name_resolution_takes() {
+    const ALPHABET: [char; 14] = [
+        'a', 'Z', '0', '.', '_', '~', '-', '/', '@', '%', '\\', '!', ' ', '\u{fc}',
+    ];
+    let mut names = vec![String::new()];
+    let (mut taken, mut scoped) = (0, 0);
+    for _ in 0..5 {
+        names = names
+            .iter()
+            .flat_map(|name| {
+                ALPHABET.iter().map(move |c| {
+                    let mut longer = name.clone();
+                    longer.push(*c);
+                    longer
+                })
+            })
+            .collect();
+        for name in &names {
+            if is_npm_name(name) {
+                assert!(crate::resolver::is_package_name(name), "{name:?}");
+                taken += 1;
+                scoped += usize::from(name.starts_with('@'));
+            }
+        }
+    }
+    // the enumeration reaches scoped names, so the scoped branch is held too
+    assert!(taken > 0 && scoped > 0);
+}
+
 /// The fault [`read_policy`] refuses `root`'s file for.
 fn refused(root: &Path) -> PolicyFault {
     let error = read_policy(root).unwrap_err();
