@@ -40,12 +40,14 @@
 //! - **The timeout.** A [`Deadline`] is one instant, the timeout from the
 //!   runtime's start, held two ways. Its [`Watchdog`] thread holds the
 //!   isolate's thread-safe handle and terminates execution at it, which
-//!   stops running JS. A wait runs no JS, so a terminate has nothing to
-//!   stop: a promise only a background job of V8's would settle keeps
-//!   `deno_core`'s event loop polling with no JS running (a
-//!   `WebAssembly.compileStreaming` whose source never settles holds its
-//!   compile job open), so each step the eval awaits, on the eval's own
-//!   tokio runtime, races the same instant
+//!   stops running JS, then again each [`TERMINATE_INTERVAL`] until the eval
+//!   ends, which cuts JS that starts after the stop, like an uncaught
+//!   error's getter that `deno_core` reads as it converts the error. A wait
+//!   runs no JS, so a terminate has nothing to stop: a promise only a
+//!   background job of V8's would settle keeps `deno_core`'s event loop
+//!   polling with no JS running (a `WebAssembly.compileStreaming` whose
+//!   source never settles holds its compile job open), so each step the
+//!   eval awaits, on the eval's own tokio runtime, races the same instant
 //!   ([`Deadline::race`]) and is dropped unfinished past it. Either records
 //!   [`Stop::Timeout`], unless the eval ends first. A step that doesn't
 //!   wait isn't cut: the graph's load, whose loader reads each module
@@ -168,6 +170,19 @@ pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(10);
 /// eval with it. The thread waits on a channel and asks V8 to terminate, so
 /// it needs little; std raises a size below the platform's least to it.
 const WATCHDOG_STACK_SIZE: usize = 128 << 10;
+
+/// How often the watchdog terminates the isolate's execution again once the
+/// deadline has passed, until the eval drops it: 10 ms.
+///
+/// One terminate stops only the JS running when it lands. V8 drops it once
+/// the stack unwinds to the embedder, and `deno_core` cancels it before it
+/// converts an uncaught error, reading the error's `message`, `name`, `cause`,
+/// and `stack` (whose formatting reads `message` again), each a getter the run
+/// can define. So the watchdog keeps terminating, and JS that starts after a
+/// stop runs at most about this long. Short beside any timeout a caller
+/// passes, and long enough that the ticks cost nothing measurable; nothing
+/// ticks before the deadline.
+const TERMINATE_INTERVAL: Duration = Duration::from_millis(10);
 
 /// Why the host stopped the run's JS, by the byte [`Stopped`] holds it as
 /// (0 is none).
@@ -525,8 +540,9 @@ impl Deadline {
 }
 
 /// The timeout's watchdog: a thread that terminates the isolate's
-/// execution at the deadline, recording [`Stop::Timeout`], unless it's
-/// dropped first. Dropping it stops the thread and waits for it.
+/// execution at the deadline, recording [`Stop::Timeout`], and again each
+/// [`TERMINATE_INTERVAL`] after it, unless it's dropped first. Dropping it
+/// stops the thread and waits for it.
 #[derive(Debug)]
 struct Watchdog {
     /// Dropped to wake the thread before the deadline.
@@ -559,9 +575,19 @@ impl Watchdog {
                     return;
                 };
                 let left = at.saturating_duration_since(Instant::now());
-                if cancelled.recv_timeout(left) == Err(RecvTimeoutError::Timeout) {
-                    stopped.set(Stop::Timeout);
+                if cancelled.recv_timeout(left) != Err(RecvTimeoutError::Timeout) {
+                    return;
+                }
+                stopped.set(Stop::Timeout);
+                // V8 drops a terminate once it unwinds to the embedder, and
+                // `deno_core` cancels one before it reads an uncaught error,
+                // whose getters are the run's JS, so each tick terminates again
+                loop {
                     handle.terminate_execution();
+                    if cancelled.recv_timeout(TERMINATE_INTERVAL) != Err(RecvTimeoutError::Timeout)
+                    {
+                        return;
+                    }
                 }
             })?;
         Ok(Self {

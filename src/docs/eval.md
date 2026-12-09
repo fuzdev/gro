@@ -114,6 +114,8 @@ It runs only on Linux, with Landlock ABI 6 or later (Linux 6.12), from a build w
   It stops running JS and the serializer's walk, and ends a wait with no JS running,
   as on a promise only a background job of V8's would settle
   (with `--jit`, a `WebAssembly.compileStreaming` whose source never settles keeps the event loop waiting on its compile).
+  JS that starts after the stop, until the eval ends, is stopped within about 10 ms,
+  like a getter of an uncaught error that the error's report reads.
   The graph's load in progress finishes first, since the loader reads each module without waiting,
   and so does a builtin call in progress (one long `JSON.stringify`, say),
   bounded by the heap's cap, so a stop can come seconds late.

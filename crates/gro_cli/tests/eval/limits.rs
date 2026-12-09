@@ -576,3 +576,73 @@ fn the_timeout_stops_a_run_waiting_with_no_js_running() {
 fn a_background_compile_that_settles_completes_within_the_timeout() {
     eval(&["wasm_compile.js", "--jit", "--timeout", "5000"]).assert_value(&json!(true));
 }
+
+/// The timeout stops JS that starts after the stop: an uncaught error's
+/// `message` getter, read again as the error is converted, once the first
+/// read was stopped, and the eval fails as `timeout` within a margin of it
+/// that covers the process's start and exit. `getter_loop.js`'s getter never
+/// returns, so a second read past the stop would run until the test kills it.
+/// The timeout is seconds long, so the module throws before it passes.
+#[test]
+#[cfg_attr(
+    not(feature = "snapshot"),
+    ignore = "a confined eval needs a snapshot build"
+)]
+fn the_timeout_stops_a_getter_read_after_the_stop() {
+    let timeout = Duration::from_secs(2);
+    let started = Instant::now();
+    let run = eval(&[
+        "getter_loop.js",
+        "--timeout",
+        &timeout.as_millis().to_string(),
+    ]);
+    let elapsed = started.elapsed();
+    run.assert_failed("timeout", 1);
+    assert!(
+        elapsed >= timeout,
+        "the run stopped {elapsed:?} after the eval started, before its {timeout:?} timeout"
+    );
+    assert!(
+        elapsed < timeout + Duration::from_secs(10),
+        "the run stopped {elapsed:?} after the eval started, past its {timeout:?} timeout"
+    );
+}
+
+/// A getter that ends stops at the timeout as one that never does: each read
+/// of `getter_spin.js`'s `message` spins far past the timeout, then returns,
+/// and the eval fails as `timeout` with no read having ended, the one the
+/// stop cut and every one after it alike.
+#[test]
+#[cfg_attr(
+    not(feature = "snapshot"),
+    ignore = "a confined eval needs a snapshot build"
+)]
+fn the_timeout_stops_every_getter_read_that_outlasts_it() {
+    let timeout = Duration::from_secs(2);
+    let started = Instant::now();
+    let run = eval(&[
+        "getter_spin.js",
+        "--timeout",
+        &timeout.as_millis().to_string(),
+    ]);
+    let elapsed = started.elapsed();
+    run.assert_failed("timeout", 1);
+    assert!(
+        run.stderr.contains("read 1 started\n"),
+        "the getter never ran: {}",
+        run.stderr
+    );
+    assert!(
+        !run.stderr.contains("ended"),
+        "a read ended past the stop: {}",
+        run.stderr
+    );
+    assert!(
+        elapsed >= timeout,
+        "the run stopped {elapsed:?} after the eval started, before its {timeout:?} timeout"
+    );
+    assert!(
+        elapsed < timeout + Duration::from_secs(10),
+        "the run stopped {elapsed:?} after the eval started, past its {timeout:?} timeout"
+    );
+}
