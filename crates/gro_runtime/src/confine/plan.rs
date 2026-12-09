@@ -306,6 +306,9 @@ pub struct BoxFacts {
     /// of the file `gro.policy.json` opens to in the root, so a root that
     /// folds case can't hold it under another spelling. None where there's
     /// none, and for an entry in no project, which reads no policy file.
+    /// Each entry's rule holds its file, not its name, so a file with a rule
+    /// that a process outside the run renames onto `gro.policy.json` is
+    /// written there, a rename outside the threat model.
     pub policy_file: Option<OsString>,
 }
 

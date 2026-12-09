@@ -186,6 +186,7 @@ What `exit` and the streams do is the run's, so accepting them lets a package en
 The file itself is a [review signal](glossary.md#review-signal) to whoever reads its diff.
 No boxed run of its project writes its contents: the run's box gives it no rule, a [boundary](glossary.md#boundary), the kernel's, against every process in the run,
 and a file with a second name, which a run could write, is refused before anything runs.
+Only a process outside the run, which is [outside the model](#outside-the-model), can make a boxed run of the project write it, by renaming a top-level file the run may write onto the policy file's name, since the box holds each entry by the file it was as the run started, never by its name.
 A command gro leaves to the Node gro or runs in no box (`gro run -A`, or a `gro run` where Landlock can't hold one), an editor, or a shell still writes it, and decides what the next run accepts, as it does by writing `package.json` or the sources,
 and so does another project's boxed run granted a write on a directory holding it, an outer project's write command among them, which Landlock can't carve out.
 Its mode stays writable, as every file's is, which makes the next run refuse a file it can't read.
@@ -569,9 +570,11 @@ What the release leaves is stated with it:
 
 ### Outside the model
 
-- a process outside the run that can already rename or replace the project's root or what a grant flag names,
+- a process outside the run that can already rename or replace the project's root, its entries, or what a grant flag names,
   since a flag's directory is held to the real path, identity, and nesting it had as the run started, the project's root to none
-  ([host modules](host_modules.md#fs-on-gro)), and nothing more is claimed against such a process
+  ([host modules](host_modules.md#fs-on-gro)), and the box's rules to the files the entries were as the run started,
+  so a top-level file the run may write renamed onto the policy file's name is written ([box](box.md#what-a-commands-box-admits)),
+  and nothing more is claimed against such a process
 - a second run cooperating with the first
 - install time, since `npm install` and its scripts run outside any run
 - `-A`, the Node gro run on its own (`node_modules/.bin/gro`, `./dist/gro.js` in Gro's own checkout, or a package script), and the named unconfined phases (Gro's `publish`, `deploy`, `commit`, and `changeset`),

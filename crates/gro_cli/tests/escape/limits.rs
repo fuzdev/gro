@@ -2,10 +2,15 @@
 //! sentence of `src/docs/` that states it, with the refusal beside it where
 //! the limit is a flag's: what a run prints to a terminal, carried raw; a
 //! program taking the terminal's foreground; a flag naming `.git`, which
-//! lets its subject write there; and a web script's first load after a
-//! patch of `Object.prototype`, which reads through it.
+//! lets its subject write there; a web script's first load after a patch
+//! of `Object.prototype`, which reads through it; and a top-level file the
+//! run may write that a process outside it renames onto the policy file's
+//! name, which the run then writes.
 
-use crate::support::{fgro_command, fixtures};
+use std::process::Stdio;
+use std::sync::mpsc::RecvTimeoutError;
+
+use crate::support::{DEADLINE, KillOnDrop, drain, fgro_command, fixtures, lines, wait_bounded};
 use crate::{Said, assert_outcomes, in_tree, outcomes, planted_tree, run};
 
 const ESCAPES: Said = Said {
@@ -39,9 +44,29 @@ const LAZY_LATER: Said = Said {
     text: "and a later use, which loads nothing, reads nothing",
 };
 
+const RENAMED_POLICY: Said = Said {
+    doc: "box.md",
+    text: "a top-level file the run may write that a process outside the run renames onto \
+           `gro.policy.json` is written under that name",
+};
+
+const RENAMED_POLICY_OUTSIDE: Said = Said {
+    doc: "authority.md",
+    text: "can make a boxed run of the project write it, by renaming a top-level file the run may \
+           write onto the policy file's name",
+};
+
 /// The sentences the rows quote.
 pub fn sentences() -> Vec<Said> {
-    vec![ESCAPES, FOREGROUND, GIT_FLAGS, LAZY_LOAD, LAZY_LATER]
+    vec![
+        ESCAPES,
+        FOREGROUND,
+        GIT_FLAGS,
+        LAZY_LOAD,
+        LAZY_LATER,
+        RENAMED_POLICY,
+        RENAMED_POLICY_OUTSIDE,
+    ]
 }
 
 /// A getter planted on `Object.prototype` before `CompressionStream`'s
@@ -251,5 +276,118 @@ fn a_flag_naming_git_lets_its_subject_write_there() {
             &outcomes(&output, "git"),
             &output,
         );
+    }
+}
+
+/// The policy file a run starts with.
+const STARTING_POLICY: &str = "{\"tasks\": {}}\n";
+
+/// What a process outside the run renames onto the policy file's name.
+const RENAMED_IN: &str = "{\"tasks\": {\"src/renamed.task.ts\": {}}}\n";
+
+/// What the run writes to the policy file's name.
+const WRITTEN: &str = "{\"packages\": {\"written\": {\"exit\": true}}}\n";
+
+/// A run's attempts to write the policy file, before the rename and after,
+/// each printed as `probe: renamed.<when> <outcome>`, with `ready` between
+/// them, after which it waits for `src/renamed`, which the test makes once
+/// it has renamed the file.
+const RENAME_ENTRY: &str = "import {fs} from '@fuzdev/gro/fs.ts';
+const write = () =>
+\tfs.project.write('gro.policy.json', WRITTEN).then(
+\t\t() => 'ok',
+\t\t(error) => error.kind ?? error.name,
+\t);
+console.log(`probe: renamed.before ${await write()}`);
+console.log('ready');
+while (!(await fs.project.exists('src/renamed'))) {
+\tawait new Promise((resolve) => setTimeout(resolve, 10));
+}
+console.log(`probe: renamed.after ${await write()}`);
+";
+
+/// Runs `gro run --allow-write=.` in a fresh tree named `name`, renaming
+/// the project's file `renamed`, made holding [`RENAMED_IN`], onto
+/// `gro.policy.json` from outside the run once the run is waiting; returns
+/// the run's code, its stdout then its stderr, and the policy file after.
+fn renamed_onto_the_policy(name: &str, renamed: &str) -> (Option<i32>, String, String) {
+    let entry = RENAME_ENTRY.replace("WRITTEN", &format!("{WRITTEN:?}"));
+    let renamed_path = format!("project/{renamed}");
+    let scratch = planted_tree(
+        name,
+        &[
+            ("project/gro.policy.json", STARTING_POLICY),
+            (&renamed_path, RENAMED_IN),
+            ("project/main.js", &entry),
+        ],
+        false,
+    );
+    let project = scratch.0.join("project");
+    let mut command = in_tree(
+        fgro_command(&["run", "--allow-write=.", "main.js"]),
+        &scratch,
+    );
+    command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut child = KillOnDrop(command.spawn().unwrap());
+    let stdout = lines(child.stdout.take().unwrap());
+    let stderr = drain(child.stderr.take().unwrap());
+    let mut output = String::new();
+    let ended = loop {
+        match stdout.recv_timeout(DEADLINE) {
+            Ok(line) => {
+                if line == "ready\n" {
+                    // the process outside the run, which the box doesn't hold
+                    std::fs::rename(project.join(renamed), project.join("gro.policy.json"))
+                        .unwrap();
+                    std::fs::write(project.join("src/renamed"), "").unwrap();
+                }
+                output.push_str(&line);
+            }
+            Err(RecvTimeoutError::Disconnected) => break true,
+            Err(RecvTimeoutError::Timeout) => break false,
+        }
+    };
+    assert!(ended, "{name}: no line in {DEADLINE:?}; so far:\n{output}");
+    let status = wait_bounded(name, &mut child);
+    output.push_str(&String::from_utf8_lossy(&stderr.join().unwrap()));
+    let policy = std::fs::read_to_string(project.join("gro.policy.json")).unwrap();
+    (status.code(), output, policy)
+}
+
+/// The box holds each top-level entry's rule on the file the entry was as
+/// the run started, not on its name, and leaves out the file that was the
+/// policy file then: so the run's write to `gro.policy.json` is refused,
+/// and once a process outside the run renames a file the run may write
+/// onto that name, gets through, leaving what the run wrote for the next
+/// run to accept and list, as [`RENAMED_POLICY`] states. A dot-named file
+/// has no rule, so the same rename leaves the write refused, the control for
+/// the plain file's write.
+#[test]
+#[cfg_attr(
+    not(feature = "snapshot"),
+    ignore = "fgro run runs in its box only from a snapshot build"
+)]
+fn a_file_renamed_onto_the_policy_file_from_outside_the_run_is_written() {
+    for (name, renamed, after, policy) in [
+        ("escape_renamed_policy", "renamed.json", "ok", WRITTEN),
+        (
+            "escape_renamed_policy_dot",
+            ".renamed.json",
+            "permission_denied",
+            RENAMED_IN,
+        ),
+    ] {
+        let (code, output, left) = renamed_onto_the_policy(name, renamed);
+        assert_eq!(code, Some(0), "{name}: {output}");
+        assert_outcomes(
+            name,
+            [("before", "permission_denied"), ("after", after)],
+            &outcomes(&output, "renamed"),
+            &output,
+        );
+        assert_eq!(left, policy, "{name}: {output}");
     }
 }
