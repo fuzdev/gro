@@ -24,9 +24,9 @@ argh = "0.1"
 blake3 = "1"
 # the JS host's V8 binding and its web-standard extensions; one release line
 # from the Deno monorepo, so the three versions move together
-deno_core = "0.413.0"
-deno_web = "0.291.0"
-deno_webidl = "0.260.0"
+deno_core = "0.414.0"
+deno_web = "0.292.0"
+deno_webidl = "0.261.0"
 # V8's entropy source, the operating system's random source
 getrandom = "0.4.3"
 # the kernel box `fgro eval` confines its process to (Linux): Landlock's
@@ -70,7 +70,7 @@ url = "2.5"
 # the exact version `deno_core` re-exports as `deno_core::v8` (its `deno_v8`
 # dependency, a wrapper that re-exports `v8`), with the features it enables,
 # so both name one crate and V8 builds once
-v8 = { version = "=150.4.0", default-features = false, features = ["simdutf", "use_custom_libcxx"] }
+v8 = { version = "=158.1.0", default-features = false, features = ["simdutf", "use_custom_libcxx"] }
 
 # deno_core and deno_web as published, plus gro's patches:
 # vendor/README.md indexes the patches

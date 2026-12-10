@@ -99,6 +99,7 @@ op_get_proxy_details
 op_get_non_index_property_names
 op_get_constructor_name
 op_get_extras_binding_object
+op_get_shared_array_buffer_constructor
 op_memory_usage
 op_set_wasm_streaming_callback
 op_abort_wasm_streaming

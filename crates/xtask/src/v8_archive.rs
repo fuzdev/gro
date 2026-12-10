@@ -43,10 +43,10 @@
 //! [`SHA256`] is of the `.gz` release asset, the convention later `v8`
 //! releases verify through `RUSTY_V8_ARCHIVE_SHA256`; [`INFLATED_SHA256`] is
 //! of the library inflated from it, as the build script writes it. Upstream
-//! publishes no checksum, so both were computed on first download and
-//! cross-checked: the inflated archive matched, byte for byte, the one cargo
-//! had already linked from the same URL. A `v8` version in `Cargo.lock` other
-//! than the pin's fails before anything builds against a stale archive.
+//! publishes no checksum, so both are what the asset hashed to when first
+//! fetched, cross-checked by a second download and by the library the `v8`
+//! build script inflated from it. A `v8` version in `Cargo.lock` other than
+//! the pin's fails before anything builds against a stale archive.
 
 use std::fs;
 use std::io;
@@ -58,19 +58,19 @@ use gro_bench::lock::{LockIoError, lock_dir_blocking};
 use crate::cmd::Profile;
 
 /// The `v8` crate version the archive belongs to.
-pub const VERSION: &str = "150.4.0";
+pub const VERSION: &str = "158.1.0";
 
-/// The release asset: `deno_core` enables `simdutf`, and every profile links the
-/// release build.
-pub const FILE_NAME: &str = "librusty_v8_simdutf_release_x86_64-unknown-linux-gnu.a.gz";
+/// The release asset: every profile links the release build, without pointer
+/// compression or the sandbox, the only features that name an asset.
+pub const FILE_NAME: &str = "librusty_v8_release_x86_64-unknown-linux-gnu.a.gz";
 
 /// The SHA-256 of the `.gz` asset.
-pub const SHA256: &str = "f48762ca10d1f1fc605a441c5ae430ec8ce1e9e80f14d78fbc42cb878c30b476";
+pub const SHA256: &str = "c5182b69b5530da17d086a99deb595509af439cc26cc3612713087ebd75b7894";
 
 /// The SHA-256 of the static library inflated from it, as the `v8` build
 /// script writes it ([`linked_path`]).
 pub const INFLATED_SHA256: &str =
-    "8c65c63246328268277bbc87e2a32128dd07f54c6e5438ac68e5b44e0b855a75";
+    "5ca01bfadbdfe887340ce138c97ec59b2f1efa2c554509e8027c990086dd7c97";
 
 /// Where the archive lives, relative to the workspace root, as
 /// `.cargo/config.toml` names it.

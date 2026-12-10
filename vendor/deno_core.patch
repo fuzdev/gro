@@ -65,7 +65,7 @@ index 0000000..262238f
 +OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 +SOFTWARE.
 diff --git a/error.rs b/error.rs
-index cdf8de8..132f2fe 100644
+index 64aaa70..555aeda 100644
 --- a/error.rs
 +++ b/error.rs
 @@ -470,7 +470,8 @@ pub fn dispatch_exception<'s, 'i>(
@@ -79,7 +79,7 @@ index cdf8de8..132f2fe 100644
  ) -> v8::Local<'s, v8::Private> {
    let name = v8_static_strings::CALL_SITE_EVALS.v8_string(scope).unwrap();
 diff --git a/modules/map.rs b/modules/map.rs
-index da47878..9b3b6aa 100644
+index 932d23a..fdb9be7 100644
 --- a/modules/map.rs
 +++ b/modules/map.rs
 @@ -80,10 +80,17 @@ fn is_internal_scheme(scheme: &str) -> bool {
@@ -155,7 +155,7 @@ index da47878..9b3b6aa 100644
 +  error.set(scope, key.into(), prefixed.into());
 +}
 diff --git a/modules/map/dynamic.rs b/modules/map/dynamic.rs
-index 5bae182..0c26e3c 100644
+index 1126151..7cfb3aa 100644
 --- a/modules/map/dynamic.rs
 +++ b/modules/map/dynamic.rs
 @@ -52,13 +52,16 @@ impl ModuleMap {
@@ -188,9 +188,9 @@ index 5bae182..0c26e3c 100644
        .remove(&id)
 -      .expect("Invalid dynamic import id")
 -      .resolver;
--    let resolver = resolver_handle.open(scope);
+-    let resolver = v8::Local::new(scope, &resolver_handle);
 +      .expect("Invalid dynamic import id");
-+    let resolver = state.resolver.open(scope);
++    let resolver = v8::Local::new(scope, &state.resolver);
  
      let module = self
        .data
@@ -421,7 +421,7 @@ index 73f76e0..9a953c6 100644
          .module_map_rc
          .build_synthetic_esm_module(
 diff --git a/ops_builtin_v8.rs b/ops_builtin_v8.rs
-index 7fb6b99..922bf8b 100644
+index cfe5fcf..2c52d63 100644
 --- a/ops_builtin_v8.rs
 +++ b/ops_builtin_v8.rs
 @@ -209,7 +209,24 @@ pub fn op_load_ext_script(
@@ -649,10 +649,10 @@ index 7fb6b99..922bf8b 100644
    let value_deserializer =
      v8::ValueDeserializer::new(scope, serialize_deserialize, &vector);
 diff --git a/runtime/bindings.rs b/runtime/bindings.rs
-index 16bf704..fe634a6 100644
+index b381266..e608ec0 100644
 --- a/runtime/bindings.rs
 +++ b/runtime/bindings.rs
-@@ -1294,6 +1294,8 @@ pub fn host_import_module_with_phase_dynamically_callback<'s, 'i>(
+@@ -1303,6 +1303,8 @@ pub fn host_import_module_with_phase_dynamically_callback<'s, 'i>(
        phase,
        resolver_handle,
        cped_handle,
@@ -725,10 +725,10 @@ index 440ad83..d38dbbc 100644
    /// This performs the role of `HostPromiseRejectionTracker` from https://262.ecma-international.org/14.0/#sec-host-promise-rejection-tracker.
    ///
 diff --git a/runtime/jsrealm.rs b/runtime/jsrealm.rs
-index 7347315..7273ac6 100644
+index 442f402..282c67a 100644
 --- a/runtime/jsrealm.rs
 +++ b/runtime/jsrealm.rs
-@@ -134,6 +134,8 @@ pub struct ContextState {
+@@ -151,6 +151,8 @@ pub struct ContextState {
    /// Shared timer info buffer exposed to JS as an Int32Array.
    /// Index 0: refed timer count (managed by JS)
    pub(crate) timer_info: Box<[i32; 1]>,
@@ -737,7 +737,7 @@ index 7347315..7273ac6 100644
    /// Active JS-managed timers tracked for the leak sanitizer.
    /// Maps timer ID → (is_repeat, is_system). System timers (e.g.
    /// AbortSignal.timeout) are excluded from sanitizer stats.
-@@ -227,6 +229,8 @@ impl ContextState {
+@@ -244,6 +246,8 @@ impl ContextState {
        task_spawner_factory: Default::default(),
        user_timer: Default::default(),
        timer_info: Box::new([0i32; 1]),
@@ -746,7 +746,7 @@ index 7347315..7273ac6 100644
        active_timers: Default::default(),
        unrefed_ops,
        external_ops_tracker,
-@@ -367,6 +371,11 @@ impl JsRealmInner {
+@@ -384,6 +388,11 @@ impl JsRealmInner {
      std::mem::take(&mut *state.js_handle_rejections_cb.borrow_mut());
      std::mem::take(&mut *state.run_immediate_callbacks_cb.borrow_mut());
      std::mem::take(&mut *state.js_wasm_streaming_cb.borrow_mut());
@@ -757,9 +757,9 @@ index 7347315..7273ac6 100644
 +    }
  
      {
-       let ctx = self.context().open(scope);
+       let ctx = v8::Local::new(scope, self.context());
 diff --git a/runtime/jsruntime.rs b/runtime/jsruntime.rs
-index b859b91..3793448 100644
+index 2ed3861..73736d3 100644
 --- a/runtime/jsruntime.rs
 +++ b/runtime/jsruntime.rs
 @@ -1817,6 +1817,11 @@ impl JsRuntime {
@@ -847,7 +847,7 @@ index b859b91..3793448 100644
      // Pre-phase: Inspector + drain foreground tasks + microtask checkpoint
      if has_inspector {
        self.inspector().poll_sessions_from_event_loop(cx);
-@@ -3665,11 +3715,8 @@ impl JsRuntime {
+@@ -3668,11 +3718,8 @@ impl JsRuntime {
        return Ok(());
      }
  
@@ -861,7 +861,7 @@ index b859b91..3793448 100644
  
      let mut args: SmallVec<[v8::Local<v8::Value>; 16]> =
        SmallVec::with_capacity(rejections.len() * 3);
-@@ -3722,6 +3769,16 @@ impl JsRuntime {
+@@ -3725,6 +3772,16 @@ impl JsRuntime {
        }
      }
  
@@ -895,7 +895,7 @@ index fb31eca..ccabeb4 100644
        e.bytes(v);
      });
 diff --git a/source_map.rs b/source_map.rs
-index 0f9d3b3..7da03de 100644
+index 64d7909..2bc56fa 100644
 --- a/source_map.rs
 +++ b/source_map.rs
 @@ -151,7 +151,8 @@ impl SourceMapper {

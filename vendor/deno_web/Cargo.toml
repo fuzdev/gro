@@ -12,7 +12,7 @@
 [package]
 edition = "2024"
 name = "deno_web"
-version = "0.291.0"
+version = "0.292.0"
 authors = ["the Deno authors"]
 build = false
 autolib = false
@@ -54,7 +54,7 @@ harness = false
 version = "0.1.73"
 
 [dependencies.brotli]
-version = "6.0.0"
+version = "9.1.0"
 features = ["ffi-api"]
 
 [dependencies.bytes]
@@ -63,7 +63,7 @@ version = "1.11.1"
 # gro patch: no cssparser, which only the modules lib.rs leaves out use
 
 [dependencies.deno_core]
-version = "0.413.0"
+version = "0.414.0"
 features = [
     "reactor-tokio",
     "v8_use_custom_libcxx",
@@ -112,7 +112,7 @@ features = [
 version = "0.5.1"
 
 [dev-dependencies.deno_bench_util]
-version = "0.254.0"
+version = "0.255.0"
 
 [dev-dependencies.deno_webidl]
-version = "0.260.0"
+version = "0.261.0"

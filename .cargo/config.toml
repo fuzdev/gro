@@ -9,7 +9,7 @@ xtask = "run --locked -p xtask --"
 # or replacing a wrong one and cleaning what cargo built from it); the pin
 # guards the download, not local writes to target/. crates/xtask/src/v8_archive.rs
 # holds the pin this path must match.
-RUSTY_V8_ARCHIVE = { value = "target/rusty_v8/v150.4.0/librusty_v8_simdutf_release_x86_64-unknown-linux-gnu.a.gz", relative = true }
+RUSTY_V8_ARCHIVE = { value = "target/rusty_v8/v158.1.0/librusty_v8_release_x86_64-unknown-linux-gnu.a.gz", relative = true }
 
 [target.x86_64-unknown-linux-gnu]
 # compact relative relocations (`DT_RELR`): the PIE's relocations shrink from

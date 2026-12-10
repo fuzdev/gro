@@ -41,8 +41,8 @@ against the extracted `.crate`.
 
 ## deno_core
 
-- upstream: `deno_core` 0.413.0, the `.crate` published on crates.io, SHA-256
-  `7ad7d5294f640fd99db08c455e2453c9860b1fa728b76fbdacf0eed3e308d48a` (the
+- upstream: `deno_core` 0.414.0, the `.crate` published on crates.io, SHA-256
+  `6d4e15856ece38597e21e95e1e4f76e078c01d9e9ea5f20f93c4cdfde8ae8812` (the
   checksum crates.io's index records for it)
 - patch: [deno_core.patch](deno_core.patch)
 - `LICENSE`, added: the MIT text the crate's file headers name, which the
@@ -568,8 +568,8 @@ Reportable upstream: yes, as a panic reachable from JS.
 
 ## deno_web
 
-- upstream: `deno_web` 0.291.0, the `.crate` published on crates.io, SHA-256
-  `8658d7955894408e10b53018f651435ca6418b873be2e0b7d98224f3493c20f2` (the
+- upstream: `deno_web` 0.292.0, the `.crate` published on crates.io, SHA-256
+  `72f9428fa024ca2d495429ea858cc1c2ffdafc1a776fe0ebe6a238ef3c570720` (the
   checksum crates.io's index records for it)
 - patch: [deno_web.patch](deno_web.patch)
 - `LICENSE`, added: the MIT text the crate's file headers name, which the

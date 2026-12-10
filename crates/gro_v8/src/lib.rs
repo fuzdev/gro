@@ -77,6 +77,8 @@ static RECORDING: v8::RustAllocatorVtable<AtomicBool> = v8::RustAllocatorVtable 
     allocate_uninitialized,
     free,
     drop: drop_handle,
+    // V8's default largest allocation, `ArrayBuffer::kMaxByteLength`
+    max_allocation_size: None,
 };
 
 /// The alignment the allocator gives: 16 bytes, `malloc`'s on the 64-bit
