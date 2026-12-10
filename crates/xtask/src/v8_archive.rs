@@ -7,8 +7,12 @@
 //!
 //! `.cargo/config.toml` points every cargo invocation at the file through
 //! `RUSTY_V8_ARCHIVE`, so the `v8` build script copies it instead of
-//! downloading one. That copy is unchecked, and the build script reruns only
-//! when the variable's value changes, not when the file does. So:
+//! downloading one, and pins its hash through `RUSTY_V8_ARCHIVE_SHA256`
+//! ([`SHA256`]), which the build script checks the file against before it
+//! copies, failing the build on a mismatch, so plain cargo links no other
+//! archive unless the environment overrides the pin or sets
+//! `RUSTY_V8_SKIP_DOWNLOAD`. The build script reruns only when one of the two values
+//! changes, not when the file does. So:
 //!
 //! - [`ensure`] verifies the archive before the xtask's cargo runs, holding
 //!   an exclusive lock on its directory (`target/rusty_v8/lock`), so
@@ -33,20 +37,17 @@
 //!   profile with no finished run is left alone, and a copy still missing
 //!   after the build fails [`verify_linked`].
 //!
-//! What's left: a plain cargo build against a bad file at the path, with the
-//! file then fixed by hand before any xtask runs, isn't detectable here; a
-//! newer `v8` that verifies `RUSTY_V8_ARCHIVE_SHA256` itself closes that. The
-//! path names the version, so a version change is a new value and recopies.
-//! A fresh checkout runs `cargo xtask fetch-v8` (or any xtask that builds)
-//! before plain cargo.
+//! The path names the version, so a version change is a new value and
+//! recopies. A fresh checkout runs `cargo xtask fetch-v8` (or any xtask that
+//! builds) before plain cargo, which otherwise fails on the missing file.
 //!
-//! [`SHA256`] is of the `.gz` release asset, the convention later `v8`
-//! releases verify through `RUSTY_V8_ARCHIVE_SHA256`; [`INFLATED_SHA256`] is
-//! of the library inflated from it, as the build script writes it. Upstream
-//! publishes no checksum, so both are what the asset hashed to when first
-//! fetched, cross-checked by a second download and by the library the `v8`
-//! build script inflated from it. A `v8` version in `Cargo.lock` other than
-//! the pin's fails before anything builds against a stale archive.
+//! [`SHA256`] is of the `.gz` release asset, what `RUSTY_V8_ARCHIVE_SHA256`
+//! names; [`INFLATED_SHA256`] is of the library inflated from it, as the
+//! build script writes it. Upstream publishes no checksum, so both are what
+//! the asset hashed to when first fetched, cross-checked by a second download
+//! and by the library the `v8` build script inflated from it. A `v8` version
+//! in `Cargo.lock` other than the pin's fails before anything builds against
+//! a stale archive.
 
 use std::fs;
 use std::io;
@@ -124,6 +125,15 @@ pub enum ArchiveError {
         /// The pinned absolute path.
         expected: PathBuf,
     },
+    /// cargo didn't hand the build script the pinned hash.
+    #[error(
+        "RUSTY_V8_ARCHIVE_SHA256 is {actual:?}, not the pinned {SHA256}: \
+         .cargo/config.toml and crates/xtask/src/v8_archive.rs disagree"
+    )]
+    HashPinMismatch {
+        /// What the environment says.
+        actual: Option<String>,
+    },
     /// A download's hash didn't match the pin; the file was deleted.
     #[error("{url} downloaded with SHA-256 {actual}, not the pinned {expected}; deleted it")]
     HashMismatch {
@@ -182,6 +192,12 @@ pub fn ensure(root: &Path) -> Result<PathBuf, ArchiveError> {
             actual,
             expected: path,
         });
+    }
+    // the hash the `v8` build script checks the file against, from the same
+    // config
+    let pinned = std::env::var("RUSTY_V8_ARCHIVE_SHA256").ok();
+    if pinned.as_deref() != Some(SHA256) {
+        return Err(ArchiveError::HashPinMismatch { actual: pinned });
     }
 
     // one process checks, deletes, and downloads at a time, so none removes
@@ -502,6 +518,10 @@ mod tests {
         let config = fs::read_to_string(root.join(".cargo/config.toml")).unwrap();
         assert!(
             config.contains(&format!("value = \"{}\"", relative_path())),
+            "{config}"
+        );
+        assert!(
+            config.contains(&format!("RUSTY_V8_ARCHIVE_SHA256 = \"{SHA256}\"")),
             "{config}"
         );
     }

@@ -21,10 +21,11 @@
 //! [`BASE_BUILD_ENV`], so it builds with the toolchain its own
 //! `rust-toolchain.toml` pins: `cargo xtask` runs with rustup's
 //! `RUSTUP_TOOLCHAIN` set to the checkout's pin, and cargo's `CARGO`,
-//! `CARGO_*`, `RUSTY_V8_ARCHIVE`, and `LD_LIBRARY_PATH` naming the checkout
-//! and its toolchain. After the build, the revision's `rustc --version`, run
-//! the same way in the clone, must match its pin when the pin is a version
-//! number ([`check_pin`]).
+//! `CARGO_*`, `RUSTY_V8_ARCHIVE` and `RUSTY_V8_ARCHIVE_SHA256`, and
+//! `LD_LIBRARY_PATH` naming the checkout, its archive, and its toolchain.
+//! After the build, the revision's `rustc --version`, run the same way in
+//! the clone, must match its pin when the pin is a version number
+//! ([`check_pin`]).
 //!
 //! The base dir is the bench's only when it's missing, empty, holding
 //! nothing but a lock file an earlier run left, or marked by an earlier

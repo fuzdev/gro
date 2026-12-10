@@ -3,13 +3,16 @@ xtask = "run --locked -p xtask --"
 
 [env]
 # the pinned V8 archive the `v8` build script links instead of downloading
-# one. Plain cargo copies whatever file is at this path, unchecked, and doesn't
-# recopy when the file changes (only when this value does), so the path names
-# the version. `cargo xtask fetch-v8` verifies the file's SHA-256 (fetching it,
-# or replacing a wrong one and cleaning what cargo built from it); the pin
-# guards the download, not local writes to target/. crates/xtask/src/v8_archive.rs
-# holds the pin this path must match.
+# one, and the SHA-256 of its `.gz` bytes, which the build script checks the
+# file against each time it runs, refusing a mismatch, so plain cargo links
+# only the pinned archive unless the environment overrides the pin or sets
+# `RUSTY_V8_SKIP_DOWNLOAD`. The script reruns when either value changes, not
+# when the file does, so the path names the version. `cargo xtask fetch-v8`
+# fetches the file (or replaces a wrong one and cleans what cargo built from
+# it); the pin guards the download, not local writes to target/.
+# crates/xtask/src/v8_archive.rs holds the pin both values must match.
 RUSTY_V8_ARCHIVE = { value = "target/rusty_v8/v158.1.0/librusty_v8_release_x86_64-unknown-linux-gnu.a.gz", relative = true }
+RUSTY_V8_ARCHIVE_SHA256 = "c5182b69b5530da17d086a99deb595509af439cc26cc3612713087ebd75b7894"
 
 [target.x86_64-unknown-linux-gnu]
 # compact relative relocations (`DT_RELR`): the PIE's relocations shrink from
