@@ -361,10 +361,12 @@ both rules.
 
 **V8 archive, fetch first.** Every cargo build links the prebuilt V8 static
 library at the path `.cargo/config.toml` sets as `RUSTY_V8_ARCHIVE`, so the
-`v8` build script never downloads one. Plain cargo copies whatever file is at
-that path, unchecked, and doesn't recopy it when the file changes. On a fresh
-checkout run `cargo xtask fetch-v8` (or any xtask that builds) before plain
-cargo; it verifies the pinned SHA-256 (`crates/xtask/src/v8_archive.rs`).
+`v8` build script never downloads one. The script checks that file against
+the SHA-256 `.cargo/config.toml` pins as `RUSTY_V8_ARCHIVE_SHA256` before it
+copies it, failing the build on a mismatch, and reruns only when either value
+changes. On a fresh checkout run `cargo xtask fetch-v8` (or any xtask that
+builds) before plain cargo, which fails on the missing file; it fetches the
+archive and verifies the same pin (`crates/xtask/src/v8_archive.rs`).
 `.cargo/config.toml` also links with `-z pack-relative-relocs` and
 `--icf=safe`; `RUSTFLAGS` or `CARGO_ENCODED_RUSTFLAGS` in the environment
 replaces its flags and drops both.

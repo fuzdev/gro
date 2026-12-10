@@ -714,8 +714,10 @@ Reportable upstream: no, it's for gro's snapshot.
    vendored crate re-vendors both by the steps below. For `deno_core`, move
    the `v8` pin with it when the new version needs another `v8`: its `v8`
    dependency is the `deno_v8` crate, a wrapper that re-exports `v8`, and
-   the V8 archive's pin moves too (`crates/xtask/src/v8_archive.rs`, and the
-   path `.cargo/config.toml` names). Then `cargo update -p <name>` each crate whose version moved.
+   the V8 archive's pin moves too (`crates/xtask/src/v8_archive.rs`, and in
+   `.cargo/config.toml` both the `RUSTY_V8_ARCHIVE` path and the
+   `RUSTY_V8_ARCHIVE_SHA256` line). Then `cargo update -p <name>` each crate
+   whose version moved.
    With the old copy still patched in, cargo warns the patch is unused and
    locks the registry crate at the index's checksum; `cargo fetch` then
    downloads the new `.crate`s and verifies each against it.
