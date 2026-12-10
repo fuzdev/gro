@@ -141,17 +141,15 @@ pub fn start_runtime(
     };
     let refusals = loader.refusal_log();
     let instances = loader.instances();
-    let mut runtime =
+    let runtime =
         new_runtime(snapshot, web_scripts, loader, Mode::Run, None).map_err(StartError::Runtime)?;
-    // before any code of a program's runs
-    let namespaces = NativeNamespaces::new(&mut runtime);
     let state = runtime.op_state();
     state.borrow_mut().put(authority);
     state.borrow_mut().put(instances);
     state.borrow_mut().put(data);
     state.borrow_mut().put(refusals);
     state.borrow_mut().put(ErrorClasses::default());
-    state.borrow_mut().put(namespaces);
+    state.borrow_mut().put(NativeNamespaces::default());
     state.borrow_mut().put(Blake3State::default());
     state.borrow_mut().put(FsState::default());
     state.borrow_mut().put(TsvState::default());

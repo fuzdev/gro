@@ -5,12 +5,11 @@ use crate::host::native::Holder;
 
 /// Puts what the native rows' namespaces, hashers, and stacks need in `runtime`'s
 /// `OpState`, in a run that grants nothing, as a run's start does.
-fn put_native_state(runtime: &mut JsRuntime) {
+fn put_native_state(runtime: &JsRuntime) {
     let state = runtime.op_state();
     state.borrow_mut().put(Authority::default());
     state.borrow_mut().put(ErrorClasses::default());
-    let namespaces = NativeNamespaces::new(runtime);
-    state.borrow_mut().put(namespaces);
+    state.borrow_mut().put(NativeNamespaces::default());
     state.borrow_mut().put(Blake3State::default());
     state.borrow_mut().put(TsvState::default());
 }

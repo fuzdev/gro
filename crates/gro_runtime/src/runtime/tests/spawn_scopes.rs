@@ -27,8 +27,7 @@ fn a_spawn_root_decides_from_the_scope_it_names() {
         };
         state.borrow_mut().put(data);
         state.borrow_mut().put(ErrorClasses::default());
-        let namespaces = NativeNamespaces::new(runtime);
-        state.borrow_mut().put(namespaces);
+        state.borrow_mut().put(NativeNamespaces::default());
         drop(state);
         named_script_json(
             runtime,
@@ -141,8 +140,7 @@ fn program_in_decides_from_the_exec_roots_of_the_scope_it_names() {
         state.borrow_mut().put(data);
         state.borrow_mut().put(ErrorClasses::default());
         state.borrow_mut().put(FsState::default());
-        let namespaces = NativeNamespaces::new(runtime);
-        state.borrow_mut().put(namespaces);
+        state.borrow_mut().put(NativeNamespaces::default());
         drop(state);
         named_script_json(
             runtime,
