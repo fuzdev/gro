@@ -63,11 +63,11 @@ reads a module name's scheme without parsing it as a URL, makes an
 op's error of a class with no builder an `Error` named for the class,
 runs none of an importer's queued jobs inside a first `import()` of
 a builtin, reports a module's throw over its drain's other unhandled
-rejections and a drain's rejections before the next turn's work, and
+rejections and a drain's rejections before the next turn's work,
 runs a next tick before a drain's rejections but under a module's throw,
-its queue's slots with no prototype, and settles an `import.defer()`
-with the deferred namespace when its async dependencies settle in a later
-turn (the sections after the snapshot's).
+gives the next-tick queue's slots no prototype, and settles an
+`import.defer()` with the deferred namespace when its async dependencies
+settle in a later turn (the sections after the snapshot's).
 `cargo xtask build --verify` checks it, remaking the snapshot with the built
 `fgro` and comparing.
 
