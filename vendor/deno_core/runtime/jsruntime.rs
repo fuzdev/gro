@@ -2474,21 +2474,21 @@ impl JsRuntime {
     // gro patch: the jobs already queued drained, as a call the embedder made since the last turn leaves them, then the rejections that drain left since the last report, reported before this turn's tasks, timers, and ops run, as Node reports them once the queue drains, so a later drain's rejections are their own batch
     {
       let context_state = &self.inner.main_realm.0.context_state;
-      // gro patch: the next-tick queue run first, then its jobs and the rejections, as Node runs its ticks before it reports a rejection
+      // gro patch: the next-tick queue run when one is scheduled, which drains its jobs as it goes, else the jobs alone; then the rejections, as Node runs its ticks before it reports a rejection
       if context_state.has_tick_scheduled() {
         Self::drain_next_tick_and_macrotasks(scope, context_state)?;
+      } else {
+        v8::tc_scope!(let tc_scope, scope);
+        tc_scope.perform_microtask_checkpoint();
+        if let Some(exception) = tc_scope.exception() {
+          return Poll::Ready(Err(
+            exception_to_err_result::<()>(tc_scope, exception, false, true)
+              .unwrap_err()
+              .into(),
+          ));
+        }
       }
       v8::tc_scope!(let tc_scope, scope);
-      if !context_state.has_tick_scheduled() {
-        tc_scope.perform_microtask_checkpoint();
-      }
-      if let Some(exception) = tc_scope.exception() {
-        return Poll::Ready(Err(
-          exception_to_err_result::<()>(tc_scope, exception, false, true)
-            .unwrap_err()
-            .into(),
-        ));
-      }
       Self::dispatch_rejections(tc_scope, context_state, &context_state.exception_state)?;
     }
 
