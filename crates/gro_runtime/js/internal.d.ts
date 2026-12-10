@@ -54,6 +54,8 @@ declare module 'ext:core/mod.js' {
 		ReflectDeleteProperty: typeof Reflect.deleteProperty;
 		ReflectSet: typeof Reflect.set;
 		SafeSet: SetConstructor;
+		/** A getter that copies the SharedArrayBuffer primordials at its first read. */
+		SharedArrayBuffer: SharedArrayBufferConstructor;
 		StringPrototypeCharCodeAt: (text: string, index: number) => number;
 		SymbolIterator: typeof Symbol.iterator;
 		TypeError: TypeErrorConstructor;

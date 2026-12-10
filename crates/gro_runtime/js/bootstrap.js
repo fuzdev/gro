@@ -47,6 +47,15 @@ const {
 	TypeError: IntrinsicTypeError
 } = primordials;
 
+// `deno_core` copies the SharedArrayBuffer primordials at their first read,
+// through the realm's intrinsics as they are then: a symbol's `description`, a
+// string's `toUpperCase` and `slice`, and `get` through `Object.prototype`.
+// Read here, before any program's code runs (while the snapshot is made, in a
+// snapshot build), the copy is made from untouched intrinsics, so no later
+// load (`06_streams.js`'s, at a program's first stream) runs a program's
+// patch of them.
+void primordials.SharedArrayBuffer;
+
 // The one way a web script loads after the snapshot: `deno_core` hands
 // each lazily loaded script the bootstrap object set here, so the script's
 // `core.loadExtScript`, whenever it runs, is `load`, as the bootstrap's own

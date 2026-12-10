@@ -3,9 +3,10 @@
 //! the limit is a flag's: what a run prints to a terminal, carried raw; a
 //! program taking the terminal's foreground; a flag naming `.git`, which
 //! lets its subject write there; a web script's first load after a patch
-//! of `Object.prototype`, which reads through it; and a top-level file the
-//! run may write that a process outside it renames onto the policy file's
-//! name, which the run then writes.
+//! of `Object.prototype`, which reads through it, and runs no patch of the
+//! intrinsics the `SharedArrayBuffer` primordials are copied through; and a
+//! top-level file the run may write that a process outside it renames onto
+//! the policy file's name, which the run then writes.
 
 use std::process::Stdio;
 use std::sync::mpsc::RecvTimeoutError;
@@ -89,6 +90,28 @@ fn a_web_script_s_first_load_reads_through_a_patched_prototype() {
             ("accessor_turned", "data undefined writable"),
         ],
         &outcomes(&output, "lazy"),
+        &output,
+    );
+}
+
+/// A program's patches of a string's `toUpperCase` and `slice` and a
+/// symbol's `description`, which `deno_core` copies the `SharedArrayBuffer`
+/// primordials through at their first read, run in the control and in none
+/// of the first stream's load: the copy was made before any program ran,
+/// so the load reads only what [`LAZY_LOAD`] says it reads.
+#[test]
+fn a_first_stream_s_load_runs_no_patched_intrinsic() {
+    let mut command = fgro_command(&["run", "lazy_intrinsics.js"]);
+    command.current_dir(fixtures("authority"));
+    let (code, output) = run(command);
+    assert_eq!(code, Some(0), "{output}");
+    assert_outcomes(
+        "a first stream's load",
+        [
+            ("control", "description,slice,toUpperCase"),
+            ("first_stream", "none"),
+        ],
+        &outcomes(&output, "intrinsics"),
         &output,
     );
 }
