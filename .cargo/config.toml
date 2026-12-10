@@ -9,8 +9,8 @@ xtask = "run --locked -p xtask --"
 # `RUSTY_V8_SKIP_DOWNLOAD` or `V8_FROM_SOURCE`, which the xtask refuses. The
 # script reruns when either value changes, not when the file does, so the path
 # names the version. `cargo xtask fetch-v8` fetches the file (or replaces a
-# wrong one and cleans what cargo built from it); the pin guards the download,
-# not local writes to target/.
+# wrong one); the pin guards what the build script copies, not local writes to
+# what cargo built under target/.
 # crates/xtask/src/v8_archive.rs holds the pin both values must match.
 RUSTY_V8_ARCHIVE = { value = "target/rusty_v8/v158.1.0/librusty_v8_release_x86_64-unknown-linux-gnu.a.gz", relative = true }
 RUSTY_V8_ARCHIVE_SHA256 = "c5182b69b5530da17d086a99deb595509af439cc26cc3612713087ebd75b7894"

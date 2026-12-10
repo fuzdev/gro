@@ -20,9 +20,9 @@
 //! ([`UNCHECKED_SWITCHES`]), then verifies the archive before the xtask's
 //! cargo runs, holding an exclusive lock on its directory
 //! (`target/rusty_v8/lock`), so concurrent xtasks check and fetch it one at a
-//! time. A file at the path that doesn't match is deleted, the `v8` crate's
-//! build outputs are cleaned (`cargo clean -p v8`, every profile), and the
-//! archive is fetched again.
+//! time. A file at the path that doesn't match is deleted and the archive
+//! fetched again; nothing cargo built needs cleaning, since the build script
+//! never copies a file that doesn't match the pin.
 //!
 //! The path names the version, so a version change is a new value and
 //! recopies. A fresh checkout runs `cargo xtask fetch-v8` (or any xtask that
@@ -196,80 +196,17 @@ fn ensure_with(
             return Ok(path);
         }
         println!(
-            "[xtask] {} has SHA-256 {hash}, not the pinned {SHA256}; deleting it, cleaning \
-             what cargo built from it, and fetching it again",
+            "[xtask] {} has SHA-256 {hash}, not the pinned {SHA256}; deleting it and \
+             fetching it again",
             path.display()
         );
         fs::remove_file(&path).map_err(|source| ArchiveError::Io {
             path: path.clone(),
             source,
         })?;
-        clean_v8(root)?;
     }
     download(&url(), &path, SHA256)?;
     Ok(path)
-}
-
-/// Removes the `v8` crate's build outputs for every profile the workspace
-/// builds, so the next build reruns its build script (which recopies the
-/// archive) and relinks everything downstream of it. Run when the file at the
-/// path was wrong, since a build may already have copied it.
-fn clean_v8(root: &Path) -> Result<(), ArchiveError> {
-    for (_, profile) in workspace_profiles(root)? {
-        clean_v8_profile(root, &profile)?;
-    }
-    Ok(())
-}
-
-/// Every profile the workspace builds, each as its directory under the
-/// target directory and the name `cargo clean --profile` takes for it: the
-/// built-in `dev` and `release`, plus each custom `[profile.<name>]` in the
-/// root `Cargo.toml`.
-fn workspace_profiles(root: &Path) -> Result<Vec<(String, String)>, ArchiveError> {
-    let manifest = root.join("Cargo.toml");
-    let text = fs::read_to_string(&manifest).map_err(|source| ArchiveError::Io {
-        path: manifest,
-        source,
-    })?;
-    Ok(profiles_in(&text))
-}
-
-/// The profiles [`workspace_profiles`] reads from the manifest `text`.
-fn profiles_in(text: &str) -> Vec<(String, String)> {
-    let mut profiles = vec![
-        ("debug".to_owned(), "dev".to_owned()),
-        ("release".to_owned(), "release".to_owned()),
-    ];
-    for line in text.lines() {
-        let Some(name) = line
-            .trim()
-            .strip_prefix("[profile.")
-            .and_then(|rest| rest.strip_suffix(']'))
-        else {
-            continue;
-        };
-        // `[profile.<name>.package.<crate>]` overrides a profile, naming none
-        if name.contains('.') || profiles.iter().any(|(_, known)| known == name) {
-            continue;
-        }
-        profiles.push((name.to_owned(), name.to_owned()));
-    }
-    profiles
-}
-
-/// Removes the `v8` crate's build outputs for one cargo `profile`.
-fn clean_v8_profile(root: &Path, profile: &str) -> Result<(), ArchiveError> {
-    crate::cmd::run(
-        root,
-        &[],
-        "cargo",
-        &["clean", "--locked", "-p", "v8", "--profile", profile],
-    )
-    .map_err(|error| {
-        ArchiveError::Command(format!(
-            "cargo clean -p v8 --profile {profile} failed ({error}); see the output above"
-        ))
-    })
 }
 
 /// The variables under which the `v8` build script links a V8 library it
@@ -410,22 +347,6 @@ mod tests {
         assert!(locked_versions(lock, "nope").is_empty());
         let two = format!("{lock}\n[[package]]\nname = \"v8\"\nversion = \"152.2.0\"\n");
         assert_eq!(locked_versions(&two, "v8"), ["150.4.0", "152.2.0"]);
-    }
-
-    #[test]
-    fn the_profiles_are_the_built_ins_and_each_custom_one() {
-        let manifest = "[profile.release]\nlto = true\n\n[profile.profiling]\n\
-                        inherits = \"release\"\n\n[profile.dev.package.v8]\nopt-level = 3\n";
-        let names: Vec<String> = profiles_in(manifest)
-            .into_iter()
-            .map(|(dir, profile)| format!("{dir}:{profile}"))
-            .collect();
-        assert_eq!(
-            names,
-            ["debug:dev", "release:release", "profiling:profiling"]
-        );
-        // the workspace's own manifest reads too
-        assert!(workspace_profiles(&crate::root()).unwrap().len() >= 2);
     }
 
     #[test]
