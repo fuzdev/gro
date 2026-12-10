@@ -1,5 +1,28 @@
 # @fuzdev/gro
 
+## 0.242.0
+
+### Minor Changes
+
+- Update dependencies (BREAKING CHANGES) ([21db3d6](https://github.com/fuzdev/gro/commit/21db3d6))
+  
+  Breaking dependency changes:
+  - @fuzdev/fuz_util: 0.85.0 → 0.87.0 (minor)
+  - svelte-docinfo: 0.18.1 → 0.20.1 (minor)
+
+### Patch Changes
+
+- fix: `gro eval --timeout` stops JS that starts after the stop, like an uncaught error's getters its report reads, where a getter read after the stop ran unbounded ([149e62d](https://github.com/fuzdev/gro/commit/149e62d))
+- fix: `gro eval --timeout` stops a run waiting with no JS running, as on a `WebAssembly.compileStreaming` whose source never settles under `--jit`, at the deadline as `timeout`, where it waited forever; the drain, a top-level `await`, and a driver's evaluation, call, and `after_drain` each race the deadline ([c054383](https://github.com/fuzdev/gro/commit/c054383))
+- fix: on gro, a first `import()` of a builtin runs none of its caller's queued jobs inside the call, as Node orders it; a `.then` queued just before the call in a timer had run when the call returned ([a7b6bcc](https://github.com/fuzdev/gro/commit/a7b6bcc))
+- fix: on gro, an `import.defer()` of a module whose async dependencies settle in a later turn resolves with the deferred namespace; it had aborted the process ([f29d426](https://github.com/fuzdev/gro/commit/f29d426))
+- fix: `gro run` and `gro eval` report an event listener's throw where Node does, from a next tick: once the microtask queue is empty when the dispatch ran in a microtask or the evaluation of the entry's module graph, so the microtasks queued after it and the code after a later `await` run first, and before a timer callback's microtasks when it ran there; a module's own throw from the same drain is reported over it, except on `gro run` when a timer resumed the module's evaluation and another timer is due after it in that turn, where Node still reports the module's; a listener's throw is reported over the rejections no one handled; in a module an `import()` loads, the throw is still reported before the microtasks its evaluation queued, where Node runs them first, and over that module's own throw when the importer awaits the `import()`, where Node reports the module's ([c1db54b](https://github.com/fuzdev/gro/commit/c1db54b))
+  
+  fix: `gro eval` can now fail as `timeout` or `heap` rather than `module_threw` when its JS keeps running after a listener's throw, since the throw is reported only once the microtask queue drains
+- fix: `gro run` and `gro eval` report a module's top-level throw over the rejections of the jobs that ran in the same drain, as Node does, where a job's rejection came first; and they report a drain's unhandled rejections before the next turn's timers and tasks run, so a rejection handled only in a later turn (a `.catch` attached in a 0 ms timer) now fails the run, as on Node ([ebc6eec](https://github.com/fuzdev/gro/commit/ebc6eec))
+- fix: `gro policy`'s last line names a `gro run` script among what it doesn't see, because the diff walks none, so an acceptance only a `gro run` script needs prints as needed by nothing gro runs: `this lists what files import by name, a review signal; it doesn't see what a module is handed by a call or a re-export, what a computed import() or a patched intrinsic reaches, an unlisted task, a gro run script, or a file changed after it ran` ([5701478](https://github.com/fuzdev/gro/commit/5701478))
+- fix: `gro.policy.json` takes a package key only in npm's ASCII form, of letters (either case), digits, `.`, `_`, `~`, and `-`, each part starting with a letter or a digit, scoped or not, so a bidi control, a non-ASCII lookalike, or a blank filler can't make a key read as another; a file with any other key is refused, exit 2, `error: <path>: packages["<key>"] names no package: a key is a package's whole name in npm's ASCII form, of letters, digits, '.', '_', '~', and '-', each part starting with a letter or a digit, scoped or not`, and a copy installed under such a name is one no entry can name, in `gro policy`, `gro check`'s diff, and a run's link check ([178ceac](https://github.com/fuzdev/gro/commit/178ceac))
+
 ## 0.241.0
 
 ### Minor Changes
