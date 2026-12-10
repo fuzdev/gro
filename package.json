@@ -90,7 +90,7 @@
     "@fuzdev/fuz_code": "^0.62.0",
     "@fuzdev/fuz_css": "^0.85.0",
     "@fuzdev/fuz_schema": "^0.6.1",
-    "@fuzdev/fuz_ui": "^0.231.0",
+    "@fuzdev/fuz_ui": "^0.242.0",
     "@fuzdev/fuz_util": "^0.87.0",
     "@fuzdev/mdz": "^0.14.0",
     "@ryanatkn/eslint-config": "^0.13.2",
