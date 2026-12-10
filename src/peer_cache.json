@@ -1,9 +1,9 @@
 {
 	"description": "The files of Gro's peers whose code cache the binary embeds: the closure of the embedded modules' imports into node_modules, each path relative to it, pinned by the BLAKE3 of its bytes. A test derives it from the installed peers and prints it when it differs.",
 	"peers": {
-		"@fuzdev/fuz_schema/dist/introspect.js": "d0854f6f120fcb829c0d9a1e6720268e53650ec60941e6b13e9cb7d1041ebeac",
+		"@fuzdev/fuz_schema/dist/introspect.js": "619dc41cab6b650df565c22ef9fa79881ed073626dd1ee9f77502aa3e0dedc27",
 		"@fuzdev/fuz_schema/dist/meta.js": "611211d83caa6394f95ece8fcd2257cf93ce4a77f955e4fbaa856b0147a8d3f9",
-		"@fuzdev/fuz_schema/dist/schema.js": "bca0301fa051f2d8c4f893ae0b5c270b6346239897dc3123b92e8a629a9fa302",
+		"@fuzdev/fuz_schema/dist/schema.js": "bf545a6ac49c1aa22ae1433ab9953352995d28c10f61cc4a676473ab73d871f4",
 		"@fuzdev/fuz_util/dist/args.js": "c2bb4a6a8505885d50969e3679e57a86c7606b9a6ffcd9cd670554c7c8533237",
 		"@fuzdev/fuz_util/dist/async.js": "ca3b014c51c809a48435b6b06895adc0db33a4c52785e4fa8fe511a53b54a25a",
 		"@fuzdev/fuz_util/dist/bytes.js": "06560843b3aa39b7b959080721e9d5c81be6c673804b24316a1438609c9559f6",

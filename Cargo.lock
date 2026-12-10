@@ -1823,30 +1823,30 @@ dependencies = [
 
 [[package]]
 name = "tsv_css"
-version = "0.9.0"
+version = "0.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0516a637e153f7750debd0587b7de7f4bddc4b9b8b3e392c766bc5926176aa3a"
+checksum = "6e6c3520d60a23e2126db7dc5048a770ad142e090fbbd004ba33884bb219045c"
 dependencies = [
  "tsv_lang",
 ]
 
 [[package]]
 name = "tsv_html"
-version = "0.9.0"
+version = "0.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "479ad37a801f42e594d5f9d303e5aa63abc7625bd29aac71f42ec54242fce756"
+checksum = "e713abe7b653222d8c81ed44ff4d27bfa97518deaa8ffe27d9a3952f9db8f2cc"
 
 [[package]]
 name = "tsv_ignore"
-version = "0.9.0"
+version = "0.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2998f48a9401301132029b44c987ca6c4ef0538c864934e6a4a01994becd5c60"
+checksum = "d7e0d1da3342fb6332bb4b0cded7cec832e3569428e865ce27e131ddd096b453"
 
 [[package]]
 name = "tsv_lang"
-version = "0.9.0"
+version = "0.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c9765dfb4c970bca7f161f2bdbf25dc837882731b77cd5296691c4be72e33a2a"
+checksum = "c1b13ec1dc55c769ffdbb87b05d41c7044a134bb67b26f1e1a0cb4f0b09c5775"
 dependencies = [
  "smallvec",
  "unicode-ident",
@@ -1856,9 +1856,9 @@ dependencies = [
 
 [[package]]
 name = "tsv_svelte"
-version = "0.9.0"
+version = "0.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "09b20d5e02cebec8f67b1a47dc066f1a3eedb4784a67b54aeacb0db3b01a39f7"
+checksum = "8757b3dfc624f3d26b7271692ef881927cf962aa5b8c0fd535dad5170b565c0c"
 dependencies = [
  "smallvec",
  "tsv_css",
@@ -1869,9 +1869,9 @@ dependencies = [
 
 [[package]]
 name = "tsv_ts"
-version = "0.9.0"
+version = "0.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7de5f9238a02821867365650062f98dbb4c40affa0c0af14a41295fe80223a3d"
+checksum = "9801113f823caa54f553c40fe446307affac620f203b41ba6c56f8ce4750d32a"
 dependencies = [
  "smallvec",
  "tsv_lang",

@@ -21,11 +21,11 @@ pub const DENO_CORE_VERSION: &str = "0.414.0";
 
 /// The tsv commit the type strip is built from: the one the `tsv_ts` release
 /// at [`TSV_VERSION`] was published from (its crate's `.cargo_vcs_info.json`).
-pub const TSV_REV: &str = "7b8fc88068b6828378ce56fb958656bb16d873f3";
+pub const TSV_REV: &str = "b160211e381bdfdb9041b0d950777e0f7cf5f2fb";
 
 /// The `tsv_ts` version the type strip is built from, as `Cargo.lock` pins it,
 /// which a test checks; [`TSV_REV`] moves with it.
-pub const TSV_VERSION: &str = "0.9.0";
+pub const TSV_VERSION: &str = "0.10.0";
 
 /// What `gro eval` wrote: the runtime and entry, the value or the error, and
 /// what the run tried to reach and was refused.
