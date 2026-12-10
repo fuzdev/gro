@@ -1,6 +1,7 @@
 //! Console output, the global names, the clock, the event loop and output that ends
-//! whole, a sibling import, `structuredClone` held to Node's, and `WebAssembly`'s
-//! streaming functions with no `Response`.
+//! whole, a sibling import, an `import.defer()` with an async dependency,
+//! `structuredClone` held to Node's, and `WebAssembly`'s streaming functions with no
+//! `Response`.
 
 use std::process::{Command, Stdio};
 
@@ -492,6 +493,46 @@ fn dynamic_import_of_a_sibling() {
     let run = run("import_dynamic.js");
     assert_eq!(run.code, 0, "{}", run.stderr);
     assert_eq!(run.stdout, "dynamic sibling true\n");
+}
+
+/// An `import.defer()` of a module with an async dependency evaluates the
+/// dependency first, then settles with the deferred namespace, and the
+/// deferred module itself evaluates at its namespace's first property
+/// access, as the import defer proposal orders it. `deno_core` settled such
+/// an import as an evaluation-phase one, asserting the module evaluated, and
+/// aborted the process (`deno_core` patched, `vendor/README.md`).
+#[test]
+fn an_import_defer_settles_after_its_async_dependency() {
+    let run = run("import_defer_async.js");
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert_eq!(
+        run.stdout,
+        "returned\ndep started\ndep ended\nsettled\naccessing\ndeferred evaluated\nvalue async\n"
+    );
+    assert_eq!(run.stderr, "");
+}
+
+/// An `import.defer()` whose async dependency a timer resumes settles in a
+/// later turn of the event loop, with the deferred namespace.
+#[test]
+fn an_import_defer_settles_after_a_timer_resumes_its_async_dependency() {
+    let run = run("import_defer_timer.js");
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert_eq!(
+        run.stdout,
+        "dep started\ndep ended\nsettled\ndeferred evaluated\nvalue timer\n"
+    );
+    assert_eq!(run.stderr, "");
+}
+
+/// An `import.defer()` whose async dependency throws rejects with what it
+/// threw, and the deferred module never evaluates.
+#[test]
+fn an_import_defer_rejects_when_its_async_dependency_throws() {
+    let run = run("import_defer_rejects.js");
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert_eq!(run.stdout, "dep started\nrejected dep failed\n");
+    assert_eq!(run.stderr, "");
 }
 
 /// The imports of a module an `import()` loads resolve with no JS frame on

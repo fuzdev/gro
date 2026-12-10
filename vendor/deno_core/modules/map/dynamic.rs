@@ -400,13 +400,13 @@ impl ModuleMap {
     id: ModuleLoadId,
     mod_id: ModuleId,
   ) {
-    let resolver_handle = self
+    // gro patch: the import's phase, so a defer-phase import whose async dependencies settled gets its deferred namespace
+    let state = self
       .dynamic_import_map
       .borrow_mut()
       .remove(&id)
-      .expect("Invalid dynamic import id")
-      .resolver;
-    let resolver = resolver_handle.open(scope);
+      .expect("Invalid dynamic import id");
+    let resolver = state.resolver.open(scope);
 
     let module = self
       .data
@@ -414,14 +414,19 @@ impl ModuleMap {
       .get_handle(mod_id)
       .map(|handle| v8::Local::new(scope, handle))
       .expect("Dyn import module info not found");
-    // Resolution success
-    assert_eq!(module.get_status(), v8::ModuleStatus::Evaluated);
 
     // IMPORTANT: No borrows to `ModuleMap` can be held at this point because
     // resolving the promise might initiate another `import()` which will
     // in turn call `bindings::host_import_module_dynamically_callback` which
     // will reach into `ModuleMap` from within the isolate.
-    let module_namespace = module.get_module_namespace();
+    // gro patch: a deferred module stays unevaluated until its namespace's first property access
+    let module_namespace = if state.phase == ModuleImportPhase::Defer {
+      module.get_module_namespace_with_phase(v8::ModuleImportPhase::kDefer)
+    } else {
+      // Resolution success
+      assert_eq!(module.get_status(), v8::ModuleStatus::Evaluated);
+      module.get_module_namespace()
+    };
     resolver.resolve(scope, module_namespace).unwrap();
     self.dyn_module_evaluate_idle_counter.set(0);
     if !JsRealm::state_from_scope(scope).has_tick_scheduled() {

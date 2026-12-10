@@ -65,7 +65,9 @@ runs none of an importer's queued jobs inside a first `import()` of
 a builtin, reports a module's throw over its drain's other unhandled
 rejections and a drain's rejections before the next turn's work, and
 runs a next tick before a drain's rejections but under a module's throw,
-its queue's slots with no prototype (the sections after the snapshot's).
+its queue's slots with no prototype, and settles an `import.defer()`
+with the deferred namespace when its async dependencies settle in a later
+turn (the sections after the snapshot's).
 `cargo xtask build --verify` checks it, remaking the snapshot with the built
 `fgro` and comparing.
 
@@ -527,6 +529,29 @@ the slots.
 
 Reportable upstream: yes, as Node's order of a next tick, a module's throw,
 and an unhandled rejection.
+
+### A deferred import settled in a later turn, deferred
+
+An `import.defer()` evaluates the module's async dependencies first, and
+when the promise of their evaluation is settled already, resolves with the
+deferred namespace, whose first property access evaluates the module. When
+it was still pending, the import waited with the evaluation-phase imports, and their settling asserted
+the module evaluated and resolved with its namespace; a deferred module is
+only instantiated, so the assertion aborted the process.
+
+- `modules/map/dynamic.rs`, `ModuleMap::dynamic_import_resolve`: a
+  defer-phase import, read from its entry in `dynamic_import_map`, resolves
+  with the deferred namespace, and only an evaluation-phase import asserts
+  the module evaluated
+
+An async dependency that throws rejects the import through
+`dynamic_import_reject`, which holds no assertion, as it rejected already.
+
+`gro_cli`'s `an_import_defer_settles_after_its_async_dependency`,
+`an_import_defer_settles_after_a_timer_resumes_its_async_dependency`, and
+`an_import_defer_rejects_when_its_async_dependency_throws` hold it.
+
+Reportable upstream: yes, as a panic reachable from JS.
 
 ## deno_web
 
