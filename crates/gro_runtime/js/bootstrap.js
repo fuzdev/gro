@@ -142,14 +142,14 @@ load('ext:deno_web/02_structured_clone.js');
 // and once the microtask queue is empty when the dispatch ran in a microtask
 // or the evaluation of the entry's module graph; in the evaluation of a
 // module an `import()` loads, before that drain's microtasks, where Node runs
-// them first. A module's own throw is reported over it, and it over a
-// rejection no one handled (`deno_core`'s event loop, gro's patch). The
-// queue's slots and the tick have no prototype (gro's patch of `deno_core`'s
-// queue), so an index accessor or other property a program puts on
-// `Array.prototype` or `Object.prototype` neither takes the tick nor hands the
-// queue one of its own. A guardrail against a program's patch of its own
-// realm, not a boundary: deno_web's dispatch itself reads such properties, and
-// a program's error ends its run either way.
+// them first. Which error is reported when others are pending beside it is
+// the table in `src/docs/run.md`'s errors section. The queue's slots and the
+// tick have no prototype (gro's patch of `deno_core`'s queue), so an index
+// accessor or other property a program puts on `Array.prototype` or
+// `Object.prototype` neither takes the tick nor hands the queue one of its
+// own. A guardrail against a program's patch of its own realm, not a
+// boundary: deno_web's dispatch itself reads such properties, and a
+// program's error ends its run either way.
 const error_event_error = /** @type {() => unknown} */ (
 	/** @type {PropertyDescriptor} */ (
 		ObjectGetOwnPropertyDescriptor(event_ns.ErrorEvent.prototype, 'error')

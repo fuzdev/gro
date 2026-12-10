@@ -64,12 +64,18 @@ op's error of a class with no builder an `Error` named for the class,
 runs none of an importer's queued jobs inside a first `import()` of
 a builtin, reports a module's throw over its drain's other unhandled
 rejections and a drain's rejections before the next turn's work,
-runs a next tick before a drain's rejections but under a module's throw,
+runs a next tick before a drain's rejections, and under a module's throw
+where Rust drains the ticks,
 gives the next-tick queue's slots no prototype, and settles an
 `import.defer()` with the deferred namespace when its async dependencies
 settle in a later turn (the sections after the snapshot's).
 `cargo xtask build --verify` checks it, remaking the snapshot with the built
 `fgro` and comparing.
+
+Which uncaught error a run reports when several are pending changes only at
+a `deno_core` upgrade: [run.md](../src/docs/run.md#errors-and-exit-codes)'s
+table states it, the cases that differ from Node included, and the upgrade
+procedure below names where it lives.
 
 ### Hash order in the snapshot
 
@@ -512,7 +518,7 @@ report.
 - `runtime/jsruntime.rs`, `drain_next_tick_and_macrotasks`: before the slow
   path runs the ticks, the pending rejections are dispatched when a module
   evaluation rejected (`module_evaluation_rejections` holds its reason), so
-  its throw, taken first, is the report, at every site that drains ticks
+  its throw, taken first, is the report where Rust drains the ticks
 - `00_infra.js`, `FixedCircularBuffer`'s constructor: the queue's slots get
   no prototype, so a hole's read and write in `push` and `shift`, which only
   index `list`, reach no index accessor a program put on `Array.prototype`
@@ -520,12 +526,19 @@ report.
   tick of the program's. A guardrail against a program's patch of its own
   realm, not a boundary
 
-gro's code queues no tick but the listener's report, so the two
-`jsruntime.rs` sites change nothing for a run whose listeners never throw.
+`deno_core`'s timer loop drains the ticks in JS, without that dispatch:
+`02_timers.js`'s `processTimers` and `listOnTimeout` call `runNextTicks`
+between two callbacks due in one turn, so when the first resumed a module
+that threw, a listener's throw from that drain is reported over the
+module's, where Node reports the module's. gro's code queues no tick but the
+listener's report, so the two `jsruntime.rs` sites change nothing for a run
+whose listeners never throw.
 `gro_cli`'s
 `a_listener_s_throw_is_reported_between_a_module_s_throw_and_rejections`
-holds those two, and `a_program_s_index_accessor_reaches_no_queued_report`
-the slots.
+holds those two,
+`a_listener_s_throw_is_reported_over_a_module_s_throw_when_a_timer_is_due_after_it`
+the timer loop's order, and
+`a_program_s_index_accessor_reaches_no_queued_report` the slots.
 
 Reportable upstream: yes, as Node's order of a next tick, a module's throw,
 and an unhandled rejection.
@@ -757,3 +770,18 @@ Reportable upstream: no, it's for gro's snapshot.
    `a_herd_of_threads_posting_at_once_never_leaves_the_event_loop_asleep`
    (`cargo test -p gro_runtime --lib -- --ignored a_herd_of_threads`)
    catches it only by chance, a few rounds in ten thousand.
+9. For `deno_core`, check each site that decides which uncaught error a run
+   reports when several are pending: in Rust, `poll_event_loop_inner`'s
+   turn start and `drain_next_tick_and_macrotasks` (`runtime/jsruntime.rs`),
+   and the record of a module evaluation's rejection (`mod_evaluate`'s
+   `on_rejected` in `modules/map/evaluation.rs`, and
+   `take_pending_promise_rejections` in `runtime/exception_state.rs`); in
+   JS, every call of `runNextTicks` (`02_timers.js`'s `processTimers` and
+   `listOnTimeout`, and `01_core.js`'s `runImmediates`, which gro never
+   reaches, having no `setImmediate`). Then rerun `gro_cli`'s tests of them,
+   `cargo test -p gro_cli --test run reports::`,
+   `cargo test -p gro_cli --test host imports::`,
+   `cargo test -p gro_cli --test run basics::an_import_defer`, and eval's
+   `kinds::` and `driver::` from `cargo xtask build --verify`, and hold
+   [run.md](../src/docs/run.md#errors-and-exit-codes)'s table to what the
+   upgraded crate does, each row run on gro and on Node.

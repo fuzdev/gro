@@ -357,11 +357,27 @@ Errors print to stderr prefixed `error:`.
 An uncaught error prints `Uncaught Error: message`, read `Uncaught (in promise)` for a module's top-level throw
 or an unhandled rejection, then V8's frames as `at file:///path:line:column`,
 then each `cause` as `Caused by:` with its frames.
-A rejection no one handled is reported once the jobs queued beside it have run, before the event loop's next turn runs a timer or settles a task, as Node reports one once the microtask queue drains.
-A module's own throw, at its top level or after an `await`, is reported over the rejections of the jobs that ran in the same drain, as on Node,
-while a `queueMicrotask` callback's throw in that drain, an uncaught error, is reported over it:
-as on Node for one the module's evaluation queued, and for one queued a few jobs later too, where Node reports the module's throw first.
-A listener's throw is reported under a module's own throw from the same drain, in its evaluation or a later turn, and over the rejections no one handled, as on Node.
+A rejection no one handled is reported once the jobs queued beside it have run, before the event loop's next turn runs a timer or settles a task, as Node reports one once the microtask queue drains, except for an `import()` started in that drain, whose module Node evaluates first (the table below).
+When several errors are pending at once, the run reports one of them, and this table is the one place that says which.
+The first rows are where gro reports what Node reports, each held by a test of `gro_cli`'s `tests/run/reports.rs`;
+the last are where it differs, and only the first of those is pinned by a test.
+
+| pending together | reported | on Node | held by |
+| --- | --- | --- | --- |
+| a module's own throw, at its top level or after an `await`, and the rejections of the jobs that ran in the same drain | the module's throw | the same | `a_module_s_throw_is_reported_over_its_jobs_rejections` |
+| a rejection no one handled, and a timer due by the event loop's next turn, whose callback or the module it resumes would throw | the rejection, the timer never run | the same | `a_rejection_before_a_module_s_throw_is_reported` |
+| a throw of a module in the entry's graph, or of one an `import()` loads that the importer awaits, and a `queueMicrotask` callback's throw queued by its evaluation or within the first few jobs of the drain it throws in | the callback's throw | the same | `a_microtask_s_throw_is_reported_over_a_module_s_throw`, for one its evaluation queued |
+| a throw of a module in the entry's static graph, and a listener's throw from the same drain, in its evaluation or in a later turn, except the timer case below | the module's throw | the same | `a_listener_s_throw_is_reported_between_a_module_s_throw_and_rejections` |
+| a listener's throw, and the rejections no one handled from its drain, before its dispatch or after | the listener's throw | the same | `a_listener_s_throw_is_reported_between_a_module_s_throw_and_rejections` |
+| a module's own throw, and a listener's throw from the same drain, in a turn where a timer resumed the evaluation (the module's own `await` or an async dependency's) and another timer is due after that one | the listener's throw | the module's throw | `a_listener_s_throw_is_reported_over_a_module_s_throw_when_a_timer_is_due_after_it` |
+| a throw of a module in the entry's graph, or of one an `import()` loads that the importer awaits, and a `queueMicrotask` callback's throw queued deeper into the drain it throws in, in its evaluation or after an `await` (how deep Node's cutoff is varies with the kind of module) | the callback's throw | the module's throw | none |
+| a listener's throw in the evaluation of a module an `import()` loads, and that module's own throw when the importer awaits the `import()`, in its evaluation or after an `await`, a throw of the microtasks it queued, or the importer's throw after it awaits the `import()` | the listener's throw | the other throw | none |
+| a rejection no one handled, and an `import()` started in the same drain | the rejection, the module never evaluated | the module evaluates first, and a listener's throw in it is reported over the rejection | none |
+| a `queueMicrotask` callback's throw in the drain that starts an `import()` of a module not yet evaluated | `Uncaught (in promise) null` in place of the callback's error, a bug; when the import's rejection is handled (`.catch`, a `.then` rejection handler, or a `try` around its `await`), the handler runs with `null` before the callback's throw is reported, where Node runs none of it | the callback's throw | none |
+
+The timer case differs because `deno_core`'s timer loop runs the ticks between two callbacks due in one turn, before the module's rejection reaches the report,
+and the listener's throw is reported from a tick ([above](#the-global-scope)).
+
 An `AggregateError`'s members follow its frames, and a cause's its own, in the form `console.error` prints them, Node's:
 `{`, then `[errors]: [` with each member four spaces deeper, its frames, its `cause` as `[cause]:`, and its own members beneath it, then `]` and `}`,
 so no line of a member's text starts shallower than the member's first.

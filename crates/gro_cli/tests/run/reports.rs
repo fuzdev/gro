@@ -404,9 +404,9 @@ fn a_program_s_index_accessor_reaches_no_queued_report() {
 }
 
 /// A module's own throw is reported over a listener's from the same drain,
-/// in its evaluation or in a later turn, as on Node, and a listener's over
-/// the rejections no one handled from its drain, before its dispatch or
-/// after.
+/// in its evaluation or in a later turn whose one timer resumed it, as on
+/// Node, and a listener's over the rejections no one handled from its
+/// drain, before its dispatch or after.
 #[test]
 fn a_listener_s_throw_is_reported_between_a_module_s_throw_and_rejections() {
     let url = fixtures_frame_url();
@@ -430,6 +430,27 @@ fn a_listener_s_throw_is_reported_between_a_module_s_throw_and_rejections() {
         )),
         "{}",
         rejections.stderr
+    );
+}
+
+/// A listener's throw is reported over a module's own throw from the same
+/// drain when a timer resumed the module and another timer is due after it
+/// in that turn: `deno_core`'s timer loop drains the ticks between the two
+/// callbacks, before the module's rejection is reported. Node reports the
+/// module's throw; this pins the difference `run.md` states, so a change
+/// to the order either way is seen.
+#[test]
+fn a_listener_s_throw_is_reported_over_a_module_s_throw_when_a_timer_is_due_after_it() {
+    let file = "listener_throw_before_throw_timer_due.js";
+    let run = run(file);
+    assert_eq!(run.code, 1, "{}", run.stderr);
+    assert!(
+        run.stderr.starts_with(&format!(
+            "error: Uncaught Error: listener\n    at EventTarget.<anonymous> ({}/{file}:10:8)\n",
+            fixtures_frame_url()
+        )),
+        "{}",
+        run.stderr
     );
 }
 
