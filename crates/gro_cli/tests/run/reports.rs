@@ -270,6 +270,38 @@ fn a_microtask_s_throw_is_reported_over_a_module_s_throw() {
     );
 }
 
+/// A `queueMicrotask` callback's throw in the drain that starts an
+/// `import()` is the run's error, as on Node, and no import work follows
+/// it: the import's module never evaluates and none of its handlers runs,
+/// whether it was started by the module or by another import's handler in
+/// the same turn, or names a module a static `import defer` linked, the
+/// callback queued by the module or by the handler of an import that
+/// failed in the same drain, or followed by another job that leaves no
+/// stop pending.
+#[test]
+fn a_microtask_s_throw_is_reported_over_an_import_started_in_its_drain() {
+    let url = fixtures_frame_url();
+    for (fixture, position) in [
+        ("microtask_throw_import.js", "5:8"),
+        ("microtask_throw_import_handled.js", "6:8"),
+        ("microtask_throw_import_nested.js", "7:9"),
+        ("microtask_throw_import_linked.js", "11:8"),
+        ("microtask_throw_import_failed.js", "8:9"),
+        ("microtask_throw_import_trailing.js", "5:8"),
+    ] {
+        let run = run(fixture);
+        assert_eq!(run.code, 1, "{fixture}: {}", run.stderr);
+        assert_eq!(run.stdout, "", "{fixture}");
+        assert!(
+            run.stderr.starts_with(&format!(
+                "error: Uncaught Error: mt\n    at {url}/{fixture}:{position}\n"
+            )),
+            "{fixture}: {}",
+            run.stderr
+        );
+    }
+}
+
 #[test]
 fn unhandled_rejection_exits_1() {
     let run = run("reject.js");

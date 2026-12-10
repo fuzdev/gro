@@ -457,9 +457,19 @@ The sites:
 - `runtime/jsruntime.rs`, `poll_event_loop_inner`: before the turn's
   foreground tasks, the jobs a call the embedder made since the last turn
   queued are run (eval's driver calls run no checkpoint of their own), then
-  the pending rejections are dispatched; an exception dispatched since the
-  last turn leaves execution terminating, so the handler's call stops at
-  once and the dispatched exception is the turn's error
+  the pending rejections are dispatched. An exception dispatched by its
+  drain's last job leaves V8 a stop it acts on at its next stack check,
+  and nothing before this one runs one, so the handler's call stops at
+  once and the dispatched exception is the turn's error. One a later job
+  of the same drain that calls a function follows (a callback, a handler,
+  an `await`'s continuation) leaves none: that job's entry acts on the
+  stop, the checkpoint ends there, and V8 drops the stop as the
+  checkpoint returns. The handler then runs, so a rejection it reports
+  replaces the dispatched exception as the turn's error, and a timer due
+  in the turn runs before the report, where Node reports the callback's
+  throw first. A `TryCatch` at call depth zero that a stop is
+  acted on under clears it as well when dropped, as a module operation's
+  does ([below](#no-import-work-after-a-dispatched-exception))
 
 `gro_cli`'s `a_module_s_throw_is_reported_over_its_jobs_rejections`,
 `a_rejection_before_a_module_s_throw_is_reported`, and eval's
@@ -523,6 +533,71 @@ An async dependency that throws rejects the import through
 `an_import_defer_rejects_when_its_async_dependency_throws` hold it.
 
 Reportable upstream: yes, as a panic reachable from JS.
+
+### No import work after a dispatched exception
+
+A `queueMicrotask` callback's throw is reported through
+`op_dispatch_exception`, which stores the error and asks V8 to terminate,
+a stop V8 acts on at its next stack check. When the callback is the last
+job of its drain, nothing checks before the event loop's module work,
+which runs before the turn's exception check: instantiating the module an
+`import()` loaded acted on the stop under a `TryCatch` at call depth zero,
+whose drop cleared it, and V8 hands a termination to that `TryCatch` as
+`null`. So the import rejected with `null` and its handlers ran with it, a
+`.catch` or a `try` around its `await`; unhandled, the rejection's report
+replaced the stored error, `Uncaught (in promise) null`; and evaluating a
+module a static `import defer` had linked failed the run with
+`deno_core`'s own error, that it can't evaluate a dynamically imported
+module once execution is terminated. When another job that calls a
+function follows the callback in its drain, that job acts on the stop and V8 drops it as the
+checkpoint returns, so no stop is left: the import loaded, evaluated its
+module, and ran its handlers as though nothing had been thrown, and only
+then was the stored error reported.
+
+- `modules/map/dynamic.rs`, `ModuleMap::poll_progress`: returns before
+  each pass while an exception is dispatched, and `drain_prepare_dyn_imports`,
+  `drain_dyn_imports`, and `evaluate_dyn_imports` take no next item then,
+  so an exception dispatched in a settlement's checkpoint inside the drain
+  stops the work after it; what's left stays pending and the turn's
+  exception check reports the stored error. They read the stored error,
+  not the stop, so they hold when a later job dropped the stop too
+- `modules/map.rs`, `ModuleMap::instantiate_module`, and
+  `modules/map/dynamic.rs`, `drain_dyn_imports`' defer phase, at the
+  evaluation of the module's async dependencies: a termination V8 acted
+  on there is asked for again before the `TryCatch` drops, so the next
+  entry into JS stops, a stop with no error stored, as `gro eval`'s
+  timeout and heap cap make, included. Eval refuses every `import()`,
+  but its static loads of the driver and the entry instantiate here: a
+  load that fails on a stop converts its error through
+  `exception_to_err`, which cancels the request and asks again only
+  when the isolate is still terminating, the load fails, eval reports
+  the stop its limits recorded, and the timeout's watchdog asks for the
+  stop again on each tick
+
+An evaluation-phase import of a module already instantiated whose
+evaluation acts on a stop (`dynamic_import_module_evaluate`) still fails
+the turn with `deno_core`'s error and asks for nothing again: the first
+site keeps a dispatched exception from reaching it, and the error ends the
+event loop, so none of the program's code runs after it.
+`gro_cli`'s
+`a_microtask_s_throw_is_reported_over_an_import_started_in_its_drain`
+holds the first site's guard in `drain_dyn_imports`, which it fails
+without, and the one in `poll_progress` only together with that one:
+removing it alone passes, removing both fails. Its cases include the one
+where a later job dropped the stop. `gro_runtime`'s
+`a_stop_acted_on_by_an_import_s_instantiation_stays_a_stop` holds the
+second at `instantiate_module`. The guards in `drain_prepare_dyn_imports` and
+`evaluate_dyn_imports` and the defer phase's request are invariants that
+nothing observable reaches today: a prepared or evaluated import's item
+only settles it, and the checkpoint after acts on a stop still pending,
+while one a later job dropped leaves no such item ready in the turn,
+since the import still has its load ahead; and a stop asked for before a
+defer-phase item is acted on by its instantiation first, while a module a
+static `import defer` linked had its async dependencies evaluated with
+its importer, so their evaluation here runs no JS.
+
+Reportable upstream: yes, as an import's handlers run after an uncaught
+error, and the error reported as `null`.
 
 ## deno_web
 

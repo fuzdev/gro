@@ -79,7 +79,7 @@ index 64aaa70..555aeda 100644
  ) -> v8::Local<'s, v8::Private> {
    let name = v8_static_strings::CALL_SITE_EVALS.v8_string(scope).unwrap();
 diff --git a/modules/map.rs b/modules/map.rs
-index 932d23a..fdb9be7 100644
+index 932d23a..c62a1b9 100644
 --- a/modules/map.rs
 +++ b/modules/map.rs
 @@ -80,10 +80,17 @@ fn is_internal_scheme(scheme: &str) -> bool {
@@ -113,7 +113,18 @@ index 932d23a..fdb9be7 100644
          let exception = v8::Global::new(tc_scope, exception);
          return Err(ModuleError::Exception(exception));
        }
-@@ -1549,10 +1558,11 @@ impl ModuleMap {
+@@ -1211,6 +1220,10 @@ impl ModuleMap {
+     );
+     tc_scope.remove_slot::<*const Self>();
+     if instantiate_result.is_none() {
++      // gro patch: a termination V8 acted on here requested again, since dropping a TryCatch at call depth zero clears it, and the import it fails would reject with `null` and its handlers run; the next entry into JS stops instead
++      if tc_scope.has_terminated() {
++        tc_scope.terminate_execution();
++      }
+       let exception = tc_scope.exception().unwrap();
+       return Err(v8::Global::new(tc_scope, exception));
+     }
+@@ -1549,10 +1562,11 @@ impl ModuleMap {
    }
  
    fn is_internal_referrer(&self, referrer: &str) -> bool {
@@ -127,7 +138,7 @@ index 932d23a..fdb9be7 100644
    }
  
    /// Called by `module_resolve_callback` during module instantiation.
-@@ -1825,3 +1835,26 @@ pub fn script_origin<'s, 'i>(
+@@ -1825,3 +1839,26 @@ pub fn script_origin<'s, 'i>(
      host_defined_options,
    )
  }
@@ -155,7 +166,7 @@ index 932d23a..fdb9be7 100644
 +  error.set(scope, key.into(), prefixed.into());
 +}
 diff --git a/modules/map/dynamic.rs b/modules/map/dynamic.rs
-index 1126151..7cfb3aa 100644
+index 1126151..a5bb105 100644
 --- a/modules/map/dynamic.rs
 +++ b/modules/map/dynamic.rs
 @@ -52,13 +52,16 @@ impl ModuleMap {
@@ -176,7 +187,19 @@ index 1126151..7cfb3aa 100644
      );
  
      // Fast path: if the module is already loaded, resolve the import
-@@ -397,13 +400,13 @@ impl ModuleMap {
+@@ -306,6 +309,11 @@ impl ModuleMap {
+     let mut resolved_any = false;
+     let mut still_pending = vec![];
+     for eval in pending {
++      // gro patch: an evaluation not yet settled into its import once an uncaught error is dispatched stays pending (`poll_progress`)
++      if self.exception_state.has_dispatched_exception() {
++        still_pending.push(eval);
++        continue;
++      }
+       let promise = v8::Local::new(scope, &eval.promise);
+       match promise.state() {
+         v8::PromiseState::Pending => {
+@@ -397,13 +405,13 @@ impl ModuleMap {
      id: ModuleLoadId,
      mod_id: ModuleId,
    ) {
@@ -194,7 +217,7 @@ index 1126151..7cfb3aa 100644
  
      let module = self
        .data
-@@ -411,14 +414,19 @@ impl ModuleMap {
+@@ -411,14 +419,19 @@ impl ModuleMap {
        .get_handle(mod_id)
        .map(|handle| v8::Local::new(scope, handle))
        .expect("Dyn import module info not found");
@@ -217,6 +240,54 @@ index 1126151..7cfb3aa 100644
      resolver.resolve(scope, module_namespace).unwrap();
      self.dyn_module_evaluate_idle_counter.set(0);
      if !JsRealm::state_from_scope(scope).has_tick_scheduled() {
+@@ -463,6 +476,10 @@ impl ModuleMap {
+     while has_evaluated {
+       has_evaluated = false;
+       loop {
++        // gro patch: no import work once an uncaught error is dispatched: a stop it requested that V8 hasn't acted on yet is acted on by the next module operation, whose TryCatch at call depth zero then drops it, so the import would reject with `null` and its handlers run before the turn's exception check reports the error; the work left stays pending
++        if self.exception_state.has_dispatched_exception() {
++          return Ok(());
++        }
+         self.drain_prepare_dyn_imports(cx, scope);
+         self.drain_dyn_imports(cx, scope)?;
+         self.drain_code_cache_ready(cx);
+@@ -489,8 +506,10 @@ impl ModuleMap {
+       return;
+     }
+ 
+-    while let Poll::Ready(Some((dyn_import_id, prepare_result))) =
+-      self.preparing_dynamic_imports.poll_next_unpin(cx)
++    // gro patch: no prepared import taken once an uncaught error is dispatched (`poll_progress`)
++    while !self.exception_state.has_dispatched_exception()
++      && let Poll::Ready(Some((dyn_import_id, prepare_result))) =
++        self.preparing_dynamic_imports.poll_next_unpin(cx)
+     {
+       match prepare_result {
+         Ok(load) => {
+@@ -517,8 +536,10 @@ impl ModuleMap {
+       return Ok(());
+     }
+ 
+-    while let Poll::Ready(Some((maybe_result, mut load))) =
+-      self.pending_dynamic_imports.poll_next_unpin(cx)
++    // gro patch: no loaded module taken once an uncaught error is dispatched (`poll_progress`)
++    while !self.exception_state.has_dispatched_exception()
++      && let Poll::Ready(Some((maybe_result, mut load))) =
++        self.pending_dynamic_imports.poll_next_unpin(cx)
+     {
+       let dyn_import_id = load.id();
+ 
+@@ -604,6 +625,10 @@ impl ModuleMap {
+               let maybe_promise = module.evaluate_for_import_defer(tc_scope);
+ 
+               let Some(promise_val) = maybe_promise else {
++                // gro patch: a termination requested again, as `instantiate_module` requests it
++                if tc_scope.has_terminated() {
++                  tc_scope.terminate_execution();
++                }
+                 let exception = tc_scope.exception().unwrap();
+                 let exception = v8::Global::new(tc_scope, exception);
+                 self.dynamic_import_reject(tc_scope, dyn_import_id, exception);
 diff --git a/modules/map/evaluation.rs b/modules/map/evaluation.rs
 index 52d7434..19ec7fa 100644
 --- a/modules/map/evaluation.rs

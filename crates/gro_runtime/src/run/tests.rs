@@ -2,9 +2,10 @@
 //! user code, then the graph a run records (`graph`), the builtins
 //! (`builtins`, the exit module in `exit`, and the grant-free ones in `observations`), import attributes (`attributes`), JSON modules (`json`), `import()` in code
 //! compiled from a string (`string_code`), the refusals that fail a
-//! run (`refused`), an entry on disk resolved before its run (`file`), and
-//! a run from an entry the embedder generated (`generated`), and the parity
-//! of `gro policy`'s inference with the link check (`inference`).
+//! run (`refused`), an entry on disk resolved before its run (`file`),
+//! a run from an entry the embedder generated (`generated`), the parity
+//! of `gro policy`'s inference with the link check (`inference`), and a
+//! stop that an `import()`'s module work acts on (`stops`).
 
 use std::path::PathBuf;
 
@@ -27,6 +28,7 @@ mod instances;
 mod json;
 mod observations;
 mod refused;
+mod stops;
 mod string_code;
 
 /// The modules `deno_core` provides itself, which it doesn't list publicly

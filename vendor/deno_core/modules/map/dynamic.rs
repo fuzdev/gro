@@ -309,6 +309,11 @@ impl ModuleMap {
     let mut resolved_any = false;
     let mut still_pending = vec![];
     for eval in pending {
+      // gro patch: an evaluation not yet settled into its import once an uncaught error is dispatched stays pending (`poll_progress`)
+      if self.exception_state.has_dispatched_exception() {
+        still_pending.push(eval);
+        continue;
+      }
       let promise = v8::Local::new(scope, &eval.promise);
       match promise.state() {
         v8::PromiseState::Pending => {
@@ -471,6 +476,10 @@ impl ModuleMap {
     while has_evaluated {
       has_evaluated = false;
       loop {
+        // gro patch: no import work once an uncaught error is dispatched: a stop it requested that V8 hasn't acted on yet is acted on by the next module operation, whose TryCatch at call depth zero then drops it, so the import would reject with `null` and its handlers run before the turn's exception check reports the error; the work left stays pending
+        if self.exception_state.has_dispatched_exception() {
+          return Ok(());
+        }
         self.drain_prepare_dyn_imports(cx, scope);
         self.drain_dyn_imports(cx, scope)?;
         self.drain_code_cache_ready(cx);
@@ -497,8 +506,10 @@ impl ModuleMap {
       return;
     }
 
-    while let Poll::Ready(Some((dyn_import_id, prepare_result))) =
-      self.preparing_dynamic_imports.poll_next_unpin(cx)
+    // gro patch: no prepared import taken once an uncaught error is dispatched (`poll_progress`)
+    while !self.exception_state.has_dispatched_exception()
+      && let Poll::Ready(Some((dyn_import_id, prepare_result))) =
+        self.preparing_dynamic_imports.poll_next_unpin(cx)
     {
       match prepare_result {
         Ok(load) => {
@@ -525,8 +536,10 @@ impl ModuleMap {
       return Ok(());
     }
 
-    while let Poll::Ready(Some((maybe_result, mut load))) =
-      self.pending_dynamic_imports.poll_next_unpin(cx)
+    // gro patch: no loaded module taken once an uncaught error is dispatched (`poll_progress`)
+    while !self.exception_state.has_dispatched_exception()
+      && let Poll::Ready(Some((maybe_result, mut load))) =
+        self.pending_dynamic_imports.poll_next_unpin(cx)
     {
       let dyn_import_id = load.id();
 
@@ -612,6 +625,10 @@ impl ModuleMap {
               let maybe_promise = module.evaluate_for_import_defer(tc_scope);
 
               let Some(promise_val) = maybe_promise else {
+                // gro patch: a termination requested again, as `instantiate_module` requests it
+                if tc_scope.has_terminated() {
+                  tc_scope.terminate_execution();
+                }
                 let exception = tc_scope.exception().unwrap();
                 let exception = v8::Global::new(tc_scope, exception);
                 self.dynamic_import_reject(tc_scope, dyn_import_id, exception);

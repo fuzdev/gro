@@ -1220,6 +1220,10 @@ impl ModuleMap {
     );
     tc_scope.remove_slot::<*const Self>();
     if instantiate_result.is_none() {
+      // gro patch: a termination V8 acted on here requested again, since dropping a TryCatch at call depth zero clears it, and the import it fails would reject with `null` and its handlers run; the next entry into JS stops instead
+      if tc_scope.has_terminated() {
+        tc_scope.terminate_execution();
+      }
       let exception = tc_scope.exception().unwrap();
       return Err(v8::Global::new(tc_scope, exception));
     }
