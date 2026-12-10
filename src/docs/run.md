@@ -359,7 +359,8 @@ or an unhandled rejection, then V8's frames as `at file:///path:line:column`,
 then each `cause` as `Caused by:` with its frames.
 A rejection no one handled is reported once the jobs queued beside it have run, before the event loop's next turn runs a timer or settles a task, as Node reports one once the microtask queue drains.
 A module's own throw, at its top level or after an `await`, is reported over the rejections of the jobs that ran in the same drain, as on Node,
-while a `queueMicrotask` callback's throw in that drain, an uncaught error, is reported over it, as on Node.
+while a `queueMicrotask` callback's throw in that drain, an uncaught error, is reported over it:
+as on Node for one the module's evaluation queued, and for one queued a few jobs later too, where Node reports the module's throw first.
 A listener's throw is reported under a module's own throw from the same drain, in its evaluation or a later turn, and over the rejections no one handled, as on Node.
 An `AggregateError`'s members follow its frames, and a cause's its own, in the form `console.error` prints them, Node's:
 `{`, then `[errors]: [` with each member four spaces deeper, its frames, its `cause` as `[cause]:`, and its own members beneath it, then `]` and `}`,
