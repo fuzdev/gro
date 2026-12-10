@@ -49,28 +49,10 @@ against the extracted `.crate`.
   published crate doesn't ship
 
 The patch makes a V8 startup snapshot a function of its inputs: the same
-sources make the same blob, byte for byte, in every process and checkout. It
-also turns off source maps, makes one internal key public for gro's
-prepare-stack-trace callback, refuses a source-phase import of a synthetic
-module, hands the loader an `import()`'s attributes, builds one module per
-synthetic module's specifier, gives each op's function addresses,
-registers the task queue's waker before it checks the queue, and leaves a
-failed structured clone's buffers where they were and a forged host
-object's clone failing rather than aborting, names a JSON module that
-fails to parse in its error, rethrows what a lazily loaded script's
-top level threw, leaves a termination inside that top level pending,
-reads a module name's scheme without parsing it as a URL, makes an
-op's error of a class with no builder an `Error` named for the class,
-runs none of an importer's queued jobs inside a first `import()` of
-a builtin, reports a module's throw over its drain's other unhandled
-rejections and a drain's rejections before the next turn's work,
-runs a next tick before a drain's rejections, and under a module's throw
-where Rust drains the ticks,
-gives the next-tick queue's slots no prototype, and settles an
-`import.defer()` with the deferred namespace when its async dependencies
-settle in a later turn (the sections after the snapshot's).
+sources make the same blob, byte for byte, in every process and checkout.
 `cargo xtask build --verify` checks it, remaking the snapshot with the built
-`fgro` and comparing.
+`fgro` and comparing. Each of the patch's other changes is a section below,
+after the snapshot's.
 
 Which uncaught error a run reports when several are pending changes only at
 a `deno_core` upgrade: [run.md](../src/docs/run.md#errors-and-exit-codes)'s
