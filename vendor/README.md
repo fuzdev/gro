@@ -438,42 +438,28 @@ of an extension's module.
 
 ### A module's throw over its jobs' rejections, a drain's rejections first
 
-Evaluating a module that throws settles its evaluation and rethrows the
-reason from the evaluation promise's rejection handler (`mod_evaluate`'s
-`on_rejected`), so the throw reaches the unhandled rejections queued behind
-those of the jobs that ran before the handler, and the loop reported a
-job's. Node reports the module's throw. And the loop reported a drain's
-unhandled rejections only after its next turn's tasks, timers, and ops had
-run, so a timer due by then, or a task that resumed the module, ran first,
-where Node reports them once the microtask queue drains.
+Which error a run reports when a module throws beside its jobs'
+rejections, and when a drain's rejections are reported against the next
+turn's work, is [run.md](../src/docs/run.md#errors-and-exit-codes)'s table.
+The sites:
 
 - `runtime/exception_state.rs`: `module_evaluation_rejections`, the reasons
   module evaluations rejected with, cleared in `prepare_to_destroy`, and
   `take_pending_promise_rejections`, which takes the pending rejections
-  with each whose reason is the same value as one of those first,
-  consuming it
+  with each whose reason is the same value (SameValue, so a primitive
+  reason may match a job's rejection of an equal value, which prints the
+  same) as one of those first, consuming it
 - `modules/map/evaluation.rs`, `mod_evaluate`'s `on_rejected`: records the
   reason before rethrowing it, the value the rejection it makes carries
 - `runtime/jsruntime.rs`, `dispatch_rejections`, and `ops_builtin_v8.rs`,
   `op_drain_pending_rejections`, the two paths that hand rejections to JS:
   take them through `take_pending_promise_rejections`
 - `runtime/jsruntime.rs`, `poll_event_loop_inner`: before the turn's
-  foreground tasks, a microtask checkpoint, as the pre-phase's, runs the
-  jobs a call the embedder made since the last turn queued (eval's driver
-  calls run no checkpoint of their own), then the pending rejections are
-  dispatched, so a batch holds one drain's rejections, as far as the loop's
-  phases separate them, and a rejection a job of that drain handles isn't
-  reported. An
-  exception dispatched since the last turn leaves execution terminating, so
-  the handler's call stops at once and the dispatched exception is the
-  turn's error, as before
-
-The match is by the reason's identity (`same_value`, SameValue, so a
-thrown `NaN` matches too), which a thrown object keeps: V8 rejects the handler's promise with the value it threw. A
-primitive reason can match a job's rejection of an equal value, which prints
-the same. A `queueMicrotask` callback's throw is a dispatched exception,
-not a rejection, and keeps being reported first; a listener's is reported
-from a next tick (the next section).
+  foreground tasks, the jobs a call the embedder made since the last turn
+  queued are run (eval's driver calls run no checkpoint of their own), then
+  the pending rejections are dispatched; an exception dispatched since the
+  last turn leaves execution terminating, so the handler's call stops at
+  once and the dispatched exception is the turn's error
 
 `gro_cli`'s `a_module_s_throw_is_reported_over_its_jobs_rejections`,
 `a_rejection_before_a_module_s_throw_is_reported`, and eval's
@@ -486,36 +472,26 @@ Node's.
 ### A next tick before a drain's rejections, under a module's throw
 
 gro's bootstrap reports an event listener's throw from `deno_core`'s
-next-tick queue, as Node reports it from `process.nextTick`. Node runs its
-ticks before it reports a rejection no one handled, and reports a module's
-throw as the microtask queue drains, so over a tick queued before it. The
-loop dispatched a drain's pending rejections at its turn's start before any
-tick ran, and ran a tick before a module evaluation's rejection reached the
-report.
+next-tick queue; where that report falls against a module's throw and a
+drain's rejections, the timer loop's case included, is
+[run.md](../src/docs/run.md#errors-and-exit-codes)'s table. The sites:
 
-- `runtime/jsruntime.rs`, `poll_event_loop_inner`: before the turn's start
-  dispatches the pending rejections, a scheduled tick is drained, which runs
-  the ticks, then the jobs, then the rejections, as the 2d phase's drain
-  does
+- `runtime/jsruntime.rs`, `poll_event_loop_inner`: at the turn's start, a
+  scheduled tick is drained, which runs the ticks and their jobs, else the
+  jobs alone are run, before the pending rejections are dispatched
 - `runtime/jsruntime.rs`, `drain_next_tick_and_macrotasks`: before the slow
   path runs the ticks, the pending rejections are dispatched when a module
-  evaluation rejected (`module_evaluation_rejections` holds its reason), so
-  its throw, taken first, is the report where Rust drains the ticks
+  evaluation rejected (`module_evaluation_rejections` holds its reason)
 - `00_infra.js`, `FixedCircularBuffer`'s constructor: the queue's slots get
-  no prototype, so a hole's read and write in `push` and `shift`, which only
-  index `list`, reach no index accessor a program put on `Array.prototype`
-  or `Object.prototype`, which took the queued report or handed the queue a
-  tick of the program's. A guardrail against a program's patch of its own
-  realm, not a boundary
+  no prototype, so a hole's read and write in `push` and `shift` reach no
+  index accessor a program put on `Array.prototype` or `Object.prototype`.
+  A guardrail against a program's patch of its own realm, not a boundary
 
-`deno_core`'s timer loop drains the ticks in JS, without that dispatch:
-`02_timers.js`'s `processTimers` and `listOnTimeout` call `runNextTicks`
-between two callbacks due in one turn, so when the first resumed a module
-that threw, a listener's throw from that drain is reported over the
-module's, where Node reports the module's. gro's code queues no tick but the
-listener's report, so the two `jsruntime.rs` sites change nothing for a run
-whose listeners never throw.
-`gro_cli`'s
+`deno_core`'s timer loop (`02_timers.js`'s `runNextTicks` between two
+callbacks due in one turn) drains the ticks in JS, without the second
+site's dispatch. gro's code queues no tick but the listener's report, so
+the two `jsruntime.rs` sites change nothing for a run whose listeners never
+throw. `gro_cli`'s
 `a_listener_s_throw_is_reported_between_a_module_s_throw_and_rejections`
 holds those two,
 `a_listener_s_throw_is_reported_over_a_module_s_throw_when_a_timer_is_due_after_it`
