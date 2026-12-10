@@ -27,6 +27,7 @@
 
 The runtime's docs:
 
+- [quickstart](quickstart.md) - the short path in: what gro needs, building it, a confined run, a package's grant, and `gro check` in its box
 - [runtime](runtime.md) (this doc) - why it exists, the model in a page, the design, and the roadmap
 - [authority](authority.md) - the security model: grants and the policy file, run kinds, what holds by construction, the threat model, imports or globals
 - [box](box.md) - the kernel layer under the runtime's checks: what Landlock and seccomp hold and can't, the one namespace the box takes, the box a command of Gro's runs in and the one each tool runs in inside it, the terminal, and limits
@@ -52,7 +53,7 @@ It's designed to make what your dependencies and your agents can reach visible, 
 
 Its primary verb is `gro run <file>`,
 which runs one module graph with no ambient authority,
-reaching nothing the graph didn't import or the policy file didn't accept.
+reaching nothing the graph didn't import, its flags didn't grant, or the policy file didn't accept.
 `gro eval` is its confined one-shot sibling, evaluating a module to data.
 `gro` names this runtime, as `node` names Node.
 Until it replaces the npm package's TypeScript version, that version keeps working on Node beside it, and both run as `gro`,
@@ -103,20 +104,25 @@ any language compiled to it (see [polyglot confinement](#what-the-design-opens-u
 
 - **Authority enters by import.** The host modules (fs, spawn, watch, net, and the process modules) are the only way to the OS,
   each a visible edge in the graph, and no global carries authority: `fetch` is `net.fetch`, an import.
-  So a run's reach is inferred from its import graph, and a dependency bump that newly reaches the network
-  or a process is a new edge, attributed to the package.
-- **The source proposes, the policy file authorizes.** Inference proposes a run's grants and the committed
-  [policy file](authority.md#the-policy-file), `gro.policy.json`, records what a person accepted (built for the package grants that scope nothing and `fs`); `gro check` on gro fails on a widening until the diff is accepted (built),
+  So what a run can reach is a fact of its import graph and its grants, and a dependency bump that newly imports a host module
+  is a new edge, attributed to the package.
+- **The source proposes, the policy file authorizes.** What a package's modules import is what it asks for,
+  and the committed [policy file](authority.md#the-policy-file), `gro.policy.json`, records what a person accepted, by hand
+  (built for the package grants that scope nothing and `fs`).
+  `gro check` on gro infers what the packages it runs need and fails, before any JS, on a need the file could accept and doesn't (built),
   the same cadence as a lockfile. The loader enforces every edge at link time, literal or computed,
   so the policy holds where a static walk can't see.
-- **Nothing to declare for the common case.** Reads under the project root, writes to declared write roots,
-  and declared public env names run as project code's own imports without acceptance;
-  the network, processes, reads outside the project, private env names, and any host module a dependency imports wait for it;
+- **Nothing to declare for the common case.** A run's own modules read the project's tree and write to the terminal with no flag,
+  and a command of Gro's writes its own write roots (built);
+  on `gro run` a write, an env variable, a program, or a read outside the project takes a flag for that run ([run](run.md#usage)),
+  and a host module a dependency imports takes an entry in the policy file.
+  As designed, declared write roots and public env names need no acceptance, and the network, processes, reads outside the project, and private env names wait for it;
   `.env*`, credential files, and writes under `.git` or `node_modules` are designed to stay denied short of `-A`
   (the box a command of Gro's runs in refuses those writes at the kernel, and leaves `.env*` readable).
 - **Three run kinds.** Hermetic (no network or spawn, clock and randomness fixed or denied, every read recorded, replays),
   confined (bounded by grants, the default), and unconfined (`-A` and the named phases that push and use credentials).
-  `gro eval` and Gro's gen files are hermetic.
+  `gro eval` is hermetic, with the gaps [eval](eval.md#the-graph) lists, and Gro's gen files are designed to be;
+  today a gen file runs confined on gro, holding `gen`'s grants, and unconfined on the Node gro.
 - **Handles, narrowed and handed down.** A host module exports a handle (a directory, a program, `net` bound to hosts)
   that's narrowed on the value and passed as a parameter, so authority is visible at every use site
   and library code takes it as a parameter rather than importing it ([host modules](host_modules.md#where-to-import-them)).
@@ -126,7 +132,7 @@ any language compiled to it (see [polyglot confinement](#what-the-design-opens-u
 - **No prompts.** A grant denial fires at link time, before any confined code has written to your terminal
   (scoped checks inside a grant fail at the call and are reported, failing the run, so a `try/catch` can't hide them:
   built for `env`, `fs`, and `spawn`, designed for the modules to come),
-  and the fix is a diff and a fixed command, never a question mid-run.
+  and the fix is a flag or a policy-file entry the hint names (as designed, a fixed command that recomputes the diff), never a question mid-run.
 - **The bound against a hostile dependency** is the invocation's whole grant set and the kernel box, not the realm:
   one realm shares its prototypes, so attribution catches overreach and the box bounds the deliberate
   ([threat model](authority.md#threat-model)).

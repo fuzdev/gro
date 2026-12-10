@@ -83,16 +83,18 @@ As designed, a run gets:
 ### How grants are proposed and accepted
 
 A script's needs are a static property of its import graph,
-so least privilege needs no hand-written permission list.
+so least privilege is designed to need no hand-written permission list.
 A file that imports only `fuz_util` and the fs module can't spawn or fetch.
 That's `gro run`'s unit, one file's graph,
 and a tool that runs several entries in one invocation, like Gro's tasks,
 holds their union ([Gro's workflow](runtime.md#gros-workflow-on-the-runtime)).
-The source proposes grants (the host modules it imports, plus a static `grants` literal
+The source proposes grants (the host modules it imports, and as designed a static `grants` literal
 naming hosts and the like) and the committed policy file authorizes them,
-so a dependency bump that newly imports the filesystem, spawn, or the network
-will fail at link time, and in the project's check, until the diff is accepted,
+so a dependency bump that newly imports a host module the package's entry in the policy file doesn't accept fails at link time in every run on gro that loads it, short of `-A`,
 the same shape as a lockfile change.
+`gro check` on gro fails on that bump before any JS runs, for a kind a package can be accepted (`args`, `exit`, `stdout`, `stderr`, and `fs`),
+and only where what it runs from the project reaches the package (the config, the genfiles, and the listed tasks, never a `gro run` script);
+a package's new `env` or `spawn`, which no entry accepts yet, prints without failing it ([in `gro check`](#in-gro-check)).
 Inference proposes and the loader enforces: every edge, literal or computed, is checked against the importer's accepted grants when it links,
 so the policy holds even where a static walk can't see an `import()` whose specifier is computed,
 and an `import()` in code compiled from a string, which has no importer of its own, is refused ([run](run.md#what-loads)).
@@ -100,15 +102,15 @@ A run outside any project, or one that needs a grant just once, takes it by flag
 in Deno's spelling (`--allow-read=.`, `--allow-env=A,B`; `--allow-net=api.example.com` once `net` is built), for that run only and recorded nowhere,
 and `-A` is the same flag at its widest.
 A bare `--allow-env` is a usage error, not Deno's grant of every name.
-The network included: `fetch` arrives by import, as `net.fetch`,
+As designed, the network is included: `fetch` arrives by import, as `net.fetch`,
 so a dependency that starts fetching is a new edge in the graph, and the diff names the package.
 
 Against the code agents write, a widening of the policy file is a [review signal](glossary.md#review-signal), a diff someone has to read,
 and against the agent itself it's nothing, since the agent already holds your shell's authority.
 What an agent's code may reach sits in one small file a person can audit,
 the runtime enforces what it records (built for what the [policy file](#the-policy-file) holds so far), and a widening is a diff in review.
-Keeping an agent from editing that file itself is still open, and for a project without a review process,
-"accepted" means someone ran the accept command, which an agent can run.
+A boxed run of the project doesn't write that file ([the policy file](#the-policy-file) has the exceptions), but an agent driving your shell or an editor can,
+and for a project without a review process "accepted" means whoever last edited it, which can be an agent.
 Review, harness rules, and a push gate cover the normal case but aren't a structural guarantee,
 and a signed acceptance is designed for when it's needed
 ([open questions](#open-questions)).
@@ -331,7 +333,7 @@ A WASM module can reach only what its instantiator hands it, and one imported as
 The rest hold by default, where a policy entry or `-A` widens them and the diff shows it.
 These are the read and write roots, the net hosts, the deny overlays (designed; all but the always-on one on `/proc/*/environ`, `mem`, and `cmdline`, which nothing widens),
 the cleared environment with a small base set for children, the kernel rules, and whether a run stays hermetic.
-Native code stays out of the runtime's process, `-A` included: FFI loads its library in a confined process of its own.
+Native code stays out of the runtime's process, `-A` included: there's no FFI, and as designed it loads its library in a confined process of its own.
 A widening of the second kind is a diff accepted in review, and the first kind has nothing to widen.
 
 The exceptions are explicit and labeled.
@@ -340,10 +342,11 @@ As designed, a tool built on the runtime names unconfined phases, like Gro's `pu
 which push and use credentials;
 they're shown that way in the policy diff, with credentials passed to the one process that needs them.
 
-The global object is the one dynamic channel, and it's sealed (made non-extensible) after bootstrap (designed),
-so a handed capability can't be stashed there as a new global.
-A package that adds a global (a polyfill, say) needs a policy entry naming it,
+The global object is the one dynamic channel, and as designed it's sealed (made non-extensible) after bootstrap,
+so a handed capability can't be stashed there as a new global;
+a package that adds a global (a polyfill, say) then needs a policy entry naming it,
 and the names that carry authority are refused, so routing a capability back into a global fails loudly.
+Today the global object is extensible.
 Like any global, an added one's effect covers the whole invocation.
 Existing globals and the shared prototypes stay mutable, as in browsers
 ([open questions](#open-questions) has the shared-prototype route back to a free `fetch`).
@@ -379,7 +382,7 @@ and freezing the intrinsics, adopted for confined runs, isn't built ([open quest
 Security-first runtimes earned a reputation for friction,
 with flags on every run, prompts mid-execution, and `-A` as the habit that follows.
 Gro is designed to have none of those (today `gro run` has no prompts and widens only by its one-run flags, which [run](run.md#usage) lists, and a package's reach by the [policy file](#the-policy-file)).
-A normal run in a project has no flags, and code that only reads its project's files and writes its declared write roots has nothing to declare,
+A run in a project that only reads its project's files has no flags, and as designed one that writes its declared write roots has nothing to declare either,
 and the one moment worth a human's attention, when the graph newly reaches the network,
 a process, or files outside the project, arrives as a diff with a copyable fix, never a prompt;
 a link-time denial fires before any confined code has written to your terminal, and the fix is designed to be a fixed command that recomputes the diff itself
@@ -426,7 +429,7 @@ and whoever accepts the policy file.
 - Gro's own bug is caught first by guardrails, like a builtin's `host` and the test that holds what Gro's own modules may import,
   and then by whatever bounds the adversaries below.
 - Careless code, a dependency, task, genfile, or agent-written module that reaches further than it should without evading,
-  is refused at link time or at the call (built for `gro run` and `gro <command>`), its widening attributed by `gro policy`'s diff and failing `gro check` on gro (built),
+  is refused at link time or at the call (built for `gro run` and `gro <command>`), its widening attributed by `gro policy`'s diff and failing `gro check` on gro where an entry of the policy file could accept it and gro runs the importing code from the project, its config, genfiles, or listed tasks (built),
   and guardrails catch it too.
 - A dependency built to steal holds only what it's handed, since its origin is granted nothing unless accepted
   (built for `gro run` and `gro <command>`, where a package is granted nothing short of `-A` but what the [policy file](#the-policy-file) accepts),
@@ -609,7 +612,7 @@ The host's net module exports a `net` handle (`net.fetch`, with `net.WebSocket` 
 bound to the accepted hosts) that's narrowed and passed down like any other capability,
 so authority is visible at every use site.
 There's no global `fetch` to fall back to: a free `fetch` is a `ReferenceError`, which, uncaught, ends the run's report with a hint naming the import (built, [run](run.md#errors-and-exit-codes)).
-The net grant is inferred from the graph like a filesystem one, and the hosts it reaches are declared.
+As designed, the net grant is inferred from the graph like a filesystem one, and the hosts it reaches are declared; `net` isn't on gro yet.
 Pure globals (`URL`, `TextEncoder`, streams, `console`) are always there,
 and the scoped checks inside a grant (a variable outside a handle's names, a path outside a root, a host not accepted) are the host's, at the call.
 An `import()` refused by rule, an ungranted host module's and a Node built-in's among them, fails a `gro run` even when caught, and is listed after it

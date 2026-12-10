@@ -17,6 +17,7 @@
 - [tasks](tasks.md)
 - [test](test.md)
 - the experimental runtime
+  - [quickstart](quickstart.md)
   - [runtime](runtime.md)
   - [authority](authority.md)
   - [box](box.md)

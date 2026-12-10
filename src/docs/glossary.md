@@ -93,7 +93,7 @@ Not the [link closure](#link-closure). [task](task.md#a-builtins-host-and-grants
 
 The module where capabilities enter a program and get handed down,
 like a task file, an entry module, or a server's main.
-It's where host modules are best imported, since inference proposes a grant for every entry whose graph links the importing module ([host modules](host_modules.md#where-to-import-them)).
+It's where host modules are best imported, since inference is designed to propose a grant for every entry whose graph links the importing module ([host modules](host_modules.md#where-to-import-them)).
 
 ## confined
 
@@ -104,9 +104,9 @@ and so is the box.
 
 ## declared
 
-A grant a person writes, in a static `grants` literal or a flag, rather than one [inferred](#inference):
+A grant a person writes, in a flag or, as designed, a static `grants` literal, rather than one [inferred](#inference):
 named hosts, a read root outside the project, a spawn allowlist.
-A declaration is a proposal until the [policy file](#policy-file) accepts it.
+A flag grants it for that run only, recorded nowhere; as designed, a literal is a proposal until the [policy file](#policy-file) accepts it.
 
 ## deny overlays
 
@@ -243,13 +243,14 @@ each its own grant on gro but the observations (`cwd`, `pid`, `runtime_version`)
 ## inference
 
 Computing a run's grants from its import graph, before any code runs.
-Every way to reach authority is an import, so the walk proposes the whole set,
-and the loader enforces it at every link, so an `import()` the walk couldn't see (a computed specifier) is still checked against its importer's grants,
+As designed, every way to reach authority is an import, so the walk proposes the whole set,
+and the loader enforces it at every link (built), so an `import()` the walk couldn't see (a computed specifier) is still checked against its importer's grants,
 and one in code compiled from a string, which has no importer of its own, is refused ([run](run.md#what-loads)).
 Inference proposes; the loader enforces.
 What a grant reaches past the defaults, like named hosts or a read root outside the project, is [declared](#declared).
 A global would defeat it, since any expression can name one, which is why Gro has no [authority globals](#authority-globals).
-`gro policy` and `gro check` on gro diff what it proposes for the packages against the [policy file](#policy-file), each `import()` on a chain marked ([authority](authority.md#listing-it)).
+Built so far for packages: `gro policy` and `gro check` on gro diff what it proposes for the packages against the [policy file](#policy-file), each `import()` on a chain marked ([authority](authority.md#listing-it)).
+A `gro run`'s own grants come from its flags and the project's defaults, and a command's from its [closure](#commands-closure) joined to its flags.
 
 ## interposition
 

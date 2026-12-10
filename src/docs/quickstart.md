@@ -1,0 +1,291 @@
+# quickstart
+
+> trying gro, the runtime: what it needs, building it, a confined run,
+> a package's grant, and `gro check` in its kernel box
+
+Gro is a task runner and toolkit for TypeScript and SvelteKit projects that is becoming its own JS runtime, `gro`, a Rust binary on V8.
+A run's code reaches only what its imports are granted, and short of `-A` the run and every program it starts sit in a Linux kernel box.
+
+This page is the short path in. The [runtime](runtime.md) doc has the why and the roadmap,
+[authority](authority.md) the security model, and [run](run.md) the reference for `gro run`.
+
+## What it needs
+
+- Linux on x86_64: the build links a pinned x86_64 V8 archive, and the crates don't compile for another OS.
+- Landlock at its sixth ABI, which is Linux 6.12 or later, for the kernel box.
+  Below it, `gro run` runs in no box and says so, and a command like `gro check` runs on the Node gro instead
+  ([box](box.md#how-it-goes-up)).
+- glibc 2.36 or later.
+- For a command of Gro's, a real `node` first on `PATH`: a script there, like a version manager's shim, is refused before anything runs, exit 2,
+  naming the fix, unless `--allow-run-in=` names its directory ([box](box.md#how-it-goes-up)).
+
+## Get the binary
+
+No release binary is attached yet, so build it from source.
+The build needs Rust through rustup, which installs the toolchain `rust-toolchain.toml` pins,
+a C toolchain for linking (`build-essential` on Debian),
+Node 24.14 or later with npm, since the binary embeds a code cache of Gro's peers from `node_modules`,
+`curl` and `sha256sum`, and the network on the first build, which downloads the crates and the pinned V8 archive, checking the archive's SHA-256.
+
+```bash
+git clone https://github.com/fuzdev/gro.git
+cd gro
+npm ci
+cargo xtask build --release   # makes target/gro_snapshot/release/fgro
+install -D -m 755 target/gro_snapshot/release/fgro ~/.local/bin/gro   # a directory on your PATH
+gro --version
+```
+
+The built file is `fgro`, so a development build never collides with a `gro` on `PATH`,
+and it prints `gro`. Installed as `gro`, it runs what it can itself and hands the rest to the project's Node gro, saying so.
+[Install](runtime.md#install) has more, like pinning the binary by its hash.
+
+## A confined run
+
+`gro run` runs a JS or TypeScript module. In a project, its own modules can read the project's tree and write to the terminal,
+and everything else takes a flag for that run.
+Make a project in a directory you own, not under `/tmp`, whose world-writable root stops gro's search for a project
+(the transcripts below show it at `/home/you/demo`):
+
+```bash
+mkdir -p demo/data demo/secret
+cd demo
+echo '{"name": "demo", "private": true, "type": "module"}' > package.json
+echo 'hello from data/' > data/notes.txt
+echo 's3cr3t' > secret/key.txt
+```
+
+This script reads a file and a variable:
+
+```ts
+// hello.ts
+import {env} from '@fuzdev/gro/env.ts';
+import {fs} from '@fuzdev/gro/fs.ts';
+
+const notes = await fs.project.read_text('data/notes.txt');
+console.log(`${env.get('GREETING')}, ${notes.trim()}`);
+```
+
+Without a grant for `env`, the import is refused before any code runs:
+
+```console
+$ gro run hello.ts
+error: cannot import '@fuzdev/gro/env.ts' from file:///home/you/demo/hello.ts: it needs the grant 'env', which this run doesn't grant
+hint: add --allow-env naming each variable the run reads to grant the import of '@fuzdev/gro/env.ts'
+$ GREETING=hello gro run --allow-env=GREETING hello.ts
+hello, hello from data/
+```
+
+A program the run starts gets a narrower kernel box of its own, so a granted `cat` still can't read a file of yours outside the project, like `~/.bashrc`:
+
+```ts
+// boxed.ts
+import {env} from '@fuzdev/gro/env.ts';
+import {spawn} from '@fuzdev/gro/spawn.ts';
+
+const cat = spawn.program('cat')!;
+const result = await cat.out([`${env.get('HOME')}/.bashrc`]);
+console.log(result.kind === 'exited' ? `exited ${result.code}` : result.kind, result.stderr.trim());
+```
+
+```console
+$ gro run --allow-env=HOME --allow-run=cat boxed.ts
+exited 1 cat: /home/you/.bashrc: Permission denied
+```
+
+The flags are listed in [run](run.md#usage), and `-A` runs with every grant and no box.
+
+## A package's grant
+
+A dependency that imports a host module needs an entry in the project's policy file, `gro.policy.json`.
+Here `reader` stands for an installed package whose module imports `fs` and reads a directory it's given.
+Install Gro and TypeScript first, since npm removes a package it didn't install
+(the next section uses them; `<version>` is what `gro --version` prints):
+
+```bash
+npm i -D --save-exact @fuzdev/gro@<version> typescript
+```
+
+Then write `reader`'s three files by hand, starting with `node_modules/reader/package.json`:
+
+```json
+{
+	"name": "reader",
+	"version": "1.0.0",
+	"type": "module",
+	"exports": {".": {"types": "./index.d.ts", "default": "./index.js"}}
+}
+```
+
+```ts
+// node_modules/reader/index.d.ts
+export declare const read_from: (name: string, file: string) => Promise<string>;
+```
+
+```js
+// node_modules/reader/index.js
+import {fs} from '@fuzdev/gro/fs.ts';
+import {cwd} from '@fuzdev/gro/cwd.ts';
+
+export const read_from = async (name, file) => {
+	const dir = await fs.open_dir(`${cwd()}/${name}`);
+	return dir.read_text(file);
+};
+```
+
+```ts
+// main.ts
+import {read_from} from 'reader';
+
+console.log((await read_from('data', 'notes.txt')).trim());
+try {
+	console.log(await read_from('secret', 'key.txt'));
+} catch (error) {
+	console.log('caught:', (error as Error).message);
+}
+```
+
+With no policy file, the package's import of `fs` doesn't link:
+
+```console
+$ gro run main.ts
+error: cannot import '@fuzdev/gro/fs.ts' from file:///home/you/demo/node_modules/reader/index.js: it needs the grant 'fs', which package 'reader' isn't granted: gro.policy.json doesn't accept it
+hint: add packages["reader"].fs, naming the directories each reads and writes, in the project's gro.policy.json to grant what packages imported
+```
+
+Save this as `gro.policy.json`, accepting `reader` reads of `data/` and nothing else:
+
+```json
+{
+	"packages": {
+		"reader": {"fs": {"read": ["data"]}}
+	}
+}
+```
+
+The read of `data/` goes through, and the read of `secret/` is refused.
+The script catches the refusal, and the run still fails:
+
+```console
+$ gro run main.ts
+hello from data/
+caught: not_granted: /home/you/demo/secret
+error: fs refused package 'reader' a read: not_granted: /home/you/demo/secret
+error: a refusal fails the run, whether or not the program caught it
+hint: add the directory to packages["reader"].fs.read in the project's gro.policy.json to grant what fs refused package 'reader'
+```
+
+A package can be accepted `args`, `exit`, `stdout`, `stderr`, and `fs` so far.
+`env` and `spawn` can't be accepted for a package yet, so a package that imports either fails to link on gro, short of `gro run -A`,
+and under a command of Gro's, like `gro gen`, the refusal's fix names the Node gro, which confines nothing
+([the policy file](authority.md#the-policy-file)).
+
+## `gro check` in its box
+
+A command of Gro's, like `gro check`, `test`, `typecheck`, `gen`, or `format`, runs from Gro's code embedded in the binary,
+in a kernel box with every tool it starts, when the project installs `@fuzdev/gro` at the binary's exact version
+with the peers Gro's code imports, like `@fuzdev/fuz_util` and `@fuzdev/fuz_schema`, which npm installs beside it.
+`gro check`'s typecheck runs `tsc`, so the project installs TypeScript, as above, and has a `tsconfig.json` too.
+In the box the project is read-only but for the command's own write roots, nothing under your home directory is readable but the project's own trees, what git reads there, the programs the run pins, and what a grant flag names,
+and there's no network but the run's own loopback ([box](box.md#what-a-commands-box-admits)).
+
+`tsconfig.json`:
+
+```json
+{
+	"compilerOptions": {
+		"module": "nodenext",
+		"strict": true,
+		"noEmit": true,
+		"allowImportingTsExtensions": true,
+		"skipLibCheck": true
+	}
+}
+```
+
+Before any JS runs, `gro check` diffs the policy file against what the packages reached by the project's config, genfiles, and listed tasks import,
+never a `gro run` script, so give the project a genfile that imports `reader`
+(in `gro format`'s style, which `gro check` holds `src/` to), and generate its output:
+
+```ts
+// src/notes.gen.ts
+import { read_from } from 'reader';
+
+export const gen = async (): Promise<string> => {
+	const notes = (await read_from('data', 'notes.txt')).trim();
+	return `export const NOTES = ${JSON.stringify(notes)};\n`;
+};
+```
+
+```console
+$ gro gen
+…
+[gen] writing new ./src/notes.ts generated from ./src/notes.gen.ts
+…
+$ gro check
+…
+[check] ✓ check
+```
+
+Now say a bump of `reader` starts importing `stdout`, as if its `index.js` gained
+`import {stdout} from '@fuzdev/gro/stdout.ts';` and a `stdout.write` call:
+
+```console
+$ gro check
+needs acceptance:
+  reader: stdout
+    stdout: src/notes.gen.ts -> node_modules/reader/index.js
+error: gro check fails because gro.policy.json doesn't accept what the packages above need (gro policy prints the whole diff)
+```
+
+`gro policy` prints the same diff, then lists the policy file against what every installed package's files import.
+It writes nothing, and recording an acceptance is an edit you make by hand:
+
+```console
+$ gro policy
+gro runs 1 genfile here
+needs acceptance:
+  reader: stdout
+    stdout: src/notes.gen.ts -> node_modules/reader/index.js
+every installed package's files, whether gro runs them or not:
+accepted and named:
+  reader: fs
+named, not accepted:
+  reader: stdout
+…
+```
+
+A need the file can't accept yet, like a package's `env` or `spawn`, prints without failing the check ([in `gro check`](authority.md#in-gro-check)).
+
+Some commands run on the project's Node gro, which confines nothing, after a `note:` line that says why:
+`dev`, `build`, `clean`, `check --build`, a command that installs, `task`'s listing, a project task the policy file doesn't list,
+a project that installed another version of `@fuzdev/gro`, and a kernel below Landlock's sixth ABI
+([Gro's workflow](runtime.md#gros-workflow-on-the-runtime)).
+`GRO_FALLBACK=command`, for an agent's sandbox to set, refuses the fallbacks the project's files or the host decide, like another installed version, and a `gro run` in no box, exit 2;
+a project task the policy file doesn't list still runs on the Node gro under it, after the note:
+
+```console
+$ GRO_FALLBACK=command gro check
+error: GRO_FALLBACK=command refuses running the project's Node gro, which its files pick: the project installed @fuzdev/gro <installed version>, and this is <version>, so the project's own runs. Install @fuzdev/gro@<version> to run this one, or run node_modules/.bin/gro check for the project's, unconfined
+```
+
+## What loads
+
+Only ES modules: `.js` under `"type": "module"`, `.mjs`, `.ts`, and `.mts`, and a `.json` file imported `with {type: 'json'}`.
+A package resolves through its `"exports"`, so one without `"exports"`, or one that's CommonJS, is refused naming the reason.
+There's no Node compat, so a `node:` import is refused, and there's no `process` global and no global `fetch`.
+TypeScript is stripped, not compiled, so only erasable syntax loads ([typescript](typescript.md)).
+[resolver](resolver.md) has the rules, and [run](run.md#what-loads) what a run loads.
+
+## What it doesn't hold
+
+- The box reads the whole project, so `.env*` files and any other secret kept in the tree are readable to every process in a run
+  ([box](box.md#open)).
+- The link check is a [boundary](glossary.md#boundary) for what a package obtains by importing a host module.
+  A package's `fs` view, the directories its entry names, is a [guardrail](glossary.md#guardrail) until the intrinsics are frozen:
+  a package granted nothing can patch a shared prototype and catch a handle the project passes through it,
+  so against a dependency written to steal, the bound is the run's whole grant set and its box ([threat model](authority.md#threat-model)).
+- `gro policy` and `gro check`'s diff are [review signals](glossary.md#review-signal): they see what files import by name,
+  not what a module is handed, what a computed `import()` reaches, or a `gro run` script.
+- Install runs outside any run, and so do the commands gro leaves to the Node gro
+  ([what the first release is for](authority.md#what-the-first-release-is-for)).
