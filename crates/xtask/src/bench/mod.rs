@@ -64,7 +64,7 @@ use gro_bench::run::{Measure, RunContext, run as run_suite};
 use gro_bench::suite::{Runtime, Suite};
 
 use crate::check::fetch_v8;
-use crate::cmd::{CargoDirs, Profile, StepResult};
+use crate::cmd::{Profile, StepResult, cargo_target_dir};
 use crate::error::XtaskError;
 use crate::snapshot::{self, Measurement};
 use crate::{Bench, REPORT};
@@ -455,7 +455,7 @@ fn measurement_build(
     fgro_names: &BTreeSet<String>,
     suite: &mut Suite,
 ) -> StepResult {
-    let built = snapshot::build(root, &release.dirs, Profile::Release, measurement, &[])
+    let built = snapshot::build(root, &release.target, Profile::Release, measurement, &[])
         .map_err(XtaskError::in_bench_build)?
         .binary;
     if measurement == Measurement::Prices {
@@ -551,7 +551,8 @@ fn is_fgro(runtime: &Runtime) -> bool {
 struct Release {
     /// The binary, canonical.
     binary: PathBuf,
-    dirs: CargoDirs,
+    /// Cargo's target directory.
+    target: PathBuf,
 }
 
 /// Builds the release snapshot `fgro` when the suite has an `fgro` runtime
@@ -567,8 +568,9 @@ fn build_fgro(root: &Path, suite: &Suite, suite_dir: &Path) -> Result<Option<Rel
     if !suite.runtimes.iter().any(is_fgro) {
         return Ok(None);
     }
-    let dirs = fetch_v8(root)?;
-    let built = snapshot::build(root, &dirs, Profile::Release, Measurement::None, &[])
+    fetch_v8(root)?;
+    let target = cargo_target_dir(root)?;
+    let built = snapshot::build(root, &target, Profile::Release, Measurement::None, &[])
         .map_err(XtaskError::in_bench_build)?
         .binary;
     let built = built.canonicalize().map_err(|error| {
@@ -579,7 +581,7 @@ fn build_fgro(root: &Path, suite: &Suite, suite_dir: &Path) -> Result<Option<Rel
     println!();
     Ok(Some(Release {
         binary: built,
-        dirs,
+        target,
     }))
 }
 

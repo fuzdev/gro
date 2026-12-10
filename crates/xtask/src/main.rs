@@ -296,11 +296,12 @@ fn main() -> ExitCode {
             let env: Vec<_> = std::env::vars_os().collect();
             reproducible::check_reproducible(&root, dir, &env)
         }
-        Subcommand::FetchV8(FetchV8 {}) => check::fetch_v8(&root).map(|_| ()),
+        Subcommand::FetchV8(FetchV8 {}) => check::fetch_v8(&root),
         Subcommand::VendorPatch(VendorPatch { name }) => vendor::write_patch(&root, &name),
         Subcommand::Build(build) => build.profile().and_then(|profile| {
-            let dirs = check::fetch_v8(&root)?;
-            let built = snapshot::build(&root, &dirs, profile, Measurement::None, &[])?;
+            check::fetch_v8(&root)?;
+            let target = cmd::cargo_target_dir(&root)?;
+            let built = snapshot::build(&root, &target, profile, Measurement::None, &[])?;
             if build.verify {
                 snapshot::verify(&root, profile == Profile::Release, &built)?;
             }

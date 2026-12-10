@@ -118,7 +118,8 @@ pub fn check_reproducible(
     let dir = work_dir(root, dir, env)?;
     let (dir, _lock) = take(root, &dir)?;
 
-    let target_dir = crate::check::fetch_v8(root)?;
+    crate::check::fetch_v8(root)?;
+    let target_dir = crate::cmd::cargo_target_dir(root)?;
     let first = snapshot::build(
         root,
         &target_dir,

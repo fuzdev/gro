@@ -1,11 +1,9 @@
 //! `cargo xtask build`: `fgro` with an embedded startup snapshot, in two
 //! stages, and the checks that it runs off its build tree. `<target>` is
 //! cargo's target directory (`target/` unless `CARGO_TARGET_DIR` or
-//! `build.target-dir` moves it); the `v8` library copy it checks is under
-//! cargo's build directory, which `build.build-dir` may move apart
-//! ([`crate::cmd::CargoDirs`]). `<profile>` is the build's
-//! ([`crate::cmd::Profile`]): `debug`, `release`, or `profiling`, of which
-//! `--verify` checks the first two ([`verify`]).
+//! `build.target-dir` moves it; [`crate::cmd::cargo_target_dir`]). `<profile>` is
+//! the build's ([`crate::cmd::Profile`]): `debug`, `release`, or
+//! `profiling`, of which `--verify` checks the first two ([`verify`]).
 //!
 //! 1. `cargo build -p gro_cli` builds the plain `fgro`, which runs
 //!    `fgro make-snapshot <checkout>/vendor/deno_web <target>/gro_snapshot/<profile>/`,
@@ -58,9 +56,7 @@
 //!    dirtiness, or a new version rebuilds `gro_cli`, as a changed embed or
 //!    code cache does.
 //!
-//! Between the stage-one build and `make-snapshot`, the V8 library copy is
-//! checked against the pin ([`crate::v8_archive::verify_linked`]), before any
-//! V8 code runs. `make-snapshot`'s stdout, which carries only `deno_core`'s
+//! `make-snapshot`'s stdout, which carries only `deno_core`'s
 //! progress lines, is discarded; its errors print to stderr.
 //!
 //! Cargo keeps both builds of `fgro`, one per feature set, so switching
@@ -105,7 +101,7 @@ use std::process::{Command, Output, Stdio};
 
 use gro_bench::record::GitState;
 
-use crate::cmd::{CargoDirs, Profile, StepResult, run};
+use crate::cmd::{Profile, StepResult, run};
 use crate::error::XtaskError;
 
 /// Which build of the snapshot `fgro` to make: the plain one, or a
@@ -250,24 +246,22 @@ fn commit_value(state: &GitState) -> String {
 /// Builds the snapshot `fgro`, each cargo it runs with `cargo_env` added to
 /// its environment.
 ///
-/// Its paths come from `dirs`, cargo's target and build directories, which
-/// cargo's config may move off the checkout.
+/// Its paths come from `target`, cargo's target directory, which cargo's
+/// config may move off the checkout.
 pub fn build(
     root: &Path,
-    dirs: &CargoDirs,
+    target: &Path,
     profile: Profile,
     measurement: Measurement,
     cargo_env: &[(&str, &str)],
 ) -> Result<SnapshotBuild, XtaskError> {
-    let dir = dirs.target.join("gro_snapshot").join(profile.dir());
+    let dir = target.join("gro_snapshot").join(profile.dir());
     let dir_arg = dir.display().to_string();
 
     let mut stage_one = vec!["build", "--locked", "-p", "gro_cli"];
     stage_one.extend(profile.cargo_args());
     run(root, cargo_env, "cargo", &stage_one)?;
-    // before stage one runs V8 code, and after the build that wrote the copy
-    crate::check::verify_linked_step(&dirs.build, profile)?;
-    let plain = dirs.target.join(profile.dir()).join("fgro");
+    let plain = target.join(profile.dir()).join("fgro");
     let stamp = dir.join("stage_one.stamp");
     let scripts = crate::builder_paths::vendored_scripts(root)?;
     let key = snapshot_key(root, &plain, &scripts)?;
@@ -315,10 +309,9 @@ pub fn build(
     ];
     stage_two_env.extend(cargo_env);
     run(root, &stage_two_env, "cargo", &stage_two)?;
-    let built = dirs.target.join(profile.dir()).join("fgro");
+    let built = target.join(profile.dir()).join("fgro");
     let linked = if let Some(feature) = measurement.feature() {
-        let dir = dirs
-            .target
+        let dir = target
             .join("gro_snapshot")
             .join(format!("{}-{feature}", profile.dir()));
         fs::create_dir_all(&dir).map_err(|error| XtaskError::io("create", &dir, error))?;

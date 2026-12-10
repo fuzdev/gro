@@ -11,23 +11,9 @@ use crate::error::XtaskError;
 /// A step's result: a failure is what `cargo xtask` prints and exits with.
 pub type StepResult = Result<(), XtaskError>;
 
-/// Cargo's two output directories, as `cargo metadata` reports them, so
-/// `CARGO_TARGET_DIR` or `build.target-dir`, and `CARGO_BUILD_BUILD_DIR` or
-/// `build.build-dir`, are honored. The V8 archive's path depends on neither:
-/// `.cargo/config.toml` names it relative to the checkout.
-#[derive(Debug, Clone)]
-pub struct CargoDirs {
-    /// The target directory, where final artifacts land
-    /// (`<target>/<profile>/fgro`).
-    pub target: PathBuf,
-    /// The build directory, where intermediate outputs land, build scripts'
-    /// among them (the `v8` library copy). The target directory unless
-    /// `build.build-dir` moves it.
-    pub build: PathBuf,
-}
-
 /// A cargo profile the xtask builds `fgro` with: the directory it builds
-/// into, beneath both of [`CargoDirs`], and the flags that name it to cargo.
+/// into, beneath cargo's target directory ([`cargo_target_dir`]), and the
+/// flags that name it to cargo.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Profile {
     /// Cargo's `dev`, the tests' and `check`'s.
@@ -40,7 +26,7 @@ pub enum Profile {
 }
 
 impl Profile {
-    /// Its directory beneath cargo's target and build directories.
+    /// Its directory beneath cargo's target directory.
     pub const fn dir(self) -> &'static str {
         match self {
             Self::Debug => "debug",
@@ -49,7 +35,7 @@ impl Profile {
         }
     }
 
-    /// The flags naming it to `cargo build`, `cargo test`, and `cargo clean`.
+    /// The flags naming it to `cargo build`.
     pub const fn cargo_args(self) -> &'static [&'static str] {
         match self {
             Self::Debug => &[],
@@ -59,8 +45,12 @@ impl Profile {
     }
 }
 
-/// Reads [`CargoDirs`] from `cargo metadata` in `root`.
-pub fn cargo_dirs(root: &Path) -> Result<CargoDirs, XtaskError> {
+/// Cargo's target directory, where final artifacts land
+/// (`<target>/<profile>/fgro`), as `cargo metadata` in `root` reports it, so
+/// `CARGO_TARGET_DIR` or `build.target-dir` is honored. The V8 archive's path
+/// doesn't depend on it: `.cargo/config.toml` names it relative to the
+/// checkout.
+pub fn cargo_target_dir(root: &Path) -> Result<PathBuf, XtaskError> {
     let output = Command::new("cargo")
         .args(["metadata", "--locked", "--no-deps", "--format-version", "1"])
         .current_dir(root)
@@ -69,27 +59,19 @@ pub fn cargo_dirs(root: &Path) -> Result<CargoDirs, XtaskError> {
             display: "cargo metadata".to_owned(),
             source,
         })?;
-    let metadata = output
+    output
         .status
         .success()
         .then(|| serde_json::from_slice::<serde_json::Value>(&output.stdout).ok())
-        .flatten();
-    let dir = |key: &str| {
-        metadata
-            .as_ref()
-            .and_then(|metadata| metadata[key].as_str().map(PathBuf::from))
-            .ok_or_else(|| {
-                XtaskError::Failed(format!(
-                    "cargo metadata reported no {key} ({}): {}",
-                    output.status,
-                    String::from_utf8_lossy(&output.stderr).trim()
-                ))
-            })
-    };
-    Ok(CargoDirs {
-        target: dir("target_directory")?,
-        build: dir("build_directory")?,
-    })
+        .flatten()
+        .and_then(|metadata| metadata["target_directory"].as_str().map(PathBuf::from))
+        .ok_or_else(|| {
+            XtaskError::Failed(format!(
+                "cargo metadata reported no target_directory ({}): {}",
+                output.status,
+                String::from_utf8_lossy(&output.stderr).trim()
+            ))
+        })
 }
 
 /// Runs `program` (found on `PATH`) from `root`.
@@ -176,19 +158,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn cargo_reports_both_output_directories() {
-        let dirs = cargo_dirs(&crate::root()).unwrap();
-        assert!(dirs.target.is_absolute(), "{dirs:?}");
-        assert!(dirs.build.is_absolute(), "{dirs:?}");
-        // the build directory is where the build is configured to put it
-        let configured = Command::new("cargo")
-            .args(["metadata", "--locked", "--no-deps", "--format-version", "1"])
-            .env("CARGO_BUILD_BUILD_DIR", "/nonexistent/build-dir")
-            .current_dir(crate::root())
-            .output()
-            .unwrap();
-        assert!(configured.status.success());
-        let metadata: serde_json::Value = serde_json::from_slice(&configured.stdout).unwrap();
-        assert_eq!(metadata["build_directory"], "/nonexistent/build-dir");
+    fn cargo_reports_the_target_directory() {
+        let target = cargo_target_dir(&crate::root()).unwrap();
+        assert!(target.is_absolute(), "{target:?}");
     }
 }

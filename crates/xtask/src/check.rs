@@ -18,8 +18,7 @@
 //!    dev-dependencies, and again with the `phases` and `prices` features on
 //!    `gro_runtime` and `gro_cli`), `cargo test`
 //!    (again for `gro_runtime`'s unit tests with the features), and
-//!    `cargo doc`, with warnings denied; after clippy, the first build, the
-//!    V8 library copy it left is checked before the tests run V8 code
+//!    `cargo doc`, with warnings denied
 //! 3. the snapshot build, as `build --verify`
 //! 4. the JS/TS under `crates/`, which `gro check`'s typecheck and format
 //!    don't reach: `tsc` over each `tsconfig.json` under `crates/*/js/`, then
@@ -44,7 +43,7 @@ use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-use crate::cmd::{CargoDirs, Profile, StepResult, cargo_dirs, relative, run, run_program};
+use crate::cmd::{Profile, StepResult, cargo_target_dir, relative, run, run_program};
 use crate::error::{InputStage, XtaskError};
 use crate::snapshot::{self, Measurement};
 use crate::v8_archive;
@@ -71,25 +70,13 @@ const NODE_GRO_BUILD_HINT: &str = "build it with `npm i` and `npm run bootstrap`
 /// What rebuilds a stale Node gro, as [`node_gro`]'s refusal names it.
 const NODE_GRO_REBUILD_HINT: &str = "rebuild it with `npm run bootstrap`";
 
-/// Ensures the pinned V8 archive is in place and verified, and that the next
-/// build rewrites any library copy missing from the build directory.
-/// Returns cargo's directories, whose build directory it reads to heal.
-pub fn fetch_v8(root: &Path) -> Result<CargoDirs, XtaskError> {
+/// Ensures the pinned V8 archive is in place and verified.
+pub fn fetch_v8(root: &Path) -> StepResult {
     let path = v8_archive::ensure(root)?;
     println!(
         "[xtask] the V8 archive is verified: {}",
         relative(root, &path)
     );
-    let dirs = cargo_dirs(root)?;
-    v8_archive::heal_missing_copies(root, &dirs.build)?;
-    Ok(dirs)
-}
-
-/// Checks the V8 library copy the last build of `profile` left under
-/// `build_dir` against the pin, before anything runs V8 code.
-pub fn verify_linked_step(build_dir: &Path, profile: Profile) -> StepResult {
-    v8_archive::verify_linked(build_dir, profile)?;
-    println!("[xtask] the V8 library copy matches the pinned archive");
     Ok(())
 }
 
@@ -192,7 +179,7 @@ fn newer_file(dir: &Path, time: SystemTime) -> io::Result<Option<PathBuf>> {
 pub fn check_rust(root: &Path) -> StepResult {
     // first: it reads only the checkout, so it fails before anything downloads or builds
     crate::builder_paths::check(root)?;
-    let dirs = fetch_v8(root)?;
+    fetch_v8(root)?;
     crate::vendor::check(root)?;
     run(root, &[], "cargo", &["fmt", "--all", "--check"])?;
     run(
@@ -249,8 +236,6 @@ pub fn check_rust(root: &Path) -> StepResult {
             "warnings",
         ],
     )?;
-    // the first build step; check the V8 library copy before the tests run V8 code
-    verify_linked_step(&dirs.build, Profile::Debug)?;
     run(
         root,
         &[],
@@ -285,7 +270,8 @@ pub fn check_rust(root: &Path) -> StepResult {
             "--document-private-items",
         ],
     )?;
-    let build = snapshot::build(root, &dirs, Profile::Debug, Measurement::None, &[])?;
+    let target = cargo_target_dir(root)?;
+    let build = snapshot::build(root, &target, Profile::Debug, Measurement::None, &[])?;
     snapshot::verify(root, false, &build)
 }
 

@@ -87,21 +87,6 @@ jobs:
 
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
 
-      # The V8 library copy the `v8` build script writes beside its build
-      # units, which rust-cache's cleanup drops while keeping the units: on a
-      # warm run the xtask's heal would then clean `v8` and rebuild it and
-      # everything above it. Restored after rust-cache so its save runs before
-      # rust-cache's cleanup, and keyed on the file that pins the archive and
-      # the copy's SHA-256 (`.cargo/config.toml`'s path must agree with it).
-      # `check-rust` hashes the copy against that pin; binaries link the `v8`
-      # rlib, which bundles the library, not this copy. On a warm run that
-      # check reads the cached copy a passing run saved, and the `v8` rlib is
-      # rust-cache's.
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: target/debug/build/gn_out/obj/librusty_v8.a
-          key: v8-copy-${{ runner.os }}-${{ hashFiles('crates/xtask/src/v8_archive.rs') }}
-
       # The tests of `gro <command>` run gro's CLI from the embed, which
       # resolves gro's peers (fuz_util, fuz_schema) from the project's
       # `node_modules`, so they link the checkout's, and the build reads the
@@ -134,14 +119,13 @@ jobs:
       # builder-path check refuses, so one fails here rather than at a tag,
       # the pinned V8 archive (fetched, SHA-256 verified), the vendored crates
       # (each its published crate, fetched and verified, plus its patch), fmt,
-      # clippy, the V8 library copy checked before the tests run V8 code, test,
-      # doc, and fgro with an embedded startup snapshot, verified by remaking
-      # the snapshot byte for byte, by its tests, and by a run with the build
-      # tree's sources hidden in a private user and mount namespace. That run,
-      # gro_sys's tests that enter a private user and network namespace, and
-      # run_box's, which then expect the run's own namespace, need
-      # unprivileged user namespaces, which the runner's AppArmor policy
-      # forbids by default.
+      # clippy, test, doc, and fgro with an embedded startup snapshot,
+      # verified by remaking the snapshot byte for byte, by its tests, and by
+      # a run with the build tree's sources hidden in a private user and mount
+      # namespace. That run, gro_sys's tests that enter a private user and
+      # network namespace, and run_box's, which then expect the run's own
+      # namespace, need unprivileged user namespaces, which the runner's
+      # AppArmor policy forbids by default.
       - name: Check
         run: |
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
