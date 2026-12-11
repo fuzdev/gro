@@ -16,7 +16,7 @@ use crate::{Said, assert_outcomes, in_tree, outcomes, planted_tree, run};
 
 const ESCAPES: Said = Said {
     doc: "authority.md",
-    text: "a child's inherited terminal stays unescaped, and today gro escapes none",
+    text: "a child's inherited terminal stays unescaped, and gro escapes none yet",
 };
 
 const FOREGROUND: Said = Said {
