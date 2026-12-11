@@ -166,7 +166,7 @@ index 932d23a..c62a1b9 100644
 +  error.set(scope, key.into(), prefixed.into());
 +}
 diff --git a/modules/map/dynamic.rs b/modules/map/dynamic.rs
-index 1126151..a5bb105 100644
+index 1126151..fa45781 100644
 --- a/modules/map/dynamic.rs
 +++ b/modules/map/dynamic.rs
 @@ -52,13 +52,16 @@ impl ModuleMap {
@@ -191,7 +191,7 @@ index 1126151..a5bb105 100644
      let mut resolved_any = false;
      let mut still_pending = vec![];
      for eval in pending {
-+      // gro patch: an evaluation not yet settled into its import once an uncaught error is dispatched stays pending (`poll_progress`)
++      // gro patch: an evaluation not yet settled into its import once an uncaught error is dispatched stays pending (`drain_dyn_imports`)
 +      if self.exception_state.has_dispatched_exception() {
 +        still_pending.push(eval);
 +        continue;
@@ -240,44 +240,33 @@ index 1126151..a5bb105 100644
      resolver.resolve(scope, module_namespace).unwrap();
      self.dyn_module_evaluate_idle_counter.set(0);
      if !JsRealm::state_from_scope(scope).has_tick_scheduled() {
-@@ -463,6 +476,10 @@ impl ModuleMap {
-     while has_evaluated {
-       has_evaluated = false;
-       loop {
-+        // gro patch: no import work once an uncaught error is dispatched: a stop it requested that V8 hasn't acted on yet is acted on by the next module operation, whose TryCatch at call depth zero then drops it, so the import would reject with `null` and its handlers run before the turn's exception check reports the error; the work left stays pending
-+        if self.exception_state.has_dispatched_exception() {
-+          return Ok(());
-+        }
-         self.drain_prepare_dyn_imports(cx, scope);
-         self.drain_dyn_imports(cx, scope)?;
-         self.drain_code_cache_ready(cx);
-@@ -489,8 +506,10 @@ impl ModuleMap {
+@@ -489,8 +502,10 @@ impl ModuleMap {
        return;
      }
  
 -    while let Poll::Ready(Some((dyn_import_id, prepare_result))) =
 -      self.preparing_dynamic_imports.poll_next_unpin(cx)
-+    // gro patch: no prepared import taken once an uncaught error is dispatched (`poll_progress`)
++    // gro patch: no prepared import taken once an uncaught error is dispatched (`drain_dyn_imports`)
 +    while !self.exception_state.has_dispatched_exception()
 +      && let Poll::Ready(Some((dyn_import_id, prepare_result))) =
 +        self.preparing_dynamic_imports.poll_next_unpin(cx)
      {
        match prepare_result {
          Ok(load) => {
-@@ -517,8 +536,10 @@ impl ModuleMap {
+@@ -517,8 +532,10 @@ impl ModuleMap {
        return Ok(());
      }
  
 -    while let Poll::Ready(Some((maybe_result, mut load))) =
 -      self.pending_dynamic_imports.poll_next_unpin(cx)
-+    // gro patch: no loaded module taken once an uncaught error is dispatched (`poll_progress`)
++    // gro patch: no loaded module taken once an uncaught error is dispatched: a stop it requested that V8 hasn't acted on yet is acted on by the next module operation, whose TryCatch at call depth zero then drops it, so the import would reject with `null` and its handlers run before the turn's exception check reports the error; the work left stays pending
 +    while !self.exception_state.has_dispatched_exception()
 +      && let Poll::Ready(Some((maybe_result, mut load))) =
 +        self.pending_dynamic_imports.poll_next_unpin(cx)
      {
        let dyn_import_id = load.id();
  
-@@ -604,6 +625,10 @@ impl ModuleMap {
+@@ -604,6 +621,10 @@ impl ModuleMap {
                let maybe_promise = module.evaluate_for_import_defer(tc_scope);
  
                let Some(promise_val) = maybe_promise else {
@@ -733,7 +722,7 @@ index b381266..e608ec0 100644
        // Short-circuit if the module is already cached and we know it won't error.
        return Some(promise);
 diff --git a/runtime/exception_state.rs b/runtime/exception_state.rs
-index 440ad83..d38dbbc 100644
+index 440ad83..8a0cd71 100644
 --- a/runtime/exception_state.rs
 +++ b/runtime/exception_state.rs
 @@ -23,6 +23,8 @@ pub(crate) struct ExceptionState {
@@ -754,7 +743,18 @@ index 440ad83..d38dbbc 100644
      self.dispatched_exception.set(None);
    }
  
-@@ -116,6 +120,40 @@ impl ExceptionState {
+@@ -73,6 +77,10 @@ impl ExceptionState {
+     exception: v8::Global<v8::Value>,
+     promise: bool,
+   ) {
++    // gro patch: the first exception dispatched stays the one reported, as Node's first uncaught error ends the process: a later one is dispatched only by code that ran after a stop V8 dropped or deno_core cancelled
++    if self.has_dispatched_exception() {
++      return;
++    }
+     self.dispatched_exception.set(Some(exception));
+     self.dispatched_exception_is_promise.set(promise);
+   }
+@@ -116,6 +124,40 @@ impl ExceptionState {
      .map(|global| v8::Local::new(scope, global))
    }
  
@@ -830,7 +830,7 @@ index 442f402..282c67a 100644
      {
        let ctx = v8::Local::new(scope, self.context());
 diff --git a/runtime/jsruntime.rs b/runtime/jsruntime.rs
-index 2ed3861..86347a9 100644
+index 2ed3861..ece67ef 100644
 --- a/runtime/jsruntime.rs
 +++ b/runtime/jsruntime.rs
 @@ -1817,6 +1817,11 @@ impl JsRuntime {
@@ -890,7 +890,7 @@ index 2ed3861..86347a9 100644
    /// Executes traditional, non-ECMAScript-module JavaScript code, This code executes in
    /// the global scope by default, and it is possible to maintain local JS state and invoke
    /// this method multiple times.
-@@ -2442,6 +2471,27 @@ impl JsRuntime {
+@@ -2442,6 +2471,29 @@ impl JsRuntime {
      let has_inspector = self.inner.state.has_inspector.get();
      self.inner.state.waker.register(cx.waker());
  
@@ -911,6 +911,8 @@ index 2ed3861..86347a9 100644
 +          ));
 +        }
 +      }
++      // gro patch: an exception the drain dispatched is the turn's error, reported before the drain's rejections are dispatched and the turn's timers, imports, and ops run, as the close phase's check reports it: a later job of the drain that acted on the stop it asked for left V8 none once the checkpoint returned, so nothing else ends the turn sooner
++      context_state.exception_state.check_exception_condition(scope)?;
 +      v8::tc_scope!(let tc_scope, scope);
 +      Self::dispatch_rejections(tc_scope, context_state, &context_state.exception_state)?;
 +    }
@@ -918,7 +920,25 @@ index 2ed3861..86347a9 100644
      // Pre-phase: Inspector + drain foreground tasks + microtask checkpoint
      if has_inspector {
        self.inspector().poll_sessions_from_event_loop(cx);
-@@ -3668,11 +3718,8 @@ impl JsRuntime {
+@@ -2492,6 +2544,8 @@ impl JsRuntime {
+     // ===== Phase 2: Pending work =====
+     // Module progress polling (before ops, matching original ordering)
+     modules.poll_progress(cx, scope)?;
++    // gro patch: an exception dispatched in the module work, by a job a settled import's checkpoint ran, is the turn's error, reported before the turn's timers and ops run, as the one the turn's starting drain dispatched is
++    exception_state.check_exception_condition(scope)?;
+ 
+     // 2a. V8 task spawner tasks
+     dispatched_ops |= Self::dispatch_task_spawner(cx, scope, context_state);
+@@ -2508,6 +2562,8 @@ impl JsRuntime {
+     if !context_state.has_tick_scheduled() {
+       scope.perform_microtask_checkpoint();
+     }
++    // gro patch: an exception the timers' and ops' drain dispatched is the turn's error, reported before the turn's ticks and rejections are dispatched, as the one the turn's starting drain dispatched is
++    exception_state.check_exception_condition(scope)?;
+ 
+     // 2c. Dispatch "rejectionhandled" events before tick processing.
+     // This ensures rejectionhandled fires before unhandledrejection for
+@@ -3668,11 +3724,8 @@ impl JsRuntime {
        return Ok(());
      }
  
@@ -932,7 +952,7 @@ index 2ed3861..86347a9 100644
  
      let mut args: SmallVec<[v8::Local<v8::Value>; 16]> =
        SmallVec::with_capacity(rejections.len() * 3);
-@@ -3725,6 +3772,16 @@ impl JsRuntime {
+@@ -3725,6 +3778,16 @@ impl JsRuntime {
        }
      }
  

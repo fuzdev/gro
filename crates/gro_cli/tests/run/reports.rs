@@ -270,6 +270,63 @@ fn a_microtask_s_throw_is_reported_over_a_module_s_throw() {
     );
 }
 
+/// A `queueMicrotask` callback's throw is the run's error when another job
+/// that calls a function follows it in its drain, as on Node: over a
+/// rejection no one handled from the same drain, the job a handler or an
+/// `await`'s continuation, and before the event loop runs anything more,
+/// a timer due by then or a task's handler, whether the drain is the
+/// evaluation's, a timer's callback's, an op's handler's, or an `import()`'s
+/// handler's.
+#[test]
+fn a_microtask_s_throw_is_reported_over_its_drain_s_later_work() {
+    let url = fixtures_frame_url();
+    for (fixture, position) in [
+        ("microtask_throw_trailing_rejection.js", "5:8"),
+        ("microtask_throw_trailing_await.js", "5:8"),
+        ("microtask_throw_trailing_timer.js", "8:8"),
+        ("microtask_throw_trailing_compile.js", "7:8"),
+        ("microtask_throw_timer_rejection.js", "6:9"),
+        ("microtask_throw_op_rejection.js", "6:10"),
+        ("microtask_throw_import_rejection.js", "4:9"),
+        ("microtask_throw_import_timer.js", "9:9"),
+    ] {
+        let run = run(fixture);
+        assert_eq!(run.code, 1, "{fixture}: {}", run.stderr);
+        assert_eq!(run.stdout, "", "{fixture}");
+        assert!(
+            run.stderr.starts_with(&format!(
+                "error: Uncaught Error: mt\n    at {url}/{fixture}:{position}\n"
+            )),
+            "{fixture}: {}",
+            run.stderr
+        );
+    }
+}
+
+/// The first uncaught error dispatched is the run's: a `queueMicrotask`
+/// callback's throw in the evaluation's drain is reported over a listener's
+/// throw dispatched before it in the evaluation, whose report waits for the
+/// drain, as on Node, whether a later job follows the callback or not.
+#[test]
+fn a_microtask_s_throw_is_reported_over_a_listener_s_throw_before_it() {
+    let url = fixtures_frame_url();
+    for (fixture, position) in [
+        ("listener_throw_before_microtask_throw.js", "10:8"),
+        ("listener_throw_before_microtask_throw_last.js", "9:8"),
+    ] {
+        let run = run(fixture);
+        assert_eq!(run.code, 1, "{fixture}: {}", run.stderr);
+        assert_eq!(run.stdout, "", "{fixture}");
+        assert!(
+            run.stderr.starts_with(&format!(
+                "error: Uncaught Error: mt\n    at {url}/{fixture}:{position}\n"
+            )),
+            "{fixture}: {}",
+            run.stderr
+        );
+    }
+}
+
 /// A `queueMicrotask` callback's throw in the drain that starts an
 /// `import()` is the run's error, as on Node, and no import work follows
 /// it: the import's module never evaluates and none of its handlers runs,

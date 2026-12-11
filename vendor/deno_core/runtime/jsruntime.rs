@@ -2488,6 +2488,8 @@ impl JsRuntime {
           ));
         }
       }
+      // gro patch: an exception the drain dispatched is the turn's error, reported before the drain's rejections are dispatched and the turn's timers, imports, and ops run, as the close phase's check reports it: a later job of the drain that acted on the stop it asked for left V8 none once the checkpoint returned, so nothing else ends the turn sooner
+      context_state.exception_state.check_exception_condition(scope)?;
       v8::tc_scope!(let tc_scope, scope);
       Self::dispatch_rejections(tc_scope, context_state, &context_state.exception_state)?;
     }
@@ -2542,6 +2544,8 @@ impl JsRuntime {
     // ===== Phase 2: Pending work =====
     // Module progress polling (before ops, matching original ordering)
     modules.poll_progress(cx, scope)?;
+    // gro patch: an exception dispatched in the module work, by a job a settled import's checkpoint ran, is the turn's error, reported before the turn's timers and ops run, as the one the turn's starting drain dispatched is
+    exception_state.check_exception_condition(scope)?;
 
     // 2a. V8 task spawner tasks
     dispatched_ops |= Self::dispatch_task_spawner(cx, scope, context_state);
@@ -2558,6 +2562,8 @@ impl JsRuntime {
     if !context_state.has_tick_scheduled() {
       scope.perform_microtask_checkpoint();
     }
+    // gro patch: an exception the timers' and ops' drain dispatched is the turn's error, reported before the turn's ticks and rejections are dispatched, as the one the turn's starting drain dispatched is
+    exception_state.check_exception_condition(scope)?;
 
     // 2c. Dispatch "rejectionhandled" events before tick processing.
     // This ensures rejectionhandled fires before unhandledrejection for

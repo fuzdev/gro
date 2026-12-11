@@ -77,6 +77,10 @@ impl ExceptionState {
     exception: v8::Global<v8::Value>,
     promise: bool,
   ) {
+    // gro patch: the first exception dispatched stays the one reported, as Node's first uncaught error ends the process: a later one is dispatched only by code that ran after a stop V8 dropped or deno_core cancelled
+    if self.has_dispatched_exception() {
+      return;
+    }
     self.dispatched_exception.set(Some(exception));
     self.dispatched_exception_is_promise.set(promise);
   }

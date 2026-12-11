@@ -309,7 +309,7 @@ impl ModuleMap {
     let mut resolved_any = false;
     let mut still_pending = vec![];
     for eval in pending {
-      // gro patch: an evaluation not yet settled into its import once an uncaught error is dispatched stays pending (`poll_progress`)
+      // gro patch: an evaluation not yet settled into its import once an uncaught error is dispatched stays pending (`drain_dyn_imports`)
       if self.exception_state.has_dispatched_exception() {
         still_pending.push(eval);
         continue;
@@ -476,10 +476,6 @@ impl ModuleMap {
     while has_evaluated {
       has_evaluated = false;
       loop {
-        // gro patch: no import work once an uncaught error is dispatched: a stop it requested that V8 hasn't acted on yet is acted on by the next module operation, whose TryCatch at call depth zero then drops it, so the import would reject with `null` and its handlers run before the turn's exception check reports the error; the work left stays pending
-        if self.exception_state.has_dispatched_exception() {
-          return Ok(());
-        }
         self.drain_prepare_dyn_imports(cx, scope);
         self.drain_dyn_imports(cx, scope)?;
         self.drain_code_cache_ready(cx);
@@ -506,7 +502,7 @@ impl ModuleMap {
       return;
     }
 
-    // gro patch: no prepared import taken once an uncaught error is dispatched (`poll_progress`)
+    // gro patch: no prepared import taken once an uncaught error is dispatched (`drain_dyn_imports`)
     while !self.exception_state.has_dispatched_exception()
       && let Poll::Ready(Some((dyn_import_id, prepare_result))) =
         self.preparing_dynamic_imports.poll_next_unpin(cx)
@@ -536,7 +532,7 @@ impl ModuleMap {
       return Ok(());
     }
 
-    // gro patch: no loaded module taken once an uncaught error is dispatched (`poll_progress`)
+    // gro patch: no loaded module taken once an uncaught error is dispatched: a stop it requested that V8 hasn't acted on yet is acted on by the next module operation, whose TryCatch at call depth zero then drops it, so the import would reject with `null` and its handlers run before the turn's exception check reports the error; the work left stays pending
     while !self.exception_state.has_dispatched_exception()
       && let Poll::Ready(Some((maybe_result, mut load))) =
         self.pending_dynamic_imports.poll_next_unpin(cx)
