@@ -44,8 +44,7 @@ and it prints `gro`. Installed as `gro`, it runs what it can itself and hands th
 
 `gro run` runs a JS or TypeScript module. In a project, its own modules can read the project's tree and write to the terminal,
 and everything else takes a flag for that run.
-Make a project in a directory you own, not under `/tmp`, whose world-writable root stops gro's search for a project
-(the transcripts below show it at `/home/you/demo`):
+Make a project in a directory you own (the transcripts below show it at `/home/you/demo`):
 
 ```bash
 mkdir -p demo/data demo/secret

@@ -331,7 +331,7 @@ and no runtime namespace: the core's own op table is removed from the global obj
 and each host op and native member checks its grant again as its first step (built, held by tests rather than the compiler), so no leaked reference to the core reaches around the loader.
 A WASM module can reach only what its instantiator hands it, and one imported as an ES module declares that statically.
 The rest hold by default, where a policy entry or `-A` widens them and the diff shows it.
-These are the read and write roots, the net hosts, the deny overlays (designed; all but the always-on one on `/proc/*/environ`, `mem`, and `cmdline`, which nothing widens),
+These are the read and write roots, the net hosts, the deny overlays (designed, each widened but the always-on one on `/proc/*/environ`, `mem`, and `cmdline`, which nothing widens),
 the cleared environment with a small base set for children, the kernel rules, and whether a run stays hermetic.
 Native code stays out of the runtime's process, `-A` included: there's no FFI, and as designed it loads its library in a confined process of its own.
 A widening of the second kind is a diff accepted in review, and the first kind has nothing to widen.

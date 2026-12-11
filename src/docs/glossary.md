@@ -180,6 +180,21 @@ A grant is always of something specific, so even a wide one keeps a run [confine
 A program a `spawn` grant names runs in a [box](#box) of its own inside the run's, under `gro run` and a command of Gro's alike, and reaches what that box holds,
 since its arguments are code ([run](run.md#usage)).
 
+## grant flags
+
+The flags that widen one run, `-A` and the `--allow-*` family (`--allow-env=`, `--allow-read=`, `--allow-write=`, `--allow-temp`,
+`--allow-run=`, `--allow-run-in=`, `--allow-run-env=`, `--allow-run-write=`), in Deno's spelling and recorded nowhere.
+`gro run` reads them as its file's grants, and `gro <command>` joins them to the [command's closure](#commands-closure);
+before one of gro's own words but `run` they're refused, and `gro eval` takes none.
+The Node gro warns that they confine nothing there ([run](run.md#usage)).
+
+## grants table
+
+`src/builtin_grants.json`, each builtin's declared grants (fs, env, programs with their environment policy and tool directories, and the builtins it `invokes`),
+with the CLI's own row and the builtins' summaries, generated from each task's `task.grants` and carried in the binary,
+which reads a [command's closure](#commands-closure) from it natively before any JS runs.
+On the Node gro the same grants cut each builtin's `host`, a [guardrail](#guardrail) ([task](task.md#a-builtins-host-and-grants)).
+
 ## graph dump
 
 The module graph a `gro eval` run loaded, written into its [envelope](#envelope) with `--graph`:

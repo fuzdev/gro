@@ -308,7 +308,7 @@ Gro's cells here name the Node gro's command where the runtime has none yet.
 
 ## Measured
 
-From the [bench](../../crates/gro_bench) (suite `baseline` v6, 2026-11-07, one quiet machine, interleaved, medians of 200 samples;
+From the [bench](../../crates/gro_bench) (suite `baseline` v6, 2026-11-07, not yet re-recorded at the suite's current version or the binary's current size, one quiet machine, interleaved, medians of 200 samples;
 Node 26.13.0, Deno 2.9.8, Bun 1.4.4; gro from its startup snapshot).
 The module graph is fuz_util's `src/lib` modules with only relative imports, loaded as TypeScript each runtime strips itself.
 Warm keeps each runtime's on-disk caches; cold turns off their transpile and compiled-code caches.

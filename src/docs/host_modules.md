@@ -111,7 +111,8 @@ await out.write('notes.json', JSON.stringify({text}));
   whether a directory holds anything (`not_empty`), whether the process may change an entry (`permission_denied`),
   where another filesystem or mount begins (a `rename`'s `io_error`), and, by the rule a `remove` or `rename` keeps on gro ([fs on gro](#fs-on-gro)),
   which directories beneath it are the run's.
-  Match one with `is_fs_error(error, kind?)`, which also recognizes one from another copy of Gro.
+  Match one with `is_fs_error(error, kind?)`, which also recognizes one from another copy of Gro;
+  `is_own_fs_error` is internal, the brand check Gro's own fs ops classify with, exported only because the class's brand lives in that module.
   Both live in `@fuzdev/gro/fs_error.ts`, apart from the host module,
   so code that only makes or matches an error imports no capability.
   It's part of the host-module surface: on gro it's a builtin module that grants nothing,
@@ -1126,8 +1127,7 @@ Its results are the Node module's, held to them by the differential cases on Gro
   while the loader that renders them never loads the host module on its hooks thread.
   Nothing imports Gro's `package.json`, and beside the Node-only bootstrap and loader
   (`internal/node_gro_module_path.ts`, `loader.ts`, `register.ts`), only `internal/node_platform.ts` reads its own
-  module's URL, to find the running Gro: the root passes it down in its `GroPlatform`,
-  a task's context holding it as `gro`, a `GroPackage` with its version and package directory.
+  module's URL, to find the running Gro ([task](task.md) has the `GroPlatform` that carries it).
   A function that reads files outside the directory it's named for takes an `FsPaths` rather than a handle,
   like `library_load_from_repo({fs_paths, git}, repo_dir)`,
   since a repo's `package.json`, `tsconfig.json`, or `.gro/` can be a symlink out of it,
@@ -1146,14 +1146,11 @@ Its results are the Node module's, held to them by the differential cases on Gro
   The spawn module (`spawn.ts` and `internal/spawn_children.ts`) is the only code on `node:child_process`.
   Gro's code formats, reads import requests, and matches ignore files through the tsv host module,
   and the Node loader's type strip (`loader.ts`) is the one module importing `@fuzdev/tsv` itself.
-  Gro's code reads the process through the process modules, except what stays on the global,
-  Node-only like the fs machinery above: `process.on`, `once`, and `kill`, which no module has,
-  so the CLI's handlers (`internal/node_cli_process.ts`) and the spawn module's internals use them directly, and the spawn module's live read of the
-  environment for a child; the module implementations (`env.ts`, `args.ts`, `exit.ts`, `stdin.ts`,
-  `internal/process_output.ts`, `pid.ts`, `runtime_version.ts`, `internal/cwd.ts`);
-  and what runs in the loader's hooks or restores a tool's write, `svelte_config.ts`
-  (`NODE_ENV`, `MODE`, and the cwd) and `sveltekit_shim_app_env_vars.ts` (the cwd).
-  The runtime has no `process` global, so these move when Gro runs on it.
+  Gro's code reads the process through the process modules.
+  Only the host modules' Node implementations and the Node-only machinery read the global:
+  the CLI's handlers and the spawn module's internals for `process.on`, `once`, and `kill`, which no module has,
+  and the loader's hooks for the cwd and the env.
+  The runtime has no `process` global, so all of these stay on the Node side.
 
 - The runtime names the host module from this table when it refuses a Node built-in ([resolver](resolver.md#specifiers)):
 
