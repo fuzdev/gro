@@ -1187,3 +1187,126 @@ fn a_copy_named_outside_npm_s_form_needs_what_no_edit_accepts() {
         ]
     );
 }
+
+/// The genfiles a case of `tests/fixtures/genfile_search.json` names in its
+/// `src` that the diff leaves out where `gro gen`'s search finds them, each
+/// with why: none is a module a run on gro loads, so `gro gen` on gro fails
+/// loading it, as the Node gro's does too but for the Svelte module.
+const GENFILES_NO_RUN_LOADS: [(&str, &str, &str); 5] = [
+    ("tree", "src/dangling.gen.ts", "a symlink to nothing"),
+    (
+        "tree",
+        "src/data.gen.json",
+        "a JSON file, not JS or TypeScript",
+    ),
+    ("tree", "src/linked_dir.gen.ts", "a symlink to a directory"),
+    (
+        "tree",
+        "src/m.gen.svelte.ts",
+        "a Svelte module, which gro refuses, naming the Node gro",
+    ),
+    (
+        "tree",
+        "src/notes.gen.md",
+        "a markdown file, not JS or TypeScript",
+    ),
+];
+
+/// Builds the tree of a fixture case beneath `root`, each file with a
+/// module's text (the `package.json` a project's), each symlink to its
+/// target as the link holds it, and each directory marked unreadable left
+/// with no permissions once its entries are made, returning those.
+fn build_tree(root: &Path, entries: &[serde_json::Value]) -> Vec<PathBuf> {
+    use std::os::unix::fs::PermissionsExt as _;
+    let mut unreadable = Vec::new();
+    for entry in entries {
+        let path = root.join(entry["path"].as_str().unwrap());
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        match entry["kind"].as_str().unwrap() {
+            "directory" => std::fs::create_dir_all(&path).unwrap(),
+            "symlink" => symlink(entry["target"].as_str().unwrap(), &path).unwrap(),
+            "file" if path.ends_with("package.json") => {
+                std::fs::write(&path, r#"{"name": "p", "type": "module"}"#).unwrap();
+            }
+            "file" => std::fs::write(&path, "export const gen = () => '';\n").unwrap(),
+            kind => panic!("no entry is a {kind}"),
+        }
+        if entry["unreadable"].as_bool() == Some(true) {
+            unreadable.push(path);
+        }
+    }
+    for dir in &unreadable {
+        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o000)).unwrap();
+    }
+    unreadable
+}
+
+/// The diff's genfile search finds what `gro gen`'s finds with Gro's
+/// default `search_filters` (`tests/fixtures/genfile_search.json`, which
+/// `src/test/genfile_search_fixture.gen.ts` writes from the search itself),
+/// in its order, but for what no run loads as a module
+/// ([`GENFILES_NO_RUN_LOADS`]), and a directory it can't list, which
+/// it skips where `gro gen`'s search throws.
+#[test]
+fn the_genfile_search_finds_what_gro_gen_s_finds() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/genfile_search.json");
+    let fixture: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let cases = fixture["cases"].as_array().unwrap();
+    let names: Vec<&str> = cases.iter().map(|c| c["name"].as_str().unwrap()).collect();
+    assert_eq!(names, ["tree", "unreadable", "no_src"]);
+    for case in cases {
+        let name = case["name"].as_str().unwrap();
+        let dir = TestDir::in_system_temp(&format!("genfile_search_{name}"));
+        let unreadable = build_tree(dir.path(), case["entries"].as_array().unwrap());
+        let listable = unreadable.iter().any(|dir| std::fs::read_dir(dir).is_ok());
+        let found: Vec<String> = run_entries(dir.path(), None)
+            .entries
+            .into_iter()
+            .filter(|entry| entry.kind == EntryKind::Genfile)
+            .map(|entry| entry.shown)
+            .collect();
+        for dir in &unreadable {
+            std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        if listable {
+            // a process that reads past permissions, as root does, lists it
+            eprintln!("skipped {name}: an unreadable directory was listed");
+            continue;
+        }
+        // `gro gen` throws on a directory it can't list, which the diff
+        // skips, listing the rest
+        let expected: Vec<String> = case["found"].as_array().map_or_else(
+            || {
+                assert_eq!(case["error"], "permission_denied", "{name}");
+                assert_eq!(name, "unreadable");
+                vec!["src/a.gen.ts".to_owned(), "src/z.gen.ts".to_owned()]
+            },
+            |found| {
+                found
+                    .iter()
+                    .map(|path| path.as_str().unwrap().to_owned())
+                    .filter(|path| {
+                        !GENFILES_NO_RUN_LOADS
+                            .iter()
+                            .any(|&(case, left_out, _)| case == name && left_out == path)
+                    })
+                    .collect()
+            },
+        );
+        assert_eq!(found, expected, "{name}");
+    }
+    // each difference declared is one the search makes
+    for (case, left_out, why) in GENFILES_NO_RUN_LOADS {
+        let found = cases
+            .iter()
+            .find(|c| c["name"] == case)
+            .and_then(|c| c["found"].as_array())
+            .unwrap();
+        assert!(
+            found.iter().any(|path| path == left_out),
+            "{left_out}: {why}"
+        );
+    }
+}

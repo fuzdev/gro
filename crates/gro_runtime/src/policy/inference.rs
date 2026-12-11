@@ -5,7 +5,10 @@
 //! each genfile under `src` (a module whose file name holds `.gen.`, in no
 //! directory named `node_modules`, `build`, or `dist`, or starting with `.`,
 //! as Gro's default `search_filters` exclude them; a config's own filters
-//! aren't read), and each task the policy file lists, one with no file there
+//! aren't read; `tests/fixtures/genfile_search.json` holds it to `gro
+//! gen`'s search but for a file no run on gro loads as a module and a
+//! directory it can't list, which `gro gen` fails on), and each task the
+//! policy file lists, one with no file there
 //! kept as gone. [`infer`] walks each one's graph as a command resolves it
 //! (`loader/walk.rs`): imported from the entry a command generates, at the
 //! project's origin, its packages matching the command's conditions, each
