@@ -15,7 +15,7 @@ use super::{
     VerbError, VerbFallback, VerbInputs, VerbPlan, binary_command_with, plan,
 };
 use crate::cli::run_flags::GrantListError;
-use crate::cli::{FlagDirs, RunGrant};
+use crate::cli::{FlagDirs, NamedGrant, RunGrant};
 use crate::start::RunStart;
 use crate::verb::fallback::{FallbackReason, UnlistedTask};
 use crate::verb::grant_flags::GrantFlagsError;
@@ -154,12 +154,12 @@ fn dirs(read: &[&str], write: &[&str]) -> FlagDirs {
 }
 
 fn named(env: &[&str], run: &[&str]) -> RunGrant {
-    RunGrant::Named {
+    RunGrant::Named(NamedGrant {
         env: set(env),
         temp: false,
         run: set(run),
         run_env: BTreeSet::new(),
-    }
+    })
 }
 
 /// The table's policy of a `local` tool that passes the whole environment.
@@ -300,12 +300,12 @@ fn the_flags_join_the_closure_s_grants() {
     ]);
     assert_eq!(check.cli_args, ["check", "--no-lint"]);
     assert_eq!(check.dirs, dirs(&[".", "r"], &["w"]));
-    let RunGrant::Named {
+    let RunGrant::Named(NamedGrant {
         env,
         temp,
         run: run_names,
         run_env,
-    } = &check.grant
+    }) = &check.grant
     else {
         panic!("confined");
     };

@@ -125,9 +125,11 @@
 //! `node_modules`, the dot-entries, the root's entry set, the network
 //! beyond the run's loopback), and what defeats it is its module docs'
 //! (`gro_runtime::confine::run`, `gro_runtime::confine::plan`). The order's
-//! tokens and the engine's are guardrails against gro's own bug, held by
-//! the compiler. The floor's fallback is the host deciding to run the Node
-//! Gro, which confines nothing, or `gro run` in no box, which only the
+//! tokens and the engine's, and the box's plan taking only the
+//! [`NamedGrant`] the probes found ([`ProbedRun`]), so `-A` reaches no plan,
+//! are guardrails against gro's own bug, held by the compiler. The floor's
+//! fallback is the host deciding to run the Node Gro, which confines
+//! nothing, or `gro run` in no box, which only the
 //! runtime's native checks hold: its note is a review signal, and
 //! its refusal without `GRO_FALLBACK=all` a boundary, a native check before
 //! anything runs. Every note and refusal here is a review signal the run's
@@ -169,7 +171,7 @@ use gro_runtime::{
 use gro_sys::private_dir::PrivateDirError;
 use thiserror::Error;
 
-use crate::cli::{FlagDirs, POLICY, RUN, RunGrant};
+use crate::cli::{FlagDirs, NamedGrant, POLICY, RUN, RunGrant};
 use crate::error::{CliError, HomeRootBy, Unboxed};
 use crate::policy::check_policy;
 use crate::print::{escape_controls, stderr_line, stdout_line};
@@ -298,15 +300,14 @@ impl RunStart {
         }
     }
 
-    /// Whether `--allow-run=` grants git by the name `git`, or, for a
-    /// command of Gro's, the run may start a program, each of whose tools
-    /// may run git: what the box's rules for git's files outside the
-    /// project hang on ([`BoxInputs::git`]).
-    fn may_start_git(&self) -> bool {
-        match (&self.front, &self.grant) {
-            (FrontEnd::Command(_), grant) => grants_programs(grant, &self.dirs),
-            (FrontEnd::File(_), RunGrant::Named { run, .. }) => run.contains(GIT),
-            (FrontEnd::File(_), RunGrant::All) => true,
+    /// Whether `grant`, the run's, grants git by the name `git`, or, for a
+    /// command of Gro's, a program, each of whose tools may run git: what
+    /// the box's rules for git's files outside the project hang on
+    /// ([`BoxInputs::git`]).
+    fn may_start_git(&self, grant: &NamedGrant) -> bool {
+        match self.front {
+            FrontEnd::Command(_) => grant.grants_programs(&self.dirs),
+            FrontEnd::File(_) => grant.run.contains(GIT),
         }
     }
 }
@@ -602,8 +603,8 @@ fn temp_held_message(
 /// box ([`unboxed`]).
 pub fn run_boxed(run: &RunStart, parsed: ParsedPackages) -> u8 {
     let environment = ProcessEnvironment;
-    let floor = match probed(run) {
-        Ok(floor) => floor,
+    let probed = match probed(run) {
+        Ok(probed) => probed,
         Err(Probed::Refused(error)) => return CliError::from(error).report(),
         Err(Probed::Unboxed(why)) => return unboxed(run, why, &environment),
     };
@@ -615,7 +616,7 @@ pub fn run_boxed(run: &RunStart, parsed: ParsedPackages) -> u8 {
         Err(error) => return CliError::from(error).report(),
     };
     phases::mark(Phase::Prepass);
-    match boxed(run, &packages, floor, &environment) {
+    match boxed(run, &packages, probed, &environment) {
         Ok(boxed) => run_on_thread(run, boxed, parsed, packages),
         Err(Stopped::Failed(error)) => error.report(),
         // the panic has printed
@@ -775,22 +776,34 @@ enum Probed {
     Unboxed(Unboxed),
 }
 
+/// What steps 1 to 3 found for a run its box can hold.
+struct ProbedRun<'a> {
+    /// The kernel's Landlock, at or above the box's floor.
+    floor: LandlockFloor,
+    /// The run's grant, which names what it grants: the only grant the
+    /// box's plan takes, so `-A` reaches no plan.
+    grant: &'a NamedGrant,
+}
+
 /// Steps 1 to 3 of the [module doc](self): nothing in the process changes.
-fn probed(run: &RunStart) -> Result<LandlockFloor, Probed> {
+fn probed(run: &RunStart) -> Result<ProbedRun<'_>, Probed> {
     if STARTUP_SNAPSHOT.is_none() {
         return Err(Probed::Unboxed(Unboxed::NoSnapshot));
     }
-    if matches!(run.grant, RunGrant::All) {
-        // `gro run -A` runs in no box, before its front end starts one
-        let node_gro = match &run.front {
-            FrontEnd::Command(command) => command.node_gro(),
-            FrontEnd::File(_) => NodeGro::Absent,
-        };
-        return Err(Probed::Refused(BoxStartError::Unconfined {
-            cli_args: run.cli_args.clone(),
-            node_gro,
-        }));
-    }
+    let grant = match &run.grant {
+        RunGrant::Named(grant) => grant,
+        RunGrant::All => {
+            // `gro run -A` runs in no box, before its front end starts one
+            let node_gro = match &run.front {
+                FrontEnd::Command(command) => command.node_gro(),
+                FrontEnd::File(_) => NodeGro::Absent,
+            };
+            return Err(Probed::Refused(BoxStartError::Unconfined {
+                cli_args: run.cli_args.clone(),
+                node_gro,
+            }));
+        }
+    };
     let floor = probe_floor().map_err(|error| {
         let kernel = KernelLandlock::from_floor_error(&error);
         kernel.map_or_else(
@@ -799,7 +812,7 @@ fn probed(run: &RunStart) -> Result<LandlockFloor, Probed> {
         )
     })?;
     check_stdio().map_err(|error| Probed::Refused(BoxStartError::Confine(error)))?;
-    Ok(floor)
+    Ok(ProbedRun { floor, grant })
 }
 
 /// The run, boxed: what its thread takes.
@@ -855,8 +868,9 @@ impl From<BoxStartError> for Stopped {
     }
 }
 
-/// Steps 4 to 13 of the [module doc](self), from the probed `floor`, with the
-/// packages the project's policy file accepts.
+/// Steps 4 to 13 of the [module doc](self), from what the probes found,
+/// `probed`, its grant the only one the box's plan reads, with the packages
+/// the project's policy file accepts.
 ///
 /// # Errors
 ///
@@ -866,13 +880,14 @@ impl From<BoxStartError> for Stopped {
 fn boxed<'a>(
     run: &'a RunStart,
     packages: &[AcceptedPackage],
-    floor: LandlockFloor,
+    probed: ProbedRun<'_>,
     environment: &ProcessEnvironment,
 ) -> Result<Boxed<'a>, Stopped> {
+    let ProbedRun { floor, grant } = probed;
     let closed = RunClosed::close_inherited(floor).map_err(BoxStartError::Step)?;
     phases::open();
     // a run that starts no program takes no namespace of its own
-    let networked = if grants_programs(&run.grant, &run.dirs) {
+    let networked = if grant.grants_programs(&run.dirs) {
         closed.enter_network().map_err(BoxStartError::Step)?
     } else {
         closed.host_network()
@@ -919,6 +934,7 @@ fn boxed<'a>(
     };
     let inputs = box_inputs(
         run,
+        grant,
         &granted.resolved,
         &granted.run_writes,
         &pins,
@@ -1132,17 +1148,19 @@ fn set_environment(private: Option<&RunPrivateDir>) -> Result<(), BoxStartError>
     Ok(())
 }
 
-/// The box's inputs for `run`: what its front end handed over,
-/// `resolved`, the directories the run's flags resolved to, of which the
-/// grant flags' own widen the box, `run_writes`, those `--allow-run-write=`
-/// lists, each joined to the program the pre-pass resolved its name to,
-/// `pins`, the programs the run pinned, and the variables git's home
-/// config is found by, read from `environment`, whose files the box reads
-/// for a run that may start git ([`RunStart::may_start_git`]). `programs` names each file
-/// once, and `flag_programs` says whether `--allow-run=` grants a program
-/// the closure holds no policy for.
+/// The box's inputs for `run`: what its front end handed over, `grant`,
+/// its grant, which can't be `-A`, `resolved`, the directories the run's
+/// flags resolved to, of which the grant flags' own widen the box,
+/// `run_writes`, those `--allow-run-write=` lists, each joined to the
+/// program the pre-pass resolved its name to, `pins`, the programs the run
+/// pinned, and the variables git's home config is found by, read from
+/// `environment`, whose files the box reads for a run that may start git
+/// ([`RunStart::may_start_git`]). `programs` names each file once, and
+/// `flag_programs` says whether `--allow-run=` grants a program the
+/// closure holds no policy for.
 pub fn box_inputs(
     run: &RunStart,
+    grant: &NamedGrant,
     resolved: &[GrantedFlagDir],
     run_writes: &[RunWriteDir],
     pins: &RunPins,
@@ -1166,22 +1184,20 @@ pub fn box_inputs(
         unbounded: run.is_unbounded(),
         writes_root,
         tools,
-        spawns: grants_programs(&run.grant, &run.dirs),
+        spawns: grant.grants_programs(&run.dirs),
         declared,
         programs: pins.files(),
-        flag_programs: match &run.grant {
-            RunGrant::Named { run: names, .. } => names
-                .iter()
-                .any(|name| table.is_none_or(|table| !table.contains_key(name))),
-            RunGrant::All => false,
-        },
+        flag_programs: grant
+            .run
+            .iter()
+            .any(|name| table.is_none_or(|table| !table.contains_key(name))),
         flags: resolved.iter().filter(|dir| listed(dir)).cloned().collect(),
         run_writes: run_write_grants(run, run_writes),
-        temp: matches!(run.grant, RunGrant::Named { temp: true, .. }),
+        temp: grant.temp,
         home: path("HOME"),
         xdg_config_home: path("XDG_CONFIG_HOME"),
         git_config_global: path("GIT_CONFIG_GLOBAL"),
-        git: run.may_start_git(),
+        git: run.may_start_git(grant),
     }
 }
 

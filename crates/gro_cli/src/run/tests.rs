@@ -1236,7 +1236,7 @@ fn a_verb_s_run_grants_its_closure_s_programs_by_their_policies() {
 
     use gro_runtime::{EnvPattern, PassEnvGrant, ProgramGrant};
 
-    use crate::cli::{FlagDirs, RunGrant};
+    use crate::cli::{FlagDirs, NamedGrant, RunGrant};
     use crate::start::RunStart;
     use crate::verb::prepass::CommandStart;
 
@@ -1255,7 +1255,7 @@ fn a_verb_s_run_grants_its_closure_s_programs_by_their_policies() {
         cli_args: vec!["check".to_owned()],
         root: PathBuf::from("/w"),
         cwd: PathBuf::from("/w"),
-        grant: RunGrant::Named {
+        grant: RunGrant::Named(NamedGrant {
             env: BTreeSet::new(),
             temp: false,
             run: programs
@@ -1264,7 +1264,7 @@ fn a_verb_s_run_grants_its_closure_s_programs_by_their_policies() {
                 .chain(["cargo".to_owned()])
                 .collect(),
             run_env: BTreeSet::new(),
-        },
+        }),
         dirs: FlagDirs::default(),
         flag_dirs: FlagDirs::default(),
         run_writes: BTreeMap::new(),

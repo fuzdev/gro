@@ -89,7 +89,7 @@ use gro_runtime::{
     env_name_fault, resolve_file_entry,
 };
 
-use crate::cli::{FlagDirs, ListFlag, RUN, RunGrant, RunInvocation};
+use crate::cli::{FlagDirs, ListFlag, NamedGrant, RUN, RunGrant, RunInvocation};
 use crate::color;
 use crate::embed::load_embed;
 use crate::error::{CliError, DirFault, HomeRootBy};
@@ -293,7 +293,7 @@ pub fn run_file(run: RunInvocation) -> u8 {
         args, grant, dirs, ..
     } = run;
     let (may_start, run_writes) = match &grant {
-        RunGrant::Named { run, .. } => (
+        RunGrant::Named(NamedGrant { run, .. }) => (
             run.clone(),
             dirs.run_write
                 .keys()
@@ -587,7 +587,7 @@ fn start_unboxed(spec: &RunSpec<'_>, cwd: &Path, entry: FileEntry) -> Result<Run
 pub fn grants_programs(grant: &RunGrant, dirs: &FlagDirs) -> bool {
     match grant {
         RunGrant::All => true,
-        RunGrant::Named { run, .. } => !run.is_empty() || !dirs.run_in.is_empty(),
+        RunGrant::Named(grant) => grant.grants_programs(dirs),
     }
 }
 
@@ -909,13 +909,13 @@ pub fn runtime_options(
 ) -> RuntimeOptions {
     let temp = matches!(
         spec.grant,
-        RunGrant::All | RunGrant::Named { temp: true, .. }
+        RunGrant::All | RunGrant::Named(NamedGrant { temp: true, .. })
     );
     let env = env_vars(spec.grant, environment);
     let spawn_env = match spec.grant {
         // the same read, every variable
         RunGrant::All => env.clone(),
-        RunGrant::Named { run, run_env, .. } => {
+        RunGrant::Named(NamedGrant { run, run_env, .. }) => {
             let granted = !run.is_empty() || !dirs.exec_roots.is_empty();
             let mut forwards = run_env.clone();
             let mut whole = false;
@@ -968,12 +968,12 @@ pub fn authority(spec: &RunSpec<'_>, dirs: GrantedDirs) -> Authority {
     let GrantedDirs { fs, exec_roots } = dirs;
     match spec.grant {
         RunGrant::All => Authority::Unconfined,
-        RunGrant::Named {
+        RunGrant::Named(NamedGrant {
             env,
             temp,
             run,
             run_env,
-        } => Authority::Confined {
+        }) => Authority::Confined {
             project: Grants {
                 args: Some(ArgsGrant {}),
                 exit: Some(ExitGrant {}),
@@ -1100,7 +1100,7 @@ pub fn real_temp_dir(dir: &Path) -> PathBuf {
 fn env_vars(grant: &RunGrant, environment: &impl Environment) -> EnvVars {
     let read = |(name, value): (String, OsString)| (name, value.to_string_lossy().into_owned());
     match grant {
-        RunGrant::Named { env, .. } => env
+        RunGrant::Named(NamedGrant { env, .. }) => env
             .iter()
             .filter_map(|name| Some((name.clone(), environment.var(name)?)))
             .map(read)

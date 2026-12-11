@@ -363,29 +363,41 @@ fn run_help() -> String {
 /// The authority a run's flags give it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RunGrant {
-    /// The project's modules granted `args`, `exit`, `stdout`, `stderr`,
-    /// and `fs`, which reads the project's tree and the directories
-    /// `--allow-read=` lists and writes those `--allow-write=` lists
-    /// ([`FlagDirs`]), and `env` for the names `--allow-env=` listed, when
-    /// it listed any, and fresh temporary directories when `--allow-temp`
-    /// was given, and `spawn` for the programs `--allow-run=` listed and
-    /// the exec roots `--allow-run-in=` listed ([`FlagDirs`]), when it
-    /// listed any of either, each passed the variables `--allow-run-env=`
-    /// lists.
-    Named {
-        /// The environment variables granted, each an exact name.
-        env: BTreeSet<String>,
-        /// Whether `fs.temp_dir` makes fresh directories under the OS's
-        /// temporary directory.
-        temp: bool,
-        /// The programs granted, each by the name a program asks for.
-        run: BTreeSet<String>,
-        /// The variables each program granted may be passed.
-        run_env: BTreeSet<EnvPattern>,
-    },
+    /// What the flags name, and nothing past it.
+    Named(NamedGrant),
     /// `-A`: unconfined, every grant at its widest, the one option that
     /// grants beyond what it names.
     All,
+}
+
+/// What a run's flags name, short of `-A`: the project's modules granted
+/// `args`, `exit`, `stdout`, `stderr`, and `fs`, which reads the project's
+/// tree and the directories `--allow-read=` lists and writes those
+/// `--allow-write=` lists ([`FlagDirs`]), and `env` for the names
+/// `--allow-env=` listed, when it listed any, and fresh temporary
+/// directories when `--allow-temp` was given, and `spawn` for the programs
+/// `--allow-run=` listed and the exec roots `--allow-run-in=` listed
+/// ([`FlagDirs`]), when it listed any of either, each passed the variables
+/// `--allow-run-env=` lists. The only grant a run's kernel box takes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NamedGrant {
+    /// The environment variables granted, each an exact name.
+    pub env: BTreeSet<String>,
+    /// Whether `fs.temp_dir` makes fresh directories under the OS's
+    /// temporary directory.
+    pub temp: bool,
+    /// The programs granted, each by the name a program asks for.
+    pub run: BTreeSet<String>,
+    /// The variables each program granted may be passed.
+    pub run_env: BTreeSet<EnvPattern>,
+}
+
+impl NamedGrant {
+    /// Whether it grants a program, by a name or beneath an exec root
+    /// `dirs` lists.
+    pub fn grants_programs(&self, dirs: &FlagDirs) -> bool {
+        !self.run.is_empty() || !dirs.run_in.is_empty()
+    }
 }
 
 /// The directories `--allow-read=`, `--allow-write=`, `--allow-run-in=`,
@@ -589,12 +601,12 @@ impl RunGrantBuilder {
         let grant = if self.all {
             RunGrant::All
         } else {
-            RunGrant::Named {
+            RunGrant::Named(NamedGrant {
                 env: self.env,
                 temp: self.temp,
                 run: self.run,
                 run_env: self.run_env,
-            }
+            })
         };
         (grant, self.dirs)
     }

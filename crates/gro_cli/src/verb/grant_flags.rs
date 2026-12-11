@@ -286,7 +286,7 @@ mod tests {
 
     use super::{GrantFlagsError, split_grant_flags, to_run_grant};
     use crate::cli::run_flags::{DirFlagFault, GrantListError};
-    use crate::cli::{FlagDirs, ListFlag, RunGrant};
+    use crate::cli::{FlagDirs, ListFlag, NamedGrant, RunGrant};
     use crate::verb::tests::{has_fields, read_fixture, strings};
 
     /// The refusal's kind as the fixture names it, the flag it names, and
@@ -500,12 +500,12 @@ mod tests {
         .unwrap();
         assert_eq!(
             grant,
-            RunGrant::Named {
+            RunGrant::Named(NamedGrant {
                 env: set(&["A", "B"]),
                 temp: true,
                 run: BTreeSet::new(),
                 run_env: BTreeSet::from([EnvPattern::Prefix("GIT_".to_owned())]),
-            }
+            })
         );
         assert_eq!(
             dirs,

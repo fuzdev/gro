@@ -3,7 +3,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use gro_runtime::BINARY_NAME;
 
 use super::run_flags::{DirFlagFault, EnvFlagFault, GrantListError, RunEnvFlagFault, RunFlagFault};
-use super::{FlagDirs, Invocation, ListFlag, RUN_DESCRIPTION, RunGrant, Task, parse, run_help};
+use super::{
+    FlagDirs, Invocation, ListFlag, NamedGrant, RUN_DESCRIPTION, RunGrant, Task, parse, run_help,
+};
 use crate::EXIT_USAGE;
 use crate::error::CliError;
 
@@ -87,12 +89,12 @@ fn grant(args: &[&str]) -> RunGrant {
 }
 
 fn env(names: &[&str]) -> RunGrant {
-    RunGrant::Named {
+    RunGrant::Named(NamedGrant {
         env: names.iter().map(|&name| name.to_owned()).collect(),
         temp: false,
         run: BTreeSet::new(),
         run_env: BTreeSet::new(),
-    }
+    })
 }
 
 fn runs(file: &str, args: &[&str]) -> Run {
@@ -514,21 +516,21 @@ fn run_s_grant_options_name_what_they_grant() {
             "--allow-env=Ä, x",
             "a.js"
         ]),
-        RunGrant::Named {
+        RunGrant::Named(NamedGrant {
             env: BTreeSet::from(["A", "a", "b", "Ä", " x"].map(ToOwned::to_owned)),
             temp: false,
             run: BTreeSet::new(),
             run_env: BTreeSet::new(),
-        }
+        })
     );
     assert_eq!(
         grant(&["--allow-temp", "--allow-env=A", "a.js"]),
-        RunGrant::Named {
+        RunGrant::Named(NamedGrant {
             env: BTreeSet::from(["A".to_owned()]),
             temp: true,
             run: BTreeSet::new(),
             run_env: BTreeSet::new(),
-        }
+        })
     );
     for args in [
         &["-A", "a.js"][..],
@@ -555,7 +557,7 @@ fn the_run_flags_name_the_programs_and_variables_they_grant() {
             "--allow-run-env=RUSTUP_*",
             "a.js",
         ]),
-        RunGrant::Named {
+        RunGrant::Named(NamedGrant {
             env: BTreeSet::new(),
             temp: false,
             run: BTreeSet::from(["./bin/tool", "cargo", "git"].map(ToOwned::to_owned)),
@@ -564,7 +566,7 @@ fn the_run_flags_name_the_programs_and_variables_they_grant() {
                 EnvPattern::Exact("HOME".to_owned()),
                 EnvPattern::Prefix("RUSTUP_".to_owned()),
             ]),
-        }
+        })
     );
     assert_eq!(
         grant(&["--allow-run=git", "-A", "--allow-run-env=A", "a.js"]),
@@ -597,12 +599,12 @@ fn the_directory_flags_list_their_directories() {
             "--allow-read=e",
         ]),
         (
-            RunGrant::Named {
+            RunGrant::Named(NamedGrant {
                 env: BTreeSet::new(),
                 temp: false,
                 run: BTreeSet::new(),
                 run_env: BTreeSet::new(),
-            },
+            }),
             FlagDirs {
                 read: set(&["/a", " d", "./c", "b"]),
                 write: set(&["b"]),

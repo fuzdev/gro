@@ -91,7 +91,7 @@ use super::fallback::{
     fallback_reasons,
 };
 use super::grant_flags::{GrantFlagsError, split_grant_flags, to_run_grant};
-use crate::cli::{RunGrant, run_env_without_run};
+use crate::cli::{NamedGrant, RunGrant, run_env_without_run};
 use crate::print::{escape_controls, shell_quote};
 use crate::run::is_production;
 use crate::start::RunStart;
@@ -804,7 +804,7 @@ pub fn plan(
         });
     }
     let (grant, flags) = to_run_grant(&split.grant_flags)?;
-    if let RunGrant::Named { run, run_env, .. } = &grant
+    if let RunGrant::Named(NamedGrant { run, run_env, .. }) = &grant
         && !run_env.is_empty()
         && run.is_empty()
         && flags.run_in.is_empty()
@@ -814,7 +814,7 @@ pub fn plan(
     let mut dirs = flags.clone();
     let no_flags = (BTreeSet::new(), BTreeSet::new());
     let (flag_programs, forwards) = match &grant {
-        RunGrant::Named { run, run_env, .. } => (run, run_env),
+        RunGrant::Named(NamedGrant { run, run_env, .. }) => (run, run_env),
         RunGrant::All => (&no_flags.0, &no_flags.1),
     };
     let (programs, tools) = table_programs(&closure, flag_programs, forwards)?;
@@ -827,20 +827,20 @@ pub fn plan(
     let may_start = may_start(&closure, flag_programs);
     let grant = match grant {
         RunGrant::All => RunGrant::All,
-        RunGrant::Named {
+        RunGrant::Named(NamedGrant {
             mut env,
             temp,
             mut run,
             run_env,
-        } => {
+        }) => {
             env.extend(closure.grants.env.iter().cloned());
             run.extend(programs.keys().cloned());
-            RunGrant::Named {
+            RunGrant::Named(NamedGrant {
                 env,
                 temp,
                 run,
                 run_env,
-            }
+            })
         }
     };
     dirs.read.extend(closure.grants.read.iter().cloned());

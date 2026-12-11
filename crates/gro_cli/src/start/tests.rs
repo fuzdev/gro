@@ -15,7 +15,7 @@ use gro_runtime::{BINARY_NAME, RunPins};
 use super::{
     BoxStartError, FrontEnd, RunStart, TempHolder, box_inputs, command_home_root, node_builtin_hint,
 };
-use crate::cli::{FlagDirs, RunGrant};
+use crate::cli::{FlagDirs, NamedGrant, RunGrant};
 use crate::run::Environment;
 use crate::verb::entry::BinaryMainPlan;
 use crate::verb::fallback::{FallbackPolicy, FallbackReason, KernelLandlock, fallback_note};
@@ -73,6 +73,14 @@ fn spawning_plan(tools: BTreeMap<String, ToolWrites>, run_writes: Vec<RunWriteGr
     BoxPlan::for_run(&inputs, &BoxFacts::default()).unwrap()
 }
 
+/// `run`'s grant, which names what it grants.
+fn named(run: &RunStart) -> &NamedGrant {
+    let RunGrant::Named(grant) = &run.grant else {
+        panic!("a run with -A takes no box");
+    };
+    grant
+}
+
 fn set(items: &[&str]) -> BTreeSet<String> {
     items.iter().map(|&item| item.to_owned()).collect()
 }
@@ -102,12 +110,12 @@ fn command_run(
         cli_args: vec!["check".to_owned(), "--watch".to_owned()],
         root: PathBuf::from("/p"),
         cwd: PathBuf::from("/p"),
-        grant: RunGrant::Named {
+        grant: RunGrant::Named(NamedGrant {
             env: BTreeSet::new(),
             temp,
             run: set(&["git", "node_modules/.bin/vitest"]),
             run_env: BTreeSet::new(),
-        },
+        }),
         dirs,
         flag_dirs: flags,
         run_writes: BTreeMap::new(),
@@ -198,6 +206,7 @@ fn the_box_takes_the_grant_flags_directories_alone() {
     let run = RunStart::from(run);
     let inputs = box_inputs(
         &run,
+        named(&run),
         &resolved,
         &run_writes,
         &RunPins::default(),
@@ -1136,12 +1145,12 @@ fn a_file_s_run_names_fgro_run_and_reads_git_s_files_only_for_git() {
         cli_args: vec!["--watch".to_owned()],
         root: PathBuf::from("/p"),
         cwd: PathBuf::from("/p"),
-        grant: RunGrant::Named {
+        grant: RunGrant::Named(NamedGrant {
             env: BTreeSet::new(),
             temp: false,
             run: set(run),
             run_env: BTreeSet::new(),
-        },
+        }),
         dirs: FlagDirs::default(),
         flag_dirs: FlagDirs::default(),
         run_writes: [("cargo".to_owned(), "cargo".to_owned())].into(),
@@ -1153,6 +1162,7 @@ fn a_file_s_run_names_fgro_run_and_reads_git_s_files_only_for_git() {
     let inputs = |start: &RunStart| {
         box_inputs(
             start,
+            named(start),
             &[],
             &[],
             &RunPins::default(),
