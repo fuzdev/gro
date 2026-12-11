@@ -131,16 +131,14 @@ test("`clean`'s grants give `--git` the whole environment, as it may reach a rem
 	const find = vi.fn(() => null);
 	const host = create_builtin_host(
 		{
+			fs_paths: create_mock_fs_paths(),
+			import_module: vi.fn(),
 			env,
 			spawn: { find, program: vi.fn() } as unknown as Spawn,
 			stdout: {} as ProcessOutput,
 			stderr: {} as ProcessOutput
 		},
-		clean_task.grants,
-		{
-			fs_paths: create_mock_fs_paths(),
-			import_module: vi.fn()
-		}
+		clean_task.grants
 	);
 	assert.deepEqual(Object.keys(host).sort(), ['fs_paths', 'programs']);
 	host.programs.find('git_cli');

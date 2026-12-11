@@ -17,7 +17,7 @@ import { import_module_node } from '#lib/internal/node_import_module.ts';
 import { ReportedError, TaskError } from '#lib/task_error.ts';
 import type { TaskContext } from '#lib/task.ts';
 import { create_project_fs_paths } from './fs_test_helpers.ts';
-import { create_test_platform, create_throwing_builtin_host_root } from './test_helpers.ts';
+import { create_test_platform, create_throwing_handles } from './test_helpers.ts';
 
 afterEach(() => {
 	vi.restoreAllMocks();
@@ -53,18 +53,16 @@ const run = async (
 		await gro_main({
 			args,
 			fs_paths: await create_project_fs_paths(dir),
-			host_root: {
-				...create_throwing_builtin_host_root(),
-				stdout: { colors: project.colors?.stdout ?? false } as never,
-				stderr: {
-					colors: project.colors?.stderr ?? false,
-					write: (data: string) => {
-						stderr_writes.push(data);
-						return Promise.resolve(true);
-					}
-				} as never
-			},
 			import_module: project.import_module ?? import_module_node,
+			...create_throwing_handles(),
+			stdout: { colors: project.colors?.stdout ?? false } as never,
+			stderr: {
+				colors: project.colors?.stderr ?? false,
+				write: (data: string) => {
+					stderr_writes.push(data);
+					return Promise.resolve(true);
+				}
+			} as never,
 			platform: { ...create_test_platform(), gro: { version, dir: null } },
 			log_level: project.log_level
 		});
@@ -317,7 +315,7 @@ test('on the Node gro a task that catches a failed read of the Svelte config or 
 		await gro_main({
 			args: ['task', 'src/x.task.ts'],
 			fs_paths: await create_project_fs_paths(dir),
-			host_root: create_throwing_builtin_host_root(),
+			...create_throwing_handles(),
 			log_level: undefined,
 			import_module: (id) =>
 				id.endsWith('/src/x.task.ts')

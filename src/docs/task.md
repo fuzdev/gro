@@ -240,9 +240,10 @@ none for `gro run`, whose args after its path are the script's.
 
 Gro's builtin tasks are exported, so a builtin that imported a granted host module
 would lend that grant to every module that can import the builtin.
-Instead the composition root (`invoke.ts` on Node) builds the handles, a `BuiltinHostRoot`
-(`builtin_host.ts`), and `invoke_task` carries it in its options to every task it runs,
-never onto a task's context.
+Instead the composition root (`invoke.ts` on Node) opens the run's handles, a `GroHandles`
+(`invoke_task.ts`: `fs_paths`, `import_module`, `env`, `spawn`, `stdout`, and `stderr`),
+and `invoke_task` carries them, with the run's `raw_rest_args` and platform, as its first
+parameter, an `InvokeTaskDeps`, to every task it runs, never onto a task's context.
 Each builtin declares what it needs as its task's `grants`, a `BuiltinTaskGrants`,
 so a module re-exporting the `task` carries them:
 

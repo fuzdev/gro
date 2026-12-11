@@ -14,7 +14,6 @@ import type { RunTaskOptions } from '#lib/run_task.ts';
 import type { PluginContext, PluginHost } from '#lib/plugin.ts';
 import {
 	create_builtin_host,
-	type BuiltinHostRoot,
 	type BuiltinTask,
 	type BuiltinTaskContext,
 	type BuiltinTaskGrants
@@ -24,7 +23,7 @@ import type { ProcessOutput } from '#lib/stdout.ts';
 import type { FsPaths } from '#lib/fs_paths.ts';
 import { to_raw_rest_args, to_task_args } from '#lib/task_args.ts';
 import { to_implicit_rest_args } from '#lib/forwarded_args.ts';
-import type { GroPlatform } from '#lib/invoke_task.ts';
+import type { GroHandles, GroPlatform, InvokeTaskDeps } from '#lib/invoke_task.ts';
 import type { GroPackage } from '#lib/package_json.ts';
 import { create_node_module_graph } from '#lib/module_graph_node.ts';
 import { import_module_node } from '#lib/internal/node_import_module.ts';
@@ -37,16 +36,22 @@ import { create_mock_fs_paths } from './fs_mocks.ts';
 export const paths = create_paths(process.cwd());
 
 /**
- * A `BuiltinHostRoot` whose handles throw on any use, for a test whose tasks get no `host`,
- * so a task that reaches one fails rather than running on real handles,
- * but for each output stream's `colors`, `false`, which `gro_main` reads to configure colors.
+ * The run's handles a test of a CLI root hands it beside the `FsPaths` and project loader.
  */
-export const create_throwing_builtin_host_root = (): BuiltinHostRoot => {
+export type TestProcessHandles = Pick<GroHandles, 'env' | 'spawn' | 'stdout' | 'stderr'>;
+
+/**
+ * The run's env, spawn, and stream handles, each throwing on any use,
+ * for a test whose tasks get no `host`, so a task that reaches one fails rather than running
+ * on real handles, but for each output stream's `colors`, `false`,
+ * which `gro_main` reads to configure colors.
+ */
+export const create_throwing_handles = (): TestProcessHandles => {
 	const create_stub = <T extends object>(label: string, data: object = {}): T =>
 		new Proxy(data as T, {
 			get: (target, key) => {
 				if (Object.hasOwn(target, key)) return Reflect.get(target, key);
-				throw Error(`the throwing builtin host root's \`${label}\` was used: ${String(key)}`);
+				throw Error(`the throwing handles' \`${label}\` was used: ${String(key)}`);
 			}
 		});
 	return {
@@ -79,6 +84,20 @@ export const create_test_platform = (): GroPlatform => ({
 });
 
 /**
+ * The run's deps for a test's tasks: a mock `FsPaths`, Node's project loader,
+ * the throwing handles of `create_throwing_handles`, no rest args, and the test platform,
+ * each replaced by `overrides`.
+ */
+export const create_test_deps = (overrides: Partial<InvokeTaskDeps> = {}): InvokeTaskDeps => ({
+	fs_paths: create_mock_fs_paths(),
+	import_module: import_module_node,
+	...create_throwing_handles(),
+	raw_rest_args: [],
+	platform: create_test_platform(),
+	...overrides
+});
+
+/**
  * What `create_mock_builtin_context` builds a builtin's context from beside its args.
  */
 export interface MockBuiltinContextOptions {
@@ -94,7 +113,7 @@ export interface MockBuiltinContextOptions {
 	name?: string;
 	config_overrides?: Partial<GroConfig>;
 	/**
-	 * The root's spawn, by default the spawn host module, which a test may mock.
+	 * The run's spawn, by default the spawn host module, which a test may mock.
 	 */
 	spawn?: Spawn;
 	stdout?: ProcessOutput;
@@ -126,13 +145,16 @@ export const create_mock_builtin_context = async <
 	const { fs } = await import('#lib/fs.ts');
 	const no_output: ProcessOutput = { write: () => Promise.resolve() } as unknown as ProcessOutput;
 	const host = create_builtin_host(
-		{ env, spawn, stdout: options.stdout ?? no_output, stderr: options.stderr ?? no_output },
-		task.grants,
 		{
 			fs_paths:
 				options.fs_paths ?? create_fs_paths(fs, { cwd: process.cwd(), home: process.env.HOME }),
-			import_module: vi.fn()
-		}
+			import_module: vi.fn(),
+			env,
+			spawn,
+			stdout: options.stdout ?? no_output,
+			stderr: options.stderr ?? no_output
+		},
+		task.grants
 	);
 	const raw_rest_args = to_raw_rest_args(cli_args);
 	return {
@@ -275,17 +297,12 @@ export const create_mock_task_context = <TArgs extends object = any>(
 });
 
 /**
- * `run_task`'s options for a project task on mocks: no grants, a host root that throws on any
- * use, and an `invoke_task` spy.
+ * `run_task`'s options for a project task on mocks, beside `create_test_deps`:
+ * no grants and an `invoke_task` spy.
  */
 export const create_mock_run_task_options = async (): Promise<RunTaskOptions> => ({
 	invoke_task: vi.fn(),
 	config: await create_mock_config(),
-	fs_paths: create_mock_fs_paths(),
-	raw_rest_args: [],
-	import_module: import_module_node,
-	host_root: create_throwing_builtin_host_root(),
-	platform: create_test_platform(),
 	implicit_rest_args: [],
 	grants: null,
 	graph: create_mock_module_graph(),

@@ -6,9 +6,7 @@ import { format_issue, type SchemaIssue } from '@fuzdev/fuz_schema/schema.ts';
 
 import type { ModuleGraph } from './module_graph.ts';
 import type { GroConfig } from './gro_config.ts';
-import type { FsPaths } from './fs_paths.ts';
-import type { ImportModule } from './modules.ts';
-import type { invoke_task as base_invoke_task, GroPlatform, ListedTask } from './invoke_task.ts';
+import type { invoke_task as base_invoke_task, InvokeTaskDeps, ListedTask } from './invoke_task.ts';
 import {
 	is_builtin_task_name,
 	type InvokeTaskContextOptions,
@@ -18,7 +16,6 @@ import {
 import { is_reported_error, is_task_error, TaskError } from './task_error.ts';
 import {
 	create_builtin_host,
-	type BuiltinHostRoot,
 	type BuiltinInvokeGrant,
 	type BuiltinTaskContext,
 	type BuiltinTaskGrants
@@ -51,43 +48,16 @@ export type RunTaskResult =
 	  };
 
 /**
- * What `run_task` builds the task's context from:
- * `config`, `graph`, `log`, `timings`, and a frozen copy of `raw_rest_args`
- * become its fields of the same name, and the platform's `gro` its `gro`,
- * and `fs_paths`, `import_module`, `host_root`, and `platform` pass to the tasks it invokes,
- * never onto its context, but for a builtin's `host`, cut from them by its `grants`,
- * and its `vitest_module_cache` and `diffs_policy`, the platform's.
+ * What `run_task` builds the task's context from beside the run's `InvokeTaskDeps`:
+ * `config`, `graph`, `log`, and `timings` become its fields of the same name.
  */
 export interface RunTaskOptions {
 	/**
 	 * The `invoke_task` the task's own `invoke_task` calls,
-	 * passing it this task's `config`, `fs_paths`, `raw_rest_args`, `import_module`, `graph`,
-	 * `timings`, and `log`.
+	 * passing it the run's deps and this task's `config`, `graph`, `timings`, and `log`.
 	 */
 	invoke_task: typeof base_invoke_task;
 	config: GroConfig;
-	/**
-	 * The invoking root's boundary, passed to the tasks this task invokes.
-	 */
-	fs_paths: FsPaths;
-	/**
-	 * The CLI args from the first `--` on, the context's own frozen copy,
-	 * passed to the tasks this task invokes.
-	 */
-	raw_rest_args: ReadonlyArray<string>;
-	/**
-	 * Loads the modules of the tasks this task invokes,
-	 * and the project's modules a builtin granted `project_modules` loads.
-	 */
-	import_module: ImportModule;
-	/**
-	 * The root's handles, passed to the tasks this task invokes.
-	 */
-	host_root: BuiltinHostRoot;
-	/**
-	 * The root's platform, passed to the tasks this task invokes.
-	 */
-	platform: GroPlatform;
 	/**
 	 * The section the task reads as its own forwarded args without naming a tool,
 	 * its context's own frozen copy, never passed to the tasks it invokes
@@ -95,7 +65,7 @@ export interface RunTaskOptions {
 	 */
 	implicit_rest_args: ReadonlyArray<string>;
 	/**
-	 * The task's grants when it's a builtin that declares them, cutting `host_root` into its `host`,
+	 * The task's grants when it's a builtin that declares them, cutting the run's handles into its `host`,
 	 * and `null` for a project task, whose context has no `host`.
 	 */
 	grants: BuiltinTaskGrants | null;
@@ -109,29 +79,22 @@ export interface RunTaskOptions {
  * or logs its help for `--help`.
  * A failure, invalid args or a thrown error, is returned, not thrown,
  * so the invoking `invoke_task` reports it once.
+ * The task's context never holds `deps`: the tasks it invokes get them,
+ * its context the platform's `gro`, a frozen copy of `raw_rest_args`,
+ * and for a builtin its `host`, the handles cut by its `grants`.
+ * @param deps - the run's handles and values, passed to the tasks the task invokes
  * @param task_meta - the loaded task module
  * @param unparsed_args - the args before validation, forwarded args already merged
  * @param options - what the task's context is built from
  */
 export const run_task = async (
+	deps: InvokeTaskDeps,
 	task_meta: TaskModuleMeta,
 	unparsed_args: Args,
 	options: RunTaskOptions
 ): Promise<RunTaskResult> => {
-	const {
-		invoke_task,
-		config,
-		fs_paths,
-		raw_rest_args,
-		import_module,
-		host_root,
-		platform,
-		implicit_rest_args,
-		grants,
-		graph,
-		log,
-		timings
-	} = options;
+	const { raw_rest_args, platform } = deps;
+	const { invoke_task, config, implicit_rest_args, grants, graph, log, timings } = options;
 	const { task } = task_meta.mod;
 	const { listed_task } = platform;
 
@@ -168,13 +131,8 @@ export const run_task = async (
 		invoked_args?: Args,
 		invoked_options?: InvokeTaskContextOptions
 	): Promise<void> => {
-		await invoke_task(invoked_task_name, invoked_args, {
+		await invoke_task(deps, invoked_task_name, invoked_args, {
 			config: invoked_options?.config ?? config,
-			fs_paths,
-			raw_rest_args,
-			import_module,
-			host_root,
-			platform,
 			// none unless the invoking task passes one on purpose
 			...(invoked_options?.implicit_rest_args && {
 				implicit_rest_args: invoked_options.implicit_rest_args
@@ -221,7 +179,7 @@ export const run_task = async (
 				}
 			: listed_task
 				? async (invoked_task_name, invoked_args, invoked_options) => {
-						// a guardrail against careless code: an `invoke_task` with options of its own
+						// a guardrail against careless code: an `invoke_task` with deps of its own
 						// passes it, and only the run's native checks bound what the invoke reaches
 						if (
 							is_builtin_task_name(invoked_task_name) &&
@@ -240,7 +198,7 @@ export const run_task = async (
 	};
 	if (grants) {
 		const builtin_ctx = ctx as BuiltinTaskContext<Args>;
-		builtin_ctx.host = create_builtin_host(host_root, grants, { fs_paths, import_module });
+		builtin_ctx.host = create_builtin_host(deps, grants);
 		builtin_ctx.vitest_module_cache = platform.vitest_module_cache;
 		builtin_ctx.diffs_policy = platform.diffs_policy;
 	}

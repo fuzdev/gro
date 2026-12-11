@@ -10,11 +10,10 @@ import { create_empty_gro_config, type GroConfig } from '#lib/gro_config.ts';
 import type { TaskContext } from '#lib/task.ts';
 import { ReportedError } from '#lib/task_error.ts';
 import type { FsPaths } from '#lib/fs_paths.ts';
-import { import_module_node } from '#lib/internal/node_import_module.ts';
 import {
 	create_mock_module_graph,
 	create_mock_svelte_config,
-	create_throwing_builtin_host_root,
+	create_test_deps,
 	create_test_platform
 } from './test_helpers.ts';
 import { create_project_fs_paths } from './fs_test_helpers.ts';
@@ -60,15 +59,14 @@ describe('invoke_task finish', () => {
 		);
 
 		await invoke_task(
+			create_test_deps({
+				fs_paths,
+				raw_rest_args: []
+			}),
 			outer,
 			{},
 			{
 				config,
-				fs_paths,
-				raw_rest_args: [],
-				import_module: import_module_node,
-				host_root: create_throwing_builtin_host_root(),
-				platform: create_test_platform(),
 				parent_log: create_log()
 			}
 		);
@@ -102,15 +100,14 @@ describe('invoke_task finish', () => {
 		let error;
 		try {
 			await invoke_task(
+				create_test_deps({
+					fs_paths,
+					raw_rest_args: []
+				}),
 				failing,
 				{},
 				{
 					config,
-					fs_paths,
-					raw_rest_args: [],
-					import_module: import_module_node,
-					host_root: create_throwing_builtin_host_root(),
-					platform: create_test_platform(),
 					parent_log: create_log()
 				}
 			);
@@ -151,14 +148,9 @@ describe('invoke_task finish', () => {
 		const gro = { version: '5.5.5-test', dir: null };
 		const graph_options: Array<unknown> = [];
 		await invoke_task(
-			task_path,
-			{},
-			{
-				config,
+			create_test_deps({
 				fs_paths,
 				raw_rest_args: [],
-				import_module: import_module_node,
-				host_root: create_throwing_builtin_host_root(),
 				platform: {
 					...create_test_platform(),
 					create_module_graph: (options) => {
@@ -167,7 +159,12 @@ describe('invoke_task finish', () => {
 					},
 					load_svelte_config: () => Promise.resolve(svelte_config),
 					gro
-				},
+				}
+			}),
+			task_path,
+			{},
+			{
+				config,
 				parent_log: create_log()
 			}
 		);

@@ -1,7 +1,8 @@
 import { test, assert, vi } from 'vitest';
 
 import { GRO_BUILTIN_TASK_GRANTS } from '#lib/gro_builtin_tasks.ts';
-import { create_builtin_host, type BuiltinHostRoot } from '#lib/builtin_host.ts';
+import { create_builtin_host } from '#lib/builtin_host.ts';
+import type { GroHandles } from '#lib/invoke_task.ts';
 import { env } from '#lib/env.ts';
 import type { Spawn } from '#lib/spawn.ts';
 import type { ProcessOutput } from '#lib/stdout.ts';
@@ -26,13 +27,14 @@ test('the grants table is deep-frozen, its objects null-prototype', () => {
 });
 
 test("a property added to `Object.prototype` widens no builtin's host", () => {
-	const root: BuiltinHostRoot = {
+	const handles: GroHandles = {
+		fs_paths: create_mock_fs_paths(),
+		import_module: vi.fn(),
 		env,
 		spawn: { program: vi.fn(), find: vi.fn() } as unknown as Spawn,
 		stdout: {} as ProcessOutput,
 		stderr: {} as ProcessOutput
 	};
-	const invocation = { fs_paths: create_mock_fs_paths(), import_module: vi.fn() };
 	const polluted = Object.prototype as unknown as Record<string, unknown>;
 	const names = ['fs', 'env', 'programs', 'stdout', 'stderr', 'project_modules', 'invokes'];
 	for (const name of names)
@@ -40,7 +42,7 @@ test("a property added to `Object.prototype` widens no builtin's host", () => {
 	try {
 		const { format } = GRO_BUILTIN_TASK_GRANTS;
 		assert.ok(format);
-		assert.deepEqual(Object.keys(create_builtin_host(root, format, invocation)), ['fs_paths']);
+		assert.deepEqual(Object.keys(create_builtin_host(handles, format)), ['fs_paths']);
 		assert.strictEqual(GRO_BUILTIN_TASK_GRANTS.check?.programs?.sh_cli, undefined);
 	} finally {
 		for (const name of names) delete polluted[name];

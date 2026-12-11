@@ -27,42 +27,27 @@ import {
 } from '@fuzdev/fuz_util/log.ts';
 import { configure_print_colors, st, style_text_ansi } from '@fuzdev/fuz_util/print.ts';
 
-import { invoke_cli, type GroPlatform } from './invoke_task.ts';
+import { invoke_cli, type GroHandles, type GroPlatform } from './invoke_task.ts';
 import { to_grant_flags, to_raw_rest_args, to_task_args, type CliTaskArgs } from './task_args.ts';
 import { ReportedError, TaskError, is_reported_error, is_task_error } from './task_error.ts';
 import { load_gro_config } from './gro_config.ts';
-import { create_builtin_host, type BuiltinHostRoot } from './builtin_host.ts';
+import { create_builtin_host } from './builtin_host.ts';
 import { GRO_CLI_GRANTS } from './gro_builtin_tasks.ts';
-import type { FsPaths } from './fs_paths.ts';
-import type { ImportModule } from './modules.ts';
 import { print_error_with_causes } from './internal/error_report.ts';
 import { escape_controls } from './escape_controls.ts';
 
 /**
- * What a root of the CLI hands `gro_main`, everything it reaches.
+ * What a root of the CLI hands `gro_main`, everything it reaches: the run's handles,
+ * its stderr taking the warning for grant flags that confine nothing, and the values it read.
  * It mixes data, `args`, with capabilities on purpose: both are what one root opened for one
  * run, the args being that run's input rather than a handle, and a root builds the whole
  * set together, so splitting them would add a parameter and separate nothing.
  */
-export interface GroMainDeps {
+export interface GroMainDeps extends GroHandles {
 	/**
 	 * The CLI args after the CLI's own path, as the `args` host module has them.
 	 */
 	readonly args: ReadonlyArray<string>;
-	/**
-	 * The root's boundary, built from the fs host module with the working directory and `HOME`.
-	 */
-	readonly fs_paths: FsPaths;
-	/**
-	 * The root's env, spawn, and stream handles, cut by each builtin's grants into its `host`,
-	 * and by `GRO_CLI_GRANTS` into the CLI's own,
-	 * with stderr taking the warning for grant flags that confine nothing.
-	 */
-	readonly host_root: BuiltinHostRoot;
-	/**
-	 * Loads the project's modules: its config, through the CLI's own host, and its tasks and genfiles.
-	 */
-	readonly import_module: ImportModule;
 	/**
 	 * Creates the module graph, loads the Svelte config, and names the running Gro.
 	 */
@@ -81,16 +66,16 @@ export interface GroMainDeps {
  * with `log_cli_error`
  */
 export const gro_main = async (deps: GroMainDeps): Promise<void> => {
-	const { fs_paths, host_root, import_module, platform } = deps;
+	const { fs_paths, import_module, env, spawn, stdout, stderr, platform } = deps;
 
 	// once, before anything logs, one decision for both streams, since a styled string can't know
 	// which stream it's written to
-	const colors = host_root.stdout.colors && host_root.stderr.colors;
+	const colors = stdout.colors && stderr.colors;
 	configure_log_colors(colors);
 	configure_print_colors(colors ? style_text_ansi : null);
 	configure_log_level(to_cli_log_level(deps.log_level));
 
-	const host = create_builtin_host(host_root, GRO_CLI_GRANTS, { fs_paths, import_module });
+	const host = create_builtin_host(deps, GRO_CLI_GRANTS);
 
 	// a root that enforces grant flags would strip them before calling this,
 	// so any left here reach a run that confines nothing
@@ -105,7 +90,7 @@ export const gro_main = async (deps: GroMainDeps): Promise<void> => {
 	}
 	if (grant_flags.length) {
 		// straight to stderr, as the only notice that nothing is confined, which no log level hides
-		await host_root.stderr.write(to_grant_flags_unenforced_message(grant_flags) + '\n');
+		await stderr.write(to_grant_flags_unenforced_message(grant_flags) + '\n');
 	}
 
 	let task_args: CliTaskArgs;
@@ -117,14 +102,19 @@ export const gro_main = async (deps: GroMainDeps): Promise<void> => {
 		throw new ReportedError();
 	}
 	await invoke_cli(
-		fs_paths,
+		{
+			fs_paths,
+			import_module,
+			env,
+			spawn,
+			stdout,
+			stderr,
+			raw_rest_args: to_raw_rest_args(args),
+			platform
+		},
 		task_args,
 		// the project's config is its code, loaded through the CLI's host as its row grants
-		await load_gro_config(fs_paths, host.import_module),
-		to_raw_rest_args(args),
-		import_module,
-		host_root,
-		platform
+		await load_gro_config(fs_paths, host.import_module)
 	);
 };
 

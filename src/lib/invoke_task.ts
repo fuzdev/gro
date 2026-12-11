@@ -47,22 +47,74 @@ import {
 	type GroBuiltinTasks
 } from './gro_builtin_tasks.ts';
 import { GRO_BUILTIN_TASK_IMPORTS } from './gro_builtin_task_imports.ts';
-import type { BuiltinHostRoot } from './builtin_host.ts';
 import { LIB_DIR, SOURCE_DIR } from './constants.ts';
 import { print_path } from './paths.ts';
 import type { FileInfo } from './fs.ts';
 import { is_fs_error } from './fs_error.ts';
 import type { FsPaths } from './fs_paths.ts';
 import type { ImportModule } from './modules.ts';
+import type { Env } from './env.ts';
+import type { Spawn } from './spawn.ts';
+import type { ProcessOutput } from './stdout.ts';
 import { format_error_detail } from './error_detail.ts';
 import { to_own_section_reads } from './internal/forwarded_info_flags.ts';
 import { escape_controls } from './escape_controls.ts';
 import { shell_quote, shell_quote_args } from './internal/shell_quote.ts';
 
 /**
- * What the composition root hands every task's run beside its handles and project loader,
- * the parts of running tasks that differ between the Node gro and gro,
- * passed unchanged to nested tasks.
+ * The handles one run of Gro opens at its composition root, which `create_builtin_host` cuts
+ * by a builtin's grants into its `host`, and by `GRO_CLI_GRANTS` into the CLI's own.
+ */
+export interface GroHandles {
+	/**
+	 * The run's boundary, built from the fs host module with the working directory and `HOME`,
+	 * which opens the task's path and the paths of the hints for a missing one.
+	 */
+	readonly fs_paths: FsPaths;
+	/**
+	 * Loads the project's modules: its config, its tasks, and its genfiles.
+	 */
+	readonly import_module: ImportModule;
+	/**
+	 * The env host module's `env`, narrowed by a builtin's grants.
+	 */
+	readonly env: Env;
+	/**
+	 * The spawn host module's `spawn`, which builds the programs a builtin's grants name.
+	 */
+	readonly spawn: Spawn;
+	/**
+	 * The stdout host module's `stdout`.
+	 */
+	readonly stdout: ProcessOutput;
+	/**
+	 * The stderr host module's `stderr`.
+	 */
+	readonly stderr: ProcessOutput;
+}
+
+/**
+ * What one run hands every task it invokes, its handles and the values the run decided,
+ * passed unchanged to nested tasks and never onto a task's context,
+ * but for a builtin's `host`, cut from the handles by its grants,
+ * and a frozen copy of `raw_rest_args`.
+ */
+export interface InvokeTaskDeps extends GroHandles {
+	/**
+	 * The CLI args from the first `--` on, from `to_raw_rest_args`.
+	 * The `gro` sections in them forward args to Gro tasks,
+	 * and a task reads them, and an outside tool's section, from its context.
+	 */
+	readonly raw_rest_args: ReadonlyArray<string>;
+	/**
+	 * What differs between the Node gro and gro.
+	 */
+	readonly platform: GroPlatform;
+}
+
+/**
+ * The parts of running tasks that differ between the Node gro and gro,
+ * which the composition root hands every task's run in its `InvokeTaskDeps`.
  */
 export interface GroPlatform {
 	/**
@@ -109,7 +161,7 @@ export interface GroPlatform {
 /**
  * A project task `gro.policy.json` lists, which gro runs holding the grants of the builtins
  * its entry lists. Its run's `invoke_task` refuses any other builtin, a guardrail against
- * careless code, not a bound: a task can call `invoke_task` with options of its own.
+ * careless code, not a bound: a task can call `invoke_task` with deps of its own.
  */
 export interface ListedTask {
 	/**
@@ -133,39 +185,14 @@ export interface ListedTask {
 }
 
 /**
- * What `invoke_task` runs a task with, after the task name and args.
+ * What `invoke_task` runs one task with beside the run's `InvokeTaskDeps`,
+ * each a value a nested invoke may differ in.
  */
 export interface InvokeTaskOptions {
 	/**
-	 * The Gro configuration.
+	 * The Gro configuration, the invoking task's unless its `invoke_task` is given one.
 	 */
 	config: GroConfig;
-	/**
-	 * Opens the task's path and the paths of the hints for a missing one,
-	 * built by the composition root and passed to nested tasks.
-	 */
-	fs_paths: FsPaths;
-	/**
-	 * The CLI args from the first `--` on, from `to_raw_rest_args`, passed to nested tasks.
-	 * The `gro` sections in them forward args to Gro tasks,
-	 * and a task reads them, and an outside tool's section, from its context.
-	 */
-	raw_rest_args: ReadonlyArray<string>;
-	/**
-	 * Loads the task module, and the modules of the tasks it invokes,
-	 * given by the composition root and passed to nested tasks.
-	 */
-	import_module: ImportModule;
-	/**
-	 * The root's handles, cut by a builtin's grants into its `host`,
-	 * built by the composition root and passed to nested tasks.
-	 */
-	host_root: BuiltinHostRoot;
-	/**
-	 * The root's platform, which loads the graph and the Svelte config,
-	 * passed to nested tasks.
-	 */
-	platform: GroPlatform;
 	/**
 	 * The `graph` from the invoking task,
 	 * created from `config.watch` and closed on finish when absent.
@@ -204,22 +231,20 @@ export interface InvokeTaskOptions {
  * or its path relative to the project root, like `gro check -- gro task src/x.task.ts --a`.
  * Nothing is searched for: a bare name that's not a builtin is an error.
  *
+ * @param deps - the run's handles and values, passed to the task's run and to nested tasks
  * @param task_name - a builtin name or a task path
  * @param args - the CLI args to pass to the task
  * @param options - the config and what the invoking task shares
  */
 export const invoke_task = async (
+	deps: InvokeTaskDeps,
 	task_name: string,
 	args: Args | undefined,
 	options: InvokeTaskOptions
 ): Promise<void> => {
+	const { fs_paths, raw_rest_args, import_module, platform } = deps;
 	const {
 		config,
-		fs_paths,
-		raw_rest_args,
-		import_module,
-		host_root,
-		platform,
 		graph: initial_graph,
 		timings: initial_timings,
 		parent_log,
@@ -288,14 +313,9 @@ export const invoke_task = async (
 	const timing_to_run_task = timings.start('run task ' + task.name);
 	let result;
 	try {
-		result = await run_task(task, merge_forwarded_args(args, forwarded), {
+		result = await run_task(deps, task, merge_forwarded_args(args, forwarded), {
 			invoke_task,
 			config,
-			fs_paths,
-			raw_rest_args,
-			import_module,
-			host_root,
-			platform,
 			implicit_rest_args,
 			// a name that resolved is a builtin, a path never is
 			grants: is_builtin_task_name(task.name) ? GRO_BUILTIN_TASK_GRANTS[task.name] : null,
@@ -451,23 +471,17 @@ const to_no_builtin_reasons = async (
  * but `test` its first (`to_unread_flag_sections`), so it would be dropped;
  * `gro run` is exempt: a `--` before its path ends Gro's flags (`to_task_args`),
  * and after its path every arg is the script's.
- * @param fs_paths - opens the paths the args name, passed to the task it invokes
+ * @param deps - the run's handles and values, passed to the task it invokes,
+ * its `fs_paths` opening the paths the args name and its `platform` naming the running Gro
  * @param task_args - the parsed CLI args
  * @param config - the Gro configuration
- * @param raw_rest_args - the CLI args from the first `--` on, from `to_raw_rest_args`
- * @param import_module - loads the project's task modules
- * @param host_root - the root's handles, cut into each builtin's `host`
- * @param platform - the root's platform, which names the running Gro
  */
 export const invoke_cli = async (
-	fs_paths: FsPaths,
+	deps: InvokeTaskDeps,
 	task_args: CliTaskArgs,
-	config: GroConfig,
-	raw_rest_args: ReadonlyArray<string>,
-	import_module: ImportModule,
-	host_root: BuiltinHostRoot,
-	platform: GroPlatform
+	config: GroConfig
 ): Promise<void> => {
+	const { fs_paths, raw_rest_args, import_module, platform } = deps;
 	const { task_name, task_path, args } = task_args;
 	// the CLI's own task reads the first section as its own, the tasks it invokes never do
 	const implicit_rest_args = to_implicit_rest_args(raw_rest_args);
@@ -485,15 +499,7 @@ export const invoke_cli = async (
 
 	if (task_name === TASK_VERB) {
 		if (task_path !== null && is_task_path(task_path)) {
-			await invoke_task(task_path, args, {
-				config,
-				fs_paths,
-				raw_rest_args,
-				import_module,
-				host_root,
-				platform,
-				implicit_rest_args
-			});
+			await invoke_task(deps, task_path, args, { config, implicit_rest_args });
 			return;
 		}
 		await list_tasks(fs_paths, task_path, config, import_module, new Logger('gro task'));
@@ -530,13 +536,8 @@ export const invoke_cli = async (
 	}
 
 	// `gro run` is like `node`, so the CLI gives it timings no one prints
-	await invoke_task(task_name, args, {
+	await invoke_task(deps, task_name, args, {
 		config,
-		fs_paths,
-		raw_rest_args,
-		import_module,
-		host_root,
-		platform,
 		implicit_rest_args,
 		timings: task_name === RUN_TASK_NAME ? new Timings() : undefined
 	});

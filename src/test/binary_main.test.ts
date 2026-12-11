@@ -10,8 +10,8 @@ import { binary_main } from '#lib/binary_main.ts';
 import { fs } from '#lib/fs.ts';
 import { TaskError, is_task_error } from '#lib/task_error.ts';
 import type { TaskContext } from '#lib/task.ts';
-import type { BuiltinHostRoot } from '#lib/builtin_host.ts';
-import { create_throwing_builtin_host_root } from './test_helpers.ts';
+import type { GroHandles } from '#lib/invoke_task.ts';
+import { create_throwing_handles, type TestProcessHandles } from './test_helpers.ts';
 
 afterEach(() => {
 	vi.restoreAllMocks();
@@ -37,7 +37,7 @@ interface BinaryRun {
  * @param command_line - the command line as gro spelled it
  * @param listed_task - the project task the policy file lists, as gro handed it
  * @param diffs_policy - whether gro diffed the policy file, as gro handed it
- * @param host_root - the host's handles, by default each throwing on use
+ * @param handles - the run's env, spawn, and stream handles, by default each throwing on use
  * @param log_level - `PUBLIC_LOG_LEVEL` as gro read it, `null` when it's unset
  */
 const run = async (
@@ -49,7 +49,7 @@ const run = async (
 	command_line = 'xgro',
 	listed_task: { entry: string; invokes: Array<string> } | null = null,
 	diffs_policy = false,
-	host_root: BuiltinHostRoot = create_throwing_builtin_host_root(),
+	handles: TestProcessHandles = create_throwing_handles(),
 	log_level: string | null = null
 ): Promise<BinaryRun & { dir: string }> => {
 	const temp = realpathSync(mkdtempSync(join(tmpdir(), 'binary_main_')));
@@ -64,10 +64,10 @@ const run = async (
 		await binary_main({
 			args,
 			fs: { ...fs, project: await fs.open_dir(dir) },
-			env: host_root.env,
-			spawn: host_root.spawn,
-			stdout: host_root.stdout,
-			stderr: host_root.stderr,
+			env: handles.env,
+			spawn: handles.spawn,
+			stdout: handles.stdout,
+			stderr: handles.stderr,
 			cwd: () => dir,
 			set_exit_code: (code) => {
 				recorded.exit_codes.push(code);
@@ -225,10 +225,10 @@ test("`check` reads whether gro diffed the policy file from what gro's entry han
 	const not_diffed =
 		"the Node gro doesn't diff gro.policy.json against what gro runs here; gro check on gro does";
 	// `check`'s host is cut from these, each handle throwing on use, and the run fails on the first
-	const throwing = create_throwing_builtin_host_root();
-	const host_root: BuiltinHostRoot = {
+	const throwing = create_throwing_handles();
+	const handles: TestProcessHandles = {
 		...throwing,
-		env: { narrow: () => throwing.env } as unknown as BuiltinHostRoot['env']
+		env: { narrow: () => throwing.env } as unknown as GroHandles['env']
 	};
 	for (const diffs_policy of [true, false]) {
 		const { info } = silence_logs();
@@ -241,7 +241,7 @@ test("`check` reads whether gro diffed the policy file from what gro's entry han
 			'xgro check',
 			null,
 			diffs_policy,
-			host_root
+			handles
 		);
 		assert.deepEqual(exit_codes, [1]);
 		const said = info.mock.calls.some((call) => call.join(' ').includes(not_diffed));
@@ -400,7 +400,7 @@ test("colors follow the output streams gro's entry hands, both colored or plain"
 		[true, false],
 		[false, true]
 	] as const) {
-		const root = create_throwing_builtin_host_root();
+		const handles = create_throwing_handles();
 		await run(
 			['--version'],
 			{},
@@ -410,7 +410,7 @@ test("colors follow the output streams gro's entry hands, both colored or plain"
 			undefined,
 			undefined,
 			undefined,
-			{ ...root, stdout: { colors: stdout } as never, stderr: { colors: stderr } as never }
+			{ ...handles, stdout: { colors: stdout } as never, stderr: { colors: stderr } as never }
 		);
 		assert.strictEqual(new Logger('x').colors, stdout && stderr, `${stdout} ${stderr}`);
 	}

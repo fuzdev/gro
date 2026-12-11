@@ -15,9 +15,8 @@ import type { GroConfig } from '#lib/gro_config.ts';
 import { ReportedError } from '#lib/task_error.ts';
 import { GRO_BUILTIN_TASK_SUMMARIES } from '#lib/gro_builtin_tasks.ts';
 import { to_task_args, type CliTaskArgs } from '#lib/task_args.ts';
-import { import_module_node } from '#lib/internal/node_import_module.ts';
 import { create_project_fs_paths } from './fs_test_helpers.ts';
-import { create_throwing_builtin_host_root, paths, create_test_platform } from './test_helpers.ts';
+import { create_test_deps, paths, create_test_platform } from './test_helpers.ts';
 import {
 	cli_task_args,
 	config,
@@ -47,13 +46,12 @@ const cli = async (
 	raw_rest_args: ReadonlyArray<string> = []
 ): Promise<void> =>
 	invoke_cli(
-		await create_project_fs_paths(process.cwd()),
+		create_test_deps({
+			fs_paths: await create_project_fs_paths(process.cwd()),
+			raw_rest_args
+		}),
 		task_args,
-		cli_config,
-		raw_rest_args,
-		import_module_node,
-		create_throwing_builtin_host_root(),
-		create_test_platform()
+		cli_config
 	);
 
 const error_text = (): string =>
@@ -94,13 +92,13 @@ describe('invoke_cli', () => {
 
 	test('the listing names the CLI the platform runs as', async () => {
 		await invoke_cli(
-			await create_project_fs_paths(process.cwd()),
+			create_test_deps({
+				fs_paths: await create_project_fs_paths(process.cwd()),
+				raw_rest_args: [],
+				platform: { ...create_test_platform(), cli_name: 'fgro' }
+			}),
 			cli_task_args(''),
-			config,
-			[],
-			import_module_node,
-			create_throwing_builtin_host_root(),
-			{ ...create_test_platform(), cli_name: 'fgro' }
+			config
 		);
 		assert.strictEqual(vi.mocked(log_builtin_tasks).mock.calls[0]![1], 'fgro');
 	});
@@ -108,8 +106,8 @@ describe('invoke_cli', () => {
 	test('`gro <name>` runs the builtin, given the first section after `--` as its own', async () => {
 		await cli(cli_task_args('typecheck'), config, ['--', 'tsgo', '--watch', '--', 'vitest', 'x']);
 		assert.strictEqual(vi.mocked(run_task).mock.calls.length, 1);
-		assert.strictEqual(vi.mocked(run_task).mock.calls[0]![0].name, 'typecheck');
-		assert.deepEqual(vi.mocked(run_task).mock.calls[0]![2].implicit_rest_args, ['tsgo', '--watch']);
+		assert.strictEqual(vi.mocked(run_task).mock.calls[0]![1].name, 'typecheck');
+		assert.deepEqual(vi.mocked(run_task).mock.calls[0]![3].implicit_rest_args, ['tsgo', '--watch']);
 	});
 
 	// the refusal of a flag-first section `name` doesn't read, as the CLI prints it,
@@ -314,7 +312,7 @@ describe('invoke_cli', () => {
 			'-x'
 		]);
 		assert.strictEqual(vi.mocked(run_task).mock.calls.length, 1);
-		assert.deepEqual(vi.mocked(run_task).mock.calls[0]![2].implicit_rest_args, ['--dry']);
+		assert.deepEqual(vi.mocked(run_task).mock.calls[0]![3].implicit_rest_args, ['--dry']);
 	});
 
 	test('`gro run` runs with a flag-first section, its usage printed with no path before the `--`', async () => {
@@ -325,7 +323,7 @@ describe('invoke_cli', () => {
 			vi.clearAllMocks();
 			await cli(cli_task_args('run'), config, raw_rest_args);
 			assert.strictEqual(vi.mocked(run_task).mock.calls.length, 1);
-			assert.strictEqual(vi.mocked(run_task).mock.calls[0]![0].name, 'run');
+			assert.strictEqual(vi.mocked(run_task).mock.calls[0]![1].name, 'run');
 			assert.strictEqual(vi.mocked(log_error_reasons).mock.calls.length, 0);
 		}
 	});
@@ -338,7 +336,7 @@ describe('invoke_cli', () => {
 
 	test("a first section starting with `gro` is a Gro task's, so the CLI's task gets none", async () => {
 		await cli(cli_task_args('test'), config, ['--', 'gro', 'test', 'x']);
-		assert.deepEqual(vi.mocked(run_task).mock.calls[0]![2].implicit_rest_args, []);
+		assert.deepEqual(vi.mocked(run_task).mock.calls[0]![3].implicit_rest_args, []);
 	});
 
 	test('`gro task <path>` runs the task file, named by its root-relative path', async () => {
@@ -346,14 +344,14 @@ describe('invoke_cli', () => {
 		const id = join(dir, 'src/lib/greet.task.ts');
 		await cli(cli_task_args('task', id, { a: 1 }), config);
 		assert.strictEqual(vi.mocked(run_task).mock.calls.length, 1);
-		const [task_meta, args] = vi.mocked(run_task).mock.calls[0]!;
+		const [, task_meta, args] = vi.mocked(run_task).mock.calls[0]!;
 		assert.strictEqual(task_meta.id, id);
 		assert.strictEqual(task_meta.name, relative(process.cwd(), id));
 		assert.strictEqual(task_meta.mod.task.summary, 'does src/lib/greet.task.ts');
 		assert.deepEqual(args, { a: 1 });
-		assert.deepEqual(vi.mocked(run_task).mock.calls[0]![2].implicit_rest_args, []);
+		assert.deepEqual(vi.mocked(run_task).mock.calls[0]![3].implicit_rest_args, []);
 		await cli(cli_task_args('task', id), config, ['--', 'x']);
-		assert.deepEqual(vi.mocked(run_task).mock.calls[1]![2].implicit_rest_args, ['x']);
+		assert.deepEqual(vi.mocked(run_task).mock.calls[1]![3].implicit_rest_args, ['x']);
 	});
 
 	test('`gro task <dir>` lists the tasks under it, without running them', async () => {
@@ -588,8 +586,8 @@ describe('invoke_cli', () => {
 		);
 		const ran = vi.mocked(run_task).mock.calls;
 		assert.strictEqual(ran.length, 1);
-		assert.strictEqual(ran[0]![0].name, 'src/lib/a.task.ts');
-		assert.deepEqual(ran[0]![1], { x: true });
+		assert.strictEqual(ran[0]![1].name, 'src/lib/a.task.ts');
+		assert.deepEqual(ran[0]![2], { x: true });
 	});
 
 	test('`gro task` in a project with no `src/` says so, blaming no path', async () => {

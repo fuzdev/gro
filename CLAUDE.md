@@ -37,11 +37,11 @@ Key responsibilities:
 errors and exit codes. Where it lives:
 
 - The CLI's body - `gro_main` (`gro_main.ts`), a package module a root of the CLI calls
-  (`invoke.ts`, the Node root) with what it opened (`GroMainDeps`: the args, the `FsPaths`, the `BuiltinHostRoot`, the
-  project loader, the `GroPlatform`, the root's `PUBLIC_LOG_LEVEL`): it configures fuz_util's
+  (`invoke.ts`, the Node root) with what it opened (`GroMainDeps`: the args, the run's `GroHandles`,
+  the `GroPlatform`, the root's `PUBLIC_LOG_LEVEL`): it configures fuz_util's
   `Logger` and `st` once, colored when both streams' `colors` are, then parses the args, loads the config through its own
   host cut by `GRO_CLI_GRANTS` (declared in the summaries genfile, emitted beside the builtins'
-  grants, held by every command's closure), and calls `invoke_cli`; the root reports what it throws with
+  grants, held by every command's closure), and calls `invoke_cli` with the run's `InvokeTaskDeps`; the root reports what it throws with
   `log_cli_error` and exits with `to_exit_code`. `invoke.ts` is the Node root: the
   `process` listeners and the exit's flush.
   `binary_main` (`binary_main.ts`, embedded) is the body of gro's CLI root, made for the
@@ -74,7 +74,7 @@ errors and exit codes. Where it lives:
   rather than drop it; CLI-forwarded args override args passed to
   `invoke_task` (`gro test --a 1 -- gro test --a 2` → `{a: 2}`). The functions
   take the CLI args after the CLI's own path (`args`, from `args.ts`), and a root or
-  `invoke_task`'s `raw_rest_args` option passes them, every task's `TaskContext`
+  the `raw_rest_args` of `invoke_task`'s deps passes them, every task's `TaskContext`
   holding a frozen copy as its `raw_rest_args`; each builtin refuses its tool's exact help and
   version flags where it reads the tool's section (`internal/forwarded_info_flags.ts`), and
   `invoke_task` a forwarded `gro` section's `--help`
@@ -90,18 +90,21 @@ errors and exit codes. Where it lives:
   (`gro_builtin_tasks.gen.ts`), project tasks from a genfile exporting
   `gen_task_registry(create_fs_paths(fs, options))` (augments `ProjectTasks`)
   ([docs](src/docs/task.md#types-for-invoke_task))
-- Fs boundary - `invoke_task` takes the root's `FsPaths` as `fs_paths` in
-  `InvokeTaskOptions`, built by the CLI entry (`invoke.ts`), and `run_task`
-  passes it to the tasks a task invokes; it's never on `TaskContext`, so a
-  project task that reaches fs imports the host module itself
+- The run's deps - `invoke_task(deps, task_name, args, options)`, `run_task(deps, ...)`, and
+  `invoke_cli(deps, task_args, config)` take the run's `InvokeTaskDeps` (`invoke_task.ts`) first:
+  its `GroHandles` (`fs_paths`, `import_module`, `env`, `spawn`, `stdout`, `stderr`), opened by
+  the composition root, with `raw_rest_args` and `platform`, passed unchanged to the tasks a
+  task invokes and never onto a `TaskContext`, so a project task that reaches fs imports the
+  host module itself; `InvokeTaskOptions` and `RunTaskOptions` hold only what differs per
+  invocation (`config`, `graph`, `timings`, the logger, `implicit_rest_args`)
 - Builtin host - a builtin declares its `task.grants` (`BuiltinTaskGrants` in
   `builtin_host.ts`: fs, env, programs, `stdout`, `stderr`, `project_modules`, and the
   builtins it `invokes`, a program grant's `write` naming the tool directories the
   tool's box on gro holds it to); the summaries genfile emits them as
   `GRO_BUILTIN_TASK_GRANTS` and, with the CLI's row and the summaries, as
-  `src/builtin_grants.json`, which `gro_runtime::verb` reads into a command's closure; the root's `BuiltinHostRoot` rides
-  `InvokeTaskOptions` as `host_root`, and `run_task` cuts it by them
-  (`create_builtin_host`) into a `BuiltinTaskContext`'s `host`, a guardrail on the Node gro
+  `src/builtin_grants.json`, which `gro_runtime::verb` reads into a command's closure; `run_task`
+  cuts the run's handles by them (`create_builtin_host(handles, grants)`) into a
+  `BuiltinTaskContext`'s `host`, a guardrail on the Node gro
   and gro alike, never a boundary; `check` verifies the install and `package.json`
   without writing them in `npm_install_check.ts`
   ([docs](src/docs/task.md#a-builtins-host-and-grants))
@@ -111,7 +114,7 @@ errors and exit codes. Where it lives:
   `internal/<name>_task_run.ts`, imported only when it runs, so reading its `Args` and summary
   evaluates no Node-only code
 - The platform - what differs between the Node gro and gro, a `GroPlatform`
-  (`invoke_task.ts`) the root passes as `invoke_task`'s `platform`, carried to every task it runs
+  (`invoke_task.ts`) the root passes as the `platform` of `invoke_task`'s deps, carried to every task it runs
 - The running Gro - the root finds it and passes it in the platform's `gro`, a `GroPackage`
   (`package_json.ts`: its version and package directory, `null` off disk), every task's
   context's `gro`; beside the Node-only bootstrap and loader
@@ -120,7 +123,7 @@ errors and exit codes. Where it lives:
   imports Gro's `package.json`
 - Project loader - every project file Gro loads (tasks, genfiles, `gro.config.ts`) goes
   through an `ImportModule` (`modules.ts`) taken as a parameter: `invoke_task` takes the
-  root's as `import_module` in `InvokeTaskOptions`, passed down as `fs_paths` is, and the
+  root's as the `import_module` of its deps, and the
   Node roots pass `import_module_node` (`internal/node_import_module.ts`); `gro gen`
   loads genfiles through it, from its `host` (the `project_modules` grant), and a
   genfile's context has no `invoke_task`

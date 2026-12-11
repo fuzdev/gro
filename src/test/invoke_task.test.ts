@@ -8,7 +8,7 @@ import { log_tasks } from '#lib/task_logging.ts';
 import { GRO_BUILTIN_TASK_GRANTS, GRO_BUILTIN_TASK_SUMMARIES } from '#lib/gro_builtin_tasks.ts';
 import type { ImportModule } from '#lib/modules.ts';
 import { create_project_fs_paths } from './fs_test_helpers.ts';
-import { create_throwing_builtin_host_root, create_test_platform } from './test_helpers.ts';
+import { create_test_deps } from './test_helpers.ts';
 import {
 	cli_task_args,
 	config,
@@ -275,34 +275,33 @@ describe('the `import_module` option', () => {
 		write_tasks(['src/x.task.ts']);
 		const { import_module, ids } = create_fake();
 		await invoke_task(
+			create_test_deps({
+				fs_paths: await create_project_fs_paths(dir),
+				raw_rest_args: [],
+				import_module
+			}),
 			'src/x.task.ts',
 			{},
 			{
-				config,
-				fs_paths: await create_project_fs_paths(dir),
-				raw_rest_args: [],
-				import_module,
-				host_root: create_throwing_builtin_host_root(),
-				platform: create_test_platform()
+				config
 			}
 		);
 		assert.deepEqual(ids, [join(dir, 'src/x.task.ts')]);
-		const [task_meta, , options] = vi.mocked(run_task).mock.calls[0]!;
+		const [deps, task_meta] = vi.mocked(run_task).mock.calls[0]!;
 		assert.strictEqual(task_meta.mod, fake_task);
-		assert.strictEqual(options.import_module, import_module);
+		assert.strictEqual(deps.import_module, import_module);
 	});
 
 	test('`gro task` lists the tasks it loads through it', async () => {
 		write_tasks(['src/a.task.ts', 'src/b.task.ts']);
 		const { import_module, ids } = create_fake();
 		await invoke_cli(
-			await create_project_fs_paths(dir),
+			create_test_deps({
+				fs_paths: await create_project_fs_paths(dir),
+				import_module
+			}),
 			cli_task_args('task'),
-			config,
-			[],
-			import_module,
-			create_throwing_builtin_host_root(),
-			create_test_platform()
+			config
 		);
 		assert.deepEqual(ids, [join(dir, 'src/a.task.ts'), join(dir, 'src/b.task.ts')]);
 		const listed = vi.mocked(log_tasks).mock.calls[0]![1];
@@ -321,15 +320,15 @@ describe('the grants `run_task` gets', () => {
 		options?: Pick<InvokeTaskOptions, 'implicit_rest_args'>
 	): Promise<void> =>
 		invoke_task(
+			create_test_deps({
+				fs_paths: await create_project_fs_paths(dir),
+				raw_rest_args: ['--', '--watch'],
+				import_module
+			}),
 			task_name,
 			{},
 			{
 				config,
-				fs_paths: await create_project_fs_paths(dir),
-				raw_rest_args: ['--', '--watch'],
-				import_module,
-				host_root: create_throwing_builtin_host_root(),
-				platform: create_test_platform(),
 				...options
 			}
 		);
@@ -341,22 +340,22 @@ describe('the grants `run_task` gets', () => {
 		await invoke('lint');
 		const calls = vi.mocked(run_task).mock.calls;
 		assert.deepEqual(
-			calls.map(([task_meta]) => task_meta.name),
+			calls.map(([, task_meta]) => task_meta.name),
 			['check', 'check.task.ts', 'lint']
 		);
 		assert.ok(GRO_BUILTIN_TASK_GRANTS.check);
-		assert.strictEqual(calls[0]![2].grants, GRO_BUILTIN_TASK_GRANTS.check);
-		assert.strictEqual(calls[1]![2].grants, null);
-		assert.strictEqual(calls[2]![2].grants, GRO_BUILTIN_TASK_GRANTS.lint);
+		assert.strictEqual(calls[0]![3].grants, GRO_BUILTIN_TASK_GRANTS.check);
+		assert.strictEqual(calls[1]![3].grants, null);
+		assert.strictEqual(calls[2]![3].grants, GRO_BUILTIN_TASK_GRANTS.lint);
 		// `invoke_task` without `implicit_rest_args`, as a task invokes another, gets none
 		assert.deepEqual(
-			calls.map(([, , options]) => options.implicit_rest_args),
+			calls.map(([, , , options]) => options.implicit_rest_args),
 			[[], [], []]
 		);
 	});
 
 	test('a caller passing `implicit_rest_args` means them, passed as given', async () => {
 		await invoke('test', { implicit_rest_args: ['gro', 'x'] });
-		assert.deepEqual(vi.mocked(run_task).mock.calls[0]![2].implicit_rest_args, ['gro', 'x']);
+		assert.deepEqual(vi.mocked(run_task).mock.calls[0]![3].implicit_rest_args, ['gro', 'x']);
 	});
 });

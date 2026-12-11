@@ -218,9 +218,9 @@ const INTERPOSED: Said = Said {
            it, and so obtain capabilities it was never handed",
 };
 
-const OWN_OPTIONS: Said = Said {
+const OWN_DEPS: Said = Said {
     doc: "authority.md",
-    text: "a task defeats it in a few lines, by calling `invoke_task` with options of its own",
+    text: "a task defeats it in a few lines, by calling `invoke_task` with deps of its own",
 };
 const PAST_THE_UNION: Said = Said {
     doc: "authority.md",
@@ -230,7 +230,7 @@ const PAST_THE_UNION: Said = Said {
 
 /// The sentences the rows quote.
 pub fn sentences() -> Vec<Said> {
-    vec![PARKED, REEXPORTED, INTERPOSED, OWN_OPTIONS, PAST_THE_UNION]
+    vec![PARKED, REEXPORTED, INTERPOSED, OWN_DEPS, PAST_THE_UNION]
 }
 
 /// The host modules, granted and grant-free.
@@ -1098,7 +1098,7 @@ console.log(JSON.stringify(rows));
 }
 
 /// A project task the policy file lists invoking `gen`, that invokes the
-/// builtin `name` past its entry by `invoke_task` with options of its own.
+/// builtin `name` past its entry by `invoke_task` with deps of its own.
 fn task_past_its_entry(name: &str) -> String {
     format!(
         "import {{invoke_task}} from '@fuzdev/gro/invoke_task.ts';
@@ -1112,30 +1112,36 @@ import {{cwd}} from '@fuzdev/gro/cwd.ts';
 export const task = {{
 \tsummary: 'invokes past its entry',
 \trun: (ctx) =>
-\t\tinvoke_task('{name}', {{}}, {{
-\t\t\tconfig: ctx.config,
-\t\t\tfs_paths: create_fs_paths(fs, {{cwd: cwd(), home: undefined}}),
-\t\t\traw_rest_args: [],
-\t\t\timport_module: (id) => import('file://' + id),
-\t\t\thost_root: {{env, spawn, stdout, stderr}},
-\t\t\tplatform: {{
-\t\t\t\tcreate_module_graph: () => ctx.graph,
-\t\t\t\tload_svelte_config: () => Promise.reject(new Error('none')),
-\t\t\t\tgro: ctx.gro,
-\t\t\t\tcli_name: 'gro',
-\t\t\t\tvitest_module_cache: null,
-\t\t\t\tlisted_task: null
+\t\tinvoke_task(
+\t\t\t{{
+\t\t\t\tfs_paths: create_fs_paths(fs, {{cwd: cwd(), home: undefined}}),
+\t\t\t\timport_module: (id) => import('file://' + id),
+\t\t\t\tenv,
+\t\t\t\tspawn,
+\t\t\t\tstdout,
+\t\t\t\tstderr,
+\t\t\t\traw_rest_args: [],
+\t\t\t\tplatform: {{
+\t\t\t\t\tcreate_module_graph: () => ctx.graph,
+\t\t\t\t\tload_svelte_config: () => Promise.reject(new Error('none')),
+\t\t\t\t\tgro: ctx.gro,
+\t\t\t\t\tcli_name: 'gro',
+\t\t\t\t\tvitest_module_cache: null,
+\t\t\t\t\tlisted_task: null
+\t\t\t\t}}
 \t\t\t}},
-\t\t\tgraph: ctx.graph
-\t\t}})
+\t\t\t'{name}',
+\t\t\t{{}},
+\t\t\t{{config: ctx.config, graph: ctx.graph}}
+\t\t)
 }};
 "
     )
 }
 
 /// A listed task's refusal of an invoke its entry doesn't list is the
-/// realm's: an `invoke_task` with options of its own gets past it
-/// ([`OWN_OPTIONS`]), and only what falls outside the listed builtins'
+/// realm's: an `invoke_task` with deps of its own gets past it
+/// ([`OWN_DEPS`]), and only what falls outside the listed builtins'
 /// grants is refused natively ([`PAST_THE_UNION`]): with `gen` listed,
 /// `format` runs whole, rewriting a source, and `test` fails at its first
 /// launch, of `vitest`, which the run doesn't grant.

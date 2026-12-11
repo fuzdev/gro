@@ -17,10 +17,9 @@ import { NetError } from '#lib/net_error.ts';
 import { SpawnError } from '#lib/spawn_error.ts';
 import { EnvError, is_env_error } from '#lib/env_error.ts';
 import { StdioError } from '#lib/stdio_error.ts';
-import { import_module_node } from '#lib/internal/node_import_module.ts';
 import { env } from '#lib/env.ts';
 import type { BuiltinTaskContext } from '#lib/builtin_host.ts';
-import type { ListedTask } from '#lib/invoke_task.ts';
+import type { InvokeTaskDeps, ListedTask } from '#lib/invoke_task.ts';
 
 import {
 	TEST_TIMEOUT_MD,
@@ -29,7 +28,7 @@ import {
 	create_mock_module_graph,
 	create_mock_logger,
 	create_mock_timings,
-	create_throwing_builtin_host_root,
+	create_test_deps,
 	assert_throws_matching,
 	create_test_platform,
 	create_mock_run_task_options
@@ -95,6 +94,7 @@ test(
 test('run_task returns a `TaskError` failure listing each issue when args fail validation', async () => {
 	const run = vi.fn();
 	const result = await run_task(
+		create_test_deps(),
 		{
 			name: 'greet',
 			id: '/p/src/lib/greet.task.ts',
@@ -122,6 +122,7 @@ test('run_task returns a `TaskError` failure listing each issue when args fail v
 test("run_task's issue for a boolean arg given a string says to move the flag after the other args", async () => {
 	const fail = async (args: Record<string, unknown>): Promise<string> => {
 		const result = await run_task(
+			create_test_deps(),
 			{
 				name: 'flags',
 				id: '/p/src/lib/flags.task.ts',
@@ -158,6 +159,7 @@ test("run_task's issue for a boolean arg given a string says to move the flag af
 
 test('run_task prints the issue of each bad forwarded arg of `gro run`', async () => {
 	const result = await run_task(
+		create_test_deps(),
 		{ name: 'run', id: '/p/src/lib/run.task.ts', mod: { task: run_task_task as Task<any> } },
 		{ _: ['script.ts'], x: { a: 1 }, y: null } as any,
 		await create_mock_run_task_options()
@@ -174,6 +176,7 @@ test('run_task prints the issue of each bad forwarded arg of `gro run`', async (
 
 test('run_task reports a failed nested `invoke_task` as a failure, not an unexpected error', async () => {
 	const result = await run_task(
+		create_test_deps(),
 		{
 			name: 'greet',
 			id: '/p/src/lib/greet.task.ts',
@@ -201,6 +204,7 @@ test('run_task reports a failed nested `invoke_task` as a failure, not an unexpe
 test('run_task reports a `TaskError` subclass by its message, not as an unexpected error', async () => {
 	class SubTaskError extends TaskError {}
 	const result = await run_task(
+		create_test_deps(),
 		{
 			name: 'greet',
 			id: '/p/src/lib/greet.task.ts',
@@ -229,6 +233,7 @@ test('run_task reports a host module error as the task failing, without the rein
 		new StdioError('io_error', 'stdout')
 	]) {
 		const result = await run_task(
+			create_test_deps(),
 			{
 				name: 'greet',
 				id: '/p/src/lib/greet.task.ts',
@@ -252,6 +257,7 @@ test('run_task reports a host module error as the task failing, without the rein
 test('run_task reports any other error as unexpected, with the reinstall hint', async () => {
 	const error = new Error('broken');
 	const result = await run_task(
+		create_test_deps(),
 		{
 			name: 'greet',
 			id: '/p/src/lib/greet.task.ts',
@@ -272,14 +278,14 @@ test('run_task reports any other error as unexpected, with the reinstall hint', 
 	assert.include(result.reason, 'install` and `gro clean`');
 });
 
-test('run_task passes the graph to the task, and it, `fs_paths`, and `host_root` to the tasks it invokes', async () => {
+test("run_task passes the graph to the task, and it and the run's deps to the tasks it invokes", async () => {
 	const graph = create_mock_module_graph();
-	const fs_paths = create_mock_fs_paths();
-	const host_root = create_throwing_builtin_host_root();
+	const deps = create_test_deps({ raw_rest_args: ['--', 'x'] });
 	const invoke_task = vi.fn((..._args: Array<unknown>) => Promise.resolve());
 	const config = await create_mock_config();
 	const other_config = await create_mock_config({ search_filters: [] });
 	const result = await run_task(
+		deps,
 		{
 			name: 'greet',
 			id: '/p/src/lib/greet.task.ts',
@@ -298,11 +304,6 @@ test('run_task passes the graph to the task, and it, `fs_paths`, and `host_root`
 		{
 			invoke_task,
 			config,
-			fs_paths,
-			raw_rest_args: ['--', 'x'],
-			import_module: import_module_node,
-			host_root,
-			platform: create_test_platform(),
 			implicit_rest_args: ['x'],
 			grants: null,
 			graph,
@@ -313,47 +314,124 @@ test('run_task passes the graph to the task, and it, `fs_paths`, and `host_root`
 	assert(result.ok);
 	const ctx = result.output as TaskContext;
 	assert.strictEqual(ctx.graph, graph);
-	assert.ok(!('fs_paths' in ctx));
 	assert.deepEqual(ctx.raw_rest_args, ['--', 'x']);
-	assert.ok(!('import_module' in ctx));
-	assert.ok(!('host_root' in ctx));
 	assert.ok(!('host' in ctx));
-	expect(invoke_task).toHaveBeenNthCalledWith(1, 'other', undefined, {
+	expect(invoke_task).toHaveBeenNthCalledWith(1, deps, 'other', undefined, {
 		config,
-		fs_paths,
-		raw_rest_args: ['--', 'x'],
-		import_module: import_module_node,
-		host_root,
-		platform: create_test_platform(),
 		graph,
 		timings: expect.anything(),
 		parent_log: expect.anything()
 	});
-	expect(invoke_task).toHaveBeenNthCalledWith(2, 'other', undefined, {
+	expect(invoke_task).toHaveBeenNthCalledWith(2, deps, 'other', undefined, {
 		config: other_config,
-		fs_paths,
-		raw_rest_args: ['--', 'x'],
-		import_module: import_module_node,
-		host_root,
-		platform: create_test_platform(),
 		graph,
 		timings: expect.anything(),
 		parent_log: expect.anything()
 	});
+	// the same record, never a copy a task could have widened
+	assert.strictEqual(invoke_task.mock.calls[0]![0], deps);
+});
+
+/**
+ * The own keys of a project task's context, which `run_task` builds as a plain object,
+ * and the ones a builtin's adds.
+ */
+const PROJECT_CONTEXT_KEYS = [
+	'task_args',
+	'config',
+	'svelte_config',
+	'graph',
+	'log',
+	'timings',
+	'gro',
+	'invoke_task',
+	'implicit_rest_args',
+	'raw_rest_args'
+];
+const BUILTIN_CONTEXT_KEYS = [
+	...PROJECT_CONTEXT_KEYS,
+	'host',
+	'vitest_module_cache',
+	'diffs_policy'
+];
+
+/**
+ * Asserts that `ctx` holds exactly `keys`, own and inherited from `Object.prototype` alone,
+ * and that none holds the run's deps or one of their values by identity;
+ * a getter, like `svelte_config`, is left unread, its key pinned by the list.
+ */
+const assert_holds_no_deps = (
+	ctx: object,
+	deps: InvokeTaskDeps,
+	keys: ReadonlyArray<string>,
+	label: string
+): void => {
+	assert.strictEqual(Object.getPrototypeOf(ctx), Object.prototype, `${label}: the prototype`);
+	assert.deepEqual(Reflect.ownKeys(ctx), [...keys], `${label}: the keys`);
+	const held = new Set<unknown>([deps, ...Object.values(deps)]);
+	for (const key of keys) {
+		const descriptor = Object.getOwnPropertyDescriptor(ctx, key)!;
+		if ('value' in descriptor) {
+			assert.ok(!held.has(descriptor.value), `${label}: the context's \`${key}\` is a dep`);
+		}
+	}
+};
+
+test("no task's context holds the run's deps, a builtin's `host` only what its grants cut", async () => {
+	const deps = create_test_deps({
+		fs_paths: create_mock_fs_paths(),
+		raw_rest_args: ['--', 'x'],
+		env,
+		spawn,
+		stdout,
+		stderr
+	});
+	const run = (ctx: TaskContext) => ctx;
+	const options = await create_mock_run_task_options();
+	const project = await run_task(
+		deps,
+		{ name: 'src/lib/x.task.ts', id: '/p/src/lib/x.task.ts', mod: { task: { run } } },
+		{},
+		options
+	);
+	assert(project.ok);
+	assert_holds_no_deps(project.output as object, deps, PROJECT_CONTEXT_KEYS, 'a project task');
+	// a builtin granted nothing holds an empty host, and one granted every handle holds only those
+	for (const grants of [
+		{},
+		{ fs: {}, env: [], stdout: true, stderr: true, project_modules: true }
+	] as const) {
+		const builtin = await run_task(
+			deps,
+			{ name: 'greet', id: '/p/src/lib/greet.task.ts', mod: { task: { run } } },
+			{},
+			{ ...options, grants }
+		);
+		assert(builtin.ok);
+		const ctx = builtin.output as BuiltinTaskContext;
+		assert_holds_no_deps(ctx, deps, BUILTIN_CONTEXT_KEYS, 'a builtin');
+		const keys = Object.keys(ctx.host);
+		assert.deepEqual(
+			keys,
+			Object.keys(grants).length ? ['fs_paths', 'env', 'stdout', 'stderr', 'import_module'] : []
+		);
+	}
 });
 
 test('run_task gives a builtin with grants a `host` cut by them, and a project task none', async () => {
 	const fs_paths = create_mock_fs_paths();
 	const run = (ctx: TaskContext) => ctx;
-	const options = {
-		...(await create_mock_run_task_options()),
+	const deps = create_test_deps({
 		fs_paths,
 		raw_rest_args: ['--', 'x'],
-		host_root: { env, spawn, stdout, stderr },
-		platform: create_test_platform(),
-		implicit_rest_args: ['x']
-	};
+		env,
+		spawn,
+		stdout,
+		stderr
+	});
+	const options = { ...(await create_mock_run_task_options()), implicit_rest_args: ['x'] };
 	const project = await run_task(
+		deps,
 		{ name: 'src/lib/check.task.ts', id: '/p/src/lib/check.task.ts', mod: { task: { run } } },
 		{},
 		options
@@ -363,12 +441,16 @@ test('run_task gives a builtin with grants a `host` cut by them, and a project t
 	// the forwarded args are data on every task's context, a frozen copy
 	const { raw_rest_args } = project.output as TaskContext;
 	assert.deepEqual(raw_rest_args, ['--', 'x']);
-	assert.notStrictEqual(raw_rest_args, options.raw_rest_args);
+	assert.notStrictEqual(raw_rest_args, deps.raw_rest_args);
 	assert.ok(Object.isFrozen(raw_rest_args));
 	const builtin = await run_task(
+		deps,
 		{ name: 'greet', id: '/p/src/lib/greet.task.ts', mod: { task: { run } } },
 		{},
-		{ ...options, grants: { fs: { read: ['.'] }, env: ['CI'] } }
+		{
+			...options,
+			grants: { fs: { read: ['.'] }, env: ['CI'] }
+		}
 	);
 	assert(builtin.ok);
 	const { host } = builtin.output as BuiltinTaskContext<
@@ -387,11 +469,12 @@ test('run_task gives a builtin with grants a `host` cut by them, and a project t
 test("run_task gives a builtin the platform's `vitest_module_cache`, and a project task none", async () => {
 	const cache = '/p/node_modules/.vite/vitest/boxed-module-cache';
 	const run = (ctx: TaskContext) => ctx;
-	const options = {
-		...(await create_mock_run_task_options()),
+	const deps = create_test_deps({
 		platform: { ...create_test_platform(), vitest_module_cache: cache }
-	};
+	});
+	const options = await create_mock_run_task_options();
 	const project = await run_task(
+		deps,
 		{ name: 'src/lib/check.task.ts', id: '/p/src/lib/check.task.ts', mod: { task: { run } } },
 		{},
 		options
@@ -399,9 +482,13 @@ test("run_task gives a builtin the platform's `vitest_module_cache`, and a proje
 	assert(project.ok);
 	assert.ok(!('vitest_module_cache' in (project.output as TaskContext)));
 	const builtin = await run_task(
+		deps,
 		{ name: 'greet', id: '/p/src/lib/greet.task.ts', mod: { task: { run } } },
 		{},
-		{ ...options, grants: { fs: { read: ['.'] } } }
+		{
+			...options,
+			grants: { fs: { read: ['.'] } }
+		}
 	);
 	assert(builtin.ok);
 	assert.strictEqual((builtin.output as BuiltinTaskContext).vitest_module_cache, cache);
@@ -413,9 +500,13 @@ test('run_task gives every task its own frozen copy of `implicit_rest_args`', as
 	const run = (ctx: TaskContext) => ctx;
 	for (const grants of [null, { fs: { read: ['.'] } }]) {
 		const result = await run_task(
+			create_test_deps(),
 			{ name: 'greet', id: '/p/src/lib/greet.task.ts', mod: { task: { run } } },
 			{},
-			{ ...options, grants }
+			{
+				...options,
+				grants
+			}
 		);
 		assert(result.ok);
 		const ctx = result.output as TaskContext;
@@ -425,6 +516,7 @@ test('run_task gives every task its own frozen copy of `implicit_rest_args`', as
 	}
 	implicit_rest_args.push('x');
 	const result = await run_task(
+		create_test_deps(),
 		{ name: 'greet', id: '/p/src/lib/greet.task.ts', mod: { task: { run } } },
 		{},
 		await create_mock_run_task_options()
@@ -443,6 +535,7 @@ test("a task's `invoke_task` passes `implicit_rest_args` only when given them", 
 	for (const grants of [null, { invokes: { test: {} } }]) {
 		invoke_task.mockClear();
 		const result = await run_task(
+			create_test_deps(),
 			{
 				name: 'greet',
 				id: '/p/src/lib/greet.task.ts',
@@ -456,10 +549,13 @@ test("a task's `invoke_task` passes `implicit_rest_args` only when given them", 
 				}
 			},
 			{},
-			{ ...options, grants }
+			{
+				...options,
+				grants
+			}
 		);
 		assert(result.ok);
-		const passed = invoke_task.mock.calls.map((call) => call[2] as Record<string, unknown>);
+		const passed = invoke_task.mock.calls.map((call) => call[3] as Record<string, unknown>);
 		assert.ok(!('implicit_rest_args' in passed[0]!));
 		assert.deepEqual(passed[1]!.implicit_rest_args, ['--bail', '1']);
 	}
@@ -470,6 +566,7 @@ test('run_task gives a builtin granted `project_modules` its own project loader,
 	const import_module = vi.fn();
 	const options = { ...(await create_mock_run_task_options()), invoke_task, import_module };
 	const result = await run_task(
+		create_test_deps(),
 		{
 			name: 'greet',
 			id: '/p/src/lib/greet.task.ts',
@@ -488,7 +585,10 @@ test('run_task gives a builtin granted `project_modules` its own project loader,
 			}
 		},
 		{},
-		{ ...options, grants: { project_modules: true } }
+		{
+			...options,
+			grants: { project_modules: true }
+		}
 	);
 	// its `invokes` names none, and `project_modules` adds none
 	assert(!result.ok);
@@ -511,6 +611,9 @@ const run_project_task_invoking = async (
 	const invoke_task = vi.fn((..._args: Array<unknown>) => Promise.resolve());
 	const failures: Array<unknown> = [];
 	const result = await run_task(
+		create_test_deps({
+			platform: { ...create_test_platform(), listed_task }
+		}),
 		{
 			name: 'src/routes/b.task.ts',
 			id: '/p/src/routes/b.task.ts',
@@ -531,11 +634,10 @@ const run_project_task_invoking = async (
 		{},
 		{
 			...(await create_mock_run_task_options()),
-			invoke_task,
-			platform: { ...create_test_platform(), listed_task }
+			invoke_task
 		}
 	);
-	return { invoked: invoke_task.mock.calls.map((call) => call[0]), failures, ok: result.ok };
+	return { invoked: invoke_task.mock.calls.map((call) => call[1]), failures, ok: result.ok };
 };
 
 const create_listed_task = (
@@ -605,6 +707,9 @@ test("a builtin's own invokes are its grants', whatever task is listed", async (
 	const listed = create_listed_task([]);
 	const invoke_task = vi.fn((..._args: Array<unknown>) => Promise.resolve());
 	const result = await run_task(
+		create_test_deps({
+			platform: { ...create_test_platform(), listed_task: listed }
+		}),
 		{
 			name: 'gen',
 			id: '/p/gen.task.ts',
@@ -614,13 +719,12 @@ test("a builtin's own invokes are its grants', whatever task is listed", async (
 		{
 			...(await create_mock_run_task_options()),
 			invoke_task,
-			grants: { invokes: { format: {} } },
-			platform: { ...create_test_platform(), listed_task: listed }
+			grants: { invokes: { format: {} } }
 		}
 	);
 	assert.ok(result.ok);
 	assert.deepEqual(
-		invoke_task.mock.calls.map((call) => call[0]),
+		invoke_task.mock.calls.map((call) => call[1]),
 		['format']
 	);
 	assert.strictEqual(listed.refusals, 0);

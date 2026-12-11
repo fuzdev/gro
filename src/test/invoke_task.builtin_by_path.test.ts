@@ -7,10 +7,9 @@ import { pathToFileURL } from 'node:url';
 import { invoke_task } from '#lib/invoke_task.ts';
 import { create_empty_gro_config } from '#lib/gro_config.ts';
 import { is_reported_error } from '#lib/task_error.ts';
-import { import_module_node } from '#lib/internal/node_import_module.ts';
 
 import { create_project_fs_paths } from './fs_test_helpers.ts';
-import { create_throwing_builtin_host_root, paths, create_test_platform } from './test_helpers.ts';
+import { create_test_deps, paths } from './test_helpers.ts';
 
 let dir: string;
 
@@ -28,15 +27,14 @@ afterEach(() => {
 const to_refusal = async (task_name: string, root: string): Promise<string> => {
 	try {
 		await invoke_task(
+			create_test_deps({
+				fs_paths: await create_project_fs_paths(root),
+				raw_rest_args: []
+			}),
 			task_name,
 			{},
 			{
-				config: create_empty_gro_config(),
-				fs_paths: await create_project_fs_paths(root),
-				raw_rest_args: [],
-				import_module: import_module_node,
-				host_root: create_throwing_builtin_host_root(),
-				platform: create_test_platform()
+				config: create_empty_gro_config()
 			}
 		);
 	} catch (error) {

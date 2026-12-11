@@ -174,8 +174,11 @@ export const binary_main = async (deps: BinaryMainDeps): Promise<void> => {
 		await gro_main({
 			args,
 			fs_paths: create_fs_paths(fs, { cwd: deps.cwd(), home: plan.home ?? undefined }),
-			host_root: { env, spawn, stdout, stderr },
 			import_module: (id) => import_url(to_file_url(id)),
+			env,
+			spawn,
+			stdout,
+			stderr,
 			log_level: plan.log_level ?? undefined,
 			platform: create_binary_platform({ plan, listed_task, fail })
 		});

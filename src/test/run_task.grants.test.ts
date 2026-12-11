@@ -6,11 +6,12 @@ import { run_task } from '#lib/run_task.ts';
 import { TaskError } from '#lib/task_error.ts';
 import { GRO_BUILTIN_TASK_SUMMARIES } from '#lib/gro_builtin_tasks.ts';
 
-import { create_mock_run_task_options } from './test_helpers.ts';
+import { create_mock_run_task_options, create_test_deps } from './test_helpers.ts';
 
 test('run_task refuses a builtin invoking a task its grants do not name', async () => {
 	const invoke_task = vi.fn((..._args: Array<unknown>) => Promise.resolve());
 	const result = await run_task(
+		create_test_deps(),
 		{
 			name: 'greet',
 			id: '/p/src/lib/greet.task.ts',
@@ -24,13 +25,17 @@ test('run_task refuses a builtin invoking a task its grants do not name', async 
 			}
 		},
 		{},
-		{ ...(await create_mock_run_task_options()), invoke_task, grants: { invokes: { gen: {} } } }
+		{
+			...(await create_mock_run_task_options()),
+			invoke_task,
+			grants: { invokes: { gen: {} } }
+		}
 	);
 	assert(!result.ok);
 	assert.instanceOf(result.error, TaskError);
 	assert.include(result.reason, "invokes `lint`, which its grants don't name");
 	assert.deepEqual(
-		invoke_task.mock.calls.map((c) => c[0]),
+		invoke_task.mock.calls.map((c) => c[1]),
 		['gen']
 	);
 });
@@ -40,6 +45,7 @@ test('run_task refuses an invoke its grants mark `when` an arg the task was run 
 	const options = await create_mock_run_task_options();
 	const run_with = (build: boolean) =>
 		run_task(
+			create_test_deps(),
 			{
 				name: 'greet',
 				id: '/p/src/lib/greet.task.ts',
@@ -68,14 +74,14 @@ test('run_task refuses an invoke its grants mark `when` an arg the task was run 
 		"invokes `build` with its `build` arg off, and its grants invoke `build` only when it's on"
 	);
 	assert.deepEqual(
-		invoke_task.mock.calls.map((c) => c[0]),
+		invoke_task.mock.calls.map((c) => c[1]),
 		['gen']
 	);
 	invoke_task.mockClear();
 	const ran = await run_with(true);
 	assert(ran.ok);
 	assert.deepEqual(
-		invoke_task.mock.calls.map((c) => c[0]),
+		invoke_task.mock.calls.map((c) => c[1]),
 		['gen', 'build']
 	);
 });
@@ -85,6 +91,7 @@ test('run_task reads a `when` arg as parsed, its default and its `no-` dual appl
 	const options = await create_mock_run_task_options();
 	const run_with = (args: Args) =>
 		run_task(
+			create_test_deps(),
 			{
 				name: 'greet',
 				id: '/p/src/lib/greet.task.ts',
@@ -101,12 +108,16 @@ test('run_task reads a `when` arg as parsed, its default and its `no-` dual appl
 				}
 			},
 			args,
-			{ ...options, invoke_task, grants: { invokes: { test: { when: 'test' } } } }
+			{
+				...options,
+				invoke_task,
+				grants: { invokes: { test: { when: 'test' } } }
+			}
 		);
 	// on by default
 	assert((await run_with({})).ok);
 	assert.deepEqual(
-		invoke_task.mock.calls.map((c) => c[0]),
+		invoke_task.mock.calls.map((c) => c[1]),
 		['test']
 	);
 	invoke_task.mockClear();
@@ -126,6 +137,7 @@ test("run_task reads a `when` arg as the task's own, never one added to `Object.
 	polluted.build = true;
 	try {
 		const result = await run_task(
+			create_test_deps(),
 			{
 				name: 'greet',
 				id: '/p/src/lib/greet.task.ts',
@@ -152,13 +164,18 @@ test('run_task grants no invoke by a name added to `Object.prototype`', async ()
 	polluted.lint = {};
 	try {
 		const result = await run_task(
+			create_test_deps(),
 			{
 				name: 'greet',
 				id: '/p/src/lib/greet.task.ts',
 				mod: { task: { run: (ctx) => ctx.invoke_task('lint') } }
 			},
 			{},
-			{ ...(await create_mock_run_task_options()), invoke_task, grants: { invokes: {} } }
+			{
+				...(await create_mock_run_task_options()),
+				invoke_task,
+				grants: { invokes: {} }
+			}
 		);
 		assert(!result.ok);
 		assert.include(result.reason, "invokes `lint`, which its grants don't name");
@@ -171,13 +188,18 @@ test('run_task grants no invoke by a name added to `Object.prototype`', async ()
 test('run_task refuses every invoke of a builtin whose grants name no `invokes`', async () => {
 	const invoke_task = vi.fn((..._args: Array<unknown>) => Promise.resolve());
 	const result = await run_task(
+		create_test_deps(),
 		{
 			name: 'greet',
 			id: '/p/src/lib/greet.task.ts',
 			mod: { task: { run: (ctx) => ctx.invoke_task('gen') } }
 		},
 		{},
-		{ ...(await create_mock_run_task_options()), invoke_task, grants: {} }
+		{
+			...(await create_mock_run_task_options()),
+			invoke_task,
+			grants: {}
+		}
 	);
 	assert(!result.ok);
 	assert.include(result.reason, "invokes `gen`, which its grants don't name");
@@ -188,6 +210,7 @@ test('run_task refuses a task with grants run without its builtin grants, naming
 	const run = vi.fn();
 	const run_with = async (summary: string) =>
 		run_task(
+			create_test_deps(),
 			{
 				name: 'src/lib/x.task.ts',
 				id: '/p/src/lib/x.task.ts',
@@ -210,13 +233,18 @@ test('run_task refuses a builtin invoking a builtin its `invokes` leaves out', a
 	const invoke_task = vi.fn((..._args: Array<unknown>) => Promise.resolve());
 	const run_invoking = async (name: string) =>
 		run_task(
+			create_test_deps(),
 			{
 				name: 'greet',
 				id: '/p/src/lib/greet.task.ts',
 				mod: { task: { run: (ctx) => ctx.invoke_task(name) } }
 			},
 			{},
-			{ ...(await create_mock_run_task_options()), invoke_task, grants: { invokes: { gen: {} } } }
+			{
+				...(await create_mock_run_task_options()),
+				invoke_task,
+				grants: { invokes: { gen: {} } }
+			}
 		);
 	assert((await run_invoking('gen')).ok);
 	for (const name of ['publish', 'deploy', 'check']) {
@@ -225,7 +253,7 @@ test('run_task refuses a builtin invoking a builtin its `invokes` leaves out', a
 		assert.include(result.reason, `invokes \`${name}\`, which its grants don't name`);
 	}
 	assert.deepEqual(
-		invoke_task.mock.calls.map((call) => call[0]),
+		invoke_task.mock.calls.map((call) => call[1]),
 		['gen']
 	);
 });

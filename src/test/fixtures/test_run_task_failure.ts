@@ -29,6 +29,16 @@ async function runTest() {
 	const log = new Logger('test');
 	const result = await run_task(
 		{
+			fs_paths,
+			import_module: import_module_node,
+			env,
+			spawn,
+			stdout,
+			stderr,
+			raw_rest_args: [],
+			platform: await create_node_platform(fs_paths)
+		},
+		{
 			name: 'testTask',
 			id: 'foo/testTask',
 			mod: {
@@ -44,11 +54,6 @@ async function runTest() {
 		{
 			invoke_task: async () => {},
 			config,
-			fs_paths,
-			raw_rest_args: [],
-			import_module: import_module_node,
-			host_root: { env, spawn, stdout, stderr },
-			platform: await create_node_platform(fs_paths),
 			implicit_rest_args: [],
 			grants: null,
 			graph,

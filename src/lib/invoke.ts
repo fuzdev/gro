@@ -55,8 +55,11 @@ const fs_paths = create_fs_paths(fs, { cwd: cwd(), home: env.get('HOME') });
 await gro_main({
 	args,
 	fs_paths,
-	host_root: { env, spawn, stdout, stderr },
 	import_module: import_module_node,
+	env,
+	spawn,
+	stdout,
+	stderr,
 	platform: await create_node_platform(fs_paths),
 	log_level: env.get('PUBLIC_LOG_LEVEL')
 });

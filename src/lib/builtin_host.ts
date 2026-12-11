@@ -3,9 +3,10 @@ import type { Schema } from '@fuzdev/fuz_schema/schema.ts';
 
 import type { Env } from './env.ts';
 import type { FsPaths } from './fs_paths.ts';
-import type { Spawn, SpawnProgram, SpawnProgramOptions } from './spawn.ts';
+import type { SpawnProgram, SpawnProgramOptions } from './spawn.ts';
 import type { ProcessOutput } from './stdout.ts';
 import type { GroBuiltinTasks } from './gro_builtin_tasks.ts';
+import type { GroHandles } from './invoke_task.ts';
 import type { ImportModule } from './modules.ts';
 import type { InvokeTaskRest, TaskContext } from './task.ts';
 import { SpawnError } from './spawn_error.ts';
@@ -169,32 +170,6 @@ export interface BuiltinInvokeGrant {
 }
 
 /**
- * The root's handles, which `invoke_task` carries to every task it runs
- * and cuts by a builtin's grants into its `host`; no task's context holds them.
- */
-export interface BuiltinHostRoot {
-	readonly env: Env;
-	readonly spawn: Spawn;
-	readonly stdout: ProcessOutput;
-	readonly stderr: ProcessOutput;
-}
-
-/**
- * What `invoke_task` passes to the task it runs beside the root's handles,
- * the parts of it a builtin's `host` holds when its grants name them.
- */
-export interface BuiltinHostInvocation {
-	/**
-	 * The root's boundary, held only with an `fs` grant.
-	 */
-	readonly fs_paths: FsPaths;
-	/**
-	 * The root's project loader, held only with the `project_modules` grant.
-	 */
-	readonly import_module: ImportModule;
-}
-
-/**
  * The programs a builtin's grants name, by role, each the grant's `name` built by the root's `spawn`
  * with the grant's environment, as `Spawn`'s `program` and `find` resolve them,
  * only in the project's `node_modules/.bin` for a grant that's `local`, as `find_local_cli` looks.
@@ -280,25 +255,26 @@ export interface BuiltinTask<TArgs = Args, TGrants extends BuiltinTaskGrants = B
 }
 
 /**
- * Cuts the root's handles by a builtin's grants into its `host`, a frozen null-prototype record.
- * @param root - the root's handles
+ * Cuts the run's handles by a builtin's grants into its `host`, a frozen null-prototype record
+ * holding each handle only when the grants name it: `fs_paths` with an `fs` grant,
+ * `import_module` with `project_modules`, `env` narrowed to the grant's names,
+ * and `programs` built by `spawn` for the roles the grants list.
+ * @param handles - the run's handles
  * @param grants - the builtin's grants
- * @param invocation - what `invoke_task` passes, each part held only when the grants name it
  */
 export const create_builtin_host = <TGrants extends BuiltinTaskGrants>(
-	root: BuiltinHostRoot,
-	grants: TGrants,
-	invocation: BuiltinHostInvocation
+	handles: GroHandles,
+	grants: TGrants
 ): BuiltinHost<TGrants> => {
 	const host: Record<string, unknown> = create_record({});
-	if (grants.fs) host.fs_paths = invocation.fs_paths;
-	if (grants.env) host.env = root.env.narrow(grants.env);
-	if (grants.stdout) host.stdout = root.stdout;
-	if (grants.stderr) host.stderr = root.stderr;
-	if (grants.project_modules) host.import_module = invocation.import_module;
+	if (grants.fs) host.fs_paths = handles.fs_paths;
+	if (grants.env) host.env = handles.env.narrow(grants.env);
+	if (grants.stdout) host.stdout = handles.stdout;
+	if (grants.stderr) host.stderr = handles.stderr;
+	if (grants.project_modules) host.import_module = handles.import_module;
 	const { programs } = grants;
 	if (programs) {
-		const { spawn } = root;
+		const { spawn } = handles;
 		// the grant of `role` and the program's environment, refusing a role it doesn't grant
 		const to_granted = (
 			role: string

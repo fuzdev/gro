@@ -229,7 +229,7 @@ Its mode stays writable, as every file's is, which makes the next run refuse a f
 The grants a listed task's run gets are read natively from its entry and the grants table before any of its code runs,
 a [boundary](glossary.md#boundary) whose bound is their union, which the entry and the command line chose.
 The refusal of an invoke the entry doesn't list is a [guardrail](glossary.md#guardrail):
-it runs in the shared realm, and a task defeats it in a few lines, by calling `invoke_task` with options of its own.
+it runs in the shared realm, and a task defeats it in a few lines, by calling `invoke_task` with deps of its own.
 The failed run after a caught refusal of the Svelte config or the module graph is one too, and a task defeats both in a few lines, by setting the exit code from a timer that outlasts the run.
 Only what falls outside the listed builtins' grants is refused natively, at its first op:
 with `gen` listed, an invoke of `format` runs whole, while one of `test` fails when it starts `vitest`.

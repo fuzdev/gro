@@ -7,13 +7,7 @@ import { invoke_cli, invoke_task } from '#lib/invoke_task.ts';
 import { to_raw_rest_args, to_task_args } from '#lib/task_args.ts';
 import { spawn_with_loader } from '#lib/gro_helpers.ts';
 import { ReportedError, TaskError } from '#lib/task_error.ts';
-import { import_module_node } from '#lib/internal/node_import_module.ts';
-import {
-	create_mock_config,
-	create_mock_module_graph,
-	create_throwing_builtin_host_root,
-	create_test_platform
-} from './test_helpers.ts';
+import { create_mock_config, create_mock_module_graph, create_test_deps } from './test_helpers.ts';
 import { create_mock_fs_paths } from './fs_mocks.ts';
 
 vi.mock('#lib/gro_helpers.ts', async (import_original) => ({
@@ -34,13 +28,12 @@ const SCRIPT = 'package.json';
 // the script args `gro run` spawns for the CLI args after `gro`
 const run_cli = async (argv: Array<string>): Promise<Array<string>> => {
 	await invoke_cli(
-		create_mock_fs_paths(),
+		create_test_deps({
+			fs_paths: create_mock_fs_paths(),
+			raw_rest_args: to_raw_rest_args(argv)
+		}),
 		to_task_args(argv),
-		await create_mock_config(),
-		to_raw_rest_args(argv),
-		import_module_node,
-		create_throwing_builtin_host_root(),
-		create_test_platform()
+		await create_mock_config()
 	);
 	expect(vi.mocked(spawn_with_loader)).toHaveBeenCalledTimes(1);
 	const [, loader_path, path, script_argv] = vi.mocked(spawn_with_loader).mock.calls[0]!;
@@ -84,15 +77,14 @@ describe('gro run script args', () => {
 
 	test('`invoke_task` serializes named args after the positionals', async () => {
 		await invoke_task(
+			create_test_deps({
+				fs_paths: create_mock_fs_paths(),
+				raw_rest_args: []
+			}),
 			'run',
 			{ _: [SCRIPT, 'a'], port: 3000, watch: true },
 			{
 				config: await create_mock_config(),
-				fs_paths: create_mock_fs_paths(),
-				raw_rest_args: [],
-				import_module: import_module_node,
-				host_root: create_throwing_builtin_host_root(),
-				platform: create_test_platform(),
 				graph: create_mock_module_graph()
 			}
 		);
@@ -112,13 +104,12 @@ describe('gro run failure', () => {
 		let error;
 		try {
 			await invoke_cli(
-				create_mock_fs_paths(),
+				create_test_deps({
+					fs_paths: create_mock_fs_paths(),
+					raw_rest_args: to_raw_rest_args(argv)
+				}),
 				to_task_args(argv),
-				await create_mock_config(),
-				to_raw_rest_args(argv),
-				import_module_node,
-				create_throwing_builtin_host_root(),
-				create_test_platform()
+				await create_mock_config()
 			);
 		} catch (e) {
 			error = e;
@@ -138,13 +129,12 @@ describe('gro run failure', () => {
 		let error;
 		try {
 			await invoke_cli(
-				create_mock_fs_paths(),
+				create_test_deps({
+					fs_paths: create_mock_fs_paths(),
+					raw_rest_args: to_raw_rest_args(argv)
+				}),
 				to_task_args(argv),
-				await create_mock_config(),
-				to_raw_rest_args(argv),
-				import_module_node,
-				create_throwing_builtin_host_root(),
-				create_test_platform()
+				await create_mock_config()
 			);
 		} catch (e) {
 			error = e;

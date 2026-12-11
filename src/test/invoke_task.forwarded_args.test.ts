@@ -13,14 +13,9 @@ import {
 	to_removed_builtin_prefix_message,
 	to_task_path_without_verb_message
 } from '#lib/internal/task_hints.ts';
-import {
-	create_mock_module_graph,
-	create_throwing_builtin_host_root,
-	create_test_platform
-} from './test_helpers.ts';
+import { create_mock_module_graph, create_test_deps } from './test_helpers.ts';
 import { create_project_fs_paths } from './fs_test_helpers.ts';
 import { to_raw_rest_args } from '#lib/task_args.ts';
-import { import_module_node } from '#lib/internal/node_import_module.ts';
 
 vi.mock('#lib/run_task.ts', () => ({
 	run_task: vi.fn(async () => ({ ok: true }))
@@ -63,20 +58,19 @@ describe('invoke_task forwarded args', () => {
 			'--color'
 		]);
 		await invoke_task(
+			create_test_deps({
+				fs_paths,
+				raw_rest_args
+			}),
 			'check',
 			{ color: true, C: true },
 			{
 				config: {} as unknown as GroConfig,
-				fs_paths,
-				raw_rest_args,
-				import_module: import_module_node,
-				host_root: create_throwing_builtin_host_root(),
-				platform: create_test_platform(),
 				graph: create_mock_module_graph()
 			}
 		);
 		expect(vi.mocked(run_task)).toHaveBeenCalledTimes(1);
-		const parsed = args_parse(vi.mocked(run_task).mock.calls[0]![1], ColorArgs);
+		const parsed = args_parse(vi.mocked(run_task).mock.calls[0]![2], ColorArgs);
 		expect(parsed.ok && parsed.value).toEqual({ color: true, 'no-color': false });
 	});
 
@@ -90,20 +84,19 @@ describe('invoke_task forwarded args', () => {
 			'--a'
 		]);
 		await invoke_task(
+			create_test_deps({
+				fs_paths,
+				raw_rest_args
+			}),
 			'src/lib/check.task.ts',
 			{ b: true },
 			{
 				config: {} as unknown as GroConfig,
-				fs_paths,
-				raw_rest_args,
-				import_module: import_module_node,
-				host_root: create_throwing_builtin_host_root(),
-				platform: create_test_platform(),
 				graph: create_mock_module_graph()
 			}
 		);
 		expect(vi.mocked(run_task)).toHaveBeenCalledTimes(1);
-		const [task_meta, args] = vi.mocked(run_task).mock.calls[0]!;
+		const [, task_meta, args] = vi.mocked(run_task).mock.calls[0]!;
 		expect(task_meta.name).toBe('src/lib/check.task.ts');
 		expect(args).toEqual({ b: true, a: true });
 	});
@@ -118,19 +111,18 @@ describe('invoke_task forwarded args', () => {
 			'--a'
 		]);
 		await invoke_task(
+			create_test_deps({
+				fs_paths,
+				raw_rest_args
+			}),
 			'src/lib/check.task.ts',
 			{ b: true },
 			{
 				config: {} as unknown as GroConfig,
-				fs_paths,
-				raw_rest_args,
-				import_module: import_module_node,
-				host_root: create_throwing_builtin_host_root(),
-				platform: create_test_platform(),
 				graph: create_mock_module_graph()
 			}
 		);
-		expect(vi.mocked(run_task).mock.calls[0]![1]).toEqual({ b: true, a: true });
+		expect(vi.mocked(run_task).mock.calls[0]![2]).toEqual({ b: true, a: true });
 	});
 
 	test('a builtin is not forwarded the args of a project task path', async () => {
@@ -143,19 +135,18 @@ describe('invoke_task forwarded args', () => {
 			'--a'
 		]);
 		await invoke_task(
+			create_test_deps({
+				fs_paths,
+				raw_rest_args
+			}),
 			'check',
 			{ b: true },
 			{
 				config: {} as unknown as GroConfig,
-				fs_paths,
-				raw_rest_args,
-				import_module: import_module_node,
-				host_root: create_throwing_builtin_host_root(),
-				platform: create_test_platform(),
 				graph: create_mock_module_graph()
 			}
 		);
-		expect(vi.mocked(run_task).mock.calls[0]![1]).toEqual({ b: true });
+		expect(vi.mocked(run_task).mock.calls[0]![2]).toEqual({ b: true });
 	});
 
 	test('a forwarded path without `gro task` or with the removed prefix fails with the CLI hint', async () => {
@@ -163,15 +154,14 @@ describe('invoke_task forwarded args', () => {
 			const raw_rest_args = to_raw_rest_args(['check', '--', 'gro', input, '--a']);
 			await expect(
 				invoke_task(
+					create_test_deps({
+						fs_paths,
+						raw_rest_args
+					}),
 					'check',
 					{},
 					{
 						config: {} as unknown as GroConfig,
-						fs_paths,
-						raw_rest_args,
-						import_module: import_module_node,
-						host_root: create_throwing_builtin_host_root(),
-						platform: create_test_platform(),
 						graph: create_mock_module_graph()
 					}
 				)
@@ -200,15 +190,18 @@ describe('invoke_task forwarded args', () => {
 		] as const) {
 			const task_name = cli_args[3] === 'task' ? cli_args[4] : 'check';
 			await expect(
-				invoke_task(task_name, undefined, {
-					config: {} as unknown as GroConfig,
-					fs_paths,
-					raw_rest_args: to_raw_rest_args(cli_args),
-					import_module: import_module_node,
-					host_root: create_throwing_builtin_host_root(),
-					platform: create_test_platform(),
-					graph: create_mock_module_graph()
-				})
+				invoke_task(
+					create_test_deps({
+						fs_paths,
+						raw_rest_args: to_raw_rest_args(cli_args)
+					}),
+					task_name,
+					undefined,
+					{
+						config: {} as unknown as GroConfig,
+						graph: create_mock_module_graph()
+					}
+				)
 			).rejects.toBeInstanceOf(ReportedError);
 			expect(vi.mocked(log_error_reasons).mock.calls.at(-1)![1]).toEqual([message]);
 		}
@@ -220,15 +213,18 @@ describe('invoke_task forwarded args', () => {
 			[{}, ['check', '--', 'gro', 'check', '--no-help']],
 			[{ help: true }, ['check', '--help']]
 		] as const) {
-			await invoke_task('check', args, {
-				config: {} as unknown as GroConfig,
-				fs_paths,
-				raw_rest_args: to_raw_rest_args(cli_args),
-				import_module: import_module_node,
-				host_root: create_throwing_builtin_host_root(),
-				platform: create_test_platform(),
-				graph: create_mock_module_graph()
-			});
+			await invoke_task(
+				create_test_deps({
+					fs_paths,
+					raw_rest_args: to_raw_rest_args(cli_args)
+				}),
+				'check',
+				args,
+				{
+					config: {} as unknown as GroConfig,
+					graph: create_mock_module_graph()
+				}
+			);
 		}
 		expect(vi.mocked(run_task)).toHaveBeenCalledTimes(2);
 	});
@@ -245,18 +241,17 @@ describe('invoke_task forwarded args', () => {
 			'--a'
 		]);
 		await invoke_task(
+			create_test_deps({
+				fs_paths,
+				raw_rest_args
+			}),
 			'check',
 			{},
 			{
 				config: {} as unknown as GroConfig,
-				fs_paths,
-				raw_rest_args,
-				import_module: import_module_node,
-				host_root: create_throwing_builtin_host_root(),
-				platform: create_test_platform(),
 				graph: create_mock_module_graph()
 			}
 		);
-		expect(vi.mocked(run_task).mock.calls[0]![1]).toEqual({ a: true });
+		expect(vi.mocked(run_task).mock.calls[0]![2]).toEqual({ a: true });
 	});
 });
