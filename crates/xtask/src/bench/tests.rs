@@ -112,7 +112,7 @@ fn an_a_b_runs_a_workload_of_named_runtimes_under_the_base_copy_too() {
     )
     .unwrap();
     let fgro_names = BTreeSet::from(["fgro".to_owned()]);
-    let base = base_suite(&suite, &fgro_names, Path::new("/base/fgro"));
+    let base = base_suite(&suite, &fgro_names, Path::new("/base/fgro"), None);
     base.validate().unwrap();
     let rows: Vec<(&str, &str)> = base
         .rows()
@@ -128,6 +128,87 @@ fn an_a_b_runs_a_workload_of_named_runtimes_under_the_base_copy_too() {
         ]
     );
     assert_eq!(base.runtimes[1].program, "/base/fgro");
+}
+
+/// An A/B whose base runs on its own install has each base copy copy its
+/// packages from it, and the checkout's runtimes copy theirs as before.
+#[test]
+fn an_a_b_s_base_copies_copy_their_packages_from_the_base_s_install() {
+    let suite: Suite = serde_json::from_str(
+        r#"{"name": "s", "version": 1, "samples": 2,
+                "runtimes": [{"name": "fgro", "program": "fgro"},
+                    {"name": "fgro_cold", "program": "fgro"}],
+                "workloads": [{"name": "all", "script": "all.js"}]}"#,
+    )
+    .unwrap();
+    let fgro_names = BTreeSet::from(["fgro".to_owned(), "fgro_cold".to_owned()]);
+    let packages_from = PackagesFrom {
+        from: PathBuf::from("/checkout/node_modules"),
+        to: PathBuf::from("/base/install/node_modules"),
+    };
+    let base = base_suite(
+        &suite,
+        &fgro_names,
+        Path::new("/base/fgro"),
+        Some(&packages_from),
+    );
+    let swaps: Vec<(&str, Option<&PackagesFrom>)> = base
+        .runtimes
+        .iter()
+        .map(|runtime| (runtime.name.as_str(), runtime.packages_from.as_ref()))
+        .collect();
+    assert_eq!(
+        swaps,
+        [
+            ("fgro", None),
+            ("fgro_base", Some(&packages_from)),
+            ("fgro_cold", None),
+            ("fgro_cold_base", Some(&packages_from)),
+        ]
+    );
+    let shared = base_suite(&suite, &fgro_names, Path::new("/base/fgro"), None);
+    assert!(
+        shared
+            .runtimes
+            .iter()
+            .all(|runtime| runtime.packages_from.is_none())
+    );
+}
+
+/// The packages a suite copies from the checkout's install are found by
+/// their real paths inside it, from a project's packages and a
+/// collection's `node_modules` alike; one copied from elsewhere, or from
+/// nothing, isn't.
+#[test]
+fn the_packages_a_suite_copies_from_the_install_are_found() {
+    let scratch =
+        std::env::temp_dir().join(format!("xtask_bench_installed_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&scratch);
+    for dir in [
+        "real/node_modules/@s/a",
+        "real/node_modules/b",
+        "fixtures/c",
+        "suite",
+    ] {
+        fs::create_dir_all(scratch.join(dir)).unwrap();
+    }
+    // the install reached through a link, as a checkout may be
+    std::os::unix::fs::symlink(scratch.join("real"), scratch.join("root")).unwrap();
+    let suite: Suite = serde_json::from_str(
+        r#"{"name": "s", "version": 1, "samples": 2,
+                "runtimes": [{"name": "fgro", "program": "fgro"}],
+                "workloads": [
+                    {"name": "p", "script": "p/main.js", "project": {"dir": "p", "blake3": "0",
+                        "packages": {"@s/a": "../root/node_modules/@s/a", "c": "../fixtures/c",
+                            "gone": "../root/node_modules/gone"}}},
+                    {"name": "l", "args": [], "collection": "x",
+                        "node_modules": {"packages": {"b": "../root/node_modules/b"}}}]}"#,
+    )
+    .unwrap();
+    let installed = scratch.join("root/node_modules").canonicalize().unwrap();
+    let found = installed_packages(&suite, &scratch.join("suite"), &installed);
+    fs::remove_dir_all(&scratch).unwrap();
+    assert_eq!(found, BTreeSet::from(["@s/a".to_owned(), "b".to_owned()]));
 }
 
 #[test]
@@ -429,7 +510,7 @@ fn a_base_dir_not_the_bench_s_is_refused_before_anything_is_written() {
         };
         for error in [
             base_target(&root(), &kind).map(drop).unwrap_err(),
-            prepare_base(&root(), Some(target()), &names, &mut suite)
+            prepare_base(&root(), Path::new("."), Some(target()), &names, &mut suite)
                 .map(drop)
                 .unwrap_err(),
         ] {

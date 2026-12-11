@@ -72,8 +72,9 @@
 //!   and judged against it on the first three, both run from the root of a
 //!   copy of `fuz_util`'s collection whose `node_modules` is laid out as a
 //!   real install's: Gro's peers the commands load, copied from the
-//!   checkout's own `node_modules`, beside stubs for the breadth of
-//!   `fuz_util`'s. Two rows run `check` in a committed project shaped like
+//!   checkout's own `node_modules` (an A/B's base rows copy them from the
+//!   base's install instead, [`suite::Runtime::packages_from`]), beside
+//!   stubs for the breadth of `fuz_util`'s. Two rows run `check` in a committed project shaped like
 //!   an app with genfiles (`genfiles/`: `#lib/*` imports, genfiles over a
 //!   shared spec module that imports `svelte/server` and `fuz_schema`, one
 //!   over a `fuz_util` module, and their outputs committed), its packages

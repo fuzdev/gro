@@ -395,7 +395,9 @@ lists them).
 
 **The perf rule.** A change to anything the release `fgro` is built from
 (`gro_runtime`, `gro_cli`, `gro_sys`, `gro_v8`, `vendor/`, the root
-`Cargo.toml`, `Cargo.lock`, `.cargo/config.toml`, `rust-toolchain.toml`) runs
+`Cargo.toml`, `Cargo.lock`, `.cargo/config.toml`, `rust-toolchain.toml`,
+`src/peer_cache.json`, and the peers it names as `package-lock.json` locks
+them) runs
 `cargo xtask bench crates/gro_bench/suites/baseline/suite.json --counters --base <merge-base>`
 and the same for `crates/gro_bench/suites/eval/suite.json` and
 `crates/gro_bench/suites/verb/suite.json` before commit; a test-only or
@@ -407,8 +409,11 @@ closure, the box's start, and the embed's load; its `workspace`,
 `genfiles` rows alone walk an unpinned package's JS (svelte's server entry)
 and load genfiles. The A/B runs alone, with
 nothing else loading the machine. It builds the release `fgro` at that revision in a
-clone outside the checkout, runs each `fgro` row beside the base copy
-interleaved, prints user and kernel instruction, cycle, and wall medians
+clone outside the checkout, on that revision's own locked packages (the
+checkout's install when the base locks the packages it reads alike, else an
+install of the base's lockfile from npm's cache, offline), runs each `fgro`
+row beside the base copy interleaved, each on its own packages (so an A/B
+across a lock bump counts the bumped peers' own code against the head), prints user and kernel instruction, cycle, and wall medians
 against the base's, and records nothing. A user instruction move past 2%
 needs a written reason in review, and so does a large kernel move, which the
 table prints beside it unflagged (`n/a` where perf can't count the kernel for
@@ -416,7 +421,7 @@ this user). The suites read checkouts beside gro's, as their recorded runs do:
 `../corpora` (the baseline's module graph and the verb's project),
 `../zap` (eval's driver and recipes), and `../fuz_forge` (eval's `forge2`
 config); the verb's also copies Gro's peers from the checkout's own
-`node_modules`.
+`node_modules`, and its base rows from the base's install.
 
 ## Implementation reference
 

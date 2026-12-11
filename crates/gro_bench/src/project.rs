@@ -109,14 +109,15 @@ pub(crate) fn is_stub_name(name: &str, count: u32) -> bool {
 /// `<work_dir>/projects/<workload>`, after removing anything already there.
 ///
 /// It writes the files of `project.dir` (relative to `suite_dir`), then its
-/// `node_modules`. `script` is the workload's script, inside `project.dir`,
-/// if it runs one.
+/// `node_modules`, copying `packages`, each resolved to the installed
+/// directory it's copied from ([`resolve_packages`]), in place of the
+/// project's own `packages`. `script` is the workload's script, inside
+/// `project.dir`, if it runs one.
 ///
 /// # Errors
 ///
 /// Fails with [`BenchError::ProjectLinkMissing`] when a link's checkout
-/// doesn't exist or isn't a directory, [`BenchError::PackageMissing`] when a
-/// copied package's directory doesn't (both checked before anything is
+/// doesn't exist or isn't a directory (checked before anything is
 /// written),
 /// [`BenchError::ProjectEntry`] when the committed directory holds something
 /// the copy doesn't support, [`BenchError::ProjectFilesUnpinned`] when the
@@ -129,6 +130,7 @@ pub fn materialize_project(
     script: Option<&Path>,
     suite_dir: &Path,
     work_dir: &Path,
+    packages: &[(&String, PathBuf)],
 ) -> Result<ProjectCopy, BenchError> {
     let source = suite_dir.join(&project.dir);
     let source = source.canonicalize().map_err(|error| {
@@ -160,7 +162,6 @@ pub fn materialize_project(
         }
         links.push((package, resolved));
     }
-    let packages = resolve_packages(workload, &project.packages, suite_dir)?;
     let write_error = |path: &Path| {
         let path = path.to_owned();
         move |source| BenchError::Write { path, source }
@@ -212,14 +213,14 @@ pub fn materialize_project(
         workload,
         &root,
         project.stub_packages,
-        &packages,
+        packages,
         &links,
     )?);
     // validation puts the script inside the project's directory
     let entry = script.map(|script| root.join(script.strip_prefix(&project.dir).unwrap_or(script)));
     let packages = packages
-        .into_iter()
-        .map(|(name, from)| (name.clone(), from))
+        .iter()
+        .map(|(name, from)| ((*name).clone(), from.clone()))
         .collect();
     Ok(ProjectCopy {
         root,
@@ -449,6 +450,24 @@ mod tests {
         out
     }
 
+    /// The project `w` copied under `work` with its own packages, as a
+    /// workload whose runtimes all copy them runs it.
+    fn copy_project(
+        project: &Project,
+        suite_dir: &Path,
+        work: &Path,
+    ) -> Result<ProjectCopy, BenchError> {
+        let packages = resolve_packages("w", &project.packages, suite_dir)?;
+        materialize_project(
+            "w",
+            project,
+            Some(Path::new("p/main.ts")),
+            suite_dir,
+            work,
+            &packages,
+        )
+    }
+
     #[test]
     fn writes_the_files_stubs_packages_and_links_and_refuses_a_missing_one() {
         let base = std::env::temp_dir().join(format!("gro_bench_project_{}", std::process::id()));
@@ -480,14 +499,7 @@ mod tests {
         let work = base.join("work");
         // a stale copy, which the run replaces
         fs::create_dir_all(work.join("projects/w/stale")).unwrap();
-        let copy = materialize_project(
-            "w",
-            &project,
-            Some(Path::new("p/main.ts")),
-            &suite_dir,
-            &work,
-        )
-        .unwrap();
+        let copy = copy_project(&project, &suite_dir, &work).unwrap();
         let root = copy.root.clone();
         let listed = crate::collection::list_paths(&root).unwrap();
         let link = fs::read_link(root.join("node_modules/@s/linked")).unwrap();
@@ -506,54 +518,24 @@ mod tests {
             &mut project.blake3,
             project_blake3("w", &suite_dir.join("p")).unwrap(),
         );
-        let collides = materialize_project(
-            "w",
-            &project,
-            Some(Path::new("p/main.ts")),
-            &suite_dir,
-            &work,
-        );
+        let collides = copy_project(&project, &suite_dir, &work);
         fs::remove_dir_all(suite_dir.join("p/gen")).unwrap();
         project.blake3 = pin;
         project.generate.clear();
 
         project.packages = BTreeMap::from([("y".to_owned(), PathBuf::from("../nope"))]);
-        let missing_package = materialize_project(
-            "w",
-            &project,
-            Some(Path::new("p/main.ts")),
-            &suite_dir,
-            &work,
-        );
+        let missing_package = copy_project(&project, &suite_dir, &work);
         project.packages.clear();
         project.links = BTreeMap::from([("x".to_owned(), PathBuf::from("../nope"))]);
-        let missing = materialize_project(
-            "w",
-            &project,
-            Some(Path::new("p/main.ts")),
-            &suite_dir,
-            &work,
-        );
+        let missing = copy_project(&project, &suite_dir, &work);
         fs::write(base.join("file"), "").unwrap();
         project.links = BTreeMap::from([("x".to_owned(), PathBuf::from("../file"))]);
-        let file = materialize_project(
-            "w",
-            &project,
-            Some(Path::new("p/main.ts")),
-            &suite_dir,
-            &work,
-        );
+        let file = copy_project(&project, &suite_dir, &work);
         // the failed run wrote nothing: the earlier copy stands
         let kept = root.join("main.ts").is_file();
         fs::create_dir_all(suite_dir.join("p/node_modules")).unwrap();
         project.links.clear();
-        let installed = materialize_project(
-            "w",
-            &project,
-            Some(Path::new("p/main.ts")),
-            &suite_dir,
-            &work,
-        );
+        let installed = copy_project(&project, &suite_dir, &work);
         fs::remove_dir_all(&base).unwrap();
 
         assert_eq!(copy.entry, Some(root.join("main.ts")));

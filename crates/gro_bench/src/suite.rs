@@ -266,6 +266,28 @@ pub struct Runtime {
     /// samples. Absent, only the exit status is checked.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stdout: Option<Stdout>,
+    /// Another install this runtime's rows copy packages from: a package a
+    /// workload copies from inside one install is copied, for this runtime's
+    /// rows, from the same path inside the other, so two runtimes run
+    /// interleaved each on its own install, as an A/B's base runs on its
+    /// revision's; a package the other install has nothing at is copied
+    /// from the first, as for every other runtime. A workload whose runtimes copy different packages runs
+    /// each set from a copy of its own. Set by the program that runs the
+    /// suite, never read from a suite file, so no suite's config hash
+    /// depends on it.
+    #[serde(skip)]
+    pub packages_from: Option<PackagesFrom>,
+}
+
+/// [`Runtime::packages_from`]: the install a package is copied from in
+/// place of another's, each a canonical directory, as the `node_modules`
+/// a workload's packages are resolved to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PackagesFrom {
+    /// The install a workload's package is found in.
+    pub from: PathBuf,
+    /// The install the runtime's rows copy it from instead.
+    pub to: PathBuf,
 }
 
 /// What a cold row adds to the runtime's command.

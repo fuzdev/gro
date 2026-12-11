@@ -42,7 +42,9 @@
 //! checkout, runs each `fgro` runtime beside a copy on that build
 //! (`<name>_base`), interleaved, with every other runtime left out, and
 //! prints each row's instruction, kernel instruction, cycle, and wall medians
-//! against the base's, flagging a user-space instruction move past 2% and
+//! against the base's, each build on its own revision's locked packages
+//! (the copies run the packages the suite copies from the base's install
+//! when it locks them otherwise), flagging a user-space instruction move past 2% and
 //! printing the kernel's unjudged (`n/a` where perf can't count them for this
 //! user). It records nothing.
 //!
@@ -61,7 +63,7 @@ use std::process::{Command, ExitStatus, Stdio};
 use gro_bench::error::BenchError;
 use gro_bench::record::{GitState, Machine, MachineQuiet, RunRecord};
 use gro_bench::run::{Measure, RunContext, run as run_suite};
-use gro_bench::suite::{Runtime, Suite};
+use gro_bench::suite::{PackagesFrom, Runtime, Suite};
 
 use crate::check::fetch_v8;
 use crate::cmd::{Profile, StepResult, cargo_target_dir};
@@ -70,6 +72,8 @@ use crate::snapshot::{self, Measurement};
 use crate::{Bench, REPORT};
 
 pub mod base;
+
+use base::BaseInstall;
 
 /// The measurement history, relative to the root: one JSON line per run,
 /// append-only, beside the harness that writes it.
@@ -255,7 +259,7 @@ pub fn bench(root: &Path, args: Bench) -> StepResult {
         // beside the release binary, as `cargo xtask build` writes it
         .map(|release| release.binary.with_file_name("snapshot.bin"));
     let measure = measure_for(root, &kind, release.as_ref(), &fgro_names, &mut suite)?;
-    let base = prepare_base(root, base_target, &fgro_names, &mut suite)?;
+    let base = prepare_base(root, suite_dir, base_target, &fgro_names, &mut suite)?;
     let git = GitState::read(root, &history)?;
     let context = RunContext {
         git,
@@ -366,10 +370,12 @@ fn base_target(root: &Path, kind: &RunKind) -> Result<Option<BaseTarget>, XtaskE
 }
 
 /// For an A/B, `target`, builds the base at its revision and replaces
-/// `suite` with the A/B's ([`base_suite`]), returning what it compares
-/// against; `None` for any other run.
+/// `suite` (in `suite_dir`) with the A/B's ([`base_suite`]), its base rows
+/// copying packages from the base's own install when it has one, returning
+/// what it compares against; `None` for any other run.
 fn prepare_base(
     root: &Path,
+    suite_dir: &Path,
     target: Option<BaseTarget>,
     fgro_names: &BTreeSet<String>,
     suite: &mut Suite,
@@ -383,8 +389,44 @@ fn prepare_base(
         ));
     }
     let lock = base::take(&dir)?;
-    let built = base::build(root, &dir, &sha, &lock)?;
-    *suite = base_suite(suite, fgro_names, &built.binary);
+    // a checkout with no install has no package for the suite to copy
+    let installed = root.join("node_modules").canonicalize().ok();
+    let copied = installed
+        .as_deref()
+        .map_or_else(BTreeSet::new, |installed| {
+            installed_packages(suite, suite_dir, installed)
+        });
+    let built = base::build(root, &dir, &sha, &copied, &lock)?;
+    let packages_from = match &built.install {
+        BaseInstall::Checkout => {
+            println!(
+                "[xtask] the base locks the packages the A/B reads as this checkout does, and reads its install"
+            );
+            None
+        }
+        BaseInstall::Own {
+            node_modules,
+            differing,
+        } => {
+            println!(
+                "[xtask] the base locks {} otherwise than this checkout, and runs on its own install, {}",
+                differing.join(", "),
+                node_modules.display()
+            );
+            let missing = base::missing_from_install(&copied, node_modules);
+            if !missing.is_empty() {
+                println!(
+                    "[xtask] the base's install has no {}, which the suite copies: its rows copy this checkout's",
+                    missing.join(", ")
+                );
+            }
+            installed.map(|from| PackagesFrom {
+                from,
+                to: node_modules.clone(),
+            })
+        }
+    };
+    *suite = base_suite(suite, fgro_names, &built.binary, packages_from.as_ref());
     // the toolchain the head's build ran: this process's, which
     // `cargo xtask` started under the checkout's pin
     let mut rustc = Command::new("rustc");
@@ -471,11 +513,17 @@ fn measurement_build(
 }
 
 /// The suite an A/B runs: its fgro runtimes (`fgro_names`), each beside a
-/// copy named `<name>_base` running `base_binary`, and nothing else, with no
-/// `parity` or `gate`, since the copies are the comparison. A workload that
-/// names its runtimes runs under the copy of each fgro runtime it names,
-/// and none that names no fgro runtime is left.
-fn base_suite(suite: &Suite, fgro_names: &BTreeSet<String>, base_binary: &Path) -> Suite {
+/// copy named `<name>_base` running `base_binary`, copying its packages as
+/// `packages_from` says, and nothing else, with no `parity` or `gate`,
+/// since the copies are the comparison. A workload that names its runtimes
+/// runs under the copy of each fgro runtime it names, and none that names
+/// no fgro runtime is left.
+fn base_suite(
+    suite: &Suite,
+    fgro_names: &BTreeSet<String>,
+    base_binary: &Path,
+    packages_from: Option<&PackagesFrom>,
+) -> Suite {
     let mut suite = suite.clone();
     let base_name = |name: &str| format!("{name}{BASE_SUFFIX}");
     suite.runtimes = suite
@@ -486,6 +534,7 @@ fn base_suite(suite: &Suite, fgro_names: &BTreeSet<String>, base_binary: &Path) 
             let mut base = runtime.clone();
             base.name = base_name(&runtime.name);
             base.program = base_binary.display().to_string();
+            base.packages_from = packages_from.cloned();
             [runtime.clone(), base]
         })
         .collect();
@@ -503,6 +552,31 @@ fn base_suite(suite: &Suite, fgro_names: &BTreeSet<String>, base_binary: &Path) 
     suite.parity.clear();
     suite.gate = None;
     suite
+}
+
+/// The packages `suite`'s workloads copy from inside `installed`, the
+/// checkout's `node_modules`, canonical, each by its path inside it; a
+/// package copied from anywhere else, or from nothing, is none of them.
+fn installed_packages(suite: &Suite, suite_dir: &Path, installed: &Path) -> BTreeSet<String> {
+    suite
+        .workloads
+        .iter()
+        .flat_map(|workload| {
+            let project = workload
+                .project
+                .iter()
+                .flat_map(|project| project.packages.values());
+            let written = workload
+                .node_modules
+                .iter()
+                .flat_map(|written| written.packages.values());
+            project.chain(written)
+        })
+        .filter_map(|from| {
+            let from = suite_dir.join(from).canonicalize().ok()?;
+            Some(from.strip_prefix(installed).ok()?.to_str()?.to_owned())
+        })
+        .collect()
 }
 
 /// The suffix of an A/B's base copy of a runtime.

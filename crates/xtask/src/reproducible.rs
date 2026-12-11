@@ -511,7 +511,7 @@ fn clone(
     run_git(&src, &["checkout", "--quiet", "--detach", "FETCH_HEAD"])?;
     link_v8_archives(root, &src)
         .map_err(|error| XtaskError::io("link the V8 archives into", &src, error))?;
-    link_node_modules(root, &src)
+    link_node_modules(&root.join("node_modules"), &src)
         .map_err(|error| XtaskError::io("link node_modules into", &src, error))?;
     Ok(src)
 }

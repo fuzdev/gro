@@ -20,24 +20,24 @@ fn node_modules_is_linked_only_for_a_revision_that_reads_it() {
     let target = || fs::read_link(&link).ok();
     let installed = root.join("node_modules").canonicalize().unwrap();
     // a revision without the list: nothing linked, a stale link removed
-    link_node_modules(&root, &src).unwrap();
+    link_node_modules(&root.join("node_modules"), &src).unwrap();
     assert!(link.symlink_metadata().is_err());
     std::os::unix::fs::symlink(scratch.join("gone"), &link).unwrap();
-    link_node_modules(&root, &src).unwrap();
+    link_node_modules(&root.join("node_modules"), &src).unwrap();
     assert!(link.symlink_metadata().is_err());
     // with the list: linked at the real path, a stale link replaced
     fs::write(src.join(PEER_LIST), "{}").unwrap();
-    link_node_modules(&root, &src).unwrap();
+    link_node_modules(&root.join("node_modules"), &src).unwrap();
     assert_eq!(target(), Some(installed.clone()));
     fs::remove_file(&link).unwrap();
     std::os::unix::fs::symlink(scratch.join("gone"), &link).unwrap();
-    link_node_modules(&root, &src).unwrap();
+    link_node_modules(&root.join("node_modules"), &src).unwrap();
     assert_eq!(target(), Some(installed));
     // a real directory, the clone's own, left alone
     fs::remove_file(&link).unwrap();
     fs::create_dir(&link).unwrap();
     fs::write(link.join("kept"), "").unwrap();
-    link_node_modules(&root, &src).unwrap();
+    link_node_modules(&root.join("node_modules"), &src).unwrap();
     assert!(link.join("kept").is_file());
     fs::remove_dir_all(&scratch).unwrap();
 }
@@ -306,4 +306,284 @@ fn a_held_base_dir_is_refused_as_input() {
         message.contains(&format!("in use by process {}", std::process::id())),
         "{message}"
     );
+}
+
+#[test]
+fn a_peer_list_names_the_packages_of_its_files() {
+    let list = r#"{"description": "d", "peers": {
+        "@s/a/dist/x.js": "0", "@s/a/dist/y.js": "0", "@s/b/z.js": "0", "plain/index.js": "0"}}"#;
+    assert_eq!(
+        peer_packages(list),
+        Ok(BTreeSet::from([
+            "@s/a".to_owned(),
+            "@s/b".to_owned(),
+            "plain".to_owned()
+        ]))
+    );
+    assert_eq!(peer_packages(r#"{"peers": {}}"#), Ok(BTreeSet::new()));
+    // a scope alone, or an empty segment, names no package
+    for path in ["@s", "@s/", "/a.js"] {
+        let list = format!(r#"{{"peers": {{"{path}": "0"}}}}"#);
+        assert_eq!(
+            peer_packages(&list),
+            Err(format!("the pinned path `{path}` names no package")),
+            "{path}"
+        );
+    }
+    assert!(peer_packages(r#"{"files": {}}"#).is_err());
+    assert!(peer_packages("not json").is_err());
+}
+
+/// A lockfile's `packages` holding `entries`, each `(name, version)` locked
+/// under `node_modules/<name>`.
+fn lockfile(entries: &[(&str, &str)]) -> serde_json::Value {
+    let packages: serde_json::Map<String, serde_json::Value> = entries
+        .iter()
+        .map(|(name, version)| {
+            (
+                format!("node_modules/{name}"),
+                serde_json::json!({"version": version, "integrity": format!("sha512-{version}")}),
+            )
+        })
+        .chain([(String::new(), serde_json::json!({"version": "1.0.0"}))])
+        .collect();
+    serde_json::json!({"lockfileVersion": 3, "packages": packages})
+}
+
+/// Only the packages the A/B reads are compared, an entry either lockfile
+/// lacks differing, and a missing lockfile lacking every entry.
+#[test]
+fn the_packages_read_differ_by_their_locked_entries() {
+    let names = BTreeSet::from(["@s/a".to_owned(), "b".to_owned(), "c".to_owned()]);
+    let head = lockfile(&[("@s/a", "1"), ("b", "1"), ("c", "1"), ("unread", "1")]);
+    let same = lockfile(&[("@s/a", "1"), ("b", "1"), ("c", "1"), ("unread", "2")]);
+    assert_eq!(
+        differing_packages(&same, &head, &names),
+        Vec::<String>::new()
+    );
+    let moved = lockfile(&[("@s/a", "0"), ("b", "1"), ("unread", "1")]);
+    assert_eq!(differing_packages(&moved, &head, &names), ["@s/a", "c"]);
+    assert_eq!(differing_packages(&head, &moved, &names), ["@s/a", "c"]);
+    // the integrity alone moved
+    let mut repacked = head.clone();
+    repacked["packages"]["node_modules/b"]["integrity"] = serde_json::json!("sha512-other");
+    assert_eq!(differing_packages(&repacked, &head, &names), ["b"]);
+    assert_eq!(
+        differing_packages(&serde_json::Value::Null, &head, &names),
+        ["@s/a", "b", "c"]
+    );
+    assert_eq!(
+        differing_packages(&serde_json::Value::Null, &serde_json::Value::Null, &names),
+        Vec::<String>::new()
+    );
+}
+
+/// A scratch checkout and base clone for [`base_install`], with a fake
+/// `npm` that records each call's arguments and directory, then makes a
+/// `node_modules` there, or fails when `fail` exists beside it.
+struct InstallScratch {
+    scratch: PathBuf,
+    root: PathBuf,
+    dir: PathBuf,
+    src: PathBuf,
+    npm: PathBuf,
+}
+
+impl InstallScratch {
+    fn new(test: &str) -> Self {
+        let scratch =
+            std::env::temp_dir().join(format!("xtask_base_{test}_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&scratch);
+        let (root, dir) = (scratch.join("root"), scratch.join("bench_base"));
+        let src = dir.join("src");
+        fs::create_dir_all(src.join("src")).unwrap();
+        fs::create_dir_all(&root).unwrap();
+        let npm = scratch.join("npm");
+        fs::write(
+            &npm,
+            "#!/bin/sh\necho \"$* in $(pwd)\" >> \"$(dirname \"$0\")/calls\"\n\
+             test -e \"$(dirname \"$0\")/fail\" && exit 3\nmkdir -p node_modules/a\n",
+        )
+        .unwrap();
+        let mut permissions = fs::metadata(&npm).unwrap().permissions();
+        std::os::unix::fs::PermissionsExt::set_mode(&mut permissions, 0o755);
+        fs::set_permissions(&npm, permissions).unwrap();
+        Self {
+            scratch,
+            root,
+            dir,
+            src,
+            npm,
+        }
+    }
+
+    /// Writes the lockfile `lock` into `checkout`, with a manifest.
+    fn lock(checkout: &Path, lock: &serde_json::Value) {
+        fs::write(checkout.join(LOCKFILE), lock.to_string()).unwrap();
+        fs::write(checkout.join(MANIFEST), "{}").unwrap();
+    }
+
+    fn install(&self, suite_packages: &[&str]) -> Result<BaseInstall, XtaskError> {
+        let read = suite_packages
+            .iter()
+            .map(|name| (*name).to_owned())
+            .collect();
+        base_install(
+            &self.root,
+            &self.dir,
+            &self.src,
+            "base",
+            &read,
+            self.npm.to_str().unwrap(),
+        )
+    }
+
+    /// Each call the fake `npm` recorded.
+    fn calls(&self) -> Vec<String> {
+        fs::read_to_string(self.scratch.join("calls"))
+            .unwrap_or_default()
+            .lines()
+            .map(str::to_owned)
+            .collect()
+    }
+}
+
+impl Drop for InstallScratch {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.scratch);
+    }
+}
+
+/// A base locking the packages the A/B reads, its peers and the suite's,
+/// as the checkout does reads the checkout's install, running no `npm`;
+/// one locking any otherwise gets an install of its own lockfile, made
+/// once by `npm ci --offline --ignore-scripts` in the base dir and kept
+/// until its lockfile moves.
+#[test]
+fn a_base_locking_its_packages_otherwise_gets_its_own_install() {
+    let scratch = InstallScratch::new("install");
+    let head = lockfile(&[("@s/peer", "2"), ("copied", "1"), ("unread", "1")]);
+    InstallScratch::lock(&scratch.root, &head);
+    fs::write(
+        scratch.src.join(PEER_LIST),
+        r#"{"peers": {"@s/peer/dist/a.js": "0"}}"#,
+    )
+    .unwrap();
+    // the same entries but one the A/B doesn't read
+    InstallScratch::lock(
+        &scratch.src,
+        &lockfile(&[("@s/peer", "2"), ("copied", "1"), ("unread", "0")]),
+    );
+    let same = scratch.install(&["copied"]).unwrap();
+    let calls_after_same = scratch.calls();
+    // the peer its build reads, locked otherwise
+    let base = lockfile(&[("@s/peer", "1"), ("copied", "1"), ("unread", "1")]);
+    InstallScratch::lock(&scratch.src, &base);
+    let peer = scratch.install(&["copied"]).unwrap();
+    let again = scratch.install(&["copied"]).unwrap();
+    let calls_after_again = scratch.calls();
+    // a package only the suite copies, locked otherwise, and the install
+    // made again for the lockfile that moved
+    InstallScratch::lock(
+        &scratch.src,
+        &lockfile(&[("@s/peer", "2"), ("copied", "0"), ("unread", "1")]),
+    );
+    let copied = scratch.install(&["copied"]).unwrap();
+    let calls_after_copied = scratch.calls();
+    let install = scratch.dir.join(INSTALL_DIR);
+    let node_modules = install.join("node_modules").canonicalize().unwrap();
+    let stamp = fs::read_to_string(install.join(INSTALL_STAMP)).unwrap();
+    let copied_lock = fs::read_to_string(install.join(LOCKFILE)).unwrap();
+
+    assert_eq!(same, BaseInstall::Checkout);
+    assert!(calls_after_same.is_empty(), "{calls_after_same:?}");
+    assert_eq!(
+        peer,
+        BaseInstall::Own {
+            node_modules: node_modules.clone(),
+            differing: vec!["@s/peer".to_owned()],
+        }
+    );
+    assert_eq!(peer, again);
+    assert_eq!(
+        calls_after_again,
+        [format!(
+            "ci --offline --ignore-scripts --no-audit --no-fund --no-update-notifier in {}",
+            install.display()
+        )]
+    );
+    assert_eq!(
+        copied,
+        BaseInstall::Own {
+            node_modules,
+            differing: vec!["copied".to_owned()],
+        }
+    );
+    assert_eq!(calls_after_copied.len(), 2, "{calls_after_copied:?}");
+    assert_eq!(stamp.len(), 64);
+    assert_eq!(
+        copied_lock,
+        fs::read_to_string(scratch.src.join(LOCKFILE)).unwrap()
+    );
+}
+
+/// An install npm's cache can't make fails as input, naming the packages
+/// locked otherwise and the fix, and leaves no stamp, so the next A/B makes
+/// it again; a base with no lockfile to install is refused before npm runs.
+#[test]
+fn an_install_npm_can_t_make_offline_is_refused_with_the_fix() {
+    let scratch = InstallScratch::new("install_refused");
+    InstallScratch::lock(&scratch.root, &lockfile(&[("copied", "1")]));
+    InstallScratch::lock(&scratch.src, &lockfile(&[("copied", "0")]));
+    fs::write(scratch.scratch.join("fail"), "").unwrap();
+    let refused = scratch.install(&["copied"]).unwrap_err();
+    let stamped = scratch.dir.join(INSTALL_DIR).join(INSTALL_STAMP).exists();
+    // made whole once npm can, then refused again with a stamp from before
+    fs::remove_file(scratch.scratch.join("fail")).unwrap();
+    scratch.install(&["copied"]).unwrap();
+    InstallScratch::lock(&scratch.src, &lockfile(&[("copied", "2")]));
+    fs::write(scratch.scratch.join("fail"), "").unwrap();
+    let refused_again = scratch.install(&["copied"]).unwrap_err();
+    let stale_stamp = scratch.dir.join(INSTALL_DIR).join(INSTALL_STAMP).exists();
+    fs::remove_file(scratch.src.join(LOCKFILE)).unwrap();
+    let calls_before = scratch.calls().len();
+    let unlocked = scratch.install(&["copied"]).unwrap_err();
+    let calls_after = scratch.calls().len();
+
+    assert_eq!(refused.exit_code(), crate::EXIT_INPUT);
+    let message = refused.to_string();
+    for part in [
+        "the base at base locks copied otherwise than this checkout",
+        "ci --offline --ignore-scripts",
+        "couldn't make one from npm's cache",
+        "ci --ignore-scripts --no-audit --no-fund` there once with the network",
+    ] {
+        assert!(message.contains(part), "{part}: {message}");
+    }
+    assert!(!stamped);
+    assert_eq!(refused_again.exit_code(), crate::EXIT_INPUT);
+    assert!(!stale_stamp);
+    assert_eq!(unlocked.exit_code(), crate::EXIT_INPUT);
+    assert!(
+        unlocked.to_string().contains("has no package-lock.json"),
+        "{unlocked}"
+    );
+    assert_eq!(calls_before, calls_after);
+}
+
+/// A package the suite copies that the base's install has nothing at is
+/// named, and one it holds, even as a file, isn't.
+#[test]
+fn the_packages_the_base_s_install_lacks_are_named() {
+    let scratch = std::env::temp_dir().join(format!("xtask_base_missing_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&scratch);
+    fs::create_dir_all(scratch.join("@s/held")).unwrap();
+    fs::write(scratch.join("file"), "").unwrap();
+    let copied = ["@s/held", "@s/gone", "file", "gone"]
+        .map(str::to_owned)
+        .into_iter()
+        .collect();
+    let missing = missing_from_install(&copied, &scratch);
+    fs::remove_dir_all(&scratch).unwrap();
+    assert_eq!(missing, ["@s/gone", "gone"]);
 }

@@ -15,7 +15,8 @@ use gro_bench::project::project_blake3;
 use gro_bench::record::{GitState, Machine, MachineQuiet, Mode, RunRecord};
 use gro_bench::run::{Measure, RunContext, run};
 use gro_bench::suite::{
-    Arg, Budget, Cold, CorporaPin, FileArg, NodeModules, Project, Runtime, Stdout, Suite, Workload,
+    Arg, Budget, Cold, CorporaPin, FileArg, NodeModules, PackagesFrom, Project, Runtime, Stdout,
+    Suite, Workload,
 };
 
 /// A run's context writing under `dir`, its own per test.
@@ -73,6 +74,7 @@ fn sh(args: Vec<Arg>) -> Runtime {
         cold: None,
         stdin: None,
         stdout: None,
+        packages_from: None,
     }
 }
 
@@ -619,6 +621,172 @@ fn a_project_workload_runs_from_a_fresh_copy() {
         "{missing:?}"
     );
     assert!(missing.is_input_error());
+}
+
+/// Writes a package at `dir/<path>` whose `marker` holds `marker`, at
+/// `version`.
+fn write_package(dir: &Path, path: &str, version: &str, marker: &str) {
+    let package = dir.join(path);
+    fs::create_dir_all(&package).unwrap();
+    fs::write(package.join("marker"), marker).unwrap();
+    fs::write(
+        package.join("package.json"),
+        format!(r#"{{"version": "{version}"}}"#),
+    )
+    .unwrap();
+}
+
+/// Two `sh` runtimes, the second copying the packages of the install
+/// `installed` from `other` instead, each checking that its rows read the
+/// `marker` it expects of the package `pkg` and of `fixed`, a package
+/// outside either install.
+fn two_installs(dir: &Path) -> Vec<Runtime> {
+    write_package(dir, "installed/pkg", "1.0.0", "head");
+    write_package(dir, "other/pkg", "0.9.0", "base");
+    write_package(dir, "fixtures/fixed", "2.0.0", "fixed");
+    let canonical = dir.canonicalize().unwrap();
+    let runtime = |name: &str, expect: &str| {
+        let mut runtime = sh(Vec::new());
+        name.clone_into(&mut runtime.name);
+        runtime.env = BTreeMap::from([("EXPECT".to_owned(), expect.to_owned())]);
+        runtime
+    };
+    let mut base = runtime("sh_base", "base");
+    base.packages_from = Some(PackagesFrom {
+        from: canonical.join("installed"),
+        to: canonical.join("other"),
+    });
+    vec![runtime("sh", "head"), base]
+}
+
+/// What a row of [`two_installs`] runs, from its copy's root: its package
+/// is the one its runtime expects, the package outside the installs is
+/// copied for both, and each is a copy, not a link.
+const READS_ITS_INSTALL: &str = "test \"$(cat node_modules/pkg/marker)\" = \"$EXPECT\" \
+    && test \"$(cat node_modules/fixed/marker)\" = fixed && test ! -L node_modules/pkg";
+
+/// A runtime whose packages come from another install runs a project
+/// workload from a copy of its own holding that install's packages, beside
+/// the copy the other runtime runs, the two at paths of one length; a
+/// workload whose runtimes copy the same packages keeps its one copy where
+/// it always was.
+#[test]
+fn a_runtime_on_another_install_runs_a_project_from_its_own_copy() {
+    let dir = scratch("project_installs", &[]);
+    fs::create_dir_all(dir.join("p")).unwrap();
+    fs::write(
+        dir.join("p/main.sh"),
+        format!("cd \"$(dirname \"$0\")\" && {READS_ITS_INSTALL}\n"),
+    )
+    .unwrap();
+    let mut suite = suite(two_installs(&dir), &["p/main.sh"], 2);
+    suite.workloads[0].name = "proj".to_owned();
+    suite.workloads[0].project = Some(Project {
+        dir: PathBuf::from("p"),
+        blake3: project_blake3("proj", &dir.join("p")).unwrap(),
+        stub_packages: 0,
+        packages: BTreeMap::from([
+            ("pkg".to_owned(), PathBuf::from("installed/pkg")),
+            ("fixed".to_owned(), PathBuf::from("fixtures/fixed")),
+        ]),
+        links: BTreeMap::new(),
+        generate: BTreeMap::new(),
+    });
+    let context = context(&dir);
+    let record = run(&suite, &dir, context.clone()).unwrap();
+    let marker = |copy: &str| fs::read_to_string(dir.join(copy).join("node_modules/pkg/marker"));
+    let (first, second) = (
+        marker("work/0/projects/proj"),
+        marker("work/1/projects/proj"),
+    );
+    // something other than a directory at the package's path in the
+    // base's install fails before anything runs
+    fs::remove_dir_all(dir.join("other/pkg")).unwrap();
+    fs::write(dir.join("other/pkg"), "").unwrap();
+    let missing = run(&suite, &dir, context.clone()).unwrap_err();
+    // nothing there: the base's rows copy the package the other runtime
+    // does, so the two share one copy, where a suite's copy always is
+    fs::remove_file(dir.join("other/pkg")).unwrap();
+    suite.runtimes[1].env = suite.runtimes[0].env.clone();
+    fs::remove_dir_all(dir.join("work")).unwrap();
+    let fallen_back = run(&suite, &dir, context.clone()).unwrap();
+    let fallback_copy = (
+        marker("work/projects/proj").ok(),
+        dir.join("work/0").exists(),
+    );
+    // with no other install, one copy, where a suite's copy always is
+    suite.runtimes[1].packages_from = None;
+    fs::remove_dir_all(dir.join("work")).unwrap();
+    let shared = run(&suite, &dir, context).unwrap();
+    let one_copy = (
+        marker("work/projects/proj").ok(),
+        dir.join("work/0").exists(),
+    );
+    assert_eq!(record.rows.len(), 2);
+    assert_eq!(
+        (first.unwrap(), second.unwrap()),
+        ("head".to_owned(), "base".to_owned())
+    );
+    // both copies' packages, by their versions
+    assert_eq!(
+        record.packages,
+        BTreeSet::from([
+            "fixed@2.0.0".to_owned(),
+            "pkg@0.9.0".to_owned(),
+            "pkg@1.0.0".to_owned()
+        ])
+    );
+    match &missing {
+        BenchError::PackageMissing { package, path, .. } => {
+            assert_eq!(package, "pkg");
+            assert_eq!(path, &dir.canonicalize().unwrap().join("other/pkg"));
+        }
+        other => panic!("expected PackageMissing, got {other:?}"),
+    }
+    assert!(
+        missing.to_string().ends_with("which isn't a directory"),
+        "{missing}"
+    );
+    assert_eq!(fallen_back.rows.len(), 2);
+    assert_eq!(
+        fallen_back.packages,
+        BTreeSet::from(["fixed@2.0.0".to_owned(), "pkg@1.0.0".to_owned()])
+    );
+    assert_eq!(fallback_copy, (Some("head".to_owned()), false));
+    assert_eq!(shared.rows.len(), 2);
+    assert_eq!(one_copy, (Some("head".to_owned()), false));
+}
+
+/// A runtime whose packages come from another install runs a collection's
+/// workload of args from a copy of the collection of its own, with that
+/// install's packages in its `node_modules`.
+#[test]
+fn a_runtime_on_another_install_runs_a_collection_from_its_own_copy() {
+    let dir = scratch("collection_installs", &[]);
+    let runtimes = two_installs(&dir);
+    let (mut suite, context) = collection_suite(&dir, &["a.sh"]);
+    suite.runtimes = runtimes;
+    let workload = &mut suite.workloads[0];
+    workload.name = "listing".to_owned();
+    workload.script = None;
+    workload.args = Some(vec![
+        "-c".to_owned(),
+        format!("test -f lib.sh && {READS_ITS_INSTALL}"),
+    ]);
+    workload.node_modules = Some(NodeModules {
+        stub_packages: 0,
+        packages: BTreeMap::from([
+            ("pkg".to_owned(), PathBuf::from("installed/pkg")),
+            ("fixed".to_owned(), PathBuf::from("fixtures/fixed")),
+        ]),
+    });
+    let record = run(&suite, &dir, context).unwrap();
+    let marker =
+        |copy: &str| fs::read_to_string(dir.join(copy).join("node_modules/pkg/marker")).unwrap();
+    assert_eq!(record.rows.len(), 2);
+    assert_eq!(marker("work/0/corpora/c"), "head");
+    assert_eq!(marker("work/1/corpora/c"), "base");
+    assert!(!dir.join("work/corpora/c").exists());
 }
 
 /// A change to a linked checkout during the run discards it, even when the
