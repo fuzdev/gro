@@ -192,7 +192,7 @@ fn the_box_takes_the_grant_flags_directories_alone() {
         ]
     );
     assert_eq!(inputs.root, Path::new("/p"));
-    assert!(inputs.spawns && inputs.temp && !inputs.unconfined && !inputs.writes_root);
+    assert!(inputs.spawns && inputs.temp && !inputs.writes_root);
     assert_eq!(inputs.tools, run.tools);
     assert_eq!(inputs.declared, set(&["vitest"]));
     assert_eq!(inputs.home, Some(PathBuf::from("/home/u")));
@@ -491,7 +491,11 @@ fn a_planted_path_exits_2_and_a_failed_step_1() {
         },
         BoxStartError::Confine(ConfineError::StdioSocket { fds: vec![0] }),
         BoxStartError::Plan {
-            refusal: PlanRefusal::Unconfined,
+            refusal: PlanRefusal::WriteAboveRoot {
+                program: None,
+                dir: "..".to_owned(),
+                real: PathBuf::from("/"),
+            },
             named: BINARY_NAME.to_owned(),
             realm: GRO_CODE,
         },

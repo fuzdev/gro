@@ -86,7 +86,7 @@
 //! honored, but below.
 //!
 //! Refused here, before anything is opened ([`PlanRefusal`]), each a
-//! refusal the caller exits 2 for: `-A`; a write flag, or a directory
+//! refusal the caller exits 2 for: a write flag, or a directory
 //! `--allow-run-write=` names, that holds the root, beneath which no rule
 //! can leave `.git` out; where gro's own code writes the whole project (the
 //! command's closure, or a write flag naming the root), a directory
@@ -135,6 +135,9 @@ use crate::prose::{Conjunction, prose_list};
 
 /// What a run is, as its box is derived from it: built from the verb's plan
 /// and the run's one resolution of its pins and granted directories.
+///
+/// Always a confined run's: `-A`, which no box holds, is refused before a
+/// plan is made, so nothing here can say a run is unconfined.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 #[expect(
     clippy::struct_excessive_bools,
@@ -152,8 +155,6 @@ pub struct BoxInputs {
     /// ([`RuleSource::UnboundedRoot`]), which a program's box takes only
     /// where the program's `--allow-run-write=` names the root.
     pub unbounded: bool,
-    /// Whether the run is unconfined (`-A`), which no box holds.
-    pub unconfined: bool,
     /// Whether the command's closure writes the project's root, its check
     /// mode's writes dropped.
     pub writes_root: bool,
@@ -557,12 +558,6 @@ pub enum Skip {
 /// opened.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum PlanRefusal {
-    /// `-A`, which no box holds.
-    #[error(
-        "-A would run a command of Gro's unconfined, and {} runs each in a kernel box",
-        crate::BINARY_NAME
-    )]
-    Unconfined,
     /// A write flag, or a directory `--allow-run-write=` lists, names a
     /// directory that holds the project's root.
     #[error(
@@ -728,9 +723,8 @@ impl BoxPlan {
     ///
     /// # Errors
     ///
-    /// Returns the first [`PlanRefusal`]: `-A`, a write flag above the
-    /// root, a script `node` no run-in flag admits, a `node_modules`
-    /// symlink above the root.
+    /// Returns the first [`PlanRefusal`]: a write flag above the root, a script `node` no run-in
+    /// flag admits, a `node_modules` symlink above the root.
     pub fn for_run(inputs: &BoxInputs, facts: &BoxFacts) -> Result<Self, PlanRefusal> {
         refuse(inputs, facts)?;
         let mut plan = Self {
@@ -1448,9 +1442,6 @@ fn under_excluded_entry(real: &Path, root: &Path) -> bool {
 
 /// The refusals the [module doc](self) lists, the first met.
 fn refuse(inputs: &BoxInputs, facts: &BoxFacts) -> Result<(), PlanRefusal> {
-    if inputs.unconfined {
-        return Err(PlanRefusal::Unconfined);
-    }
     if let Some(flag) = inputs
         .flags
         .iter()

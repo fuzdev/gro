@@ -874,9 +874,9 @@ fn no_run_writes_the_policy_file() {
     );
 }
 
-/// `-A`, a write flag above the root, a script `node` no run-in flag
-/// admits, and a `node_modules` symlink above the root are refused; a read
-/// or run-in flag above the root isn't.
+/// A write flag above the root, a script `node` no run-in flag admits, and
+/// a `node_modules` symlink above the root are refused; a read or run-in
+/// flag above the root isn't.
 #[test]
 fn the_plan_refuses_what_no_box_holds() {
     let shim = ProgramFile::Node {
@@ -884,8 +884,6 @@ fn the_plan_refuses_what_no_box_holds() {
         real: "/h/.asdf/shims/node".into(),
         script: true,
     };
-    let mut unconfined = inputs(false, &[], &[], Vec::new());
-    unconfined.unconfined = true;
     let mut run_in = flagged(&[(DirFlag::RunIn, "~/.asdf", "/h/.asdf")]);
     run_in.programs = vec![shim.clone()];
     run_in.spawns = true;
@@ -916,7 +914,6 @@ fn the_plan_refuses_what_no_box_holds() {
         linked
     };
     for (case, inputs, facts, refusal) in [
-        ("-A", unconfined, facts(), Some(PlanRefusal::Unconfined)),
         (
             "write ..",
             flagged(&[(DirFlag::Write, "..", "/")]),

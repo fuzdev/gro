@@ -386,7 +386,11 @@ pub enum BoxStartError {
         command: Option<String>,
     },
     /// `-A` after the command word.
-    #[error("{}: {}", PlanRefusal::Unconfined, unconfined_spelling(*.node_gro, .cli_args))]
+    #[error(
+        "-A would run a command of Gro's unconfined, and {BINARY_NAME} runs each in a kernel box: \
+         {}",
+        unconfined_spelling(*.node_gro, .cli_args)
+    )]
     Unconfined {
         /// The command line, its grant flags split off.
         cli_args: Vec<String>,
@@ -1205,7 +1209,6 @@ pub fn box_inputs(
     BoxInputs {
         root: run.root.clone(),
         unbounded: run.is_unbounded(),
-        unconfined: matches!(run.grant, RunGrant::All),
         writes_root: run.writes_root,
         tools: run.tools.clone(),
         spawns: grants_programs(&run.grant, &run.dirs),
