@@ -41,8 +41,9 @@ fn pinned_line(module: HostModule) -> String {
 /// removed, regranted, or built fails here and gets a look; each row's
 /// exports are pinned with its members in `tests/native_members.txt`.
 /// The file is the list Gro's TypeScript side reads: `src/test/` holds
-/// each builtin to its Node module, and the embed's closures and its sort
-/// of `src/lib` to each module's kind. To accept a change deliberately, write the list the
+/// each builtin to its Node module, the embed's closures and its sort of
+/// `src/lib` to each module's kind, and `src/docs/host_modules.md`'s table
+/// to the list. To accept a change deliberately, write the list the
 /// assertion prints over the file, one module a line.
 #[test]
 fn the_host_modules_are_pinned() {

@@ -16,7 +16,7 @@ and narrowing it means handing down a narrower handle.
 ## The modules
 
 Every host module, each `@fuzdev/gro/<module>`, and whether it's a builtin module on gro yet.
-This table is the reference for what's on gro.
+This table is the reference for what's on gro, held to the runtime's own by a test.
 
 | module               | what it reaches                         | on gro                 |
 | -------------------- | --------------------------------------- | ------------------------- |
