@@ -15,7 +15,7 @@ use crate::policy::{
     AcceptedPackage, Installed, POLICY_FILE, Unnameable, check_nameable, is_acceptable,
 };
 use crate::resolver::{Builtin, Capability, Origin, ResolveErrorKind, SourceTree};
-use crate::{Authority, Grants, ON_NODE_GRO};
+use crate::{Authority, Grants};
 
 /// Why a builtin isn't granted to its importer.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -186,13 +186,10 @@ fn check_package(
 }
 
 impl GrantRefusal {
-    /// The reason in the message of the refused import of `builtin`, in
-    /// `graph`. A package's refusal under a command of Gro's, whose entry is
-    /// generated, names the Node gro, which runs the package's import,
-    /// unconfined, but where the policy file lets it through, accepting it or
-    /// in the next run, and in Gro's own checkout, which installs no Gro for
-    /// the package to import.
-    pub(super) fn reason(&self, graph: &Graph, builtin: &Builtin) -> String {
+    /// The reason in the message of the refused import of `builtin`: for a
+    /// package's, what the policy file would have to accept, or what it
+    /// can't accept yet or can't name, and the fix that needs no acceptance.
+    pub(super) fn reason(&self, builtin: &Builtin) -> String {
         let Some(capability) = builtin.grant else {
             // a grant-free builtin is refused only in eval
             return "eval imports no builtin module".to_owned();
@@ -206,22 +203,7 @@ impl GrantRefusal {
             ),
             Self::Run => format!("{needs}, which this run doesn't grant"),
             Self::Package { name, missing } => {
-                let on_node = graph.is_generated()
-                    && !graph.roots().gro_checkout()
-                    && !matches!(
-                        missing,
-                        PackageRefusal::Unaccepted { run: true }
-                            | PackageRefusal::Late
-                            | PackageRefusal::Run
-                            | PackageRefusal::NoInstance
-                    );
-                let fix = if on_node {
-                    format!(". Fix: run this {ON_NODE_GRO}")
-                } else {
-                    String::new()
-                };
-                let reason = missing.reason(capability, name);
-                format!("{needs}, {reason}{fix}")
+                format!("{needs}, {}", missing.reason(capability, name))
             }
         }
     }
@@ -233,7 +215,8 @@ impl PackageRefusal {
         match self {
             Self::Unacceptable => format!(
                 "which package '{name}' isn't granted: {POLICY_FILE} can't accept '{capability}' \
-                 for a package yet"
+                 for a package yet. Fix: hand the package what it needs from the project's code, \
+                 or use a version of '{name}' that doesn't import it"
             ),
             Self::Unaccepted { run } => {
                 let lacks = if *run {
@@ -245,11 +228,23 @@ impl PackageRefusal {
                     "which package '{name}' isn't granted: {POLICY_FILE} doesn't accept it{lacks}"
                 )
             }
-            Self::Unnameable { root, why } => format!(
-                "which package '{name}' at {} isn't granted: {POLICY_FILE} doesn't accept it, and \
-                 {why}",
-                root.display()
-            ),
+            Self::Unnameable { root, why } => {
+                let fix = match why {
+                    Unnameable::Gro | Unnameable::Name | Unnameable::HoldsProject => {
+                        ". Fix: hand the package what it needs from the project's code"
+                    }
+                    Unnameable::NotAtName => {
+                        ". Fix: install it in the project root's node_modules and import it by that \
+                         name first, or hand it what it needs from the project's code"
+                    }
+                    Unnameable::Unread(_) => "",
+                };
+                format!(
+                    "which package '{name}' at {} isn't granted: {POLICY_FILE} doesn't accept it, \
+                     and {why}{fix}",
+                    root.display()
+                )
+            }
             Self::Late => format!(
                 "which package '{name}' isn't granted: {POLICY_FILE} accepts it, but the package \
                  wasn't installed when the run started"

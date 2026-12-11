@@ -559,7 +559,8 @@ fn a_command_reads_the_policy_before_it_runs() {
 
 /// A genfile's package is granted what the policy file accepts it, and
 /// refused the rest under `gen` as under `gro run`: what the file could accept
-/// with a hint and no Node gro, what it can't with the Node gro.
+/// with a hint, what it can't saying so and naming the fix that needs no
+/// acceptance, and neither naming the Node gro.
 #[test]
 #[cfg_attr(
     not(feature = "snapshot"),
@@ -598,7 +599,8 @@ fn a_genfile_s_package_is_accepted_under_gen() {
     let path = project.0.join("gro.policy.json");
     let cannot = "refused cannot import '@fuzdev/gro/env.ts' from";
     let env = "which package 'dep' isn't granted: gro.policy.json can't accept 'env' for a \
-               package yet. Fix: run this on the Node gro";
+               package yet. Fix: hand the package what it needs from the project's code, or use a \
+               version of 'dep' that doesn't import it\n";
     std::fs::write(&path, r#"{"packages": {"dep": {"stdout": true}}}"#).unwrap();
     let (code, stdout, stderr) = run(fgro_in(&project.0, &["gen", "--check"]));
     let output = format!("{stdout}{stderr}");
@@ -606,6 +608,7 @@ fn a_genfile_s_package_is_accepted_under_gen() {
     assert!(output.contains("got object"), "{output}");
     assert!(output.contains(cannot) && output.contains(env), "{output}");
     assert!(!output.contains("hint: set packages"), "{output}");
+    assert!(!output.contains("Node gro"), "{output}");
     std::fs::write(&path, r#"{"packages": {"dep": {"exit": true}}}"#).unwrap();
     let (code, stdout, stderr) = run(fgro_in(&project.0, &["gen", "--check"]));
     let output = format!("{stdout}{stderr}");
@@ -614,6 +617,7 @@ fn a_genfile_s_package_is_accepted_under_gen() {
         output.contains("which package 'dep' isn't granted: gro.policy.json doesn't accept it\n"),
         "{output}"
     );
+    assert!(!output.contains("Node gro"), "{output}");
     assert!(
         output.contains(
             "hint: set packages[\"dep\"].stdout to true in the project's gro.policy.json to grant \

@@ -176,7 +176,7 @@ hint: add the directory to packages["reader"].fs.read in the project's gro.polic
 
 A package can be accepted `args`, `exit`, `stdout`, `stderr`, and `fs` so far.
 `env` and `spawn` can't be accepted for a package yet, so a package that imports either fails to link on gro, short of `gro run -A`,
-and under a command of Gro's, like `gro gen`, the refusal's fix names the Node gro, which confines nothing
+the refusal saying the file can't accept it yet, and that the project's code can hand the package what it needs, or the project can use a version of it that doesn't import it
 ([the policy file](authority.md#the-policy-file)).
 
 ## `gro check` in its box

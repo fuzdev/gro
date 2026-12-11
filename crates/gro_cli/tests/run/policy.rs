@@ -394,7 +394,8 @@ fn a_package_first_imported_by_another_s_link_is_told_so() {
         run.stdout.ends_with(&format!(
             "which package 'alias' at {} isn't granted: gro.policy.json doesn't accept it, and an \
              entry names a package by its name in the project root's own node_modules, and this \
-             one isn't there by that name\n",
+             one isn't there by that name. Fix: install it in the project root's node_modules and \
+             import it by that name first, or hand it what it needs from the project's code\n",
             fixtures.0.join("node_modules/dep").display()
         )),
         "{}",

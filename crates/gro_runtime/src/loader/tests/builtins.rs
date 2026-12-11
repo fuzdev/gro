@@ -327,9 +327,15 @@ fn eval_refuses_a_grant_free_builtin_and_a_run_links_it() {
     }
 }
 
-/// Why no entry names a package that isn't the project root's own.
+/// Why no entry names a package that isn't the project root's own, and the
+/// fix the refusal names.
 const NOT_AT_NAME: &str = "an entry names a package by its name in the project root's own \
-                           node_modules, and this one isn't there by that name";
+                           node_modules, and this one isn't there by that name. Fix: install it \
+                           in the project root's node_modules and import it by that name first, \
+                           or hand it what it needs from the project's code";
+
+/// The fix a refusal names for a package no entry can name at all.
+const HAND_IT: &str = ". Fix: hand the package what it needs from the project's code";
 
 /// What a package's refused import needed of the policy file.
 fn needed(name: &str, capability: Capability) -> NeededGrant {
@@ -705,7 +711,7 @@ fn a_package_no_entry_can_name_is_told_why() {
             "a>b",
             "/p/node_modules/a>b",
             Unnameable::Name,
-            format!("no entry can name the package, because {key}"),
+            format!("no entry can name the package, because {key}{HAND_IT}"),
         ),
         (
             "/up/p/main.ts",
@@ -714,7 +720,9 @@ fn a_package_no_entry_can_name_is_told_why() {
             "up",
             "/up",
             Unnameable::HoldsProject,
-            "no entry can name the package, because its directory holds the project".to_owned(),
+            format!(
+                "no entry can name the package, because its directory holds the project{HAND_IT}"
+            ),
         ),
         // installed in the root's `node_modules`, under another name
         (
@@ -756,7 +764,7 @@ fn a_package_no_entry_can_name_is_told_why() {
             "@fuzdev/gro",
             "/p/node_modules/@fuzdev/gro",
             Unnameable::Gro,
-            "no entry can name the package, because it's Gro itself".to_owned(),
+            format!("no entry can name the package, because it's Gro itself{HAND_IT}"),
         ),
     ] {
         let (entry, roots) =
@@ -771,12 +779,14 @@ fn a_package_no_entry_can_name_is_told_why() {
             .resolve_reached(&tree, ARGS, importer, STATIC, false)
             .unwrap_err()
             .to_string();
-        assert!(
-            error.ends_with(&format!(
-                "which package '{name}' at {root} isn't granted: gro.policy.json doesn't accept \
-                 it, and {text}"
-            )),
-            "{error}"
+        // the message shows the importer's URL decoded
+        let shown = importer.replace("%3E", ">");
+        assert_eq!(
+            error,
+            format!(
+                "cannot import '{ARGS}' from {shown}: it needs the grant 'args', which package \
+                 '{name}' at {root} isn't granted: gro.policy.json doesn't accept it, and {text}"
+            )
         );
         assert_failed(
             &graph(&loader),
@@ -854,7 +864,8 @@ fn a_kind_no_package_can_be_accepted_is_named() {
                 format!(
                     "cannot import '{specifier}' from {BAR}: it needs the grant '{kind}', which \
                      package 'bar' isn't granted: gro.policy.json can't accept '{kind}' for a \
-                     package yet"
+                     package yet. Fix: hand the package what it needs from the project's code, or \
+                     use a version of 'bar' that doesn't import it"
                 )
             );
         }
@@ -863,11 +874,11 @@ fn a_kind_no_package_can_be_accepted_is_named() {
 }
 
 /// Under a command of Gro's, whose entry is generated, a package's refusal
-/// ends by naming the Node gro where no acceptance would let its import
-/// through, but for Gro's own checkout's, which no Node gro runs; a project
-/// module's names none.
+/// ends with what the policy file accepts or can't, naming no Node gro to
+/// run it on, where no acceptance would let its import through as well, in
+/// a project and in Gro's own checkout alike; a project module's names none.
 #[test]
-fn a_package_s_refusal_under_a_command_names_the_node_gro() {
+fn a_package_s_refusal_under_a_command_names_no_node_gro() {
     let mut tree = tree();
     for (path, text) in [
         (
@@ -880,10 +891,8 @@ fn a_package_s_refusal_under_a_command_names_the_node_gro() {
     }
     let inner = "/p/node_modules/bar/node_modules/inner";
     let entry = Url::parse(crate::GENERATED_ENTRY_URL).unwrap();
-    let node_gro = ". Fix: run this on the Node gro (node_modules/.bin/gro <args> at the root of \
-                    a project that installs @fuzdev/gro)";
     let env = "@fuzdev/gro/env.ts";
-    for (gro_checkout, fix) in [(false, node_gro), (true, "")] {
+    for gro_checkout in [false, true] {
         let roots = || Roots::new(PathBuf::from("/p")).with_gro_checkout(gro_checkout);
         let generated = |authority| {
             let loader = Loader::generated(&entry, String::new(), roots(), Recording::Full)
@@ -921,7 +930,7 @@ fn a_package_s_refusal_under_a_command_names_the_node_gro() {
             },
             &format!(
                 "which package 'inner' at {inner} isn't granted: gro.policy.json doesn't accept \
-                 it, and {NOT_AT_NAME}{fix}"
+                 it, and {NOT_AT_NAME}"
             ),
         );
         let unacceptable = loader
@@ -929,9 +938,11 @@ fn a_package_s_refusal_under_a_command_names_the_node_gro() {
             .unwrap_err()
             .to_string();
         assert!(
-            unacceptable.ends_with(&format!(
-                "gro.policy.json can't accept 'env' for a package yet{fix}"
-            )),
+            unacceptable.ends_with(
+                "gro.policy.json can't accept 'env' for a package yet. Fix: hand the package what \
+                 it needs from the project's code, or use a version of 'bar' that doesn't import \
+                 it"
+            ),
             "{unacceptable}"
         );
         let elsewhere = PathBuf::from("/p/node_modules/other");
@@ -946,10 +957,8 @@ fn a_package_s_refusal_under_a_command_names_the_node_gro() {
                 root: PathBuf::from("/p/node_modules/bar"),
                 accepted: elsewhere,
             }),
-            &format!(
-                "which package 'bar' at /p/node_modules/bar isn't granted: gro.policy.json \
-                 accepts the one at /p/node_modules/other{fix}"
-            ),
+            "which package 'bar' at /p/node_modules/bar isn't granted: gro.policy.json accepts \
+             the one at /p/node_modules/other",
         );
         assert_refused(
             &generated(accepting(vec![accepted("bar", Installed::Nowhere)])),

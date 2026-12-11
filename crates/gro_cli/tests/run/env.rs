@@ -267,7 +267,8 @@ fn a_package_is_refused_env_unless_the_run_is_unconfined() {
     let refusal = format!(
         "cannot import '@fuzdev/gro/env.ts' from {}/node_modules/dep/index.js: it needs \
          the grant 'env', which package 'dep' isn't granted: gro.policy.json can't accept \
-         'env' for a package yet\n",
+         'env' for a package yet. Fix: hand the package what it needs from the project's code, \
+         or use a version of 'dep' that doesn't import it\n",
         fixtures.url()
     );
     assert_eq!(run.stdout, refusal);

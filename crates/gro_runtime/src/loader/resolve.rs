@@ -142,7 +142,7 @@ fn resolve_builtin<M: RefusalMessage>(
             format!(
                 "cannot import '{specifier}' from {}: {}",
                 shown_url(importer.as_str()),
-                refusal.reason(graph, builtin)
+                refusal.reason(builtin)
             )
         });
         Refused {

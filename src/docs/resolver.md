@@ -133,8 +133,7 @@ That scheme is refused like every other but `file:`, so only the table's specifi
 Whether an importer may import one is the loader's, checked when the graph links,
 for a static import and `import()` alike:
 the run must hold the module's grant, when it needs one, and only the project's own modules are granted one, and a package the [policy file](authority.md#the-policy-file) accepts it for,
-so a module of any other installed or linked package is refused, the message naming the grant, the package, and what the file would have to accept,
-and, under a command of Gro's outside Gro's own checkout, where accepting it wouldn't let the import through, the Node gro, which runs the import, unconfined,
+so a module of any other installed or linked package is refused, the message naming the grant, the package, and what the file would have to accept, or why no entry can name the package and a fix (like handing the package what it needs from the project's code), or that it can't accept the grant yet and that the project's code can hand the package what it needs or the project can use a version of it that doesn't import it,
 while a module that needs none (each one [the modules table](host_modules.md#the-modules) marks "no grant") is imported by the project's modules and a package's alike
 (an `import()` in code compiled from a string has no importer of its own and is refused, [run](run.md#what-loads));
 `-A` lifts that for one run.
