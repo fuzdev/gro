@@ -258,8 +258,8 @@ A binary from a plain `cargo build`, with no snapshot, runs only from its build 
   A Node built-in's bare name, like `fs`, is refused as its `node:` specifier is, ahead of any package of that name, as Node resolves it ahead of `node_modules` ([resolver](resolver.md#specifiers)).
 - An `import()` inside code compiled from a string (an `eval`, direct or indirect, a `Function` constructor, its async and generator ones included,
   or a string passed to `setTimeout` or `setInterval`) is refused with a `TypeError`, whatever it names, wherever the code is called from.
-  V8 can share such code between the modules that compile the same string and names the first as its importer,
-  so it has no importer of its own whose grants could be checked.
+  V8 names the function that compiled it as its importer, but for a string timer, which it names the runtime's own timer script,
+  so gro refuses them all alike rather than give string code its caller's imports.
   This refusal comes before every other check of the `import()`, its attributes' included, so no message about it names a module.
   A function defined in a module imports as that module, whatever code calls it.
   The fix is to call `import()` in a module and hand what it returns to the compiled code.
