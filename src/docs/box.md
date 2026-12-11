@@ -380,14 +380,15 @@ an exploit of the engine under an entry in no project reads the modules of the i
    `error: -A would run a command of Gro's unconfined, and gro runs each in a kernel box: the project's Node gro is the unconfined spelling (node_modules/.bin/gro format --check)`.
    Each message naming the Node gro names the project's: `node_modules/.bin/gro` for the Gro it installed, `./dist/gro.js` in Gro's own checkout (its `package.json` names `@fuzdev/gro`), its build's Node CLI, which runs only in a built checkout (with no `dist/`, the shell finds nothing to run, exit 127), named by its path since a `gro` on `PATH` may be gro rather than a Node gro,
    and, where it has neither, says this project installs none, most with `npm i -D @fuzdev/gro`.
-3. It probes the kernel and the standard streams, changing nothing.
+3. It probes the kernel and the standard streams, checks the project root, and finds the policy file's packages, changing nothing.
    Where the kernel's Landlock is missing, off, or below its sixth ABI, or a seccomp filter the process inherited refuses its calls, there's no box, so the command runs on the Node gro after a `note:` line saying so, a fallback the host decides.
    `GRO_FALLBACK=command` refuses that fallback, exit 2 ([authority](authority.md#what-the-first-release-is-for)), and so does a project with no Node gro to run, none installed and, in Gro's own checkout, none built.
    A socket on stdin, stdout, or stderr that isn't a connected unix stream is refused, exit 2, since a box can't hold where it leads,
    so an inetd-style launch fails, while a pipe, a file, a terminal, `/dev/null`, and a connected socket pair, like Node's `spawn` makes, pass.
-   A project root that is or holds the home directory, read by its real path, is refused, exit 2, since the box reads the root whole and a stray `~/package.json` would hand the run all of the home directory;
+   A project root that is or holds the home directory `HOME` names, each read by its real path, is refused, exit 2, since the box reads the root whole and a stray `~/package.json` would hand the run all of the home directory;
    the root is the working directory, so run the command from a project of its own, or remove that `package.json`.
    A fallback to the Node gro, which no box holds, is never refused for it.
+   Then it finds each package the policy file accepts in the project's `node_modules`, refusing, exit 2, an entry whose package is the project itself or a link to a directory holding it, or two entries naming one package.
 4. Then the first change: it closes every descriptor it inherited above stderr, and from here nothing falls back.
    It enters the network namespace, for a run that may start a program, then drops its capabilities, marks itself not dumpable, lowers the `core` limit, and raises its open-files soft limit, as Node does.
 5. It opens the OS's temporary directory by its real path.
@@ -410,8 +411,8 @@ an exploit of the engine under an entry in no project reads the modules of the i
     installs Landlock and the denylist, prints the network's `note:` line when there's no namespace, and starts V8 on a thread of its own.
 
 A bare `gro` and `gro -v`, which gro answers natively, running no JS ([runtime](runtime.md#gros-workflow-on-the-runtime)),
-take step 1, which reads the policy file, then of step 3 the kernel's probe, falling back where it's below the floor as any command does,
-and print their answer in no box: a build with no snapshot answers them, their standard streams aren't held to the box's, and no later step runs, so none of its refusals or notes applies.
+take step 1, which reads the policy file, then of step 3 the kernel's probe, falling back where it's below the floor as any command does, and the finding of the policy file's packages, refused as any command's is,
+and print their answer in no box: a build with no snapshot answers them, their standard streams aren't held to the box's, their project root may be the home directory, and no other step runs, so none of its refusals or notes applies.
 
 From the first change on, a path planted where the box opens a rule or makes a tool directory refuses the run, exit 2, as the plan's refusals do,
 and a step that fails ends the run, exit 1.
@@ -425,7 +426,7 @@ So a command of Gro's on gro exits with Gro's code as a run does, and `2` when i
 - `--allow-run-write=` naming a program the command may start by no name, or by one two programs share
 - a program's write directory under a dot-entry or `node_modules` where gro's own code writes the whole project and no `--allow-write=` names it too
 - `GRO_FALLBACK`'s value, a working directory with no project's `package.json`, or a project's `package.json` or installed Gro's that can't be read
-- a policy file it doesn't take, read in the pre-pass
+- a policy file it doesn't take, read in the pre-pass, or an entry of it naming a package that is the project or holds it, or two naming one package
 - a forwarded section turning off a check the command's invoke runs, like `-- gro gen --no-check` after `check` ([task](task.md#a-builtins-host-and-grants))
 - a `node` on `PATH` that's a script
 - a `node_modules` symlink to anything but another checkout's `node_modules`, or git's files the box can't read for a command that may start a program

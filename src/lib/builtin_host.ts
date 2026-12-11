@@ -114,7 +114,7 @@ export interface BuiltinFsGrant {
 export interface BuiltinTaskGrants {
 	readonly fs?: BuiltinFsGrant;
 	/**
-	 * The environment variables the task reads, or the project modules it loads, exact names.
+	 * The environment variables the task reads, by exact name, through `host.env`, narrowed to them.
 	 */
 	readonly env?: ReadonlyArray<string>;
 	readonly programs?: Readonly<Record<string, BuiltinProgramGrant>>;
