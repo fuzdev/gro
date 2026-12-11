@@ -8,6 +8,7 @@ import { parse_imports_typescript } from '#lib/tsv.ts';
 import { to_lib_url, use_fixture_runner } from './host_fixture_helpers.ts';
 import { GRO_BUILTIN_TASK_GRANTS } from '#lib/gro_builtin_tasks.ts';
 import { paths } from './test_helpers.ts';
+import { read_host_modules, type HostModuleRow } from './host_modules_test_helpers.ts';
 
 /*
 
@@ -175,36 +176,18 @@ const CONFIG_AND_PLUGINS = [
 	...readdirSync(paths.lib).filter((name) => name.startsWith('gro_plugin_') && name.endsWith('.ts'))
 ];
 
+// the host modules and their error modules, as the runtime's builtin table holds them
+const HOST_MODULE_ROWS = read_host_modules();
+const to_lib_ids = (kind: HostModuleRow['kind']): Array<string> =>
+	HOST_MODULE_ROWS.filter((row) => row.kind === kind).map((row) => join(paths.lib, row.file));
 // the grant-free error modules beside the host modules, which a package module may import,
-// rows of the resolver's table too
-const ERROR_MODULES = [
-	'env_error.ts',
-	'fs_error.ts',
-	'net_error.ts',
-	'spawn_error.ts',
-	'stdio_error.ts'
-].map((name) => join(paths.lib, name));
-// the host modules gro builds with no grant, the rows the resolver's table marks `None`
-const GRANT_FREE_HOST_MODULES = [
-	'cwd.ts',
-	'pid.ts',
-	'runtime_version.ts',
-	'blake3.ts',
-	'tsv.ts'
-].map((name) => join(paths.lib, name));
-// the host modules that carry a grant on gro, or will
-const GRANTED_HOST_MODULES = [
-	'args.ts',
-	'env.ts',
-	'exit.ts',
-	'fs.ts',
-	'net.ts',
-	'spawn.ts',
-	'stderr.ts',
-	'stdin.ts',
-	'stdout.ts',
-	'watch.ts'
-].map((name) => join(paths.lib, name));
+// the table's error rows
+const ERROR_MODULES = to_lib_ids('error');
+// the host modules gro builds with no grant, the rows the table marks `None`
+const GRANT_FREE_HOST_MODULES = to_lib_ids('grant_free');
+// the host modules that carry a grant on gro, and those not built yet, which gro refuses,
+// so neither links where no grant is held
+const GRANTED_HOST_MODULES = [...to_lib_ids('granted'), ...to_lib_ids('unbuilt')];
 // the host modules, whose Node files a relative import from `src/lib` loads, granted or not;
 // their error modules aren't here, grant-free classes a package module may import
 const HOST_MODULES: ReadonlySet<string> = new Set([

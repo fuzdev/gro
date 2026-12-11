@@ -19,6 +19,11 @@
 //! specifier is data only: it has no backing script, members, or
 //! synthetic module.
 //!
+//! `tests/host_modules.txt` pins every host module the table holds, each
+//! granted, grant-free, an error row, or unbuilt: the list Gro's TypeScript
+//! tests read, so the table is the one place a host module's kind is
+//! written.
+//!
 //! A builtin's URL is its specifier in the `builtin:` scheme, which the
 //! resolver refuses from source like every scheme but `file:`
 //! ([`ResolveErrorKind::UnsupportedScheme`](super::ResolveErrorKind::UnsupportedScheme)),

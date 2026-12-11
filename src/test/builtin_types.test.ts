@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import ts from 'typescript';
 import { paths } from './test_helpers.ts';
+import { read_host_modules, type HostModuleRow } from './host_modules_test_helpers.ts';
 
 /*
 
@@ -46,39 +47,20 @@ record kind's one object, or a field each handle of the kind holds (`FsReadDir`'
 is held by its kind alone: its constructor and instances are the host's error class's, which the
 differential cases hold.
 
-The rows are read from the builtin table's source, never listed here, so a row can't join the
-table without its Node module being compared.
+The rows are read from `crates/gro_runtime/tests/host_modules.txt`, which a Rust test holds
+equal to the builtin table, never listed here, so a row can't join the table without its Node
+module being compared.
 
 */
 
-const TABLE_PATH = join(paths.root, 'crates/gro_runtime/src/resolver/builtin.rs');
-
 const PINNED_PATH = join(paths.root, 'crates/gro_runtime/tests/native_members.txt');
 
-const SPECIFIER_PREFIX = '@fuzdev/gro/';
-
-interface BuiltinRow {
-	/** The builtin's specifier, like `@fuzdev/gro/args.ts`. */
-	specifier: string;
-	/** The host module's name, like `args`. */
-	name: string;
-}
-
 /**
- * The builtin table's rows, in its order, read from its source.
+ * The builtin table's rows, in its order: the host modules built on gro, their error modules
+ * among them.
  */
-const read_builtin_rows = (): Array<BuiltinRow> => {
-	const source = readFileSync(TABLE_PATH, 'utf8');
-	const rows = /macro_rules! builtin_rows \{([\s\S]*?)\n\}\n/.exec(source);
-	assert.ok(rows, 'the table has its rows');
-	return Array.from(rows[1]!.matchAll(/\$row!\(\s*"([^"]+)"/g), ([, specifier]) => {
-		assert.ok(specifier!.startsWith(SPECIFIER_PREFIX) && specifier!.endsWith('.ts'), specifier);
-		return {
-			specifier: specifier!,
-			name: specifier!.slice(SPECIFIER_PREFIX.length, -'.ts'.length)
-		};
-	});
-};
+const read_builtin_rows = (): Array<HostModuleRow> =>
+	read_host_modules().filter((row) => row.kind !== 'unbuilt');
 
 /**
  * A row's members, each by where it goes and its name (`export args`,
@@ -146,7 +128,7 @@ const source_files: Map<string, ts.SourceFile | undefined> = new Map();
  * name, for a check that a mismatch is caught.
  */
 const create_program = (
-	rows: Array<BuiltinRow>,
+	rows: Array<HostModuleRow>,
 	replaced: Record<string, string> = {}
 ): ts.Program => {
 	const virtual = new Map(
@@ -204,7 +186,7 @@ const to_function = (type: ts.Type): string => {
  * The interfaces the table's kinds of `row` are named for, from its members' keys
  * (`method of <specifier>#<Interface> <name>`).
  */
-const to_kind_names = (members: Members, row: BuiltinRow): Set<string> => {
+const to_kind_names = (members: Members, row: HostModuleRow): Set<string> => {
 	const names: Set<string> = new Set();
 	const prefix = ` of ${row.specifier}#`;
 	for (const key of members.keys()) {
@@ -221,7 +203,7 @@ const to_kind_names = (members: Members, row: BuiltinRow): Set<string> => {
  */
 const read_node_members = (
 	program: ts.Program,
-	row: BuiltinRow,
+	row: HostModuleRow,
 	kind_names: Set<string>
 ): Members => {
 	const checker = program.getTypeChecker();
@@ -366,7 +348,7 @@ const read_pinned = (): string => readFileSync(PINNED_PATH, 'utf8');
  * sources with `replaced`.
  */
 const differences_of = (
-	row: BuiltinRow,
+	row: HostModuleRow,
 	pinned = read_pinned(),
 	replaced: Record<string, string> = {}
 ): Array<string> => {
@@ -402,7 +384,7 @@ describe.each(rows)('the $name builtin', (row) => {
 });
 
 describe('a mismatch fails, naming the member', () => {
-	const find_row = (name: string): BuiltinRow => {
+	const find_row = (name: string): HostModuleRow => {
 		const row = rows.find((row) => row.name === name);
 		assert.ok(row, name);
 		return row;

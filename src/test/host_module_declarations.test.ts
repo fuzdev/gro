@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import ts from 'typescript';
 import { paths } from './test_helpers.ts';
+import { read_host_modules } from './host_modules_test_helpers.ts';
 
 /*
 
@@ -24,31 +25,9 @@ because it isn't on the list.
 
 */
 
-// each host module with its error module, apart from it so matching an error grants nothing;
-// `watch.ts` throws `FsError`, the three stdio modules share `stdio_error.ts`, and `args.ts`,
-// `exit.ts`, `cwd.ts`, `pid.ts`, `runtime_version.ts`, `blake3.ts`, and `tsv.ts` throw none of their own
-const HOST_MODULES = [
-	'fs.ts',
-	'fs_error.ts',
-	'spawn.ts',
-	'spawn_error.ts',
-	'env.ts',
-	'env_error.ts',
-	'args.ts',
-	'exit.ts',
-	'stdin.ts',
-	'stdout.ts',
-	'stderr.ts',
-	'stdio_error.ts',
-	'cwd.ts',
-	'pid.ts',
-	'runtime_version.ts',
-	'blake3.ts',
-	'tsv.ts',
-	'net.ts',
-	'net_error.ts',
-	'watch.ts'
-];
+// each host module and each error module, as the runtime's builtin table holds them, apart so
+// matching an error grants nothing
+const HOST_MODULES = read_host_modules().map((row) => row.file);
 
 /**
  * The DOM lib types a host module's API may name. Each is in the WinterTC Minimum Common

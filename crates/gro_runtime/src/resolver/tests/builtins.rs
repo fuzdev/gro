@@ -10,144 +10,50 @@ use super::{kind, resolve, resolve_any, resolve_gro, roots};
 use crate::BINARY_NAME;
 use crate::resolver::test_tree::{LoggingTree, MemoryTree};
 use crate::resolver::{
-    BUILTINS, Capability, HostModule, NodeGroFix, Origin, Reserved, ResolveErrorKind, Resolved,
-    Root, SPLIT_MODULES, SplitModule, UNBUILT_HOST_MODULES, find_builtin, find_host_module_file,
+    BUILTINS, HostModule, NodeGroFix, Origin, Reserved, ResolveErrorKind, Resolved, Root,
+    SPLIT_MODULES, SplitModule, UNBUILT_HOST_MODULES, find_builtin, find_host_module_file,
     find_reserved, gro_module_path, host_modules,
 };
 
-/// The table's rows, pinned: a row added, removed, or regranted fails here
-/// and gets a look.
+/// The line `tests/host_modules.txt` pins `module` as: its `.ts`
+/// specifier, then what it is: `grant` and the capability its importer
+/// needs, `error` and the family of an error row (one named `_error.ts`,
+/// which `host/error_class.rs` holds to the families) that needs none,
+/// `grant-free` for any other row that needs none, or `unbuilt`.
+fn pinned_line(module: HostModule) -> String {
+    match module {
+        HostModule::Builtin(builtin) => {
+            let what = match (builtin.grant, builtin.exports.first()) {
+                (Some(grant), _) => format!("grant {grant}"),
+                (None, Some(family)) if builtin.specifier.ends_with("_error.ts") => {
+                    format!("error {family}")
+                }
+                (None, _) => "grant-free".to_owned(),
+            };
+            format!("{} {what}", builtin.specifier)
+        }
+        HostModule::Unbuilt(stem) => format!("{stem}.ts unbuilt"),
+    }
+}
+
+/// Every host module, pinned in `tests/host_modules.txt` in
+/// [`host_modules`]' order, one a line ([`pinned_line`]), so a row added,
+/// removed, regranted, or built fails here and gets a look; each row's
+/// exports are pinned with its members in `tests/native_members.txt`.
+/// The file is the list Gro's TypeScript side reads: `src/test/` holds
+/// each builtin to its Node module, and the embed's closures and its sort
+/// of `src/lib` to each module's kind. To accept a change deliberately, write the list the
+/// assertion prints over the file, one module a line.
 #[test]
-fn the_table_is_pinned() {
-    let rows: Vec<_> = BUILTINS
-        .iter()
-        .map(|builtin| {
-            (
-                builtin.specifier,
-                builtin.url,
-                builtin.grant,
-                builtin.exports,
-            )
-        })
+fn the_host_modules_are_pinned() {
+    let listed: String = host_modules()
+        .map(|module| pinned_line(module) + "\n")
         .collect();
     assert_eq!(
-        rows,
-        [
-            (
-                "@fuzdev/gro/args.ts",
-                "builtin:@fuzdev/gro/args.ts",
-                Some(Capability::Args),
-                &["args"][..],
-            ),
-            (
-                "@fuzdev/gro/exit.ts",
-                "builtin:@fuzdev/gro/exit.ts",
-                Some(Capability::Exit),
-                &["exit", "set_exit_code"][..],
-            ),
-            (
-                "@fuzdev/gro/env_error.ts",
-                "builtin:@fuzdev/gro/env_error.ts",
-                None,
-                &["EnvError", "is_env_error"][..],
-            ),
-            (
-                "@fuzdev/gro/env.ts",
-                "builtin:@fuzdev/gro/env.ts",
-                Some(Capability::Env),
-                &["env"][..],
-            ),
-            (
-                "@fuzdev/gro/cwd.ts",
-                "builtin:@fuzdev/gro/cwd.ts",
-                None,
-                &["cwd"][..],
-            ),
-            (
-                "@fuzdev/gro/pid.ts",
-                "builtin:@fuzdev/gro/pid.ts",
-                None,
-                &["pid"][..],
-            ),
-            (
-                "@fuzdev/gro/runtime_version.ts",
-                "builtin:@fuzdev/gro/runtime_version.ts",
-                None,
-                &["runtime_version"][..],
-            ),
-            (
-                "@fuzdev/gro/blake3.ts",
-                "builtin:@fuzdev/gro/blake3.ts",
-                None,
-                &[
-                    "hash",
-                    "create_hasher",
-                    "create_keyed_hasher",
-                    "create_derive_key_hasher"
-                ][..],
-            ),
-            (
-                "@fuzdev/gro/fs_error.ts",
-                "builtin:@fuzdev/gro/fs_error.ts",
-                None,
-                &["FsError", "is_fs_error", "is_own_fs_error"][..],
-            ),
-            (
-                "@fuzdev/gro/fs.ts",
-                "builtin:@fuzdev/gro/fs.ts",
-                Some(Capability::Fs),
-                &["fs"][..],
-            ),
-            (
-                "@fuzdev/gro/spawn_error.ts",
-                "builtin:@fuzdev/gro/spawn_error.ts",
-                None,
-                &["SpawnError", "is_spawn_error"][..],
-            ),
-            (
-                "@fuzdev/gro/spawn.ts",
-                "builtin:@fuzdev/gro/spawn.ts",
-                Some(Capability::Spawn),
-                &["spawn"][..],
-            ),
-            (
-                "@fuzdev/gro/tsv.ts",
-                "builtin:@fuzdev/gro/tsv.ts",
-                None,
-                &[
-                    "format_typescript",
-                    "format_svelte",
-                    "format_css",
-                    "parse_imports_typescript",
-                    "parse_imports_svelte",
-                    "create_ignore_stack"
-                ][..],
-            ),
-            (
-                "@fuzdev/gro/stdio_error.ts",
-                "builtin:@fuzdev/gro/stdio_error.ts",
-                None,
-                &["StdioError", "is_stdio_error"][..],
-            ),
-            (
-                "@fuzdev/gro/stdout.ts",
-                "builtin:@fuzdev/gro/stdout.ts",
-                Some(Capability::Stdout),
-                &["stdout"][..],
-            ),
-            (
-                "@fuzdev/gro/stderr.ts",
-                "builtin:@fuzdev/gro/stderr.ts",
-                Some(Capability::Stderr),
-                &["stderr"][..],
-            ),
-            (
-                "@fuzdev/gro/net_error.ts",
-                "builtin:@fuzdev/gro/net_error.ts",
-                None,
-                &["NetError", "is_net_error"][..],
-            ),
-        ]
+        listed,
+        include_str!("../../../tests/host_modules.txt"),
+        "the host modules differ from tests/host_modules.txt; update it only if the change \
+             is deliberate (see this test's doc)"
     );
 }
 

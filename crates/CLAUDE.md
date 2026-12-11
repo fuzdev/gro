@@ -241,6 +241,10 @@ and the contracts no one module doc owns.
     kinds, and arity. `crates/gro_cli/tests/host/differential.rs` holds every row's values
     to what its Node module printed (`tests/fixtures/host/expected.json`,
     which `node oracle.js --write` there regenerates under Node).
+  - `crates/gro_runtime/tests/host_modules.txt` pins the host modules the
+    table holds, each granted, grant-free, an error module, or unbuilt, the
+    one list `src/test/` reads: the builtins compared with their Node
+    modules, and the embed's closures and its `host_modules` group.
   - The table also reserves specifiers it doesn't serve
     (`resolver/builtin.rs`), refused ahead of any package lookup; a package's
     bare import into the project root is refused

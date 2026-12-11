@@ -1,0 +1,20 @@
+@fuzdev/gro/args.ts grant args
+@fuzdev/gro/exit.ts grant exit
+@fuzdev/gro/env_error.ts error EnvError
+@fuzdev/gro/env.ts grant env
+@fuzdev/gro/cwd.ts grant-free
+@fuzdev/gro/pid.ts grant-free
+@fuzdev/gro/runtime_version.ts grant-free
+@fuzdev/gro/blake3.ts grant-free
+@fuzdev/gro/fs_error.ts error FsError
+@fuzdev/gro/fs.ts grant fs
+@fuzdev/gro/spawn_error.ts error SpawnError
+@fuzdev/gro/spawn.ts grant spawn
+@fuzdev/gro/tsv.ts grant-free
+@fuzdev/gro/stdio_error.ts error StdioError
+@fuzdev/gro/stdout.ts grant stdout
+@fuzdev/gro/stderr.ts grant stderr
+@fuzdev/gro/net_error.ts error NetError
+@fuzdev/gro/net.ts unbuilt
+@fuzdev/gro/watch.ts unbuilt
+@fuzdev/gro/stdin.ts unbuilt
