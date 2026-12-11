@@ -278,6 +278,8 @@ the pinned V8 archive it downloads and verifies.
 `target/gro_snapshot/release/fgro run file.ts` runs a module,
 in a project `target/gro_snapshot/release/fgro check` runs a command of Gro's in its kernel box (a binary from a plain `cargo build`, with no snapshot, refuses one),
 and `cargo xtask check` runs every gate, the Rust and JS halves together.
+The snapshot build is reproducible: a clean checkout of one commit, with the same toolchain (Rust's, and the system's C compiler and C library) and cargo home (whose registry paths the binary names), builds the same binary, byte for byte, from any path.
+The binary embeds the commit, so a dirty tree (a changed file, or an untracked one git doesn't ignore) builds other bytes, and so does one git can't read as its own checkout (outside git, or a copy inside another repo), which embeds none.
 
 ## Credits 🐢<sub>🐢</sub><sub><sub>🐢</sub></sub>
 

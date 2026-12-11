@@ -137,12 +137,6 @@ any language compiled to it (see [polyglot confinement](#what-the-design-opens-u
   one realm shares its prototypes, so attribution catches overreach and the box bounds the deliberate
   ([threat model](authority.md#threat-model)).
 
-Of all this, the omissions are built (gro has no runtime namespace, no Node compat, no remote imports, and no authority globals),
-`gro eval`'s box is built, the link-time grant check is built, over the builtin modules [host modules](host_modules.md#the-modules) marks built, which are its only host APIs,
-the grant flags [run](run.md#usage) lists are built, the run's box is built for every command of Gro's and every `gro run` but `-A`, on gro where the box can go up,
-the [policy file](authority.md#the-policy-file) is built for the package grants that scope nothing and `fs`,
-and the rest of the host modules, the other grant flags, the rest of the policy file, and the seal are designed.
-
 ## Design
 
 The runtime prioritizes, in order:
@@ -268,23 +262,12 @@ Each bullet marks what's built; anything unmarked past the omissions is designed
 ## Compared to Deno, Node, and Bun
 
 [comparison](comparison.md) has the full account,
-with the design differences from Deno in prose, [what moving a script from Deno changes](comparison.md#moving-a-script-from-deno),
-notes on Node and Bun, and the same ground as tables by axis, with the bench's measured startup and size.
-The ingredients are mostly shared.
-The difference that makes Gro a new runtime rather than a set of Deno flags
-is one Deno can't make its default without breaking its users:
-authority enters by import, with nothing ambient
-(no runtime namespace, no `process`, no `require`, no `node:*`),
-so what a run can reach is a fact about its code, not its command line,
-with no exception for the network.
+with the design differences from Deno, [what moving a script from Deno changes](comparison.md#moving-a-script-from-deno),
+notes on Node and Bun, and tables by axis with the bench's measured startup and size.
+The difference that makes Gro a new runtime rather than a set of Deno flags, one Deno can't make its default without breaking its users,
+is that authority enters by import with nothing ambient (no runtime namespace, no `process`, no `require`, no `node:*`).
 The second is that the module graph is closed and on disk, never fetched at run time.
-Both are guarantees by omission, so they hold for every run,
-where Deno's equivalents are flags that hold for the runs that pass them.
-The rest, like the kernel box, no prompts, and deterministic runs,
-are defaults Deno could adopt without breaking anyone, and Gro's design turns them on;
-with Deno in maintenance until its end of life ([Why](#why)), we don't expect them to land there.
-Gro's checks are, like Deno's, in-process checks, and the difference there is where authority enters;
-under them `gro run` and a command of Gro's on gro run in the kernel's box, each program they start in a narrower one.
+Both hold for every run by omission, where Deno's equivalents are flags that hold for the runs that pass them.
 
 ## What the design opens up
 
