@@ -27,7 +27,7 @@ import {
 } from '@fuzdev/fuz_util/log.ts';
 import { configure_print_colors, st, style_text_ansi } from '@fuzdev/fuz_util/print.ts';
 
-import { invoke_cli, type GroHandles, type GroPlatform } from './invoke_task.ts';
+import { invoke_cli, type CommandPlan, type GroHandles, type GroPlatform } from './invoke_task.ts';
 import { to_grant_flags, to_raw_rest_args, to_task_args, type CliTaskArgs } from './task_args.ts';
 import { ReportedError, TaskError, is_reported_error, is_task_error } from './task_error.ts';
 import { load_gro_config } from './gro_config.ts';
@@ -53,6 +53,11 @@ export interface GroMainDeps extends GroHandles {
 	 */
 	readonly platform: GroPlatform;
 	/**
+	 * What the run decided for its command: Vitest's module cache, whether the policy file
+	 * was diffed, and the listed task the command runs.
+	 */
+	readonly plan: CommandPlan;
+	/**
 	 * `PUBLIC_LOG_LEVEL` as the root read it, the level of every logger the run makes,
 	 * `undefined` when it's unset, leaving fuz_util's default.
 	 */
@@ -66,7 +71,7 @@ export interface GroMainDeps extends GroHandles {
  * with `log_cli_error`
  */
 export const gro_main = async (deps: GroMainDeps): Promise<void> => {
-	const { fs_paths, import_module, env, spawn, stdout, stderr, platform } = deps;
+	const { fs_paths, import_module, env, spawn, stdout, stderr, platform, plan } = deps;
 
 	// once, before anything logs, one decision for both streams, since a styled string can't know
 	// which stream it's written to
@@ -110,7 +115,8 @@ export const gro_main = async (deps: GroMainDeps): Promise<void> => {
 			stdout,
 			stderr,
 			raw_rest_args: to_raw_rest_args(args),
-			platform
+			platform,
+			plan
 		},
 		task_args,
 		// the project's config is its code, loaded through the CLI's host as its row grants

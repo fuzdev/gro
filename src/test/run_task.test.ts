@@ -18,6 +18,7 @@ import { SpawnError } from '#lib/spawn_error.ts';
 import { EnvError, is_env_error } from '#lib/env_error.ts';
 import { StdioError } from '#lib/stdio_error.ts';
 import { env } from '#lib/env.ts';
+import { NODE_COMMAND_PLAN } from '#lib/internal/node_platform.ts';
 import type { BuiltinTaskContext } from '#lib/builtin_host.ts';
 import type { InvokeTaskDeps, ListedTask } from '#lib/invoke_task.ts';
 
@@ -30,7 +31,6 @@ import {
 	create_mock_timings,
 	create_test_deps,
 	assert_throws_matching,
-	create_test_platform,
 	create_mock_run_task_options
 } from './test_helpers.ts';
 import { create_mock_fs_paths } from './fs_mocks.ts';
@@ -466,11 +466,11 @@ test('run_task gives a builtin with grants a `host` cut by them, and a project t
 	);
 });
 
-test("run_task gives a builtin the platform's `vitest_module_cache`, and a project task none", async () => {
+test("run_task gives a builtin the plan's `vitest_module_cache`, and a project task none", async () => {
 	const cache = '/p/node_modules/.vite/vitest/boxed-module-cache';
 	const run = (ctx: TaskContext) => ctx;
 	const deps = create_test_deps({
-		platform: { ...create_test_platform(), vitest_module_cache: cache }
+		plan: { ...NODE_COMMAND_PLAN, vitest_module_cache: cache }
 	});
 	const options = await create_mock_run_task_options();
 	const project = await run_task(
@@ -597,7 +597,7 @@ test('run_task gives a builtin granted `project_modules` its own project loader,
 });
 
 /**
- * A project task's context, run with `listed_task` as the platform's, whose run
+ * A project task's context, run with `listed_task` as the plan's, whose run
  * invokes each of `names` in turn, catching a failure; the base `invoke_task` mocked.
  */
 const run_project_task_invoking = async (
@@ -612,7 +612,7 @@ const run_project_task_invoking = async (
 	const failures: Array<unknown> = [];
 	const result = await run_task(
 		create_test_deps({
-			platform: { ...create_test_platform(), listed_task }
+			plan: { ...NODE_COMMAND_PLAN, listed_task }
 		}),
 		{
 			name: 'src/routes/b.task.ts',
@@ -708,7 +708,7 @@ test("a builtin's own invokes are its grants', whatever task is listed", async (
 	const invoke_task = vi.fn((..._args: Array<unknown>) => Promise.resolve());
 	const result = await run_task(
 		create_test_deps({
-			platform: { ...create_test_platform(), listed_task: listed }
+			plan: { ...NODE_COMMAND_PLAN, listed_task: listed }
 		}),
 		{
 			name: 'gen',

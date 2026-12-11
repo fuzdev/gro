@@ -110,6 +110,10 @@ export interface InvokeTaskDeps extends GroHandles {
 	 * What differs between the Node gro and gro.
 	 */
 	readonly platform: GroPlatform;
+	/**
+	 * What the run decided for its command.
+	 */
+	readonly plan: CommandPlan;
 }
 
 /**
@@ -135,6 +139,15 @@ export interface GroPlatform {
 	 * `gro` for the Node gro, and on gro the name it prints.
 	 */
 	readonly cli_name: string;
+}
+
+/**
+ * The values gro decides natively for one command, which the composition root hands every
+ * task's run in its `InvokeTaskDeps`, each constant on the Node gro, which decides none:
+ * `run_task` gives a builtin's context `vitest_module_cache` and `diffs_policy`,
+ * read only by `test` and `check`, and refuses a listed task's unlisted invokes by `listed_task`.
+ */
+export interface CommandPlan {
 	/**
 	 * Where `gro test` points Vitest's module cache, a directory no other tool's box writes
 	 * but by an `--allow-run-write=` that covers it, and Gro's own code only under a write flag

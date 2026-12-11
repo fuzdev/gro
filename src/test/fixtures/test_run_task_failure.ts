@@ -17,7 +17,7 @@ import { spawn } from '#lib/spawn.ts';
 import { stdout } from '#lib/stdout.ts';
 import { stderr } from '#lib/stderr.ts';
 import { import_module_node } from '#lib/internal/node_import_module.ts';
-import { create_node_platform } from '#lib/internal/node_platform.ts';
+import { create_node_platform, NODE_COMMAND_PLAN } from '#lib/internal/node_platform.ts';
 
 async function runTest() {
 	console.log('Testing run_task handles failing tasks...\n');
@@ -36,7 +36,8 @@ async function runTest() {
 			stdout,
 			stderr,
 			raw_rest_args: [],
-			platform: await create_node_platform(fs_paths)
+			platform: await create_node_platform(fs_paths),
+			plan: NODE_COMMAND_PLAN
 		},
 		{
 			name: 'testTask',

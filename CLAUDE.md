@@ -49,7 +49,7 @@ errors and exit codes. Where it lives:
   modules, an `import_url` that imports a project module from the entry's origin, and the
   `plan`, one JSON value gro writes (`BinaryMainPlan`): `HOME` and `PUBLIC_LOG_LEVEL` as gro
   read them, gro's version, the binary's name, the command line and its command on the project's Node gro
-  as a refusal names them, Vitest's module cache in the run's box, whether gro diffed the policy file before the entry ran (`diffs_policy`), and the project task the policy file lists when the command runs one (`listed_task`); it builds the `FsPaths`, the project loader, and a platform
+  as a refusal names them, Vitest's module cache in the run's box, whether gro diffed the policy file before the entry ran (`diffs_policy`), and the project task the policy file lists when the command runs one (`listed_task`); it builds the `FsPaths`, the project loader, the `CommandPlan`, and a platform
   whose module graph and Svelte config refuse naming the Node run, and sets the exit code from
   what `gro_main` throws, or to 1 when the code caught such a refusal or a listed task's invoke its entry doesn't list
 - Grant flags - a run right after the command word (`gro check --allow-read=. --watch`),
@@ -93,7 +93,7 @@ errors and exit codes. Where it lives:
 - The run's deps - `invoke_task(deps, task_name, args, options)`, `run_task(deps, ...)`, and
   `invoke_cli(deps, task_args, config)` take the run's `InvokeTaskDeps` (`invoke_task.ts`) first:
   its `GroHandles` (`fs_paths`, `import_module`, `env`, `spawn`, `stdout`, `stderr`), opened by
-  the composition root, with `raw_rest_args` and `platform`, passed unchanged to the tasks a
+  the composition root, with `raw_rest_args`, `platform`, and `plan`, passed unchanged to the tasks a
   task invokes and never onto a `TaskContext`, so a project task that reaches fs imports the
   host module itself; `InvokeTaskOptions` and `RunTaskOptions` hold only what differs per
   invocation (`config`, `graph`, `timings`, the logger, `implicit_rest_args`)
@@ -114,7 +114,11 @@ errors and exit codes. Where it lives:
   `internal/<name>_task_run.ts`, imported only when it runs, so reading its `Args` and summary
   evaluates no Node-only code
 - The platform - what differs between the Node gro and gro, a `GroPlatform`
-  (`invoke_task.ts`) the root passes as the `platform` of `invoke_task`'s deps, carried to every task it runs
+  (`invoke_task.ts`) the root passes as the `platform` of `invoke_task`'s deps, carried to every task it runs;
+  what gro decides natively for one command is the deps' `plan`, a `CommandPlan`
+  (`vitest_module_cache` and `diffs_policy`, which `run_task` puts on a builtin's context for
+  `test` and `check`, and `listed_task`), the Node gro's the constant `NODE_COMMAND_PLAN`
+  (`internal/node_platform.ts`)
 - The running Gro - the root finds it and passes it in the platform's `gro`, a `GroPackage`
   (`package_json.ts`: its version and package directory, `null` off disk), every task's
   context's `gro`; beside the Node-only bootstrap and loader

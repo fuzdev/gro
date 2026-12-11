@@ -1127,7 +1127,7 @@ Its results are the Node module's, held to them by the differential cases on Gro
   while the loader that renders them never loads the host module on its hooks thread.
   Nothing imports Gro's `package.json`, and beside the Node-only bootstrap and loader
   (`internal/node_gro_module_path.ts`, `loader.ts`, `register.ts`), only `internal/node_platform.ts` reads its own
-  module's URL, to find the running Gro ([task](task.md) has the `GroPlatform` that carries it).
+  module's URL, to find the running Gro ([task](task.md) has the `GroPlatform` that carries it, in the run's `InvokeTaskDeps`).
   A function that reads files outside the directory it's named for takes an `FsPaths` rather than a handle,
   like `library_load_from_repo({fs_paths, git}, repo_dir)`,
   since a repo's `package.json`, `tsconfig.json`, or `.gro/` can be a symlink out of it,

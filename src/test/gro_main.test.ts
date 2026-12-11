@@ -16,6 +16,7 @@ import type { ImportModule } from '#lib/modules.ts';
 import { import_module_node } from '#lib/internal/node_import_module.ts';
 import { ReportedError, TaskError } from '#lib/task_error.ts';
 import type { TaskContext } from '#lib/task.ts';
+import { NODE_COMMAND_PLAN } from '#lib/internal/node_platform.ts';
 import { create_project_fs_paths } from './fs_test_helpers.ts';
 import { create_test_platform, create_throwing_handles } from './test_helpers.ts';
 
@@ -64,6 +65,7 @@ const run = async (
 				}
 			} as never,
 			platform: { ...create_test_platform(), gro: { version, dir: null } },
+			plan: NODE_COMMAND_PLAN,
 			log_level: project.log_level
 		});
 	} finally {
@@ -316,6 +318,7 @@ test('on the Node gro a task that catches a failed read of the Svelte config or 
 			args: ['task', 'src/x.task.ts'],
 			fs_paths: await create_project_fs_paths(dir),
 			...create_throwing_handles(),
+			plan: NODE_COMMAND_PLAN,
 			log_level: undefined,
 			import_module: (id) =>
 				id.endsWith('/src/x.task.ts')

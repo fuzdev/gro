@@ -27,6 +27,7 @@ import type { GroHandles, GroPlatform, InvokeTaskDeps } from '#lib/invoke_task.t
 import type { GroPackage } from '#lib/package_json.ts';
 import { create_node_module_graph } from '#lib/module_graph_node.ts';
 import { import_module_node } from '#lib/internal/node_import_module.ts';
+import { NODE_COMMAND_PLAN } from '#lib/internal/node_platform.ts';
 
 import { create_mock_fs_paths } from './fs_mocks.ts';
 
@@ -77,15 +78,13 @@ export const create_test_platform = (): GroPlatform => ({
 	create_module_graph: create_node_module_graph,
 	load_svelte_config: load_default_svelte_config,
 	gro: TEST_GRO_PACKAGE,
-	cli_name: 'gro',
-	vitest_module_cache: null,
-	listed_task: null,
-	diffs_policy: false
+	cli_name: 'gro'
 });
 
 /**
  * The run's deps for a test's tasks: a mock `FsPaths`, Node's project loader,
- * the throwing handles of `create_throwing_handles`, no rest args, and the test platform,
+ * the throwing handles of `create_throwing_handles`, no rest args, the test platform,
+ * and the Node gro's plan,
  * each replaced by `overrides`.
  */
 export const create_test_deps = (overrides: Partial<InvokeTaskDeps> = {}): InvokeTaskDeps => ({
@@ -94,6 +93,7 @@ export const create_test_deps = (overrides: Partial<InvokeTaskDeps> = {}): Invok
 	...create_throwing_handles(),
 	raw_rest_args: [],
 	platform: create_test_platform(),
+	plan: NODE_COMMAND_PLAN,
 	...overrides
 });
 
@@ -120,7 +120,7 @@ export interface MockBuiltinContextOptions {
 	stderr?: ProcessOutput;
 	fs_paths?: FsPaths;
 	/**
-	 * The platform's `vitest_module_cache`, by default `null`, as on the Node gro.
+	 * The command plan's `vitest_module_cache`, by default `null`, as on the Node gro.
 	 */
 	vitest_module_cache?: string | null;
 }

@@ -113,17 +113,17 @@ export interface BinaryMainPlan {
 	/**
 	 * Where the run's box gives Vitest its module cache, an absolute path in Vitest's own tool
 	 * directory, `null` when Vitest's box is wider than the grants table's or the run made no
-	 * such directory, the platform's `vitest_module_cache`.
+	 * such directory, the command plan's `vitest_module_cache`.
 	 */
 	readonly vitest_module_cache: string | null;
 	/**
-	 * Whether gro diffed the policy file on the run's thread before the entry ran, the platform's
-	 * `diffs_policy`: `gro check` unless `--no-policy_diff`.
+	 * Whether gro diffed the policy file on the run's thread before the entry ran, the command
+	 * plan's `diffs_policy`: `gro check` unless `--no-policy_diff`.
 	 */
 	readonly diffs_policy: boolean;
 	/**
 	 * The project task `gro.policy.json` lists that the command runs, its entry's key and the
-	 * builtins it lists, or `null` for any other command, the platform's `listed_task`.
+	 * builtins it lists, or `null` for any other command, the command plan's `listed_task`.
 	 */
 	readonly listed_task: { readonly entry: string; readonly invokes: ReadonlyArray<string> } | null;
 }
@@ -180,7 +180,12 @@ export const binary_main = async (deps: BinaryMainDeps): Promise<void> => {
 			stdout,
 			stderr,
 			log_level: plan.log_level ?? undefined,
-			platform: create_binary_platform({ plan, listed_task, fail })
+			platform: create_binary_platform(plan, fail),
+			plan: {
+				vitest_module_cache: plan.vitest_module_cache,
+				diffs_policy: plan.diffs_policy,
+				listed_task
+			}
 		});
 	} catch (error) {
 		log_cli_error(error, 'gro');
@@ -195,34 +200,17 @@ export const binary_main = async (deps: BinaryMainDeps): Promise<void> => {
 };
 
 /**
- * What `create_binary_platform` builds gro's platform from.
- */
-interface BinaryPlatformOptions {
-	/**
-	 * The run's plan, as gro's entry handed it.
-	 */
-	readonly plan: BinaryMainPlan;
-	/**
-	 * The project task the policy file lists that the command runs, if any, with its refusal.
-	 */
-	readonly listed_task: ListedTask | null;
-	/**
-	 * Records the line that fails the run after a refusal its code caught.
-	 */
-	readonly fail: (line: string) => void;
-}
-
-/**
  * gro's platform: the running Gro has no package directory, and the module graph and the
  * Svelte config, read through Node's machinery, refuse naming the command and its Node run, each
  * as gro spelled it, each refusal handed to `fail` so the run fails even when the code catches it,
  * a guardrail against code written for Node that would otherwise run less without saying so.
+ * @param plan - the run's plan, as gro's entry handed it
+ * @param fail - records the line that fails the run after a refusal its code caught
  */
-const create_binary_platform = ({
-	plan,
-	listed_task,
-	fail
-}: BinaryPlatformOptions): GroPlatform => {
+const create_binary_platform = (
+	plan: BinaryMainPlan,
+	fail: (line: string) => void
+): GroPlatform => {
 	const { node_command, command_line } = plan;
 	// the next step, which both the refusal and the line that fails the run end with
 	const node_run =
@@ -246,9 +234,6 @@ const create_binary_platform = ({
 		create_module_graph: () => graph,
 		load_svelte_config: () => refuse('the Svelte config'),
 		gro: { version: plan.version, dir: null },
-		cli_name: plan.cli_name,
-		vitest_module_cache: plan.vitest_module_cache,
-		diffs_policy: plan.diffs_policy,
-		listed_task
+		cli_name: plan.cli_name
 	};
 };

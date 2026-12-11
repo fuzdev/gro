@@ -93,10 +93,10 @@ export const run_task = async (
 	unparsed_args: Args,
 	options: RunTaskOptions
 ): Promise<RunTaskResult> => {
-	const { raw_rest_args, platform } = deps;
+	const { raw_rest_args, platform, plan } = deps;
 	const { invoke_task, config, implicit_rest_args, grants, graph, log, timings } = options;
 	const { task } = task_meta.mod;
-	const { listed_task } = platform;
+	const { listed_task } = plan;
 
 	if (unparsed_args.help) {
 		log_task_help(log, task_meta);
@@ -199,8 +199,8 @@ export const run_task = async (
 	if (grants) {
 		const builtin_ctx = ctx as BuiltinTaskContext<Args>;
 		builtin_ctx.host = create_builtin_host(deps, grants);
-		builtin_ctx.vitest_module_cache = platform.vitest_module_cache;
-		builtin_ctx.diffs_policy = platform.diffs_policy;
+		builtin_ctx.vitest_module_cache = plan.vitest_module_cache;
+		builtin_ctx.diffs_policy = plan.diffs_policy;
 	}
 
 	// Run the task.

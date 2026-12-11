@@ -1125,10 +1125,9 @@ export const task = {{
 \t\t\t\t\tcreate_module_graph: () => ctx.graph,
 \t\t\t\t\tload_svelte_config: () => Promise.reject(new Error('none')),
 \t\t\t\t\tgro: ctx.gro,
-\t\t\t\t\tcli_name: 'gro',
-\t\t\t\t\tvitest_module_cache: null,
-\t\t\t\t\tlisted_task: null
-\t\t\t\t}}
+\t\t\t\t\tcli_name: 'gro'
+\t\t\t\t}},
+\t\t\t\tplan: {{vitest_module_cache: null, diffs_policy: false, listed_task: null}}
 \t\t\t}},
 \t\t\t'{name}',
 \t\t\t{{}},

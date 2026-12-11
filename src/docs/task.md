@@ -242,8 +242,12 @@ Gro's builtin tasks are exported, so a builtin that imported a granted host modu
 would lend that grant to every module that can import the builtin.
 Instead the composition root (`invoke.ts` on Node) opens the run's handles, a `GroHandles`
 (`invoke_task.ts`: `fs_paths`, `import_module`, `env`, `spawn`, `stdout`, and `stderr`),
-and `invoke_task` carries them, with the run's `raw_rest_args` and platform, as its first
-parameter, an `InvokeTaskDeps`, to every task it runs, never onto a task's context.
+and `invoke_task` carries them, with the run's `raw_rest_args`, its platform, and its plan
+(a `CommandPlan`, what gro decides natively for the command), as its first parameter,
+an `InvokeTaskDeps`, to every task it runs, never onto a task's context.
+A builtin's context holds two values of the plan, which carry no authority:
+`vitest_module_cache`, where `test` points Vitest's module cache,
+and `diffs_policy`, whether gro diffed the policy file before `check` ran.
 Each builtin declares what it needs as its task's `grants`, a `BuiltinTaskGrants`,
 so a module re-exporting the `task` carries them:
 

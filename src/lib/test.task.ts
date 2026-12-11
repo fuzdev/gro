@@ -99,7 +99,7 @@ export interface TestOptions {
 	implicit_rest_args: ReadonlyArray<string>;
 	/**
 	 * Where Vitest keeps its module cache, `null` to turn the cache off,
-	 * the platform's `vitest_module_cache`.
+	 * the command plan's `vitest_module_cache`.
 	 */
 	vitest_module_cache: string | null;
 }

@@ -5,6 +5,7 @@ import { join } from 'node:path';
 
 import {
 	create_node_platform,
+	NODE_COMMAND_PLAN,
 	load_gro_package,
 	to_gro_package_dir
 } from '#lib/internal/node_platform.ts';
@@ -39,10 +40,13 @@ test("the Node platform names this repo as the running Gro, with its package.jso
 	);
 });
 
-test("the Node platform keeps Vitest's module cache off and lists no task, since it confines nothing", async () => {
-	const platform = await create_node_platform(await create_project_fs_paths(paths.root));
-	assert.strictEqual(platform.vitest_module_cache, null);
-	assert.strictEqual(platform.listed_task, null);
+test("the Node plan keeps Vitest's module cache off, diffs no policy file, and lists no task, since it confines nothing", () => {
+	assert.deepEqual(NODE_COMMAND_PLAN, {
+		vitest_module_cache: null,
+		diffs_policy: false,
+		listed_task: null
+	});
+	assert.ok(Object.isFrozen(NODE_COMMAND_PLAN));
 });
 
 test("load_gro_package reads the version, '' when the package.json has none", async () => {

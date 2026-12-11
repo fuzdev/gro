@@ -1,5 +1,5 @@
 /**
- * The Node gro's `GroPlatform`, what its composition roots hand every task's run.
+ * The Node gro's `GroPlatform` and `CommandPlan`, what its composition roots hand every task's run.
  *
  * Node-only: it finds Gro's package directory from this module's own URL.
  * Another root hands Gro its own.
@@ -9,7 +9,7 @@
 
 import { to_file_path, posix_join, type PathId } from '@fuzdev/fuz_util/path.ts';
 
-import type { GroPlatform } from '../invoke_task.ts';
+import type { CommandPlan, GroPlatform } from '../invoke_task.ts';
 import type { FsPaths } from '../fs_paths.ts';
 import type { GroPackage } from '../package_json.ts';
 import { create_node_module_graph } from '../module_graph_node.ts';
@@ -44,18 +44,24 @@ export const load_gro_package = async (fs_paths: FsPaths, dir: string): Promise<
 };
 
 /**
- * Creates the Node gro's platform, reading the running Gro's version,
- * with Vitest's module cache off, since its Vitest runs unconfined,
- * no listed task, since it reads no policy file and refuses no invoke by one,
- * and no diff of the policy file.
+ * Creates the Node gro's platform, reading the running Gro's version.
  * @param fs_paths - opens Gro's `package.json`
  */
 export const create_node_platform = async (fs_paths: FsPaths): Promise<GroPlatform> => ({
 	create_module_graph: create_node_module_graph,
 	load_svelte_config: load_default_svelte_config,
 	gro: await load_gro_package(fs_paths, to_gro_package_dir(to_file_path(new URL(import.meta.url)))),
-	cli_name: 'gro',
+	cli_name: 'gro'
+});
+
+/**
+ * The Node gro's plan for every command, which it decides nothing for:
+ * Vitest's module cache off, since its Vitest runs unconfined,
+ * no diff of the policy file, and no listed task,
+ * since it reads no policy file and refuses no invoke by one.
+ */
+export const NODE_COMMAND_PLAN: CommandPlan = Object.freeze({
 	vitest_module_cache: null,
-	listed_task: null,
-	diffs_policy: false
+	diffs_policy: false,
+	listed_task: null
 });

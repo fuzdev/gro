@@ -10,7 +10,7 @@ import { stderr } from './stderr.ts';
 import { stdout } from './stdout.ts';
 import { listen_to_node_process } from './internal/node_cli_process.ts';
 import { import_module_node } from './internal/node_import_module.ts';
-import { create_node_platform } from './internal/node_platform.ts';
+import { create_node_platform, NODE_COMMAND_PLAN } from './internal/node_platform.ts';
 
 /*
 
@@ -61,5 +61,6 @@ await gro_main({
 	stdout,
 	stderr,
 	platform: await create_node_platform(fs_paths),
+	plan: NODE_COMMAND_PLAN,
 	log_level: env.get('PUBLIC_LOG_LEVEL')
 });
