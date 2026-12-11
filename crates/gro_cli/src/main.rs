@@ -36,10 +36,12 @@
 //!   Gro's own checkout's build), which it execs
 //!   after one line saying why (`verb::fallback`), or neither; a run on
 //!   gro then starts in the run's kernel box, its steps taken on the
-//!   main thread in the order `start`'s module doc writes, or on a
-//!   kernel that can't hold the box, falls back as well, but for `gro`
-//!   alone and `gro -v` alone, which, planned to run on gro, are answered
-//!   natively, running no JS and in no box (`listing`); the reference is
+//!   main thread in the order `start`'s module doc writes, or, on a
+//!   kernel that can't hold the box, is refused, or under
+//!   `GRO_FALLBACK=all` falls back as well; `gro` alone and
+//!   `gro -v` alone, planned to run on gro, take the same probe of the
+//!   kernel and are then answered natively, running no JS and in no box
+//!   (`listing`); the reference is
 //!   `src/docs/runtime.md` (§Gro's workflow on the runtime)
 //!
 //! Every command but `eval` and the steps a command of Gro's or `gro run`

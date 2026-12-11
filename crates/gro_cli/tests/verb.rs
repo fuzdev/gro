@@ -369,8 +369,8 @@ fn a_plain_build_refuses_a_command_of_gro_s() {
 /// A build with no snapshot still answers `gro -v` and a bare `gro`,
 /// natively, since neither runs in the box, once the policy file is read:
 /// what it needs is the kernel's
-/// Landlock at the box's floor, below which they fall back as every
-/// command does, as CI's rust job has it.
+/// Landlock at the box's floor, below which they're refused, or under
+/// `GRO_FALLBACK=all` fall back, as every command is, as CI's rust job has it.
 #[cfg(not(feature = "snapshot"))]
 #[test]
 fn a_plain_build_answers_the_listing_and_v() {

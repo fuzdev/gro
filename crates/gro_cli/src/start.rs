@@ -703,9 +703,10 @@ fn below_floor<F>(
 /// Answers `run`, a command line of Gro's, natively, printing `text`
 /// to stdout, with no JS and in no box, returning the exit code: of the
 /// [module doc](self)'s steps it takes only step 3's floor probe, where a
-/// kernel below the floor falls back as every command's does
-/// ([`below_floor`]), and step 3's finding of the policy file's packages,
-/// which refuses it as it refuses every command. No snapshot is needed, the standard
+/// kernel below the floor refuses it, or under `GRO_FALLBACK=all` sends it
+/// to the Node gro, as it does every command ([`below_floor`]), and step
+/// 3's finding of the policy file's packages, which refuses it as it
+/// refuses every command. No snapshot is needed, the standard
 /// streams aren't held to the box's rules, and no step that changes the
 /// process is taken, since nothing runs that the box would hold: not the
 /// project's config, nor the peers Gro's embedded code imports.
