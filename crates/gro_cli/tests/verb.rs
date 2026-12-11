@@ -1373,6 +1373,37 @@ fn a_listed_task_s_unlisted_invoke_fails_the_run() {
     assert!(project.0.join("src/routes/b.txt").exists());
 }
 
+/// The run's plan reaches Gro's CLI as gro read it, whatever its strings
+/// hold: a listed task whose key holds quotes and text outside ASCII,
+/// U+2028 among it, is named by that key when its unlisted invoke fails
+/// the run.
+#[test]
+#[cfg_attr(
+    not(feature = "snapshot"),
+    ignore = "a command of Gro's runs on gro only from a snapshot build"
+)]
+fn a_listed_task_s_key_reaches_gro_s_cli_as_written() {
+    let entry = "src/routes/\u{e9}'\"\u{2028}.task.ts";
+    let key = serde_json::to_string(entry).unwrap();
+    let policy = format!("{{\"tasks\": {{{key}: {{}}}}}}");
+    let task = task_module("src/routes/w.txt", &["gen"]);
+    let project = linked_project(
+        "verb_listed_plan",
+        &[
+            ("gro.policy.json", policy.as_str()),
+            (".git/HEAD", "ref: refs/heads/main\n"),
+            (entry, task.as_str()),
+        ],
+    );
+    let (code, stdout, stderr) = run(fgro_in(&project.0, &["task", entry]));
+    let output = format!("{stdout}{stderr}");
+    assert_eq!(code, Some(1), "{output}");
+    assert!(
+        output.contains(&unlisted_invoke_fails(&key[1..key.len() - 1])),
+        "{output}"
+    );
+}
+
 /// A task the policy file doesn't list runs on the Node gro, its reason
 /// saying why and where the file could list it, under
 /// `GRO_FALLBACK=command` too; here, with no Node gro, it's refused saying

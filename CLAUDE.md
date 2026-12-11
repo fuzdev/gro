@@ -46,8 +46,9 @@ errors and exit codes. Where it lives:
   `process` listeners and the exit's flush.
   `binary_main` (`binary_main.ts`, embedded) is the body of gro's CLI root, made for the
   entry gro generates for a command to call with its `BinaryMainDeps`: the granted host
-  modules, `HOME`, `PUBLIC_LOG_LEVEL` as gro read it, gro's version, an `import_url` that imports a project module from the
-  entry's origin, the binary's name, the command line and its command on the project's Node gro
+  modules, an `import_url` that imports a project module from the entry's origin, and the
+  `plan`, one JSON value gro writes (`BinaryMainPlan`): `HOME` and `PUBLIC_LOG_LEVEL` as gro
+  read them, gro's version, the binary's name, the command line and its command on the project's Node gro
   as a refusal names them, Vitest's module cache in the run's box, whether gro diffed the policy file before the entry ran (`diffs_policy`), and the project task the policy file lists when the command runs one (`listed_task`); it builds the `FsPaths`, the project loader, and a platform
   whose module graph and Svelte config refuse naming the Node run, and sets the exit code from
   what `gro_main` throws, or to 1 when the code caught such a refusal or a listed task's invoke its entry doesn't list

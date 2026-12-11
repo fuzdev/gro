@@ -797,6 +797,7 @@ dependencies = [
  "blake3",
  "gro_runtime",
  "gro_sys",
+ "serde",
  "serde_json",
  "socket2",
  "thiserror",

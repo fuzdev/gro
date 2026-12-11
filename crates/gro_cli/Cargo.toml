@@ -19,6 +19,9 @@ gro_runtime = { path = "../gro_runtime" }
 # `RLIMIT_DATA`; and a run's before it starts a program: `SIGCHLD` at its
 # default, the inherited descriptors close-on-exec, and `RLIMIT_NOFILE` raised
 gro_sys = { path = "../gro_sys", features = ["child"] }
+# `binary_main`'s plan, which the generated entry writes as JSON
+serde.workspace = true
+serde_json.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
@@ -28,7 +31,6 @@ gro_sys = { path = "../gro_sys", features = ["testing"] }
 # the observer of a launch's steps, which the boxed launch's cases signal
 # its threads between
 gro_runtime = { path = "../gro_runtime", features = ["testing"] }
-serde_json.workspace = true
 socket2.workspace = true
 url.workspace = true
 

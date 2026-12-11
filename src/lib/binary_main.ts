@@ -29,9 +29,8 @@ import { st } from '@fuzdev/fuz_util/print.ts';
 
 /**
  * What gro's generated entry hands `binary_main`: the host modules it imported, as they
- * export them, and the values gro read natively, written into the entry's text.
- * It mixes data with capabilities on purpose, as `GroMainDeps` does: the entry builds the
- * whole set for one run, and splitting it would add a parameter and separate nothing.
+ * export them, and the run's `plan`, the values gro read or decided natively, written into
+ * the entry's text as JSON.
  */
 export interface BinaryMainDeps {
 	/**
@@ -73,13 +72,24 @@ export interface BinaryMainDeps {
 	 */
 	readonly import_url: (url: string) => Promise<Record<string, any>>;
 	/**
-	 * `HOME`, which gro reads and the `FsPaths` refuse to remove, absent when it's unset.
+	 * What gro read and decided for the run.
 	 */
-	readonly home: string | undefined;
+	readonly plan: BinaryMainPlan;
+}
+
+/**
+ * The values gro read or decided natively for one run of a command, which its entry hands
+ * `binary_main` as one JSON value, each unset one `null`.
+ */
+export interface BinaryMainPlan {
 	/**
-	 * `PUBLIC_LOG_LEVEL` as gro read it, unparsed, the CLI's `log_level`, absent when it's unset.
+	 * `HOME`, which gro reads and the `FsPaths` refuse to remove, `null` when it's unset.
 	 */
-	readonly log_level: string | undefined;
+	readonly home: string | null;
+	/**
+	 * `PUBLIC_LOG_LEVEL` as gro read it, unparsed, the CLI's `log_level`, `null` when it's unset.
+	 */
+	readonly log_level: string | null;
 	/**
 	 * The binary's version, every task's context's `gro.version`.
 	 */
@@ -107,15 +117,15 @@ export interface BinaryMainDeps {
 	 */
 	readonly vitest_module_cache: string | null;
 	/**
-	 * Whether gro diffed the policy file on the run's thread before the entry ran, as the run's
-	 * plan says, the platform's `diffs_policy`: `gro check` unless `--no-policy_diff`.
+	 * Whether gro diffed the policy file on the run's thread before the entry ran, the platform's
+	 * `diffs_policy`: `gro check` unless `--no-policy_diff`.
 	 */
 	readonly diffs_policy: boolean;
 	/**
 	 * The project task `gro.policy.json` lists that the command runs, its entry's key and the
 	 * builtins it lists, or `null` for any other command, the platform's `listed_task`.
 	 */
-	readonly listed_task: { entry: string; invokes: ReadonlyArray<string> } | null;
+	readonly listed_task: { readonly entry: string; readonly invokes: ReadonlyArray<string> } | null;
 }
 
 /**
@@ -141,7 +151,7 @@ const to_node_only_fails = (what: string, node_run: string): string =>
  * which leaves the entry's rejection to fail the run
  */
 export const binary_main = async (deps: BinaryMainDeps): Promise<void> => {
-	const { args, fs, env, spawn, stdout, stderr, import_url } = deps;
+	const { args, fs, env, spawn, stdout, stderr, import_url, plan } = deps;
 	// a binding the task's code can't reach decides whether the run fails here; the lines, each once in the
 	// order the refusals came, are what a patched `Set.prototype` could hide
 	let failed = false;
@@ -150,33 +160,24 @@ export const binary_main = async (deps: BinaryMainDeps): Promise<void> => {
 		failed = true;
 		failures.add(line);
 	};
-	const listed = deps.listed_task;
+	const listed = plan.listed_task;
 	const listed_task: ListedTask | null =
 		listed === null
 			? null
 			: {
 					entry: listed.entry,
 					invokes: listed.invokes,
-					node_command: deps.node_command,
+					node_command: plan.node_command,
 					refuse: () => fail(to_unlisted_invoke_fails(listed.entry))
 				};
 	try {
 		await gro_main({
 			args,
-			fs_paths: create_fs_paths(fs, { cwd: deps.cwd(), home: deps.home }),
+			fs_paths: create_fs_paths(fs, { cwd: deps.cwd(), home: plan.home ?? undefined }),
 			host_root: { env, spawn, stdout, stderr },
 			import_module: (id) => import_url(to_file_url(id)),
-			log_level: deps.log_level,
-			platform: create_binary_platform(
-				deps.version,
-				deps.cli_name,
-				deps.command_line,
-				deps.node_command,
-				deps.vitest_module_cache,
-				deps.diffs_policy,
-				listed_task,
-				fail
-			)
+			log_level: plan.log_level ?? undefined,
+			platform: create_binary_platform({ plan, listed_task, fail })
 		});
 	} catch (error) {
 		log_cli_error(error, 'gro');
@@ -191,29 +192,35 @@ export const binary_main = async (deps: BinaryMainDeps): Promise<void> => {
 };
 
 /**
+ * What `create_binary_platform` builds gro's platform from.
+ */
+interface BinaryPlatformOptions {
+	/**
+	 * The run's plan, as gro's entry handed it.
+	 */
+	readonly plan: BinaryMainPlan;
+	/**
+	 * The project task the policy file lists that the command runs, if any, with its refusal.
+	 */
+	readonly listed_task: ListedTask | null;
+	/**
+	 * Records the line that fails the run after a refusal its code caught.
+	 */
+	readonly fail: (line: string) => void;
+}
+
+/**
  * gro's platform: the running Gro has no package directory, and the module graph and the
  * Svelte config, read through Node's machinery, refuse naming the command and its Node run, each
  * as gro spelled it, each refusal handed to `fail` so the run fails even when the code catches it,
  * a guardrail against code written for Node that would otherwise run less without saying so.
- * @param version - gro's version
- * @param cli_name - the name gro prints
- * @param command_line - the command line as the refusals name it
- * @param node_command - the command that runs it on the project's Node gro, `null` when it has none
- * @param vitest_module_cache - where the run's box gives Vitest its module cache, if anywhere
- * @param diffs_policy - whether gro diffed the policy file before the entry ran
- * @param listed_task - the project task the policy file lists that the command runs, if any
- * @param fail - records the line that fails the run after a refusal its code caught
  */
-const create_binary_platform = (
-	version: string,
-	cli_name: string,
-	command_line: string,
-	node_command: string | null,
-	vitest_module_cache: string | null,
-	diffs_policy: boolean,
-	listed_task: ListedTask | null,
-	fail: (line: string) => void
-): GroPlatform => {
+const create_binary_platform = ({
+	plan,
+	listed_task,
+	fail
+}: BinaryPlatformOptions): GroPlatform => {
+	const { node_command, command_line } = plan;
 	// the next step, which both the refusal and the line that fails the run end with
 	const node_run =
 		node_command === null
@@ -235,10 +242,10 @@ const create_binary_platform = (
 	return {
 		create_module_graph: () => graph,
 		load_svelte_config: () => refuse('the Svelte config'),
-		gro: { version, dir: null },
-		cli_name,
-		vitest_module_cache,
-		diffs_policy,
+		gro: { version: plan.version, dir: null },
+		cli_name: plan.cli_name,
+		vitest_module_cache: plan.vitest_module_cache,
+		diffs_policy: plan.diffs_policy,
 		listed_task
 	};
 };

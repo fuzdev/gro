@@ -180,7 +180,7 @@ use crate::run::{
 };
 use crate::snapshot::STARTUP_SNAPSHOT;
 use crate::thread::{Joined, on_sized_thread};
-use crate::verb::entry::{EntryVars, main_entry};
+use crate::verb::entry::{BinaryMainPlan, main_entry};
 use crate::verb::fallback::{FallbackPolicy, FallbackReason, KernelLandlock, exec_node_gro};
 use crate::verb::prepass::{
     INSTALL_GRO, ListedTask, NodeGro, PolicyStep, binary_command_with, command_line, command_of,
@@ -302,6 +302,34 @@ impl RunStart {
         match self.entry {
             StartEntry::Generated { gro_checkout, .. } => gro_checkout,
             StartEntry::File(_) => false,
+        }
+    }
+
+    /// `binary_main`'s plan for a command of Gro's, its Vitest module
+    /// cache none until the box's plan says where it is
+    /// ([`BinaryMainPlan::with_vitest_module_cache`]), or `gro run`'s file.
+    fn binary_main_plan(&self) -> Result<BinaryMainPlan<'_>, &FileEntry> {
+        match &self.entry {
+            StartEntry::Generated {
+                home,
+                log_level,
+                version,
+                node_gro,
+                listed_task,
+                policy_step,
+                ..
+            } => Ok(BinaryMainPlan {
+                home: home.as_deref(),
+                log_level: log_level.as_deref(),
+                version,
+                cli_name: BINARY_NAME,
+                command_line: self.named(),
+                node_command: node_gro.command(&self.cli_args),
+                vitest_module_cache: None,
+                diffs_policy: *policy_step == PolicyStep::Diff,
+                listed_task: listed_task.as_ref(),
+            }),
+            StartEntry::File(entry) => Err(entry),
         }
     }
 
@@ -943,25 +971,11 @@ fn boxed(
     let authority = authority(&spec, granted.dirs.clone());
     let pins = RunPins::pin(&authority, path.as_deref(), &run.root);
     // an entry in no project's import graph, read before the box, which
-    // reads nothing of that directory
-    let entry = match &run.entry {
-        StartEntry::File(entry) => Ok(prepared(entry, &authority, spec.conditions)?),
-        StartEntry::Generated {
-            home,
-            log_level,
-            version,
-            node_gro,
-            listed_task,
-            policy_step,
-            ..
-        } => Err((
-            home,
-            log_level,
-            version,
-            *node_gro,
-            *policy_step,
-            listed_task,
-        )),
+    // reads nothing of that directory; a command's is generated once the
+    // box's plan says where Vitest's module cache is
+    let entry = match run.binary_main_plan() {
+        Ok(binary_main_plan) => Ok(binary_main_plan),
+        Err(entry) => Err(prepared(entry, &authority, spec.conditions)?),
     };
     let inputs = box_inputs(
         run,
@@ -1077,22 +1091,12 @@ fn boxed(
         ));
     }
     let walls = walls_note(run, &wall_rules(&confined), &plan, confined.network());
+    let vitest_module_cache = plan.vitest_module_cache();
     let entry = match entry {
-        Ok(file) => BoxedEntry::File(Box::new(file)),
-        Err((home, log_level, version, node_gro, policy_step, listed_task)) => {
-            BoxedEntry::Generated(main_entry(
-                EntryVars {
-                    home: home.as_deref(),
-                    log_level: log_level.as_deref(),
-                },
-                version,
-                plan.vitest_module_cache().as_deref(),
-                node_gro,
-                &run.cli_args,
-                policy_step,
-                listed_task.as_ref(),
-            ))
-        }
+        Ok(binary_main_plan) => BoxedEntry::Generated(main_entry(
+            &binary_main_plan.with_vitest_module_cache(vitest_module_cache.as_deref()),
+        )),
+        Err(file) => BoxedEntry::File(Box::new(file)),
     };
     Ok(Boxed {
         confined,

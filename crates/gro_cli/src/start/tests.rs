@@ -18,8 +18,11 @@ use super::{
 };
 use crate::cli::{FlagDirs, RunGrant};
 use crate::run::Environment;
+use crate::verb::entry::BinaryMainPlan;
 use crate::verb::fallback::{FallbackPolicy, FallbackReason, KernelLandlock, fallback_note};
-use crate::verb::prepass::{FallbackGro, NodeGro, VerbError, VerbRun, floor_fallback};
+use crate::verb::prepass::{
+    FallbackGro, ListedTask, NodeGro, PolicyStep, VerbError, VerbRun, floor_fallback,
+};
 use crate::{EXIT_FAILURE, EXIT_USAGE};
 
 /// An environment of the test's own.
@@ -113,7 +116,7 @@ fn run(
         version: String::new(),
         policy_file: Policy::default(),
         listed_task: None,
-        policy_step: crate::verb::prepass::PolicyStep::Skip,
+        policy_step: PolicyStep::Skip,
     })
 }
 
@@ -356,6 +359,74 @@ fn checkout_run(policy: FallbackPolicy) -> RunStart {
     *node_gro = NodeGro::Checkout;
     *gro_checkout = true;
     start
+}
+
+/// The plan a command's entry hands Gro is the run's: `HOME` and the log
+/// level as read, the command line as a message names it, its command on
+/// the project's Node gro, `null` where it has none, whether the policy
+/// file is diffed, and the listed task; its module cache waits for the
+/// box's plan.
+#[test]
+fn the_binary_main_plan_is_the_run_s() {
+    let mut start = checkout_run(FallbackPolicy::All);
+    let StartEntry::Generated {
+        home,
+        log_level,
+        version,
+        listed_task,
+        policy_step,
+        ..
+    } = &mut start.entry
+    else {
+        panic!("a command of Gro's");
+    };
+    *home = Some("/home/u".to_owned());
+    *log_level = Some("warn".to_owned());
+    *version = "1.2.3".to_owned();
+    *listed_task = Some(ListedTask {
+        entry: "src/a.task.ts".to_owned(),
+        invokes: vec!["gen".to_owned()],
+    });
+    *policy_step = PolicyStep::Diff;
+    let listed = ListedTask {
+        entry: "src/a.task.ts".to_owned(),
+        invokes: vec!["gen".to_owned()],
+    };
+    assert_eq!(
+        start.binary_main_plan().ok(),
+        Some(BinaryMainPlan {
+            home: Some("/home/u"),
+            log_level: Some("warn"),
+            version: "1.2.3",
+            cli_name: BINARY_NAME,
+            command_line: format!("{BINARY_NAME} check"),
+            node_command: Some("./dist/gro.js check --watch".to_owned()),
+            vitest_module_cache: None,
+            diffs_policy: true,
+            listed_task: Some(&listed),
+        })
+    );
+    let StartEntry::Generated {
+        node_gro,
+        policy_step,
+        ..
+    } = &mut start.entry
+    else {
+        panic!("a command of Gro's");
+    };
+    *node_gro = NodeGro::Installed;
+    *policy_step = PolicyStep::Skip;
+    let plan = start.binary_main_plan().ok().unwrap();
+    assert_eq!(
+        plan.node_command.as_deref(),
+        Some("node_modules/.bin/gro check --watch")
+    );
+    assert!(!plan.diffs_policy);
+    let StartEntry::Generated { node_gro, .. } = &mut start.entry else {
+        panic!("a command of Gro's");
+    };
+    *node_gro = NodeGro::Absent;
+    assert_eq!(start.binary_main_plan().ok().unwrap().node_command, None);
 }
 
 /// The hint after a refused Node built-in names the command on the

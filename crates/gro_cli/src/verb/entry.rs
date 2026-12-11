@@ -5,93 +5,81 @@
 //! `stdout`, `stderr`, `args`, and `exit` for `set_exit_code`), the
 //! grant-free `cwd`, and Gro's `binary_main`, and makes one call, handing it
 //! those, an `import_url` written here so a project module's `import()`
-//! runs from the entry, whose origin is the project's, and the values
-//! that follow. `HOME` and `PUBLIC_LOG_LEVEL`, as gro read them natively,
-//! are each a string literal, or `undefined` when it's unset, the level
-//! as it was set, which Gro's CLI parses. Gro's version, the binary's name, and the
-//! command line as a refusal names it are each a string literal. The
-//! command line's command on the project's Node gro, and where the run's
-//! box gives Vitest its module cache, from the run's plan, are each a
-//! string literal or `null`, whether gro diffs the policy file before the
-//! entry runs, from the run's plan, is `true` or `false`, and the project
-//! task the policy file lists, when the command runs one, is an object
-//! literal of its entry's key and the builtins it lists, or `null`. The
-//! command line and its command are spelled here as gro's own messages
-//! spell them. It awaits the call at its top level, so a rejection of
+//! runs from the entry, whose origin is the project's, and the run's
+//! [`BinaryMainPlan`], the values gro read or decided natively, as one JSON
+//! value. It awaits the call at its top level, so a rejection of
 //! `binary_main` fails the run.
 //!
-//! `tests/fixtures/verb/main_entry.ts` holds its text for a fixed `HOME`,
-//! log level, version, command line, Node gro, module cache, and policy step, the
-//! binary's name written `{binary}`, which `cargo xtask check-js` typechecks
-//! against Gro's types (`js/tsconfig.json`), so a change to
-//! `BinaryMainDeps` fails there until the text follows.
+//! JSON is JavaScript: `serde_json` escapes `"`, `\`, and every control
+//! character below U+0020, and U+2028 and U+2029 are allowed raw in a
+//! string literal (ES2019), so no value can end its literal; and every
+//! key is a field name of its own, none a map's, so no key is `__proto__`,
+//! which a JS object literal, unlike `JSON.parse`, reads as the prototype.
+//! The entry is an owned string, handed to V8 as UTF-8 and copied, unlike
+//! the embedded modules, so a character outside ASCII is written as it is.
+//!
+//! `tests/fixtures/verb/main_entry.ts` holds its text for a fixed plan,
+//! the binary's name written `{binary}` and a `format-ignore` line above
+//! the plan, which `cargo xtask check-js`'s format check would otherwise
+//! rewrite, and `cargo xtask check-js` typechecks it against Gro's types
+//! (`js/tsconfig.json`), so a change to `BinaryMainDeps` or
+//! `BinaryMainPlan` fails there until the plan follows.
 
-use std::fmt::Write as _;
 use std::path::Path;
 
-use gro_runtime::BINARY_NAME;
+use serde::Serialize;
 
-use super::prepass::{ListedTask, NodeGro, PolicyStep, command_line, command_of};
+use super::prepass::ListedTask;
 
-/// The variables gro read natively that the entry names, each as it was
-/// read, `None` when it's unset.
-#[derive(Debug, Clone, Copy, Default)]
-pub struct EntryVars<'a> {
-    /// `HOME`.
+/// What gro hands `binary_main` as its `plan`, the twin of
+/// `BinaryMainPlan` in `src/lib/binary_main.ts`, each field serialized
+/// under its own name, a `None` as `null`.
+#[derive(Debug, PartialEq, Eq, Serialize)]
+pub struct BinaryMainPlan<'a> {
+    /// `HOME`, as gro read it.
     pub home: Option<&'a str>,
-    /// `PUBLIC_LOG_LEVEL`, unparsed, which Gro's CLI parses.
+    /// `PUBLIC_LOG_LEVEL`, as gro read it, unparsed, which Gro's CLI parses.
     pub log_level: Option<&'a str>,
+    /// gro's version.
+    pub version: &'a str,
+    /// The binary's name ([`gro_runtime::BINARY_NAME`]).
+    pub cli_name: &'a str,
+    /// The command line, its grant flags split off, as a message names it
+    /// ([`super::prepass::command_line`]).
+    pub command_line: String,
+    /// The command that runs it on the project's Node gro
+    /// ([`super::prepass::NodeGro::command`]), none when the project has
+    /// none.
+    pub node_command: Option<String>,
+    /// Where the run's box gives Vitest its module cache
+    /// (`BoxPlan::vitest_module_cache`), none when it gives none or the
+    /// path isn't UTF-8 ([`Self::with_vitest_module_cache`]), which leaves
+    /// the cache off.
+    pub vitest_module_cache: Option<&'a str>,
+    /// Whether gro diffs the policy file before the entry runs
+    /// ([`super::prepass::PolicyStep::Diff`]), so `gro check` says when no
+    /// diff ran.
+    pub diffs_policy: bool,
+    /// The project task the policy file lists that the command runs.
+    pub listed_task: Option<&'a ListedTask>,
 }
 
-/// The entry's text: `vars`, each `undefined` when it's unset,
-/// `version`, gro's, the binary's name
-/// ([`BINARY_NAME`]), the command line `cli_args`, its grant flags split
-/// off, as a message names it ([`command_line`]), the command that runs it
-/// on `node_gro` ([`NodeGro::command`]), `null` when the project has none,
-/// and `vitest_module_cache`, where the run's box gives Vitest its module
-/// cache (`BoxPlan::vitest_module_cache`), `null` when it gives none or the
-/// path isn't UTF-8, which leaves the cache off, each written as a string
-/// literal ([`js_string`]), `policy_step`, whether gro diffs the policy file
-/// before the entry runs, `true` for [`PolicyStep::Diff`], so `gro check`
-/// says when no diff ran, and `listed_task`, the project task the policy
-/// file lists that the command runs, `null` for none. The two spellings are
-/// gro's own, quoted and escaped ([`crate::print::shell_quote`]), so Gro's
-/// code prints them as it's handed them and spells nothing itself.
-pub fn main_entry(
-    vars: EntryVars<'_>,
-    version: &str,
-    vitest_module_cache: Option<&Path>,
-    node_gro: NodeGro,
-    cli_args: &[String],
-    policy_step: PolicyStep,
-    listed_task: Option<&ListedTask>,
-) -> String {
-    let home = vars.home.map_or_else(|| "undefined".to_owned(), js_string);
-    let log_level = vars
-        .log_level
-        .map_or_else(|| "undefined".to_owned(), js_string);
-    let command_line = js_string(&command_line(command_of(cli_args).as_deref()));
-    let node_command = node_gro
-        .command(cli_args)
-        .map_or_else(|| "null".to_owned(), |command| js_string(&command));
-    let vitest_module_cache = vitest_module_cache
-        .and_then(Path::to_str)
-        .map_or_else(|| "null".to_owned(), js_string);
-    let diffs_policy = match policy_step {
-        PolicyStep::Diff => "true",
-        PolicyStep::Skip => "false",
-    };
-    let listed_task = listed_task.map_or_else(
-        || "null".to_owned(),
-        |task| {
-            let invokes: Vec<String> = task.invokes.iter().map(|name| js_string(name)).collect();
-            format!(
-                "{{ entry: {}, invokes: [{}] }}",
-                js_string(&task.entry),
-                invokes.join(", ")
-            )
-        },
-    );
+impl<'a> BinaryMainPlan<'a> {
+    /// The plan with `path` as its Vitest module cache, none when it's none
+    /// or isn't UTF-8.
+    #[must_use]
+    pub fn with_vitest_module_cache(self, path: Option<&'a Path>) -> Self {
+        Self {
+            vitest_module_cache: path.and_then(Path::to_str),
+            ..self
+        }
+    }
+}
+
+/// The entry's text, handing `binary_main` `plan`.
+pub fn main_entry(plan: &BinaryMainPlan<'_>) -> String {
+    #[expect(clippy::expect_used, reason = "the plan's fields always serialize")]
+    let plan = serde_json::to_string(plan).expect("binary_main's plan serializes");
     format!(
         "import {{ fs }} from '@fuzdev/gro/fs.ts';
 import {{ env }} from '@fuzdev/gro/env.ts';
@@ -113,45 +101,10 @@ await binary_main({{
 \tcwd,
 \tset_exit_code,
 \timport_url: (url) => import(url),
-\thome: {home},
-\tlog_level: {log_level},
-\tversion: {version},
-\tcli_name: {cli_name},
-\tcommand_line: {command_line},
-\tnode_command: {node_command},
-\tvitest_module_cache: {vitest_module_cache},
-\tdiffs_policy: {diffs_policy},
-\tlisted_task: {listed_task}
+\tplan: {plan}
 }});
-",
-        version = js_string(version),
-        cli_name = js_string(BINARY_NAME),
+"
     )
-}
-
-/// `text` as a single-quoted JS string literal of ASCII alone: `\` and `'`
-/// escaped, and every other character outside printable ASCII written as
-/// `\u` and the four hex digits of each of its UTF-16 code units, so no
-/// value read from the environment can end the literal or the line.
-pub fn js_string(text: &str) -> String {
-    let mut literal = String::with_capacity(text.len() + 2);
-    literal.push('\'');
-    for c in text.chars() {
-        match c {
-            '\\' => literal.push_str("\\\\"),
-            '\'' => literal.push_str("\\'"),
-            ' '..='~' => literal.push(c),
-            _ => {
-                let mut units = [0_u16; 2];
-                for unit in c.encode_utf16(&mut units) {
-                    // writing to a `String` never fails
-                    let _ = write!(literal, "\\u{unit:04x}");
-                }
-            }
-        }
-    }
-    literal.push('\'');
-    literal
 }
 
 #[cfg(test)]
@@ -160,19 +113,31 @@ mod tests {
     use std::os::unix::ffi::OsStrExt as _;
     use std::path::Path;
 
-    use super::{BINARY_NAME, EntryVars, js_string, main_entry};
-    use crate::verb::prepass::{ListedTask, NodeGro, PolicyStep};
+    use gro_runtime::BINARY_NAME;
+    use serde_json::{Value, json};
 
-    /// The fixture's `HOME`, log level, version, and module cache, which no machine's
-    /// are, and its command line.
-    const FIXTURE_HOME: &str = "/home/fixture";
-    const FIXTURE_LOG_LEVEL: &str = "warn";
-    const FIXTURE_VERSION: &str = "0.0.0-fixture";
-    const FIXTURE_CACHE: &str = "/home/fixture/p/node_modules/.vite/vitest/boxed-module-cache";
-    const FIXTURE_ARGS: [&str; 2] = ["gen", "src/lib/x.gen.ts"];
+    use super::{BinaryMainPlan, main_entry};
+    use crate::verb::prepass::ListedTask;
 
-    fn args(args: &[&str]) -> Vec<String> {
-        args.iter().map(|&arg| arg.to_owned()).collect()
+    /// A plan with every value unset or empty.
+    const EMPTY: BinaryMainPlan<'static> = BinaryMainPlan {
+        home: None,
+        log_level: None,
+        version: "1.2.3",
+        cli_name: BINARY_NAME,
+        command_line: String::new(),
+        node_command: None,
+        vitest_module_cache: None,
+        diffs_policy: false,
+        listed_task: None,
+    };
+
+    /// The plan the entry hands `binary_main`, parsed back.
+    fn plan_of(entry: &str) -> Value {
+        let (_, plan) = entry.split_once("\n\tplan: ").unwrap();
+        let plan = plan.strip_suffix("\n});\n").unwrap();
+        assert!(!plan.contains('\n'), "one line: {plan}");
+        serde_json::from_str(plan).unwrap()
     }
 
     #[test]
@@ -181,69 +146,59 @@ mod tests {
             "{}/tests/fixtures/verb/main_entry.ts",
             env!("CARGO_MANIFEST_DIR")
         );
-        let fixture = std::fs::read_to_string(&path)
-            .unwrap()
+        let fixture = std::fs::read_to_string(&path).unwrap();
+        // the fixture's line that keeps the format check off the plan, which the entry has no need of
+        let fixture = fixture
+            .replacen("\t// format-ignore\n\tplan: ", "\tplan: ", 1)
             .replace("{binary}", BINARY_NAME);
-        let entry = main_entry(
-            EntryVars {
-                home: Some(FIXTURE_HOME),
-                log_level: Some(FIXTURE_LOG_LEVEL),
-            },
-            FIXTURE_VERSION,
-            Some(Path::new(FIXTURE_CACHE)),
-            NodeGro::Installed,
-            &args(&FIXTURE_ARGS),
-            PolicyStep::Skip,
-            Some(&ListedTask {
-                entry: "src/routes/post.task.ts".to_owned(),
-                invokes: vec!["gen".to_owned(), "format".to_owned()],
-            }),
-        );
+        let listed_task = ListedTask {
+            entry: "src/routes/post.task.ts".to_owned(),
+            invokes: vec!["gen".to_owned(), "format".to_owned()],
+        };
+        let entry = main_entry(&BinaryMainPlan {
+            home: Some("/home/fixture"),
+            log_level: Some("warn"),
+            version: "0.0.0-fixture",
+            cli_name: BINARY_NAME,
+            command_line: format!("{BINARY_NAME} gen"),
+            node_command: Some("node_modules/.bin/gro gen src/lib/x.gen.ts".to_owned()),
+            vitest_module_cache: Some(
+                "/home/fixture/p/node_modules/.vite/vitest/boxed-module-cache",
+            ),
+            diffs_policy: false,
+            listed_task: Some(&listed_task),
+        });
         assert_eq!(entry, fixture, "{path} differs from the entry:\n{entry}");
     }
 
+    /// An unset value is `null`, which `binary_main` reads as unset, and a
+    /// set one is written as it was read, the empty string included.
     #[test]
-    fn an_unset_home_is_undefined() {
-        let entry = main_entry(
-            EntryVars::default(),
-            "1.2.3",
-            None,
-            NodeGro::Installed,
-            &[],
-            PolicyStep::Skip,
-            None,
+    fn an_unset_value_is_null() {
+        assert_eq!(
+            plan_of(&main_entry(&EMPTY)),
+            json!({
+                "home": null,
+                "log_level": null,
+                "version": "1.2.3",
+                "cli_name": BINARY_NAME,
+                "command_line": "",
+                "node_command": null,
+                "vitest_module_cache": null,
+                "diffs_policy": false,
+                "listed_task": null,
+            })
         );
-        assert!(entry.contains("\thome: undefined,\n"), "{entry}");
-        assert!(entry.contains("\tlog_level: undefined,\n"), "{entry}");
-        assert!(entry.contains("\tversion: '1.2.3',\n"), "{entry}");
-        assert!(
-            entry.contains(&format!("\tcli_name: '{BINARY_NAME}',\n")),
-            "{entry}"
-        );
-    }
-
-    /// The log level is written as it was set, for Gro's CLI to parse, a
-    /// value that's none escaped into one string literal.
-    #[test]
-    fn the_log_level_is_written_as_it_was_set() {
-        for (level, literal) in [("error", "'error'"), ("", "''"), ("x'\n", "'x\\'\\u000a'")] {
-            let entry = main_entry(
-                EntryVars {
-                    home: None,
-                    log_level: Some(level),
-                },
-                "1.2.3",
-                None,
-                NodeGro::Installed,
-                &[],
-                PolicyStep::Skip,
-                None,
-            );
-            assert!(
-                entry.contains(&format!("\tlog_level: {literal},\n")),
-                "{level:?}: {entry}"
-            );
-        }
+        let set = main_entry(&BinaryMainPlan {
+            home: Some(""),
+            log_level: Some("error"),
+            diffs_policy: true,
+            ..EMPTY
+        });
+        let plan = plan_of(&set);
+        assert_eq!(plan["home"], json!(""));
+        assert_eq!(plan["log_level"], json!("error"));
+        assert_eq!(plan["diffs_policy"], json!(true));
     }
 
     /// No module cache, or one whose path isn't UTF-8, is `null`, which
@@ -252,189 +207,60 @@ mod tests {
     fn no_module_cache_is_null() {
         let not_utf8 = Path::new(OsStr::from_bytes(b"/p/\xff/boxed-module-cache"));
         for cache in [None, Some(not_utf8)] {
-            let entry = main_entry(
-                EntryVars::default(),
-                "1.2.3",
-                cache,
-                NodeGro::Installed,
-                &[],
-                PolicyStep::Skip,
-                None,
-            );
-            assert!(entry.contains("\tvitest_module_cache: null,\n"), "{entry}");
-        }
-    }
-
-    /// The module cache's path is one literal on one line, however the
-    /// project's path is spelled.
-    #[test]
-    fn the_module_cache_is_one_string_literal() {
-        let cache = Path::new("/p/it's\n/boxed-module-cache");
-        let entry = main_entry(
-            EntryVars::default(),
-            "1.2.3",
-            Some(cache),
-            NodeGro::Installed,
-            &[],
-            PolicyStep::Skip,
-            None,
-        );
-        assert!(
-            entry.contains("\tvitest_module_cache: '/p/it\\'s\\u000a/boxed-module-cache',\n"),
-            "{entry}"
-        );
-    }
-
-    /// The command a refusal names is the command line on the project's
-    /// Node gro, `null` where the project has none.
-    #[test]
-    fn the_node_command_is_the_command_line_on_the_node_gro_or_null() {
-        for (node_gro, literal) in [
-            (
-                NodeGro::Installed,
-                "'node_modules/.bin/gro gen src/lib/x.gen.ts'",
-            ),
-            (NodeGro::Checkout, "'./dist/gro.js gen src/lib/x.gen.ts'"),
-            (NodeGro::Absent, "null"),
-        ] {
-            let entry = main_entry(
-                EntryVars::default(),
-                "1.2.3",
-                None,
-                node_gro,
-                &args(&FIXTURE_ARGS),
-                PolicyStep::Skip,
-                None,
-            );
-            assert!(
-                entry.contains(&format!("\tcommand_line: '{BINARY_NAME} gen',\n")),
-                "{entry}"
-            );
-            assert!(
-                entry.contains(&format!("\tnode_command: {literal},\n")),
+            let entry = main_entry(&EMPTY.with_vitest_module_cache(cache));
+            assert_eq!(
+                plan_of(&entry)["vitest_module_cache"],
+                Value::Null,
                 "{entry}"
             );
         }
-    }
-
-    /// The command line is spelled as gro's own messages spell it:
-    /// an arg that isn't plain single-quoted, its `'` written `'\''`, and a
-    /// control character, in the command word or an arg, escaped, so none
-    /// reaches the terminal; the listing is the binary's name alone.
-    #[test]
-    fn the_command_line_is_quoted_and_escaped_as_the_binary_spells_it() {
-        let entry = main_entry(
-            EntryVars::default(),
-            "1.2.3",
-            None,
-            NodeGro::Installed,
-            &args(&["g\u{7}en", "it's a\u{1b}b"]),
-            PolicyStep::Skip,
-            None,
-        );
-        let command_line = format!(r"'{BINARY_NAME} g\\u{{7}}en'");
-        assert!(
-            entry.contains(&format!("\tcommand_line: {command_line},\n")),
-            "{entry}"
-        );
-        let node_command = r"'node_modules/.bin/gro \'g\\u{7}en\' \'it\'\\\'\'s a\\u{1b}b\''";
-        assert!(
-            entry.contains(&format!("\tnode_command: {node_command},\n")),
-            "{entry}"
-        );
-        let listing = main_entry(
-            EntryVars::default(),
-            "1.2.3",
-            None,
-            NodeGro::Checkout,
-            &[],
-            PolicyStep::Skip,
-            None,
-        );
-        assert!(
-            listing.contains(&format!("\tcommand_line: '{BINARY_NAME}',\n")),
-            "{listing}"
-        );
-        assert!(
-            listing.contains("\tnode_command: './dist/gro.js',\n"),
-            "{listing}"
+        let entry =
+            main_entry(&EMPTY.with_vitest_module_cache(Some(Path::new("/p/boxed-module-cache"))));
+        assert_eq!(
+            plan_of(&entry)["vitest_module_cache"],
+            json!("/p/boxed-module-cache")
         );
     }
 
-    /// The listed task is `null` for none, and else its entry's key and the
-    /// builtins it lists, each a string literal, on one line.
+    /// Each value read from the environment or the command line comes back
+    /// as it was, whatever it holds, the plan on its own line: a quote, a
+    /// backslash, a line terminator, a control character, and text outside
+    /// ASCII, U+2028 and U+2029 raw, as a JS string literal may hold them.
     #[test]
-    fn the_listed_task_is_its_entry_or_null() {
-        let entry = main_entry(
-            EntryVars::default(),
-            "1.2.3",
-            None,
-            NodeGro::Installed,
-            &[],
-            PolicyStep::Skip,
-            None,
-        );
-        assert!(entry.contains("\tlisted_task: null\n});"), "{entry}");
-        let listed = |invokes: &[&str]| {
-            main_entry(
-                EntryVars::default(),
-                "1.2.3",
-                None,
-                NodeGro::Installed,
-                &[],
-                PolicyStep::Skip,
-                Some(&ListedTask {
-                    entry: "src/it's\n.task.ts".to_owned(),
-                    invokes: invokes.iter().map(|&name| name.to_owned()).collect(),
-                }),
-            )
+    fn every_value_comes_back_as_it_was() {
+        let text = "it's \"a\" \\ b\n\r\u{2028}\u{2029}\u{e9}\u{1f600}\u{7f}\0\u{1b}";
+        let listed_task = ListedTask {
+            entry: text.to_owned(),
+            invokes: vec![text.to_owned(), String::new()],
         };
-        assert!(
-            listed(&[]).contains(
-                "\tlisted_task: { entry: 'src/it\\'s\\u000a.task.ts', invokes: [] }\n});"
-            ),
-            "{}",
-            listed(&[])
-        );
-        assert!(
-            listed(&["gen", "test"]).contains(
-                "\tlisted_task: { entry: 'src/it\\'s\\u000a.task.ts', invokes: ['gen', 'test'] }\n});"
-            ),
-            "{}",
-            listed(&["gen", "test"])
-        );
-    }
-
-    /// Whether gro diffed the policy file is the run's plan's policy step,
-    /// so `gro check` says when no diff ran rather than claim one.
-    #[test]
-    fn diffs_policy_is_the_policy_step() {
-        for (policy_step, literal) in [(PolicyStep::Diff, "true"), (PolicyStep::Skip, "false")] {
-            let entry = main_entry(
-                EntryVars::default(),
-                "1.2.3",
-                None,
-                NodeGro::Installed,
-                &[],
-                policy_step,
-                None,
-            );
-            assert!(
-                entry.contains(&format!("\tdiffs_policy: {literal},\n")),
-                "{entry}"
-            );
+        let entry = main_entry(&BinaryMainPlan {
+            home: Some(text),
+            log_level: Some(text),
+            version: text,
+            cli_name: text,
+            command_line: text.to_owned(),
+            node_command: Some(text.to_owned()),
+            vitest_module_cache: Some(text),
+            diffs_policy: false,
+            listed_task: Some(&listed_task),
+        });
+        let plan = plan_of(&entry);
+        for key in [
+            "home",
+            "log_level",
+            "version",
+            "cli_name",
+            "command_line",
+            "node_command",
+            "vitest_module_cache",
+        ] {
+            assert_eq!(plan[key], json!(text), "{key}: {entry}");
         }
-    }
-
-    /// A value read from the environment stays one literal on one line,
-    /// whatever it holds.
-    #[test]
-    fn a_string_literal_escapes_what_could_end_it() {
-        assert_eq!(js_string("a/b"), "'a/b'");
-        assert_eq!(js_string("it's"), "'it\\'s'");
-        assert_eq!(js_string("a\\'"), "'a\\\\\\''");
-        assert_eq!(js_string("a\nb\r\u{2028}"), "'a\\u000ab\\u000d\\u2028'");
-        assert_eq!(js_string("\u{e9}\u{1f600}"), "'\\u00e9\\ud83d\\ude00'");
-        assert_eq!(js_string("\u{7f}\0"), "'\\u007f\\u0000'");
+        assert_eq!(
+            plan["listed_task"],
+            json!({"entry": text, "invokes": [text, ""]})
+        );
+        assert!(entry.contains("\u{2028}\u{2029}\u{e9}"), "{entry}");
+        assert_eq!(entry.lines().count(), main_entry(&EMPTY).lines().count());
     }
 }

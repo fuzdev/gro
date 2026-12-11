@@ -38,7 +38,7 @@ interface BinaryRun {
  * @param listed_task - the project task the policy file lists, as gro handed it
  * @param diffs_policy - whether gro diffed the policy file, as gro handed it
  * @param host_root - the host's handles, by default each throwing on use
- * @param log_level - `PUBLIC_LOG_LEVEL` as gro read it
+ * @param log_level - `PUBLIC_LOG_LEVEL` as gro read it, `null` when it's unset
  */
 const run = async (
 	args: Array<string>,
@@ -50,7 +50,7 @@ const run = async (
 	listed_task: { entry: string; invokes: Array<string> } | null = null,
 	diffs_policy = false,
 	host_root: BuiltinHostRoot = create_throwing_builtin_host_root(),
-	log_level?: string
+	log_level: string | null = null
 ): Promise<BinaryRun & { dir: string }> => {
 	const temp = realpathSync(mkdtempSync(join(tmpdir(), 'binary_main_')));
 	const dir = join(temp, dir_name);
@@ -76,15 +76,17 @@ const run = async (
 				recorded.urls.push(url);
 				return import_url(url);
 			},
-			home: undefined,
-			log_level,
-			version: '1.2.3-binary',
-			cli_name: 'xgro',
-			command_line,
-			node_command,
-			vitest_module_cache: null,
-			diffs_policy,
-			listed_task
+			plan: {
+				home: null,
+				log_level,
+				version: '1.2.3-binary',
+				cli_name: 'xgro',
+				command_line,
+				node_command,
+				vitest_module_cache: null,
+				diffs_policy,
+				listed_task
+			}
 		});
 	} finally {
 		rmSync(temp, { recursive: true });
@@ -416,7 +418,7 @@ test("colors follow the output streams gro's entry hands, both colored or plain"
 
 test("the level gro's entry hands sets the CLI's, and one that is none fails the run", async () => {
 	const { error } = silence_logs();
-	const level = async (log_level: string | undefined) =>
+	const level = async (log_level: string | null) =>
 		(
 			await run(
 				['--version'],

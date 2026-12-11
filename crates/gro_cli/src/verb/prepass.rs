@@ -82,6 +82,7 @@ use gro_runtime::verb::table::{BuiltinGrantsTable, BuiltinProgramGrant, PassEnv}
 use gro_runtime::{
     BINARY_NAME, CHECKOUT_GRO, EnvPattern, INSTALLED_GRO, PassEnvGrant, ProgramGrant,
 };
+use serde::Serialize;
 use thiserror::Error;
 
 use super::fallback::{
@@ -146,8 +147,9 @@ pub trait ProjectReads {
 }
 
 /// A project task the policy file lists, which runs on gro under its
-/// entry's closure.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// entry's closure, serialized into `binary_main`'s plan as its
+/// `listed_task` (`super::entry::BinaryMainPlan`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ListedTask {
     /// Its path, relative to the project's root, its entry's key.
     pub entry: String,
@@ -220,8 +222,8 @@ pub struct VerbRun {
     pub may_start: BTreeSet<String>,
     /// Whether the run's packages match the `development` condition.
     pub development: bool,
-    /// `HOME`, if it's set, which the entry names
-    /// (`super::entry::main_entry`).
+    /// `HOME`, if it's set, which `binary_main`'s plan names
+    /// (`super::entry::BinaryMainPlan`).
     pub home: Option<String>,
     /// `PUBLIC_LOG_LEVEL`, if it's set, which the entry names as it was
     /// read, for Gro's CLI to parse.
