@@ -13,8 +13,8 @@ This page is the short path in. The [runtime](runtime.md) doc has the why and th
 
 - Linux on x86_64: the build links a pinned x86_64 V8 archive, and the crates don't compile for another OS.
 - Landlock at its sixth ABI, which is Linux 6.12 or later, for the kernel box.
-  Below it, `gro run` runs in no box and says so, and a command like `gro check` runs on the Node gro instead
-  ([box](box.md#how-it-goes-up)).
+  Below it, `gro run` and a command like `gro check` are refused, exit 2, unless `GRO_FALLBACK=all` is set,
+  which runs `gro run` in no box and the command on the Node gro instead, each saying so ([box](box.md#how-it-goes-up)).
 - glibc 2.36 or later.
 - For a command of Gro's, a real `node` first on `PATH`: a script there, like a version manager's shim, is refused before anything runs, exit 2,
   naming the fix, unless `--allow-run-in=` names its directory ([box](box.md#how-it-goes-up)).
@@ -257,15 +257,15 @@ named, not accepted:
 A need the file can't accept yet, like a package's `env` or `spawn`, prints without failing the check ([in `gro check`](authority.md#in-gro-check)).
 
 Some commands run on the project's Node gro, which confines nothing, after a `note:` line that says why:
-`dev`, `build`, `clean`, `check --build`, a command that installs, `task`'s listing, a project task the policy file doesn't list,
-a project that installed another version of `@fuzdev/gro`, and a kernel below Landlock's sixth ABI
+`dev`, `build`, `clean`, `check --build`, a command that installs, `task`'s listing, and a project task the policy file doesn't list
 ([Gro's workflow](runtime.md#gros-workflow-on-the-runtime)).
-`GRO_FALLBACK=command`, for an agent's sandbox to set, refuses the fallbacks the project's files or the host decide, like another installed version, and a `gro run` in no box, exit 2;
-a project task the policy file doesn't list still runs on the Node gro under it, after the note:
+The fallbacks the project's files or the host decide, a project that installed another version of `@fuzdev/gro` and a kernel below Landlock's sixth ABI, are refused, exit 2, before anything runs,
+and so is a `gro run` in no box; `GRO_FALLBACK=all` takes them, each after a `note:` line.
+Unset, the refusal reads:
 
 ```console
-$ GRO_FALLBACK=command gro check
-error: GRO_FALLBACK=command refuses running the project's Node gro, which its files pick: the project installed @fuzdev/gro <installed version>, and this is <version>, so the project's own runs. Install @fuzdev/gro@<version> to run this one, or run node_modules/.bin/gro check for the project's, unconfined
+$ gro check
+error: gro refuses running the project's Node gro, which its files pick, unless GRO_FALLBACK=all: the project installed @fuzdev/gro <installed version>, and this is <version>, so the project's own runs. Install @fuzdev/gro@<version> to run this one, or run node_modules/.bin/gro check for the project's, unconfined
 ```
 
 ## What loads

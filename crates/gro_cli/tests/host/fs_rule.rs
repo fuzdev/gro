@@ -7,7 +7,7 @@ use std::path::Path;
 
 use serde_json::Value;
 
-use crate::support::{Scratch, fgro_command, spawn, without_unboxed_note};
+use crate::support::{Scratch, fgro_command, spawn, take_build_fallback, without_unboxed_note};
 use crate::{HINT_READ, HINT_WRITE};
 
 /// The script [`fs_a_root_s_directory_is_neither_moved_nor_removed`] runs:
@@ -526,6 +526,7 @@ fn fs_handle_refuses_a_symlink_swapped_onto_its_path() {
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped());
+    take_build_fallback(&mut command);
     let mut child = command.spawn().unwrap();
     let mut stdout = std::io::BufReader::new(child.stdout.take().unwrap());
     let mut line = String::new();
@@ -603,6 +604,7 @@ fn fs_real_path_refuses_a_root_moved_since_it_opened() {
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped());
+    take_build_fallback(&mut command);
     let mut child = command.spawn().unwrap();
     let mut stdout = std::io::BufReader::new(child.stdout.take().unwrap());
     let mut line = String::new();

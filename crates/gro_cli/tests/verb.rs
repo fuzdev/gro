@@ -437,6 +437,18 @@ fn planted_fgro(project: &Scratch, args: &[&str]) -> Command {
     command
 }
 
+/// The strict mode's refusal of `command` in a planted project that installs
+/// Gro `0.0.1-older`, as its line on stderr starts.
+fn mismatch_refusal(command: &str) -> String {
+    let version = version();
+    format!(
+        "error: {BINARY_NAME} refuses running the project's Node gro, which its files pick, \
+         unless GRO_FALLBACK=all: the project installed @fuzdev/gro 0.0.1-older, and this is \
+         {version}, so the project's own runs. Install @fuzdev/gro@{version} to run this one, or \
+         run node_modules/.bin/gro {command} for the project's, unconfined"
+    )
+}
+
 /// A command gro leaves to Node execs `node` from `PATH` over the
 /// installed Gro's `dist/invoke.js` with its loader registered, the
 /// command line as written, grant flags included, in the same directory
@@ -481,7 +493,8 @@ fn a_fallback_execs_the_installed_node_gro() {
 
 /// A fallback reads no policy file, nor does deciding one: beside a file that
 /// would refuse a run, and beside one accepting a package, another installed
-/// Gro decides it the same, and `GRO_FALLBACK=command` refuses it the same.
+/// Gro decides it the same under `GRO_FALLBACK=all`, and the strict mode, the
+/// default, refuses it the same.
 #[test]
 fn a_fallback_reads_no_policy() {
     for policy in [
@@ -493,16 +506,16 @@ fn a_fallback_reads_no_policy() {
         if let Some(policy) = policy {
             std::fs::write(project.0.join("gro.policy.json"), policy).unwrap();
         }
-        let (code, stdout, stderr) = run(planted_fgro(&project, &["check"]));
+        let mut command = planted_fgro(&project, &["check"]);
+        command.env("GRO_FALLBACK", "all");
+        let (code, stdout, stderr) = run(command);
         assert_eq!(code, Some(7), "{policy:?}: {stdout}{stderr}");
         assert_eq!(stderr.lines().count(), 1, "{policy:?}: {stderr}");
         assert!(project.0.join("record.txt").exists());
-        let mut command = planted_fgro(&project, &["check"]);
-        command.env("GRO_FALLBACK", "command");
-        let (code, _, stderr) = run(command);
+        let (code, _, stderr) = run(planted_fgro(&project, &["check"]));
         assert_eq!(code, Some(2), "{policy:?}: {stderr}");
         assert!(
-            stderr.starts_with("error: GRO_FALLBACK=command refuses running"),
+            stderr.starts_with(&mismatch_refusal("check")),
             "{policy:?}: {stderr}"
         );
     }
@@ -610,24 +623,34 @@ fn a_genfile_s_package_is_accepted_under_gen() {
     );
 }
 
-/// `GRO_FALLBACK=command` refuses a fallback another installed Gro decides,
-/// running nothing; any value it doesn't take is refused before anything
-/// runs; and a fallback with no built Gro, or none at all, is refused.
+/// The strict mode, unset or `GRO_FALLBACK=command`, refuses a fallback
+/// another installed Gro decides, running nothing, naming each way through;
+/// `GRO_FALLBACK=all` runs it; any value it doesn't take is refused before
+/// anything runs; and a fallback with no built Gro, or none at all, is
+/// refused.
 #[test]
 fn a_fallback_is_refused_before_anything_runs() {
     let older = planted_project("verb_strict", "0.0.1-older", true);
+    for policy in [None, Some("command")] {
+        let mut command = planted_fgro(&older, &["check"]);
+        if let Some(policy) = policy {
+            command.env("GRO_FALLBACK", policy);
+        }
+        let (code, stdout, stderr) = run(command);
+        assert_eq!(code, Some(2), "{policy:?}: {stdout}{stderr}");
+        assert_eq!(stdout, "", "{policy:?}");
+        assert_eq!(
+            stderr,
+            format!("{}\n", mismatch_refusal("check")),
+            "{policy:?}"
+        );
+        assert!(!older.0.join("record.txt").exists(), "{policy:?}");
+    }
     let mut command = planted_fgro(&older, &["check"]);
-    command.env("GRO_FALLBACK", "command");
-    let (code, stdout, stderr) = run(command);
-    assert_eq!(code, Some(2), "{stdout}{stderr}");
-    assert!(
-        stderr.starts_with("error: GRO_FALLBACK=command refuses running the project's Node gro"),
-        "{stderr}"
-    );
-    assert!(!older.0.join("record.txt").exists());
-    // the default runs it
-    let (code, _, stderr) = run(planted_fgro(&older, &["check"]));
+    command.env("GRO_FALLBACK", "all");
+    let (code, _, stderr) = run(command);
     assert_eq!(code, Some(7), "{stderr}");
+    assert!(older.0.join("record.txt").exists());
     for value in ["", "none"] {
         let mut command = planted_fgro(&older, &["dev"]);
         command.env("GRO_FALLBACK", value);
@@ -758,24 +781,28 @@ fn the_working_directory_holds_a_project() {
 }
 
 /// A bare `gro` and `gro -v` in a project that installs another Gro fall
-/// back to it as every command does, the note naming its version, and
-/// `GRO_FALLBACK=command` refuses them before anything runs.
+/// back to it under `GRO_FALLBACK=all` as every command does, the note
+/// naming its version, and the strict mode, the default, refuses them
+/// before anything runs.
 #[test]
 fn a_mismatched_gro_runs_the_listing_and_v() {
     let older = planted_project("verb_native_mismatch", "0.0.1-older", true);
     let record = older.0.join("record.txt");
     for args in [&[][..], &["-v"]] {
-        let (code, stdout, stderr) = run(planted_fgro(&older, args));
+        let mut command = planted_fgro(&older, args);
+        command.env("GRO_FALLBACK", "all");
+        let (code, stdout, stderr) = run(command);
         assert_eq!(code, Some(7), "{args:?}: {stdout}{stderr}");
         assert!(stderr.contains("0.0.1-older"), "{args:?}: {stderr}");
         assert!(record.exists(), "{args:?}");
         std::fs::remove_file(&record).unwrap();
-        let mut command = planted_fgro(&older, args);
-        command.env("GRO_FALLBACK", "command");
-        let (code, stdout, stderr) = run(command);
+        let (code, stdout, stderr) = run(planted_fgro(&older, args));
         assert_eq!(code, Some(2), "{args:?}: {stdout}{stderr}");
         assert!(
-            stderr.starts_with("error: GRO_FALLBACK=command refuses running"),
+            stderr.starts_with(&format!(
+                "error: {BINARY_NAME} refuses running the project's Node gro, which its files \
+                 pick, unless GRO_FALLBACK=all: "
+            )),
             "{args:?}: {stderr}"
         );
         assert!(!record.exists(), "{args:?}");
@@ -1394,9 +1421,9 @@ fn an_unlisted_task_falls_back_and_a_listed_one_refuses_a() {
 }
 
 /// In a project that installs a Gro, an unlisted task, `-A` included, falls
-/// back to it after the note, under `GRO_FALLBACK=command` too; a listed one
-/// falls back for another installed version, which `GRO_FALLBACK=command`
-/// refuses; and a policy file that's refused refuses `gro task <path>`
+/// back to it after the note, under every policy; a listed one falls back for
+/// another installed version under `GRO_FALLBACK=all`, which the strict mode,
+/// the default, refuses; and a policy file that's refused refuses `gro task <path>`
 /// whatever it lists, while a fallback of another command reads none.
 #[test]
 fn a_project_task_s_fallback_follows_the_policy_file() {
@@ -1411,6 +1438,7 @@ fn a_project_task_s_fallback_follows_the_policy_file() {
     for (args, policy) in [
         (&["task", "src/routes/other.task.ts"][..], None),
         (&["task", "./src/routes/other.task.ts"], Some("command")),
+        (&["task", "src/routes/other.task.ts"], Some("all")),
         (&["task", "-A", "src/routes/other.task.ts"], None),
     ] {
         let _ = std::fs::remove_file(project.0.join("record.txt"));
@@ -1425,18 +1453,21 @@ fn a_project_task_s_fallback_follows_the_policy_file() {
     }
     let older = planted_project("verb_task_older", "0.0.1-older", true);
     std::fs::write(older.0.join("gro.policy.json"), LISTED_POLICY).unwrap();
-    let (code, _, stderr) = run(planted_fgro(&older, &["task", "src/routes/post.task.ts"]));
+    let mut all = planted_fgro(&older, &["task", "src/routes/post.task.ts"]);
+    all.env("GRO_FALLBACK", "all");
+    let (code, _, stderr) = run(all);
     assert_eq!(code, Some(7), "{stderr}");
     assert!(
         stderr.contains("because the project installed @fuzdev/gro 0.0.1-older"),
         "{stderr}"
     );
-    let mut strict = planted_fgro(&older, &["task", "src/routes/post.task.ts"]);
-    strict.env("GRO_FALLBACK", "command");
-    let (code, _, stderr) = run(strict);
+    let (code, _, stderr) = run(planted_fgro(&older, &["task", "src/routes/post.task.ts"]));
     assert_eq!(code, Some(2), "{stderr}");
     assert!(
-        stderr.starts_with("error: GRO_FALLBACK=command refuses running the project's Node gro"),
+        stderr.starts_with(&format!(
+            "error: {BINARY_NAME} refuses running the project's Node gro, which its files pick, \
+             unless GRO_FALLBACK=all: "
+        )),
         "{stderr}"
     );
     // a refused file refuses a task, listed or not, and no other command's fallback

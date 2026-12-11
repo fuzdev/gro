@@ -535,8 +535,11 @@ fn a_builtin_s_help_runs_under_the_cli_s_row() {
         fallback(cli_args);
     }
     let older = project(Some("1.2.2"));
-    let Ok(VerbPlan::Fallback(mismatch)) =
-        plan_with(&["build", "--help"], Env::default(), &table, &older)
+    let all = Env {
+        fallback: Some("all"),
+        ..Env::default()
+    };
+    let Ok(VerbPlan::Fallback(mismatch)) = plan_with(&["build", "--help"], all, &table, &older)
     else {
         panic!("another version falls back for help too");
     };
@@ -550,19 +553,24 @@ fn a_builtin_s_help_runs_under_the_cli_s_row() {
     assert!(!run(&["check", "--help"]).programs.is_empty());
 }
 
-/// Another installed Gro falls back, decided by the project's files, which
-/// `GRO_FALLBACK=command` refuses, and only those; a command with no Gro
-/// installed to fall back to is refused.
+/// Another installed Gro falls back under `GRO_FALLBACK=all`, decided by
+/// the project's files, which the strict mode refuses, unset or
+/// `GRO_FALLBACK=command`, and only those; a command with no Gro installed
+/// to fall back to is refused.
 #[test]
 fn the_fallback_policy_refuses_what_the_project_s_files_decide() {
     let table = BuiltinGrantsTable::carried().unwrap();
     let older = project(Some("1.2.2"));
+    let unset = Env::default();
     let command = Env {
         fallback: Some("command"),
         ..Env::default()
     };
-    let Ok(VerbPlan::Fallback(mismatch)) = plan_with(&["check"], Env::default(), &table, &older)
-    else {
+    let all = Env {
+        fallback: Some("all"),
+        ..Env::default()
+    };
+    let Ok(VerbPlan::Fallback(mismatch)) = plan_with(&["check"], all, &table, &older) else {
         panic!("another version falls back");
     };
     assert_eq!(
@@ -572,24 +580,20 @@ fn the_fallback_policy_refuses_what_the_project_s_files_decide() {
             binary: VERSION.to_owned(),
         }]
     );
-    let all = Env {
-        fallback: Some("all"),
-        ..Env::default()
-    };
-    assert!(matches!(
-        plan_with(&["check"], all, &table, &older),
-        Ok(VerbPlan::Fallback(_))
-    ));
-    let refused = plan_with(&["check"], command, &table, &older).unwrap_err();
+    let refused = plan_with(&["check"], unset, &table, &older).unwrap_err();
     assert!(matches!(refused, VerbError::Strict { .. }), "{refused}");
     assert_eq!(refused.exit_code(), 2);
     assert_eq!(
         refused.to_string(),
-        "GRO_FALLBACK=command refuses running the project's Node gro, which its files pick: the \
-         project installed @fuzdev/gro 1.2.2, and this is 1.2.3, so the project's own runs. \
-         Install @fuzdev/gro@1.2.3 to run this one, or run node_modules/.bin/gro check for the \
-         project's, unconfined"
+        format!(
+            "{BINARY_NAME} refuses running the project's Node gro, which its files pick, unless \
+             GRO_FALLBACK=all: the project installed @fuzdev/gro 1.2.2, and this is 1.2.3, so the \
+             project's own runs. Install @fuzdev/gro@1.2.3 to run this one, or run \
+             node_modules/.bin/gro check for the project's, unconfined"
+        )
     );
+    let explicit = plan_with(&["check"], command, &table, &older).unwrap_err();
+    assert_eq!(explicit.to_string(), refused.to_string());
     // the whole command line, its grant flags split off, each argument as a
     // shell reads it back, so a check never names a writing command
     let quoted = plan_with(
@@ -603,7 +607,7 @@ fn the_fallback_policy_refuses_what_the_project_s_files_decide() {
             "",
             "x\u{1b}[2J",
         ],
-        command,
+        unset,
         &table,
         &older,
     )
@@ -616,27 +620,31 @@ fn the_fallback_policy_refuses_what_the_project_s_files_decide() {
         "{quoted}"
     );
     // a reason the project's files decide beside the command's is refused too
-    assert!(matches!(
-        plan_with(&["dev"], command, &table, &older),
-        Err(VerbError::Strict { .. })
-    ));
+    for env in [unset, command] {
+        assert!(matches!(
+            plan_with(&["dev"], env, &table, &older),
+            Err(VerbError::Strict { .. })
+        ));
+    }
     // the command's own reasons, and a run on gro, pass
     let current = project(Some(VERSION));
-    assert!(matches!(
-        plan_with(&["dev"], command, &table, &current),
-        Ok(VerbPlan::Fallback(_))
-    ));
-    assert!(matches!(
-        plan_with(&["check"], command, &table, &current),
-        Ok(VerbPlan::Run(_))
-    ));
+    for env in [unset, command, all] {
+        assert!(matches!(
+            plan_with(&["dev"], env, &table, &current),
+            Ok(VerbPlan::Fallback(_))
+        ));
+        assert!(matches!(
+            plan_with(&["check"], env, &table, &current),
+            Ok(VerbPlan::Run(_))
+        ));
+    }
     // no Gro installed: gro runs what it can, and refuses a fallback
     let none = project(None);
     assert!(matches!(
-        plan_with(&["check"], command, &table, &none),
+        plan_with(&["check"], unset, &table, &none),
         Ok(VerbPlan::Run(_))
     ));
-    let no_gro = plan_with(&["dev"], Env::default(), &table, &none).unwrap_err();
+    let no_gro = plan_with(&["dev"], unset, &table, &none).unwrap_err();
     assert_eq!(
         no_gro.to_string(),
         format!(
@@ -1186,8 +1194,8 @@ fn a_message_names_the_project_s_node_gro() {
 /// In Gro's own checkout, which installs no Gro, a fallback runs the
 /// checkout's own build, rooted at the project's root, whatever the
 /// checkout's `dist/` holds, which the exec checks; under
-/// `GRO_FALLBACK=command` too, since the command line decides it, and no
-/// version reason applies. A Gro the checkout installed runs first, its
+/// the strict mode, the default, too, since the command line decides it,
+/// and no version reason applies. A Gro the checkout installed runs first, its
 /// version still checked; any other project with none is refused.
 #[test]
 fn a_fallback_in_gro_s_own_checkout_runs_its_build() {
@@ -1202,9 +1210,13 @@ fn a_fallback_in_gro_s_own_checkout_runs_its_build() {
         fallback: Some("command"),
         ..Env::default()
     };
+    let all = Env {
+        fallback: Some("all"),
+        ..Env::default()
+    };
     let own = FallbackGro::Checkout(PathBuf::from(ROOT));
     assert_eq!(own.dist(), Path::new("/p/dist"));
-    for env in [Env::default(), strict] {
+    for env in [Env::default(), strict, all] {
         for (cli_args, reasons) in [
             (
                 &["task", "src/a.task.ts"][..],
@@ -1349,8 +1361,8 @@ fn a_listed_task_runs_on_gro_under_its_entry_s_closure() {
 }
 
 /// A task the policy file doesn't list falls back, its reason saying why,
-/// with the hint where the file could list it; under `GRO_FALLBACK=command`
-/// too, since the command line decides it.
+/// with the hint where the file could list it; under the strict mode, the
+/// default, too, since the command line decides it.
 #[test]
 fn an_unlisted_task_falls_back_saying_why() {
     let project = with_policy(TASKS_POLICY, VERSION);
@@ -1362,7 +1374,11 @@ fn an_unlisted_task_falls_back_saying_why() {
         fallback: Some("command"),
         ..Env::default()
     };
-    for env in [Env::default(), strict] {
+    let all = Env {
+        fallback: Some("all"),
+        ..Env::default()
+    };
+    for env in [Env::default(), strict, all] {
         for (path, reason) in [
             (
                 "src/other.task.ts",
@@ -1413,12 +1429,17 @@ fn an_unlisted_task_falls_back_saying_why() {
 }
 
 /// A listed task falls back as every command does for another installed
-/// Gro, which `GRO_FALLBACK=command` refuses.
+/// Gro under `GRO_FALLBACK=all`, which the strict mode, the default,
+/// refuses.
 #[test]
 fn a_listed_task_falls_back_for_another_installed_gro() {
     let project = with_policy(TASKS_POLICY, "0.0.1-older");
     let cli_args = ["task", "src/routes/post.task.ts"];
-    match planned_in(&cli_args, Env::default(), &project) {
+    let all = Env {
+        fallback: Some("all"),
+        ..Env::default()
+    };
+    match planned_in(&cli_args, all, &project) {
         Ok(VerbPlan::Fallback(fallback)) => assert_eq!(
             fallback.reasons,
             [FallbackReason::VersionMismatch {
@@ -1428,16 +1449,13 @@ fn a_listed_task_falls_back_for_another_installed_gro() {
         ),
         other => panic!("falls back: {other:?}"),
     }
-    let strict = Env {
-        fallback: Some("command"),
-        ..Env::default()
-    };
+    let strict = Env::default();
     assert!(matches!(
         planned_in(&cli_args, strict, &project),
         Err(VerbError::Strict { .. })
     ));
     // an unlisted one gives both reasons, and is refused the same
-    let both = match planned_in(&["task", "src/other.task.ts"], Env::default(), &project) {
+    let both = match planned_in(&["task", "src/other.task.ts"], all, &project) {
         Ok(VerbPlan::Fallback(fallback)) => fallback.reasons,
         other => panic!("falls back: {other:?}"),
     };
@@ -1492,8 +1510,12 @@ fn a_refused_policy_file_refuses_a_task_and_every_run() {
         planned_in(&["task", "src/a.task.ts"], Env::default(), &older),
         Err(VerbError::Policy(_))
     ));
+    let all = Env {
+        fallback: Some("all"),
+        ..Env::default()
+    };
     assert!(matches!(
-        planned_in(&["check"], Env::default(), &older),
+        planned_in(&["check"], all, &older),
         Ok(VerbPlan::Fallback(_))
     ));
 }

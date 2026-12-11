@@ -20,10 +20,10 @@
 //! `python3` installs before it execs `fgro`, so the box takes the host's
 //! network with every internet socket refused, and says so. Another filter,
 //! refusing `landlock_create_ruleset` as a kernel without Landlock does,
-//! forces the box's floor below, so the command falls back to the project's
-//! Node gro (a `node` of the test's own that records how it was run) with
-//! the process as it started, a descriptor it inherited and its network
-//! unchanged, or is refused under `GRO_FALLBACK=command`. Then the refusals
+//! forces the box's floor below, so the command is refused, or under
+//! `GRO_FALLBACK=all` falls back to the project's Node gro (a `node` of the
+//! test's own that records how it was run) with the process as it started, a
+//! descriptor it inherited and its network unchanged. Then the refusals
 //! before the box: `-A`, and a socket on stdin. `gro run`'s box is
 //! `run_boxed.rs`'s.
 //!

@@ -234,9 +234,9 @@ fn the_floor_s_refusal_names_the_kernel_s_landlock() {
 }
 
 /// A kernel below the floor runs the project's Node gro, saying why, Gro's
-/// own checkout's build in the checkout; under `GRO_FALLBACK=command` it's
-/// refused, naming the Node gro's command; and with no Node gro it's
-/// refused as any fallback is.
+/// own checkout's build in the checkout, under `GRO_FALLBACK=all`; under the
+/// strict mode, the default, it's refused, naming the variable and the Node
+/// gro's command; and with no Node gro it's refused as any fallback is.
 #[test]
 fn a_kernel_below_the_floor_falls_back_unless_the_policy_refuses() {
     let gro = InstalledPackage {
@@ -266,7 +266,7 @@ fn a_kernel_below_the_floor_falls_back_unless_the_policy_refuses() {
         run(
             FlagDirs::default(),
             false,
-            FallbackPolicy::Command,
+            FallbackPolicy::default(),
             Some(gro),
         ),
         reason.clone(),
@@ -276,10 +276,12 @@ fn a_kernel_below_the_floor_falls_back_unless_the_policy_refuses() {
     assert_eq!(refused.exit_code(), EXIT_USAGE);
     assert_eq!(
         refused.to_string(),
-        "GRO_FALLBACK=command refuses running the project's Node gro, which confines nothing, \
-         in the kernel box's place: the kernel's Landlock is ABI 5, below the ABI 6 (Linux \
-         6.12) the kernel box needs. Run node_modules/.bin/gro check --watch for the project's, \
-         unconfined"
+        format!(
+            "{BINARY_NAME} refuses running the project's Node gro, which confines nothing, in the \
+             kernel box's place, unless GRO_FALLBACK=all: the kernel's Landlock is ABI 5, below \
+             the ABI 6 (Linux 6.12) the kernel box needs. Run node_modules/.bin/gro check --watch \
+             for the project's, unconfined"
+        )
     );
     let none = floor_fallback(
         run(FlagDirs::default(), false, FallbackPolicy::All, None),
@@ -297,7 +299,7 @@ fn a_kernel_below_the_floor_falls_back_unless_the_policy_refuses() {
     );
     // no Node gro to name, strict or not
     let strict_none = floor_fallback(
-        run(FlagDirs::default(), false, FallbackPolicy::Command, None),
+        run(FlagDirs::default(), false, FallbackPolicy::default(), None),
         reason.clone(),
     )
     .unwrap_err();
@@ -307,19 +309,24 @@ fn a_kernel_below_the_floor_falls_back_unless_the_policy_refuses() {
     );
     assert_eq!(
         strict_none.to_string(),
-        "GRO_FALLBACK=command refuses running a Node gro, which confines nothing, in the kernel \
-         box's place: the kernel's Landlock is ABI 5, below the ABI 6 (Linux 6.12) the kernel box \
-         needs, and this project installs none"
+        format!(
+            "{BINARY_NAME} refuses running a Node gro, which confines nothing, in the kernel box's \
+             place, unless GRO_FALLBACK=all: the kernel's Landlock is ABI 5, below the ABI 6 \
+             (Linux 6.12) the kernel box needs, and this project installs none: npm i -D \
+             @fuzdev/gro"
+        )
     );
     // Gro's own checkout names its CLI
     let strict_checkout =
         floor_fallback(checkout_run(FallbackPolicy::Command), reason.clone()).unwrap_err();
     assert_eq!(
         strict_checkout.to_string(),
-        "GRO_FALLBACK=command refuses running the project's Node gro, which confines nothing, \
-         in the kernel box's place: the kernel's Landlock is ABI 5, below the ABI 6 (Linux \
-         6.12) the kernel box needs. Run ./dist/gro.js check --watch for the project's, \
-         unconfined"
+        format!(
+            "{BINARY_NAME} refuses running the project's Node gro, which confines nothing, in the \
+             kernel box's place, unless GRO_FALLBACK=all: the kernel's Landlock is ABI 5, below \
+             the ABI 6 (Linux 6.12) the kernel box needs. Run ./dist/gro.js check --watch for \
+             the project's, unconfined"
+        )
     );
     // and runs its own build
     let checkout = floor_fallback(checkout_run(FallbackPolicy::All), reason).unwrap();

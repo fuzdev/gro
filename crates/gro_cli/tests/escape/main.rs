@@ -163,9 +163,8 @@ impl Under {
 }
 
 /// The variables a run and its box read, cleared so the harness's own don't
-/// leak in.
-const CLEARED: [&str; 10] = [
-    "GRO_FALLBACK",
+/// leak in; `GRO_FALLBACK` is the build's (`support::take_build_fallback`).
+const CLEARED: [&str; 9] = [
     "NODE_ENV",
     "NODE_OPTIONS",
     "TMP",

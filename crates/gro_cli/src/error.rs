@@ -23,7 +23,7 @@ use crate::cli::{
 use crate::policy::ListingError;
 use crate::print::{echo_argument, escape_controls, stderr_line};
 use crate::start::BoxStartError;
-use crate::verb::fallback::KernelLandlock;
+use crate::verb::fallback::{GRO_FALLBACK, KernelLandlock};
 use crate::verb::prepass::{VerbError, command_line};
 use crate::{EXIT_FAILURE, EXIT_USAGE};
 
@@ -392,10 +392,11 @@ pub enum CliError {
     /// it holds and where a package it names leads are the project's.
     #[error("{}", escape_controls(&.0.to_string()))]
     Policy(#[from] PolicyError),
-    /// `GRO_FALLBACK=command` refuses running `gro run` in no kernel box.
+    /// The strict mode, the default, refuses running `gro run` in no kernel
+    /// box.
     #[error(
-        "GRO_FALLBACK=command refuses running {BINARY_NAME} {RUN} in no kernel box, where only \
-         the runtime's own checks hold its grants: {0}"
+        "{BINARY_NAME} {RUN} refuses to run in no kernel box, where only the runtime's own \
+         checks hold its grants, unless {GRO_FALLBACK}=all: {0}"
     )]
     StrictUnboxed(Unboxed),
     /// `gro run`'s module failed, printed as [`run_failure`] prints it.

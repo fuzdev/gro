@@ -10,15 +10,15 @@
 //! 1. A build with no snapshot can't hold the box: started from source,
 //!    the runtime reads `deno_web`'s JS and makes Gro's library from the
 //!    build tree, which no rule of the box admits. A command of Gro's is
-//!    refused; `gro run` runs in no box after a note saying so, or is
-//!    refused under `GRO_FALLBACK=command`.
+//!    refused; `gro run` is refused unless `GRO_FALLBACK=all`, which runs
+//!    it in no box after a note saying so.
 //! 2. `-A` is refused, naming the project's Node gro, the unconfined
 //!    spelling: no box holds it. `gro run -A` never gets here: it runs
 //!    unconfined, in no box.
 //! 3. The probes that change nothing: the kernel's Landlock held to the
 //!    box's floor (`probe_floor`), where a kernel below it is a fallback
-//!    the host decides, refused under `GRO_FALLBACK=command`: a command of
-//!    Gro's execs the project's Node gro here ([`floor_fallback`]), as the
+//!    the host decides, refused unless `GRO_FALLBACK=all`: under it a command
+//!    of Gro's execs the project's Node gro here ([`floor_fallback`]), as the
 //!    pre-pass's fallbacks exec it, with the process as it started, and
 //!    `gro run` runs in no box after a note saying so; then stdin,
 //!    stdout, and stderr held to what the box allows (`check_stdio`); then
@@ -106,7 +106,7 @@
 //! ([`walls_note`]), since the tool's own error may be a wall it met.
 //!
 //! Exit codes ([`BoxStartError::exit_code`]): `2` for what the caller
-//! changes, `-A`, a run in no box `GRO_FALLBACK=command` refuses, a socket
+//! changes, `-A`, a run in no box without `GRO_FALLBACK=all`, a socket
 //! on stdio, a command's project root that is or holds the home directory
 //! (`CliError::RootHoldsHome`), a directory a grant flag lists inside
 //! the project that leads out of it through a symlink, or through one into
@@ -128,7 +128,7 @@
 //! the compiler. The floor's fallback is the host deciding to run the Node
 //! Gro, which confines nothing, or `gro run` in no box, which only the
 //! runtime's native checks hold: its note is a review signal, and
-//! `GRO_FALLBACK=command` refusing it a boundary, a native check before
+//! its refusal without `GRO_FALLBACK=all` a boundary, a native check before
 //! anything runs. Every note and refusal here is a review signal the run's
 //! code could print as well.
 //!
@@ -698,7 +698,7 @@ fn command_home_root(run: &RunStart, home: Option<&OsStr>) -> Option<CliError> {
 /// Where the box can't go up, `why`: a command of Gro's on a kernel below
 /// the floor execs the project's Node gro over `cli_args` or is refused
 /// ([`floor_fallback`]), and on a build with no snapshot is refused; `gro
-/// run` is refused under `GRO_FALLBACK=command`, else runs in no box after
+/// run` is refused unless `GRO_FALLBACK=all`, which runs it in no box after
 /// a note saying so ([`unboxed_note`]), returning the exit code.
 fn unboxed(
     run: RunStart,

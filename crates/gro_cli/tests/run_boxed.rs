@@ -33,9 +33,9 @@ use support::{
 };
 
 /// The variables the run and its box read, cleared so the harness's own
-/// don't leak in.
-const CLEARED: [&str; 9] = [
-    "GRO_FALLBACK",
+/// don't leak in; `GRO_FALLBACK` is the build's
+/// (`support::take_build_fallback`).
+const CLEARED: [&str; 8] = [
     "TMPDIR",
     "TMP",
     "TEMP",
@@ -616,10 +616,11 @@ fn a_root_that_is_or_holds_the_home_directory_is_refused() {
     );
 }
 
-/// Below the box's Landlock floor `gro run` runs in no box after a note
-/// saying so, its programs' clause where it may start one; under
-/// `GRO_FALLBACK=command` it's refused, and a `GRO_FALLBACK` naming no
-/// policy is refused wherever the box goes up. The project's policy file is
+/// Below the box's Landlock floor `gro run` runs in no box under
+/// `GRO_FALLBACK=all` after a note saying so, its programs' clause where it
+/// may start one; under the strict mode, unset or `GRO_FALLBACK=command`,
+/// it's refused, and a `GRO_FALLBACK` naming no policy is refused wherever
+/// the box goes up. The project's policy file is
 /// read there as in the box, one it doesn't take refusing it, with no note.
 #[test]
 #[cfg_attr(
@@ -639,14 +640,15 @@ fn below_the_floor_it_runs_in_no_box_unless_the_policy_refuses() {
             .args([LANDLOCK_CREATE_RULESET.to_string(), ENOSYS.to_string()]);
         let mut command = support::wrapped_fgro_command(command, args);
         in_env(&mut command, &scratch, &dir);
-        if let Some(policy) = policy {
-            command.env("GRO_FALLBACK", policy);
-        }
+        match policy {
+            Some(policy) => command.env("GRO_FALLBACK", policy),
+            None => command.env_remove("GRO_FALLBACK"),
+        };
         run(command)
     };
     let why = "Landlock isn't available here (the kernel has none, or a seccomp filter refuses \
                its calls), which the kernel box needs at ABI 6 (Linux 6.12) or later";
-    let (code, stdout, stderr) = below(&["run", "main.mjs"], None);
+    let (code, stdout, stderr) = below(&["run", "main.mjs"], Some("all"));
     assert_eq!((code, stdout.as_str()), (Some(0), "ran\n"), "{stderr}");
     assert_eq!(
         stderr,
@@ -676,15 +678,22 @@ fn below_the_floor_it_runs_in_no_box_unless_the_policy_refuses() {
         "{stderr}"
     );
     std::fs::remove_file(dir.join("gro.policy.json")).unwrap();
-    let (code, stdout, stderr) = below(&["run", "main.mjs"], Some("command"));
-    assert_eq!((code, stdout.as_str()), (Some(2), ""), "{stderr}");
-    assert_eq!(
-        stderr,
-        format!(
-            "error: GRO_FALLBACK=command refuses running {BINARY_NAME} run in no kernel box, where \
-             only the runtime's own checks hold its grants: {why}\n"
-        )
-    );
+    for policy in [None, Some("command")] {
+        let (code, stdout, stderr) = below(&["run", "main.mjs"], policy);
+        assert_eq!(
+            (code, stdout.as_str()),
+            (Some(2), ""),
+            "{policy:?}: {stderr}"
+        );
+        assert_eq!(
+            stderr,
+            format!(
+                "error: {BINARY_NAME} run refuses to run in no kernel box, where only the \
+                 runtime's own checks hold its grants, unless GRO_FALLBACK=all: {why}\n"
+            ),
+            "{policy:?}"
+        );
+    }
     let mut command = in_scratch(&scratch, &dir, &["run", "main.mjs"]);
     command.env("GRO_FALLBACK", "Command");
     let (code, _, stderr) = run(command);
@@ -1001,9 +1010,10 @@ fn only_a_run_that_may_start_a_program_takes_a_network_namespace() {
     }
 }
 
-/// A build with no snapshot runs `gro run` in no box after a note saying
-/// so, which the other cases' support strips, and `GRO_FALLBACK=command`
-/// refuses it.
+/// A build with no snapshot runs `gro run` in no box under
+/// `GRO_FALLBACK=all`, after a note saying so, which the other cases'
+/// support strips; the strict mode refuses it, unset or
+/// `GRO_FALLBACK=command`, naming the variable.
 #[test]
 #[cfg_attr(
     feature = "snapshot",
@@ -1035,18 +1045,25 @@ fn a_build_with_no_snapshot_runs_in_no_box_saying_so() {
              can\n"
         )
     );
-    let mut command = in_scratch(&scratch, &dir, &["run", "main.mjs"]);
-    command.env("GRO_FALLBACK", "command");
-    let output = command.output().unwrap();
-    assert_eq!(output.status.code(), Some(2));
-    assert_eq!(
-        String::from_utf8(output.stderr).unwrap(),
-        format!(
-            "error: GRO_FALLBACK=command refuses running {BINARY_NAME} run in no kernel box, where \
-             only the runtime's own checks hold its grants: this build has no startup snapshot \
-             (cargo xtask build makes one)\n"
-        )
-    );
+    for policy in [None, Some("command")] {
+        let mut command = in_scratch(&scratch, &dir, &["run", "main.mjs"]);
+        match policy {
+            Some(policy) => command.env("GRO_FALLBACK", policy),
+            None => command.env_remove("GRO_FALLBACK"),
+        };
+        let output = command.output().unwrap();
+        assert_eq!(output.status.code(), Some(2), "{policy:?}");
+        assert_eq!(output.stdout, b"", "{policy:?}");
+        assert_eq!(
+            String::from_utf8(output.stderr).unwrap(),
+            format!(
+                "error: {BINARY_NAME} run refuses to run in no kernel box, where only the \
+                 runtime's own checks hold its grants, unless GRO_FALLBACK=all: this build has no \
+                 startup snapshot (cargo xtask build makes one)\n"
+            ),
+            "{policy:?}"
+        );
+    }
 }
 
 /// What a run refused, then why that fails it, as stderr ends.
@@ -1172,13 +1189,15 @@ fn an_entry_in_no_project_loads_only_its_import_graph() {
         (Some(1), "types refused\n"),
         "{stderr}"
     );
-    // below the floor, in no box, the run's loader refuses it all the same
+    // below the floor, in no box under `GRO_FALLBACK=all`, the run's loader
+    // refuses it all the same
     let mut command = Command::new(python3());
     command
         .args(["-I", "-c", FILTER])
         .args([LANDLOCK_CREATE_RULESET.to_string(), ENOSYS.to_string()]);
     let mut command = support::wrapped_fgro_command(command, &["run", "x.ts"]);
     in_env(&mut command, &scratch, &loose);
+    command.env("GRO_FALLBACK", "all");
     let (code, stdout, stderr) = run(command);
     assert_eq!(
         (code, stdout),

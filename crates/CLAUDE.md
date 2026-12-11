@@ -424,11 +424,13 @@ commands' output to the Node gro's
 each case names, run from `--verify`, ignored in a plain `cargo test`;
 they need Landlock ABI 6, `python3`, the checkout's `node_modules`, and a
 `node` on `PATH` that is no version manager's shim. `gro run` runs in its
-box only from a snapshot build too, and in no box, after a note, from a
-plain one: `tests/run_boxed.rs` holds its box from inside, run from
-`--verify` but for the cases decided before the box, and the other suites
-that run `gro run` run in both builds, the plain build's note dropped
-from what they read (`support::without_unboxed_note`), a case about the
+box only from a snapshot build too, and from a plain one is refused but
+under `GRO_FALLBACK=all`, which runs it in no box, after a note:
+`tests/run_boxed.rs` holds its box from inside, run from `--verify` but
+for the cases decided before the box, and the other suites that run `gro
+run` run in both builds, a plain build's case taking the fallback
+(`support::take_build_fallback`) and its note dropped from what they read
+(`support::without_unboxed_note`), a case about the
 realm's own rules where the box changes what it measures (a temporary
 directory, a descriptor counted from outside) ignored in the snapshot
 build.

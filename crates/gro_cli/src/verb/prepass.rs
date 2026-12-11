@@ -85,7 +85,8 @@ use gro_runtime::{
 use thiserror::Error;
 
 use super::fallback::{
-    FallbackPolicy, FallbackPolicyError, FallbackReason, UnlistedTask, fallback_reasons,
+    FallbackPolicy, FallbackPolicyError, FallbackReason, GRO_FALLBACK, UnlistedTask,
+    fallback_reasons,
 };
 use super::grant_flags::{GrantFlagsError, split_grant_flags, to_run_grant};
 use crate::cli::{FlagDirs, RunGrant, run_env_without_run};
@@ -352,12 +353,12 @@ pub enum VerbError {
         /// Why, as resolution names it.
         kind: ResolveErrorKind,
     },
-    /// `GRO_FALLBACK=command` refuses a fallback the project's files
+    /// The strict mode, the default, refuses a fallback the project's files
     /// decide.
     #[error(
-        "GRO_FALLBACK=command refuses running the project's Node gro, which its files pick: {}. \
-         Install {GRO_PACKAGE}@{binary} to run this one, or run {} for the project's, \
-         unconfined",
+        "{BINARY_NAME} refuses running the project's Node gro, which its files pick, unless \
+         {GRO_FALLBACK}=all: {}. Install {GRO_PACKAGE}@{binary} to run this one, or run {} for \
+         the project's, unconfined",
         joined_reasons(.reasons),
         installed_gro_command(.cli_args)
     )]
@@ -369,7 +370,7 @@ pub enum VerbError {
         /// `gro`'s version.
         binary: String,
     },
-    /// `GRO_FALLBACK=command` refuses a fallback the host decides.
+    /// The strict mode, the default, refuses a fallback the host decides.
     #[error("{}", strict_host(.reason, *.node_gro, .cli_args))]
     StrictHost {
         /// The command line, its grant flags split off.
@@ -614,21 +615,23 @@ fn check_turned_off_spelling(node_gro: NodeGro, cli_args: &[String]) -> String {
     )
 }
 
-/// The refusal by `GRO_FALLBACK=command` of the fallback the host decides,
-/// `reason`, naming `cli_args` on `node_gro`.
+/// The strict mode's refusal of the fallback the host decides, `reason`,
+/// naming `cli_args` on `node_gro`, or with none, the install that, with
+/// `GRO_FALLBACK=all`, gives the fallback a Node gro to run.
 fn strict_host(reason: &FallbackReason, node_gro: NodeGro, cli_args: &[String]) -> String {
     node_gro.command(cli_args).map_or_else(
         || {
             format!(
-                "GRO_FALLBACK=command refuses running a Node gro, which confines nothing, in the \
-                 kernel box's place: {reason}, and this project installs none"
+                "{BINARY_NAME} refuses running a Node gro, which confines nothing, in the kernel \
+                 box's place, unless {GRO_FALLBACK}=all: {reason}, and this project installs \
+                 none: {INSTALL_GRO}"
             )
         },
         |command| {
             format!(
-                "GRO_FALLBACK=command refuses running the project's Node gro, which confines \
-                 nothing, in the kernel box's place: {reason}. Run {command} for the project's, \
-                 unconfined"
+                "{BINARY_NAME} refuses running the project's Node gro, which confines nothing, in \
+                 the kernel box's place, unless {GRO_FALLBACK}=all: {reason}. Run {command} for \
+                 the project's, unconfined"
             )
         },
     )
@@ -982,8 +985,8 @@ impl From<VerbRun> for RunStart {
 ///
 /// # Errors
 ///
-/// Returns [`VerbError::StrictHost`] when `GRO_FALLBACK=command` refuses a
-/// fallback the host decides, and [`VerbError::NoNodeGro`] when the
+/// Returns [`VerbError::StrictHost`] when the strict mode, the default,
+/// refuses a fallback the host decides, and [`VerbError::NoNodeGro`] when the
 /// project installed no Gro and isn't Gro's own checkout.
 pub fn floor_fallback(run: RunStart, reason: FallbackReason) -> Result<VerbFallback, VerbError> {
     if run.policy.refuses(std::slice::from_ref(&reason)) {

@@ -327,10 +327,16 @@ fn fake_node_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/verb_box/bin")
 }
 
+/// Each value of `GRO_FALLBACK` a case runs under: unset, the strict mode's
+/// spelling, and the one that takes every fallback.
+const POLICIES: [Option<&str>; 3] = [None, Some("command"), Some("all")];
+
 /// Below the box's Landlock floor, the host decides the fallback: the
 /// command runs on the project's Node gro, saying why, with the process as
-/// it started, its inherited descriptor open and its network the host's;
-/// `GRO_FALLBACK=command` refuses it, naming the Node gro's command. A
+/// it started, its inherited descriptor open and its network the host's,
+/// under `GRO_FALLBACK=all`; the strict mode, unset or
+/// `GRO_FALLBACK=command`, refuses it, naming the variable and the Node gro's
+/// command. A
 /// policy file that's refused refuses the command first, since the
 /// pre-pass of a command that would run on gro reads it before the floor's
 /// probe.
@@ -343,7 +349,7 @@ fn below_the_floor_the_host_decides_the_fallback() {
     let project = planted_project("verb_box_floor");
     std::fs::write(project.0.join("gro.policy.json"), "nope").unwrap();
     let record = project.0.join("record.txt");
-    let below = |strict: bool| {
+    let below = |policy: Option<&str>| {
         let args = ["check".to_owned()];
         let mut command = filtered(
             LANDLOCK_CREATE_RULESET,
@@ -361,34 +367,40 @@ fn below_the_floor_the_host_decides_the_fallback() {
                 format!("{}:/usr/bin:/bin", fake_node_dir().display()),
             )
             .env("FAKE_NODE_RECORD", &record);
-        if strict {
-            command.env("GRO_FALLBACK", "command");
+        if let Some(policy) = policy {
+            command.env("GRO_FALLBACK", policy);
         }
         run(command)
     };
-    for strict in [true, false] {
-        let (code, stdout, stderr) = below(strict);
-        assert_eq!(code, Some(2), "{strict}: {stdout}{stderr}");
+    for policy in POLICIES {
+        let (code, stdout, stderr) = below(policy);
+        assert_eq!(code, Some(2), "{policy:?}: {stdout}{stderr}");
         assert!(
             stderr.ends_with(
                 "gro.policy.json: it isn't valid JSON: expected ident at line 1 column 2\n"
             ),
-            "{strict}: {stderr}"
+            "{policy:?}: {stderr}"
         );
-        assert!(!record.exists(), "{strict}");
+        assert!(!record.exists(), "{policy:?}");
     }
     std::fs::remove_file(project.0.join("gro.policy.json")).unwrap();
-    let (code, stdout, stderr) = below(true);
-    assert_eq!(code, Some(2), "{stdout}{stderr}");
-    assert_eq!(
-        stderr,
-        "error: GRO_FALLBACK=command refuses running the project's Node gro, which confines \
-         nothing, in the kernel box's place: Landlock isn't available here (the kernel has none, \
-         or a seccomp filter refuses its calls), which the kernel box needs at ABI 6 (Linux \
-         6.12) or later. Run node_modules/.bin/gro check for the project's, unconfined\n"
-    );
-    assert!(!record.exists());
-    let (code, stdout, stderr) = below(false);
+    for policy in [None, Some("command")] {
+        let (code, stdout, stderr) = below(policy);
+        assert_eq!(code, Some(2), "{policy:?}: {stdout}{stderr}");
+        assert_eq!(
+            stderr,
+            format!(
+                "error: {BINARY_NAME} refuses running the project's Node gro, which confines \
+                 nothing, in the kernel box's place, unless GRO_FALLBACK=all: Landlock isn't \
+                 available here (the kernel has none, or a seccomp filter refuses its calls), \
+                 which the kernel box needs at ABI 6 (Linux 6.12) or later. Run \
+                 node_modules/.bin/gro check for the project's, unconfined\n"
+            ),
+            "{policy:?}"
+        );
+        assert!(!record.exists(), "{policy:?}");
+    }
+    let (code, stdout, stderr) = below(Some("all"));
     assert_eq!(code, Some(7), "{stdout}{stderr}");
     assert_eq!(
         stderr,
@@ -411,8 +423,9 @@ fn below_the_floor_the_host_decides_the_fallback() {
 }
 
 /// Below the box's Landlock floor, a bare `gro` and `gro -v`, which gro
-/// otherwise answers natively, fall back as every command does, and
-/// `GRO_FALLBACK=command` refuses them; neither needs a snapshot build. A
+/// otherwise answers natively, fall back as every command does under
+/// `GRO_FALLBACK=all`, and the strict mode, unset or `GRO_FALLBACK=command`,
+/// refuses them; neither needs a snapshot build. A
 /// policy file that's refused refuses both first, since the pre-pass reads
 /// it before the floor's probe.
 #[test]
@@ -422,7 +435,7 @@ fn below_the_floor_the_native_answers_fall_back() {
     let record = project.0.join("record.txt");
     for args in [vec![], vec!["-v".to_owned()]] {
         std::fs::write(&policy, "nope").unwrap();
-        for strict in [true, false] {
+        for fallback in POLICIES {
             let mut command = filtered(LANDLOCK_CREATE_RULESET, ENOSYS, None, &args);
             for name in CLEARED {
                 command.env_remove(name);
@@ -434,23 +447,23 @@ fn below_the_floor_the_native_answers_fall_back() {
                     format!("{}:/usr/bin:/bin", fake_node_dir().display()),
                 )
                 .env("FAKE_NODE_RECORD", &record);
-            if strict {
-                command.env("GRO_FALLBACK", "command");
+            if let Some(fallback) = fallback {
+                command.env("GRO_FALLBACK", fallback);
             }
             let (code, stdout, stderr) = run(command);
-            assert_eq!(code, Some(2), "{args:?} {strict}: {stdout}{stderr}");
+            assert_eq!(code, Some(2), "{args:?} {fallback:?}: {stdout}{stderr}");
             assert_eq!(
                 stderr,
                 format!(
                     "error: {}: it isn't valid JSON: expected ident at line 1 column 2\n",
                     policy.display()
                 ),
-                "{args:?} {strict}"
+                "{args:?} {fallback:?}"
             );
-            assert!(!record.exists(), "{args:?} {strict}");
+            assert!(!record.exists(), "{args:?} {fallback:?}");
         }
         std::fs::remove_file(&policy).unwrap();
-        for strict in [true, false] {
+        for fallback in POLICIES {
             let mut command = filtered(LANDLOCK_CREATE_RULESET, ENOSYS, None, &args);
             for name in CLEARED {
                 command.env_remove(name);
@@ -462,22 +475,30 @@ fn below_the_floor_the_native_answers_fall_back() {
                     format!("{}:/usr/bin:/bin", fake_node_dir().display()),
                 )
                 .env("FAKE_NODE_RECORD", &record);
-            if strict {
-                command.env("GRO_FALLBACK", "command");
+            if let Some(fallback) = fallback {
+                command.env("GRO_FALLBACK", fallback);
             }
             let (code, stdout, stderr) = run(command);
-            let (expected_code, expected_start) = if strict {
-                (Some(2), "error: GRO_FALLBACK=command refuses")
-            } else {
+            let falls_back = fallback == Some("all");
+            let refused = format!(
+                "error: {BINARY_NAME} refuses running the project's Node gro, which confines \
+                 nothing, in the kernel box's place, unless GRO_FALLBACK=all: "
+            );
+            let (expected_code, expected_start) = if falls_back {
                 (Some(7), "note: ")
+            } else {
+                (Some(2), refused.as_str())
             };
-            assert_eq!(code, expected_code, "{args:?} {strict}: {stdout}{stderr}");
+            assert_eq!(
+                code, expected_code,
+                "{args:?} {fallback:?}: {stdout}{stderr}"
+            );
             assert!(
                 stderr.starts_with(expected_start) && stderr.contains("Landlock isn't available"),
-                "{args:?} {strict}: {stderr}"
+                "{args:?} {fallback:?}: {stderr}"
             );
-            assert_eq!(record.exists(), !strict, "{args:?} {strict}");
-            if !strict {
+            assert_eq!(record.exists(), falls_back, "{args:?} {fallback:?}");
+            if falls_back {
                 std::fs::remove_file(&record).unwrap();
             }
         }

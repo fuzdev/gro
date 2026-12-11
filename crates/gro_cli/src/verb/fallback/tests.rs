@@ -53,10 +53,12 @@ fn the_loader_args_are_node_s() {
     }
 }
 
-/// `GRO_FALLBACK` takes `all` and `command`, and unset is `all`.
+/// `GRO_FALLBACK` takes `all` and `command`, and unset is `command`, the
+/// strict mode, which is the default.
 #[test]
 fn the_fallback_policy_is_read_from_its_value() {
-    assert_eq!(FallbackPolicy::read(None), Ok(FallbackPolicy::All));
+    assert_eq!(FallbackPolicy::read(None), Ok(FallbackPolicy::Command));
+    assert_eq!(FallbackPolicy::default(), FallbackPolicy::Command);
     assert_eq!(
         FallbackPolicy::read(Some(OsStr::new("all"))),
         Ok(FallbackPolicy::All)

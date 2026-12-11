@@ -26,8 +26,9 @@ use std::process::Command;
 use gro_runtime::code_cache::testing::{REPORT_ENV, REPORT_PREFIX};
 use support::{Scratch, fgro_command, spawn};
 
-/// The variables the verb reads, cleared so the harness's own don't leak in.
-const VERB_VARS: [&str; 3] = ["GRO_FALLBACK", "NODE_ENV", "FAKE_NODE_RECORD"];
+/// The variables the verb reads, cleared so the harness's own don't leak in;
+/// `GRO_FALLBACK` is the build's (`support::take_build_fallback`).
+const VERB_VARS: [&str; 2] = ["NODE_ENV", "FAKE_NODE_RECORD"];
 
 /// A program that imports a module of Gro's library, which imports others
 /// and a peer.

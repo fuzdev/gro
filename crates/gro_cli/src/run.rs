@@ -268,8 +268,8 @@ impl ProjectReads for DiskProject<'_> {
 /// refused when it names none, a root that is or holds the home directory
 /// refused ([`home_root`]), the project's policy file read, refused when it
 /// doesn't take it, and the run started in the run's box
-/// ([`run_boxed`]), which runs in no box where it can't go up, after a note
-/// saying so, unless `GRO_FALLBACK=command` refuses that. Each prints its
+/// ([`run_boxed`]), which where it can't go up is refused, or under
+/// `GRO_FALLBACK=all` runs in no box after a note saying so. Each prints its
 /// failure if it failed, then the `import()`s and host functions' calls
 /// gro's rules refused, and returns the exit code ([`exit_code`]). A
 /// program that calls `exit` never gets here: [`exit_now`] ends the process
@@ -313,7 +313,7 @@ pub fn run_file(run: RunInvocation) -> u8 {
         run_writes,
         may_start,
         development: false,
-        policy: FallbackPolicy::All,
+        policy: FallbackPolicy::default(),
         gro: None,
         policy_file: Policy::default(),
         entry: StartEntry::File(Box::new(entry.clone())),

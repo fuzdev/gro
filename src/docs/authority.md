@@ -189,7 +189,7 @@ The file itself is a [review signal](glossary.md#review-signal) to whoever reads
 No boxed run of its project writes its contents: the run's box gives it no rule, a [boundary](glossary.md#boundary), the kernel's, against every process in the run,
 and a file with a second name, which a run could write, is refused before anything runs.
 Only a process outside the run, which is [outside the model](#outside-the-model), can make a boxed run of the project write it, by renaming a top-level file the run may write onto the policy file's name, since the box holds each entry by the file it was as the run started, never by its name.
-A command gro leaves to the Node gro or runs in no box (`gro run -A`, or a `gro run` where Landlock can't hold one), an editor, or a shell still writes it, and decides what the next run accepts, as it does by writing `package.json` or the sources,
+A command gro leaves to the Node gro or runs in no box (`gro run -A`, or a `gro run` where Landlock can't hold one under `GRO_FALLBACK=all`), an editor, or a shell still writes it, and decides what the next run accepts, as it does by writing `package.json` or the sources,
 and so does another project's boxed run granted a write on a directory holding it, an outer project's write command among them, which Landlock can't carve out.
 Its mode stays writable, as every file's is, which makes the next run refuse a file it can't read.
 
@@ -218,8 +218,8 @@ Its mode stays writable, as every file's is, which makes the next run refuse a f
   The task shares the realm with them, so it holds that whole set, as a genfile holds `gen`'s.
   With none listed the project is read-only to the run, and a task that writes needs `--allow-write=` and writes through a handle `fs.open_dir` makes on that directory ([run](run.md#usage)).
   `-A` is refused, as for every command gro runs in its box.
-- **A task it doesn't list runs on the Node gro**, after a `note:` line saying so, `GRO_FALLBACK=command` included.
-  A listed one falls back as every command does, for another installed version of Gro or a kernel below the box's floor, which `GRO_FALLBACK=command` refuses.
+- **A task it doesn't list runs on the Node gro**, after a `note:` line saying so, unless the project installed another version of Gro, which gro refuses unless `GRO_FALLBACK=all`; its fallback is decided before the kernel is probed, so a kernel below the box's floor doesn't refuse it.
+  A listed one falls back as every command does, for another installed version of Gro or a kernel below the box's floor, which gro refuses unless `GRO_FALLBACK=all`.
 - **Invoking a builtin the entry doesn't list fails** with a `TaskError` naming the entry, before the builtin runs,
   from the listed task and from every project task it invokes by path, and it fails the run even when the task catches it.
 - **Asking for what only the Node gro has fails the run**, the Svelte config or the module graph, even when the task catches the refusal.
@@ -490,18 +490,19 @@ for people and agents running code they haven't vetted.
 Every other command, like `dev`, `build`, and `clean`, keeps running on the Node gro, and so does `check --build`, which CI's workflows run,
 and install runs outside any run (built), so an asset one of those gives away isn't one the release protects.
 The help of one of those commands, like `gro build --help`, `gro check --build --help`, or `gro sync --install --help`, runs in the box under the CLI's row alone (built).
-When the project's installed Gro is a different version from gro's, gro runs the project's Node gro and says why (built).
-The project's own files decide that fallback, so a project can leave the box by pinning another version.
+When the project's installed Gro is a different version from gro's, its Node gro would run in gro's place,
+a fallback the project's own files decide, so a project could leave the box by pinning another version.
 Where the kernel's Landlock is missing, off, or below its sixth ABI (Linux 6.12), or a seccomp filter refuses its calls, there's no box to start in,
-so gro runs the Node gro there too, and says why (built), and runs `gro run` in no box, saying so (built):
+so the Node gro would run there too, and `gro run` would run in no box:
 the host decides that fallback, not the command line or the project.
-`GRO_FALLBACK=command` refuses each, `gro run` in no box on a build with no snapshot too, and every other fallback the project's files or the host decide, before anything runs (built), for an agent's sandbox to set:
-read from the process's environment alone, never the project's files, it's a [boundary](glossary.md#boundary) against a project pinning its way out
-and against a sandbox running unconfined because of the kernel it landed on,
-defeated only by unsetting it or by running the project's Gro another way (`node_modules/.bin/gro`, `./dist/gro.js` in Gro's own checkout, or a package script), each the user's choice.
-`GRO_FALLBACK=all`, or unset, takes every fallback, and any other value is refused.
-Under `GRO_FALLBACK=command` a fallback the command line decides, like `dev` or a project task the policy file doesn't list, still runs the project's installed Gro from its `dist`, or in Gro's own checkout the checkout's own `dist`,
-which the project controls and which confines nothing.
+gro refuses each of these by default, exit 2, before anything runs, naming `GRO_FALLBACK=all`, and `gro run` in no box on a build with no snapshot too (built):
+read from the process's environment alone, never the project's files, the refusal is a [boundary](glossary.md#boundary) against a project pinning its way out
+and keeps a person or a sandbox from running unconfined because of the kernel it landed on,
+defeated only by setting `GRO_FALLBACK=all` or by running the project's Gro another way (`node_modules/.bin/gro`, `./dist/gro.js` in Gro's own checkout, or a package script), each the user's choice.
+`GRO_FALLBACK=all` takes every fallback, running the Node gro, or `gro run` in no box, after a `note:` line saying why (built);
+`GRO_FALLBACK=command` spells the default, and any other value is refused.
+Whatever it says, a fallback the command line decides, like `dev` or a project task the policy file doesn't list, runs the project's installed Gro from its `dist`, or in Gro's own checkout the checkout's own `dist`,
+which the project controls and which confines nothing, unless the project's files also decide one, another installed version, which is refused as above (the host never decides one for it: such a command falls back before the kernel is probed).
 The `note:` line a fallback prints is a [review signal](glossary.md#review-signal), which the project's author controls.
 
 What the release claims, on Linux with Landlock's sixth ABI:
@@ -562,12 +563,12 @@ What the release leaves is stated with it:
   so `--allow-write=.git` lets Gro's own code write `.git`, and `--allow-run-write=git:.git` lets git,
   and a `node_modules` linked from another checkout is read there, by the box and by Gro's own code alike, gets no tool directory, and is written only by what a flag names there for its subject: a tool by `--allow-run-write=`, Gro's own code by `--allow-write=`
 - `-A` after a command word is refused, so the unconfined way to run a command is the Node gro (`node_modules/.bin/gro`, or `./dist/gro.js` in Gro's own checkout), which confines nothing
-- `gro run -A`, and `gro run` where Landlock can't hold the box or the build has no snapshot, run in no box, the script bounded by the runtime's own checks alone and every program it's granted by nothing, which the latter says unless `GRO_FALLBACK=command` refuses it
+- `gro run -A` runs in no box, and so does `gro run` where Landlock can't hold the box or the build has no snapshot under `GRO_FALLBACK=all`, which says so, the script bounded by the runtime's own checks alone and every program it's granted by nothing
 - an entry in no project loads any JS or TypeScript module its imports name by a string literal; an `import()` of a name built at run time, of a module no string literal names, and a JSON module need `--allow-read=` naming its directory, which puts that directory in the box whole;
   and the graph is read by Gro's parser, so a module that parser reads differently from V8 fails to load, never loads more; an entry directly in the home directory loads any JS or TypeScript module under it that a string literal names, another checkout's among them
 - `gro run --allow-write=.` writes the root's top-level entries as the run started, never `.git`, `node_modules`, another dot-entry, a symlink, a hard-linked file, the policy file, or a new one, and a `gro run` whose project root, found by a `package.json` or a `node_modules` at or above the entry, is or holds the home directory is refused, and so is a command of Gro's whose project root, the working directory, is or holds it
-- a project that pins another Gro version runs on the Node gro, unboxed, unless `GRO_FALLBACK=command` is set
-- where Landlock is missing, off, or below its sixth ABI there's no box, and gro runs the Node gro, which confines nothing, and says why, unless `GRO_FALLBACK=command` is set, which refuses it
+- under `GRO_FALLBACK=all`, a project that pins another Gro version runs on the Node gro, unboxed
+- where Landlock is missing, off, or below its sixth ABI there's no box: gro refuses to run, unless `GRO_FALLBACK=all` is set, which runs the Node gro, which confines nothing, and says why
 - a `node` that's a script, like an asdf or nodenv shim, is refused before the box, and a native shim, like volta's, can't be told apart from `node` and fails inside it
 
 ### Outside the model

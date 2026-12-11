@@ -60,17 +60,17 @@
 //! exit host module (`run::exit_code` has the rules); `gro run` exits `2`
 //! too when `GRO_FALLBACK` names no policy, when its project root, found
 //! by a `package.json` or a `node_modules` at or above the entry, is or
-//! holds the home directory, and when `GRO_FALLBACK=command` refuses a run
-//! in no kernel box, and its box adds the codes a command of Gro's box
+//! holds the home directory, and when it would run in no kernel box unless
+//! `GRO_FALLBACK=all`, and its box adds the codes a command of Gro's box
 //! does. A command of Gro's
 //! exits as `run` does on gro, its code Gro's; with `2` when its
 //! pre-pass refuses it (its grant flags, an `--allow-run-write=` naming a
 //! program the command may start by no name or by one two share,
 //! `GRO_FALLBACK`'s value, a working directory with no project's
 //! `package.json`, a project's `package.json` or installed Gro's that can't
-//! be read, a policy file it doesn't take, a fallback `GRO_FALLBACK=command`
-//! refuses, or a fallback with no installed or built Node gro or no `node` to
-//! run it), `1` when the grants
+//! be read, a policy file it doesn't take, a fallback the project's files or
+//! the host decide unless `GRO_FALLBACK=all`, or a fallback with no
+//! installed or built Node gro or no `node` to run it), `1` when the grants
 //! table or the working directory can't be read or `node` fails to start;
 //! and with the Node gro's code when it falls back. Its box adds its own
 //! (`start`'s module doc has them): `2` for what the caller changes

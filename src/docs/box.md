@@ -38,7 +38,7 @@ What Landlock can't do shapes the rest of the design:
 The ABIs the design leans on, with the kernel each arrived in:
 filesystem rules (the first, Linux 5.13), linking and renaming across hierarchies (the second, 5.19), truncation (the third, 6.2),
 TCP bind and connect by port (the fourth, 6.7), device ioctls (the fifth, 6.10),
-signal and abstract-unix-socket scopes (the sixth, 6.12, the floor `gro eval` and the run's box require; below it a command of Gro's [falls back](#how-it-goes-up)),
+signal and abstract-unix-socket scopes (the sixth, 6.12, the floor `gro eval` and the run's box require; below it a command of Gro's is refused, or under `GRO_FALLBACK=all` [falls back](#how-it-goes-up)),
 audit logging (the seventh, 6.15), restricting every thread at once (the eighth, 7.0),
 and pathname unix sockets (the ninth, 7.1).
 
@@ -352,7 +352,7 @@ a `node_modules` there, or the one it links to, gets no rule of its own, since t
 It goes up as a command's does ([below](#how-it-goes-up)), its entry resolved first on the main thread and its pins made beneath the root,
 then an entry in no project's import graph read, on a thread joined before the box.
 A root that is or holds the home directory, found by a `package.json` or a `node_modules` at or above the entry, is refused before anything changes, exit 2.
-Where the box can't go up, the kernel below the floor or a build with no snapshot, it runs in no box after a `note:` line saying so, refused under `GRO_FALLBACK=command`, exit 2;
+Where the box can't go up, the kernel below the floor or a build with no snapshot, it's refused, exit 2, or under `GRO_FALLBACK=all` runs in no box after a `note:` line saying so;
 `-A` runs in no box, unconfined, and says nothing.
 An entry in no project in the OS's temporary directory itself has its private directory made in its own root, which no project holds, so `gro run --allow-temp /tmp/x.ts` runs,
 and so does a run there that may start a program, whose programs read nothing of that directory;
@@ -381,8 +381,9 @@ an exploit of the engine under an entry in no project reads the modules of the i
    Each message naming the Node gro names the project's: `node_modules/.bin/gro` for the Gro it installed, `./dist/gro.js` in Gro's own checkout (its `package.json` names `@fuzdev/gro`), its build's Node CLI, which runs only in a built checkout (with no `dist/`, the shell finds nothing to run, exit 127), named by its path since a `gro` on `PATH` may be gro rather than a Node gro,
    and, where it has neither, says this project installs none, most with `npm i -D @fuzdev/gro`.
 3. It probes the kernel and the standard streams, checks the project root, and finds the policy file's packages, changing nothing.
-   Where the kernel's Landlock is missing, off, or below its sixth ABI, or a seccomp filter the process inherited refuses its calls, there's no box, so the command runs on the Node gro after a `note:` line saying so, a fallback the host decides.
-   `GRO_FALLBACK=command` refuses that fallback, exit 2 ([authority](authority.md#what-the-first-release-is-for)), and so does a project with no Node gro to run, none installed and, in Gro's own checkout, none built.
+   Where the kernel's Landlock is missing, off, or below its sixth ABI, or a seccomp filter the process inherited refuses its calls, there's no box, a fallback the host decides,
+   which is refused, exit 2, naming `GRO_FALLBACK=all` ([authority](authority.md#what-the-first-release-is-for)); under it the command runs on the Node gro after a `note:` line saying so,
+   unless the project has no Node gro to run, none installed and, in Gro's own checkout, none built, which is refused too.
    A socket on stdin, stdout, or stderr that isn't a connected unix stream is refused, exit 2, since a box can't hold where it leads,
    so an inetd-style launch fails, while a pipe, a file, a terminal, `/dev/null`, and a connected socket pair, like Node's `spawn` makes, pass.
    A project root that is or holds the home directory `HOME` names, each read by its real path, is refused, exit 2, since the box reads the root whole and a stray `~/package.json` would hand the run all of the home directory;
@@ -434,11 +435,11 @@ So a command of Gro's on gro exits with Gro's code as a run does, and `2` when i
 - a project root, the working directory, that is or holds the home directory
 - a flag or rule a program's box takes holding the OS temporary directory for a command that may start a program (`--allow-read=/tmp`, `--allow-read=/`, `--allow-run-write=vitest:/tmp`, never `--allow-write=`)
 - a path planted where the box opens a rule or makes a tool directory, like a symlink
-- a fallback `GRO_FALLBACK=command` refuses, the one the host decides where Landlock can't hold the box among them, or a fallback with no installed or built Node gro or no `node` to run it
+- a fallback the project's files or the host decide without `GRO_FALLBACK=all`, the one the host decides where Landlock can't hold the box among them, or a fallback with no installed or built Node gro or no `node` to run it
 
 It exits `1` when the grants table or the working directory can't be read, `node` fails to start, the binary was built without its snapshot,
 or a step of the box fails once the first has changed the process (a namespace left unusable, a tool directory that can't be made, where a linked `node_modules` leads that can't be looked at, a process with more than one thread),
-and with the Node gro's code when it falls back, where Landlock can't hold the box too.
+and with the Node gro's code when it falls back, where Landlock can't hold the box too under `GRO_FALLBACK=all`.
 
 ### When a command hits a wall
 

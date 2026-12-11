@@ -18,9 +18,10 @@
 //! line the only sign; and one the host decides ([`DecidedBy::Host`]), a
 //! kernel below the run's box's Landlock floor, is where the command runs,
 //! which neither the user typing it nor a sandbox that launched it chose.
-//! So each reason says who decided it, and a strict mode refuses every
-//! fallback the command line didn't decide
-//! ([`FallbackReason::is_refused_when_strict`]), `GRO_FALLBACK=command`
+//! So each reason says who decided it, and the strict mode, the default,
+//! refuses every fallback the command line didn't decide
+//! ([`FallbackReason::is_refused_when_strict`]), `GRO_FALLBACK` unset or
+//! `command`, while `GRO_FALLBACK=all` takes every fallback
 //! ([`FallbackPolicy`]). Which Node gro runs a fallback is the project's
 //! files' to say either way ([`FallbackGro`]), and none adds a reason of its
 //! own: Gro's own checkout's build runs a fallback the command line decided
@@ -31,10 +32,10 @@
 //! runs, read from the process's environment alone, never the project's
 //! files. The adversary is a project that pins another Gro to leave
 //! gro, or a host that would run the project's code unconfined where
-//! the box can't go up; the asset, what gro confines. Unsetting the
-//! variable defeats it, and so does running the project's own Gro some
-//! other way (a package script's `gro`, `node_modules/.bin/gro`), each the
-//! user's choice, not the project's.
+//! the box can't go up; the asset, what gro confines. Setting
+//! `GRO_FALLBACK=all` defeats it, and so does running the project's own Gro
+//! some other way (a package script's `gro`, `node_modules/.bin/gro`), each
+//! the user's choice, not the project's.
 
 use std::ffi::{OsStr, OsString};
 use std::fmt::{self, Write as _};
@@ -63,27 +64,28 @@ pub const GRO_FALLBACK: &str = "GRO_FALLBACK";
 /// names them.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum FallbackPolicy {
-    /// `all`, and the variable unset: every fallback runs the Node gro.
-    #[default]
+    /// `all`: every fallback runs the Node gro.
     All,
-    /// `command`: only the fallbacks the command line decides; one the
-    /// project's files or the host decide is refused, and nothing runs.
+    /// `command`, and the variable unset: only the fallbacks the command
+    /// line decides; one the project's files or the host decide is refused,
+    /// and nothing runs.
+    #[default]
     Command,
 }
 
 impl FallbackPolicy {
     /// The policy `value`, [`GRO_FALLBACK`]'s value, names: unset is
-    /// [`FallbackPolicy::All`].
+    /// [`FallbackPolicy::Command`].
     ///
     /// # Errors
     ///
     /// Returns [`FallbackPolicyError`] for any value but `all` and
-    /// `command`, the empty one included, so a misspelled strict mode never
-    /// runs as the default.
+    /// `command`, the empty one included, so a misspelled value never runs
+    /// as either.
     pub fn read(value: Option<&OsStr>) -> Result<Self, FallbackPolicyError> {
         match value.map(|value| value.to_str()) {
-            None | Some(Some("all")) => Ok(Self::All),
-            Some(Some("command")) => Ok(Self::Command),
+            Some(Some("all")) => Ok(Self::All),
+            None | Some(Some("command")) => Ok(Self::Command),
             Some(_) => Err(FallbackPolicyError(
                 value.unwrap_or_default().to_string_lossy().into_owned(),
             )),
@@ -299,9 +301,9 @@ impl FallbackReason {
         )
     }
 
-    /// Whether a strict mode refuses it rather than run the Node gro: every
-    /// fallback the command line didn't decide, the project's files' and
-    /// the host's.
+    /// Whether the strict mode, [`FallbackPolicy::Command`], refuses it
+    /// rather than run the Node gro: every fallback the command line didn't
+    /// decide, the project's files' and the host's.
     pub const fn is_refused_when_strict(&self) -> bool {
         matches!(self.decided_by(), DecidedBy::ProjectFiles | DecidedBy::Host)
     }

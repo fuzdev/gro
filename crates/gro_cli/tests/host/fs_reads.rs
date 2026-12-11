@@ -213,6 +213,7 @@ fn fs_a_read_of_its_size_is_in_memory_once() {
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped());
+    support::take_build_fallback(&mut command);
     let mut child = command.spawn().unwrap();
     let stdout = support::drain(child.stdout.take().unwrap());
     let stderr = support::drain(child.stderr.take().unwrap());
@@ -406,6 +407,7 @@ fn fs_listings_hold_no_descriptor() {
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped());
+    support::take_build_fallback(&mut command);
     let mut child = command.spawn().unwrap();
     let descriptors = |pid: u32| {
         std::fs::read_dir(format!("/proc/{pid}/fd"))

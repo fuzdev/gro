@@ -147,11 +147,14 @@ a run that starts no program stays in the host's network with every internet soc
 the process isn't dumpable, its `core` limit 0, and a run that fails after a program it started failed ends with a note naming the box's walls.
 An exploit of the engine lands in the box; what the box leaves open, `.env*` and every other secret in the readable tree among it, is [box](box.md#gro-run)'s.
 `-A` runs in no box, unconfined, and says nothing.
-Where the box can't go up, the kernel's Landlock missing, off, or below ABI 6, or a build with no snapshot, the run runs in no box after
+Where the box can't go up, the kernel's Landlock missing, off, or below ABI 6, or a build with no snapshot, the run is refused, exit 2, before anything runs, with
+`error: gro run refuses to run in no kernel box, where only the runtime's own checks hold its grants, unless GRO_FALLBACK=all: <why>`
+(for a plain build, `<why>` is `this build has no startup snapshot (cargo xtask build makes one)`);
+under `GRO_FALLBACK=all` it runs in no box after
 `note: gro run runs in no kernel box here, so only the runtime's own checks hold its grants: <why>`
 (for a plain build, `note: gro run runs in no kernel box, since this build has no startup snapshot (cargo xtask build makes one), so only the runtime's own checks hold its grants`),
-with `, and the programs it starts run in no box of their own, writing wherever you can` before the `: <why>` (at the end of the plain-build note) for a run that may start a program;
-`GRO_FALLBACK=command` refuses it instead, exit 2, and a `GRO_FALLBACK` naming no policy is refused before anything runs, as for a command of Gro's.
+with `, and the programs it starts run in no box of their own, writing wherever you can` before the `: <why>` (at the end of the plain-build note) for a run that may start a program.
+`GRO_FALLBACK=command` spells the default, and a `GRO_FALLBACK` naming no policy is refused before anything runs, as for a command of Gro's.
 A project root that is or holds the home directory, found by a `package.json` or a `node_modules` at or above the entry (a stray `~/package.json`), is refused before anything runs, short of `-A`, naming what made it the root;
 an entry in no project is never refused, its own directory read, by the run and by every program it starts, only as a flag names it.
 There are no resource limits, the JIT is on,
@@ -168,7 +171,7 @@ When the run ends, by `exit`, an uncaught error, or its event loop's end, every 
 A run that grants a program (`--allow-run=`, `--allow-run-in=`, or `-A`) raises its soft limit on open descriptors to the hard one as it starts, as Node does, so many children with their pipes fit,
 and each child inherits the raised limit; a raise the kernel refuses leaves the limit as it was and the run going, as on Node.
 Linux x86_64 only.
-A binary from a plain `cargo build`, with no snapshot, runs only from its build tree, refuses every command of Gro's it would run in its box, and runs `gro run` in no box, saying so ([develop](/README.md#develop) has the build).
+A binary from a plain `cargo build`, with no snapshot, runs only from its build tree, refuses every command of Gro's it would run in its box, and refuses `gro run` but under `GRO_FALLBACK=all`, which runs it in no box, saying so ([develop](/README.md#develop) has the build).
 
 ## What loads
 
@@ -531,7 +534,7 @@ colored only when both are, since a styled string can't know which stream it's w
 | 0              | the module ran to completion with no code set, or called `exit()` with none set, or `--help` or `--version`                                                  |
 | the program's  | the code given to `exit(code)`, or the one `set_exit_code` set when the module then ran to completion or called `exit()` with none: an integer from 0 to 255 |
 | 1              | the module threw, rejected a promise no one handled, left a top-level `await` unsettled, an import failed to resolve, load, or strip, or the runtime failed to start, or a run that grants a program couldn't make ready to start one, whatever code `set_exit_code` set; or an `import()` was refused by one of gro's rules, or a call for a grant its handle lacks, caught or not, in a run that would have exited 0 |
-| 2              | `GRO_FALLBACK` naming no policy, a project root that is or holds the home directory, `GRO_FALLBACK=command` refusing a run in no kernel box, a [policy file](authority.md#the-policy-file) it doesn't take, what the run's box refuses before anything runs ([box](box.md#how-it-goes-up)); a usage error (an unknown flag of `eval`, or one after `--version`, `--help`, or `help`, a flag before `run`'s file other than `--help`, `--allow-env=`, `--allow-read=`, `--allow-write=`, `--allow-temp`, `--allow-run=`, `--allow-run-in=`, `--allow-run-env=`, `--allow-run-write=`, or `-A`, a bare one of these or a name it can't grant, `--allow-temp` given a value, `--allow-run-env=` without `--allow-run=` or `--allow-run-in=`, `--allow-run-write=` naming no one program before its `:`, without `--allow-run=`, or naming a program no `--allow-run=` lists, a directory missing, no directory, or one that can't be looked at, no file, no module or an extra argument to `eval`, a non-UTF-8 argument, the script's included, `--version` with a subcommand, a grant flag before `eval`, `policy`, `--version`, `--help`, `help`, or an internal subcommand, an argument to `policy`), or an entry that doesn't resolve (missing, the wrong extension, a `.js` file not under `"type": "module"`) |
+| 2              | `GRO_FALLBACK` naming no policy, a project root that is or holds the home directory, a run in no kernel box without `GRO_FALLBACK=all`, a [policy file](authority.md#the-policy-file) it doesn't take, what the run's box refuses before anything runs ([box](box.md#how-it-goes-up)); a usage error (an unknown flag of `eval`, or one after `--version`, `--help`, or `help`, a flag before `run`'s file other than `--help`, `--allow-env=`, `--allow-read=`, `--allow-write=`, `--allow-temp`, `--allow-run=`, `--allow-run-in=`, `--allow-run-env=`, `--allow-run-write=`, or `-A`, a bare one of these or a name it can't grant, `--allow-temp` given a value, `--allow-run-env=` without `--allow-run=` or `--allow-run-in=`, `--allow-run-write=` naming no one program before its `:`, without `--allow-run=`, or naming a program no `--allow-run=` lists, a directory missing, no directory, or one that can't be looked at, no file, no module or an extra argument to `eval`, a non-UTF-8 argument, the script's included, `--version` with a subcommand, a grant flag before `eval`, `policy`, `--version`, `--help`, `help`, or an internal subcommand, an argument to `policy`), or an entry that doesn't resolve (missing, the wrong extension, a `.js` file not under `"type": "module"`) |
 
 A command line that starts with none of gro's own words, but for the grant flags [usage](#usage) refuses before those words, runs a command of Gro's ([runtime](runtime.md#gros-workflow-on-the-runtime)),
 in the run's kernel box, and exits with Gro's code as a run does,

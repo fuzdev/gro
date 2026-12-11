@@ -239,9 +239,10 @@ pub fn wrapped_fgro_command(mut wrapper: Command, args: &[&str]) -> Command {
     fgro_command_in(wrapper, args)
 }
 
-/// Adds `args` to `command`, clears every color variable, and sets `TZ=UTC`
+/// Adds `args` to `command`, clears every color variable, sets `TZ=UTC`
 /// when the subcommand is `eval`, which refuses any other time zone, since
-/// ICU reads the host's.
+/// ICU reads the host's, and takes the build's fallback
+/// ([`take_build_fallback`]).
 fn fgro_command_in(mut command: Command, args: &[&str]) -> Command {
     for name in COLOR_VARS {
         command.env_remove(name);
@@ -250,14 +251,57 @@ fn fgro_command_in(mut command: Command, args: &[&str]) -> Command {
     if args.first() == Some(&"eval") {
         command.env("TZ", "UTC");
     }
+    take_build_fallback(&mut command);
     command
 }
 
-/// Runs `command` with `stdin` piped to it and stdout and stderr read on
-/// threads of their own while it runs, so output larger than a pipe's buffer
-/// can't block it, killing it at the [`DEADLINE`] or past [`MAX_RSS_KIB`] so
-/// a run that never ends or grows without bound fails its test instead of
-/// hanging the suite or taking the machine's memory.
+/// The variable naming which fallbacks gro takes.
+pub const GRO_FALLBACK: &str = "GRO_FALLBACK";
+
+/// Sets `GRO_FALLBACK` on `command` as the build's cases take it, unless the
+/// case sets or removes the variable itself, so the harness's own never
+/// leaks in: a plain build's `gro run` has no snapshot, so its box can't go
+/// up, a fallback refused by default, and a case there takes it,
+/// `GRO_FALLBACK=all`, running in no box after the note [`spawn`] strips
+/// ([`unboxed_note`]); a snapshot build's case runs in the box or is
+/// refused, never quietly in none, so the variable is removed, as it is for
+/// `gro run -A`, which reads none, so a case listing the environment lists
+/// only its own. [`spawn`] takes it again, after a case's `env_clear`; a
+/// case about the refusal removes the variable, after building its command.
+pub fn take_build_fallback(command: &mut Command) {
+    if command.get_envs().any(|(name, _)| name == GRO_FALLBACK) {
+        return;
+    }
+    if cfg!(feature = "snapshot") || runs_unconfined(command) {
+        command.env_remove(GRO_FALLBACK);
+    } else {
+        command.env(GRO_FALLBACK, "all");
+    }
+}
+
+/// Whether `command` runs `gro run -A`: [`FGRO`], `run`, then `-A` among the
+/// flags before the file, run directly or by a wrapper.
+fn runs_unconfined(command: &Command) -> bool {
+    let words: Vec<&std::ffi::OsStr> = std::iter::once(command.get_program())
+        .chain(command.get_args())
+        .collect();
+    words
+        .windows(2)
+        .position(|pair| pair[0] == FGRO && pair[1] == "run")
+        .is_some_and(|at| {
+            words[at + 2..]
+                .iter()
+                .take_while(|word| word.as_encoded_bytes().starts_with(b"-"))
+                .any(|word| *word == "-A")
+        })
+}
+
+/// Runs `command`, taking the build's fallback ([`take_build_fallback`]),
+/// with `stdin` piped to it and stdout and stderr read on threads of their
+/// own while it runs, so output larger than a pipe's buffer can't block it,
+/// killing it at the [`DEADLINE`] or past [`MAX_RSS_KIB`] so a run that
+/// never ends or grows without bound fails its test instead of hanging the
+/// suite or taking the machine's memory.
 pub fn spawn(command: Command, stdin: &[u8]) -> Output {
     spawn_with_pid(command, stdin).1
 }
@@ -265,6 +309,7 @@ pub fn spawn(command: Command, stdin: &[u8]) -> Output {
 /// Runs `command` as [`spawn`] does, returning the child's process id with
 /// its output.
 pub fn spawn_with_pid(mut command: Command, stdin: &[u8]) -> (u32, Output) {
+    take_build_fallback(&mut command);
     let mut child = command
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())

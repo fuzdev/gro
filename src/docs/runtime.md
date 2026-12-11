@@ -392,7 +392,7 @@ As designed, except where marked built:
   a write outside the command's write roots fails at the kernel where the Node gro writes it, and some setups the box can't hold, like a `node` that's a version manager's script or a working directory that is or holds the home directory, are refused before it goes up, exit 2
   ([box](box.md#what-a-commands-box-admits) has each rule, and [how it goes up](box.md#how-it-goes-up) each refusal).
 - A command gro leaves to Node, like `dev`, `build`, `clean`, `check --build`, a project task the policy file doesn't list, or `task`'s listing,
-  or one in a project that installed another version of Gro, or any command where Landlock is missing, off, below its sixth ABI (Linux 6.12), or refused by a seccomp filter, which can't put up the box,
+  and under `GRO_FALLBACK=all` one in a project that installed another version of Gro, or any command where Landlock is missing, off, below its sixth ABI (Linux 6.12), or refused by a seccomp filter, which can't put up the box,
   runs on the Node gro the project installed (built):
   one `note:` line says why, then `node`, found on `PATH` by its absolute entries with `node_modules/.bin` ones skipped,
   replaces the process, running `node_modules/@fuzdev/gro/dist/invoke.js` with the command line as written
@@ -402,7 +402,7 @@ As designed, except where marked built:
   with that build missing, it's refused, exit 2, naming the missing file and `npm i` and `npm run bootstrap`, which build it (built).
   The host's fallback names its reason, like
   `note: gro check runs on the Node gro in node_modules/@fuzdev/gro <version>, which confines nothing, because Landlock isn't available here (the kernel has none, or a seccomp filter refuses its calls), which the kernel box needs at ABI 6 (Linux 6.12) or later`.
-  `GRO_FALLBACK` decides which fallbacks are refused ([authority](authority.md#what-the-first-release-is-for)).
+  Without `GRO_FALLBACK=all`, a fallback the project's files or the host decide is refused, exit 2, before anything runs, naming the variable ([authority](authority.md#what-the-first-release-is-for)).
   A builtin's help, a bare `--help` among the command's own args with nothing forwarded, like `gro build --help` or `gro sync --install --help`,
   runs on gro where only the builtins the command runs or an install would leave it to Node, under the CLI's row alone,
   reading the project and writing nothing, since the Node gro prints it from the builtin's `Args` and runs none of the builtin, its install included (built).
@@ -504,7 +504,7 @@ the binary attached as `gro` to the GitHub Release of the npm package's own tag,
 Until then, build it from source, for Linux x86_64 ([the README](../../README.md#develop)),
 and see the pending [changesets](../../.changeset) for what gro built from `main` does;
 `gro eval` needs Linux 6.12 or later too ([eval](eval.md#usage)),
-and below it a command of Gro's runs on the Node gro instead ([Gro's workflow](#gros-workflow-on-the-runtime)).
+and below it a command of Gro's is refused, or under `GRO_FALLBACK=all` runs on the Node gro instead ([Gro's workflow](#gros-workflow-on-the-runtime)).
 
 ```bash
 cargo xtask build --release   # makes target/gro_snapshot/release/fgro, its startup snapshot, Gro's own code, and its code caches embedded
