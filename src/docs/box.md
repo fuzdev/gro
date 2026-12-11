@@ -385,6 +385,9 @@ an exploit of the engine under an entry in no project reads the modules of the i
    `GRO_FALLBACK=command` refuses that fallback, exit 2 ([authority](authority.md#what-the-first-release-is-for)), and so does a project with no Node gro to run, none installed and, in Gro's own checkout, none built.
    A socket on stdin, stdout, or stderr that isn't a connected unix stream is refused, exit 2, since a box can't hold where it leads,
    so an inetd-style launch fails, while a pipe, a file, a terminal, `/dev/null`, and a connected socket pair, like Node's `spawn` makes, pass.
+   A project root that is or holds the home directory, read by its real path, is refused, exit 2, since the box reads the root whole and a stray `~/package.json` would hand the run all of the home directory;
+   the root is the working directory, so run the command from a project of its own, or remove that `package.json`.
+   A fallback to the Node gro, which no box holds, is never refused for it.
 4. Then the first change: it closes every descriptor it inherited above stderr, and from here nothing falls back.
    It enters the network namespace, for a run that may start a program, then drops its capabilities, marks itself not dumpable, lowers the `core` limit, and raises its open-files soft limit, as Node does.
 5. It opens the OS's temporary directory by its real path.
@@ -427,6 +430,7 @@ So a command of Gro's on gro exits with Gro's code as a run does, and `2` when i
 - a `node` on `PATH` that's a script
 - a `node_modules` symlink to anything but another checkout's `node_modules`, or git's files the box can't read for a command that may start a program
 - a socket on stdin, stdout, or stderr that isn't a connected unix stream, or an OS temporary directory inside the project
+- a project root, the working directory, that is or holds the home directory
 - a flag or rule a program's box takes holding the OS temporary directory for a command that may start a program (`--allow-read=/tmp`, `--allow-read=/`, `--allow-run-write=vitest:/tmp`, never `--allow-write=`)
 - a path planted where the box opens a rule or makes a tool directory, like a symlink
 - a fallback `GRO_FALLBACK=command` refuses, the one the host decides where Landlock can't hold the box among them, or a fallback with no installed or built Node gro or no `node` to run it

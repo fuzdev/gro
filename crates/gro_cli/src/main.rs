@@ -74,7 +74,8 @@
 //! table or the working directory can't be read or `node` fails to start;
 //! and with the Node gro's code when it falls back. Its box adds its own
 //! (`start`'s module doc has them): `2` for what the caller changes
-//! (`-A`, a socket on stdio, a directory a grant flag lists inside the
+//! (`-A`, a socket on stdio, a project root, the working directory, that
+//! is or holds the home directory, a directory a grant flag lists inside the
 //! project that leads out of it through a symlink, or through one into a
 //! dot-entry or `node_modules` it doesn't name, what the box's plan
 //! refuses, an OS temporary directory inside the project or held by a rule

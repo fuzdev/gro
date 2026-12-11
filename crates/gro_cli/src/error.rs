@@ -369,11 +369,15 @@ pub enum CliError {
         /// Why.
         source: std::io::Error,
     },
-    /// `gro run`'s project root is or holds the home directory, found by a
-    /// `package.json` or a `node_modules` at or above the entry, so the run
-    /// would read all of the home directory.
-    #[error("{}", home_root_message(root, *holds, found))]
+    /// The project root of `gro run`, found by a `package.json` or a
+    /// `node_modules` at or above the entry, or of a command of Gro's, the
+    /// working directory, is or holds the home directory, so the run would
+    /// read all of the home directory.
+    #[error("{}", home_root_message(command, root, *holds, found))]
     RootHoldsHome {
+        /// The command as the message names it, `gro run` or a command of
+        /// Gro's (`gro check`).
+        command: String,
         /// The root, a real path.
         root: PathBuf,
         /// Whether it holds the home directory, rather than being it.
@@ -402,9 +406,12 @@ pub enum CliError {
     Stdout(#[source] std::io::Error),
 }
 
-/// What made a `gro run`'s project root the directory it is.
+/// What made a run's project root the directory it is.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum HomeRootBy {
+    /// A command of Gro's root is the working directory, which holds the
+    /// project's `package.json` at this path.
+    WorkingDir(PathBuf),
     /// The first project's `package.json` at or above the entry, by its
     /// path.
     PackageJson(PathBuf),
@@ -434,10 +441,22 @@ impl std::fmt::Display for Unboxed {
 }
 
 /// [`CliError::RootHoldsHome`]'s message.
-fn home_root_message(root: &std::path::Path, holds: bool, found: &HomeRootBy) -> String {
+fn home_root_message(
+    command: &str,
+    root: &std::path::Path,
+    holds: bool,
+    found: &HomeRootBy,
+) -> String {
     let root = escape_controls(&root.to_string_lossy()).into_owned();
     let relation = if holds { "holds" } else { "is" };
     let (since, fix) = match found {
+        HomeRootBy::WorkingDir(path) => (
+            format!(
+                "{} is in the working directory, which a command of Gro's takes as its root",
+                escape_controls(&path.to_string_lossy())
+            ),
+            "run it from a project of its own, or remove that package.json",
+        ),
         HomeRootBy::PackageJson(path) => (
             format!(
                 "{} is the first package.json at or above the entry",
@@ -455,8 +474,8 @@ fn home_root_message(root: &std::path::Path, holds: bool, found: &HomeRootBy) ->
         ),
     };
     format!(
-        "{BINARY_NAME} {RUN}'s project root, {root}, {relation} your home directory, since \
-         {since}, and the run reads its root whole: {fix}"
+        "{command}'s project root, {root}, {relation} your home directory, since {since}, and the \
+         run reads its root whole: {fix}"
     )
 }
 

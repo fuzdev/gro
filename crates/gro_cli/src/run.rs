@@ -89,7 +89,7 @@ use gro_runtime::{
     env_name_fault, resolve_file_entry,
 };
 
-use crate::cli::{FlagDirs, ListFlag, RunGrant, RunInvocation};
+use crate::cli::{FlagDirs, ListFlag, RUN, RunGrant, RunInvocation};
 use crate::color;
 use crate::embed::load_embed;
 use crate::error::{CliError, DirFault, HomeRootBy};
@@ -356,25 +356,35 @@ pub fn run_file(run: RunInvocation) -> u8 {
 /// and the box's rule on the root alike. Unsetting `HOME` defeats it, the
 /// user's choice.
 fn home_root(entry: &FileEntry, home: Option<&OsStr>) -> Option<CliError> {
-    let home = PathBuf::from(home?);
-    if !home.is_absolute() {
-        return None;
-    }
-    let home = std::fs::canonicalize(&home).unwrap_or_else(|_| normalize(&home));
     let root = entry.root();
-    if !home.starts_with(root) {
-        return None;
-    }
     let found = match entry.bound() {
         EntryBound::Found => HomeRootBy::PackageJson(root.join("package.json")),
         EntryBound::InNodeModules => HomeRootBy::NodeModules(root.join("node_modules")),
         EntryBound::Unbounded { .. } => return None,
     };
+    let holds = root_holds_home(root, home)?;
     Some(CliError::RootHoldsHome {
+        command: format!("{BINARY_NAME} {RUN}"),
         root: root.to_owned(),
-        holds: home != root,
+        holds,
         found,
     })
+}
+
+/// Whether `root`, a real path, holds `home`, the home directory as `HOME`
+/// names it, read by its real path where it has one: `Some(false)` where
+/// it's the home directory itself, none where it's neither, `HOME` unset,
+/// or not absolute. A project root that is or holds it is refused, by
+/// `gro run` ([`home_root`]) and by a command of Gro's
+/// (`crate::start::command_home_root`), since the run reads its root
+/// whole.
+pub fn root_holds_home(root: &Path, home: Option<&OsStr>) -> Option<bool> {
+    let home = PathBuf::from(home?);
+    if !home.is_absolute() {
+        return None;
+    }
+    let home = std::fs::canonicalize(&home).unwrap_or_else(|_| normalize(&home));
+    home.starts_with(root).then(|| home != root)
 }
 
 /// Runs `run`, `gro run`'s, in no kernel box, its `entry` resolved: under

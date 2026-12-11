@@ -21,7 +21,10 @@
 //!    Gro's execs the project's Node gro here ([`floor_fallback`]), as the
 //!    pre-pass's fallbacks exec it, with the process as it started, and
 //!    `gro run` runs in no box after a note saying so; then stdin,
-//!    stdout, and stderr held to what the box allows (`check_stdio`). Then
+//!    stdout, and stderr held to what the box allows (`check_stdio`); then
+//!    for a command of Gro's, a project root that is or holds the home
+//!    directory refused ([`command_home_root`]), as `gro run`'s front end
+//!    refuses its own before this order starts. Then
 //!    each package the project's policy file accepts found
 //!    ([`policy_packages`]), the file read before this order starts, by a
 //!    command's pre-pass or `gro run`'s front end, in either form of a run
@@ -104,7 +107,8 @@
 //!
 //! Exit codes ([`BoxStartError::exit_code`]): `2` for what the caller
 //! changes, `-A`, a run in no box `GRO_FALLBACK=command` refuses, a socket
-//! on stdio, a directory a grant flag lists inside
+//! on stdio, a command's project root that is or holds the home directory
+//! (`CliError::RootHoldsHome`), a directory a grant flag lists inside
 //! the project that leads out of it through a symlink, or through one into
 //! a dot-entry or `node_modules` it doesn't name (`CliError::LeavesProject`,
 //! `CliError::LinksIntoEntry`), what the plan refuses, a temporary
@@ -133,6 +137,7 @@
 mod walls;
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::ffi::OsStr;
 use std::os::fd::AsFd as _;
 use std::os::unix::fs::MetadataExt as _;
 use std::path::{Path, PathBuf};
@@ -165,13 +170,13 @@ use gro_sys::private_dir::PrivateDirError;
 use thiserror::Error;
 
 use crate::cli::{FlagDirs, POLICY, RUN, RunGrant};
-use crate::error::{CliError, Unboxed};
+use crate::error::{CliError, HomeRootBy, Unboxed};
 use crate::policy::check_policy;
 use crate::print::{escape_controls, stderr_line, stdout_line};
 use crate::run::{
     DirCheck, Ending, Environment, NODE_ENV, ProcessEnvironment, authority, entry_dir_flag, finish,
-    granted_dirs, grants_programs, real_temp_dir, run_unboxed, runtime_options, start_spec,
-    temp_dir,
+    granted_dirs, grants_programs, real_temp_dir, root_holds_home, run_unboxed, runtime_options,
+    start_spec, temp_dir,
 };
 use crate::snapshot::STARTUP_SNAPSHOT;
 use crate::thread::{Joined, on_sized_thread};
@@ -645,6 +650,9 @@ pub fn run_boxed(run: RunStart, cli_args: &[String], parsed: ParsedPackages) -> 
         Err(Probed::Refused(error)) => return CliError::from(error).report(),
         Err(Probed::Unboxed(why)) => return unboxed(run, why, cli_args, &environment),
     };
+    if let Some(error) = command_home_root(&run, environment.var("HOME").as_deref()) {
+        return error.report();
+    }
     let packages = match policy_packages(&run) {
         Ok(packages) => packages,
         Err(error) => return CliError::from(error).report(),
@@ -656,6 +664,31 @@ pub fn run_boxed(run: RunStart, cli_args: &[String], parsed: ParsedPackages) -> 
         // the panic has printed
         Err(Stopped::Panicked) => EXIT_PANIC,
     }
+}
+
+/// The refusal of a command of Gro's `run` whose project root, the working
+/// directory, is or holds `home`, the home directory as `HOME` names it
+/// ([`root_holds_home`]): its box reads the root whole, so a stray
+/// `~/package.json` would hand the project's config, genfiles, tests, and
+/// tools the whole home directory. Taken once the box is known to go up,
+/// so a fallback to the Node gro, which no box holds, is never refused
+/// for it; `gro run` refuses its own before the box (`run::run_file`).
+///
+/// Kind: a native check before anything runs (adversary: a stray or
+/// planted `package.json` in the working directory; asset: the home
+/// directory), against the box's rule on the root. Unsetting `HOME`
+/// defeats it, the user's choice.
+fn command_home_root(run: &RunStart, home: Option<&OsStr>) -> Option<CliError> {
+    if run.is_file() {
+        return None;
+    }
+    let holds = root_holds_home(&run.root, home)?;
+    Some(CliError::RootHoldsHome {
+        command: run.named(),
+        root: run.root.clone(),
+        holds,
+        found: HomeRootBy::WorkingDir(run.root.join("package.json")),
+    })
 }
 
 /// Where the box can't go up, `why`: a command of Gro's on a kernel below

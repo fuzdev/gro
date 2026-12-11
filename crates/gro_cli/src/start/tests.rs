@@ -12,7 +12,10 @@ use gro_runtime::policy::Policy;
 use gro_runtime::resolver::InstalledPackage;
 use gro_runtime::{BINARY_NAME, RunPins};
 
-use super::{BoxStartError, RunStart, StartEntry, TempHolder, box_inputs, node_builtin_hint};
+use super::{
+    BoxStartError, RunStart, StartEntry, TempHolder, box_inputs, command_home_root,
+    node_builtin_hint,
+};
 use crate::cli::{FlagDirs, RunGrant};
 use crate::run::Environment;
 use crate::verb::fallback::{FallbackPolicy, FallbackReason, KernelLandlock, fallback_note};
@@ -1119,4 +1122,57 @@ fn a_file_s_run_names_fgro_run_and_reads_git_s_files_only_for_git() {
              stay read-only"
         )
     );
+}
+
+/// A command of Gro's whose root, the working directory, is or holds the
+/// home directory, read by its real path, is refused, naming the command
+/// and the `package.json` that made the root; one beside it, an unset or
+/// relative `HOME`, and `gro run`'s file, whose front end refuses its own,
+/// are not.
+#[test]
+fn a_command_s_root_that_is_or_holds_the_home_directory_is_refused() {
+    let dir = std::env::temp_dir().join(format!("gro_cli_start_home_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("home/b")).unwrap();
+    std::os::unix::fs::symlink(dir.join("home"), dir.join("link")).unwrap();
+    std::fs::write(dir.join("home/b/x.mjs"), "").unwrap();
+    let real = dir.join("home").canonicalize().unwrap();
+    let entry = gro_runtime::resolve_file_entry(Path::new("b/x.mjs"), &real).unwrap();
+    let link = dir.join("link");
+    let mut check = run(FlagDirs::default(), false, FallbackPolicy::All, None);
+    check.root.clone_from(&real);
+    let refused = |run: &RunStart, home: Option<&Path>| {
+        command_home_root(run, home.map(Path::as_os_str)).map(|error| {
+            assert_eq!(error.exit_code(), EXIT_USAGE);
+            error.to_string()
+        })
+    };
+    let shown = real.display();
+    let is = format!(
+        "{BINARY_NAME} check's project root, {shown}, is your home directory, since \
+         {shown}/package.json is in the working directory, which a command of Gro's takes as \
+         its root, and the run reads its root whole: run it from a project of its own, or \
+         remove that package.json"
+    );
+    assert_eq!(refused(&check, Some(&real)), Some(is.clone()));
+    // a symlink to it is the home directory too
+    assert_eq!(refused(&check, Some(&link)), Some(is));
+    assert_eq!(
+        refused(&check, Some(&real.join("b"))),
+        Some(format!(
+            "{BINARY_NAME} check's project root, {shown}, holds your home directory, since \
+             {shown}/package.json is in the working directory, which a command of Gro's takes \
+             as its root, and the run reads its root whole: run it from a project of its own, \
+             or remove that package.json"
+        ))
+    );
+    // a sibling that shares its name's start, and one that doesn't exist
+    assert_eq!(refused(&check, Some(&dir.join("homeless"))), None);
+    assert_eq!(refused(&check, Some(&dir)), None);
+    assert_eq!(refused(&check, Some(Path::new("home"))), None);
+    assert_eq!(refused(&check, None), None);
+    let mut file = check.clone();
+    file.entry = StartEntry::File(Box::new(entry));
+    assert_eq!(refused(&file, Some(&real)), None);
+    std::fs::remove_dir_all(&dir).unwrap();
 }

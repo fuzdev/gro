@@ -1003,6 +1003,62 @@ fn a_command_s_refusals_name_the_command() {
     );
 }
 
+/// A command whose project root, the working directory, is or holds the
+/// home directory is refused before anything runs, its help included,
+/// naming the command; a bare `gro` and `-v`, answered natively in no box,
+/// and a fallback to the Node gro, which no box holds, aren't.
+#[test]
+#[cfg_attr(
+    not(feature = "snapshot"),
+    ignore = "a command of Gro's runs on gro only from a snapshot build"
+)]
+fn a_command_s_root_that_is_or_holds_the_home_directory_is_refused() {
+    let config = "console.log('ran');\nexport default {};\n";
+    let project = linked_project("verb_home", &[("gro.config.ts", config)]);
+    let root = project.0.canonicalize().unwrap();
+    let shown = root.display();
+    let at = |home: &Path, args: &[&str]| {
+        let mut command = fgro_in(&project.0, args);
+        command.env("HOME", home);
+        run(command)
+    };
+    let (code, stdout, stderr) = at(&root, &["gen", "--check"]);
+    assert_eq!((code, stdout.as_str()), (Some(2), ""), "{stderr}");
+    assert_eq!(
+        stderr,
+        format!(
+            "error: {BINARY_NAME} gen's project root, {shown}, is your home directory, since \
+             {shown}/package.json is in the working directory, which a command of Gro's takes \
+             as its root, and the run reads its root whole: run it from a project of its own, \
+             or remove that package.json\n"
+        )
+    );
+    let (code, stdout, stderr) = at(&root.join("sub"), &["gen", "--help"]);
+    assert_eq!((code, stdout.as_str()), (Some(2), ""), "{stderr}");
+    assert!(
+        stderr.starts_with(&format!(
+            "error: {BINARY_NAME} gen's project root, {shown}, holds your home directory, since "
+        )),
+        "{stderr}"
+    );
+    for args in [&[][..], &["-v"]] {
+        let (code, _, stderr) = at(&root, args);
+        assert_eq!((code, stderr.as_str()), (Some(0), ""), "{args:?}");
+    }
+    // the listing of the project's tasks falls back, refused here for want
+    // of a Node gro to run, never for the home directory
+    let (code, _, stderr) = at(&root, &["task"]);
+    assert_eq!(code, Some(2), "{stderr}");
+    assert!(
+        stderr.starts_with(&format!("error: {BINARY_NAME} task runs on the Node gro")),
+        "{stderr}"
+    );
+    // beside it, the command runs
+    let (code, stdout, stderr) = at(&root.join("../elsewhere"), &["gen", "--check"]);
+    assert_eq!(code, Some(0), "{stdout}{stderr}");
+    assert!(stdout.starts_with("ran\n"), "{stdout}{stderr}");
+}
+
 /// A `#` specifier the project's `"imports"` map to a Node built-in's bare
 /// name is refused as the built-in: caught, it fails the command, its fix
 /// naming Gro's host module, never the built-in's name, and the hint
