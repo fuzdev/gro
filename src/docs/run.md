@@ -1,6 +1,6 @@
 # run
 
-> `gro run <file>` as built today: what it loads, what the global scope holds,
+> `gro run <file>`: what it loads, what the global scope holds,
 > how a run fails, and the exit codes
 
 > **status**: built; the reference for gro as built.
@@ -537,9 +537,8 @@ colored only when both are, since a styled string can't know which stream it's w
 | 1              | the module threw, rejected a promise no one handled, left a top-level `await` unsettled, an import failed to resolve, load, or strip, or the runtime failed to start, or a run that grants a program couldn't make ready to start one, whatever code `set_exit_code` set; or an `import()` was refused by one of gro's rules, or a call for a grant its handle lacks, caught or not, in a run that would have exited 0 |
 | 2              | `GRO_FALLBACK` naming no policy, a project root that is or holds the home directory, `GRO_FALLBACK=command` refusing a run in no kernel box, a [policy file](authority.md#the-policy-file) it doesn't take, what the run's box refuses before anything runs ([box](box.md#how-it-goes-up)); a usage error (an unknown flag of `eval`, or one after `--version`, `--help`, or `help`, a flag before `run`'s file other than `--help`, `--allow-env=`, `--allow-read=`, `--allow-write=`, `--allow-temp`, `--allow-run=`, `--allow-run-in=`, `--allow-run-env=`, `--allow-run-write=`, or `-A`, a bare one of these or a name it can't grant, `--allow-temp` given a value, `--allow-run-env=` without `--allow-run=` or `--allow-run-in=`, `--allow-run-write=` naming no one program before its `:`, without `--allow-run=`, or naming a program no `--allow-run=` lists, a directory missing, no directory, or one that can't be looked at, no file, no module or an extra argument to `eval`, a non-UTF-8 argument, the script's included, `--version` with a subcommand, a grant flag before `eval`, `policy`, `--version`, `--help`, `help`, or an internal subcommand, an argument to `policy`), or an entry that doesn't resolve (missing, the wrong extension, a `.js` file not under `"type": "module"`) |
 
-A command line that starts with none of gro's own words (`run`, `eval`, `policy`, `--version`, `--help`, `help`, and the internal ones), an empty one included,
-runs a command of Gro's but for the grant flags [usage](#usage) refuses before those words ([runtime](runtime.md#gros-workflow-on-the-runtime)).
-A command of Gro's runs in the run's kernel box and exits with Gro's code as a run does,
+A command line that starts with none of gro's own words, but for the grant flags [usage](#usage) refuses before those words, runs a command of Gro's ([runtime](runtime.md#gros-workflow-on-the-runtime)),
+in the run's kernel box, and exits with Gro's code as a run does,
 `2` when it's refused before anything runs, `1` when it can't start or a step of its box fails,
 and the Node gro's code when it falls back ([box](box.md#how-it-goes-up) lists each case).
 
@@ -558,6 +557,3 @@ a `SIGTERM` that arrives while a `SIGINT` or `SIGHUP` ends the run is passed on 
 A panic exits 101 in a debug build; a release build aborts.
 `--version` or `--help` whose stdout can't be written (a pipe whose reader closed) exits 1,
 naming the failure on stderr; a stderr that can't be written is ignored.
-A TypeScript module nested or chained past tsv's depth limits fails to load, exit 1, with a
-message naming the limit (`cannot strip the TypeScript: Nesting exceeds tsv's depth limit of 256
-wire levels`), where the same JS, under V8's far deeper limit, may run.

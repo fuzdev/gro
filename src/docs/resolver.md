@@ -60,7 +60,7 @@ A linked package's real path has no `node_modules` in it, so only its admission 
   ahead of any package lookup, as Node resolves one ahead of `node_modules`, so a package installed under such a name never stands in for the built-in.
   The refusal's fix is for its importer: a package's module is told to use a version of the package that doesn't import it, or the Node gro (`node_modules/.bin/gro <args>` at the root of a project that installs `@fuzdev/gro`, or in Gro's own checkout from its root `./dist/gro.js <args>`),
   and a module of Gro's own checkout (the project's `package.json` names `@fuzdev/gro`), whose source is written for Node, to run on the checkout's Node gro from its root (`./dist/gro.js <args>`);
-  the project's own module is told Gro's host module for it where there is one, by the advisory table in [host modules](host_modules.md#where-to-import-them)
+  the project's own module is told Gro's host module for it where there is one, by the table in [host modules](host_modules.md#where-to-import-them)
   (`@fuzdev/gro/fs.ts` for `node:fs`, `@fuzdev/gro/spawn.ts` for `node:child_process`, the process modules for `node:process`),
   that the module isn't on gro yet where it isn't (`node:net` and the rest of the network's),
   and that Gro has none where it has none.
@@ -199,7 +199,7 @@ with no self-reference, as Gro installed there would find it,
 so Gro and the project's own modules share one copy of `@fuzdev/fuz_util` and the rest.
 That package must be one of Gro's peer dependencies, at a version in the range Gro's `package.json` declares,
 which the binary carries with the library, read as npm reads it, for the forms Gro declares
-(comparators like `>=0.84.0`, carets like `^6`, joined by `||`), a prerelease only where its range names one of its release:
+(comparators like `>=`, carets like `^`, joined by `||`), a prerelease only where its range names one of its release:
 one the project doesn't install is refused naming the fix (`npm i -D @fuzdev/fuz_util`),
 one outside the range naming the range to install, and one Gro doesn't declare naming that.
 The check holds against version skew, not against a project that sets out to defeat it, since its `package.json` names any version it likes.
@@ -332,7 +332,7 @@ the condition set can pick another target than Node's, and `.ts` inside `node_mo
 - **A `.js` file with no `package.json` above it is refused,** where Node guesses its format from the code
   (`.mjs` needs none).
 - **A `.js` file under a `package.json` with no `"type"` is refused,**
-  where Node 24 runs it as an ES module when its code has ES syntax, with a `MODULE_TYPELESS_PACKAGE_JSON` warning outside `node_modules`.
+  where Node runs it as an ES module when its code has ES syntax, with a `MODULE_TYPELESS_PACKAGE_JSON` warning outside `node_modules`.
 - **`.ts` inside `node_modules` is stripped like any other,** where Node refuses.
 - **A specifier of Gro's package resolves to Gro's library the binary carries,** never to a package ([Gro's library](#gros-library)),
   where Node resolves it through the installed package's `"exports"`.

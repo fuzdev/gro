@@ -5,10 +5,8 @@
 > how to import them, hand them down, and what the Node implementation does and doesn't guarantee
 
 > **status**: every host module here exists as the Node implementation in Gro's npm package.
-> On gro the host modules are designed as [builtin modules](glossary.md#builtin-module), resolved by the runtime ahead of package lookup,
-> and [the table below](#the-modules) marks the ones built
-> (the others' specifiers are refused there as not on gro yet, in any spelling, never loaded from the npm package; [on gro](#the-process-modules-on-gro));
-> everything else on this page is the Node implementation's, but the sections "on gro" and [native requirements](#native-requirements), which are the runtime's
+> On gro each is designed as a [builtin module](glossary.md#builtin-module), resolved ahead of package lookup, and [the table below](#the-modules) marks the ones built.
+> The sections "on gro" and [native requirements](#native-requirements) are the runtime's, the rest the Node implementation's
 > ([runtime](runtime.md) is the hub of the runtime's docs).
 
 Host modules are Gro's own modules under `@fuzdev/gro/*`.
@@ -434,8 +432,7 @@ const result = await check.closed;
   A program that can't start throws `SpawnError` of kind `launch_failed`, as does a script whose found path now leads to another file.
   A captured call that can't allocate memory for a stream kills the child and rejects with `RangeError` once it has ended.
   `not_found`, `not_executable`, `not_granted`, and `launch_failed` are the kinds,
-  matched with `is_spawn_error(error, kind?)`. Both live in `@fuzdev/gro/spawn_error.ts`, apart from the host module,
-  so matching one grants nothing; on gro it's designed as a builtin module that grants nothing, resolved beside `spawn`.
+  matched with `is_spawn_error(error, kind?)` from `@fuzdev/gro/spawn_error.ts`.
 - `program.start(args, options?)` resolves to a `SpawnChild` once the child is running,
   its stdio set per stream with `stdio`, one of `'inherit'`, `'pipe'`, `'ignore'` for all or three in order,
   defaulting to `'inherit'`. A launch failure rejects with `launch_failed`, as for `run` and `out`.
@@ -688,7 +685,7 @@ The grants are the design; [the modules](#the-modules) marks which of these are 
 
 Each is its own import, so a module's use of the process shows in its imports, as for `fs` and `spawn`:
 one that writes progress imports `stdout` without holding `stdin` or the environment,
-and on gro, where there's no `process` global, each is its own grant ([the modules](#the-modules) marks which are built),
+and on gro, where there's no `process` global, each is its own grant,
 so a package can be accepted for one without the others.
 No module gathers them, since the loader checks a grant per module when the graph links.
 The observations need no grant on gro: each is a value that reaches nothing, and what a package learns from one is little
@@ -776,16 +773,10 @@ and `@fuzdev/gro/runtime_version.ts`, whose `runtime_version` is `gro/<version>+
 A builtin module is no part of the startup snapshot: its exports are made natively, by a script that only asks the host for them,
 run when a run first imports the module, from V8's cache of it that a snapshot build carries,
 so a run that imports none pays for none, and `gro eval`, which imports none, never does.
-That first import can come after user code has patched the intrinsics, so the script
-names no global but `undefined` and reads no property of an intrinsic, taking what it reads from references the runtime took before any user code ran,
-and code that patched `Object` or the prototypes before the import changes nothing the module holds and is never called by it
-([native requirements](#native-requirements)).
+That first import can come after user code has patched the intrinsics, which change nothing the module holds and are never called by it ([native requirements](#native-requirements)).
 A builtin module declares no types of its own: its types are the Node module's, and a test holds each one's exports to that module's declarations, the same names, each the same kind of member (a function, data, a handle, a class), each kind of handle's methods those of the Node interface its handles implement, and each function of a `length` its declaration allows, for every builtin module.
 A set of cases run under both runtimes holds each builtin module's values to what the Node module's are,
 their shapes, property descriptors, and what throws, but where a case names a difference by design.
-
-The observations and the error modules need no grant: any module of a run imports them, a package's included,
-and under `gro run` each is the real value, with no switch that fixes or refuses one yet.
 
 `runtime_version` carries the commit the binary was built from, as `gro --version` prints it,
 so that builds of different commits never share what a cache keys by the string:
@@ -805,8 +796,7 @@ So a dependency accepted nothing can't end the run on its own, though one the pr
 `gro eval` imports no builtin module, the grant-free ones included ([eval](eval.md)),
 and an `import()` in code compiled from a string is refused, whatever it names ([run](run.md#what-loads)).
 A builtin module's namespace has a `default` export of `undefined`, where a Node module has none.
-The other process modules are designed as builtin modules of their own, each with the grant its row above names;
-until each lands, its specifier is refused as not on gro yet, in either spelling.
+`stdin` isn't on gro yet, refused as [the modules](#the-modules) says.
 `@fuzdev/gro/process.ts` and `@fuzdev/gro/process_error.ts`, which Gro has none of, are refused in either spelling too,
 the message naming the modules to import instead ([resolver](resolver.md#builtin-modules)),
 so neither loads from an installed copy of the npm package.
@@ -828,10 +818,8 @@ each group a child leads with it, before the embedder's step ends the process ([
 
 #### stdout and stderr on gro
 
-`stdout` needs the `stdout` grant and `stderr` the `stderr` grant, which `gro run` gives the project's own modules, as it gives `args`,
-and `-A` gives every module; a package is refused each otherwise, naming the package, unless the project's [policy file](authority.md#the-policy-file) accepts it for the package.
-The grant bounds raw writes to the stream, not the stream: the console isn't gated, and writes to the same descriptors from every module of a run, a package's included,
-so today the link-time check is a boundary on what imports the modules, not on what reaches the terminal.
+The `stdout` and `stderr` grants bound raw writes to the stream, not the stream: the console isn't gated, and writes to the same descriptors from every module of a run, a package's included,
+so the link-time check is a boundary on what imports the modules, not on what reaches the terminal.
 A write is inline and synchronous, through the one path the console writes by: the bytes reach the kernel before `write` returns its promise, already settled,
 so the run's output keeps program order across `console`, `stdout`, and `stderr`, which is one of the orders Node can produce,
 and nothing is buffered, so `exit` drops no write, where Node drops what it hadn't accepted, and a write that failed leaves nothing a later write could carry out.
@@ -841,9 +829,7 @@ A descriptor something else made non-blocking (a process sharing the open file, 
 a string as UTF-8, a lone surrogate a `TypeError`; a `Uint8Array`, a subclass's included, copied, one of a detached buffer a `TypeError`;
 anything else a `TypeError` with the Node module's message, a boxed string and a proxy of an array among them.
 A fixed-length view a resize left out of its buffer's bounds writes nothing and resolves `true`, as on Node.
-Empty data resolves `true` with no system call, whatever the descriptor is,
-where Node's empty write is a write of no bytes, answered as the descriptor answers it:
-`true` on a pipe whose reader has gone, `false` on such a socket, and a rejection on a full disk or a descriptor open only for reading.
+Empty data resolves `true` with no system call, whatever the descriptor is, where Node's is answered as the descriptor answers it ([above](#the-process-modules)).
 A reader gone (`EPIPE`, or `ECONNRESET` from a socket) resolves `false`, as the kernel says each time, so an empty write after it still resolves `true`;
 any other failure rejects with `StdioError` `io_error`, its `target` the stream and its `cause` an `Error` holding what the OS said, as on Node, whose `cause` is its own error.
 A call on anything but the module's own handle rejects with a `TypeError`, as on Node, and so does a call on the other stream's handle, which Node writes to that handle's stream.
@@ -856,7 +842,7 @@ A closed descriptor 1 or 2 is open on `/dev/null` by the time a run starts, so w
 
 `env` needs the `env` grant, which `gro run --allow-env=A,B` gives the project's own modules, for exactly those variables,
 and `gro <command>` its closure's variables joined to the flag's,
-and `-A` gives every module, for every variable ([run](run.md#usage)); a package is refused it otherwise, and the policy file can't accept it for one.
+and `-A` gives every module, for every variable ([run](run.md#usage)); a package is refused it otherwise, and the policy file can't accept it for one yet ([authority](authority.md#the-policy-file)).
 The runtime reads the granted variables once, as the run starts, so `env` is the environment then, fixed.
 The root `env` reads only the granted names, where Node's reads every variable: an unset one is `undefined`,
 and any other name throws `EnvError` `not_granted`, as a name outside a narrowed handle's set does on both runtimes,
@@ -1032,8 +1018,6 @@ const streamed = hasher.finalize();
 
 On gro the module is the native `blake3` crate's, and a hasher's state is the host's, dropped once the hasher is collected
 and counted toward V8's external memory while it lives, so collections keep pace with it.
-Its functions, the hasher's methods among them, are the host's, so their source text is native code's,
-and a throw's stack starts at the caller, with no frame of the module's.
 Its digests are the Node module's, held to the official test vectors' inputs by the differential cases.
 
 ## tsv
@@ -1083,8 +1067,6 @@ On gro the module is tsv's own crates, `tsv_ts`, `tsv_svelte`, `tsv_css`, and `t
 and a stack's state is the host's, dropped once the stack is collected and counted toward V8's external memory
 by its size and its layers' text, not the rules parsed from it, with nothing subtracted for a pop;
 nothing bounds a stack's memory but the process's.
-Its functions, a stack's methods among them, are the host's, so their source text is native code's,
-and a throw's stack starts at the caller, with no frame of the module's.
 A call runs on the run's thread, sized to tsv's stack contract, where input nested past tsv's depth limits is a parse error.
 A panic in tsv, which only a bug of tsv's is, ends the process, where the Node binding throws it as an error:
 the release build aborts on a panic, and a debug one can't unwind out of the host's callback.
@@ -1158,26 +1140,22 @@ Its results are the Node module's, held to them by the differential cases on Gro
   and starts programs only through the spawn host module, so it can run unchanged where the modules are builtin modules.
   The rest that stays on `node:fs` is Node-only machinery: the loader and the modules it runs in its hooks
   (`resolve_specifier.ts`, `svelte_config.ts`, `sveltekit_shim_app_env_vars.ts`), the Filer family and the Node module graph,
-  `spawn.ts`'s `PATH` walk and pin,
+  the spawn module's `PATH` walk and pin (`internal/spawn_resolve.ts`), the watch host module (`watch.ts`, over chokidar),
   the check of the working directory that `fs.project` and `paths` load from (`internal/cwd.ts`),
   and the bootstrapping that finds the Gro install to spawn `node` with (`internal/node_gro_module_path.ts`).
-  The task-path hints stat through the `FsPaths` the root passes down, so the forwarded args'
-  parse that names them (`to_forwarded_args_by_command`) is async.
-  `spawn.ts` is the one module on `node:child_process`.
+  The spawn module (`spawn.ts` and `internal/spawn_children.ts`) is the only code on `node:child_process`.
   Gro's code formats, reads import requests, and matches ignore files through the tsv host module,
   and the Node loader's type strip (`loader.ts`) is the one module importing `@fuzdev/tsv` itself.
   Gro's code reads the process through the process modules, except what stays on the global,
   Node-only like the fs machinery above: `process.on`, `once`, and `kill`, which no module has,
-  so `invoke.ts`'s handlers and `spawn.ts` use them directly, and `spawn.ts`'s live read of the
+  so the CLI's handlers (`internal/node_cli_process.ts`) and the spawn module's internals use them directly, and the spawn module's live read of the
   environment for a child; the module implementations (`env.ts`, `args.ts`, `exit.ts`, `stdin.ts`,
   `internal/process_output.ts`, `pid.ts`, `runtime_version.ts`, `internal/cwd.ts`);
   and what runs in the loader's hooks or restores a tool's write, `svelte_config.ts`
   (`NODE_ENV`, `MODE`, and the cwd) and `sveltekit_shim_app_env_vars.ts` (the cwd).
   The runtime has no `process` global, so these move when Gro runs on it.
 
-- Advisory grants, designed and not built, will count a `node:*` import on the Node gro as the host module it corresponds to,
-  and report one with no entry here as ambient.
-  The runtime names the host module from this table when it refuses a Node built-in ([resolver](resolver.md#specifiers)):
+- The runtime names the host module from this table when it refuses a Node built-in ([resolver](resolver.md#specifiers)):
 
   | Node builtin                                                               | host module      |
   | -------------------------------------------------------------------------- | ---------------- |
@@ -1190,7 +1168,7 @@ Its results are the Node module's, held to them by the differential cases on Gro
 
 ### The module's invariants
 
-The fs module keeps these in the Node implementation, and the runtime's builtin module is designed to keep them too, making its confinement decisions natively ([native requirements](#native-requirements)):
+The fs module keeps these in the Node implementation, and the runtime's builtin module keeps them too, making its confinement decisions natively ([native requirements](#native-requirements)):
 
 - Handles come only from `fs` and other handles.
   Each constructor checks a key only the module holds, so a handle's `constructor` makes nothing.
@@ -1325,9 +1303,9 @@ Gro's tooling, not the module, guards what it removes and writes:
 
 ## The Node implementation's gaps
 
-Where a gap below says what the runtime does, that's its design, not yet built.
+Where a gap below says what the runtime does, that's built for the modules on gro ([the table](#the-modules)) and the design for the rest.
 The types are the runtime's, and the Node implementation runs the same ops,
-but Node can't enforce what the runtime will.
+but Node can't enforce what the runtime does.
 It documents each gap rather than weakening the API to match, and its checks are a [guardrail](glossary.md#guardrail) against mistakes, not a boundary:
 
 - Confinement is a check, then an open: a path is walked beneath the handle's directory,
@@ -1358,11 +1336,11 @@ It documents each gap rather than weakening the API to match, and its checks are
   which the kernel resolves without a path the walk can check.
 - `fs.open_dir` and `fs.real_path` take any absolute path, checked against no grant,
   so no op throws `not_granted`, which the runtime's throws for a reach outside the run's grants.
-- Any module can import `node:fs` and the `process` global stays,
-  so a narrowed handle holds only the code that uses handles.
-- `fs.project` is the working directory when the module loads, as for the cwd host module's `cwd`,
-  so importing the module throws when the working directory has been removed.
-  The runtime's is the entry's [project root](glossary.md#project-root), and spawn's project root with it,
+- Any module can import the `node:` builtin a host module stands for, and the `process` global and the global `fetch` stay,
+  so a narrowed handle of any module holds only the code that uses it.
+- `fs.project`, spawn's project root, and `cwd()` are the working directory when their module loads,
+  so importing any of them throws in a removed or non-UTF-8 working directory.
+  The runtime's `fs.project` is the entry's [project root](glossary.md#project-root), and spawn's project root with it,
   so the working directory carries no authority.
 - `process.on`, `once`, and `kill` have no equivalent in the process modules,
   so the CLI's uncaught-error and output-error handlers and the spawn module stay on the `process` global.
@@ -1394,14 +1372,13 @@ It documents each gap rather than weakening the API to match, and its checks are
   and a patched `on` or stream method holds the raw `ChildProcess` or stream.
 - Node copies a set `NODE_V8_COVERAGE` into every child's environment.
 - Piped `stdin` data reaches the child on a socket, as Node's stdio pipes are socketpairs,
-  so a child reopening it by path, like `cat /dev/stdin`, fails with `ENXIO`, where a native builtin module using a real pipe wouldn't.
+  so a child reopening it by path, like `cat /dev/stdin`, fails with `ENXIO`, where gro's, a real pipe, doesn't ([spawn on gro](#spawn-on-gro)).
 - A polluted `Object.prototype.encoding`, `highWaterMark`, `objectMode`, or `signal` makes Node's spawn throw after the fork, wrapping the child's streams,
   so the call rejects `launch_failed` with the child untracked and running,
   and with `stdin` data a child reading its stdin never gets EOF and keeps the host alive.
 - Grouping needs Node's `detached`, a `setsid`, so a group-leading child has no controlling terminal:
   a program prompting on `/dev/tty` under `out` or `out_bytes` without `stdin: 'inherit'` can't, and fails rather than prompting.
-- A child with an inherited stream isn't grouped, so a stop or a kill reaches it by pid alone and what it started survives.
-  An inheriting child relies on the terminal for a signal that ends the host, so a `SIGTERM` sent only to the host leaves it running,
+- An inheriting child relies on the terminal for a signal that ends the host, so a `SIGTERM` sent only to the host leaves it running,
   and the exit hook only sees exits Node runs, so a `SIGKILL` of the host leaves every child behind.
 - `SIGQUIT` isn't hooked, since a listener would move it to the event loop and a host stuck in synchronous code
   could no longer be dumped by it, the signal's use, so a `SIGQUIT` of the host leaves a group running, as `SIGKILL` does.
@@ -1413,14 +1390,9 @@ It documents each gap rather than weakening the API to match, and its checks are
 - A process group is signaled after its leader is reaped, by the drain bound, a stop's grace kill, and the exit and signal hooks,
   so in the moment after the last member exits, the id could be reused by a process the kernel gave it after wrapping every pid.
 - The signal hook runs on the event loop, so a host stuck in synchronous code delays the kill of a group until it yields.
-- `spawn`, like `fs`, reads the project root when the module loads, so importing it throws
-  in a removed or non-UTF-8 working directory.
-- Any module can import `node:child_process`, so a narrowed `spawn` holds only the code that uses it.
 
 ### The process modules
 
-- The global `process` stays, so any module can read `process.env` or call `process.exit`,
-  and a narrowed `Env` holds only the code that uses it.
 - The root `Env` allows every name. The runtime's holds only the granted names, and a name outside them throws `not_granted`.
 - The snapshot is taken when `env.ts` loads, so a write to `process.env` made before that shows.
 - `stdout` and `stderr` read the color variables from `process.env` on the first read of either's `colors` and keep them, so a write to them, or a `process.env` replaced, before that read shows.
@@ -1433,13 +1405,10 @@ It documents each gap rather than weakening the API to match, and its checks are
   or replaced `process.stdout` by then runs inside a write. The modules' other Node functions are copied at load.
   `EventEmitter.prototype` and the stream classes aren't, so code that patches them runs inside these ops holding the raw stream.
 - A chunk read from stdin passes through Node's iterator, so a polluted `then` can replace it.
-- `cwd`, like `fs`, reads the working directory when the module loads, so importing it throws
-  in a removed or non-UTF-8 working directory.
 
 ### net
 
 - The hostname is checked, not the address it connects to, so a granted name resolving to a private range, or rebinding between requests, isn't refused.
-- The global `fetch` stays, and any module can import `node:http` or `node:net`, so a handle holds only the code that uses it.
 - The root handle allows every host, where the runtime's holds only the accepted ones.
 - Following relies on Node exposing a `manual` response's status and `Location`, where the Fetch standard filters them behind an `opaqueredirect`.
 - A dispatcher placed at undici's global key reroutes every send, as for the global `fetch`, and a missing one rejects rather than sends past it.
@@ -1490,7 +1459,6 @@ It documents each gap rather than weakening the API to match, and its checks are
   naming no entry the handle reaches, and listing its directory through the handle fails with `io_error`.
 - Node exposes no kernel overflow, so a `rescan` comes only from `max_pending` and a directory that couldn't be watched, never from events the kernel dropped.
   A directory that can't be read when the watch starts stays unwatched after it's readable.
-- Any module can import `node:fs` and watch any path, so a handle holds only the code that uses it.
 
 ## Native requirements
 
@@ -1636,7 +1604,7 @@ These hold for the process modules' builtins on gro ([on gro](#the-process-modul
   but for a `0` in a run that was refused an `import()` or a host function's call by rule, which exits 1 ([run](run.md#errors-and-exit-codes)).
 - Answer `is_terminal` by `isatty` on the descriptor, and report a broken pipe as `false` from `write` rather than a signal,
   ignoring `SIGPIPE`.
-- Return `stdin` chunks as owned buffers, never a view of memory the runtime reuses.
+- Return `stdin` chunks as owned buffers, never a view of memory the runtime reuses (designed: `stdin` isn't on gro yet).
 
 ### net
 

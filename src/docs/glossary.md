@@ -2,8 +2,8 @@
 
 > The terms the runtime docs use, each defined once
 
-> **status**: most of these describe the design, not the build.
-> [run](run.md) covers what's built, [authority](authority.md) states the model, and [runtime](runtime.md) marks the rest on its roadmap.
+> **status**: an entry, or the part of one, that describes the design rather than the build says so.
+> [authority](authority.md) states the model, and [runtime](runtime.md) is the hub of the docs on what's built and marks the rest on its roadmap.
 > Where [gro](#gro) and [the Node gro](#the-node-gro) differ, an entry says which one it means.
 
 ## access manifest
@@ -234,7 +234,7 @@ Designed; `gro eval` is the closest built thing to it, with the gaps [eval](eval
 
 ## host modules
 
-The imports that reach the OS (fs, spawn, watch, net, and the process modules), Gro's own modules under `@fuzdev/gro/*`.
+Gro's own modules under `@fuzdev/gro/*` for the host: the imports that reach the OS (fs, spawn, watch, net, and the process modules), and `blake3` and `tsv`, which reach nothing.
 Each is a visible edge in the import graph, so a run's host modules are [inferred](#inference).
 The running process is one module per kind of authority it carries (`env`, `args`, `exit`, `stdin`, `stdout`, `stderr`, `cwd`, `pid`, `runtime_version`),
 each its own grant on gro but the observations (`cwd`, `pid`, `runtime_version`), which need none.
@@ -280,7 +280,7 @@ like fewer hosts, one subdirectory, or read-only access.
 ## the Node gro
 
 The npm package's CLI, `@fuzdev/gro`'s TypeScript on Node, also run as `gro`.
-It confines nothing: its `gro run` runs a file with Gro's loader on Node, unconfined ([tasks](tasks.md)).
+It confines nothing: its `gro run` runs a file with Gro's loader on Node, unconfined ([task](task.md#gro-run)).
 The runtime runs a command on the project's Node gro when it can't run it itself, a [fallback](#fallback),
 and its messages name it "the Node gro".
 
@@ -390,7 +390,7 @@ the project root is the first, and a temporary directory `fs.temp_dir` makes joi
 
 Every run is one of three by what it reaches and depends on,
 [hermetic](#hermetic), [confined](#confined), or [unconfined](#unconfined),
-derived from its grants and recorded in the policy file.
+derived from its grants; as designed, a run's kind is recorded in the policy file ([authority](authority.md#run-kinds)).
 
 ## seal
 
@@ -401,7 +401,7 @@ Designed ([authority](authority.md#by-construction-or-by-default)); today the gl
 ## security gate
 
 A suite of escape probes run under every grant set,
-the way the bench measures speed, to be passed by every milestone after `gro eval`.
+the way the bench measures speed.
 Built in part, as the binary's escape suite, which `cargo xtask build --verify` and CI run:
 one battery of the kernel's walls, run from each place hostile code runs
 (a program of `gro run`'s, one a genfile, the config, or a listed task starts under each command that runs on gro, and the grants table's tools made to run code),
@@ -411,8 +411,7 @@ The grant sets are enumerated from the grants table with no run:
 each command line's closure is held to what the [box](box.md#what-a-commands-box-admits) says it writes and starts,
 the kernel's battery attacks each plan no other contains, each program's own box, and each command,
 and the realm's each kind of realm, by the writes that get through it.
-Its oracle is the [authority map](authority.md#the-authority-map), every member a program can reach in each kind of run, classed by what it carries,
-with the forgeries of what the host reads off any value and of the web classes' internal state.
+Its oracle is the [authority map](#authority-map), with the forgeries of what the host reads off any value and of the web classes' internal state.
 It's a [review signal](#review-signal): it samples, and proves nothing of a wall no row tries.
 The handle probes past `fs`, a sweep of every killed syscall from inside the box,
 one of an escape sequence in confined output, and the type strip's fuzz are designed, not built.
@@ -446,6 +445,6 @@ every grant at its widest, with no global added and native code still out of pro
 A directory a run may write.
 As designed, a project's are declared and accepted like any [grant](#grant) (`dist/`, `build/`, `.gro/`).
 In a run of `gro <command>` or `gro run` the run's [box](#box) sets them ([box](box.md#what-a-commands-box-admits));
-on `gro run` the realm's are each directory `--allow-write=` names, or `/` under `-A`, and each directory `fs.temp_dir` makes under `--allow-temp`, read and written, until it's disposed of,
-the box writing a flag naming the root only as its top-level entries as the run started, never `.git`, `node_modules`, another dot-entry, a symlink, a hard-linked file, the policy file, or a new one.
+on `gro run` the realm's are each directory `--allow-write=` names, or `/` under `-A`, and each directory `fs.temp_dir` makes under `--allow-temp`, read and written, until it's disposed of;
+the box holds a flag naming the run's root to the root's top-level entries as the run started, but `.git`, `node_modules`, the other dot-entries, symlinks, hard-linked files, and the policy file ([box](box.md#gro-run)).
 A read root is the same for reads. On gro, each read or write root is one of the `fs` module's [roots](#root).

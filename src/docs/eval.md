@@ -1,6 +1,6 @@
 # eval
 
-> `gro eval <module>` as built today: a module evaluated to JSON data in a box,
+> `gro eval <module>`: a module evaluated to JSON data in a box,
 > the driver contract, the serializer's rules, the envelope, and the exit codes
 
 > **status**: built; the reference for gro as built
@@ -24,15 +24,14 @@ The module is a `.js`, `.mjs`, `.ts`, or `.mts` file, relative to the working di
 `--driver` takes only `-`.
 Every setting is a flag.
 The one environment variable eval keeps is `TZ`, which must name UTC (below), so run it with `TZ=UTC`;
-before it starts any thread it clears every other, so nothing it runs reads one ([the box](#the-box)),
-though the dynamic loader reads its own first, at exec.
+it clears every other before it starts a thread ([the box](#the-box)).
 It runs only on Linux, with Landlock ABI 6 or later (Linux 6.12), from a build with its startup snapshot embedded ([the box](#the-box)).
 
 ## The engine
 
 - **Jitless** by default: JS runs in V8's interpreter, and `WebAssembly` is absent.
   `--jit` turns the JIT on, and `WebAssembly` is present.
-  The box is installed for the same choice: jitless, it refuses new executable mappings ([The box](#the-box)).
+  The box is installed for the same choice: jitless, it refuses new executable mappings ([the box](#the-box)).
 - **No code generation from strings**, with or without the JIT:
   `eval`, `new Function`, the async and generator function constructors,
   and a string passed to `setTimeout` throw an `EvalError`.
@@ -173,7 +172,7 @@ Kept: `crypto.subtle.digest`, whose result depends on its input alone.
    fails the eval with no value (`late_rejection`).
 7. With a driver that exports `after_drain`, it's called, and a throw is a `late_rejection` too.
 
-For now, every `import()` in the run is refused before anything is resolved, whatever it names (the loader can't tell a literal specifier from a computed one),
+Every `import()` in the run is refused before anything is resolved, whatever it names (the loader can't tell a literal specifier from a computed one),
 with a `TypeError` the code can catch; each `import()` in the module's graph is listed in the envelope's `access.dynamic`,
 caught or not (the driver's are refused as imports from the driver, and not listed), one with import attributes included, refused before they're read.
 A static import with an attribute under any key but `type` is a `link` naming the key, refused before anything resolves ([run](run.md#what-loads)).
@@ -184,7 +183,7 @@ and it's one way an eval learns a fact of the machine despite `deny`: an absolut
 the kernel walking its path to the real path, and the refusal names that real path,
 so evaluated code can tell whether a path exists, whether it's a regular file, and where a link points, and a refusal can name a sibling: one with no extension names a sibling that has one, and a missing `.js` or `.mjs` file its `.ts` or `.mts` twin.
 
-Eval imports no builtin module for now, a grant-free one included, so a host module's import is refused when the graph links,
+Eval imports no builtin module, a grant-free one included, so a host module's import is refused when the graph links,
 a `resolve` naming the grant it needs when it has one, as `@fuzdev/gro/args.ts` does, and saying only that eval imports no builtin module
 when it has none, as for `@fuzdev/gro/cwd.ts`, `pid.ts`, and `runtime_version.ts`, which would each tell an eval a fact of the machine
 ([resolver](resolver.md#builtin-modules)), or, with an import attribute, a `link`.
@@ -273,8 +272,7 @@ rather than let V8 seed itself from the clock.
 
 Eval refuses to run, as `environment`, on a kernel without Landlock, with it switched off,
 or with it below ABI 6, which the signal and abstract unix socket walls need, naming the kernel's ABI;
-on an architecture the seccomp filters aren't built for (they're written for x86_64 and aarch64, and only x86_64 builds)
-or a kernel that refuses them.
+on an architecture the seccomp filters aren't built for, or a kernel that refuses them.
 A build with no embedded startup snapshot is refused as `internal`:
 started from source, the runtime would read its extensions' JS from the build tree, outside the box.
 There's no flag to run with a weaker box or none.
@@ -466,7 +464,7 @@ The path is joined by `/`, with `%`, `?`, and `#` percent-encoded,
 and a module's query and fragment join its id as its URL has them (`project:src/a.js?x#y`),
 so an import with a query or fragment is a module of its own, as it is to V8.
 The package's name and version are only in `origin`.
-Eval imports no [builtin module](glossary.md#builtin-module), so none links in an eval, and the dump has no `builtin:` id and no `builtin` origin; an eval that links one names it by those, under a new `graph_version`.
+Eval imports no [builtin module](glossary.md#builtin-module) ([the protocol](#the-protocol)), so the dump has no `builtin:` id and no `builtin` origin; a dump that ever holds one does so under a new `graph_version`.
 Absolute paths are only in `local`.
 Every array is sorted, so the dump is a function of what was read, not of the order the run reached it in.
 
@@ -478,7 +476,7 @@ Every array is sorted, so the dump is a function of what was read, not of the or
 | `modules[].blake3`   | the BLAKE3 of the bytes read for it, a leading byte order mark included and before any type strip, in hex; `null` if it didn't load, which only a failed run leaves |
 | `modules[].origin`   | `{"kind": "project"}`, or `{"kind": "package", name, version, linked}`: the name it was first imported by, its `package.json` `"version"` (`null` when that isn't a string), and whether its real root is outside every `node_modules` |
 | `modules[].format`   | `javascript`, run as read, `typescript`, stripped of its types, or `json`, a JSON module; `null` if it didn't load              |
-| `modules[].imports`  | each import of it that resolved, `{specifier, resolved, reach}`, by specifier then reach: the specifier as written, the id of the module it resolved to, and `static` or `dynamic` (eval refuses every `import()` before resolving it, so none is `dynamic` yet) |
+| `modules[].imports`  | each import of it that resolved, `{specifier, resolved, reach}`, by specifier then reach: the specifier as written, the id of the module it resolved to, and `static` or `dynamic` (eval refuses every `import()` before resolving it, so none is `dynamic` in an eval) |
 | `consulted`          | each `package.json` a resolution read, `{id, blake3, fields}`, by id, once: `fields` is the sorted set of what the run's resolutions read of it, `exports` (a package's, or a self-reference's from the nearest above an importer), `imports` (the nearest above an importer, for a `#` specifier), `keys` (whether it holds more than `"type"` and `"sideEffects"`, read on the walk up for the project root, which a type marker doesn't end), `name` (a self-reference's, and the project root's, read on the same walk, which says whether the project is Gro's own checkout), `type` (the nearest above a `.js` module), `version` (a package's, its origin's) |
 | `absent`             | each path a resolution went on past finding nothing of the kind it looked for, by id: a `package.json` on a walk up, with no file there, and a package in a `node_modules` the search passed, with no directory there; each is the path as looked up |
 | `local.project`      | P's absolute path                                                                                                              |

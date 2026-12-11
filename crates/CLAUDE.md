@@ -237,7 +237,7 @@ and the contracts no one module doc owns.
     shares the project's namespace.
   - A builtin declares no types: its types are its Node module's.
     `src/test/builtin_types.test.ts` holds the native members' table, as
-    `tests/native_members.txt` pins it, to each row's Node module: names,
+    `crates/gro_runtime/tests/native_members.txt` pins it, to each row's Node module: names,
     kinds, and arity. `crates/gro_cli/tests/host/differential.rs` holds every row's values
     to what its Node module printed (`tests/fixtures/host/expected.json`,
     which `node oracle.js --write` there regenerates under Node).
@@ -351,15 +351,17 @@ and the contracts no one module doc owns.
   `snapshot::make_snapshot` fails when a refused op's function shares its
   address with another op's (`snapshot.rs`'s module doc has why).
 - `gro_runtime` reads no environment variable but the `phases` feature's
-  `GRO_PHASES_FILE` and the `prices` feature's `GRO_PRICES_OFF` (`lib.rs`'s
+  `GRO_PHASES_FILE`, the `prices` feature's `GRO_PRICES_OFF`, and the `testing` feature's
+  `GRO_TESTING_CODE_CACHE` and `GRO_TESTING_SCRIPT_CACHE_ENGINE` (`lib.rs`'s
   module doc, which also names the vendored `deno_core`'s own diagnostic
   reads, which eval clears and a run in the run's box removes, with the
   temporary and `XDG_*` directories pointed into its private directory).
   What a run takes from the process, the binary
   reads once as the run starts and hands in through `RuntimeOptions`, as
   `gro_cli/src/run.rs`'s module doc lists (§What a run is handed). The
-  `phases` and `prices` features (on `gro_cli`, enabling `gro_runtime`'s) are
-  off in the binary that ships; without them nothing reads the variables.
+  `phases` and `prices` features (on `gro_cli`, enabling `gro_runtime`'s) and
+  `gro_runtime`'s `testing` feature, which only tests enable, are off in the binary that ships; without them
+  nothing reads the variables.
 - A run's or an eval's runtime is handed back when it's over
   (`SpentRuntime`), and every command exits through `end` in
   `crates/gro_cli/src/main.rs` but for eval's out-of-memory backstop. A host
@@ -381,7 +383,7 @@ and the contracts no one module doc owns.
   run caught or not, recorded, with the grant that would have allowed it
   where one would (`loader/refused.rs`), from which the binary prints its hints. No in-process
   test grants a step that returns.
-- A change to the seccomp allowlist reruns the census
+- A change to eval's seccomp allowlist reruns the census
   ([eval](../src/docs/eval.md#changing-the-allowlist)).
 - The run's seccomp denylist (`confine/seccomp/denylist.rs`) classifies
   every `x86_64` call number, each family with its reason, and refuses
@@ -500,8 +502,6 @@ suite on a quiet machine, after `cargo xtask build --release`:
 (or `suites/eval/suite.json`, or `suites/verb/suite.json`, whose Node row
 reads the checkout's built `dist/`). The perf rule's
 A/Bs run each of them (gro's root `CLAUDE.md`).
-To profile by hand (`perf record`, `perf report`, `perf annotate`),
-`cargo xtask build --profiling` builds the snapshot `fgro` under the
-workspace's `profiling` profile, the release build with its symbols and
-line tables, at `<target>/gro_snapshot/profiling/fgro`; `--verify`
-doesn't take it, since that binary ships nowhere.
+To profile by hand (`perf record`, `perf report`, `perf annotate`), build with
+`cargo xtask build --profiling` (gro's root `CLAUDE.md`), which makes
+`<target>/gro_snapshot/profiling/fgro`.

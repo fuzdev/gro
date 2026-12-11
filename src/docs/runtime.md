@@ -4,7 +4,7 @@
 > why it exists, the model in a page, the design, and the roadmap
 
 > **status**: experimental, with the direction settled and the design in progress.
-> Built today, for x86_64 Linux alone (its crates refuse to compile for another OS), as `gro`, beside the Node gro:
+> Built, for x86_64 Linux alone (its crates refuse to compile for another OS), as `gro`, beside the Node gro:
 >
 > - `gro run <file>` runs a JS or TypeScript module from disk on V8, using Deno's libraries,
 >   with strict resolution and origin containment, in a kernel box with every program it starts ([run](run.md))
@@ -31,8 +31,8 @@ The runtime's docs:
 - [runtime](runtime.md) (this doc) - why it exists, the model in a page, the design, and the roadmap
 - [authority](authority.md) - the security model: grants and the policy file, run kinds, what holds by construction, the threat model, imports or globals
 - [box](box.md) - the kernel layer under the runtime's checks: what Landlock and seccomp hold and can't, the one namespace the box takes, the box a command of Gro's runs in and the one each tool runs in inside it, the terminal, and limits
-- [run](run.md) - the reference for `gro run` as built today: what loads, the globals, errors, and exit codes
-- [eval](eval.md) - the reference for `gro eval` as built today: the engine and its limits, determinism, the protocol, the box, the driver, the serializer, the envelope, the graph, and exit codes
+- [run](run.md) - the reference for `gro run`: what loads, the globals, errors, and exit codes
+- [eval](eval.md) - the reference for `gro eval`: the engine and its limits, determinism, the protocol, the box, the driver, the serializer, the envelope, the graph, and exit codes
 - [host modules](host_modules.md) - the imports that reach the OS: `fs`, `spawn`, `net`, `watch`, and the process modules, how to hand them down, and the Node implementation's gaps
 - [resolver](resolver.md) - how module specifiers resolve, and the departures from Node
 - [typescript](typescript.md) - the type strip: erasable syntax only, and what's refused
@@ -158,7 +158,7 @@ The runtime prioritizes, in order:
 4. speed, startup first, since short-lived invocations dominate an agent-driven loop,
    measured against Node, Deno, and Bun on the same workloads,
    with no regression against its own history accepted
-   (the bench reports the comparison, and a person makes the call for now)
+   (the bench reports the comparison, and a person makes the call)
 5. binary size and memory
 
 Staying simple and small is overarching, since the security story depends on
@@ -282,7 +282,7 @@ Both are guarantees by omission, so they hold for every run,
 where Deno's equivalents are flags that hold for the runs that pass them.
 The rest, like the kernel box, no prompts, and deterministic runs,
 are defaults Deno could adopt without breaking anyone, and Gro's design turns them on;
-with Deno in maintenance until its end of life in October 2027 ([Why](#why)), we don't expect them to land there.
+with Deno in maintenance until its end of life ([Why](#why)), we don't expect them to land there.
 Gro's checks are, like Deno's, in-process checks, and the difference there is where authority enters;
 under them `gro run` and a command of Gro's on gro run in the kernel's box, each program they start in a narrower one.
 
@@ -363,17 +363,15 @@ As designed, except where marked built:
 - The builtins' grants live in Gro: each builtin's `task.grants`, generated into a table the binary carries
   and reads into a [command's closure](glossary.md#commands-closure) before any JS runs
   (built; [task](task.md#a-builtins-host-and-grants)).
-- `gro <command>` runs a command of Gro's (built, in the run's box):
-  gro keeps `run`, `eval`, `policy`, `--version`, `--help` and `help`, and the internal `make-snapshot`, `make-embed`, and `make-script-cache` for itself,
-  and [run](run.md#usage) says which first argument is which and where grant flags are refused;
+- `gro <command>`, `<command>` being any first argument but gro's own words ([run](run.md#usage) lists them, and where grant flags are refused), runs a command of Gro's (built, in the run's box);
   a bare `gro` lists the commands, and `gro -v` prints Gro's version while `gro --version` keeps gro's own line.
   Those two, exactly `gro` alone and `gro -v` alone, gro answers natively, running no JS:
-  after the pre-pass, which reads the [policy file](authority.md#the-policy-file), and the kernel's Landlock probed, as for every command,
+  after the [pre-pass](glossary.md#pre-pass), which reads the [policy file](authority.md#the-policy-file), and the kernel's Landlock probed, as for every command,
   it prints what Gro's CLI prints on gro, the builtins' summaries from the table the binary carries, in no box,
   loading no config and importing none of Gro's peers,
   so a config that fails to load, a project missing the peers, a socket on stdio, and what the box's plan refuses fail neither
   ([box](box.md#how-it-goes-up)); any other spelling, like `-vx`, `--v`, or `-v` with another argument, runs Gro's CLI.
-  Its [pre-pass](glossary.md#pre-pass), gro's native step before any thread starts, reads the command's closure,
+  Its pre-pass, gro's native step before any thread starts, reads the command's closure,
   the grant flags after the command word, and the project at the working directory,
   which must hold a project's `package.json`.
   The command exits as a run does, its code Gro's, `2` when its pre-pass refuses it, and the Node gro's when it falls back
@@ -386,10 +384,7 @@ As designed, except where marked built:
   It runs in the run's kernel box, which its pre-pass and the steps before V8 put up ([box](box.md#how-it-goes-up)),
   so the tools those grants pass the whole environment (svelte-kit, vitest, eslint, svelte-check, and tsc; no closure holds npm, the installer, so a command that installs runs on the Node gro)
   run the project's code bounded by the box's rules rather than by the grants ([box](box.md#what-a-commands-box-admits)):
-  under `check`, `test`, `typecheck`, `lint`, and `gen --check` the project is read-only to every process in the run but for each tool's own tool directories,
-  `format --check`, which starts no tool, writes nothing at all,
-  and `gen`, `format`, and `sync` write the project's top-level entries but `.git`, `node_modules`, the other dot-entries, and the policy file,
-  Gro's own code under `gen` and `sync` writing their tools' tool directories too.
+  a check-mode command (`check`, `gen --check`, `format --check`), `test`, `typecheck`, and `lint` leave the project read-only but for their tools' own tool directories, and a writing one (`gen`, `format`, `sync`) writes the project's top-level entries but `.git`, `node_modules`, the other dot-entries, and the policy file.
   The declared differences from the Node gro follow, first those of gro itself, then those of the box;
   a differential test (`crates/gro_cli/tests/verb_differential.rs`) holds gro's output for a set of commands to what the Node gro prints,
   normalizing only the differences here that each case names.

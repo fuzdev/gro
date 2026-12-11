@@ -62,8 +62,8 @@ procedure below names where it lives.
 ### Hash order in the snapshot
 
 Snapshot serialization wrote several `HashMap`s and `HashSet`s in iteration
-order, which is random per process, so the blob changed every run. Each site
-now sorts first.
+order, which is random per process, so the blob changed every run. The patch
+sorts first at each site.
 
 - `modules/module_map_data.rs`, `ModuleNameTypeMap::drain`: walks the submaps
   in creation order and each submap's entries by name

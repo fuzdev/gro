@@ -50,7 +50,7 @@ Make a project in a directory you own, not under `/tmp`, whose world-writable ro
 ```bash
 mkdir -p demo/data demo/secret
 cd demo
-echo '{"name": "demo", "private": true, "type": "module"}' > package.json
+printf '{\n  "name": "demo",\n  "private": true,\n  "type": "module"\n}\n' > package.json
 echo 'hello from data/' > data/notes.txt
 echo 's3cr3t' > secret/key.txt
 ```

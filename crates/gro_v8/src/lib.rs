@@ -192,8 +192,10 @@ impl PendingArrayBuffer {
     /// V8 may collect garbage first, and retries a failed allocation after
     /// collecting all it can; one that still fails ends the process as out
     /// of memory (V8's `FatalProcessOutOfMemory`, which an isolate's
-    /// out-of-memory handler sees), since `rusty_v8` binds no form of the
-    /// call that returns its failure. A `len` past V8's largest
+    /// out-of-memory handler sees). It takes the aborting form; `rusty_v8`
+    /// also binds one that returns the failure
+    /// (`ArrayBuffer::new_backing_store_with_mode`), which gro doesn't use
+    /// yet. A `len` past V8's largest
     /// `ArrayBuffer` fails a check of V8's, which ends the process too, so
     /// a caller bounds it, as the fs reads do at `2 ** 31 - 1`. An empty
     /// buffer allocates nothing.

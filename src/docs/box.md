@@ -3,13 +3,9 @@
 > The box, the kernel layer under the runtime's own checks: what Landlock and seccomp each hold and can't,
 > the one namespace the box takes, the box a command of Gro's and `gro run` run in on gro and the one each tool runs in inside it, the terminal as a channel, and resource limits
 
-> **status**: `gro eval`'s box is built ([eval](eval.md#the-box) has its exact walls),
-> and so is the run's box, which every command of Gro's that gro runs starts in, `gro check` and `gro gen` among them
-> ([below](#what-a-commands-box-admits) has its exact walls).
-> So is `gro run`'s, the same box derived from its flags and its entry ([below](#gro-run)); `gro run -A` runs in none.
-> Each tool the run starts runs in a narrower box of its own inside the run's,
-> writing only its own directories ([below](#a-box-for-each-tool)).
-> The read-deny overlay and the rest here not marked built are designed too.
+> **status**: built are `gro eval`'s box ([eval](eval.md#the-box)), the run's box every command of Gro's and every `gro run` but `-A` starts in
+> ([below](#what-a-commands-box-admits), [`gro run`](#gro-run)), and the narrower box of each tool it starts ([below](#a-box-for-each-tool)).
+> The read-deny overlay and the rest here not marked built are designed.
 
 The runtime checks authority twice.
 Its own checks are fine-grained: a file carved out of a tree, a hostname, an environment variable by name.
@@ -499,7 +495,7 @@ built at the program's first launch and kept for every launch after, one box for
 and installed at every launch of a command of Gro's or of `gro run`; `gro run -A` launches in none.
 A box that can't be built fails each launch of its program, `launch_failed`, as the first did.
 Landlock restricts the thread that installs its rules, so a launch given a program's box starts the program from a short-lived thread that first restricts itself with that box
-and then spawns it as today, and the program inherits the narrower box (`host/spawn/launch.rs`); nothing re-executes the binary.
+and then spawns it, and the program inherits the narrower box (`host/spawn/launch.rs`); nothing re-executes the binary.
 Each program's box gives it a temporary directory of its own, named by the program's place among the run's programs, never by its name.
 A program of the grants table writes the tool directories its grant's `write` names, of those the run made, with no symlink, FIFO, or moved-in entry.
 Any other program, like one a flag grants, writes only its own temporary directory, and so does one of the table whose grant names none: tsc, ESLint, and git
@@ -522,11 +518,9 @@ and a signal sent to that thread alone as it ends is lost.
 
 ### What stays coarse
 
-The box's network is the run's own loopback,
-so a command that installs, which needs the network, runs on the Node gro,
-and how a run granted hosts, and its children resolving names, would reach them from inside the box is open.
-And an unconfined phase, like Gro's `publish` and `deploy`, unboxes the whole invocation, including the build it runs;
+An unconfined phase, like Gro's `publish` and `deploy`, unboxes the whole invocation, including the build it runs;
 confining the build and unboxing only the pinned git and npm commands is the lean.
+The network for a run granted hosts is [open](#open).
 
 ## The terminal
 
@@ -537,7 +531,7 @@ A Deno-style permission prompt on the same terminal is the sharpest case of this
 but output is the remainder, and the design treats it as such:
 
 - confined console output to a terminal has its control characters escaped, apart from the colors the host itself emits,
-  and a run that needs raw terminal output (a TUI) takes a grant for it (designed; today gro escapes none, [run](run.md#usage));
+  and a run that needs raw terminal output (a TUI) takes a grant for it (designed; gro escapes none yet, [run](run.md#usage));
   a child that inherits the terminal writes to it raw, so its output is outside this escaping unless the host pipes it;
 - a run's hints of what would let a refusal through print as it ends, each made from what the host recorded of a refusal, never from a message's text:
   a hint names a flag, with a variable's or a program's name, or, for what the [policy file](authority.md#the-policy-file) could accept, a package's and the kind of grant.

@@ -168,7 +168,7 @@ No package is known to use it yet: a package that takes its capabilities as para
   `gro run -A`, `gro eval`, an entry in no project, and the Node gro, whether run directly or as a fallback, read none.
 - **A file that's there is a policy, or the run is refused**, exit 2, before anything runs, naming the file and the JSON path of the fault:
   a symlink, anything but a regular file, one with another name (a hard link) or a link count that reads 0, one over 1 MiB, one in a world-writable directory, JSON that isn't valid (a byte order mark before it included),
-  a key or a value it doesn't take, a key given twice, an entry that accepts nothing, one whose package is the project or a directory holding it, two that name one package,
+  a key or a value it doesn't take, a key given twice, a file, a package's entry, an `fs`, or an `invokes` that accepts nothing, one whose package is the project or a directory holding it, two that name one package,
   and an `fs` directory named twice or written where none of its entry's is read, a task key or `invokes` it doesn't take.
   A command reading it is refused whatever the file lists, so a malformed file refuses `gro task <path>` of an unlisted task too, which the Node gro would otherwise run.
   An entry whose directory's search for a project stops at a world-writable one is in no project, so its `gro run` reads no file there;
@@ -459,7 +459,7 @@ Code that must be treated as hostile belongs in WASM or a separate process, not 
 WASM runs with V8's JIT on, so against an engine exploit what's designed to hold it is the box, not the engine,
 and FFI is designed to load its library in a process of its own, as `gro eval` runs in one.
 The terminal is a channel too: confined output can carry escape sequences, so the host is designed to escape a run's own console output
-(a child's inherited terminal stays unescaped, and today gro escapes none, [run](run.md#usage)) and never to print a grant diff inside a run's output
+(a child's inherited terminal stays unescaped, and gro escapes none yet, [run](run.md#usage)) and never to print a grant diff inside a run's output
 ([box](box.md#the-terminal)).
 
 ### The time-shifted write
@@ -479,9 +479,8 @@ so in the project a boxed `check` writes only its tools' own [tool directories](
 a boxed `gen --check` no more than that, and a boxed `format --check` nothing,
 and a test or genfile any of them runs can't rewrite a source, a workflow, or `package.json`.
 A command granted a write on the project, like `gen`, `format`, or `sync`, writes each top-level entry but `.git`, `node_modules`, the other dot-entries, and the policy file,
-and under `gen`, `sync`, and a task the policy file lists with `gen` or `format`, Gro's own code writes the tool directories of whatever tools they start too, like `node_modules/$app` and `.svelte-kit` under `gen` and `sync`,
-and a listed task those of every builtin it invokes ([box](box.md#what-a-commands-box-admits)),
-and reaches as far as the next unconfined command that runs what it wrote.
+and Gro's own code under it writes its tools' tool directories too ([box](box.md#what-a-commands-box-admits)),
+and the command reaches as far as the next unconfined command that runs what it wrote.
 
 ### What the first release is for
 
