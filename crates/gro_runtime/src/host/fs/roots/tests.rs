@@ -165,7 +165,7 @@ fn a_view_joins_the_scopes_of_its_own_roots_holding_each() {
         (2, Scope::WRITE),
         (3, Scope::WRITE),
     ];
-    let view = View::joined(&roots, &granted);
+    let view = View::joined(&roots, &granted, false);
     assert_eq!(
         view.places().collect::<Vec<_>>(),
         [
@@ -176,7 +176,7 @@ fn a_view_joins_the_scopes_of_its_own_roots_holding_each() {
         ]
     );
     // a view without `/o`: nothing joins its read
-    let view = View::joined(&roots, &granted[1..3]);
+    let view = View::joined(&roots, &granted[1..3], false);
     assert_eq!(
         view.places().collect::<Vec<_>>(),
         [(1, Scope::WRITE), (2, Scope::WRITE)]
@@ -814,4 +814,54 @@ fn a_rename_s_gain_is_the_holder_s_view_s_alone() {
     // no root beneath the directory: no check, since every directory a
     // package writes is one it reads
     assert!(Held::of(&table, package, "/p/static/a").is_none());
+}
+
+/// The project's view makes a temporary directory where the run grants
+/// one, unconfined or by its fs grant's `temp`, and a package's where its
+/// entry's `temp` accepts one too, never where only one of them does; the
+/// view a holder the run made none for makes none.
+#[test]
+fn a_view_makes_a_temporary_directory_where_the_run_and_the_entry_both_do() {
+    use crate::host::native::Holder;
+    use crate::policy::{AcceptedGrants, AcceptedPackage, Installed, PackageFsGrant};
+    use crate::{Authority, FsGrant, Grants};
+    let dir = crate::test_support::TestDir::on_disk("view_temp");
+    let project = dir.path().join("p");
+    std::fs::create_dir_all(&project).unwrap();
+    let confined = |run: bool, accepted: bool| Authority::Confined {
+        project: Grants {
+            fs: Some(FsGrant {
+                temp: run,
+                read: std::collections::BTreeMap::new(),
+                write: std::collections::BTreeMap::new(),
+            }),
+            ..Grants::default()
+        },
+        packages: vec![AcceptedPackage {
+            name: "dep".to_owned(),
+            installed: Installed::At(project.join("node_modules/dep")),
+            accepted: AcceptedGrants {
+                fs: Some(PackageFsGrant {
+                    read: vec!["src".to_owned()],
+                    write: Vec::new(),
+                    temp: accepted,
+                }),
+                ..AcceptedGrants::default()
+            },
+        }],
+    };
+    let package = Holder::package(0).unwrap();
+    let temps = |authority: Option<&Authority>| {
+        let table = root_table(Some(&project), false, authority);
+        (table.project().temp(), table.view(package).temp())
+    };
+    assert_eq!(temps(Some(&confined(true, true))), (true, true));
+    assert_eq!(temps(Some(&confined(true, false))), (true, false));
+    assert_eq!(temps(Some(&confined(false, true))), (false, false));
+    assert_eq!(temps(Some(&confined(false, false))), (false, false));
+    assert_eq!(temps(Some(&Authority::Unconfined)), (true, false));
+    assert_eq!(temps(Some(&Authority::default())), (false, false));
+    assert_eq!(temps(None), (false, false));
+    let table = root_table(Some(&project), false, Some(&confined(true, true)));
+    assert!(!table.view(Holder::package(1).unwrap()).temp());
 }

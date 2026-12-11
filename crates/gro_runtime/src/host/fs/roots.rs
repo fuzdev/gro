@@ -81,7 +81,8 @@
 //! another after that keeps the scope it joined, for every handle on it,
 //! and one moved beneath another takes none of its scope.
 //!
-//! A root `fs.temp_dir` makes joins the table and the project's view as
+//! A root `fs.temp_dir` makes, where the view of the holder making it
+//! says it may ([`View::temp`]), joins the table and the project's view as
 //! the run goes ([`Table::append`]), read and written, and the view of the
 //! package that made it, where a package did; it's fresh, so it holds no
 //! other root and takes no other's scope. Disposing of its
@@ -244,6 +245,10 @@ pub(super) struct Table {
 /// entry on each temporary directory it made. Within a package's view,
 /// scope never shrinks going deeper, the project's view's scopes and the
 /// accepted ones each joining outward.
+///
+/// Each view also says whether its holder may make a temporary directory
+/// (`fs.temp_dir`): the project's where the run grants one, a package's
+/// where its entry's `temp` accepts one too.
 #[derive(Debug, Default)]
 pub(super) struct View {
     /// Each entry, in the order made.
@@ -251,6 +256,8 @@ pub(super) struct View {
     /// Whether an entry matches a path by each path its root was granted as
     /// too, the project's, or by its real path alone, a package's.
     spellings: bool,
+    /// Whether its holder may make a temporary directory.
+    temp: bool,
 }
 
 /// A directory of a view: its root's place in the table, its real path
@@ -270,8 +277,8 @@ impl View {
     /// The view of `granted`, places in `roots` with the scope each one's
     /// grants give it, each scope joined with every one of `granted`'s
     /// whose root holds its root's directory ([`Root::holders`]), matched by
-    /// each spelling of its root.
-    fn joined(roots: &[Root], granted: &[(usize, Scope)]) -> Self {
+    /// each spelling of its root, making a temporary directory where `temp`.
+    fn joined(roots: &[Root], granted: &[(usize, Scope)], temp: bool) -> Self {
         let entries = granted
             .iter()
             .map(|&(place, scope)| {
@@ -290,6 +297,7 @@ impl View {
         Self {
             entries,
             spellings: true,
+            temp,
         }
     }
 
@@ -301,7 +309,8 @@ impl View {
     /// that root, both; none where that's nothing. A directory is held by
     /// its text: what's there is opened when an op takes the entry, with no
     /// symlink on the way, so a missing one is reached once it's made and
-    /// one a symlink stands at reaches nothing.
+    /// one a symlink stands at reaches nothing. It makes a temporary
+    /// directory where `accepted` and `project` both do.
     pub(super) fn package(
         roots: &[Root],
         project: &Self,
@@ -355,6 +364,7 @@ impl View {
         Self {
             entries,
             spellings: false,
+            temp: accepted.temp && project.temp,
         }
     }
 
@@ -374,6 +384,11 @@ impl View {
     /// as too, or by its real path alone.
     pub(super) const fn spellings(&self) -> bool {
         self.spellings
+    }
+
+    /// Whether its holder may make a temporary directory (`fs.temp_dir`).
+    pub(super) const fn temp(&self) -> bool {
+        self.temp
     }
 
     /// The scope the view gives the root at `place`'s own directory, none
@@ -500,6 +515,7 @@ impl Table {
                 })
                 .collect(),
             spellings: true,
+            temp: false,
         };
         Self {
             roots,
@@ -521,6 +537,7 @@ impl Table {
 static EMPTY_VIEW: View = View {
     entries: Vec::new(),
     spellings: false,
+    temp: false,
 };
 
 impl FsState {
@@ -573,6 +590,7 @@ static EMPTY_TABLE: Table = Table {
     project: View {
         entries: Vec::new(),
         spellings: true,
+        temp: false,
     },
     packages: Vec::new(),
     unbounded: false,
@@ -821,7 +839,10 @@ impl<'g> Joined<'g> {
 /// descriptors now, and the project's view, holding every root, joins
 /// each one's scope with theirs ([`View::joined`]). Each package the
 /// authority accepts `fs`, installed where its entry names it, gets a view
-/// of its own over the project's ([`View::package`]).
+/// of its own over the project's ([`View::package`]). The project's view
+/// makes a temporary directory where the authority grants one, unconfined
+/// or by its fs grant's `temp`, and a package's where its entry's `temp`
+/// accepts one too.
 fn root_table(project: Option<&Path>, unbounded: bool, authority: Option<&Authority>) -> Table {
     let mut wanted = vec![Wanted {
         real: project.map(Path::to_path_buf),
@@ -905,7 +926,14 @@ fn root_table(project: Option<&Path>, unbounded: bool, authority: Option<&Author
         .enumerate()
         .collect();
     let roots: Vec<Root> = table.into_iter().zip(holders).map(root).collect();
-    let project = View::joined(&roots, &granted);
+    // the run's grant of a temporary directory, read once as the views are
+    // made, which `fs.temp_dir` decides by
+    let temp = match authority {
+        Some(Authority::Unconfined) => true,
+        Some(Authority::Confined { project, .. }) => project.fs.as_ref().is_some_and(|fs| fs.temp),
+        None => false,
+    };
+    let project = View::joined(&roots, &granted, temp);
     let mut packages = Vec::new();
     if let (
         Some(Authority::Confined {

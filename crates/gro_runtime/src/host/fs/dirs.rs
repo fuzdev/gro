@@ -236,7 +236,8 @@ fn retired_why(path: &str) -> String {
 /// ([`sys::make_temp`]); the directory a root the project's view reads and
 /// writes, and a package's view too where it's the package's, appended to
 /// the run's table ([`super::roots::Table::append`]). The prefix is checked as the Node
-/// module checks it, `'gro-'` when it's `undefined`; then the grant, else
+/// module checks it, `'gro-'` when it's `undefined`; then the grant, as
+/// `holder`'s view holds it ([`super::roots::View::temp`]), else
 /// `not_granted` naming the prefix, recorded with the grant that lets it
 /// through, never the temporary directory's path, which the run doesn't
 /// learn; a failure to make it names the path the Node module's would,
@@ -268,23 +269,9 @@ pub fn temp_dir<'s>(
             }
             prefix
         };
-        let authority = state.try_borrow::<Authority>();
-        let granted = match authority {
-            Some(Authority::Unconfined) => true,
-            Some(Authority::Confined { project, packages }) => {
-                let run = project.fs.as_ref().is_some_and(|fs| fs.temp);
-                // a package's needs its entry's `temp` and the run's both
-                let accepted = holder.package_index().is_none_or(|index| {
-                    packages
-                        .get(index)
-                        .and_then(|package| package.accepted.fs.as_ref())
-                        .is_some_and(|fs| fs.temp)
-                });
-                run && accepted
-            }
-            None => false,
-        };
-        if !granted {
+        // the view says, as the table made it from the run's grant and, for
+        // a package's, its entry's `temp`
+        if !run_roots(state)?.view(holder).temp() {
             return Err(Failure::NotGranted {
                 path: prefix,
                 need: Some(FsNeed::Temp),
@@ -303,6 +290,7 @@ pub fn temp_dir<'s>(
             .map_err(|error| Failure::of(kind_of(&error), &template, &error))?;
         let path = made.path.clone();
         let root = Root::made(made.path, made.fd, made.parent, made.name);
+        let authority = state.try_borrow::<Authority>();
         let place = fs.append(data, authority, root, Scope::ALL, holder)?;
         let prototype = native::prototype(state, scope, &FS_TEMP_DIR).ok_or(Failure::Thrown)?;
         make_dir(
