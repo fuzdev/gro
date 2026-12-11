@@ -1036,12 +1036,10 @@ fn a_task_fault_names_its_json_path() {
     }
 }
 
-/// Every builtin a listed task may invoke is listed in a message.
+/// A message lists every builtin a listed task may invoke and every kind
+/// of grant a package can be accepted, each in its list's order.
 #[test]
-fn the_listable_text_names_each_listable_builtin() {
-    let listed: Vec<&str> = LISTABLE_TEXT
-        .split([',', ' '])
-        .filter(|word| !word.is_empty() && *word != "and")
-        .collect();
-    assert_eq!(listed, LISTABLE);
+fn the_list_texts_name_each_item_of_their_lists() {
+    assert_eq!(listable_text(), "format, gen, lint, test, and typecheck");
+    assert_eq!(acceptable_text(), "args, exit, stdout, stderr, and fs");
 }

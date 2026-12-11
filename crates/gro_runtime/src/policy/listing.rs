@@ -454,6 +454,34 @@ fn read_module(path: &Path) -> Result<String, ModuleUnread> {
         .unwrap_or_else(|error| String::from_utf8_lossy(error.as_bytes()).into_owned()))
 }
 
+/// What `package`'s entry accepts that `named` doesn't hold, listed with
+/// why, none where it accepts nothing more: for a listing, what no file
+/// read names, and for a diff, what nothing reached needs.
+pub(super) fn unnamed_of(
+    package: &AcceptedPackage,
+    named: Capabilities,
+) -> Option<(Listed, Unnamed)> {
+    let unnamed: Capabilities = CAPABILITIES
+        .into_iter()
+        .filter(|capability| package.accepted.accepts(*capability) && !named.contains(*capability))
+        .collect();
+    if unnamed.is_empty() {
+        return None;
+    }
+    let why = match &package.installed {
+        Installed::Nowhere => Unnamed::NotInstalled,
+        Installed::Unread(kind) => Unnamed::Unread(kind.clone()),
+        Installed::At(_) => Unnamed::Read,
+    };
+    Some((
+        Listed {
+            name: package.name.clone(),
+            capabilities: unnamed,
+        },
+        why,
+    ))
+}
+
 /// Why an entry accepts a package no file read named.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Unnamed {
@@ -554,31 +582,11 @@ pub fn list(
             }),
         }
     }
-    let mut accepted_unnamed = Vec::new();
-    for (index, package) in packages.iter().enumerate() {
-        let unnamed: Capabilities = CAPABILITIES
-            .into_iter()
-            .filter(|capability| {
-                package.accepted.accepts(*capability)
-                    && !named_by_entry[index].contains(*capability)
-            })
-            .collect();
-        if unnamed.is_empty() {
-            continue;
-        }
-        let why = match &package.installed {
-            Installed::Nowhere => Unnamed::NotInstalled,
-            Installed::Unread(kind) => Unnamed::Unread(kind.clone()),
-            Installed::At(_) => Unnamed::Read,
-        };
-        accepted_unnamed.push((
-            Listed {
-                name: package.name.clone(),
-                capabilities: unnamed,
-            },
-            why,
-        ));
-    }
+    let mut accepted_unnamed: Vec<(Listed, Unnamed)> = packages
+        .iter()
+        .zip(named_by_entry)
+        .filter_map(|(package, named)| unnamed_of(package, named))
+        .collect();
     accepted_unnamed.sort_by(|a, b| a.0.name.cmp(&b.0.name));
     unacceptable.sort_by(|a, b| (&a.name, &a.root).cmp(&(&b.name, &b.root)));
     computed.sort();

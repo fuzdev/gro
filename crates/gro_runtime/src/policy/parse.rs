@@ -8,9 +8,9 @@ use std::fmt;
 use serde::de::{Deserialize, Deserializer, MapAccess, SeqAccess, Visitor};
 
 use super::{
-    ACCEPTABLE, AcceptedGrants, INVOKES, LISTABLE, LISTABLE_TEXT, PACKAGES, PackageFsGrant, Policy,
-    PolicyFault, PolicyTask, TASKS, directory_fault, is_acceptable, name_fault, package_path,
-    task_entry_path, task_key_fault,
+    AcceptedGrants, INVOKES, LISTABLE, PACKAGES, PackageFsGrant, Policy, PolicyFault, PolicyTask,
+    TASKS, acceptable_text, directory_fault, is_acceptable, listable_text, name_fault,
+    package_path, task_entry_path, task_key_fault,
 };
 use crate::resolver::{BUILTINS, Capability, UNBUILT_HOST_MODULES, gro_module_path};
 use crate::{ArgsGrant, ExitGrant, StderrGrant, StdoutGrant};
@@ -225,8 +225,8 @@ fn parse_task(path: &str, value: Node) -> Result<PolicyTask, String> {
             let invoke_path = self::key_path(&key_path, &name);
             if !LISTABLE.contains(&name.as_str()) {
                 return Err(format!(
-                    "{invoke_path} is no builtin a listed task invokes: it invokes only \
-                     {LISTABLE_TEXT}"
+                    "{invoke_path} is no builtin a listed task invokes: it invokes only {}",
+                    listable_text()
                 ));
             }
             if task.invokes.contains(&name) {
@@ -261,7 +261,8 @@ fn parse_grants(path: &str, members: Vec<(String, Node)>) -> Result<AcceptedGran
             Kind::Acceptable(capability) => capability,
             Kind::NotYet => {
                 return Err(format!(
-                    "{grant_path} can't be accepted for a package yet, only {ACCEPTABLE} can"
+                    "{grant_path} can't be accepted for a package yet, only {} can",
+                    acceptable_text()
                 ));
             }
             Kind::GrantFree => {
@@ -271,7 +272,8 @@ fn parse_grants(path: &str, members: Vec<(String, Node)>) -> Result<AcceptedGran
             }
             Kind::Unknown => {
                 return Err(format!(
-                    "{grant_path} is no kind of grant: a package can be accepted {ACCEPTABLE}"
+                    "{grant_path} is no kind of grant: a package can be accepted {}",
+                    acceptable_text()
                 ));
             }
         };

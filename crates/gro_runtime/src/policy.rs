@@ -61,6 +61,7 @@ use std::path::{Path, PathBuf};
 
 use parse::parse_policy;
 
+use crate::prose::{Conjunction, prose_list};
 use crate::resolver::{Capability, GRO_PACKAGE, ResolveErrorKind, SourceTree, find_installed_root};
 use crate::{ArgsGrant, ExitGrant, StderrGrant, StdoutGrant};
 
@@ -85,10 +86,20 @@ const INVOKES: &str = "invokes";
 pub const LISTABLE: &[&str] = &["format", "gen", "lint", "test", "typecheck"];
 
 /// [`LISTABLE`], as a message lists them.
-const LISTABLE_TEXT: &str = "format, gen, lint, test, and typecheck";
+fn listable_text() -> String {
+    prose_list(LISTABLE, Conjunction::And)
+}
 
-/// The kinds of grant a package can be accepted, as a message lists them.
-const ACCEPTABLE: &str = "args, exit, stdout, stderr, and fs";
+/// The kinds of grant a package can be accepted ([`is_acceptable`]), in
+/// [`CAPABILITIES`]'s order, as a message lists them.
+fn acceptable_text() -> String {
+    let acceptable: Vec<String> = CAPABILITIES
+        .into_iter()
+        .filter(|capability| is_acceptable(*capability))
+        .map(|capability| capability.to_string())
+        .collect();
+    prose_list(&acceptable, Conjunction::And)
+}
 
 /// Whether a package can be accepted a grant of `capability`.
 pub const fn is_acceptable(capability: Capability) -> bool {

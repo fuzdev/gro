@@ -6,11 +6,8 @@
 use std::path::{Path, PathBuf};
 
 use super::{Chain, Inference, Need, Needs};
-use crate::policy::listing::{Listed, Unnamed};
-use crate::policy::{
-    AcceptedPackage, CAPABILITIES, Capabilities, Installed, Unnameable, check_nameable,
-    is_acceptable,
-};
+use crate::policy::listing::{Listed, Unnamed, unnamed_of};
+use crate::policy::{AcceptedPackage, Capabilities, Unnameable, check_nameable, is_acceptable};
 use crate::resolver::{Capability, SourceTree};
 
 /// A package the entries reach that needs what the file doesn't accept it.
@@ -119,37 +116,19 @@ pub fn diff(
     }
     needs_acceptance.sort_by(|a, b| (&a.name, &a.root).cmp(&(&b.name, &b.root)));
     cannot_accept.sort_by(|a, b| (&a.name, &a.root).cmp(&(&b.name, &b.root)));
-    let mut unneeded = Vec::new();
-    for package in packages {
-        let needed = inference
-            .packages
-            .iter()
-            .find(|inferred| package.is_at(&inferred.root))
-            .map_or_else(Capabilities::default, |inferred| {
-                inferred.needs.capabilities
-            });
-        let unnamed: Capabilities = CAPABILITIES
-            .into_iter()
-            .filter(|capability| {
-                package.accepted.accepts(*capability) && !needed.contains(*capability)
-            })
-            .collect();
-        if unnamed.is_empty() {
-            continue;
-        }
-        let why = match &package.installed {
-            Installed::Nowhere => Unnamed::NotInstalled,
-            Installed::Unread(kind) => Unnamed::Unread(kind.clone()),
-            Installed::At(_) => Unnamed::Read,
-        };
-        unneeded.push((
-            Listed {
-                name: package.name.clone(),
-                capabilities: unnamed,
-            },
-            why,
-        ));
-    }
+    let mut unneeded: Vec<(Listed, Unnamed)> = packages
+        .iter()
+        .filter_map(|package| {
+            let needed = inference
+                .packages
+                .iter()
+                .find(|inferred| package.is_at(&inferred.root))
+                .map_or_else(Capabilities::default, |inferred| {
+                    inferred.needs.capabilities
+                });
+            unnamed_of(package, needed)
+        })
+        .collect();
     unneeded.sort_by(|a, b| a.0.name.cmp(&b.0.name));
     PolicyDiff {
         needs_acceptance,
