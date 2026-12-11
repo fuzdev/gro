@@ -16,6 +16,7 @@ mod closure;
 #[cfg(target_arch = "x86_64")]
 mod denylist;
 mod facts;
+mod git_oracle;
 mod landlock;
 mod plan;
 mod program;

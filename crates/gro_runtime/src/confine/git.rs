@@ -19,7 +19,9 @@
 //! it: `~/` from the home directory, an include's relative path from the
 //! directory of the including file as git named it (a symlink's, not its
 //! target's), and `GIT_CONFIG_GLOBAL` and the other relative paths from the
-//! repository's top, where git runs from.
+//! repository's top, where git runs from. Which files that reads is held to
+//! the `git` on `PATH` by `confine::tests::git_oracle`, case by case, each
+//! file the box reads beyond git declared with why.
 //!
 //! What exists of each is granted by its real path, but nothing in the
 //! repository's tree or reached through it, whose contents the project
