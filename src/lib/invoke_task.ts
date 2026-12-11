@@ -97,7 +97,8 @@ export interface GroHandles {
  * What one run hands every task it invokes, its handles and the values the run decided,
  * passed unchanged to nested tasks and never onto a task's context,
  * but for a builtin's `host`, cut from the handles by its grants,
- * and a frozen copy of `raw_rest_args`.
+ * a frozen copy of `raw_rest_args`, the platform's `gro`, and on a builtin's context the plan's
+ * `vitest_module_cache` and `diffs_policy`.
  */
 export interface InvokeTaskDeps extends GroHandles {
 	/**
@@ -263,10 +264,12 @@ export const invoke_task = async (
 		parent_log,
 		implicit_rest_args = []
 	} = options;
-	const root = fs_paths.project.path;
+	const project_root = fs_paths.project.path;
 	// Create child logger if parent exists, otherwise root logger,
 	// labeled by the name the task is displayed by when it's a normalized path
-	const log_label = is_task_path(task_name) ? to_task_path(task_name, root) : task_name || 'gro';
+	const log_label = is_task_path(task_name)
+		? to_task_path(task_name, project_root)
+		: task_name || 'gro';
 	const log = parent_log ? parent_log.child(log_label) : new Logger(log_label);
 	log.info('invoking', st('cyan', log_label));
 
@@ -278,7 +281,7 @@ export const invoke_task = async (
 	const loaded =
 		resolved.id === null
 			? await load_builtin_task(resolved.name as keyof BuiltinTaskImports, GRO_BUILTIN_TASK_IMPORTS)
-			: await load_task(resolved.id, resolved.name, root, import_module);
+			: await load_task(resolved.id, resolved.name, project_root, import_module);
 	if (!loaded.ok) {
 		log_error_reasons(log, [loaded.reason]);
 		throw new ReportedError();
@@ -376,7 +379,7 @@ export const resolve_task = async (
 	fs_paths: FsPaths,
 	task_name: string
 ): Promise<ResolveTaskResult> => {
-	const root = fs_paths.project.path;
+	const project_root = fs_paths.project.path;
 	if (!is_task_path_input(task_name)) {
 		if (task_name === TASK_VERB) {
 			return {
@@ -390,7 +393,7 @@ export const resolve_task = async (
 		if (is_builtin_task_name(task_name)) {
 			return { ok: true, id: null, name: task_name };
 		}
-		return { ok: false, reasons: await to_no_builtin_reasons(fs_paths, task_name, root) };
+		return { ok: false, reasons: await to_no_builtin_reasons(fs_paths, task_name, project_root) };
 	}
 	if (!is_task_path(task_name)) {
 		if (is_removed_builtin_prefix(task_name)) {
@@ -403,8 +406,8 @@ export const resolve_task = async (
 		if (hint !== null) reasons.push(hint);
 		return { ok: false, reasons };
 	}
-	const name = to_task_path(task_name, root);
-	const id = posix_resolve(root, name);
+	const name = to_task_path(task_name, project_root);
+	const id = posix_resolve(project_root, name);
 	const stat = await stat_path(fs_paths, id);
 	if (!stat.ok) {
 		return { ok: false, reasons: [`Can't read \`${escape_controls(name)}\`: ${stat.message}`] };
@@ -455,7 +458,7 @@ const TASK_STEM_MATCHER = /^[\w-]+$/;
 const to_no_builtin_reasons = async (
 	fs_paths: FsPaths,
 	task_name: string,
-	root: string
+	project_root: string
 ): Promise<Array<string>> => {
 	const reasons = [
 		`No builtin \`${escape_controls(task_name)}\`.`,
@@ -463,7 +466,7 @@ const to_no_builtin_reasons = async (
 	];
 	if (!TASK_STEM_MATCHER.test(task_name)) return reasons; // like `task.ts`, no sensible path to hint
 	const hint_path = LIB_DIR + task_name + TASK_FILE_SUFFIX_TS;
-	const hint_file = await fs_paths.open_path(posix_join(root, hint_path));
+	const hint_file = await fs_paths.open_path(posix_join(project_root, hint_path));
 	reasons.push(
 		(await hint_file.dir.exists(hint_file.path))
 			? `\`${hint_path}\` exists, run it by path: \`gro task ${hint_path}\``

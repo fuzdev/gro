@@ -38,7 +38,7 @@ errors and exit codes. Where it lives:
 
 - The CLI's body - `gro_main` (`gro_main.ts`), a package module a root of the CLI calls
   (`invoke.ts`, the Node root) with what it opened (`GroMainDeps`: the args, the run's `GroHandles`,
-  the `GroPlatform`, the root's `PUBLIC_LOG_LEVEL`): it configures fuz_util's
+  the `GroPlatform`, the `CommandPlan`, the root's `PUBLIC_LOG_LEVEL`): it configures fuz_util's
   `Logger` and `st` once, colored when both streams' `colors` are, then parses the args, loads the config through its own
   host cut by `GRO_CLI_GRANTS` (declared in the summaries genfile, emitted beside the builtins'
   grants, held by every command's closure), and calls `invoke_cli` with the run's `InvokeTaskDeps`; the root reports what it throws with

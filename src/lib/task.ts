@@ -167,14 +167,14 @@ export const is_task_path_input = (input: string): boolean =>
 	input.includes('/') || is_task_path(input);
 
 /**
- * Normalizes a task path to be relative to `root`,
+ * Normalizes a task path to be relative to `project_root`,
  * the form tasks are displayed, keyed, and forwarded args by.
- * A relative `path` is relative to `root`, with or without a leading `./`.
+ * A relative `path` is relative to `project_root`, with or without a leading `./`.
  * @param path - a relative or absolute task path
- * @param root - the project root
+ * @param project_root - the project root
  */
-export const to_task_path = (path: string, root: string): string =>
-	posix_relative(root, posix_resolve(root, path));
+export const to_task_path = (path: string, project_root: string): string =>
+	posix_relative(project_root, posix_resolve(project_root, path));
 
 /**
  * The command that runs the task `name`, a builtin name or a normalized task path,
@@ -228,13 +228,13 @@ export type LoadTaskResult = Result<{ value: TaskModuleMeta }, { reason: string 
 
 /**
  * Imports the task module at `id`, displayed as `name`.
- * @param root - the absolute project root a failure names `id` relative to
+ * @param project_root - the absolute project root a failure names `id` relative to
  * @param import_module - loads the module
  */
 export const load_task = async (
 	id: PathId,
 	name: string,
-	root: PathId,
+	project_root: PathId,
 	import_module: ImportModule
 ): Promise<LoadTaskResult> => {
 	const loaded = await load_module(id, import_module, validate_task_module);
@@ -243,8 +243,8 @@ export const load_task = async (
 		ok: false,
 		reason:
 			loaded.type === 'failed_import'
-				? `Task module ${print_path(id, root)} failed to import: ${print_error_with_causes(loaded.error)}`
-				: `Task module ${print_path(id, root)} has no \`task\` export with a \`run\` function.`
+				? `Task module ${print_path(id, project_root)} failed to import: ${print_error_with_causes(loaded.error)}`
+				: `Task module ${print_path(id, project_root)} has no \`task\` export with a \`run\` function.`
 	};
 };
 

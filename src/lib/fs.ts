@@ -379,7 +379,7 @@ export interface FsDir extends FsReadDir {
 }
 
 /**
- * The fs host module's root: the project directory and the ways to reach others.
+ * The fs host module's `fs`: the project directory and the ways to reach others.
  */
 export interface Fs {
 	/**

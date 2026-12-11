@@ -214,7 +214,7 @@ and their changes).
 It loads on first use, so a task that never touches it never starts a watch;
 `config.watch` sets what it watches.
 A task invoked with `invoke_task` shares its invoker's `graph`.
-The root's platform creates it (`create_module_graph`), as it loads `svelte_config`
+The run's platform creates it (`create_module_graph`), as it loads `svelte_config`
 (`load_svelte_config`), so neither is imported by the modules that run tasks.
 On gro the platform has neither, so reading either rejects with a `TaskError` naming the command on the Node gro, and the run fails even when the code catches it, a genfile's `svelte_config` included.
 
@@ -286,7 +286,7 @@ held by `gro gen --check`.
 Beside them it writes `GRO_CLI_GRANTS`, the grants of the CLI's own steps before any task,
 declared in the genfile: reading the project and loading its config
 (`project_modules`, as the config is the project's code).
-`gro_main` cuts the root's handles by that row as `run_task` cuts a builtin's,
+`gro_main` cuts the run's handles by that row as `run_task` cuts a builtin's,
 loading the config through it, and every command's closure holds it
 beside the grants of the builtins the command runs.
 The genfile writes both again as JSON, `src/builtin_grants.json`, with the builtins' summaries,
@@ -294,17 +294,17 @@ for gro to read natively, before any JS runs
 (`gro_runtime::verb` reads it into a command's closure, which `gro <command>` runs with,
 and a bare `gro` lists the summaries from it, [runtime](runtime.md#gros-workflow-on-the-runtime)),
 the two renders held equal by a test.
-`run_task` cuts the root's handles by `GRO_BUILTIN_TASK_GRANTS` into the builtin's `host`,
+`run_task` cuts the run's handles by `GRO_BUILTIN_TASK_GRANTS` into the builtin's `host`,
 a `BuiltinTaskContext` field present only on a builtin's context:
 `fs_paths` with an `fs` grant, `env` narrowed to the names,
 `programs` with `program(role)` and `find(role)` for the granted roles,
 each the grant's `name` as `spawn`'s pair resolves it (`find_local_cli`'s way for a `local` one),
 each program's environment fixed by its grant, `stdout` and `stderr` when granted,
-and with `project_modules` the root's project loader as `import_module`, the one every task loads through.
+and with `project_modules` the run's project loader as `import_module`, the one every task loads through.
 A builtin invoking a task its `invokes` doesn't name fails with a `TaskError`,
 and its `invoke_task` is typed so that doesn't compile.
 One invoking a builtin marked `when` with that arg off in its own parsed args fails the same way when it runs.
-Each builtin it invokes gets a `host` cut from the root's by that builtin's own grants,
+Each builtin it invokes gets a `host` cut from the run's handles by that builtin's own grants,
 so what a builtin can reach is its grants and those of every builtin it `invokes`, transitively.
 The project modules a builtin granted `project_modules` loads, like `gen`'s genfiles,
 are handed no `invoke_task`, though on Node they can import any host module, as a project task can.
@@ -320,7 +320,7 @@ A project task runs on gro, in the run's box, only when the policy file lists it
 and its `invoke_task`, and that of every project task it invokes by path, refuses a builtin the entry doesn't list with a `TaskError`, a guardrail, as the cut is.
 The cut above is a [guardrail](glossary.md#guardrail) on either runtime, against a builtin's own mistakes,
 never a boundary. On Node `env` is narrowed and `programs` refuses an ungranted role,
-but `fs_paths` is the root's whole `FsPaths`.
+but `fs_paths` is the run's whole `FsPaths`.
 On gro (built, in the run's kernel box), a command runs under one grant set, its closure's,
 the CLI's row and the grants of every builtin the command invokes, directly or in turn, as its `invokes` mark them, beside the grant flags,
 and the cut gives each builtin its own part of that set.
@@ -388,7 +388,7 @@ runs, so reading its summary and `Args` loads none of them.
 A builtin loads by name, not by path: `invoke_task` imports the generated
 `GRO_BUILTIN_TASK_IMPORTS` (`gro_builtin_task_imports.ts`), a literal import of each builtin's
 module, so a builtin loads by a specifier relative to Gro's own module wherever Gro is loaded from.
-A project task loads through the root's project loader.
+A project task loads through the run's project loader.
 
 ### run a task inside another task with `invoke_task`
 

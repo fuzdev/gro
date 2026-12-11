@@ -98,6 +98,6 @@ export interface ModuleGraphOptions {
 
 /**
  * Creates a `ModuleGraph`, which loads what it reads with on first use,
- * the root's, `create_node_module_graph` on Node.
+ * the composition root's, `create_node_module_graph` on Node.
  */
 export type CreateModuleGraph = (options: ModuleGraphOptions) => ModuleGraph;

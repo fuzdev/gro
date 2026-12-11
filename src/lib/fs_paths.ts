@@ -143,7 +143,7 @@ export interface FsPathsOptions {
 
 /**
  * Builds the boundary over the fs root, resolving relative paths against `fs.project`.
- * @param fs - the fs host module's root, `fs` from `fs.ts` or a mock of it
+ * @param fs - the fs host module's `fs`, from `fs.ts`, or a mock of it
  * @param options - the working directory and `$HOME`, which its removals refuse
  * @throws `TypeError` - when `options.cwd` isn't an absolute path
  */

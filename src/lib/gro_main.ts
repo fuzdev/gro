@@ -140,7 +140,7 @@ const to_cli_log_level = (value: string | undefined): LogLevel | undefined => {
 
 /**
  * The warning, once per run, for grant flags given to a Gro that doesn't enforce them,
- * written to the root's stderr, not through a logger, so no log level hides it.
+ * written to the run's stderr, not through a logger, so no log level hides it.
  * @param grant_flags - the flags, as written
  */
 export const to_grant_flags_unenforced_message = (grant_flags: ReadonlyArray<string>): string =>

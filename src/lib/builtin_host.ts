@@ -15,16 +15,16 @@ import { create_record } from './internal/records.ts';
 
 /*
 
-What a builtin task holds comes from the root, never from a host module the task imports,
+What a builtin task holds comes from the composition root, never from a host module the task imports,
 since Gro's tasks are exported and a granted import would lend its grant to every importer.
 Each builtin declares its `task.grants`, the summaries genfile emits them as `GRO_BUILTIN_TASK_GRANTS`,
-and the root's handles are cut by them into the builtin's `host`.
-The root's project loader is the one every task and the project's modules load through,
+and the run's handles are cut by them into the builtin's `host`.
+The run's project loader is the one every task and the project's modules load through,
 so a builtin that loads the project's modules takes it from its `host` rather than importing Node's.
 
 The cut is a guardrail on either runtime, against a builtin's own mistakes, never a boundary.
 On the Node gro `env` is narrowed and `programs` refuses a role the grants don't list,
-but `fs_paths` is the root's whole `FsPaths`, and any module can still import a host module.
+but `fs_paths` is the run's whole `FsPaths`, and any module can still import a host module.
 On gro the cut sits inside the run's grant set, the CLI's row and the grants of every builtin in the command's closure
 beside the grant flags. The project's code shares the realm, where a project task runs only when the policy file lists it,
 and the config, the genfiles, and such a task run as the project's own modules, at its origin by their paths, imported through the generated entry, and import any host module the set holds,
@@ -121,7 +121,7 @@ export interface BuiltinTaskGrants {
 	readonly programs?: Readonly<Record<string, BuiltinProgramGrant>>;
 	/**
 	 * Whether the task loads the project's modules, like genfiles, which run as project code,
-	 * through the root's project loader, `host.import_module`.
+	 * through the run's project loader, `host.import_module`.
 	 */
 	readonly project_modules?: true;
 	/**
@@ -170,7 +170,7 @@ export interface BuiltinInvokeGrant {
 }
 
 /**
- * The programs a builtin's grants name, by role, each the grant's `name` built by the root's `spawn`
+ * The programs a builtin's grants name, by role, each the grant's `name` built by the run's `spawn`
  * with the grant's environment, as `Spawn`'s `program` and `find` resolve them,
  * only in the project's `node_modules/.bin` for a grant that's `local`, as `find_local_cli` looks.
  * A role the grants don't list throws `SpawnError` `not_granted`.

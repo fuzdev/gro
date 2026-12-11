@@ -39,7 +39,7 @@ export interface BinaryMainDeps {
 	 */
 	readonly args: ReadonlyArray<string>;
 	/**
-	 * The fs host module's root, the project its `project`.
+	 * The fs host module's `fs`, the project its `project`.
 	 */
 	readonly fs: Fs;
 	/**
