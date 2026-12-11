@@ -1,7 +1,7 @@
 //! A run started in the run's kernel box: the steps its process takes on
 //! the main thread, its only one, from the run its front end hands over
-//! ([`RunStart`], which a command of Gro's builds from its pre-pass's plan
-//! and `gro run` from its flags and its entry, resolved) to the box going
+//! ([`RunStart`], which a command of Gro's pre-pass plans and `gro run`
+//! builds from its flags and its entry, resolved) to the box going
 //! up, then its run on a thread of its own ([`run_boxed`]).
 //!
 //! The order, written once here; each step that changes the process takes
@@ -77,10 +77,11 @@
 //!     the network is the host's, a note says the run binds no internet
 //!     socket.
 //! 14. The run's own thread, sized, started once the box is up, so every
-//!     thread V8 and tokio start inherits it, which runs the run's entry
-//!     ([`StartEntry`]) on a [`RunEngine`](gro_runtime::engine::RunEngine),
-//!     the engine only a box makes: a command of Gro's generated entry
-//!     names where the plan gives Vitest its module cache
+//!     thread V8 and tokio start inherits it, which runs the entry of the
+//!     run's front end ([`FrontEnd`]) on a
+//!     [`RunEngine`](gro_runtime::engine::RunEngine), the engine only a box
+//!     makes: a command of Gro's generated entry names where the plan gives
+//!     Vitest its module cache
 //!     (`BoxPlan::vitest_module_cache`), and `gro run`'s file, resolved
 //!     and prepared before the box. `gro check` first diffs the project's
 //!     policy file on that thread, before the engine starts, and may end
@@ -145,7 +146,7 @@ use std::path::{Path, PathBuf};
 use gro_runtime::confine::ConfineError;
 use gro_runtime::confine::plan::{
     BoxFacts, BoxInputs, BoxPlan, DirFlag, GRO_CODE, GrantedFlagDir, PlanRefusal, RuleSource,
-    RunWriteDir, RunWriteGrant, Skip, ToolWrites,
+    RunWriteDir, RunWriteGrant, Skip,
 };
 use gro_runtime::confine::program::{ProgramRules, REDIRECTED, Redirect};
 use gro_runtime::confine::rules::RuleError;
@@ -160,11 +161,10 @@ use gro_runtime::file_id::FileId;
 use gro_runtime::phases::{self, Phase};
 use gro_runtime::policy::{AcceptedPackage, POLICY_FILE, Policy, PolicyError, accepted_packages};
 use gro_runtime::prices::{self, RunDefault};
-use gro_runtime::resolver::{Conditions, DiskTree, InstalledPackage, ParsedPackages};
+use gro_runtime::resolver::{Conditions, DiskTree, ParsedPackages};
 use gro_runtime::verb::closure::CHECK_COMMAND;
 use gro_runtime::{
-    Authority, BINARY_NAME, FileEntry, GeneratedEntry, GrantedDir, PreparedEntry, ProgramGrant,
-    RunPins,
+    Authority, BINARY_NAME, FileEntry, GeneratedEntry, GrantedDir, PreparedEntry, RunPins,
 };
 use gro_sys::private_dir::PrivateDirError;
 use thiserror::Error;
@@ -180,36 +180,38 @@ use crate::run::{
 };
 use crate::snapshot::STARTUP_SNAPSHOT;
 use crate::thread::{Joined, on_sized_thread};
-use crate::verb::entry::{BinaryMainPlan, main_entry};
+use crate::verb::entry::main_entry;
 use crate::verb::fallback::{FallbackPolicy, FallbackReason, KernelLandlock, exec_node_gro};
 use crate::verb::prepass::{
-    INSTALL_GRO, ListedTask, NodeGro, PolicyStep, binary_command_with, command_line, command_of,
+    CommandStart, INSTALL_GRO, NodeGro, PolicyStep, binary_command_with, command_line, command_of,
     floor_fallback, unconfined_spelling,
 };
 use crate::{EXIT_FAILURE, EXIT_PANIC, EXIT_USAGE};
 use walls::{denied_write_cause, wall_rules, walls_note};
 
 /// A run to start in the run's kernel box ([`run_boxed`]), as its front end
-/// hands it over: a command of Gro's builds one from its pre-pass's plan
-/// (`VerbRun`), and `gro run` from its flags and its entry, resolved.
+/// hands it over: what every start in the box reads, and `front`, what only
+/// its front end hands over. A command of Gro's pre-pass plans a
+/// `RunStart<CommandStart>` (`crate::verb::prepass::plan`), handed over as
+/// [`FrontEnd::Command`]; `gro run` builds one from its flags and its
+/// entry, resolved, as [`FrontEnd::File`].
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct RunStart {
+pub struct RunStart<F = FrontEnd> {
     /// The args the run's args host module hands its code: a command of
     /// Gro's command line without its grant flags, the command word first,
     /// which a message names the command by, or `gro run`'s script's
     /// arguments.
     pub cli_args: Vec<String>,
-    /// The grant flags, as written, in order, for a message that names
-    /// the whole command again.
-    pub grant_flags: Vec<String>,
     /// The project's root, a real path: the entry's root, and the box's.
     pub root: PathBuf,
     /// The working directory, a real path: what the grant flags' relative
     /// paths and a relative temporary directory resolve against, and what
-    /// the run's cwd host module returns; for a command of Gro's, the root
-    /// the grant flags' directories are held inside (`granted_dirs`).
+    /// the run's cwd host module returns; for a command of Gro's, the root,
+    /// which the grant flags' directories are held inside (`granted_dirs`).
     pub cwd: PathBuf,
-    /// What the run grants by the flags' shape, `-A` unconfined.
+    /// What the run grants by the flags' shape, `-A` unconfined: for a
+    /// command of Gro's, its closure's variables and programs joined to the
+    /// flags' names.
     pub grant: RunGrant,
     /// The directories it reads, writes, and finds programs beneath, each
     /// relative to `cwd`: a command of Gro's joins its closure's, relative
@@ -219,65 +221,50 @@ pub struct RunStart {
     /// grants on its own: what widens the run's box past its plan's own
     /// rules.
     pub flag_dirs: FlagDirs,
-    /// Whether the run's own code writes the project's root.
-    pub writes_root: bool,
-    /// The programs of the grants table the run grants that write tool
-    /// directories, by the name the run grants each as, each with its
-    /// table name and its `write`.
-    pub tools: BTreeMap<String, ToolWrites>,
-    /// The packages the project's `package.json` declares in
-    /// `dependencies` or `devDependencies`, by name.
-    pub declared: BTreeSet<String>,
-    /// The policy of each program the grants table grants, by the name it's
-    /// granted as; a program only a flag grants is in none.
-    pub programs: BTreeMap<String, ProgramGrant>,
     /// Each program `--allow-run-write=` names, as written, and the name
     /// the run grants it as.
     pub run_writes: BTreeMap<String, String>,
     /// The programs the run may start, each by its plain name, as
     /// `--allow-run-write=` takes it.
     pub may_start: BTreeSet<String>,
-    /// Whether the run's packages match the `development` condition.
-    pub development: bool,
     /// Which fallbacks `GRO_FALLBACK` takes, for one the host decides once
     /// the run's box is probed ([`floor_fallback`]).
     pub policy: FallbackPolicy,
-    /// The Gro the project installed, at gro's version, if it
-    /// installed one: what runs in a command of Gro's place on a host that
-    /// can't hold the box. `gro run` runs in no box there instead.
-    pub gro: Option<InstalledPackage>,
     /// The project's policy file, read once before the run started, none
     /// listed for an entry in no project or a run under `-A`.
     pub policy_file: Policy,
-    /// The entry the run starts from.
-    pub entry: StartEntry,
+    /// What only its front end hands over: [`FrontEnd`] once handed over,
+    /// a [`CommandStart`] as a command's pre-pass plans it.
+    pub front: F,
 }
 
-/// The entry a run started in the box starts from.
+impl From<RunStart<CommandStart>> for RunStart {
+    /// A command's plan, handed over.
+    fn from(run: RunStart<CommandStart>) -> Self {
+        Self {
+            cli_args: run.cli_args,
+            root: run.root,
+            cwd: run.cwd,
+            grant: run.grant,
+            dirs: run.dirs,
+            flag_dirs: run.flag_dirs,
+            run_writes: run.run_writes,
+            may_start: run.may_start,
+            policy: run.policy,
+            policy_file: run.policy_file,
+            front: FrontEnd::Command(Box::new(run.front)),
+        }
+    }
+}
+
+/// The front end a run started in the box comes from, with what only it
+/// hands over.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum StartEntry {
-    /// The entry a command of Gro's generates ([`main_entry`]), made once
-    /// the box's plan says where Vitest's module cache is, from `HOME`, if
-    /// it's set, and gro's version, which it names.
-    Generated {
-        /// `HOME`, if it's set.
-        home: Option<String>,
-        /// `PUBLIC_LOG_LEVEL`, if it's set.
-        log_level: Option<String>,
-        /// `gro`'s version.
-        version: String,
-        /// The project's Node gro, which a message and the entry name.
-        node_gro: NodeGro,
-        /// Whether the project is Gro's own checkout, which the entry's
-        /// roots say.
-        gro_checkout: bool,
-        /// The project task it runs, when the policy file lists it, which
-        /// the entry names.
-        listed_task: Option<ListedTask>,
-        /// Whether it diffs the policy file before the entry runs
-        /// ([`policy_step`]), which the entry names.
-        policy_step: PolicyStep,
-    },
+pub enum FrontEnd {
+    /// A command of Gro's, which runs the entry it generates
+    /// ([`main_entry`]) once the box's plan says where Vitest's module
+    /// cache is.
+    Command(Box<CommandStart>),
     /// `gro run`'s file, resolved before the box, with the roots its
     /// graph starts with.
     File(Box<FileEntry>),
@@ -287,88 +274,27 @@ pub enum StartEntry {
 const RUN_CODE: &str = "the run's own code";
 
 impl RunStart {
-    /// The project's Node gro, a command of Gro's names: `gro run`'s is
-    /// none, since it starts no command of Gro's.
-    pub const fn node_gro(&self) -> NodeGro {
-        match self.entry {
-            StartEntry::Generated { node_gro, .. } => node_gro,
-            StartEntry::File(_) => NodeGro::Absent,
-        }
-    }
-
-    /// Whether the project of a command of Gro's is Gro's own checkout;
-    /// `gro run`'s entry's roots say so for its own.
-    pub const fn gro_checkout(&self) -> bool {
-        match self.entry {
-            StartEntry::Generated { gro_checkout, .. } => gro_checkout,
-            StartEntry::File(_) => false,
-        }
-    }
-
-    /// `binary_main`'s plan for a command of Gro's, its Vitest module
-    /// cache none until the box's plan says where it is
-    /// ([`BinaryMainPlan::with_vitest_module_cache`]), or `gro run`'s file.
-    fn binary_main_plan(&self) -> Result<BinaryMainPlan<'_>, &FileEntry> {
-        match &self.entry {
-            StartEntry::Generated {
-                home,
-                log_level,
-                version,
-                node_gro,
-                listed_task,
-                policy_step,
-                ..
-            } => Ok(BinaryMainPlan {
-                home: home.as_deref(),
-                log_level: log_level.as_deref(),
-                version,
-                cli_name: BINARY_NAME,
-                command_line: self.named(),
-                node_command: node_gro.command(&self.cli_args),
-                vitest_module_cache: None,
-                diffs_policy: *policy_step == PolicyStep::Diff,
-                listed_task: listed_task.as_ref(),
-            }),
-            StartEntry::File(entry) => Err(entry),
-        }
-    }
-
-    /// Whether it's `gro run`'s.
-    const fn is_file(&self) -> bool {
-        matches!(self.entry, StartEntry::File(_))
-    }
-
     /// Whether its root is the entry's own directory, with no project's
     /// `package.json` at or above it: no project, whose tree a later
     /// command would read.
     const fn is_unbounded(&self) -> bool {
-        matches!(&self.entry, StartEntry::File(entry) if entry.is_unbounded())
-    }
-
-    /// The command word a message naming the command that writes the
-    /// project names: a command of Gro's, none for the listing or
-    /// `gro run`.
-    fn command(&self) -> Option<String> {
-        match self.entry {
-            StartEntry::Generated { .. } => command_of(&self.cli_args),
-            StartEntry::File(_) => None,
-        }
+        matches!(&self.front, FrontEnd::File(entry) if entry.is_unbounded())
     }
 
     /// The command as a message names it: `gro run`, or a command of
     /// Gro's command line ([`command_line`]).
     fn named(&self) -> String {
-        match self.entry {
-            StartEntry::Generated { .. } => command_line(self.command().as_deref()),
-            StartEntry::File(_) => format!("{BINARY_NAME} {RUN}"),
+        match self.front {
+            FrontEnd::Command(_) => command_line(command_of(&self.cli_args).as_deref()),
+            FrontEnd::File(_) => format!("{BINARY_NAME} {RUN}"),
         }
     }
 
     /// What runs in the run's realm, as a message names it.
     const fn realm(&self) -> &'static str {
-        match self.entry {
-            StartEntry::Generated { .. } => GRO_CODE,
-            StartEntry::File(_) => RUN_CODE,
+        match self.front {
+            FrontEnd::Command(_) => GRO_CODE,
+            FrontEnd::File(_) => RUN_CODE,
         }
     }
 
@@ -377,11 +303,10 @@ impl RunStart {
     /// may run git: what the box's rules for git's files outside the
     /// project hang on ([`BoxInputs::git`]).
     fn may_start_git(&self) -> bool {
-        let spawns = grants_programs(&self.grant, &self.dirs);
-        match (&self.entry, &self.grant) {
-            (StartEntry::Generated { .. }, _) => spawns,
-            (StartEntry::File(_), RunGrant::Named { run, .. }) => run.contains(GIT),
-            (StartEntry::File(_), RunGrant::All) => true,
+        match (&self.front, &self.grant) {
+            (FrontEnd::Command(_), grant) => grants_programs(grant, &self.dirs),
+            (FrontEnd::File(_), RunGrant::Named { run, .. }) => run.contains(GIT),
+            (FrontEnd::File(_), RunGrant::All) => true,
         }
     }
 }
@@ -673,25 +598,25 @@ fn temp_held_message(
 /// writes, a command of Gro's handed `parsed`, the `package.json` files its
 /// plan parsed, returning the exit code; or where the box can't go up, for a
 /// command of Gro's on a kernel below the box's floor, execs the project's
-/// Node gro over `cli_args`, the command line as written, and for `gro
-/// run` runs in no box ([`unboxed`]).
-pub fn run_boxed(run: RunStart, cli_args: &[String], parsed: ParsedPackages) -> u8 {
+/// Node gro over its command line as written, and for `gro run` runs in no
+/// box ([`unboxed`]).
+pub fn run_boxed(run: &RunStart, parsed: ParsedPackages) -> u8 {
     let environment = ProcessEnvironment;
-    let floor = match probed(&run) {
+    let floor = match probed(run) {
         Ok(floor) => floor,
         Err(Probed::Refused(error)) => return CliError::from(error).report(),
-        Err(Probed::Unboxed(why)) => return unboxed(run, why, cli_args, &environment),
+        Err(Probed::Unboxed(why)) => return unboxed(run, why, &environment),
     };
-    if let Some(error) = command_home_root(&run, environment.var("HOME").as_deref()) {
+    if let Some(error) = command_home_root(run, environment.var("HOME").as_deref()) {
         return error.report();
     }
-    let packages = match policy_packages(&run) {
+    let packages = match policy_packages(&run.root, &run.policy_file, run.is_unbounded()) {
         Ok(packages) => packages,
         Err(error) => return CliError::from(error).report(),
     };
     phases::mark(Phase::Prepass);
-    match boxed(&run, &packages, floor, &environment) {
-        Ok(boxed) => run_on_thread(&run, boxed, parsed, packages),
+    match boxed(run, &packages, floor, &environment) {
+        Ok(boxed) => run_on_thread(run, boxed, parsed, packages),
         Err(Stopped::Failed(error)) => error.report(),
         // the panic has printed
         Err(Stopped::Panicked) => EXIT_PANIC,
@@ -711,7 +636,7 @@ pub fn run_boxed(run: RunStart, cli_args: &[String], parsed: ParsedPackages) -> 
 /// directory), against the box's rule on the root. Unsetting `HOME`
 /// defeats it, the user's choice.
 fn command_home_root(run: &RunStart, home: Option<&OsStr>) -> Option<CliError> {
-    if run.is_file() {
+    if let FrontEnd::File(_) = run.front {
         return None;
     }
     let holds = root_holds_home(&run.root, home)?;
@@ -724,53 +649,48 @@ fn command_home_root(run: &RunStart, home: Option<&OsStr>) -> Option<CliError> {
 }
 
 /// Where the box can't go up, `why`: a command of Gro's on a kernel below
-/// the floor execs the project's Node gro over `cli_args` or is refused
-/// ([`floor_fallback`]), and on a build with no snapshot is refused; `gro
-/// run` is refused unless `GRO_FALLBACK=all`, which runs it in no box after
-/// a note saying so ([`unboxed_note`]), returning the exit code.
-fn unboxed(
-    run: RunStart,
-    why: Unboxed,
-    cli_args: &[String],
-    environment: &ProcessEnvironment,
-) -> u8 {
-    match (&run.entry, why) {
-        (StartEntry::Generated { .. }, Unboxed::NoSnapshot) => {
-            CliError::from(BoxStartError::NoSnapshot {
-                command: run.command(),
-            })
-            .report()
+/// the floor execs the project's Node gro over its command line as written
+/// or is refused ([`floor_fallback`]), and on a build with no snapshot is
+/// refused; `gro run` is refused unless `GRO_FALLBACK=all`, which runs it in
+/// no box after a note saying so ([`unboxed_note`]), returning the exit code.
+fn unboxed(run: &RunStart, why: Unboxed, environment: &ProcessEnvironment) -> u8 {
+    match (&run.front, why) {
+        (FrontEnd::Command(_), Unboxed::NoSnapshot) => CliError::from(BoxStartError::NoSnapshot {
+            command: command_of(&run.cli_args),
+        })
+        .report(),
+        (FrontEnd::Command(command), Unboxed::Floor(kernel)) => {
+            below_floor(run, command, kernel, environment)
         }
-        (StartEntry::Generated { .. }, Unboxed::Floor(kernel)) => {
-            below_floor(run, kernel, cli_args, environment)
-        }
-        (StartEntry::File(_), why) if run.policy == FallbackPolicy::Command => {
+        (FrontEnd::File(_), why) if run.policy == FallbackPolicy::Command => {
             CliError::StrictUnboxed(why).report()
         }
-        (StartEntry::File(entry), why) => {
-            let packages = match policy_packages(&run) {
+        (FrontEnd::File(entry), why) => {
+            let packages = match policy_packages(&run.root, &run.policy_file, entry.is_unbounded())
+            {
                 Ok(packages) => packages,
                 Err(error) => return CliError::from(error).report(),
             };
             stderr_line(unboxed_note(why, grants_programs(&run.grant, &run.dirs)));
-            run_unboxed(&run, (**entry).clone(), &packages)
+            run_unboxed(run, (**entry).clone(), &packages)
         }
     }
 }
 
-/// A command of Gro's on a kernel below the box's floor, `kernel`: it execs
-/// the project's Node gro over `cli_args`, the command line as written, or
-/// is refused ([`floor_fallback`]), returning the exit code of a refusal.
-fn below_floor(
-    run: RunStart,
+/// `run`, a command of Gro's, `command`, on a kernel below the box's floor,
+/// `kernel`: it execs the project's Node gro over the command line as
+/// written ([`CommandStart::written`]), or is refused ([`floor_fallback`]),
+/// returning the exit code of a refusal.
+fn below_floor<F>(
+    run: &RunStart<F>,
+    command: &CommandStart,
     kernel: KernelLandlock,
-    cli_args: &[String],
     environment: &ProcessEnvironment,
 ) -> u8 {
-    match floor_fallback(run, FallbackReason::KernelFloor(kernel)) {
+    match floor_fallback(run, command, FallbackReason::KernelFloor(kernel)) {
         Ok(fallback) => exec_node_gro(
             &fallback,
-            cli_args,
+            &command.written,
             environment.var("PATH").as_deref(),
             environment.var(NODE_ENV).as_deref(),
         )
@@ -779,7 +699,7 @@ fn below_floor(
     }
 }
 
-/// Answers the command line `cli_args` of Gro's natively, printing `text`
+/// Answers `run`, a command line of Gro's, natively, printing `text`
 /// to stdout, with no JS and in no box, returning the exit code: of the
 /// [module doc](self)'s steps it takes only step 3's floor probe, where a
 /// kernel below the floor falls back as every command's does
@@ -788,23 +708,24 @@ fn below_floor(
 /// streams aren't held to the box's rules, and no step that changes the
 /// process is taken, since nothing runs that the box would hold: not the
 /// project's config, nor the peers Gro's embedded code imports.
-pub fn answer_natively(run: RunStart, cli_args: &[String], text: &str) -> u8 {
+pub fn answer_natively(run: &RunStart<CommandStart>, text: &str) -> u8 {
     if let Err(error) = probe_floor() {
         return KernelLandlock::from_floor_error(&error).map_or_else(
             || CliError::from(BoxStartError::Confine(error)).report(),
-            |kernel| below_floor(run, kernel, cli_args, &ProcessEnvironment),
+            |kernel| below_floor(run, &run.front, kernel, &ProcessEnvironment),
         );
     }
-    if let Err(error) = policy_packages(&run) {
+    // a command's root holds its `package.json`, so it's never unbounded
+    if let Err(error) = policy_packages(&run.root, &run.policy_file, false) {
         return CliError::from(error).report();
     }
     phases::mark(Phase::Prepass);
     stdout_line(text).map_or_else(|error| CliError::Stdout(error).report(), |()| 0)
 }
 
-/// The packages the policy file of `run`'s project, which it carries,
-/// accepts ([`accepted_packages`]): none where there's no file, and none for
-/// an entry in no project, which reads none.
+/// The packages `policy_file`, the policy file of the project at `root`,
+/// accepts ([`accepted_packages`]): none where there's no file, and none
+/// for an entry in no project, `unbounded`, which reads none.
 ///
 /// Found once, on the main thread, before the box and any JS, and only for a
 /// run that goes on on gro: a fallback's Node gro reads no policy.
@@ -812,11 +733,15 @@ pub fn answer_natively(run: RunStart, cli_args: &[String], text: &str) -> u8 {
 /// # Errors
 ///
 /// Returns why an entry is refused.
-fn policy_packages(run: &RunStart) -> Result<Vec<AcceptedPackage>, PolicyError> {
-    if run.is_unbounded() {
+fn policy_packages(
+    root: &Path,
+    policy_file: &Policy,
+    unbounded: bool,
+) -> Result<Vec<AcceptedPackage>, PolicyError> {
+    if unbounded {
         return Ok(Vec::new());
     }
-    accepted_packages(&DiskTree, &run.root, &run.policy_file)
+    accepted_packages(&DiskTree, root, policy_file)
 }
 
 /// The note `gro run` prints before it runs in no kernel box, `why`, and
@@ -856,9 +781,14 @@ fn probed(run: &RunStart) -> Result<LandlockFloor, Probed> {
         return Err(Probed::Unboxed(Unboxed::NoSnapshot));
     }
     if matches!(run.grant, RunGrant::All) {
+        // `gro run -A` runs in no box, before its front end starts one
+        let node_gro = match &run.front {
+            FrontEnd::Command(command) => command.node_gro(),
+            FrontEnd::File(_) => NodeGro::Absent,
+        };
         return Err(Probed::Refused(BoxStartError::Unconfined {
             cli_args: run.cli_args.clone(),
-            node_gro: run.node_gro(),
+            node_gro,
         }));
     }
     let floor = probe_floor().map_err(|error| {
@@ -873,7 +803,7 @@ fn probed(run: &RunStart) -> Result<LandlockFloor, Probed> {
 }
 
 /// The run, boxed: what its thread takes.
-struct Boxed {
+struct Boxed<'a> {
     /// The box, up.
     confined: RunConfined,
     /// The run's options, read once the environment was set.
@@ -886,14 +816,20 @@ struct Boxed {
     /// The note it prints when it fails after a tool did ([`walls_note`]).
     walls: String,
     /// The entry it runs.
-    entry: BoxedEntry,
+    entry: BoxedEntry<'a>,
 }
 
 /// The entry a run in its box runs.
-enum BoxedEntry {
-    /// A command of Gro's generated entry's text, with where the box gives
-    /// Vitest its module cache (`BoxPlan::vitest_module_cache`).
-    Generated(String),
+enum BoxedEntry<'a> {
+    /// The entry a command of Gro's generates ([`main_entry`]).
+    Generated {
+        /// What its pre-pass planned.
+        command: &'a CommandStart,
+        /// Where the box gives Vitest its module cache
+        /// (`BoxPlan::vitest_module_cache`), which the entry names, none
+        /// until the box's plan says.
+        vitest_module_cache: Option<PathBuf>,
+    },
     /// `gro run`'s file, resolved and prepared before the box.
     File(Box<PreparedEntry>),
 }
@@ -927,12 +863,12 @@ impl From<BoxStartError> for Stopped {
 /// Returns the step's failure that stopped the run, a directory a grant
 /// flag lists that isn't one ([`CliError::NoDir`]) among them, or that the
 /// thread reading the entry's import graph panicked.
-fn boxed(
-    run: &RunStart,
+fn boxed<'a>(
+    run: &'a RunStart,
     packages: &[AcceptedPackage],
     floor: LandlockFloor,
     environment: &ProcessEnvironment,
-) -> Result<Boxed, Stopped> {
+) -> Result<Boxed<'a>, Stopped> {
     let closed = RunClosed::close_inherited(floor).map_err(BoxStartError::Step)?;
     phases::open();
     // a run that starts no program takes no namespace of its own
@@ -951,10 +887,9 @@ fn boxed(
     let in_project = !run.is_unbounded() && lies_in(&temp_path, &run.root);
     let temp = gro_sys::beneath::open_root(&temp_path);
     let spec = start_spec(run, packages);
-    let check = if run.is_file() {
-        DirCheck::Noted
-    } else {
-        DirCheck::Project(&run.root)
+    let check = match run.front {
+        FrontEnd::Command(_) => DirCheck::Project(&run.root),
+        FrontEnd::File(_) => DirCheck::Noted,
     };
     let mut granted = granted_dirs(&run.dirs, &run.cwd, check)?;
     for note in &granted.notes {
@@ -973,9 +908,14 @@ fn boxed(
     // an entry in no project's import graph, read before the box, which
     // reads nothing of that directory; a command's is generated once the
     // box's plan says where Vitest's module cache is
-    let entry = match run.binary_main_plan() {
-        Ok(binary_main_plan) => Ok(binary_main_plan),
-        Err(entry) => Err(prepared(entry, &authority, spec.conditions)?),
+    let mut entry = match &run.front {
+        FrontEnd::Command(command) => BoxedEntry::Generated {
+            command,
+            vitest_module_cache: None,
+        },
+        FrontEnd::File(entry) => {
+            BoxedEntry::File(Box::new(prepared(entry, &authority, spec.conditions)?))
+        }
     };
     let inputs = box_inputs(
         run,
@@ -995,11 +935,19 @@ fn boxed(
         realm: run.realm(),
     })?;
     phases::mark(Phase::Plan);
-    if let Some(note) = plan.note(|flags| {
+    if let BoxedEntry::Generated {
+        vitest_module_cache,
+        ..
+    } = &mut entry
+    {
+        *vitest_module_cache = plan.vitest_module_cache();
+    }
+    if let Some(note) = plan.note(|flags| match &run.front {
+        FrontEnd::Command(command) => {
+            binary_command_with(&run.cli_args, &command.grant_flags, flags)
+        }
         // `gro run`'s file starts no program a pasted flag would name
-        (!run.is_file())
-            .then(|| binary_command_with(&run.cli_args, &run.grant_flags, flags))
-            .flatten()
+        FrontEnd::File(_) => None,
     }) {
         stderr_line(escape_controls(&note));
     }
@@ -1080,10 +1028,9 @@ fn boxed(
             .any(|skipped| skipped.why == Skip::Policy),
     ));
     if let RunNetwork::InetRefused { cause, .. } = confined.network() {
-        let binds = if run.is_file() {
-            "a program that binds 127.0.0.1 fails"
-        } else {
-            "tests that bind 127.0.0.1 fail"
+        let binds = match run.front {
+            FrontEnd::Command(_) => "tests that bind 127.0.0.1 fail",
+            FrontEnd::File(_) => "a program that binds 127.0.0.1 fails",
         };
         stderr_line(format_args!(
             "note: no network namespace here ({cause}), so the box refuses every internet socket \
@@ -1091,13 +1038,6 @@ fn boxed(
         ));
     }
     let walls = walls_note(run, &wall_rules(&confined), &plan, confined.network());
-    let vitest_module_cache = plan.vitest_module_cache();
-    let entry = match entry {
-        Ok(binary_main_plan) => BoxedEntry::Generated(main_entry(
-            &binary_main_plan.with_vitest_module_cache(vitest_module_cache.as_deref()),
-        )),
-        Err(file) => BoxedEntry::File(Box::new(file)),
-    };
     Ok(Boxed {
         confined,
         options,
@@ -1210,18 +1150,29 @@ pub fn box_inputs(
 ) -> BoxInputs {
     let listed = |dir: &GrantedFlagDir| flag_list(&run.flag_dirs, dir.flag).contains(&dir.dir);
     let path = |name: &str| environment.var(name).map(PathBuf::from);
+    // `gro run` grants no program of the table, and its own code writes
+    // nothing it isn't granted
+    let (writes_root, tools, declared, table) = match &run.front {
+        FrontEnd::Command(command) => (
+            command.writes_root,
+            command.tools.clone(),
+            command.declared.clone(),
+            Some(&command.programs),
+        ),
+        FrontEnd::File(_) => (false, BTreeMap::new(), BTreeSet::new(), None),
+    };
     BoxInputs {
         root: run.root.clone(),
         unbounded: run.is_unbounded(),
-        writes_root: run.writes_root,
-        tools: run.tools.clone(),
+        writes_root,
+        tools,
         spawns: grants_programs(&run.grant, &run.dirs),
-        declared: run.declared.clone(),
+        declared,
         programs: pins.files(),
         flag_programs: match &run.grant {
-            RunGrant::Named { run: names, .. } => {
-                names.iter().any(|name| !run.programs.contains_key(name))
-            }
+            RunGrant::Named { run: names, .. } => names
+                .iter()
+                .any(|name| table.is_none_or(|table| !table.contains_key(name))),
             RunGrant::All => false,
         },
         flags: resolved.iter().filter(|dir| listed(dir)).cloned().collect(),
@@ -1283,14 +1234,12 @@ fn run_on_thread(
         walls,
         entry,
     } = boxed;
-    let root = run.root.clone();
     let cwd = run.cwd.clone();
-    let gro_checkout = run.gro_checkout();
     // a command of Gro's names the Node gro for a Node built-in, and `gro
     // run` the flag naming an entry's own directory with no project
     let ending = match &entry {
-        BoxedEntry::Generated(_) => Ending {
-            node_hint: Some(node_builtin_hint(run.node_gro(), &run.cli_args)),
+        BoxedEntry::Generated { command, .. } => Ending {
+            node_hint: Some(node_builtin_hint(command.node_gro(), &run.cli_args)),
             entry_dir: None,
             walls: Some(walls),
         },
@@ -1300,15 +1249,11 @@ fn run_on_thread(
             walls: Some(walls),
         },
     };
-    let diffs_policy = matches!(
-        run.entry,
-        StartEntry::Generated {
-            policy_step: PolicyStep::Diff,
-            ..
-        }
-    );
     let ran = on_sized_thread(BINARY_NAME.to_owned(), move || {
-        if diffs_policy && let Some(code) = policy_step(run, &packages, &parsed) {
+        if let BoxedEntry::Generated { command, .. } = &entry
+            && command.policy_step == PolicyStep::Diff
+            && let Some(code) = policy_step(run, command, &packages, &parsed)
+        {
             return code;
         }
         let started = init_run_engine(confined, &EngineOptions::default())
@@ -1316,19 +1261,27 @@ fn run_on_thread(
             .map(|engine| {
                 phases::mark(Phase::Engine);
                 match entry {
-                    BoxedEntry::Generated(source) => gro_runtime::run_generated(
-                        engine,
-                        &options,
-                        &GeneratedEntry {
-                            source,
-                            root,
-                            gro_checkout,
-                            parsed,
-                        },
-                        pins,
-                        programs,
-                        &cwd,
-                    ),
+                    BoxedEntry::Generated {
+                        command,
+                        vitest_module_cache,
+                    } => {
+                        let plan = command
+                            .binary_main_plan(&run.cli_args)
+                            .with_vitest_module_cache(vitest_module_cache.as_deref());
+                        gro_runtime::run_generated(
+                            engine,
+                            &options,
+                            &GeneratedEntry {
+                                source: main_entry(&plan),
+                                root: run.root.clone(),
+                                gro_checkout: command.gro_checkout,
+                                parsed,
+                            },
+                            pins,
+                            programs,
+                            &cwd,
+                        )
+                    }
                     BoxedEntry::File(file) => {
                         gro_runtime::run_file(engine, &options, *file, pins, programs, &cwd)
                     }
@@ -1344,7 +1297,8 @@ fn run_on_thread(
 }
 
 /// `gro check`'s diff of the project's policy file, whose accepted
-/// `packages` these are, against what gro runs from `run`'s project
+/// `packages` these are, against what gro runs from `run`'s project, a
+/// command of Gro's, `command`
 /// ([`check_policy`]), on the run's thread in its box before the engine
 /// starts, so the tsv parse of the project's and its packages' files runs
 /// where every other read of them does, and no JS has run, its resolutions
@@ -1360,6 +1314,7 @@ fn run_on_thread(
 /// granted, whatever this prints.
 fn policy_step(
     run: &RunStart,
+    command: &CommandStart,
     packages: &[AcceptedPackage],
     parsed: &ParsedPackages,
 ) -> Option<u8> {
@@ -1367,8 +1322,8 @@ fn policy_step(
         &run.root,
         &run.policy_file,
         packages,
-        run.gro_checkout(),
-        run.development,
+        command.gro_checkout,
+        command.development,
         parsed,
     );
     if checked.text.is_empty() {

@@ -13,7 +13,7 @@ use gro_runtime::confine::run::{RunConfined, RunNetwork};
 use gro_runtime::policy::POLICY_FILE;
 use gro_runtime::prose::{Conjunction, prose_list};
 
-use super::RunStart;
+use super::{FrontEnd, RunStart};
 use crate::print::escape_controls;
 
 /// A rule of the run's box as its messages read it: its path, why it's
@@ -277,10 +277,9 @@ pub(super) fn walls_note(
             prose_list(&names, Conjunction::Or)
         )
     };
-    let (tools, tool, writer) = if run.is_file() {
-        ("programs", "program", "the run's modules write")
-    } else {
-        ("tools", "tool", "Gro's own code writes")
+    let (tools, tool, writer) = match run.front {
+        FrontEnd::Command(_) => ("tools", "tool", "Gro's own code writes"),
+        FrontEnd::File(_) => ("programs", "program", "the run's modules write"),
     };
     format!(
         "note: {}'s {tools} each ran in a kernel box of their own inside the run's, which lets \

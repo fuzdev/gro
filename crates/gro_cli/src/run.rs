@@ -96,7 +96,7 @@ use crate::error::{CliError, DirFault, HomeRootBy};
 use crate::listing::NativeAnswer;
 use crate::print::{escape_controls, stderr_line};
 use crate::snapshot::{STARTUP_SNAPSHOT, build_web_scripts};
-use crate::start::{BoxStartError, RunStart, StartEntry, answer_natively, run_boxed};
+use crate::start::{BoxStartError, FrontEnd, RunStart, answer_natively, run_boxed};
 use crate::thread::{Joined, on_sized_thread};
 use crate::verb::fallback::{FallbackPolicy, GRO_FALLBACK, exec_node_gro};
 use crate::verb::prepass::{ProjectReads, VerbInputs, VerbPlan, plan};
@@ -149,18 +149,23 @@ pub struct RunSpec<'a> {
 /// resolver's conditions alone, and the env and spawn host modules only when a
 /// flag names something for them.
 pub fn start_spec<'a>(run: &'a RunStart, packages: &'a [AcceptedPackage]) -> RunSpec<'a> {
+    let (programs, development, verb) = match &run.front {
+        FrontEnd::Command(command) => (&command.programs, command.development, true),
+        FrontEnd::File(_) => (NO_PROGRAMS, false, false),
+    };
     RunSpec {
         grant: &run.grant,
         dirs: &run.dirs,
-        programs: &run.programs,
+        programs,
         args: &run.cli_args,
         packages,
-        conditions: Conditions {
-            development: run.development,
-        },
-        verb: matches!(run.entry, StartEntry::Generated { .. }),
+        conditions: Conditions { development },
+        verb,
     }
 }
+
+/// The table's programs of a run that grants none, `gro run`'s.
+const NO_PROGRAMS: &BTreeMap<String, ProgramGrant> = &BTreeMap::new();
 
 /// Runs the command of gro's `cli_args` names, the args after the
 /// binary's own path: plans it on the calling thread, the main one, before
@@ -204,11 +209,10 @@ pub fn verb(cli_args: &[String]) -> u8 {
         // policy file are read
         Ok(VerbPlan::Run(run)) => match NativeAnswer::of(cli_args, log_level.as_deref()) {
             Some(answer) => answer_natively(
-                RunStart::from(*run),
-                cli_args,
+                &run,
                 &answer.text(&table.summaries, VERSION, color::colors()),
             ),
-            None => run_boxed(RunStart::from(*run), cli_args, project.parsed),
+            None => run_boxed(&RunStart::from(*run), project.parsed),
         },
         Ok(VerbPlan::Fallback(fallback)) => exec_node_gro(
             &fallback,
@@ -300,23 +304,16 @@ pub fn run_file(run: RunInvocation) -> u8 {
     };
     let mut start = RunStart {
         cli_args: args,
-        grant_flags: Vec::new(),
         root: entry.root().to_owned(),
         cwd,
         grant,
         flag_dirs: dirs.clone(),
         dirs,
-        writes_root: false,
-        tools: BTreeMap::new(),
-        declared: BTreeSet::new(),
-        programs: BTreeMap::new(),
         run_writes,
         may_start,
-        development: false,
         policy: FallbackPolicy::default(),
-        gro: None,
         policy_file: Policy::default(),
-        entry: StartEntry::File(Box::new(entry.clone())),
+        front: FrontEnd::File(Box::new(entry.clone())),
     };
     // unconfined, in no box, as the escape hatch is
     if matches!(start.grant, RunGrant::All) {
@@ -336,7 +333,7 @@ pub fn run_file(run: RunInvocation) -> u8 {
             Err(error) => return CliError::from(error).report(),
         };
     }
-    run_boxed(start, &[], ParsedPackages::default())
+    run_boxed(&start, ParsedPackages::default())
 }
 
 /// The refusal of `entry`'s project root when it is or holds `home`, the

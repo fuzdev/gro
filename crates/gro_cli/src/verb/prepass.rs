@@ -85,15 +85,16 @@ use gro_runtime::{
 use serde::Serialize;
 use thiserror::Error;
 
+use super::entry::BinaryMainPlan;
 use super::fallback::{
     FallbackPolicy, FallbackPolicyError, FallbackReason, GRO_FALLBACK, UnlistedTask,
     fallback_reasons,
 };
 use super::grant_flags::{GrantFlagsError, split_grant_flags, to_run_grant};
-use crate::cli::{FlagDirs, RunGrant, run_env_without_run};
+use crate::cli::{RunGrant, run_env_without_run};
 use crate::print::{escape_controls, shell_quote};
 use crate::run::is_production;
-use crate::start::{RunStart, StartEntry};
+use crate::start::RunStart;
 use crate::{EXIT_FAILURE, EXIT_USAGE};
 
 /// The directory a project's own installs are found in, which a `local`
@@ -161,33 +162,22 @@ pub struct ListedTask {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum VerbPlan {
     /// It runs on gro.
-    Run(Box<VerbRun>),
+    Run(Box<RunStart<CommandStart>>),
     /// It runs on the project's Node gro.
     Fallback(VerbFallback),
 }
 
-/// A command's run on gro.
+/// What a command's run on gro hands its start in the box beside what
+/// every start does ([`RunStart`], whose working directory is the
+/// project's root).
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct VerbRun {
-    /// The command line without its grant flags, the args the run's args
-    /// host module hands Gro.
-    pub cli_args: Vec<String>,
+pub struct CommandStart {
+    /// The command line as written, its grant flags in place, which a
+    /// fallback to the project's Node gro runs ([`floor_fallback`]).
+    pub written: Vec<String>,
     /// The grant flags, as written, in order, for a message that names
     /// the whole command again.
     pub grant_flags: Vec<String>,
-    /// The project's root, the working directory, a real path: the
-    /// entry's root.
-    pub root: PathBuf,
-    /// What the run grants by the flags' shape: the closure's variables and
-    /// programs joined to the flags' names, `-A` unconfined.
-    pub grant: RunGrant,
-    /// The directories it reads, writes, and finds programs beneath: the
-    /// closure's, relative to the root, joined to the flags', relative to
-    /// the working directory, which is the root.
-    pub dirs: FlagDirs,
-    /// The directories the grant flags list, apart from the closure's:
-    /// what widens the run's box past its plan's own rules.
-    pub flag_dirs: FlagDirs,
     /// Whether the closure writes the project's root, its check mode's
     /// writes dropped.
     pub writes_root: bool,
@@ -199,29 +189,18 @@ pub struct VerbRun {
     /// The packages the project's `package.json` declares in
     /// `dependencies` or `devDependencies`, by name.
     pub declared: BTreeSet<String>,
-    /// Which fallbacks `GRO_FALLBACK` takes, for one the host decides once
-    /// the run's box is probed ([`floor_fallback`]).
-    pub policy: FallbackPolicy,
-    /// The Gro the project installed, at gro's version, if it
-    /// installed one: what runs in gro's place on a host that can't
-    /// hold the box.
-    pub gro: Option<InstalledPackage>,
-    /// The project's Node gro, which a message names.
-    pub node_gro: NodeGro,
-    /// Whether the project is Gro's own checkout, which the entry's roots
-    /// say.
-    pub gro_checkout: bool,
     /// The policy of each program the closure grants, by the name it's
     /// granted as; a program only a flag grants is in none.
     pub programs: BTreeMap<String, ProgramGrant>,
-    /// Each program `--allow-run-write=` names, as written, and the name
-    /// the run grants it as ([`resolve_run_writes`]).
-    pub run_writes: BTreeMap<String, String>,
-    /// The programs the command may start, each by its plain name, as
-    /// `--allow-run-write=` takes it ([`may_start`]).
-    pub may_start: BTreeSet<String>,
     /// Whether the run's packages match the `development` condition.
     pub development: bool,
+    /// The Gro the project installed, at gro's version, if it
+    /// installed one: what runs in gro's place on a host that can't
+    /// hold the box ([`floor_fallback`]).
+    pub gro: Option<InstalledPackage>,
+    /// Whether the project is Gro's own checkout, which the entry's roots
+    /// say.
+    pub gro_checkout: bool,
     /// `HOME`, if it's set, which `binary_main`'s plan names
     /// (`super::entry::BinaryMainPlan`).
     pub home: Option<String>,
@@ -230,14 +209,36 @@ pub struct VerbRun {
     pub log_level: Option<String>,
     /// `gro`'s version, which the entry names.
     pub version: String,
-    /// The project's policy file, read once, which the run carries.
-    pub policy_file: Policy,
     /// The project task it runs, when the policy file lists it, which the
     /// entry names.
     pub listed_task: Option<ListedTask>,
     /// Whether it diffs the policy file before its entry runs: `gro check`
     /// unless `--no-policy_diff` ([`diffs_policy`]).
     pub policy_step: PolicyStep,
+}
+
+impl CommandStart {
+    /// The project's Node gro, which a message names.
+    pub const fn node_gro(&self) -> NodeGro {
+        NodeGro::of(self.gro_checkout, self.gro.is_some())
+    }
+
+    /// `binary_main`'s plan for the command line `cli_args`, its grant flags
+    /// split off, its Vitest module cache none until the box's plan says
+    /// where it is ([`BinaryMainPlan::with_vitest_module_cache`]).
+    pub fn binary_main_plan<'a>(&'a self, cli_args: &[String]) -> BinaryMainPlan<'a> {
+        BinaryMainPlan {
+            home: self.home.as_deref(),
+            log_level: self.log_level.as_deref(),
+            version: &self.version,
+            cli_name: BINARY_NAME,
+            command_line: command_line(command_of(cli_args).as_deref()),
+            node_command: self.node_gro().command(cli_args),
+            vitest_module_cache: None,
+            diffs_policy: self.policy_step == PolicyStep::Diff,
+            listed_task: self.listed_task.as_ref(),
+        }
+    }
 }
 
 /// Whether a command's run diffs the project's policy file before its entry
@@ -859,30 +860,33 @@ pub fn plan(
     } else {
         PolicyStep::Skip
     };
-    Ok(VerbPlan::Run(Box::new(VerbRun {
+    Ok(VerbPlan::Run(Box::new(RunStart {
         cli_args: split.cli_args,
-        grant_flags: split.grant_flags,
         root: inputs.root.to_owned(),
+        cwd: inputs.root.to_owned(),
         grant,
         dirs,
         flag_dirs: flags,
-        writes_root: closure.grants.write.contains(ROOT_DIR),
-        tools,
-        declared,
-        policy,
-        gro: installed,
-        node_gro,
-        gro_checkout,
-        programs,
         run_writes,
         may_start,
-        development: !is_production(inputs.node_env),
-        home,
-        log_level,
-        version: inputs.binary_version.to_owned(),
+        policy,
         policy_file,
-        listed_task,
-        policy_step,
+        front: CommandStart {
+            written: inputs.cli_args.to_vec(),
+            grant_flags: split.grant_flags,
+            writes_root: closure.grants.write.contains(ROOT_DIR),
+            tools,
+            declared,
+            programs,
+            development: !is_production(inputs.node_env),
+            gro: installed,
+            gro_checkout,
+            home,
+            log_level,
+            version: inputs.binary_version.to_owned(),
+            listed_task,
+            policy_step,
+        },
     })))
 }
 
@@ -946,66 +950,37 @@ fn read_project(
     })
 }
 
-impl From<VerbRun> for RunStart {
-    /// The run's start in its box: the working directory the project's
-    /// root, and the entry generated.
-    fn from(run: VerbRun) -> Self {
-        Self {
-            cli_args: run.cli_args,
-            grant_flags: run.grant_flags,
-            cwd: run.root.clone(),
-            root: run.root,
-            grant: run.grant,
-            dirs: run.dirs,
-            flag_dirs: run.flag_dirs,
-            writes_root: run.writes_root,
-            tools: run.tools,
-            declared: run.declared,
-            programs: run.programs,
-            run_writes: run.run_writes,
-            may_start: run.may_start,
-            development: run.development,
-            policy: run.policy,
-            gro: run.gro,
-            policy_file: run.policy_file,
-            entry: StartEntry::Generated {
-                home: run.home,
-                log_level: run.log_level,
-                version: run.version,
-                node_gro: run.node_gro,
-                gro_checkout: run.gro_checkout,
-                listed_task: run.listed_task,
-                policy_step: run.policy_step,
-            },
-        }
-    }
-}
-
-/// What runs in gro's place for `run` when the host can't hold the
-/// run's box, `reason` saying why: the project's Node gro ([`FallbackGro`]),
-/// run as a fallback is ([`VerbPlan::Fallback`]).
+/// What runs in gro's place for `run`, a command of Gro's, `command`, when
+/// the host can't hold the run's box, `reason` saying why: the project's
+/// Node gro ([`FallbackGro`]), run as a fallback is ([`VerbPlan::Fallback`]).
 ///
 /// # Errors
 ///
 /// Returns [`VerbError::StrictHost`] when the strict mode, the default,
 /// refuses a fallback the host decides, and [`VerbError::NoNodeGro`] when the
 /// project installed no Gro and isn't Gro's own checkout.
-pub fn floor_fallback(run: RunStart, reason: FallbackReason) -> Result<VerbFallback, VerbError> {
+pub fn floor_fallback<F>(
+    run: &RunStart<F>,
+    command: &CommandStart,
+    reason: FallbackReason,
+) -> Result<VerbFallback, VerbError> {
     if run.policy.refuses(std::slice::from_ref(&reason)) {
         return Err(VerbError::StrictHost {
-            node_gro: run.node_gro(),
-            cli_args: run.cli_args,
+            node_gro: command.node_gro(),
+            cli_args: run.cli_args.clone(),
             reason,
         });
     }
-    let command = command_of(&run.cli_args);
+    let word = command_of(&run.cli_args);
     let reasons = vec![reason];
-    let gro_checkout = run.gro_checkout();
-    let Some(gro) = FallbackGro::of(run.gro, gro_checkout, &run.root) else {
-        return Err(VerbError::NoNodeGro { command, reasons });
+    let Some(gro) = FallbackGro::of(command.gro.clone(), command.gro_checkout, &run.root) else {
+        return Err(VerbError::NoNodeGro {
+            command: word,
+            reasons,
+        });
     };
     Ok(VerbFallback {
-        command,
+        command: word,
         reasons,
         gro,
     })

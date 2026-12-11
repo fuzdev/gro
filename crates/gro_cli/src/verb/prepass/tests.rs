@@ -11,11 +11,12 @@ use gro_runtime::policy::parse::parse_policy;
 use gro_runtime::policy::{Policy, PolicyError, PolicyFault};
 
 use super::{
-    FallbackGro, ListedTask, NodeGro, PolicyStep, ProjectReads, TableFault, VerbError,
-    VerbFallback, VerbInputs, VerbPlan, VerbRun, binary_command_with, plan,
+    CommandStart, FallbackGro, ListedTask, NodeGro, PolicyStep, ProjectReads, TableFault,
+    VerbError, VerbFallback, VerbInputs, VerbPlan, binary_command_with, plan,
 };
 use crate::cli::run_flags::GrantListError;
 use crate::cli::{FlagDirs, RunGrant};
+use crate::start::RunStart;
 use crate::verb::fallback::{FallbackReason, UnlistedTask};
 use crate::verb::grant_flags::GrantFlagsError;
 
@@ -125,7 +126,7 @@ fn planned(cli_args: &[&str]) -> Result<VerbPlan, VerbError> {
     plan_with(cli_args, Env::default(), &table, &project(Some(VERSION)))
 }
 
-fn run(cli_args: &[&str]) -> VerbRun {
+fn run(cli_args: &[&str]) -> RunStart<CommandStart> {
     match planned(cli_args) {
         Ok(VerbPlan::Run(run)) => *run,
         other => panic!("{cli_args:?} runs on gro: {other:?}"),
@@ -197,7 +198,7 @@ fn a_command_runs_with_its_closure_s_grants() {
     let listing = run(&[]);
     assert_eq!(listing.grant, named(&[], &[]));
     assert_eq!(listing.dirs, dirs(&["."], &[]));
-    assert!(listing.programs.is_empty());
+    assert!(listing.front.programs.is_empty());
     assert_eq!(listing.cli_args, Vec::<String>::new());
 
     let format = run(&["format", "--check"]);
@@ -208,7 +209,7 @@ fn a_command_runs_with_its_closure_s_grants() {
     let gen_check = run(&["gen", "--check"]);
     assert_eq!(gen_check.dirs, dirs(&["."], &[]));
     assert_eq!(
-        gen_check.programs,
+        gen_check.front.programs,
         BTreeMap::from([("node_modules/.bin/svelte-kit".to_owned(), whole(&[]))])
     );
     assert_eq!(run(&["gen"]).dirs, dirs(&["."], &["."]));
@@ -231,14 +232,15 @@ fn a_command_runs_with_its_closure_s_grants() {
         whole(&[("FORCE_COLOR", "1")]),
     );
     expected.insert("git".to_owned(), git(&[]));
-    assert_eq!(check.programs, expected);
+    assert_eq!(check.front.programs, expected);
     let mut run_names = tools.to_vec();
     run_names.push("git");
     assert_eq!(check.grant, named(&["CI", "HOME"], &run_names));
     // each program writes the tool directories its table entry names, and
     // one that writes none is no tool of the box's
-    let written = |run: &VerbRun| -> Vec<(String, String, Vec<&'static str>)> {
-        run.tools
+    let written = |run: &RunStart<CommandStart>| -> Vec<(String, String, Vec<&'static str>)> {
+        run.front
+            .tools
             .iter()
             .map(|(program, tool)| {
                 let dirs = tool.tool_dirs.iter().map(ToolDir::path).collect();
@@ -322,23 +324,28 @@ fn the_flags_join_the_closure_s_grants() {
         ])
     );
     assert_eq!(
-        check.programs["git"],
+        check.front.programs["git"],
         git(&[
             EnvPattern::Exact("FOO".to_owned()),
             EnvPattern::Prefix("BAR_".to_owned())
         ])
     );
-    assert_eq!(check.programs["node_modules/.bin/vitest"], whole(&[]));
+    assert_eq!(check.front.programs["node_modules/.bin/vitest"], whole(&[]));
     // a program only a flag grants takes the flag's grant, as `gro run`'s
-    assert!(!check.programs.contains_key("cargo"));
+    assert!(!check.front.programs.contains_key("cargo"));
     // a listed program the flags don't name gets none of their forwards
     let other = run(&["check", "--allow-run=cargo", "--allow-run-env=FOO"]);
-    assert_eq!(other.programs["git"], git(&[]));
-    assert!(!other.programs.contains_key("cargo"));
+    assert_eq!(other.front.programs["git"], git(&[]));
+    assert!(!other.front.programs.contains_key("cargo"));
     // a flag spelled otherwise than the table's name is a program of its own
     let test = run(&["test", "--allow-run=./node_modules/.bin/vitest"]);
-    assert!(!test.programs.contains_key("./node_modules/.bin/vitest"));
-    assert_eq!(test.programs["node_modules/.bin/vitest"], whole(&[]));
+    assert!(
+        !test
+            .front
+            .programs
+            .contains_key("./node_modules/.bin/vitest")
+    );
+    assert_eq!(test.front.programs["node_modules/.bin/vitest"], whole(&[]));
 
     assert_eq!(run(&["check", "-A"]).grant, RunGrant::All);
 }
@@ -408,8 +415,16 @@ fn a_forwarded_section_turning_a_check_off_is_refused() {
         fallback(&["check", "--build", "--", "gro", "gen", "--no-check"]).command,
         Some("check".to_owned())
     );
-    assert!(run(&["gen", "--check", "--", "gro", "gen", "--no-check"]).writes_root);
-    assert!(!run(&["check", "--", "gro", "gen", "--check"]).writes_root);
+    assert!(
+        run(&["gen", "--check", "--", "gro", "gen", "--no-check"])
+            .front
+            .writes_root
+    );
+    assert!(
+        !run(&["check", "--", "gro", "gen", "--check"])
+            .front
+            .writes_root
+    );
 }
 
 /// A command whose closure or policy leaves it to Node falls back, each
@@ -460,10 +475,12 @@ fn a_command_falls_back_for_its_closure_and_its_policies() {
 #[test]
 fn a_builtin_s_help_runs_under_the_cli_s_row() {
     let table = BuiltinGrantsTable::carried().unwrap();
-    let cli_row = |run: &VerbRun| {
+    let cli_row = |run: &RunStart<CommandStart>| {
         assert_eq!(run.grant, named(&[], &[]), "{:?}", run.cli_args);
         assert_eq!(run.dirs, dirs(&["."], &[]), "{:?}", run.cli_args);
-        assert!(run.programs.is_empty() && run.tools.is_empty() && !run.writes_root);
+        assert!(
+            run.front.programs.is_empty() && run.front.tools.is_empty() && !run.front.writes_root
+        );
     };
     for builtin in [
         "build",
@@ -508,7 +525,12 @@ fn a_builtin_s_help_runs_under_the_cli_s_row() {
     }
     let flagged = run(&["build", "--allow-read=/srv", "--help"]);
     assert_eq!(flagged.dirs, dirs(&[".", "/srv"], &[]));
-    assert_eq!(flagged.grant_flags, ["--allow-read=/srv"]);
+    assert_eq!(flagged.front.grant_flags, ["--allow-read=/srv"]);
+    // a fallback execs the line as written, its grant flags in place
+    assert_eq!(
+        flagged.front.written,
+        ["build", "--allow-read=/srv", "--help"]
+    );
     // in Gro's own checkout, which installs no Node gro
     let in_checkout = match plan_with(
         &["build", "--help"],
@@ -550,7 +572,7 @@ fn a_builtin_s_help_runs_under_the_cli_s_row() {
     ));
     // a builtin that runs on gro keeps its own closure for its help
     assert_eq!(run(&["format", "--help"]).dirs, dirs(&["."], &["."]));
-    assert!(!run(&["check", "--help"]).programs.is_empty());
+    assert!(!run(&["check", "--help"]).front.programs.is_empty());
 }
 
 /// Another installed Gro falls back under `GRO_FALLBACK=all`, decided by
@@ -763,7 +785,7 @@ fn the_run_s_condition_and_entry() {
             ..Env::default()
         };
         match plan_with(&["check"], env, &table, &current) {
-            Ok(VerbPlan::Run(run)) => run.development,
+            Ok(VerbPlan::Run(run)) => run.front.development,
             other => panic!("{other:?}"),
         }
     };
@@ -772,8 +794,8 @@ fn the_run_s_condition_and_entry() {
     assert!(development(Some("Production")));
     assert!(!development(Some("production")));
     let run = run(&["check"]);
-    assert_eq!(run.home.as_deref(), Some("/home/u"));
-    assert_eq!(run.version, "1.2.3");
+    assert_eq!(run.front.home.as_deref(), Some("/home/u"));
+    assert_eq!(run.front.version, "1.2.3");
 }
 
 /// A table the TS would refuse, or that grants one program two ways in a
@@ -818,7 +840,7 @@ fn a_table_that_grants_a_program_two_ways_is_refused() {
         panic!("alike grants run");
     };
     assert_eq!(
-        run.programs,
+        run.front.programs,
         BTreeMap::from([("node_modules/.bin/x".to_owned(), whole(&[]))])
     );
     let omit = table(
@@ -846,7 +868,7 @@ fn a_table_that_grants_a_program_two_ways_is_refused() {
         panic!("runs");
     };
     assert_eq!(
-        run.programs["z"],
+        run.front.programs["z"],
         ProgramGrant::Table {
             pass_env: PassEnvGrant::All {
                 omit_env: set(&["NODE_ENV"]),
@@ -855,7 +877,7 @@ fn a_table_that_grants_a_program_two_ways_is_refused() {
         }
     );
     assert_eq!(
-        run.programs["y"],
+        run.front.programs["y"],
         ProgramGrant::Table {
             pass_env: PassEnvGrant::Names(vec![EnvPattern::Exact("Z".to_owned())]),
             env: BTreeMap::new(),
@@ -867,7 +889,7 @@ fn a_table_that_grants_a_program_two_ways_is_refused() {
         panic!("runs");
     };
     assert_eq!(
-        run.programs["y"],
+        run.front.programs["y"],
         ProgramGrant::Table {
             pass_env: PassEnvGrant::Names(Vec::new()),
             env: BTreeMap::new(),
@@ -1034,10 +1056,10 @@ fn a_run_env_flag_with_no_program_granted_is_refused() {
 #[test]
 fn a_command_with_flags_added_puts_them_after_its_grant_flags() {
     let run = run(&["test", "--allow-env=A", "a b", "--", "x"]);
-    assert_eq!(run.grant_flags, ["--allow-env=A"]);
+    assert_eq!(run.front.grant_flags, ["--allow-env=A"]);
     let added = ["'--allow-run-write=vitest:/t'".to_owned()];
     assert_eq!(
-        binary_command_with(&run.cli_args, &run.grant_flags, &added),
+        binary_command_with(&run.cli_args, &run.front.grant_flags, &added),
         Some(format!(
             "{BINARY_NAME} test --allow-env=A '--allow-run-write=vitest:/t' 'a b' -- x"
         ))
@@ -1182,7 +1204,7 @@ fn a_message_names_the_project_s_node_gro() {
     ));
     // the run carries the project's
     let run_in = |project: &Project| match plan_with(&["check"], Env::default(), &table, project) {
-        Ok(VerbPlan::Run(run)) => (run.node_gro, run.gro_checkout),
+        Ok(VerbPlan::Run(run)) => (run.front.node_gro(), run.front.gro_checkout),
         other => panic!("{other:?}"),
     };
     assert_eq!(run_in(&installed), (NodeGro::Installed, false));
@@ -1313,14 +1335,14 @@ fn a_listed_task_runs_on_gro_under_its_entry_s_closure() {
             panic!("{path} runs on gro");
         };
         assert_eq!(
-            run.listed_task,
+            run.front.listed_task,
             Some(listed("src/routes/post.task.ts", &["gen"])),
             "{path}"
         );
         assert_eq!(run.dirs, gen_run.dirs, "{path}");
         assert_eq!(run.grant, gen_run.grant, "{path}");
-        assert_eq!(run.programs, gen_run.programs, "{path}");
-        assert!(run.writes_root, "{path}");
+        assert_eq!(run.front.programs, gen_run.front.programs, "{path}");
+        assert!(run.front.writes_root, "{path}");
         assert_eq!(run.cli_args, ["task", path, "Title"]);
         assert_eq!(
             run.policy_file,
@@ -1334,9 +1356,12 @@ fn a_listed_task_runs_on_gro_under_its_entry_s_closure() {
     else {
         panic!("a listed task runs on gro");
     };
-    assert_eq!(read.listed_task, Some(listed("src/read.task.ts", &[])));
+    assert_eq!(
+        read.front.listed_task,
+        Some(listed("src/read.task.ts", &[]))
+    );
     assert_eq!(read.dirs, dirs(&["."], &[]));
-    assert!(!read.writes_root && read.programs.is_empty());
+    assert!(!read.front.writes_root && read.front.programs.is_empty());
     // the grant flags join it, as any command's
     let Ok(VerbPlan::Run(flagged)) = planned_in(
         &["task", "--allow-write=src/routes", "src/read.task.ts"],
@@ -1351,12 +1376,12 @@ fn a_listed_task_runs_on_gro_under_its_entry_s_closure() {
     else {
         panic!("a listed task runs on gro");
     };
-    assert_eq!(tests.programs, run(&["test"]).programs);
+    assert_eq!(tests.front.programs, run(&["test"]).front.programs);
     // every other command runs with no listed task, the file carried
     let Ok(VerbPlan::Run(check)) = planned_in(&["check"], Env::default(), &project) else {
         panic!("check runs on gro");
     };
-    assert_eq!(check.listed_task, None);
+    assert_eq!(check.front.listed_task, None);
     assert_eq!(check.policy_file, parse_test_policy(TASKS_POLICY).unwrap());
 }
 
@@ -1549,7 +1574,7 @@ fn a_run_s_other_refusals_come_before_the_policy_file() {
 /// args Node refuses, its `--help` among them, nor another builtin.
 #[test]
 fn only_check_diffs_the_policy_file() {
-    let step = |cli_args: &[&str]| run(cli_args).policy_step;
+    let step = |cli_args: &[&str]| run(cli_args).front.policy_step;
     for cli_args in [
         &["check"][..],
         &["check", "--no-test"],

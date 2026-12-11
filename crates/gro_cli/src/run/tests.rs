@@ -1237,7 +1237,8 @@ fn a_verb_s_run_grants_its_closure_s_programs_by_their_policies() {
     use gro_runtime::{EnvPattern, PassEnvGrant, ProgramGrant};
 
     use crate::cli::{FlagDirs, RunGrant};
-    use crate::verb::prepass::VerbRun;
+    use crate::start::RunStart;
+    use crate::verb::prepass::CommandStart;
 
     let vars: &[(&[u8], &[u8])] = &[(b"PATH", b"/bin"), (b"GIT_DIR", b"/g"), (b"SECRET", b"s")];
     let git = ProgramGrant::Table {
@@ -1250,10 +1251,10 @@ fn a_verb_s_run_grants_its_closure_s_programs_by_their_policies() {
         },
         env: BTreeMap::new(),
     };
-    let run = |programs: &[(&str, &ProgramGrant)], development| VerbRun {
+    let run = |programs: &[(&str, &ProgramGrant)], development| RunStart {
         cli_args: vec!["check".to_owned()],
-        grant_flags: Vec::new(),
         root: PathBuf::from("/w"),
+        cwd: PathBuf::from("/w"),
         grant: RunGrant::Named {
             env: BTreeSet::new(),
             temp: false,
@@ -1266,30 +1267,33 @@ fn a_verb_s_run_grants_its_closure_s_programs_by_their_policies() {
         },
         dirs: FlagDirs::default(),
         flag_dirs: FlagDirs::default(),
-        writes_root: false,
-        tools: BTreeMap::new(),
-        declared: BTreeSet::new(),
-        policy: crate::verb::fallback::FallbackPolicy::All,
-        gro: None,
-        node_gro: crate::verb::prepass::NodeGro::Absent,
-        gro_checkout: false,
-        programs: programs
-            .iter()
-            .map(|(name, program)| ((*name).to_owned(), (*program).clone()))
-            .collect(),
         run_writes: BTreeMap::new(),
         may_start: BTreeSet::new(),
-        development,
-        home: None,
-        log_level: None,
-        version: String::new(),
+        policy: crate::verb::fallback::FallbackPolicy::All,
         policy_file: gro_runtime::policy::Policy::default(),
-        listed_task: None,
-        policy_step: crate::verb::prepass::PolicyStep::Skip,
+        front: CommandStart {
+            written: vec!["check".to_owned()],
+            grant_flags: Vec::new(),
+            writes_root: false,
+            tools: BTreeMap::new(),
+            declared: BTreeSet::new(),
+            programs: programs
+                .iter()
+                .map(|(name, program)| ((*name).to_owned(), (*program).clone()))
+                .collect(),
+            development,
+            gro: None,
+            gro_checkout: false,
+            home: None,
+            log_level: None,
+            version: String::new(),
+            listed_task: None,
+            policy_step: crate::verb::prepass::PolicyStep::Skip,
+        },
     };
-    let options = |run: &VerbRun, environment: &TestEnvironment| {
+    let options = |run: &RunStart<CommandStart>, environment: &TestEnvironment| {
         runtime_options(
-            &super::start_spec(&super::RunStart::from(run.clone()), &[]),
+            &super::start_spec(&RunStart::from(run.clone()), &[]),
             environment,
             GrantedDirs::default(),
             Path::new("/w"),

@@ -13,15 +13,15 @@ use gro_runtime::resolver::InstalledPackage;
 use gro_runtime::{BINARY_NAME, RunPins};
 
 use super::{
-    BoxStartError, RunStart, StartEntry, TempHolder, box_inputs, command_home_root,
-    node_builtin_hint,
+    BoxStartError, FrontEnd, RunStart, TempHolder, box_inputs, command_home_root, node_builtin_hint,
 };
 use crate::cli::{FlagDirs, RunGrant};
 use crate::run::Environment;
 use crate::verb::entry::BinaryMainPlan;
 use crate::verb::fallback::{FallbackPolicy, FallbackReason, KernelLandlock, fallback_note};
 use crate::verb::prepass::{
-    FallbackGro, ListedTask, NodeGro, PolicyStep, VerbError, VerbRun, floor_fallback,
+    CommandStart, FallbackGro, ListedTask, NodeGro, PolicyStep, VerbError, VerbFallback,
+    floor_fallback,
 };
 use crate::{EXIT_FAILURE, EXIT_USAGE};
 
@@ -86,12 +86,22 @@ fn run(
     policy: FallbackPolicy,
     gro: Option<InstalledPackage>,
 ) -> RunStart {
+    RunStart::from(command_run(flags, temp, policy, gro))
+}
+
+/// [`run`] as its pre-pass plans it.
+fn command_run(
+    flags: FlagDirs,
+    temp: bool,
+    policy: FallbackPolicy,
+    gro: Option<InstalledPackage>,
+) -> RunStart<CommandStart> {
     let mut dirs = flags.clone();
     dirs.read.insert(".".to_owned());
-    RunStart::from(VerbRun {
+    RunStart {
         cli_args: vec!["check".to_owned(), "--watch".to_owned()],
-        grant_flags: Vec::new(),
         root: PathBuf::from("/p"),
+        cwd: PathBuf::from("/p"),
         grant: RunGrant::Named {
             env: BTreeSet::new(),
             temp,
@@ -100,24 +110,36 @@ fn run(
         },
         dirs,
         flag_dirs: flags,
-        writes_root: false,
-        tools: tools(&[("vitest", &[ToolDir::Vitest])]),
-        declared: set(&["vitest"]),
-        policy,
-        node_gro: NodeGro::of(false, gro.is_some()),
-        gro_checkout: false,
-        gro,
-        programs: BTreeMap::new(),
         run_writes: BTreeMap::new(),
         may_start: BTreeSet::new(),
-        development: true,
-        home: None,
-        log_level: None,
-        version: String::new(),
+        policy,
         policy_file: Policy::default(),
-        listed_task: None,
-        policy_step: PolicyStep::Skip,
-    })
+        front: CommandStart {
+            written: vec!["check".to_owned(), "--watch".to_owned()],
+            grant_flags: Vec::new(),
+            writes_root: false,
+            tools: tools(&[("vitest", &[ToolDir::Vitest])]),
+            declared: set(&["vitest"]),
+            programs: BTreeMap::new(),
+            development: true,
+            gro,
+            gro_checkout: false,
+            home: None,
+            log_level: None,
+            version: String::new(),
+            listed_task: None,
+            policy_step: PolicyStep::Skip,
+        },
+    }
+}
+
+/// The command `run` falls back to on a kernel below the floor, `reason`
+/// ([`floor_fallback`]).
+fn fallen_back(
+    run: &RunStart<CommandStart>,
+    reason: &FallbackReason,
+) -> Result<VerbFallback, VerbError> {
+    floor_fallback(run, &run.front, reason.clone())
 }
 
 /// The box's inputs take the grant flags' directories alone, as they
@@ -145,8 +167,8 @@ fn the_box_takes_the_grant_flags_directories_alone() {
         ("HOME", "/home/u"),
         ("GIT_CONFIG_GLOBAL", "/g/config"),
     ]);
-    let mut run = run(flags, true, FallbackPolicy::All, None);
-    run.programs.insert(
+    let mut run = command_run(flags, true, FallbackPolicy::All, None);
+    run.front.programs.insert(
         "node_modules/.bin/vitest".to_owned(),
         gro_runtime::ProgramGrant::Flag {
             forward: Vec::new(),
@@ -172,6 +194,8 @@ fn the_box_takes_the_grant_flags_directories_alone() {
         // a name the pre-pass didn't resolve, which no run reaches
         run_write("x", "y", "/p/y"),
     ];
+    let tools = run.front.tools.clone();
+    let run = RunStart::from(run);
     let inputs = box_inputs(
         &run,
         &resolved,
@@ -196,7 +220,7 @@ fn the_box_takes_the_grant_flags_directories_alone() {
     );
     assert_eq!(inputs.root, Path::new("/p"));
     assert!(inputs.spawns && inputs.temp && !inputs.writes_root);
-    assert_eq!(inputs.tools, run.tools);
+    assert_eq!(inputs.tools, tools);
     assert_eq!(inputs.declared, set(&["vitest"]));
     assert_eq!(inputs.home, Some(PathBuf::from("/home/u")));
     assert_eq!(inputs.xdg_config_home, None);
@@ -247,14 +271,14 @@ fn a_kernel_below_the_floor_falls_back_unless_the_policy_refuses() {
         version: Some("1.2.3".to_owned()),
     };
     let reason = FallbackReason::KernelFloor(KernelLandlock::Abi(5));
-    let fallback = floor_fallback(
-        run(
+    let fallback = fallen_back(
+        &command_run(
             FlagDirs::default(),
             false,
             FallbackPolicy::All,
             Some(gro.clone()),
         ),
-        reason.clone(),
+        &reason,
     )
     .unwrap();
     assert_eq!(
@@ -265,14 +289,14 @@ fn a_kernel_below_the_floor_falls_back_unless_the_policy_refuses() {
              (Linux 6.12) the kernel box needs"
         )
     );
-    let refused = floor_fallback(
-        run(
+    let refused = fallen_back(
+        &command_run(
             FlagDirs::default(),
             false,
             FallbackPolicy::default(),
             Some(gro),
         ),
-        reason.clone(),
+        &reason,
     )
     .unwrap_err();
     assert!(matches!(refused, VerbError::StrictHost { .. }), "{refused}");
@@ -286,9 +310,9 @@ fn a_kernel_below_the_floor_falls_back_unless_the_policy_refuses() {
              for the project's, unconfined"
         )
     );
-    let none = floor_fallback(
-        run(FlagDirs::default(), false, FallbackPolicy::All, None),
-        reason.clone(),
+    let none = fallen_back(
+        &command_run(FlagDirs::default(), false, FallbackPolicy::All, None),
+        &reason,
     )
     .unwrap_err();
     assert_eq!(none.exit_code(), EXIT_USAGE);
@@ -301,9 +325,9 @@ fn a_kernel_below_the_floor_falls_back_unless_the_policy_refuses() {
         )
     );
     // no Node gro to name, strict or not
-    let strict_none = floor_fallback(
-        run(FlagDirs::default(), false, FallbackPolicy::default(), None),
-        reason.clone(),
+    let strict_none = fallen_back(
+        &command_run(FlagDirs::default(), false, FallbackPolicy::default(), None),
+        &reason,
     )
     .unwrap_err();
     assert!(
@@ -320,8 +344,7 @@ fn a_kernel_below_the_floor_falls_back_unless_the_policy_refuses() {
         )
     );
     // Gro's own checkout names its CLI
-    let strict_checkout =
-        floor_fallback(checkout_run(FallbackPolicy::Command), reason.clone()).unwrap_err();
+    let strict_checkout = fallen_back(&checkout_run(FallbackPolicy::Command), &reason).unwrap_err();
     assert_eq!(
         strict_checkout.to_string(),
         format!(
@@ -332,7 +355,7 @@ fn a_kernel_below_the_floor_falls_back_unless_the_policy_refuses() {
         )
     );
     // and runs its own build
-    let checkout = floor_fallback(checkout_run(FallbackPolicy::All), reason).unwrap();
+    let checkout = fallen_back(&checkout_run(FallbackPolicy::All), &reason).unwrap();
     assert_eq!(checkout.gro, FallbackGro::Checkout(PathBuf::from("/p")));
     assert_eq!(
         fallback_note(&checkout),
@@ -346,18 +369,9 @@ fn a_kernel_below_the_floor_falls_back_unless_the_policy_refuses() {
 
 /// A run of `check --watch` in Gro's own checkout, which installs no Gro,
 /// under `policy`.
-fn checkout_run(policy: FallbackPolicy) -> RunStart {
-    let mut start = run(FlagDirs::default(), false, policy, None);
-    let StartEntry::Generated {
-        node_gro,
-        gro_checkout,
-        ..
-    } = &mut start.entry
-    else {
-        panic!("a command of Gro's");
-    };
-    *node_gro = NodeGro::Checkout;
-    *gro_checkout = true;
+fn checkout_run(policy: FallbackPolicy) -> RunStart<CommandStart> {
+    let mut start = command_run(FlagDirs::default(), false, policy, None);
+    start.front.gro_checkout = true;
     start
 }
 
@@ -369,32 +383,22 @@ fn checkout_run(policy: FallbackPolicy) -> RunStart {
 #[test]
 fn the_binary_main_plan_is_the_run_s() {
     let mut start = checkout_run(FallbackPolicy::All);
-    let StartEntry::Generated {
-        home,
-        log_level,
-        version,
-        listed_task,
-        policy_step,
-        ..
-    } = &mut start.entry
-    else {
-        panic!("a command of Gro's");
-    };
-    *home = Some("/home/u".to_owned());
-    *log_level = Some("warn".to_owned());
-    *version = "1.2.3".to_owned();
-    *listed_task = Some(ListedTask {
+    let command = &mut start.front;
+    command.home = Some("/home/u".to_owned());
+    command.log_level = Some("warn".to_owned());
+    command.version = "1.2.3".to_owned();
+    command.listed_task = Some(ListedTask {
         entry: "src/a.task.ts".to_owned(),
         invokes: vec!["gen".to_owned()],
     });
-    *policy_step = PolicyStep::Diff;
+    command.policy_step = PolicyStep::Diff;
     let listed = ListedTask {
         entry: "src/a.task.ts".to_owned(),
         invokes: vec!["gen".to_owned()],
     };
     assert_eq!(
-        start.binary_main_plan().ok(),
-        Some(BinaryMainPlan {
+        start.front.binary_main_plan(&start.cli_args),
+        BinaryMainPlan {
             home: Some("/home/u"),
             log_level: Some("warn"),
             version: "1.2.3",
@@ -404,29 +408,29 @@ fn the_binary_main_plan_is_the_run_s() {
             vitest_module_cache: None,
             diffs_policy: true,
             listed_task: Some(&listed),
-        })
+        }
     );
-    let StartEntry::Generated {
-        node_gro,
-        policy_step,
-        ..
-    } = &mut start.entry
-    else {
-        panic!("a command of Gro's");
-    };
-    *node_gro = NodeGro::Installed;
-    *policy_step = PolicyStep::Skip;
-    let plan = start.binary_main_plan().ok().unwrap();
+    let command = &mut start.front;
+    command.gro = Some(InstalledPackage {
+        root: PathBuf::from("/p/node_modules/@fuzdev/gro"),
+        version: Some("1.2.3".to_owned()),
+    });
+    command.policy_step = PolicyStep::Skip;
+    assert_eq!(start.front.node_gro(), NodeGro::Installed);
+    let plan = start.front.binary_main_plan(&start.cli_args);
     assert_eq!(
         plan.node_command.as_deref(),
         Some("node_modules/.bin/gro check --watch")
     );
     assert!(!plan.diffs_policy);
-    let StartEntry::Generated { node_gro, .. } = &mut start.entry else {
-        panic!("a command of Gro's");
-    };
-    *node_gro = NodeGro::Absent;
-    assert_eq!(start.binary_main_plan().ok().unwrap().node_command, None);
+    let command = &mut start.front;
+    command.gro = None;
+    command.gro_checkout = false;
+    assert_eq!(start.front.node_gro(), NodeGro::Absent);
+    assert_eq!(
+        start.front.binary_main_plan(&start.cli_args).node_command,
+        None
+    );
 }
 
 /// The hint after a refused Node built-in names the command on the
@@ -1130,7 +1134,6 @@ fn a_file_s_run_names_fgro_run_and_reads_git_s_files_only_for_git() {
     std::fs::remove_dir_all(&dir).unwrap();
     let file = |run: &[&str]| RunStart {
         cli_args: vec!["--watch".to_owned()],
-        grant_flags: Vec::new(),
         root: PathBuf::from("/p"),
         cwd: PathBuf::from("/p"),
         grant: RunGrant::Named {
@@ -1141,17 +1144,11 @@ fn a_file_s_run_names_fgro_run_and_reads_git_s_files_only_for_git() {
         },
         dirs: FlagDirs::default(),
         flag_dirs: FlagDirs::default(),
-        writes_root: false,
-        tools: BTreeMap::new(),
-        declared: BTreeSet::new(),
-        programs: BTreeMap::new(),
         run_writes: [("cargo".to_owned(), "cargo".to_owned())].into(),
         may_start: set(run),
-        development: false,
         policy: FallbackPolicy::All,
-        gro: None,
         policy_file: Policy::default(),
-        entry: StartEntry::File(Box::new(entry.clone())),
+        front: FrontEnd::File(Box::new(entry.clone())),
     };
     let inputs = |start: &RunStart| {
         box_inputs(
@@ -1254,7 +1251,7 @@ fn a_command_s_root_that_is_or_holds_the_home_directory_is_refused() {
     assert_eq!(refused(&check, Some(Path::new("home"))), None);
     assert_eq!(refused(&check, None), None);
     let mut file = check.clone();
-    file.entry = StartEntry::File(Box::new(entry));
+    file.front = FrontEnd::File(Box::new(entry));
     assert_eq!(refused(&file, Some(&real)), None);
     std::fs::remove_dir_all(&dir).unwrap();
 }
