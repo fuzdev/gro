@@ -255,6 +255,21 @@ test("a refused task path's hint keeps the grant flags the run was given", async
 	assert.include(String(error.mock.calls[0]![0]), '`gro task --allow-read=. x.task.ts --x`');
 });
 
+test("a grant flag after the command's args is a usage error before the config loads", async () => {
+	const error = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+	let thrown: unknown;
+	try {
+		await run(['task', 'src/x.task.ts', '--allow-env=HOME'], undefined, undefined, {
+			gro_config: "throw Error('the config loaded');"
+		});
+	} catch (e) {
+		thrown = e;
+	}
+	assert.instanceOf(thrown, ReportedError);
+	assert.strictEqual(error.mock.calls.length, 1);
+	assert.include(String(error.mock.calls[0]![0]), 'like `gro task --allow-env=HOME src/x.task.ts`');
+});
+
 test('a misspelled grant flag is a usage error before anything runs', async () => {
 	const error = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
 	let thrown: unknown;

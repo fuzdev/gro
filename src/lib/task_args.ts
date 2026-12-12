@@ -204,8 +204,8 @@ export interface CliGrantFlags {
  * A `--help` in the run is kept for the command, as `gro run` takes it among its flags,
  * so `gro run --help --allow-read=. x.ts` splits off the grant and asks for `run`'s help,
  * never handing the grant flag to the script.
- * Anything after the run is the command's, so a flag spelled `--allow-*` there is a task arg,
- * and everything from the first `--` is forwarded as written.
+ * Anything after the run is left in the CLI args, where `to_task_args` refuses a flag spelled
+ * as one before the first `--`, and everything from that `--` is forwarded as written.
  * Only the flags' spelling is checked here, not the names or directories they list.
  * @param cli_args - the args after the CLI's own path, the command word first
  * @throws TaskError for a grant flag before the command word, a flag in the run spelled
@@ -293,13 +293,80 @@ export const to_grant_flags = (cli_args: ReadonlyArray<string>): CliGrantFlags =
 };
 
 /**
+ * Refuses an arg spelled as a grant flag after the command word, where the command would take it
+ * as its own arg: after a `gro task` path, among a builtin's own args, and before the script's path
+ * of `gro run`, whose args after that path are the script's. So the `--allow-` prefix is reserved
+ * for grant flags before the first `--`, and a task's own flag can't start with it.
+ * When `gro run` is refused for a flag before its path, the path is the script its refusal's hint
+ * names, as a flag's separate value may read as the path, like `3` in `gro run --max 3 x.ts`,
+ * and with no such script everything before the first `--` is checked, as that hint puts it all after the path.
+ * Everything from the first `--` is forwarded as written, and an arg is matched whole,
+ * so a flag's own `=` value, like `--name=--allow-read=.`, is that flag's.
+ * With no command word, a path or flag first, there's nothing to move the flag after.
+ * @param cli_args - the CLI args with the run of grant flags after the command word split off
+ * @param grant_flags - the grant flags split off, which the hint keeps first
+ * @throws TaskError naming the first such arg and the command line with every grant flag right after
+ *   the command word, the ones given there first, every other arg in order
+ */
+const assert_no_grant_flags_after_command = (
+	cli_args: ReadonlyArray<string>,
+	grant_flags: ReadonlyArray<string>
+): void => {
+	const command = cli_args[0];
+	if (command === undefined || command.startsWith('-') || is_task_path_input(command)) return;
+	const run_path_index = to_run_path_index(cli_args);
+	const forwarded_index = cli_args.indexOf('--');
+	const unforwarded_end = forwarded_index === -1 ? cli_args.length : forwarded_index;
+	// `gro run -- <path>` ends at its path, so a path spelled like a grant flag is the script;
+	// a flag other than `--help` before an unseparated path refuses the run,
+	// and its hint names a script past what run read as the path, which may be a flag's value
+	const run_path_may_be_a_value =
+		run_path_index !== -1 &&
+		cli_args[run_path_index - 1] !== '--' &&
+		cli_args.slice(1, run_path_index).some((arg) => !HELP_FLAG_MATCHER.test(arg));
+	const run_script_index = run_path_may_be_a_value
+		? cli_args.findIndex(
+				(arg, i) =>
+					i >= run_path_index &&
+					i < unforwarded_end &&
+					!arg.startsWith('-') &&
+					SCRIPT_PATH_MATCHER.test(arg)
+			)
+		: -1;
+	const end =
+		run_path_index === -1
+			? unforwarded_end
+			: !run_path_may_be_a_value
+				? run_path_index
+				: run_script_index === -1
+					? unforwarded_end
+					: run_script_index;
+	const is_misplaced = (arg: string, i: number): boolean => i < end && is_grant_flag_like(arg);
+	const misplaced = cli_args.find(is_misplaced);
+	if (misplaced === undefined) return;
+	throw new TaskError(
+		`\`${escape_controls(misplaced)}\` is the command's own arg where it is, not a grant: ` +
+			`grant flags go right after the command word, like \`gro ${[
+				command,
+				...grant_flags,
+				...cli_args.filter((arg, i) => i > 0 && is_misplaced(arg, i)),
+				...cli_args.filter((arg, i) => i > 0 && !is_misplaced(arg, i))
+			]
+				.map(shell_quote)
+				.join(' ')}\``
+	);
+};
+
+/**
  * Parses the task and its `args` from the CLI args, ignoring anything after any `--`.
  * `gro task <path>` consumes one more positional, the path, and refuses a flag before it.
  * `gro run [--help] [--] <path> ...rest` refuses any other flag before the path
  * and appends the path and `rest` verbatim to the positionals,
  * unparsed and including any `--`, so the script gets exactly what follows its path;
  * a `--` before the path ends Gro's flags, so the arg after it is the path whatever it is.
- * @throws TaskError when a flag replaces the positional args, like `--_` or `--no-_`,
+ * @throws TaskError when an arg spelled as a grant flag comes after the command word before any `--`,
+ *   and for `gro run` before its path,
+ *   when a flag replaces the positional args, like `--_` or `--no-_`,
  *   `gro run` has a flag other than `--help` before its path,
  *   or `gro task` has a flag before its path or one other than `--help` with none
  * @param cli_args - the args after the CLI's own path, the task name first, as in the `args` host module,
@@ -310,6 +377,7 @@ export const to_task_args = (
 	cli_args: ReadonlyArray<string>,
 	grant_flags: ReadonlyArray<string> = []
 ): CliTaskArgs => {
+	assert_no_grant_flags_after_command(cli_args, grant_flags);
 	assert_no_task_flags_before_path(cli_args, grant_flags);
 	const run_path_index = to_run_path_index(cli_args);
 	const forwarded_index = cli_args.indexOf('--');

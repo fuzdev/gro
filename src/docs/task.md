@@ -123,12 +123,18 @@ and refuses a write flag, or a directory `--allow-run-write=` names, naming a di
 and a directory any directory flag lists inside the project that leads out of it through a symlink, or through one into a dot-entry or `node_modules` it doesn't name
 ([box](box.md#what-a-commands-box-admits) has how the flags widen the box);
 `gro run -A <file>`, gro's own run and not a command of Gro's, keeps it ([run](run.md#usage)).
-A grant flag before the command word, one in the run spelled `--allow-*` that's no grant flag,
+A grant flag before the command word, one after the command's args and before the first `--`
+(after a `gro task` path, among a builtin's own args, or before `gro run`'s script path), one in the run spelled `--allow-*` that's no grant flag,
 one with no list after its `=`, a directory or program name that is `~` or starts with `~/`, `--allow-temp` with a value,
 and `gro run` given `--allow-run-env` with neither `--allow-run` nor `--allow-run-in`, or `--allow-run-write` with no `--allow-run`, are usage errors;
 so is `--allow-run-env` with neither for any command gro runs itself, refused once its closure is known,
 since it forwards only to the programs those flags grant, never to one the command's closure alone grants;
-after the run a flag spelled `--allow-*` is the task's, and `--` forwards as written.
+the refusal of one after the command's args names the command with every grant flag moved right after the command word,
+like `gro task --allow-env=HOME src/x.task.ts` for `gro task src/x.task.ts --allow-env=HOME`, which would hand the task the flag as its own arg.
+So before the first `--` the `--allow-` prefix is reserved for grant flags, and a task's own flag can't start with it
+(a snake_case `--allow_dirty` is the task's).
+After `gro run`'s script path every arg is the script's, a flag's own `=` value is that flag's (`--name=--allow-read=.`),
+and `--` forwards as written.
 Gro doesn't expand `~` in a grant flag, and most shells leave it as written after the `=`, so name the home directory as `$HOME`, like `--allow-read=$HOME/.rustup`.
 
 ### define a task

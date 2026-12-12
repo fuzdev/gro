@@ -448,7 +448,7 @@ describe('to_grant_flags', () => {
 		expect(to_grant_flags(cli_args)).toEqual({ grant_flags: [], cli_args });
 	});
 
-	test('leaves everything after the run as written, a later `--allow-*` the command arg', () => {
+	test('leaves everything after the run as written, for `to_task_args` to read', () => {
 		for (const argv of [
 			'check --watch --allow-read=.',
 			'run x.ts --allow-read=.',
@@ -490,6 +490,101 @@ describe('to_grant_flags', () => {
 		expect(() => to_task_args(cli_args, grant_flags)).toThrow(
 			'`gro task --allow-read=. src/x.task.ts --x`'
 		);
+	});
+
+	test('refuses a grant flag after the command word, naming the command with it right after the word', () => {
+		for (const [argv, message] of [
+			[
+				'task src/x.task.ts --allow-env=HOME',
+				"`--allow-env=HOME` is the command's own arg where it is, not a grant: " +
+					'grant flags go right after the command word, like `gro task --allow-env=HOME src/x.task.ts`'
+			],
+			// between the task's args, every grant flag moved, the run's first, naming the first moved
+			[
+				'task --allow-read=. src/x.task.ts --a 1 -A --b --allow-env=X',
+				"`-A` is the command's own arg where it is, not a grant: grant flags go right after " +
+					'the command word, like `gro task --allow-read=. -A --allow-env=X src/x.task.ts --a 1 --b`'
+			],
+			// a builtin's own args, a `--help` in the run kept in order among them
+			[
+				'check --help --watch --allow-env=X',
+				"`--allow-env=X` is the command's own arg where it is, not a grant: " +
+					'grant flags go right after the command word, like `gro check --allow-env=X --help --watch`'
+			],
+			// one after the first `--` is forwarded, kept as written
+			[
+				'test --allow-read=. --watch -A -- vitest --allow-env=Y',
+				'like `gro test --allow-read=. -A --watch -- vitest --allow-env=Y`'
+			],
+			// a misspelled one too, which the run refuses once it's moved there
+			['check --watch --allow-reed=.', 'like `gro check --allow-reed=. --watch`'],
+			// a flag's value, as the arg parser reads a separate one as its own flag
+			['task x.task.ts --name --allow-read=.', 'like `gro task --allow-read=. x.task.ts --name`'],
+			// with no task path
+			['task --help --watch -A', 'like `gro task -A --help --watch`'],
+			// before `gro run`'s script path, where only `--help` goes
+			['run --watch --allow-env=X x.ts', 'like `gro run --allow-env=X --watch x.ts`'],
+			// a flag's separate value before the path, which `run` reads as the path, ending at the script
+			// its refusal's hint names, or with none at the first `--`
+			['run --max 3 --allow-env=X x.ts', 'like `gro run --allow-env=X --max 3 x.ts`'],
+			['run --max 3 --allow-env=X script', 'like `gro run --allow-env=X --max 3 script`'],
+			['run --max 3 -A -- x.ts', 'like `gro run -A --max 3 -- x.ts`'],
+			[
+				'run --help --allow-env=X --watch -A -- x.ts',
+				'like `gro run --allow-env=X -A --help --watch -- x.ts`'
+			],
+			// quoted and escaped
+			[
+				['task', 'src/x y.task.ts', '--allow-env=\u001b'],
+				"`--allow-env=\\u{1b}` is the command's own arg where it is, not a grant: " +
+					"grant flags go right after the command word, like `gro task '--allow-env=\\u{1b}' 'src/x y.task.ts'`"
+			]
+		] as const) {
+			const split = to_grant_flags(typeof argv === 'string' ? argv.split(' ') : argv);
+			expect(() => to_task_args(split.cli_args, split.grant_flags)).toThrow(TaskError);
+			expect(() => to_task_args(split.cli_args, split.grant_flags)).toThrow(message);
+		}
+	});
+
+	test("leaves a grant flag that's the script's, forwarded, a flag's value, or with no command word", () => {
+		for (const [argv, positionals] of [
+			['run x.ts --allow-env=B', ['x.ts', '--allow-env=B']],
+			['run --allow-env=A x.ts --allow-env=B -A', ['x.ts', '--allow-env=B', '-A']],
+			['run --help x.ts -A', ['x.ts', '-A']],
+			['run --help script -A', ['script', '-A']],
+			// a path that names no module, then another that does, is the script with its args
+			['run script --allow-env=B x.ts', ['script', '--allow-env=B', 'x.ts']],
+			// a task's own flag can't start `--allow-`, but a snake_case one can start `--allow_`
+			['task x.task.ts --allow_dirty', undefined],
+			// after a `--`, the path is the script whatever it's spelled
+			['run -- -A', ['-A']],
+			['run --allow-read=. -- --allow-env=X x', ['--allow-env=X', 'x']],
+			['check -- --allow-read=.', undefined],
+			['test --watch -- vitest -A', undefined],
+			['task x.task.ts --name=--allow-read=.', undefined],
+			['check --watch=-A', undefined]
+		] as const) {
+			const split = to_grant_flags(argv.split(' '));
+			expect(to_task_args(split.cli_args, split.grant_flags).args._).toEqual(positionals);
+		}
+		// after the script a refused `gro run`'s hint names, the flag is the script's, as in that hint
+		expect(() => to_task_args('run --max 3 x.ts --allow-env=B'.split(' '))).toThrow(
+			'`gro run` takes no flags before the path, so flags for the script go after it: ' +
+				'`gro run x.ts --max 3 --allow-env=B`'
+		);
+		for (const argv of ['run --watch x.ts --allow-env=B', 'run --max 3 -- --allow-env=B x.ts']) {
+			expect(() => to_task_args(argv.split(' '))).toThrow(
+				'`gro run` takes no flags before the path'
+			);
+		}
+		// a path where the command goes is refused later naming `gro task`, and a flag first lists
+		for (const argv of [
+			'src/x.task.ts --allow-read=.',
+			'--watch -- -A',
+			'--help --watch --allow-read=.'
+		]) {
+			expect(() => to_task_args(argv.split(' '))).not.toThrow();
+		}
 	});
 
 	test('refuses a grant flag before the command word, naming where it goes', () => {
