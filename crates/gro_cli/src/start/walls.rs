@@ -334,24 +334,22 @@ fn tools_runs_clause(rules: &[WallRule]) -> String {
 /// ends it with a tool alive (`gro_sys::signal::note_on_signal`), or when
 /// a tool ended by one or exited with its code, as a watch mode that reads
 /// the terminal raw does when it takes Ctrl-C itself
-/// (`gro_runtime::ChildFailure::Interrupted`). One line, since that is how
-/// a watch mode is quit, whole on its own and true in either network the
-/// box takes: the walls a tool most often waits on rather than fails at, a
-/// network no box reaches and a directory no box reads, and the flag that
-/// opens such a directory, which takes the same form on both front ends.
-/// It names no path the run chose.
+/// (`gro_runtime::ChildFailure::Interrupted`). One short line, since that
+/// is how a watch mode is quit, whole on its own and true in either network
+/// the box takes: the walls a tool most often waits on rather than fails
+/// at, the network, which no box reaches past the run's own loopback, and a
+/// directory no box reads, with the flag that opens one, which takes the
+/// same form on both front ends. It names no path the run chose.
 ///
 /// Kind: a review signal; the box is the wall, and the note says a wall
 /// may be why a tool seemed stuck, never that it was.
 pub(super) fn interrupted_note(run: &RunStart) -> String {
-    let tools = match run.front {
-        FrontEnd::Command(_) => "tools",
-        FrontEnd::File(_) => "programs",
+    let tool = match run.front {
+        FrontEnd::Command(_) => "tool",
+        FrontEnd::File(_) => "program",
     };
     format!(
-        "note: interrupted; {}'s {tools} ran in kernel boxes, and one that looked stuck may have \
-         been waiting on a wall, like a network no box reaches or a directory --allow-read= \
-         would open",
-        run.named()
+        "note: interrupted; a boxed {tool} that looked stuck may have been waiting on the \
+         network or an unreadable directory (--allow-read=)"
     )
 }

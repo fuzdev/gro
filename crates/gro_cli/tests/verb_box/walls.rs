@@ -575,14 +575,9 @@ enum Noted {
     Interrupted,
 }
 
-/// The line a run of `command` prints when it's interrupted.
-fn interrupted_line(command: &str) -> String {
-    format!(
-        "note: interrupted; {BINARY_NAME} {command}'s tools ran in kernel boxes, and one that \
-         looked stuck may have been waiting on a wall, like a network no box reaches or a \
-         directory --allow-read= would open"
-    )
-}
+/// The line a run of a command prints when it's interrupted.
+const INTERRUPTED: &str = "note: interrupted; a boxed tool that looked stuck may have been \
+                           waiting on the network or an unreadable directory (--allow-read=)";
 
 /// A run that fails after a tool it started failed names the box's walls
 /// on its last line, one that left a process holding its pipes, which the
@@ -676,7 +671,7 @@ fn a_failed_run_whose_tool_failed_names_the_walls() {
                 continue;
             }
             Noted::Interrupted => {
-                assert_eq!(note, interrupted_line("gen"), "{name}: {stderr}");
+                assert_eq!(note, INTERRUPTED, "{name}: {stderr}");
                 assert!(!stderr.contains("note: a tool"), "{name}: {stderr}");
                 continue;
             }
@@ -799,10 +794,9 @@ fn an_interrupted_command_whose_tool_runs_says_it_ran_boxed() {
         assert!(Instant::now() < by, "the tool {tool} outlived the command");
         std::thread::sleep(Duration::from_millis(10));
     }
-    let note = interrupted_line("gen");
-    assert_eq!(stderr.lines().last(), Some(note.as_str()), "{stderr}");
+    assert_eq!(stderr.lines().last(), Some(INTERRUPTED), "{stderr}");
     assert_eq!(
-        stderr.lines().filter(|line| *line == note).count(),
+        stderr.lines().filter(|line| *line == INTERRUPTED).count(),
         1,
         "{stderr}"
     );

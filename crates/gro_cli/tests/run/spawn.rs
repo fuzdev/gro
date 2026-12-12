@@ -240,9 +240,8 @@ fn a_failed_run_whose_program_was_interrupted_says_so_in_one_line() {
 
 /// The line a run its box holds prints when a signal ends it while a
 /// program it started is alive.
-const INTERRUPTED: &str = "note: interrupted; gro run's programs ran in kernel boxes, and one \
-                           that looked stuck may have been waiting on a wall, like a network no \
-                           box reaches or a directory --allow-read= would open";
+const INTERRUPTED: &str = "note: interrupted; a boxed program that looked stuck may have been \
+                           waiting on the network or an unreadable directory (--allow-read=)";
 
 /// What a call kills of what its child left behind: a grandchild holding
 /// the pipes past the child's exit is killed with its group at the drain

@@ -455,7 +455,7 @@ and `ENOSYS` for a call family the box refuses.
 Gro's own code fails with a `permission_denied` `FsError`, whose cause names where the box lets the command write when the path lies outside it, and a `rename` the box refuses between two directories with `io_error`, its cause the kernel's words ([fs on gro](host_modules.md#fs-on-gro));
 and a run that fails after a tool did ends with a `note:` line naming the box's network, writes, and what each tool may run ([above](#what-a-commands-box-admits)).
 An interrupted run prints one `note:` line instead,
-saying its tools ran in kernel boxes and one that looked stuck may have been waiting on a wall, like a network no box reaches or a directory `--allow-read=` would open.
+saying a boxed tool that looked stuck may have been waiting on the network or an unreadable directory (`--allow-read=`).
 A tool that meets a wall can retry rather than fail, like `cargo` reaching for a registry the box doesn't reach, and a run that captured its output shows nothing until it's interrupted.
 A run a `SIGINT`, `SIGTERM`, or `SIGHUP` ends while a tool it started is alive prints the line before it dies by the signal, on a line of its own where stderr is a terminal.
 A run that fails after a tool was interrupted, ended by one of those signals or exiting with its code (129, 130, or 143), prints it last, unless another of its tools failed, whose walls note it prints instead.

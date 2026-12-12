@@ -565,7 +565,7 @@ A `SIGINT`, `SIGTERM`, or `SIGHUP` that ends a run that started a child ends it 
 once the groups its children lead are killed and, for a `SIGTERM`, the signal is passed on to its children in its own group,
 a child launching as the signal arrives among them, waited for up to a second;
 a `SIGTERM` that arrives while a `SIGINT` or `SIGHUP` ends the run is passed on too, unless the run started with `SIGTERM` ignored or the `SIGTERM` comes once those children are reached.
-Where a child was alive, a run in its box then prints `note: interrupted; gro run's programs ran in kernel boxes, and one that looked stuck may have been waiting on a wall, ...` on stderr, once, before it dies, after a newline where stderr is a terminal.
+Where a child was alive, a run in its box then prints `note: interrupted; a boxed program that looked stuck may have been waiting on the network or an unreadable directory (--allow-read=)` on stderr, once, before it dies, after a newline where stderr is a terminal.
 A panic exits 101 in a debug build; a release build aborts.
 `--version` or `--help` whose stdout can't be written (a pipe whose reader closed) exits 1,
 naming the failure on stderr; a stderr that can't be written is ignored.
