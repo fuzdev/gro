@@ -83,7 +83,7 @@ use gro_runtime::resolver::{
 };
 use gro_runtime::verb::table::BuiltinGrantsTable;
 use gro_runtime::{
-    ArgsGrant, Authority, BINARY_NAME, CHILD_BASE_ENV, EnvGrant, EnvPattern, EnvVars,
+    ArgsGrant, Authority, BINARY_NAME, CHILD_BASE_ENV, ChildFailure, EnvGrant, EnvPattern, EnvVars,
     ExecRootGrant, Exit, ExitGrant, FileEntry, FsGrant, GrantedDir, Grants, PassEnvGrant,
     ProgramGrant, RunError, RunOutcome, RuntimeOptions, SpawnGrant, StderrGrant, StdoutGrant,
     env_name_fault, resolve_file_entry,
@@ -398,6 +398,7 @@ pub fn run_unboxed(run: &RunStart, entry: FileEntry, packages: &[AcceptedPackage
         node_hint: None,
         entry_dir: entry_dir_flag(&entry, &run.cwd),
         walls: None,
+        interrupted: None,
     };
     let ran = on_sized_thread(BINARY_NAME.to_owned(), move || {
         let spec = start_spec(run, packages);
@@ -460,8 +461,12 @@ pub struct Ending {
     /// which a refusal there hints.
     pub entry_dir: Option<EntryDir>,
     /// The note when the run failed after a program it started ended other
-    /// than by exiting 0.
+    /// than by exiting 0, not interrupted.
     pub walls: Option<String>,
+    /// The line in the note's place when the run failed after a program it
+    /// started was interrupted and none failed otherwise
+    /// (`ChildFailure::Interrupted`), for a run that may start one.
+    pub interrupted: Option<String>,
 }
 
 /// How a run that `started` ended, printed: its failure, then the refusals
@@ -470,7 +475,8 @@ pub struct Ending {
 /// uncaught error says was free ([`free_global_hint`]), then
 /// `ending.node_hint` when the run failed after the resolver refused a Node
 /// built-in in it, then `ending.walls` when the run failed after a program
-/// it started ended other than by exiting 0, returning the exit code
+/// it started ended other than by exiting 0, or `ending.interrupted` in its
+/// place when one was interrupted, returning the exit code
 /// ([`exit_code`]).
 ///
 /// Kind of the hint and the note: review signals the run's code controls,
@@ -511,11 +517,15 @@ pub fn finish(started: Result<RunOutcome, CliError>, ending: &Ending) -> u8 {
     {
         stderr_line(hint);
     }
+    let note = match child_failed {
+        Some(ChildFailure::Failed) => ending.walls.as_ref(),
+        Some(ChildFailure::Interrupted) => ending.interrupted.as_ref(),
+        None => None,
+    };
     if code != 0
-        && child_failed
-        && let Some(walls) = &ending.walls
+        && let Some(note) = note
     {
-        stderr_line(walls);
+        stderr_line(note);
     }
     code
 }

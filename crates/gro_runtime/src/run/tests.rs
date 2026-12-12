@@ -312,3 +312,48 @@ fn a_dynamic_import_failing_to_read_rejects_with_a_type_error() {
         .unwrap();
     assert!(result.is_ok(), "{result:?}");
 }
+
+/// A program's ending is interrupted for a `SIGINT`, `SIGTERM`, or
+/// `SIGHUP`, or the code a shell gives one, failed for any other code,
+/// signal, or failed wait, and nothing for an exit 0; a failure outranks
+/// an interrupt, and each rank names its variant back.
+#[test]
+fn a_program_s_ending_is_interrupted_only_by_the_three_signals_or_their_codes() {
+    use super::ChildFailure;
+    use gro_sys::child::Ended;
+
+    let killed = |signal| {
+        Ok(Ended::Killed {
+            signal,
+            dumped: false,
+        })
+    };
+    for (ended, expected) in [
+        (Ok(Ended::Exited(0)), None),
+        (Ok(Ended::Exited(1)), Some(ChildFailure::Failed)),
+        (Ok(Ended::Exited(2)), Some(ChildFailure::Failed)),
+        (Ok(Ended::Exited(128)), Some(ChildFailure::Failed)),
+        (Ok(Ended::Exited(129)), Some(ChildFailure::Interrupted)),
+        (Ok(Ended::Exited(130)), Some(ChildFailure::Interrupted)),
+        (Ok(Ended::Exited(131)), Some(ChildFailure::Failed)),
+        (Ok(Ended::Exited(143)), Some(ChildFailure::Interrupted)),
+        (killed(libc::SIGINT), Some(ChildFailure::Interrupted)),
+        (killed(libc::SIGTERM), Some(ChildFailure::Interrupted)),
+        (killed(libc::SIGHUP), Some(ChildFailure::Interrupted)),
+        (killed(libc::SIGQUIT), Some(ChildFailure::Failed)),
+        (killed(libc::SIGKILL), Some(ChildFailure::Failed)),
+        (killed(libc::SIGSEGV), Some(ChildFailure::Failed)),
+        (
+            Err(std::io::Error::from_raw_os_error(libc::ECHILD)),
+            Some(ChildFailure::Failed),
+        ),
+    ] {
+        assert_eq!(ChildFailure::of(&ended), expected, "{ended:?}");
+    }
+    assert!(ChildFailure::Failed.rank() > ChildFailure::Interrupted.rank());
+    assert!(ChildFailure::Interrupted.rank() > 0);
+    for failure in [ChildFailure::Interrupted, ChildFailure::Failed] {
+        assert_eq!(ChildFailure::of_rank(failure.rank()), Some(failure));
+    }
+    assert_eq!(ChildFailure::of_rank(0), None);
+}

@@ -269,14 +269,16 @@ pub struct RunOutcome {
     /// so it says only that one was asked for, never that the program
     /// needs Node.
     pub node_builtin_refused: bool,
-    /// Whether a program the run started ended other than by exiting 0, by
-    /// a signal or a code of its own, the run never having signaled it (a
+    /// How a program the run started ended other than by exiting 0, by a
+    /// signal or a code of its own, the run never having signaled it (a
     /// timeout, an abort, a stop, a program's own `kill`), so an embedder
-    /// that boxed the run can say what walls its tools may have met.
+    /// that boxed the run can say what walls its tools may have met, or that
+    /// it was interrupted: the greatest of its programs' ([`ChildFailure`]),
+    /// `None` when none did.
     ///
     /// Kind: a review signal the run's code controls, which can start a
-    /// program that fails on purpose.
-    pub child_failed: bool,
+    /// program that fails on purpose, or exits 130.
+    pub child_failed: Option<ChildFailure>,
     /// The global the run's uncaught error says was free, when it's one
     /// of the set a ported script reaches for ([`FreeGlobal`]), so an
     /// embedder can say what stands for it.
@@ -296,11 +298,69 @@ impl RunOutcome {
             exit_code: None,
             runtime: None,
             node_builtin_refused: false,
-            child_failed: false,
+            child_failed: None,
             free_global: None,
         }
     }
 }
+
+/// How a program a run started ended other than by exiting 0, the run never
+/// having signaled it ([`RunOutcome::child_failed`]).
+///
+/// Its discriminant is its rank: a run whose programs ended both ways says
+/// the greater, `Failed`, since a wall one of them met says more than the
+/// interrupt its user knows of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+pub enum ChildFailure {
+    /// It was interrupted: a `SIGINT`, `SIGTERM`, or `SIGHUP` ended it, or
+    /// it exited with the code a shell gives one of them (129, 130, 143),
+    /// as a tool that reads the terminal raw does when it takes Ctrl-C
+    /// itself.
+    Interrupted = 1,
+    /// It failed, by a code or a signal of its own, which may be a wall it
+    /// met.
+    Failed = 2,
+}
+
+impl ChildFailure {
+    /// Every variant.
+    const ALL: [Self; 2] = [Self::Interrupted, Self::Failed];
+
+    /// Its rank, above 0.
+    pub(crate) const fn rank(self) -> u8 {
+        self as u8
+    }
+
+    /// The variant of `rank`, `None` for a rank none has.
+    pub(crate) fn of_rank(rank: u8) -> Option<Self> {
+        Self::ALL.into_iter().find(|failure| failure.rank() == rank)
+    }
+
+    /// How a program that `ended` so failed, `None` for an exit 0; a wait
+    /// that failed is a failure.
+    pub(crate) fn of(ended: &std::io::Result<gro_sys::child::Ended>) -> Option<Self> {
+        use gro_sys::child::Ended;
+
+        match ended {
+            Ok(Ended::Exited(0)) => None,
+            Ok(Ended::Exited(code)) if INTERRUPTED_CODES.contains(code) => Some(Self::Interrupted),
+            Ok(Ended::Killed { signal, .. }) if INTERRUPTING_SIGNALS.contains(signal) => {
+                Some(Self::Interrupted)
+            }
+            _ => Some(Self::Failed),
+        }
+    }
+}
+
+/// The signals that interrupt a program: a terminal's interrupt and hangup,
+/// and a supervisor's `SIGTERM`.
+const INTERRUPTING_SIGNALS: [libc::c_int; 3] = [libc::SIGINT, libc::SIGTERM, libc::SIGHUP];
+
+/// The codes a program exits with when one of [`INTERRUPTING_SIGNALS`]
+/// ends it by its own handler, 128 and the signal's number, as a shell
+/// reports a process the signal killed.
+const INTERRUPTED_CODES: [i32; 3] = [128 + libc::SIGHUP, 128 + libc::SIGINT, 128 + libc::SIGTERM];
 
 /// Runs the ES module at `entry` (relative to `cwd`, or absolute) and drives
 /// the event loop until no work is left, on the engine `engine` names.
@@ -628,9 +688,7 @@ fn run_resolved(
     );
     // the event loop has returned, however the run ended: no child it
     // launched outlives it
-    let child_failed = children
-        .as_ref()
-        .is_some_and(|spawn| spawn.any_child_failed());
+    let child_failed = children.as_ref().and_then(|spawn| spawn.child_failure());
     if let Some(spawn) = children {
         spawn.kill_children();
     }

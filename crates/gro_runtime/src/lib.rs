@@ -35,9 +35,11 @@
 //! (`gro_sys::signal::guard_children_on_signal`), process-wide, in place of
 //! any the embedder set (one the process ignores stays ignored), which
 //! kills the run's child groups, passes a `SIGTERM` on to its other
-//! children, and then ends the process by the signal's default action. The
-//! process itself is the embedder's to make ready before such a run starts,
-//! as [`RuntimeOptions::spawn_env`] says.
+//! children, writes to stderr the note the embedder gave
+//! `gro_sys::signal::note_on_signal`, if any, when a child was alive, and
+//! then ends the process by the signal's default action. The process
+//! itself, that note among it, is the embedder's to make ready before such
+//! a run starts, as [`RuntimeOptions::spawn_env`] says.
 //!
 //! - [`resolver`]: the strict ESM resolver, a pure module (relative and
 //!   absolute specifiers with mandatory extensions, and packages in
@@ -201,8 +203,9 @@ pub use crate::loader::refused::{
 };
 pub use crate::report::Report;
 pub use crate::run::{
-    FileEntry, GENERATED_ENTRY_URL, GeneratedEntry, PreparedEntry, RunError, RunOutcome,
-    StartError, resolve_file_entry, run_file, run_file_unboxed, run_generated, run_main,
+    ChildFailure, FileEntry, GENERATED_ENTRY_URL, GeneratedEntry, PreparedEntry, RunError,
+    RunOutcome, StartError, resolve_file_entry, run_file, run_file_unboxed, run_generated,
+    run_main,
 };
 pub use crate::runtime::SpentRuntime;
 

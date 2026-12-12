@@ -75,7 +75,10 @@
 //!     set.
 //! 13. The box's rules opened from its plan, then the box installed; where
 //!     the network is the host's, a note says the run binds no internet
-//!     socket.
+//!     socket; for a run that may start a program, the line the signal
+//!     handler its first launch installs prints ([`interrupted_note`]),
+//!     handed to it before anything runs, after a newline where stderr is
+//!     a terminal, so it never follows the echoed `^C`.
 //! 14. The run's own thread, sized, started once the box is up, so every
 //!     thread V8 and tokio start inherits it, which runs the entry of the
 //!     run's front end ([`FrontEnd`]) on a
@@ -104,7 +107,14 @@
 //! ([`denied_write_cause`]), since the run's grants allowed it; and a run
 //! that fails after a tool it started ended other than by exiting 0, by no
 //! signal of the run's, ends with a note naming the box's walls
-//! ([`walls_note`]), since the tool's own error may be a wall it met.
+//! ([`walls_note`]), since the tool's own error may be a wall it met; and
+//! an interrupted run prints one line in its place, saying a tool that
+//! looked stuck may have been waiting on a wall ([`interrupted_note`]):
+//! one a `SIGINT`, `SIGTERM`, or `SIGHUP` ends while a tool it started is
+//! alive, before it dies by the signal, and one that failed after a tool
+//! was interrupted, ended by one of those or exiting with its code, as a
+//! watch mode reading the terminal raw does when it takes Ctrl-C itself,
+//! and no other tool failed, whose walls note it prints instead.
 //!
 //! Exit codes ([`BoxStartError::exit_code`]): `2` for what the caller
 //! changes, `-A`, a run in no box without `GRO_FALLBACK=all`, a socket
@@ -135,12 +145,14 @@
 //! anything runs. Every note and refusal here is a review signal the run's
 //! code could print as well.
 //!
-//! The box's prose, its walls note and denied-write cause, is [`walls`]'s.
+//! The box's prose, its walls note, denied-write cause, and interrupted
+//! note, is [`walls`]'s.
 
 mod walls;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsStr;
+use std::io::IsTerminal as _;
 use std::os::fd::AsFd as _;
 use std::os::unix::fs::MetadataExt as _;
 use std::path::{Path, PathBuf};
@@ -190,7 +202,7 @@ use crate::verb::prepass::{
     floor_fallback, unconfined_spelling,
 };
 use crate::{EXIT_FAILURE, EXIT_PANIC, EXIT_USAGE};
-use walls::{denied_write_cause, wall_rules, walls_note};
+use walls::{denied_write_cause, interrupted_note, wall_rules, walls_note};
 
 /// A run to start in the run's kernel box ([`run_boxed`]), as its front end
 /// hands it over: what every start in the box reads, and `front`, what only
@@ -830,6 +842,9 @@ struct Boxed<'a> {
     programs: Option<ProgramRules>,
     /// The note it prints when it fails after a tool did ([`walls_note`]).
     walls: String,
+    /// The line it prints in the walls note's place when a tool it started
+    /// was interrupted ([`interrupted_note`]), for a run that may start one.
+    interrupted: Option<String>,
     /// The entry it runs.
     entry: BoxedEntry<'a>,
 }
@@ -1056,12 +1071,27 @@ fn boxed<'a>(
         ));
     }
     let walls = walls_note(run, &wall_rules(&confined), &plan, confined.network());
+    // only a run that may start a program can have one interrupted
+    let interrupted = plan.spawns().then(|| interrupted_note(run));
+    if let Some(interrupted) = &interrupted {
+        // the handler takes it once the run's first launch installs it, on
+        // a line of its own on a terminal, where it would follow the echoed
+        // `^C`; a note past a pipe's atomic write, from a command word that
+        // long, is left out
+        let lead = if std::io::stderr().is_terminal() {
+            "\n"
+        } else {
+            ""
+        };
+        let _ = gro_sys::signal::note_on_signal(format!("{lead}{interrupted}\n").into_bytes());
+    }
     Ok(Boxed {
         confined,
         options,
         pins,
         programs,
         walls,
+        interrupted,
         entry,
     })
 }
@@ -1250,6 +1280,7 @@ fn run_on_thread(
         pins,
         programs,
         walls,
+        interrupted,
         entry,
     } = boxed;
     let cwd = run.cwd.clone();
@@ -1260,11 +1291,13 @@ fn run_on_thread(
             node_hint: Some(node_builtin_hint(command.node_gro(), &run.cli_args)),
             entry_dir: None,
             walls: Some(walls),
+            interrupted,
         },
         BoxedEntry::File(file) => Ending {
             node_hint: None,
             entry_dir: entry_dir_flag(file.entry(), &run.cwd),
             walls: Some(walls),
+            interrupted,
         },
     };
     let ran = on_sized_thread(BINARY_NAME.to_owned(), move || {

@@ -146,7 +146,8 @@ it reads the project's root (of an entry's own directory in no project, only wha
 it writes only what `--allow-write=` and `--allow-run-write=` name and its private directory, a flag naming the root writing the root's top-level entries as the run started but `.git`, `node_modules`, the dot-entries, symlinks, hard-linked files, and the policy file,
 so `--allow-write=.` writes neither `.git` nor a new top-level entry, and a write the box refuses names where it lets the run write;
 a run that starts no program stays in the host's network with every internet socket refused, and one that may start one takes a network namespace of its own, its loopback only;
-the process isn't dumpable, its `core` limit 0, and a run that fails after a program it started failed ends with a note naming the box's walls.
+the process isn't dumpable, its `core` limit 0, and a run that fails after a program it started failed ends with a note naming the box's walls,
+and an interrupted one (a signal ending it while a program runs, or a program it started ending by Ctrl-C) prints one line instead, saying a program that looked stuck may have been waiting on a wall ([box](box.md#when-a-command-hits-a-wall)).
 An exploit of the engine lands in the box; what the box leaves open, `.env*` and every other secret in the readable tree among it, is [box](box.md#gro-run)'s.
 `-A` runs in no box, unconfined, and says nothing.
 Where the box can't go up, the kernel's Landlock missing, off, or below ABI 6, or a build with no snapshot, the run is refused, exit 2, before anything runs, with
@@ -563,6 +564,7 @@ A `SIGINT`, `SIGTERM`, or `SIGHUP` that ends a run that started a child ends it 
 once the groups its children lead are killed and, for a `SIGTERM`, the signal is passed on to its children in its own group,
 a child launching as the signal arrives among them, waited for up to a second;
 a `SIGTERM` that arrives while a `SIGINT` or `SIGHUP` ends the run is passed on too, unless the run started with `SIGTERM` ignored or the `SIGTERM` comes once those children are reached.
+Where a child was alive, a run in its box then prints `note: interrupted; gro run's programs ran in kernel boxes, and one that looked stuck may have been waiting on a wall, ...` on stderr, once, before it dies, after a newline where stderr is a terminal.
 A panic exits 101 in a debug build; a release build aborts.
 `--version` or `--help` whose stdout can't be written (a pipe whose reader closed) exits 1,
 naming the failure on stderr; a stderr that can't be written is ignored.

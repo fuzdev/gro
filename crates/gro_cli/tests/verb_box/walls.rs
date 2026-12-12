@@ -564,10 +564,33 @@ fn a_socket_on_stdin_is_refused() {
     assert!(made.is_empty(), "{made:?}");
 }
 
+/// What a failed run's last line is.
+#[derive(Debug, Clone, Copy)]
+enum Noted {
+    /// No note.
+    Nothing,
+    /// The walls note.
+    Walls,
+    /// The interrupted line.
+    Interrupted,
+}
+
+/// The line a run of `command` prints when it's interrupted.
+fn interrupted_line(command: &str) -> String {
+    format!(
+        "note: interrupted; {BINARY_NAME} {command}'s tools ran in kernel boxes, and one that \
+         looked stuck may have been waiting on a wall, like a network no box reaches or a \
+         directory --allow-read= would open"
+    )
+}
+
 /// A run that fails after a tool it started failed names the box's walls
 /// on its last line, one that left a process holding its pipes, which the
-/// run then killed, included; one that fails with every tool exiting 0
-/// doesn't, nor does one whose tool the run itself stopped (a timeout).
+/// run then killed, included, and one exiting 2; one that fails with every
+/// tool exiting 0 doesn't, nor does one whose tool the run itself stopped
+/// (a timeout). One whose tool was interrupted, exiting 130 or 143 as a
+/// watch mode that takes Ctrl-C itself does, or killed by its own
+/// `SIGINT`, ends with the one interrupted line in the note's place.
 #[test]
 #[cfg_attr(
     not(feature = "snapshot"),
@@ -588,21 +611,41 @@ fn a_failed_run_whose_tool_failed_names_the_walls() {
         )
     };
     for (name, python, options, noted) in [
-        ("failed", "import sys; sys.exit(3)", "", true),
+        ("failed", "import sys; sys.exit(3)", "", Noted::Walls),
+        ("usage", "import sys; sys.exit(2)", "", Noted::Walls),
+        (
+            "exited_130",
+            "import sys; sys.exit(130)",
+            "",
+            Noted::Interrupted,
+        ),
+        (
+            "exited_143",
+            "import sys; sys.exit(143)",
+            "",
+            Noted::Interrupted,
+        ),
+        (
+            "killed_by_sigint",
+            "import signal; signal.signal(signal.SIGINT, signal.SIG_DFL); \
+             signal.raise_signal(signal.SIGINT)",
+            "",
+            Noted::Interrupted,
+        ),
         // it exits 3 leaving a process that holds its pipes, which the run
         // then kills: the failure is the tool's own
         (
             "held",
             "import subprocess, sys; subprocess.Popen([\"sleep\", \"5\"]); sys.exit(3)",
             "out",
-            true,
+            Noted::Walls,
         ),
-        ("passed", "import sys; sys.exit(0)", "", false),
+        ("passed", "import sys; sys.exit(0)", "", Noted::Nothing),
         (
             "stopped",
             "import time; time.sleep(30)",
             ", {timeout_ms: 200}",
-            false,
+            Noted::Nothing,
         ),
     ] {
         let source = genfile(python, options);
@@ -627,9 +670,17 @@ fn a_failed_run_whose_tool_failed_names_the_walls() {
             .last()
             .filter(|line| line.starts_with("note: "))
             .unwrap_or_default();
-        if !noted {
-            assert_eq!(note, "", "{name}: {stderr}");
-            continue;
+        match noted {
+            Noted::Nothing => {
+                assert_eq!(note, "", "{name}: {stderr}");
+                continue;
+            }
+            Noted::Interrupted => {
+                assert_eq!(note, interrupted_line("gen"), "{name}: {stderr}");
+                assert!(!stderr.contains("note: a tool"), "{name}: {stderr}");
+                continue;
+            }
+            Noted::Walls => {}
         }
         assert!(
             note.starts_with(&format!(
@@ -666,6 +717,95 @@ fn a_failed_run_whose_tool_failed_names_the_walls() {
             "{stderr}"
         );
     }
+}
+
+/// A command a `SIGINT` ends while a tool it started is alive dies by the
+/// signal, the tool's group killed, its last line saying a tool that looked
+/// stuck may have been waiting on a wall, once, not the full note of a
+/// failed run. The command starts under `env --default-signal`, so the
+/// signal is at its default however the test was launched.
+#[test]
+#[cfg_attr(
+    not(feature = "snapshot"),
+    ignore = "a command of Gro's runs in its box only from a snapshot build"
+)]
+fn an_interrupted_command_whose_tool_runs_says_it_ran_boxed() {
+    use std::os::unix::process::ExitStatusExt as _;
+    use std::time::{Duration, Instant};
+
+    let source = "import {spawn} from '@fuzdev/gro/spawn.ts';\n\
+                  export const gen = async () => {\n\
+                  \tawait spawn.program('python3').out(['-I', '-c', 'import os, time; \
+                  open(\"out/ready.txt\", \"w\").write(str(os.getpid())); time.sleep(60)']);\n\
+                  };\n";
+    let project = Scratch::new(
+        "verb_box_interrupted",
+        &[
+            ("package.json", r#"{"name": "p", "type": "module"}"#),
+            ("src/n.gen.ts", source),
+            ("out/.keep", ""),
+        ],
+    );
+    std::os::unix::fs::symlink(checkout_node_modules(), project.0.join("node_modules")).unwrap();
+    let mut env = Command::new("env");
+    env.arg("--default-signal=INT,TERM,HUP");
+    let mut command = support::wrapped_fgro_command(
+        env,
+        &[
+            "gen",
+            "--allow-run=python3",
+            "--allow-run-write=python3:out",
+        ],
+    );
+    for name in CLEARED {
+        command.env_remove(name);
+    }
+    command
+        .current_dir(&project.0)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped());
+    let mut child = KillOnDrop(command.spawn().unwrap());
+    let stderr = support::drain(child.0.stderr.take().unwrap());
+    let ready = project.0.join("out/ready.txt");
+    let by = Instant::now() + support::DEADLINE;
+    let tool: u32 = loop {
+        if let Some(pid) = std::fs::read_to_string(&ready)
+            .ok()
+            .and_then(|text| text.parse().ok())
+        {
+            break pid;
+        }
+        assert!(Instant::now() < by, "the tool never wrote its pid");
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    let killed = Command::new("kill")
+        .args(["-INT", &child.0.id().to_string()])
+        .status()
+        .unwrap();
+    assert!(killed.success());
+    let status = support::wait_bounded("an interrupted command", &mut child.0);
+    assert_eq!(status.signal(), Some(2), "{status}");
+    let stderr = String::from_utf8(stderr.join().unwrap()).unwrap();
+    // gone, or a zombie its new parent hasn't reaped yet
+    let running = || {
+        std::fs::read_to_string(format!("/proc/{tool}/stat")).is_ok_and(|stat| {
+            stat.rsplit_once(')')
+                .is_some_and(|(_, rest)| !rest.trim_start().starts_with('Z'))
+        })
+    };
+    let by = Instant::now() + support::DEADLINE;
+    while running() {
+        assert!(Instant::now() < by, "the tool {tool} outlived the command");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let note = interrupted_line("gen");
+    assert_eq!(stderr.lines().last(), Some(note.as_str()), "{stderr}");
+    assert_eq!(
+        stderr.lines().filter(|line| *line == note).count(),
+        1,
+        "{stderr}"
+    );
 }
 
 /// A command in check mode writes nothing of the project: its box gives no

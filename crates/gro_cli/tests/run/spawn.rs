@@ -119,7 +119,9 @@ fn no_child_outlives_a_run_that_exits_or_throws() {
 /// terminal's interrupt or hangup never reaches them; a `SIGTERM` is passed
 /// on to a child in the run's own group, which a supervisor's `SIGTERM` of
 /// the run alone doesn't reach, and an interrupt or a hangup isn't, as a
-/// terminal sends those to that child itself. The run dies by the signal.
+/// terminal sends those to that child itself. The run dies by the signal,
+/// its box's last line saying a program that looked stuck may have been
+/// waiting on a wall, once, where a snapshot build boxes it.
 #[test]
 fn a_signal_ending_the_run_kills_its_groups_and_passes_a_sigterm_on() {
     for (signal, number) in [("INT", SIGINT), ("TERM", SIGTERM), ("HUP", SIGHUP)] {
@@ -143,8 +145,9 @@ fn a_signal_ending_the_run_kills_its_groups_and_passes_a_sigterm_on() {
             .current_dir(&fixtures.0)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
-            .stderr(Stdio::null());
+            .stderr(Stdio::piped());
         let mut child = KillOnDrop(command.spawn().unwrap());
+        let stderr = support::drain(child.stderr.take().unwrap());
         let grouped = read_pid(&fixtures, "out/grouped.pid");
         let shared = read_pid(&fixtures, "out/shared.pid");
         let status = std::process::Command::new("kill")
@@ -164,8 +167,82 @@ fn a_signal_ending_the_run_kills_its_groups_and_passes_a_sigterm_on() {
             );
             kill(shared);
         }
+        let stderr = String::from_utf8(stderr.join().unwrap()).unwrap();
+        // a runner with no user namespace prints the box's network note first
+        let noted = stderr.lines().filter(|line| *line == INTERRUPTED).count();
+        if cfg!(feature = "snapshot") {
+            assert_eq!(
+                stderr.lines().last(),
+                Some(INTERRUPTED),
+                "{signal}: {stderr}"
+            );
+            assert_eq!(noted, 1, "{signal}: {stderr}");
+        } else {
+            assert_eq!(noted, 0, "{signal}: {stderr}");
+        }
     }
 }
+
+/// A run that fails after a program it started was interrupted, exiting
+/// 130 or 129 or killed by its own `SIGINT`, `SIGTERM`, or `SIGHUP`, ends
+/// with the interrupted line in the walls note's place, once; one whose
+/// program exited 2 ends with the walls note, and so does one whose
+/// programs ended both ways, in either order, a failure outranking an
+/// interrupt. A plain build runs in no box and prints neither.
+#[test]
+fn a_failed_run_whose_program_was_interrupted_says_so_in_one_line() {
+    let cases: [(&str, &[&str], bool); 8] = [
+        ("exited_130", &["exit 130"], true),
+        ("exited_129", &["exit 129"], true),
+        ("killed_by_sigint", &["kill -INT $$; sleep 30"], true),
+        ("killed_by_sigterm", &["kill -TERM $$; sleep 30"], true),
+        ("killed_by_sighup", &["kill -HUP $$; sleep 30"], true),
+        ("exited_2", &["exit 2"], false),
+        ("failed_then_interrupted", &["exit 3", "exit 130"], false),
+        ("interrupted_then_failed", &["exit 130", "exit 3"], false),
+    ];
+    for (name, scripts, interrupted) in cases {
+        let calls = scripts
+            .iter()
+            .map(|script| format!("await sh.out(['-c', '{script}']);"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let source = format!(
+            "import {{ spawn }} from '@fuzdev/gro/spawn.ts';\n\
+             const sh = spawn.program('sh');\n\
+             {calls}\n\
+             throw new Error('failed');\n"
+        );
+        let fixtures = temp_fixtures(
+            &format!("spawn_interrupted_{name}"),
+            &[("main.js", &source)],
+        );
+        let mut command = fgro_command(&["run", "--allow-run=sh", "main.js"]);
+        command.current_dir(&fixtures.0);
+        let output = spawn(command, b"");
+        assert_eq!(output.status.code(), Some(1), "{name}: {output:?}");
+        let stderr = String::from_utf8(output.stderr).unwrap();
+        let noted = stderr.lines().filter(|line| *line == INTERRUPTED).count();
+        let walls = stderr
+            .lines()
+            .filter(|line| line.starts_with("note: a program the run started ended"))
+            .count();
+        if !cfg!(feature = "snapshot") {
+            assert_eq!((noted, walls), (0, 0), "{name}: {stderr}");
+        } else if interrupted {
+            assert_eq!(stderr.lines().last(), Some(INTERRUPTED), "{name}: {stderr}");
+            assert_eq!((noted, walls), (1, 0), "{name}: {stderr}");
+        } else {
+            assert_eq!((noted, walls), (0, 1), "{name}: {stderr}");
+        }
+    }
+}
+
+/// The line a run its box holds prints when a signal ends it while a
+/// program it started is alive.
+const INTERRUPTED: &str = "note: interrupted; gro run's programs ran in kernel boxes, and one \
+                           that looked stuck may have been waiting on a wall, like a network no \
+                           box reaches or a directory --allow-read= would open";
 
 /// What a call kills of what its child left behind: a grandchild holding
 /// the pipes past the child's exit is killed with its group at the drain

@@ -21,6 +21,12 @@
 //! With the `testing` feature, a sixth does the same with the child's
 //! `SIGTERM` ignored, the thread sending it to the main thread alone
 //! (`signal_thread`), and its named child doesn't get it.
+//! The note cases give the handler a note (`note_on_signal`): ended by
+//! `SIGINT`, `SIGTERM`, or `SIGHUP` while it guards a group, the child
+//! writes the note to stderr once and dies by the signal; with no note set,
+//! or guarding no child, it writes nothing; and a `SIGHUP` it inherits
+//! ignored stays ignored, writing nothing, until a `SIGINT` ends it, writing
+//! the note once.
 //! The handler leaves a signal the process inherits ignored as it is, so the
 //! child starts under `env`, `SIGINT` at its default and `SIGTERM` at the
 //! case's, however the test was launched.
@@ -59,6 +65,57 @@ const IN_FLIGHT: &str = "a_launch_in_flight_is_waited_for_and_no_other_is_made";
 #[cfg(feature = "testing")]
 const HANDED_OFF: &str = "a_signal_on_the_launching_thread_is_handed_to_the_main_thread";
 
+/// The note the note cases set, written whole or not at all.
+const NOTE: &str = "note: interrupted while a child ran\n";
+
+/// The note cases: each one's name, the child's argument, its signals'
+/// dispositions, the signals the parent sends in order, by name, and
+/// whether the child writes the note.
+const NOTED: [(&str, &str, &str, &[&str], bool); 6] = [
+    (
+        "an_interrupt_writes_the_note_once",
+        "noted",
+        "--default-signal=INT,TERM,HUP",
+        &["INT"],
+        true,
+    ),
+    (
+        "a_sigterm_writes_the_note_once",
+        "noted",
+        "--default-signal=INT,TERM,HUP",
+        &["TERM"],
+        true,
+    ),
+    (
+        "a_hangup_writes_the_note_once",
+        "noted",
+        "--default-signal=INT,TERM,HUP",
+        &["HUP"],
+        true,
+    ),
+    (
+        "no_note_set_writes_nothing",
+        "unnoted",
+        "--default-signal=INT,TERM,HUP",
+        &["INT"],
+        false,
+    ),
+    (
+        "no_child_held_writes_nothing",
+        "childless",
+        "--default-signal=INT,TERM,HUP",
+        &["INT"],
+        false,
+    ),
+    (
+        "an_ignored_hangup_writes_nothing_until_an_interrupt_ends_it",
+        "noted",
+        "--ignore-signal=HUP",
+        &["HUP", "INT"],
+        true,
+    ),
+];
+
 /// The case of a `SIGTERM` pending behind the `SIGINT` being handled.
 const PENDING: &str = "a_sigterm_pending_behind_an_interrupt_is_passed_on";
 
@@ -76,8 +133,15 @@ fn main() {
             parent_pending(PENDING, "pending", "--default-signal=TERM", true);
             #[cfg(feature = "testing")]
             parent_pending(IGNORED, "ignored", "--ignore-signal=TERM", false);
+            parent_noted();
+            parent_noted_named();
+            parent_noted_full();
         },
         |case| match case {
+            "noted" => child_noted(true, true),
+            "unnoted" => child_noted(false, true),
+            "childless" => child_noted(true, false),
+            "named" => child_noted_named(),
             "in_flight" => child_in_flight(false),
             // by the `kill` utility, whose handler, on the sending thread,
             // the main one blocking it, hands it on to the main thread
@@ -181,6 +245,94 @@ fn parent_pending(case: &str, arg: &str, term: &str, passed: bool) {
         "{case}: whether the named child {named} got the SIGTERM"
     );
     println!("test {case} ... ok");
+}
+
+/// Runs each note case's child, `INT` at its default, and signals it once
+/// it reports, each signal but the last checked not to end it, then checks
+/// it died by the last, its stderr the note or nothing, and the group it
+/// guarded gone.
+fn parent_noted() {
+    use std::io::Read as _;
+
+    for (case, arg, dispositions, signals, noted) in NOTED {
+        let exe = std::env::current_exe().unwrap();
+        let mut child = Command::new("env")
+            .args(["--default-signal=INT", dispositions])
+            .arg(&exe)
+            .args(["child", arg])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut stderr = child.stderr.take().unwrap();
+        let line = support::read_line_bounded(case, &mut child);
+        let guarded: Option<u32> = line.trim_end().parse().ok();
+        let (last, before) = signals.split_last().unwrap();
+        for name in before {
+            signal(&format!("-{name}"), &child.id().to_string());
+            // ample for the handler to have run, had the signal reached it
+            std::thread::sleep(Duration::from_millis(500));
+            assert!(
+                child.try_wait().unwrap().is_none(),
+                "{case}: SIG{name} ended the child"
+            );
+        }
+        signal(&format!("-{last}"), &child.id().to_string());
+        let status = support::wait_bounded(case, &mut child);
+        if let Some(guarded) = guarded {
+            await_gone(case, guarded, "the guarded group's leader");
+        }
+        let mut reported = String::new();
+        stderr.read_to_string(&mut reported).unwrap();
+        let number = match *last {
+            "INT" => libc::SIGINT,
+            "TERM" => libc::SIGTERM,
+            _ => libc::SIGHUP,
+        };
+        assert_eq!(status.signal(), Some(number), "{case}: {status}");
+        assert_eq!(reported, if noted { NOTE } else { "" }, "{case}");
+        println!("test {case} ... ok");
+    }
+}
+
+/// Installs the handler, sets the note when `noted` says, and, when
+/// `guarding` says, guards a group, then reports it, or an empty line, and
+/// waits on stdin for the parent's signals. The group's output goes
+/// nowhere, so the child's stderr is its own.
+fn child_noted(noted: bool, guarding: bool) {
+    gro_sys::signal::guard_children_on_signal().unwrap();
+    if noted {
+        gro_sys::signal::note_on_signal(NOTE.as_bytes().to_vec()).unwrap();
+        assert_eq!(
+            gro_sys::signal::note_on_signal(b"again".to_vec())
+                .unwrap_err()
+                .raw_os_error(),
+            Some(libc::EEXIST)
+        );
+    }
+    let guarded = guarding.then(|| {
+        Command::new("sleep")
+            .arg("60")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .process_group(0)
+            .spawn()
+            .unwrap()
+            .id()
+    });
+    let _guard = guarded.map(|group| gro_sys::signal::guard_group(group).unwrap());
+    let mut stdout = std::io::stdout().lock();
+    match guarded {
+        Some(group) => writeln!(stdout, "{group}").unwrap(),
+        None => writeln!(stdout).unwrap(),
+    }
+    stdout.flush().unwrap();
+    drop(stdout);
+    let mut line = String::new();
+    std::io::stdin().read_line(&mut line).unwrap();
+    unreachable!("the signal didn't end the child");
 }
 
 /// Waits, at most `within`, for `pid` to be gone, returning whether it
@@ -408,4 +560,109 @@ fn child() {
     let mut line = String::new();
     std::io::stdin().read_line(&mut line).unwrap();
     unreachable!("the signal didn't end the child");
+}
+
+/// The case of a child the handler only names, guarding no group.
+const NAMED: &str = "a_named_child_alone_writes_the_note_once";
+
+/// The case of a stderr filled and never read.
+const FULL: &str = "a_full_stderr_is_given_up_on_and_the_child_still_dies";
+
+/// Interrupts a child that names a child for a `SIGTERM` and guards no
+/// group: it writes the note once, though an interrupt isn't passed on.
+fn parent_noted_named() {
+    use std::io::Read as _;
+
+    let exe = std::env::current_exe().unwrap();
+    let mut child = Command::new("env")
+        .args(["--default-signal=INT,TERM,HUP"])
+        .arg(&exe)
+        .args(["child", "named"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut stderr = child.stderr.take().unwrap();
+    let named: u32 = support::read_line_bounded(NAMED, &mut child)
+        .trim_end()
+        .parse()
+        .unwrap();
+    signal("-INT", &child.id().to_string());
+    let status = support::wait_bounded(NAMED, &mut child);
+    signal("-KILL", &named.to_string());
+    let mut reported = String::new();
+    stderr.read_to_string(&mut reported).unwrap();
+    assert_eq!(status.signal(), Some(libc::SIGINT), "{NAMED}: {status}");
+    assert_eq!(reported, NOTE, "{NAMED}");
+    println!("test {NAMED} ... ok");
+}
+
+/// Installs the handler, sets the note, names a child in a group of its
+/// own for a `SIGTERM`, reports its id, and waits for the signal.
+fn child_noted_named() {
+    gro_sys::signal::guard_children_on_signal().unwrap();
+    gro_sys::signal::note_on_signal(NOTE.as_bytes().to_vec()).unwrap();
+    let named = Command::new("sleep")
+        .arg("60")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .process_group(0)
+        .spawn()
+        .unwrap()
+        .id();
+    let _forward = gro_sys::signal::TermForward::reserve()
+        .unwrap()
+        .arm(named)
+        .unwrap();
+    let mut stdout = std::io::stdout().lock();
+    writeln!(stdout, "{named}").unwrap();
+    stdout.flush().unwrap();
+    drop(stdout);
+    let mut line = String::new();
+    std::io::stdin().read_line(&mut line).unwrap();
+    unreachable!("the signal didn't end the child");
+}
+
+/// Interrupts a guarding child whose stderr is a pipe the parent filled
+/// and never reads: the handler gives up on the note, and the child still
+/// dies by the signal, its group with it.
+#[expect(unsafe_code, reason = "makes, fills, and flags a pipe")]
+fn parent_noted_full() {
+    use std::os::fd::{AsRawFd as _, FromRawFd as _, OwnedFd};
+
+    let mut fds = [0; 2];
+    // SAFETY: `pipe` writes two descriptors into the live array
+    assert_eq!(unsafe { libc::pipe(fds.as_mut_ptr()) }, 0);
+    // SAFETY: each just made, owned here alone
+    let (read, write) = unsafe { (OwnedFd::from_raw_fd(fds[0]), OwnedFd::from_raw_fd(fds[1])) };
+    let exe = std::env::current_exe().unwrap();
+    let mut child = Command::new("env")
+        .args(["--default-signal=INT,TERM,HUP"])
+        .arg(&exe)
+        .args(["child", "noted"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::from(write.try_clone().unwrap()))
+        .spawn()
+        .unwrap();
+    let guarded: u32 = support::read_line_bounded(FULL, &mut child)
+        .trim_end()
+        .parse()
+        .unwrap();
+    let fd = write.as_raw_fd();
+    // SAFETY: flags of a live descriptor
+    unsafe { libc::fcntl(fd, libc::F_SETFL, libc::O_NONBLOCK) };
+    let chunk = [b'x'; 4096];
+    // SAFETY: writes from the live array into the live descriptor
+    while unsafe { libc::write(fd, chunk.as_ptr().cast(), chunk.len()) } > 0 {}
+    // SAFETY: as above
+    unsafe { libc::fcntl(fd, libc::F_SETFL, 0) };
+    signal("-INT", &child.id().to_string());
+    let status = support::wait_bounded(FULL, &mut child);
+    await_gone(FULL, guarded, "the guarded group's leader");
+    assert_eq!(status.signal(), Some(libc::SIGINT), "{FULL}: {status}");
+    drop(read);
+    println!("test {FULL} ... ok");
 }

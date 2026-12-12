@@ -8,10 +8,11 @@
 //! children sharing its group, which a supervisor's `SIGTERM` of it alone
 //! wouldn't reach; [`check_hand_off`] asks whether the calling thread may
 //! hand the handler's signal on to the main thread, as a thread in a nested
-//! Landlock domain may only on some kernels.
+//! Landlock domain may only on some kernels; [`note_on_signal`] gives the
+//! handler a line it writes to stderr when the process it ends has a child.
 
 use std::io;
-use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicPtr, AtomicU32, Ordering};
 
 use crate::positive_pid;
 
@@ -38,6 +39,24 @@ const ARMING_WAIT_NS: u64 = 1_000_000_000;
 /// How long the handler sleeps between its looks at the slots reserved,
 /// in nanoseconds.
 const ARMING_POLL_NS: libc::c_long = 100_000;
+
+/// The most bytes the note [`note_on_signal`] takes holds: a pipe's
+/// atomic write, so a pipe that polls writable takes it whole.
+pub const SIGNAL_NOTE_MAX: usize = libc::PIPE_BUF;
+
+/// How long the handler waits for stderr to take the note, in
+/// milliseconds, on each write: a full pipe or a stopped terminal is given
+/// up on, never waited on past it, so the process still ends.
+const NOTE_POLL_MS: libc::c_int = 100;
+
+/// The note the handler writes, null until [`note_on_signal`] sets it, then
+/// never changed: a leaked reference to leaked bytes, so the handler reads
+/// it by one atomic load.
+static NOTE: AtomicPtr<&'static [u8]> = AtomicPtr::new(std::ptr::null_mut());
+
+/// Set by the first handler to reach the note, so it's written once
+/// however many threads run the handler.
+static NOTE_TAKEN: AtomicBool = AtomicBool::new(false);
 
 /// The groups guarded, a slot each, 0 when free; lock-free, so the signal
 /// handler reads them.
@@ -342,10 +361,18 @@ impl ForwardReservation {
 /// handler doesn't wait, and the child that slot is for, if started, isn't
 /// killed.
 ///
-/// The handler is async-signal-safe: it reads the ids from fixed arrays of
-/// atomics, and its calls are `kill`, `tgkill`, `nanosleep`,
-/// `clock_gettime`, `sigemptyset`, `sigpending`, `sigismember`,
-/// `sigaction`, and `raise`. A signal the process ignores
+/// When a slot held a child, a group killed or a child named, the handler
+/// then writes the note [`note_on_signal`] set, if any, to stderr, once
+/// however many threads run it, and only from the thread that goes on to
+/// end the process, so a handler that hands its signal off writes
+/// nothing; it writes after the kills, so a stderr slow to take it never
+/// delays them, and gives up on a stderr not writable within a bound.
+///
+/// The handler is async-signal-safe: it reads the ids and the note from
+/// fixed arrays of atomics and one atomic pointer, and its calls are
+/// `kill`, `tgkill`, `nanosleep`, `clock_gettime`, `sigemptyset`,
+/// `sigpending`, `sigismember`, `sigaction`, `poll`, `write`, and
+/// `raise`. A signal the process ignores
 /// (`SIG_IGN`, as `nohup` leaves `SIGHUP`) stays ignored, and installing
 /// again is harmless. A `SIGKILL` of this process still orphans the groups.
 ///
@@ -394,11 +421,46 @@ pub fn guard_children_on_signal() -> io::Result<()> {
     Ok(())
 }
 
+/// Gives [`guard_children_on_signal`]'s handler `note`, a line it writes to
+/// stderr as it ends the process.
+///
+/// It's written once, after the kills, when a slot of the handler's tables
+/// held a child, a group it killed or a child it named: what a process
+/// whose children may have looked stuck says as it's interrupted. Set
+/// once, before the handler can need it: the handler reads it by one
+/// atomic load and writes it with `poll` and `write`, no allocation or
+/// lock, from the thread that ends the process. A signal the process
+/// ignores, which the handler never handles, writes nothing.
+///
+/// # Errors
+///
+/// Returns `EINVAL` for a note longer than [`SIGNAL_NOTE_MAX`], and
+/// `EEXIST` once a note is set; a note set by a racing call is leaked.
+pub fn note_on_signal(note: Vec<u8>) -> io::Result<()> {
+    if note.len() > SIGNAL_NOTE_MAX {
+        return Err(io::Error::from_raw_os_error(libc::EINVAL));
+    }
+    if !NOTE.load(Ordering::SeqCst).is_null() {
+        return Err(io::Error::from_raw_os_error(libc::EEXIST));
+    }
+    let bytes: &'static [u8] = note.leak();
+    let held = Box::into_raw(Box::new(bytes));
+    NOTE.compare_exchange(
+        std::ptr::null_mut(),
+        held,
+        Ordering::SeqCst,
+        Ordering::SeqCst,
+    )
+    .map(drop)
+    .map_err(|_| io::Error::from_raw_os_error(libc::EEXIST))
+}
+
 /// [`guard_children_on_signal`]'s handler: sets [`ENDING`], hands the
 /// signal on to the main thread from any other thread, else waits for the
 /// slots reserved, unless this thread holds one, kills each guarded group,
 /// sends a `SIGTERM` on to each named child, for a `SIGTERM` or one pending
-/// behind the signal and not ignored ([`term_pending`]), sets the signal's
+/// behind the signal and not ignored ([`term_pending`]), writes the note
+/// when a slot held a child ([`write_note`]), sets the signal's
 /// default back, and raises it again, which ends the process when the
 /// handler returns.
 #[expect(
@@ -418,25 +480,33 @@ extern "C" fn on_guarding_signal(signal: libc::c_int) {
     if !reserving {
         await_arming();
     }
+    let mut held = false;
     for slot in &GUARDED {
         let pgid = slot.load(Ordering::SeqCst);
         // a slot holds 0, `RESERVED`, or a group above 1, never a caller's
         // group or every process
         if pgid > 1 {
+            held = true;
             // SAFETY: `kill` is async-signal-safe and takes two integers,
             // touching none of this process's memory
             unsafe { libc::kill(-pgid, libc::SIGKILL) };
         }
     }
-    if signal == libc::SIGTERM || term_pending() {
-        for slot in &FORWARDED {
-            let pid = slot.load(Ordering::SeqCst);
-            // as above: a process above 1, never a group or every process
-            if pid > 1 {
+    let forwarding = signal == libc::SIGTERM || term_pending();
+    for slot in &FORWARDED {
+        let pid = slot.load(Ordering::SeqCst);
+        // as above: a process above 1, never a group or every process
+        if pid > 1 {
+            held = true;
+            if forwarding {
                 // SAFETY: as above
                 unsafe { libc::kill(pid, libc::SIGTERM) };
             }
         }
+    }
+    // after the kills, so a stderr slow to take it never delays them
+    if held {
+        write_note();
     }
     // SAFETY: an all-zero `sigaction` is a valid value of the struct of
     // integers and a signal set, and its handler is `SIG_DFL`, 0
@@ -448,6 +518,67 @@ extern "C" fn on_guarding_signal(signal: libc::c_int) {
     // SAFETY: `raise` is async-signal-safe and takes an integer; the signal
     // stays blocked until the handler returns, then ends the process
     unsafe { libc::raise(signal) };
+}
+
+/// Writes the note [`note_on_signal`] set to stderr, unless none is set or
+/// a handler took it already, giving up on a short write's rest as on any
+/// error but `EINTR`, or when stderr isn't writable within
+/// [`NOTE_POLL_MS`]. First `SIGPIPE` and `SIGTTOU` are ignored,
+/// process-wide, as the process is ending: a write to a pipe whose reader
+/// is gone then fails with `EPIPE` rather than end the process by
+/// `SIGPIPE`, and one to its terminal from a background group, under
+/// `TOSTOP`, goes through rather than stop the process by `SIGTTOU`.
+#[expect(
+    unsafe_code,
+    reason = "a signal handler calls libc's async-signal-safe calls, which are `unsafe`"
+)]
+fn write_note() {
+    if NOTE_TAKEN.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let note = NOTE.load(Ordering::SeqCst);
+    if note.is_null() {
+        return;
+    }
+    // SAFETY: a non-null `NOTE` is a leaked box's pointer to a `'static`
+    // slice, stored once by `note_on_signal` and never freed or changed
+    let mut rest: &[u8] = unsafe { *note };
+    for quiet in [libc::SIGPIPE, libc::SIGTTOU] {
+        // SAFETY: an all-zero `sigaction` is a valid value of the struct of
+        // integers and a signal set
+        let mut action: libc::sigaction = unsafe { std::mem::zeroed() };
+        action.sa_sigaction = libc::SIG_IGN;
+        // SAFETY: `sigaction` is async-signal-safe and reads only the live
+        // local; the old action isn't asked for
+        unsafe { libc::sigaction(quiet, &raw const action, std::ptr::null_mut()) };
+    }
+    let interrupted = || io::Error::last_os_error().raw_os_error() == Some(libc::EINTR);
+    while !rest.is_empty() {
+        let mut stderr = libc::pollfd {
+            fd: libc::STDERR_FILENO,
+            events: libc::POLLOUT,
+            revents: 0,
+        };
+        // SAFETY: `poll` is async-signal-safe and reads and writes only the
+        // live local, one entry long
+        let polled = unsafe { libc::poll(&raw mut stderr, 1, NOTE_POLL_MS) };
+        if polled < 0 && interrupted() {
+            continue;
+        }
+        // a closed descriptor polls as `POLLNVAL`, a hung-up one as `POLLHUP`
+        if polled != 1 || stderr.revents & libc::POLLOUT == 0 {
+            return;
+        }
+        // SAFETY: `write` is async-signal-safe and reads only `rest`, live
+        // for `'static`, as long as it is
+        let written = unsafe { libc::write(libc::STDERR_FILENO, rest.as_ptr().cast(), rest.len()) };
+        match usize::try_from(written) {
+            Ok(0) => return,
+            Ok(count) => rest = rest.get(count..).unwrap_or_default(),
+            Err(_) if interrupted() => {}
+            Err(_) => return,
+        }
+    }
 }
 
 /// Whether a `SIGTERM` is pending for this thread or the process, blocked
@@ -664,6 +795,25 @@ mod tests {
                 .iter()
                 .all(|slot| slot.load(Ordering::SeqCst) == 0)
         );
+    }
+
+    /// A note longer than a pipe's atomic write is refused, one that long
+    /// is set, and none is set past it. No other test of this binary sets
+    /// one.
+    #[test]
+    #[expect(unsafe_code, reason = "reads the note as the handler does")]
+    fn a_note_is_set_once_and_never_past_a_pipe_s_atomic_write() {
+        use super::{NOTE, SIGNAL_NOTE_MAX, note_on_signal};
+        use std::sync::atomic::Ordering;
+
+        let refused = |note: Vec<u8>| note_on_signal(note).unwrap_err().raw_os_error();
+        assert_eq!(refused(vec![b'n'; SIGNAL_NOTE_MAX + 1]), Some(libc::EINVAL));
+        assert!(NOTE.load(Ordering::SeqCst).is_null());
+        note_on_signal(vec![b'n'; SIGNAL_NOTE_MAX]).unwrap();
+        assert_eq!(refused(b"again".to_vec()), Some(libc::EEXIST));
+        // SAFETY: set above, a leaked box's pointer, never freed
+        let note = unsafe { *NOTE.load(Ordering::SeqCst) };
+        assert_eq!(note, vec![b'n'; SIGNAL_NOTE_MAX].as_slice());
     }
 
     /// A thread of a process in no Landlock domain may hand a signal on to

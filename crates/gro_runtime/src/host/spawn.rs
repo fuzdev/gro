@@ -110,6 +110,7 @@ use crate::confine::program::{ProgramBox, ProgramBoxes, ProgramRules, ProgramWri
 use crate::loader::RefusalLog;
 use crate::loader::refused::{NOT_GRANTED, NotGranted, SpawnNeed};
 use crate::prices::{self, RunDefault};
+use crate::run::ChildFailure;
 use crate::{Authority, EnvVars, Grants, ProgramGrant};
 use env::{
     ProgramOptions, check_forwarded_names, check_forwarding, check_narrowed_options, program_env,
@@ -369,10 +370,10 @@ impl SpawnRun {
         })
     }
 
-    /// Whether a child the run launched ended other than by exiting 0
-    /// ([`Children::any_failed`]).
-    pub fn any_child_failed(&self) -> bool {
-        self.children.any_failed()
+    /// How a child the run launched ended other than by exiting 0, `None`
+    /// when none did ([`Children::failure`]).
+    pub fn child_failure(&self) -> Option<ChildFailure> {
+        self.children.failure()
     }
 
     /// Kills every child launched and not reaped yet, each group it leads

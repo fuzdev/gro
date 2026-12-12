@@ -44,7 +44,7 @@
 use std::future::Future;
 use std::io;
 use std::pin::Pin;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::task::{Context, Poll};
 use std::time::Duration;
@@ -56,6 +56,7 @@ use tokio::net::unix::pipe;
 use tokio::time::Sleep;
 
 use crate::host::later::Settler;
+use crate::run::ChildFailure;
 
 /// How long the call waits, once the child has exited, for what it left
 /// behind to let go of its pipes, the Node module's `EXIT_DRAIN_MS`.
@@ -76,26 +77,32 @@ const READ_CHUNK: usize = 64 * 1024;
 type Live = (u64, Arc<Pidfd>, Option<u32>);
 
 /// The run's children not reaped yet, each by a number of its own, and
-/// whether one reaped ended other than by exiting 0, the run never having
-/// signaled it.
+/// how the ones reaped that ended other than by exiting 0 ended, the run
+/// never having signaled them.
 #[derive(Debug, Default)]
 pub struct Children {
     /// The number the next child takes.
     next: AtomicU64,
     /// The children.
     live: Mutex<Vec<Live>>,
-    /// Whether a child reaped ended other than by exiting 0, the run never
-    /// having signaled it.
-    failed: AtomicBool,
+    /// The greatest [`ChildFailure`] of a child reaped, the run never
+    /// having signaled it, by its rank, 0 for none.
+    failed: AtomicU8,
 }
 
 impl Children {
-    /// Whether a child reaped ended other than by exiting 0, by a signal or
-    /// a code of its own, the run never having signaled it: what an
-    /// embedder that confines the run's programs says of the walls a failed
-    /// run's tools may have met.
-    pub fn any_failed(&self) -> bool {
-        self.failed.load(Ordering::Relaxed)
+    /// How a child reaped ended other than by exiting 0, by a signal or a
+    /// code of its own, the run never having signaled it, the greatest
+    /// where several did: what an embedder that confines the run's
+    /// programs says of the walls a failed run's tools may have met, or
+    /// that they were interrupted.
+    pub fn failure(&self) -> Option<ChildFailure> {
+        ChildFailure::of_rank(self.failed.load(Ordering::Relaxed))
+    }
+
+    /// Records that a child ended as `failure` says, keeping the greatest.
+    fn record_failure(&self, failure: ChildFailure) {
+        self.failed.fetch_max(failure.rank(), Ordering::Relaxed);
     }
 
     /// Adds a child, returning its number.
@@ -250,8 +257,10 @@ impl Held {
         } else {
             pidfd.wait_ended()
         };
-        if !matches!(ended, Ok(Ended::Exited(0))) && !self.signaled.load(Ordering::Relaxed) {
-            self.children.failed.store(true, Ordering::Relaxed);
+        if !self.signaled.load(Ordering::Relaxed)
+            && let Some(failure) = ChildFailure::of(&ended)
+        {
+            self.children.record_failure(failure);
         }
         ended
     }
