@@ -248,7 +248,8 @@ More:
 gro clean # delete all build artifacts from the filesystem
 gro clean --sveltekit --nodemodules --git # also deletes dirs and prunes git branches
 gro upgrade excluded-dep-1 excluded-dep-2 # npm updates to the latest everything
-gro --version # print the Gro version
+gro -v # print the Gro version
+gro --version # on the Node gro the same; on gro, its own line with the commit and V8 version
 ```
 
 For more see [the tasks index](/src/docs/tasks.md),

@@ -552,7 +552,7 @@ How it's built is in the module docs of `crates/gro_runtime/src/host/spawn.rs` a
 - In `gro run` each program runs in a kernel box of its own inside the run's ([box](box.md#gro-run)), and reaches what that box holds:
   most programs can be made to run code by their arguments or environment, a shell, git, and cargo among them,
   and the root's `env` values set any variable for a program, `LD_PRELOAD` and `PATH` among them.
-  Hand library code a narrowed root, which refuses `env` values. `gro run -A`, and a run where the box can't go up, start programs in no box.
+  Hand library code a narrowed root, which refuses `env` values. `gro run -A`, and under `GRO_FALLBACK=all` a run where the box can't go up, start programs in no box.
 - The run's root makes only the programs `--allow-run=` names, and in a run of `gro <command>` those its closure grants, each by the name a program asks for, and any other name is `not_granted`, where Node's root makes any;
   under `-A` it makes any, as Node's does.
 - Each granted name is pinned as the run starts, once the entry has resolved and before any module evaluates, by the Node module's rules,
@@ -600,7 +600,7 @@ How it's built is in the module docs of `crates/gro_runtime/src/host/spawn.rs` a
   though a value it leaves unset lets the host's own value of that variable through where `pass_env` passes it, the base set's `FORCE_COLOR` among them.
   A call asking for more is `not_granted`, with no hint, since no flag widens the table's policy, and the refusal names a variable but never a value.
   This bounds what the run's code can hand a child against code built to defeat it, a native check; a granted tool's arguments and config are still code,
-  and under `gro run` in no box (`-A`, or where the box can't go up) it can read its parent's environment from `/proc`;
+  and under `gro run` in no box (`-A`, or, under `GRO_FALLBACK=all`, where the box can't go up) it can read its parent's environment from `/proc`;
   in the run's box the run is not dumpable, so its tools can't, and each tool runs in a box of its own, so none reads another's ([box](box.md#a-box-for-each-tool)).
 - A child is started by `posix_spawn`, no code run between its fork and its exec: a native binary by its pin's descriptor, a script by its path,
   so a native child's process name, which `ps` and `pkill` read, is that descriptor's number, where Node's is the binary's name;
@@ -1117,10 +1117,13 @@ Its results are the Node module's, held to them by the differential cases on Gro
   import `env`, `args`, `exit`, the streams, and the observations, and library code takes what it needs as parameters,
   a plain record, a `cwd` string, the CLI args, or a stream,
   so `fs_paths.ts` reads nothing of the process and imports no host module.
-  The CLI's entry passes its own `FsPaths` to the config's loading and `invoke_task`,
-  which carries it in its options to the tasks a task invokes, never on the task's context
-  but in a builtin's `host` when its grants name `fs`, with the `env`, `spawn`, `stdout`, and `stderr` roots it cuts the rest from,
-  and the project loader it carries the same way, in the `host` of a builtin that loads the project's modules.
+  The CLI's entry opens the run's handles, its `FsPaths` among them, as the `GroHandles` of the
+  `InvokeTaskDeps` that `invoke_task` takes first and carries to the tasks a task invokes.
+  They never go on a task's context whole; a builtin's `host` holds them cut by its grants,
+  `fs_paths` when they name `fs`, `env` narrowed to the names they grant, `programs` built by `spawn`
+  for the roles they list, `stdout` and `stderr` when granted, and the project loader when it loads
+  the project's modules ([task.md](task.md#a-builtins-host-and-grants)).
+  The config loads through a host cut the same way, by the CLI's own grants.
   The rendered `$app/env/public` and `$app/env/private` modules are roots too,
   importing `fs` and `create_fs_paths` to read the `.env` files, and `env` and `cwd`
   for the ambient env and the `FsPaths`' protected directories, when they run, so a module importing `$app/env/*` shows those reads in its import graph,

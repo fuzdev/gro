@@ -206,7 +206,7 @@ and each path it went past finding nothing there, so a cache can tell when any c
 
 Gro's own runtime, a Rust binary on V8 ([install](runtime.md#install)),
 built from `crates/` as `fgro`, a file name that keeps a development build apart from a `gro` on `PATH`.
-It runs `gro run`, `gro eval`, and a command of Gro's, each in a kernel [box](#box) where one can go up (`gro run -A` in none), and its messages call it `gro`.
+It runs `gro run`, `gro eval`, and a command of Gro's, each in a kernel [box](#box) (`gro run -A` in none); where the kernel can't hold the box, `gro eval` is refused, and `gro run` and a command of Gro's are too unless `GRO_FALLBACK=all` ([box](box.md#how-it-goes-up)); its messages call it `gro`.
 These docs call it gro, as `node` names Node, and say [the Node gro](#the-node-gro) for the other where which one runs matters;
 "the binary" means only the executable file (its size, what's embedded in it, building or installing it),
 and a `gro` command they describe as boxed, granted, or refused runs on gro.
@@ -296,7 +296,7 @@ like fewer hosts, one subdirectory, or read-only access.
 
 The npm package's CLI, `@fuzdev/gro`'s TypeScript on Node, also run as `gro`.
 It confines nothing: its `gro run` runs a file with Gro's loader on Node, unconfined ([task](task.md#gro-run)).
-The runtime runs a command on the project's Node gro when it can't run it itself, a [fallback](#fallback),
+The runtime runs a command it doesn't run itself on the project's Node gro, a [fallback](#fallback), refusing one the project's files or the host decide unless `GRO_FALLBACK=all`,
 and its messages name it "the Node gro".
 
 ## origin

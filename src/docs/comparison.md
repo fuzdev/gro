@@ -35,7 +35,7 @@ so we don't expect the choices it could adopt to land there.
 
 One thing the two share should be said plainly.
 Gro's checks are, like Deno's, in-process checks; under them `gro run` runs in a kernel box, and each program it's granted in a narrower box of its own,
-where Deno's `--allow-run` spawns outside its sandbox; `gro run -A`, and `gro run` where the box can't go up, are in the same class as Deno.
+where Deno's `--allow-run` spawns outside its sandbox; `gro run -A`, and under `GRO_FALLBACK=all` a `gro run` where the box can't go up, are in the same class as Deno.
 The structural differences are where authority enters and what a reviewer can infer from the code;
 how strongly a run is contained is the box's, built for `gro eval`, `gro run`, and every command of Gro's on gro.
 

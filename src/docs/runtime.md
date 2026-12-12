@@ -13,7 +13,8 @@
 >   ([eval](eval.md))
 > - `gro <command>` runs a command of Gro's, like `gro check`, from Gro's own code embedded in the binary,
 >   its grants read natively from the command's closure, in the run's kernel box with every tool it starts,
->   or runs the project's Node gro and says why
+>   or, for a command it leaves to Node, runs the project's Node gro and says why
+>   (a fallback the project's files or the host decide is refused unless `GRO_FALLBACK=all`)
 >   ([Gro's workflow](#gros-workflow-on-the-runtime))
 >
 > Designed, not built: the host modules not marked built in [host modules](host_modules.md#the-modules) (`net`, `watch`, and `stdin`;
@@ -21,7 +22,7 @@
 > the policy file past what [it accepts so far](authority.md#the-policy-file), and the seal on the global object.
 > Until they land, `gro run` gives code no API past its own module graph, the console, and the builtin modules [host modules](host_modules.md#the-modules) marks built.
 > `gro run` and a command of Gro's run in the run's box, and each program they start in a narrower box of its own inside it, so a program a run grants is bounded by those boxes' rules
-> ([box](box.md#gro-run)), not by the grants; neither process is limited, and `gro run -A` runs in no box, an ordinary process with your user's authority.
+> ([box](box.md#gro-run)), not by the grants; neither box caps CPU, memory, or descriptors ([box](box.md#resource-limits)), and `gro run -A` runs in no box, an ordinary process with your user's authority.
 > The [roadmap](#roadmap) marks what's built, the design doesn't have every answer yet
 > ([open questions](#open-questions)), and feedback is welcome in [discussions](https://github.com/fuzdev/gro/discussions).
 
@@ -348,12 +349,10 @@ As designed, except where marked built:
   (built; [task](task.md#a-builtins-host-and-grants)).
 - `gro <command>`, `<command>` being any first argument but gro's own words ([run](run.md#usage) lists them, and where grant flags are refused), runs a command of Gro's (built, in the run's box);
   a bare `gro` lists the commands, and `gro -v` prints Gro's version while `gro --version` keeps gro's own line.
-  Those two, exactly `gro` alone and `gro -v` alone, gro answers natively, running no JS:
-  after the [pre-pass](glossary.md#pre-pass), which reads the [policy file](authority.md#the-policy-file), and the kernel's Landlock probed, as for every command,
-  it prints what Gro's CLI prints on gro, the builtins' summaries from the table the binary carries, in no box,
-  loading no config and importing none of Gro's peers,
-  so a config that fails to load, a project missing the peers, a socket on stdio, and what the box's plan refuses fail neither
-  ([box](box.md#how-it-goes-up)); any other spelling, like `-vx`, `--v`, or `-v` with another argument, runs Gro's CLI.
+  Those two, exactly `gro` alone and `gro -v` alone, gro answers natively, the listing from the summaries the binary carries, as Gro's CLI prints them,
+  running no JS, loading no config, importing none of Gro's peers, and in no box,
+  after the [pre-pass](glossary.md#pre-pass) and the kernel's probe ([box](box.md#how-it-goes-up) has which steps they take).
+  Any other spelling, like `-vx`, `--v`, or `-v` with another argument, runs Gro's CLI.
   Its pre-pass, gro's native step before any thread starts, reads the command's closure,
   the grant flags after the command word, and the project at the working directory,
   which must hold a project's `package.json`.
@@ -387,9 +386,8 @@ As designed, except where marked built:
   a [review signal](glossary.md#review-signal) the run's code controls: project code can print it at will by resolving or importing a Node built-in and failing.
   An `import()` of one fails the run itself even when caught, listed as a refusal ([run](run.md#errors-and-exit-codes)), so a command of Gro's that caught and reported it prints its reason twice, as its own error and as the listed refusal, before the hint.
   The box adds its own differences, each a cost of holding the tools where it holds them.
-  A tool reaches no network but the run's own loopback, reads nothing under the home directory but the project's own trees, what git reads there, the programs the run pins, and what a grant flag names,
-  writes only its own directories, executes nothing in the project outside `node_modules`, and can't attach to, signal, or read the environment of a process outside the run;
-  a write outside the command's write roots fails at the kernel where the Node gro writes it, and some setups the box can't hold, like a `node` that's a version manager's script or a working directory that is or holds the home directory, are refused before it goes up, exit 2
+  A tool reaches no network but the run's own loopback (none at all where user namespaces are restricted), and reads, writes, and executes only where the box admits,
+  so a write outside the command's write roots fails at the kernel where the Node gro writes it, and some setups the box can't hold, like a `node` that's a version manager's script or a working directory that is or holds the home directory, are refused before it goes up, exit 2
   ([box](box.md#what-a-commands-box-admits) has each rule, and [how it goes up](box.md#how-it-goes-up) each refusal).
 - A command gro leaves to Node, like `dev`, `build`, `clean`, `check --build`, a project task the policy file doesn't list, or `task`'s listing,
   and under `GRO_FALLBACK=all` one in a project that installed another version of Gro, or any command where Landlock is missing, off, below its sixth ABI (Linux 6.12), or refused by a seccomp filter, which can't put up the box,
@@ -504,7 +502,8 @@ the binary attached as `gro` to the GitHub Release of the npm package's own tag,
 Until then, build it from source, for Linux x86_64 ([the README](../../README.md#develop)),
 and see the pending [changesets](../../.changeset) for what gro built from `main` does;
 `gro eval` needs Linux 6.12 or later too ([eval](eval.md#usage)),
-and below it a command of Gro's is refused, or under `GRO_FALLBACK=all` runs on the Node gro instead ([Gro's workflow](#gros-workflow-on-the-runtime)).
+and below it a command of Gro's is refused, or under `GRO_FALLBACK=all` runs on the Node gro instead ([Gro's workflow](#gros-workflow-on-the-runtime)),
+while `gro run` is refused, or under `GRO_FALLBACK=all` runs in no box ([run](run.md#usage)).
 
 ```bash
 cargo xtask build --release   # makes target/gro_snapshot/release/fgro, its startup snapshot, Gro's own code, and its code caches embedded

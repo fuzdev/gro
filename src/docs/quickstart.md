@@ -37,7 +37,7 @@ gro --version
 ```
 
 The built file is `fgro`, so a development build never collides with a `gro` on `PATH`,
-and it prints `gro`. Installed as `gro`, it runs what it can itself and hands the rest to the project's Node gro, saying so.
+and it prints `gro`. Installed as `gro`, it runs what it can itself and hands some commands, like `dev` and `build`, to the project's [Node gro](glossary.md#the-node-gro), saying so ([below](#gro-check-in-its-box)).
 [Install](runtime.md#install) has more, like pinning the binary by its hash.
 
 ## A confined run
@@ -82,7 +82,7 @@ A program the run starts gets a narrower kernel box of its own, so a granted `ca
 import {env} from '@fuzdev/gro/env.ts';
 import {spawn} from '@fuzdev/gro/spawn.ts';
 
-const cat = spawn.program('cat')!;
+const cat = spawn.program('cat');
 const result = await cat.out([`${env.get('HOME')}/.bashrc`]);
 console.log(result.kind === 'exited' ? `exited ${result.code}` : result.kind, result.stderr.trim());
 ```
@@ -175,8 +175,8 @@ hint: add the directory to packages["reader"].fs.read in the project's gro.polic
 ```
 
 A package can be accepted `args`, `exit`, `stdout`, `stderr`, and `fs` so far.
-`env` and `spawn` can't be accepted for a package yet, so a package that imports either fails to link on gro, short of `gro run -A`,
-the refusal saying the file can't accept it yet, and that the project's code can hand the package what it needs, or the project can use a version of it that doesn't import it
+`env` and `spawn` can't be accepted for a package yet, so a package that imports either fails to link on gro, short of `gro run -A`.
+The refusal names the ways through: the project's code can hand the package what it needs, or the project can use a version that doesn't import it
 ([the policy file](authority.md#the-policy-file)).
 
 ## `gro check` in its box
@@ -185,7 +185,7 @@ A command of Gro's, like `gro check`, `test`, `typecheck`, `gen`, or `format`, r
 in a kernel box with every tool it starts, when the project installs `@fuzdev/gro` at the binary's exact version
 with the peers Gro's code imports, like `@fuzdev/fuz_util` and `@fuzdev/fuz_schema`, which npm installs beside it.
 `gro check`'s typecheck runs `tsc`, so the project installs TypeScript, as above, and has a `tsconfig.json` too.
-In the box the project is read-only but for the command's own write roots, nothing under your home directory is readable but the project's own trees, what git reads there, the programs the run pins, and what a grant flag names,
+In the box the project is read-only but for the command's own [write roots](glossary.md#write-root), nothing under your home directory is readable but the project's own trees, what git reads there, the programs the run pins, and what a grant flag names,
 and there's no network but the run's own loopback ([box](box.md#what-a-commands-box-admits)).
 
 `tsconfig.json`:
@@ -202,7 +202,7 @@ and there's no network but the run's own loopback ([box](box.md#what-a-commands-
 }
 ```
 
-Before any JS runs, `gro check` diffs the policy file against what the packages reached by the project's config, genfiles, and listed tasks import,
+Before any JS runs, `gro check` diffs the policy file against what packages import when the project's config, its genfiles, or the tasks the file lists ([its tasks](authority.md#its-tasks)) reach them,
 never a `gro run` script, so give the project a genfile that imports `reader`
 (in `gro format`'s style, which `gro check` holds `src/` to), and generate its output:
 

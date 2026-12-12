@@ -366,7 +366,8 @@ an exploit of the engine under an entry in no project reads the modules of the i
 `gro` takes the box's steps on its one thread, before V8 or any other thread starts, in an order that keeps a fallback an unchanged process:
 
 1. The pre-pass reads the command's closure, the grant flags, the project, and, for `gro task <path>` and every command the pre-pass doesn't send to the Node gro, one that then falls back below the kernel's floor included, the project's [policy file](authority.md#the-policy-file), refusing one it doesn't take, exit 2, and holds no descriptor when it returns.
-   Every fallback the command line or the project's files decide runs the Node gro here, so Node gets the process the Node gro would have,
+   A fallback the command line alone decides runs the Node gro here; one the project's files decide (another installed version of Gro), alone or with the command line, is refused, exit 2, unless `GRO_FALLBACK=all`, and so is any fallback with no Node gro to run.
+   One that runs here gives Node the process the Node gro would have,
    and what it refuses, like `-A` before the command word, or `--allow-run-write=` naming a program the command may start by no name, exits 2.
    `-A` before the command word is refused as `-A comes before the command, and gro runs each command of Gro's in a kernel box, which -A can't lift: …`,
    ending, once the project is read, with the whole command on its Node gro, or that it installs none
@@ -412,7 +413,7 @@ an exploit of the engine under an entry in no project reads the modules of the i
     installs Landlock and the denylist, prints the network's `note:` line when there's no namespace, and starts V8 on a thread of its own.
 
 A bare `gro` and `gro -v`, which gro answers natively, running no JS ([runtime](runtime.md#gros-workflow-on-the-runtime)),
-take step 1, which reads the policy file, then of step 3 the kernel's probe, falling back where it's below the floor as any command does, and the finding of the policy file's packages, refused as any command's is,
+take step 1, which reads the policy file, then of step 3 the kernel's probe, refused where it's below the floor, or under `GRO_FALLBACK=all` sent to the Node gro, as any command is, and the finding of the policy file's packages, refused as any command's is,
 and print their answer in no box: a build with no snapshot answers them, their standard streams aren't held to the box's, their project root may be the home directory, and no other step runs, so none of its refusals or notes applies.
 
 From the first change on, a path planted where the box opens a rule or makes a tool directory refuses the run, exit 2, as the plan's refusals do,

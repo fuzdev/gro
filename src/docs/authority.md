@@ -6,15 +6,10 @@
 > **status**: the model as designed, part of it built. Built today: `gro eval`'s box ([eval](eval.md#the-box)),
 > the omissions (no runtime namespace, no Node compat, no remote imports, no authority globals),
 > and for `gro run` the link-time grant check by origin over the builtin modules built so far:
-> the project's modules get `args`, `exit`, `stdout` and `stderr` (raw writes, beside the console, which no grant gates), `env` with the variables `--allow-env=` names, and `fs`, reading the project's tree
-> and the directories `--allow-read=` names, with a write scope on those `--allow-write=` names,
-> each scope carried by the handles made under it;
+> the project's modules get `args`, `exit`, `stdout` and `stderr` (raw writes, beside the console, which no grant gates), and `fs`, reading the project's tree,
+> and the `env`, `fs`, and `spawn` scopes the grant flags name ([run](run.md#usage)), each scope carried by the handles made under it;
 > the grant-free modules link for every module; `-A` grants every module every one;
-> and `spawn` with the programs `--allow-run=` names, each pinned as the run starts, and those found beneath the exec roots `--allow-run-in=` names, each held as the run starts,
-> its `run`, `out`, `out_bytes`, and `start` starting each in a kernel box of its own inside the run's,
-> any program granted that way reaching what its box holds, since most can be made to run code by their arguments or environment
-> (a shell, git, and cargo among them), and the root's `env` values set any variable: hand library code a narrowed root, which refuses them;
-> an exec root that is also a write root runs whatever the run writes there, so a run granted both can write a program and run it, and holds what that program can reach;
+> in the run's box, `spawn` starts each program in a kernel box of its own, reaching what that box holds ([spawn on gro](host_modules.md#spawn-on-gro));
 > and a refused `import()`, `env` name, `fs` reach, or `spawn` program fails the run, caught or not ([run](run.md#errors-and-exit-codes)).
 > `gro run` runs in the run's kernel box, derived from its flags and its entry ([box](box.md#gro-run)), and `gro run -A` in none.
 > `gro <command>` runs Gro's own commands under the same check, in the same box.
@@ -189,7 +184,7 @@ The file itself is a [review signal](glossary.md#review-signal) to whoever reads
 No boxed run of its project writes its contents: the run's box gives it no rule, a [boundary](glossary.md#boundary), the kernel's, against every process in the run,
 and a file with a second name, which a run could write, is refused before anything runs.
 Only a process outside the run, which is [outside the model](#outside-the-model), can make a boxed run of the project write it, by renaming a top-level file the run may write onto the policy file's name, since the box holds each entry by the file it was as the run started, never by its name.
-A command gro leaves to the Node gro or runs in no box (`gro run -A`, or a `gro run` where Landlock can't hold one under `GRO_FALLBACK=all`), an editor, or a shell still writes it, and decides what the next run accepts, as it does by writing `package.json` or the sources,
+A command gro leaves to the Node gro or runs in no box (`gro run -A`, or under `GRO_FALLBACK=all` a `gro run` where Landlock can't hold one), an editor, or a shell still writes it, and decides what the next run accepts, as it does by writing `package.json` or the sources,
 and so does another project's boxed run granted a write on a directory holding it, an outer project's write command among them, which Landlock can't carve out.
 Its mode stays writable, as every file's is, which makes the next run refuse a file it can't read.
 
@@ -397,7 +392,7 @@ and no global carries authority, so a package that reaches the network only thro
 
 Built today: `gro eval`'s box, the run's box for `gro run` and `gro <command>`, and for both the link-time grant check over the builtin modules built so far,
 each handle's scope, and the pinned programs.
-`gro run -A` and `gro run` where the box can't go up run in no box, so an engine exploit there isn't contained,
+`gro run -A`, and under `GRO_FALLBACK=all` a `gro run` where the box can't go up, run in no box, so an engine exploit there isn't contained,
 and a command run on the Node gro (`gro check` there, or a [fallback](glossary.md#fallback)) confines nothing.
 The rest of this section is the model as designed, with what's built marked.
 
@@ -563,7 +558,7 @@ What the release leaves is stated with it:
   so `--allow-write=.git` lets Gro's own code write `.git`, and `--allow-run-write=git:.git` lets git,
   and a `node_modules` linked from another checkout is read there, by the box and by Gro's own code alike, gets no tool directory, and is written only by what a flag names there for its subject: a tool by `--allow-run-write=`, Gro's own code by `--allow-write=`
 - `-A` after a command word is refused, so the unconfined way to run a command is the Node gro (`node_modules/.bin/gro`, or `./dist/gro.js` in Gro's own checkout), which confines nothing
-- `gro run -A` runs in no box, and so does `gro run` where Landlock can't hold the box or the build has no snapshot under `GRO_FALLBACK=all`, which says so, the script bounded by the runtime's own checks alone and every program it's granted by nothing
+- `gro run -A` runs in no box, and so does, under `GRO_FALLBACK=all`, a `gro run` where Landlock can't hold the box or the build has no snapshot, which says so, the script bounded by the runtime's own checks alone and every program it's granted by nothing
 - an entry in no project loads any JS or TypeScript module its imports name by a string literal; an `import()` of a name built at run time, of a module no string literal names, and a JSON module need `--allow-read=` naming its directory, which puts that directory in the box whole;
   and the graph is read by Gro's parser, so a module that parser reads differently from V8 fails to load, never loads more; an entry directly in the home directory loads any JS or TypeScript module under it that a string literal names, another checkout's among them
 - `gro run --allow-write=.` writes the root's top-level entries as the run started, never `.git`, `node_modules`, another dot-entry, a symlink, a hard-linked file, the policy file, or a new one, and a `gro run` whose project root, found by a `package.json` or a `node_modules` at or above the entry, is or holds the home directory is refused, and so is a command of Gro's whose project root, the working directory, is or holds it
