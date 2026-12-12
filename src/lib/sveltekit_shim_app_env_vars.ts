@@ -1,4 +1,4 @@
-// on `node:fs`: `resolve_sveltekit_env_entry` runs in the loader's hooks, Node-only machinery
+// on `node:fs`: `resolve_sveltekit_env_entry` runs on the loader's worker, Node-only machinery
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -119,7 +119,7 @@ export interface RenderSveltekitShimAppEnvVarsOptions extends Pick<
  * and builds the `FsPaths` the env files are read through, with the cwd host module's
  * working directory and the env host module's `HOME`, and it imports the env host module
  * for the ambient env, so `$app/env/*` shows its fs and env reach in its imports,
- * while the shim's rendering, in the loader's hooks, never loads a host module.
+ * while the shim's rendering, on the loader's worker, never loads a host module.
  */
 export const render_sveltekit_shim_app_env_vars = ({
 	visibility,

@@ -1,7 +1,7 @@
 /**
  * The shapes of a project's env var declarations and of loading the env,
- * apart from `env_files.ts`, which reads the env files, so the loader's hooks,
- * which need only these, never load the fs host module.
+ * apart from `env_files.ts`, which reads the env files, so the loader's worker,
+ * which needs only these, never loads the fs host module.
  *
  * @module
  */

@@ -1133,7 +1133,7 @@ Its results are the Node module's, held to them by the differential cases on Gro
   for the ambient env and the `FsPaths`' protected directories, when they run, so a module importing `$app/env/*` shows those reads in its import graph,
   while the loader that renders them, on its worker, never loads the host module.
   Nothing imports Gro's `package.json`, and beside the Node-only bootstrap and loader
-  (`internal/node_gro_module_path.ts`, `loader.ts`, `register.ts`), only `internal/node_platform.ts` reads its own
+  (`internal/node_gro_module_path.ts`, `loader.ts`, and its worker's `internal/loader_worker.ts` and `internal/loader_worker_client.ts`), only `internal/node_platform.ts` reads its own
   module's URL, to find the running Gro ([task](task.md) has the `GroPlatform` that carries it, in the run's `InvokeTaskDeps`).
   A function that reads files outside the directory it's named for takes an `FsPaths` rather than a handle,
   like `library_load_from_repo({fs_paths, git}, repo_dir)`,
@@ -1156,7 +1156,7 @@ Its results are the Node module's, held to them by the differential cases on Gro
   Gro's code reads the process through the process modules.
   Only the host modules' Node implementations and the Node-only machinery read the global:
   the CLI's handlers and the spawn module's internals for `process.on`, `once`, and `kill`, which no module has,
-  and the loader's hooks for the cwd and the env.
+  and the loader for the cwd and the Node options its worker starts with, and that worker for the cwd, the env the Vite config reads, and its `process.on` handlers.
   The runtime has no `process` global, so all of these stay on the Node side.
 
 - The runtime names the host module from this table when it refuses a Node built-in ([resolver](resolver.md#specifiers)):

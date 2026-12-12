@@ -122,7 +122,8 @@ errors and exit codes. Where it lives:
 - The running Gro - the root finds it and passes it in the platform's `gro`, a `GroPackage`
   (`package_json.ts`: its version and package directory, `null` off disk), every task's
   context's `gro`; beside the Node-only bootstrap and loader
-  (`internal/node_gro_module_path.ts`, `loader.ts`, `register.ts`), only
+  (`internal/node_gro_module_path.ts`, `loader.ts`, and its worker's `internal/loader_worker.ts`
+  and `internal/loader_worker_client.ts`), only
   `internal/node_platform.ts` reads its own module's URL, to find the running Gro, and nothing
   imports Gro's `package.json`
 - Project loader - every project file Gro loads (tasks, genfiles, `gro.config.ts`) goes
@@ -170,8 +171,9 @@ worker thread, started on the first module that needs it, while the hook blocks 
 renders the `$app/paths`, `$app/env`, and `$app/env/*` shims, importing `src/env.ts` for
 the declared names. Only data crosses: sources one way, a module's source or what its
 load threw, as data with its own properties (a compile error's `code` and `frame`), the
-other. Node runs a process's `--import` preloads in its file workers too, so the worker
-loads through the same hooks, and a preload of the process's own runs there again, its side
+other. Node runs a process's `--import` preloads in its file workers too, so under
+`--import` the worker loads through the same hooks (hooks a program registers itself with
+`registerHooks` cover only its own thread, so the worker runs without them), and a preload of the process's own runs there again, its side
 effects included; one there that needs the config is answered from the
 loaded config, or refused, naming the module, while the config loads (a Vite config
 importing a `.svelte` file or an `$app` shim) or when it needs async work (a component

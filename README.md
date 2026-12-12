@@ -178,6 +178,11 @@ registerHooks({ resolve, load });
 await import("./foo.ts");
 ```
 
+The hooks cover only the thread that registers them, so the loader's worker,
+which reads the Vite config and imports `src/env.ts`, runs without them;
+prefer `--import @fuzdev/gro/register.js` when the Vite config or `src/env.ts`
+imports a module that needs the loader.
+
 Gro has a number of builtin tasks that you can run with the CLI.
 To learn more [see the task docs](/src/docs/task.md)
 and [the generated task index](/src/docs/tasks.md).
