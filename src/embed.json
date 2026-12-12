@@ -122,8 +122,10 @@
 			]
 		},
 		"node_loader": {
-			"reason": "Node's module loader, its registration, and the SvelteKit `$app` shims its resolve hook maps to, which the runtime's resolver and loader replace.",
+			"reason": "Node's module loader, its registration, the worker it reads the Svelte config on, and the SvelteKit `$app` shims its resolve hook maps to, which the runtime's resolver and loader replace.",
 			"modules": [
+				"internal/loader_worker.ts",
+				"internal/loader_worker_client.ts",
 				"loader.ts",
 				"register.ts",
 				"sveltekit_shim_app.ts",

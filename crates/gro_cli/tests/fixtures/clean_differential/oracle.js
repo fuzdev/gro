@@ -15,9 +15,6 @@
 // directory as `{scratch}`, gro's version as `{version}`, each duration as `{ms}`, and each stack
 // frame of an error dropped, since a frame names a line of the Node gro's source, which no other
 // implementation has.
-//
-// Node 26 deprecates `module.register()`, which the Node gro's launch calls, and warns on every
-// run; that warning is Node's own about the launch, so the oracle turns it off by its code.
 
 import { spawnSync } from 'node:child_process';
 import {
@@ -54,14 +51,13 @@ const version = JSON.parse(readFileSync(join(checkout, 'package.json'), 'utf8'))
 
 const SCRATCH = '{scratch}';
 
-// `spawn_with_loader_args`'s launch, the loader registered by its file URL
+// `spawn_with_loader_args`'s launch, the loader's hooks registered by its file URL
 const register = `data:text/javascript,${encodeURIComponent(
-	`import {register} from "node:module"; register(${JSON.stringify(
+	`import {registerHooks} from "node:module"; import {resolve, load} from ${JSON.stringify(
 		pathToFileURL(join(lib, 'loader.ts')).href
-	)});`
+	)}; registerHooks({resolve, load});`
 )}`;
 const launch = [
-	'--disable-warning=DEP0205',
 	'--import',
 	register,
 	'--experimental-import-meta-resolve',

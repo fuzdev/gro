@@ -472,7 +472,7 @@ fn a_fallback_execs_the_installed_node_gro() {
     let lines: Vec<&str> = record.lines().collect();
     assert_eq!(lines[0], "--import");
     assert!(
-        lines[1].starts_with("data:text/javascript,import%20%7Bregister%7D"),
+        lines[1].starts_with("data:text/javascript,import%20%7BregisterHooks%7D"),
         "{record}"
     );
     let invoke = gro.join("dist/invoke.js");

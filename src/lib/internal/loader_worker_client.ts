@@ -1,0 +1,378 @@
+/**
+ * The loader's side of its worker, which does everything the loader does with the Svelte config.
+ *
+ * The loader's hooks are sync, registered with `registerHooks` in the thread that loads,
+ * and the config is read through Vite and Svelte's preprocessors, which are async.
+ * So a hook that needs the config posts a request to a worker thread, started on the first
+ * such request, and blocks on `Atomics.wait` until the worker answers, reading the answer with
+ * `receiveMessageOnPort`. Only data crosses: the request names the module and carries its
+ * source, the answer is the module's source or the error that loading it threw.
+ *
+ * The worker is `unref`'d, so it never keeps a process alive. It answers every request,
+ * failures included, but one that dies outright, out of memory, can't, so the wait is bounded.
+ *
+ * Node runs a process's `--import` preloads in its file workers too, so the worker loads through
+ * the same hooks as the thread that started it. A hook in the worker that needs the config
+ * can't ask a worker of its own: the worker hands it to the handler it sets here,
+ * which answers when the config has loaded and refuses otherwise.
+ *
+ * @module
+ */
+
+import {
+	isMainThread,
+	MessageChannel,
+	receiveMessageOnPort,
+	Worker,
+	workerData,
+	type MessagePort
+} from 'node:worker_threads';
+
+/**
+ * A module the loader needs the Svelte config to load.
+ */
+export type LoaderWorkerRequest =
+	| { kind: 'svelte'; filename: string; source: string }
+	| { kind: 'svelte_module'; filename: string; source: string }
+	| { kind: 'app_paths' }
+	| { kind: 'app_env' }
+	| { kind: 'app_env_vars'; specifier: string; visibility: 'public' | 'private' };
+
+/**
+ * An error as data, which crosses the thread boundary where an `Error`'s own properties
+ * beyond its message and stack, like Svelte's `code`, `frame`, and `position`, wouldn't.
+ */
+export interface LoaderWorkerError {
+	/**
+	 * The nearest builtin error class on the error's prototype chain, which its `name` may not be.
+	 */
+	error_class: LoaderWorkerErrorClass;
+	name: string;
+	message: string;
+	stack: string | undefined;
+	/**
+	 * The error's other own enumerable properties that clone.
+	 */
+	properties: Record<string, unknown>;
+	cause: LoaderWorkerThrown | undefined;
+	/**
+	 * An `AggregateError`'s `errors`.
+	 */
+	errors: Array<LoaderWorkerThrown> | undefined;
+}
+
+/**
+ * What a load threw: an error as data, or a value that clones.
+ */
+export type LoaderWorkerThrown = { error: LoaderWorkerError } | { value: unknown };
+
+export type LoaderWorkerAnswer =
+	{ id: number; ok: true; source: string } | { id: number; ok: false; thrown: LoaderWorkerThrown };
+
+export interface LoaderWorkerMessage {
+	id: number;
+	request: LoaderWorkerRequest;
+}
+
+/**
+ * What the worker gets from the thread that starts it, under `LOADER_WORKER_DATA_KEY`.
+ */
+export interface LoaderWorkerData {
+	port: MessagePort;
+	/**
+	 * The worker's signals: `STATE_ANSWERED` set to `1` after it posts an answer,
+	 * and `STATE_EXITED` set to `1` with its code at `STATE_EXIT_CODE` when it exits.
+	 */
+	state: Int32Array;
+}
+
+const LOADER_WORKER_DATA_KEY = '@fuzdev/gro/loader_worker';
+
+export const STATE_ANSWERED = 0;
+export const STATE_EXITED = 1;
+export const STATE_EXIT_CODE = 2;
+const STATE_LENGTH = 3;
+
+/**
+ * How long a request waits for the worker's answer, which covers the first request's
+ * Vite config resolution and every compile after; a worker that dies outright never answers.
+ */
+export const LOADER_WORKER_TIMEOUT_MS = 60_000;
+
+/**
+ * The worker's data when this thread is the loader's worker, otherwise `null`.
+ */
+export const loader_worker_data: LoaderWorkerData | null =
+	!isMainThread &&
+	typeof workerData === 'object' &&
+	workerData !== null &&
+	LOADER_WORKER_DATA_KEY in workerData
+		? (workerData as Record<typeof LOADER_WORKER_DATA_KEY, LoaderWorkerData>)[
+				LOADER_WORKER_DATA_KEY
+			]
+		: null;
+
+/**
+ * The module a request loads, for messages.
+ */
+export const to_loader_worker_request_label = (request: LoaderWorkerRequest): string => {
+	switch (request.kind) {
+		case 'svelte':
+		case 'svelte_module':
+			return request.filename;
+		case 'app_paths':
+			return '$app/paths';
+		case 'app_env':
+			return '$app/env';
+		case 'app_env_vars':
+			return request.specifier;
+	}
+};
+
+/**
+ * The refusal of a module that needs the Svelte config while the worker is loading it,
+ * which is a Vite config importing a module that loads with the config it defines.
+ */
+export const to_config_loading_error = (request: LoaderWorkerRequest): Error =>
+	Error(
+		`${to_loader_worker_request_label(request)} needs the Svelte config, which is still loading: the Vite config's imports reach it`
+	);
+
+// the builtin error classes, so a rebuilt `TypeError` is one, as `instanceof` sees it and as it prints
+const ERROR_CLASSES = {
+	Error,
+	EvalError,
+	RangeError,
+	ReferenceError,
+	SyntaxError,
+	TypeError,
+	URIError,
+	AggregateError
+} as const;
+
+export type LoaderWorkerErrorClass = keyof typeof ERROR_CLASSES;
+
+const ERROR_CLASS_NAMES = Object.keys(ERROR_CLASSES) as Array<LoaderWorkerErrorClass>;
+
+// a bound on the prototype chain's walk, which a Proxy's `getPrototypeOf` can make endless,
+// past which a class crosses as `Error`
+const PROTOTYPE_DEPTH_MAX = 64;
+
+// by the prototype chain, not the `name`, which a subclass or a caller may set to anything
+const to_error_class = (error: Error): LoaderWorkerErrorClass => {
+	let proto = Object.getPrototypeOf(error);
+	for (let depth = 0; proto !== null && depth < PROTOTYPE_DEPTH_MAX; depth++) {
+		const found = ERROR_CLASS_NAMES.find((name) => ERROR_CLASSES[name].prototype === proto);
+		if (found) return found;
+		proto = Object.getPrototypeOf(proto);
+	}
+	return 'Error';
+};
+
+const clones = (value: unknown): boolean => {
+	try {
+		structuredClone(value);
+		return true;
+	} catch {
+		return false;
+	}
+};
+
+// how deep the causes and `errors` nest, and how many thrown values one answer carries,
+// as a cause chain or an `AggregateError`'s `errors` can loop, and `errors` can hold itself
+const THROWN_DEPTH_MAX = 8;
+const THROWN_VALUES_MAX = 1000;
+
+/**
+ * What a load threw, as data that crosses to the thread that asked.
+ */
+export const to_loader_worker_thrown = (thrown: unknown): LoaderWorkerThrown => {
+	let count = 0;
+	const to_thrown = (value: unknown, depth: number): LoaderWorkerThrown => {
+		count++;
+		if (!(value instanceof Error)) {
+			return { value: clones(value) ? value : String(value) };
+		}
+		const properties: Record<string, unknown> = {};
+		for (const key of Object.keys(value)) {
+			if (key === 'name' || key === 'message' || key === 'stack' || key === 'cause') continue;
+			const property = (value as unknown as Record<string, unknown>)[key];
+			if (typeof property !== 'function' && clones(property)) properties[key] = property;
+		}
+		const nests = depth < THROWN_DEPTH_MAX;
+		const cause =
+			value.cause === undefined || !nests || count >= THROWN_VALUES_MAX
+				? undefined
+				: to_thrown(value.cause, depth + 1);
+		let errors: Array<LoaderWorkerThrown> | undefined;
+		if (value instanceof AggregateError && nests && Array.isArray(value.errors)) {
+			errors = [];
+			for (const e of value.errors as Array<unknown>) {
+				if (count >= THROWN_VALUES_MAX) break;
+				errors.push(to_thrown(e, depth + 1));
+			}
+		}
+		return {
+			error: {
+				error_class: to_error_class(value),
+				name: value.name,
+				message: value.message,
+				stack: value.stack,
+				properties,
+				cause,
+				errors
+			}
+		};
+	};
+	return to_thrown(thrown, 0);
+};
+
+/**
+ * Rebuilds what a load threw, an `Error` of the nearest builtin class on the original's
+ * prototype chain, with the original's name, message, stack, own properties, cause, and,
+ * for an `AggregateError`, its `errors`.
+ */
+export const from_loader_worker_thrown = (thrown: LoaderWorkerThrown): unknown => {
+	if (!('error' in thrown)) return thrown.value;
+	const { error_class, name, message, stack, properties, cause, errors } = thrown.error;
+	const options = cause === undefined ? undefined : { cause: from_loader_worker_thrown(cause) };
+	const error =
+		error_class === 'AggregateError'
+			? new AggregateError((errors ?? []).map(from_loader_worker_thrown), message, options)
+			: new ERROR_CLASSES[error_class](message, options);
+	Object.assign(error, properties);
+	// own properties, as Svelte's errors set them, so they print as the original did
+	if (name !== ERROR_CLASSES[error_class].prototype.name) {
+		Object.defineProperty(error, 'name', {
+			value: name,
+			writable: true,
+			enumerable: false,
+			configurable: true
+		});
+	}
+	error.stack = stack;
+	return error;
+};
+
+type NestedHandler = (request: LoaderWorkerRequest) => string;
+
+let nested_handler: NestedHandler | null = null;
+
+/**
+ * Sets how the worker answers a request made inside it, by a hook loading a module the
+ * Vite config, a preprocessor, or the env declarations import.
+ */
+export const set_loader_worker_nested_handler = (handler: NestedHandler): void => {
+	nested_handler = handler;
+};
+
+interface LoaderWorkerConnection {
+	worker: Worker;
+	port: MessagePort;
+	state: Int32Array;
+	/**
+	 * Set when the worker exits without running its exit handler, out of memory,
+	 * which this thread sees only between requests.
+	 */
+	exit: { code: number; error: unknown } | null;
+}
+
+let connection: LoaderWorkerConnection | null = null;
+let next_id = 1;
+
+const WORKER_URL = new URL(
+	'./loader_worker' + (import.meta.url.endsWith('.ts') ? '.ts' : '.js'),
+	import.meta.url
+);
+
+/**
+ * The worker's Node options: `undefined`, inheriting the thread's, unless they hold
+ * `--input-type`, which shapes only string input, never the worker's file, and with which
+ * Node refuses to start a file worker (`ERR_INPUT_TYPE_NOT_ALLOWED`), as a process evaluating
+ * string input has it; then the thread's without it. Only inherited options may hold one a
+ * worker can't take, like `--max-old-space-size`, which Node refuses in a list it's given
+ * (`ERR_WORKER_INVALID_EXEC_ARGV`). `--input-type` beside an option Node refuses in a list
+ * still fails, as does one from `NODE_OPTIONS`, which `execArgv` doesn't show.
+ */
+const to_worker_exec_argv = (exec_argv: ReadonlyArray<string>): Array<string> | undefined => {
+	const kept: Array<string> = [];
+	for (let i = 0; i < exec_argv.length; i++) {
+		const arg = exec_argv[i]!;
+		if (arg === '--input-type') {
+			i++;
+		} else if (!arg.startsWith('--input-type=')) {
+			kept.push(arg);
+		}
+	}
+	return kept.length === exec_argv.length ? undefined : kept;
+};
+
+const start_loader_worker = (): LoaderWorkerConnection => {
+	const { port1, port2 } = new MessageChannel();
+	const state = new Int32Array(new SharedArrayBuffer(STATE_LENGTH * Int32Array.BYTES_PER_ELEMENT));
+	const data: LoaderWorkerData = { port: port2, state };
+	const worker = new Worker(WORKER_URL, {
+		workerData: { [LOADER_WORKER_DATA_KEY]: data },
+		transferList: [port2],
+		execArgv: to_worker_exec_argv(process.execArgv)
+	});
+	worker.unref();
+	port1.unref();
+	const started: LoaderWorkerConnection = { worker, port: port1, state, exit: null };
+	let error: unknown;
+	worker.on('error', (e) => {
+		error = e;
+	});
+	worker.on('exit', (code) => {
+		started.exit = { code, error };
+	});
+	return started;
+};
+
+/**
+ * Loads a module that needs the Svelte config, blocking until the worker answers.
+ * @returns the module's source
+ * @throws what loading the module threw, rebuilt from data,
+ * or an `Error` when the worker exited or gave no answer in `LOADER_WORKER_TIMEOUT_MS`
+ */
+export const request_loader_worker = (request: LoaderWorkerRequest): string => {
+	if (loader_worker_data !== null) {
+		if (nested_handler === null) throw to_config_loading_error(request);
+		return nested_handler(request);
+	}
+	if (connection) {
+		const { exit, state } = connection;
+		const code =
+			Atomics.load(state, STATE_EXITED) === 1 ? Atomics.load(state, STATE_EXIT_CODE) : null;
+		if (code !== null || exit) {
+			throw Error(
+				`Gro's loader worker exited with code ${code ?? exit?.code} before loading ${to_loader_worker_request_label(request)}`,
+				exit?.error === undefined ? undefined : { cause: exit.error }
+			);
+		}
+	}
+	connection ??= start_loader_worker();
+	const { port, state } = connection;
+	const id = next_id++;
+	const message: LoaderWorkerMessage = { id, request };
+	Atomics.store(state, STATE_ANSWERED, 0);
+	port.postMessage(message);
+	const deadline = performance.now() + LOADER_WORKER_TIMEOUT_MS;
+	for (;;) {
+		const received = receiveMessageOnPort(port);
+		if (received) {
+			const answer = received.message as LoaderWorkerAnswer;
+			// an answer to an earlier request that timed out
+			if (answer.id !== id) continue;
+			if (!answer.ok) throw from_loader_worker_thrown(answer.thrown);
+			return answer.source;
+		}
+		const remaining = deadline - performance.now();
+		if (remaining <= 0 || Atomics.wait(state, STATE_ANSWERED, 0, remaining) === 'timed-out') {
+			throw Error(
+				`Gro's loader worker gave no answer in ${LOADER_WORKER_TIMEOUT_MS / 1000}s while loading ${to_loader_worker_request_label(request)}: a preprocessor may never have settled, or the worker ran out of memory`
+			);
+		}
+		Atomics.store(state, STATE_ANSWERED, 0);
+	}
+};

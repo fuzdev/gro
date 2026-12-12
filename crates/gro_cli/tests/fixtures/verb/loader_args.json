@@ -11,7 +11,7 @@
 			"node_env": null,
 			"args": [
 				"--import",
-				"data:text/javascript,import%20%7Bregister%7D%20from%20%22node%3Amodule%22%3B%20register(%22file%3A%2F%2F%2Fp%2Fnode_modules%2F%40fuzdev%2Fgro%2Fdist%2Floader.js%22)%3B",
+				"data:text/javascript,import%20%7BregisterHooks%7D%20from%20%22node%3Amodule%22%3B%20import%20%7Bresolve%2C%20load%7D%20from%20%22file%3A%2F%2F%2Fp%2Fnode_modules%2F%40fuzdev%2Fgro%2Fdist%2Floader.js%22%3B%20registerHooks(%7Bresolve%2C%20load%7D)%3B",
 				"--experimental-import-meta-resolve",
 				"-C",
 				"development",
@@ -33,7 +33,7 @@
 			"node_env": "production",
 			"args": [
 				"--import",
-				"data:text/javascript,import%20%7Bregister%7D%20from%20%22node%3Amodule%22%3B%20register(%22file%3A%2F%2F%2Fp%2Fnode_modules%2F%40fuzdev%2Fgro%2Fdist%2Floader.js%22)%3B",
+				"data:text/javascript,import%20%7BregisterHooks%7D%20from%20%22node%3Amodule%22%3B%20import%20%7Bresolve%2C%20load%7D%20from%20%22file%3A%2F%2F%2Fp%2Fnode_modules%2F%40fuzdev%2Fgro%2Fdist%2Floader.js%22%3B%20registerHooks(%7Bresolve%2C%20load%7D)%3B",
 				"--experimental-import-meta-resolve",
 				"/p/node_modules/@fuzdev/gro/dist/invoke.js",
 				"dev",
@@ -51,7 +51,7 @@
 			"node_env": "development",
 			"args": [
 				"--import",
-				"data:text/javascript,import%20%7Bregister%7D%20from%20%22node%3Amodule%22%3B%20register(%22file%3A%2F%2F%2Fa%2Floader.js%22)%3B",
+				"data:text/javascript,import%20%7BregisterHooks%7D%20from%20%22node%3Amodule%22%3B%20import%20%7Bresolve%2C%20load%7D%20from%20%22file%3A%2F%2F%2Fa%2Floader.js%22%3B%20registerHooks(%7Bresolve%2C%20load%7D)%3B",
 				"--experimental-import-meta-resolve",
 				"-C",
 				"development",
@@ -66,7 +66,7 @@
 			"node_env": "",
 			"args": [
 				"--import",
-				"data:text/javascript,import%20%7Bregister%7D%20from%20%22node%3Amodule%22%3B%20register(%22file%3A%2F%2F%2Fa%2Floader.js%22)%3B",
+				"data:text/javascript,import%20%7BregisterHooks%7D%20from%20%22node%3Amodule%22%3B%20import%20%7Bresolve%2C%20load%7D%20from%20%22file%3A%2F%2F%2Fa%2Floader.js%22%3B%20registerHooks(%7Bresolve%2C%20load%7D)%3B",
 				"--experimental-import-meta-resolve",
 				"-C",
 				"development",
@@ -85,7 +85,7 @@
 			"node_env": null,
 			"args": [
 				"--import",
-				"data:text/javascript,import%20%7Bregister%7D%20from%20%22node%3Amodule%22%3B%20register(%22file%3A%2F%2F%2Fh%2Fa%2520b%2F%2523x%253Fy%2525z%2F%2522q%2522%2Fit's%255C%2F%25C3%25A9%25F0%259F%2598%2580%2F%255Bc%255D%257E!%24%26()*%2B%2C%3B%3D%40%3A%2Floader.js%22)%3B",
+				"data:text/javascript,import%20%7BregisterHooks%7D%20from%20%22node%3Amodule%22%3B%20import%20%7Bresolve%2C%20load%7D%20from%20%22file%3A%2F%2F%2Fh%2Fa%2520b%2F%2523x%253Fy%2525z%2F%2522q%2522%2Fit's%255C%2F%25C3%25A9%25F0%259F%2598%2580%2F%255Bc%255D%257E!%24%26()*%2B%2C%3B%3D%40%3A%2Floader.js%22%3B%20registerHooks(%7Bresolve%2C%20load%7D)%3B",
 				"--experimental-import-meta-resolve",
 				"-C",
 				"development",
@@ -103,7 +103,7 @@
 			"node_env": null,
 			"args": [
 				"--import",
-				"data:text/javascript,import%20%7Bregister%7D%20from%20%22node%3Amodule%22%3B%20register(%22file%3A%2F%2F%2Fa%2Fc%2Floader.js%22)%3B",
+				"data:text/javascript,import%20%7BregisterHooks%7D%20from%20%22node%3Amodule%22%3B%20import%20%7Bresolve%2C%20load%7D%20from%20%22file%3A%2F%2F%2Fa%2Fc%2Floader.js%22%3B%20registerHooks(%7Bresolve%2C%20load%7D)%3B",
 				"--experimental-import-meta-resolve",
 				"-C",
 				"development",

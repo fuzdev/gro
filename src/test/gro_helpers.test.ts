@@ -23,7 +23,7 @@ const HOSTILE_PATHS = [
 ];
 
 describe('spawn_with_loader_args', () => {
-	test('imports a data URL whose source registers the loader by its file URL', () => {
+	test("imports a data URL whose source registers the loader's hooks by its file URL", () => {
 		for (const loader_path of HOSTILE_PATHS) {
 			const args = spawn_with_loader_args(loader_path, 'main.ts', ['a'], undefined);
 			assert.strictEqual(args[0], '--import');
@@ -35,7 +35,7 @@ describe('spawn_with_loader_args', () => {
 			const source = decodeURIComponent(url.slice(DATA_URL_PREFIX.length));
 			assert.strictEqual(
 				source,
-				`import {register} from "node:module"; register(${JSON.stringify(pathToFileURL(loader_path).href)});`
+				`import {registerHooks} from "node:module"; import {resolve, load} from ${JSON.stringify(pathToFileURL(loader_path).href)}; registerHooks({resolve, load});`
 			);
 			assert.deepEqual(args.slice(-2), ['main.ts', 'a']);
 		}
@@ -50,7 +50,8 @@ describe('spawn_with_loader_args', () => {
 		// the loader replaces the script's source, so its output proves the loader ran
 		writeFileSync(
 			loader_path,
-			`export const load = async (url, context, next) =>
+			`export const resolve = (specifier, context, next) => next(specifier, context);
+			export const load = (url, context, next) =>
 				url === ${JSON.stringify(script_url)}
 					? {format: 'module', shortCircuit: true, source: 'console.log("loaded by the loader");'}
 					: next(url, context);\n`

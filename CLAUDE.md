@@ -140,7 +140,9 @@ errors and exit codes. Where it lives:
 
 Custom Node module loader enabling direct execution of TypeScript and Svelte
 files without compilation step. Registered by the Node gro's `gro run foo.ts` or
-`node --import @fuzdev/gro/register.js foo.ts`.
+`node --import @fuzdev/gro/register.js foo.ts`, both through `registerHooks`, so its
+hooks are sync and run in the thread that loads. They see `require()` too and hand it
+to Node untouched (they tell it by its `require` condition).
 
 Capabilities:
 
@@ -153,11 +155,30 @@ Capabilities:
 - Raw text imports (`.css`, `.svg`, or `?raw` suffix)
 
 Svelte config: read from the options passed to the `sveltekit()` plugin in
-`vite.config.ts` (SvelteKit 3 has no `svelte.config.js`), awaited only inside the
-`load` hook, which most invocations never reach. The `resolve` hook needs no
+`vite.config.ts` (SvelteKit 3 has no `svelte.config.js`), only for a module the
+`load` hook needs it for, which most invocations never load. The `resolve` hook needs no
 config: package.json subpath imports (`#lib/*`, `#routes/*`) resolve through
 Node, and SvelteKit's deprecated `alias` option isn't supported (Gro warns when
 it's set).
+
+The loader's worker (`internal/loader_worker.ts`, started by
+`internal/loader_worker_client.ts`): everything `load` does with the config runs on a
+worker thread, started on the first module that needs it, while the hook blocks on
+`Atomics.wait` for its answer, as Vite and Svelte's preprocessors are async. It compiles
+`.svelte` components (Svelte's `preprocess` with the config's preprocessors, then
+`compile`) and runes modules (`compileModule`, after the main thread's type strip), and
+renders the `$app/paths`, `$app/env`, and `$app/env/*` shims, importing `src/env.ts` for
+the declared names. Only data crosses: sources one way, a module's source or what its
+load threw, as data with its own properties (a compile error's `code` and `frame`), the
+other. Node runs a process's `--import` preloads in its file workers too, so the worker
+loads through the same hooks, and a preload of the process's own runs there again, its side
+effects included; one there that needs the config is answered from the
+loaded config, or refused, naming the module, while the config loads (a Vite config
+importing a `.svelte` file or an `$app` shim) or when it needs async work (a component
+the env declarations import). The worker is `unref`'d, answers a load its own
+`process.exit` or an error nothing caught interrupts, and a dead worker fails later
+loads at once; one killed outright, out of memory, fails the load after
+`LOADER_WORKER_TIMEOUT_MS`. The loader imports neither `svelte/compiler` nor Vite in the thread it runs in.
 
 Strict specifiers: a relative or absolute import resolves to exactly the file it
 names (`resolve_specifier.ts`), matching the extension rules of the runtime's
@@ -442,7 +463,8 @@ Core systems (src/lib/):
 - Plugins: `plugin.ts`, `gro_plugin_*.ts` (gen, sveltekit_app,
   sveltekit_library, server)
 - Config: `gro_config.ts`, `gro.config.default.ts`
-- Loader: `loader.ts`, `register.ts`
+- Loader: `loader.ts`, `register.ts`, `internal/loader_worker.ts`,
+  `internal/loader_worker_client.ts`
 
 Key utilities:
 

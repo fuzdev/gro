@@ -1131,7 +1131,7 @@ Its results are the Node module's, held to them by the differential cases on Gro
   The rendered `$app/env/public` and `$app/env/private` modules are roots too,
   importing `fs` and `create_fs_paths` to read the `.env` files, and `env` and `cwd`
   for the ambient env and the `FsPaths`' protected directories, when they run, so a module importing `$app/env/*` shows those reads in its import graph,
-  while the loader that renders them never loads the host module on its hooks thread.
+  while the loader that renders them, on its worker, never loads the host module.
   Nothing imports Gro's `package.json`, and beside the Node-only bootstrap and loader
   (`internal/node_gro_module_path.ts`, `loader.ts`, `register.ts`), only `internal/node_platform.ts` reads its own
   module's URL, to find the running Gro ([task](task.md) has the `GroPlatform` that carries it, in the run's `InvokeTaskDeps`).
@@ -1145,7 +1145,7 @@ Its results are the Node module's, held to them by the differential cases on Gro
   `fs.real_path` and a handle's `read_link`, so an `FsPaths` reaches nothing that `Fs` doesn't.
 - Gro's library and task code otherwise reaches the filesystem only through the fs host module,
   and starts programs only through the spawn host module, so it can run unchanged where the modules are builtin modules.
-  The rest that stays on `node:fs` is Node-only machinery: the loader and the modules it runs in its hooks
+  The rest that stays on `node:fs` is Node-only machinery: the loader and the modules it and its worker run
   (`resolve_specifier.ts`, `svelte_config.ts`, `sveltekit_shim_app_env_vars.ts`), the Filer family and the Node module graph,
   the spawn module's `PATH` walk and pin (`internal/spawn_resolve.ts`), the watch host module (`watch.ts`, over chokidar),
   the check of the working directory that `fs.project` and `paths` load from (`internal/cwd.ts`),

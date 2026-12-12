@@ -43,6 +43,9 @@ and neither does `gro dev --no-watch`, which tears down right after setup.
 At setup it checks that the entry exists and starts it in its own process,
 with Gro's loader as `gro run` registers it, so TypeScript, `.svelte.ts` modules,
 and the SvelteKit shims like `$app/env/private` work as they do in a task.
+The loader's hooks are sync, so a module that needs the Svelte config, a `.svelte` component,
+a `.svelte.ts` module, or an `$app` shim rendered from the config, blocks the server's
+main thread while the loader's worker loads it, the first one for as long as the config takes to load.
 Its stdio is the terminal's, so its output and errors print as they would from `gro run`.
 
 Teardown stops the server, `SIGTERM` and then `SIGKILL` after a grace period,

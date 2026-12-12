@@ -53,7 +53,10 @@ describe('the gro entry with a child killed by a signal', () => {
 		mkdirSync(join(dir, 'local_gro'));
 		writeFileSync(join(dir, 'package.json'), '{"type": "module"}\n');
 		writeFileSync(join(dir, 'local_gro/gro'), '');
-		writeFileSync(join(dir, 'local_gro/loader.js'), '');
+		writeFileSync(
+			join(dir, 'local_gro/loader.js'),
+			'export const resolve = (s, c, next) => next(s, c);\nexport const load = (u, c, next) => next(u, c);\n'
+		);
 		writeFileSync(join(dir, 'local_gro/invoke.js'), "process.kill(process.pid, 'SIGTERM');\n");
 		symlinkSync(join(dir, 'local_gro/gro'), join(dir, 'node_modules/.bin/gro'));
 		expect(run_gro(dirname(process.execPath), dir).status).toBe(143);
@@ -63,9 +66,9 @@ describe('the gro entry with a child killed by a signal', () => {
 describe('the CLI under its loader', () => {
 	test("`gro --version` prints Gro's version, read from its `package.json`", () => {
 		const register = `data:text/javascript,${encodeURIComponent(
-			`import {register} from "node:module"; register(${JSON.stringify(
+			`import {registerHooks} from "node:module"; import {resolve, load} from ${JSON.stringify(
 				pathToFileURL(join(paths.lib, 'loader.ts')).href
-			)});`
+			)}; registerHooks({resolve, load});`
 		)}`;
 		const { status, stdout, stderr } = spawnSync(
 			process.execPath,

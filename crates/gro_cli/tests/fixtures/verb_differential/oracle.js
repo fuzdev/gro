@@ -14,9 +14,6 @@
 // holds `PATH`, for the tools' `node`, and a `HOME` that's an empty directory of its own, never
 // the developer's. What it printed is normalized as gro's test normalizes it: the
 // project's root as `{root}`, gro's version as `{version}`, and each duration as `{ms}`.
-//
-// Node 26 deprecates `module.register()`, which the Node gro's launch calls, and warns on every
-// run; that warning is Node's own about the launch, so the oracle turns it off by its code.
 
 import { spawnSync } from 'node:child_process';
 import {
@@ -46,14 +43,13 @@ const { project, cases } = JSON.parse(readFileSync(join(dir, 'cases.json'), 'utf
 /** @type {string} */
 const version = JSON.parse(readFileSync(join(checkout, 'package.json'), 'utf8')).version;
 
-// `spawn_with_loader_args`'s launch, the loader registered by its file URL
+// `spawn_with_loader_args`'s launch, the loader's hooks registered by its file URL
 const register = `data:text/javascript,${encodeURIComponent(
-	`import {register} from "node:module"; register(${JSON.stringify(
+	`import {registerHooks} from "node:module"; import {resolve, load} from ${JSON.stringify(
 		pathToFileURL(join(lib, 'loader.ts')).href
-	)});`
+	)}; registerHooks({resolve, load});`
 )}`;
 const launch = [
-	'--disable-warning=DEP0205',
 	'--import',
 	register,
 	'--experimental-import-meta-resolve',

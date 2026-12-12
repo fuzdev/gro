@@ -45,8 +45,8 @@ export const spawn_with_loader_args = (
 ): Array<string> => {
 	const args = [
 		'--import',
-		// does what `register.ts` does without importing another file; the source is encoded,
-		// and the loader registered by its file URL, so URL or JS string syntax in its path is data,
+		// does what `register.ts` does without importing it; the source is encoded,
+		// and the loader imported by its file URL, so URL or JS string syntax in its path is data,
 		// though Node's resolver refuses a `\` in it, which the file URL encodes
 		to_register_loader_url(loader_path),
 		// @sync Node options to `gro.ts`
@@ -60,9 +60,10 @@ export const spawn_with_loader_args = (
 	return args;
 };
 
-// the `data:` URL of a module that registers the loader at `loader_path`, for `--import`
+// the `data:` URL of a module that registers the hooks of the loader at `loader_path`,
+// for `--import`
 const to_register_loader_url = (loader_path: string): string =>
 	'data:text/javascript,' +
 	encodeURIComponent(
-		`import {register} from "node:module"; register(${JSON.stringify(to_file_url(loader_path))});`
+		`import {registerHooks} from "node:module"; import {resolve, load} from ${JSON.stringify(to_file_url(loader_path))}; registerHooks({resolve, load});`
 	);

@@ -551,14 +551,15 @@ pub fn loader_args(
     args
 }
 
-/// The `data:` URL of a module that registers the loader at `loader_path`,
-/// as Gro's `to_register_loader_url` makes it: the module's source,
-/// `encodeURIComponent`'s encoding of it, after `data:text/javascript,`.
+/// The `data:` URL of a module that registers the hooks of the loader at
+/// `loader_path` with `registerHooks`, as Gro's `to_register_loader_url`
+/// makes it: the module's source, `encodeURIComponent`'s encoding of it,
+/// after `data:text/javascript,`.
 fn register_loader_url(loader_path: &Path) -> String {
     // the URL holds only what `to_file_url` keeps and `%`, which a JSON
     // string writes as they are
     let source = format!(
-        "import {{register}} from \"node:module\"; register(\"{}\");",
+        "import {{registerHooks}} from \"node:module\"; import {{resolve, load}} from \"{}\"; registerHooks({{resolve, load}});",
         file_url(loader_path)
     );
     format!("data:text/javascript,{}", encode_uri_component(&source))

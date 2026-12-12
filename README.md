@@ -172,8 +172,9 @@ Or programmatically:
 
 ```js
 // myfile.js
-import { register } from "node:module";
-register("@fuzdev/gro/loader.ts", import.meta.url);
+import { registerHooks } from "node:module";
+import { resolve, load } from "@fuzdev/gro/loader.ts";
+registerHooks({ resolve, load });
 await import("./foo.ts");
 ```
 

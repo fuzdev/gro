@@ -1,3 +1,5 @@
-import { register } from 'node:module';
+import { registerHooks } from 'node:module';
 
-register('./loader.js', import.meta.url);
+import { load, resolve } from './loader.ts';
+
+registerHooks({ resolve, load });
