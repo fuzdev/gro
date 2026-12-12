@@ -99,9 +99,9 @@ fn fs_a_refused_move_of_a_root_hints_no_grant() {
 /// uncaught; or each call it names, caught, printing what it returned or
 /// its error's kind: that `real_path`, one of a relative symlink climbing
 /// above the root and back in, `fs.open_dir` of an absolute directory
-/// symlink, a path through it, and a `..` after it; the two fixes the
-/// hint names, a relative symlink within the root and the target's
-/// directory opened by its own path; and a path no root holds.
+/// symlink, a path through it, and a `..` after it; a relative symlink
+/// within the root, and the target's directory opened by its own path, the
+/// fix the hint names; and a path no root holds.
 const FS_LINK_OUT: &str = "import { fs } from '@fuzdev/gro/fs.ts';
 import { args } from '@fuzdev/gro/args.ts';
 const [d, ...names] = args;
@@ -130,8 +130,9 @@ for (const name of names) {
 /// a relative one climbing above it and back in, or an absolute directory
 /// symlink, opened, walked through, or before a `..`, is still
 /// `not_granted`, listed as a symlink leaving its root, and its hint names
-/// the two fixes and no flag: a grant of the target's directory still
-/// refuses it, and each fix the hint names reads the target. Beside a
+/// opening the target's directory by its own path: a grant of the target's
+/// directory still refuses the link, while the target opened by its own
+/// path, or a relative link within the root, reads it. Beside a
 /// path no root holds, each kind is listed in order and each hint printed
 /// once, the read's first; an uncaught one prints the hint too.
 #[test]
@@ -205,7 +206,7 @@ fn fs_a_symlink_out_of_its_root_hints_the_link_or_its_target() {
         run(&[&format!("{read_d},{d}/inner")], &["absolute", "through"]),
         refused(&["repos.toml", "linked/repos.toml"], &[HINT_LINK])
     );
-    // each fix the hint names reads the target
+    // the target opened by its own path, or a link kept within its root, reads it
     assert_eq!(
         run(&[&read_d], &["relative", "target"]),
         (
