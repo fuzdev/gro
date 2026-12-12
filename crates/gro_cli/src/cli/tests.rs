@@ -1,10 +1,12 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use gro_runtime::BINARY_NAME;
+use gro_runtime::policy::POLICY_FILE;
 
 use super::run_flags::{DirFlagFault, EnvFlagFault, GrantListError, RunEnvFlagFault, RunFlagFault};
 use super::{
-    FlagDirs, Invocation, ListFlag, NamedGrant, RUN_DESCRIPTION, RunGrant, Task, parse, run_help,
+    FlagDirs, Invocation, ListFlag, NamedGrant, POLICY, RUN_DESCRIPTION, RunGrant, Task, parse,
+    run_help,
 };
 use crate::EXIT_USAGE;
 use crate::error::CliError;
@@ -914,6 +916,13 @@ Options:
     let run = top.find(&format!("\n  run               {RUN_DESCRIPTION}\n"));
     let eval = top.find("\n  eval              evaluate an ES module");
     assert!(run.is_some() && run < eval, "{top}");
+    assert!(
+        top.contains(&format!(
+            "\n  {POLICY}            show what {POLICY_FILE} would change, then what \
+             installed\n                    packages import\n"
+        )),
+        "{top}"
+    );
 }
 
 /// A usage error argh refused prints no part of an argument past its

@@ -706,8 +706,8 @@ impl EvalInvocation {
 /// `policy`'s name.
 pub const POLICY: &str = "policy";
 
-/// list what gro.policy.json accepts against the host modules the files of
-/// the project's installed packages import
+/// show what gro.policy.json would change, then what installed packages
+/// import
 #[derive(FromArgs)]
 #[argh(subcommand, name = "policy")]
 pub struct PolicyArgs {}
