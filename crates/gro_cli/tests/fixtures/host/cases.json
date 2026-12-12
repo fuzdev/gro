@@ -263,7 +263,7 @@
 	{
 		"name": "env_root_granted",
 		"module": "env",
-		"refused": ["error: env refused: not_granted: GRO_B", "error: a refusal fails the run, whether or not the program caught it", "hint: add --allow-env=GRO_B to grant what env refused"],
+		"refused": ["error: env refused: not_granted: GRO_B", "error: a refusal fails the run, whether or not the program caught it", "hint: add --allow-env=GRO_B to grant what env refused", "hint: grant flags go right after the command word, before any path or other arg"],
 		"args": ["root"],
 		"flags": ["--allow-env=GRO_A,GRO_EMPTY,GRO_UNSET"],
 		"env": {"GRO_A": "1", "GRO_B": "two words", "GRO_EMPTY": ""},
@@ -653,7 +653,8 @@
 		"refused": [
 			"error: fs refused a read: not_granted: /no_such_directory_of_the_fixtures",
 			"error: a refusal fails the run, whether or not the program caught it",
-			"hint: add --allow-read naming the directory to grant what fs refused"
+			"hint: add --allow-read naming the directory to grant what fs refused",
+			"hint: grant flags go right after the command word, before any path or other arg"
 		],
 		"differs": [
 			{
@@ -1364,7 +1365,7 @@
 	{
 		"name": "spawn_forward_granted",
 		"module": "spawn",
-		"refused": ["error: spawn refused: not_granted: tool", "error: a refusal fails the run, whether or not the program caught it", "hint: add --allow-run-env='GRO_B,GRO_*' to grant what spawn refused"],
+		"refused": ["error: spawn refused: not_granted: tool", "error: a refusal fails the run, whether or not the program caught it", "hint: add --allow-run-env='GRO_B,GRO_*' to grant what spawn refused", "hint: grant flags go right after the command word, before any path or other arg"],
 		"args": ["forward", "{cwd}"],
 		"flags": ["--allow-run=tool", "--allow-run-env=GRO_A,GRO_P_*"],
 		"env": {"PATH": "{cwd}/spawn/nm/node_modules/.bin:spawn/rel::{cwd}/spawn/dir:{cwd}/spawn/bin/:/usr/bin:/bin", "GRO_A": "a", "GRO_B": "b", "GRO_P_X": "x", "GRO_SECRET": "s"},
@@ -1395,7 +1396,7 @@
 	{
 		"name": "spawn_not_granted",
 		"module": "spawn",
-		"refused": ["error: spawn refused: not_granted: elf", "error: spawn refused: not_granted: ./spawn/bin/elf", "error: spawn refused: not_granted: sh", "error: a refusal fails the run, whether or not the program caught it", "hint: add --allow-run=elf,sh to grant some of what spawn refused"],
+		"refused": ["error: spawn refused: not_granted: elf", "error: spawn refused: not_granted: ./spawn/bin/elf", "error: spawn refused: not_granted: sh", "error: a refusal fails the run, whether or not the program caught it", "hint: add --allow-run=elf,sh to grant some of what spawn refused", "hint: grant flags go right after the command word, before any path or other arg"],
 		"args": ["not_granted", "{cwd}"],
 		"flags": ["--allow-run=tool"],
 		"env": {"PATH": "{cwd}/spawn/nm/node_modules/.bin:spawn/rel::{cwd}/spawn/dir:{cwd}/spawn/bin/:/usr/bin:/bin", "GRO_A": "a", "GRO_B": "b", "GRO_P_X": "x", "GRO_SECRET": "s"},
@@ -1505,7 +1506,7 @@
 	{
 		"name": "spawn_in_granted",
 		"module": "spawn",
-		"refused": ["error: spawn refused: not_granted: ../bin/tool", "error: spawn refused: not_granted: ../../spawn/bin/tool", "error: spawn refused: not_granted: /bin/sh", "error: spawn refused: not_granted: tool", "error: a refusal fails the run, whether or not the program caught it", "hint: add --allow-run-env=GRO_A to grant what spawn refused"],
+		"refused": ["error: spawn refused: not_granted: ../bin/tool", "error: spawn refused: not_granted: ../../spawn/bin/tool", "error: spawn refused: not_granted: /bin/sh", "error: spawn refused: not_granted: tool", "error: a refusal fails the run, whether or not the program caught it", "hint: add --allow-run-env=GRO_A to grant what spawn refused", "hint: grant flags go right after the command word, before any path or other arg"],
 		"args": ["in", "{cwd}"],
 		"flags": ["--allow-run-in=spawn/bin,spawn"],
 		"env": {"PATH": "{cwd}/spawn/nm/node_modules/.bin:spawn/rel::{cwd}/spawn/dir:{cwd}/spawn/bin/:/usr/bin:/bin", "GRO_A": "a", "GRO_B": "b", "GRO_P_X": "x", "GRO_SECRET": "s"},
@@ -1522,7 +1523,7 @@
 	{
 		"name": "spawn_in_outside",
 		"module": "spawn",
-		"refused": ["error: spawn refused: not_granted: ./spawn/bin/tool", "error: spawn refused: not_granted: bin/tool", "error: a refusal fails the run, whether or not the program caught it", "hint: add --allow-run-in naming the directory to grant what spawn refused"],
+		"refused": ["error: spawn refused: not_granted: ./spawn/bin/tool", "error: spawn refused: not_granted: bin/tool", "error: a refusal fails the run, whether or not the program caught it", "hint: add --allow-run-in naming the directory to grant what spawn refused", "hint: grant flags go right after the command word, before any path or other arg"],
 		"args": ["in_outside", "{cwd}"],
 		"flags": ["--allow-run-in=spawn/bin"],
 		"env": {"PATH": "{cwd}/spawn/nm/node_modules/.bin:spawn/rel::{cwd}/spawn/dir:{cwd}/spawn/bin/:/usr/bin:/bin", "GRO_A": "a", "GRO_B": "b", "GRO_P_X": "x", "GRO_SECRET": "s"},

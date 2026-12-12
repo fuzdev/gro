@@ -8,7 +8,7 @@ use gro_runtime::BINARY_NAME;
 use serde_json::Value;
 
 use crate::support::{Scratch, fgro_command, spawn, take_build_fallback, without_unboxed_note};
-use crate::{HINT_LINK, HINT_OPEN_DIR, HINT_READ, HINT_TOP_LEVEL, HINT_WRITE};
+use crate::{HINT_GO, HINT_LINK, HINT_OPEN_DIR, HINT_READ, HINT_TOP_LEVEL, HINT_WRITE};
 
 /// The script [`fs_refuses_every_escape_and_forgery`] runs: each call's
 /// outcome, as a JSON line, the project's path as `{project}`.
@@ -134,7 +134,8 @@ fn fs_refuses_every_escape_and_forgery() {
              error: a refusal fails the run, whether or not the program caught it\n\
              {HINT_READ}\n\
              {HINT_LINK}\n\
-             {HINT_TOP_LEVEL}\n"
+             {HINT_TOP_LEVEL}\n\
+             {HINT_GO}\n"
         ),
         "{stdout}"
     );
@@ -367,7 +368,8 @@ fn fs_roots_by_flag_scope_their_handles() {
              {HINT_READ}\n\
              {HINT_LINK}\n\
              {writes}\
-             {HINT_OPEN_DIR}\n"
+             {HINT_OPEN_DIR}\n\
+             {HINT_GO}\n"
         )
     );
     assert_eq!(output.status.code(), Some(1));

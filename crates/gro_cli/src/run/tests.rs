@@ -431,7 +431,9 @@ fn the_fs_grant_reaches_a_confined_run_only() {
 /// passes as printed, `some of what` when it can't show every one, a
 /// need past the record's bound included, and no line when it can show
 /// none; then each fs line once, read, a symlink out of its root,
-/// write, then a handle to open, each fixed text naming no path.
+/// write, then a handle to open, each fixed text naming no path; and last,
+/// once, where the flags go, after any line naming a flag to add and never
+/// after only the symlink's or the handle's.
 #[test]
 fn the_hints_name_env_s_variables_and_fs_s_kinds() {
     use gro_runtime::{FsNeed, NeededGrant, Refusals};
@@ -453,6 +455,7 @@ fn the_hints_name_env_s_variables_and_fs_s_kinds() {
         )
     };
     let env = |name: &str| NeededGrant::Env(name.to_owned());
+    let go = "hint: grant flags go right after the command word, before any path or other arg";
     let read = "hint: add --allow-read naming the directory to grant what fs refused";
     let write = "hint: add --allow-write naming the directory to grant what fs refused, \
                      then open it with fs.open_dir and write through that handle";
@@ -482,11 +485,12 @@ fn the_hints_name_env_s_variables_and_fs_s_kinds() {
             link,
             write,
             open_dir,
+            go,
         ]
     );
-    assert_eq!(hints(&[NeededGrant::Fs(FsNeed::Read)], false), [read]);
+    assert_eq!(hints(&[NeededGrant::Fs(FsNeed::Read)], false), [read, go]);
     assert_eq!(hints(&[NeededGrant::Fs(FsNeed::LinkTarget)], false), [link]);
-    assert_eq!(hints(&[NeededGrant::Fs(FsNeed::Write)], false), [write]);
+    assert_eq!(hints(&[NeededGrant::Fs(FsNeed::Write)], false), [write, go]);
     // a new top-level entry, which no flag lets through, has its own line in
     // the write's place, beside the write's for any other path
     let top_level = "hint: a new entry at the project's top level stays read-only in the run's box, so \
@@ -494,7 +498,7 @@ fn the_hints_name_env_s_variables_and_fs_s_kinds() {
                      write through that handle, or create the entry before the run";
     assert_eq!(
         hints(&[NeededGrant::Fs(FsNeed::TopLevelEntry)], false),
-        [top_level]
+        [top_level, go]
     );
     assert_eq!(
         hints(
@@ -504,30 +508,119 @@ fn the_hints_name_env_s_variables_and_fs_s_kinds() {
             ],
             false
         ),
-        [write, top_level]
+        [write, top_level, go]
     );
     assert_eq!(
         hints(&[NeededGrant::Fs(FsNeed::OpenDir)], false),
         [open_dir]
     );
     assert_eq!(
+        hints(
+            &[
+                NeededGrant::Fs(FsNeed::OpenDir),
+                NeededGrant::Fs(FsNeed::LinkTarget)
+            ],
+            false
+        ),
+        [link, open_dir]
+    );
+    assert_eq!(
         hints(&[NeededGrant::Fs(FsNeed::Read)], true),
-        [read],
+        [read, go],
         "a variable past the bound makes no fs line"
     );
     assert_eq!(
         hints(&[env("A"), env("A B")], false),
-        ["hint: add --allow-env=A to grant some of what env refused"]
+        [
+            "hint: add --allow-env=A to grant some of what env refused",
+            go
+        ]
     );
     assert_eq!(
         hints(&[env("A")], true),
-        ["hint: add --allow-env=A to grant some of what env refused"]
+        [
+            "hint: add --allow-env=A to grant some of what env refused",
+            go
+        ]
     );
     assert_eq!(
         hints(&[env("A B")], false),
         Vec::<String>::new(),
         "an env name it can't show makes no line"
     );
+}
+
+/// Each need alone ends its hints with the line saying where grant flags
+/// go when its hint names a flag to add, an entry's own directory named by
+/// its flag or not, and never when it names none: a symlink's, a handle's,
+/// or the policy file's.
+#[test]
+fn the_hints_say_where_flags_go_after_a_flag_to_add_alone() {
+    use gro_runtime::resolver::Capability;
+    use gro_runtime::{FsNeed, NeededGrant, Refusals};
+
+    use super::EntryDir;
+    use super::refusals::grant_hints;
+
+    let go = "hint: grant flags go right after the command word, before any path or other arg";
+    let dir = EntryDir {
+        root: "/s/a".to_owned(),
+        flag: ".".to_owned(),
+        stopped_at: None,
+    };
+    let package = |capability: Capability| NeededGrant::Package {
+        name: "dep".to_owned(),
+        capability,
+    };
+    let flagged = [
+        NeededGrant::Module(Capability::Env),
+        NeededGrant::Module(Capability::Spawn),
+        NeededGrant::Env("A".to_owned()),
+        NeededGrant::Run("git".to_owned()),
+        NeededGrant::RunEnv("A".to_owned()),
+        NeededGrant::Fs(FsNeed::Read),
+        NeededGrant::Fs(FsNeed::Write),
+        NeededGrant::Fs(FsNeed::TopLevelEntry),
+        NeededGrant::Fs(FsNeed::Temp),
+        NeededGrant::Fs(FsNeed::EntryDirRead),
+        NeededGrant::Fs(FsNeed::EntryDirWrite),
+        NeededGrant::EntryDirImport,
+        NeededGrant::RunIn,
+    ];
+    let unflagged = [
+        NeededGrant::Fs(FsNeed::LinkTarget),
+        NeededGrant::Fs(FsNeed::OpenDir),
+        package(Capability::Exit),
+        package(Capability::Fs),
+        NeededGrant::PackageFs {
+            name: "dep".to_owned(),
+            need: FsNeed::Read,
+        },
+    ];
+    for (needed, says) in flagged
+        .iter()
+        .map(|needed| (needed, true))
+        .chain(unflagged.iter().map(|needed| (needed, false)))
+    {
+        let refused = Refusals {
+            needed: vec![needed.clone()],
+            ..Refusals::default()
+        };
+        for entry_dir in [None, Some(&dir)] {
+            let hints = grant_hints(&refused, entry_dir);
+            assert!(!hints.is_empty(), "{needed:?}");
+            assert_eq!(
+                hints.iter().filter(|hint| *hint == go).count(),
+                usize::from(says),
+                "{needed:?} {entry_dir:?}: {hints:?}"
+            );
+            assert_eq!(
+                hints.last().map(String::as_str) == Some(go),
+                says,
+                "{needed:?}"
+            );
+        }
+    }
 }
 
 /// The hint of what the policy file could accept names each package and kind
@@ -752,6 +845,7 @@ fn the_module_hints_name_the_flag_first() {
             "hint: add --allow-env naming each variable the run reads to grant the import of \
                  '@fuzdev/gro/env.ts'",
             "hint: add --allow-env=HOME to grant what env refused",
+            "hint: grant flags go right after the command word, before any path or other arg",
         ]
     );
 }
@@ -771,20 +865,22 @@ fn the_import_graph_hint_names_the_entry_s_directory() {
         ..Refusals::default()
     };
     let fixed = "hint: add --allow-read naming the entry's directory to load its modules from disk";
-    assert_eq!(grant_hints(&refused, None), [fixed]);
+    let go = "hint: grant flags go right after the command word, before any path or other arg";
+    assert_eq!(grant_hints(&refused, None), [fixed, go]);
     let dir = |flag: &str| EntryDir {
         root: "/s/a b".to_owned(),
         flag: flag.to_owned(),
         stopped_at: None,
     };
-    assert_eq!(grant_hints(&refused, Some(&dir("a,b"))), [fixed]);
+    assert_eq!(grant_hints(&refused, Some(&dir("a,b"))), [fixed, go]);
     assert_eq!(
         grant_hints(&refused, Some(&dir("/s/a b"))),
         [
             "hint: /s/a b is in no project: no package.json at or above the entry holds more \
                  than \"type\" or \"sideEffects\". The run loads only the import graph it read \
                  before it started: add '--allow-read=/s/a b' to load from disk in the entry's \
-                 directory"
+                 directory",
+            go,
         ]
     );
     // a walk that stopped at a world-writable directory says so, and how a
@@ -801,7 +897,8 @@ fn the_import_graph_hint_names_the_entry_s_directory() {
                  read. When the project's package.json is in it or above it, remove that \
                  directory's other-write bit (chmod o-w). The run loads only the import graph it \
                  read before it started: add --allow-read=. to load from disk in the entry's \
-                 directory"
+                 directory",
+            go,
         ]
     );
 }
@@ -847,6 +944,7 @@ fn the_spawn_hints_name_plain_programs_and_variables() {
             "hint: add --allow-run=git,c++,x.py,a_b-1 to grant what spawn refused",
             "hint: add --allow-run-env=CARGO_HOME to grant what spawn refused",
             "hint: add --allow-temp to grant what fs refused",
+            "hint: grant flags go right after the command word, before any path or other arg",
         ]
     );
     for unshown in [
@@ -865,7 +963,10 @@ fn the_spawn_hints_name_plain_programs_and_variables() {
     ] {
         assert_eq!(
             hints(&[run(unshown), run("git")], &[]),
-            ["hint: add --allow-run=git to grant some of what spawn refused"],
+            [
+                "hint: add --allow-run=git to grant some of what spawn refused",
+                "hint: grant flags go right after the command word, before any path or other arg",
+            ],
             "{unshown}"
         );
         assert!(hints(&[run(unshown)], &[]).is_empty(), "{unshown}");
@@ -875,6 +976,7 @@ fn the_spawn_hints_name_plain_programs_and_variables() {
         [
             "hint: add --allow-run=git to grant some of what spawn refused",
             "hint: add --allow-run-env=A to grant what spawn refused",
+            "hint: grant flags go right after the command word, before any path or other arg",
         ]
     );
 }
@@ -910,17 +1012,26 @@ fn the_run_env_hint_names_a_namespace_s_glob_quoted() {
     let some = |value: &str| {
         format!("hint: add --allow-run-env={value} to grant some of what spawn refused")
     };
-    assert_eq!(hints(&["RUSTC"], &[]), [all("RUSTC")]);
-    assert_eq!(hints(&["RUSTC", "A_1", "b"], &[]), [all("RUSTC,A_1,b")]);
-    assert_eq!(hints(&["CARGO_*"], &[]), [all("'CARGO_*'")]);
+    let go = "hint: grant flags go right after the command word, before any path or other arg";
+    // a line and the one saying where its flag goes
+    let flagged = |line: String| [line, go.to_owned()];
+    assert_eq!(hints(&["RUSTC"], &[]), flagged(all("RUSTC")));
+    assert_eq!(
+        hints(&["RUSTC", "A_1", "b"], &[]),
+        flagged(all("RUSTC,A_1,b"))
+    );
+    assert_eq!(hints(&["CARGO_*"], &[]), flagged(all("'CARGO_*'")));
     assert_eq!(
         hints(&["CARGO_*", "RUSTUP_*", "RUSTC"], &[]),
-        [all("'CARGO_*,RUSTUP_*,RUSTC'")]
+        flagged(all("'CARGO_*,RUSTUP_*,RUSTC'"))
     );
-    assert_eq!(hints(&["RUSTC", "GIT_*"], &[]), [all("'RUSTC,GIT_*'")]);
+    assert_eq!(
+        hints(&["RUSTC", "GIT_*"], &[]),
+        flagged(all("'RUSTC,GIT_*'"))
+    );
     assert_eq!(
         hints(&["A_B_*", "A_*", "1_*", "A__*", "_A_*"], &[]),
-        [all("'A_B_*,A_*,1_*,A__*,_A_*'")]
+        flagged(all("'A_B_*,A_*,1_*,A__*,_A_*'"))
     );
     for unshown in [
         "A*", "CARGO*", "C_A*", "A_*_*", "a-b_*", "$X_*", "A B_*", "é_*", "A,B_*", "A'_*", "*",
@@ -928,16 +1039,19 @@ fn the_run_env_hint_names_a_namespace_s_glob_quoted() {
     ] {
         assert_eq!(
             hints(&[unshown, "CARGO_*", "RUSTC"], &[]),
-            [some("'CARGO_*,RUSTC'")],
+            flagged(some("'CARGO_*,RUSTC'")),
             "{unshown}"
         );
         assert!(hints(&[unshown], &[]).is_empty(), "{unshown}");
     }
     assert_eq!(
         hints(&["CARGO_*"], &[NameKind::RunEnv]),
-        [some("'CARGO_*'")]
+        flagged(some("'CARGO_*'"))
     );
-    assert_eq!(hints(&["RUSTC"], &[NameKind::RunEnv]), [some("RUSTC")]);
+    assert_eq!(
+        hints(&["RUSTC"], &[NameKind::RunEnv]),
+        flagged(some("RUSTC"))
+    );
     let env = grant_hints(
         &Refusals {
             needed: vec![
@@ -950,7 +1064,10 @@ fn the_run_env_hint_names_a_namespace_s_glob_quoted() {
     );
     assert_eq!(
         env,
-        ["hint: add --allow-env=HOME to grant some of what env refused"]
+        [
+            "hint: add --allow-env=HOME to grant some of what env refused",
+            go
+        ]
     );
 }
 
@@ -1746,6 +1863,7 @@ fn a_package_s_fs_refusal_names_the_package_and_its_entry() {
             "hint: add --allow-write naming the directory to grant what fs refused, then open it \
              with fs.open_dir and write through that handle",
             "hint: add --allow-temp to grant what fs refused",
+            "hint: grant flags go right after the command word, before any path or other arg",
         ]
     );
 }

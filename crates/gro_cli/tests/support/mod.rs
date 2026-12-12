@@ -64,6 +64,11 @@ const DENY_WHY: [(&str, &str); 4] = [
     ),
 ];
 
+/// The hint closing a run's hints when any of them names a grant flag to
+/// add, with its newline.
+pub const GRANT_FLAGS_GO: &str =
+    "hint: grant flags go right after the command word, before any path or other arg\n";
+
 /// The message of eval's refusal of `shown` for `why`, one of
 /// [`DENY_WHY`]'s reasons.
 pub fn deny_refusal(shown: &str, why: &str) -> String {

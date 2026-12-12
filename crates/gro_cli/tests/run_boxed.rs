@@ -28,8 +28,8 @@ use std::process::{Command, Stdio};
 
 use gro_runtime::BINARY_NAME;
 use support::{
-    KillOnDrop, Scratch, fgro_command, file_url, frame_url, own_filters, shell_word, spawn,
-    unboxed_note,
+    GRANT_FLAGS_GO, KillOnDrop, Scratch, fgro_command, file_url, frame_url, own_filters,
+    shell_word, spawn, unboxed_note,
 };
 
 /// The variables the run and its box read, cleared so the harness's own
@@ -295,7 +295,8 @@ try {
             stderr,
             format!(
                 "error: fs refused a write: not_granted: {p}/{path}\n\
-                 error: a refusal fails the run, whether or not the program caught it\n{hint}\n"
+                 error: a refusal fails the run, whether or not the program caught it\n{hint}\n\
+                 {GRANT_FLAGS_GO}"
             )
         );
     }
@@ -489,7 +490,7 @@ fn an_entry_with_no_project_reads_only_what_a_flag_names() {
         };
         format!(
             "hint: {} is in no project: {}. The run {verb} the entry's directory only as a flag \
-             grants: add {} to grant what fs refused{rest}\n",
+             grants: add {} to grant what fs refused{rest}\n{GRANT_FLAGS_GO}",
             loose.display(),
             no_project(scratch.walk_stop()),
             shell_word(&format!("{flag}={value}"))
@@ -1162,7 +1163,7 @@ fn no_project(stop: &Path) -> String {
 fn graph_hint(dir: &Path, stop: &Path, flag: &str) -> String {
     format!(
         "hint: {} is in no project: {}. The run loads only the import graph it read before it \
-         started: add {} to load from disk in the entry's directory\n",
+         started: add {} to load from disk in the entry's directory\n{GRANT_FLAGS_GO}",
         dir.display(),
         no_project(stop),
         shell_word(&format!("--allow-read={flag}"))

@@ -21,6 +21,12 @@ use crate::print::{escape_controls, shell_quote, stderr_line};
 /// out of one.
 const REFUSALS_FAIL: &str = "error: a refusal fails the run, whether or not the program caught it";
 
+/// The hint closing [`grant_hints`]' lines when any of them names a grant
+/// flag to add: where the flag goes, since one after the entry's path is
+/// the program's arg and one after a task's path is refused as the task's.
+const GRANT_FLAGS_GO: &str =
+    "hint: grant flags go right after the command word, before any path or other arg";
+
 /// Prints to stderr each refusal `refused` lists, one line each
 /// ([`refusal_line`]), then one line counting the refusals it doesn't
 /// list, then, when there were any, [`REFUSALS_FAIL`]; then the hints
@@ -95,7 +101,9 @@ pub(super) fn refusal_line(refusal: &Refusal) -> String {
 /// flag's value naming it ([`entry_dir_flag`](super::entry_dir_flag)), each quoted for a shell, or
 /// none where the run can't name it or a flag can't list it as one
 /// directory (it holds a `,`), which the fixed read and write lines stand
-/// in for.
+/// in for; last, once, when any line names a grant flag to add,
+/// [`GRANT_FLAGS_GO`], saying where the flag goes, which the lines naming
+/// none, a symlink's, a handle's, and the policy file's, don't need.
 /// `src/docs/run.md` §Errors and exit codes states the rules.
 pub(super) fn grant_hints(refused: &Refusals, entry_dir: Option<&EntryDir>) -> Vec<String> {
     let mut names: Vec<&str> = Vec::new();
@@ -119,6 +127,8 @@ pub(super) fn grant_hints(refused: &Refusals, entry_dir: Option<&EntryDir>) -> V
             _ => None,
         })
         .collect();
+    // each line from here naming a flag to add sets it
+    let mut flagged = !hints.is_empty();
     hints.extend(package_hint(refused));
     hints.extend(package_fs_hint(refused));
     hints.extend(refused.needed.iter().filter_map(|needed| match needed {
@@ -162,6 +172,7 @@ pub(super) fn grant_hints(refused: &Refusals, entry_dir: Option<&EntryDir>) -> V
                 "hint: add {flag}={} to grant {what} {refused_by} refused",
                 shell_quote(&listed.join(","))
             ));
+            flagged = true;
         }
     }
     // the entry's own directory by its flag, where the run names it and
@@ -177,6 +188,8 @@ pub(super) fn grant_hints(refused: &Refusals, entry_dir: Option<&EntryDir>) -> V
     let named_write = named
         .filter(|_| entry_write)
         .map(|dir| entry_dir_hint(true, dir));
+    flagged |= named_read.is_some() || named_write.is_some() || entry_import;
+    flagged |= read || write || top_level || temp || run_in;
     hints.extend(named_read);
     if entry_import {
         hints.push(entry_dir_import_hint(named));
@@ -225,6 +238,9 @@ pub(super) fn grant_hints(refused: &Refusals, entry_dir: Option<&EntryDir>) -> V
         hints.push(format!(
             "hint: add {ALLOW_RUN_IN} naming the directory to grant what spawn refused"
         ));
+    }
+    if flagged {
+        hints.push(GRANT_FLAGS_GO.to_owned());
     }
     hints
 }

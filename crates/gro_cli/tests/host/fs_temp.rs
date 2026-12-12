@@ -120,7 +120,8 @@ fn fs_a_temporary_directory_is_a_root_until_disposed_of() {
             "[\"not_granted\"]\n".to_owned(),
             "error: fs refused a temporary directory: not_granted: gro-\n\
              error: a refusal fails the run, whether or not the program caught it\n\
-             hint: add --allow-temp to grant what fs refused\n"
+             hint: add --allow-temp to grant what fs refused\n\
+             hint: grant flags go right after the command word, before any path or other arg\n"
                 .to_owned()
         )
     );

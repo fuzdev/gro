@@ -3,7 +3,7 @@
 
 use std::os::unix::fs::symlink;
 
-use crate::support::{Scratch, fgro_command};
+use crate::support::{GRANT_FLAGS_GO, Scratch, fgro_command};
 use crate::{REFUSALS_FAIL, Run, run_command, run_in, run_with, temp_fixtures};
 
 /// The policy file's name.
@@ -610,7 +610,7 @@ fn an_accepted_package_s_fs_is_its_own() {
                  hint: add the directory to packages[\"dep\"].fs.read in the project's \
                  gro.policy.json to grant what fs refused package 'dep'\n\
                  hint: add --allow-write naming the directory to grant what fs refused, then open \
-                 it with fs.open_dir and write through that handle\n"
+                 it with fs.open_dir and write through that handle\n{GRANT_FLAGS_GO}"
             )
             .as_str()
         )

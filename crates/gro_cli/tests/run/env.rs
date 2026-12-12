@@ -2,6 +2,7 @@
 //! `runtime_version`.
 
 use crate::support;
+use crate::support::GRANT_FLAGS_GO;
 use crate::support::{fgro_command, spawn};
 
 use crate::{REFUSALS_FAIL, fixtures, run_in, run_with, runtime_version, temp_fixtures};
@@ -50,7 +51,8 @@ fn allow_env_grants_the_named_variables_and_no_others() {
         run.stderr,
         format!(
             "error: env refused: not_granted: GRO_B\nerror: env refused: not_granted: GRO_UNSET\n\
-             {REFUSALS_FAIL}hint: add --allow-env=GRO_B to grant what env refused\n"
+             {REFUSALS_FAIL}hint: add --allow-env=GRO_B to grant what env refused\n\
+             {GRANT_FLAGS_GO}"
         )
     );
     // unconfined, the root refuses nothing, so no refusal has a hint
@@ -75,7 +77,7 @@ fn allow_env_grants_the_named_variables_and_no_others() {
             "error: cannot import '@fuzdev/gro/env.ts' from {}/main.js: it needs the grant \
              'env', which this run doesn't grant\n\
              hint: add --allow-env naming each variable the run reads to grant the import of \
-             '@fuzdev/gro/env.ts'\n",
+             '@fuzdev/gro/env.ts'\n{GRANT_FLAGS_GO}",
             fixtures.url()
         )
     );
@@ -105,7 +107,7 @@ fn refusing(names: &[&str]) -> String {
 fn a_refused_env_name_fails_the_run_on_the_import_rule_s_paths() {
     let import = "import {env} from '@fuzdev/gro/env.ts';\n";
     let long = "L".repeat(gro_runtime::MAX_LISTED_MESSAGE + 10);
-    let hint_b = "hint: add --allow-env=B to grant what env refused\n";
+    let hint_b = format!("hint: add --allow-env=B to grant what env refused\n{GRANT_FLAGS_GO}");
     let cases: Vec<(&str, String, i32, String, String)> = vec![
         (
             "same_job_exit",
@@ -122,14 +124,14 @@ fn a_refused_env_name_fails_the_run_on_the_import_rule_s_paths() {
             format!("{import}env.get('B');\n"),
             1,
             "error: Uncaught (in promise) EnvError: not_granted: B\n".to_owned(),
-            hint_b.to_owned(),
+            hint_b.clone(),
         ),
         (
             "unhandled",
             format!("{import}Promise.resolve().then(() => env.get('B'));\n"),
             1,
             "error: Uncaught (in promise) EnvError: not_granted: B\n".to_owned(),
-            hint_b.to_owned(),
+            hint_b,
         ),
         (
             "escaped",
@@ -146,7 +148,9 @@ fn a_refused_env_name_fails_the_run_on_the_import_rule_s_paths() {
              error: env refused: not_granted: X;Y\nerror: env refused: not_granted: A B\n\
              error: env refused: not_granted: q'u\nerror: env refused: not_granted: F_1\n"
                 .to_owned(),
-            format!("{REFUSALS_FAIL}hint: add --allow-env=F_1 to grant some of what env refused\n"),
+            format!(
+                "{REFUSALS_FAIL}hint: add --allow-env=F_1 to grant some of what env refused\n{GRANT_FLAGS_GO}"
+            ),
         ),
         (
             // no name the hint can show, so no hint line at all
@@ -182,7 +186,9 @@ fn a_refused_env_name_fails_the_run_on_the_import_rule_s_paths() {
                 &long[..gro_runtime::MAX_LISTED_MESSAGE - "not_granted: ".len()],
                 long.len() + "not_granted: ".len()
             ),
-            format!("{REFUSALS_FAIL}hint: add --allow-env=C to grant some of what env refused\n"),
+            format!(
+                "{REFUSALS_FAIL}hint: add --allow-env=C to grant some of what env refused\n{GRANT_FLAGS_GO}"
+            ),
         ),
         (
             "unflaggable",
@@ -193,7 +199,9 @@ fn a_refused_env_name_fails_the_run_on_the_import_rule_s_paths() {
             "error: env refused: not_granted: B,C\nerror: env refused: not_granted: D*\n\
              error: env refused: not_granted: E\n"
                 .to_owned(),
-            format!("{REFUSALS_FAIL}hint: add --allow-env=E to grant some of what env refused\n"),
+            format!(
+                "{REFUSALS_FAIL}hint: add --allow-env=E to grant some of what env refused\n{GRANT_FLAGS_GO}"
+            ),
         ),
         (
             "unflaggable_only",
@@ -229,7 +237,7 @@ fn a_refused_env_name_fails_the_run_on_the_import_rule_s_paths() {
         );
         assert_eq!(
             run.stderr.matches("hint: ").count(),
-            usize::from(tail.contains("hint: ")),
+            tail.matches("hint: ").count(),
             "{name}: {}",
             run.stderr
         );

@@ -4,7 +4,7 @@
 use std::process::{Command, Stdio};
 
 use crate::support;
-use crate::support::{frame_url, spawn, wrapped_fgro_command};
+use crate::support::{GRANT_FLAGS_GO, frame_url, spawn, wrapped_fgro_command};
 
 use crate::{
     HINT_OPEN_DIR, REFUSALS_FAIL, fixtures_frame_url, fixtures_url, run, run_in, run_with,
@@ -175,7 +175,8 @@ impl Refused {
             Self::Import => format!("{}{REFUSALS_FAIL}", ext_refused(main)),
             Self::Env => format!(
                 "error: env refused: not_granted: GRO_NOT_GRANTED\n{REFUSALS_FAIL}\
-                 hint: add --allow-env=GRO_NOT_GRANTED to grant what env refused\n"
+                 hint: add --allow-env=GRO_NOT_GRANTED to grant what env refused\n\
+                 {GRANT_FLAGS_GO}"
             ),
         }
     }
@@ -941,6 +942,7 @@ fn refusals_past_the_listed_ones_are_counted_in_one_line() {
                     .collect::<Vec<_>>()
                     .join(",")
             ),
+            GRANT_FLAGS_GO.to_owned(),
         ])
         .collect();
     assert_eq!(run.stderr, expected);
@@ -1173,7 +1175,8 @@ fn a_host_module_the_flags_dont_grant_names_its_flag() {
             "error: import() refused: cannot import '@fuzdev/gro/spawn.ts' from {}/main.js: \
              it needs the grant 'spawn', which this run doesn't grant\n{REFUSALS_FAIL}\
              hint: add --allow-run naming each program the run starts, or --allow-run-in naming \
-             a directory holding them, to grant the import of '@fuzdev/gro/spawn.ts'\n",
+             a directory holding them, to grant the import of '@fuzdev/gro/spawn.ts'\n\
+             {GRANT_FLAGS_GO}",
             fixtures.url()
         )
     );
@@ -1226,7 +1229,9 @@ fn a_program_s_unforwarded_variables_are_refused_and_hinted_together() {
                 "cargo isn't granted {names} to be passed: --allow-run-env names what a program \
                  may be passed\n"
             ),
-            format!("error: spawn refused: not_granted: cargo\n{REFUSALS_FAIL}{hint}\n"),
+            format!(
+                "error: spawn refused: not_granted: cargo\n{REFUSALS_FAIL}{hint}\n{GRANT_FLAGS_GO}"
+            ),
         )
     };
     let ran = |flags: &[&str], file: &str| {

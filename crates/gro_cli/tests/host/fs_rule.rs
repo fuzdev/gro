@@ -8,7 +8,7 @@ use std::path::Path;
 use serde_json::Value;
 
 use crate::support::{Scratch, fgro_command, spawn, take_build_fallback, without_unboxed_note};
-use crate::{HINT_READ, HINT_TOP_LEVEL, HINT_WRITE};
+use crate::{HINT_GO, HINT_READ, HINT_TOP_LEVEL, HINT_WRITE};
 
 /// The script [`fs_a_root_s_directory_is_neither_moved_nor_removed`] runs:
 /// each remove and rename the rule refuses or allows, through a handle on
@@ -280,7 +280,8 @@ fn fs_a_write_s_paths_are_judged_by_the_handle_s_scope() {
         format!(
             "error: fs refused {need}: not_granted: {path}\n\
              error: a refusal fails the run, whether or not the program caught it\n\
-             {hint}\n"
+             {hint}\n\
+             {HINT_GO}\n"
         )
     };
     assert_eq!(
@@ -411,7 +412,8 @@ fn fs_a_copy_into_a_root_that_reads_is_refused_its_read() {
             format!(
                 "error: fs refused a read: not_granted: {root}/secret.txt\n\
                  error: a refusal fails the run, whether or not the program caught it\n\
-                 {HINT_READ}\n"
+                 {HINT_READ}\n\
+                 {HINT_GO}\n"
             ),
         )
     );

@@ -5,7 +5,7 @@ use std::fmt::Write as _;
 use std::path::Path;
 
 use crate::support::{Scratch, fgro_command, spawn, without_unboxed_note};
-use crate::{HINT_LINK, HINT_OPEN_DIR, HINT_READ, HINT_TOP_LEVEL, HINT_WRITE};
+use crate::{HINT_GO, HINT_LINK, HINT_OPEN_DIR, HINT_READ, HINT_TOP_LEVEL, HINT_WRITE};
 
 /// The script [`fs_a_refused_move_of_a_root_hints_no_grant`] runs: the call
 /// it names through `fs.project`, which doesn't write, caught.
@@ -220,7 +220,7 @@ fn fs_a_symlink_out_of_its_root_hints_the_link_or_its_target() {
         run(&[&read_d], &["absolute", "unheld"]),
         refused(
             &["repos.toml", "/no_such_directory_of_the_test"],
-            &[HINT_READ, HINT_LINK]
+            &[HINT_READ, HINT_LINK, HINT_GO]
         )
     );
     let (code, stdout, stderr) = run(&[&read_d], &[]);
@@ -294,10 +294,10 @@ fn fs_hints_name_the_flag_and_no_path() {
         at("such-dir_1.0/f.txt"),
     ];
     for path in &paths {
-        assert_eq!(run(&[path]), [HINT_READ], "{path:?}");
+        assert_eq!(run(&[path]), [HINT_READ, HINT_GO], "{path:?}");
     }
     let all: Vec<&str> = paths.iter().map(String::as_str).collect();
-    assert_eq!(run(&all), [HINT_READ]);
+    assert_eq!(run(&all), [HINT_READ, HINT_GO]);
     assert!(!project.0.join("pwned").exists());
 }
 
@@ -403,15 +403,18 @@ fn fs_a_scope_a_root_grants_hints_the_handle_to_open() {
     );
     assert_eq!(
         run(&["--allow-write=dist", "main.js", "-", "copy_out"]),
-        refused(&[(write, format!("{p}/x"))], &[HINT_TOP_LEVEL])
+        refused(&[(write, format!("{p}/x"))], &[HINT_TOP_LEVEL, HINT_GO])
     );
     assert_eq!(
         run(&["--allow-write=dist", "main.js", "-", "rename_in"]),
-        refused(&[(write, format!("{p}/main.js"))], &[HINT_WRITE])
+        refused(&[(write, format!("{p}/main.js"))], &[HINT_WRITE, HINT_GO])
     );
     assert_eq!(
         run(&["--allow-write=dist", "main.js", "-", "rename_out"]),
-        refused(&[(write, format!("{p}/dist/.keep"))], &[HINT_TOP_LEVEL])
+        refused(
+            &[(write, format!("{p}/dist/.keep"))],
+            &[HINT_TOP_LEVEL, HINT_GO]
+        )
     );
     assert_eq!(
         run(&[
@@ -425,7 +428,7 @@ fn fs_a_scope_a_root_grants_hints_the_handle_to_open() {
     );
     assert_eq!(
         run(&[&format!("--allow-write={w}"), "main.js", &w, "read"]),
-        refused(&[(read, format!("{w}/sub/g.txt"))], &[HINT_READ])
+        refused(&[(read, format!("{w}/sub/g.txt"))], &[HINT_READ, HINT_GO])
     );
     assert_eq!(
         run(&[
@@ -445,7 +448,7 @@ fn fs_a_scope_a_root_grants_hints_the_handle_to_open() {
                 (open_dir, format!("{p}/dist/y")),
                 (write, format!("{p}/x")),
             ],
-            &[HINT_TOP_LEVEL, HINT_OPEN_DIR]
+            &[HINT_TOP_LEVEL, HINT_OPEN_DIR, HINT_GO]
         )
     );
 }

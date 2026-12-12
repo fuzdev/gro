@@ -500,6 +500,9 @@ the same line ends the report of an uncaught `outside_root`, a path that leaves 
 when one root the run already has grants the whole call there, each path it names (a copy's or a rename's both ends) read against the handle's own (`${fs.project.path}/../x/f`, which `fs.open_dir` takes),
 even under `-A`; an `outside_root` isn't a refusal, so caught it prints nothing and fails nothing;
 and `hint: add --allow-temp to grant what fs refused`, for an `fs.temp_dir` the run doesn't grant.
+Last, once, when any hint above names a flag to add, `hint: grant flags go right after the command word, before any path or other arg`,
+since a flag after the entry's path is the program's arg, and one after a task's path is refused as the task's;
+the symlink's, the handle's, and the policy file's hints name no flag to add, so alone they don't print it.
 A copy is refused naming the path it writes, its `to`, and judged by it, so a copy into a directory written from outside it hints the handle to open, which writes the copy but can't name its source: the program reads through one handle and writes through the other.
 A walk opens the names before a `..` first, so `fs.real_path('/usr/../etc')` needs `/usr` granted as well as `/etc`.
 An fs refusal's `<need>` is the kind of grant it needed, in its hint's words:

@@ -6,8 +6,10 @@
 //! `gro run` spells them before its file ([`GrantFlag`]), one grammar for
 //! both. Only their spelling is checked here: what each lists is the
 //! grant's to check, as `gro run` checks it. Anything after the run is the
-//! command's, so a flag spelled `--allow-*` there is a task's arg, and
-//! everything from the first `--` is forwarded as written. A `--help` in the
+//! command's: a flag spelled `--allow-*` there stays in its args, where
+//! Gro's `to_task_args` refuses it before the first `--` (and for `gro
+//! run`, before its script's path), and everything from the first `--` is
+//! forwarded as written. A `--help` in the
 //! run is kept for the command, as `gro run` takes it among its flags.
 //! What the flags list is read and checked by [`to_run_grant`], through the
 //! reader `gro run`'s flags go through ([`RunGrantBuilder`]).

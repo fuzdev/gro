@@ -77,6 +77,10 @@ const GRANT_ENV: &str = "--allow-env=GRO_PATCHED_SET,GRO_PATCHED_UNSET,hostile";
 /// missing, which a run may.
 const GRANT_RUN: &str = "--allow-run=tool,hostile";
 
+/// The hint closing the hints when any names a grant flag to add.
+const HINT_GO: &str =
+    "hint: grant flags go right after the command word, before any path or other arg";
+
 /// The hint after an fs refusal that a grant to read lets through.
 const HINT_READ: &str = "hint: add --allow-read naming the directory to grant what fs refused";
 

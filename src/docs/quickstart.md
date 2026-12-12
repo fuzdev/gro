@@ -71,6 +71,7 @@ Without a grant for `env`, the import is refused before any code runs:
 $ gro run hello.ts
 error: cannot import '@fuzdev/gro/env.ts' from file:///home/you/demo/hello.ts: it needs the grant 'env', which this run doesn't grant
 hint: add --allow-env naming each variable the run reads to grant the import of '@fuzdev/gro/env.ts'
+hint: grant flags go right after the command word, before any path or other arg
 $ GREETING=hello gro run --allow-env=GREETING hello.ts
 hello, hello from data/
 ```

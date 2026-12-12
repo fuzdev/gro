@@ -144,7 +144,8 @@ fn spawn_program_in_needs_an_exec_root() {
         stderr,
         "error: spawn refused: not_granted: bin/tool\n\
          error: a refusal fails the run, whether or not the program caught it\n\
-         hint: add --allow-run-in naming the directory to grant what spawn refused\n"
+         hint: add --allow-run-in naming the directory to grant what spawn refused\n\
+         hint: grant flags go right after the command word, before any path or other arg\n"
     );
     assert_eq!(code, Some(1));
     let (code, stderr, printed) = run(&["-A"]);
@@ -267,7 +268,8 @@ fn a_narrowed_spawn_keeps_the_run_s_pins_and_forwarding() {
         past_network_note(&stderr),
         "error: spawn refused: not_granted: tool\n\
          error: a refusal fails the run, whether or not the program caught it\n\
-         hint: add --allow-run-env=GRO_SECRET to grant what spawn refused\n"
+         hint: add --allow-run-env=GRO_SECRET to grant what spawn refused\n\
+         hint: grant flags go right after the command word, before any path or other arg\n"
     );
     assert_eq!(output.status.code(), Some(1));
 }
