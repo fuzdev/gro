@@ -355,6 +355,14 @@ pub fn mkdir(
     Err(OpError::Target(error))
 }
 
+/// Whether `dir` holds nothing by the name `name`, its final symlink
+/// kept, as the kernel reports it now: a review signal's input, so any
+/// other error reads as there being something.
+pub(super) fn is_absent(dir: BorrowedFd<'_>, name: &str) -> bool {
+    beneath::stat(dir, Path::new(name), FinalLink::Keep)
+        .is_err_and(|error| error.kind() == io::ErrorKind::NotFound)
+}
+
 /// Makes the directory at `rel`, names joined by `/`, beneath `dir`,
 /// and each directory missing on the way, as Node's recursive
 /// `mkdir` does: the whole path first, then, while a parent is

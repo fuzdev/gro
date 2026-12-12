@@ -131,7 +131,7 @@ pub fn write<'s>(
         let bytes = data_bytes(scope, data)?;
         let create_new = read_flag(scope, options, "create_new")?;
         let mode = write_mode(scope, options)?;
-        op.check(Access::Write, &[&end], false)?;
+        op.check_creating(Access::Write, &[&end], false, Some(&end))?;
         let (fd, dir, rel) = op.call(&end)?;
         let written = sys::write(fd, dir, rel, bytes, create_new, mode);
         let answer = match written {
@@ -232,7 +232,7 @@ pub fn mkdir<'s>(
         written.push((end.target.clone(), Resolve::Parent));
         let recursive = read_flag(scope, options, "recursive")?;
         let exists_ok = read_flag(scope, options, "exists_ok")?;
-        op.check(Access::Write, &[&end], false)?;
+        op.check_creating(Access::Write, &[&end], false, Some(&end))?;
         let (fd, dir, rel) = op.call(&end)?;
         sys::mkdir(fd, dir, rel, recursive, exists_ok).map_err(|error| op.failure(&end, error))?;
         Ok(v8::undefined(scope).into())
@@ -314,7 +314,12 @@ pub fn rename<'s>(
         if destination.is_own() {
             return Err(destination.own_refused("replaced"));
         }
-        op.check(Access::Write, &[&source, &destination], true)?;
+        op.check_creating(
+            Access::Write,
+            &[&source, &destination],
+            true,
+            Some(&destination),
+        )?;
         let (fd, dir, source_rel) = op.call(&source)?;
         let renamed = sys::rename(
             fd,
@@ -497,7 +502,7 @@ pub fn symlink<'s>(
                 end.requested
             )));
         }
-        op.check(Access::Write, &[&end], false)?;
+        op.check_creating(Access::Write, &[&end], false, Some(&end))?;
         let answer = if end.is_own() {
             "exists"
         } else {
@@ -562,7 +567,7 @@ pub fn copy<'s>(
         written.push((destination.target.clone(), Resolve::Whole));
         let recursive = read_flag(scope, options, "recursive")?;
         op.check(Access::Read, &[&source], false)?;
-        op.check(Access::Write, &[&destination], false)?;
+        op.check_creating(Access::Write, &[&destination], false, Some(&destination))?;
         let (fd, dir, source_rel) = op.call(&source)?;
         let copied = sys::copy(
             fd,

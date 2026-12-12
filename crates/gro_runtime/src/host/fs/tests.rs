@@ -55,6 +55,7 @@ fn an_op_on_an_unopened_root_names_its_path() {
             holder: Holder::PROJECT,
         },
         handle_path: "/r/h".to_owned(),
+        boxed: false,
     };
     let end = op
         .resolve("a/b".to_owned(), Access::Read)
@@ -80,6 +81,7 @@ fn a_check_without_paths_still_refuses_a_scope_the_handle_lacks() {
             holder: Holder::PROJECT,
         },
         handle_path: "/r/h".to_owned(),
+        boxed: false,
     };
     assert_eq!(
         op.check(Access::Write, &[], false).map_err(shown),

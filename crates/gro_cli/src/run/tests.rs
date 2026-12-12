@@ -486,6 +486,25 @@ fn the_hints_name_env_s_variables_and_fs_s_kinds() {
     assert_eq!(hints(&[NeededGrant::Fs(FsNeed::Read)], false), [read]);
     assert_eq!(hints(&[NeededGrant::Fs(FsNeed::LinkTarget)], false), [link]);
     assert_eq!(hints(&[NeededGrant::Fs(FsNeed::Write)], false), [write]);
+    // a new top-level entry, which no flag lets through, has its own line in
+    // the write's place, beside the write's for any other path
+    let top_level = "hint: a new entry at the project's top level stays read-only in the run's box, so \
+                     add --allow-write naming a directory already there, open it with fs.open_dir, and \
+                     write through that handle, or create the entry before the run";
+    assert_eq!(
+        hints(&[NeededGrant::Fs(FsNeed::TopLevelEntry)], false),
+        [top_level]
+    );
+    assert_eq!(
+        hints(
+            &[
+                NeededGrant::Fs(FsNeed::TopLevelEntry),
+                NeededGrant::Fs(FsNeed::Write),
+            ],
+            false
+        ),
+        [write, top_level]
+    );
     assert_eq!(
         hints(&[NeededGrant::Fs(FsNeed::OpenDir)], false),
         [open_dir]

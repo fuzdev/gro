@@ -8,7 +8,7 @@ use std::path::Path;
 use serde_json::Value;
 
 use crate::support::{Scratch, fgro_command, spawn, take_build_fallback, without_unboxed_note};
-use crate::{HINT_READ, HINT_WRITE};
+use crate::{HINT_READ, HINT_TOP_LEVEL, HINT_WRITE};
 
 /// The script [`fs_a_root_s_directory_is_neither_moved_nor_removed`] runs:
 /// each remove and rename the rule refuses or allows, through a handle on
@@ -296,7 +296,7 @@ fn fs_a_write_s_paths_are_judged_by_the_handle_s_scope() {
         (
             Some(1),
             "FsError not_granted\n".to_owned(),
-            refusal("a write", format!("{p}/g.txt"), HINT_WRITE)
+            refusal("a write", format!("{p}/g.txt"), HINT_TOP_LEVEL)
         )
     );
     for name in ["project_above", "project_absolute", "above", "absolute"] {
@@ -307,17 +307,19 @@ fn fs_a_write_s_paths_are_judged_by_the_handle_s_scope() {
         );
     }
     for name in ["project_set_times", "project_set_mode", "project_symlink"] {
-        let path = if name == "project_symlink" {
-            "l"
+        // a new link at the top level hints the box's rule, a change to
+        // an entry already there the flag
+        let (path, hint) = if name == "project_symlink" {
+            ("l", HINT_TOP_LEVEL)
         } else {
-            "package.json"
+            ("package.json", HINT_WRITE)
         };
         assert_eq!(
             run(name),
             (
                 Some(1),
                 "FsError not_granted\n".to_owned(),
-                refusal("a write", format!("{p}/{path}"), HINT_WRITE)
+                refusal("a write", format!("{p}/{path}"), hint)
             ),
             "{name}"
         );

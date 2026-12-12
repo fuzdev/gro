@@ -236,6 +236,70 @@ for (const [name, call] of [['copy', () => fs.project.copy('src/a.txt', 'new.txt
         std::fs::read_to_string(scratch.0.join("project/gro.policy.json")).unwrap(),
         "{\"tasks\": {}}\n"
     );
+    // the kernel's refusal names the wall in its cause, so nothing hints
+    assert!(!stderr.contains("hint:"), "{stderr}");
+}
+
+/// A write of a new top-level entry with no write grant is refused
+/// `not_granted`, hinting the box's rule, which `--allow-write=.` wouldn't
+/// get past, not the flag; an entry already there still hints the flag.
+#[test]
+#[cfg_attr(
+    not(feature = "snapshot"),
+    ignore = "fgro run runs in its box only from a snapshot build"
+)]
+fn a_new_top_level_entry_s_refusal_hints_the_box_s_rule() {
+    let scratch = project(
+        "run_boxed_top_level",
+        &[
+            ("project/old.txt", "o"),
+            (
+                "project/main.mjs",
+                "import {fs} from '@fuzdev/gro/fs.ts';
+import {args} from '@fuzdev/gro/args.ts';
+try {
+\tawait fs.project.write(args[0], 'x');
+} catch (error) {
+\tconsole.log(error.kind);
+}
+",
+            ),
+        ],
+    );
+    let p = std::fs::canonicalize(scratch.0.join("project")).unwrap();
+    let p = p.display();
+    for (path, hint) in [
+        (
+            "REPORT.md",
+            "hint: a new entry at the project's top level stays read-only in the run's box, so \
+             add --allow-write naming a directory already there, open it with fs.open_dir, and \
+             write through that handle, or create the entry before the run",
+        ),
+        (
+            "old.txt",
+            "hint: add --allow-write naming the directory to grant what fs refused, then open it \
+             with fs.open_dir and write through that handle",
+        ),
+    ] {
+        let (code, stdout, stderr) = run(in_scratch(
+            &scratch,
+            &scratch.0.join("project"),
+            &["run", "main.mjs", path],
+        ));
+        assert_eq!(
+            (code, stdout.as_str()),
+            (Some(1), "not_granted\n"),
+            "{stderr}"
+        );
+        assert_eq!(
+            stderr,
+            format!(
+                "error: fs refused a write: not_granted: {p}/{path}\n\
+                 error: a refusal fails the run, whether or not the program caught it\n{hint}\n"
+            )
+        );
+    }
+    assert!(!scratch.0.join("project/REPORT.md").exists());
 }
 
 /// A program the run grants writes its own temporary directory and what

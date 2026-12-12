@@ -4,7 +4,7 @@
 use std::fmt::Write as _;
 
 use crate::support::{Scratch, fgro_command, spawn, without_unboxed_note};
-use crate::{HINT_LINK, HINT_OPEN_DIR, HINT_READ, HINT_WRITE};
+use crate::{HINT_LINK, HINT_OPEN_DIR, HINT_READ, HINT_TOP_LEVEL, HINT_WRITE};
 
 /// The script [`fs_a_refused_move_of_a_root_hints_no_grant`] runs: the call
 /// it names through `fs.project`, which doesn't write, caught.
@@ -400,7 +400,7 @@ fn fs_a_scope_a_root_grants_hints_the_handle_to_open() {
     );
     assert_eq!(
         run(&["--allow-write=dist", "main.js", "-", "copy_out"]),
-        refused(&[(write, format!("{p}/x"))], &[HINT_WRITE])
+        refused(&[(write, format!("{p}/x"))], &[HINT_TOP_LEVEL])
     );
     assert_eq!(
         run(&["--allow-write=dist", "main.js", "-", "rename_in"]),
@@ -408,7 +408,7 @@ fn fs_a_scope_a_root_grants_hints_the_handle_to_open() {
     );
     assert_eq!(
         run(&["--allow-write=dist", "main.js", "-", "rename_out"]),
-        refused(&[(write, format!("{p}/dist/.keep"))], &[HINT_WRITE])
+        refused(&[(write, format!("{p}/dist/.keep"))], &[HINT_TOP_LEVEL])
     );
     assert_eq!(
         run(&[
@@ -442,7 +442,7 @@ fn fs_a_scope_a_root_grants_hints_the_handle_to_open() {
                 (open_dir, format!("{p}/dist/y")),
                 (write, format!("{p}/x")),
             ],
-            &[HINT_WRITE, HINT_OPEN_DIR]
+            &[HINT_TOP_LEVEL, HINT_OPEN_DIR]
         )
     );
 }

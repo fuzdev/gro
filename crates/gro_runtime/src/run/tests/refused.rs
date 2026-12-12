@@ -769,3 +769,125 @@ for (const call of [() => fs.project.read_text('d.txt'), () => fs.project.write(
     );
     assert!(!test_dir.path().join("o.txt").exists());
 }
+
+/// In the run's box, an op that makes an entry under a new name at the
+/// project's root's top level, by its path's first name, needs its own
+/// kind, which the box wouldn't let through whatever the flags grant: a
+/// write, a recursive `mkdir` beneath the new name, and a rename to it,
+/// whose source is there; apart from a write of an entry already there or
+/// beneath a directory, and a remove of a name that isn't there, which
+/// makes nothing, which a grant would let through. With no box, as below
+/// the kernel's floor, there's no such wall, and each needs the grant. The
+/// program sees `not_granted` either way.
+#[test]
+fn a_new_top_level_entry_s_write_needs_its_own_kind() {
+    let script = "import { fs } from '@fuzdev/gro/fs.ts';
+const kinds = [];
+for (const call of [
+\t() => fs.project.write('NEW.md', 'x'),
+\t() => fs.project.write('NEW_DIR/x.txt', 'x'),
+\t() => fs.project.mkdir('NEW_TREE/a/b', { recursive: true }),
+\t() => fs.project.rename('sub/a.txt', 'RENAMED.txt'),
+\t() => fs.project.write('old.txt', 'x'),
+\t() => fs.project.write('sub/new.txt', 'x'),
+\t() => fs.project.remove('ABSENT', { missing_ok: true }),
+]) {
+\ttry {
+\t\tawait call();
+\t} catch (error) {
+\t\tkinds.push(error.kind);
+\t}
+}
+if (kinds.join() !== Array(7).fill('not_granted').join()) throw Error(kinds.join());
+";
+    let needed = |boxed: bool| {
+        let engine = init_engine(Confinement::Unconfined, &EngineOptions::default()).unwrap();
+        let test_dir = TestDir::in_system_temp(if boxed {
+            "refused_top_level_boxed"
+        } else {
+            "refused_top_level"
+        });
+        let dir = test_dir.path().to_owned();
+        std::fs::write(dir.join("package.json"), r#"{"name": "p"}"#).unwrap();
+        std::fs::write(dir.join("old.txt"), "o").unwrap();
+        std::fs::create_dir(dir.join("sub")).unwrap();
+        std::fs::write(dir.join("sub/a.txt"), "a").unwrap();
+        std::fs::write(dir.join("main.mjs"), script).unwrap();
+        // the embedder's cause for a write its box refuses, which a run in
+        // its box has
+        let denied_write_cause = boxed.then(|| crate::DeniedWriteCause {
+            cause: "the box".to_owned(),
+            writable: Vec::new(),
+        });
+        let options = RuntimeOptions {
+            authority: granted(),
+            exit_step: Some(never_exits),
+            denied_write_cause,
+            ..crate::test_support::source_options()
+        };
+        let entry = dir.join("main.mjs");
+        let outcome = std::thread::Builder::new()
+            .stack_size(STACK_SIZE)
+            .spawn(move || Ended::from(run_main(engine, &options, &entry, &dir)))
+            .unwrap()
+            .join()
+            .unwrap();
+        assert!(outcome.result.is_ok(), "{:?}", outcome.result);
+        for name in ["NEW.md", "NEW_DIR", "NEW_TREE", "RENAMED.txt"] {
+            assert!(!test_dir.path().join(name).exists(), "{name}");
+        }
+        // each op's refusal by the kind it needed and the path it names,
+        // beneath the project
+        let prefix = format!(
+            "not_granted: {}",
+            std::fs::canonicalize(test_dir.path()).unwrap().display()
+        );
+        let listed: Vec<(Option<FsNeed>, String)> = outcome
+            .refused
+            .listed
+            .iter()
+            .map(|refusal| {
+                let RefusedBy::Fs(need) = refusal.by else {
+                    panic!("{refusal:?}");
+                };
+                let path = refusal
+                    .message
+                    .strip_prefix(&prefix)
+                    .unwrap_or(&refusal.message);
+                (need, path.to_owned())
+            })
+            .collect();
+        (listed, outcome.refused.needed)
+    };
+    let top = Some(FsNeed::TopLevelEntry);
+    let write = Some(FsNeed::Write);
+    let rows = |made: Option<FsNeed>| {
+        [
+            (made, "/NEW.md"),
+            (made, "/NEW_DIR/x.txt"),
+            (made, "/NEW_TREE/a/b"),
+            // a rename names its source, which is there, and is judged by
+            // its destination
+            (made, "/sub/a.txt"),
+            (write, "/old.txt"),
+            (write, "/sub/new.txt"),
+            (write, "/ABSENT"),
+        ]
+        .map(|(need, path)| (need, path.to_owned()))
+        .to_vec()
+    };
+    assert_eq!(
+        needed(true),
+        (
+            rows(top),
+            vec![
+                NeededGrant::Fs(FsNeed::TopLevelEntry),
+                NeededGrant::Fs(FsNeed::Write),
+            ]
+        )
+    );
+    assert_eq!(
+        needed(false),
+        (rows(write), vec![NeededGrant::Fs(FsNeed::Write)])
+    );
+}

@@ -83,7 +83,7 @@ pub(super) mod writes;
 
 use std::cell::{Cell, Ref, RefCell};
 use std::ffi::OsString;
-use std::os::fd::OwnedFd;
+use std::os::fd::{AsFd as _, OwnedFd};
 use std::sync::Arc;
 
 use deno_core::{OpState, v8};
@@ -464,7 +464,9 @@ fn fs_holder(state: &OpState, holder: Holder, need: Option<FsNeed>, path: &str) 
             (!project.fs.as_ref().is_some_and(|fs| fs.temp)).then_some(FsNeed::Temp),
         ),
         Some(need @ (FsNeed::LinkTarget | FsNeed::OpenDir)) => (Some(need), None),
-        Some(FsNeed::EntryDirRead | FsNeed::EntryDirWrite) | None => (None, None),
+        Some(FsNeed::EntryDirRead | FsNeed::EntryDirWrite | FsNeed::TopLevelEntry) | None => {
+            (None, None)
+        }
     };
     FsHolder::Package {
         name: package.name.clone(),
@@ -618,6 +620,11 @@ struct Op<'r> {
     handle: Handle,
     /// The handle's directory's absolute path.
     handle_path: String,
+    /// Whether the run is in its kernel box, which writes only the
+    /// top-level entries the project had as it started, as the embedder's
+    /// cause for a write the box refuses says
+    /// ([`HostData::denied_write_cause`]): a refusal's hint reads it.
+    boxed: bool,
 }
 
 /// A path an op was given, resolved beneath its handle.
@@ -647,10 +654,14 @@ impl<'r> Op<'r> {
             .get(handle.root)
             .ok_or_else(|| Failure::Plain("an fs handle names no root of the run".to_owned()))?;
         let handle_path = join(root.handle_base(), &handle.beneath);
+        let boxed = state
+            .try_borrow::<HostData>()
+            .is_some_and(|data| data.denied_write_cause.is_some());
         Ok(Self {
             table,
             handle,
             handle_path,
+            boxed,
         })
     }
 
@@ -722,17 +733,33 @@ impl<'r> Op<'r> {
         })
     }
 
+    /// That the handle's scope allows `access` to `ends`, as
+    /// [`Op::check_creating`] checks it for an op that makes no entry.
+    fn check(&self, access: Access, ends: &[&End], ruled: bool) -> Result<(), Failure> {
+        self.check_creating(access, ends, ruled, None)
+    }
+
     /// That the handle's scope allows `access` to `ends`, the paths the op
-    /// does it to, in the order it was given them: else `not_granted`
+    /// does it to, in the order it was given them, `created` the one where
+    /// it makes an entry, if it makes one: else `not_granted`
     /// naming the first, or the handle's own directory for none, before
     /// anything is looked up, recorded as it's thrown with what would let
     /// it through ([`scope_needed`]), a grant in the project's root where
     /// that's the entry's own directory as its own kind
-    /// ([`FsNeed::EntryDirRead`], [`FsNeed::EntryDirWrite`]); but with nothing that would, when
-    /// `ruled`, an op the rule for a root's directory refuses, and one of
-    /// `ends` is or holds a root's directory by its text, which no grant
-    /// lets through.
-    fn check(&self, access: Access, ends: &[&End], ruled: bool) -> Result<(), Failure> {
+    /// ([`FsNeed::EntryDirRead`], [`FsNeed::EntryDirWrite`]), and, in the
+    /// run's box, the project's making an entry under a new name at its
+    /// root's top level as its own ([`FsNeed::TopLevelEntry`], the one case
+    /// looked up, after the refusal is decided and only for its hint); but
+    /// with nothing that would, when `ruled`, an op the rule for a root's
+    /// directory refuses, and one of `ends` is or holds a root's directory
+    /// by its text, which no grant lets through.
+    fn check_creating(
+        &self,
+        access: Access,
+        ends: &[&End],
+        ruled: bool,
+        created: Option<&End>,
+    ) -> Result<(), Failure> {
         if self.handle.scope.meets(access.scope()) {
             return Ok(());
         }
@@ -742,18 +769,21 @@ impl<'r> Op<'r> {
             None
         } else {
             let need = scope_needed(roots, self.view(), &targets, access);
+            let project = self.handle.holder == Holder::PROJECT && need == access.grant();
             // the unbounded root grants only as a flag naming it joins to
-            // it, the project's
-            Some(
-                if self.handle.holder == Holder::PROJECT
-                    && need == access.grant()
-                    && self.table.in_unbounded_root(&targets)
-                {
-                    access.entry_dir()
-                } else {
-                    need
-                },
-            )
+            // it, the project's; in the run's box, an entry made under a new
+            // name at the top level of a bounded one stays read-only
+            // whatever the flags grant
+            Some(if project && self.table.in_unbounded_root(&targets) {
+                access.entry_dir()
+            } else if project
+                && self.boxed
+                && created.is_some_and(|created| self.under_new_top_level_name(&created.target))
+            {
+                FsNeed::TopLevelEntry
+            } else {
+                need
+            })
         };
         Err(Failure::NotGranted {
             path: ends
@@ -762,6 +792,26 @@ impl<'r> Op<'r> {
             need,
             holder: self.handle.holder,
         })
+    }
+
+    /// Whether `target`, an absolute path, lies beneath the project's root,
+    /// the table's first, by its text, under a first name the root's
+    /// directory doesn't hold now: a review signal's input, read only for a
+    /// refusal's hint, so a root that isn't open reads as none.
+    fn under_new_top_level_name(&self, target: &str) -> bool {
+        let Some(root) = self.table.roots().first() else {
+            return false;
+        };
+        let (Some(base), Ok(fd)) = (root.path(), root.fd.as_ref()) else {
+            return false;
+        };
+        target
+            .strip_prefix(base)
+            .and_then(|rest| rest.strip_prefix('/'))
+            .and_then(|rest| rest.split('/').next())
+            .is_some_and(|name| {
+                !name.is_empty() && name != "." && name != ".." && sys::is_absent(fd.as_fd(), name)
+            })
     }
 
     /// The view of the handle's holder, which a refusal's hint reads.

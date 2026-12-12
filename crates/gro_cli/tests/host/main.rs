@@ -85,6 +85,18 @@ const HINT_READ: &str = "hint: add --allow-read naming the directory to grant wh
 const HINT_WRITE: &str = "hint: add --allow-write naming the directory to grant what fs refused, \
                           then open it with fs.open_dir and write through that handle";
 
+/// The hint after an fs refusal of the project's making an entry under a
+/// new name at its root's top level, which the run's box keeps read-only
+/// whatever the flags grant, in a build that runs in its box; with no box,
+/// [`HINT_WRITE`].
+const HINT_TOP_LEVEL: &str = if cfg!(feature = "snapshot") {
+    "hint: a new entry at the project's top level stays read-only in the run's box, so add \
+     --allow-write naming a directory already there, open it with fs.open_dir, and write \
+     through that handle, or create the entry before the run"
+} else {
+    HINT_WRITE
+};
+
 /// The hint after an fs refusal through a handle whose scope lacks the op,
 /// on a directory a root already grants it in.
 const HINT_OPEN_DIR: &str = "hint: the run grants what fs refused: \

@@ -484,6 +484,11 @@ which a grant of the target's directory needn't let through, since a root holds 
 (a target in no root needs that grant before its directory opens, which a read refusal of it then hints);
 `hint: add --allow-write naming the directory to grant what fs refused, then open it with fs.open_dir and write through that handle`, for a write through a handle that doesn't write,
 since a handle never gains what its root lacked, so `fs.project` writes nothing, whatever is granted inside it;
+in its place, in the run's box, for the project's code making an entry (`write`, `mkdir`, `symlink`, a copy's `to`, or a rename's `to`) under a name at the top level of the project's root that the root doesn't hold as the refusal is made, the path's first name beneath it,
+`hint: a new entry at the project's top level stays read-only in the run's box, so add --allow-write naming a directory already there, open it with fs.open_dir, and write through that handle, or create the entry before the run`,
+since the box writes only the top-level entries the project had as the run started, so `--allow-write=.` wouldn't let it through ([box](box.md#what-a-commands-box-admits));
+under `--allow-write=.` the same write isn't refused but fails `permission_denied`, its cause naming the box's rule, with no hint;
+a refused write to a top-level entry already there that the box keeps read-only even under `--allow-write=.` (`.git`, `node_modules`, a dot-entry, a symlink, a hard-linked file, or the policy file) gets the generic write hint, which `--allow-write=.` can't satisfy: a directory among them is written only through a flag naming it, like `--allow-write=.github` ([box](box.md#what-a-commands-box-admits)), and a file among them can't be written from the run at all;
 and, when a root already grants what was refused, holding by its text the path a read reads or each path a write writes (a copy's `to`, a rename's `from` and `to`), `hint: the run grants what fs refused: open the directory with fs.open_dir and use that handle`,
 never a flag, which would widen the handle's root (the whole project, for a write through `fs.project`);
 the same line ends the report of an uncaught `outside_root`, a path that leaves its handle by `..` or is absolute, like `fs.project.read_text('../x/f')`,

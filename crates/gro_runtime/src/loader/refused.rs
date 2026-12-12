@@ -279,6 +279,13 @@ pub enum FsNeed {
     EntryDirRead,
     /// A write there, as [`FsNeed::EntryDirRead`] is for a read.
     EntryDirWrite,
+    /// A write of a new entry at the top level of the project's root, a
+    /// name the root's directory doesn't hold: the run's kernel box writes
+    /// only the top-level entries the project had as the run started, so
+    /// a grant of the root wouldn't let it through. Internal to the
+    /// report: the error the program sees is `not_granted`, as for
+    /// [`FsNeed::Write`].
+    TopLevelEntry,
 }
 
 /// One refusal, as a run's record lists it.
