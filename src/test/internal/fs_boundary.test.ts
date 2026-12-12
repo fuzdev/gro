@@ -410,16 +410,15 @@ describe('fs_open_dir_path', () => {
 		mkdirSync(join(sandbox.root, 'sub'));
 		const opened = await fs_open_dir_path(join(sandbox.root, 'sub'));
 		assert.ok(opened);
-		assert.strictEqual(opened.dir.path, join(sandbox.root, 'sub'));
-		assert.strictEqual(opened.path, '');
+		assert.strictEqual(opened.path, join(sandbox.root, 'sub'));
 	});
 
 	test('follows a symlink to the directory', async () => {
 		symlinkSync(sandbox.outside, join(sandbox.root, 'link'));
 		const opened = await fs_open_dir_path(join(sandbox.root, 'link'));
 		assert.ok(opened);
-		assert.strictEqual(opened.dir.path, sandbox.outside);
-		assert.strictEqual(await opened.dir.read_text('secret.txt'), 'secret');
+		assert.strictEqual(opened.path, sandbox.outside);
+		assert.strictEqual(await opened.read_text('secret.txt'), 'secret');
 	});
 
 	test('a directory beneath the project is its own handle, opened by its real path', async () => {
@@ -427,23 +426,19 @@ describe('fs_open_dir_path', () => {
 		for (const path of [join(fs.project.path, 'src/lib/'), 'src/lib', 'src_link/lib']) {
 			const opened = await fs_open_dir_path(path);
 			assert.ok(opened, path);
-			assert.notStrictEqual(opened.dir, fs.project, path);
-			assert.strictEqual(opened.dir.path, join(project, 'src/lib'), path);
-			assert.strictEqual(opened.path, '', path);
+			assert.notStrictEqual(opened, fs.project, path);
+			assert.strictEqual(opened.path, join(project, 'src/lib'), path);
 		}
 		const opened = await fs_open_dir_path('src/lib');
 		assert.ok(opened);
-		await opened.dir.write('written.ts', 'w');
+		await opened.write('written.ts', 'w');
 		assert.strictEqual(readFileSync(join(project, 'src/lib/written.ts'), 'utf8'), 'w');
 	});
 
 	test('the project directory itself is `fs.project`', async () => {
 		symlinkSync(project, join(sandbox.root, 'project_link'));
 		for (const path of ['.', './', 'src/..', project, join(sandbox.root, 'project_link')]) {
-			const opened = await fs_open_dir_path(path);
-			assert.ok(opened, path);
-			assert.strictEqual(opened.dir, fs.project, path);
-			assert.strictEqual(opened.path, '', path);
+			assert.strictEqual(await fs_open_dir_path(path), fs.project, path);
 		}
 	});
 
@@ -519,7 +514,7 @@ describe('a directory beneath the project', () => {
 		);
 		await paths.copy_path('package.json', 'copied.json');
 		assert.strictEqual(readFileSync(join(project, 'copied.json'), 'utf8'), '{}');
-		assert.strictEqual((await paths.open_dir_path('.'))?.dir, fs.project);
+		assert.strictEqual(await paths.open_dir_path('.'), fs.project);
 		assert.deepEqual(opened, []);
 	});
 

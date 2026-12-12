@@ -1103,7 +1103,8 @@ Its results are the Node module's, held to them by the differential cases on Gro
   the same inside and outside the project; then its `open_path` hands back `fs.project` for a real path beneath the project,
   or else a handle on its parent, while its other ops open the directory they act in by its own real path
   with `fs.open_dir`, the project's own `fs.project`.
-  So on gro a directory a narrow flag grants, like `--allow-write=out`, is written through `open_dir_path`'s handle on it,
+  Its `open_dir_path` returns that directory's handle, `null` when nothing is there,
+  so on gro a directory a narrow flag grants, like `--allow-write=out`, is written through it,
   while `fs.project` and an `open_path` result beneath the project hold only what the project's root does.
   Its `remove_path` and `empty_dir_path` refuse the protected directories [below](#gros-guards-on-its-own-destructive-paths).
   Gro's own code reaches every path it names through it, its well-known paths like `build/` and `.gro/` too,

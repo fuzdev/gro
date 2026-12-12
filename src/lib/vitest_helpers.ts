@@ -37,7 +37,7 @@ export const find_test_files = async (
 	dir: string
 ): Promise<Array<FsSearchResult>> => {
 	const root = await fs_paths.open_dir_path(dir);
-	if (root === null || (await root.dir.stat(root.path)) === null) return [];
+	if (root === null) return [];
 
 	const found: Array<FsSearchResult> = [];
 	// each real directory with whether a directory name above it matched the pattern
@@ -48,7 +48,7 @@ export const find_test_files = async (
 			? await fs_paths.open_dir_path(posix_join(dir, relative_dir))
 			: root;
 		if (opened === null) return;
-		const key = (named_test ? '1' : '0') + posix_join(opened.dir.path, opened.path);
+		const key = (named_test ? '1' : '0') + opened.path;
 		if (searched.has(key)) return;
 		searched.add(key);
 		const subdirs: Array<[string, boolean]> = [];
@@ -58,7 +58,7 @@ export const find_test_files = async (
 				found.push({ path, id: posix_join(dir, path), is_directory: false, kind });
 			}
 		};
-		for await (const { name, kind } of opened.dir.list(opened.path)) {
+		for await (const { name, kind } of opened.list()) {
 			if (VITEST_EXCLUDED_NAMES.has(name)) continue;
 			const path = relative_dir ? relative_dir + '/' + name : name;
 			if (kind === 'directory') subdirs.push([path, named_test || has_test_pattern(name)]);

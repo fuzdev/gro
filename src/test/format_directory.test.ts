@@ -586,8 +586,8 @@ describe('patterns that find no file to format', () => {
 					...fs_paths,
 					open_dir_path: async (path) => {
 						opened.push(path);
-						const result = await fs_paths.open_dir_path(path);
-						return result && { ...result, dir: spy_list(result.dir) };
+						const dir = await fs_paths.open_dir_path(path);
+						return dir && spy_list(dir);
 					}
 				},
 				{

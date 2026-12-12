@@ -2,7 +2,7 @@ import { vi, type Mock } from 'vitest';
 import { isAbsolute, relative, resolve } from 'node:path';
 
 import type { DirEntry, FileInfo, FsDir, FsStatOptions } from '#lib/fs.ts';
-import { FsError } from '#lib/fs_error.ts';
+import { FsError, is_fs_error } from '#lib/fs_error.ts';
 import type { FsOpenedPath, FsPaths } from '#lib/fs_paths.ts';
 import { fs_search } from '#lib/fs_search.ts';
 import { compare_code_points } from '#lib/internal/code_points.ts';
@@ -61,7 +61,7 @@ const PATH_OPS = OPS.filter((op) => op !== 'readonly' && op !== 'rename' && op !
 /**
  * A handle on the directory at `path` beneath the mock `project`, each op run on `project`
  * with its paths beneath `path`, so a test sees every op on the project's mock, as it would
- * with `path` reached through `project`. Unlike the real module, nothing checks `path` exists.
+ * with `path` reached through `project`.
  */
 const create_mock_fs_subdir = (project: MockFsDir, path: string): FsDir => {
 	const beneath = (p: string = ''): string => (p ? path + '/' + p : path);
@@ -79,12 +79,32 @@ const create_mock_fs_subdir = (project: MockFsDir, path: string): FsDir => {
 };
 
 /**
+ * Opens the directory at `path` beneath the mock `project` as `create_mock_fs_subdir` does,
+ * after the project's `stat`, which the test sets, finds one there, as `fs.open_dir` does:
+ * `not_found` for nothing, `not_a_directory` for anything else.
+ * @throws `FsError` - `not_found` or `not_a_directory`, naming `requested`
+ */
+const open_mock_fs_subdir = async (
+	project: MockFsDir,
+	path: string,
+	requested: string
+): Promise<FsDir> => {
+	const info = await project.stat(path);
+	if (info === null) throw new FsError('not_found', requested);
+	if (info.kind !== 'directory') throw new FsError('not_a_directory', requested);
+	return create_mock_fs_subdir(project, path);
+};
+
+/**
  * The fs host module with `fs.project` a mock directory on the cwd,
  * for a test of a task, the composition root that imports it:
  * `vi.mock('#lib/fs.ts', async () => (await import('./fs_mocks.ts')).create_mock_fs_module())`.
  * `open_dir` opens a directory beneath the project as a view of its mock, and throws for any
  * other, as `temp_dir` does, so a path outside the project fails loudly, and `real_path` returns
  * the path as given, so an `FsPaths` over the mock follows no symlink and reads nothing on disk.
+ * Unlike the real `open_dir`, it opens a directory whether or not the mock holds one,
+ * so its `FsPaths`' `open_dir_path` is never `null` and a `remove_path` with a missing parent
+ * reaches the mock's `remove`: the task tests built on it leave their `stat` unset.
  */
 export const create_mock_fs_module = async (): Promise<typeof import('#lib/fs.ts')> => {
 	const actual = await vi.importActual<typeof import('#lib/fs.ts')>('#lib/fs.ts');
@@ -294,8 +314,9 @@ export const create_mock_fs_paths = (
 /**
  * Creates a mock `FsPaths` whose ops resolve every path beneath its project,
  * lexically, following no symlink, a relative path against the project's `path`,
- * each op then run on the mock project with its path beneath it.
- * A path outside the project throws, since the mock opens no other directory.
+ * each op then run on the mock project with its path beneath it, and `open_dir_path`
+ * opening a directory as the mock `fs.open_dir` does, `null` when the mock's `stat` finds
+ * nothing there. A path outside the project throws, since the mock opens no other directory.
  * `search_path` runs `fs_search` on the project, its ids starting with the path as named.
  * `vi.resetAllMocks` keeps the ops resolving.
  * @param project - the mock project directory, defaults to one at `/project`
@@ -315,7 +336,16 @@ export const create_mock_project_fs_paths = (
 	const join_beneath = (path: string, name: string): string => (path ? path + '/' + name : name);
 	return create_mock_fs_paths(project, {
 		open_path: async (path) => open(path),
-		open_dir_path: async (path) => open(path),
+		open_dir_path: async (path) => {
+			const r = to_relative(path).replace(/\/$/, '');
+			if (!r) return dir;
+			try {
+				return await open_mock_fs_subdir(project, r, path);
+			} catch (error) {
+				if (is_fs_error(error, 'not_found')) return null;
+				throw error;
+			}
+		},
 		search_path: async (path, options) =>
 			fs_search(dir, { ...options, path: to_relative(path), id_dir: resolve(project.path, path) }),
 		copy_path: async (from, to, options) =>

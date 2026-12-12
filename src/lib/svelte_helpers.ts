@@ -44,7 +44,7 @@ export const find_svelte_files = async (
 	dir: string
 ): Promise<Array<FsSearchResult>> => {
 	const root = await fs_paths.open_dir_path(dir);
-	if (root === null || (await root.dir.stat(root.path)) === null) return [];
+	if (root === null) return [];
 
 	const found: Array<FsSearchResult> = [];
 	// each real directory searched, by its path
@@ -76,7 +76,7 @@ export const find_svelte_files = async (
 			}
 		}
 	};
-	await search(root, '');
+	await search({ dir: root, path: '' }, '');
 
 	return found.sort((a, b) => compare_paths_by_segment(a.path, b.path));
 };

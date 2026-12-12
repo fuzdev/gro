@@ -59,9 +59,7 @@ describe('create_fs_paths', () => {
 		assert.strictEqual(opened.dir, fs_paths.project);
 		assert.strictEqual(opened.path, 'a.txt');
 		assert.strictEqual(await opened.dir.read_text(opened.path), 'a');
-		const dir = await fs_paths.open_dir_path('.');
-		assert.strictEqual(dir?.dir, fs_paths.project);
-		assert.strictEqual(dir?.path, '');
+		assert.strictEqual(await fs_paths.open_dir_path('.'), fs_paths.project);
 	});
 
 	test('a relative path climbing out of the project opens outside it', async () => {

@@ -32,7 +32,7 @@ export const gen: Gen = async ({ origin_id }) => {
 	const opened = await fs_paths.open_dir_path(src_lib_path);
 	if (!opened) throw Error(`no directory at ${src_lib_path}`);
 	const tasks = await task_registry_find_builtins(
-		opened.dir.dir(opened.path).readonly(),
+		opened.readonly(),
 		import_module_node,
 		fs_paths.project.path
 	);

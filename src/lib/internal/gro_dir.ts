@@ -64,10 +64,9 @@ export const gro_dir_is_in_git_work_tree = async (
 ): Promise<boolean> => {
 	for (let path = real; ; path = posix_dirname(path)) {
 		try {
-			const opened = await fs_paths.open_dir_path(path);
-			if (opened === null) return true;
-			const git_path = opened.path ? opened.path + '/' + GIT_DIRNAME : GIT_DIRNAME;
-			if ((await opened.dir.stat(git_path, { follow: false })) !== null) return true;
+			const dir = await fs_paths.open_dir_path(path);
+			if (dir === null) return true;
+			if ((await dir.stat(GIT_DIRNAME, { follow: false })) !== null) return true;
 		} catch {
 			return true;
 		}

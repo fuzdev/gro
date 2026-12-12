@@ -456,7 +456,7 @@ import { args } from '@fuzdev/gro/args.ts';
 import { create_fs_paths } from '@fuzdev/gro/fs_paths.ts';
 const paths = create_fs_paths(fs, { cwd: fs.project.path, home: undefined });
 const calls = {
-\topen_dir: async () => (await paths.open_dir_path('out')).dir.write('a.txt', 'a'),
+\topen_dir: async () => (await paths.open_dir_path('out')).write('a.txt', 'a'),
 \tsearch: async () => (await paths.search_path('out')).map((f) => f.path).join(','),
 \tcopy: () => paths.copy_path('out/f.txt', 'out/g.txt'),
 \tempty: () => paths.empty_dir_path('out/sub'),

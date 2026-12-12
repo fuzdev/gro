@@ -467,7 +467,7 @@ const to_closure = async (
 const load_table = async (fs_paths: FsPaths, src_lib_path: string): Promise<ClosureTable> => {
 	const opened = await fs_paths.open_dir_path(src_lib_path);
 	if (!opened) throw Error(`no directory at ${src_lib_path}`);
-	const src_lib = opened.dir.dir(opened.path).readonly();
+	const src_lib = opened.readonly();
 	const builtins: Map<string, ClosureTableEntry> = new Map();
 	const entries = await task_registry_find_builtins(
 		src_lib,

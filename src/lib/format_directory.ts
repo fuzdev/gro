@@ -376,8 +376,8 @@ const search_glob = async (
 ): Promise<Array<FormatFile> | null> => {
 	const project = fs_paths.project.path;
 	const { base_dir, rest } = to_glob_parts(pattern, project);
-	const opened = await fs_paths.open_dir_path(base_dir);
-	if (opened === null) return null;
+	const base = await fs_paths.open_dir_path(base_dir);
+	if (base === null) return null;
 	// only the segments after the base directory are glob syntax: the base, the project's path
 	// and the pattern's leading literal directories, is opened through the filesystem,
 	// so a brace or bracket in a directory's name is never read as a glob
@@ -400,8 +400,7 @@ const search_glob = async (
 		unbounded || !is_directory || id.slice(base_prefix.length).split('/').length < rest.length;
 	let stopped = false;
 	try {
-		const found = await fs_search(opened.dir, {
-			path: opened.path,
+		const found = await fs_search(base, {
 			id_dir: base_dir,
 			filter: [
 				() => !stopped,
@@ -417,7 +416,7 @@ const search_glob = async (
 		const files: Array<FormatFile> = [];
 		for (const f of found) {
 			if (f.kind !== 'file') continue;
-			files.push({ id: f.id, dir: opened.dir, path: join_beneath(opened.path, f.path) });
+			files.push({ id: f.id, dir: base, path: f.path });
 		}
 		return files;
 	} finally {
@@ -506,15 +505,14 @@ const collect_source_files = async (
 	// opened once, the found files read and written beneath it
 	const opened = await fs_paths.open_dir_path(dir_id);
 	if (opened !== null) {
-		const found = await fs_search(opened.dir, {
-			path: opened.path,
+		const found = await fs_search(opened, {
 			id_dir: dir_id,
 			filter: to_search_filters_relative(filter, posix_resolve(project, root), dir_id),
 			file_filter: (path) => FORMATTABLE_MATCHER.test(path)
 		});
 		for (const f of found) {
 			if (f.kind !== 'file') continue; // a symlink, which the sweep never follows
-			files.push({ id: f.id, dir: opened.dir, path: join_beneath(opened.path, f.path) });
+			files.push({ id: f.id, dir: opened, path: f.path });
 		}
 	}
 	if (dir === posix_join(root, 'src/')) {
@@ -523,10 +521,9 @@ const collect_source_files = async (
 		if (root_dir !== null) {
 			const root_files = await Promise.all(
 				ROOT_FILES_DEFAULT.map(async (name): Promise<FormatFile | null> => {
-					const path = join_beneath(root_dir.path, name);
-					const info = await root_dir.dir.stat(path, { follow: false });
+					const info = await root_dir.stat(name, { follow: false });
 					return info?.kind === 'file'
-						? { id: posix_join(root, name), dir: root_dir.dir, path }
+						? { id: posix_join(root, name), dir: root_dir, path: name }
 						: null;
 				})
 			);
@@ -535,6 +532,3 @@ const collect_source_files = async (
 	}
 	return files;
 };
-
-const join_beneath = (dir_path: string, path: string): string =>
-	dir_path ? dir_path + '/' + path : path;

@@ -165,20 +165,18 @@ export const rewrite_dist_imports = async (
 	if (dist === null) return { scanned: 0, rewritten: 0 };
 	// regular files only, a symlink never followed into what it points at
 	const found = (
-		await fs_search(dist.dir, {
-			path: dist.path,
+		await fs_search(dist, {
 			id_dir: posix_resolve(fs_paths.project.path, dist_dir),
 			file_filter: (id) => id.endsWith('.js') || id.endsWith('.d.ts') || id.endsWith('.svelte')
 		})
 	).filter((f) => f.kind === 'file');
 
 	const changed = await map_concurrent(found, DIST_REWRITE_CONCURRENCY, async ({ path }) => {
-		const file_path = dist.path ? dist.path + '/' + path : path;
-		const content = await dist.dir.read_text(file_path);
+		const content = await dist.read_text(path);
 		// named by its path as the caller gave `dist_dir`, as the warning shows it
-		const next = rewrite_dist_file_imports(posix_join(dist_dir, file_path), content, log);
+		const next = rewrite_dist_file_imports(posix_join(dist_dir, path), content, log);
 		if (next === content) return false;
-		await dist.dir.write(file_path, next);
+		await dist.write(path, next);
 		// log?.debug(`rewrote relative .ts import specifiers to .js in ${path}`);
 		return true;
 	});

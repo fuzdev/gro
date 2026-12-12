@@ -12,8 +12,9 @@ import {
 } from './constants.ts';
 import { is_fs_error } from './fs_error.ts';
 import { escape_controls } from './escape_controls.ts';
-import type { FsOpenedPath, FsPaths } from './fs_paths.ts';
-import { posix_basename, posix_dirname, posix_join, posix_resolve } from '@fuzdev/fuz_util/path.ts';
+import type { FsDir } from './fs.ts';
+import type { FsPaths } from './fs_paths.ts';
+import { posix_basename, posix_dirname, posix_resolve } from '@fuzdev/fuz_util/path.ts';
 import {
 	GRO_DIR_MARKER_FILENAME,
 	gro_dir_has_marker,
@@ -126,7 +127,7 @@ const clean_gro_dir = async (
 			if (!is_fs_error(error)) throw error;
 		}
 		if (dangling) return;
-		let target: FsOpenedPath | null = null;
+		let target: FsDir | null = null;
 		try {
 			target = await fs_paths.open_dir_path(resolved);
 		} catch (error) {
@@ -134,9 +135,9 @@ const clean_gro_dir = async (
 			if (!is_fs_error(error)) throw error;
 		}
 		if (target !== null) {
-			const target_path = posix_join(target.dir.path, target.path);
+			const target_path = target.path;
 			if (!is_in_project(fs_paths, target_path)) {
-				const why = !(await gro_dir_has_marker(target.dir, target.path))
+				const why = !(await gro_dir_has_marker(target, ''))
 					? `it has no \`${GRO_DIR_MARKER_FILENAME}\`, so Gro didn't create it` +
 						' - Gro marks a `.gro/` target only when it creates it, so link `.gro/`' +
 						' to a path that does not exist yet, like a fresh one on a tmpfs'
@@ -146,7 +147,7 @@ const clean_gro_dir = async (
 						: null;
 				if (why === null) {
 					await fs_paths.empty_dir_path(resolved);
-					await gro_dir_mark(target.dir, target.path);
+					await gro_dir_mark(target, '');
 					return;
 				}
 				log?.warn(

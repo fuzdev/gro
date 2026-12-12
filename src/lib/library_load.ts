@@ -95,9 +95,7 @@ export interface LibraryLoadOptions {
  */
 const open_repo_dir = async (fs_paths: FsPaths, repo_dir: string): Promise<FsDir | null> => {
 	try {
-		const opened = await fs_paths.open_dir_path(repo_dir);
-		if (opened === null) return null;
-		return opened.path ? opened.dir.dir(opened.path) : opened.dir;
+		return await fs_paths.open_dir_path(repo_dir);
 	} catch (error) {
 		if (is_fs_error(error, 'not_found') || is_fs_error(error, 'not_a_directory')) return null;
 		throw error;

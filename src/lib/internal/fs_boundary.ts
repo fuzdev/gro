@@ -182,11 +182,11 @@ export const create_fs_boundary = (
 		}
 	};
 
-	const open_dir_path = async (path: string): Promise<FsOpenedPath | null> => {
+	const open_dir_path = async (path: string): Promise<FsDir | null> => {
 		const real = await to_real_path(fs, to_absolute(path));
-		if (real === project.path) return to_opened_path(project, '');
+		if (real === project.path) return project;
 		try {
-			return to_opened_path(await fs.open_dir(real), '');
+			return await fs.open_dir(real);
 		} catch (error) {
 			if (is_fs_error(error, 'not_found')) return null;
 			throw error;
@@ -197,9 +197,9 @@ export const create_fs_boundary = (
 		path: string,
 		options?: Omit<FsSearchOptions, 'path' | 'id_dir'>
 	): Promise<Array<FsSearchResult>> => {
-		const opened = await open_dir_path(path);
-		if (opened === null) return [];
-		return fs_search(opened.dir, { ...options, path: opened.path, id_dir: to_absolute(path) });
+		const dir = await open_dir_path(path);
+		if (dir === null) return [];
+		return fs_search(dir, { ...options, id_dir: to_absolute(path) });
 	};
 
 	const copy_path = async (from: string, to: string, options?: FsCopyOptions): Promise<void> => {
@@ -215,9 +215,9 @@ export const create_fs_boundary = (
 	};
 
 	const empty_dir_path = async (path: string): Promise<void> => {
-		const opened = await open_dir_path(path);
-		if (opened === null) return;
-		const target = opened.path ? posix_join(opened.dir.path, opened.path) : opened.dir.path;
+		const dir = await open_dir_path(path);
+		if (dir === null) return;
+		const target = dir.path;
 		if (is_protected_dir(target, await get_protected_dirs())) {
 			throw new FsError('io_error', to_absolute(path), {
 				cause: new Error(
@@ -227,17 +227,13 @@ export const create_fs_boundary = (
 		}
 		const names: Array<string> = [];
 		try {
-			for await (const { name } of opened.dir.list(opened.path)) names.push(name);
+			for await (const { name } of dir.list()) names.push(name);
 		} catch (error) {
 			// removed since it was opened
 			if (is_fs_error(error, 'not_found')) return;
 			throw error;
 		}
-		await Promise.all(
-			names.map((name) =>
-				opened.dir.remove(opened.path ? opened.path + '/' + name : name, { recursive: true })
-			)
-		);
+		await Promise.all(names.map((name) => dir.remove(name, { recursive: true })));
 	};
 
 	const remove_path = async (path: string, options?: FsRemoveOptions): Promise<void> => {
@@ -254,8 +250,7 @@ export const create_fs_boundary = (
 			if (options?.missing_ok) return;
 			throw new FsError('not_found', resolved);
 		}
-		const entry = parent.path ? parent.path + '/' + name : name;
-		const target = posix_join(parent.dir.path, entry);
+		const target = posix_join(parent.path, name);
 		if (is_protected_dir(target, await get_protected_dirs())) {
 			throw new FsError('io_error', resolved, {
 				cause: new Error(
@@ -263,7 +258,7 @@ export const create_fs_boundary = (
 				)
 			});
 		}
-		await parent.dir.remove(path.endsWith('/') ? entry + '/' : entry, options);
+		await parent.remove(path.endsWith('/') ? name + '/' : name, options);
 	};
 
 	return Object.freeze(

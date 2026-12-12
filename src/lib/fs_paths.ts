@@ -72,11 +72,11 @@ export interface FsPaths {
 	 * `fs.open_dir`, so what's found beneath it reaches nothing above, and on gro it holds
 	 * what the run grants there; the project directory itself is `project`.
 	 * @param path - absolute, or relative to the project
-	 * @returns the handle and `''`, its path beneath itself; `null` when nothing is at `path`
+	 * @returns the directory's handle; `null` when nothing is at `path`
 	 * @throws `FsError` - `not_a_directory` when `path` is a file, or beneath one;
 	 * otherwise as `open_path` does
 	 */
-	open_dir_path(path: string): Promise<FsOpenedPath | null>;
+	open_dir_path(path: string): Promise<FsDir | null>;
 	/**
 	 * Searches a directory as `fs_search` does, with ids that start with the path as named,
 	 * made absolute against the project. The directory is opened as `open_dir_path` opens it,

@@ -114,7 +114,7 @@ export const gen: Gen = {
 		// Gro's `src/lib/`, this genfile's own directory
 		const opened = await fs_paths.open_dir_path(posix_dirname(origin_id));
 		if (!opened) throw Error(`no directory at ${posix_dirname(origin_id)}`);
-		const src_lib = opened.dir.dir(opened.path).readonly();
+		const src_lib = opened.readonly();
 		const entries = await task_registry_find_builtins(
 			src_lib,
 			import_module_node,
