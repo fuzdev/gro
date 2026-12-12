@@ -55,12 +55,12 @@ const NO_FILE: &str =
 const PEERS: [(&str, &str); 6] = [
     (
         "node_modules/@fuzdev/fuz_util/package.json",
-        r#"{"name": "@fuzdev/fuz_util", "version": "0.87.0", "type": "module", "exports": {"./*.ts": "./stub.js"}}"#,
+        r#"{"name": "@fuzdev/fuz_util", "version": "0.88.0", "type": "module", "exports": {"./*.ts": "./stub.js"}}"#,
     ),
     ("node_modules/@fuzdev/fuz_util/stub.js", "export {};\n"),
     (
         "node_modules/@fuzdev/fuz_schema/package.json",
-        r#"{"name": "@fuzdev/fuz_schema", "version": "0.5.7", "type": "module", "exports": {"./*.ts": "./stub.js"}}"#,
+        r#"{"name": "@fuzdev/fuz_schema", "version": "0.8.0", "type": "module", "exports": {"./*.ts": "./stub.js"}}"#,
     ),
     ("node_modules/@fuzdev/fuz_schema/stub.js", "export {};\n"),
     (
