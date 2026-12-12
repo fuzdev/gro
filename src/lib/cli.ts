@@ -188,6 +188,18 @@ export const to_spawn_result_message = (result: SpawnResult): string => {
 };
 
 /**
+ * The exit code a CLI passes on for a program that didn't succeed: the program's own when it exited,
+ * like `node`, or for a signal `128` plus its number, like a shell (`143` for `SIGTERM`),
+ * `undefined` for a timeout or an abort, which have no code of the program's.
+ */
+export const to_spawn_result_exit_code = (result: SpawnResult): number | undefined =>
+	result.kind === 'exited'
+		? result.code
+		: result.kind === 'signaled'
+			? 128 + result.signal_number
+			: undefined;
+
+/**
  * Formats a command and its args for the log line that announces running it, each quoted as a
  * shell reads it back (`shell_quote`), so an arg with a space or a control character prints as
  * one word and no control character reaches the terminal.

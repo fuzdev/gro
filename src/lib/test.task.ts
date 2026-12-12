@@ -4,7 +4,12 @@ import type { Logger } from '@fuzdev/fuz_util/log.ts';
 
 import { has_forwarded_flag, to_forwarded_argv } from './forwarded_args.ts';
 import { assert_no_forwarded_info_flag } from './internal/forwarded_info_flags.ts';
-import { spawn_cli, spawn_result_is_ok, to_spawn_result_message } from './cli.ts';
+import {
+	spawn_cli,
+	spawn_result_is_ok,
+	to_spawn_result_exit_code,
+	to_spawn_result_message
+} from './cli.ts';
 import { VITEST_CLI } from './constants.ts';
 import { create_paths } from './paths.ts';
 import { cwd } from './cwd.ts';
@@ -183,6 +188,8 @@ export const run_test = async (args: Args, options: TestOptions, deps: TestDeps)
 
 	const result = await spawn_cli(vitest, vitest_args);
 	if (!spawn_result_is_ok(result)) {
-		throw new TaskError(`vitest failed: ${to_spawn_result_message(result)}`);
+		throw new TaskError(`vitest failed: ${to_spawn_result_message(result)}`, {
+			exit_code: to_spawn_result_exit_code(result)
+		});
 	}
 };

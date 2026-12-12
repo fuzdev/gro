@@ -57,6 +57,11 @@ test('the thing', async () => {
 
 See [the Vitest docs](https://vitest.dev/) for more.
 
+When Vitest fails, `gro test` exits with Vitest's exit code, like `1` for a failing test
+or `130` for a watch mode quit with Ctrl-C, which Vitest reads from the terminal itself,
+and for Vitest killed by a signal, `128` plus the signal's number, like a shell
+([task](./task.md#throwing-errors)).
+
 Gro supports Vitest 5, the range `^5` of its `vitest` peer dependency.
 
 ## SvelteKit's files, synced first

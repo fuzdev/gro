@@ -72,6 +72,36 @@ describe('test task with a missing or broken vitest', () => {
 	});
 });
 
+describe("test task passes vitest's exit code on", () => {
+	const CTX_ARGS = { _: ['.test.'], dir: 'src', fail_without_tests: true };
+
+	test("a failing vitest's code, or `128` plus the signal's number, as the `TaskError`'s `exit_code`", async () => {
+		for (const [result, message, exit_code] of [
+			// a failing suite
+			[{ kind: 'exited', code: 1 }, 'vitest failed: code 1', 1],
+			// a watch mode quit by Ctrl-C, which vitest reads from the terminal and exits with itself
+			[{ kind: 'exited', code: 130 }, 'vitest failed: code 130', 130],
+			[
+				{ kind: 'signaled', signal: 'SIGTERM', signal_number: 15 },
+				'vitest failed: signal SIGTERM',
+				143
+			],
+			// no code of vitest's
+			[
+				{ kind: 'timed_out', code: null, signal: null, signal_number: null },
+				'vitest failed: timed out',
+				undefined
+			]
+		] as const) {
+			(await get_mock_spawn()).result = result;
+			await expect(task.run(await create_mock_builtin_context(task, CTX_ARGS))).rejects.toSatisfy(
+				(error) =>
+					is_task_error(error) && error.message === message && error.exit_code === exit_code
+			);
+		}
+	});
+});
+
 describe('test task forwarded args', () => {
 	test('implicit: the first section verbatim when the CLI invoked `test`', async () => {
 		expect(

@@ -11,7 +11,7 @@ import { create_fs_paths } from '../fs_paths.ts';
 import { cwd } from '../cwd.ts';
 import { spawn, type SpawnResult } from '../spawn.ts';
 import { is_spawn_error } from '../spawn_error.ts';
-import { spawn_result_is_ok, to_spawn_result_message } from '../cli.ts';
+import { spawn_result_is_ok, to_spawn_result_exit_code, to_spawn_result_message } from '../cli.ts';
 import { format_error_detail } from '../error_detail.ts';
 import { escape_controls } from '../escape_controls.ts';
 import { shell_quote } from './shell_quote.ts';
@@ -56,18 +56,9 @@ export const run_run_task = async ({ task_args }: TaskContext<Args>): Promise<vo
 		throw error;
 	}
 	if (!spawn_result_is_ok(spawned)) {
-		// the CLI exits with the script's own code, like `node`,
-		// or for a signal `128` plus its number, like a shell (`143` for `SIGTERM`)
 		throw new TaskError(
 			`\`gro run ${shell_quote(path)}\` failed: ${to_spawn_result_message(spawned)}`,
-			{
-				exit_code:
-					spawned.kind === 'exited'
-						? spawned.code
-						: spawned.kind === 'signaled'
-							? 128 + spawned.signal_number
-							: undefined
-			}
+			{ exit_code: to_spawn_result_exit_code(spawned) }
 		);
 	}
 };
