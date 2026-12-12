@@ -431,7 +431,7 @@ an environment variable outside the names an `env` handle may read, the root's b
 which throws `EnvError` `not_granted` and fails the run (an unset granted name, a `narrow` to a subset of the names, and an argument that is no name, a `TypeError`, don't);
 or a path `fs` refuses `not_granted`: one outside every root the call may use, or an op its handle's scope lacks;
 or a program `spawn` refuses `not_granted`: a name outside the set of the root it's asked of, the run's root's being the ones `--allow-run=` granted,
-a variable a program's `pass_env` names that `--allow-run-env=` doesn't forward (a name of the base set needs none), `pass_env: 'all'` but under `-A`, an absolute name or one climbing above the project,
+the variables a program's `pass_env` names that `--allow-run-env=` doesn't forward (a name of the base set needs none), one refusal naming each of them, in `pass_env`'s order, each once (`cargo isn't granted CARGO_*, RUSTUP_*, and RUSTC to be passed: --allow-run-env names what a program may be passed`), `pass_env: 'all'` but under `-A`, an absolute name or one climbing above the project,
 what a narrowed root refuses, and a directory no exec root of the root's scope holds, the run's root's being the ones `--allow-run-in=` granted.
 After the run's own error, if it has one, stderr lists the first 8 distinct refusals of either kind in the order they happened,
 `error: import() refused: <its message>` for an import and `error: env refused: not_granted: <name>`, `error: fs refused <need>: not_granted: <path>`, or `error: spawn refused: not_granted: <program>` for a call, never a value,
@@ -472,8 +472,11 @@ and reads `some of what env refused` when it can't name them all: past 8 names, 
 With no name it can show, there's no hint line, so a run whose first 8 refused names all fall outside these characters prints none.
 Then, by the same rules, `hint: add --allow-run=a,b to grant what spawn refused`, naming each program the run's root refused,
 only a plain name, of ASCII letters, digits, `.`, `_`, `+`, and `-`, starting with a letter or a digit, never a name holding `/`, which is a path the program chose;
-and `hint: add --allow-run-env=A,B to grant what spawn refused`, naming each variable a granted program's `pass_env` named that the flag doesn't forward, by `env`'s rule, so never a glob,
+and `hint: add --allow-run-env=A,B to grant what spawn refused`, naming each variable a granted program's `pass_env` named that the flag doesn't forward, by `env`'s rule,
 whichever root passed it on, a narrowed one included, since the flag widens the program's grant.
+It also names a namespace's glob, a prefix of those characters holding a letter or a digit and ending in `_`, then its `*` (`CARGO_*`, `GIT_*`), and then quotes its whole value for a shell, which would otherwise expand the `*` or refuse it unmatched, as fish does:
+`hint: add --allow-run-env='CARGO_*,RUSTUP_*,RUSTC' to grant what spawn refused`.
+Any other glob (`A*`, `CARGO*`, `_*`) is left out, though the refusal names it, since the program chose it and pasting a glob past one namespace grants names nobody read (`A*` holds `AWS_SECRET_ACCESS_KEY`).
 Each counts its own names, and reads `some of what spawn refused` when it can't name them all of its kind.
 Then `hint: add --allow-run-in naming the directory to grant what spawn refused`, once, for a directory the run's root found in no exec root, fixed text naming no path, as `fs`'s hints are.
 After them come the hints for `fs`, each once when a refusal needed it, in this order, each fixed text that names no path:

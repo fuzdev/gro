@@ -136,10 +136,10 @@ fn a_pattern_covers_and_holds_only_what_its_prefix_starts() {
 
 /// A granted program's `pass_env` may name a variable of the base set
 /// exactly, which every child is given, with no grant to forward it; any
-/// other name, a glob over the base set's included, is refused for its
-/// first pattern the grant doesn't hold, needing that pattern, as on every
-/// root, since `--allow-run-env=` widens the program's grant whichever
-/// root passed it on.
+/// other name, a glob over the base set's included, is refused, needing
+/// each pattern the grant doesn't hold, as on every root, since
+/// `--allow-run-env=` widens the program's grant whichever root passed it
+/// on.
 #[test]
 fn a_base_set_name_is_held_and_any_other_needs_its_forwarding() {
     let granted = GrantedProgram {
@@ -164,14 +164,14 @@ fn a_base_set_name_is_held_and_any_other_needs_its_forwarding() {
     }
     assert!(asking(&CHILD_BASE_ENV).is_ok());
     for refused in ["LC_ALL", "PATHX", "PAT*", "HOME_DIR", "path", "CARGO*"] {
-        match asking(&["HOME", refused, "OTHER"]) {
+        match asking(&["HOME", refused, "CARGO_HOME"]) {
             Err(Failure::NotGranted {
                 program,
                 needed: Some(SpawnNeed::Forward(needed)),
                 ..
             }) => {
                 assert_eq!(program, "tool");
-                assert_eq!(needed, refused);
+                assert_eq!(needed, [refused]);
             }
             _ => panic!("{refused} isn't refused needing itself"),
         }
@@ -190,6 +190,79 @@ fn a_base_set_name_is_held_and_any_other_needs_its_forwarding() {
             "tool can't be passed the whole environment: only a run granted everything passes it"
         ),
         _ => panic!("'all' isn't refused a program granted a list"),
+    }
+}
+
+/// One refusal names every pattern of a `pass_env` the grant doesn't hold,
+/// in `pass_env`'s order, each once, as a prose list, and needs them all,
+/// so a program passing several learns them in one run; the base set's
+/// names and what the grant holds stay out of it.
+#[test]
+fn a_refusal_names_every_pattern_the_grant_does_not_hold() {
+    let grant = ProgramGrant::Flag {
+        forward: vec![
+            EnvPattern::parse("GIT_*").unwrap(),
+            EnvPattern::parse("RUSTC").unwrap(),
+        ],
+    };
+    let asking = |names: &[&str]| {
+        let patterns = names
+            .iter()
+            .map(|name| EnvPattern::parse(name).unwrap())
+            .collect();
+        check_forwarding("cargo", &options(PassEnv::Patterns(patterns), None), &grant)
+    };
+    for (names, needed, listed) in [
+        (&["CARGO_*"][..], &["CARGO_*"][..], "CARGO_*"),
+        (
+            &["CARGO_*", "RUSTC", "RUSTUP_*"],
+            &["CARGO_*", "RUSTUP_*"],
+            "CARGO_* and RUSTUP_*",
+        ),
+        (
+            &[
+                "HOME", "CARGO_*", "GIT_DIR", "RUSTUP_*", "CARGO_*", "PATH", "B", "RUSTUP_*",
+            ],
+            &["CARGO_*", "RUSTUP_*", "B"],
+            "CARGO_*, RUSTUP_*, and B",
+        ),
+        (&["Z", "A", "M"], &["Z", "A", "M"], "Z, A, and M"),
+    ] {
+        match asking(names) {
+            Err(Failure::NotGranted {
+                program,
+                cause,
+                needed: Some(SpawnNeed::Forward(forward)),
+            }) => {
+                assert_eq!(program, "cargo");
+                assert_eq!(forward, needed, "{names:?}");
+                assert_eq!(
+                    cause,
+                    format!(
+                        "cargo isn't granted {listed} to be passed: --allow-run-env names what a \
+                         program may be passed"
+                    ),
+                    "{names:?}"
+                );
+            }
+            _ => panic!("{names:?} isn't refused needing {needed:?}"),
+        }
+    }
+    assert!(asking(&["GIT_DIR", "GIT_*", "RUSTC", "HOME"]).is_ok());
+    let table = ProgramGrant::Table {
+        pass_env: PassEnvGrant::Names(vec![EnvPattern::parse("GIT_*").unwrap()]),
+        env: BTreeMap::new(),
+    };
+    let patterns = ["B", "GIT_DIR", "A_*"]
+        .iter()
+        .map(|name| EnvPattern::parse(name).unwrap())
+        .collect();
+    match check_forwarding("git", &options(PassEnv::Patterns(patterns), None), &table) {
+        Err(Failure::NotGranted {
+            needed: Some(SpawnNeed::Forward(forward)),
+            ..
+        }) => assert_eq!(forward, ["B", "A_*"]),
+        _ => panic!("the table's list doesn't refuse each pattern it doesn't hold"),
     }
 }
 

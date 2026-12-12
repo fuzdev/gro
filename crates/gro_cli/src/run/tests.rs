@@ -807,9 +807,9 @@ fn the_import_graph_hint_names_the_entry_s_directory() {
 
 /// The spawn hints name the programs a shell passes as printed, never
 /// a path or a name a shell or the CLI would read otherwise, and the
-/// variables to forward as env's rule names them, never a glob, each
-/// line `some of what` when it can't show every name of its kind, in
-/// the order env, programs, variables, then fs.
+/// variables to forward as env's rule names them, each line `some of
+/// what` when it can't show every name of its kind, in the order env,
+/// programs, variables, then fs.
 #[test]
 fn the_spawn_hints_name_plain_programs_and_variables() {
     use gro_runtime::{FsNeed, NameKind, NeededGrant, Refusals};
@@ -870,16 +870,86 @@ fn the_spawn_hints_name_plain_programs_and_variables() {
         assert!(hints(&[run(unshown)], &[]).is_empty(), "{unshown}");
     }
     assert_eq!(
-        hints(&[run_env("CARGO_*"), run_env("A")], &[]),
-        ["hint: add --allow-run-env=A to grant some of what spawn refused"]
-    );
-    assert!(hints(&[run_env("CARGO_*")], &[]).is_empty());
-    assert_eq!(
         hints(&[run("git"), run_env("A")], &[NameKind::Run]),
         [
             "hint: add --allow-run=git to grant some of what spawn refused",
             "hint: add --allow-run-env=A to grant what spawn refused",
         ]
+    );
+}
+
+/// The `--allow-run-env=` hint names each variable as env's rule names
+/// them and a namespace's glob, a prefix of those characters holding a
+/// letter or a digit and ending in `_`, then its `*`, in the order
+/// needed, the whole value quoted for a shell when it holds a glob and
+/// bare when it doesn't; any other glob, which would grant past a
+/// namespace, and any name of another character, it leaves out, saying
+/// `some of what`, as it does past its bound. Env's hint names no glob.
+#[test]
+fn the_run_env_hint_names_a_namespace_s_glob_quoted() {
+    use gro_runtime::{NameKind, NeededGrant, Refusals};
+
+    use super::refusals::grant_hints;
+
+    let hints = |names: &[&str], more_names: &[NameKind]| {
+        grant_hints(
+            &Refusals {
+                needed: names
+                    .iter()
+                    .map(|name| NeededGrant::RunEnv((*name).to_owned()))
+                    .collect(),
+                more_names: more_names.to_vec(),
+                ..Refusals::default()
+            },
+            None,
+        )
+    };
+    let all =
+        |value: &str| format!("hint: add --allow-run-env={value} to grant what spawn refused");
+    let some = |value: &str| {
+        format!("hint: add --allow-run-env={value} to grant some of what spawn refused")
+    };
+    assert_eq!(hints(&["RUSTC"], &[]), [all("RUSTC")]);
+    assert_eq!(hints(&["RUSTC", "A_1", "b"], &[]), [all("RUSTC,A_1,b")]);
+    assert_eq!(hints(&["CARGO_*"], &[]), [all("'CARGO_*'")]);
+    assert_eq!(
+        hints(&["CARGO_*", "RUSTUP_*", "RUSTC"], &[]),
+        [all("'CARGO_*,RUSTUP_*,RUSTC'")]
+    );
+    assert_eq!(hints(&["RUSTC", "GIT_*"], &[]), [all("'RUSTC,GIT_*'")]);
+    assert_eq!(
+        hints(&["A_B_*", "A_*", "1_*", "A__*", "_A_*"], &[]),
+        [all("'A_B_*,A_*,1_*,A__*,_A_*'")]
+    );
+    for unshown in [
+        "A*", "CARGO*", "C_A*", "A_*_*", "a-b_*", "$X_*", "A B_*", "é_*", "A,B_*", "A'_*", "*",
+        "_*", "__*", "a b", "$(x)", "A,B", "é",
+    ] {
+        assert_eq!(
+            hints(&[unshown, "CARGO_*", "RUSTC"], &[]),
+            [some("'CARGO_*,RUSTC'")],
+            "{unshown}"
+        );
+        assert!(hints(&[unshown], &[]).is_empty(), "{unshown}");
+    }
+    assert_eq!(
+        hints(&["CARGO_*"], &[NameKind::RunEnv]),
+        [some("'CARGO_*'")]
+    );
+    assert_eq!(hints(&["RUSTC"], &[NameKind::RunEnv]), [some("RUSTC")]);
+    let env = grant_hints(
+        &Refusals {
+            needed: vec![
+                NeededGrant::Env("CARGO_*".to_owned()),
+                NeededGrant::Env("HOME".to_owned()),
+            ],
+            ..Refusals::default()
+        },
+        None,
+    );
+    assert_eq!(
+        env,
+        ["hint: add --allow-env=HOME to grant some of what env refused"]
     );
 }
 

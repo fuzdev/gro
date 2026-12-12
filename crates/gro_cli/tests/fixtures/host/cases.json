@@ -1364,7 +1364,7 @@
 	{
 		"name": "spawn_forward_granted",
 		"module": "spawn",
-		"refused": ["error: spawn refused: not_granted: tool", "error: a refusal fails the run, whether or not the program caught it", "hint: add --allow-run-env=GRO_B to grant some of what spawn refused"],
+		"refused": ["error: spawn refused: not_granted: tool", "error: a refusal fails the run, whether or not the program caught it", "hint: add --allow-run-env='GRO_B,GRO_*' to grant what spawn refused"],
 		"args": ["forward", "{cwd}"],
 		"flags": ["--allow-run=tool", "--allow-run-env=GRO_A,GRO_P_*"],
 		"env": {"PATH": "{cwd}/spawn/nm/node_modules/.bin:spawn/rel::{cwd}/spawn/dir:{cwd}/spawn/bin/:/usr/bin:/bin", "GRO_A": "a", "GRO_B": "b", "GRO_P_X": "x", "GRO_SECRET": "s"},

@@ -645,7 +645,7 @@ How it's built is in the module docs of `crates/gro_runtime/src/host/spawn.rs` a
   A pending `next()`, `stdin.write`, or `stdin.close` keeps the event loop running until it settles, as Node's ref'd streams do.
   `kill` sends its signal by name once to the child or its group, `false` once it has exited; a disposal stops it, `SIGTERM` then `SIGKILL` after the grace, and settles once `closed` has.
   The kill when the run ends, the signal handler's guards, the drain bound, and `timeout_ms` cover a started child as they do `run`'s.
-- A refusal by the run's root names its program in the listed refusal and, for a plain name or variable, the flag that grants it in a hint ([run](run.md#errors-and-exit-codes));
+- A refusal by the run's root names its program in the listed refusal and, for a plain name or variable or a namespace's glob (`CARGO_*`), the flag that grants it in a hint ([run](run.md#errors-and-exit-codes));
   a narrowed root refuses what the Node module's does (a name outside its set, `env`, `pass_env: 'all'`, and a glob) with no hint, since no flag widens it,
   and a variable its program's grant doesn't forward with the `--allow-run-env=` hint, since the flag widens the program's grant.
 - A name, an argument, and an option are read as the values they are, converting nothing: an option given through a getter or a proxy is a `TypeError`,

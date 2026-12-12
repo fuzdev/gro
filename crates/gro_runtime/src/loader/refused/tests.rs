@@ -333,7 +333,7 @@ fn the_grants_refused_calls_needed_are_kept_apart_and_bounded() {
 fn a_spawn_refusal_keeps_its_need_apart_and_bounded_by_kind() {
     let mut refused = Refusals::default();
     let run = |name: &str| NotGranted::Spawn(Some(SpawnNeed::Program(name.to_owned())));
-    let run_env = |name: &str| NotGranted::Spawn(Some(SpawnNeed::Forward(name.to_owned())));
+    let run_env = |name: &str| NotGranted::Spawn(Some(SpawnNeed::Forward(vec![name.to_owned()])));
     refused.record_not_granted(run("git"), "git");
     refused.record_not_granted(run_env("CARGO_HOME"), "cargo");
     refused.record_not_granted(NotGranted::Spawn(None), "tool");
@@ -400,4 +400,49 @@ fn an_outside_root_a_root_grants_is_told_only_when_uncaught() {
         refused.record_outside_granted(&format!("../{i}"));
     }
     assert_eq!(refused.outside_granted.len(), MAX_LISTED_REFUSALS);
+}
+
+/// A spawn refusal needing several variables is listed once, by its
+/// program, and keeps each variable as its own need, in order, each once
+/// across refusals, bounded with every other variable: past the bound the
+/// rest mark that there are more, and a name over the length a need keeps
+/// does too.
+#[test]
+fn a_spawn_refusal_needing_several_variables_keeps_each() {
+    let mut refused = Refusals::default();
+    let forward = |names: &[&str]| {
+        NotGranted::Spawn(Some(SpawnNeed::Forward(
+            names.iter().map(|name| (*name).to_owned()).collect(),
+        )))
+    };
+    refused.record_not_granted(forward(&["CARGO_*", "RUSTUP_*", "RUSTC"]), "cargo");
+    refused.record_not_granted(forward(&["RUSTC", "GIT_DIR"]), "git");
+    assert_eq!(
+        refused.messages(),
+        ["not_granted: cargo", "not_granted: git"]
+    );
+    let run_env = |name: &str| NeededGrant::RunEnv(name.to_owned());
+    assert_eq!(
+        refused.needed,
+        [
+            run_env("CARGO_*"),
+            run_env("RUSTUP_*"),
+            run_env("RUSTC"),
+            run_env("GIT_DIR")
+        ]
+    );
+    assert!(refused.more_names.is_empty());
+    let long = "L".repeat(MAX_LISTED_MESSAGE + 1);
+    refused.record_not_granted(forward(&[long.as_str()]), "cargo");
+    assert_eq!(refused.more_names, [NameKind::RunEnv]);
+    let mut refused = Refusals::default();
+    let many: Vec<String> = (0..=MAX_LISTED_REFUSALS).map(|i| format!("V{i}")).collect();
+    let many: Vec<&str> = many.iter().map(String::as_str).collect();
+    refused.record_not_granted(forward(&many), "cargo");
+    assert_eq!(refused.needed.len(), MAX_LISTED_REFUSALS);
+    assert_eq!(
+        refused.needed.last(),
+        Some(&run_env(&format!("V{}", MAX_LISTED_REFUSALS - 1)))
+    );
+    assert_eq!(refused.more_names, [NameKind::RunEnv]);
 }

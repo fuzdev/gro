@@ -85,10 +85,11 @@ pub(super) fn refusal_line(refusal: &Refusal) -> String {
 /// imported what needs it ([`package_hint`]); one
 /// for `--allow-env=` naming each variable that's a [`hint_name`], one for
 /// `--allow-run=` naming each program that's a [`hint_program`], and one
-/// for `--allow-run-env=` naming each variable that's a [`hint_name`], a
-/// glob never, each saying `some of what` when it can't show every name
-/// of its kind; then each fs line once, then the exec root's, fixed text
-/// naming no path but the project's root where it's the entry's own
+/// for `--allow-run-env=` naming each variable or glob that's a
+/// [`hint_forward`], its value quoted for a shell when it holds a glob,
+/// each saying `some of what` when it can't show every name of its kind;
+/// then each fs line once, then the exec root's, fixed text naming no
+/// path but the project's root where it's the entry's own
 /// directory, with no project's `package.json` at or above it, which the
 /// embedder resolved, never a path the program chose: `entry_dir`, with the
 /// flag's value naming it ([`entry_dir_flag`](super::entry_dir_flag)), each quoted for a shell, or
@@ -135,7 +136,7 @@ pub(super) fn grant_hints(refused: &Refusals, entry_dir: Option<&EntryDir>) -> V
             NeededGrant::Env(_) => some_env = true,
             NeededGrant::Run(name) if hint_program(name) => programs.push(name),
             NeededGrant::Run(_) => some_run = true,
-            NeededGrant::RunEnv(name) if hint_name(name) => forwarded.push(name),
+            NeededGrant::RunEnv(name) if hint_forward(name) => forwarded.push(name),
             NeededGrant::RunEnv(_) => some_run_env = true,
             NeededGrant::Fs(FsNeed::Read) => read = true,
             NeededGrant::Fs(FsNeed::LinkTarget) => link = true,
@@ -156,9 +157,10 @@ pub(super) fn grant_hints(refused: &Refusals, entry_dir: Option<&EntryDir>) -> V
     ] {
         if !listed.is_empty() {
             let what = if some { "some of what" } else { "what" };
+            // quoted only where a glob's `*` would expand in a shell
             hints.push(format!(
                 "hint: add {flag}={} to grant {what} {refused_by} refused",
-                listed.join(",")
+                shell_quote(&listed.join(","))
             ));
         }
     }
@@ -468,6 +470,25 @@ fn package_fs_need_hint(name: &str, need: FsNeed) -> String {
 /// (`src/docs/run.md` §Errors and exit codes has why).
 fn hint_name(name: &str) -> bool {
     !name.is_empty() && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+}
+
+/// Whether the `--allow-run-env=` hint names `pattern`, a variable or a
+/// glob a program's `pass_env` gave: a [`hint_name`], or a namespace's
+/// glob, a [`hint_name`] holding a letter or a digit and ending in `_`,
+/// then its `*` (`CARGO_*`, `A__*`), which the hint quotes for a shell. A
+/// glob of any other prefix (`A*`, `CARGO*`, `_*`) isn't named, since the
+/// program chose it and pasting it would grant names past one namespace
+/// (`A*` holds `AWS_SECRET_ACCESS_KEY`) (`src/docs/run.md` §Errors and
+/// exit codes has why).
+fn hint_forward(pattern: &str) -> bool {
+    pattern.strip_suffix('*').map_or_else(
+        || hint_name(pattern),
+        |prefix| {
+            prefix.ends_with('_')
+                && hint_name(prefix)
+                && prefix.bytes().any(|b| b.is_ascii_alphanumeric())
+        },
+    )
 }
 
 /// Whether the hint names the program `name`: a plain name, of ASCII

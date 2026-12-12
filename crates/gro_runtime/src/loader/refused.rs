@@ -49,7 +49,7 @@ pub enum RefusedBy {
     /// none would.
     Fs(Option<FsNeed>),
     /// `spawn` refused a call for a program outside the set of the handle
-    /// it was called on, a variable its program's grant doesn't forward,
+    /// it was called on, variables its program's grant doesn't forward,
     /// or what no grant of the run allows, throwing `SpawnError`
     /// `not_granted` naming the program. The grant that would have allowed
     /// it, when one would, is kept apart ([`NeededGrant`]).
@@ -131,20 +131,24 @@ pub enum FsHolder {
 pub enum SpawnNeed {
     /// The program, by the name it was asked for ([`NeededGrant::Run`]).
     Program(String),
-    /// A variable forwarded to a granted program, by its name, or the glob
-    /// a program's `pass_env` gave ([`NeededGrant::RunEnv`]).
-    Forward(String),
+    /// The variables to forward to a granted program, each by its name or
+    /// the glob a program's `pass_env` gave ([`NeededGrant::RunEnv`]): every
+    /// pattern of one call's `pass_env` the program's grant doesn't hold, in
+    /// that order, each once, so one refusal names them all.
+    Forward(Vec<String>),
     /// An exec root holding the directory a program was asked for beneath
     /// ([`NeededGrant::RunIn`]), by kind alone, as an fs grant's directory.
     ExecRoot,
 }
 
-impl From<SpawnNeed> for NeededGrant {
-    fn from(need: SpawnNeed) -> Self {
-        match need {
-            SpawnNeed::Program(name) => Self::Run(name),
-            SpawnNeed::Forward(name) => Self::RunEnv(name),
-            SpawnNeed::ExecRoot => Self::RunIn,
+impl SpawnNeed {
+    /// The grants it needs: the program's, each variable's, or the exec
+    /// root's.
+    fn into_grants(self) -> Vec<NeededGrant> {
+        match self {
+            Self::Program(name) => vec![NeededGrant::Run(name)],
+            Self::Forward(names) => names.into_iter().map(NeededGrant::RunEnv).collect(),
+            Self::ExecRoot => vec![NeededGrant::RunIn],
         }
     }
 }
@@ -437,8 +441,8 @@ impl Refusals {
     pub(crate) fn record_not_granted(&mut self, refused: NotGranted, target: &str) {
         let by = match refused {
             NotGranted::Spawn(needed) => {
-                if let Some(needed) = needed {
-                    self.need(needed.into());
+                for grant in needed.into_iter().flat_map(SpawnNeed::into_grants) {
+                    self.need(grant);
                 }
                 RefusedBy::Spawn
             }

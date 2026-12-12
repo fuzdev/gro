@@ -8,6 +8,7 @@ use deno_core::v8;
 
 use super::{Failure, Root, SpawnNeed, array, checked_text, element, env_name, own_option, plain};
 use crate::host::own_data;
+use crate::prose::{Conjunction, prose_list};
 use crate::{CHILD_BASE_ENV, EnvPattern, EnvPatternFault, EnvVars, PassEnvGrant, ProgramGrant};
 
 /// What a program's `pass_env` names.
@@ -227,13 +228,14 @@ pub(super) fn check_forwarding(
 
 /// Refuses what a grant of `name` that forwards the patterns `forward`
 /// doesn't: `pass_env: 'all'`, which only a run granted everything, or a
-/// program the grants table passes it, passes, and each name or glob none
+/// program the grants table passes it, passes, and the names and globs none
 /// of its patterns holds but an exact name of the base set, which every
-/// child is given, `not_granted`, needing the variable, which
-/// `--allow-run-env=` grants whichever root the call was made on: a
-/// narrowed root passes on only exact names, each one its program's grant
-/// decides. A program found beneath an exec root is granted what the exec
-/// root forwards.
+/// child is given, one `not_granted` naming each of them, in `pass_env`'s
+/// order, each once, and needing them all, which `--allow-run-env=` grants
+/// whichever root the call was made on, so one run learns every variable
+/// it lacks: a narrowed root passes on only exact names, each one its
+/// program's grant decides. A program found beneath an exec root is
+/// granted what the exec root forwards.
 pub(super) fn check_forwarded_names(
     name: &str,
     options: &ProgramOptions,
@@ -248,21 +250,33 @@ pub(super) fn check_forwarded_names(
             ),
             needed: None,
         }),
-        PassEnv::Patterns(patterns) => patterns
-            .iter()
-            .find(|pattern| {
-                !in_base_set(pattern) && !forward.iter().any(|held| held.holds(pattern))
+        PassEnv::Patterns(patterns) => {
+            // the order `pass_env` gave, and a set beside it, so a long
+            // list is read once
+            let mut refused: Vec<String> = Vec::new();
+            let mut seen: BTreeSet<&EnvPattern> = BTreeSet::new();
+            for pattern in patterns {
+                if in_base_set(pattern)
+                    || forward.iter().any(|held| held.holds(pattern))
+                    || !seen.insert(pattern)
+                {
+                    continue;
+                }
+                refused.push(pattern.to_string());
+            }
+            if refused.is_empty() {
+                return Ok(());
+            }
+            Err(Failure::NotGranted {
+                program: name.to_owned(),
+                cause: format!(
+                    "{name} isn't granted {} to be passed: --allow-run-env names what a program \
+                     may be passed",
+                    prose_list(&refused, Conjunction::And)
+                ),
+                needed: Some(SpawnNeed::Forward(refused)),
             })
-            .map_or(Ok(()), |pattern| {
-                Err(Failure::NotGranted {
-                    program: name.to_owned(),
-                    cause: format!(
-                        "{name} isn't granted {pattern} to be passed: --allow-run-env names \
-                         what a program may be passed"
-                    ),
-                    needed: Some(SpawnNeed::Forward(pattern.to_string())),
-                })
-            }),
+        }
     }
 }
 

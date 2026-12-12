@@ -1189,6 +1189,81 @@ fn a_host_module_the_flags_dont_grant_names_its_flag() {
     );
 }
 
+/// A granted program's `pass_env` naming variables and globs the run
+/// doesn't forward is refused once, naming every one in order, each once,
+/// and the hint names them all, a namespace's glob among them, its value
+/// quoted for a shell, which granted lets the call through; a glob past a
+/// namespace's is named in the refusal and left out of the hint, which
+/// says `some of what`.
+#[test]
+fn a_program_s_unforwarded_variables_are_refused_and_hinted_together() {
+    let script = |pass_env: &str| {
+        format!(
+            "import {{ spawn }} from '@fuzdev/gro/spawn.ts';\n\
+             try {{\n\
+             \tconsole.log(spawn.find('cargo', {{ pass_env: {pass_env} }}));\n\
+             }} catch (error) {{\n\
+             \tconsole.log(error.cause.message);\n\
+             }}\n"
+        )
+    };
+    let namespaced = script("['CARGO_*', 'RUSTUP_*', 'HOME', 'RUSTC', 'CARGO_*']");
+    let wide = script("['A*', 'RUSTC', 'CARGO*']");
+    let fixtures = temp_fixtures(
+        "run_env_hint",
+        &[
+            (
+                "package.json",
+                r#"{"name": "run_env_hint", "type": "module"}"#,
+            ),
+            ("namespaced.js", &namespaced),
+            ("wide.js", &wide),
+        ],
+    );
+    let refused = |names: &str, hint: &str| {
+        (
+            1,
+            format!(
+                "cargo isn't granted {names} to be passed: --allow-run-env names what a program \
+                 may be passed\n"
+            ),
+            format!("error: spawn refused: not_granted: cargo\n{REFUSALS_FAIL}{hint}\n"),
+        )
+    };
+    let ran = |flags: &[&str], file: &str| {
+        let run = run_with(&fixtures, flags, file, &[]);
+        (
+            run.code,
+            run.stdout,
+            support::past_network_note(&run.stderr),
+        )
+    };
+    assert_eq!(
+        ran(&["--allow-run=cargo"], "namespaced.js"),
+        refused(
+            "CARGO_*, RUSTUP_*, and RUSTC",
+            "hint: add --allow-run-env='CARGO_*,RUSTUP_*,RUSTC' to grant what spawn refused"
+        )
+    );
+    assert_eq!(
+        ran(
+            &[
+                "--allow-run=cargo",
+                "--allow-run-env=CARGO_*,RUSTUP_*,RUSTC"
+            ],
+            "namespaced.js"
+        ),
+        (0, "null\n".to_owned(), String::new())
+    );
+    assert_eq!(
+        ran(&["--allow-run=cargo"], "wide.js"),
+        refused(
+            "A*, RUSTC, and CARGO*",
+            "hint: add --allow-run-env=RUSTC to grant some of what spawn refused"
+        )
+    );
+}
+
 /// An `fs` call refused `outside_root` for a path that leaves its handle,
 /// by `..` or as an absolute path, where one root of the run already
 /// grants the whole call, a copy's or a rename's both ends, ends with the
