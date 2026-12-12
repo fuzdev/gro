@@ -124,11 +124,12 @@ and a directory any directory flag lists inside the project that leads out of it
 ([box](box.md#what-a-commands-box-admits) has how the flags widen the box);
 `gro run -A <file>`, gro's own run and not a command of Gro's, keeps it ([run](run.md#usage)).
 A grant flag before the command word, one in the run spelled `--allow-*` that's no grant flag,
-one with no list after its `=`, `--allow-temp` with a value,
+one with no list after its `=`, a directory or program name that is `~` or starts with `~/`, `--allow-temp` with a value,
 and `gro run` given `--allow-run-env` with neither `--allow-run` nor `--allow-run-in`, or `--allow-run-write` with no `--allow-run`, are usage errors;
 so is `--allow-run-env` with neither for any command gro runs itself, refused once its closure is known,
 since it forwards only to the programs those flags grant, never to one the command's closure alone grants;
 after the run a flag spelled `--allow-*` is the task's, and `--` forwards as written.
+Gro doesn't expand `~` in a grant flag, and most shells leave it as written after the `=`, so name the home directory as `$HOME`, like `--allow-read=$HOME/.rustup`.
 
 ### define a task
 

@@ -285,7 +285,7 @@ mod tests {
     use gro_runtime::EnvPattern;
 
     use super::{GrantFlagsError, split_grant_flags, to_run_grant};
-    use crate::cli::run_flags::{DirFlagFault, GrantListError};
+    use crate::cli::run_flags::{DirFlagFault, GrantListError, RunFlagFault};
     use crate::cli::{FlagDirs, ListFlag, NamedGrant, RunGrant};
     use crate::verb::tests::{has_fields, read_fixture, strings};
 
@@ -464,6 +464,20 @@ mod tests {
                 "{argv:?}"
             );
         }
+        for (argv, flag) in [
+            (["check", "--allow-read=~"], ListFlag::Read),
+            (["check", "--allow-write=~/out"], ListFlag::Write),
+            (["check", "--allow-run-in=~/.cargo"], ListFlag::RunIn),
+            (
+                ["check", "--allow-run-write=vitest:~/out"],
+                ListFlag::RunWrite,
+            ),
+        ] {
+            assert!(
+                matches!(read(&argv), Err(GrantFlagsError::List(GrantListError::Dir(refused, DirFlagFault::Home))) if refused == flag),
+                "{argv:?}"
+            );
+        }
         assert!(matches!(
             read(&["check", "--allow-env=A=B"]),
             Err(GrantFlagsError::List(GrantListError::EnvName(_)))
@@ -471,6 +485,12 @@ mod tests {
         assert!(matches!(
             read(&["check", "--allow-run=../x"]),
             Err(GrantFlagsError::List(GrantListError::RunName(_)))
+        ));
+        assert!(matches!(
+            read(&["check", "--allow-run=~/bin/x"]),
+            Err(GrantFlagsError::List(GrantListError::RunName(
+                RunFlagFault::Home
+            )))
         ));
         assert!(matches!(
             read(&["check", "--allow-run-env=*"]),

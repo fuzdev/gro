@@ -75,7 +75,8 @@ and these widen it, for that run only:
   `note: --allow-read=<as typed> grants <real path>`, both escaped, since a path copied from a refusal is the program's text and can lead elsewhere through a symlink.
   Every symlink is noted, a symlinked home's included; the working directory is read as its real path, so a relative path through no symlink notes nothing. `-A` notes nothing.
   `fs` opens each, by the real path it had as the run started, when the run first imports `fs`, and every op through one moved or replaced before then fails ([host modules](host_modules.md#fs-on-gro)).
-  A bare flag, an empty list, an empty path (`--allow-read=a,`), and a NUL byte are usage errors too, and a path holding a comma can't be listed.
+  A bare flag, an empty list, an empty path (`--allow-read=a,`), a NUL byte, and a path that is `~` or starts with `~/` are usage errors too, and a path holding a comma can't be listed.
+  Gro doesn't expand `~`, and most shells leave it as written after a flag's `=`, where a directory named `~` would be `./~`, so name the home directory as `$HOME`, like `--allow-read=$HOME/.rustup`.
   Write doesn't imply read: a directory only written is read by no read op, though `fs.open_dir`, `dir()`, and a write can still tell whether something is there,
   and a handle's `path`, its real path, where a directory symlink in it leads.
   A directory written inside one read is read too, and a handle reads and writes as the directory it was opened on, never more,
@@ -94,7 +95,8 @@ and these widen it, for that run only:
 - `--allow-run=git,./bin/tool` grants `@fuzdev/gro/spawn.ts` to the project's modules, its root handle making programs of exactly those names.
   It's repeatable, the names of every one joined, and each is exact, as a program asks for it:
   a bare name is found on `PATH`, absolute entries only and never a `node_modules/.bin`, and a name holding `/` beneath the project's root.
-  An empty list, an empty name, a NUL byte, a `*`, an absolute name, and one holding `/` that climbs above the project's root by `..` are usage errors, and so is a bare `--allow-run`.
+  An empty list, an empty name, a NUL byte, a `*`, a name that is `~` or starts with `~/`, an absolute name, and one holding `/` that climbs above the project's root by `..` are usage errors, and so is a bare `--allow-run`;
+  a program under the home directory runs from an exec root, like `--allow-run-in=$HOME/bin`, through `spawn.program_in`.
   `gro` reads what a child may be given for a run that grants a program, once, as the run starts (`PATH`, `HOME`, `TMPDIR`, `TERM`, `NO_COLOR`, `FORCE_COLOR`, and what `--allow-run-env=` names),
   and pins each name then, once the entry has resolved and before any module evaluates, to the file it finds and that file's real path ([host modules](host_modules.md#spawn-on-gro)),
   a script at a `node_modules/.bin` name with the `node` it runs under, read from its `#!` line, which must name `node` through `/usr/bin/env`;
@@ -102,7 +104,7 @@ and these widen it, for that run only:
   Each program runs in a kernel box of its own inside the run's ([box](box.md#gro-run)), writing only a temporary directory of its own and what `--allow-run-write=` names for it,
   and reading what the run's box reads, git's home config among it only when `--allow-run=` names `git`,
   but an entry in no project's own directory, its working directory among it, which a program reads only as a flag names it (`--allow-read=.` from there).
-  A program installed under the home directory reads its own files only as a flag names them: a rustup `cargo` needs `--allow-read=` naming `~/.rustup` and `~/.cargo` and `--allow-run-in=` naming its toolchain.
+  A program installed under the home directory reads its own files only as a flag names them: a rustup `cargo` needs `--allow-read=` naming `$HOME/.rustup` and `$HOME/.cargo` and `--allow-run-in=` naming its toolchain.
   Most programs can be made to run code by their arguments or environment, a shell, git, and cargo among them, so a granted program reaches what its box holds,
   and the root's `env` values set any variable for a program; hand library code a narrowed root, which refuses `env` values.
 - `--allow-run-in=target,../tools` grants `@fuzdev/gro/spawn.ts` to the project's modules with these directories as exec roots, listed as `--allow-read=` lists its own:

@@ -293,6 +293,32 @@ fn run_parses_its_options_up_to_the_file() {
             &["run", "--allow-read=a", "--allow-write=", "--x", "a.js"],
             AllowDir(ListFlag::Write, DirFlagFault::Empty),
         ),
+        // a `~` no one expands, alone or leading a path, on each flag
+        // that lists directories; one elsewhere in a path is its text
+        (
+            &["run", "--allow-read=~", "a.js"],
+            AllowDir(ListFlag::Read, DirFlagFault::Home),
+        ),
+        (
+            &["run", "--allow-read=a,~/.rustup", "a.js"],
+            AllowDir(ListFlag::Read, DirFlagFault::Home),
+        ),
+        (
+            &["run", "--allow-write=~/out", "a.js"],
+            AllowDir(ListFlag::Write, DirFlagFault::Home),
+        ),
+        (
+            &["run", "--allow-run-in=~/.cargo/bin", "a.js"],
+            AllowDir(ListFlag::RunIn, DirFlagFault::Home),
+        ),
+        (
+            &["run", "--allow-run=x", "--allow-run-write=x:~/out", "a.js"],
+            AllowDir(ListFlag::RunWrite, DirFlagFault::Home),
+        ),
+        (
+            &["run", "--allow-read=a/~,~x,./~", "a.js"],
+            runs("a.js", &[]),
+        ),
         (&["run", "--allow-write=a"], NoFile),
         // the run flags: bare, a name no program can be granted by, and
         // the variables' flag only beside the programs'
@@ -352,6 +378,17 @@ fn run_parses_its_options_up_to_the_file() {
             &["run", "--allow-run=bin/../../tool", "a.js"],
             Run::AllowRunName(RunFlagFault::Climb("bin/../../tool".to_owned())),
         ),
+        // a `~` no one expands, alone or leading a name; one elsewhere is
+        // the name's text
+        (
+            &["run", "--allow-run=git,~", "a.js"],
+            Run::AllowRunName(RunFlagFault::Home),
+        ),
+        (
+            &["run", "--allow-run=~/bin/tool", "a.js"],
+            Run::AllowRunName(RunFlagFault::Home),
+        ),
+        (&["run", "--allow-run=bin/~,~x", "a.js"], runs("a.js", &[])),
         (
             &["run", "--allow-run=bin/../tool,./b/./c,..x,a..", "a.js"],
             runs("a.js", &[]),
@@ -454,6 +491,10 @@ fn run_parses_its_options_up_to_the_file() {
         (
             &["run", "--allow-run=x", "--allow-run-write=../x:out", "a.js"],
             Run::AllowRunWriteProgram(RunFlagFault::Climb("../x".to_owned())),
+        ),
+        (
+            &["run", "--allow-run=x", "--allow-run-write=~/x:out", "a.js"],
+            Run::AllowRunWriteProgram(RunFlagFault::Home),
         ),
         (
             &["run", "--allow-run=x", "--allow-run-write=x\0:out", "a.js"],
@@ -692,6 +733,20 @@ fn the_grant_options_usage_errors_echo_no_value() {
         format!("a --allow-read directory holds a NUL byte{help}")
     );
     assert_eq!(
+        message(&["--allow-read=~/.rustup", "a.js"]),
+        format!(
+            "a --allow-read directory starts with ~, which gro doesn't expand, so name the \
+                 home directory as $HOME, like --allow-read=$HOME/a{help}"
+        )
+    );
+    assert_eq!(
+        message(&["--allow-run=vitest", "--allow-run-write=vitest:~", "a.js"]),
+        format!(
+            "a --allow-run-write directory starts with ~, which gro doesn't expand, so name \
+                 the home directory as $HOME, like --allow-run-write=vitest:$HOME/a{help}"
+        )
+    );
+    assert_eq!(
         message(&["--allow-run", "a.js"]),
         format!("--allow-run takes the programs it grants, as --allow-run=git,cargo{help}")
     );
@@ -718,6 +773,21 @@ fn the_grant_options_usage_errors_echo_no_value() {
         format!(
             "an --allow-run name holding / resolves beneath the project's root, and this one \
                  climbs above it: ../sh{help}"
+        )
+    );
+    assert_eq!(
+        message(&["--allow-run=~/bin/tool", "a.js"]),
+        format!(
+            "an --allow-run name starts with ~, which gro doesn't expand, so grant its directory \
+                 with --allow-run-in, like --allow-run-in=$HOME/bin, and find the program there \
+                 by its bare name{help}"
+        )
+    );
+    assert_eq!(
+        message(&["--allow-run=x", "--allow-run-write=~/x:out", "a.js"]),
+        format!(
+            "an --allow-run-write program starts with ~, which gro doesn't expand, so name it \
+                 as the tool is called or as --allow-run names it{help}"
         )
     );
     assert_eq!(

@@ -72,7 +72,8 @@ pub enum GrantListError {
     #[error("{}", run_write_program_fault(.0))]
     RunWriteProgram(RunFlagFault),
     /// `--allow-read=`, `--allow-write=`, `--allow-run-in=`, or
-    /// `--allow-run-write=` listing a path that names nothing.
+    /// `--allow-run-write=` listing a path that names nothing, or one that
+    /// is `~` or starts with `~/`.
     #[error(
         "{}",
         match .1 {
@@ -83,6 +84,12 @@ pub enum GrantListError {
                 dir_list_example(*.0)
             ),
             DirFlagFault::Nul => format!("a {} directory holds a NUL byte", .0),
+            DirFlagFault::Home => format!(
+                "a {0} directory starts with ~, which gro doesn't expand, so name the home \
+                 directory as $HOME, like {0}={1}",
+                .0,
+                home_dir_example(*.0)
+            ),
         }
     )]
     Dir(ListFlag, DirFlagFault),
@@ -100,6 +107,22 @@ const fn dir_list_example(flag: ListFlag) -> &'static str {
         | ListFlag::Run
         | ListFlag::RunIn
         | ListFlag::RunEnv => "a,/b",
+    }
+}
+
+/// The example of a directory under the home directory
+/// [`GrantListError::Dir`] shows for `flag` when a path starts with `~`:
+/// `vitest:$HOME/a` for `--allow-run-write`, which names its program
+/// first, and `$HOME/a` for the rest.
+const fn home_dir_example(flag: ListFlag) -> &'static str {
+    match flag {
+        ListFlag::RunWrite => "vitest:$HOME/a",
+        ListFlag::Env
+        | ListFlag::Read
+        | ListFlag::Write
+        | ListFlag::Run
+        | ListFlag::RunIn
+        | ListFlag::RunEnv => "$HOME/a",
     }
 }
 
@@ -124,6 +147,10 @@ fn run_write_program_fault(fault: &RunFlagFault) -> String {
             "an {ALLOW_RUN_WRITE} program holding / resolves beneath the project's root, and this \
              one climbs above it: {}",
             escape_controls(name)
+        ),
+        RunFlagFault::Home => format!(
+            "an {ALLOW_RUN_WRITE} program starts with ~, which gro doesn't expand, so name it as \
+             the tool is called or as {ALLOW_RUN} names it"
         ),
     }
 }
@@ -192,9 +219,9 @@ impl std::fmt::Display for EnvFlagFault {
 
 /// The names `--allow-run=` lists in `names`, split at each comma, each a
 /// program's name as a program asks for it: not empty, no NUL byte, no
-/// `*`, every name being exact, not absolute, and, holding `/`, not
-/// climbing above the project's root by `..`, which a name holding `/`
-/// resolves beneath. Whether each is found is decided as the run starts.
+/// `*`, every name being exact, not `~` or starting with `~/`, not
+/// absolute, and, holding `/`, not climbing above the project's root by
+/// `..`, which a name holding `/` resolves beneath. Whether each is found is decided as the run starts.
 ///
 /// # Errors
 ///
@@ -212,8 +239,10 @@ pub(super) fn check_run_flag_names(names: &str) -> Result<Vec<String>, GrantList
 }
 
 /// Why `name` can't be a program's name as a program asks for it, if it
-/// can't: empty, holding a NUL byte or a `*`, absolute, or holding `/`
-/// and climbing above the project's root by `..`.
+/// can't: empty, holding a NUL byte or a `*`, `~` or starting with `~/`,
+/// which would name a path beneath the project's root through a directory
+/// `~`, never the home directory, absolute, or holding `/` and climbing
+/// above the project's root by `..`.
 fn run_name_fault(name: &str) -> Option<RunFlagFault> {
     if name.is_empty() {
         Some(RunFlagFault::Empty)
@@ -221,6 +250,8 @@ fn run_name_fault(name: &str) -> Option<RunFlagFault> {
         Some(RunFlagFault::Nul)
     } else if name.contains('*') {
         Some(RunFlagFault::Glob(name.to_owned()))
+    } else if name == "~" || name.starts_with("~/") {
+        Some(RunFlagFault::Home)
     } else if name.starts_with('/') {
         Some(RunFlagFault::Absolute(name.to_owned()))
     } else if name.contains('/') && climbs(name) {
@@ -291,6 +322,9 @@ pub enum RunFlagFault {
     Absolute(String),
     /// A name holding `/` that climbs above the project's root.
     Climb(String),
+    /// `~` or a name starting with `~/`, which gro doesn't expand and
+    /// shells leave after `=`.
+    Home,
 }
 
 impl std::fmt::Display for RunFlagFault {
@@ -317,6 +351,11 @@ impl std::fmt::Display for RunFlagFault {
                 "an --allow-run name holding / resolves beneath the project's root, and this \
                  one climbs above it: {}",
                 escape_controls(name)
+            ),
+            Self::Home => f.write_str(
+                "an --allow-run name starts with ~, which gro doesn't expand, so grant its \
+                 directory with --allow-run-in, like --allow-run-in=$HOME/bin, and find the \
+                 program there by its bare name",
             ),
         }
     }
@@ -390,9 +429,11 @@ impl std::fmt::Display for RunEnvFlagFault {
 }
 
 /// The directories `flag` lists in `listed`, split at each comma, each as
-/// written: not empty and holding no NUL byte. A path holding a comma
-/// can't be listed. Whether each exists, and is a directory, a run checks
-/// before it starts.
+/// written: not empty, holding no NUL byte, and not `~` or starting with
+/// `~/`, which shells mostly leave as written after a flag's `=`, so it
+/// would name a directory `~` in the working directory, never the home
+/// directory. A path holding a comma can't be listed. Whether each
+/// exists, and is a directory, a run checks before it starts.
 ///
 /// # Errors
 ///
@@ -405,6 +446,8 @@ pub(super) fn check_dir_flag(flag: ListFlag, listed: &str) -> Result<Vec<String>
                 Err(GrantListError::Dir(flag, DirFlagFault::Empty))
             } else if dir.contains('\0') {
                 Err(GrantListError::Dir(flag, DirFlagFault::Nul))
+            } else if dir == "~" || dir.starts_with("~/") {
+                Err(GrantListError::Dir(flag, DirFlagFault::Home))
             } else {
                 Ok(dir.to_owned())
             }
@@ -421,4 +464,7 @@ pub enum DirFlagFault {
     Empty,
     /// A path holding a NUL byte.
     Nul,
+    /// `~` or a path starting with `~/`, which gro doesn't expand and
+    /// shells leave after `=`.
+    Home,
 }
