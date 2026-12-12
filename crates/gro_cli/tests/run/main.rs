@@ -66,6 +66,12 @@ struct Run {
 const REFUSALS_FAIL: &str =
     "error: a refusal fails the run, whether or not the program caught it\n";
 
+/// The hint after an fs refusal through a handle whose scope lacks the op,
+/// on a directory a root already grants it in.
+const HINT_OPEN_DIR: &str = "hint: the run grants what fs refused, but a handle keeps the \
+                             grant it was opened with, as fs.project keeps the project's: \
+                             open the directory with fs.open_dir and use that handle";
+
 fn run(file: &str) -> Run {
     let output = fgro(&["run", file]);
     let run = Run {

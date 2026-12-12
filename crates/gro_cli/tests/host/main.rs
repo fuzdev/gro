@@ -99,12 +99,13 @@ const HINT_TOP_LEVEL: &str = if cfg!(feature = "snapshot") {
 
 /// The hint after an fs refusal through a handle whose scope lacks the op,
 /// on a directory a root already grants it in.
-const HINT_OPEN_DIR: &str = "hint: the run grants what fs refused: \
+const HINT_OPEN_DIR: &str = "hint: the run grants what fs refused, but a handle keeps the \
+                             grant it was opened with, as fs.project keeps the project's: \
                              open the directory with fs.open_dir and use that handle";
 
 /// The hint after an fs refusal of a path that left every root holding it
 /// through a symlink whose target leaves the root by its text.
 const HINT_LINK: &str = "hint: fs refused a symlink leaving its root \
                          (an absolute target, or a .. above the root, even one leading back in): \
-                         make the link relative within its root, \
-                         or open its target's directory by its own path with fs.open_dir";
+                         open its target's directory by its own path with fs.open_dir, \
+                         under a flag naming that directory";

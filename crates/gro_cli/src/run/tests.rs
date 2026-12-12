@@ -456,12 +456,13 @@ fn the_hints_name_env_s_variables_and_fs_s_kinds() {
     let read = "hint: add --allow-read naming the directory to grant what fs refused";
     let write = "hint: add --allow-write naming the directory to grant what fs refused, \
                      then open it with fs.open_dir and write through that handle";
-    let open_dir = "hint: the run grants what fs refused: \
-                        open the directory with fs.open_dir and use that handle";
+    let open_dir = "hint: the run grants what fs refused, but a handle keeps the grant it was \
+                    opened with, as fs.project keeps the project's: open the directory with \
+                    fs.open_dir and use that handle";
     let link = "hint: fs refused a symlink leaving its root \
-                    (an absolute target, or a .. above the root, even one leading back in): \
-                    make the link relative within its root, \
-                    or open its target's directory by its own path with fs.open_dir";
+                (an absolute target, or a .. above the root, even one leading back in): \
+                open its target's directory by its own path with fs.open_dir, under a \
+                flag naming that directory";
     assert!(hints(&[], false).is_empty());
     assert_eq!(
         hints(
@@ -1740,8 +1741,8 @@ fn a_package_s_fs_refusal_names_the_package_and_its_entry() {
             "hint: what fs refused package 'dep' is granted it: open the directory with \
              fs.open_dir and use that handle",
             "hint: fs refused package 'dep' a symlink leaving a directory gro.policy.json \
-             accepts it: accept the target by its own path, or keep the link within the \
-             directory",
+             accepts it: accept the target's directory in the project by its own path and \
+             open it there with fs.open_dir, or keep the link within the directory",
             "hint: add --allow-write naming the directory to grant what fs refused, then open it \
              with fs.open_dir and write through that handle",
             "hint: add --allow-temp to grant what fs refused",

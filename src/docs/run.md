@@ -461,7 +461,7 @@ Then, for what `fs` refused a package accepted it, one line per package and kind
 `hint: add the directory to packages["a"].fs.write, at or beneath one packages["a"].fs.read names, in the project's gro.policy.json to grant what fs refused package 'a'`, for a write it names none for;
 `hint: set packages["a"].fs.temp to true in the project's gro.policy.json to grant what fs refused package 'a'`;
 `hint: what fs refused package 'a' is granted it: open the directory with fs.open_dir and use that handle`, for a call through a handle that lacks what the package's entry and the run grant there, like its `fs.project`;
-and `hint: fs refused package 'a' a symlink leaving a directory gro.policy.json accepts it: accept the target by its own path, or keep the link within the directory`.
+and `hint: fs refused package 'a' a symlink leaving a directory gro.policy.json accepts it: accept the target's directory in the project by its own path and open it there with fs.open_dir, or keep the link within the directory`.
 Where the run lacks the grant too, the flag's hint below prints beside it, and where only the run does, the flag's alone, so each line names a half of the overlap that's missing.
 A path outside the project's root, which no entry can name, gets neither.
 Then `hint: add --allow-env=A,B to grant what env refused`, naming each variable the run's own grant lacked,
@@ -482,10 +482,11 @@ Each counts its own names, and reads `some of what spawn refused` when it can't 
 Then `hint: add --allow-run-in naming the directory to grant what spawn refused`, once, for a directory the run's root found in no exec root, fixed text naming no path, as `fs`'s hints are.
 After them come the hints for `fs`, each once when a refusal needed it, in this order, each fixed text that names no path:
 `hint: add --allow-read naming the directory to grant what fs refused`, for a reach outside every root or a read through a handle that doesn't read;
-`hint: fs refused a symlink leaving its root (an absolute target, or a .. above the root, even one leading back in): make the link relative within its root, or open its target's directory by its own path with fs.open_dir`,
+`hint: fs refused a symlink leaving its root (an absolute target, or a .. above the root, even one leading back in): open its target's directory by its own path with fs.open_dir, under a flag naming that directory`,
 for a reach that left every root holding its path through a symlink whose target leaves the root by its text ([host modules](host_modules.md#fs-on-gro)),
 which a grant of the target's directory needn't let through, since a root holds a path by its text, not by where a link leads
-(a target in no root needs that grant before its directory opens, which a read refusal of it then hints);
+(a target in no root needs that grant before its directory opens, which a read refusal of it then hints;
+`gro run` also takes a flag naming the link, which grants its target with a note, where a command of Gro's refuses one leading out of the project ([box](box.md#what-a-commands-box-admits)), so the hint, which both print, names the target's directory);
 `hint: add --allow-write naming the directory to grant what fs refused, then open it with fs.open_dir and write through that handle`, for a write through a handle that doesn't write,
 since a handle never gains what its root lacked, so `fs.project` writes nothing, whatever is granted inside it;
 in its place, in the run's box, for the project's code making an entry (`write`, `mkdir`, `symlink`, a copy's `to`, or a rename's `to`) under a name at the top level of the project's root that the root doesn't hold as the refusal is made, the path's first name beneath it,
@@ -493,7 +494,7 @@ in its place, in the run's box, for the project's code making an entry (`write`,
 since the box writes only the top-level entries the project had as the run started, so `--allow-write=.` wouldn't let it through ([box](box.md#what-a-commands-box-admits));
 under `--allow-write=.` the same write isn't refused but fails `permission_denied`, its cause naming the box's rule, with no hint;
 a refused write to a top-level entry already there that the box keeps read-only even under `--allow-write=.` (`.git`, `node_modules`, a dot-entry, a symlink, a hard-linked file, or the policy file) gets the generic write hint, which `--allow-write=.` can't satisfy: a directory among them is written only through a flag naming it, like `--allow-write=.github` ([box](box.md#what-a-commands-box-admits)), and a file among them can't be written from the run at all;
-and, when a root already grants what was refused, holding by its text the path a read reads or each path a write writes (a copy's `to`, a rename's `from` and `to`), `hint: the run grants what fs refused: open the directory with fs.open_dir and use that handle`,
+and, when a root already grants what was refused, holding by its text the path a read reads or each path a write writes (a copy's `to`, a rename's `from` and `to`), `hint: the run grants what fs refused, but a handle keeps the grant it was opened with, as fs.project keeps the project's: open the directory with fs.open_dir and use that handle`,
 never a flag, which would widen the handle's root (the whole project, for a write through `fs.project`);
 the same line ends the report of an uncaught `outside_root`, a path that leaves its handle by `..` or is absolute, like `fs.project.read_text('../x/f')`,
 when one root the run already has grants the whole call there, each path it names (a copy's or a rename's both ends) read against the handle's own (`${fs.project.path}/../x/f`, which `fs.open_dir` takes),

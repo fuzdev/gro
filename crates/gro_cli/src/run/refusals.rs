@@ -190,8 +190,8 @@ pub(super) fn grant_hints(refused: &Refusals, entry_dir: Option<&EntryDir>) -> V
         hints.push(
             "hint: fs refused a symlink leaving its root \
              (an absolute target, or a .. above the root, even one leading back in): \
-             make the link relative within its root, \
-             or open its target's directory by its own path with fs.open_dir"
+             open its target's directory by its own path with fs.open_dir, under a flag \
+             naming that directory"
                 .to_owned(),
         );
     }
@@ -212,8 +212,9 @@ pub(super) fn grant_hints(refused: &Refusals, entry_dir: Option<&EntryDir>) -> V
     }
     if open_dir {
         hints.push(
-            "hint: the run grants what fs refused: \
-             open the directory with fs.open_dir and use that handle"
+            "hint: the run grants what fs refused, but a handle keeps the grant it was opened \
+             with, as fs.project keeps the project's: open the directory with fs.open_dir and \
+             use that handle"
                 .to_owned(),
         );
     }
@@ -460,8 +461,8 @@ fn package_fs_need_hint(name: &str, need: FsNeed) -> String {
         ),
         FsNeed::LinkTarget => format!(
             "hint: fs refused package '{name}' a symlink leaving a directory {POLICY_FILE} \
-             accepts it: accept the target by its own path, or keep the link within the \
-             directory"
+             accepts it: accept the target's directory in the project by its own path and open \
+             it there with fs.open_dir, or keep the link within the directory"
         ),
     }
 }

@@ -7,7 +7,8 @@ use crate::support;
 use crate::support::{frame_url, spawn, wrapped_fgro_command};
 
 use crate::{
-    REFUSALS_FAIL, fixtures_frame_url, fixtures_url, run, run_in, run_with, temp_fixtures,
+    HINT_OPEN_DIR, REFUSALS_FAIL, fixtures_frame_url, fixtures_url, run, run_in, run_with,
+    temp_fixtures,
 };
 
 /// The line `gro run` prints for the refused `import()` of `ext:core/ops`
@@ -1020,8 +1021,7 @@ await fs.project.remove('out');
              error: fs refused what the run grants: not_granted: {dir}/out\n\
              error: fs refused what no grant allows: not_granted: {dir}/out\n\
              {REFUSALS_FAIL}\
-             hint: the run grants what fs refused: open the directory with fs.open_dir and use \
-             that handle\n"
+             {HINT_OPEN_DIR}\n"
         )
     );
 }
@@ -1074,8 +1074,7 @@ await fs.project.remove('out');
              error: fs refused what the run grants: not_granted: {dir}/out\n\
              error: 1 more refusal, not listed\n\
              {REFUSALS_FAIL}\
-             hint: the run grants what fs refused: open the directory with fs.open_dir and use \
-             that handle\n"
+             {HINT_OPEN_DIR}\n"
         )
     );
 }
@@ -1342,8 +1341,7 @@ fn an_uncaught_outside_root_a_root_grants_hints_at_open_dir() {
         command.env_clear().current_dir(&proj);
         crate::run_command(command)
     };
-    let hint = "hint: the run grants what fs refused: open the directory with fs.open_dir and \
-                use that handle\n";
+    let hint = format!("{HINT_OPEN_DIR}\n");
     let run = run_here(&["--allow-read=../other"], "climb.js");
     assert_eq!(run.code, 1, "{}", run.stderr);
     assert_eq!(
@@ -1397,7 +1395,7 @@ fn an_uncaught_outside_root_a_root_grants_hints_at_open_dir() {
             run.stderr
         );
         assert_eq!(
-            run.stderr.ends_with(hint),
+            run.stderr.ends_with(&hint),
             hinted,
             "{flags:?} {file}: {}",
             run.stderr
