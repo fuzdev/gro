@@ -4,7 +4,7 @@ import type { Logger } from '@fuzdev/fuz_util/log.ts';
 import { SVELTE_SCRIPT_MATCHER, SVELTEKIT_DIST_DIRNAME } from './constants.ts';
 import { fs_search } from './fs_search.ts';
 import type { FsPaths } from './fs_paths.ts';
-import { posix_resolve } from '@fuzdev/fuz_util/path.ts';
+import { posix_join, posix_resolve } from '@fuzdev/fuz_util/path.ts';
 import { parse_imports_svelte, parse_imports_typescript } from './tsv.ts';
 
 /*
@@ -175,7 +175,8 @@ export const rewrite_dist_imports = async (
 	const changed = await map_concurrent(found, DIST_REWRITE_CONCURRENCY, async ({ path }) => {
 		const file_path = dist.path ? dist.path + '/' + path : path;
 		const content = await dist.dir.read_text(file_path);
-		const next = rewrite_dist_file_imports(file_path, content, log);
+		// named by its path as the caller gave `dist_dir`, as the warning shows it
+		const next = rewrite_dist_file_imports(posix_join(dist_dir, file_path), content, log);
 		if (next === content) return false;
 		await dist.dir.write(file_path, next);
 		// log?.debug(`rewrote relative .ts import specifiers to .js in ${path}`);

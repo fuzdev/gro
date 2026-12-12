@@ -563,7 +563,7 @@ describe('patterns that find no file to format', () => {
 		}
 		writeFileSync(join(root, 'src/wide/top.ts'), unformatted);
 		// the directories a run opens, so a search of the filesystem's root shows on any machine,
-		// and those it lists
+		// and those it lists, absolute
 		const opened: Array<string> = [];
 		const listed: Array<string> = [];
 		const spy_list = (dir: FsDir): FsDir =>
@@ -571,7 +571,7 @@ describe('patterns that find no file to format', () => {
 				get: (target, key) => {
 					if (key === 'list') {
 						return (path?: string) => {
-							listed.push(path ?? '');
+							listed.push(join(target.path, path ?? ''));
 							return target.list(path);
 						};
 					}
@@ -645,10 +645,11 @@ describe('patterns that find no file to format', () => {
 		// no directory the top's listing held is entered, while the glob's own search is whole
 		listed.length = 0;
 		expect((await message('', ['src/wide'])).endsWith(`, like \`'src/wide/**'\``)).toBe(true);
-		expect(listed.filter((path) => path.startsWith('src/wide')).length).toBeLessThanOrEqual(2);
+		const wide = join(root, 'src/wide');
+		expect(listed.filter((path) => path.startsWith(wide)).length).toBeLessThanOrEqual(2);
 		listed.length = 0;
 		expect((await run('', ['src/wide/**'])).formatted).toHaveLength(6);
-		expect(listed.filter((path) => path.startsWith('src/wide')).length).toBe(6);
+		expect(listed.filter((path) => path.startsWith(wide)).length).toBe(6);
 		// a directory the glob, the shell, or the terminal would read otherwise gets no example,
 		// as does one whose glob would find no file to format
 		const past_root = Array(join(root, 'src/lib').split('/').length + 1)

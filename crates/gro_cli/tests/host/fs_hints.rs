@@ -2,6 +2,7 @@
 //! handle that would let it through, and no path.
 
 use std::fmt::Write as _;
+use std::path::Path;
 
 use crate::support::{Scratch, fgro_command, spawn, without_unboxed_note};
 use crate::{HINT_LINK, HINT_OPEN_DIR, HINT_READ, HINT_TOP_LEVEL, HINT_WRITE};
@@ -445,4 +446,107 @@ fn fs_a_scope_a_root_grants_hints_the_handle_to_open() {
             &[HINT_TOP_LEVEL, HINT_OPEN_DIR]
         )
     );
+}
+
+/// The script [`fs_paths_opens_a_granted_directory_by_its_own_path`] runs:
+/// each call it names through an `FsPaths`, caught, printing what it
+/// found or `ok`, or the error's kind.
+const FS_PATHS_WRITE: &str = "import { fs } from '@fuzdev/gro/fs.ts';
+import { args } from '@fuzdev/gro/args.ts';
+import { create_fs_paths } from '@fuzdev/gro/fs_paths.ts';
+const paths = create_fs_paths(fs, { cwd: fs.project.path, home: undefined });
+const calls = {
+\topen_dir: async () => (await paths.open_dir_path('out')).dir.write('a.txt', 'a'),
+\tsearch: async () => (await paths.search_path('out')).map((f) => f.path).join(','),
+\tcopy: () => paths.copy_path('out/f.txt', 'out/g.txt'),
+\tempty: () => paths.empty_dir_path('out/sub'),
+\topen_path: async () => {
+\t\tconst opened = await paths.open_path('out/b.txt');
+\t\tawait opened.dir.write(opened.path, 'b');
+\t},
+\tremove: () => paths.remove_path('out/f.txt'),
+};
+for (const name of args) {
+\ttry {
+\t\tconsole.log(JSON.stringify((await calls[name]()) ?? 'ok'));
+\t} catch (error) {
+\t\tconsole.log(error.kind);
+\t}
+}
+";
+
+/// An `FsPaths` opens a directory it acts in by its own path, so under
+/// `--allow-write=out` its `open_dir_path`, `search_path`, `copy_path`,
+/// `empty_dir_path`, and `remove_path` write `out` through a handle with
+/// that root's scope, while `open_path`, beneath the project `fs.project`
+/// and its path, holds only the project's read and is refused, hinting the
+/// handle to open.
+#[test]
+#[cfg_attr(
+    not(feature = "snapshot"),
+    ignore = "a run imports Gro's own library only from a snapshot build"
+)]
+fn fs_paths_opens_a_granted_directory_by_its_own_path() {
+    let project = Scratch::new(
+        "fs_paths_write",
+        &[
+            (
+                "package.json",
+                "{\"name\": \"fs_paths_write\", \"type\": \"module\"}\n",
+            ),
+            ("main.js", FS_PATHS_WRITE),
+            ("out/f.txt", "f"),
+            ("out/sub/s.txt", "s"),
+        ],
+    );
+    // Gro's library imports its peers from the project's `node_modules`
+    let node_modules = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../node_modules")
+        .canonicalize()
+        .unwrap();
+    std::os::unix::fs::symlink(&node_modules, project.0.join("node_modules")).unwrap();
+    let linked = format!(
+        "note: node_modules is a symlink to {}, which the box follows to read\n",
+        node_modules.display()
+    );
+    let p = project.0.display();
+    let run = |names: &[&str]| {
+        let args = [&["run", "--allow-write=out", "main.js"][..], names].concat();
+        let mut command = fgro_command(&args);
+        command.env_clear().current_dir(&project.0);
+        let output = spawn(command, b"");
+        (
+            output.status.code(),
+            String::from_utf8(output.stdout).unwrap(),
+            String::from_utf8(without_unboxed_note(output.stderr)).unwrap(),
+        )
+    };
+    assert_eq!(
+        run(&["open_dir", "search", "copy", "empty", "remove"]),
+        (
+            Some(0),
+            "\"ok\"\n\"a.txt,f.txt,sub/s.txt\"\n\"ok\"\n\"ok\"\n\"ok\"\n".to_owned(),
+            linked.clone()
+        )
+    );
+    let at = |path: &str| project.0.join(path);
+    let read = |path: &str| std::fs::read_to_string(at(path)).unwrap();
+    assert_eq!(read("out/a.txt"), "a");
+    assert_eq!(read("out/g.txt"), "f");
+    assert!(at("out/sub").is_dir());
+    assert!(!at("out/sub/s.txt").exists());
+    assert!(!at("out/f.txt").exists());
+    assert_eq!(
+        run(&["open_path"]),
+        (
+            Some(1),
+            "not_granted\n".to_owned(),
+            format!(
+                "{linked}error: fs refused what the run grants: not_granted: {p}/out/b.txt\n\
+                 error: a refusal fails the run, whether or not the program caught it\n\
+                 {HINT_OPEN_DIR}\n"
+            )
+        )
+    );
+    assert!(!at("out/b.txt").exists());
 }

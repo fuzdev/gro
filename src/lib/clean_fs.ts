@@ -13,7 +13,7 @@ import {
 import { is_fs_error } from './fs_error.ts';
 import { escape_controls } from './escape_controls.ts';
 import type { FsOpenedPath, FsPaths } from './fs_paths.ts';
-import { posix_basename, posix_dirname, posix_resolve } from '@fuzdev/fuz_util/path.ts';
+import { posix_basename, posix_dirname, posix_join, posix_resolve } from '@fuzdev/fuz_util/path.ts';
 import {
 	GRO_DIR_MARKER_FILENAME,
 	gro_dir_has_marker,
@@ -82,6 +82,12 @@ export const clean_fs = async (
 	]);
 };
 
+// whether the real path `real` is the project directory or beneath it
+const is_in_project = (fs_paths: FsPaths, real: string): boolean => {
+	const project = fs_paths.project.path;
+	return real === project || real.startsWith(project === '/' ? '/' : project + '/');
+};
+
 // without a trailing `/`, which would refuse a symlink rather than remove it
 const remove_path = (fs_paths: FsPaths, path: string): Promise<void> =>
 	fs_paths.remove_path(strip_end(path, '/'), { recursive: true, missing_ok: true });
@@ -127,24 +133,26 @@ const clean_gro_dir = async (
 			// a loop, a link to a file, or unreadable, all unlinked below
 			if (!is_fs_error(error)) throw error;
 		}
-		if (target !== null && target.dir !== fs_paths.project) {
-			const target_path = target.path ? target.dir.path + '/' + target.path : target.dir.path;
-			const why = !(await gro_dir_has_marker(target.dir, target.path))
-				? `it has no \`${GRO_DIR_MARKER_FILENAME}\`, so Gro didn't create it` +
-					' - Gro marks a `.gro/` target only when it creates it, so link `.gro/`' +
-					' to a path that does not exist yet, like a fresh one on a tmpfs'
-				: (await gro_dir_is_in_git_work_tree(fs_paths, target_path))
-					? 'it is inside a git work tree, where its marker could be a committed file' +
-						' - link `.gro/` to a path outside any git work tree'
-					: null;
-			if (why === null) {
-				await fs_paths.empty_dir_path(resolved);
-				await gro_dir_mark(target.dir, target.path);
-				return;
+		if (target !== null) {
+			const target_path = posix_join(target.dir.path, target.path);
+			if (!is_in_project(fs_paths, target_path)) {
+				const why = !(await gro_dir_has_marker(target.dir, target.path))
+					? `it has no \`${GRO_DIR_MARKER_FILENAME}\`, so Gro didn't create it` +
+						' - Gro marks a `.gro/` target only when it creates it, so link `.gro/`' +
+						' to a path that does not exist yet, like a fresh one on a tmpfs'
+					: (await gro_dir_is_in_git_work_tree(fs_paths, target_path))
+						? 'it is inside a git work tree, where its marker could be a committed file' +
+							' - link `.gro/` to a path outside any git work tree'
+						: null;
+				if (why === null) {
+					await fs_paths.empty_dir_path(resolved);
+					await gro_dir_mark(target.dir, target.path);
+					return;
+				}
+				log?.warn(
+					`unlinking ${escape_controls(resolved)}, which points at ${escape_controls(target_path)}, without emptying it: ${why}`
+				);
 			}
-			log?.warn(
-				`unlinking ${escape_controls(resolved)}, which points at ${escape_controls(target_path)}, without emptying it: ${why}`
-			);
 		}
 	}
 	await remove_path(fs_paths, resolved);

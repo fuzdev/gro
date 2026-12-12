@@ -40,16 +40,22 @@ export interface FsOpenedPath {
  * resolved lexically, its `..` segments before any symlink is followed, as Node's
  * `path.resolve` does. Then it's resolved to its real path, every symlink in it followed,
  * a dangling final one to its missing target, and a missing part appended to its nearest
- * existing ancestor's real path. A real path at or beneath the project is relative to
- * `project`; any other opens its parent, or the parent's nearest existing ancestor,
- * with `fs.open_dir`. So the op on the result follows no symlink but ones created since,
- * and a symlink out of the project, at the end of the path or before it, reaches what
- * it points at.
+ * existing ancestor's real path. `open_path` makes a real path at or beneath the project
+ * relative to `project`, and opens any other's parent, or the parent's nearest existing
+ * ancestor, with `fs.open_dir`; the other ops open the directory they act in by its own
+ * real path, the project's own `project`. So the op on the result follows no symlink but
+ * ones created since, and a symlink out of the project, at the end of the path or before it,
+ * reaches what it points at.
+ *
+ * On gro, a handle holds the scope of the run's root it was opened in, and `project` holds
+ * only what the run grants the project's own root, so a directory a narrower flag grants,
+ * like `--allow-write=out`, is written through a handle opened on it, as `open_dir_path`
+ * opens one, never through `project` or an `open_path` result beneath the project.
  */
 export interface FsPaths {
 	/**
 	 * The project directory, the `fs.project` of the `Fs` this was built from,
-	 * the `dir` of every path that resolves beneath it.
+	 * the `dir` of every `open_path` result beneath it.
 	 */
 	readonly project: FsDir;
 	/**
@@ -62,15 +68,13 @@ export interface FsPaths {
 	 */
 	open_path(path: string): Promise<FsOpenedPath>;
 	/**
-	 * Opens a directory, resolved as `open_path` resolves it:
-	 * beneath the project, `project` and the directory's path beneath it,
-	 * else the directory as its own handle, so what's found beneath it reaches nothing above.
+	 * Opens a directory, resolved as `open_path` resolves it, as its own handle with
+	 * `fs.open_dir`, so what's found beneath it reaches nothing above, and on gro it holds
+	 * what the run grants there; the project directory itself is `project`.
 	 * @param path - absolute, or relative to the project
-	 * @returns the handle and the directory's path beneath it; `null` when nothing is at a `path`
-	 * outside the project, while beneath it the result is `project` and the path, missing or not,
-	 * and the op on it reports a missing directory
-	 * @throws `FsError` - `not_a_directory` when `path` is a file outside the project
-	 * (beneath the project, the op on the result throws it instead), otherwise as `open_path` does
+	 * @returns the handle and `''`, its path beneath itself; `null` when nothing is at `path`
+	 * @throws `FsError` - `not_a_directory` when `path` is a file, or beneath one;
+	 * otherwise as `open_path` does
 	 */
 	open_dir_path(path: string): Promise<FsOpenedPath | null>;
 	/**
@@ -88,8 +92,8 @@ export interface FsPaths {
 	/**
 	 * Copies a file, or with `recursive` a directory tree, as `FsDir.copy` does,
 	 * symlinks in a tree copied as links. Both paths are resolved as `open_path` resolves them,
-	 * and the copy runs beneath `project` when both are in the project,
-	 * else beneath their nearest common directory.
+	 * and the copy runs beneath their nearest common directory, opened by its own path,
+	 * the project's `project`, so on gro that handle must both read `from` and write `to`.
 	 * @param from - absolute, or relative to the project
 	 * @param to - absolute, or relative to the project
 	 * @throws `FsError` - as `open_path` and `FsDir.copy` do
@@ -107,13 +111,14 @@ export interface FsPaths {
 	empty_dir_path(path: string): Promise<void>;
 	/**
 	 * Removes the entry at a path, never what a final symlink points at:
-	 * the parent is resolved as `open_path` resolves it, symlinks followed,
+	 * the parent is opened as `open_dir_path` opens it, symlinks followed,
 	 * and the final entry is removed as `FsDir.remove` does, a symlink removed itself.
 	 * A trailing `/` removes only a directory, as in `FsDir.remove`.
 	 * @param path - absolute, or relative to the project
 	 * @throws `FsError` - `io_error` for the project, the working directory or `$HOME` it was built
 	 * with (`FsPathsOptions`), or an ancestor of one; as `fs.real_path` throws for `$HOME`,
-	 * unless it's missing, before anything is removed; otherwise as `open_path` and `FsDir.remove` do
+	 * unless it's missing, before anything is removed; `not_found` for a missing parent,
+	 * unless `missing_ok`; otherwise as `open_dir_path` and `FsDir.remove` do
 	 */
 	remove_path(path: string, options?: FsRemoveOptions): Promise<void>;
 }

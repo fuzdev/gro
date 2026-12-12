@@ -1,5 +1,5 @@
 import { vi, type Mock } from 'vitest';
-import { relative, resolve } from 'node:path';
+import { isAbsolute, relative, resolve } from 'node:path';
 
 import type { DirEntry, FileInfo, FsDir, FsStatOptions } from '#lib/fs.ts';
 import { FsError } from '#lib/fs_error.ts';
@@ -55,21 +55,50 @@ export const create_mock_fs_dir = (path: string): MockFsDir => {
 	return dir as MockFsDir;
 };
 
+// the ops whose first argument is a path, and the two that take two
+const PATH_OPS = OPS.filter((op) => op !== 'readonly' && op !== 'rename' && op !== 'copy');
+
+/**
+ * A handle on the directory at `path` beneath the mock `project`, each op run on `project`
+ * with its paths beneath `path`, so a test sees every op on the project's mock, as it would
+ * with `path` reached through `project`. Unlike the real module, nothing checks `path` exists.
+ */
+const create_mock_fs_subdir = (project: MockFsDir, path: string): FsDir => {
+	const beneath = (p: string = ''): string => (p ? path + '/' + p : path);
+	const dir: Record<string, unknown> = { path: project.path + '/' + path };
+	for (const op of PATH_OPS) {
+		dir[op] = (p: string, ...rest: Array<unknown>) =>
+			(project[op] as (...args: Array<unknown>) => unknown)(beneath(p), ...rest);
+	}
+	for (const op of ['rename', 'copy'] as const) {
+		dir[op] = (from: string, to: string, ...rest: Array<unknown>) =>
+			(project[op] as (...args: Array<unknown>) => unknown)(beneath(from), beneath(to), ...rest);
+	}
+	dir.readonly = () => dir;
+	return dir as unknown as FsDir;
+};
+
 /**
  * The fs host module with `fs.project` a mock directory on the cwd,
  * for a test of a task, the composition root that imports it:
  * `vi.mock('#lib/fs.ts', async () => (await import('./fs_mocks.ts')).create_mock_fs_module())`.
- * `open_dir` and `temp_dir` throw, so a path outside the project fails loudly, and `real_path`
- * returns the path as given, so an `FsPaths` over the mock follows no symlink and reads nothing on disk.
+ * `open_dir` opens a directory beneath the project as a view of its mock, and throws for any
+ * other, as `temp_dir` does, so a path outside the project fails loudly, and `real_path` returns
+ * the path as given, so an `FsPaths` over the mock follows no symlink and reads nothing on disk.
  */
 export const create_mock_fs_module = async (): Promise<typeof import('#lib/fs.ts')> => {
 	const actual = await vi.importActual<typeof import('#lib/fs.ts')>('#lib/fs.ts');
+	const project = create_mock_fs_dir(process.cwd());
 	return {
 		...actual,
 		fs: {
-			project: create_mock_fs_dir(process.cwd()) as unknown as FsDir,
+			project: project as unknown as FsDir,
 			open_dir: vi.fn(async (path: string) => {
-				throw Error(`the mock fs opens no directory outside the project: ${path}`);
+				const beneath = relative(project.path, path);
+				if (!beneath || beneath === '..' || beneath.startsWith('../') || isAbsolute(beneath)) {
+					throw Error(`the mock fs opens no directory outside the project: ${path}`);
+				}
+				return create_mock_fs_subdir(project, beneath);
 			}),
 			// every path its own real path, so nothing on disk decides a mocked task's paths
 			real_path: vi.fn(async (path: string) => path),
@@ -265,7 +294,7 @@ export const create_mock_fs_paths = (
 /**
  * Creates a mock `FsPaths` whose ops resolve every path beneath its project,
  * lexically, following no symlink, a relative path against the project's `path`,
- * each op then run on the mock project as the real boundary runs it on `fs.project`.
+ * each op then run on the mock project with its path beneath it.
  * A path outside the project throws, since the mock opens no other directory.
  * `search_path` runs `fs_search` on the project, its ids starting with the path as named.
  * `vi.resetAllMocks` keeps the ops resolving.

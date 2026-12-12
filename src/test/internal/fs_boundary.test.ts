@@ -250,10 +250,6 @@ describe('fs_open_path beneath the project', () => {
 		const opened = await fs_open_path('a.txt/b.txt');
 		assert.strictEqual(opened.dir, fs.project);
 		assert.strictEqual(opened.path, 'a.txt/b.txt');
-		const opened_dir = await fs_open_dir_path('a.txt/b');
-		assert.ok(opened_dir);
-		assert.strictEqual(opened_dir.dir, fs.project);
-		assert.strictEqual(opened_dir.path, 'a.txt/b');
 		await assert_fs_error_rejects(opened.dir.read_text(opened.path), 'not_a_directory');
 	});
 
@@ -426,20 +422,129 @@ describe('fs_open_dir_path', () => {
 		assert.strictEqual(await opened.dir.read_text('secret.txt'), 'secret');
 	});
 
-	test('a directory beneath the project is `fs.project` and its path', async () => {
-		const opened = await fs_open_dir_path(join(fs.project.path, 'src/lib/'));
+	test('a directory beneath the project is its own handle, opened by its real path', async () => {
+		symlinkSync('src', join(project, 'src_link'));
+		for (const path of [join(fs.project.path, 'src/lib/'), 'src/lib', 'src_link/lib']) {
+			const opened = await fs_open_dir_path(path);
+			assert.ok(opened, path);
+			assert.notStrictEqual(opened.dir, fs.project, path);
+			assert.strictEqual(opened.dir.path, join(project, 'src/lib'), path);
+			assert.strictEqual(opened.path, '', path);
+		}
+		const opened = await fs_open_dir_path('src/lib');
 		assert.ok(opened);
-		assert.strictEqual(opened.dir, fs.project);
-		assert.strictEqual(opened.path, 'src/lib');
+		await opened.dir.write('written.ts', 'w');
+		assert.strictEqual(readFileSync(join(project, 'src/lib/written.ts'), 'utf8'), 'w');
 	});
 
-	test('a missing directory is `null`', async () => {
+	test('the project directory itself is `fs.project`', async () => {
+		symlinkSync(project, join(sandbox.root, 'project_link'));
+		for (const path of ['.', './', 'src/..', project, join(sandbox.root, 'project_link')]) {
+			const opened = await fs_open_dir_path(path);
+			assert.ok(opened, path);
+			assert.strictEqual(opened.dir, fs.project, path);
+			assert.strictEqual(opened.path, '', path);
+		}
+	});
+
+	test('a missing directory is `null`, inside the project or out', async () => {
 		assert.strictEqual(await fs_open_dir_path(join(sandbox.root, 'missing/deeper')), null);
+		assert.strictEqual(await fs_open_dir_path('missing/deeper'), null);
+		assert.strictEqual(await fs_open_dir_path('src/missing'), null);
 	});
 
-	test('a file outside the project throws `not_a_directory`', async () => {
+	test('a file, or a path beneath one, throws `not_a_directory`, inside the project or out', async () => {
 		writeFileSync(join(sandbox.root, 'a.txt'), 'a');
-		await assert_fs_error_rejects(fs_open_dir_path(join(sandbox.root, 'a.txt')), 'not_a_directory');
+		writeFileSync(join(project, 'a.txt'), 'a');
+		for (const path of [join(sandbox.root, 'a.txt'), 'a.txt', 'a.txt/b', 'package.json']) {
+			await assert_fs_error_rejects(fs_open_dir_path(path), 'not_a_directory');
+		}
+	});
+});
+
+describe('a directory beneath the project', () => {
+	// each path the ops open with `fs.open_dir`, which on gro gives the handle the scope
+	// of the run's root holding the directory, where `fs.project` holds only the project's
+	const create_recording = async (): Promise<{ paths: FsPaths; opened: Array<string> }> => {
+		const { create_fs_paths } = await import('#lib/fs_paths.ts');
+		const opened: Array<string> = [];
+		const paths = create_fs_paths(
+			{
+				...fs,
+				open_dir: async (path) => {
+					opened.push(path);
+					return fs.open_dir(path);
+				}
+			},
+			to_fs_paths_options()
+		);
+		return { paths, opened };
+	};
+
+	// a copy's destination exists, so resolving it opens nothing to read a dangling link
+	test('is opened by its own path to search it, empty it, or copy within it', async () => {
+		writeFileSync(join(project, 'src/docs/a.md'), 'a');
+		writeFileSync(join(project, 'src/lib/fs_copy.ts'), '');
+		writeFileSync(join(project, 'src/lib/a.md'), '');
+		const { paths, opened } = await create_recording();
+		const found = await paths.search_path('src/lib');
+		assert.deepEqual(
+			found.map((f) => f.path),
+			['a.md', 'fs.ts', 'fs_copy.ts', 'fs_search.ts']
+		);
+		assert.deepEqual(opened.splice(0), [join(project, 'src/lib')]);
+		await paths.copy_path('src/lib/fs_search.ts', 'src/lib/fs_copy.ts');
+		assert.deepEqual(opened.splice(0), [join(project, 'src/lib')]);
+		await paths.copy_path('src/docs/a.md', 'src/lib/a.md');
+		assert.deepEqual(opened.splice(0), [join(project, 'src')]);
+		assert.strictEqual(readFileSync(join(project, 'src/lib/a.md'), 'utf8'), 'a');
+		await paths.empty_dir_path('src/docs');
+		assert.deepEqual(opened.splice(0), [join(project, 'src/docs')]);
+		assert.deepEqual(readdirSync(join(project, 'src/docs')), []);
+		assert.deepEqual(readdirSync(join(project, 'src/lib')).sort(), [
+			'a.md',
+			'fs.ts',
+			'fs_copy.ts',
+			'fs_search.ts'
+		]);
+	});
+
+	test('the project itself is `fs.project`, opened by nothing', async () => {
+		writeFileSync(join(project, 'copied.json'), '');
+		const { paths, opened } = await create_recording();
+		const found = await paths.search_path('.', { file_filter: (id) => id.endsWith('.json') });
+		assert.deepEqual(
+			found.map((f) => f.path),
+			['copied.json', 'package.json']
+		);
+		await paths.copy_path('package.json', 'copied.json');
+		assert.strictEqual(readFileSync(join(project, 'copied.json'), 'utf8'), '{}');
+		assert.strictEqual((await paths.open_dir_path('.'))?.dir, fs.project);
+		assert.deepEqual(opened, []);
+	});
+
+	test('its parent is opened by its own path to remove an entry', async () => {
+		writeFileSync(join(project, 'src/lib/gone.ts'), '');
+		const { paths, opened } = await create_recording();
+		await paths.remove_path('src/lib/gone.ts');
+		assert.ok(!existsSync(join(project, 'src/lib/gone.ts')));
+		assert.deepEqual(opened.splice(0), [join(project, 'src/lib')]);
+		await paths.remove_path('src/lib/missing.ts', { missing_ok: true });
+		await paths.remove_path('src/missing/deeper.ts', { missing_ok: true });
+		await assert_fs_error_rejects(paths.remove_path('src/missing/deeper.ts'), 'not_found');
+		writeFileSync(join(project, 'gone.ts'), '');
+		opened.length = 0;
+		await paths.remove_path('gone.ts');
+		assert.ok(!existsSync(join(project, 'gone.ts')));
+		assert.deepEqual(opened, []);
+	});
+
+	test('`open_path` keeps `fs.project` and the path beneath it', async () => {
+		const { paths, opened } = await create_recording();
+		const result = await paths.open_path('src/lib/fs.ts');
+		assert.strictEqual(result.dir, fs.project);
+		assert.strictEqual(result.path, 'src/lib/fs.ts');
+		assert.deepEqual(opened, []);
 	});
 });
 
@@ -483,7 +588,7 @@ describe('fs_search_path', () => {
 		);
 	});
 
-	test('searches beneath the project through `fs.project`', async () => {
+	test('searches beneath the project through a handle on the directory', async () => {
 		const found = await fs_search_path('src/lib', {
 			file_filter: (id) => id.endsWith('/fs_search.ts')
 		});
@@ -612,5 +717,18 @@ describe('fs_remove_path', () => {
 		}
 		assert.ok(existsSync(join(process.cwd(), 'package.json')));
 		assert.ok(existsSync(join(sandbox.outside, 'secret.txt')));
+	});
+
+	// never `recursive` here: a regression would then fail with `not_empty`, deleting nothing
+	test('refuses a working directory or `$HOME` whose parent is the project', async () => {
+		const { create_fs_paths } = await import('#lib/fs_paths.ts');
+		mkdirSync(join(project, 'home'));
+		writeFileSync(join(project, 'home/a.txt'), 'a');
+		const paths = create_fs_paths(fs, { cwd: join(project, 'src'), home: join(project, 'home') });
+		for (const path of ['src', 'home', join(project, 'src/lib/..')]) {
+			await assert_fs_error_rejects(paths.remove_path(path), 'io_error');
+		}
+		assert.ok(existsSync(join(project, 'src/lib/fs.ts')));
+		assert.ok(existsSync(join(project, 'home/a.txt')));
 	});
 });

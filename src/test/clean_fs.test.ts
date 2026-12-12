@@ -221,6 +221,18 @@ describe('clean_fs', () => {
 		assert.ok(existsSync(join(outside, 'build.json')));
 	});
 
+	test('a `.gro/` linked to a marked directory inside the project is unlinked, never emptied', async () => {
+		mkdirSync(join(project, 'inside/sub'), { recursive: true });
+		writeFileSync(join(project, 'inside', GRO_DIR_MARKER_FILENAME), GRO_DIR_MARKER_CONTENT);
+		writeFileSync(join(project, 'inside/sub/a.txt'), 'a');
+		symlinkSync('inside', join(project, '.gro'));
+
+		await clean_fs({ fs_paths }, { gro_dir: true });
+
+		assert.ok(!is_link(join(project, '.gro')));
+		assert.ok(existsSync(join(project, 'inside/sub/a.txt')));
+	});
+
 	test('any other symlinked path is unlinked, never followed', async () => {
 		symlinkSync(join(outside, 'sub'), join(project, 'build'));
 		symlinkSync(join(outside, 'sub'), join(project, 'dist_x'));

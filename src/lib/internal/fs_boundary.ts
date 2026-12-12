@@ -133,8 +133,9 @@ const to_opened_path = (dir: FsDir, path: string): FsOpenedPath =>
 /**
  * Builds the boundary's ops over `fs`, each path resolved to absolute by `to_absolute`,
  * lexically, before any symlink is followed. `FsPaths` documents each op.
- * @param fs - the fs root, whose `project` a path beneath the project is relative to,
- * whose `open_dir` opens every other directory, and whose `real_path` resolves symlinks
+ * @param fs - the fs root, whose `project` an `open_path` result beneath the project is
+ * relative to, whose `open_dir` opens every other directory, and whose `real_path` resolves
+ * symlinks
  * @param options - the working directory and `$HOME`, read when this is called,
  * whose protected directories are resolved at the first removal or emptying
  * @param to_absolute - resolves a path as given to an absolute, normalized one
@@ -183,8 +184,7 @@ export const create_fs_boundary = (
 
 	const open_dir_path = async (path: string): Promise<FsOpenedPath | null> => {
 		const real = await to_real_path(fs, to_absolute(path));
-		const relative = to_project_relative(real);
-		if (relative !== null) return to_opened_path(project, relative);
+		if (real === project.path) return to_opened_path(project, '');
 		try {
 			return to_opened_path(await fs.open_dir(real), '');
 		} catch (error) {
@@ -207,15 +207,9 @@ export const create_fs_boundary = (
 			to_real_path(fs, to_absolute(from)),
 			to_real_path(fs, to_absolute(to))
 		]);
-		const from_relative = to_project_relative(real_from);
-		const to_relative = to_project_relative(real_to);
-		if (from_relative !== null && to_relative !== null) {
-			await project.copy(from_relative, to_relative, options);
-			return;
-		}
 		let common = posix_dirname(real_from);
 		while (common !== '/' && !real_to.startsWith(common + '/')) common = posix_dirname(common);
-		const dir = await fs.open_dir(common);
+		const dir = common === project.path ? project : await fs.open_dir(common);
 		const start = common === '/' ? 1 : common.length + 1;
 		await dir.copy(real_from.slice(start), real_to.slice(start), options);
 	};
@@ -235,7 +229,7 @@ export const create_fs_boundary = (
 		try {
 			for await (const { name } of opened.dir.list(opened.path)) names.push(name);
 		} catch (error) {
-			// beneath the project, a missing directory is found missing by the listing
+			// removed since it was opened
 			if (is_fs_error(error, 'not_found')) return;
 			throw error;
 		}
@@ -252,7 +246,14 @@ export const create_fs_boundary = (
 		if (!name) {
 			throw new FsError('io_error', resolved, { cause: new Error("the root can't be removed") });
 		}
-		const parent = await open_path(posix_dirname(resolved));
+		// refused as any fs op refuses a path, since with its parent missing no op takes it
+		if (name.includes('\0')) throw new TypeError('fs paths hold no NUL byte');
+		if (!name.isWellFormed()) throw new TypeError('fs paths are well-formed Unicode');
+		const parent = await open_dir_path(posix_dirname(resolved));
+		if (parent === null) {
+			if (options?.missing_ok) return;
+			throw new FsError('not_found', resolved);
+		}
 		const entry = parent.path ? parent.path + '/' + name : name;
 		const target = posix_join(parent.dir.path, entry);
 		if (is_protected_dir(target, await get_protected_dirs())) {
