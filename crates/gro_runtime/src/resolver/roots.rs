@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::ops::Bound;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use super::error::ResolveErrorKind;
 use super::walk::in_node_modules;
@@ -101,6 +102,8 @@ pub struct Roots {
     packages: BTreeMap<PathBuf, Root>,
     /// See [`Roots::gro_checkout`].
     gro_checkout: bool,
+    /// See [`Roots::listed_task`].
+    listed_task: Option<Arc<String>>,
     /// See [`Roots::eval`].
     eval: bool,
 }
@@ -116,6 +119,7 @@ impl Roots {
             },
             packages: BTreeMap::new(),
             gro_checkout: false,
+            listed_task: None,
             eval: false,
         }
     }
@@ -125,6 +129,14 @@ impl Roots {
     #[must_use]
     pub(crate) const fn with_gro_checkout(mut self, gro_checkout: bool) -> Self {
         self.gro_checkout = gro_checkout;
+        self
+    }
+
+    /// These roots, marked the graph of the task the policy file lists by
+    /// the key `listed_task`, if any ([`Roots::listed_task`]).
+    #[must_use]
+    pub(crate) fn with_listed_task(mut self, listed_task: Option<Arc<String>>) -> Self {
+        self.listed_task = listed_task;
         self
     }
 
@@ -147,6 +159,14 @@ impl Roots {
     /// library does (`embedded.rs`'s `resolve_checkout_host_module`).
     pub const fn gro_checkout(&self) -> bool {
         self.gro_checkout
+    }
+
+    /// The key of the project's policy file's entry for the task the graph
+    /// runs, when it runs one the file lists: a refusal whose fix is the
+    /// Node gro says to drop the entry, since `gro task` falls back to the
+    /// Node gro for a task the file doesn't list.
+    pub const fn listed_task(&self) -> Option<&Arc<String>> {
+        self.listed_task.as_ref()
     }
 
     /// Whether the graph is an eval's, which imports no builtin module and

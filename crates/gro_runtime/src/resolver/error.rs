@@ -5,12 +5,14 @@
 use std::fmt;
 use std::io;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use super::builtin::Reserved;
 use super::node_builtin::{BuiltinImporter, is_known_node_builtin};
 use super::roots::{Root, Roots};
 use super::tree::OutsideBoxFix;
-use crate::{CHECKOUT_GRO, ON_NODE_GRO};
+use crate::policy::POLICY_FILE;
+use crate::{BINARY_NAME, CHECKOUT_GRO, ON_NODE_GRO};
 
 mod message;
 
@@ -41,7 +43,7 @@ pub enum ResolveErrorKind {
         /// Whether the specifier was the bare name.
         bare: bool,
         /// Who imports it, which the fix is for.
-        importer: BuiltinImporter,
+        importer: Box<BuiltinImporter>,
     },
     /// A registry specifier: `npm:`, `jsr:`.
     Registry,
@@ -458,24 +460,37 @@ pub enum PeerFault {
 }
 
 /// The Node gro a fix sends code gro can't run to, as the fix names it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NodeGroFix {
     /// The one a project installs ([`ON_NODE_GRO`]).
     Installed,
     /// Gro's own checkout's ([`CHECKOUT_GRO`]), a path relative to the
     /// checkout's root, which the fix says to run it from.
     Checkout,
+    /// The one `gro task` falls back to for a task the project's policy
+    /// file doesn't list, the run being the listed task by this key
+    /// ([`Roots::listed_task`]), so the fix is to drop its entry: run on
+    /// the Node gro by hand, it would run there once and on gro again the
+    /// next time.
+    Unlist(Arc<String>),
 }
 
 impl NodeGroFix {
-    /// The Node gro of a run with `roots`: the checkout's when the project
-    /// is Gro's own checkout ([`Roots::gro_checkout`]).
-    pub(crate) const fn of(roots: &Roots) -> Self {
-        if roots.gro_checkout() {
-            Self::Checkout
-        } else {
-            Self::Installed
-        }
+    /// The Node gro of a run with `roots`: dropping the task's entry when
+    /// the run is a task the policy file lists ([`Roots::listed_task`]),
+    /// else the checkout's when the project is Gro's own checkout
+    /// ([`Roots::gro_checkout`]).
+    pub(crate) fn of(roots: &Roots) -> Self {
+        roots.listed_task().map_or_else(
+            || {
+                if roots.gro_checkout() {
+                    Self::Checkout
+                } else {
+                    Self::Installed
+                }
+            },
+            |task| Self::Unlist(Arc::clone(task)),
+        )
     }
 }
 
@@ -487,12 +502,17 @@ impl fmt::Display for NodeGroFix {
                 f,
                 "on the Node gro from the checkout's root ({CHECKOUT_GRO} <args>)"
             ),
+            Self::Unlist(task) => write!(
+                f,
+                "on the Node gro, by dropping {task} from {POLICY_FILE}'s tasks, so \
+                 {BINARY_NAME} task falls back to it"
+            ),
         }
     }
 }
 
 /// Why a module of Gro's library isn't served.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GroModuleFault {
     /// One of Gro's modules that run only on Node, which gro leaves
     /// out of its copy, with the Node gro its fix sends it to.

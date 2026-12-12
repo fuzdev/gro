@@ -3,6 +3,7 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use url::Url;
 
@@ -484,7 +485,8 @@ fn a_reserved_specifier_is_refused_reading_nothing() {
             ),
         ] {
             // the fix names the checkout's Node gro in Gro's own checkout, as this
-            // project is, and an installed Gro's in any other
+            // project is, and an installed Gro's in any other, and in the run of a
+            // task the policy file lists, in either, dropping its entry
             for (roots, node_gro, on_node_gro) in [
                 (
                     roots.clone(),
@@ -496,6 +498,23 @@ fn a_reserved_specifier_is_refused_reading_nothing() {
                     NodeGroFix::Installed,
                     "on the Node gro (node_modules/.bin/gro <args> at the root of a project that \
                      installs @fuzdev/gro)",
+                ),
+                (
+                    roots
+                        .clone()
+                        .with_listed_task(Some(Arc::new("src/n.task.ts".to_owned()))),
+                    NodeGroFix::Unlist(Arc::new("src/n.task.ts".to_owned())),
+                    "on the Node gro, by dropping src/n.task.ts from gro.policy.json's tasks, so \
+                     gro task falls back to it",
+                ),
+                (
+                    roots
+                        .clone()
+                        .with_gro_checkout(false)
+                        .with_listed_task(Some(Arc::new("src/n.task.ts".to_owned()))),
+                    NodeGroFix::Unlist(Arc::new("src/n.task.ts".to_owned())),
+                    "on the Node gro, by dropping src/n.task.ts from gro.policy.json's tasks, so \
+                     gro task falls back to it",
                 ),
             ] {
                 let error = resolve_any(&watched, specifier, &importer, &roots).unwrap_err();

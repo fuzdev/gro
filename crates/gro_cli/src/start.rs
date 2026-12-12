@@ -144,6 +144,7 @@ use std::ffi::OsStr;
 use std::os::fd::AsFd as _;
 use std::os::unix::fs::MetadataExt as _;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use gro_runtime::confine::ConfineError;
 use gro_runtime::confine::plan::{
@@ -1292,6 +1293,9 @@ fn run_on_thread(
                                 source: main_entry(&plan),
                                 root: run.root.clone(),
                                 gro_checkout: command.gro_checkout,
+                                listed_task: command
+                                    .unlisted_fallback()
+                                    .map(|task| Arc::new(task.entry.clone())),
                                 parsed,
                             },
                             pins,

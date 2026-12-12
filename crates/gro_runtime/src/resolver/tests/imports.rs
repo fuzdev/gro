@@ -465,7 +465,9 @@ fn a_target_naming_a_node_builtin_is_refused_as_the_builtin() {
             key: "#fs".into(),
             target: "\"fs/promises\"".into(),
             name: "fs/promises".into(),
-            importer: Box::new(BuiltinImporter::Project),
+            importer: Box::new(BuiltinImporter::Project {
+                node_gro: NodeGroFix::Installed,
+            }),
         }
     );
     assert!(error.kind.names_node_builtin());

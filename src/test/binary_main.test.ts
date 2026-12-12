@@ -142,21 +142,32 @@ test("the project loader imports a module by its file URL, a path's `#`, `?`, an
 
 // gro spells the command line, quoting each arg and escaping its control characters, and
 // the refusal prints what it's handed, never its own spelling: neither the args' raw ESC nor
-// `cli_name`, which the handed command line doesn't hold
-const node_runs: Array<[string | null, string]> = [
+// `cli_name`, which the handed command line doesn't hold; a task the policy file lists names
+// its entry to drop instead, when there's a Node gro to fall back to
+const LISTED_X = { entry: 'src/x.task.ts', invokes: [] };
+const node_runs: Array<[string | null, typeof LISTED_X | null, string]> = [
 	[
 		"node_modules/.bin/gro task src/x.task.ts -- 'it'\\''s a\\u{1b}b'",
+		null,
 		": run `node_modules/.bin/gro task src/x.task.ts -- 'it'\\''s a\\u{1b}b'`"
 	],
 	[
 		"gro task src/x.task.ts -- 'it'\\''s a\\u{1b}b'",
+		null,
 		": run `gro task src/x.task.ts -- 'it'\\''s a\\u{1b}b'`"
 	],
-	[null, ', and this project installs none: npm i -D @fuzdev/gro']
+	[null, null, ', and this project installs none: npm i -D @fuzdev/gro'],
+	[
+		"node_modules/.bin/gro task src/x.task.ts -- 'it'\\''s a\\u{1b}b'",
+		LISTED_X,
+		"; run it on the Node gro, by dropping src/x.task.ts from gro.policy.json's tasks, so " +
+			'xgro task falls back to it'
+	],
+	[null, LISTED_X, ', and this project installs none: npm i -D @fuzdev/gro']
 ];
 
-for (const [node_command, node_run] of node_runs) {
-	test(`the module graph and the Svelte config refuse, naming the command and its Node run as handed, failing the run though caught, ${node_command}`, async () => {
+for (const [node_command, listed_task, node_run] of node_runs) {
+	test(`the module graph and the Svelte config refuse, naming the command and its Node run as handed, failing the run though caught, ${node_command}, ${listed_task?.entry ?? 'unlisted'}`, async () => {
 		const { error } = silence_logs();
 		const failures: Array<unknown> = [];
 		const contexts: Array<TaskContext> = [];
@@ -189,7 +200,8 @@ for (const [node_command, node_run] of node_runs) {
 					: Promise.reject(Error('unexpected import: ' + url)),
 			'project',
 			node_command,
-			'fgro task'
+			'fgro task',
+			listed_task
 		);
 		// each refusal was caught, and the run fails all the same, one line per thing refused,
 		// ending with the refusal's next step

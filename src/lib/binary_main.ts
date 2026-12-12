@@ -202,8 +202,9 @@ export const binary_main = async (deps: BinaryMainDeps): Promise<void> => {
 /**
  * gro's platform: the running Gro has no package directory, and the module graph and the
  * Svelte config, read through Node's machinery, refuse naming the command and its Node run, each
- * as gro spelled it, each refusal handed to `fail` so the run fails even when the code catches it,
- * a guardrail against code written for Node that would otherwise run less without saying so.
+ * as gro spelled it, or for a task the policy file lists, its entry to drop so `gro task` falls
+ * back to the Node gro, each refusal handed to `fail` so the run fails even when the code catches
+ * it, a guardrail against code written for Node that would otherwise run less without saying so.
  * @param plan - the run's plan, as gro's entry handed it
  * @param fail - records the line that fails the run after a refusal its code caught
  */
@@ -211,12 +212,16 @@ const create_binary_platform = (
 	plan: BinaryMainPlan,
 	fail: (line: string) => void
 ): GroPlatform => {
-	const { node_command, command_line } = plan;
-	// the next step, which both the refusal and the line that fails the run end with
+	const { node_command, command_line, listed_task, cli_name } = plan;
+	// the next step, which both the refusal and the line that fails the run end with: a listed
+	// task run by hand on the Node gro would run on gro again the next time
 	const node_run =
 		node_command === null
 			? ', and this project installs none: npm i -D @fuzdev/gro'
-			: `: run \`${node_command}\``;
+			: listed_task === null
+				? `: run \`${node_command}\``
+				: `; run it on the Node gro, by dropping ${listed_task.entry} from gro.policy.json's tasks, ` +
+					`so ${cli_name} task falls back to it`;
 	const refuse = (what: string): Promise<never> => {
 		fail(to_node_only_fails(what, node_run));
 		return Promise.reject(

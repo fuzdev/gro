@@ -165,7 +165,7 @@ fn what_gro_s_library_doesn_t_serve_is_refused_by_kind() {
     ];
     for importer in IMPORTERS {
         let importer = Url::parse(importer).unwrap();
-        for (specifier, path, fault) in cases {
+        for (specifier, path, fault) in cases.clone() {
             let error = resolve_gro(&watched, specifier, &importer, &roots).unwrap_err();
             assert_eq!(
                 error.kind,
@@ -413,7 +413,7 @@ fn an_embedded_module_s_relative_specifiers_resolve_by_text() {
                     .kind,
                 ResolveErrorKind::GroModule {
                     path: Box::from("invoke.ts"),
-                    fault: GroModuleFault::NodeOnly(node_gro)
+                    fault: GroModuleFault::NodeOnly(node_gro.clone())
                 },
                 "{specifier}"
             );

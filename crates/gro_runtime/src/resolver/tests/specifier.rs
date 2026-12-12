@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 
 use url::Url;
 
-use super::{from_entry, importer, kind, ok, resolve, tree};
+use super::{from_entry, importer, kind, ok, resolve, roots, tree};
 use crate::resolver::{
     BuiltinImporter, ConsultedFile, ModuleFormat, NodeGroFix, Origin, PackageField, PackageFields,
     ResolveErrorKind, Root, Roots, UrlFault, module_format, resolve_entry,
@@ -286,7 +286,9 @@ fn schemes() {
         ResolveErrorKind::NodeBuiltin {
             name: "fs".to_owned(),
             bare: false,
-            importer: BuiltinImporter::Project,
+            importer: Box::new(BuiltinImporter::Project {
+                node_gro: NodeGroFix::Installed,
+            }),
         }
     );
     for specifier in ["npm:svelte", "jsr:@std/toml@^1"] {
@@ -318,7 +320,9 @@ fn bare_node_builtin_names() {
     let builtin = |name: &str| ResolveErrorKind::NodeBuiltin {
         name: name.to_owned(),
         bare: true,
-        importer: BuiltinImporter::Project,
+        importer: Box::new(BuiltinImporter::Project {
+            node_gro: NodeGroFix::Installed,
+        }),
     };
     for name in crate::resolver::node_builtin::NODE_BUILTINS {
         assert_eq!(kind(name), builtin(name), "{name}");
@@ -506,6 +510,37 @@ fn messages() {
             format!("cannot resolve '{specifier}' from file:///p/main.js: {head}{fix}"),
         );
     }
+    // in the run of a task the policy file lists, the fix drops its entry,
+    // which the resolution carries from the roots
+    let listed = roots(&tree(), &importer())
+        .with_listed_task(Some(std::sync::Arc::new("src/n.task.ts".to_owned())));
+    assert_eq!(
+        resolve(&tree(), "node:https", &importer(), &listed)
+            .unwrap_err()
+            .kind,
+        ResolveErrorKind::NodeBuiltin {
+            name: "https".to_owned(),
+            bare: false,
+            importer: Box::new(BuiltinImporter::Project {
+                node_gro: NodeGroFix::Unlist(std::sync::Arc::new("src/n.task.ts".to_owned())),
+            }),
+        }
+    );
+    assert_eq!(
+        ResolveErrorKind::NodeBuiltin {
+            name: "https".to_owned(),
+            bare: false,
+            importer: Box::new(BuiltinImporter::Project {
+                node_gro: NodeGroFix::Unlist(std::sync::Arc::new("src/n.task.ts".to_owned())),
+            }),
+        }
+        .to_string(),
+        format!(
+            "{node}. Gro's host module for it, '@fuzdev/gro/net.ts', isn't on {BINARY_NAME} yet. \
+             Fix: run this on the Node gro, by dropping src/n.task.ts from gro.policy.json's \
+             tasks, so gro task falls back to it"
+        )
+    );
     assert!(message("https://example.com/a.js").contains("only files on disk load"));
     assert!(!message("https://example.com/a.js").contains("node_modules"));
     assert!(message("jsr:@std/toml").contains("@jsr/<scope>__<name>"));
@@ -598,10 +633,7 @@ fn a_node_builtin_s_fix_is_for_its_importer() {
         assert!(
             matches!(
                 &error.kind,
-                ResolveErrorKind::NodeBuiltin {
-                    importer: BuiltinImporter::GroSource,
-                    ..
-                }
+                ResolveErrorKind::NodeBuiltin { importer, .. } if matches!(&**importer, BuiltinImporter::GroSource)
             ),
             "{specifier}: {error:?}"
         );
@@ -643,10 +675,10 @@ fn a_node_builtin_s_fix_is_for_its_importer() {
             ResolveErrorKind::NodeBuiltin {
                 name: "fs".to_owned(),
                 bare: false,
-                importer: BuiltinImporter::Package {
+                importer: Box::new(BuiltinImporter::Package {
                     name: "@scope/uses_fs".to_owned(),
                     node_gro: NodeGroFix::Installed,
-                },
+                }),
             }
         );
         assert_eq!(
@@ -661,10 +693,8 @@ fn a_node_builtin_s_fix_is_for_its_importer() {
     // the project's own, its name another package's
     assert!(matches!(
         kind("node:fs"),
-        ResolveErrorKind::NodeBuiltin {
-            importer: BuiltinImporter::Project,
-            ..
-        }
+        ResolveErrorKind::NodeBuiltin { importer, .. }
+            if matches!(*importer, BuiltinImporter::Project { node_gro: NodeGroFix::Installed })
     ));
 }
 
@@ -696,13 +726,10 @@ fn a_package_s_node_builtin_in_gro_s_checkout_is_the_package_s() {
         assert!(
             matches!(
                 &error.kind,
-                ResolveErrorKind::NodeBuiltin {
-                    importer: BuiltinImporter::Package {
+                ResolveErrorKind::NodeBuiltin { importer, .. } if matches!(&**importer, BuiltinImporter::Package {
                         name,
                         node_gro: NodeGroFix::Checkout,
-                    },
-                    ..
-                } if name == "uses_fs"
+                    } if name == "uses_fs")
             ),
             "{specifier}: {error:?}"
         );
@@ -756,10 +783,7 @@ fn an_eval_s_node_builtin_fix_names_no_host_module_or_node_gro() {
             assert!(
                 matches!(
                     &error.kind,
-                    ResolveErrorKind::NodeBuiltin {
-                        importer: BuiltinImporter::EvalProject,
-                        ..
-                    }
+                    ResolveErrorKind::NodeBuiltin { importer, .. } if matches!(&**importer, BuiltinImporter::EvalProject)
                 ),
                 "{specifier}: {error:?}"
             );
@@ -797,10 +821,7 @@ fn an_eval_s_node_builtin_fix_names_no_host_module_or_node_gro() {
         assert!(
             matches!(
                 &error.kind,
-                ResolveErrorKind::NodeBuiltin {
-                    importer: BuiltinImporter::EvalPackage { name },
-                    ..
-                } if name == "uses_fs"
+                ResolveErrorKind::NodeBuiltin { importer, .. } if matches!(&**importer, BuiltinImporter::EvalPackage { name } if name == "uses_fs")
             ),
             "{specifier}: {error:?}"
         );

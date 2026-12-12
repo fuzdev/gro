@@ -5,6 +5,7 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use url::Url;
 
@@ -280,7 +281,7 @@ fn a_svelte_module_s_fix_names_the_checkout_s_node_gro() {
         let tree = svelte(package_json);
         assert_eq!(
             resolved_in(&tree, "../test/a.svelte.test.ts", &genfile()),
-            Err(ResolveErrorKind::SvelteModule(node_gro)),
+            Err(ResolveErrorKind::SvelteModule(node_gro.clone())),
             "{package_json}"
         );
         let entry = resolve_entry(
@@ -307,5 +308,13 @@ fn a_svelte_module_s_fix_names_the_checkout_s_node_gro() {
          Svelte compiler, which is not supported yet. Fix: run it on the Node gro \
          (node_modules/.bin/gro <args> at the root of a project that installs @fuzdev/gro, like \
          node_modules/.bin/gro test for a .svelte.test.ts)"
+    );
+    // a listed task's run names its entry, with no command to leave it by
+    assert_eq!(
+        ResolveErrorKind::SvelteModule(NodeGroFix::Unlist(Arc::new("src/a.task.ts".to_owned())))
+            .to_string(),
+        "a Svelte module (.svelte.ts, .svelte.js, or a name like .svelte.test.ts) needs the \
+         Svelte compiler, which is not supported yet. Fix: run it on the Node gro, by dropping \
+         src/a.task.ts from gro.policy.json's tasks, so gro task falls back to it"
     );
 }

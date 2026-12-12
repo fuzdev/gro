@@ -28,7 +28,6 @@ use std::fmt;
 use super::builtin::{SPLIT_MODULES, find_builtin};
 use super::error::{NodeGroFix, ResolveErrorKind, write_specifiers};
 use super::roots::{Origin, Root, Roots};
-use crate::ON_NODE_GRO;
 
 /// The names Node resolves bare as its built-in modules: `builtinModules`
 /// less the ones only `node:` names (`node:test`, `node:sqlite`, …) and the
@@ -168,8 +167,11 @@ pub(super) fn imports_node_builtin(
 /// Who imports a refused Node built-in, which decides the refusal's fix.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BuiltinImporter {
-    /// A module of the project's own.
-    Project,
+    /// A module of the project's own, with the Node gro the fix names.
+    Project {
+        /// The Node gro the fix names.
+        node_gro: NodeGroFix,
+    },
     /// A module of the project when the project is Gro's own checkout
     /// ([`Roots::gro_checkout`]): Gro's source, written for Node, whose
     /// host modules gro serves itself.
@@ -208,7 +210,9 @@ impl BuiltinImporter {
             },
             // no root has the embedded origin, whose modules resolve elsewhere
             Origin::Project | Origin::Embedded if roots.gro_checkout() => Self::GroSource,
-            Origin::Project | Origin::Embedded => Self::Project,
+            Origin::Project | Origin::Embedded => Self::Project {
+                node_gro: NodeGroFix::of(roots),
+            },
         }
     }
 }
@@ -274,9 +278,9 @@ pub(super) fn write_refusal(
     } else {
         f.write_str("it names no Node built-in that gro knows of")?;
         return match importer {
-            BuiltinImporter::Project => write!(
+            BuiltinImporter::Project { node_gro } => write!(
                 f,
-                ". Fix: correct the name, or for a newer Node's built-in, run this {ON_NODE_GRO}"
+                ". Fix: correct the name, or for a newer Node's built-in, run this {node_gro}"
             ),
             BuiltinImporter::GroSource => write!(
                 f,
@@ -329,8 +333,8 @@ fn write_fix(
     importer: &BuiltinImporter,
     binary: &str,
 ) -> fmt::Result {
-    match importer {
-        BuiltinImporter::Project => {}
+    let node_gro = match importer {
+        BuiltinImporter::Project { node_gro } => node_gro,
         BuiltinImporter::GroSource => {
             return write!(
                 f,
@@ -354,23 +358,23 @@ fn write_fix(
         BuiltinImporter::EvalPackage { name } => {
             return write!(f, ". Fix: use a version of '{name}' that doesn't import it");
         }
-    }
+    };
     match counterpart(name) {
         Some(Counterpart::Module(specifier)) if find_builtin(specifier).is_some() => write!(
             f,
-            ". Fix: import '{specifier}', Gro's host module for it, or run this {ON_NODE_GRO}"
+            ". Fix: import '{specifier}', Gro's host module for it, or run this {node_gro}"
         ),
         Some(Counterpart::Module(specifier)) => write!(
             f,
             ". Gro's host module for it, '{specifier}', isn't on {binary} yet. Fix: run this \
-             {ON_NODE_GRO}"
+             {node_gro}"
         ),
         Some(Counterpart::ProcessModules) => {
             let (built, count) = process_modules();
             if built.is_empty() {
                 return write!(
                     f,
-                    ". Gro's process modules aren't on {binary} yet. Fix: run this {ON_NODE_GRO}"
+                    ". Gro's process modules aren't on {binary} yet. Fix: run this {node_gro}"
                 );
             }
             f.write_str(". Fix: import what you use from Gro's process modules, ")?;
@@ -380,12 +384,12 @@ fn write_fix(
             } else {
                 write_specifiers(f, built.iter().copied(), built.len(), "or")?;
             }
-            write!(f, ", or run this {ON_NODE_GRO}")
+            write!(f, ", or run this {node_gro}")
         }
         None => write!(
             f,
             ", and Gro has no host module for it. Fix: use code that doesn't need it, or run \
-             this {ON_NODE_GRO}"
+             this {node_gro}"
         ),
     }
 }

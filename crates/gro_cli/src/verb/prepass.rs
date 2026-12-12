@@ -223,6 +223,16 @@ impl CommandStart {
         NodeGro::of(self.gro_checkout, self.gro.is_some())
     }
 
+    /// The listed task whose entry a refusal sending the run to the Node
+    /// gro says to drop, since `gro task` then falls back to the Node gro:
+    /// none for any other command, or where the project has no Node gro,
+    /// whose fallback would be refused.
+    pub fn unlisted_fallback(&self) -> Option<&ListedTask> {
+        self.listed_task
+            .as_ref()
+            .filter(|_| !matches!(self.node_gro(), NodeGro::Absent))
+    }
+
     /// `binary_main`'s plan for the command line `cli_args`, its grant flags
     /// split off, its Vitest module cache none until the box's plan says
     /// where it is ([`BinaryMainPlan::with_vitest_module_cache`]).

@@ -682,17 +682,22 @@ impl fmt::Display for ResolveErrorKind {
                  Fix: import the module it declares, or use 'import type' for its types",
             ),
             Self::SvelteModule(node_gro) => {
+                f.write_str(
+                    "a Svelte module (.svelte.ts, .svelte.js, or a name like .svelte.test.ts) \
+                     needs the Svelte compiler, which is not supported yet. Fix: run it ",
+                )?;
                 let command = match node_gro {
                     NodeGroFix::Installed => INSTALLED_GRO,
                     NodeGroFix::Checkout => CHECKOUT_GRO,
+                    // a listed task's fix is an edit to the policy file, with
+                    // no command to give an example of
+                    NodeGroFix::Unlist(_) => return write!(f, "{node_gro}"),
                 };
                 // an example inside the fix's parentheses
                 let fix = node_gro.to_string();
                 write!(
                     f,
-                    "a Svelte module (.svelte.ts, .svelte.js, or a name like .svelte.test.ts) \
-                     needs the Svelte compiler, which is not supported yet. Fix: run it {}, like \
-                     {command} test for a .svelte.test.ts)",
+                    "{}, like {command} test for a .svelte.test.ts)",
                     fix.strip_suffix(')').unwrap_or(&fix)
                 )
             }

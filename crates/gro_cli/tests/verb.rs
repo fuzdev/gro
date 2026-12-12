@@ -1328,6 +1328,95 @@ fn a_listed_task_runs_on_gro_with_its_entry_s_grants() {
     assert!(!project.0.join(".git/planted").exists());
 }
 
+/// A project linking the checkout's packages one by one, Gro's peers
+/// among them, that installs `@fuzdev/gro` at this build's version, so a
+/// command runs on gro and an unlisted task could fall back to its Node gro.
+fn installed_linked_project(name: &str, files: &[(&str, &str)]) -> Scratch {
+    let package = format!(r#"{{"name": "@fuzdev/gro", "version": "{}"}}"#, version());
+    let mut all = vec![
+        ("package.json", r#"{"name": "p", "type": "module"}"#),
+        ("node_modules/@fuzdev/gro/package.json", package.as_str()),
+        ("node_modules/@fuzdev/gro/dist/invoke.js", "throw 1;\n"),
+    ];
+    all.extend_from_slice(files);
+    let project = Scratch::new(name, &all);
+    let checkout = checkout_node_modules();
+    for entry in std::fs::read_dir(&checkout).unwrap() {
+        let entry = entry.unwrap();
+        let name = entry.file_name();
+        if name == "@fuzdev" {
+            for scoped in std::fs::read_dir(entry.path()).unwrap() {
+                let scoped = scoped.unwrap();
+                std::os::unix::fs::symlink(
+                    scoped.path(),
+                    project
+                        .0
+                        .join("node_modules/@fuzdev")
+                        .join(scoped.file_name()),
+                )
+                .unwrap();
+            }
+        } else {
+            std::os::unix::fs::symlink(entry.path(), project.0.join("node_modules").join(&name))
+                .unwrap();
+        }
+    }
+    project
+}
+
+/// A listed task whose module imports a host module not on gro yet is
+/// refused with the fix that fits its run: in a project with a Node gro,
+/// dropping its entry from the policy file, so `gro task` falls back to
+/// it, never a command typed by hand, which would leave the entry in
+/// place; in one with none, where that fallback is refused, the installed
+/// Node gro's, as for any run.
+#[test]
+#[cfg_attr(
+    not(feature = "snapshot"),
+    ignore = "a command of Gro's runs on gro only from a snapshot build"
+)]
+fn a_listed_task_s_unbuilt_host_module_names_its_entry() {
+    let files = [
+        (
+            "gro.policy.json",
+            r#"{"tasks": {"src/routes/n.task.ts": {}}}"#,
+        ),
+        (
+            "src/routes/n.task.ts",
+            "import {net} from '@fuzdev/gro/net.ts';\n\
+             export const task = {summary: 'n', run: () => console.log(typeof net)};\n",
+        ),
+    ];
+    let refused = "it names Gro's host module '@fuzdev/gro/net.ts', which isn't on gro yet, and a \
+                   host module's specifier never resolves to a package. Fix: run this on the Node \
+                   gro";
+    let installed = installed_linked_project("verb_listed_unbuilt", &files);
+    let (code, stdout, stderr) = run(fgro_in(&installed.0, &["task", "./src/routes/n.task.ts"]));
+    assert_eq!(code, Some(1), "{stdout}{stderr}");
+    assert!(
+        stderr.contains(&format!(
+            "{refused}, by dropping src/routes/n.task.ts from gro.policy.json's tasks, so gro \
+             task falls back to it\n"
+        )),
+        "{stdout}{stderr}"
+    );
+    assert!(
+        !stderr.contains("node_modules/.bin/gro"),
+        "{stdout}{stderr}"
+    );
+    let none = linked_project("verb_listed_unbuilt_none", &files);
+    let (code, stdout, stderr) = run(fgro_in(&none.0, &["task", "./src/routes/n.task.ts"]));
+    assert_eq!(code, Some(1), "{stdout}{stderr}");
+    assert!(
+        stderr.contains(&format!(
+            "{refused} (node_modules/.bin/gro <args> at the root of a project that installs \
+             @fuzdev/gro)\n"
+        )),
+        "{stdout}{stderr}"
+    );
+    assert!(!stderr.contains("by dropping"), "{stdout}{stderr}");
+}
+
 /// A listed task's invoke of a builtin its entry doesn't list is refused
 /// before the builtin runs, from the task and from a project task it
 /// invokes by path, naming the entry, and fails the run though the task

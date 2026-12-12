@@ -42,6 +42,7 @@ fn run_flagged(
         source: source.to_owned(),
         root: root.to_owned(),
         gro_checkout: false,
+        listed_task: None,
         parsed: ParsedPackages::default(),
     };
     let cwd = cwd.to_owned();

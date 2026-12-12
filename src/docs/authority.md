@@ -218,6 +218,7 @@ Its mode stays writable, as every file's is, which makes the next run refuse a f
 - **Invoking a builtin the entry doesn't list fails** with a `TaskError` naming the entry, before the builtin runs,
   from the listed task and from every project task it invokes by path, and it fails the run even when the task catches it.
 - **Asking for what only the Node gro has fails the run**, the Svelte config or the module graph, even when the task catches the refusal.
+  A refusal whose fix is the Node gro, of an import like a Node built-in or a host module not on gro yet, or of the Svelte config or the module graph, names the task's entry to drop instead of a command, since `gro task` then runs the task on the Node gro; in a project with no Node gro, whose fallback is refused, it reads as any run's fix does.
 - **A task written for Node can still run less on gro without failing:**
   code that tests `typeof process` or `typeof fetch` takes its other branch, which Gro doesn't guard, so list a task once it runs green on gro.
 

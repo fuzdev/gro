@@ -477,27 +477,31 @@ fn the_refusals_by_rule_are_the_ones_that_guard_the_run() {
         FailureReason::Resolve(ResolveErrorKind::NodeBuiltin {
             name: "fs".to_owned(),
             bare: true,
-            importer: BuiltinImporter::Project,
+            importer: Box::new(BuiltinImporter::Project {
+                node_gro: NodeGroFix::Installed,
+            }),
         }),
         FailureReason::Resolve(ResolveErrorKind::NodeBuiltin {
             name: "fs".to_owned(),
             bare: false,
-            importer: BuiltinImporter::GroSource,
+            importer: Box::new(BuiltinImporter::GroSource),
         }),
         FailureReason::Resolve(ResolveErrorKind::NodeBuiltin {
             name: "os".to_owned(),
             bare: false,
-            importer: BuiltinImporter::Package {
+            importer: Box::new(BuiltinImporter::Package {
                 name: "dep".to_owned(),
                 node_gro: NodeGroFix::Installed,
-            },
+            }),
         }),
         // a `#` specifier the project maps to a Node built-in's bare name
         FailureReason::Resolve(ResolveErrorKind::ImportsNodeBuiltin {
             key: "#fs".into(),
             target: "\"fs/promises\"".into(),
             name: "fs/promises".into(),
-            importer: Box::new(BuiltinImporter::Project),
+            importer: Box::new(BuiltinImporter::Project {
+                node_gro: NodeGroFix::Installed,
+            }),
         }),
         FailureReason::Resolve(ResolveErrorKind::UnsupportedScheme("builtin".to_owned())),
         // each kind of reserved specifier

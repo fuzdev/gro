@@ -441,10 +441,7 @@ fn resolve_peer(
 
 /// What a host module's file resolves to: its builtin, or its refusal as
 /// unbuilt, its fix naming `node_gro`.
-const fn to_host_module(
-    module: HostModule,
-    node_gro: NodeGroFix,
-) -> Result<Resolved, ResolveErrorKind> {
+fn to_host_module(module: HostModule, node_gro: NodeGroFix) -> Result<Resolved, ResolveErrorKind> {
     match module {
         HostModule::Builtin(builtin) => Ok(Resolved::Builtin(builtin)),
         HostModule::Unbuilt(stem) => Err(ResolveErrorKind::Reserved {

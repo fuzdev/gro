@@ -334,7 +334,7 @@ pub(crate) fn resolve_from(
         Request::NodeBuiltin { name, bare } => Err(error(ResolveErrorKind::NodeBuiltin {
             name: name.to_owned(),
             bare,
-            importer: BuiltinImporter::of(importer_root, roots),
+            importer: Box::new(BuiltinImporter::of(importer_root, roots)),
         })),
         Request::Url(url) => {
             let path = url_to_path(&url).map_err(error)?;
@@ -393,7 +393,7 @@ pub(crate) fn resolve_from(
                 return Err(error(ResolveErrorKind::Reserved { reserved, node_gro }));
             }
             // ahead of the package lookup too: Gro's package is gro's own
-            if let Some(resolved) = resolve_gro_package(library, specifier, node_gro) {
+            if let Some(resolved) = resolve_gro_package(library, specifier, node_gro.clone()) {
                 return resolved.map_err(error);
             }
             // only a bare specifier walks from the importer's path

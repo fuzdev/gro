@@ -442,6 +442,36 @@ fn the_binary_main_plan_is_the_run_s() {
     );
 }
 
+/// A refusal's fix names the listed task's entry to drop only where the
+/// project has a Node gro to fall back to, installed or Gro's own
+/// checkout's; with none, whose fallback is refused, it names none.
+#[test]
+fn a_listed_task_s_fix_drops_its_entry_only_with_a_node_gro() {
+    let listed = ListedTask {
+        entry: "src/a.task.ts".to_owned(),
+        invokes: Vec::new(),
+    };
+    let mut none = command_run(FlagDirs::default(), false, FallbackPolicy::All, None);
+    assert_eq!(none.front.unlisted_fallback(), None);
+    none.front.listed_task = Some(listed.clone());
+    assert_eq!(none.front.node_gro(), NodeGro::Absent);
+    assert_eq!(none.front.unlisted_fallback(), None);
+    let mut checkout = checkout_run(FallbackPolicy::All);
+    checkout.front.listed_task = Some(listed.clone());
+    assert_eq!(checkout.front.unlisted_fallback(), Some(&listed));
+    let mut installed = command_run(
+        FlagDirs::default(),
+        false,
+        FallbackPolicy::All,
+        Some(InstalledPackage {
+            root: PathBuf::from("/p/node_modules/@fuzdev/gro"),
+            version: Some("1.2.3".to_owned()),
+        }),
+    );
+    installed.front.listed_task = Some(listed.clone());
+    assert_eq!(installed.front.unlisted_fallback(), Some(&listed));
+}
+
 /// The hint after a refused Node built-in names the command on the
 /// project's Node gro, or says the project installs none.
 #[test]

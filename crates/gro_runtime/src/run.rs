@@ -6,6 +6,7 @@
 
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::Arc;
 
 use deno_core::PollEventLoopOptions;
 use deno_core::error::{CoreError, CoreErrorKind};
@@ -83,6 +84,10 @@ pub struct GeneratedEntry {
     /// Whether the project is Gro's own checkout, which a refusal of a Node
     /// built-in in it says ([`Roots::gro_checkout`]).
     pub gro_checkout: bool,
+    /// The key of the project's policy file's entry for the task the run
+    /// is, when it runs one the file lists, which a refusal whose fix is
+    /// the Node gro says to drop ([`Roots::listed_task`]).
+    pub listed_task: Option<Arc<String>>,
     /// The `package.json` files the embedder parsed before the run, the
     /// project's, which its resolutions are served while each lookup finds
     /// the file unchanged ([`ParsedPackages`]).
@@ -501,7 +506,9 @@ fn generated_main(
     // a constant, which the module's tests parse
     #[expect(clippy::expect_used, reason = "a constant URL")]
     let url = Url::parse(GENERATED_ENTRY_URL).expect("the generated entry's URL parses");
-    let roots = Roots::new(entry.root.clone()).with_gro_checkout(entry.gro_checkout);
+    let roots = Roots::new(entry.root.clone())
+        .with_gro_checkout(entry.gro_checkout)
+        .with_listed_task(entry.listed_task.clone());
     let loader = Rc::new(
         Loader::generated(&url, entry.source.clone(), roots, recording)
             .with_parsed(entry.parsed.clone())
