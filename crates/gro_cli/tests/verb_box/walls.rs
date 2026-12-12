@@ -633,8 +633,9 @@ fn a_failed_run_whose_tool_failed_names_the_walls() {
         }
         assert!(
             note.starts_with(&format!(
-                "note: {BINARY_NAME} gen's tools each ran in a kernel box of their own inside the \
-                 run's, which lets them reach no network"
+                "note: a tool the run started ended other than by exiting 0, which may be its own \
+                 failure and not a wall; {BINARY_NAME} gen's tools each ran in a kernel box of \
+                 their own inside the run's, which lets them reach no network"
             )),
             "{stderr}"
         );

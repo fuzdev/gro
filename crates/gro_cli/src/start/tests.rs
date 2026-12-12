@@ -799,7 +799,9 @@ fn the_wall_texts_follow_the_rules() {
     assert_eq!(
         super::walls::walls_note(&check, &checking, &table, &RunNetwork::Namespace),
         format!(
-            "note: {BINARY_NAME} check's tools each ran in a kernel box of their own inside the \
+            "note: a tool the run started ended other than by exiting 0, which may be its own \
+             failure and not a wall; {BINARY_NAME} check's tools each ran in a kernel box of \
+             their own inside the \
              run's, which lets them reach no network but the run's own loopback, write only to \
              a temporary directory of their own and to their own directories (svelte-kit: \
              .svelte-kit), and run only the system's programs, the programs the run grants, and \
@@ -921,7 +923,9 @@ fn the_wall_texts_follow_the_rules() {
     assert_eq!(
         super::walls::walls_note(&check, &programs, &named, &RunNetwork::Namespace),
         format!(
-            "note: {BINARY_NAME} check's tools each ran in a kernel box of their own inside the \
+            "note: a tool the run started ended other than by exiting 0, which may be its own \
+             failure and not a wall; {BINARY_NAME} check's tools each ran in a kernel box of \
+             their own inside the \
              run's, which lets them reach no network but the run's own loopback, write only to \
              a temporary directory of their own and to their own directories (git: the \
              top-level entries the project had as it started (but .git, node_modules, the \
@@ -955,7 +959,9 @@ fn the_wall_texts_follow_the_rules() {
     assert_eq!(
         super::walls::walls_note(&alone, &checking, &found, &RunNetwork::Namespace),
         format!(
-            "note: {BINARY_NAME} check's tools each ran in a kernel box of their own inside the \
+            "note: a tool the run started ended other than by exiting 0, which may be its own \
+             failure and not a wall; {BINARY_NAME} check's tools each ran in a kernel box of \
+             their own inside the \
              run's, which lets them reach no network but the run's own loopback, write only to \
              a temporary directory of their own, and run only the system's programs, the \
              programs the run grants, and what node_modules and their temporary directory hold: \
@@ -1222,7 +1228,9 @@ fn a_file_s_run_names_fgro_run_and_reads_git_s_files_only_for_git() {
     assert_eq!(
         super::walls::walls_note(&cargo, &rules, &plan, &RunNetwork::Namespace),
         format!(
-            "note: {BINARY_NAME} run's programs each ran in a kernel box of their own inside the \
+            "note: a program the run started ended other than by exiting 0, which may be its own \
+             failure and not a wall; {BINARY_NAME} run's programs each ran in a kernel box of \
+             their own inside the \
              run's, which lets them reach no network but the run's own loopback, write only to \
              a temporary directory of their own and to their own directories (cargo: target), \
              and run only the system's programs, the programs the run grants, and what their \

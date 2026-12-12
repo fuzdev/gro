@@ -234,11 +234,14 @@ pub(super) fn denied_write_cause(
 
 /// The note a run boxed by `rules`, in `network`, prints when it failed and
 /// a tool it started ended other than by exiting 0, by no signal of the
-/// run's, which may be a wall the tool met: what each tool's box, nested in
-/// the run's, lets it reach and write, each program's own directories by
-/// `plan`'s write sets, and which flag widens what,
-/// naming the programs the command may start, and leaving
-/// `--allow-run-write=` out where it may start none by a name.
+/// run's, which may be a wall the tool met or only its own failure, so the
+/// note says it may not be the cause: an exit code is the tool's own, and
+/// a tool that exits nonzero by design (`git diff --quiet`, `grep` finding
+/// nothing) ends as one at a wall does. Then what each tool's box, nested
+/// in the run's, lets it reach and write, each program's own directories
+/// by `plan`'s write sets, and which flag widens what, naming the programs
+/// the command may start, and leaving `--allow-run-write=` out where it
+/// may start none by a name.
 ///
 /// Kind: a review signal the run's code can print as well, and set off by
 /// starting a program that fails.
@@ -282,10 +285,11 @@ pub(super) fn walls_note(
         FrontEnd::File(_) => ("programs", "program", "the run's modules write"),
     };
     format!(
-        "note: {}'s {tools} each ran in a kernel box of their own inside the run's, which lets \
-         them {network}, {}, and {}: a {tool} that hits a wall fails with EACCES, EXDEV, EPERM, \
-         or ENOSYS{unreachable}; {run_write}--allow-read=, --allow-run=, and --allow-run-in= \
-         widen every box, and --allow-write= widens only what {writer}",
+        "note: a {tool} the run started ended other than by exiting 0, which may be its own \
+         failure and not a wall; {}'s {tools} each ran in a kernel box of their own inside the \
+         run's, which lets them {network}, {}, and {}: a {tool} that hits a wall fails with \
+         EACCES, EXDEV, EPERM, or ENOSYS{unreachable}; {run_write}--allow-read=, --allow-run=, \
+         and --allow-run-in= widen every box, and --allow-write= widens only what {writer}",
         run.named(),
         tools_writes_clause(&run.root, rules, plan),
         tools_runs_clause(rules)
