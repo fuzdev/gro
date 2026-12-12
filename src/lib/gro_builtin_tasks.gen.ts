@@ -14,7 +14,7 @@ import { posix_dirname } from '@fuzdev/fuz_util/path.ts';
 import type { AnySchema } from '@fuzdev/fuz_schema/schema.ts';
 import {
 	get_schema_fields,
-	get_schema_meta,
+	resolve_schema_meta,
 	unwrap_schema
 } from '@fuzdev/fuz_schema/introspect.ts';
 
@@ -50,7 +50,7 @@ const to_args_record = (
 	if (!Args) return null;
 	const record: Record<string, boolean | null> = {};
 	for (const field of get_schema_fields(Args)) {
-		if (get_schema_meta(field.schema, 'aliases')) {
+		if (resolve_schema_meta(field.schema, 'aliases')) {
 			throw Error(
 				`\`${name}\`'s arg \`${field.name}\` has aliases, which the grants table doesn't record`
 			);

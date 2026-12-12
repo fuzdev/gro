@@ -1,7 +1,7 @@
 import { test, assert } from 'vitest';
 import {
 	get_schema_entries,
-	get_schema_meta,
+	resolve_schema_meta,
 	unwrap_schema
 } from '@fuzdev/fuz_schema/introspect.ts';
 import * as s from '@fuzdev/fuz_schema/schema.ts';
@@ -82,10 +82,10 @@ test('the args a native closure reads by spelling are booleans with no alias', a
 				continue;
 			}
 			assert.strictEqual(unwrap_schema(entries[arg]!).kind, 'boolean', label);
-			assert.strictEqual(get_schema_meta(entries[arg]!, 'aliases'), undefined, label);
+			assert.strictEqual(resolve_schema_meta(entries[arg]!, 'aliases'), undefined, label);
 			const negated = `no-${arg}`;
 			if (Object.hasOwn(entries, negated)) {
-				assert.strictEqual(get_schema_meta(entries[negated]!, 'aliases'), undefined, label);
+				assert.strictEqual(resolve_schema_meta(entries[negated]!, 'aliases'), undefined, label);
 			}
 			assert(defaults?.ok, label);
 			assert.strictEqual(typeof defaults.value[arg], 'boolean', label);
