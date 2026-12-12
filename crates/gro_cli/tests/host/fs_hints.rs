@@ -101,7 +101,7 @@ fn fs_a_refused_move_of_a_root_hints_no_grant() {
 /// above the root and back in, `fs.open_dir` of an absolute directory
 /// symlink, a path through it, and a `..` after it; a relative symlink
 /// within the root, and the target's directory opened by its own path, the
-/// fix the hint names; and a path no root holds.
+/// two fixes the hint names; and a path no root holds.
 const FS_LINK_OUT: &str = "import { fs } from '@fuzdev/gro/fs.ts';
 import { args } from '@fuzdev/gro/args.ts';
 const [d, ...names] = args;
@@ -130,11 +130,12 @@ for (const name of names) {
 /// a relative one climbing above it and back in, or an absolute directory
 /// symlink, opened, walked through, or before a `..`, is still
 /// `not_granted`, listed as a symlink leaving its root, and its hint names
-/// opening the target's directory by its own path: a grant of the target's
-/// directory still refuses the link, while the target opened by its own
-/// path, or a relative link within the root, reads it. Beside a
-/// path no root holds, each kind is listed in order and each hint printed
-/// once, the read's first; an uncaught one prints the hint too.
+/// keeping the link relative within the root or opening the target's
+/// directory by its own path: a grant of the target's directory still
+/// refuses the link, while the target opened by its own path, or a
+/// relative link within the root, reads it. Beside a path no root holds,
+/// each kind is listed in order and each hint printed once, the read's
+/// first; an uncaught one prints the hint too.
 #[test]
 fn fs_a_symlink_out_of_its_root_hints_the_link_or_its_target() {
     let project = Scratch::new(

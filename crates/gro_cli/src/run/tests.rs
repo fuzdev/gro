@@ -461,8 +461,8 @@ fn the_hints_name_env_s_variables_and_fs_s_kinds() {
                     fs.open_dir and use that handle";
     let link = "hint: fs refused a symlink leaving its root \
                 (an absolute target, or a .. above the root, even one leading back in): \
-                open its target's directory by its own path with fs.open_dir, under a \
-                flag naming that directory";
+                keep the link relative within its root, or open its target's directory by its \
+                own path with fs.open_dir, under a flag naming it where no root already holds it";
     assert!(hints(&[], false).is_empty());
     assert_eq!(
         hints(

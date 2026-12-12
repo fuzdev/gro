@@ -482,9 +482,9 @@ Each counts its own names, and reads `some of what spawn refused` when it can't 
 Then `hint: add --allow-run-in naming the directory to grant what spawn refused`, once, for a directory the run's root found in no exec root, fixed text naming no path, as `fs`'s hints are.
 After them come the hints for `fs`, each once when a refusal needed it, in this order, each fixed text that names no path:
 `hint: add --allow-read naming the directory to grant what fs refused`, for a reach outside every root or a read through a handle that doesn't read;
-`hint: fs refused a symlink leaving its root (an absolute target, or a .. above the root, even one leading back in): open its target's directory by its own path with fs.open_dir, under a flag naming that directory`,
+`hint: fs refused a symlink leaving its root (an absolute target, or a .. above the root, even one leading back in): keep the link relative within its root, or open its target's directory by its own path with fs.open_dir, under a flag naming it where no root already holds it`,
 for a reach that left every root holding its path through a symlink whose target leaves the root by its text ([host modules](host_modules.md#fs-on-gro)),
-which a grant of the target's directory needn't let through, since a root holds a path by its text, not by where a link leads
+which a grant of the target's directory doesn't let through, since a root holds a path by its text, not by where a link leads
 (a target in no root needs that grant before its directory opens, which a read refusal of it then hints;
 `gro run` also takes a flag naming the link, which grants its target with a note, where a command of Gro's refuses one leading out of the project ([box](box.md#what-a-commands-box-admits)), so the hint, which both print, names the target's directory);
 `hint: add --allow-write naming the directory to grant what fs refused, then open it with fs.open_dir and write through that handle`, for a write through a handle that doesn't write,

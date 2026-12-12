@@ -107,5 +107,6 @@ const HINT_OPEN_DIR: &str = "hint: the run grants what fs refused, but a handle 
 /// through a symlink whose target leaves the root by its text.
 const HINT_LINK: &str = "hint: fs refused a symlink leaving its root \
                          (an absolute target, or a .. above the root, even one leading back in): \
-                         open its target's directory by its own path with fs.open_dir, \
-                         under a flag naming that directory";
+                         keep the link relative within its root, or open its target's \
+                         directory by its own path with fs.open_dir, under a flag naming it \
+                         where no root already holds it";
