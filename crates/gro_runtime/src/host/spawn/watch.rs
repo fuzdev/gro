@@ -11,7 +11,7 @@
 //! task is done with them: a group is signaled only while its leader is
 //! held unreaped, so a signal never reaches a group that took its id over.
 //! Then it drops the child's entry in the table and its slot of the signal
-//! handler's tables (`gro_sys::signal`'s `GroupGuard` and `TermForward`), and
+//! handler's tables (`gro_sys::signal`'s `GroupGuard` and `SignalForward`), and
 //! reaps it, in that order; once the handler has begun ending the process,
 //! which may have read the id and not signaled it yet, it reads how the
 //! child ended without reaping it, so the id stays the child's until the
@@ -50,7 +50,7 @@ use std::task::{Context, Poll};
 use std::time::Duration;
 
 use gro_sys::child::{Ended, Pidfd, PidfdWatch};
-use gro_sys::signal::{GroupGuard, TermForward};
+use gro_sys::signal::{GroupGuard, SignalForward};
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::net::unix::pipe;
 use tokio::time::Sleep;
@@ -143,14 +143,14 @@ impl Children {
 }
 
 /// The slot of the signal handler's tables a child holds: its group's
-/// guard when it leads one, else its place among the children a
-/// `SIGTERM` passes on to.
+/// guard when it leads one, else its place among the children a signal
+/// passes on to.
 #[derive(Debug)]
 pub enum Guard {
     /// The group it leads, killed by the handler.
     Group(GroupGuard),
-    /// The child, a `SIGTERM` passed on to it.
-    Forward(TermForward),
+    /// The child, a signal passed on to it.
+    Forward(SignalForward),
 }
 
 impl Guard {

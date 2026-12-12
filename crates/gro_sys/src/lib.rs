@@ -32,7 +32,8 @@
 //!   for a watchdog that doesn't own the child another thread is reaping,
 //!   and [`signal_process_group`] any signal.
 //! - [`signal`] kills the process groups a process spawned when a signal
-//!   ends it, and passes a `SIGTERM` that ends it on to its children.
+//!   ends it, and passes the signal on to its children when a process
+//!   sent it.
 //! - [`cloexec_inherited_fds`] marks every descriptor above stderr
 //!   close-on-exec, so a child is handed none the process inherited.
 //! - [`raise_open_files_limit`] raises the soft limit on the process's open

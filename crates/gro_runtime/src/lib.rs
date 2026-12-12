@@ -34,8 +34,9 @@
 //! launch: it installs a handler for `SIGINT`, `SIGTERM`, and `SIGHUP`
 //! (`gro_sys::signal::guard_children_on_signal`), process-wide, in place of
 //! any the embedder set (one the process ignores stays ignored), which
-//! kills the run's child groups, passes a `SIGTERM` on to its other
-//! children, writes to stderr the note the embedder gave
+//! kills the run's child groups, passes the signal on to its other
+//! children (a `SIGINT` or a `SIGHUP` only when a process sent it, never
+//! a terminal's, which reaches them already), writes to stderr the note the embedder gave
 //! `gro_sys::signal::note_on_signal`, if any, when a child was alive, and
 //! then ends the process by the signal's default action. The process
 //! itself, that note among it, is the embedder's to make ready before such

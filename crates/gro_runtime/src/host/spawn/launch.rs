@@ -19,7 +19,7 @@
 //!   its change time.
 //! - The signal handler is installed at the run's first launch.
 //! - A slot of the handler's tables is reserved: its group's guard for a
-//!   child that leads one, else a place among the children a `SIGTERM`
+//!   child that leads one, else a place among the children a signal
 //!   passes on to; past `gro_sys`'s caps the launch fails, so no child
 //!   runs unguarded, and so does one once a signal the handler guards
 //!   against has begun ending the run. A signal that arrives between a
@@ -77,7 +77,7 @@ use deno_core::{OpState, v8};
 use gro_sys::child::{Ended, Pidfd, PidfdWatch};
 use gro_sys::signal::{
     FORWARDED_CHILDREN, ForwardReservation, GUARDED_GROUPS, GroupGuard, GroupReservation,
-    TermForward, Unreserved,
+    SignalForward, Unreserved,
 };
 use gro_v8::PendingArrayBuffer;
 use tokio::net::unix::pipe;
@@ -428,12 +428,12 @@ fn read_stdio(
 
 /// The slot of the signal handler's tables reserved for a child before it
 /// starts, armed with its id once it has: its group's guard when it leads
-/// one, else its place among the children a `SIGTERM` passes on to.
+/// one, else its place among the children a signal passes on to.
 #[derive(Debug)]
 enum Reserved {
     /// A group's guard.
     Group(GroupReservation),
-    /// A place among the children a `SIGTERM` passes on to.
+    /// A place among the children a signal passes on to.
     Forward(ForwardReservation),
 }
 
@@ -560,7 +560,7 @@ pub enum Unspawned {
 /// each earlier child being in a sibling domain of its own, so the handler
 /// there could kill only that child; handed on, the main thread, in the
 /// run's domain, kills
-/// every guarded group and passes the `SIGTERM` on to every other child
+/// every guarded group and passes the signal on to every other child
 /// (`gro_sys::signal::guard_children_on_signal`).
 ///
 /// Kind: a guardrail against Gro's own bug, and an availability measure
@@ -621,7 +621,7 @@ fn spawn_here(command: &mut Command, grouped: bool) -> Result<Spawned, Unspawned
     let reserved = if grouped {
         GroupGuard::reserve().map(Reserved::Group)
     } else {
-        TermForward::reserve().map(Reserved::Forward)
+        SignalForward::reserve().map(Reserved::Forward)
     };
     let reserved = reserved.map_err(|why| Unspawned::Unreserved { why, grouped })?;
     #[cfg(feature = "testing")]

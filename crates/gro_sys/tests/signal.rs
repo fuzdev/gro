@@ -1,12 +1,24 @@
 //! `guard_children_on_signal` from inside a child process: the child
 //! installs the handler, spawns two groups, guards one and releases the
-//! other's guard, spawns a third child in its own group and names it for a
-//! `SIGTERM`, and reports their ids; the parent interrupts it, as a
-//! terminal's Ctrl-C would, or sends it a `SIGTERM`, as a supervisor would,
-//! and checks the child died by that signal, the guarded group with it, the
-//! released group lived, and the named child was ended by the `SIGTERM`
-//! alone. A handled signal never reaches this process, nor libtest's
-//! harness, which it would end.
+//! other's guard, spawns a third child in its own group and names it, and
+//! reports their ids; the parent sends it a `SIGINT`, a `SIGTERM`, or a
+//! `SIGHUP`, as a supervisor would, and checks the child died by that
+//! signal, the guarded group with it, the released group lived, and the
+//! named child was ended by the signal passed on. A handled signal never
+//! reaches this process, nor libtest's harness, which it would end.
+//! The passing cases run the child on a terminal of their own (a pty), in
+//! the foreground group of a session whose leader, a shell, outlives an
+//! interrupt and ends on a hangup, as a terminal's shell does, and name two
+//! children that write each signal they get to a file: one sharing the
+//! child's group, the terminal's foreground group, and one in a group of
+//! its own. A process's `SIGINT` (`kill`) or `SIGHUP` (`sigqueue`) is
+//! passed on to both, once each; the terminal's interrupt (Ctrl-C written
+//! to the pty) or hangup (the pty closed, ending the leader, on which the
+//! kernel hangs up the foreground group) reaches the one sharing the group
+//! from the terminal, once, and isn't passed on to the other. The handed-off
+//! cases block the signals on the main thread until a thread of the child
+//! has handled the signal and handed it on, so the main thread's handler
+//! reads what sent it from the hand-off's record.
 //! A third case signals the child while a thread of its holds a guard
 //! reserved and not armed: the handler waits for the arming, during which
 //! no guard is reserved, `Unreserved::Ending` refusing it, and the group the
@@ -20,7 +32,8 @@
 //! the child dies by the `SIGINT`, and its named child gets the `SIGTERM`.
 //! With the `testing` feature, a sixth does the same with the child's
 //! `SIGTERM` ignored, the thread sending it to the main thread alone
-//! (`signal_thread`), and its named child doesn't get it.
+//! (`signal_thread`), and its named child doesn't get it. The named child
+//! ignores the `SIGINT` passed on, so only a `SIGTERM` ends it.
 //! The note cases give the handler a note (`note_on_signal`): ended by
 //! `SIGINT`, `SIGTERM`, or `SIGHUP` while it guards a group, the child
 //! writes the note to stderr once and dies by the signal; with no note set,
@@ -42,7 +55,7 @@ use std::time::{Duration, Instant};
 
 /// The cases, each by the signal the parent sends, which the bounded waits
 /// fail under.
-const CASES: [(&str, &str, libc::c_int); 2] = [
+const CASES: [(&str, &str, libc::c_int); 3] = [
     (
         "a_guarded_group_dies_with_its_interrupted_parent",
         "INT",
@@ -52,6 +65,11 @@ const CASES: [(&str, &str, libc::c_int); 2] = [
         "a_named_child_gets_its_parent_s_sigterm",
         "TERM",
         libc::SIGTERM,
+    ),
+    (
+        "a_named_child_gets_its_parent_s_hangup",
+        "HUP",
+        libc::SIGHUP,
     ),
 ];
 
@@ -136,12 +154,15 @@ fn main() {
             parent_noted();
             parent_noted_named();
             parent_noted_full();
+            parent_passing();
         },
         |case| match case {
             "noted" => child_noted(true, true),
             "unnoted" => child_noted(false, true),
             "childless" => child_noted(true, false),
             "named" => child_noted_named(),
+            "passing" => child_passing(false),
+            "passing_handed_off" => child_passing(true),
             "in_flight" => child_in_flight(false),
             // by the `kill` utility, whose handler, on the sending thread,
             // the main one blocking it, hands it on to the main thread
@@ -362,7 +383,7 @@ fn parent() {
     for (case, name, number) in CASES {
         let exe = std::env::current_exe().unwrap();
         let mut child = Command::new("env")
-            .args(["--default-signal=INT", "--default-signal=TERM"])
+            .args(["--default-signal=INT,TERM,HUP"])
             .arg(&exe)
             .arg("child")
             .stdin(Stdio::piped())
@@ -380,15 +401,7 @@ fn parent() {
         let status = support::wait_bounded(case, &mut child);
         assert_eq!(status.signal(), Some(number), "{case}: {status}");
         await_gone(case, guarded, "the guarded group's leader");
-        if number == libc::SIGTERM {
-            await_gone(case, named, "the named child");
-        } else {
-            assert!(
-                is_running(named),
-                "{case}: the named child {named} was signaled"
-            );
-            signal("-KILL", &named.to_string());
-        }
+        await_gone(case, named, "the named child");
         assert!(
             is_running(released),
             "{case}: the released group's leader {released} was killed"
@@ -494,8 +507,8 @@ fn child_in_flight(self_signaled: bool) {
     unreachable!("the signal didn't end the child");
 }
 
-/// Installs the handler, names a child sharing its group for a `SIGTERM`,
-/// and, on a thread, reserves a guard and reports the named child; then
+/// Installs the handler, names a child sharing its group, which ignores
+/// the parent's `SIGINT` passed on, and, on a thread, reserves a guard and reports the named child; then
 /// reserves and frees another guard until one is refused, once the
 /// parent's `SIGINT` has begun the handler, which waits for the guard held,
 /// sends a `SIGTERM` by `send_term`, which leaves it pending on the main
@@ -503,11 +516,17 @@ fn child_in_flight(self_signaled: bool) {
 /// main thread waits on stdin, where the handler waits.
 fn child_pending(send_term: impl FnOnce() + Send + 'static) {
     gro_sys::signal::guard_children_on_signal().unwrap();
-    let forward = gro_sys::signal::TermForward::reserve().unwrap();
+    let forward = gro_sys::signal::SignalForward::reserve().unwrap();
     // its `SIGTERM` at the default, where an ignored one this process
-    // inherited would stay ignored
+    // inherited would stay ignored, and its `SIGINT` ignored, so only the
+    // `SIGTERM` ends it
     let named = Command::new("env")
-        .args(["--default-signal=TERM", "sleep", "60"])
+        .args([
+            "--ignore-signal=INT",
+            "--default-signal=TERM",
+            "sleep",
+            "60",
+        ])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .spawn()
@@ -540,15 +559,15 @@ fn child_pending(send_term: impl FnOnce() + Send + 'static) {
 }
 
 /// Installs the handler, guards one group, releases the other's guard,
-/// names a child sharing its group for a `SIGTERM`, reports all three, and
-/// waits on stdin for the parent's signal.
+/// names a child sharing its group, reports all three, and waits on stdin
+/// for the parent's signal.
 fn child() {
     gro_sys::signal::guard_children_on_signal().unwrap();
     let guarded = spawn_sleep(true);
     let _guard = gro_sys::signal::guard_group(guarded).unwrap();
     let released = spawn_sleep(true);
     drop(gro_sys::signal::guard_group(released).unwrap());
-    let forward = gro_sys::signal::TermForward::reserve().unwrap();
+    let forward = gro_sys::signal::SignalForward::reserve().unwrap();
     let named = spawn_sleep(false);
     let _forward = forward.arm(named).unwrap();
     let mut stdout = std::io::stdout().lock();
@@ -568,8 +587,8 @@ const NAMED: &str = "a_named_child_alone_writes_the_note_once";
 /// The case of a stderr filled and never read.
 const FULL: &str = "a_full_stderr_is_given_up_on_and_the_child_still_dies";
 
-/// Interrupts a child that names a child for a `SIGTERM` and guards no
-/// group: it writes the note once, though an interrupt isn't passed on.
+/// Interrupts a child that names a child and guards no group: it writes
+/// the note once, and the interrupt, a process's, is passed on.
 fn parent_noted_named() {
     use std::io::Read as _;
 
@@ -590,7 +609,7 @@ fn parent_noted_named() {
         .unwrap();
     signal("-INT", &child.id().to_string());
     let status = support::wait_bounded(NAMED, &mut child);
-    signal("-KILL", &named.to_string());
+    await_gone(NAMED, named, "the named child");
     let mut reported = String::new();
     stderr.read_to_string(&mut reported).unwrap();
     assert_eq!(status.signal(), Some(libc::SIGINT), "{NAMED}: {status}");
@@ -599,7 +618,7 @@ fn parent_noted_named() {
 }
 
 /// Installs the handler, sets the note, names a child in a group of its
-/// own for a `SIGTERM`, reports its id, and waits for the signal.
+/// own, reports its id, and waits for the signal.
 fn child_noted_named() {
     gro_sys::signal::guard_children_on_signal().unwrap();
     gro_sys::signal::note_on_signal(NOTE.as_bytes().to_vec()).unwrap();
@@ -612,7 +631,7 @@ fn child_noted_named() {
         .spawn()
         .unwrap()
         .id();
-    let _forward = gro_sys::signal::TermForward::reserve()
+    let _forward = gro_sys::signal::SignalForward::reserve()
         .unwrap()
         .arm(named)
         .unwrap();
@@ -665,4 +684,358 @@ fn parent_noted_full() {
     assert_eq!(status.signal(), Some(libc::SIGINT), "{FULL}: {status}");
     drop(read);
     println!("test {FULL} ... ok");
+}
+
+/// How a passing case signals its child.
+#[derive(Debug, Clone, Copy)]
+enum Sent {
+    /// A process's `SIGINT`, by `kill`.
+    Kill,
+    /// A process's `SIGHUP`, by `sigqueue`.
+    Queue,
+    /// The terminal's interrupt, Ctrl-C written to the pty.
+    Interrupt,
+    /// The terminal's hangup, the pty closed.
+    Hangup,
+}
+
+/// The passing cases: each one's name, how its child is signaled, whether
+/// a thread of the child hands the signal off, the signal the child dies
+/// by, and what the named child sharing its group and the one in a group of
+/// its own write.
+const PASSING: [(&str, Sent, bool, libc::c_int, &str, &str); 7] = [
+    (
+        "a_process_s_interrupt_is_passed_on",
+        Sent::Kill,
+        false,
+        libc::SIGINT,
+        "INT\n",
+        "INT\n",
+    ),
+    (
+        "a_process_s_queued_hangup_is_passed_on",
+        Sent::Queue,
+        false,
+        libc::SIGHUP,
+        "HUP\n",
+        "HUP\n",
+    ),
+    (
+        "a_terminal_s_interrupt_is_not_passed_on",
+        Sent::Interrupt,
+        false,
+        libc::SIGINT,
+        "INT\n",
+        "",
+    ),
+    (
+        "a_terminal_s_hangup_is_not_passed_on",
+        Sent::Hangup,
+        false,
+        libc::SIGHUP,
+        "HUP\n",
+        "",
+    ),
+    (
+        "a_process_s_interrupt_handed_off_is_passed_on",
+        Sent::Kill,
+        true,
+        libc::SIGINT,
+        "INT\n",
+        "INT\n",
+    ),
+    (
+        "a_terminal_s_interrupt_handed_off_is_not_passed_on",
+        Sent::Interrupt,
+        true,
+        libc::SIGINT,
+        "INT\n",
+        "",
+    ),
+    (
+        "a_terminal_s_hangup_handed_off_is_not_passed_on",
+        Sent::Hangup,
+        true,
+        libc::SIGHUP,
+        "HUP\n",
+        "",
+    ),
+];
+
+/// The shell leading a passing case's session, its arguments the child's
+/// command, which it runs in a subshell in its group: it ignores the
+/// terminal's interrupt, and its hangup ends it, as it ends a terminal's
+/// shell, so the kernel then hangs up its group, the terminal's
+/// foreground group; the subshell ignores both, reports how the child
+/// ended, and stays until the case kills it.
+const LEADER: &str =
+    "trap '' INT; (trap '' INT HUP; \"$@\"; echo \"status $?\"; exec sleep 60) & wait";
+
+/// A named child of a passing case: it writes each of the three signals it
+/// gets to the file its argument names, a line each, and runs until killed,
+/// or for a minute, should a failed case leave it.
+const REPORTER: &str = "for s in INT HUP TERM; do trap \"echo $s >> \\\"\\$1\\\"\" $s; done
+echo ready
+i=0; while [ $i -lt 600 ]; do sleep 0.1; i=$((i + 1)); done";
+
+/// How long a passing case waits, once a named child has written a signal
+/// or would have, for a second: many times the reporter's loop, in which
+/// it runs its traps.
+const SETTLE: Duration = Duration::from_secs(1);
+
+/// Runs each passing case's child on a pty of its own, its session led by
+/// [`LEADER`], signals it once it reports its pid and its two named
+/// children, and checks it died by the signal and what each named child
+/// got.
+fn parent_passing() {
+    for (case, sent, handed_off, number, shared_got, own_got) in PASSING {
+        let dir =
+            std::env::temp_dir().join(format!("gro_sys_signal_{}_{case}", std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+        let (master, terminal) = open_pty();
+        // held open until the case ends, as closing it hangs up
+        let mut master = Some(std::fs::File::from(master));
+        let exe = std::env::current_exe().unwrap();
+        let mut leader = Command::new("setsid")
+            .args(["--ctty", "sh", "-c", LEADER, "sh"])
+            .args(["env", "--default-signal=INT,TERM,HUP"])
+            .arg(&exe)
+            .arg("child")
+            .arg(if handed_off {
+                "passing_handed_off"
+            } else {
+                "passing"
+            })
+            .arg(&dir)
+            .stdin(Stdio::from(terminal))
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let lines = read_lines(leader.stdout.take().unwrap());
+        let ids: Vec<u32> = next_line(case, &lines)
+            .split_whitespace()
+            .map(|id| id.parse().unwrap())
+            .collect();
+        assert_eq!(ids.len(), 3, "{case}: the child reported {ids:?}");
+        let (child, shared, own) = (ids[0], ids[1], ids[2]);
+        match sent {
+            Sent::Kill => signal("-INT", &child.to_string()),
+            Sent::Queue => signal_queued("HUP", child),
+            Sent::Interrupt => master.as_mut().unwrap().write_all(b"\x03").unwrap(),
+            Sent::Hangup => drop(master.take()),
+        }
+        assert_eq!(
+            next_line(case, &lines).trim_end(),
+            format!("status {}", 128 + number),
+            "{case}"
+        );
+        let shared_report = await_report(&dir.join("shared"));
+        let own_report = if own_got.is_empty() {
+            std::thread::sleep(SETTLE);
+            std::fs::read_to_string(dir.join("own")).unwrap_or_default()
+        } else {
+            await_report(&dir.join("own"))
+        };
+        signal("-KILL", &format!("-{own}"));
+        signal("-KILL", &format!("-{}", leader.id()));
+        support::wait_bounded(case, &mut leader);
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(
+            shared_report, shared_got,
+            "{case}: what the named child {shared} sharing the group got"
+        );
+        assert_eq!(
+            own_report, own_got,
+            "{case}: what the named child {own} in a group of its own got"
+        );
+        println!("test {case} ... ok");
+    }
+}
+
+/// A new pty's master and its terminal, both close-on-exec, the terminal
+/// not made the caller's.
+#[expect(unsafe_code, reason = "opens a pty by libc's calls")]
+fn open_pty() -> (std::os::fd::OwnedFd, std::fs::File) {
+    use std::os::fd::{AsRawFd as _, FromRawFd as _, OwnedFd};
+    use std::os::unix::fs::OpenOptionsExt as _;
+
+    // SAFETY: opens a new descriptor, owned below
+    let fd = unsafe { libc::posix_openpt(libc::O_RDWR | libc::O_NOCTTY | libc::O_CLOEXEC) };
+    assert!(fd >= 0, "{}", std::io::Error::last_os_error());
+    // SAFETY: just opened, owned here alone
+    let master = unsafe { OwnedFd::from_raw_fd(fd) };
+    let mut name = [0; 128];
+    // SAFETY: each reads the live descriptor, `ptsname_r` writing at most
+    // the live array's length
+    unsafe {
+        assert_eq!(libc::grantpt(master.as_raw_fd()), 0);
+        assert_eq!(libc::unlockpt(master.as_raw_fd()), 0);
+        assert_eq!(
+            libc::ptsname_r(master.as_raw_fd(), name.as_mut_ptr(), name.len()),
+            0
+        );
+    }
+    // SAFETY: `ptsname_r` wrote a null-terminated name into the array
+    let path = unsafe { std::ffi::CStr::from_ptr(name.as_ptr()) };
+    let terminal = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .custom_flags(libc::O_NOCTTY)
+        .open(path.to_str().unwrap())
+        .unwrap();
+    (master, terminal)
+}
+
+/// Each line of `pipe`, read on a thread of its own.
+fn read_lines(pipe: impl std::io::Read + Send + 'static) -> std::sync::mpsc::Receiver<String> {
+    use std::io::BufRead as _;
+
+    let (send, receive) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        for line in std::io::BufReader::new(pipe).lines() {
+            let Ok(line) = line else { break };
+            if send.send(line).is_err() {
+                break;
+            }
+        }
+    });
+    receive
+}
+
+/// The next line of `lines`, waited for no longer than the deadline.
+fn next_line(case: &str, lines: &std::sync::mpsc::Receiver<String>) -> String {
+    let line = lines.recv_timeout(support::DEADLINE);
+    assert!(line.is_ok(), "{case}: no line in {:?}", support::DEADLINE);
+    line.unwrap()
+}
+
+/// What a named child wrote to `file`, read once it has written something
+/// and [`SETTLE`] has passed, so a second signal shows; waited for,
+/// bounded.
+fn await_report(file: &std::path::Path) -> String {
+    let by = Instant::now() + DEADLINE;
+    while std::fs::read_to_string(file).unwrap_or_default().is_empty() {
+        assert!(Instant::now() < by, "nothing in {}", file.display());
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    std::thread::sleep(SETTLE);
+    std::fs::read_to_string(file).unwrap()
+}
+
+/// Sends `name` to `pid` by `sigqueue`, through the `kill` utility's
+/// `--queue`.
+fn signal_queued(name: &str, pid: u32) {
+    let status = Command::new("kill")
+        .args(["--queue", "0", "-s", name, "--", &pid.to_string()])
+        .status()
+        .unwrap();
+    assert!(status.success(), "kill --queue 0 -s {name} {pid}: {status}");
+}
+
+/// Installs the handler, starts two named children that write the signals
+/// they get to files in the directory its third argument names ([`REPORTER`]),
+/// one sharing its group and one in a group of its own, and reports its pid
+/// and theirs; when `handed_off` says, it first blocks the three signals on
+/// the main thread, leaving a thread of its own to take them, and unblocks
+/// them once that thread's handler has handed one on, the main thread's
+/// own pending signal. Then it waits, bounded, for the signal to end it.
+fn child_passing(handed_off: bool) {
+    let dir = std::env::args().nth(3).unwrap();
+    gro_sys::signal::guard_children_on_signal().unwrap();
+    let shared = spawn_reporter(&format!("{dir}/shared"), false);
+    let own = spawn_reporter(&format!("{dir}/own"), true);
+    let _forwards = [shared, own].map(|pid| {
+        gro_sys::signal::SignalForward::reserve()
+            .unwrap()
+            .arm(pid)
+            .unwrap()
+    });
+    if handed_off {
+        set_guarded_mask(libc::SIG_BLOCK);
+        let (send, receive) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            set_guarded_mask(libc::SIG_UNBLOCK);
+            send.send(()).unwrap();
+            loop {
+                std::thread::park();
+            }
+        });
+        receive.recv().unwrap();
+    }
+    let mut stdout = std::io::stdout().lock();
+    writeln!(stdout, "{} {shared} {own}", std::process::id()).unwrap();
+    stdout.flush().unwrap();
+    drop(stdout);
+    if handed_off {
+        let by = Instant::now() + DEADLINE;
+        while !handed_on_to_this_thread() && Instant::now() < by {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        set_guarded_mask(libc::SIG_UNBLOCK);
+    }
+    std::thread::sleep(DEADLINE);
+    unreachable!("the signal didn't end the child");
+}
+
+/// Starts [`REPORTER`] writing to `file`, in a group of its own when
+/// `group` says, and returns its pid once its traps are set.
+#[expect(
+    clippy::zombie_processes,
+    reason = "reaped once the child that starts it, which a signal ends, is gone"
+)]
+fn spawn_reporter(file: &str, group: bool) -> u32 {
+    use std::io::BufRead as _;
+
+    let mut command = Command::new("sh");
+    command
+        .args(["-c", REPORTER, "sh", file])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    if group {
+        command.process_group(0);
+    }
+    let mut reporter = command.spawn().unwrap();
+    let mut line = String::new();
+    std::io::BufReader::new(reporter.stdout.take().unwrap())
+        .read_line(&mut line)
+        .unwrap();
+    assert_eq!(line, "ready\n");
+    reporter.id()
+}
+
+/// Blocks or unblocks, as `how` says, `SIGINT`, `SIGTERM`, and `SIGHUP` on
+/// the calling thread.
+#[expect(unsafe_code, reason = "sets the calling thread's signal mask")]
+fn set_guarded_mask(how: libc::c_int) {
+    // SAFETY: an all-zero `sigset_t` is a valid value of the array of
+    // integers it is
+    let mut set: libc::sigset_t = unsafe { std::mem::zeroed() };
+    // SAFETY: each writes or reads only the live local, each signal valid
+    unsafe {
+        libc::sigemptyset(&raw mut set);
+        for signal in [libc::SIGINT, libc::SIGTERM, libc::SIGHUP] {
+            libc::sigaddset(&raw mut set, signal);
+        }
+        assert_eq!(
+            libc::pthread_sigmask(how, &raw const set, std::ptr::null_mut()),
+            0
+        );
+    }
+}
+
+/// Whether one of the three signals is pending for the calling thread
+/// alone (`SigPnd`, never the process's `ShdPnd`), as a hand-off's `tgkill`
+/// leaves it while the thread blocks it.
+fn handed_on_to_this_thread() -> bool {
+    let status = std::fs::read_to_string("/proc/thread-self/status").unwrap();
+    let pending = status
+        .lines()
+        .find_map(|line| line.strip_prefix("SigPnd:"))
+        .and_then(|bits| u64::from_str_radix(bits.trim(), 16).ok())
+        .unwrap();
+    [libc::SIGINT, libc::SIGTERM, libc::SIGHUP]
+        .iter()
+        .any(|signal| pending & (1 << (signal - 1)) != 0)
 }

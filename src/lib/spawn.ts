@@ -120,8 +120,10 @@
  *   A child with an inherited stream isn't grouped, so a stop reaches it by pid alone and
  *   anything it left behind survives. Node has no `PDEATHSIG`, so a `SIGKILL` of the host leaves
  *   every child behind, and a host killed by `SIGINT` or `SIGHUP` leaves an inheriting
- *   child to what the terminal delivers. Passing `SIGINT` on would double a terminal's, which
- *   makes some programs force-quit, and a listener for `SIGHUP` would end a `nohup` host.
+ *   child to what the terminal delivers, since Node can't tell the terminal's from one a
+ *   process sent, which the runtime's builtin passes on. Passing every `SIGINT` on would
+ *   double a terminal's, which makes some programs force-quit, and a listener for `SIGHUP`
+ *   would end a `nohup` host.
  * - `SIGQUIT` isn't hooked, as a listener would keep a host stuck in synchronous code from
  *   dumping core, the signal's use, so a `SIGQUIT` of the host leaves a group running too.
  * - Node can't read a signal's disposition, so while a group runs, a `SIGHUP` a `nohup` host

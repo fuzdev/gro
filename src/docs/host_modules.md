@@ -478,7 +478,8 @@ const result = await check.closed;
   and then takes its default action, unless something else listens for that signal, which then decides.
   Another copy of this module doesn't count as something else: each copy kills its own groups, and the signal then takes its default action.
   A `SIGTERM` of the host is also sent on to each child with an inherited stream, under the same rule, so a chain of hosts passes it all the way down.
-  `SIGINT` and `SIGHUP` aren't, since the terminal delivers those to its foreground group.
+  A `SIGINT` or `SIGHUP` is sent on too on gro, only when a process sent it, like a supervisor's `kill -INT` of the host alone ([spawn on gro](#spawn-on-gro)),
+  and never on Node, which can't tell one a process sent from the terminal's, which the terminal delivers to its foreground group, that child among it.
   The hooks are in place before a child is launched, so a signal that arrives while it starts reaches it,
   and a launch that fails keeps them, and the event loop, for two more turns, so a signal that came during it still ends the host.
   Nothing exposes the running children.
@@ -618,8 +619,12 @@ How it's built is in the module docs of `crates/gro_runtime/src/host/spawn.rs` a
   so a group is killed by an id still its own: at the drain bound, past `max_bytes`, after a timeout's grace, and when the run ends.
   The run ends every child it launched and hasn't reaped, each group a child leads with it, when it calls `exit`, before the process ends,
   and when its event loop returns, whether it drained or an error ended it.
-  A `SIGINT`, `SIGTERM`, or `SIGHUP` that ends the run kills the groups first, and a `SIGTERM` is passed on to its children in its own group, as on Node;
-  a `SIGTERM` that arrives while a `SIGINT` or `SIGHUP` ends the run is passed on too, unless the run started with `SIGTERM` ignored or it comes once those children are reached.
+  A `SIGINT`, `SIGTERM`, or `SIGHUP` that ends the run kills the groups first, and a `SIGTERM` is passed on to its children in its own group, as on Node,
+  and so is a `SIGINT` or `SIGHUP` a process sent, by `kill`, `sigqueue`, or `tgkill`, where Node passes neither on;
+  the kernel's, a terminal's Ctrl-C or hangup, reaches those children from the terminal already, so passing it on would send it twice, which some programs take as a force quit.
+  A process that signals the run's whole group, as a shell's `kill -INT %1` does, reaches those children itself, and the run, which can't tell that from a signal of the run alone, passes it on too, so they may get it twice.
+  A `SIGTERM` that arrives while a `SIGINT` or `SIGHUP` ends the run is passed on too, unless the run started with `SIGTERM` ignored or it comes once those children are reached;
+  a `SIGINT` or `SIGHUP` that arrives then isn't, since what sent it can't be read without taking it.
   The signal's handler waits, for up to a second, for a launch between its child's start and the slot that names the child, so a signal during a burst of launches misses none that arms in time,
   and from the moment it begins every launch is `launch_failed`, its cause saying a signal is ending the run;
   a second signal during the handler waits for it, or runs it again on another thread, rather than end the run mid-way.
@@ -1382,7 +1387,8 @@ It documents each gap rather than weakening the API to match, and its checks are
   and with `stdin` data a child reading its stdin never gets EOF and keeps the host alive.
 - Grouping needs Node's `detached`, a `setsid`, so a group-leading child has no controlling terminal:
   a program prompting on `/dev/tty` under `out` or `out_bytes` without `stdin: 'inherit'` can't, and fails rather than prompting.
-- An inheriting child relies on the terminal for a signal that ends the host, so a `SIGTERM` sent only to the host leaves it running,
+- An inheriting child relies on the terminal for a `SIGINT` or `SIGHUP` that ends the host, since Node can't tell the terminal's from one a process sent,
+  so a `kill -INT` or `kill -HUP` sent only to the host leaves it running, where gro passes one a process sent on,
   and the exit hook only sees exits Node runs, so a `SIGKILL` of the host leaves every child behind.
 - `SIGQUIT` isn't hooked, since a listener would move it to the event loop and a host stuck in synchronous code
   could no longer be dumped by it, the signal's use, so a `SIGQUIT` of the host leaves a group running, as `SIGKILL` does.

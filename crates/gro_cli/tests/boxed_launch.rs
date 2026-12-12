@@ -22,9 +22,9 @@
 //! The herds: runs that launch until the parent signals them from outside
 //! at a random moment, four children alive at once, each run checked to
 //! have ended by the signal with every child it printed dead: a `SIGTERM`
-//! herd, its children in groups of their own and in the run's, and a
-//! `SIGINT` herd, its children in groups of their own alone, since the
-//! handler passes on only a `SIGTERM` to a child in the run's group. The
+//! herd and a `SIGINT` herd, each a process's, which the handler passes on
+//! to a child in the run's group, their children in groups of their own
+//! and in the run's. The
 //! parent runs [`HERD_RUNS`] of each; `boxed_launch herds <n>` runs `n`.
 //!
 //! Then the launch's own cases: its steps all taken on one thread, not the
@@ -663,7 +663,7 @@ fn child(case: &str, scratch: &Path) {
         matrix(&first, &second, caller, target, after);
     }
     match case {
-        "herd_term" | "herd_int" => herd(&first, &second, case == "herd_term"),
+        "herd_term" | "herd_int" => herd(&first, &second),
         "steps" => steps(&first),
         "sigblk" => sigblk(&first),
         "writes" => writes(&first, scratch),
@@ -709,8 +709,8 @@ fn matrix(first: &ProgramBox, second: &ProgramBox, caller: Caller, target: Targe
 /// A herd's run: launches until a signal ends it, alternating the two
 /// boxes, [`HERD_ALIVE`] children alive at once, the oldest ended as each
 /// starts, from a thread of the run's; each child leading a group of its
-/// own, and, when `mixed`, every other one in the run's group instead.
-fn herd(first: &ProgramBox, second: &ProgramBox, mixed: bool) {
+/// own, and every other one in the run's group instead.
+fn herd(first: &ProgramBox, second: &ProgramBox) {
     PRINT_CHILDREN.store(true, Ordering::SeqCst);
     say("ready");
     std::thread::scope(|scope| {
@@ -723,7 +723,7 @@ fn herd(first: &ProgramBox, second: &ProgramBox, mixed: bool) {
                 } else {
                     second
                 };
-                let grouped = !mixed || round % 4 < 2;
+                let grouped = round % 4 < 2;
                 round = round.wrapping_add(1);
                 alive.push_back(launch(program_box, grouped));
                 if alive.len() > HERD_ALIVE {

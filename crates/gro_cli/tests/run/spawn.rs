@@ -115,19 +115,50 @@ fn no_child_outlives_a_run_that_exits_or_throws() {
     }
 }
 
-/// A signal that ends the run kills the groups its children lead, as a
-/// terminal's interrupt or hangup never reaches them; a `SIGTERM` is passed
-/// on to a child in the run's own group, which a supervisor's `SIGTERM` of
-/// the run alone doesn't reach, and an interrupt or a hangup isn't, as a
-/// terminal sends those to that child itself. The run dies by the signal,
-/// its box's last line saying a program that looked stuck may have been
+/// As [`ENDINGS`], its child in the run's group writing each `SIGINT`,
+/// `SIGTERM`, or `SIGHUP` it gets to `out/shared.signal`, a line each, and
+/// running until it's killed, or for a minute, should a failed case leave
+/// it.
+fn reporting_endings() -> String {
+    ENDINGS.replace(
+        "echo $$ > out/shared.pid; exec sleep 30 > /dev/null 2>&1",
+        "exec > /dev/null 2>&1; \
+         for s in INT HUP TERM; do trap \"echo $s >> out/shared.signal\" $s; done; \
+         echo $$ > out/shared.pid; \
+         i=0; while [ $i -lt 600 ]; do sleep 0.1; i=$((i + 1)); done",
+    )
+}
+
+/// What the child in the run's group wrote to `out/shared.signal` in
+/// `fixtures`, read once it has written something and a second has passed,
+/// many times its loop, so a second signal shows; waited for, bounded.
+fn read_signals(fixtures: &Scratch) -> String {
+    let path = fixtures.0.join("out/shared.signal");
+    let by = Instant::now() + BOUND;
+    while std::fs::read_to_string(&path)
+        .unwrap_or_default()
+        .is_empty()
+    {
+        assert!(Instant::now() < by, "nothing in {}", path.display());
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    std::thread::sleep(Duration::from_secs(1));
+    std::fs::read_to_string(&path).unwrap()
+}
+
+/// A signal a process sends that ends the run kills the groups its
+/// children lead, as a terminal's interrupt or hangup never reaches them,
+/// and is passed on to a child in the run's own group, once, which the
+/// signal of the run alone doesn't reach. The run dies by the signal, its
+/// box's last line saying a program that looked stuck may have been
 /// waiting on a wall, once, where a snapshot build boxes it.
 #[test]
-fn a_signal_ending_the_run_kills_its_groups_and_passes_a_sigterm_on() {
+fn a_signal_ending_the_run_kills_its_groups_and_is_passed_on() {
+    let endings = reporting_endings();
     for (signal, number) in [("INT", SIGINT), ("TERM", SIGTERM), ("HUP", SIGHUP)] {
         let fixtures = temp_fixtures(
             &format!("spawn_signal_{signal}"),
-            &[("main.js", ENDINGS), ("out/.keep", "")],
+            &[("main.js", &endings), ("out/.keep", "")],
         );
         let mut command = std::process::Command::new("env");
         command.arg("--default-signal=INT,TERM,HUP");
@@ -158,15 +189,13 @@ fn a_signal_ending_the_run_kills_its_groups_and_passes_a_sigterm_on() {
         let status = support::wait_bounded(signal, &mut child);
         assert_eq!(status.signal(), Some(number), "{signal}: {status}");
         await_gone(grouped, "the grouped child");
-        if number == SIGTERM {
-            await_gone(shared, "the child sharing the run's group");
-        } else {
-            assert!(
-                is_running(shared),
-                "{signal}: the child sharing the run's group was signaled"
-            );
-            kill(shared);
-        }
+        let signals = read_signals(&fixtures);
+        kill(shared);
+        assert_eq!(
+            signals,
+            format!("{signal}\n"),
+            "{signal}: what the child sharing the run's group got"
+        );
         let stderr = String::from_utf8(stderr.join().unwrap()).unwrap();
         // a runner with no user namespace prints the box's network note first
         let noted = stderr.lines().filter(|line| *line == INTERRUPTED).count();
@@ -181,6 +210,88 @@ fn a_signal_ending_the_run_kills_its_groups_and_passes_a_sigterm_on() {
             assert_eq!(noted, 0, "{signal}: {stderr}");
         }
     }
+}
+
+/// A terminal's interrupt ends the run by `SIGINT` and reaches a child in
+/// the run's own group from the terminal, its line showing it once: the
+/// run is started on `script`'s pty, in the foreground group of a session
+/// whose leader, a shell, ignores the terminal's interrupt and says how the
+/// run ended, and Ctrl-C is written to the pty. The child's line counts what
+/// its shell's trap ran, which runs once for two signals it takes between
+/// two of its commands, so the line shows a second one only when the two
+/// arrive apart; `gro_sys`'s own tests pin that the run passes no
+/// terminal's signal on.
+#[test]
+fn a_terminal_s_interrupt_ends_the_run_and_reaches_a_child_in_its_group() {
+    use std::io::Write as _;
+
+    let fixtures = temp_fixtures(
+        "spawn_signal_terminal",
+        &[("main.js", &reporting_endings()), ("out/.keep", "")],
+    );
+    let mut run = std::process::Command::new("env");
+    run.arg("--default-signal=INT,TERM,HUP");
+    let run = support::wrapped_fgro_command(
+        run,
+        &[
+            "run",
+            "--allow-run=sh",
+            "--allow-run-write=sh:out",
+            "main.js",
+            "signal",
+        ],
+    );
+    let words: Vec<String> = std::iter::once(run.get_program())
+        .chain(run.get_args())
+        .map(|word| support::shell_word(word.to_str().unwrap()))
+        .collect();
+    let mut command = std::process::Command::new("script");
+    command
+        .args([
+            "--quiet",
+            "--command",
+            &format!(
+                "trap '' INT; {}; echo \"status $?\"; exec sleep 30",
+                words.join(" ")
+            ),
+            "/dev/null",
+        ])
+        .env("SHELL", "/bin/sh");
+    for (name, value) in run.get_envs() {
+        match value {
+            Some(value) => command.env(name, value),
+            None => command.env_remove(name),
+        };
+    }
+    command
+        .current_dir(&fixtures.0)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    let mut child = KillOnDrop(command.spawn().unwrap());
+    let lines = support::lines(child.stdout.take().unwrap());
+    let grouped = read_pid(&fixtures, "out/grouped.pid");
+    let shared = read_pid(&fixtures, "out/shared.pid");
+    let mut stdin = child.stdin.take().unwrap();
+    stdin.write_all(b"\x03").unwrap();
+    stdin.flush().unwrap();
+    let ended = loop {
+        let line = lines.recv_timeout(support::DEADLINE).unwrap();
+        // after the terminal's echo of the Ctrl-C, `^C`, on its line
+        if let Some((_, status)) = line.trim_end().split_once("status ") {
+            break status.to_owned();
+        }
+    };
+    // the run died by the terminal's `SIGINT`, as a shell counts it
+    assert_eq!(ended, (128 + SIGINT).to_string());
+    await_gone(grouped, "the grouped child");
+    let signals = read_signals(&fixtures);
+    kill(shared);
+    drop(stdin);
+    assert_eq!(
+        signals, "INT\n",
+        "what the child sharing the run's group got"
+    );
 }
 
 /// A run that fails after a program it started was interrupted, exiting
@@ -1009,7 +1120,7 @@ await new Promise(() => setInterval(() => {}, 1000));
 
 /// `start`'s children end with the run as `run`'s do: `exit` and an
 /// uncaught throw kill both, and a signal that ends the run kills the
-/// group and passes a `SIGTERM` on to the child in the run's own group.
+/// group and passes the signal on to the child in the run's own group.
 #[test]
 fn no_started_child_outlives_its_run() {
     for (ending, code) in [("exit", 5), ("throw", 1)] {

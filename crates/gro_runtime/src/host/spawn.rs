@@ -385,8 +385,9 @@ impl SpawnRun {
     }
 
     /// Installs, at the run's first launch, the signal handler that kills
-    /// its groups and passes a `SIGTERM` on to its other children when a
-    /// signal ends the process (`gro_sys::signal::guard_children_on_signal`).
+    /// its groups and passes the signal on to its other children, a
+    /// `SIGINT` or a `SIGHUP` only when a process sent it, when a signal
+    /// ends the process (`gro_sys::signal::guard_children_on_signal`).
     ///
     /// # Errors
     ///
