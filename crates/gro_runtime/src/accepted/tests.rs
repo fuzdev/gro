@@ -220,8 +220,30 @@ fn a_change_that_changes_nothing_writes_nothing() {
     );
 }
 
-/// A read racing writes reads a whole store each time: the file it opened
-/// replaced by a write's rename is opened again, never refused.
+/// A store a write replaces once a read opened it is read as it was, its
+/// link count 0; the next read opens what its path names then.
+#[test]
+fn a_store_replaced_once_opened_is_read_as_it_was() {
+    let old: &[u8] = br#"{"projects":[]}"#;
+    let (_dir, store) = planted("accepted_replaced", old);
+    let path = store.join(STORE_FILE);
+    let file = File::open(&path).unwrap();
+    update_store(&store, |store| {
+        store.accept_read(&key("/p", "1:aa"), &["/o".to_owned()]);
+        ((), true)
+    })
+    .unwrap();
+    assert_eq!(file.metadata().unwrap().nlink(), 0);
+    assert_eq!(read_open_file(file, &store).unwrap(), old);
+    assert!(
+        read_store(&store)
+            .unwrap()
+            .accepts_read(&key("/p", "1:aa"), Path::new("/o"))
+    );
+}
+
+/// A read racing writes reads a whole store each time: the file it opened,
+/// replaced by a write's rename, is still the whole store it was.
 #[test]
 fn a_read_racing_writes_reads_a_whole_store() {
     let dir = TestDir::in_system_temp("accepted_race");
@@ -231,9 +253,8 @@ fn a_read_racing_writes_reads_a_whole_store() {
         ((), true)
     })
     .unwrap();
-    let done = std::sync::atomic::AtomicBool::new(false);
     std::thread::scope(|scope| {
-        scope.spawn(|| {
+        let writer = scope.spawn(|| {
             for round in 0..500 {
                 update_store(&store, |store| {
                     store.accept_read(&key("/p", "1:aa"), &[format!("/r{round}")]);
@@ -241,25 +262,22 @@ fn a_read_racing_writes_reads_a_whole_store() {
                 })
                 .unwrap();
             }
-            done.store(true, std::sync::atomic::Ordering::Relaxed);
         });
-        while !done.load(std::sync::atomic::Ordering::Relaxed) {
+        while !writer.is_finished() {
             let read = read_store(&store).unwrap();
             assert!(read.accepts_read(&key("/p", "1:aa"), Path::new("/o")));
         }
     });
 }
 
-/// A store with no link left after a read's retries is a failure to read,
-/// not the caller's to change, as a read or a write that fails is; a store
-/// planted wrong is the caller's.
+/// A read or a write that fails isn't the caller's to change; a store
+/// planted wrong is.
 #[test]
 fn only_a_store_planted_wrong_is_the_caller_s_to_change() {
     let error = |fault| StoreError {
         path: PathBuf::from("/s/accepted.json"),
         fault,
     };
-    assert!(!error(StoreFault::ZeroLinks).is_refusal());
     assert!(!error(StoreFault::Unreadable(io::Error::other("x"))).is_refusal());
     assert!(!error(StoreFault::Write(io::Error::other("x"))).is_refusal());
     assert!(error(StoreFault::Linked).is_refusal());

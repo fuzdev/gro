@@ -21,12 +21,13 @@
 //!
 //! **Reading** ([`read_store`]) takes the policy file's care: opened without
 //! following a symlink at its name and without blocking, read only where
-//! that finds a regular file with one link, owned by the process's
+//! that finds a regular file with no other name, owned by the process's
 //! effective user, writable by no group or other user, of at most
 //! [`MAX_STORE_SIZE`], in a directory that isn't world-writable; no file
 //! there is an empty store. Reading takes no lock: a write replaces the
-//! file whole, by rename, and a read whose file was replaced as it read it
-//! (its link count 0) opens the store again.
+//! file whole, by rename, so a file replaced once a read opened it is still
+//! the whole store it was, its link count 0. One on a filesystem that counts
+//! no links reads the same, so there a hard link isn't caught.
 //!
 //! **Writing** ([`update_store`]) makes the directory where it's missing,
 //! mode `0700`, refuses one another user owns or a group or other user can
@@ -243,14 +244,9 @@ pub struct StoreError {
 }
 
 impl StoreError {
-    /// Whether it's the caller's to change, not a failure to read or write:
-    /// a file with no link left after a read's retries is one, since writes
-    /// kept replacing it.
+    /// Whether it's the caller's to change, not a failure to read or write.
     pub const fn is_refusal(&self) -> bool {
-        !matches!(
-            self.fault,
-            StoreFault::Unreadable(_) | StoreFault::Write(_) | StoreFault::ZeroLinks
-        )
+        !matches!(self.fault, StoreFault::Unreadable(_) | StoreFault::Write(_))
     }
 }
 
@@ -266,10 +262,6 @@ pub enum StoreFault {
     /// It has more than one link, so another name may write it.
     #[error("it has more than one link")]
     Linked,
-    /// It has no link left, each time it was opened: writes kept replacing
-    /// it as it was read.
-    #[error("it has no link")]
-    ZeroLinks,
     /// Another user owns it.
     #[error("another user owns it")]
     NotOwned,
@@ -312,26 +304,9 @@ pub fn read_store(dir: &Path) -> Result<Store, StoreError> {
     serde_json::from_slice(&bytes).map_err(|error| fail(StoreFault::Parse(error)))
 }
 
-/// How many times a read opens the store again when the file it opened
-/// was replaced as it was read.
-const REPLACED_RETRIES: usize = 8;
-
 /// The store's bytes at `path`, in the directory `dir`, `None` where
-/// there's no file: opened again where the file it opened has no link left,
-/// a write having renamed a new store over it meanwhile, at most
-/// [`REPLACED_RETRIES`] times.
+/// there's no file.
 fn read_file(path: &Path, dir: &Path) -> Result<Option<Vec<u8>>, StoreFault> {
-    let mut retries = 0;
-    loop {
-        match read_file_once(path, dir) {
-            Err(StoreFault::ZeroLinks) if retries < REPLACED_RETRIES => retries += 1,
-            read => return read,
-        }
-    }
-}
-
-/// [`read_file`]'s one open and read.
-fn read_file_once(path: &Path, dir: &Path) -> Result<Option<Vec<u8>>, StoreFault> {
     let file = match OpenOptions::new()
         .read(true)
         .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_NOCTTY)
@@ -348,14 +323,22 @@ fn read_file_once(path: &Path, dir: &Path) -> Result<Option<Vec<u8>>, StoreFault
         }
         Err(error) => return Err(StoreFault::Unreadable(error)),
     };
+    read_open_file(file, dir).map(Some)
+}
+
+/// The bytes of `file`, the store as [`read_file`] opened it in the
+/// directory `dir`, whether or not a write has replaced it since.
+fn read_open_file(file: File, dir: &Path) -> Result<Vec<u8>, StoreFault> {
     let metadata = file.metadata().map_err(StoreFault::Unreadable)?;
     if !metadata.is_file() {
         return Err(StoreFault::NotAFile);
     }
-    match metadata.nlink() {
-        1 => {}
-        0 => return Err(StoreFault::ZeroLinks),
-        _ => return Err(StoreFault::Linked),
+    // 0 is a store a write is replacing or has replaced since the open. The
+    // kernel drops the link before it moves the name, so until the rename ends
+    // the path still leads here, however often it's opened: refusing 0, or
+    // opening again a bounded number of times, fails a read that races a write
+    if metadata.nlink() > 1 {
+        return Err(StoreFault::Linked);
     }
     if metadata.uid() != gro_sys::effective_uid() {
         return Err(StoreFault::NotOwned);
@@ -374,7 +357,7 @@ fn read_file_once(path: &Path, dir: &Path) -> Result<Option<Vec<u8>>, StoreFault
     if u64::try_from(bytes.len()).unwrap_or(u64::MAX) > MAX_STORE_SIZE {
         return Err(StoreFault::TooLarge);
     }
-    Ok(Some(bytes))
+    Ok(bytes)
 }
 
 /// The mode the store's directory is made with: its owner's alone.

@@ -360,7 +360,7 @@ so a project cloned again at its path, or moved, is asked again, and each accept
 a directory the closure gains later is refused alone, one it loses is passed over.
 A linked worktree whose `node_modules` links its own main checkout's, its backlinks checked as git's directories are, needs no acceptance for it, though the packages linked there do.
 A directory holding the home directory is never accepted, and with no store, or no file handle for the project's directory, a run reading one is refused, naming why.
-The store is read only for a run whose box reads such a directory, with the policy file's care (no symlink at its name, one link, the user's own and no one else's to write, at most 4 MiB),
+The store is read only for a run whose box reads such a directory, with the policy file's care (no symlink at its name, no other link, the user's own and no one else's to write, at most 4 MiB),
 and written under a lock by a fresh file renamed over it.
 A directory holding the home directory is refused first, since the default store lies beneath it.
 A run is refused, exit 2, where a rule of its box that writes holds the store's directory or lies in it (`--allow-write=$HOME/.local/state`, `--allow-run-write=` naming it, or the project's own tool directories and entries), or the store lies in the project or a directory it reads;
