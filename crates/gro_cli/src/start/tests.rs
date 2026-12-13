@@ -385,7 +385,8 @@ fn checkout_run(policy: FallbackPolicy) -> RunStart<CommandStart> {
 }
 
 /// The plan a command's entry hands Gro is the run's: `HOME` and the log
-/// level as read, the command line as a message names it, its command on
+/// level as read, the command line as a message names it, its grant flags
+/// as written, in order, its command on
 /// the project's Node gro, `null` where it has none, whether the policy
 /// file is diffed, and the listed task; its module cache waits for the
 /// box's plan.
@@ -401,6 +402,7 @@ fn the_binary_main_plan_is_the_run_s() {
         invokes: vec!["gen".to_owned()],
     });
     command.policy_step = PolicyStep::Diff;
+    command.grant_flags = vec!["--allow-read=src".to_owned(), "--allow-env=B".to_owned()];
     let listed = ListedTask {
         entry: "src/a.task.ts".to_owned(),
         invokes: vec!["gen".to_owned()],
@@ -413,6 +415,7 @@ fn the_binary_main_plan_is_the_run_s() {
             version: "1.2.3",
             cli_name: BINARY_NAME,
             command_line: format!("{BINARY_NAME} check"),
+            grant_flags: &["--allow-read=src".to_owned(), "--allow-env=B".to_owned()],
             node_command: Some("./dist/gro.js check --watch".to_owned()),
             vitest_module_cache: None,
             diffs_policy: true,

@@ -37,7 +37,7 @@ Key responsibilities:
 errors and exit codes. Where it lives:
 
 - The CLI's body - `gro_main` (`gro_main.ts`), a package module a root of the CLI calls
-  (`invoke.ts`, the Node root) with what it opened (`GroMainDeps`: the args, the run's `GroHandles`,
+  (`invoke.ts`, the Node root) with what it opened (`GroMainDeps`: the args, the grant flags the root's runtime split off and enforces (`null` from the Node root, which enforces none), the run's `GroHandles`,
   the `GroPlatform`, the `CommandPlan`, the root's `PUBLIC_LOG_LEVEL`): it configures fuz_util's
   `Logger` and `st` once, colored when both streams' `colors` are, then parses the args, loads the config through its own
   host cut by `GRO_CLI_GRANTS` (declared in the summaries genfile, emitted beside the builtins'
@@ -49,12 +49,13 @@ errors and exit codes. Where it lives:
   modules, an `import_url` that imports a project module from the entry's origin, and the
   `plan`, one JSON value gro writes (`BinaryMainPlan`): `HOME` and `PUBLIC_LOG_LEVEL` as gro
   read them, gro's version, the binary's name, the command line and its command on the project's Node gro
-  as a refusal names them, Vitest's module cache in the run's box, whether gro diffed the policy file before the entry ran (`diffs_policy`), and the project task the policy file lists when the command runs one (`listed_task`); it builds the `FsPaths`, the project loader, the `CommandPlan`, and a platform
+  as a refusal names them, the grant flags gro split off and enforces (`grant_flags`), which a usage error's hint puts back, Vitest's module cache in the run's box, whether gro diffed the policy file before the entry ran (`diffs_policy`), and the project task the policy file lists when the command runs one (`listed_task`); it builds the `FsPaths`, the project loader, the `CommandPlan`, and a platform
   whose module graph and Svelte config refuse naming the Node run, and sets the exit code from
   what `gro_main` throws, or to 1 when the code caught such a refusal or a listed task's invoke its entry doesn't list
 - Grant flags - a run right after the command word (`gro check --allow-read=. --watch`),
   split off by `to_grant_flags` (`task_args.ts`) in `gro_main`, which warns once that they
-  confine nothing on Node ([docs](src/docs/task.md#run-a-task))
+  confine nothing on Node; on gro the pre-pass splits them off and the plan hands them over,
+  named in hints only ([docs](src/docs/task.md#run-a-task))
 - Resolution - `resolve_task` in `invoke_task.ts`; the CLI's forms in
   `invoke_cli`. A name means only a builtin, a path only a file; an input with
   `/` or a task suffix is a path (`invoke_task` takes either by the same rule)

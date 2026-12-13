@@ -42,6 +42,7 @@ const run = async (
 		import_module?: ImportModule;
 		colors?: { stdout: boolean; stderr: boolean };
 		log_level?: string;
+		grant_flags?: ReadonlyArray<string> | null;
 	} = {}
 ): Promise<void> => {
 	const dir = mkdtempSync(join(tmpdir(), 'gro_main_'));
@@ -53,6 +54,7 @@ const run = async (
 		mkdirSync(join(dir, 'src'));
 		await gro_main({
 			args,
+			grant_flags: project.grant_flags ?? null,
 			fs_paths: await create_project_fs_paths(dir),
 			import_module: project.import_module ?? import_module_node,
 			...create_throwing_handles(),
@@ -255,6 +257,33 @@ test("a refused task path's hint keeps the grant flags the run was given", async
 	assert.include(String(error.mock.calls[0]![0]), '`gro task --allow-read=. x.task.ts --x`');
 });
 
+test('grant flags the root split off and enforces are named in a hint, as written and in order, and never warned of', async () => {
+	const error = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+	const grant_flags = ['--allow-read=.', '--allow-env=B'];
+	for (const [args, hint] of [
+		[
+			['task', 'src/x.task.ts', '--allow-env=HOME'],
+			'like `gro task --allow-read=. --allow-env=B --allow-env=HOME src/x.task.ts`'
+		],
+		[['task', '--x', 'x.task.ts'], ': `gro task --allow-read=. --allow-env=B x.task.ts --x`']
+	] as const) {
+		error.mockClear();
+		let thrown: unknown;
+		try {
+			await run([...args], undefined, undefined, {
+				grant_flags,
+				gro_config: "throw Error('the config loaded');"
+			});
+		} catch (e) {
+			thrown = e;
+		}
+		assert.instanceOf(thrown, ReportedError);
+		assert.strictEqual(error.mock.calls.length, 1);
+		assert.ok(String(error.mock.calls[0]![0]).endsWith(hint), String(error.mock.calls[0]![0]));
+	}
+	assert.deepEqual(stderr_writes, []);
+});
+
 test("a grant flag after the command's args is a usage error before the config loads", async () => {
 	const error = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
 	let thrown: unknown;
@@ -331,6 +360,7 @@ test('on the Node gro a task that catches a failed read of the Svelte config or 
 		const failing = (): Promise<never> => Promise.reject(new TaskError('unavailable'));
 		await gro_main({
 			args: ['task', 'src/x.task.ts'],
+			grant_flags: null,
 			fs_paths: await create_project_fs_paths(dir),
 			...create_throwing_handles(),
 			plan: NODE_COMMAND_PLAN,

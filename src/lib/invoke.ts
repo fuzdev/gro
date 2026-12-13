@@ -54,6 +54,7 @@ const fs_paths = create_fs_paths(fs, { cwd: cwd(), home: env.get('HOME') });
 
 await gro_main({
 	args,
+	grant_flags: null,
 	fs_paths,
 	import_module: import_module_node,
 	env,

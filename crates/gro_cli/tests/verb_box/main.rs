@@ -40,6 +40,7 @@
 mod support;
 
 mod flag_dirs;
+mod grant_hints;
 mod grants;
 mod linked;
 mod program_box;

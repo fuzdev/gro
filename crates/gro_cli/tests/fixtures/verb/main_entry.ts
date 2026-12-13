@@ -19,5 +19,5 @@ await binary_main({
 	set_exit_code,
 	import_url: (url) => import(url),
 	// format-ignore
-	plan: {"home":"/home/fixture","log_level":"warn","version":"0.0.0-fixture","cli_name":"{binary}","command_line":"{binary} gen","node_command":"node_modules/.bin/gro gen src/lib/x.gen.ts","vitest_module_cache":"/home/fixture/p/node_modules/.vite/vitest/boxed-module-cache","diffs_policy":false,"listed_task":{"entry":"src/routes/post.task.ts","invokes":["gen","format"]}}
+	plan: {"home":"/home/fixture","log_level":"warn","version":"0.0.0-fixture","cli_name":"{binary}","command_line":"{binary} gen","grant_flags":["--allow-read=src","-A"],"node_command":"node_modules/.bin/gro gen src/lib/x.gen.ts","vitest_module_cache":"/home/fixture/p/node_modules/.vite/vitest/boxed-module-cache","diffs_policy":false,"listed_task":{"entry":"src/routes/post.task.ts","invokes":["gen","format"]}}
 });

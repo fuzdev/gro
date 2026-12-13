@@ -34,8 +34,8 @@ import { st } from '@fuzdev/fuz_util/print.ts';
  */
 export interface BinaryMainDeps {
 	/**
-	 * The CLI args after the binary's own path, its grant flags already split off,
-	 * the args host module's `args`.
+	 * The CLI args after the binary's own path, its grant flags already split off into the plan's
+	 * `grant_flags`, the args host module's `args`.
 	 */
 	readonly args: ReadonlyArray<string>;
 	/**
@@ -103,6 +103,11 @@ export interface BinaryMainPlan {
 	 * its command word, spelled and escaped by gro.
 	 */
 	readonly command_line: string;
+	/**
+	 * The grant flags gro split off the command line and enforces natively, as written, in order,
+	 * which `args` no longer holds, handed to `gro_main` for the hints that name the whole command.
+	 */
+	readonly grant_flags: ReadonlyArray<string>;
 	/**
 	 * The command that runs the command line on the project's Node gro, which such a refusal tells
 	 * a user to run: its program, `node_modules/.bin/gro` for the Gro the project installed or
@@ -173,6 +178,7 @@ export const binary_main = async (deps: BinaryMainDeps): Promise<void> => {
 	try {
 		await gro_main({
 			args,
+			grant_flags: plan.grant_flags,
 			fs_paths: create_fs_paths(fs, { cwd: deps.cwd(), home: plan.home ?? undefined }),
 			import_module: (id) => import_url(to_file_url(id)),
 			env,

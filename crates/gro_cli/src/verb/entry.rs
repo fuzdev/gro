@@ -47,6 +47,12 @@ pub struct BinaryMainPlan<'a> {
     /// The command line, its grant flags split off, as a message names it
     /// ([`super::prepass::command_line`]).
     pub command_line: String,
+    /// The grant flags split off the command line, as written, in order
+    /// ([`super::prepass::CommandStart::grant_flags`]): enforced natively
+    /// before any module runs, so Gro's TS only names them, putting them
+    /// back right after the command word in a refusal's hint, as the Node
+    /// gro's does with those it split off itself.
+    pub grant_flags: &'a [String],
     /// The command that runs it on the project's Node gro
     /// ([`super::prepass::NodeGro::command`]), none when the project has
     /// none.
@@ -126,6 +132,7 @@ mod tests {
         version: "1.2.3",
         cli_name: BINARY_NAME,
         command_line: String::new(),
+        grant_flags: &[],
         node_command: None,
         vitest_module_cache: None,
         diffs_policy: false,
@@ -155,12 +162,14 @@ mod tests {
             entry: "src/routes/post.task.ts".to_owned(),
             invokes: vec!["gen".to_owned(), "format".to_owned()],
         };
+        let grant_flags = ["--allow-read=src".to_owned(), "-A".to_owned()];
         let entry = main_entry(&BinaryMainPlan {
             home: Some("/home/fixture"),
             log_level: Some("warn"),
             version: "0.0.0-fixture",
             cli_name: BINARY_NAME,
             command_line: format!("{BINARY_NAME} gen"),
+            grant_flags: &grant_flags,
             node_command: Some("node_modules/.bin/gro gen src/lib/x.gen.ts".to_owned()),
             vitest_module_cache: Some(
                 "/home/fixture/p/node_modules/.vite/vitest/boxed-module-cache",
@@ -183,6 +192,7 @@ mod tests {
                 "version": "1.2.3",
                 "cli_name": BINARY_NAME,
                 "command_line": "",
+                "grant_flags": [],
                 "node_command": null,
                 "vitest_module_cache": null,
                 "diffs_policy": false,
@@ -233,12 +243,14 @@ mod tests {
             entry: text.to_owned(),
             invokes: vec![text.to_owned(), String::new()],
         };
+        let grant_flags = [text.to_owned(), String::new()];
         let entry = main_entry(&BinaryMainPlan {
             home: Some(text),
             log_level: Some(text),
             version: text,
             cli_name: text,
             command_line: text.to_owned(),
+            grant_flags: &grant_flags,
             node_command: Some(text.to_owned()),
             vitest_module_cache: Some(text),
             diffs_policy: false,
@@ -260,6 +272,7 @@ mod tests {
             plan["listed_task"],
             json!({"entry": text, "invokes": [text, ""]})
         );
+        assert_eq!(plan["grant_flags"], json!([text, ""]));
         assert!(entry.contains("\u{2028}\u{2029}\u{e9}"), "{entry}");
         assert_eq!(entry.lines().count(), main_entry(&EMPTY).lines().count());
     }

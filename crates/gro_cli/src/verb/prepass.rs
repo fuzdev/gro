@@ -243,6 +243,7 @@ impl CommandStart {
             version: &self.version,
             cli_name: BINARY_NAME,
             command_line: command_line(command_of(cli_args).as_deref()),
+            grant_flags: &self.grant_flags,
             node_command: self.node_gro().command(cli_args),
             vitest_module_cache: None,
             diffs_policy: self.policy_step == PolicyStep::Diff,

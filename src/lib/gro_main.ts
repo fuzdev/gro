@@ -4,7 +4,7 @@
  * made for the entry gro generates for a command.
  *
  * It splits off the grant flags, warning that they confine nothing, which is Node's case alone,
- * since on gro the pre-pass splits them off before any JS runs,
+ * since on gro the pre-pass splits them off before any JS runs and the root hands them over,
  * then parses the CLI args, loads the project's config, and invokes what the args name,
  * the CLI's primary concept, a task; to learn more about them, see `src/docs/task.md`.
  * It imports no host module itself and reads nothing of the process itself:
@@ -49,6 +49,13 @@ export interface GroMainDeps extends GroHandles {
 	 */
 	readonly args: ReadonlyArray<string>;
 	/**
+	 * The grant flags the root's runtime split off `args` and enforces natively, as written,
+	 * in order, which `gro_main` only names, putting them back right after the command word
+	 * in a refusal's hint; `null` on a runtime that enforces none, the Node gro,
+	 * whose `args` still hold them, so `gro_main` splits them off and warns they confine nothing.
+	 */
+	readonly grant_flags: ReadonlyArray<string> | null;
+	/**
 	 * Creates the module graph, loads the Svelte config, and names the running Gro.
 	 */
 	readonly platform: GroPlatform;
@@ -82,20 +89,25 @@ export const gro_main = async (deps: GroMainDeps): Promise<void> => {
 
 	const host = create_builtin_host(deps, GRO_CLI_GRANTS);
 
-	// a root that enforces grant flags would strip them before calling this,
-	// so any left here reach a run that confines nothing
-	let args: Array<string>;
-	let grant_flags: Array<string>;
-	try {
-		({ cli_args: args, grant_flags } = to_grant_flags(deps.args));
-	} catch (error) {
-		if (!is_task_error(error)) throw error;
-		new Logger('gro').error(st('red', error.message)); // a usage error, no stack trace
-		throw new ReportedError();
-	}
-	if (grant_flags.length) {
-		// straight to stderr, as the only notice that nothing is confined, which no log level hides
-		await stderr.write(to_grant_flags_unenforced_message(grant_flags) + '\n');
+	let args: ReadonlyArray<string>;
+	let grant_flags: ReadonlyArray<string>;
+	if (deps.grant_flags === null) {
+		// the root enforces no grant flags, so any here reach a run that confines nothing
+		try {
+			({ cli_args: args, grant_flags } = to_grant_flags(deps.args));
+		} catch (error) {
+			if (!is_task_error(error)) throw error;
+			new Logger('gro').error(st('red', error.message)); // a usage error, no stack trace
+			throw new ReportedError();
+		}
+		if (grant_flags.length) {
+			// straight to stderr, as the only notice that nothing is confined, which no log level hides
+			await stderr.write(to_grant_flags_unenforced_message(grant_flags) + '\n');
+		}
+	} else {
+		// split off and enforced before any JS ran, so they're only named here, never applied
+		args = deps.args;
+		grant_flags = deps.grant_flags;
 	}
 
 	let task_args: CliTaskArgs;

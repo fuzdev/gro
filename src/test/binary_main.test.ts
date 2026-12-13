@@ -39,6 +39,7 @@ interface BinaryRun {
  * @param diffs_policy - whether gro diffed the policy file, as gro handed it
  * @param handles - the run's env, spawn, and stream handles, by default each throwing on use
  * @param log_level - `PUBLIC_LOG_LEVEL` as gro read it, `null` when it's unset
+ * @param grant_flags - the grant flags gro split off `args`, as gro handed them
  */
 const run = async (
 	args: Array<string>,
@@ -50,7 +51,8 @@ const run = async (
 	listed_task: { entry: string; invokes: Array<string> } | null = null,
 	diffs_policy = false,
 	handles: TestProcessHandles = create_throwing_handles(),
-	log_level: string | null = null
+	log_level: string | null = null,
+	grant_flags: Array<string> = []
 ): Promise<BinaryRun & { dir: string }> => {
 	const temp = realpathSync(mkdtempSync(join(tmpdir(), 'binary_main_')));
 	const dir = join(temp, dir_name);
@@ -82,6 +84,7 @@ const run = async (
 				version: '1.2.3-binary',
 				cli_name: 'xgro',
 				command_line,
+				grant_flags,
 				node_command,
 				vitest_module_cache: null,
 				diffs_policy,
@@ -232,6 +235,32 @@ for (const [node_command, listed_task, node_run] of node_runs) {
 		}
 	});
 }
+
+test("a refusal's hint puts back the grant flags gro split off, as written, in order, warning of none", async () => {
+	const { error } = silence_logs();
+	// the stderr handle throws on a write, so a warning that the flags confine nothing fails the run
+	const { exit_codes } = await run(
+		['task', 'src/x.task.ts', '--allow-env=HOME'],
+		{},
+		() => Promise.reject(Error('no import')),
+		undefined,
+		undefined,
+		undefined,
+		undefined,
+		undefined,
+		undefined,
+		undefined,
+		['--allow-read=.', '--allow-env=B']
+	);
+	assert.deepEqual(exit_codes, [1]);
+	assert.strictEqual(error.mock.calls.length, 1);
+	assert.ok(
+		String(error.mock.calls[0]![0]).endsWith(
+			'like `gro task --allow-read=. --allow-env=B --allow-env=HOME src/x.task.ts`'
+		),
+		String(error.mock.calls[0]![0])
+	);
+});
 
 test("`check` reads whether gro diffed the policy file from what gro's entry hands", async () => {
 	const not_diffed =
