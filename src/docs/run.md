@@ -104,7 +104,11 @@ and these widen it, for that run only:
   Each program runs in a kernel box of its own inside the run's ([box](box.md#gro-run)), writing only a temporary directory of its own and what `--allow-run-write=` names for it,
   and reading what the run's box reads, git's home config among it only when `--allow-run=` names `git`,
   but an entry in no project's own directory, its working directory among it, which a program reads only as a flag names it (`--allow-read=.` from there).
-  A program installed under the home directory reads its own files only as a flag names them: a rustup `cargo` needs `--allow-read=` naming `$HOME/.rustup` and `$HOME/.cargo` and `--allow-run-in=` naming its toolchain.
+  A program installed under the home directory reads its own files only as a flag names them: a rustup `cargo` needs `--allow-read=$HOME/.rustup` and `--allow-run-in=` naming its toolchain under `$HOME/.rustup/toolchains`,
+  `$HOME/.cargo/registry` too to resolve or build registry dependencies, which must be unpacked there already:
+  its box writes only what `--allow-run-write=` names, and naming the registry lets the run rewrite crate sources that builds outside it read.
+  Cargo reads every ancestor's config, so it also needs each `.cargo` above the project that holds a `config.toml`, like `../.cargo`.
+  A `config.toml` in `$HOME/.cargo` takes `$HOME/.cargo` whole, which grants its `credentials.toml`, a registry token, to the run's code and every program it starts.
   Most programs can be made to run code by their arguments or environment, a shell, git, and cargo among them, so a granted program reaches what its box holds,
   and the root's `env` values set any variable for a program; hand library code a narrowed root, which refuses `env` values.
 - `--allow-run-in=target,../tools` grants `@fuzdev/gro/spawn.ts` to the project's modules with these directories as exec roots, listed as `--allow-read=` lists its own:
