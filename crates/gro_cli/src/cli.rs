@@ -710,7 +710,29 @@ pub const POLICY: &str = "policy";
 /// import
 #[derive(FromArgs)]
 #[argh(subcommand, name = "policy")]
-pub struct PolicyArgs {}
+pub struct PolicyArgs {
+    #[argh(subcommand)]
+    pub command: Option<PolicyCommand>,
+}
+
+/// `policy`'s own commands, each on this machine's acceptance store.
+#[derive(FromArgs)]
+#[argh(subcommand)]
+pub enum PolicyCommand {
+    Accept(AcceptArgs),
+    Revoke(RevokeArgs),
+}
+
+/// accept on this machine every directory outside the project that its
+/// boxed runs read
+#[derive(FromArgs)]
+#[argh(subcommand, name = "accept")]
+pub struct AcceptArgs {}
+
+/// revoke everything this machine accepted for the project
+#[derive(FromArgs)]
+#[argh(subcommand, name = "revoke")]
+pub struct RevokeArgs {}
 
 /// What the arguments ask for, parsed once.
 pub enum Invocation {
@@ -745,8 +767,19 @@ pub enum Task {
     /// `make-script-cache <engine> <dir>`: the engine whose script cache to
     /// make, and the directory to write into.
     MakeScriptCache(ScriptEngine, PathBuf),
-    /// `policy`.
-    Policy,
+    /// `policy`, or one of its own commands.
+    Policy(PolicyTask),
+}
+
+/// What `policy` does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PolicyTask {
+    /// Lists the project against its policy file.
+    List,
+    /// `policy accept`.
+    Accept,
+    /// `policy revoke`.
+    Revoke,
 }
 
 /// The `N` arguments an internal subcommand takes, `args` its name and
@@ -876,8 +909,12 @@ pub fn parse(args: &[&str]) -> Result<Invocation, CliError> {
         }) => EvalInvocation::check(args).map(Invocation::Eval),
         Ok(Args {
             version: false,
-            command: Some(Command::Policy(PolicyArgs {})),
-        }) => Ok(Invocation::Sized(Task::Policy)),
+            command: Some(Command::Policy(PolicyArgs { command })),
+        }) => Ok(Invocation::Sized(Task::Policy(match command {
+            None => PolicyTask::List,
+            Some(PolicyCommand::Accept(AcceptArgs {})) => PolicyTask::Accept,
+            Some(PolicyCommand::Revoke(RevokeArgs {})) => PolicyTask::Revoke,
+        }))),
         Err(EarlyExit {
             output,
             status: Ok(()),

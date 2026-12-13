@@ -1,9 +1,12 @@
 //! `gro policy`: the project's policy file against what gro runs from the
-//! project, then against the host modules the files of its installed
-//! packages import, printed to stdout (`gro_runtime::policy::inference`
-//! walks what gro runs, and `gro_runtime::policy::listing` reads and sorts
-//! the packages). `gro check` prints the same diff's sections of the file
-//! ([`check_policy`], run by `crate::start`'s policy step).
+//! project, then the directories outside the project its boxed runs read
+//! whole, each with whether this machine accepts it ([`accept`]), then the
+//! file against the host modules the files of its installed packages
+//! import, printed to stdout (`gro_runtime::policy::inference` walks what
+//! gro runs, and `gro_runtime::policy::listing` reads and sorts the
+//! packages). `gro check` prints the same diff's sections of the file
+//! ([`check_policy`], run by `crate::start`'s policy step). `gro policy
+//! accept` and `gro policy revoke` are [`accept`]'s.
 //!
 //! It runs no JS, starts no V8, and writes nothing, so it runs in no box,
 //! on the thread every such command gets ([`crate::thread`]). The project
@@ -23,15 +26,20 @@
 //!
 //! Kind: a review signal (`inference`'s and `listing`'s module docs name
 //! what evades each). Every name and path it prints is escaped
-//! ([`escape_controls`]), and no line is a command or an entry to paste:
-//! what to accept is the reader's.
+//! ([`escape_controls`]), and no line of the listing is a command or an
+//! entry to paste: what to accept is the reader's. Machine acceptance is
+//! where a printed line names a command: a run refused for a directory
+//! outside the project names `gro policy accept`, for whoever owns the
+//! machine, since there's no entry to edit, and `accept` names `revoke`;
+//! neither is a line of the listing.
 //!
 //! The diff's rendering is [`diff`](mod@diff)'s; the listing's is here.
 
+pub mod accept;
 pub mod diff;
 
 use std::fmt::Write as _;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use diff::{push_file_sections, render_diff};
 use gro_runtime::BINARY_NAME;
@@ -58,26 +66,77 @@ use crate::print::{escape_controls, stdout_line};
 use crate::run::is_production;
 use crate::{EXIT_FAILURE, EXIT_USAGE};
 
-/// Why `gro policy` can't list, beside the policy file's own refusals.
+/// What `gro policy`, or one of its own commands, does with the project at
+/// the working directory, as a refusal to find it says.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProjectUse {
+    /// `gro policy` lists its packages.
+    List,
+    /// `gro policy accept` accepts for it.
+    Accept,
+}
+
+impl ProjectUse {
+    /// The command, after the binary's name: `policy` or `policy accept`.
+    const fn command(self) -> &'static str {
+        match self {
+            Self::List => POLICY,
+            Self::Accept => "policy accept",
+        }
+    }
+
+    /// What it does with the project, up to the project: `gro policy lists
+    /// the packages of` or `gro policy accept accepts for`.
+    fn does(self) -> String {
+        let doing = match self {
+            Self::List => "lists the packages of",
+            Self::Accept => "accepts for",
+        };
+        format!("{BINARY_NAME} {} {doing}", self.command())
+    }
+}
+
+/// Why `gro policy` can't list, or `gro policy accept` find its project,
+/// beside the policy file's own refusals.
 #[derive(Debug, Error)]
 pub enum ListingError {
     /// The working directory holds no `package.json`.
     #[error(
-        "{BINARY_NAME} {POLICY} lists the packages of the project at the working directory, and {} \
-         holds no package.json",
-        escape_controls(&.0.to_string_lossy())
+        "{} the project at the working directory, and {} holds no package.json",
+        by.does(),
+        escape_controls(&dir.to_string_lossy())
     )]
-    NoPackageJson(std::path::PathBuf),
+    NoPackageJson {
+        /// What the command does with the project.
+        by: ProjectUse,
+        /// The working directory.
+        dir: PathBuf,
+    },
     /// The working directory's `package.json` only marks a module type.
     #[error(
-        "{BINARY_NAME} {POLICY} lists the packages of the project at the working directory, and {} \
-         only marks a module type, as no project's package.json does",
-        escape_controls(&.0.to_string_lossy())
+        "{} the project at the working directory, and {} only marks a module type, as no \
+         project's package.json does",
+        by.does(),
+        escape_controls(&path.to_string_lossy())
     )]
-    TypeMarker(std::path::PathBuf),
+    TypeMarker {
+        /// What the command does with the project.
+        by: ProjectUse,
+        /// The `package.json`.
+        path: PathBuf,
+    },
     /// The working directory's `package.json` can't be read.
-    #[error("{BINARY_NAME} {POLICY} can't read the project: {}", escape_controls(&.0.to_string()))]
-    Project(ResolveErrorKind),
+    #[error(
+        "{BINARY_NAME} {} can't read the project: {}",
+        by.command(),
+        escape_controls(&kind.to_string())
+    )]
+    Project {
+        /// What the command does with the project.
+        by: ProjectUse,
+        /// Why.
+        kind: ResolveErrorKind,
+    },
     /// The project's `node_modules` couldn't be listed.
     #[error("{BINARY_NAME} {POLICY} can't list {}", escape_controls(&.0.to_string()))]
     Census(#[from] CensusError),
@@ -89,9 +148,9 @@ impl ListingError {
     /// to read the tree.
     pub const fn exit_code(&self) -> u8 {
         match self {
-            Self::NoPackageJson(_) | Self::TypeMarker(_) => EXIT_USAGE,
-            Self::Project(kind) if kind.is_refusal() => EXIT_USAGE,
-            Self::Project(_) | Self::Census(_) => EXIT_FAILURE,
+            Self::NoPackageJson { .. } | Self::TypeMarker { .. } => EXIT_USAGE,
+            Self::Project { kind, .. } if kind.is_refusal() => EXIT_USAGE,
+            Self::Project { .. } | Self::Census(_) => EXIT_FAILURE,
         }
     }
 }
@@ -103,16 +162,7 @@ impl ListingError {
 /// Returns why it can't: the working directory unread, no project there,
 /// a policy file it refuses, a directory it can't list, or stdout failing.
 pub fn list_policy() -> Result<(), CliError> {
-    // a real path, as a command of Gro's takes it
-    let root = std::env::current_dir().map_err(CliError::Cwd)?;
-    let gro_checkout = match read_project_package(&DiskTree, &root) {
-        Ok(Some(package)) if package.type_marker => {
-            return Err(ListingError::TypeMarker(package.path).into());
-        }
-        Ok(Some(package)) => package.gro_checkout,
-        Ok(None) => return Err(ListingError::NoPackageJson(root).into()),
-        Err(kind) => return Err(ListingError::Project(kind).into()),
-    };
+    let (root, gro_checkout) = project_at_working_dir(ProjectUse::List)?;
     let policy = read_policy(&root)?;
     // no file accepts no package, as an empty one does
     let none = Policy::default();
@@ -138,8 +188,32 @@ pub fn list_policy() -> Result<(), CliError> {
     );
     let file = policy.is_some();
     let mut out = render_diff(file, &entries, &inference, &policy_diff, &root);
+    out.push_str(&accept::outside_section(&root)?);
     out.push_str(&render(&listing, census.as_ref(), &root, file));
     stdout_line(out).map_err(CliError::Stdout)
+}
+
+/// The project at the working directory, as a command of Gro's takes it,
+/// for `by`: its root, a real path, and whether it's Gro's own checkout.
+///
+/// # Errors
+///
+/// Returns why there's none: the working directory unread, no
+/// `package.json` there, one that only marks a module type, or one that
+/// can't be read.
+pub fn project_at_working_dir(by: ProjectUse) -> Result<(PathBuf, bool), CliError> {
+    // a real path, as a command of Gro's takes it
+    let root = std::env::current_dir().map_err(CliError::Cwd)?;
+    match read_project_package(&DiskTree, &root) {
+        Ok(Some(package)) if package.type_marker => Err(ListingError::TypeMarker {
+            by,
+            path: package.path,
+        }
+        .into()),
+        Ok(Some(package)) => Ok((root, package.gro_checkout)),
+        Ok(None) => Err(ListingError::NoPackageJson { by, dir: root }.into()),
+        Err(kind) => Err(ListingError::Project { by, kind }.into()),
+    }
 }
 
 /// What `gro check` prints of its diff of the policy file before its entry

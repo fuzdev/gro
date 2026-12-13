@@ -209,19 +209,28 @@ fn a_refusal_exits_by_whose_change_it_needs() {
     };
     for (error, code, text) in [
         (
-            ListingError::NoPackageJson(PathBuf::from("/p\u{1b}")),
+            ListingError::NoPackageJson {
+                by: ProjectUse::List,
+                dir: PathBuf::from("/p\u{1b}"),
+            },
             EXIT_USAGE,
             "gro policy lists the packages of the project at the working directory, and \
              /p\\u{1b} holds no package.json",
         ),
         (
-            ListingError::TypeMarker(PathBuf::from("/p/package.json")),
+            ListingError::TypeMarker {
+                by: ProjectUse::List,
+                path: PathBuf::from("/p/package.json"),
+            },
             EXIT_USAGE,
             "gro policy lists the packages of the project at the working directory, and \
              /p/package.json only marks a module type, as no project's package.json does",
         ),
         (
-            ListingError::Project(ResolveErrorKind::NoPackageJson(PathBuf::from("/p"))),
+            ListingError::Project {
+                by: ProjectUse::List,
+                kind: ResolveErrorKind::NoPackageJson(PathBuf::from("/p")),
+            },
             EXIT_USAGE,
             &*format!(
                 "gro policy can't read the project: {}",
@@ -229,13 +238,25 @@ fn a_refusal_exits_by_whose_change_it_needs() {
             ),
         ),
         (
-            ListingError::Project(ResolveErrorKind::Io {
-                path: PathBuf::from("/p/package.json"),
-                kind: std::io::ErrorKind::PermissionDenied,
-                message: "denied\u{7}".to_owned(),
-            }),
+            ListingError::Project {
+                by: ProjectUse::List,
+                kind: ResolveErrorKind::Io {
+                    path: PathBuf::from("/p/package.json"),
+                    kind: std::io::ErrorKind::PermissionDenied,
+                    message: "denied\u{7}".to_owned(),
+                },
+            },
             EXIT_FAILURE,
             "gro policy can't read the project: failed to read /p/package.json: denied\\u{7}",
+        ),
+        (
+            ListingError::NoPackageJson {
+                by: ProjectUse::Accept,
+                dir: PathBuf::from("/p"),
+            },
+            EXIT_USAGE,
+            "gro policy accept accepts for the project at the working directory, and /p holds \
+             no package.json",
         ),
         (
             ListingError::Census(census),

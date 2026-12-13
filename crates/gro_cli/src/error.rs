@@ -21,6 +21,7 @@ use crate::cli::{
     ALLOW_RUN, ALLOW_RUN_WRITE, ListFlag, POLICY, RUN, run_env_without_run, run_write_without_run,
 };
 use crate::policy::ListingError;
+use crate::policy::accept::AcceptCliError;
 use crate::print::{echo_argument, escape_controls, stderr_line};
 use crate::start::BoxStartError;
 use crate::verb::fallback::{GRO_FALLBACK, KernelLandlock};
@@ -388,6 +389,9 @@ pub enum CliError {
     /// `gro policy` can't list the project.
     #[error(transparent)]
     Listing(#[from] ListingError),
+    /// `gro policy accept` or `revoke` can't.
+    #[error(transparent)]
+    Accept(#[from] AcceptCliError),
     /// The project's policy file is refused, named by its path, escaped: what
     /// it holds and where a package it names leads are the project's.
     #[error("{}", escape_controls(&.0.to_string()))]
@@ -520,6 +524,7 @@ impl CliError {
         match self {
             Self::Verb(error) => error.exit_code(),
             Self::Listing(error) => error.exit_code(),
+            Self::Accept(error) => error.exit_code(),
             Self::BoxStart(error) => error.exit_code(),
             Self::Prices(_)
             | Self::NotUtf8(_)

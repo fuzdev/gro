@@ -477,7 +477,8 @@ fn policy_takes_no_flags_or_arguments() {
         &["--x"],
         &["-A"],
         &["--allow-read=."],
-        &["accept"],
+        &["accept", "x"],
+        &["revoke", "--x"],
     ] {
         let (code, stdout, stderr) = parts(&policy(&scratch.0, args));
         assert_eq!((code, stdout.as_str()), (2, ""), "{args:?}");
@@ -504,7 +505,9 @@ fn policy_takes_no_flags_or_arguments() {
     let (code, stdout, stderr) = parts(&policy(&scratch.0, &["--help"]));
     assert_eq!((code, stderr.as_str()), (0, ""));
     assert!(
-        stdout.starts_with(&format!("Usage: {BINARY_NAME} policy\n")),
+        stdout.starts_with(&format!(
+            "Usage: {BINARY_NAME} policy [<command>] [<args>]\n"
+        )),
         "{stdout}"
     );
 }
@@ -609,4 +612,316 @@ fn a_refusal_exits_2_and_an_unread_tree_1() {
 fn set_mode(path: &Path, mode: u32) {
     use std::os::unix::fs::PermissionsExt as _;
     std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+}
+
+/// `gro policy` with `args` after it, run in `dir`, finding the
+/// acceptance store by `XDG_STATE_HOME` in `state`, or by no variable at
+/// all where `state` is none.
+fn policy_in_state(dir: &Path, state: Option<&Path>, args: &[&str]) -> Output {
+    let mut all = vec!["policy"];
+    all.extend_from_slice(args);
+    let mut command = fgro_command(&all);
+    command.current_dir(dir);
+    match state {
+        Some(state) => {
+            command.env("XDG_STATE_HOME", state);
+        }
+        // a relative one names no store, as an unset one does, and keeps
+        // `spawn` from pointing the run at the test's own
+        None => {
+            command.env("XDG_STATE_HOME", "state").env_remove("HOME");
+        }
+    }
+    spawn(command, b"")
+}
+
+/// A project at `w/project` in a fresh scratch named for `name`, its
+/// `node_modules` linking a package beside it, `w/sibling`.
+fn linked(name: &str) -> Scratch {
+    let scratch = Scratch::new(
+        name,
+        &with_peers(&[
+            (
+                "w/project/package.json",
+                r#"{"name": "p", "type": "module"}"#,
+            ),
+            ("w/sibling/package.json", r#"{"name": "sibling"}"#),
+        ]),
+    );
+    symlink(
+        scratch.0.join("w/sibling"),
+        scratch.0.join("node_modules/sibling"),
+    )
+    .unwrap();
+    std::fs::rename(
+        scratch.0.join("node_modules"),
+        scratch.0.join("w/project/node_modules"),
+    )
+    .unwrap();
+    scratch
+}
+
+/// `gro policy accept` accepts each root outside the project, printing
+/// each and how it's linked, then has nothing to accept; `gro policy` lists
+/// each with whether it's accepted; `gro policy revoke` revokes them, then
+/// has nothing to revoke. A project with no root outside has nothing to
+/// accept and lists none.
+#[test]
+fn accept_and_revoke_work_the_machine_s_store() {
+    let scratch = linked("policy_accept");
+    let project = scratch.0.join("w/project");
+    let sibling = scratch.0.join("w/sibling");
+    let state = scratch.0.join("state");
+    let shown = project.display();
+    let section = "directories outside the project that boxed runs read whole, .env* and .git \
+                   included, each needing this machine's acceptance:";
+    let line = format!("  {} (linked as node_modules/sibling)", sibling.display());
+    let (code, stdout, stderr) = parts(&policy_in_state(&project, Some(&state), &[]));
+    assert_eq!((code, stderr.as_str()), (0, ""));
+    assert!(
+        stdout.contains(&format!(
+            "{section}\n{line}: not accepted, so a boxed run is refused\n{LISTING}"
+        )),
+        "{stdout}"
+    );
+    assert_eq!(
+        parts(&policy_in_state(&project, Some(&state), &["accept"])),
+        (
+            0,
+            format!(
+                "accepted on this machine for the project at {shown}:\n{line}\nevery boxed run \
+                 in this project now reads each whole, .env* and .git included; \
+                 `{BINARY_NAME} policy revoke` takes them back\n"
+            ),
+            String::new()
+        )
+    );
+    let store = std::fs::read_to_string(state.join("gro/accepted.json")).unwrap();
+    assert!(
+        store.contains(&format!("\"{}\"", sibling.display())),
+        "{store}"
+    );
+    assert_eq!(
+        parts(&policy_in_state(&project, Some(&state), &["accept"])),
+        (
+            0,
+            format!(
+                "nothing to accept: this machine already accepts every directory outside the \
+                 project at {shown} that its boxed runs read\n"
+            ),
+            String::new()
+        )
+    );
+    let (_, stdout, _) = parts(&policy_in_state(&project, Some(&state), &[]));
+    assert!(
+        stdout.contains(&format!("{line}: accepted on this machine\n")),
+        "{stdout}"
+    );
+    assert_eq!(
+        parts(&policy_in_state(&project, Some(&state), &["revoke"])),
+        (
+            0,
+            format!("revoked every directory this machine accepted for the project at {shown}\n"),
+            String::new()
+        )
+    );
+    assert_eq!(
+        parts(&policy_in_state(&project, Some(&state), &["revoke"])),
+        (
+            0,
+            format!(
+                "nothing to revoke: this machine accepts no directory for the project at {shown}\n"
+            ),
+            String::new()
+        )
+    );
+    std::fs::remove_file(project.join("node_modules/sibling")).unwrap();
+    assert_eq!(
+        parts(&policy_in_state(&project, Some(&state), &["accept"])),
+        (
+            0,
+            format!(
+                "nothing to accept: no boxed run of the project at {shown} reads a directory \
+                 outside it\n"
+            ),
+            String::new()
+        )
+    );
+    let (_, stdout, _) = parts(&policy_in_state(&project, Some(&state), &[]));
+    assert!(!stdout.contains(section), "{stdout}");
+}
+
+/// Accepting is refused, exit 2, writing nothing: with no store, a store
+/// in the project or in a root it would accept, a root holding the home
+/// directory, and a `node_modules` link the box refuses; and it fails,
+/// exit 1, where the store can't be written.
+#[test]
+fn accepting_refuses_what_it_can_t_keep() {
+    let scratch = linked("policy_accept_refusals");
+    let project = scratch.0.join("w/project");
+    let sibling = scratch.0.join("w/sibling");
+    let state = scratch.0.join("state");
+    let refused = |output: &Output, starts: &str| {
+        let (code, stdout, stderr) = parts(output);
+        assert_eq!((code, stdout.as_str()), (2, ""), "{stderr}");
+        assert!(stderr.starts_with(starts), "{stderr}");
+    };
+    refused(
+        &policy_in_state(&project, None, &["accept"]),
+        &format!(
+            "error: {BINARY_NAME} policy accept works on this machine's acceptance store, and \
+             there's none: neither XDG_STATE_HOME nor HOME is an absolute path\n"
+        ),
+    );
+    refused(
+        &policy_in_state(&project, None, &["revoke"]),
+        &format!("error: {BINARY_NAME} policy revoke works on this machine's acceptance store"),
+    );
+    for inside in [project.join(".state"), sibling.join("state")] {
+        refused(
+            &policy_in_state(&project, Some(&inside), &["accept"]),
+            &format!(
+                "error: this machine's acceptance store is in {}, which lies in {}",
+                inside.join("gro").display(),
+                inside.parent().unwrap().display()
+            ),
+        );
+        assert!(!inside.exists());
+    }
+    let mut command = fgro_command(&["policy", "accept"]);
+    command
+        .current_dir(&project)
+        .env("XDG_STATE_HOME", &state)
+        .env("HOME", sibling.join("inner"));
+    refused(
+        &spawn(command, b""),
+        &format!(
+            "error: {BINARY_NAME} policy accept never accepts a directory holding the home \
+             directory, {}, and the project's boxed runs would read one:\n  {} (linked as \
+             node_modules/sibling)\n",
+            sibling.join("inner").display(),
+            sibling.display()
+        ),
+    );
+    assert!(!state.exists());
+    // the store in its default place, beneath that home directory, which
+    // moving the store couldn't let it accept: the home directory is named
+    let mut command = fgro_command(&["policy", "accept"]);
+    command
+        .current_dir(&project)
+        .env("XDG_STATE_HOME", "relative")
+        .env("HOME", sibling.join("inner"));
+    refused(
+        &spawn(command, b""),
+        &format!(
+            "error: {BINARY_NAME} policy accept never accepts a directory holding the home \
+             directory, {}",
+            sibling.join("inner").display()
+        ),
+    );
+    assert!(!sibling.join("inner").exists());
+    // a store directory that can't be written
+    std::fs::create_dir_all(state.join("gro")).unwrap();
+    set_mode(&state.join("gro"), 0o500);
+    let (code, stdout, stderr) = parts(&policy_in_state(&project, Some(&state), &["accept"]));
+    set_mode(&state.join("gro"), 0o700);
+    assert_eq!((code, stdout.as_str()), (1, ""), "{stderr}");
+    assert!(
+        stderr.starts_with(&format!(
+            "error: this machine's acceptance store, {}: it can't be written: ",
+            state.join("gro/accepted.lock").display()
+        )),
+        "{stderr}"
+    );
+    // a `node_modules` symlink the box refuses
+    std::fs::rename(project.join("node_modules"), scratch.0.join("w/elsewhere")).unwrap();
+    symlink(scratch.0.join("w/elsewhere"), project.join("node_modules")).unwrap();
+    refused(
+        &policy_in_state(&project, Some(&state), &["accept"]),
+        "error: node_modules is a symlink to ",
+    );
+}
+
+/// A test process's acceptance store is swept at another's first use only
+/// once its process is gone: the store of a live process, this one's, and
+/// a directory named otherwise stay.
+#[test]
+fn a_test_store_is_swept_only_once_its_process_is_gone() {
+    let scratch = Scratch::new("policy_state_sweep", &[]);
+    let prefix = support::accepted_state_prefix();
+    let live = scratch.0.join(format!("{prefix}{}", std::process::id()));
+    let gone = scratch.0.join(format!("{prefix}{}", u32::MAX));
+    let other = scratch.0.join(format!("{prefix}x"));
+    for dir in [&live, &gone, &other] {
+        std::fs::create_dir_all(dir.join("gro")).unwrap();
+    }
+    support::sweep_gone_states(&scratch.0, &prefix);
+    assert!(live.join("gro").is_dir());
+    assert!(other.is_dir());
+    assert!(!gone.exists());
+}
+
+/// `gro policy` lists on where the box refuses the project's `node_modules`
+/// link, saying so in its section on the directories outside the project,
+/// and exits 0.
+#[test]
+fn the_listing_names_a_node_modules_link_the_box_refuses() {
+    let scratch = Scratch::new(
+        "policy_refused_link",
+        &with_peers(&[(
+            "w/project/package.json",
+            r#"{"name": "p", "type": "module"}"#,
+        )]),
+    );
+    let project = scratch.0.join("w/project");
+    std::fs::create_dir(scratch.0.join("w/other")).unwrap();
+    symlink(scratch.0.join("w/other"), project.join("node_modules")).unwrap();
+    let state = scratch.0.join("state");
+    let (code, stdout, stderr) = parts(&policy_in_state(&project, Some(&state), &[]));
+    assert_eq!(code, 0, "{stderr}");
+    assert!(
+        stdout.contains(&format!(
+            "directories outside the project that boxed runs read whole, .env* and .git \
+             included, each needing this machine's acceptance:\n  (none: the kernel box refuses \
+             the project as it is: node_modules is a symlink to {}, ",
+            scratch.0.join("w/other").display()
+        )),
+        "{stdout}"
+    );
+    assert!(stdout.contains(LISTING), "{stdout}");
+}
+
+/// A revoke with nothing to revoke writes nothing: no store's directory or
+/// lock file is made; and accepting outside a project names what accept
+/// does.
+#[test]
+fn revoking_nothing_makes_no_store_and_accept_needs_a_project() {
+    let scratch = linked("policy_revoke_nothing");
+    let project = scratch.0.join("w/project");
+    let state = scratch.0.join("state");
+    let shown = project.display();
+    assert_eq!(
+        parts(&policy_in_state(&project, Some(&state), &["revoke"])),
+        (
+            0,
+            format!(
+                "nothing to revoke: this machine accepts no directory for the project at {shown}\n"
+            ),
+            String::new()
+        )
+    );
+    assert!(!state.exists());
+    let dir = scratch.0.join("w");
+    assert_eq!(
+        parts(&policy_in_state(&dir, Some(&state), &["accept"])),
+        (
+            2,
+            String::new(),
+            format!(
+                "error: {BINARY_NAME} policy accept accepts for the project at the working \
+                 directory, and {} holds no package.json\n",
+                dir.display()
+            )
+        )
+    );
 }

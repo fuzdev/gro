@@ -15,6 +15,10 @@
 //!   its installed packages' files import, running no JS and writing
 //!   nothing, in no box, exit 0 whatever it lists (`policy`, which has its
 //!   exit codes); the reference is `src/docs/authority.md` (§Listing it)
+//! - `gro policy accept` accepts on this machine every directory outside
+//!   the project that its boxed runs read, and `gro policy revoke` revokes
+//!   them, each natively, in no box (`policy::accept`, which has their exit
+//!   codes); the reference is `src/docs/box.md`
 //! - `gro --version` prints one line naming the version, the commit, the
 //!   V8 version, and whether a snapshot is embedded (`version`)
 //! - `gro --help` and `gro help` print gro's own help, its commands
@@ -136,7 +140,7 @@ use std::ffi::OsString;
 
 use gro_runtime::{phases, prices};
 
-use crate::cli::{Invocation, Task};
+use crate::cli::{Invocation, PolicyTask, Task};
 use crate::embed::make_embed;
 use crate::error::CliError;
 use crate::print::stdout_line;
@@ -229,7 +233,9 @@ fn run(task: &Task) -> u8 {
         Task::MakeSnapshot(web_scripts, dir) => make_snapshot(web_scripts, dir),
         Task::MakeEmbed(src, dir) => make_embed(src, dir),
         Task::MakeScriptCache(engine, dir) => make_script_cache(*engine, dir),
-        Task::Policy => policy::list_policy(),
+        Task::Policy(PolicyTask::List) => policy::list_policy(),
+        Task::Policy(PolicyTask::Accept) => policy::accept::accept_policy(),
+        Task::Policy(PolicyTask::Revoke) => policy::accept::revoke_policy(),
     };
     result.map_or_else(|error| error.report(), |()| 0)
 }
@@ -423,7 +429,8 @@ mod tests {
         assert_eq!(code(&["policy", "-A"]), EXIT_USAGE);
         assert_eq!(code(&["policy", "--allow-read=."]), EXIT_USAGE);
         assert_eq!(code(&["policy", "--", "x"]), EXIT_USAGE);
-        assert_eq!(code(&["policy", "accept"]), EXIT_USAGE);
+        assert_eq!(code(&["policy", "accept", "x"]), EXIT_USAGE);
+        assert_eq!(code(&["policy", "revoke", "--x"]), EXIT_USAGE);
     }
 
     /// The messages the parse's usage errors print, labeled or as written.
@@ -551,13 +558,14 @@ mod tests {
             message(&["--version", "run", "a.js"]),
             ("--version takes no subcommand".to_owned(), EXIT_USAGE)
         );
-        // `policy` takes no flags or arguments, each named as argh's refusals are
+        // `policy` takes no flags or arguments but its own commands, each
+        // named as argh's refusals are
         for (args, shown) in [
             (
                 &["policy", "--allow-env=TOKEN=hunter2"][..],
                 "policy --allow-env=…",
             ),
-            (&["policy", "accept"], "policy accept"),
+            (&["policy", "accept", "x"], "policy accept x"),
             (&["policy", "-\u{1b}[2J"], "policy -\\u{1b}[2J"),
         ] {
             assert_eq!(
