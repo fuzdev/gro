@@ -707,7 +707,7 @@ fn a_fallback_in_gro_s_own_checkout_execs_its_build() {
     let loader = project.0.join("dist/loader.js");
     let invoke = project.0.join("dist/invoke.js");
     for policy in [None, Some("command")] {
-        let mut command = planted_fgro(&project, &["task", "src/a b.task.ts", "--allow-read=."]);
+        let mut command = planted_fgro(&project, &["task", "--allow-read=.", "src/a b.task.ts"]);
         if let Some(policy) = policy {
             command.env("GRO_FALLBACK", policy);
         }
@@ -737,8 +737,8 @@ fn a_fallback_in_gro_s_own_checkout_execs_its_build() {
                 "development",
                 invoke.to_str().unwrap(),
                 "task",
-                "src/a b.task.ts",
                 "--allow-read=.",
+                "src/a b.task.ts",
                 project.0.to_str().unwrap(),
             ],
             "{policy:?}"
