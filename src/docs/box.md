@@ -113,7 +113,7 @@ or beneath a directory the run holds open, with every symlink on the path refuse
 A rule whose path is absent is skipped and recorded when it's optional, like a device a system lacks, and refuses the run when it's required;
 anything else that keeps a rule from opening, like a symlink on its path, refuses the run either way.
 
-- **Reads:** the project, all of it (`.git` and `.env*` included), and the packages linked into it from outside, each by its real path ([link closure](glossary.md#link-closure)),
+- **Reads:** the project, all of it (`.git` and `.env*` included), and the packages linked into it from outside, each whole by its real path ([link closure](glossary.md#link-closure)), which the project's own links choose, committed ones included ([authority](authority.md#what-the-first-release-is-for)),
   the system files below, and `/proc`, as its own item below says.
   A command that may start a program also reads each program it pins, by its real file (for a `node_modules/.bin` script, the `node` it runs under),
   and what git reads outside the project, each that exists, by its real path:
@@ -481,7 +481,7 @@ What no flag reaches runs on the Node gro, `node_modules/.bin/gro <command>`, or
 The box is a [boundary](glossary.md#boundary), the kernel's, against the project's code and tests, the tools and their children, and an engine exploit,
 and opening each rule and tool directory with every symlink refused is part of it, against a link planted by an earlier run.
 What defeats it: a write into a write root that a later unconfined command runs, the mode and time gap, a hard link made outside the run,
-a secret the rules let it read, like `.env*` in the project,
+a secret the rules let it read, like `.env*` in the project or in a package linked into it,
 a `.git`, a `node_modules`, or a nested project's `gro.policy.json` inside an included directory, which Landlock can't carve out, what the run prints, and a kernel bug.
 Every `note:` line and refusal message it prints is a [review signal](glossary.md#review-signal) the run's code can also print.
 Inside the box Gro's per-builtin grants stay [guardrails](glossary.md#guardrail).

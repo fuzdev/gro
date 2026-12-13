@@ -513,7 +513,7 @@ Inside the box the per-builtin grants are guardrails.
 `gro run` makes the same claim for a script, on Linux with Landlock's sixth ABI and a snapshot build:
 every `gro run` but `-A` runs in the run's kernel box (built), which reads the entry's project root
 (for an entry in no project, none of its directory but what a flag names, its import graph read before the box goes up),
-the directories its flags name, and the system's, and nothing else under the home directory but a `node_modules` the root links to in another checkout, the programs it pins, and, when it grants git, what git reads there;
+the directories its flags name, and the system's, and nothing else under the home directory but the packages linked into the root from outside, a `node_modules` the root links to in another checkout, the programs it pins, and, when it grants git, what git reads there;
 it writes only what `--allow-write=` and `--allow-run-write=` name and its private directory, opens no internet socket,
 and each program it grants runs in a narrower box of its own (built), writing only its own temporary directory and what `--allow-run-write=` names for it.
 Inside the box the run's native checks are boundaries against the run's own code; `gro run` on the Node gro confines nothing.
@@ -531,6 +531,11 @@ What the release leaves is stated with it:
   and an inotify watch tells the names of entries made, changed, and removed in any directory your user can reach
 - `.env*` files in the project stay readable to every process in the box, and so does any other secret kept in the tree,
   since `dev` and `build` read them unconfined anyway; the read-deny overlay that would refuse them is designed, not part of the release
+- a package linked into the project from outside is read whole by the box, its `.env*`, `.git`, and any other secret included, so every program the run starts can read it,
+  though Gro's own `fs` reads it only where a flag names it and the loader loads only the modules its `exports` name;
+  the project's own links choose which, and each linked package's links in turn: git keeps symlinks, so a cloned repo can commit a link in its `node_modules` to any directory outside it that holds a `package.json` file and doesn't hold the project ([link closure](glossary.md#link-closure)), another of your checkouts among them,
+  or commit its `node_modules` itself as a link to another checkout's, which a `note:` line names, and the run reads either with no install;
+  accepting each such directory on the machine is designed, not part of the release
 - `/proc` stays readable, so boxed code sees the command line and status of every process your user can see, as an unconfined `dev` does, and gets a handle from `pidfd_open` on one outside its box, which can't signal it;
   the environment, memory, and working directory of a process outside the box stay refused,
   and each tool runs in a box of its own, so the tools never read one another's environment, memory, or working directory;
