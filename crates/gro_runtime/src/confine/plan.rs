@@ -290,8 +290,9 @@ pub struct BoxFacts {
     /// with its kind, a symlink not followed.
     pub system: Vec<(PathBuf, EntryKind)>,
     /// The link closure's roots beyond the project and its `node_modules`:
-    /// each a package linked from outside them, by its real path.
-    pub linked: Vec<PathBuf>,
+    /// each a package linked from outside them, by its real path, with the
+    /// entry it was found at.
+    pub linked: Vec<LinkedRoot>,
     /// What git reads from its home config that exists, each by its real
     /// path: the config files, the files they name, and the defaults of
     /// `core.excludesFile` and `core.attributesFile` (`git::home_files`).
@@ -312,6 +313,16 @@ pub struct BoxFacts {
     /// that a process outside the run renames onto `gro.policy.json` is
     /// written there, a rename outside the threat model.
     pub policy_file: Option<OsString>,
+}
+
+/// A root of the link closure beyond the project and its `node_modules`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LinkedRoot {
+    /// Its real path.
+    pub real: PathBuf,
+    /// The `node_modules` entry it was found at, as listed, through the
+    /// root holding that `node_modules`: `<root>/node_modules/<name>`.
+    pub entry: PathBuf,
 }
 
 /// A top-level entry of the project's root.
@@ -358,6 +369,11 @@ pub enum NodeModules {
         /// Whether a `package.json` sits beside it, so it's a checkout's,
         /// whose flags a note can print.
         checkout: bool,
+        /// Whether it's the `node_modules` directory of the main checkout
+        /// of the linked worktree the project is, its backlinks checked
+        /// (`git::main_checkout_node_modules`), which the acceptance check
+        /// exempts (`confine::acceptance`).
+        main_checkout: bool,
     },
 }
 
@@ -382,6 +398,9 @@ pub struct BoxPlan {
     skipped: Vec<Skipped>,
     /// Where the project's `node_modules` leads, when it's a symlink.
     node_modules_link: Option<PathBuf>,
+    /// Whether the box reads its root and its link closure: but for an
+    /// entry in no project.
+    bounded: bool,
     /// The directories `--allow-run-write=` lists, by program, as the
     /// inputs held them: what a [`RuleSource::RunWrite`] indexes.
     run_writes: Vec<RunWriteGrant>,
@@ -737,6 +756,7 @@ impl BoxPlan {
                 NodeModules::Link { real, .. } if !inputs.unbounded => Some(real.clone()),
                 NodeModules::Link { .. } | NodeModules::Absent | NodeModules::Directory => None,
             },
+            bounded: !inputs.unbounded,
             run_writes: inputs.run_writes.clone(),
             tools: inputs.tools.clone(),
             flag_programs: inputs.flag_programs,
@@ -776,7 +796,7 @@ impl BoxPlan {
         if !inputs.unbounded {
             for linked in &facts.linked {
                 plan.real(
-                    linked,
+                    &linked.real,
                     read_maybe_execute,
                     Need::Optional,
                     RuleSource::Linked,
@@ -947,35 +967,50 @@ impl BoxPlan {
     pub fn holding(&self, dir: &Path) -> Option<(PathBuf, RuleSource)> {
         let programs = self.program_writes();
         self.rules.iter().find_map(|rule| {
-            let path = match &rule.opening {
-                Opening::Real { path, .. } => path.clone(),
-                // the root's own rule names the root, never `root/.`
-                Opening::Beneath {
-                    anchor: Anchor::Project,
-                    path,
-                    ..
-                } if path.as_os_str() == "." => self.root.clone(),
-                Opening::Beneath {
-                    anchor: Anchor::Project,
-                    path,
-                    ..
-                } => self.root.join(path),
-                Opening::Beneath {
-                    anchor: Anchor::Slash,
-                    path,
-                    ..
-                } => Path::new("/").join(path),
-                Opening::Beneath {
-                    anchor: Anchor::PrivateTemp,
-                    ..
-                } => return None,
-            };
+            let path = self.rule_path(rule)?;
             (programs
                 .iter()
                 .any(|writes| program_rights(rule.source, rule.rights(), *writes).is_some())
                 && holds(&path, dir))
             .then_some((path, rule.source))
         })
+    }
+
+    /// The absolute path of `rule`, one of the plan's: a real path as it
+    /// is, one beneath the project's root or `/` joined to it, the root's
+    /// own rule the root; none for one beneath the run's private
+    /// directory, which isn't made yet.
+    pub fn rule_path(&self, rule: &PlannedRule) -> Option<PathBuf> {
+        Some(match &rule.opening {
+            Opening::Real { path, .. } => path.clone(),
+            // the root's own rule names the root, never `root/.`
+            Opening::Beneath {
+                anchor: Anchor::Project,
+                path,
+                ..
+            } if path.as_os_str() == "." => self.root.clone(),
+            Opening::Beneath {
+                anchor: Anchor::Project,
+                path,
+                ..
+            } => self.root.join(path),
+            Opening::Beneath {
+                anchor: Anchor::Slash,
+                path,
+                ..
+            } => Path::new("/").join(path),
+            Opening::Beneath {
+                anchor: Anchor::PrivateTemp,
+                ..
+            } => return None,
+        })
+    }
+
+    /// Whether the box reads its root and the link closure's linked
+    /// packages ([`BoxFacts::linked`]): but for an entry in no project, whose
+    /// box reads of its root only what a write flag names.
+    pub const fn bounded(&self) -> bool {
+        self.bounded
     }
 
     /// Whether the run may start a program, each in a box of its own

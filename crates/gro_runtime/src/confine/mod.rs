@@ -108,6 +108,7 @@
 use std::io;
 use std::path::{Path, PathBuf};
 
+pub mod acceptance;
 mod closure;
 mod facts;
 pub mod git;
@@ -179,7 +180,10 @@ impl EvalPrepared {
     /// `project` (a directory on its path swapped since it was read).
     pub fn for_project(project: PathBuf) -> io::Result<Self> {
         let pinned = open_real_dir(&project)?;
-        let (roots, pins) = link_closure(vec![(project, pinned)]);
+        let (roots, pins): (Vec<PathBuf>, Vec<_>) = link_closure(vec![(project, pinned)])
+            .into_iter()
+            .map(|root| (root.real, root.pin))
+            .unzip();
         let rules = BoxRules::read_dirs(roots.iter().cloned().zip(pins));
         Ok(Self {
             roots: BoxRoots(roots),

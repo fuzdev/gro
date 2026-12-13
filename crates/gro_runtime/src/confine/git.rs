@@ -716,14 +716,8 @@ fn linked_dirs(dot_git: &Path) -> Result<Vec<PathBuf>, GitFault> {
         why: why.to_owned(),
         read: GitRead::GitDir,
     };
-    let text = read_small(dot_git).map_err(fault)?;
-    let named = trim_line_ends(&text)
-        .strip_prefix(b"gitdir: ")
-        .filter(|named| !named.is_empty() && !named.contains(&b'\n'))
-        .ok_or_else(|| fault("holds no single gitdir: line"))?;
+    let git_dir = named_git_dir(dot_git).map_err(fault)?;
     let holder = dot_git.parent().unwrap_or_else(|| Path::new("/"));
-    let git_dir = std::fs::canonicalize(holder.join(OsStr::from_bytes(named)))
-        .map_err(|_| fault("names a git directory that doesn't resolve"))?;
     let commondir = git_dir.join("commondir");
     match read_small(&commondir) {
         Ok(text) => worktree_dirs(dot_git, git_dir, &text).map_err(fault),
@@ -738,6 +732,56 @@ fn linked_dirs(dot_git: &Path) -> Result<Vec<PathBuf>, GitFault> {
             "names neither a linked worktree's git directory (no commondir) nor a submodule's",
         )),
     }
+}
+
+/// The real path of the git directory the `.git` file at `dot_git` names
+/// on its one `gitdir:` line, relative to the directory holding it.
+fn named_git_dir(dot_git: &Path) -> Result<PathBuf, &'static str> {
+    let text = read_small(dot_git)?;
+    let named = trim_line_ends(&text)
+        .strip_prefix(b"gitdir: ")
+        .filter(|named| !named.is_empty() && !named.contains(&b'\n'))
+        .ok_or("holds no single gitdir: line")?;
+    let holder = dot_git.parent().unwrap_or_else(|| Path::new("/"));
+    std::fs::canonicalize(holder.join(OsStr::from_bytes(named)))
+        .map_err(|_| "names a git directory that doesn't resolve")
+}
+
+/// The real path of the `node_modules` directory of the main checkout of
+/// the linked worktree whose root is `root`, a real path, when there is
+/// one: `root`'s own `.git` is a file naming a linked worktree's git
+/// directory whose backlinks lead to it, as [`git_dirs`] checks them, its
+/// common directory is a directory named `.git`, not a bare repository's,
+/// and the checkout holding that has a `node_modules` that is a directory,
+/// not a symlink. None otherwise.
+///
+/// Kind: a fact the acceptance check exempts a linked `node_modules` by
+/// (`confine::acceptance`), part of its boundary. Its adversary is the
+/// project, which writes its own `.git` file; the backlink, the common
+/// directory's `worktrees/<name>/gitdir`, is the main checkout's, which a
+/// clone doesn't write.
+pub(super) fn main_checkout_node_modules(root: &Path) -> Option<PathBuf> {
+    let dot_git = root.join(".git");
+    if !std::fs::symlink_metadata(&dot_git).ok()?.is_file() {
+        return None;
+    }
+    let git_dir = named_git_dir(&dot_git).ok()?;
+    let commondir = read_small(&git_dir.join("commondir")).ok()?;
+    let common = match worktree_dirs(&dot_git, git_dir, &commondir)
+        .ok()?
+        .as_slice()
+    {
+        [_, common] => common.clone(),
+        _ => return None,
+    };
+    if common.file_name() != Some(OsStr::new(".git")) {
+        return None;
+    }
+    let node_modules = common.parent()?.join("node_modules");
+    std::fs::symlink_metadata(&node_modules)
+        .ok()?
+        .is_dir()
+        .then_some(node_modules)
 }
 
 /// `bytes` with every `\r` and `\n` at its end taken off, as git trims a

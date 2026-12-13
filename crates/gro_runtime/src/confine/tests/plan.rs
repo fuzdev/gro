@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 use crate::confine::plan::{
-    Anchor, BoxFacts, BoxInputs, BoxPlan, DirFlag, EntryKind, GRO_CODE, GrantedFlagDir,
+    Anchor, BoxFacts, BoxInputs, BoxPlan, DirFlag, EntryKind, GRO_CODE, GrantedFlagDir, LinkedRoot,
     NodeModules, Opening, PlanRefusal, PlannedRule, ProgramFile, RootWriter, RuleSource,
     RunWriteDir, RunWriteGrant, Skip, ToolWrites, TopEntry,
 };
@@ -75,7 +75,10 @@ fn facts() -> BoxFacts {
             ("/lib".into(), EntryKind::Symlink),
             ("/lib64".into(), EntryKind::Directory),
         ],
-        linked: vec!["/elsewhere/pkg".into()],
+        linked: vec![LinkedRoot {
+            real: "/elsewhere/pkg".into(),
+            entry: "/p/node_modules/pkg".into(),
+        }],
         git_home: vec!["/h/.gitconfig".into()],
         git_dirs: vec!["/m/.git".into()],
         git_fault: None,
@@ -545,6 +548,7 @@ fn a_run_write_flag_in_a_tool_directory_writes_plain() {
         real: "/shared/node_modules".into(),
         present: ToolDirs::EMPTY,
         checkout: true,
+        main_checkout: false,
     };
     assert_eq!(
         run_write(
@@ -666,6 +670,7 @@ fn vitest_s_module_cache_is_given_only_to_the_table_s_box() {
         real: "/shared/node_modules".into(),
         present: vitest_dirs(),
         checkout: true,
+        main_checkout: false,
     };
     let python = named_writes("/usr/bin/python3", "python3", &[("../out", "/out")]);
     for (case, inputs, facts, expected) in [
@@ -910,6 +915,7 @@ fn the_plan_refuses_what_no_box_holds() {
             real: real.into(),
             present: ToolDirs::EMPTY,
             checkout: true,
+            main_checkout: false,
         };
         linked
     };
@@ -1031,6 +1037,7 @@ fn a_symlinked_node_modules_is_followed() {
         real: "/shared/node_modules".into(),
         present: ToolDirs::EMPTY,
         checkout: true,
+        main_checkout: false,
     };
     let kit = || {
         inputs(
@@ -1265,6 +1272,7 @@ fn a_linked_node_modules_note_names_each_tool_s_flag() {
             real: target.into(),
             present,
             checkout,
+            main_checkout: false,
         };
         let inputs = inputs(false, tools, declared, vec![node()]);
         BoxPlan::for_run(&inputs, &linked)
@@ -1919,6 +1927,7 @@ fn an_unbounded_root_s_node_modules_gets_no_rule() {
                 real: real.into(),
                 present: ToolDirs::EMPTY,
                 checkout: true,
+                main_checkout: false,
             },
             ..facts()
         };
@@ -1932,6 +1941,7 @@ fn an_unbounded_root_s_node_modules_gets_no_rule() {
             real: "/h/.ssh".into(),
             present: ToolDirs::EMPTY,
             checkout: false,
+            main_checkout: false,
         },
         ..facts()
     };

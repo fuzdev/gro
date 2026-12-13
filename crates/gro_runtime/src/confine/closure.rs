@@ -12,8 +12,8 @@ use crate::resolver::{DiskTree, SourceTree};
 /// path that is neither under a root so far nor holding one, is a package
 /// directory ([`is_package`]), is held by no world-writable directory
 /// ([`held_by_world_writable`]), and opens as found ([`open_real_dir`]),
-/// read in turn to a fixed point. Returns the roots and their handles, in
-/// the same order.
+/// read in turn to a fixed point. Returns the roots, the seeds first, each
+/// with its handle and, past the seeds, the entry it was found at.
 ///
 /// A seed beside the project is where a `node_modules` that is a symlink
 /// leads, so the packages installed there are inside a root, not each a
@@ -27,8 +27,10 @@ use crate::resolver::{DiskTree, SourceTree};
 /// root costs its directory entry alone, and only a link, or an entry whose
 /// holder is real outside the roots, is read further. The roots only grow,
 /// so an entry left out would have been skipped by the containment check.
-pub(super) fn link_closure(seeds: Vec<(PathBuf, OwnedFd)>) -> (Vec<PathBuf>, Vec<OwnedFd>) {
-    let (mut roots, mut pins): (Vec<PathBuf>, Vec<OwnedFd>) = seeds.into_iter().unzip();
+pub(super) fn link_closure(seeds: Vec<(PathBuf, OwnedFd)>) -> Vec<ClosureRoot> {
+    let (mut roots, pins): (Vec<PathBuf>, Vec<OwnedFd>) = seeds.into_iter().unzip();
+    let mut found: Vec<(OwnedFd, Option<PathBuf>)> =
+        pins.into_iter().map(|pin| (pin, None)).collect();
     let mut next = 0;
     while let Some(root) = roots.get(next) {
         let listing = package_entries(root.join("node_modules"), &roots);
@@ -52,11 +54,27 @@ pub(super) fn link_closure(seeds: Vec<(PathBuf, OwnedFd)>) -> (Vec<PathBuf>, Vec
                 && let Ok(pinned) = open_real_dir(&target)
             {
                 roots.push(target);
-                pins.push(pinned);
+                found.push((pinned, Some(entry.path.clone())));
             }
         }
     }
-    (roots, pins)
+    roots
+        .into_iter()
+        .zip(found)
+        .map(|(real, (pin, entry))| ClosureRoot { real, pin, entry })
+        .collect()
+}
+
+/// A root of the link closure.
+#[derive(Debug)]
+pub(super) struct ClosureRoot {
+    /// Its real path.
+    pub(super) real: PathBuf,
+    /// Its handle, opened as it was found.
+    pub(super) pin: OwnedFd,
+    /// The `node_modules` entry it was found at, as listed (a path through
+    /// the root that holds it), or none for a seed.
+    pub(super) entry: Option<PathBuf>,
 }
 
 /// Whether the real path `target` is a package's directory: a directory

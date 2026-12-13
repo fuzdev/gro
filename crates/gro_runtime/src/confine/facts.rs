@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 
 use super::closure::link_closure;
 use super::git::{self, GitDirs, GitFault, GitHomeInputs};
-use super::plan::{BoxFacts, BoxInputs, EntryKind, NodeModules, TopEntry};
+use super::plan::{BoxFacts, BoxInputs, EntryKind, LinkedRoot, NodeModules, TopEntry};
 use super::rules::open_real_dir;
 use super::tool_dirs::{ToolDir, ToolDirs};
 use crate::policy::POLICY_FILE;
@@ -31,7 +31,8 @@ impl BoxFacts {
     /// file's link count, and, but for an entry in no project, which of them
     /// is the project's policy file, by identity ([`BoxFacts::policy_file`]);
     /// its `node_modules`, a symlink followed to its real path when that is a
-    /// directory; the merged system directories' kinds;
+    /// directory, with whether it's the main checkout's of the linked
+    /// worktree the root is (`git::main_checkout_node_modules`); the merged system directories' kinds;
     /// the link closure from the root and where `node_modules` leads, none
     /// for an entry in no project ([`BoxInputs::unbounded`]); and
     /// for a run that may start git ([`BoxInputs::git`]), what git reads
@@ -65,6 +66,9 @@ impl BoxFacts {
                 .map_or(NodeModules::Absent, |real| NodeModules::Link {
                     present: present_tool_dirs(&real),
                     checkout: beside_package_json(&real),
+                    main_checkout: !inputs.unbounded
+                        && !real.starts_with(root)
+                        && git::main_checkout_node_modules(root).as_ref() == Some(&real),
                     real,
                 }),
             _ => NodeModules::Absent,
@@ -96,8 +100,8 @@ impl BoxFacts {
         // in its directory and that project's packages included, before the
         // box goes up, and only beneath that directory or one
         // `--allow-read=` names, so its box reads no package
-        let (roots, _handles) = if inputs.unbounded {
-            (Vec::new(), Vec::new())
+        let roots = if inputs.unbounded {
+            Vec::new()
         } else {
             link_closure(seeds)
         };
@@ -105,7 +109,16 @@ impl BoxFacts {
             entries,
             node_modules,
             system,
-            linked: roots.into_iter().skip(seeded).collect(),
+            linked: roots
+                .into_iter()
+                .skip(seeded)
+                .filter_map(|root| {
+                    Some(LinkedRoot {
+                        entry: root.entry?,
+                        real: root.real,
+                    })
+                })
+                .collect(),
             git_home,
             git_dirs,
             git_fault,

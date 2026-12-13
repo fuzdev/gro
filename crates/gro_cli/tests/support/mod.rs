@@ -301,6 +301,68 @@ fn runs_unconfined(command: &Command) -> bool {
         })
 }
 
+/// Unless the case sets `XDG_STATE_HOME` to a value itself, points a
+/// boxed run of [`FGRO`] (neither `run -A` nor `eval`, which take no
+/// acceptance, nor `policy`, which reads the store and writes it), run directly or by a wrapper, at this test binary's own
+/// acceptance store, with every directory outside its project accepted
+/// there ([`accepting`]), so no case reads the machine's own store, and a
+/// case whose subject isn't this machine's acceptance runs as an owner who
+/// accepted them would have it. Its project is taken to be the nearest
+/// directory holding a `package.json` at or above the working directory,
+/// and at or above `run`'s file, each by its real path, both accepted.
+pub fn take_accepted(command: &mut Command) {
+    if command
+        .get_envs()
+        .any(|(name, value)| name == "XDG_STATE_HOME" && value.is_some())
+        || runs_unconfined(command)
+    {
+        return;
+    }
+    let words: Vec<&std::ffi::OsStr> = std::iter::once(command.get_program())
+        .chain(command.get_args())
+        .collect();
+    let Some(at) = words.iter().position(|word| *word == FGRO) else {
+        return;
+    };
+    let rest = &words[at + 1..];
+    if rest
+        .first()
+        .is_some_and(|word| *word == "eval" || *word == "policy")
+    {
+        return;
+    }
+    let dir = command
+        .get_current_dir()
+        .map_or_else(|| std::env::current_dir().unwrap(), Path::to_owned);
+    let file = rest
+        .first()
+        .filter(|word| **word == "run")
+        .and_then(|_| {
+            rest[1..]
+                .iter()
+                .find(|word| !word.as_encoded_bytes().starts_with(b"-"))
+        })
+        .map(|file| dir.join(file));
+    let project = |start: &Path| {
+        start.canonicalize().ok().and_then(|start| {
+            start
+                .ancestors()
+                .find(|ancestor| ancestor.join("package.json").is_file())
+                .map(Path::to_owned)
+        })
+    };
+    // the working directory's project, and the file's where it's another,
+    // as one inside a `node_modules` may be
+    let roots: Vec<PathBuf> = std::iter::once(project(&dir))
+        .chain(file.map(|file| project(&file)))
+        .flatten()
+        .collect();
+    for root in &roots {
+        accepting(command, root);
+    }
+    command.env("XDG_STATE_HOME", accepted_state());
+}
+
 /// Runs `command`, taking the build's fallback ([`take_build_fallback`]),
 /// with `stdin` piped to it and stdout and stderr read on threads of their
 /// own while it runs, so output larger than a pipe's buffer can't block it,
@@ -315,6 +377,7 @@ pub fn spawn(command: Command, stdin: &[u8]) -> Output {
 /// its output.
 pub fn spawn_with_pid(mut command: Command, stdin: &[u8]) -> (u32, Output) {
     take_build_fallback(&mut command);
+    take_accepted(&mut command);
     let mut child = command
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -841,4 +904,70 @@ pub fn assert_swept(case: &str, result: &serde_json::Value, stderr: &str, later:
     compiled.sort_unstable();
     compiled.dedup();
     assert_eq!(compiled.len(), loads, "{case}: {stderr}");
+}
+
+/// The state directory of this test process's own acceptance store
+/// (`gro_runtime::accepted`), which a run finds by `XDG_STATE_HOME`
+/// ([`accepting`]): made at its first use in the process, under the
+/// system's temporary directory, in no project or checkout, a case in Gro's
+/// own checkout among them, named for the test binary and the process, so
+/// two processes of one binary never share one; the ones of processes gone
+/// are swept then ([`sweep_gone_states`]), never a live process's.
+pub fn accepted_state() -> &'static Path {
+    static STATE: OnceLock<PathBuf> = OnceLock::new();
+    STATE.get_or_init(|| {
+        let prefix = accepted_state_prefix();
+        let temp = std::env::temp_dir();
+        sweep_gone_states(&temp, &prefix);
+        let dir = temp.join(format!("{prefix}{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir.canonicalize().unwrap()
+    })
+}
+
+/// What the name of this test binary's acceptance stores starts with,
+/// before the process's id.
+pub fn accepted_state_prefix() -> String {
+    format!("gro_cli_{}_accepted_state_", env!("CARGO_CRATE_NAME"))
+}
+
+/// Removes from `parent` each directory named `prefix` then a process id
+/// whose process is gone (no `/proc/<pid>`); one whose process runs, or
+/// named otherwise, is kept.
+pub fn sweep_gone_states(parent: &Path, prefix: &str) {
+    let Ok(entries) = std::fs::read_dir(parent) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(pid) = name
+            .to_str()
+            .and_then(|name| name.strip_prefix(prefix))
+            .and_then(|pid| pid.parse::<u32>().ok())
+        else {
+            continue;
+        };
+        if !Path::new(&format!("/proc/{pid}")).exists() {
+            let _ = std::fs::remove_dir_all(entry.path());
+        }
+    }
+}
+
+/// Accepts, in this test binary's own store ([`accepted_state`]), every
+/// directory outside the project at `root`, a real path, that its boxed
+/// runs read, as `gro policy accept` there does, and points `command` at
+/// the store by `XDG_STATE_HOME`, so a test whose subject isn't this
+/// machine's acceptance runs as an owner who accepted them would have it.
+/// A project the box refuses, or a directory the store never accepts (one
+/// holding the home directory), is left to the run to refuse.
+pub fn accepting(command: &mut Command, root: &Path) {
+    let state = accepted_state();
+    if let Ok(roots) = gro_runtime::confine::acceptance::project_outside_roots(root) {
+        let home = std::env::var_os("HOME");
+        let store = gro_runtime::accepted::store_dir(None, Some(state.as_os_str())).unwrap();
+        let _ =
+            gro_runtime::confine::acceptance::accept_roots(root, roots, home.as_deref(), &store);
+    }
+    command.env("XDG_STATE_HOME", state);
 }

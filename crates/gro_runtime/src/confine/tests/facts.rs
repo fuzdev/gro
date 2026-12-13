@@ -8,8 +8,8 @@ use super::Scratch;
 use crate::confine::facts::{MERGED_DIRS, policy_entry};
 use crate::confine::git::GitRead;
 use crate::confine::plan::{
-    BoxFacts, BoxInputs, BoxPlan, EntryKind, NodeModules, PlanRefusal, PlannedRule, RuleSource,
-    Skip, TopEntry,
+    BoxFacts, BoxInputs, BoxPlan, EntryKind, LinkedRoot, NodeModules, PlanRefusal, PlannedRule,
+    RuleSource, Skip, TopEntry,
 };
 use crate::confine::tool_dirs::ToolDir;
 
@@ -91,7 +91,13 @@ fn the_facts_are_what_the_disk_holds() {
         ]
     );
     assert_eq!(facts.node_modules, NodeModules::Directory);
-    assert_eq!(facts.linked, [outside]);
+    assert_eq!(
+        facts.linked,
+        [LinkedRoot {
+            real: outside,
+            entry: project.join("node_modules/linked"),
+        }]
+    );
     let system: Vec<(PathBuf, EntryKind)> = MERGED_DIRS
         .iter()
         .filter_map(|dir| {
@@ -244,9 +250,17 @@ fn a_symlinked_node_modules_is_read_where_it_leads() {
             real: shared.clone(),
             present: [ToolDir::ViteTemp, ToolDir::Vitest].into_iter().collect(),
             checkout: false,
+            main_checkout: false,
         }
     );
-    assert_eq!(facts.linked, [outside]);
+    // the first entry found leading there, in the listing's order
+    assert_eq!(
+        facts.linked,
+        [LinkedRoot {
+            real: outside,
+            entry: project.join("node_modules/$app"),
+        }]
+    );
     // `.vite` a symlink is none for `.vite/vitest`, whose flag would grant
     // where it leads; a `package.json` beside the target makes it a
     // checkout's
@@ -264,6 +278,7 @@ fn a_symlinked_node_modules_is_read_where_it_leads() {
             real: shared,
             present: std::iter::once(ToolDir::ViteTemp).collect(),
             checkout: true,
+            main_checkout: false,
         }
     );
     // one leading nowhere is none

@@ -115,6 +115,7 @@
 #[cfg(not(target_os = "linux"))]
 compile_error!("gro_cli is Linux-only, as the gro_runtime it embeds is");
 
+mod acceptance;
 mod cli;
 mod color;
 mod embed;

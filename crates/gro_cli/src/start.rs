@@ -50,7 +50,15 @@
 //!    reserved, joined before the next step, which its loader serves, so
 //!    the box holds no rule on that directory.
 //! 9. The box's plan, from its inputs ([`box_inputs`]) and the disk's facts
-//!    read once; what it refuses refuses the run, and its note prints. A
+//!    read once; what it refuses refuses the run. Then this machine's
+//!    acceptance ([`accepted_by_machine`]) of each directory outside the
+//!    project the box would read whole, where a symlinked `node_modules`
+//!    leads or a package linked from outside: one holding the home
+//!    directory refuses the run; then, where the plan has a rule that
+//!    writes or such a directory, a rule that writes holding the
+//!    acceptance store or lying in it, or the store lying in a root the
+//!    box reads; then one this machine hasn't accepted for the project,
+//!    the store read only where there's one. Then the plan's note prints. A
 //!    `node_modules` the plan follows to another checkout's gets a read
 //!    root of the realm's there too ([`linked_read_root`]), so the realm
 //!    reads through it what the box reads.
@@ -122,7 +130,11 @@
 //! (`CliError::RootHoldsHome`), a directory a grant flag lists inside
 //! the project that leads out of it through a symlink, or through one into
 //! a dot-entry or `node_modules` it doesn't name (`CliError::LeavesProject`,
-//! `CliError::LinksIntoEntry`), what the plan refuses, a temporary
+//! `CliError::LinksIntoEntry`), what the plan refuses, a directory
+//! outside the project this machine hasn't accepted for it, or can't
+//! (`BoxStartError::Acceptance`, but a store or a handle that can't be
+//! read, which is `1`), a rule that would let the run write the acceptance
+//! store, or the store in a root the box reads, a temporary
 //! directory in the project or held by a rule a program's box would take,
 //! every path planted where the box opens a rule or makes a tool
 //! directory, and a policy file that's refused (`CliError::Policy`); `1` for
@@ -131,6 +143,9 @@
 //!
 //! Kinds: the box is a boundary, the kernel's, against the project's code
 //! and tests, the tools and their children, and an exploit of the engine;
+//! the machine's acceptance is a boundary too, a native check before it,
+//! against a repo's committed links and each linked package's own
+//! (`gro_runtime::confine::acceptance` names what defeats it);
 //! its asset is what its rules leave out (the home directory, `.git`,
 //! `node_modules`, the dot-entries, the root's entry set, the network
 //! beyond the run's loopback), and what defeats it is its module docs'
@@ -158,7 +173,12 @@ use std::os::unix::fs::MetadataExt as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use gro_runtime::accepted::{real_store_dir, store_dir};
 use gro_runtime::confine::ConfineError;
+use gro_runtime::confine::acceptance::{
+    AcceptanceRefusal, StoreHeld, check_accepted, holding_home, outside_roots, store_held,
+    store_may_be_held,
+};
 use gro_runtime::confine::plan::{
     BoxFacts, BoxInputs, BoxPlan, DirFlag, GRO_CODE, GrantedFlagDir, PlanRefusal, RuleSource,
     RunWriteDir, RunWriteGrant, Skip,
@@ -184,6 +204,7 @@ use gro_runtime::{
 use gro_sys::private_dir::PrivateDirError;
 use thiserror::Error;
 
+use crate::acceptance::{acceptance_message, store_held_message, store_in_root_message};
 use crate::cli::{FlagDirs, NamedGrant, POLICY, RUN, RunGrant};
 use crate::error::{CliError, HomeRootBy, Unboxed};
 use crate::policy::check_policy;
@@ -415,10 +436,43 @@ pub enum BoxStartError {
         /// The rule's absolute path.
         rule: PathBuf,
         /// What put the rule there.
-        holder: TempHolder,
+        holder: RuleHolder,
         /// The variable that named the temporary directory, `TMPDIR`,
         /// `TMP`, or `TEMP`, or none for the default.
         variable: Option<&'static str>,
+    },
+    /// A directory outside the project the box would read whole isn't
+    /// accepted on this machine for the project, or can't be
+    /// (`gro_runtime::confine::acceptance`).
+    #[error("{}", acceptance_message(refusal, root))]
+    Acceptance {
+        /// The refusal.
+        refusal: AcceptanceRefusal,
+        /// The project's root.
+        root: PathBuf,
+    },
+    /// A rule of the box's plan that writes holds this machine's acceptance
+    /// store's directory or lies in it.
+    #[error("{}", store_held_message(store, rule, holder, *holds))]
+    StoreHeldByRule {
+        /// The store's directory, its real path.
+        store: PathBuf,
+        /// The rule's absolute path.
+        rule: PathBuf,
+        /// What put the rule there.
+        holder: RuleHolder,
+        /// Whether the rule holds the store's directory, rather than lying
+        /// in it.
+        holds: bool,
+    },
+    /// This machine's acceptance store's directory lies in a directory the
+    /// box reads: the project, or a root of its link closure.
+    #[error("{}", store_in_root_message(store, root))]
+    StoreInRoot {
+        /// The store's directory, its real path.
+        store: PathBuf,
+        /// The root it lies in.
+        root: PathBuf,
     },
     /// Where a symlinked `node_modules` leads couldn't be looked at, for the
     /// realm's read root there.
@@ -505,13 +559,17 @@ impl BoxStartError {
             Self::Unconfined { .. }
             | Self::Confine(ConfineError::StdioSocket { .. })
             | Self::Plan { .. }
+            | Self::StoreHeldByRule { .. }
+            | Self::StoreInRoot { .. }
             | Self::TempInProject { .. }
             | Self::TempHeldByRule { .. }
             | Self::ToolDir(ToolDirError::NotADirectory { .. } | ToolDirError::Symlink { .. })
             | Self::Rule(
                 RuleError::Symlink { .. } | RuleError::Escapes { .. } | RuleError::NotReal { .. },
             ) => EXIT_USAGE,
+            Self::Acceptance { refusal, .. } if refusal.is_refusal() => EXIT_USAGE,
             Self::NoSnapshot { .. }
+            | Self::Acceptance { .. }
             | Self::Confine(_)
             | Self::Step(_)
             | Self::TempDir { .. }
@@ -529,9 +587,10 @@ impl BoxStartError {
     }
 }
 
-/// What put a rule holding the OS's temporary directory in the run's box.
+/// What put a rule in the run's box that holds a directory the run is refused
+/// for: the OS's temporary directory, or this machine's acceptance store.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum TempHolder {
+pub enum RuleHolder {
     /// A grant flag that lists directories.
     Flag(DirFlag),
     /// `--allow-run-write=`, for the program named so, as written.
@@ -543,7 +602,7 @@ pub enum TempHolder {
     Rule,
 }
 
-impl TempHolder {
+impl RuleHolder {
     /// What put the rule on `rule`, an absolute path, from `source`, in
     /// `plan`'s box: for `--allow-run-write=`, the program as the flag
     /// naming that directory spelled it, since two flags may name one
@@ -575,7 +634,7 @@ impl TempHolder {
 fn temp_held_message(
     temp: &Path,
     rule: &Path,
-    holder: &TempHolder,
+    holder: &RuleHolder,
     variable: Option<&'static str>,
 ) -> String {
     let temp = escape_controls(&temp.to_string_lossy()).to_string();
@@ -588,12 +647,12 @@ fn temp_held_message(
         "the kernel box makes the run's private directory in the OS's temporary directory, {temp}"
     );
     match holder {
-        TempHolder::Flag(flag) => format!(
+        RuleHolder::Flag(flag) => format!(
             "{start}, and {flag}={rule} holds it, so every program the run starts could read the \
              others' temporary directories there: narrow {flag} to a directory that doesn't hold \
              {temp}, or {elsewhere}"
         ),
-        TempHolder::RunWrite { program } => {
+        RuleHolder::RunWrite { program } => {
             let program = escape_controls(program);
             format!(
                 "{start}, and --allow-run-write={program}:{rule} holds it, so {program} could read \
@@ -601,7 +660,7 @@ fn temp_held_message(
                  to ones that don't hold {temp}, or {elsewhere}"
             )
         }
-        TempHolder::Rule => format!(
+        RuleHolder::Rule => format!(
             "{start}, and the box's rule on {rule}, which every program the run starts reads, \
              holds it, so each could read the others' temporary directories there: {elsewhere}"
         ),
@@ -967,6 +1026,7 @@ fn boxed<'a>(
         named: run.named(),
         realm: run.realm(),
     })?;
+    accepted_by_machine(run, &plan, &facts, environment)?;
     phases::mark(Phase::Plan);
     if let BoxedEntry::Generated {
         vitest_module_cache,
@@ -1009,7 +1069,7 @@ fn boxed<'a>(
         if plan.spawns()
             && let Some((rule, from)) = plan.holding(&temp_path)
         {
-            let holder = TempHolder::of(from, &rule, &plan);
+            let holder = RuleHolder::of(from, &rule, &plan);
             return Err(BoxStartError::TempHeldByRule {
                 path: temp_path,
                 rule,
@@ -1094,6 +1154,71 @@ fn boxed<'a>(
         interrupted,
         entry,
     })
+}
+
+/// Step 9's machine acceptance (`gro_runtime::confine::acceptance`), for
+/// `run`'s box `plan`, made from `facts`, with the store found by
+/// `environment`'s `XDG_STATE_HOME` and `HOME`, read before step 11 points
+/// either into the private directory: a directory outside the project the
+/// box reads that holds the home directory refuses the run first, since
+/// the default store lies beneath it; then, where the plan has a rule that
+/// writes or such a directory, a rule that writes holding the store or
+/// lying in it, or the store lying in a root the box reads; then such a
+/// directory that isn't accepted for the project. The store is read only
+/// where there's such a directory, and resolved only where it's held out.
+///
+/// # Errors
+///
+/// Returns the refusal.
+fn accepted_by_machine(
+    run: &RunStart,
+    plan: &BoxPlan,
+    facts: &BoxFacts,
+    environment: &ProcessEnvironment,
+) -> Result<(), BoxStartError> {
+    let home = environment.var("HOME");
+    let roots = outside_roots(plan, facts);
+    let refused = |refusal| BoxStartError::Acceptance {
+        refusal,
+        root: run.root.clone(),
+    };
+    // a root holding the home directory, which no store lets run, is named
+    // before the default store beneath it
+    if let Some((held, home)) = holding_home(&roots, home.as_deref()) {
+        return Err(refused(AcceptanceRefusal::HoldsHome {
+            root: held.clone(),
+            home,
+        }));
+    }
+    let store = store_dir(
+        home.as_deref(),
+        environment.var("XDG_STATE_HOME").as_deref(),
+    );
+    if let Some(store) = &store
+        && store_may_be_held(plan, &roots)
+    {
+        let real = real_store_dir(store);
+        match store_held(plan, facts, &real) {
+            Some(StoreHeld::Rule {
+                rule,
+                source,
+                holds,
+            }) => {
+                let holder = RuleHolder::of(source, &rule, plan);
+                return Err(BoxStartError::StoreHeldByRule {
+                    store: real,
+                    rule,
+                    holder,
+                    holds,
+                });
+            }
+            Some(StoreHeld::InRoot { root }) => {
+                return Err(BoxStartError::StoreInRoot { store: real, root });
+            }
+            None => {}
+        }
+    }
+    check_accepted(&run.root, roots, home.as_deref(), store.as_deref()).map_err(refused)
 }
 
 /// `entry`, `gro run`'s, made ready to run under `authority`, its packages

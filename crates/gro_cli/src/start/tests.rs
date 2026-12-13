@@ -13,7 +13,7 @@ use gro_runtime::resolver::InstalledPackage;
 use gro_runtime::{BINARY_NAME, RunPins};
 
 use super::{
-    BoxStartError, FrontEnd, RunStart, TempHolder, box_inputs, command_home_root, node_builtin_hint,
+    BoxStartError, FrontEnd, RuleHolder, RunStart, box_inputs, command_home_root, node_builtin_hint,
 };
 use crate::cli::{FlagDirs, NamedGrant, RunGrant};
 use crate::run::Environment;
@@ -630,7 +630,7 @@ fn a_planted_path_exits_2_and_a_failed_step_1() {
         BoxStartError::TempHeldByRule {
             path: path(),
             rule: PathBuf::from("/"),
-            holder: TempHolder::Flag(DirFlag::Read),
+            holder: RuleHolder::Flag(DirFlag::Read),
             variable: Some("TMPDIR"),
         },
         BoxStartError::ToolDir(ToolDirError::NotADirectory { path: path() }),
@@ -1073,7 +1073,7 @@ fn a_rule_holding_the_temporary_directory_names_its_fix() {
         .to_string()
     };
     assert_eq!(
-        held("/", TempHolder::Flag(DirFlag::RunIn), Some("TMP")),
+        held("/", RuleHolder::Flag(DirFlag::RunIn), Some("TMP")),
         "the kernel box makes the run's private directory in the OS's temporary directory, \
          /tmp\\u{1b}[2J, and --allow-run-in=/ holds it, so every program the run starts could \
          read the others' temporary directories there: narrow --allow-run-in to a directory \
@@ -1082,7 +1082,7 @@ fn a_rule_holding_the_temporary_directory_names_its_fix() {
     assert_eq!(
         held(
             "/tmp",
-            TempHolder::RunWrite {
+            RuleHolder::RunWrite {
                 program: "vitest\u{1b}".to_owned()
             },
             Some("TMPDIR")
@@ -1093,7 +1093,7 @@ fn a_rule_holding_the_temporary_directory_names_its_fix() {
          directories to ones that don't hold /tmp\\u{1b}[2J, or point TMPDIR elsewhere"
     );
     assert_eq!(
-        held("/usr", TempHolder::Rule, None),
+        held("/usr", RuleHolder::Rule, None),
         "the kernel box makes the run's private directory in the OS's temporary directory, \
          /tmp\\u{1b}[2J, and the box's rule on /usr, which every program the run starts reads, \
          holds it, so each could read the others' temporary directories there: it's the \
@@ -1139,10 +1139,10 @@ fn a_held_temporary_directory_names_the_flag_that_holds_it() {
     let plan = BoxPlan::for_run(&inputs, &BoxFacts::default()).unwrap();
     let (rule, from) = plan.holding(Path::new("/tmp/gro-1")).unwrap();
     assert_eq!(rule, Path::new("/tmp"));
-    let holder = TempHolder::of(from, &rule, &plan);
+    let holder = RuleHolder::of(from, &rule, &plan);
     assert_eq!(
         holder,
-        TempHolder::RunWrite {
+        RuleHolder::RunWrite {
             program: "node_modules/.bin/vitest".to_owned()
         }
     );

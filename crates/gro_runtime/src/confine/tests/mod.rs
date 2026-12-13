@@ -11,6 +11,7 @@ use std::os::unix::fs::PermissionsExt as _;
 use super::{BoxRoots, ConfineError, EvalPrepared, Jit};
 use crate::test_support::TestDir;
 
+mod acceptance;
 mod bpf;
 mod closure;
 #[cfg(target_arch = "x86_64")]
