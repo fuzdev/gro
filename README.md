@@ -64,8 +64,8 @@ The Node tool includes:
 - its modules exported from `src/lib`, except those under `internal/`,
   and [Changesets](https://github.com/changesets/changesets) for versioning and changelogs
 
-Gro is part of the Fuz stack
-([fuz.dev](https://www.fuz.dev/), [@fuzdev](https://github.com/fuzdev)).
+Gro is part of the [Fuz stack](https://www.fuz.dev/stack)
+([intro post](https://www.fuz.dev/blog/1-fuz-is-a-free-software-stack-for-human-agency), [@fuzdev](https://github.com/fuzdev)).
 
 AI disclosure: much of this codebase is LLM-generated with uneven human review.
 

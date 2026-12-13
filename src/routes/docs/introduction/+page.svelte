@@ -11,7 +11,10 @@
 	<section>
 		<p>
 			Today, Gro is a task runner and toolkit extending SvelteKit. It's part of the
-			<a href="https://www.fuz.dev/">Fuz stack</a>.
+			<a href="https://www.fuz.dev/stack">Fuz stack</a>
+			(<a href="https://www.fuz.dev/blog/1-fuz-is-a-free-software-stack-for-human-agency">
+				intro post
+			</a>).
 		</p>
 		<p>
 			Gro is also becoming its own JS runtime: a security-first Rust binary on V8 with granular
