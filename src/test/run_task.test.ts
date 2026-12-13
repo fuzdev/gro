@@ -8,7 +8,7 @@ import { spawn_with_loader } from '#lib/gro_helpers.ts';
 import { spawn } from '#lib/spawn.ts';
 import { stdout } from '#lib/stdout.ts';
 import { stderr } from '#lib/stderr.ts';
-import { run_task } from '#lib/run_task.ts';
+import { run_task, type RunTaskResult } from '#lib/run_task.ts';
 import type { Task, TaskContext } from '#lib/task.ts';
 import { ReportedError, TaskError } from '#lib/task_error.ts';
 import { task as run_task_task } from '#lib/run.task.ts';
@@ -224,7 +224,7 @@ test('run_task reports a `TaskError` subclass by its message, not as an unexpect
 	assert.notInclude(result.reason, 'Unexpected error');
 });
 
-test('run_task reports a host module error as the task failing, without the reinstall hint', async () => {
+test('run_task reports a host module error as the task failing', async () => {
 	for (const error of [
 		new FsError('not_found', '/p/missing.txt'),
 		new SpawnError('not_found', 'missing_program'),
@@ -254,9 +254,8 @@ test('run_task reports a host module error as the task failing, without the rein
 	}
 });
 
-test('run_task reports any other error as unexpected, with the reinstall hint', async () => {
-	const error = new Error('broken');
-	const result = await run_task(
+const run_throwing = async (error: unknown): Promise<RunTaskResult> =>
+	run_task(
 		create_test_deps(),
 		{
 			name: 'greet',
@@ -272,10 +271,28 @@ test('run_task reports any other error as unexpected, with the reinstall hint', 
 		{},
 		await create_mock_run_task_options()
 	);
-	assert(!result.ok);
-	assert.strictEqual(result.error, error);
-	assert.include(result.reason, 'Unexpected error running task');
-	assert.include(result.reason, 'install` and `gro clean`');
+
+test('run_task reports any other error as unexpected, with no advice', async () => {
+	for (const error of [
+		new Error('broken'),
+		new SyntaxError('Unexpected token } in JSON at position 1'),
+		// a module that didn't load, which names its own cause and, on gro, its fix
+		Object.assign(new TypeError("cannot resolve 'x' from file:///p/a.ts: no such file"), {
+			code: 'ERR_MODULE_NOT_FOUND'
+		}),
+		new SyntaxError("The requested module './c.ts' does not provide an export named 'nope'"),
+		'a string',
+		null
+	]) {
+		const result = await run_throwing(error);
+		assert(!result.ok);
+		assert.strictEqual(result.error, error);
+		assert.strictEqual(
+			result.reason,
+			`Unexpected error running task ${styleText('cyan', 'greet')}.`,
+			String(error)
+		);
+	}
 });
 
 test("run_task passes the graph to the task, and it and the run's deps to the tasks it invokes", async () => {

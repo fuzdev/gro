@@ -216,10 +216,7 @@ export const run_task = async (
 					// or a host module's, the task's own failure like a missing file, its stack logged
 					is_reported_error(error) || is_host_module_error(error)
 					? `Task ${st('cyan', task_meta.name)} failed.`
-					: `Unexpected error running task ${st(
-							'cyan',
-							task_meta.name
-						)}. If this is unexpected try running \`npm install\` and \`gro clean\`.`,
+					: `Unexpected error running task ${st('cyan', task_meta.name)}.`,
 			error
 		};
 	}
