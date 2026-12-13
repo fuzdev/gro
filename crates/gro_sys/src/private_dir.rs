@@ -185,7 +185,7 @@ pub fn make_private_dir(parent: BorrowedFd<'_>) -> Result<PrivateDir, PrivateDir
         name: name.clone(),
         source,
     })?;
-    if !metadata.is_dir() || metadata.uid() != effective_uid() {
+    if !metadata.is_dir() || metadata.uid() != crate::effective_uid() {
         return Err(PrivateDirError::Foreign { name });
     }
     // `mkdirat` took the umask's bits off the mode, which may have been the
@@ -265,7 +265,7 @@ pub struct Swept {
 /// Returns the error when `parent` can't be listed; a directory that
 /// can't be removed is in [`Swept::failed`].
 pub fn sweep_private_dirs(parent: BorrowedFd<'_>) -> io::Result<Swept> {
-    let user = effective_uid();
+    let user = crate::effective_uid();
     let mut swept = Swept::default();
     for entry in beneath::read_dir(parent, Path::new("."))? {
         let Some((name, pid, start)) = entry
@@ -346,17 +346,6 @@ const fn sweeps(dir: bool, owner: u32, user: u32, start: u64, running: Running) 
             Running::Since(now) => now != start,
             Running::Unread => false,
         }
-}
-
-/// The process's effective user id.
-#[expect(
-    unsafe_code,
-    reason = "std has no effective user id, and a libc call is `unsafe`"
-)]
-fn effective_uid() -> u32 {
-    // SAFETY: `geteuid` takes nothing, always succeeds, and touches no
-    // memory of the process's
-    unsafe { libc::geteuid() }
 }
 
 /// The process's start time, in clock ticks since boot, from

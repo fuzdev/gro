@@ -60,6 +60,9 @@
 //!   a resource's limits.
 //! - [`private_dir`] makes a directory private to the process beneath a
 //!   directory's descriptor, refusing any entry already at its name.
+//! - [`file_handle`] reads a directory's file handle, the kernel's identity
+//!   for it, which a directory made again at the same path doesn't share.
+//! - [`effective_uid`] reads the process's effective user id.
 //!
 //! With the `child` feature, which `gro_runtime` enables, so a crate without
 //! it builds no tokio, it also has `child`, which holds a child process by
@@ -103,6 +106,7 @@ pub mod beneath;
 pub mod capabilities;
 #[cfg(feature = "child")]
 pub mod child;
+pub mod file_handle;
 pub mod namespace;
 pub mod private_dir;
 pub mod signal;
@@ -126,6 +130,17 @@ pub use thread::{
 };
 #[cfg(target_env = "gnu")]
 pub use thread::{default_thread_stack, stack_start};
+
+/// The process's effective user id, by `geteuid`.
+#[expect(
+    unsafe_code,
+    reason = "std has no effective user id, and a libc call is `unsafe`"
+)]
+pub fn effective_uid() -> u32 {
+    // SAFETY: `geteuid` takes nothing, always succeeds, and touches no
+    // memory of the process's
+    unsafe { libc::geteuid() }
+}
 
 /// Whether the process may execute the file at `path`, by `access(2)`.
 ///

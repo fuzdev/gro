@@ -94,6 +94,10 @@
 //!   module's code
 //! - [`policy`]: the project's policy file, the grants its packages are
 //!   accepted, read and parsed before a run, and each package found
+//! - [`accepted`]: the machine's acceptance store, what the owner of the
+//!   machine accepted for each project, keyed by the project's path and its
+//!   directory's file handle, read with the policy file's care and written
+//!   under a lock by rename
 //! - [`phases`]: a timestamp at each phase boundary of a run, for the
 //!   measurement harness, recorded only under the `phases` feature
 //! - [`prices`]: switches that each turn off one of eval's defaults or a step
@@ -152,6 +156,7 @@ compile_error!(
     "gro_runtime is Linux-only: its box, its filesystem calls, and its V8 build are Linux's"
 );
 
+pub mod accepted;
 mod bootstrap;
 pub mod code_cache;
 pub mod confine;
