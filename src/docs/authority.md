@@ -18,7 +18,7 @@
 > bounded by its rules rather than by the grants ([box](box.md#what-a-commands-box-admits)).
 > The policy file accepts a package `args`, `exit`, `stdout`, `stderr`, and `fs`, held to what the run grants ([the policy file](#the-policy-file)); no package is known to use it yet; it lists the project's tasks `gro task <path>` runs on gro, each with the builtins it may invoke ([its tasks](#its-tasks)).
 > `gro policy` diffs it against what the modules gro runs from the project reach, then lists it against the host modules installed packages' files import ([listing it](#listing-it)), and `gro check` on gro fails first on a need the file could accept ([in `gro check`](#in-gro-check)).
-> Not built: `net`, `watch`, `stdin`, the rest of the policy file (`env` and `spawn` for a package, and an accept command), the deny overlays, and the seal;
+> Not built: `net`, `watch`, `stdin`, the rest of the policy file (`env` and `spawn` for a package, and a command that accepts a package), the deny overlays, and the seal;
 > the [roadmap](runtime.md#roadmap) says when, and [box](box.md) has the kernel layer under all of it.
 
 These terms carry this doc, and the [glossary](glossary.md) defines them and the others:
@@ -235,7 +235,9 @@ The entry is a [review signal](glossary.md#review-signal), like the rest of the 
 
 #### Listing it
 
-`gro policy`, run in a project's root, diffs the file against what gro runs from the project, then lists it against the host modules its installed packages' files import, and takes no flags or arguments.
+`gro policy`, run in a project's root, diffs the file against what gro runs from the project, then lists it against the host modules its installed packages' files import, and takes no flags or arguments but its own commands, `accept` and `revoke` ([box](box.md#machine-acceptance)).
+Between the two it lists each directory outside the project its boxed runs read whole, how the project links it, and whether this machine accepts it, or nothing where there's none,
+and where the box refuses the project's `node_modules` link, says so and lists on.
 
 The diff comes first. What gro runs from the project is `gro.config.ts`, each genfile under `src`
 (a module whose file name holds `.gen.`, in no directory named `node_modules`, `build`, or `dist`, or starting with `.`, as the default `search_filters` exclude them; a config's own filters aren't read),
@@ -418,7 +420,7 @@ like `.git`'s hooks and config, `node_modules`, config files, `package.json` scr
 Gro trusts its own code and the kernel,
 the pinned programs as binaries but never for what their arguments and config files make them do,
 V8 for correctness but not as a boundary,
-and whoever accepts the policy file.
+whoever accepts the policy file, and whoever accepts on the machine the directories outside a project its boxed runs read ([box](box.md#machine-acceptance)).
 
 ### Who it's against
 
@@ -505,7 +507,7 @@ What the release claims, on Linux with Landlock's sixth ABI:
 every command of Gro's that gro runs runs in a kernel [box](glossary.md#box) (built; a bare `gro` and `gro -v`, which gro answers natively, run no JS and need none),
 covering Gro's code, the project's config and genfiles, a task the policy file lists, and the tools it spawns, which inherit it,
 and each tool it spawns runs in a narrower box of its own inside it (built), writing only its own directories and what `--allow-run-write=` names for it.
-The project is read-only but for the command's write roots, which never hold the policy file, nothing under the home directory is readable but the project's own trees, what git reads there, the programs the run pins, and what a grant flag names,
+The project is read-only but for the command's write roots, which never hold the policy file, nothing under the home directory is readable but the project's own trees, the directories outside it this machine accepts for it ([box](box.md#machine-acceptance)), what git reads there, the programs the run pins, and what a grant flag names,
 and the network is a private one with only loopback, or, where unprivileged user namespaces are restricted, the host's with every internet socket refused.
 Inside the box the per-builtin grants are guardrails.
 [box](box.md#what-a-commands-box-admits) has the box's exact rules, and [a box for each tool](box.md#a-box-for-each-tool) each tool's.
@@ -513,7 +515,7 @@ Inside the box the per-builtin grants are guardrails.
 `gro run` makes the same claim for a script, on Linux with Landlock's sixth ABI and a snapshot build:
 every `gro run` but `-A` runs in the run's kernel box (built), which reads the entry's project root
 (for an entry in no project, none of its directory but what a flag names, its import graph read before the box goes up),
-the directories its flags name, and the system's, and nothing else under the home directory but the packages linked into the root from outside, a `node_modules` the root links to in another checkout, the programs it pins, and, when it grants git, what git reads there;
+the directories its flags name, and the system's, and nothing else under the home directory but the packages linked into the root from outside and a `node_modules` the root links to in another checkout, each once this machine accepts it for the project (a linked worktree's own main checkout's `node_modules` needs none) ([box](box.md#machine-acceptance)), the programs it pins, and, when it grants git, what git reads there;
 it writes only what `--allow-write=` and `--allow-run-write=` name and its private directory, opens no internet socket,
 and each program it grants runs in a narrower box of its own (built), writing only its own temporary directory and what `--allow-run-write=` names for it.
 Inside the box the run's native checks are boundaries against the run's own code; `gro run` on the Node gro confines nothing.
@@ -531,11 +533,13 @@ What the release leaves is stated with it:
   and an inotify watch tells the names of entries made, changed, and removed in any directory your user can reach
 - `.env*` files in the project stay readable to every process in the box, and so does any other secret kept in the tree,
   since `dev` and `build` read them unconfined anyway; the read-deny overlay that would refuse them is designed, not part of the release
-- a package linked into the project from outside is read whole by the box, its `.env*`, `.git`, and any other secret included, so every program the run starts can read it,
-  though Gro's own `fs` reads it only where a flag names it and the loader loads only the modules its `exports` name;
+- a package linked into the project from outside, and another checkout's `node_modules` it links, are read whole by the box once this machine accepts them for the project, their `.env*`, `.git`, and any other secret included, so every program the run starts can read them,
+  though Gro's own `fs` reads them only where a flag names them and the loader loads only the modules a package's `exports` name;
   the project's own links choose which, and each linked package's links in turn: git keeps symlinks, so a cloned repo can commit a link in its `node_modules` to any directory outside it that holds a `package.json` file and doesn't hold the project ([link closure](glossary.md#link-closure)), another of your checkouts among them,
-  or commit its `node_modules` itself as a link to another checkout's, which a `note:` line names, and the run reads either with no install;
-  accepting each such directory on the machine is designed, not part of the release
+  or commit its `node_modules` itself as a link to another checkout's, which a `note:` line names, and with no install a boxed run would read either.
+  So every such directory needs this machine's acceptance for the project, a [boundary](glossary.md#boundary) checked natively before the box goes up, and a run is refused, exit 2, naming each one not accepted ([box](box.md#machine-acceptance)), but a linked worktree's own main checkout's `node_modules`;
+  whoever runs `gro policy accept` decides what's read, and gro can't tell an agent from a person, so a harness driving an agent can deny it the command, a guardrail;
+  a command run outside the box (an install, `dev`, a shell) can write the acceptance store, which holds for every project
 - `/proc` stays readable, so boxed code sees the command line and status of every process your user can see, as an unconfined `dev` does, and gets a handle from `pidfd_open` on one outside its box, which can't signal it;
   the environment, memory, and working directory of a process outside the box stay refused,
   and each tool runs in a box of its own, so the tools never read one another's environment, memory, or working directory;

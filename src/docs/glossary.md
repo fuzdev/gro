@@ -14,6 +14,12 @@ A host op isn't told which module called it: attributing a use to a package take
 built for `fs` (a package's `fs` refusal names the package), and to a module a stack walk per call, so how finely a use is attributed (the entry, a package, or a module) is open.
 It's evidence of [use](#reach-need-and-use), and it enforces nothing.
 
+## acceptance store
+
+The file on a machine, `accepted.json` in `$XDG_STATE_HOME/gro` or `~/.local/state/gro`, that records what its owner accepted for each project,
+which no file of a project can grant itself: built so far, the directories outside the project, each a root of its [link closure](#link-closure) or where its `node_modules` leads, that its boxed runs read whole.
+Keyed by the project's real path and its directory's file handle, written by `gro policy accept` and `revoke` ([box](box.md#machine-acceptance)).
+
 ## admission
 
 A [root](#root) joining a graph: the entry's [project root](#project-root) is admitted first,
@@ -285,7 +291,8 @@ The packages linked into a project's `node_modules` from outside it, found from 
 each `node_modules` entry (and `@scope` entry) whose real path is a package's directory outside the roots found so far
 (holding a `package.json` file of its own, holding no root, and held by no world-writable directory),
 then the same in each one's own `node_modules`, until nothing new is found.
-With the [project root](#project-root), it's what `gro eval`'s [box](#box) can read.
+With the [project root](#project-root), it's what `gro eval`'s [box](#box) can read;
+the run's box reads each root outside the project only once the [acceptance store](#acceptance-store) accepts it for the project.
 
 ## narrowing
 

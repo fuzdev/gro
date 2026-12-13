@@ -16,12 +16,14 @@ arm (a `cfg` on the architecture or the C library is fine).
 - `gro_runtime` - the JS host: a deno_core `JsRuntime` with `deno_webidl`,
   `deno_web`, and Gro's bootstrap extension (deno_core and deno_web
   patched, in `vendor/`); the resolver, the loader, the builtin modules,
-  the host ops behind them (`host/`), the engine, the box (`confine/`),
+  the host ops behind them (`host/`), the engine, the box (`confine/`, with
+  the acceptance check of the directories outside the project it reads,
+  `confine/acceptance.rs`), the machine's acceptance store (`accepted.rs`),
   `gro eval`'s protocol (`eval/`), and the verb's pre-pass (`verb/`: the grants table
   `src/builtin_grants.json`, carried by `include_str!`, and a command's
   closure). Start at its `lib.rs`
-- `gro_cli` - the binary: its own words `run`, `eval`, `policy`, `--version`,
-  `--help` and `help`, and the internal `make-snapshot`, `make-embed`, and
+- `gro_cli` - the binary: its own words `run`, `eval`, `policy` (with
+  `policy accept` and `policy revoke`), `--version`, `--help` and `help`, and the internal `make-snapshot`, `make-embed`, and
   `make-script-cache`, and the commands of Gro's; its `main.rs`'s module doc says which first
   argument is which, and where grant flags are refused, and maps the
   commands to their docs. The name it prints, in help, hints,
@@ -48,7 +50,8 @@ arm (a `cfg` on the architecture or the C library is fine).
   and network namespace entered, its loopback brought up and nested ones
   refused, in `namespace`, every capability dropped, in `capabilities`, the
   dumpable mark, a directory private to the process, held by a shared lock,
-  and the sweep of those whose processes are gone, in `private_dir`, and an
+  and the sweep of those whose processes are gone, in `private_dir`, a
+  directory's file handle, in `file_handle`, the effective user id, and an
   unbuffered write to a descriptor), each behind a safe API
 - `gro_v8` - the V8 boundary: the calls rusty_v8 exposes only as `unsafe`,
   behind a safe API (eval's recording `ArrayBuffer` allocator,

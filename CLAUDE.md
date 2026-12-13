@@ -366,7 +366,8 @@ box live there and in each crate's module docs.
 Crates (detail in [crates/CLAUDE.md](crates/CLAUDE.md#crates)):
 
 - `gro_runtime` - the JS host over patched `deno_core` and `deno_web`; start at its `lib.rs`
-- `gro_cli` - the binary: its own words `run`, `eval`, `policy`, `--version`, `--help` and `help`,
+- `gro_cli` - the binary: its own words `run`, `eval`, `policy` (and `policy accept` and `policy revoke`,
+  this machine's acceptance of the directories outside a project its boxed runs read), `--version`, `--help` and `help`,
   and the internal `make-snapshot`, `make-embed`, and `make-script-cache`, and a command of Gro's, like `gro check`,
   run in the run's kernel box with every tool it starts
   ([box](src/docs/box.md#what-a-commands-box-admits)); which first argument is which, and where

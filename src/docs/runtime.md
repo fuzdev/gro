@@ -340,7 +340,7 @@ As designed, except where marked built:
   `--no-policy_diff` skips it, and the Node gro's `check` says in one line that it didn't diff the file ([authority](authority.md#in-gro-check)).
   `gro policy` prints the same diff on gro alone, by origin with each kind's chain of imports,
   then the file against the host modules installed packages' files import, a review signal that writes nothing ([authority](authority.md#listing-it));
-  recording what the diff names is by hand until `gro policy accept` is built.
+  recording what the diff names is by hand until a command that accepts a package is built.
 - Gen files are hermetic by default, with each one's run kind shown in the task listing,
   so a gen file that stops being hermetic is a reviewed diff, and `gro gen --check` becomes a cache probe.
 - `publish`, `deploy`, `commit`, and `changeset` push and use credentials, so they're named unconfined phases.
