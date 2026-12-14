@@ -15,7 +15,8 @@ import {
 	package_json_to_exports,
 	package_json_update
 } from '#lib/package_json.ts';
-import { TaskError } from '#lib/task_error.ts';
+import { is_fs_error } from '#lib/fs_error.ts';
+import { is_task_error, TaskError } from '#lib/task_error.ts';
 import {
 	create_fs_sandbox,
 	create_project_fs_paths,
@@ -309,7 +310,32 @@ describe('a package.json that is malformed or fails the schema', () => {
 		);
 	});
 
-	test('`package_json_load` logs invalid JSON naming the file and returns the empty package.json', async () => {
+	test('`package_json_load` with `parse` refuses invalid JSON, naming the file', async () => {
+		const project = create_mock_fs_dir('/project');
+		mock_tree(project, { 'sub/package.json': '{' });
+		const error = await to_error(() =>
+			package_json_load(create_mock_project_fs_paths(project), 'sub')
+		);
+		assert.ok(is_task_error(error));
+		assert.match(
+			stripVTControlCharacters(error.message),
+			/^\.\/sub\/package\.json isn't valid JSON: /
+		);
+	});
+
+	test('`package_json_load` with `parse` refuses one that is there but unreadable', async () => {
+		const project = create_mock_fs_dir('/project');
+		mock_tree(project, { 'package.json/x': '' });
+		let error: unknown;
+		try {
+			await package_json_load(create_mock_project_fs_paths(project));
+		} catch (e) {
+			error = e;
+		}
+		assert.ok(is_fs_error(error) && error.kind !== 'not_found', String(error));
+	});
+
+	test('`package_json_load` without `parse` logs invalid JSON naming the file and returns the empty package.json', async () => {
 		const project = create_mock_fs_dir('/project');
 		mock_tree(project, { 'sub/package.json': '{' });
 		const log = create_mock_logger();
@@ -317,7 +343,7 @@ describe('a package.json that is malformed or fails the schema', () => {
 			create_mock_project_fs_paths(project),
 			'sub',
 			undefined,
-			true,
+			false,
 			log
 		);
 		assert.strictEqual(package_json, PACKAGE_JSON_EMPTY);

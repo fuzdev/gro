@@ -34,14 +34,16 @@ export const PACKAGE_JSON_EMPTY: PackageJson = { name: '', version: '' };
 export const GITHUB_REPO_MATCHER = /.+github.com\/(.+)\/(.+)/;
 
 /**
- * Loads the `package.json` in `dir`, or `PACKAGE_JSON_EMPTY` when it can't be read or parsed as JSON,
- * or, when not `parse`, holds no object.
+ * Loads the `package.json` in `dir`, or `PACKAGE_JSON_EMPTY` when there is none.
+ * Without `parse`, one that can't be read, isn't JSON, or holds no object is empty too.
  * @param fs_paths - opens `dir`'s `package.json`
  * @param dir - absolute, or relative to the project; defaults to the project of `fs_paths`
  * @param cache - keyed by `dir` as given
- * @param parse - whether to validate it against the `PackageJson` schema
- * @param log - logs a failure to load, other than a missing file
- * @throws `TaskError` - when `parse` and the loaded JSON fails the schema
+ * @param parse - whether to validate it against the `PackageJson` schema, and fail on one that
+ * can't be read, so a broken `package.json` never passes for a project with none
+ * @param log - logs a failure to load that `parse` being `false` reads as empty
+ * @throws `TaskError` - when `parse` and the file isn't valid JSON or fails the schema
+ * @throws `FsError` - when `parse` and a file that's there can't be read
  */
 export const package_json_load = async (
 	fs_paths: FsPaths,
@@ -55,11 +57,15 @@ export const package_json_load = async (
 		return cache[dir]!;
 	}
 	try {
-		package_json = JSON.parse(await package_json_load_contents(fs_paths, dir));
+		package_json = parse_json_contents(
+			fs_paths,
+			dir,
+			await package_json_load_contents(fs_paths, dir)
+		) as PackageJson;
 	} catch (error) {
-		if (!is_fs_error(error, 'not_found')) {
-			log?.error(st('yellow', `Failed to load ${print_package_json_path(fs_paths, dir)}`), error);
-		}
+		if (is_fs_error(error, 'not_found')) return PACKAGE_JSON_EMPTY;
+		if (parse) throw error;
+		log?.error(st('yellow', `Failed to load ${print_package_json_path(fs_paths, dir)}`), error);
 		return PACKAGE_JSON_EMPTY;
 	}
 	if (parse) {
@@ -174,6 +180,21 @@ const package_json_load_contents = async (fs_paths: FsPaths, dir: string): Promi
 };
 
 /**
+ * Parses `contents`, the text of the `package.json` in `dir`, as JSON, without the schema.
+ * @throws `TaskError` - when it isn't valid JSON, naming the file
+ */
+const parse_json_contents = (fs_paths: FsPaths, dir: string, contents: string): unknown => {
+	try {
+		return JSON.parse(contents);
+	} catch (error) {
+		throw new TaskError(
+			`${print_package_json_path(fs_paths, dir)} isn't valid JSON: ${to_error_message(error)}`,
+			{ cause: error }
+		);
+	}
+};
+
+/**
  * Writes the `package.json` in `dir`.
  * @param fs_paths - opens the file
  * @param serialized_package_json - the file's contents, as `package_json_serialize` makes them
@@ -221,15 +242,7 @@ export const package_json_update = async (
 	write = true
 ): Promise<{ package_json: PackageJson | null; changed: boolean }> => {
 	const original_contents = await package_json_load_contents(fs_paths, dir);
-	let original_json: unknown;
-	try {
-		original_json = JSON.parse(original_contents);
-	} catch (error) {
-		throw new TaskError(
-			`${print_package_json_path(fs_paths, dir)} isn't valid JSON: ${to_error_message(error)}`,
-			{ cause: error }
-		);
-	}
+	const original_json = parse_json_contents(fs_paths, dir, original_contents);
 	const original = await parse_package_json_from(
 		print_package_json_path(fs_paths, dir),
 		original_json
