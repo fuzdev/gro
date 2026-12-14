@@ -73,7 +73,7 @@ use gro_runtime::confine::program::{ProgramBox, ProgramWrites};
 use gro_runtime::confine::run::{RunClosed, RunConfined, probe_floor};
 use gro_runtime::{LaunchStep, Spawned, Unspawned, observe_launch_steps, spawn_held};
 
-use support::{KillOnDrop, Scratch};
+use support::{KillOnDrop, Scratch, say, unwrapped};
 
 /// The needs of a run that may start git and no other program with a row.
 fn git_needs() -> RunNeeds {
@@ -287,11 +287,6 @@ fn parent(herd_runs: usize) {
     assert!(failures.is_empty(), "\n{}", failures.join("\n"));
 }
 
-/// `text`, its runs of whitespace one space each.
-fn unwrapped(text: &str) -> String {
-    text.split_whitespace().collect::<Vec<_>>().join(" ")
-}
-
 /// The next number below `bound` of a linear congruential sequence.
 const fn random_below(seed: &mut u64, bound: u64) -> u64 {
     *seed = seed
@@ -477,13 +472,6 @@ fn alive_after(printed: &[u32]) -> Vec<u32> {
         }
     }
     alive
-}
-
-/// Prints `line` at once.
-fn say(line: &str) {
-    let mut stdout = std::io::stdout();
-    writeln!(stdout, "{line}").unwrap();
-    stdout.flush().unwrap();
 }
 
 /// The calling thread's id.

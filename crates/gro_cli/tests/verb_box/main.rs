@@ -47,10 +47,10 @@ mod program_box;
 mod walls;
 
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Command, Output};
 
-use support::{Scratch, spawn};
+use support::{Scratch, checkout_node_modules, copy_tree, python3, spawn};
 
 /// The variables the verb and the box read, and those the probe reports,
 /// cleared so the harness's own don't leak in.
@@ -171,14 +171,6 @@ for name in ("TMPDIR", "TMP", "TEMP", "XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_ST
     print("probe:", name, os.environ.get(name, "<unset>"), flush=True)
 "#;
 
-/// The checkout's `node_modules`, where Gro's peers are installed.
-fn checkout_node_modules() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../node_modules")
-        .canonicalize()
-        .unwrap()
-}
-
 /// The scratch tree the probe runs in: a home with git's config and a
 /// secret beside it, a temporary directory of its own, and the project,
 /// its own `.git`, its `node_modules` the checkout's, linked whole.
@@ -261,15 +253,6 @@ fn probe_args() -> Vec<String> {
     .to_vec()
 }
 
-/// `python3` on this process's `PATH`, by its path, so a command whose
-/// `PATH` a test sets still finds it.
-fn python3() -> PathBuf {
-    std::env::split_paths(&std::env::var_os("PATH").unwrap())
-        .map(|dir| dir.join("python3"))
-        .find(|path| path.is_file())
-        .unwrap()
-}
-
 /// The run of `command`: its code, stdout, and stderr.
 fn run(command: Command) -> (Option<i32>, String, String) {
     let Output {
@@ -293,21 +276,6 @@ fn probed(stdout: &str, stderr: &str) -> BTreeMap<String, String> {
         .filter_map(|line| line.split_once(' '))
         .map(|(name, what)| (name.to_owned(), what.to_owned()))
         .collect()
-}
-
-/// Copies the directory `from` to `to`, its files and directories, symlinks
-/// followed.
-fn copy_tree(from: &Path, to: &Path) {
-    std::fs::create_dir_all(to).unwrap();
-    for entry in std::fs::read_dir(from).unwrap() {
-        let entry = entry.unwrap();
-        let target = to.join(entry.file_name());
-        if std::fs::metadata(entry.path()).unwrap().is_dir() {
-            copy_tree(&entry.path(), &target);
-        } else {
-            std::fs::copy(entry.path(), &target).unwrap();
-        }
-    }
 }
 
 /// A fake tool of the grants table, a `node` script at every table tool's

@@ -20,7 +20,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 use gro_runtime::BINARY_NAME;
-use support::{Scratch, fgro_command, spawn, version};
+use support::{Scratch, checkout_node_modules, fgro_command, spawn, version};
 
 /// The variables the verb reads, cleared so the harness's own don't leak in.
 const VERB_VARS: [&str; 4] = [
@@ -29,14 +29,6 @@ const VERB_VARS: [&str; 4] = [
     "PUBLIC_LOG_LEVEL",
     "FAKE_NODE_RECORD",
 ];
-
-/// The checkout's `node_modules`, where Gro's peers are installed.
-fn checkout_node_modules() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../node_modules")
-        .canonicalize()
-        .unwrap()
-}
 
 /// A project named `name` with `files`, its `package.json` a project's,
 /// linking the checkout's `node_modules` whole.

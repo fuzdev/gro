@@ -77,7 +77,7 @@ use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use support::{Scratch, spawn};
+use support::{Scratch, checkout_node_modules, copy_tree, spawn, unwrapped};
 
 /// A sentence of `src/docs/<doc>` that states what a row pins, as the doc
 /// spells it, its line breaks aside.
@@ -272,10 +272,7 @@ fn planted_tree(name: &str, files: &[(&str, &str)], peers: bool) -> Scratch {
         std::fs::hard_link(scratch.0.join(source), scratch.0.join(link)).unwrap();
     }
     if peers {
-        let checkout = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../node_modules")
-            .canonicalize()
-            .unwrap();
+        let checkout = checkout_node_modules();
         for package in ["@fuzdev/fuz_util", "@fuzdev/fuz_schema", "esm-env"] {
             copy_tree(
                 &checkout.join(package),
@@ -284,21 +281,6 @@ fn planted_tree(name: &str, files: &[(&str, &str)], peers: bool) -> Scratch {
         }
     }
     scratch
-}
-
-/// Copies the directory `from` to `to`, its files and directories, symlinks
-/// followed.
-fn copy_tree(from: &Path, to: &Path) {
-    std::fs::create_dir_all(to).unwrap();
-    for entry in std::fs::read_dir(from).unwrap() {
-        let entry = entry.unwrap();
-        let target = to.join(entry.file_name());
-        if std::fs::metadata(entry.path()).unwrap().is_dir() {
-            copy_tree(&entry.path(), &target);
-        } else {
-            std::fs::copy(entry.path(), &target).unwrap();
-        }
-    }
 }
 
 /// `command` in `scratch`'s project, its home and temporary directory
@@ -424,11 +406,6 @@ fn assert_unchanged(
         .filter(|path| before.get(*path) != after.get(*path))
         .collect();
     assert!(changed.is_empty(), "{what}: {changed:?}");
-}
-
-/// `text`, its runs of whitespace one space each.
-fn unwrapped(text: &str) -> String {
-    text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// Every sentence a row quotes is in the doc it names, so a doc that stops

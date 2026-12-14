@@ -12,7 +12,7 @@ use std::path::Path;
 use std::process::Output;
 
 use gro_runtime::BINARY_NAME;
-use support::{Scratch, fgro_command, spawn};
+use support::{Scratch, fgro_command, set_mode, spawn};
 
 /// `gro policy` with `args` after it, run in `dir`.
 fn policy(dir: &Path, args: &[&str]) -> Output {
@@ -606,12 +606,6 @@ fn a_refusal_exits_2_and_an_unread_tree_1() {
         )),
         "{stderr}"
     );
-}
-
-/// Sets `path`'s mode, whatever the umask.
-fn set_mode(path: &Path, mode: u32) {
-    use std::os::unix::fs::PermissionsExt as _;
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
 }
 
 /// `gro policy` with `args` after it, run in `dir`, finding the

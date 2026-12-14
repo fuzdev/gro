@@ -824,7 +824,8 @@ impl Drop for Scratch {
     }
 }
 
-fn set_mode(path: &Path, mode: u32) {
+/// Sets `path`'s mode, whatever the umask.
+pub fn set_mode(path: &Path, mode: u32) {
     use std::os::unix::fs::PermissionsExt as _;
     std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
 }
@@ -970,4 +971,61 @@ pub fn accepting(command: &mut Command, root: &Path) {
             gro_runtime::confine::acceptance::accept_roots(root, roots, home.as_deref(), &store);
     }
     command.env("XDG_STATE_HOME", state);
+}
+
+/// The checkout's `node_modules`, where Gro's peers are installed, canonical,
+/// as the box's note names it.
+pub fn checkout_node_modules() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../node_modules")
+        .canonicalize()
+        .unwrap()
+}
+
+/// Copies the directory `from` to `to`, its files and directories, symlinks
+/// followed.
+pub fn copy_tree(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for entry in std::fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        let target = to.join(entry.file_name());
+        if std::fs::metadata(entry.path()).unwrap().is_dir() {
+            copy_tree(&entry.path(), &target);
+        } else {
+            std::fs::copy(entry.path(), &target).unwrap();
+        }
+    }
+}
+
+/// `text`, its runs of whitespace one space each.
+pub fn unwrapped(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// Prints `line` and flushes it, so the parent reads it before the child
+/// waits or exits.
+pub fn say(line: &str) {
+    let mut stdout = std::io::stdout();
+    writeln!(stdout, "{line}").unwrap();
+    stdout.flush().unwrap();
+}
+
+/// `python3` on this process's `PATH`, by its path, so a command whose
+/// `PATH` a test sets still finds it.
+pub fn python3() -> PathBuf {
+    std::env::split_paths(&std::env::var_os("PATH").unwrap())
+        .map(|dir| dir.join("python3"))
+        .find(|path| path.is_file())
+        .unwrap()
+}
+
+/// The `gro-` private directories in `scratch`'s temporary directory, sorted.
+pub fn private_dirs(scratch: &Scratch) -> Vec<String> {
+    let mut made: Vec<String> = std::fs::read_dir(scratch.0.join("tmp"))
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .filter(|name| name.starts_with("gro-"))
+        .collect();
+    made.sort();
+    made
 }

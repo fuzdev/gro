@@ -92,7 +92,7 @@ mod v8;
 mod walls;
 
 use std::fmt::Write as _;
-use std::io::{BufRead as _, ErrorKind, Write as _};
+use std::io::{BufRead as _, ErrorKind};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::OnceLock;
@@ -102,7 +102,7 @@ use gro_runtime::confine::plan::{BoxFacts, BoxInputs, BoxPlan};
 use gro_runtime::confine::run::{RunClosed, RunNetwork, RunPrepared, check_stdio, probe_floor};
 
 use program_box::{program_box, program_box_umask};
-use support::{DEADLINE, KillOnDrop, Scratch};
+use support::{DEADLINE, KillOnDrop, Scratch, say};
 use tool_dirs::{planned, private_dir_reused, tool_dirs, tool_dirs_planted, unbounded};
 use walls::walls;
 
@@ -909,14 +909,6 @@ fn network_line(network: &RunNetwork) -> String {
         ),
         RunNetwork::Host => "network: host".to_owned(),
     }
-}
-
-/// Prints `line` and flushes it, so the parent reads it before the child
-/// waits or exits.
-fn say(line: &str) {
-    let mut stdout = std::io::stdout();
-    writeln!(stdout, "{line}").unwrap();
-    stdout.flush().unwrap();
 }
 
 /// The plan of the cases' box: a run of the project that writes its

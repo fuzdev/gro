@@ -41,7 +41,7 @@ use std::process::Output;
 
 use gro_runtime::BINARY_NAME;
 use serde_json::Value;
-use support::{Scratch, fgro_command, spawn, version};
+use support::{Scratch, checkout_node_modules, fgro_command, spawn, version};
 
 /// The length of a string at which Node's console, and gro's, break
 /// an inspected array holding it onto lines of their own.
@@ -68,14 +68,6 @@ fn read_json(file: &str) -> Value {
         )
     });
     serde_json::from_str(&text).unwrap()
-}
-
-/// The checkout's `node_modules`, canonical, as the box's note names it.
-fn checkout_node_modules() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../node_modules")
-        .canonicalize()
-        .unwrap()
 }
 
 /// A run's exit code and output, as text.

@@ -25,13 +25,13 @@
 mod support;
 
 use std::io::BufRead as _;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Command, Stdio};
 
 use gro_runtime::BINARY_NAME;
 use support::{
     GRANT_FLAGS_GO, KillOnDrop, Scratch, fgro_command, file_url, frame_url, own_filters,
-    shell_word, spawn, unboxed_note,
+    private_dirs, python3, shell_word, spawn, unboxed_note,
 };
 
 /// The variables the run and its box read, cleared so the harness's own
@@ -113,25 +113,6 @@ fn run(command: Command) -> (Option<i32>, String, String) {
         String::from_utf8_lossy(&output.stdout).into_owned(),
         String::from_utf8_lossy(&output.stderr).into_owned(),
     )
-}
-
-/// `python3` on this process's `PATH`, by its path.
-fn python3() -> PathBuf {
-    std::env::split_paths(&std::env::var_os("PATH").unwrap())
-        .map(|dir| dir.join("python3"))
-        .find(|path| path.is_file())
-        .unwrap()
-}
-
-/// The private directories under `scratch`'s temporary directory.
-fn private_dirs(scratch: &Scratch) -> Vec<String> {
-    let mut made: Vec<String> = std::fs::read_dir(scratch.0.join("tmp"))
-        .unwrap()
-        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
-        .filter(|name| name.starts_with("gro-"))
-        .collect();
-    made.sort();
-    made
 }
 
 /// What a write the box refuses says to `gro run`'s code, where it writes

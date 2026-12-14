@@ -7,7 +7,7 @@ use std::process::Command;
 
 use gro_runtime::BINARY_NAME;
 
-use crate::support::{self, Scratch, fgro_command};
+use crate::support::{self, Scratch, fgro_command, private_dirs};
 use crate::{CLEARED, checkout_node_modules, in_tree, probe_args, probe_tree, run};
 
 /// A project for a write flag's refusals before the box: its own `.git`,
@@ -47,15 +47,6 @@ fn in_write_flag_project(scratch: &Scratch, args: &[&str]) -> (Option<i32>, Stri
         .current_dir(scratch.0.join("project"))
         .env("TMPDIR", scratch.0.join("tmp"));
     run(command)
-}
-
-/// The run's private directories in `scratch`'s temporary directory.
-fn private_dirs(scratch: &Scratch) -> Vec<String> {
-    std::fs::read_dir(scratch.0.join("tmp"))
-        .unwrap()
-        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
-        .filter(|name| name.starts_with("gro-"))
-        .collect()
 }
 
 /// Where gro's own code writes the whole project, a program's directory
