@@ -2,6 +2,7 @@ import { posix_join } from '@fuzdev/fuz_util/path.ts';
 
 import type { FsPaths } from './fs_paths.ts';
 import type { FsSearchResult } from './fs_search.ts';
+import { compare_paths_by_segment } from './internal/code_points.ts';
 
 /**
  * The file pattern `gro test` passes to Vitest by default,
@@ -77,7 +78,7 @@ export const find_test_files = async (
 	};
 	await search('', false);
 
-	return found.sort((a, b) => a.path.localeCompare(b.path));
+	return found.sort((a, b) => compare_paths_by_segment(a.path, b.path));
 };
 
 // Vitest matches the pattern against the path ignoring case, and it holds no `/`,

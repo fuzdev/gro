@@ -73,6 +73,16 @@ describe('task_registry_find', () => {
 		]);
 	});
 
+	test("sorts by code point, not the machine's locale", async () => {
+		const dir = create_project(['src/lib/a.task.ts', 'src/lib/B.task.ts', 'src/lib/_c.task.ts']);
+		const entries = await find_tasks(join(dir, 'src'), search_filters, dir);
+		assert.deepEqual(to_names(entries), [
+			'src/lib/B.task.ts',
+			'src/lib/_c.task.ts',
+			'src/lib/a.task.ts'
+		]);
+	});
+
 	test('a subdirectory keeps names relative to the root', async () => {
 		const dir = create_project(['src/lib/greet.task.ts', 'src/test/x.task.ts']);
 		const entries = await find_tasks(join(dir, 'src/lib/'), search_filters, dir);

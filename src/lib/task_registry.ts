@@ -75,7 +75,7 @@ export interface TaskRegistryEntry {
 
 /**
  * Finds the task files under `dir`, named by their paths relative to `root`,
- * the names `invoke_task` and `gro task` give them, sorted by name.
+ * the names `invoke_task` and `gro task` give them, in the order of `fs_search`.
  * @param fs_paths - searches `dir`
  * @param dir - the directory to search, absolute or relative to the project of `fs_paths`
  * @param search_filters - the filters each file and directory must pass, given paths relative to `root`,
@@ -93,9 +93,7 @@ export const task_registry_find = async (
 		filter: to_search_filters_relative(search_filters, root, dir),
 		file_filter: is_task_path
 	});
-	return found
-		.map(({ id }) => ({ name: to_task_path(id, root), id }))
-		.sort((a, b) => a.name.localeCompare(b.name));
+	return found.map(({ id }) => ({ name: to_task_path(id, root), id }));
 };
 
 const IDENTIFIER_MATCHER = /^[A-Za-z_$][\w$]*$/;

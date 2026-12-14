@@ -50,8 +50,16 @@ describe('find_test_files', () => {
 				'src/t.test.tsx',
 				'src/a.svelte.test.ts'
 			]),
-			['a.svelte.test.ts', 'a/b/c.test.js', 'm.test.mts', 'n.test.cjs', 't.test.tsx', 'z.test.ts']
+			['a/b/c.test.js', 'a.svelte.test.ts', 'm.test.mts', 'n.test.cjs', 't.test.tsx', 'z.test.ts']
 		);
+	});
+
+	test("sorts by code point, not the machine's locale", async () => {
+		assert.deepEqual(await find_paths(['src/a.test.ts', 'src/B.test.ts', 'src/_c.test.ts']), [
+			'B.test.ts',
+			'_c.test.ts',
+			'a.test.ts'
+		]);
 	});
 
 	test('skips what the default include or the pattern would drop', async () => {
@@ -70,8 +78,8 @@ describe('find_test_files', () => {
 
 	test('finds a `.spec.` file whose path the pattern matches, the pattern ignoring case', async () => {
 		assert.deepEqual(await find_paths(['src/a.test.d/s.spec.ts', 'src/B.TEST.D/s.spec.ts']), [
-			'a.test.d/s.spec.ts',
-			'B.TEST.D/s.spec.ts'
+			'B.TEST.D/s.spec.ts',
+			'a.test.d/s.spec.ts'
 		]);
 	});
 
