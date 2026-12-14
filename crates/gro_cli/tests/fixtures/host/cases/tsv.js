@@ -301,9 +301,9 @@ const SCENARIOS = {
 			loc: describe(failure.error.loc),
 			point: describe(failure.error.loc.start),
 			imports: describe(imports),
-			records: describe(imports.imports),
-			record: describe(imports.imports[0]),
-			specifier: describe(imports.imports[0].specifier),
+			records: describe(imports.records),
+			record: describe(imports.records[0]),
+			specifier: describe(imports.records[0].specifier),
 			another_result_each_call: ns.format_typescript('let x') !== result,
 			new_format: thrown(() => new ns.format_typescript('x')),
 			new_factory: thrown(() => new ns.create_ignore_stack()),
@@ -429,7 +429,7 @@ const SCENARIOS = {
 				if (parse) {
 					const parsed = parse(source);
 					out[`imports ${name} ${depth}`] = parsed.ok
-						? `ok ${parsed.imports.length}`
+						? `ok ${parsed.records.length}`
 						: parsed.error;
 				}
 			}

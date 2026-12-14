@@ -1824,30 +1824,30 @@ dependencies = [
 
 [[package]]
 name = "tsv_css"
-version = "0.10.0"
+version = "0.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6e6c3520d60a23e2126db7dc5048a770ad142e090fbbd004ba33884bb219045c"
+checksum = "2404b7dab64466e94d34f3824e678a7248f945b82cc7c168d73ed30ad0f75624"
 dependencies = [
  "tsv_lang",
 ]
 
 [[package]]
 name = "tsv_html"
-version = "0.10.0"
+version = "0.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e713abe7b653222d8c81ed44ff4d27bfa97518deaa8ffe27d9a3952f9db8f2cc"
+checksum = "3ecbf9d53114f364fb3c2ce708d32c7dc694905c3f9ac58d368475c1da7f936a"
 
 [[package]]
 name = "tsv_ignore"
-version = "0.10.0"
+version = "0.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d7e0d1da3342fb6332bb4b0cded7cec832e3569428e865ce27e131ddd096b453"
+checksum = "629374680238e147b2ddefc77dac7c4ed52b177ffe8f98e51c6f28549cff8751"
 
 [[package]]
 name = "tsv_lang"
-version = "0.10.0"
+version = "0.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c1b13ec1dc55c769ffdbb87b05d41c7044a134bb67b26f1e1a0cb4f0b09c5775"
+checksum = "3f3de3bb838bd89517068f6b1a81fb98325742fc58bfe0f58ae0f66f1d39b894"
 dependencies = [
  "smallvec",
  "unicode-ident",
@@ -1857,9 +1857,9 @@ dependencies = [
 
 [[package]]
 name = "tsv_svelte"
-version = "0.10.0"
+version = "0.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8757b3dfc624f3d26b7271692ef881927cf962aa5b8c0fd535dad5170b565c0c"
+checksum = "3286dc9581b24e40cf32775511ce09cbfa404b74fc91322b11bea60797896562"
 dependencies = [
  "smallvec",
  "tsv_css",
@@ -1870,9 +1870,9 @@ dependencies = [
 
 [[package]]
 name = "tsv_ts"
-version = "0.10.0"
+version = "0.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9801113f823caa54f553c40fe446307affac620f203b41ba6c56f8ce4750d32a"
+checksum = "45b0dfca2ffc76581c93416520d90643c2b79722dc20648952a8c28855fd886e"
 dependencies = [
  "smallvec",
  "tsv_lang",

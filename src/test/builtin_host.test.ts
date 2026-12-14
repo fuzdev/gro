@@ -150,8 +150,7 @@ describe('a program grant', () => {
 		const handles = create_handles();
 		// only a copy on `PATH`, which never runs in place of the project's
 		handles.find.mockImplementation(((name: string) =>
-			name === 'vitest' ? program : null) as never
-		);
+			name === 'vitest' ? program : null) as never);
 		const host = create_builtin_host(handles, {
 			programs: { vitest_cli: { name: 'vitest', local: true } }
 		});
@@ -161,8 +160,7 @@ describe('a program grant', () => {
 			['node_modules/.bin/vitest']
 		);
 		handles.find.mockImplementation(((name: string) =>
-			name === 'node_modules/.bin/vitest' ? program : null) as never
-		);
+			name === 'node_modules/.bin/vitest' ? program : null) as never);
 		assert.strictEqual(host.programs.find('vitest_cli'), program);
 	});
 

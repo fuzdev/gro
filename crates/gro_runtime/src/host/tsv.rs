@@ -27,8 +27,8 @@
 //! byte-order mark removed ([`Utf16Offsets`]).
 //!
 //! Every call runs on the run's thread, sized by `STACK_SIZE` to tsv's
-//! contract, where tsv's depth limits make input nested past them a parse
-//! error, never a stack overflow. A panic in tsv, which only a bug of tsv's
+//! contract, where tsv's depth limits make input nested past them a
+//! returned error, never a stack overflow. A panic in tsv, which only a bug of tsv's
 //! is, ends the process: the release build aborts on it, and a debug one
 //! can't unwind out of the native callback, so it aborts too. A stack's
 //! precedence is push order, so a deeper layer pushed before a shallower one
@@ -151,7 +151,7 @@ pub fn format<'s>(
 
 /// `parse_imports_typescript(source, options)` with `svelte` false, else
 /// `parse_imports_svelte(source, options)`: `{ok: true, hasModuleSyntax,
-/// imports}`, or `{ok: false, error}` for a source that doesn't parse.
+/// records}`, or `{ok: false, error}` for a source that doesn't parse.
 /// `None` with an exception pending when it threw.
 pub fn parse_imports<'s>(
     scope: &v8::PinScope<'s, '_>,
@@ -180,7 +180,7 @@ pub fn parse_imports<'s>(
     }
 }
 
-/// `{ok: true, hasModuleSyntax, imports}` of `imports`, collected from
+/// `{ok: true, hasModuleSyntax, records}` of `imports`, collected from
 /// `text`, each record's keys in the binding's order.
 fn imports_result<'s>(
     scope: &v8::PinScope<'s, '_>,
@@ -236,7 +236,7 @@ fn imports_result<'s>(
         &[
             ("ok", ok),
             ("hasModuleSyntax", has_module_syntax),
-            ("imports", records),
+            ("records", records),
         ],
     )?;
     Some(made.into())
@@ -244,7 +244,7 @@ fn imports_result<'s>(
 
 /// `{ok: false, error}` of `error`, as tsv's binding returns a failure it
 /// can point at in the source: `kind` `'refused'` for a format's refusal,
-/// `'parse'` for anything else, its `message`, `frame`, `start`, `end`, and
+/// `'too_deep'` for a source past tsv's depth limits, `'parse'` for anything else, its `message`, `frame`, `start`, `end`, and
 /// `loc`. One with no point, a source past tsv's size cap, is thrown as an
 /// `Error` of its text. `None` with an exception pending.
 fn failure<'s>(scope: &v8::PinScope<'s, '_>, error: &Error) -> Option<v8::Local<'s, v8::Value>> {
@@ -252,10 +252,11 @@ fn failure<'s>(scope: &v8::PinScope<'s, '_>, error: &Error) -> Option<v8::Local<
         throw_error(scope, &format!("{error:#}"));
         return None;
     };
-    let kind = if report.kind == tsv_ts::ErrorKind::Refusal {
-        "refused"
-    } else {
-        "parse"
+    let kind = match report.kind {
+        tsv_ts::ErrorKind::Refusal => "refused",
+        tsv_ts::ErrorKind::TooDeep => "too_deep",
+        // a syntax error, and any kind tsv adds, as its binding reads one
+        _ => "parse",
     };
     let position = |point: tsv_ts::WirePoint| {
         let line = number(scope, point.line);

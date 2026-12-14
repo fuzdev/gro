@@ -41,7 +41,7 @@ export const parse_imports = (
 	}
 	if (!result.ok) return { ok: false, error: result.error };
 	const specifiers: Array<ImportSpecifier> = [];
-	for (const record of result.imports) {
+	for (const record of result.records) {
 		if (record.typeOnly !== null) continue;
 		const value = record.specifier?.value;
 		if (value) specifiers.push(value);

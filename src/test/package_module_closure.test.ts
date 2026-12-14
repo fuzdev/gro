@@ -243,7 +243,7 @@ const to_specifiers = (id: string, dynamic = true): Array<string> => {
 	const parsed = parse_imports_typescript(readFileSync(id, 'utf8'));
 	if (!parsed.ok) assert.fail(`${id} doesn't parse: ${parsed.error.message}`);
 	const specifiers: Array<string> = [];
-	for (const record of parsed.imports) {
+	for (const record of parsed.records) {
 		if (record.typeOnly === 'statement' || (!dynamic && record.kind === 'dynamic')) continue;
 		const value = record.specifier?.value;
 		if (value) specifiers.push(value);
@@ -257,7 +257,7 @@ const to_specifiers = (id: string, dynamic = true): Array<string> => {
 const to_dynamic_specifiers = (id: string): Array<string> => {
 	const parsed = parse_imports_typescript(readFileSync(id, 'utf8'));
 	if (!parsed.ok) assert.fail(`${id} doesn't parse: ${parsed.error.message}`);
-	return parsed.imports.flatMap((record) =>
+	return parsed.records.flatMap((record) =>
 		record.kind === 'dynamic' && record.specifier ? [record.specifier.value] : []
 	);
 };

@@ -123,7 +123,7 @@ export const rewrite_dist_file_imports = (path: string, content: string, log?: L
 	let next = '';
 	let cursor = 0;
 	// the records are in source order
-	for (const { specifier } of parsed.imports) {
+	for (const { specifier } of parsed.records) {
 		if (!specifier) continue;
 		const start = specifier.start + offset;
 		const end = specifier.end + offset;

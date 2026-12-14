@@ -84,12 +84,13 @@ export interface TsvPosition {
 }
 
 /**
- * Why a source didn't format or parse: `'parse'`, a syntax error, whose `end` is its `start`, or
+ * Why a source didn't format or parse: `'parse'`, a syntax error, whose `end` is its `start`;
+ * `'too_deep'`, a source nested past tsv's depth limits, its span the point they tripped at; or
  * `'refused'`, `format_svelte`'s refusal of a lone CR inside an in-tag `//` comment, which
  * reformatting would turn into a line break that ends the comment early, its span the CR.
  */
 export interface TsvError {
-	kind: 'parse' | 'refused';
+	kind: 'parse' | 'too_deep' | 'refused';
 	/** What went wrong, on one line. */
 	message: string;
 	/** The `line:column` header and the source line around the error, then a caret under it. */
@@ -148,7 +149,7 @@ export interface TsvImportRecord extends TsvSpan {
  * parses, or why it didn't parse.
  */
 export type TsvImportsResult =
-	{ ok: true; hasModuleSyntax: boolean; imports: Array<TsvImportRecord> } | TsvFailure;
+	{ ok: true; hasModuleSyntax: boolean; records: Array<TsvImportRecord> } | TsvFailure;
 
 /**
  * A stack of gitignore-style layers matching paths relative to its root.

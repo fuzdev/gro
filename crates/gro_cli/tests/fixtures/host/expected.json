@@ -3218,7 +3218,7 @@
 						"enumerable": true,
 						"configurable": true
 					},
-					"imports": {
+					"records": {
 						"type": "object",
 						"writable": true,
 						"enumerable": true,
@@ -6238,7 +6238,7 @@
 			"format typescript 100": "ok 10201",
 			"imports typescript 100": "ok 0",
 			"format typescript 300": {
-				"kind": "parse",
+				"kind": "too_deep",
 				"message": "Nesting exceeds tsv's depth limit of 256 wire levels",
 				"frame": "1:257 …[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]…\n                                                                                                                               ^ here",
 				"start": 256,
@@ -6255,7 +6255,7 @@
 				}
 			},
 			"imports typescript 300": {
-				"kind": "parse",
+				"kind": "too_deep",
 				"message": "Nesting exceeds tsv's depth limit of 256 wire levels",
 				"frame": "1:257 …[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]…\n                                                                                                                               ^ here",
 				"start": 256,
@@ -6272,7 +6272,7 @@
 				}
 			},
 			"format typescript 10000": {
-				"kind": "parse",
+				"kind": "too_deep",
 				"message": "Nesting exceeds tsv's depth limit of 256 wire levels",
 				"frame": "1:257 …[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[…\n                                                                                                                               ^ here",
 				"start": 256,
@@ -6289,7 +6289,7 @@
 				}
 			},
 			"imports typescript 10000": {
-				"kind": "parse",
+				"kind": "too_deep",
 				"message": "Nesting exceeds tsv's depth limit of 256 wire levels",
 				"frame": "1:257 …[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[…\n                                                                                                                               ^ here",
 				"start": 256,
@@ -6306,7 +6306,7 @@
 				}
 			},
 			"format typescript 100000": {
-				"kind": "parse",
+				"kind": "too_deep",
 				"message": "Nesting exceeds tsv's depth limit of 256 wire levels",
 				"frame": "1:257 …[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[…\n                                                                                                                               ^ here",
 				"start": 256,
@@ -6323,7 +6323,7 @@
 				}
 			},
 			"imports typescript 100000": {
-				"kind": "parse",
+				"kind": "too_deep",
 				"message": "Nesting exceeds tsv's depth limit of 256 wire levels",
 				"frame": "1:257 …[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[…\n                                                                                                                               ^ here",
 				"start": 256,
@@ -6344,7 +6344,7 @@
 			"format typescript_chain 300": "ok 615",
 			"imports typescript_chain 300": "ok 0",
 			"format typescript_chain 10000": {
-				"kind": "parse",
+				"kind": "too_deep",
 				"message": "Chain of operators, member accesses, calls, assertions or type suffixes exceeds tsv's length limit",
 				"frame": "1:11042 ….a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.…\n                                                                                                                                 ^ here",
 				"start": 11041,
@@ -6361,7 +6361,7 @@
 				}
 			},
 			"imports typescript_chain 10000": {
-				"kind": "parse",
+				"kind": "too_deep",
 				"message": "Chain of operators, member accesses, calls, assertions or type suffixes exceeds tsv's length limit",
 				"frame": "1:11042 ….a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.…\n                                                                                                                                 ^ here",
 				"start": 11041,
@@ -6378,7 +6378,7 @@
 				}
 			},
 			"format typescript_chain 100000": {
-				"kind": "parse",
+				"kind": "too_deep",
 				"message": "Chain of operators, member accesses, calls, assertions or type suffixes exceeds tsv's length limit",
 				"frame": "1:11042 ….a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.…\n                                                                                                                                 ^ here",
 				"start": 11041,
@@ -6395,7 +6395,7 @@
 				}
 			},
 			"imports typescript_chain 100000": {
-				"kind": "parse",
+				"kind": "too_deep",
 				"message": "Chain of operators, member accesses, calls, assertions or type suffixes exceeds tsv's length limit",
 				"frame": "1:11042 ….a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.…\n                                                                                                                                 ^ here",
 				"start": 11041,
@@ -6416,7 +6416,7 @@
 			"format typescript_binary 300": "ok 1503",
 			"imports typescript_binary 300": "ok 0",
 			"format typescript_binary 10000": {
-				"kind": "parse",
+				"kind": "too_deep",
 				"message": "Chain of operators, member accesses, calls, assertions or type suffixes exceeds tsv's length limit",
 				"frame": "1:11042 …+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+…\n                                                                                                                                 ^ here",
 				"start": 11041,
@@ -6433,7 +6433,7 @@
 				}
 			},
 			"imports typescript_binary 10000": {
-				"kind": "parse",
+				"kind": "too_deep",
 				"message": "Chain of operators, member accesses, calls, assertions or type suffixes exceeds tsv's length limit",
 				"frame": "1:11042 …+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+…\n                                                                                                                                 ^ here",
 				"start": 11041,
@@ -6450,7 +6450,7 @@
 				}
 			},
 			"format typescript_binary 100000": {
-				"kind": "parse",
+				"kind": "too_deep",
 				"message": "Chain of operators, member accesses, calls, assertions or type suffixes exceeds tsv's length limit",
 				"frame": "1:11042 …+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+…\n                                                                                                                                 ^ here",
 				"start": 11041,
@@ -6467,7 +6467,7 @@
 				}
 			},
 			"imports typescript_binary 100000": {
-				"kind": "parse",
+				"kind": "too_deep",
 				"message": "Chain of operators, member accesses, calls, assertions or type suffixes exceeds tsv's length limit",
 				"frame": "1:11042 …+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+…\n                                                                                                                                 ^ here",
 				"start": 11041,
@@ -6486,7 +6486,7 @@
 			"format svelte 100": "ok 11100",
 			"imports svelte 100": "ok 0",
 			"format svelte 300": {
-				"kind": "parse",
+				"kind": "too_deep",
 				"message": "Nesting exceeds tsv's depth limit of 256 wire levels",
 				"frame": "1:641 …<div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><…\n                                                                                                                               ^ here",
 				"start": 640,
@@ -6503,7 +6503,7 @@
 				}
 			},
 			"imports svelte 300": {
-				"kind": "parse",
+				"kind": "too_deep",
 				"message": "Nesting exceeds tsv's depth limit of 256 wire levels",
 				"frame": "1:641 …<div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><…\n                                                                                                                               ^ here",
 				"start": 640,
@@ -6520,7 +6520,7 @@
 				}
 			},
 			"format svelte 10000": {
-				"kind": "parse",
+				"kind": "too_deep",
 				"message": "Nesting exceeds tsv's depth limit of 256 wire levels",
 				"frame": "1:641 …<div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><…\n                                                                                                                               ^ here",
 				"start": 640,
@@ -6537,7 +6537,7 @@
 				}
 			},
 			"imports svelte 10000": {
-				"kind": "parse",
+				"kind": "too_deep",
 				"message": "Nesting exceeds tsv's depth limit of 256 wire levels",
 				"frame": "1:641 …<div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><…\n                                                                                                                               ^ here",
 				"start": 640,
@@ -6554,7 +6554,7 @@
 				}
 			},
 			"format svelte 100000": {
-				"kind": "parse",
+				"kind": "too_deep",
 				"message": "Nesting exceeds tsv's depth limit of 256 wire levels",
 				"frame": "1:641 …<div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><…\n                                                                                                                               ^ here",
 				"start": 640,
@@ -6571,7 +6571,7 @@
 				}
 			},
 			"imports svelte 100000": {
-				"kind": "parse",
+				"kind": "too_deep",
 				"message": "Nesting exceeds tsv's depth limit of 256 wire levels",
 				"frame": "1:641 …<div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><…\n                                                                                                                               ^ here",
 				"start": 640,
@@ -6590,7 +6590,7 @@
 			"format svelte_blocks 100": "ok 15223",
 			"imports svelte_blocks 100": "ok 0",
 			"format svelte_blocks 300": {
-				"kind": "parse",
+				"kind": "too_deep",
 				"message": "Nesting exceeds tsv's depth limit of 256 wire levels",
 				"frame": "1:897 …}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#…\n                                                                                                                               ^ here",
 				"start": 896,
@@ -6607,7 +6607,7 @@
 				}
 			},
 			"imports svelte_blocks 300": {
-				"kind": "parse",
+				"kind": "too_deep",
 				"message": "Nesting exceeds tsv's depth limit of 256 wire levels",
 				"frame": "1:897 …}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#…\n                                                                                                                               ^ here",
 				"start": 896,
@@ -6624,7 +6624,7 @@
 				}
 			},
 			"format svelte_blocks 10000": {
-				"kind": "parse",
+				"kind": "too_deep",
 				"message": "Nesting exceeds tsv's depth limit of 256 wire levels",
 				"frame": "1:897 …}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#…\n                                                                                                                               ^ here",
 				"start": 896,
@@ -6641,7 +6641,7 @@
 				}
 			},
 			"imports svelte_blocks 10000": {
-				"kind": "parse",
+				"kind": "too_deep",
 				"message": "Nesting exceeds tsv's depth limit of 256 wire levels",
 				"frame": "1:897 …}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#…\n                                                                                                                               ^ here",
 				"start": 896,
@@ -6658,7 +6658,7 @@
 				}
 			},
 			"format svelte_blocks 100000": {
-				"kind": "parse",
+				"kind": "too_deep",
 				"message": "Nesting exceeds tsv's depth limit of 256 wire levels",
 				"frame": "1:897 …}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#…\n                                                                                                                               ^ here",
 				"start": 896,
@@ -6675,7 +6675,7 @@
 				}
 			},
 			"imports svelte_blocks 100000": {
-				"kind": "parse",
+				"kind": "too_deep",
 				"message": "Nesting exceeds tsv's depth limit of 256 wire levels",
 				"frame": "1:897 …}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#if a}{#…\n                                                                                                                               ^ here",
 				"start": 896,
@@ -6693,7 +6693,7 @@
 			},
 			"format css 100": "ok 10500",
 			"format css 300": {
-				"kind": "parse",
+				"kind": "too_deep",
 				"message": "Nesting exceeds tsv's depth limit of 256 wire levels",
 				"frame": "1:257 …a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a…\n                                                                                                                               ^ here",
 				"start": 256,
@@ -6710,7 +6710,7 @@
 				}
 			},
 			"format css 10000": {
-				"kind": "parse",
+				"kind": "too_deep",
 				"message": "Nesting exceeds tsv's depth limit of 256 wire levels",
 				"frame": "1:257 …a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a…\n                                                                                                                               ^ here",
 				"start": 256,
@@ -6727,7 +6727,7 @@
 				}
 			},
 			"format css 100000": {
-				"kind": "parse",
+				"kind": "too_deep",
 				"message": "Nesting exceeds tsv's depth limit of 256 wire levels",
 				"frame": "1:257 …a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a{a…\n                                                                                                                               ^ here",
 				"start": 256,
@@ -6751,7 +6751,7 @@
 			"typescript static": {
 				"ok": true,
 				"hasModuleSyntax": true,
-				"imports": [
+				"records": [
 					{
 						"kind": "static",
 						"start": 0,
@@ -6809,7 +6809,7 @@
 			"typescript static as a module": {
 				"ok": true,
 				"hasModuleSyntax": true,
-				"imports": [
+				"records": [
 					{
 						"kind": "static",
 						"start": 0,
@@ -6887,7 +6887,7 @@
 			"typescript re_exports": {
 				"ok": true,
 				"hasModuleSyntax": true,
-				"imports": [
+				"records": [
 					{
 						"kind": "re_export",
 						"start": 0,
@@ -6932,7 +6932,7 @@
 			"typescript re_exports as a module": {
 				"ok": true,
 				"hasModuleSyntax": true,
-				"imports": [
+				"records": [
 					{
 						"kind": "re_export",
 						"start": 0,
@@ -6997,7 +6997,7 @@
 			"typescript type_only": {
 				"ok": true,
 				"hasModuleSyntax": true,
-				"imports": [
+				"records": [
 					{
 						"kind": "static",
 						"start": 0,
@@ -7055,7 +7055,7 @@
 			"typescript type_only as a module": {
 				"ok": true,
 				"hasModuleSyntax": true,
-				"imports": [
+				"records": [
 					{
 						"kind": "static",
 						"start": 0,
@@ -7133,7 +7133,7 @@
 			"typescript dynamic": {
 				"ok": true,
 				"hasModuleSyntax": false,
-				"imports": [
+				"records": [
 					{
 						"kind": "dynamic",
 						"start": 10,
@@ -7209,7 +7209,7 @@
 			"typescript dynamic as a module": {
 				"ok": true,
 				"hasModuleSyntax": false,
-				"imports": [
+				"records": [
 					{
 						"kind": "dynamic",
 						"start": 10,
@@ -7285,7 +7285,7 @@
 			"typescript dynamic as a script": {
 				"ok": true,
 				"hasModuleSyntax": false,
-				"imports": [
+				"records": [
 					{
 						"kind": "dynamic",
 						"start": 10,
@@ -7361,7 +7361,7 @@
 			"typescript equals": {
 				"ok": true,
 				"hasModuleSyntax": false,
-				"imports": [
+				"records": [
 					{
 						"kind": "import_equals",
 						"start": 0,
@@ -7393,7 +7393,7 @@
 			"typescript equals as a module": {
 				"ok": true,
 				"hasModuleSyntax": false,
-				"imports": [
+				"records": [
 					{
 						"kind": "import_equals",
 						"start": 0,
@@ -7445,7 +7445,7 @@
 			"typescript attributes": {
 				"ok": true,
 				"hasModuleSyntax": true,
-				"imports": [
+				"records": [
 					{
 						"kind": "static",
 						"start": 0,
@@ -7483,7 +7483,7 @@
 			"typescript attributes as a module": {
 				"ok": true,
 				"hasModuleSyntax": true,
-				"imports": [
+				"records": [
 					{
 						"kind": "static",
 						"start": 0,
@@ -7541,7 +7541,7 @@
 			"typescript phases": {
 				"ok": true,
 				"hasModuleSyntax": true,
-				"imports": [
+				"records": [
 					{
 						"kind": "static",
 						"start": 0,
@@ -7573,7 +7573,7 @@
 			"typescript phases as a module": {
 				"ok": true,
 				"hasModuleSyntax": true,
-				"imports": [
+				"records": [
 					{
 						"kind": "static",
 						"start": 0,
@@ -7625,7 +7625,7 @@
 			"typescript escapes": {
 				"ok": true,
 				"hasModuleSyntax": true,
-				"imports": [
+				"records": [
 					{
 						"kind": "static",
 						"start": 0,
@@ -7670,7 +7670,7 @@
 			"typescript escapes as a module": {
 				"ok": true,
 				"hasModuleSyntax": true,
-				"imports": [
+				"records": [
 					{
 						"kind": "static",
 						"start": 0,
@@ -7735,7 +7735,7 @@
 			"typescript multibyte": {
 				"ok": true,
 				"hasModuleSyntax": true,
-				"imports": [
+				"records": [
 					{
 						"kind": "static",
 						"start": 17,
@@ -7754,7 +7754,7 @@
 			"typescript multibyte as a module": {
 				"ok": true,
 				"hasModuleSyntax": true,
-				"imports": [
+				"records": [
 					{
 						"kind": "static",
 						"start": 17,
@@ -7793,7 +7793,7 @@
 			"typescript bom": {
 				"ok": true,
 				"hasModuleSyntax": true,
-				"imports": [
+				"records": [
 					{
 						"kind": "static",
 						"start": 1,
@@ -7812,7 +7812,7 @@
 			"typescript bom as a module": {
 				"ok": true,
 				"hasModuleSyntax": true,
-				"imports": [
+				"records": [
 					{
 						"kind": "static",
 						"start": 1,
@@ -7851,7 +7851,7 @@
 			"typescript crlf": {
 				"ok": true,
 				"hasModuleSyntax": true,
-				"imports": [
+				"records": [
 					{
 						"kind": "static",
 						"start": 0,
@@ -7883,7 +7883,7 @@
 			"typescript crlf as a module": {
 				"ok": true,
 				"hasModuleSyntax": true,
-				"imports": [
+				"records": [
 					{
 						"kind": "static",
 						"start": 0,
@@ -7935,7 +7935,7 @@
 			"typescript script": {
 				"ok": true,
 				"hasModuleSyntax": false,
-				"imports": []
+				"records": []
 			},
 			"typescript script as a module": {
 				"ok": false,
@@ -7960,32 +7960,32 @@
 			"typescript script as a script": {
 				"ok": true,
 				"hasModuleSyntax": false,
-				"imports": []
+				"records": []
 			},
 			"typescript type_positions": {
 				"ok": true,
 				"hasModuleSyntax": false,
-				"imports": []
+				"records": []
 			},
 			"typescript type_positions as a module": {
 				"ok": true,
 				"hasModuleSyntax": false,
-				"imports": []
+				"records": []
 			},
 			"typescript type_positions as a script": {
 				"ok": true,
 				"hasModuleSyntax": false,
-				"imports": []
+				"records": []
 			},
 			"typescript top_level_await": {
 				"ok": true,
 				"hasModuleSyntax": true,
-				"imports": []
+				"records": []
 			},
 			"typescript top_level_await as a module": {
 				"ok": true,
 				"hasModuleSyntax": true,
-				"imports": []
+				"records": []
 			},
 			"typescript top_level_await as a script": {
 				"ok": false,
@@ -8010,17 +8010,17 @@
 			"typescript empty": {
 				"ok": true,
 				"hasModuleSyntax": false,
-				"imports": []
+				"records": []
 			},
 			"typescript empty as a module": {
 				"ok": true,
 				"hasModuleSyntax": false,
-				"imports": []
+				"records": []
 			},
 			"typescript empty as a script": {
 				"ok": true,
 				"hasModuleSyntax": false,
-				"imports": []
+				"records": []
 			},
 			"typescript syntax_error": {
 				"ok": false,
@@ -8085,7 +8085,7 @@
 			"typescript module_only_as_script": {
 				"ok": true,
 				"hasModuleSyntax": true,
-				"imports": [
+				"records": [
 					{
 						"kind": "static",
 						"start": 0,
@@ -8104,7 +8104,7 @@
 			"typescript module_only_as_script as a module": {
 				"ok": true,
 				"hasModuleSyntax": true,
-				"imports": [
+				"records": [
 					{
 						"kind": "static",
 						"start": 0,
@@ -8143,7 +8143,7 @@
 			"svelte instance": {
 				"ok": true,
 				"hasModuleSyntax": true,
-				"imports": [
+				"records": [
 					{
 						"kind": "static",
 						"start": 20,
@@ -8188,7 +8188,7 @@
 			"svelte both_scripts": {
 				"ok": true,
 				"hasModuleSyntax": true,
-				"imports": [
+				"records": [
 					{
 						"kind": "static",
 						"start": 38,
@@ -8220,12 +8220,12 @@
 			"svelte markup_only": {
 				"ok": true,
 				"hasModuleSyntax": false,
-				"imports": []
+				"records": []
 			},
 			"svelte bom": {
 				"ok": true,
 				"hasModuleSyntax": true,
-				"imports": [
+				"records": [
 					{
 						"kind": "static",
 						"start": 8,
@@ -8244,7 +8244,7 @@
 			"svelte multibyte": {
 				"ok": true,
 				"hasModuleSyntax": true,
-				"imports": [
+				"records": [
 					{
 						"kind": "static",
 						"start": 17,
@@ -8303,7 +8303,7 @@
 			"svelte empty": {
 				"ok": true,
 				"hasModuleSyntax": false,
-				"imports": []
+				"records": []
 			},
 			"svelte as typescript": {
 				"ok": false,

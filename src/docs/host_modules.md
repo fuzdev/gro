@@ -1034,7 +1034,7 @@ import {create_ignore_stack, format_typescript, parse_imports_svelte} from '@fuz
 const result = format_typescript(source); // {ok: true, code} or {ok: false, error}
 if (!result.ok) throw new Error(`${result.error.message}\n${result.error.frame}`);
 
-const parsed = parse_imports_svelte(component); // {ok: true, hasModuleSyntax, imports} or {ok: false, error}
+const parsed = parse_imports_svelte(component); // {ok: true, hasModuleSyntax, records} or {ok: false, error}
 
 const stack = create_ignore_stack();
 stack.push_gitignore('', gitignore);
@@ -1042,7 +1042,7 @@ stack.is_ignored('dist/app.js', false);
 ```
 
 - `format_typescript`, `format_svelte`, and `format_css` format a source, returning `{ok: true, code}`,
-  or `{ok: false, error}` for one that doesn't parse, or, from `format_svelte` alone, that it refuses to print
+  or `{ok: false, error}` for one that doesn't parse, its `kind` `'parse'`, or `'too_deep'` past tsv's depth limits, or, from `format_svelte` alone, that it refuses to print
   because printing would change its meaning (a lone CR inside an in-tag `//` comment).
   `parse_imports_typescript` and `parse_imports_svelte` return a source's module requests in source order,
   each record's `kind`, span, `specifier` (its decoded `value` and span, `null` for a computed `import()`),
@@ -1073,7 +1073,7 @@ On gro the module is tsv's own crates, `tsv_ts`, `tsv_svelte`, `tsv_css`, and `t
 and a stack's state is the host's, dropped once the stack is collected and counted toward V8's external memory
 by its size and its layers' text, not the rules parsed from it, with nothing subtracted for a pop;
 nothing bounds a stack's memory but the process's.
-A call runs on the run's thread, sized to tsv's stack contract, where input nested past tsv's depth limits is a parse error.
+A call runs on the run's thread, sized to tsv's stack contract, where input nested past tsv's depth limits is a returned error, never a stack overflow.
 A panic in tsv, which only a bug of tsv's is, ends the process, where the Node binding throws it as an error:
 the release build aborts on a panic, and a debug one can't unwind out of the host's callback.
 Its results are the Node module's, held to them by the differential cases on Gro's own files and sources of every kind.
