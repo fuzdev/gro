@@ -96,7 +96,8 @@ fn every_first_argument_but_the_binary_s_own_is_a_command_of_gro_s() {
 /// prints on gro, plain when piped and colored under `FORCE_COLOR=1`, as
 /// Gro's CLI decides its colors, reading neither the config nor Gro's
 /// peers, so a broken config and a project that installs no peers fail
-/// neither, and printing no note of the box's for a linked
+/// neither, as neither fails the refusal of a name that's no builtin in a
+/// project that installs no Gro, and printing no note of the box's for a linked
 /// `node_modules`, nor holding stdio to the box's rules; any other spelling
 /// of `-v`, like `--v`, runs Gro's CLI, which fails on each, and so do both
 /// under a `PUBLIC_LOG_LEVEL` that's set, which Gro's CLI applies.
@@ -132,6 +133,15 @@ fn the_listing_and_v_are_answered_natively() {
         );
         let (code, stdout, stderr) = run(fgro_in(&project.0, &["--v"]));
         assert_eq!(code, Some(1), "{stdout}{stderr}");
+    }
+    // a name that's no builtin is named as one, not as a missing peer
+    for project in [&unlinked, &linked] {
+        let (code, stdout, stderr) = run(fgro_in(&project.0, &["nope"]));
+        assert_eq!((code, stdout.as_str()), (Some(1), ""), "{stderr}");
+        assert!(
+            stderr.starts_with("error: no builtin `nope`; the builtins are build, "),
+            "{stderr}"
+        );
     }
     // colored, each in the bytes Gro's CLI colors them with
     let colored = |args: &[&str]| {

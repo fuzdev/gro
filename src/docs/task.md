@@ -91,7 +91,8 @@ gro reads it natively, as it reads `HOME`, and hands it to Gro's CLI, so no run 
 and with it set a bare `gro` and `gro -v` run Gro's CLI rather than answering natively.
 
 A name that's no builtin is an error listing the builtins,
-with the hint `gro task src/lib/foo.task.ts`, saying whether that file exists.
+with the hint `gro task src/lib/foo.task.ts`, saying whether that file exists
+(on gro, in a project that installs no Gro, only that a project's task runs by its path).
 A path without `gro task`, like `gro src/lib/foo.task.ts`,
 is an error naming the `gro task` form;
 for a path without a task suffix, like `gro src/lib/foo`,

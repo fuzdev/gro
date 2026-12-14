@@ -348,11 +348,12 @@ Built, except where a bullet says designed:
   Its pre-pass, gro's native step before any thread starts, reads the command's closure,
   the grant flags after the command word, and the project at the working directory,
   which must hold a project's `package.json`.
-  The command exits as a run does, its code Gro's, `2` when its pre-pass refuses it, and the Node gro's when it falls back
+  The command exits as a run does, its code Gro's, `2` when its pre-pass refuses it but `1` for a name that's no builtin, and the Node gro's when it falls back
   ([box](box.md#how-it-goes-up) has every case).
   The project must also install, in their ranges, the peer dependencies of Gro's that its embedded code imports,
   since those resolve from the project's `node_modules` ([resolver](resolver.md#gros-library)),
   so in a project that installed none every command that runs Gro's CLI fails, naming the fix.
+  The pre-pass refuses a name that's no builtin itself in a project that installs no Gro, and Gro's CLI does where the project installed gro's version, and in Gro's own checkout.
   The command then runs Gro's CLI from an entry it generates at `gro:main`, the project's origin,
   with the closure's grants joined to the flags' and packages matching the `development` condition unless `NODE_ENV` is `production`.
   It runs in the run's kernel box, which its pre-pass and the steps before V8 put up ([box](box.md#how-it-goes-up)),

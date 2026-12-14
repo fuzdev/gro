@@ -1213,6 +1213,53 @@ fn a_message_names_the_project_s_node_gro() {
     assert_eq!(run_in(&absent), (NodeGro::Absent, false));
 }
 
+/// A name that's no builtin is refused as one where the project installs no
+/// Gro, its controls escaped, while one that installed a Gro, whose version
+/// may have it, and Gro's checkout leave it to Gro's CLI.
+#[test]
+fn a_name_that_is_no_builtin_is_refused_with_no_gro_installed() {
+    let table = BuiltinGrantsTable::carried().unwrap();
+    let planned =
+        |cli_args: &[&str], project: &Project| plan_with(cli_args, Env::default(), &table, project);
+    let absent = project(None);
+    let error = planned(&["nope\u{1b}", "--help"], &absent).unwrap_err();
+    assert!(matches!(error, VerbError::NoBuiltin { .. }), "{error}");
+    assert_eq!(error.exit_code(), 1);
+    assert_eq!(
+        error.to_string(),
+        format!(
+            "no builtin `nope\\u{{1b}}`; the builtins are {}. A project's task runs by its path, \
+             like `{BINARY_NAME} task src/lib/foo.task.ts`, once gro.policy.json lists it or the \
+             project installs @fuzdev/gro",
+            table
+                .builtins
+                .keys()
+                .map(String::as_str)
+                .collect::<Vec<_>>()
+                .join(", ")
+        )
+    );
+    // ahead of the policy file, and after `-A` before the word
+    let broken_policy = Project {
+        policy: Some("nope"),
+        ..project(None)
+    };
+    assert!(matches!(
+        planned(&["nope"], &broken_policy),
+        Err(VerbError::NoBuiltin { .. })
+    ));
+    assert!(matches!(
+        planned(&["-A", "nope"], &absent),
+        Err(VerbError::AllBeforeCommand { .. })
+    ));
+    for args in [&["check"][..], &["--v"], &["src/nope"], &[""]] {
+        assert!(planned(args, &absent).is_ok(), "{args:?}");
+    }
+    for project in [project(Some(VERSION)), checkout(None)] {
+        assert!(matches!(planned(&["nope"], &project), Ok(VerbPlan::Run(_))));
+    }
+}
+
 /// In Gro's own checkout, which installs no Gro, a fallback runs the
 /// checkout's own build, rooted at the project's root, whatever the
 /// checkout's `dist/` holds, which the exec checks; under

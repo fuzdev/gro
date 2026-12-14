@@ -12,7 +12,10 @@
 //!    its Node gro ([`VerbError::AllBeforeCommand`]);
 //! 3. the project's root, the working directory, which must hold a
 //!    `package.json` that isn't a type marker, and the Gro it installed,
-//!    which with its name gives its Node gro ([`NodeGro`]);
+//!    which with its name gives its Node gro ([`NodeGro`]); then a command
+//!    word that names no builtin is refused where the project has no Node
+//!    gro ([`VerbError::NoBuiltin`]), since Gro's CLI, which refuses it
+//!    with its hints, needs peers such a project may not install;
 //! 4. the command's closure (`gro_runtime::verb::closure`), where for `gro
 //!    task <path>` the project's policy file is read first, refused when it
 //!    doesn't take it ([`VerbError::Policy`]), and a task it lists, matched by
@@ -371,6 +374,21 @@ pub enum VerbError {
         /// Why, as resolution names it.
         kind: ResolveErrorKind,
     },
+    /// The command word names no builtin, in a project that installs no Gro,
+    /// so no other version of Gro's could have it.
+    #[error(
+        "no builtin `{}`; the builtins are {}. A project's task runs by its path, like \
+         `{BINARY_NAME} {TASK_VERB} src/lib/foo.task.ts`, once gro.policy.json lists it or the \
+         project installs {GRO_PACKAGE}",
+        escape_controls(.name),
+        .builtins.join(", ")
+    )]
+    NoBuiltin {
+        /// The command word.
+        name: String,
+        /// The builtins, by name.
+        builtins: Vec<String>,
+    },
     /// The strict mode, the default, refuses a fallback the project's files
     /// decide.
     #[error(
@@ -516,12 +534,13 @@ pub enum TableFault {
 }
 
 impl VerbError {
-    /// The exit code: [`EXIT_FAILURE`] for a table Gro's own drift made,
-    /// else [`EXIT_USAGE`], since the caller must change the command line,
-    /// the environment, or the project.
+    /// The exit code: [`EXIT_FAILURE`] for a table Gro's own drift made, and
+    /// for a name that's no builtin, as Gro's CLI exits for one, else
+    /// [`EXIT_USAGE`], since the caller must change the command line, the
+    /// environment, or the project.
     pub const fn exit_code(&self) -> u8 {
         match self {
-            Self::Table { .. } => EXIT_FAILURE,
+            Self::Table { .. } | Self::NoBuiltin { .. } => EXIT_FAILURE,
             Self::FallbackPolicy(_)
             | Self::GrantFlags(_)
             | Self::AllBeforeCommand { .. }
@@ -755,6 +774,17 @@ pub fn plan(
         gro_checkout,
         installed,
     } = project;
+    if let (Some(name), NodeGro::Absent) = (&command, node_gro)
+        // an empty word is no command to Gro's CLI, which lists the builtins
+        && !name.is_empty()
+        && name != TASK_VERB
+        && !table.builtins.contains_key(name)
+    {
+        return Err(VerbError::NoBuiltin {
+            name: name.clone(),
+            builtins: table.builtins.keys().cloned().collect(),
+        });
+    }
     let mut closure = command_closure(table, &split.cli_args);
     let task_path = project_task_path(&split.cli_args);
     let mut policy_file = None;

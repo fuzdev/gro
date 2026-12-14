@@ -76,9 +76,10 @@
 //! `package.json`, a project's `package.json` or installed Gro's that can't
 //! be read, a policy file it doesn't take, a fallback the project's files or
 //! the host decide unless `GRO_FALLBACK=all`, or a fallback with no
-//! installed or built Node gro or no `node` to run it), `1` when the grants
-//! table or the working directory can't be read or `node` fails to start;
-//! and with the Node gro's code when it falls back. Its box adds its own
+//! installed or built Node gro or no `node` to run it), `1` when it refuses
+//! a name that's no builtin, in a project that installs no Gro, when the
+//! grants table or the working directory can't be read, or when `node` fails
+//! to start; and with the Node gro's code when it falls back. Its box adds its own
 //! (`start`'s module doc has them): `2` for what the caller changes
 //! (`-A`, a socket on stdio, a project root, the working directory, that
 //! is or holds the home directory, a directory a grant flag lists inside the

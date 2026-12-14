@@ -431,6 +431,7 @@ an exploit of the engine under an entry in no project reads the modules of the i
 
 1. The pre-pass reads the command's closure, the grant flags, the project, and, for `gro task <path>` and every command it doesn't send to the Node gro,
    its [policy file](authority.md#the-policy-file), and holds no descriptor when it returns.
+   It refuses a name that's no builtin itself in a project that installs no Gro, exit 1, listing the builtins.
    A [fallback](glossary.md#fallback) the command line alone decides runs the Node gro here, in the process the Node gro would have;
    one the project's files decide is refused unless `GRO_FALLBACK=all` ([authority](authority.md#what-the-first-release-is-for)).
    `-A` before the command word is refused as `-A comes before the command, and gro runs each command of Gro's in a kernel box, which -A can't lift: …`,
@@ -500,7 +501,7 @@ So a command of Gro's on gro exits with Gro's code as a run does, and `2` when i
 - a path planted where the box opens a rule or makes a tool directory, like a symlink
 - a fallback the project's files or the host decide without `GRO_FALLBACK=all`, the one the host decides where Landlock can't hold the box among them, or a fallback with no installed or built Node gro or no `node` to run it
 
-It exits `1` when the grants table or the working directory can't be read, `node` fails to start, the binary was built without its snapshot,
+It exits `1` when the pre-pass refuses a name that's no builtin, the grants table or the working directory can't be read, `node` fails to start, the binary was built without its snapshot,
 or a step of the box fails once the first has changed the process (a namespace left unusable, a tool directory that can't be made, where a linked `node_modules` leads that can't be looked at, a process with more than one thread),
 and with the Node gro's code when it falls back, where Landlock can't hold the box too under `GRO_FALLBACK=all`.
 
