@@ -186,8 +186,9 @@ A command of Gro's, like `gro check`, `test`, `typecheck`, `gen`, or `format`, r
 in a kernel box with every tool it starts, when the project installs `@fuzdev/gro` at the binary's exact version
 with the peers Gro's code imports, like `@fuzdev/fuz_util` and `@fuzdev/fuz_schema`, which npm installs beside it.
 `gro check`'s typecheck runs `tsc`, so the project installs TypeScript, as above, and has a `tsconfig.json` too.
-In the box the project is read-only but for the command's own [write roots](glossary.md#write-root), nothing under your home directory is readable but the project's own trees, the directories outside it that this machine accepts for it, what git reads there, what cargo and rustup read there when a flag grants them, the programs the run pins, and what a grant flag names,
-and there's no network but the run's own loopback ([box](box.md#what-a-commands-box-admits)).
+In the box the project is read-only but for the command's own [write roots](glossary.md#write-root), and there's no network but the run's own loopback.
+Under your home directory the run reads only the project's own trees, the directories outside it that this machine accepts for it, the programs the run pins,
+what git reads there, what cargo and rustup read there when a flag grants them, and what a grant flag names ([box](box.md#what-a-commands-box-admits)).
 A project whose `node_modules` links a directory outside it, like a sibling checkout, is refused until you accept that directory with `gro policy accept` ([box](box.md#machine-acceptance)).
 
 `tsconfig.json`:
@@ -261,8 +262,9 @@ A need the file can't accept yet, like a package's `env` or `spawn`, prints with
 Some commands run on the project's Node gro, which confines nothing, after a `note:` line that says why:
 `dev`, `build`, `clean`, `check --build`, a command that installs, `task`'s listing, and a project task the policy file doesn't list
 ([Gro's workflow](runtime.md#gros-workflow-on-the-runtime)).
-The fallbacks the project's files or the host decide, a project that installed another version of `@fuzdev/gro` and a kernel below Landlock's sixth ABI, are refused, exit 2, before anything runs,
-and so is a `gro run` in no box; `GRO_FALLBACK=all` takes them, each after a `note:` line.
+Those are the command line's choice. gro refuses, exit 2, before anything runs, to leave the box for any other reason:
+a project that installed another version of `@fuzdev/gro`, a kernel below Landlock's sixth ABI, or a `gro run` without `-A` whose box can't go up.
+`GRO_FALLBACK=all` allows each, after a `note:` line.
 Unset, the refusal reads:
 
 ```console

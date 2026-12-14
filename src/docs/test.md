@@ -77,30 +77,34 @@ and where only the route types there are stale, Vitest prints one EACCES line an
 ## Vitest's module cache
 
 Vitest 5 keeps transformed modules between runs in its module cache, `fsModuleCache`, on by default,
-in the workspace root's `node_modules/.vitest-cache` unless told otherwise,
-and runs a cached module's code as read in every later run that reads the cache,
-until the module's source, the config, or the lockfile changes,
+in the workspace root's `node_modules/.vitest-cache` unless told otherwise.
+It runs a cached module's code as read until the module's source, the config, or the lockfile changes,
 so code a test wrote into the cache runs in the next Vitest run that reads it.
 
-On gro, `gro test` and `gro check`'s test step give Vitest `--fsModuleCachePath=` naming `node_modules/.vite/vitest/boxed-module-cache`, by absolute path,
-inside Vitest's own tool directory, which no other tool's box writes ([box](box.md#what-a-commands-box-admits)) but by an `--allow-run-write=` that covers it, and Gro's own code only under a write flag that covers it, like `--allow-write=.`,
-when Vitest's box is the grants table's alone:
-the project's own `node_modules`, not a linked one, no `--allow-read=`, `--allow-run-in=`, or `--allow-run-write=vitest:` widening it, and no `--allow-run=` naming a program other than the command's own from the grants table, by its name in the run, like `node_modules/.bin/vitest`.
-Otherwise, and always on the Node gro, they pass `--fsModuleCache=false`, turning the cache off.
-Code a test writes into the cache runs in every later `test` or `check` on gro that keeps it, in Vitest's box with its own directories to write,
-until the lockfile changes, even after the test is gone; `rm -r node_modules/.vite/vitest/boxed-module-cache` clears it.
-A run given one of those flags never reads it, so code planted there never gains that run's flags.
-No Vitest reads it unless told to, but nothing stops an unconfined Vitest pointed at it, by a flag or a config, from running what's there.
-`--fsModuleCache=false` is not a protection: it keeps `gro test` from reading or making the cache,
-and on the Node gro test code can still write Vitest's default one, which a plain `vitest` run, like an editor's, would read.
+On gro, `gro test` and `gro check` keep the cache in `node_modules/.vite/vitest/boxed-module-cache`.
+No other tool's box writes there unless an `--allow-run-write=` covers it, and Gro's own code does only under a write flag that covers it, like `--allow-write=.`,
+or in a task the policy file lists with `test` and `gen` or `format` ([box](box.md#what-a-commands-box-admits)).
+`gro test` and `gro check` turn the cache off instead, with `--fsModuleCache=false`, as the Node gro always does, when
 
-A forwarded `fsModuleCache` flag decides whether the cache is on, in camel or kebab case,
-like `gro test -- --fsModuleCache` or `--no-fs-module-cache`,
-and where Gro names the cache's path, a forwarded `fsModuleCachePath` flag replaces it;
-one naming a directory Vitest's box can't write fails with `EACCES`.
-In Vitest 5, `--fs-module-cache=false` turns the cache on, and `--no-fs-module-cache` turns it off.
-The deprecated `--experimental.fsModuleCache` isn't one: Gro's `--fsModuleCache=false` overrides it,
-and where Gro passes only the path, `--experimental.fsModuleCache=false` turns the cache off.
+- `--allow-read=`, `--allow-run-in=`, or `--allow-run-write=vitest:` widens Vitest's box
+- `--allow-run=` names a program the command doesn't already start by that name: its own Vitest is `node_modules/.bin/vitest`, so `--allow-run=vitest` counts
+- `node_modules` is a link
+
+Code a test writes into that cache runs in every later `gro test` or `gro check` on gro that reads it,
+in Vitest's box, until the lockfile changes, even after the test is gone.
+A run given one of those flags never reads it, so code planted there never gains that run's flags.
+To clear it, `rm -r node_modules/.vite/vitest/boxed-module-cache`.
+
+An unconfined Vitest pointed at that directory, by a flag or a config, would run what's there.
+Turning the cache off isn't a protection either: on the Node gro a test can still write Vitest's default cache,
+which a plain `vitest` run, like an editor's, would read.
+
+To choose for yourself, forward a flag, in camel or kebab case:
+`gro test -- --fsModuleCache`, or `--no-fs-module-cache` to turn it off.
+In Vitest 5, `--fs-module-cache=false` turns the cache on.
+A forwarded `fsModuleCachePath` replaces the path Gro names, and fails with `EACCES` where Vitest's box can't write.
+The deprecated `--experimental.fsModuleCache=false` turns the cache off only where Gro passes a path;
+where Gro passes `--fsModuleCache=false`, that overrides the deprecated flag.
 
 ## When Vitest isn't declared
 

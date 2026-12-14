@@ -106,31 +106,40 @@ Grant flags, gro's (`-A`, `--allow-temp`, and `--allow-env`, `--allow-read`,
 `--allow-write`, `--allow-run`, `--allow-run-in`, `--allow-run-env`, and `--allow-run-write` with `=` and a list),
 go in a run right after the command word, before the task's own args or path:
 `gro check --allow-run=node --allow-run-env='APP_*' --watch`, `gro task --allow-read=. src/lib/foo.task.ts`.
+[run](run.md#usage) has what each grants.
 A `--help` may sit among them, as `gro run` takes it, and stays the command's:
 `gro run --help --allow-read=. x.ts` asks for `run`'s help and hands the script no grant flag.
-The Node gro takes the same grammar and confines nothing,
-so it runs the command without them and warns once, on stderr, that they have no effect.
-It checks only their spelling, not the names and directories they list,
-so `--allow-read=,`, whose empty entries gro refuses, passes there.
-On gro a command of Gro's refuses `-A` before the command word, and after it when gro runs the command itself, since that run is always in the run's kernel box
-(a command left to Node passes it to the Node gro),
-and refuses a write flag, or a directory `--allow-run-write=` names, naming a directory that holds the project root,
-and a directory any directory flag lists inside the project that leads out of it through a symlink, or through one into a dot-entry or `node_modules` it doesn't name
-([box](box.md#what-a-commands-box-admits) has how the flags widen the box);
-`gro run -A <file>`, gro's own run and not a command of Gro's, keeps it ([run](run.md#usage)).
-A grant flag before the command word, one after the command's args and before the first `--`
-(after a `gro task` path, among a builtin's own args, or before `gro run`'s script path), one in the run spelled `--allow-*` that's no grant flag,
-one with no list after its `=`, a directory or program name that is `~` or starts with `~/`, `--allow-temp` with a value,
-and `gro run` given `--allow-run-env` with neither `--allow-run` nor `--allow-run-in`, or `--allow-run-write` with no `--allow-run`, are usage errors;
-so is `--allow-run-env` with neither for any command gro runs itself, refused once its closure is known,
-since it forwards only to the programs those flags grant, never to one the command's closure alone grants;
-the refusal of one after the command's args names the command with every grant flag moved right after the command word,
-like `gro task --allow-env=HOME src/x.task.ts` for `gro task src/x.task.ts --allow-env=HOME`, which would hand the task the flag as its own arg.
-So before the first `--` the `--allow-` prefix is reserved for grant flags, and a task's own flag can't start with it
-(a snake_case `--allow_dirty` is the task's).
+
+These are usage errors:
+
+- a grant flag before the command word
+- one after the command's args and before the first `--`: after a `gro task` path, among a builtin's own args, or before `gro run`'s script path.
+  The refusal names the command with every grant flag moved right after the command word,
+  like `gro task --allow-env=HOME src/x.task.ts` for `gro task src/x.task.ts --allow-env=HOME`, which would hand the task the flag as its own arg.
+- an `--allow-*` flag in that run that's no grant flag. Before the first `--` the `--allow-` prefix is reserved, so a task's own flag can't start with it
+  (a snake_case `--allow_dirty` is the task's).
+- a grant flag that takes a list with none after an `=`, `--allow-temp` with a value, and a directory or program name that is `~` or starts with `~/`.
+  Gro doesn't expand `~`, and most shells leave it as written after the `=`, so name the home directory as `$HOME`, like `--allow-read=$HOME/data`.
+- `gro run` given `--allow-run-env` with neither `--allow-run` nor `--allow-run-in`, or `--allow-run-write` with no `--allow-run`
+
 After `gro run`'s script path every arg is the script's, a flag's own `=` value is that flag's (`--name=--allow-read=.`),
 and `--` forwards as written.
-Gro doesn't expand `~` in a grant flag, and most shells leave it as written after the `=`, so name the home directory as `$HOME`, like `--allow-read=$HOME/data`.
+
+On gro, `-A` before the command word is refused for every command of Gro's.
+One that gro runs itself, not one left to Node, also refuses
+
+- `-A` after the command word, since that run is always in the run's kernel box.
+  A command left to Node passes it to the Node gro, and `gro run -A <file>`, gro's own run and not a command of Gro's, keeps it.
+- a write flag, or a directory `--allow-run-write=` names, naming a directory that holds the project root
+- a directory any directory flag lists inside the project that leads out of it through a symlink,
+  or through one into a dot-entry or `node_modules` it doesn't name ([box](box.md#what-a-commands-box-admits) has how the flags widen the box)
+- `--allow-run-env` with neither `--allow-run` nor `--allow-run-in`,
+  since it forwards only to the programs those flags grant, never to one the command's closure alone grants
+
+The Node gro takes the same grammar and confines nothing,
+so it runs the command without the flags and warns once, on stderr, that they have no effect.
+It checks only their spelling, not the names and directories they list,
+so `--allow-read=,`, whose empty entries gro refuses, passes there.
 
 ### define a task
 
@@ -282,20 +291,14 @@ so a module re-exporting the `task` carries them:
   (`gro gen --check`, `gro format --check`), has its writes dropped the same way; it's data for a runtime
   that holds a command to its closure, which nothing enforces on Node
 
-The genfile that writes the builtin summaries also writes them as `GRO_BUILTIN_TASK_GRANTS`
-(`gro_builtin_tasks.ts`), data a runtime reads without importing the task,
-held by `gro gen --check`.
-Beside them it writes `GRO_CLI_GRANTS`, the grants of the CLI's own steps before any task,
-declared in the genfile: reading the project and loading its config
-(`project_modules`, as the config is the project's code).
-`gro_main` cuts the run's handles by that row as `run_task` cuts a builtin's,
-loading the config through it, and every command's closure holds it
+The genfile that writes the builtin summaries writes these grants beside them, as `GRO_BUILTIN_TASK_GRANTS` in `gro_builtin_tasks.ts`,
+and as JSON in `src/builtin_grants.json`, which gro reads natively, before any JS runs,
+for a command's closure and for a bare `gro`'s listing ([runtime](runtime.md#gros-workflow-on-the-runtime)).
+Both also hold `GRO_CLI_GRANTS`, the grants of the CLI's own steps before any task:
+reading the project and loading its config (`project_modules`, as the config is the project's code).
+`gro_main` cuts the run's handles by that row as `run_task` cuts a builtin's, and every command's closure holds it
 beside the grants of the builtins the command runs.
-The genfile writes both again as JSON, `src/builtin_grants.json`, with the builtins' summaries,
-for gro to read natively, before any JS runs
-(`gro_runtime::verb` reads it into a command's closure, which `gro <command>` runs with,
-and a bare `gro` lists the summaries from it, [runtime](runtime.md#gros-workflow-on-the-runtime)),
-the two renders held equal by a test.
+
 `run_task` cuts the run's handles by `GRO_BUILTIN_TASK_GRANTS` into the builtin's `host`,
 a `BuiltinTaskContext` field present only on a builtin's context:
 `fs_paths` with an `fs` grant, `env` narrowed to the names,

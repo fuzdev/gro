@@ -1111,7 +1111,10 @@ Its results are the Node module's, held to them by the differential cases on Gro
   Its `open_dir_path` returns that directory's handle, `null` when nothing is there,
   so on gro a directory a narrow flag grants, like `--allow-write=out`, is written through it,
   while `fs.project` and an `open_path` result beneath the project hold only what the project's root does.
-  Its `remove_path` and `empty_dir_path` refuse the protected directories [below](#gros-guards-on-its-own-destructive-paths).
+  Its `remove_path` and `empty_dir_path` refuse `/`, the project, the working directory, `$HOME` as given and as its real path, and an ancestor of any of them,
+  and fail before they act when `$HOME`'s real path can't be read, unless it's missing.
+  So on gro any removal or emptying through one given a `$HOME` takes `--allow-read` on `$HOME`, or on its nearest existing ancestor when it's missing,
+  and on `gro run` reading `HOME` to give it takes `--allow-env=HOME` too (`gro <command>` reads `HOME` natively).
   Gro's own code reaches every path it names through it, its well-known paths like `build/` and `.gro/` too,
   and resolves beneath a handle only what it got from that handle, like a listing's entries,
   so confinement applies to those.
@@ -1264,52 +1267,6 @@ The fs module keeps these in the Node implementation, and the runtime's builtin 
   and its directory listed through the handle before anything watches it.
 - Options are read once, by own property.
 
-### The Node implementation's own measures
-
-These exist because the Node implementation resolves paths itself, in JS, before handing one to Node:
-
-- The walk takes one component at a time, and a component holds no `/`,
-  checked by index, so a segment a polluted `split`, `pop`, or array iterator forged is `outside_root`.
-- Inside an op, errors are classified by a private brand, never `instanceof`,
-  so no `Symbol.hasInstance` runs mid-op.
-- The Node functions the module and its walk (`internal/fs_confine.ts`) call are copied at load,
-  so `syncBuiltinESMExports` can't rebind them under a handle.
-- The walk is synchronous, in the async ops too, reading components `realpath` just resolved,
-  so a path through a symlink doesn't pay a threadpool trip per component.
-  It blocks the event loop for those lookups, bounded by the path's components and `MAX_SYMLINKS`,
-  and on a network or FUSE filesystem for however long the server takes to revalidate them.
-- Symlink targets, real paths, and listed names are read as bytes and must be UTF-8,
-  else the op fails with `io_error`, rather than a lossy name reaching a different entry
-  or the kernel following bytes the walk never saw.
-  One name that isn't UTF-8 fails the whole listing, so a sweep over the directory,
-  like `gro format`'s, fails loudly rather than skipping or misnaming the entry.
-
-### Gro's guards on its own destructive paths
-
-Gro's tooling, not the module, guards what it removes and writes:
-
-- Emptying or removing a path from outside refuses `/`, the project, `$HOME` as given and as its real path,
-  and an ancestor of either, and an `FsPaths` over another project still refuses the working directory
-  its root passed, the one Gro loaded in, and its ancestors.
-  The first removal or emptying reads `$HOME`'s real path through `fs.real_path`,
-  and a failure to read it, but for a missing `$HOME`, fails that removal and every later one
-  through that `FsPaths` before it acts.
-  So on `gro run`, building an `FsPaths` with `env.get('HOME')` takes `--allow-env=HOME`
-  (`gro <command>` reads `HOME` natively and hands it to Gro's CLI),
-  and a confined removal through it takes `--allow-read` on `$HOME`, or on its nearest existing ancestor
-  when it's missing: a `$HOME` outside every grant is refused, missing or not.
-- `gro clean` empties a symlinked `.gro/`'s target only when it holds the marker Gro writes
-  into a `.gro/` it creates, and isn't inside a git work tree.
-  It leaves a dangling link alone, with nothing to clean.
-  It unlinks `.gro/` with a warning when the target is a directory outside the project
-  that lacks the marker or is inside a git work tree,
-  and unlinks it silently when it points inside the project, at a file, or into a loop.
-- Gro reads its working directory's real path as bytes when it loads,
-  and refuses to load where that path isn't UTF-8, which `process.cwd()` would report
-  lossily as a different directory.
-- `gro deploy` refuses a deploy dir it didn't clone, `gro gen` writes only inside the project,
-  and `gro upgrade` deletes only inside it.
-
 ## The Node implementation's gaps
 
 Where a gap below says what the runtime does, that's built for the modules on gro ([the table](#the-modules)) and the design for the rest.
@@ -1322,6 +1279,8 @@ It documents each gap rather than weakening the API to match, and its checks are
   Recursive `copy` and `remove` hand the whole tree to Node, which walks it by path.
   `read_link`, `set_times`, `set_mode`, and `symlink` run by path too, so a swap retimes, rechmods,
   reads, or links through what the swapped-in link leads to.
+- The walk that follows a path's symlinks is synchronous, in the async ops too, so it blocks the event loop for those lookups,
+  on a network or FUSE filesystem for however long the server takes.
 - `set_times` hands Node seconds as a double, which libuv truncates to a step:
   a microsecond on libuv 1.51 (Node 24.14), a nanosecond on 1.52.1 (Node 26.13),
   and the implementation treats any libuv below 1.52 as the microsecond step.
@@ -1340,7 +1299,8 @@ It documents each gap rather than weakening the API to match, and its checks are
   The runtime's builtin module stores a time to the nearest nanosecond.
 - Intrinsics stay pollutable. Code that patches `String.prototype`, `Array.prototype`, `Promise`,
   `Error`, `TextDecoder`, or `Reflect` after the module loads runs inside its ops,
-  and the module blocks only the forgeries named above.
+  and the module refuses only a path component forged with a `/` in it, as `outside_root`, and calls the Node functions it copied at load,
+  so `syncBuiltinESMExports` can't rebind them.
 - A handle opened on `/proc` follows its magic links (`/proc/self/fd/1`, `/proc/self/root`),
   which the kernel resolves without a path the walk can check.
 - `fs.open_dir` and `fs.real_path` take any absolute path, checked against no grant,

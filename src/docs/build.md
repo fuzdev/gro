@@ -85,9 +85,6 @@ gro build --force_build
 
 ## workspace requirements
 
-The build cache requires a clean git workspace to function correctly.
-This section covers workspace behavior, best practices, and CI/CD integration.
-
 ### dirty workspace behavior
 
 The build cache only works with a clean git workspace.
@@ -109,24 +106,14 @@ Behavior with uncommitted changes:
   `build/`, `dist/`, and `dist_*/` removed to prevent stale state
 - you'll see: `workspace has uncommitted changes - skipping build cache`
 
-Outputs are deleted directly before running plugins.
-
 ### best practices
 
-For reliable caching:
+For reliable builds:
 
-- **commit before building for production** - cache requires a clean workspace
-- **use `build_cache_config` for external inputs** - environment variables,
-  remote configs, or feature flags that affect the build but aren't in git
-- **use `--force_build` after editing `node_modules` by hand** - the cache key
-  sees npm's record of what's installed, not the files
 - **use `gro check --workspace --lint` in CI** - enforces clean git state before building,
   and fails without git or outside a git repo, as a workspace check it can't run doesn't pass;
   `--lint` runs the lint step, which the local `gro check` leaves to CI
 - **avoid concurrent builds** - multiple simultaneous `gro build` processes can conflict
-
-During development, uncommitted changes automatically disable caching,
-so builds always reflect your working directory.
 
 ### post-build verification
 
@@ -236,6 +223,7 @@ and Gro creates and marks the target again on its next write.
 `gro clean` empties only a target that holds the marker and is outside any git work tree:
 a target that already existed, even empty, or was recreated by something other than Gro,
 is unlinked, its contents untouched, with a warning saying why.
+A link to anything inside the project, to a file, or into a loop is unlinked without one.
 
 The `.gro/build.json` file stores:
 
@@ -323,8 +311,6 @@ For example, the library plugin internally uses
 See [gro_plugin_sveltekit_library.md](gro_plugin_sveltekit_library.md) to learn more.
 
 ## deploying and publishing
-
-Now that we can produce builds, how do we share them with the world?
 
 The [`gro deploy`](deploy.md) task outputs builds to a branch,
 like for static publishing to GitHub pages.
