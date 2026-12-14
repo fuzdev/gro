@@ -65,15 +65,12 @@ use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::net::unix::pipe;
 use tokio::time::Sleep;
 
-use super::watch::{EXIT_DRAIN, Held, STOP_GRACE, Stop};
+use super::watch::{EXIT_DRAIN, Held, READ_CHUNK, STOP_GRACE, Stop, fired};
 use crate::host::later::Settler;
 
 /// The bytes a started child's output buffers ahead of its reader before
 /// its pipe is left unread, the Node module's `OUTPUT_BUFFER_BYTES`.
 pub const OUTPUT_BUFFER_BYTES: usize = 1024 * 1024;
-
-/// The most bytes one read of a pipe takes.
-const READ_CHUNK: usize = 64 * 1024;
 
 /// A chunk a reader's `next()` settles with, or `None` once the stream is
 /// done.
@@ -556,15 +553,7 @@ impl ChildState {
             Ok(Some(ended)) => Ok(ended),
             // readable only once it has exited, so neither is expected:
             // it's killed, and the reap says how it ended
-            lost => {
-                let why = match &lost {
-                    Err(error) => error.to_string(),
-                    Ok(_) => "its pidfd was readable while it ran".to_owned(),
-                };
-                self.held
-                    .kill_lost(&lost)
-                    .map_err(|error| format!("{why}, and reaping it failed: {error}"))
-            }
+            lost => self.held.kill_lost(&lost),
         };
         self.ended = Some(ended);
         // a write pending, and every later one, goes nowhere, though a
@@ -601,17 +590,6 @@ impl ChildState {
             }
         }
     }
-}
-
-/// Polls `timer`, clearing it and returning `true` once it fires.
-fn fired(timer: &mut Option<Pin<Box<Sleep>>>, cx: &mut Context<'_>) -> bool {
-    let fired = timer
-        .as_mut()
-        .is_some_and(|sleep| sleep.as_mut().poll(cx).is_ready());
-    if fired {
-        *timer = None;
-    }
-    fired
 }
 
 /// A started child's task: its state, and the settler of its `closed`.

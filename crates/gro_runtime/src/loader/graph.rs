@@ -737,12 +737,14 @@ impl Graph {
             // the record's root is the one its path is inside: admitting a
             // root around a recorded module is a conflict, so none moves it;
             // a generated entry's is the one it was given
-            record @ (Record::Module(_) | Record::Generated(_)) => {
-                let importer_root = match record {
-                    Record::Generated(generated) => &generated.root,
-                    Record::Module(module) => &module.root,
-                    Record::Embedded(_) | Record::Builtin(_) => return None,
-                };
+            Record::Module(ModuleRecord {
+                root: importer_root,
+                ..
+            })
+            | Record::Generated(GeneratedRecord {
+                root: importer_root,
+                ..
+            }) => {
                 // obtained only for a specifier that reads it, so a run that
                 // names none never loads its copy; otherwise never read
                 let library = if resolver::needs_gro_library(specifier) {

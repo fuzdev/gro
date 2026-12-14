@@ -161,7 +161,7 @@ pub enum CodeCacheError {
         /// The missing directory.
         dir: std::path::PathBuf,
     },
-    /// A peer file, or a directory the closure reads, couldn't be read.
+    /// A peer file couldn't be read.
     #[error(
         "failed to read {}: {source}; install the locked dependencies with `npm ci`",
         path.display()

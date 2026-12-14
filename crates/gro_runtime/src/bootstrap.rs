@@ -98,7 +98,8 @@
 //! The bootstrap also registers how to build the error of each `DOMException`
 //! class an op can raise (`atob`'s `InvalidCharacterError` among them), which
 //! `deno_core` builds from the class name the op gives; with no builder, such
-//! an error reaches JS as `undefined`.
+//! an error reaches JS as a plain `Error` named for the class, not a
+//! `DOMException`.
 //!
 //! **The web ops.** gro builds `deno_web` without its modules for more of the
 //! web than the bootstrap installs (the geometry and stylesheet classes,

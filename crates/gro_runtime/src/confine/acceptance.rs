@@ -114,10 +114,9 @@ pub fn outside_roots(plan: &BoxPlan, facts: &BoxFacts) -> Vec<OutsideRoot> {
 }
 
 /// Why the run is refused for a root outside the project.
-#[derive(Debug, thiserror::Error)]
+#[derive(Debug)]
 pub enum AcceptanceRefusal {
     /// A root holds the home directory, which is never accepted.
-    #[error("{} holds the home directory, {}", root.real.display(), home.display())]
     HoldsHome {
         /// The root.
         root: OutsideRoot,
@@ -126,13 +125,11 @@ pub enum AcceptanceRefusal {
     },
     /// Neither `XDG_STATE_HOME` nor `HOME` is an absolute path, so there's no
     /// store.
-    #[error("there's no acceptance store: neither XDG_STATE_HOME nor HOME is an absolute path")]
     NoStore {
         /// The roots.
         roots: Vec<OutsideRoot>,
     },
     /// The project's key can't be read.
-    #[error("the project's key, {}: {error}", root.display())]
     Key {
         /// The project's root.
         root: PathBuf,
@@ -142,7 +139,6 @@ pub enum AcceptanceRefusal {
         roots: Vec<OutsideRoot>,
     },
     /// The store can't be read.
-    #[error("{error}")]
     Store {
         /// Why.
         error: StoreError,
@@ -150,7 +146,6 @@ pub enum AcceptanceRefusal {
         roots: Vec<OutsideRoot>,
     },
     /// These roots aren't accepted for the project.
-    #[error("not accepted: {}", roots.iter().map(|root| root.real.display().to_string()).collect::<Vec<_>>().join(", "))]
     Unaccepted {
         /// The roots.
         roots: Vec<OutsideRoot>,
@@ -368,10 +363,9 @@ pub fn project_outside_roots(root: &Path) -> Result<Vec<OutsideRoot>, OutsideRoo
 }
 
 /// Why `roots` couldn't be accepted for a project.
-#[derive(Debug, thiserror::Error)]
+#[derive(Debug)]
 pub enum AcceptError {
     /// A root holds the home directory, which is never accepted.
-    #[error("{} holds the home directory, {}", root.real.display(), home.display())]
     HoldsHome {
         /// The root.
         root: OutsideRoot,
@@ -379,13 +373,11 @@ pub enum AcceptError {
         home: PathBuf,
     },
     /// A root's path isn't UTF-8, which the store can't hold.
-    #[error("{} isn't UTF-8, which the store can't hold", root.real.display())]
     NotUtf8 {
         /// The root.
         root: OutsideRoot,
     },
     /// The project's key can't be read.
-    #[error("the project's key, {}: {error}", root.display())]
     Key {
         /// The project's root.
         root: PathBuf,
@@ -393,7 +385,6 @@ pub enum AcceptError {
         error: KeyError,
     },
     /// The store can't be read or written.
-    #[error("{0}")]
     Store(StoreError),
 }
 

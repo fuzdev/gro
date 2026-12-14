@@ -482,10 +482,12 @@ pub(super) fn unnamed_of(
     ))
 }
 
-/// Why an entry accepts a package no file read named.
+/// What looking for a package found, where its entry accepts a kind of grant
+/// that no file read names (a listing) or that nothing reached needs (a
+/// diff).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Unnamed {
-    /// The package is installed, and none of its files read names it.
+    /// The package is installed.
     Read,
     /// The project root's `node_modules` holds no package of that name.
     NotInstalled,

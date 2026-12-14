@@ -3,8 +3,8 @@
 //!
 //! The files are the closure of the embedded modules' imports into the
 //! project's `node_modules`, as the run's own resolver resolves them under
-//! both condition sets a run has, the default and `development`
-//! ([`peer_closure`]), the JS modules among them. `src/peer_cache.json`
+//! both condition sets a run has, the default and `development`, the JS
+//! modules among them. `src/peer_cache.json`
 //! ([`PEER_LIST_FILE`]) pins each by the BLAKE3 of its bytes, a path
 //! relative to `node_modules`. The build reads each from the checkout's
 //! `node_modules` ([`read_peer_sources`]), its bytes held to the pin, so a
@@ -63,9 +63,7 @@
 //! hashes: `make-embed` checks the key of the cache a binary embeds, and
 //! `--verify` remakes the blob byte for byte, as for the embed's.
 
-use std::borrow::Cow;
-use std::collections::{BTreeMap, HashSet, VecDeque};
-use std::fmt::Write as _;
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use serde::Deserialize;
@@ -73,13 +71,8 @@ use url::Url;
 
 use super::{CodeCache, CodeCacheError, KEY_LEN};
 use crate::BOM;
-use crate::embed::Embed;
-use crate::loader::prepass::{import_lines, loading_records};
-use crate::loader::strip::{js_module_imports, strip_module_with_imports};
-use crate::resolver::{
-    self, Conditions, DiskTree, EmbeddedModule, MAX_MODULE_SIZE, ModuleFormat, NodeGroFix,
-    PeerResolutions, ResolveOptions, Resolved, Root, Roots,
-};
+use crate::loader::prepass::import_lines;
+use crate::loader::strip::js_module_imports;
 
 /// The name of the blob's file, beside the embed's.
 pub const PEER_CACHE_FILE: &str = "peer_cache.bin";
@@ -93,12 +86,6 @@ pub const PEER_URL_PREFIX: &str = "gro:peer/";
 
 /// The directory the peers are installed in, beside the checkout's `src/`.
 const NODE_MODULES: &str = "node_modules";
-
-/// What the list's `description` says.
-const PEER_LIST_DESCRIPTION: &str = "The files of Gro's peers whose code cache the binary \
-    embeds: the closure of the embedded modules' imports into node_modules, each path \
-    relative to it, pinned by the BLAKE3 of its bytes. A test derives it from the installed \
-    peers and prints it when it differs.";
 
 /// The length of the blob's header: the count and the text's length.
 const HEADER: usize = 8;
@@ -183,184 +170,6 @@ fn code_of(mut bytes: Vec<u8>) -> Vec<u8> {
         bytes.drain(..BOM.len());
     }
     bytes
-}
-
-/// The list file pinning `peers`, each path relative to `node_modules`
-/// with the BLAKE3 of its bytes, as `peer_cache.json` holds it.
-#[must_use]
-pub fn peer_list_json(peers: &BTreeMap<String, String>) -> String {
-    let quote = |text: &str| serde_json::Value::from(text).to_string();
-    let mut json = format!(
-        "{{\n\t\"description\": {},\n\t\"peers\": {{",
-        quote(PEER_LIST_DESCRIPTION)
-    );
-    for (index, (path, hash)) in peers.iter().enumerate() {
-        let comma = if index + 1 < peers.len() { "," } else { "" };
-        let _ = write!(json, "\n\t\t{}: {}{comma}", quote(path), quote(hash));
-    }
-    json.push_str(if peers.is_empty() {
-        "}\n}\n"
-    } else {
-        "\n\t}\n}\n"
-    });
-    json
-}
-
-/// The JS files in the `node_modules` of the project at `project_dir` that
-/// the modules of `embed` load, with the BLAKE3 of each file's bytes.
-///
-/// They're those loaded transitively under either condition set a run has,
-/// each path relative to `node_modules`.
-///
-/// It follows what the loader's pre-pass follows (`loading_records`),
-/// resolving each specifier with the run's own resolver from the embedded
-/// module or the file that names it; a specifier that doesn't resolve, a
-/// builtin, and a module of the embed lead nowhere further. A file that
-/// isn't JS, or isn't UTF-8, is followed but not listed: a run hands such a
-/// module no cache.
-///
-/// Its parses recurse on the caller's stack, which must hold tsv's
-/// contract (`crate::STACK_SIZE`), as a load's does.
-///
-/// # Errors
-///
-/// Returns why `project_dir`'s real path, or a file the closure reaches,
-/// couldn't be read.
-pub fn peer_closure(
-    project_dir: &Path,
-    embed: Embed<'static>,
-) -> Result<BTreeMap<String, String>, CodeCacheError> {
-    let read_error = |path: &Path| {
-        let path = path.to_owned();
-        move |source| CodeCacheError::PeerRead { path, source }
-    };
-    let project = project_dir
-        .canonicalize()
-        .map_err(read_error(project_dir))?;
-    let node_modules_dir = project.join(NODE_MODULES);
-    let node_modules = node_modules_dir
-        .canonicalize()
-        .map_err(read_error(&node_modules_dir))?;
-    let mut closure = BTreeMap::new();
-    for development in [false, true] {
-        let conditions = Conditions { development };
-        let options = ResolveOptions {
-            conditions,
-            loaded: &|_| false,
-            record: false,
-            searches: None,
-        };
-        let mut roots = Roots::new(project.clone());
-        let mut peers = PeerResolutions::default();
-        let mut seen = HashSet::new();
-        let mut queue = embed
-            .iter()
-            .enumerate()
-            .map(|(index, module)| {
-                let (path, code) =
-                    module.map_err(|error| CodeCacheError::Embed(Box::new(error)))?;
-                Ok(Importer::Embedded(EmbeddedModule {
-                    index,
-                    path,
-                    text: code.as_bytes(),
-                    imports: embed.module(path).map_or("", |module| module.imports),
-                    code_cache: None,
-                }))
-            })
-            .collect::<Result<VecDeque<Importer>, CodeCacheError>>()?;
-        while let Some(importer) = queue.pop_front() {
-            let (url, source, format) = match &importer {
-                Importer::Embedded(module) => {
-                    let Ok(url) = module.url() else { continue };
-                    let code = module
-                        .code()
-                        .map_err(|error| CodeCacheError::Embed(Box::new(error)))?;
-                    (url, Cow::Borrowed(code), ModuleFormat::JavaScript)
-                }
-                Importer::File { url, .. } => {
-                    let Ok(path) = url.to_file_path() else {
-                        continue;
-                    };
-                    let Ok(format) = resolver::module_format(&path, NodeGroFix::Installed) else {
-                        continue;
-                    };
-                    if format == ModuleFormat::Json {
-                        continue;
-                    }
-                    let bytes = std::fs::read(&path).map_err(read_error(&path))?;
-                    if u64::try_from(bytes.len()).unwrap_or(u64::MAX) > MAX_MODULE_SIZE {
-                        continue;
-                    }
-                    let pin = blake3::hash(&bytes).to_hex().to_string();
-                    let Ok(code) = String::from_utf8(code_of(bytes)) else {
-                        continue;
-                    };
-                    if format == ModuleFormat::JavaScript
-                        && let Some(key) =
-                            path.strip_prefix(&node_modules).ok().and_then(Path::to_str)
-                    {
-                        closure.insert(key.to_owned(), pin);
-                    }
-                    (url.clone(), Cow::Owned(code), format)
-                }
-            };
-            let imports = if format == ModuleFormat::TypeScript {
-                strip_module_with_imports(&source, &url).map(|(_, imports)| imports)
-            } else {
-                js_module_imports(&source, &url)
-            };
-            let Ok(imports) = imports else { continue };
-            for (record, _) in loading_records(&imports) {
-                let Some(specifier) = record.specifier_value(&source) else {
-                    continue;
-                };
-                let resolved = match &importer {
-                    Importer::Embedded(module) => resolver::resolve_from_embedded(
-                        &DiskTree,
-                        Ok(embed),
-                        &specifier,
-                        &url,
-                        module.path,
-                        &roots,
-                        options,
-                        &mut peers,
-                    ),
-                    Importer::File { root, .. } => resolver::resolve_from(
-                        &DiskTree,
-                        Ok(embed),
-                        &specifier,
-                        &url,
-                        root,
-                        &roots,
-                        options,
-                    ),
-                };
-                if let Ok(Resolved::Module(resolution)) = resolved
-                    && seen.insert(resolution.url.clone())
-                {
-                    roots.admit(resolution.root.clone());
-                    queue.push_back(Importer::File {
-                        url: resolution.url,
-                        root: resolution.root,
-                    });
-                }
-            }
-        }
-    }
-    Ok(closure)
-}
-
-/// A module the closure's walk reads the imports of.
-enum Importer {
-    /// A module of the embed.
-    Embedded(EmbeddedModule),
-    /// A file, with the root it's inside.
-    File {
-        /// Its URL.
-        url: Url,
-        /// Its root.
-        root: Root,
-    },
 }
 
 /// Encodes the peers' blob: each of `peers`' hash, length, and import

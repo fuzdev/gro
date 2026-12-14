@@ -310,7 +310,9 @@ pub fn resolve(name: &str, path: Option<&str>, project: &str) -> Result<Pin, Fau
         return Err(refused_extension(name, name));
     }
     if !name.contains('/') {
-        let found = walk_path(name, path)?.ok_or(Fault::NotFound)?;
+        let found = find_on_path(name, path)
+            .map_err(Fault::NotExecutable)?
+            .ok_or(Fault::NotFound)?;
         return pin(name, &found, name, ScriptRun::ByPath);
     }
     let found = to_project_path(name, project)?;
@@ -385,15 +387,20 @@ fn probe(path: &str) -> Probe {
     }
 }
 
-/// The first regular file named `name` this process may execute on
-/// `path`'s entries, absolute ones only, each `node_modules/.bin` entry
-/// skipped; `None` when no entry has one.
+/// The program `name`, a bare name, found on `path` as a pin finds one.
+///
+/// It's the first regular file of the name this process may execute on `path`'s entries,
+/// absolute ones only, each spelled as a `node_modules/.bin` directory
+/// skipped, so a program a package installed there, or one a run wrote
+/// there, is never the one found. `None` when no entry has one. It pins
+/// nothing: an embedder that runs what it finds runs the file at that path
+/// when it runs it.
 ///
 /// # Errors
 ///
-/// Returns [`Fault::NotExecutable`] when an entry has a regular file of
-/// the name and none it may execute.
-fn walk_path(name: &str, path: Option<&str>) -> Result<Option<String>, Fault> {
+/// Returns why an entry's file of the name can't be run, when one has a
+/// regular file of the name and none it may execute.
+pub fn find_on_path(name: &str, path: Option<&str>) -> Result<Option<String>, String> {
     let Some(path) = path else {
         return Ok(None);
     };
@@ -414,32 +421,9 @@ fn walk_path(name: &str, path: Option<&str>) -> Result<Option<String>, Fault> {
         }
     }
     if found_not_executable {
-        return Err(Fault::NotExecutable(format!(
-            "{name} is on PATH only without execute permission"
-        )));
+        return Err(format!("{name} is on PATH only without execute permission"));
     }
     Ok(None)
-}
-
-/// The program `name`, a bare name, found on `path` as a pin finds one.
-///
-/// It's the first regular file of the name this process may execute on `path`'s entries,
-/// absolute ones only, each spelled as a `node_modules/.bin` directory
-/// skipped, so a program a package installed there, or one a run wrote
-/// there, is never the one found. `None` when no entry has one. It pins
-/// nothing: an embedder that runs what it finds runs the file at that path
-/// when it runs it.
-///
-/// # Errors
-///
-/// Returns why an entry's file of the name can't be run, when one has a
-/// regular file of the name and none it may execute.
-pub fn find_on_path(name: &str, path: Option<&str>) -> Result<Option<String>, String> {
-    walk_path(name, path).map_err(|fault| match fault {
-        Fault::NotExecutable(why) | Fault::NotGranted(why) => why,
-        Fault::NotFound => format!("{name} is on no PATH entry"),
-        Fault::Unresolved { cause, why } => format!("{cause}: {why}"),
-    })
 }
 
 /// What a `..` with nothing before it does in [`lexical_segments`].
@@ -720,12 +704,14 @@ fn pin_node(name: &str, real: &str, path: Option<&str>) -> Result<Pin, Fault> {
             why,
         }
     };
-    let found = walk_path(NODE, path).map_err(unpinned)?.ok_or_else(|| {
-        Fault::NotExecutable(format!(
-            "{name} at {real} runs under node, and no PATH entry outside a node_modules/.bin \
+    let found = find_on_path(NODE, path)
+        .map_err(|why| unpinned(Fault::NotExecutable(why)))?
+        .ok_or_else(|| {
+            Fault::NotExecutable(format!(
+                "{name} at {real} runs under node, and no PATH entry outside a node_modules/.bin \
              holds one"
-        ))
-    })?;
+            ))
+        })?;
     pin(NODE, &found, NODE, ScriptRun::ByPath).map_err(unpinned)
 }
 

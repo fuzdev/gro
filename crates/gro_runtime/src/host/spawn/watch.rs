@@ -70,7 +70,18 @@ pub const STOP_GRACE: Duration = Duration::from_millis(2000);
 pub const MIN_CAPTURE_BYTES: usize = 4096;
 
 /// The most bytes one read of a pipe takes.
-const READ_CHUNK: usize = 64 * 1024;
+pub(super) const READ_CHUNK: usize = 64 * 1024;
+
+/// Polls `timer`, clearing it and returning `true` once it fires.
+pub(super) fn fired(timer: &mut Option<Pin<Box<Sleep>>>, cx: &mut Context<'_>) -> bool {
+    let fired = timer
+        .as_mut()
+        .is_some_and(|sleep| sleep.as_mut().poll(cx).is_ready());
+    if fired {
+        *timer = None;
+    }
+    fired
+}
 
 /// A child in the run's table: its number, its pidfd, and the group it
 /// leads, if any.
@@ -275,8 +286,19 @@ impl Held {
     /// `read` what reading it gave: its group too only when the read found
     /// it running, unreaped, since an error may be that something else
     /// reaped it, and its group's id may be another's.
-    pub(super) fn kill_lost(&mut self, read: &io::Result<Option<Ended>>) -> io::Result<Ended> {
+    ///
+    /// # Errors
+    ///
+    /// Returns why the pidfd couldn't say, and why the reap couldn't.
+    pub(super) fn kill_lost(&mut self, read: &io::Result<Option<Ended>>) -> Result<Ended, String> {
         self.kill_and_reap(matches!(read, Ok(None)))
+            .map_err(|error| {
+                let why = match read {
+                    Err(error) => error.to_string(),
+                    Ok(_) => "its pidfd was readable while it ran".to_owned(),
+                };
+                format!("{why}, and reaping it failed: {error}")
+            })
     }
 
     /// Kills it, through its pidfd alone unless it's known unreaped, which
@@ -642,36 +664,12 @@ impl Watch {
                     Ok(Some(ended)) => Ok(ended),
                     // readable only once it has exited, so neither is
                     // expected: it's killed, and the reap waited for
-                    lost => self.lost(&lost),
+                    lost => self.held.kill_lost(&lost),
                 };
                 self.on_exit(ended);
                 true
             }
         }
-    }
-
-    /// How the child ended when its pidfd couldn't say, `read` what
-    /// reading it gave: it's killed and reaped now, which says
-    /// ([`Held::kill_lost`]).
-    fn lost(&mut self, read: &io::Result<Option<Ended>>) -> Result<Ended, String> {
-        let why = match read {
-            Err(error) => error.to_string(),
-            Ok(_) => "its pidfd was readable while it ran".to_owned(),
-        };
-        self.held
-            .kill_lost(read)
-            .map_err(|error| format!("{why}, and reaping it failed: {error}"))
-    }
-
-    /// Polls `timer`, clearing it and returning `true` once it fires.
-    fn fired(timer: &mut Option<Pin<Box<Sleep>>>, cx: &mut Context<'_>) -> bool {
-        let fired = timer
-            .as_mut()
-            .is_some_and(|sleep| sleep.as_mut().poll(cx).is_ready());
-        if fired {
-            *timer = None;
-        }
-        fired
     }
 
     /// Hands the call its result, once the child has ended and its pipes
@@ -711,16 +709,16 @@ impl Future for Watch {
             this.poll_feed(cx);
             this.poll_streams(cx);
             let exited = this.poll_exit(cx);
-            let timed_out = Self::fired(&mut this.timeout, cx);
+            let timed_out = fired(&mut this.timeout, cx);
             if timed_out {
                 this.stop(Stop::TimedOut);
             }
-            let graced = Self::fired(&mut this.grace, cx);
+            let graced = fired(&mut this.grace, cx);
             // a group's leader, held unreaped, keeps the group's id
             if graced && (this.held.group.is_some() || this.ended.is_none()) {
                 this.held.send(libc::SIGKILL);
             }
-            let drained = Self::fired(&mut this.drain, cx);
+            let drained = fired(&mut this.drain, cx);
             if drained {
                 this.on_drain_bound();
             }
