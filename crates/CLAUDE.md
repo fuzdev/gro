@@ -14,8 +14,8 @@ arm (a `cfg` on the architecture or the C library is fine).
 
 - `gro_runtime` - the JS host, over deno_core and deno_web patched in `vendor/`:
   the resolver, the loader, the builtin modules, the host ops behind them
-  (`host/`), the engine, the box (`confine/`), the machine's acceptance store
-  (`accepted.rs`), `gro eval`'s protocol (`eval/`), the policy file and its
+  (`host/`), the engine, the box (`confine/`), the machine's trust store
+  (`trust_store.rs`), `gro eval`'s protocol (`eval/`), the policy file and its
   diff (`policy/`), and a command's closure (`verb/`). Start at its `lib.rs`
 - `gro_cli` - the binary. `main.rs`'s module doc says which first argument is
   which and maps the commands to their docs, `start.rs` holds a run's start in

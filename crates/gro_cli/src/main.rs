@@ -15,18 +15,18 @@
 //!   its installed packages' files import, running no JS and writing
 //!   nothing, in no box, exit 0 whatever it lists (`policy`, which has its
 //!   exit codes); the reference is `src/docs/authority.md` (§Listing it)
-//! - `gro policy accept` accepts on this machine every directory outside
-//!   the project that its boxed runs read, and `gro policy revoke` revokes
-//!   them, each natively, in no box (`policy::accept`, which has their exit
-//!   codes); the reference is `src/docs/box.md`
+//! - `gro trust` trusts on this machine every directory outside the project
+//!   that its boxed runs read, and `gro untrust` stops trusting them, each
+//!   natively, in no box (`trust`, which has their exit codes); the
+//!   reference is `src/docs/box.md`
 //! - `gro --version` prints one line naming the version, the commit, the
 //!   V8 version, and whether a snapshot is embedded (`version`)
 //! - `gro --help` and `gro help` print gro's own help, its commands
 //!   and their descriptions
 //! - grant flags (`-A`, or any argument starting `--allow-`) before
-//!   `eval`, `policy`, `--version`, `--help`, `help`, or an internal
-//!   subcommand are refused, exit 2, before anything reads the project,
-//!   since none takes one (`cli::parse`); before `run`, as in
+//!   `eval`, `policy`, `trust`, `untrust`, `--version`, `--help`, `help`,
+//!   or an internal subcommand are refused, exit 2, before anything reads
+//!   the project, since none takes one (`cli::parse`); before `run`, as in
 //!   `gro -A run x.ts`, the command line is a command of Gro's, whose
 //!   pre-pass refuses them, exit 2, saying grant flags go after the
 //!   command word
@@ -120,7 +120,6 @@
 #[cfg(not(target_os = "linux"))]
 compile_error!("gro_cli is Linux-only, as the gro_runtime it embeds is");
 
-mod acceptance;
 mod cli;
 mod color;
 mod embed;
@@ -134,6 +133,7 @@ mod run;
 mod snapshot;
 mod start;
 mod thread;
+mod trust;
 mod verb;
 mod version;
 
@@ -141,7 +141,7 @@ use std::ffi::OsString;
 
 use gro_runtime::{phases, prices};
 
-use crate::cli::{Invocation, PolicyTask, Task};
+use crate::cli::{Invocation, Task};
 use crate::embed::make_embed;
 use crate::error::CliError;
 use crate::print::stdout_line;
@@ -234,9 +234,9 @@ fn run(task: &Task) -> u8 {
         Task::MakeSnapshot(web_scripts, dir) => make_snapshot(web_scripts, dir),
         Task::MakeEmbed(src, dir) => make_embed(src, dir),
         Task::MakeScriptCache(engine, dir) => make_script_cache(*engine, dir),
-        Task::Policy(PolicyTask::List) => policy::list_policy(),
-        Task::Policy(PolicyTask::Accept) => policy::accept::accept_policy(),
-        Task::Policy(PolicyTask::Revoke) => policy::accept::revoke_policy(),
+        Task::Policy => policy::list_policy(),
+        Task::Trust => trust::trust_project_dirs(),
+        Task::Untrust => trust::untrust_project_dirs(),
     };
     result.map_or_else(|error| error.report(), |()| 0)
 }
@@ -289,6 +289,8 @@ mod tests {
             &["run", "a.js"][..],
             &["eval", "a.js"],
             &["policy"],
+            &["trust"],
+            &["untrust"],
             &["--version"],
             &["--help"],
             &["help"],
@@ -312,6 +314,8 @@ mod tests {
             (&["-A", "eval", "a.js"][..], "-A", "eval"),
             (&["-A", "--version"], "-A", "--version"),
             (&["-A", "policy"], "-A", "policy"),
+            (&["-A", "trust"], "-A", "trust"),
+            (&["-A", "untrust"], "-A", "untrust"),
             (&["--allow-read=.", "policy"], "--allow-read=…", "policy"),
             (&["-A", "help"], "-A", "help"),
             (&["-A", "--help"], "-A", "--help"),
@@ -368,6 +372,8 @@ mod tests {
         assert_eq!(code(&["eval", "--help"]), 0);
         assert_eq!(code(&["policy", "--help"]), 0);
         assert_eq!(code(&["help", "policy"]), 0);
+        assert_eq!(code(&["trust", "--help"]), 0);
+        assert_eq!(code(&["untrust", "--help"]), 0);
     }
 
     /// Every spelling argh parses as `eval` runs on the main thread, `--`
@@ -430,8 +436,10 @@ mod tests {
         assert_eq!(code(&["policy", "-A"]), EXIT_USAGE);
         assert_eq!(code(&["policy", "--allow-read=."]), EXIT_USAGE);
         assert_eq!(code(&["policy", "--", "x"]), EXIT_USAGE);
-        assert_eq!(code(&["policy", "accept", "x"]), EXIT_USAGE);
-        assert_eq!(code(&["policy", "revoke", "--x"]), EXIT_USAGE);
+        assert_eq!(code(&["trust", "x"]), EXIT_USAGE);
+        assert_eq!(code(&["untrust", "--x"]), EXIT_USAGE);
+        // the policy file is edited, so `policy` takes no command
+        assert_eq!(code(&["policy", "accept"]), EXIT_USAGE);
     }
 
     /// The messages the parse's usage errors print, labeled or as written.
@@ -559,22 +567,23 @@ mod tests {
             message(&["--version", "run", "a.js"]),
             ("--version takes no subcommand".to_owned(), EXIT_USAGE)
         );
-        // `policy` takes no flags or arguments but its own commands, each
-        // named as argh's refusals are
+        // `policy` and `trust` take no flags or arguments, each named as
+        // argh's refusals are
         for (args, shown) in [
             (
                 &["policy", "--allow-env=TOKEN=hunter2"][..],
                 "policy --allow-env=…",
             ),
-            (&["policy", "accept", "x"], "policy accept x"),
+            (&["trust", "x"], "trust x"),
             (&["policy", "-\u{1b}[2J"], "policy -\\u{1b}[2J"),
         ] {
             assert_eq!(
                 message(args),
                 (
                     format!(
-                        "invalid arguments to {BINARY_NAME} policy: {shown}\nRun {BINARY_NAME} \
-                         policy --help for more information."
+                        "invalid arguments to {BINARY_NAME} {word}: {shown}\nRun {BINARY_NAME} \
+                         {word} --help for more information.",
+                        word = args[0]
                     ),
                     EXIT_USAGE
                 ),

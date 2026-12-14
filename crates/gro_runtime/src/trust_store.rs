@@ -1,4 +1,4 @@
-//! The machine's acceptance store: what the owner of this machine accepted
+//! The machine's trust store: what the owner of this machine trusts
 //! for each project, which no file of a project can grant itself.
 //!
 //! One file, [`STORE_FILE`], in the store's directory ([`store_dir`]):
@@ -17,7 +17,7 @@
 //! path (a fresh clone), so a re-made project is asked again, and stays
 //! when it moves, while its path doesn't, so a moved one is asked again
 //! too. `read` lists the directories outside the project the run's box may
-//! read, each by its real path, matched exactly (`confine::acceptance`).
+//! read, each by its real path, matched exactly (`confine::trust`).
 //!
 //! **Reading** ([`read_store`]) takes the policy file's care: opened without
 //! following a symlink at its name and without blocking, read only where
@@ -36,14 +36,14 @@
 //! changes it, and writes it to [`TEMP_FILE`] (mode `0600`, made fresh),
 //! syncs it, renames it over the store, and syncs the directory.
 //!
-//! Kind: the store is the input of a boundary, the acceptance check before
-//! the run's box (`confine::acceptance`), whose adversary is a project's
+//! Kind: the store is the input of a boundary, the trust check before
+//! the run's box (`confine::trust`), whose adversary is a project's
 //! committed links and each linked package's own. It is defeated by
-//! whoever writes it: whoever accepts, and a command that runs unconfined
+//! whoever writes it: whoever trusts, and a command that runs unconfined
 //! (an install, `gro dev`, `-A`, a run on the Node gro, an editor or a
 //! shell), whose write persists across projects; no boxed run writes it,
-//! since a run whose box would let it is refused (`confine::acceptance`'s
-//! hold-out). Reading it tells only which paths are accepted.
+//! since a run whose box would let it is refused (`confine::trust`'s
+//! hold-out). Reading it tells only which paths are trusted.
 
 use std::ffi::OsStr;
 use std::fs::{DirBuilder, File, OpenOptions};
@@ -59,13 +59,13 @@ use serde::{Deserialize, Serialize};
 pub const STORE_DIR_NAME: &str = "gro";
 
 /// The store's file, in its directory.
-pub const STORE_FILE: &str = "accepted.json";
+pub const STORE_FILE: &str = "trust.json";
 
 /// The file every write locks, beside the store.
-pub const LOCK_FILE: &str = "accepted.lock";
+pub const LOCK_FILE: &str = "trust.lock";
 
 /// The file a write writes before renaming it over the store.
-pub const TEMP_FILE: &str = "accepted.json.tmp";
+pub const TEMP_FILE: &str = "trust.json.tmp";
 
 /// The most bytes the store may hold.
 pub const MAX_STORE_SIZE: u64 = 4 * 1024 * 1024;
@@ -100,18 +100,18 @@ pub fn real_store_dir(dir: &Path) -> PathBuf {
     dir.to_owned()
 }
 
-/// The store: each project's acceptances.
+/// The store: what each project is trusted to read.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Store {
     /// The projects, each once by its key.
-    pub projects: Vec<AcceptedProject>,
+    pub projects: Vec<TrustedProject>,
 }
 
-/// What the store accepts for one project.
+/// What the store trusts for one project.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct AcceptedProject {
+pub struct TrustedProject {
     /// The project's root, its real path.
     pub root: String,
     /// Its root directory's file handle, as [`gro_sys::file_handle::FileHandle`]
@@ -178,9 +178,8 @@ pub fn project_key(root: &Path) -> Result<ProjectKey, KeyError> {
 }
 
 impl Store {
-    /// The acceptances of the project `key` names, by its path and handle
-    /// both.
-    pub fn project(&self, key: &ProjectKey) -> Option<&AcceptedProject> {
+    /// The entry of the project `key` names, by its path and handle both.
+    pub fn project(&self, key: &ProjectKey) -> Option<&TrustedProject> {
         self.projects
             .iter()
             .find(|project| project.root == key.root && project.handle == key.handle)
@@ -188,18 +187,17 @@ impl Store {
 
     /// Whether the project `key` names may read `dir`, a real path: it's in
     /// the project's `read`, exactly.
-    pub fn accepts_read(&self, key: &ProjectKey, dir: &Path) -> bool {
+    pub fn trusts_read(&self, key: &ProjectKey, dir: &Path) -> bool {
         dir.to_str().is_some_and(|dir| {
             self.project(key)
                 .is_some_and(|project| project.read.iter().any(|read| read == dir))
         })
     }
 
-    /// Accepts `dirs`, real paths, for the project `key` names, adding each
+    /// Trusts `dirs`, real paths, for the project `key` names, adding each
     /// not there to its `read`; an entry for its path with another handle,
-    /// a project made again since, is dropped first, its acceptances with
-    /// it.
-    pub fn accept_read(&mut self, key: &ProjectKey, dirs: &[String]) {
+    /// a project made again since, is dropped first.
+    pub fn trust_read(&mut self, key: &ProjectKey, dirs: &[String]) {
         self.projects
             .retain(|project| project.root != key.root || project.handle == key.handle);
         let index = if let Some(index) = self
@@ -209,7 +207,7 @@ impl Store {
         {
             index
         } else {
-            self.projects.push(AcceptedProject {
+            self.projects.push(TrustedProject {
                 root: key.root.clone(),
                 handle: key.handle.clone(),
                 read: Vec::new(),
@@ -226,7 +224,7 @@ impl Store {
 
     /// Drops every entry for the project at `root`, a real path, whatever
     /// its handle, returning whether there was one.
-    pub fn revoke(&mut self, root: &str) -> bool {
+    pub fn untrust(&mut self, root: &str) -> bool {
         let before = self.projects.len();
         self.projects.retain(|project| project.root != root);
         self.projects.len() != before
@@ -235,7 +233,7 @@ impl Store {
 
 /// Why the store can't be read or written.
 #[derive(Debug, thiserror::Error)]
-#[error("this machine's acceptance store, {}: {fault}", path.display())]
+#[error("this machine's trust store, {}: {fault}", path.display())]
 pub struct StoreError {
     /// The file or directory it's about.
     pub path: PathBuf,

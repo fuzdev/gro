@@ -1857,18 +1857,18 @@ fn a_hints_word_is_spelled_by_the_shared_case_list() {
 }
 
 /// A run whose box would read a package linked from outside is refused,
-/// exit 2, naming it and how it's linked, until this machine accepts it for
+/// exit 2, naming it and how it's linked, until this machine trusts it for
 /// the project, then runs; a package linked from it in turn is refused
 /// alone, naming the entry it's linked from; and a write flag holding the
-/// acceptance store's directory refuses the run first.
+/// trust store's directory refuses the run first.
 #[test]
 #[cfg_attr(
     not(feature = "snapshot"),
     ignore = "fgro run runs in its box only from a snapshot build"
 )]
-fn a_linked_package_is_read_only_once_this_machine_accepts_it() {
+fn a_linked_package_is_read_only_once_this_machine_trusts_it() {
     let scratch = project(
-        "boxed_accepted",
+        "boxed_trusted",
         &[
             ("project/main.mjs", "console.log('ran');\n"),
             ("sibling/package.json", "{}"),
@@ -1889,9 +1889,9 @@ fn a_linked_package_is_read_only_once_this_machine_accepts_it() {
     let refused = |lines: &str| {
         format!(
             "error: the kernel box would read directories outside the project, whole, .env* and \
-             .git included, that this machine hasn't accepted for it, so {BINARY_NAME} refuses \
-             the run:\n{lines}\nhint: accepting them is for whoever owns this machine, with \
-             `{BINARY_NAME} policy accept` in {}\n",
+             .git included, that this machine doesn't trust for it, so {BINARY_NAME} refuses \
+             the run:\n{lines}\nhint: trusting them is for whoever owns this machine, with \
+             `{BINARY_NAME} trust` in {}\n",
             project.display()
         )
     };
@@ -1907,7 +1907,7 @@ fn a_linked_package_is_read_only_once_this_machine_accepts_it() {
         )
     );
     assert!(!state.exists());
-    let (code, _, stderr) = in_state(&["policy", "accept"]);
+    let (code, _, stderr) = in_state(&["trust"]);
     assert_eq!(code, Some(0), "{stderr}");
     let (code, stdout, stderr) = in_state(&["run", "main.mjs"]);
     assert_eq!((code, stdout.as_str()), (Some(0), "ran\n"), "{stderr}");
@@ -1932,8 +1932,8 @@ fn a_linked_package_is_read_only_once_this_machine_accepts_it() {
             Some(2),
             String::new(),
             format!(
-                "error: this machine's acceptance store is in {store}, and {flag} holds it, so the \
-                 run could write what this machine accepts for every project: narrow \
+                "error: this machine's trust store is in {store}, and {flag} holds it, so the \
+                 run could write what this machine trusts for every project: narrow \
                  --allow-write to a directory that neither holds nor lies in {store}\n",
                 store = state.join("gro").display()
             )
@@ -1942,7 +1942,7 @@ fn a_linked_package_is_read_only_once_this_machine_accepts_it() {
 }
 
 /// An entry in no project directly in the home directory runs with this
-/// machine's acceptance store in its default place beneath it, since its
+/// machine's trust store in its default place beneath it, since its
 /// box reads none of that directory.
 #[test]
 #[cfg_attr(
@@ -1974,7 +1974,7 @@ fn an_entry_in_no_project_in_the_home_directory_runs_beside_the_default_store() 
 }
 
 /// A package linked from outside that holds the home directory is refused,
-/// exit 2, naming the home directory, before the acceptance store in its
+/// exit 2, naming the home directory, before the trust store in its
 /// default place beneath it is held out, which moving the store couldn't
 /// change.
 #[test]
@@ -2007,7 +2007,7 @@ fn a_linked_package_holding_the_home_directory_is_refused_first() {
             format!(
                 "error: the kernel box would read a directory outside the project, whole, .env* \
                  and .git included, that holds the home directory, {}, which this machine never \
-                 accepts for a project, so {BINARY_NAME} refuses the run:\n  {} (linked as \
+                 trusts for a project, so {BINARY_NAME} refuses the run:\n  {} (linked as \
                  node_modules/sibling)\n",
                 sibling.join("home").display(),
                 sibling.display()
@@ -2016,7 +2016,7 @@ fn a_linked_package_holding_the_home_directory_is_refused_first() {
     );
 }
 
-/// A write flag holding the acceptance store's directory refuses the run
+/// A write flag holding the trust store's directory refuses the run
 /// however `XDG_STATE_HOME` spells it, a symlink on its path resolved.
 #[test]
 #[cfg_attr(
@@ -2041,7 +2041,7 @@ fn the_store_is_held_out_by_its_real_path() {
     assert_eq!(code, Some(2), "{stderr}");
     assert!(
         stderr.starts_with(&format!(
-            "error: this machine's acceptance store is in {}, and {flag} holds it",
+            "error: this machine's trust store is in {}, and {flag} holds it",
             state.join("gro").display()
         )),
         "{stderr}"
@@ -2049,7 +2049,7 @@ fn the_store_is_held_out_by_its_real_path() {
 }
 
 /// A run whose box reads a root outside the project is refused, exit 2,
-/// where the acceptance store lies in that root, naming both, and where the
+/// where the trust store lies in that root, naming both, and where the
 /// store can't be read as one, naming the store's fault and the roots.
 #[test]
 #[cfg_attr(
@@ -2064,7 +2064,7 @@ fn a_store_in_a_linked_root_or_unreadable_refuses_the_run() {
             ("project/main.mjs", "console.log('ran');\n"),
             ("sibling/package.json", "{}"),
             ("sibling/state/.keep", ""),
-            ("state/gro/accepted.json", "not json"),
+            ("state/gro/trust.json", "not json"),
         ],
     );
     let project = scratch.0.join("project");
@@ -2074,7 +2074,7 @@ fn a_store_in_a_linked_root_or_unreadable_refuses_the_run() {
     std::os::unix::fs::symlink(&sibling, project.join("node_modules/sibling")).unwrap();
     std::fs::set_permissions(state.join("gro"), std::fs::Permissions::from_mode(0o700)).unwrap();
     std::fs::set_permissions(
-        state.join("gro/accepted.json"),
+        state.join("gro/trust.json"),
         std::fs::Permissions::from_mode(0o600),
     )
     .unwrap();
@@ -2086,9 +2086,9 @@ fn a_store_in_a_linked_root_or_unreadable_refuses_the_run() {
             Some(2),
             String::new(),
             format!(
-                "error: this machine's acceptance store is in {}, which lies in {}, a directory \
+                "error: this machine's trust store is in {}, which lies in {}, a directory \
                  the kernel box reads, so the files there would decide what this machine \
-                 accepts: point XDG_STATE_HOME outside it\n",
+                 trusts: point XDG_STATE_HOME outside it\n",
                 sibling.join("state/gro").display(),
                 sibling.display()
             )
@@ -2101,9 +2101,9 @@ fn a_store_in_a_linked_root_or_unreadable_refuses_the_run() {
     assert!(
         stderr.starts_with(&format!(
             "error: the kernel box would read directories outside the project, whole, .env* and \
-             .git included, and this machine's acceptance store can't be read to check them, so \
+             .git included, and this machine's trust store can't be read to check them, so \
              {BINARY_NAME} refuses the run: {}: ",
-            state.join("gro/accepted.json").display()
+            state.join("gro/trust.json").display()
         )),
         "{stderr}"
     );

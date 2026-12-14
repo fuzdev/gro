@@ -1,4 +1,4 @@
-//! The acceptance store: where it is, how it's read and written, and what
+//! The trust store: where it is, how it's read and written, and what
 //! a key matches.
 
 use std::ffi::OsStr;
@@ -35,7 +35,7 @@ fn the_store_is_in_xdg_state_home_where_absolute_else_in_home() {
 
 #[test]
 fn a_store_dir_not_made_yet_resolves_where_it_would_be_made() {
-    let dir = TestDir::in_system_temp("accepted_real_dir");
+    let dir = TestDir::in_system_temp("trusted_real_dir");
     let real = std::fs::canonicalize(dir.path()).unwrap();
     std::fs::create_dir(dir.path().join("real")).unwrap();
     std::os::unix::fs::symlink("real", dir.path().join("link")).unwrap();
@@ -47,19 +47,19 @@ fn a_store_dir_not_made_yet_resolves_where_it_would_be_made() {
 
 #[test]
 fn no_store_is_an_empty_one_and_a_write_reads_back() {
-    let dir = TestDir::in_system_temp("accepted_round_trip");
+    let dir = TestDir::in_system_temp("trusted_round_trip");
     let store = dir.path().join("state/gro");
     assert_eq!(read_store(&store).unwrap(), Store::default());
     let project = key("/p", "1:aa");
     update_store(&store, |store| {
-        store.accept_read(&project, &["/o".to_owned()]);
+        store.trust_read(&project, &["/o".to_owned()]);
         ((), true)
     })
     .unwrap();
     let read = read_store(&store).unwrap();
-    assert!(read.accepts_read(&project, Path::new("/o")));
-    assert!(!read.accepts_read(&project, Path::new("/o/inner")));
-    assert!(!read.accepts_read(&project, Path::new("/")));
+    assert!(read.trusts_read(&project, Path::new("/o")));
+    assert!(!read.trusts_read(&project, Path::new("/o/inner")));
+    assert!(!read.trusts_read(&project, Path::new("/")));
     // the directory its owner's alone, the file its owner's to write, and
     // the temporary file gone
     let mode = |path: &Path| std::fs::metadata(path).unwrap().mode() & 0o777;
@@ -72,52 +72,52 @@ fn no_store_is_an_empty_one_and_a_write_reads_back() {
 #[test]
 fn a_key_matches_by_its_path_and_its_handle_both() {
     let mut store = Store::default();
-    store.accept_read(&key("/p", "1:aa"), &["/o".to_owned()]);
+    store.trust_read(&key("/p", "1:aa"), &["/o".to_owned()]);
     // the project made again at its path, and one moved to another path
-    assert!(!store.accepts_read(&key("/p", "1:bb"), Path::new("/o")));
-    assert!(!store.accepts_read(&key("/q", "1:aa"), Path::new("/o")));
-    assert!(store.accepts_read(&key("/p", "1:aa"), Path::new("/o")));
+    assert!(!store.trusts_read(&key("/p", "1:bb"), Path::new("/o")));
+    assert!(!store.trusts_read(&key("/q", "1:aa"), Path::new("/o")));
+    assert!(store.trusts_read(&key("/p", "1:aa"), Path::new("/o")));
 }
 
 #[test]
-fn accepting_for_a_project_made_again_drops_what_its_path_held() {
+fn trusting_for_a_project_made_again_drops_what_its_path_held() {
     let mut store = Store::default();
-    store.accept_read(&key("/p", "1:aa"), &["/o".to_owned()]);
-    store.accept_read(&key("/q", "1:aa"), &["/o".to_owned()]);
-    store.accept_read(&key("/p", "1:bb"), &["/n".to_owned()]);
+    store.trust_read(&key("/p", "1:aa"), &["/o".to_owned()]);
+    store.trust_read(&key("/q", "1:aa"), &["/o".to_owned()]);
+    store.trust_read(&key("/p", "1:bb"), &["/n".to_owned()]);
     assert_eq!(
         store.projects,
         [
-            AcceptedProject {
+            TrustedProject {
                 root: "/q".into(),
                 handle: "1:aa".into(),
                 read: vec!["/o".into()],
             },
-            AcceptedProject {
+            TrustedProject {
                 root: "/p".into(),
                 handle: "1:bb".into(),
                 read: vec!["/n".into()],
             },
         ]
     );
-    // accepting again adds only what's new
-    store.accept_read(&key("/p", "1:bb"), &["/n".to_owned(), "/m".to_owned()]);
+    // trusting again adds only what's new
+    store.trust_read(&key("/p", "1:bb"), &["/n".to_owned(), "/m".to_owned()]);
     assert_eq!(store.projects[1].read, ["/n", "/m"]);
 }
 
 #[test]
-fn revoking_drops_every_entry_for_the_path() {
+fn untrust_drops_every_entry_for_the_path() {
     let mut store = Store::default();
-    store.accept_read(&key("/p", "1:aa"), &["/o".to_owned()]);
-    store.accept_read(&key("/q", "1:aa"), &["/o".to_owned()]);
-    assert!(store.revoke("/p"));
-    assert!(!store.revoke("/p"));
+    store.trust_read(&key("/p", "1:aa"), &["/o".to_owned()]);
+    store.trust_read(&key("/q", "1:aa"), &["/o".to_owned()]);
+    assert!(store.untrust("/p"));
+    assert!(!store.untrust("/p"));
     assert_eq!(store.projects.len(), 1);
 }
 
 #[test]
 fn a_project_key_is_its_path_and_its_handle() {
-    let dir = TestDir::in_system_temp("accepted_key");
+    let dir = TestDir::in_system_temp("trusted_key");
     let project = std::fs::canonicalize(dir.path()).unwrap().join("project");
     std::fs::create_dir(&project).unwrap();
     let first = project_key(&project).unwrap();
@@ -154,16 +154,16 @@ fn fault(store: &Path) -> StoreFault {
 #[test]
 fn unknown_fields_and_other_json_are_refused() {
     let (_dir, store) = planted(
-        "accepted_unknown",
+        "trusted_unknown",
         br#"{"projects":[{"root":"/p","handle":"1:aa","read":[],"write":[]}]}"#,
     );
     assert!(matches!(fault(&store), StoreFault::Parse(_)));
-    let (_dir, store) = planted("accepted_top", br#"{"projects":[],"more":1}"#);
+    let (_dir, store) = planted("trusted_top", br#"{"projects":[],"more":1}"#);
     assert!(matches!(fault(&store), StoreFault::Parse(_)));
-    let (_dir, store) = planted("accepted_text", b"not json");
+    let (_dir, store) = planted("trusted_text", b"not json");
     assert!(matches!(fault(&store), StoreFault::Parse(_)));
     let (_dir, store) = planted(
-        "accepted_shape",
+        "trusted_shape",
         br#"{"projects":[{"root":"/p","handle":"1:aa","read":["/o"]}]}"#,
     );
     assert!(read_store(&store).is_ok());
@@ -171,7 +171,7 @@ fn unknown_fields_and_other_json_are_refused() {
 
 #[test]
 fn a_store_another_name_or_another_user_could_write_is_refused() {
-    let (_dir, store) = planted("accepted_writable", br#"{"projects":[]}"#);
+    let (_dir, store) = planted("trusted_writable", br#"{"projects":[]}"#);
     let file = store.join(STORE_FILE);
     std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o620)).unwrap();
     assert!(matches!(fault(&store), StoreFault::Writable));
@@ -197,13 +197,13 @@ fn a_store_another_name_or_another_user_could_write_is_refused() {
 fn a_store_past_its_bound_is_refused() {
     let mut bytes = br#"{"projects":[]}"#.to_vec();
     bytes.resize(usize::try_from(MAX_STORE_SIZE).unwrap() + 1, b' ');
-    let (_dir, store) = planted("accepted_large", &bytes);
+    let (_dir, store) = planted("trusted_large", &bytes);
     assert!(matches!(fault(&store), StoreFault::TooLarge));
 }
 
 #[test]
 fn a_write_refuses_a_directory_others_can_write() {
-    let (_dir, store) = planted("accepted_open_dir", br#"{"projects":[]}"#);
+    let (_dir, store) = planted("trusted_open_dir", br#"{"projects":[]}"#);
     std::fs::set_permissions(&store, std::fs::Permissions::from_mode(0o770)).unwrap();
     let error = update_store(&store, |_| ((), true)).unwrap_err();
     assert!(matches!(error.fault, StoreFault::Writable));
@@ -212,7 +212,7 @@ fn a_write_refuses_a_directory_others_can_write() {
 
 #[test]
 fn a_change_that_changes_nothing_writes_nothing() {
-    let (_dir, store) = planted("accepted_unchanged", br#"{"projects": []}"#);
+    let (_dir, store) = planted("trusted_unchanged", br#"{"projects": []}"#);
     update_store(&store, |_| ((), false)).unwrap();
     assert_eq!(
         std::fs::read(store.join(STORE_FILE)).unwrap(),
@@ -225,11 +225,11 @@ fn a_change_that_changes_nothing_writes_nothing() {
 #[test]
 fn a_store_replaced_once_opened_is_read_as_it_was() {
     let old: &[u8] = br#"{"projects":[]}"#;
-    let (_dir, store) = planted("accepted_replaced", old);
+    let (_dir, store) = planted("trusted_replaced", old);
     let path = store.join(STORE_FILE);
     let file = File::open(&path).unwrap();
     update_store(&store, |store| {
-        store.accept_read(&key("/p", "1:aa"), &["/o".to_owned()]);
+        store.trust_read(&key("/p", "1:aa"), &["/o".to_owned()]);
         ((), true)
     })
     .unwrap();
@@ -238,7 +238,7 @@ fn a_store_replaced_once_opened_is_read_as_it_was() {
     assert!(
         read_store(&store)
             .unwrap()
-            .accepts_read(&key("/p", "1:aa"), Path::new("/o"))
+            .trusts_read(&key("/p", "1:aa"), Path::new("/o"))
     );
 }
 
@@ -246,10 +246,10 @@ fn a_store_replaced_once_opened_is_read_as_it_was() {
 /// replaced by a write's rename, is still the whole store it was.
 #[test]
 fn a_read_racing_writes_reads_a_whole_store() {
-    let dir = TestDir::in_system_temp("accepted_race");
+    let dir = TestDir::in_system_temp("trusted_race");
     let store = dir.path().join("gro");
     update_store(&store, |store| {
-        store.accept_read(&key("/p", "1:aa"), &["/o".to_owned()]);
+        store.trust_read(&key("/p", "1:aa"), &["/o".to_owned()]);
         ((), true)
     })
     .unwrap();
@@ -257,7 +257,7 @@ fn a_read_racing_writes_reads_a_whole_store() {
         let writer = scope.spawn(|| {
             for round in 0..500 {
                 update_store(&store, |store| {
-                    store.accept_read(&key("/p", "1:aa"), &[format!("/r{round}")]);
+                    store.trust_read(&key("/p", "1:aa"), &[format!("/r{round}")]);
                     ((), true)
                 })
                 .unwrap();
@@ -265,7 +265,7 @@ fn a_read_racing_writes_reads_a_whole_store() {
         });
         while !writer.is_finished() {
             let read = read_store(&store).unwrap();
-            assert!(read.accepts_read(&key("/p", "1:aa"), Path::new("/o")));
+            assert!(read.trusts_read(&key("/p", "1:aa"), Path::new("/o")));
         }
     });
 }
@@ -275,7 +275,7 @@ fn a_read_racing_writes_reads_a_whole_store() {
 #[test]
 fn only_a_store_planted_wrong_is_the_caller_s_to_change() {
     let error = |fault| StoreError {
-        path: PathBuf::from("/s/accepted.json"),
+        path: PathBuf::from("/s/trust.json"),
         fault,
     };
     assert!(!error(StoreFault::Unreadable(io::Error::other("x"))).is_refusal());

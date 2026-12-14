@@ -11,7 +11,6 @@ use std::os::unix::fs::PermissionsExt as _;
 use super::{BoxRoots, ConfineError, EvalPrepared, Jit};
 use crate::test_support::TestDir;
 
-mod acceptance;
 mod bpf;
 mod closure;
 #[cfg(target_arch = "x86_64")]
@@ -28,6 +27,7 @@ mod seccomp;
 #[cfg(target_arch = "x86_64")]
 mod sweep;
 mod tree;
+mod trust;
 
 /// A fresh directory under the system's temporary directory (see
 /// [`TestDir`]). Every directory it makes has the mode `0o755`, whatever

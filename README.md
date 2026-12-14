@@ -21,7 +21,7 @@ It runs on Node and is a dev tool, not for production use.
 Gro is also becoming its own JS runtime,
 a Rust binary on V8 with granular control over what your dependencies and agents can reach.
 Code reaches only what its imports declare. A `gro run` reads its own project,
-and starts programs or reaches files outside it only when you grant it, by a flag or, for a linked package, by accepting it on your machine.
+and starts programs or reaches files outside it only when you grant it, by a flag or, for a linked package, by trusting it on your machine.
 A command like `gro check` also starts the tools it's built to run.
 A package also needs an entry in a small [policy file](/src/docs/authority.md#the-policy-file) you review like a lockfile.
 On Linux a kernel box holds the run and every program it starts,

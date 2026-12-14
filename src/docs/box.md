@@ -114,7 +114,7 @@ A rule whose path is absent is skipped and recorded when it's optional, like a d
 anything else that keeps a rule from opening, like a symlink on its path, refuses the run either way.
 
 - **Reads:** the project, all of it (`.git` and `.env*` included), and the packages linked into it from outside, each whole by its real path ([link closure](glossary.md#link-closure)), which the project's own links choose, committed ones included,
-  each only once this machine accepts it for the project ([below](#machine-acceptance)),
+  each only once this machine trusts it for the project ([below](#machine-trust)),
   the system files below, and `/proc`, as its own item below says.
   A command that may start a program also reads each program it pins, by its real file (for a `node_modules/.bin` script, the `node` it runs under),
   and what git reads outside the project, each that exists, by its real path:
@@ -291,7 +291,7 @@ anything else that keeps a rule from opening, like a symlink on its path, refuse
   A `<target>` with no `package.json` beside it, so no checkout's, like a global npm prefix's `lib/node_modules`,
   and one a shell or the flag would read otherwise (a quote, a backslash, a comma, anything but printable ASCII) get the flag's shape alone.
   A link to any other directory, like `~/.ssh` or `.git`, is refused, exit 2.
-  Another checkout's `node_modules` is read only once this machine accepts it for the project, but a linked worktree's own main checkout's ([below](#machine-acceptance)).
+  Another checkout's `node_modules` is read only once this machine trusts it for the project, but a linked worktree's own main checkout's ([below](#machine-trust)).
 - **Network:** the run's own namespace, whose only interface is its loopback,
   or where user namespaces are restricted the host's network with every internet socket refused ([namespaces](#namespaces)).
   So a test that connects to a service outside the run, like a database on the host, fails, its connection refused or its network unreachable.
@@ -356,43 +356,43 @@ In the host's network the note's clause reads "reach no network", and it names n
 a lookup of a host name still fails with `EAI_AGAIN` there, which the note names.
 Both are review signals, which the run's code can print as well.
 
-### Machine acceptance
+### Machine trust
 
 Every directory outside the project the box would read whole, a package linked into the project or into a linked package in turn, and where a symlinked `node_modules` leads,
-needs this machine's acceptance for the project before the box goes up, a [boundary](glossary.md#boundary), a native check before it:
+needs this machine's trust for the project before the box goes up, a [boundary](glossary.md#boundary), a native check before it:
 a repo's committed links would otherwise choose which of the machine's other checkouts its runs and their programs read, `.env*` and `.git` included, with no install.
-A run whose box would read one not accepted is refused, exit 2, naming each and how it's linked:
+A run whose box would read one not trusted is refused, exit 2, naming each and how it's linked:
 
 ```
-error: the kernel box would read directories outside the project, whole, .env* and .git included, that this machine hasn't accepted for it, so gro refuses the run:
+error: the kernel box would read directories outside the project, whole, .env* and .git included, that this machine doesn't trust for it, so gro refuses the run:
   /home/you/dev/sibling (linked as node_modules/sibling)
   /home/you/dev/far (linked from /home/you/dev/sibling/node_modules/far)
-hint: accepting them is for whoever owns this machine, with `gro policy accept` in /home/you/dev/project
+hint: trusting them is for whoever owns this machine, with `gro trust` in /home/you/dev/project
 ```
 
-`gro policy accept`, run in the project's root, accepts each directory its boxed runs read that isn't accepted yet and prints each, or one line when there's none;
-`gro policy revoke` revokes everything accepted for the project at the working directory, writing nothing where there's nothing to revoke, and `gro policy` lists each directory with whether it's accepted, or says the box refuses the project's `node_modules` link ([authority](authority.md#listing-it)).
-Neither asks for a terminal, and gro can't tell an agent from a person, so a harness driving an agent can deny it `gro policy accept`, a [guardrail](glossary.md#guardrail).
-Both exit 0 for what they accepted or revoked and for nothing to do, 2 for no store or a store refused as it's read, and 1 for what fails to read or write;
-`accept` exits 2 too for no project there, a `node_modules` link the box refuses, a store inside the project or a directory its runs read, a directory holding the home directory or whose path isn't UTF-8, and a filesystem with no file handle.
+`gro trust`, run in the project's root, trusts each directory its boxed runs read that isn't trusted yet and prints each, or one line when there's none;
+`gro untrust` drops everything trusted for the project at the working directory, writing nothing where there's nothing to drop, and `gro policy` lists each directory with whether it's trusted, or says the box refuses the project's `node_modules` link ([authority](authority.md#listing-it)).
+Neither asks for a terminal, and gro can't tell an agent from a person, so a harness driving an agent can deny it `gro trust`, a [guardrail](glossary.md#guardrail).
+Both exit 0 for what they trusted or dropped and for nothing to do, 2 for no store or a store refused as it's read, and 1 for what fails to read or write;
+`trust` exits 2 too for no project there, a `node_modules` link the box refuses, a store inside the project or a directory its runs read, a directory holding the home directory or whose path isn't UTF-8, and a filesystem with no file handle.
 
-The [acceptance store](glossary.md#acceptance-store) is one file, `accepted.json`, in `$XDG_STATE_HOME/gro` where that is an absolute path, else in `~/.local/state/gro`, the home directory as `HOME` names it.
+The [trust store](glossary.md#trust-store) is one file, `trust.json`, in `$XDG_STATE_HOME/gro` where that is an absolute path, else in `~/.local/state/gro`, the home directory as `HOME` names it.
 Each project's entry is keyed by its root's real path and its root directory's file handle, which changes when the directory is removed and made again,
-so a project cloned again at its path, or moved, is asked again, and each accepted directory is matched by its real path exactly:
+so a project cloned again at its path, or moved, is asked again, and each trusted directory is matched by its real path exactly:
 a directory the closure gains later is refused alone, one it loses is passed over.
-A linked worktree whose `node_modules` links its own main checkout's, its backlinks checked as git's directories are, needs no acceptance for it, though the packages linked there do.
-A directory holding the home directory is never accepted, and with no store, or no file handle for the project's directory, a run reading one is refused, naming why.
+A linked worktree whose `node_modules` links its own main checkout's, its backlinks checked as git's directories are, needs no trust for it, though the packages linked there do.
+A directory holding the home directory is never trusted, and with no store, or no file handle for the project's directory, a run reading one is refused, naming why.
 The store is read only for a run whose box reads such a directory, with the policy file's care (no symlink at its name, no other link, the user's own and no one else's to write, at most 4 MiB),
 and written under a lock by a fresh file renamed over it.
 A directory holding the home directory is refused first, since the default store lies beneath it.
 A run is refused, exit 2, where a rule of its box that writes holds the store's directory or lies in it (`--allow-write=$HOME/.local/state`, `--allow-run-write=` naming it, or the project's own tool directories and entries), or the store lies in the project or a directory it reads;
-that check is taken only where the box has a rule that writes beyond its private directory and `/dev/null`, or a directory outside to accept, so a plain `gro run` pays nothing for it, and a store lying in such a run's project isn't flagged.
+that check is taken only where the box has a rule that writes beyond its private directory and `/dev/null`, or a directory outside to trust, so a plain `gro run` pays nothing for it, and a store lying in such a run's project isn't flagged.
 
-What defeats it: whoever accepts; a command run outside the box writing the store (an install, `dev`, `-A`, the Node gro, a shell or an editor), which holds for every project;
+What defeats it: whoever trusts; a command run outside the box writing the store (an install, `dev`, `-A`, the Node gro, a shell or an editor), which holds for every project;
 and a project made again at its path on a filesystem whose file handles don't change when a directory is made again.
-Runs in no box (`-A`, a fallback) skip it, since they read what they're granted anyway, and an entry in no project's box reads no linked directory, so it has none to accept;
+Runs in no box (`-A`, a fallback) skip it, since they read what they're granted anyway, and an entry in no project's box reads no linked directory, so it has none to trust;
 `gro eval`'s box doesn't take it: eval imports no host module that reads, and its loader loads only what a linked package's `exports` name,
-so a linked directory no one accepted is still read by an exploit of eval's engine, and by an `exports` pattern that reaches a JSON file in it.
+so a linked directory no one trusted is still read by an exploit of eval's engine, and by an `exports` pattern that reaches a JSON file in it.
 
 ### `gro run`
 
@@ -406,7 +406,7 @@ a module outside that graph, an `import()` of a name built at run time, a JSON m
 The flags widen it as a command's grant flags do: a write flag naming the root gets the root's top-level entries as the run started, but `.git`, `node_modules`, the dot-entries, symlinks, hard-linked files, and the policy file,
 so `--allow-write=.` writes neither `.git` nor a new top-level entry, and one holding the root is refused;
 a relative flag path through a symlink is noted, never refused, the command line being the person's ([run](run.md#usage)).
-Its linked packages, and where a symlinked `node_modules` leads, need this machine's acceptance as a command's do ([above](#machine-acceptance)).
+Its linked packages, and where a symlinked `node_modules` leads, need this machine's trust as a command's do ([above](#machine-trust)).
 A run that may start a program gets the pinned files, `node_modules`, and its private directory, with git's home config and the project's git directories outside the root only when `--allow-run=` names `git`, and what cargo and rustup read outside the project only when it names them ([above](#what-a-commands-box-admits));
 each program runs in a box of its own ([below](#a-box-for-each-tool)), writing what `--allow-run-write=` names for it.
 A program reads an entry in no project's directory, its working directory among it, only as `--allow-read=` or `--allow-run-in=` names it (`--allow-read=.` from there), or all of it as `--allow-run-write=` names it for that program;
@@ -460,7 +460,7 @@ an exploit of the engine under an entry in no project reads the modules of the i
 5. It opens the OS's temporary directory by its real path.
 6. It resolves once what the run and its box both use: the directories the grant flags list, the programs it pins, `node` among them, and the working directory,
    refusing, exit 2, a directory listed inside the project that leads out of it through a symlink, or through one into a dot-entry or `node_modules` it doesn't name.
-7. It derives the box's plan from that resolution and the disk's facts, read once, checks this machine's acceptance of the directories outside the project the plan reads ([above](#machine-acceptance)), and prints the plan's note.
+7. It derives the box's plan from that resolution and the disk's facts, read once, checks this machine's trust of the directories outside the project the plan reads ([above](#machine-trust)), and prints the plan's note.
    The plan refuses, exit 2, the flags, links, and files the list below names.
    A `node` on `PATH` that's a script, like an asdf or nodenv shim, reads its manager's tree under the home directory, so its refusal names the shim and the fix:
    the real `node` first on `PATH`, or `--allow-run-in=` naming a directory that holds the shim, like the version manager's, which lifts the refusal.
@@ -493,8 +493,8 @@ So a command of Gro's on gro exits with Gro's code as a run does, and `2` when i
 - a forwarded section turning off a check the command's invoke runs, like `-- gro gen --no-check` after `check` ([task](task.md#a-builtins-host-and-grants))
 - a `node` on `PATH` that's a script
 - a `node_modules` symlink to anything but another checkout's `node_modules`, or git's files the box can't read for a command that may start a program, or cargo's or rustup's for one granted them
-- a directory outside the project the box reads, a linked package or another checkout's `node_modules`, that this machine hasn't accepted for the project, or one holding the home directory, or none can be accepted, with no store or no file handle for the project's directory (`1` where the store or the handle can't be read)
-- a rule that writes holding this machine's acceptance store or lying in it, or the store inside a directory the box reads, where the box has a rule that writes or a directory outside the project to read
+- a directory outside the project the box reads, a linked package or another checkout's `node_modules`, that this machine doesn't trust for the project, or one holding the home directory, or none can be trusted, with no store or no file handle for the project's directory (`1` where the store or the handle can't be read)
+- a rule that writes holding this machine's trust store or lying in it, or the store inside a directory the box reads, where the box has a rule that writes or a directory outside the project to read
 - a socket on stdin, stdout, or stderr that isn't a connected unix stream, or an OS temporary directory inside the project
 - a project root, the working directory, that is or holds the home directory
 - a flag or rule a program's box takes holding the OS temporary directory for a command that may start a program (`--allow-read=/tmp`, `--allow-read=/`, `--allow-run-write=vitest:/tmp`, never `--allow-write=`)

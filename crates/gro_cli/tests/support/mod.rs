@@ -301,16 +301,17 @@ fn runs_unconfined(command: &Command) -> bool {
         })
 }
 
-/// Unless the case sets `XDG_STATE_HOME` to a value itself, points a
-/// boxed run of [`FGRO`] (neither `run -A` nor `eval`, which take no
-/// acceptance, nor `policy`, which reads the store and writes it), run directly or by a wrapper, at this test binary's own
-/// acceptance store, with every directory outside its project accepted
-/// there ([`accepting`]), so no case reads the machine's own store, and a
-/// case whose subject isn't this machine's acceptance runs as an owner who
-/// accepted them would have it. Its project is taken to be the nearest
-/// directory holding a `package.json` at or above the working directory,
-/// and at or above `run`'s file, each by its real path, both accepted.
-pub fn take_accepted(command: &mut Command) {
+/// Unless the case sets `XDG_STATE_HOME` to a value itself, points a boxed
+/// run of [`FGRO`] (neither `run -A` nor `eval`, which need no trust, nor
+/// `policy`, `trust`, or `untrust`, which read or write the store), run
+/// directly or by a wrapper, at this test binary's own trust store, with
+/// every directory outside its project trusted there ([`trusting`]), so no
+/// case reads the machine's own store, and a case whose subject isn't this
+/// machine's trust runs as an owner who trusts them would have it. Its
+/// project is taken to be the nearest directory holding a `package.json`
+/// at or above the working directory, and at or above `run`'s file, each
+/// by its real path, both trusted.
+pub fn take_trusted(command: &mut Command) {
     if command
         .get_envs()
         .any(|(name, value)| name == "XDG_STATE_HOME" && value.is_some())
@@ -325,10 +326,11 @@ pub fn take_accepted(command: &mut Command) {
         return;
     };
     let rest = &words[at + 1..];
-    if rest
-        .first()
-        .is_some_and(|word| *word == "eval" || *word == "policy")
-    {
+    if rest.first().is_some_and(|word| {
+        ["eval", "policy", "trust", "untrust"]
+            .iter()
+            .any(|own| *word == *own)
+    }) {
         return;
     }
     let dir = command
@@ -358,9 +360,9 @@ pub fn take_accepted(command: &mut Command) {
         .flatten()
         .collect();
     for root in &roots {
-        accepting(command, root);
+        trusting(command, root);
     }
-    command.env("XDG_STATE_HOME", accepted_state());
+    command.env("XDG_STATE_HOME", trusted_state());
 }
 
 /// Runs `command`, taking the build's fallback ([`take_build_fallback`]),
@@ -377,7 +379,7 @@ pub fn spawn(command: Command, stdin: &[u8]) -> Output {
 /// its output.
 pub fn spawn_with_pid(mut command: Command, stdin: &[u8]) -> (u32, Output) {
     take_build_fallback(&mut command);
-    take_accepted(&mut command);
+    take_trusted(&mut command);
     let mut child = command
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -907,17 +909,17 @@ pub fn assert_swept(case: &str, result: &serde_json::Value, stderr: &str, later:
     assert_eq!(compiled.len(), loads, "{case}: {stderr}");
 }
 
-/// The state directory of this test process's own acceptance store
-/// (`gro_runtime::accepted`), which a run finds by `XDG_STATE_HOME`
-/// ([`accepting`]): made at its first use in the process, under the
+/// The state directory of this test process's own trust store
+/// (`gro_runtime::trust_store`), which a run finds by `XDG_STATE_HOME`
+/// ([`trusting`]): made at its first use in the process, under the
 /// system's temporary directory, in no project or checkout, a case in Gro's
 /// own checkout among them, named for the test binary and the process, so
 /// two processes of one binary never share one; the ones of processes gone
 /// are swept then ([`sweep_gone_states`]), never a live process's.
-pub fn accepted_state() -> &'static Path {
+pub fn trusted_state() -> &'static Path {
     static STATE: OnceLock<PathBuf> = OnceLock::new();
     STATE.get_or_init(|| {
-        let prefix = accepted_state_prefix();
+        let prefix = trusted_state_prefix();
         let temp = std::env::temp_dir();
         sweep_gone_states(&temp, &prefix);
         let dir = temp.join(format!("{prefix}{}", std::process::id()));
@@ -927,10 +929,10 @@ pub fn accepted_state() -> &'static Path {
     })
 }
 
-/// What the name of this test binary's acceptance stores starts with,
+/// What the name of this test binary's trust stores starts with,
 /// before the process's id.
-pub fn accepted_state_prefix() -> String {
-    format!("gro_cli_{}_accepted_state_", env!("CARGO_CRATE_NAME"))
+pub fn trusted_state_prefix() -> String {
+    format!("gro_cli_{}_trusted_state_", env!("CARGO_CRATE_NAME"))
 }
 
 /// Removes from `parent` each directory named `prefix` then a process id
@@ -955,20 +957,19 @@ pub fn sweep_gone_states(parent: &Path, prefix: &str) {
     }
 }
 
-/// Accepts, in this test binary's own store ([`accepted_state`]), every
+/// Trusts, in this test binary's own store ([`trusted_state`]), every
 /// directory outside the project at `root`, a real path, that its boxed
-/// runs read, as `gro policy accept` there does, and points `command` at
+/// runs read, as `gro trust` there does, and points `command` at
 /// the store by `XDG_STATE_HOME`, so a test whose subject isn't this
-/// machine's acceptance runs as an owner who accepted them would have it.
-/// A project the box refuses, or a directory the store never accepts (one
+/// machine's trust runs as an owner who trusts them would have it.
+/// A project the box refuses, or a directory the store never trusts (one
 /// holding the home directory), is left to the run to refuse.
-pub fn accepting(command: &mut Command, root: &Path) {
-    let state = accepted_state();
-    if let Ok(roots) = gro_runtime::confine::acceptance::project_outside_roots(root) {
+pub fn trusting(command: &mut Command, root: &Path) {
+    let state = trusted_state();
+    if let Ok(roots) = gro_runtime::confine::trust::project_outside_roots(root) {
         let home = std::env::var_os("HOME");
-        let store = gro_runtime::accepted::store_dir(None, Some(state.as_os_str())).unwrap();
-        let _ =
-            gro_runtime::confine::acceptance::accept_roots(root, roots, home.as_deref(), &store);
+        let store = gro_runtime::trust_store::store_dir(None, Some(state.as_os_str())).unwrap();
+        let _ = gro_runtime::confine::trust::trust_roots(root, roots, home.as_deref(), &store);
     }
     command.env("XDG_STATE_HOME", state);
 }

@@ -187,9 +187,9 @@ in a kernel box with every tool it starts, when the project installs `@fuzdev/gr
 with the peers Gro's code imports, like `@fuzdev/fuz_util` and `@fuzdev/fuz_schema`, which npm installs beside it.
 `gro check`'s typecheck runs `tsc`, so the project installs TypeScript, as above, and has a `tsconfig.json` too.
 In the box the project is read-only but for the command's own [write roots](glossary.md#write-root), and there's no network but the run's own loopback.
-Under your home directory the run reads only the project's own trees, the directories outside it that this machine accepts for it, the programs the run pins,
+Under your home directory the run reads only the project's own trees, the directories outside it that this machine trusts for it, the programs the run pins,
 what git reads there, what cargo and rustup read there when a flag grants them, and what a grant flag names ([box](box.md#what-a-commands-box-admits)).
-A project whose `node_modules` links a directory outside it, like a sibling checkout, is refused until you accept that directory with `gro policy accept` ([box](box.md#machine-acceptance)).
+A project whose `node_modules` links a directory outside it, like a sibling checkout, is refused until you trust that directory with `gro trust` ([box](box.md#machine-trust)).
 
 `tsconfig.json`:
 

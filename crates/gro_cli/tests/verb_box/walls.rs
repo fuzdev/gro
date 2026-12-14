@@ -760,7 +760,7 @@ fn an_interrupted_command_whose_tool_runs_says_it_ran_boxed() {
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::piped());
-    support::take_accepted(&mut command);
+    support::take_trusted(&mut command);
     let mut child = KillOnDrop(command.spawn().unwrap());
     let stderr = support::drain(child.0.stderr.take().unwrap());
     let ready = project.0.join("out/ready.txt");

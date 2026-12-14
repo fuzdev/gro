@@ -390,8 +390,8 @@ pub enum NodeModules {
         checkout: bool,
         /// Whether it's the `node_modules` directory of the main checkout
         /// of the linked worktree the project is, its backlinks checked
-        /// (`git::main_checkout_node_modules`), which the acceptance check
-        /// exempts (`confine::acceptance`).
+        /// (`git::main_checkout_node_modules`), which the trust check
+        /// exempts (`confine::trust`).
         main_checkout: bool,
     },
 }

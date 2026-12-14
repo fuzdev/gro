@@ -1,12 +1,11 @@
 //! `gro policy`: the project's policy file against what gro runs from the
 //! project, then the directories outside the project its boxed runs read
-//! whole, each with whether this machine accepts it ([`accept`]), then the
-//! file against the host modules the files of its installed packages
+//! whole, each with whether this machine trusts it ([`crate::trust`]), then
+//! the file against the host modules the files of its installed packages
 //! import, printed to stdout (`gro_runtime::policy::inference` walks what
 //! gro runs, and `gro_runtime::policy::listing` reads and sorts the
 //! packages). `gro check` prints the same diff's sections of the file
-//! ([`check_policy`], run by `crate::start`'s policy step). `gro policy
-//! accept` and `gro policy revoke` are [`accept`]'s.
+//! ([`check_policy`], run by `crate::start`'s policy step).
 //!
 //! It runs no JS, starts no V8, and writes nothing, so it runs in no box,
 //! on the thread every such command gets ([`crate::thread`]). The project
@@ -27,15 +26,14 @@
 //! Kind: a review signal (`inference`'s and `listing`'s module docs name
 //! what evades each). Every name and path it prints is escaped
 //! ([`escape_controls`]), and no line of the listing is a command or an
-//! entry to paste: what to accept is the reader's. Machine acceptance is
+//! entry to paste: what to accept is the reader's. Machine trust is
 //! where a printed line names a command: a run refused for a directory
-//! outside the project names `gro policy accept`, for whoever owns the
-//! machine, since there's no entry to edit, and `accept` names `revoke`;
+//! outside the project names `gro trust`, for whoever owns the
+//! machine, since there's no entry to edit, and `trust` names `untrust`;
 //! neither is a line of the listing.
 //!
 //! The diff's rendering is [`diff`](mod@diff)'s; the listing's is here.
 
-pub mod accept;
 pub mod diff;
 
 use std::fmt::Write as _;
@@ -59,44 +57,45 @@ use gro_runtime::resolver::{
 };
 use thiserror::Error;
 
-use crate::cli::POLICY;
+use crate::cli::{POLICY, TRUST};
 use crate::embed::load_embed;
 use crate::error::CliError;
 use crate::print::{escape_controls, stdout_line};
 use crate::run::is_production;
+use crate::trust::outside_section;
 use crate::{EXIT_FAILURE, EXIT_USAGE};
 
-/// What `gro policy`, or one of its own commands, does with the project at
+/// What `gro policy` or `gro trust` does with the project at
 /// the working directory, as a refusal to find it says.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProjectUse {
     /// `gro policy` lists its packages.
     List,
-    /// `gro policy accept` accepts for it.
-    Accept,
+    /// `gro trust` trusts directories for it.
+    Trust,
 }
 
 impl ProjectUse {
-    /// The command, after the binary's name: `policy` or `policy accept`.
+    /// The command, after the binary's name: `policy` or `trust`.
     const fn command(self) -> &'static str {
         match self {
             Self::List => POLICY,
-            Self::Accept => "policy accept",
+            Self::Trust => TRUST,
         }
     }
 
     /// What it does with the project, up to the project: `gro policy lists
-    /// the packages of` or `gro policy accept accepts for`.
+    /// the packages of` or `gro trust trusts directories for`.
     fn does(self) -> String {
         let doing = match self {
             Self::List => "lists the packages of",
-            Self::Accept => "accepts for",
+            Self::Trust => "trusts directories for",
         };
         format!("{BINARY_NAME} {} {doing}", self.command())
     }
 }
 
-/// Why `gro policy` can't list, or `gro policy accept` find its project,
+/// Why `gro policy` can't list, or `gro trust` find its project,
 /// beside the policy file's own refusals.
 #[derive(Debug, Error)]
 pub enum ListingError {
@@ -188,7 +187,7 @@ pub fn list_policy() -> Result<(), CliError> {
     );
     let file = policy.is_some();
     let mut out = render_diff(file, &entries, &inference, &policy_diff, &root);
-    out.push_str(&accept::outside_section(&root)?);
+    out.push_str(&outside_section(&root)?);
     out.push_str(&render(&listing, census.as_ref(), &root, file));
     stdout_line(out).map_err(CliError::Stdout)
 }

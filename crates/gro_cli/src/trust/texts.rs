@@ -1,7 +1,7 @@
-//! The texts of machine acceptance (`gro_runtime::confine::acceptance`):
+//! The texts of machine trust (`gro_runtime::confine::trust`):
 //! the refusal of a run whose box would read a directory outside the
-//! project that this machine hasn't accepted for it, and of one whose box
-//! would let it write the acceptance store, and each root's line, which
+//! project that this machine doesn't trust for it, and of one whose box
+//! would let it write the trust store, and each root's line, which
 //! names how the project reaches it.
 //!
 //! Kind: review signals, naming what the check refused; the check is the
@@ -10,10 +10,10 @@
 use std::path::Path;
 
 use gro_runtime::BINARY_NAME;
-use gro_runtime::confine::acceptance::{AcceptanceRefusal, LinkedAs, OutsideRoot};
 use gro_runtime::confine::plan::DirFlag;
+use gro_runtime::confine::trust::{LinkedAs, OutsideRoot, TrustRefusal};
 
-use crate::cli::POLICY;
+use crate::cli::TRUST;
 use crate::print::escape_controls;
 use crate::start::RuleHolder;
 
@@ -45,43 +45,43 @@ fn root_lines(roots: &[OutsideRoot], project: &Path) -> String {
         .join("\n")
 }
 
-/// The command that accepts, as the refusal names it.
-pub fn accept_command() -> String {
-    format!("{BINARY_NAME} {POLICY} accept")
+/// The command that trusts, as the refusal names it.
+pub fn trust_command() -> String {
+    format!("{BINARY_NAME} {TRUST}")
 }
 
-/// [`AcceptanceRefusal`]'s message, for the project at `project`.
-pub fn acceptance_message(refusal: &AcceptanceRefusal, project: &Path) -> String {
+/// [`TrustRefusal`]'s message, for the project at `project`.
+pub fn trust_message(refusal: &TrustRefusal, project: &Path) -> String {
     let start = format!("the kernel box would read directories outside the project, {READ_WHOLE}");
     let refuses = format!("so {BINARY_NAME} refuses the run");
     match refusal {
-        AcceptanceRefusal::Unaccepted { roots } => format!(
-            "{start}, that this machine hasn't accepted for it, {refuses}:\n{}\nhint: accepting \
+        TrustRefusal::Untrusted { roots } => format!(
+            "{start}, that this machine doesn't trust for it, {refuses}:\n{}\nhint: trusting \
              them is for whoever owns this machine, with `{}` in {}",
             root_lines(roots, project),
-            accept_command(),
+            trust_command(),
             escape_controls(&project.to_string_lossy())
         ),
-        AcceptanceRefusal::HoldsHome { root, home } => format!(
+        TrustRefusal::HoldsHome { root, home } => format!(
             "the kernel box would read a directory outside the project, {READ_WHOLE}, that holds \
-             the home directory, {}, which this machine never accepts for a project, {refuses}:\n{}",
+             the home directory, {}, which this machine never trusts for a project, {refuses}:\n{}",
             escape_controls(&home.to_string_lossy()),
             root_line(root, project)
         ),
-        AcceptanceRefusal::NoStore { roots } => format!(
-            "{start}, and this machine has no acceptance store to accept them in, since neither \
+        TrustRefusal::NoStore { roots } => format!(
+            "{start}, and this machine has no trust store to trust them in, since neither \
              XDG_STATE_HOME nor HOME is an absolute path, {refuses}:\n{}",
             root_lines(roots, project)
         ),
-        AcceptanceRefusal::Key { root, error, roots } => format!(
-            "{start}, and this machine accepts them for a project by its directory's file handle, \
+        TrustRefusal::Key { root, error, roots } => format!(
+            "{start}, and this machine trusts them for a project by its directory's file handle, \
              which can't be read for {}: {}, {refuses}:\n{}",
             escape_controls(&root.to_string_lossy()),
             escape_controls(&error.to_string()),
             root_lines(roots, project)
         ),
-        AcceptanceRefusal::Store { error, roots } => format!(
-            "{start}, and this machine's acceptance store can't be read to check them, {refuses}: \
+        TrustRefusal::Store { error, roots } => format!(
+            "{start}, and this machine's trust store can't be read to check them, {refuses}: \
              {}: {}\n{}",
             escape_controls(&error.path.to_string_lossy()),
             escape_controls(&error.fault.to_string()),
@@ -91,15 +91,15 @@ pub fn acceptance_message(refusal: &AcceptanceRefusal, project: &Path) -> String
 }
 
 /// The refusal of a run whose box has a rule on `rule` that writes and
-/// that `holds` the acceptance store's directory `store` (or lies in it),
+/// that `holds` the trust store's directory `store` (or lies in it),
 /// put there by `holder`, with the fix: narrowing the flag, or moving the
 /// store.
 pub fn store_held_message(store: &Path, rule: &Path, holder: &RuleHolder, holds: bool) -> String {
     let store = escape_controls(&store.to_string_lossy()).into_owned();
     let rule = escape_controls(&rule.to_string_lossy()).into_owned();
     let relation = if holds { "holds it" } else { "lies in it" };
-    let start = format!("this machine's acceptance store is in {store}");
-    let writes = "could write what this machine accepts for every project";
+    let start = format!("this machine's trust store is in {store}");
+    let writes = "could write what this machine trusts for every project";
     match holder {
         RuleHolder::Flag(flag) => {
             let flag = DirFlag::spelled(*flag);
@@ -122,12 +122,12 @@ pub fn store_held_message(store: &Path, rule: &Path, holder: &RuleHolder, holds:
     }
 }
 
-/// The refusal of a run whose box reads `root`, which holds the acceptance
+/// The refusal of a run whose box reads `root`, which holds the trust
 /// store's directory `store`.
 pub fn store_in_root_message(store: &Path, root: &Path) -> String {
     format!(
-        "this machine's acceptance store is in {}, which lies in {}, a directory the kernel box \
-         reads, so the files there would decide what this machine accepts: point \
+        "this machine's trust store is in {}, which lies in {}, a directory the kernel box \
+         reads, so the files there would decide what this machine trusts: point \
          XDG_STATE_HOME outside it",
         escape_controls(&store.to_string_lossy()),
         escape_controls(&root.to_string_lossy())

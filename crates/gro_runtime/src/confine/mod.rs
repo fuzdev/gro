@@ -108,7 +108,6 @@
 use std::io;
 use std::path::{Path, PathBuf};
 
-pub mod acceptance;
 mod closure;
 mod facts;
 pub mod git;
@@ -122,6 +121,7 @@ pub mod seccomp;
 #[cfg(test)]
 mod tests;
 pub mod tool_dirs;
+pub mod trust;
 
 use closure::link_closure;
 use rules::{BoxRules, open_real_dir};

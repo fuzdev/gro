@@ -251,11 +251,11 @@ fn a_refusal_exits_by_whose_change_it_needs() {
         ),
         (
             ListingError::NoPackageJson {
-                by: ProjectUse::Accept,
+                by: ProjectUse::Trust,
                 dir: PathBuf::from("/p"),
             },
             EXIT_USAGE,
-            "gro policy accept accepts for the project at the working directory, and /p holds \
+            "gro trust trusts directories for the project at the working directory, and /p holds \
              no package.json",
         ),
         (

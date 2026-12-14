@@ -53,13 +53,13 @@
 //!    the box holds no rule on that directory.
 //! 9. The box's plan, from its inputs ([`box_inputs`]) and the disk's facts
 //!    read once; what it refuses refuses the run. Then this machine's
-//!    acceptance ([`accepted_by_machine`]) of each directory outside the
+//!    trust ([`trusted_by_machine`]) of each directory outside the
 //!    project the box would read whole, where a symlinked `node_modules`
 //!    leads or a package linked from outside: one holding the home
 //!    directory refuses the run; then, where the plan has a rule that
 //!    writes or such a directory, a rule that writes holding the
-//!    acceptance store or lying in it, or the store lying in a root the
-//!    box reads; then one this machine hasn't accepted for the project,
+//!    trust store or lying in it, or the store lying in a root the
+//!    box reads; then one this machine doesn't trust for the project,
 //!    the store read only where there's one. Then the plan's note prints. A
 //!    `node_modules` the plan follows to another checkout's gets a read
 //!    root of the realm's there too ([`linked_read_root`]), so the realm
@@ -133,9 +133,9 @@
 //! the project that leads out of it through a symlink, or through one into
 //! a dot-entry or `node_modules` it doesn't name (`CliError::LeavesProject`,
 //! `CliError::LinksIntoEntry`), what the plan refuses, a directory
-//! outside the project this machine hasn't accepted for it, or can't
-//! (`BoxStartError::Acceptance`, but a store or a handle that can't be
-//! read, which is `1`), a rule that would let the run write the acceptance
+//! outside the project this machine doesn't trust for it, or can't
+//! (`BoxStartError::Trust`, but a store or a handle that can't be
+//! read, which is `1`), a rule that would let the run write the trust
 //! store, or the store in a root the box reads, a temporary
 //! directory in the project or held by a rule a program's box would take,
 //! every path planted where the box opens a rule or makes a tool
@@ -145,9 +145,9 @@
 //!
 //! Kinds: the box is a boundary, the kernel's, against the project's code
 //! and tests, the tools and their children, and an exploit of the engine;
-//! the machine's acceptance is a boundary too, a native check before it,
+//! the machine's trust is a boundary too, a native check before it,
 //! against a repo's committed links and each linked package's own
-//! (`gro_runtime::confine::acceptance` names what defeats it);
+//! (`gro_runtime::confine::trust` names what defeats it);
 //! its asset is what its rules leave out (the home directory, `.git`,
 //! `node_modules`, the dot-entries, the root's entry set, the network
 //! beyond the run's loopback), and what defeats it is its module docs'
@@ -175,12 +175,7 @@ use std::os::unix::fs::MetadataExt as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use gro_runtime::accepted::{real_store_dir, store_dir};
 use gro_runtime::confine::ConfineError;
-use gro_runtime::confine::acceptance::{
-    AcceptanceRefusal, StoreHeld, check_accepted, holding_home, outside_roots, store_held,
-    store_may_be_held,
-};
 use gro_runtime::confine::needs::RunNeeds;
 use gro_runtime::confine::plan::{
     BoxFacts, BoxInputs, BoxPlan, DirFlag, GRO_CODE, GrantedFlagDir, PlanRefusal, RuleSource,
@@ -193,6 +188,10 @@ use gro_runtime::confine::run::{
     probe_floor,
 };
 use gro_runtime::confine::tool_dirs::ToolDirError;
+use gro_runtime::confine::trust::{
+    StoreHeld, TrustRefusal, check_trusted, holding_home, outside_roots, store_held,
+    store_may_be_held,
+};
 use gro_runtime::engine::{EngineOptions, init_run_engine};
 use gro_runtime::error_chain::with_causes;
 use gro_runtime::file_id::FileId;
@@ -200,6 +199,7 @@ use gro_runtime::phases::{self, Phase};
 use gro_runtime::policy::{AcceptedPackage, POLICY_FILE, Policy, PolicyError, accepted_packages};
 use gro_runtime::prices::{self, RunDefault};
 use gro_runtime::resolver::{Conditions, DiskTree, ParsedPackages};
+use gro_runtime::trust_store::{real_store_dir, store_dir};
 use gro_runtime::verb::closure::CHECK_COMMAND;
 use gro_runtime::{
     Authority, BINARY_NAME, FileEntry, GeneratedEntry, GrantedDir, PreparedEntry, RunPins,
@@ -207,7 +207,6 @@ use gro_runtime::{
 use gro_sys::private_dir::PrivateDirError;
 use thiserror::Error;
 
-use crate::acceptance::{acceptance_message, store_held_message, store_in_root_message};
 use crate::cli::{FlagDirs, NamedGrant, POLICY, RUN, RunGrant};
 use crate::error::{CliError, HomeRootBy, Unboxed};
 use crate::policy::check_policy;
@@ -219,6 +218,7 @@ use crate::run::{
 };
 use crate::snapshot::STARTUP_SNAPSHOT;
 use crate::thread::{Joined, on_sized_thread};
+use crate::trust::texts::{store_held_message, store_in_root_message, trust_message};
 use crate::verb::entry::main_entry;
 use crate::verb::fallback::{FallbackPolicy, FallbackReason, KernelLandlock, exec_node_gro};
 use crate::verb::prepass::{
@@ -440,16 +440,16 @@ pub enum BoxStartError {
         variable: Option<&'static str>,
     },
     /// A directory outside the project the box would read whole isn't
-    /// accepted on this machine for the project, or can't be
-    /// (`gro_runtime::confine::acceptance`).
-    #[error("{}", acceptance_message(refusal, root))]
-    Acceptance {
+    /// trusted on this machine for the project, or can't be
+    /// (`gro_runtime::confine::trust`).
+    #[error("{}", trust_message(refusal, root))]
+    Trust {
         /// The refusal.
-        refusal: AcceptanceRefusal,
+        refusal: TrustRefusal,
         /// The project's root.
         root: PathBuf,
     },
-    /// A rule of the box's plan that writes holds this machine's acceptance
+    /// A rule of the box's plan that writes holds this machine's trust
     /// store's directory or lies in it.
     #[error("{}", store_held_message(store, rule, holder, *holds))]
     StoreHeldByRule {
@@ -463,7 +463,7 @@ pub enum BoxStartError {
         /// in it.
         holds: bool,
     },
-    /// This machine's acceptance store's directory lies in a directory the
+    /// This machine's trust store's directory lies in a directory the
     /// box reads: the project, or a root of its link closure.
     #[error("{}", store_in_root_message(store, root))]
     StoreInRoot {
@@ -565,9 +565,9 @@ impl BoxStartError {
             | Self::Rule(
                 RuleError::Symlink { .. } | RuleError::Escapes { .. } | RuleError::NotReal { .. },
             ) => EXIT_USAGE,
-            Self::Acceptance { refusal, .. } if refusal.is_refusal() => EXIT_USAGE,
+            Self::Trust { refusal, .. } if refusal.is_refusal() => EXIT_USAGE,
             Self::NoSnapshot { .. }
-            | Self::Acceptance { .. }
+            | Self::Trust { .. }
             | Self::Confine(_)
             | Self::Step(_)
             | Self::TempDir { .. }
@@ -586,7 +586,7 @@ impl BoxStartError {
 }
 
 /// What put a rule in the run's box that holds a directory the run is refused
-/// for: the OS's temporary directory, or this machine's acceptance store.
+/// for: the OS's temporary directory, or this machine's trust store.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RuleHolder {
     /// A grant flag that lists directories.
@@ -1027,7 +1027,7 @@ fn boxed<'a>(
         named: run.named(),
         realm: run.realm(),
     })?;
-    accepted_by_machine(run, &plan, &facts, environment)?;
+    trusted_by_machine(run, &plan, &facts, environment)?;
     phases::mark(Phase::Plan);
     if let BoxedEntry::Generated {
         vitest_module_cache,
@@ -1157,7 +1157,7 @@ fn boxed<'a>(
     })
 }
 
-/// Step 9's machine acceptance (`gro_runtime::confine::acceptance`), for
+/// Step 9's machine trust (`gro_runtime::confine::trust`), for
 /// `run`'s box `plan`, made from `facts`, with the store found by
 /// `environment`'s `XDG_STATE_HOME` and `HOME`, read before step 11 points
 /// either into the private directory: a directory outside the project the
@@ -1165,13 +1165,13 @@ fn boxed<'a>(
 /// the default store lies beneath it; then, where the plan has a rule that
 /// writes or such a directory, a rule that writes holding the store or
 /// lying in it, or the store lying in a root the box reads; then such a
-/// directory that isn't accepted for the project. The store is read only
+/// directory that isn't trusted for the project. The store is read only
 /// where there's such a directory, and resolved only where it's held out.
 ///
 /// # Errors
 ///
 /// Returns the refusal.
-fn accepted_by_machine(
+fn trusted_by_machine(
     run: &RunStart,
     plan: &BoxPlan,
     facts: &BoxFacts,
@@ -1179,14 +1179,14 @@ fn accepted_by_machine(
 ) -> Result<(), BoxStartError> {
     let home = environment.var("HOME");
     let roots = outside_roots(plan, facts);
-    let refused = |refusal| BoxStartError::Acceptance {
+    let refused = |refusal| BoxStartError::Trust {
         refusal,
         root: run.root.clone(),
     };
     // a root holding the home directory, which no store lets run, is named
     // before the default store beneath it
     if let Some((held, home)) = holding_home(&roots, home.as_deref()) {
-        return Err(refused(AcceptanceRefusal::HoldsHome {
+        return Err(refused(TrustRefusal::HoldsHome {
             root: held.clone(),
             home,
         }));
@@ -1219,7 +1219,7 @@ fn accepted_by_machine(
             None => {}
         }
     }
-    check_accepted(&run.root, roots, home.as_deref(), store.as_deref()).map_err(refused)
+    check_trusted(&run.root, roots, home.as_deref(), store.as_deref()).map_err(refused)
 }
 
 /// `entry`, `gro run`'s, made ready to run under `authority`, its packages

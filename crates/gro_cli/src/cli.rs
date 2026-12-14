@@ -57,6 +57,8 @@ pub enum Command {
     Run(RunArgs),
     Eval(EvalArgs),
     Policy(PolicyArgs),
+    Trust(TrustArgs),
+    Untrust(UntrustArgs),
 }
 
 /// `gro run`'s arguments, every one after `run` as written, which argh
@@ -101,10 +103,12 @@ const HELP_TRIGGERS: [&str; 2] = ["--help", "help"];
 /// argument, a flag, a path, or `--` among them, and none at all, is a
 /// command of gro's ([`Invocation::Verb`]), but grant flags before one of
 /// these words but `run`, which [`parse`] refuses.
-const BINARY_WORDS: [&str; 9] = [
+const BINARY_WORDS: [&str; 11] = [
     RUN,
     "eval",
     POLICY,
+    TRUST,
+    UNTRUST,
     "--version",
     HELP_TRIGGERS[0],
     HELP_TRIGGERS[1],
@@ -710,29 +714,24 @@ pub const POLICY: &str = "policy";
 /// import
 #[derive(FromArgs)]
 #[argh(subcommand, name = "policy")]
-pub struct PolicyArgs {
-    #[argh(subcommand)]
-    pub command: Option<PolicyCommand>,
-}
+pub struct PolicyArgs {}
 
-/// `policy`'s own commands, each on this machine's acceptance store.
-#[derive(FromArgs)]
-#[argh(subcommand)]
-pub enum PolicyCommand {
-    Accept(AcceptArgs),
-    Revoke(RevokeArgs),
-}
+/// `trust`'s name.
+pub const TRUST: &str = "trust";
 
-/// accept on this machine every directory outside the project that its
+/// `untrust`'s name.
+pub const UNTRUST: &str = "untrust";
+
+/// trust on this machine every directory outside the project that its
 /// boxed runs read
 #[derive(FromArgs)]
-#[argh(subcommand, name = "accept")]
-pub struct AcceptArgs {}
+#[argh(subcommand, name = "trust")]
+pub struct TrustArgs {}
 
-/// revoke everything this machine accepted for the project
+/// stop trusting every directory this machine trusts for the project
 #[derive(FromArgs)]
-#[argh(subcommand, name = "revoke")]
-pub struct RevokeArgs {}
+#[argh(subcommand, name = "untrust")]
+pub struct UntrustArgs {}
 
 /// What the arguments ask for, parsed once.
 pub enum Invocation {
@@ -767,19 +766,12 @@ pub enum Task {
     /// `make-script-cache <engine> <dir>`: the engine whose script cache to
     /// make, and the directory to write into.
     MakeScriptCache(ScriptEngine, PathBuf),
-    /// `policy`, or one of its own commands.
-    Policy(PolicyTask),
-}
-
-/// What `policy` does.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PolicyTask {
-    /// Lists the project against its policy file.
-    List,
-    /// `policy accept`.
-    Accept,
-    /// `policy revoke`.
-    Revoke,
+    /// `policy`.
+    Policy,
+    /// `trust`.
+    Trust,
+    /// `untrust`.
+    Untrust,
 }
 
 /// The `N` arguments an internal subcommand takes, `args` its name and
@@ -909,12 +901,16 @@ pub fn parse(args: &[&str]) -> Result<Invocation, CliError> {
         }) => EvalInvocation::check(args).map(Invocation::Eval),
         Ok(Args {
             version: false,
-            command: Some(Command::Policy(PolicyArgs { command })),
-        }) => Ok(Invocation::Sized(Task::Policy(match command {
-            None => PolicyTask::List,
-            Some(PolicyCommand::Accept(AcceptArgs {})) => PolicyTask::Accept,
-            Some(PolicyCommand::Revoke(RevokeArgs {})) => PolicyTask::Revoke,
-        }))),
+            command: Some(Command::Policy(PolicyArgs {})),
+        }) => Ok(Invocation::Sized(Task::Policy)),
+        Ok(Args {
+            version: false,
+            command: Some(Command::Trust(TrustArgs {})),
+        }) => Ok(Invocation::Sized(Task::Trust)),
+        Ok(Args {
+            version: false,
+            command: Some(Command::Untrust(UntrustArgs {})),
+        }) => Ok(Invocation::Sized(Task::Untrust)),
         Err(EarlyExit {
             output,
             status: Ok(()),
@@ -953,16 +949,18 @@ pub const MAX_SHOWN_ARGUMENT: usize = 80;
 
 /// The usage error for arguments argh refused, made of `args` alone, never
 /// of argh's text, which can carry any part of an argument: the command
-/// they were given to, the binary's name followed by ` eval` or ` policy`
-/// when the first argument that isn't an option is that word, else the name
-/// alone, and the first [`MAX_SHOWN_ARGUMENTS`]
+/// they were given to, the binary's name followed by `eval`, `policy`,
+/// `trust`, or `untrust` when the first argument that isn't an option is that
+/// word, else the name alone, and the first [`MAX_SHOWN_ARGUMENTS`]
 /// arguments as given, each as [`echo_argument`] prints it (up to its
 /// first `=`, escaped),
 /// cut past [`MAX_SHOWN_ARGUMENT`] characters, an empty one as `""`, then
 /// how many more there were.
 fn invalid_arguments(args: &[&str]) -> CliError {
     let command = match args.iter().find(|arg| !arg.starts_with('-')) {
-        Some(&word) if word == "eval" || word == POLICY => format!("{BINARY_NAME} {word}"),
+        Some(&word) if ["eval", POLICY, TRUST, UNTRUST].contains(&word) => {
+            format!("{BINARY_NAME} {word}")
+        }
         _ => BINARY_NAME.to_owned(),
     };
     let mut shown: Vec<String> = args

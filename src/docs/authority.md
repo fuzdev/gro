@@ -234,8 +234,8 @@ The entry is a [review signal](glossary.md#review-signal), like the rest of the 
 
 #### Listing it
 
-`gro policy`, run in a project's root, diffs the file against what gro runs from the project, then lists it against the host modules its installed packages' files import, and takes no flags or arguments but its own commands, `accept` and `revoke` ([box](box.md#machine-acceptance)).
-Between the two it lists each directory outside the project its boxed runs read whole, how the project links it, and whether this machine accepts it, or nothing where there's none,
+`gro policy`, run in a project's root, diffs the file against what gro runs from the project, then lists it against the host modules its installed packages' files import, and takes no flags or arguments.
+Between the two it lists each directory outside the project its boxed runs read whole, how the project links it, and whether this machine trusts it ([box](box.md#machine-trust)), or nothing where there's none,
 and where the box refuses the project's `node_modules` link, says so and lists on.
 
 The diff comes first. What gro runs from the project is `gro.config.ts`, each genfile under `src`
@@ -419,7 +419,7 @@ like `.git`'s hooks and config, `node_modules`, config files, `package.json` scr
 Gro trusts its own code and the kernel,
 the pinned programs as binaries but never for what their arguments and config files make them do,
 V8 for correctness but not as a boundary,
-whoever accepts the policy file, and whoever accepts on the machine the directories outside a project its boxed runs read ([box](box.md#machine-acceptance)).
+whoever accepts the policy file, and whoever trusts on the machine the directories outside a project its boxed runs read ([box](box.md#machine-trust)).
 
 ### Who it's against
 
@@ -506,7 +506,7 @@ What the release claims, on Linux with Landlock's sixth ABI:
 every command of Gro's that gro runs runs in a kernel [box](glossary.md#box) (built; a bare `gro` and `gro -v`, which gro answers natively, run no JS and need none),
 covering Gro's code, the project's config and genfiles, a task the policy file lists, and the tools it spawns, which inherit it,
 and each tool it spawns runs in a narrower box of its own inside it (built), writing only its own directories and what `--allow-run-write=` names for it.
-The project is read-only but for the command's write roots, which never hold the policy file, nothing under the home directory is readable but the project's own trees, the directories outside it this machine accepts for it ([box](box.md#machine-acceptance)), what git reads there, what cargo and rustup read there when a flag grants them, the programs the run pins, and what a grant flag names,
+The project is read-only but for the command's write roots, which never hold the policy file, nothing under the home directory is readable but the project's own trees, the directories outside it this machine trusts for it ([box](box.md#machine-trust)), what git reads there, what cargo and rustup read there when a flag grants them, the programs the run pins, and what a grant flag names,
 and the network is a private one with only loopback, or, where unprivileged user namespaces are restricted, the host's with every internet socket refused.
 Inside the box the per-builtin grants are guardrails.
 [box](box.md#what-a-commands-box-admits) has the box's exact rules, and [a box for each tool](box.md#a-box-for-each-tool) each tool's.
@@ -514,7 +514,7 @@ Inside the box the per-builtin grants are guardrails.
 `gro run` makes the same claim for a script, on Linux with Landlock's sixth ABI and a snapshot build:
 every `gro run` but `-A` runs in the run's kernel box (built), which reads the entry's project root
 (for an entry in no project, none of its directory but what a flag names, its import graph read before the box goes up),
-the directories its flags name, and the system's, and nothing else under the home directory but the packages linked into the root from outside and a `node_modules` the root links to in another checkout, each once this machine accepts it for the project (a linked worktree's own main checkout's `node_modules` needs none) ([box](box.md#machine-acceptance)), the programs it pins, and, when it grants git, cargo, or a program of rustup's, what each reads there;
+the directories its flags name, and the system's, and nothing else under the home directory but the packages linked into the root from outside and a `node_modules` the root links to in another checkout, each once this machine trusts it for the project (a linked worktree's own main checkout's `node_modules` needs none) ([box](box.md#machine-trust)), the programs it pins, and, when it grants git, cargo, or a program of rustup's, what each reads there;
 it writes only what `--allow-write=` and `--allow-run-write=` name and its private directory, opens no internet socket,
 and each program it grants runs in a narrower box of its own (built), writing only its own temporary directory and what `--allow-run-write=` names for it.
 Inside the box the run's native checks are boundaries against the run's own code; `gro run` on the Node gro confines nothing.
@@ -532,7 +532,7 @@ What the release leaves, most with their rule in [box](box.md):
   and an inotify watch tells the names of entries made, changed, and removed in any directory your user can reach
 - `.env*` files in the project stay readable to every process in the box, and so does any other secret kept in the tree,
   since `dev` and `build` read them unconfined anyway; the read-deny overlay that would refuse them is designed, not part of the release
-- a package linked into the project from outside, or another checkout's `node_modules` it links, is readable whole, its `.env*` and `.git` included, once this machine accepts it ([machine acceptance](box.md#machine-acceptance));
+- a package linked into the project from outside, or another checkout's `node_modules` it links, is readable whole, its `.env*` and `.git` included, once this machine trusts it ([machine trust](box.md#machine-trust));
   a linked worktree's own main checkout's `node_modules` needs none.
   Git keeps symlinks, so a cloned repo can commit a link to any package on your disk.
   The check is a [boundary](glossary.md#boundary), but gro can't tell an agent from a person.

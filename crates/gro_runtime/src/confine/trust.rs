@@ -1,11 +1,11 @@
-//! The acceptance check, before the run's box goes up.
+//! The trust check, before the run's box goes up.
 //!
 //! Every directory outside the project that the run's box would read whole
-//! must be accepted for the project in this machine's acceptance store
-//! ([`crate::accepted`]), and no rule of the box may let the run write the
+//! must be trusted for the project in this machine's trust store
+//! ([`crate::trust_store`]), and no rule of the box may let the run write the
 //! store.
 //!
-//! **What needs acceptance** ([`outside_roots`]): the roots of the link
+//! **What needs trust** ([`outside_roots`]): the roots of the link
 //! closure outside the project, each by its real path, both routes: where
 //! the project's `node_modules`, a symlink, leads in another checkout, and
 //! each package linked from outside, found in the project's `node_modules`
@@ -15,16 +15,16 @@
 //! the run reads of the machine. Exempt is the `node_modules` of the main
 //! checkout of the linked worktree the project is, its backlinks checked
 //! (`git::main_checkout_node_modules`), which a clone can't forge; the
-//! packages linked from it still need acceptance.
+//! packages linked from it still need trust.
 //!
-//! **The check** ([`check_accepted`]), where there's a root to accept and
+//! **The check** ([`check_trusted`]), where there's a root to trust and
 //! only then, so a run with none reads nothing more: a root holding the
-//! home directory is refused and never accepted; with no store (neither
+//! home directory is refused and never trusted; with no store (neither
 //! `XDG_STATE_HOME` nor `HOME` an absolute path) or no file handle for the
 //! project's directory, every root is refused, naming why; else the store
 //! is read and each root not in the project's `read`, by its real path
 //! exactly, is refused, the refusal naming each and how it's linked. A
-//! root accepted that the closure no longer holds is passed over, so a
+//! root trusted that the closure no longer holds is passed over, so a
 //! closure that narrows runs; one that grows is asked again.
 //!
 //! **The hold-out** ([`store_held`]): a run is refused when a rule of its box
@@ -38,25 +38,25 @@
 //! Kind: a boundary, a native check before the box, held by the kernel's
 //! rules the box then installs. Its adversary is a repo's committed
 //! links, and each linked package's own; its asset is the machine's other
-//! checkouts and what they hold. It is defeated by whoever accepts (the
+//! checkouts and what they hold. It is defeated by whoever trusts (the
 //! store doesn't know an agent from a person; a harness can deny the
 //! command to agents, a guardrail) and by an unconfined command writing the
 //! store (an install, `gro dev`, `-A`, a run on the Node gro, an editor or
 //! a shell), whose write persists for every project; a project made again
 //! at its path on a filesystem whose handles don't change when a directory
-//! is made again (no inode generation) keeps what was accepted for the one
+//! is made again (no inode generation) keeps what was trusted for the one
 //! before. Unboxed runs (`-A`, a fallback) read everything they're granted
 //! anyway and skip it, an entry in no project's box reads no linked
-//! directory, so it has none to accept, and `gro eval`'s box, which grants
+//! directory, so it has none to trust, and `gro eval`'s box, which grants
 //! no fs or spawn and loads only through a package's `exports`, doesn't
 //! take it, so an exploit of eval's engine, or an `exports` pattern
-//! reaching a JSON file, still reads a linked directory no one accepted.
+//! reaching a JSON file, still reads a linked directory no one trusted.
 
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
 use super::plan::{BoxFacts, BoxInputs, BoxPlan, NodeModules, PlanRefusal, RuleSource};
-use crate::accepted::{KeyError, StoreError, project_key, read_store, update_store};
+use crate::trust_store::{KeyError, StoreError, project_key, read_store, update_store};
 
 /// A root of the link closure outside the project, which the run's box
 /// reads whole.
@@ -115,8 +115,8 @@ pub fn outside_roots(plan: &BoxPlan, facts: &BoxFacts) -> Vec<OutsideRoot> {
 
 /// Why the run is refused for a root outside the project.
 #[derive(Debug)]
-pub enum AcceptanceRefusal {
-    /// A root holds the home directory, which is never accepted.
+pub enum TrustRefusal {
+    /// A root holds the home directory, which is never trusted.
     HoldsHome {
         /// The root.
         root: OutsideRoot,
@@ -145,18 +145,18 @@ pub enum AcceptanceRefusal {
         /// The roots.
         roots: Vec<OutsideRoot>,
     },
-    /// These roots aren't accepted for the project.
-    Unaccepted {
+    /// These roots aren't trusted for the project.
+    Untrusted {
         /// The roots.
         roots: Vec<OutsideRoot>,
     },
 }
 
-impl AcceptanceRefusal {
+impl TrustRefusal {
     /// Whether it's the caller's to change, not a failure to read.
     pub const fn is_refusal(&self) -> bool {
         match self {
-            Self::HoldsHome { .. } | Self::NoStore { .. } | Self::Unaccepted { .. } => true,
+            Self::HoldsHome { .. } | Self::NoStore { .. } | Self::Untrusted { .. } => true,
             Self::Key { error, .. } => error.is_refusal(),
             Self::Store { error, .. } => error.is_refusal(),
         }
@@ -188,34 +188,34 @@ pub fn holding_home<'a>(
 ///
 /// `roots` are the roots outside it its box reads ([`outside_roots`]),
 /// checked as the [module doc](self) says by the store in `store_dir`
-/// ([`crate::accepted::store_dir`]), with `home`, the home directory as
+/// ([`crate::trust_store::store_dir`]), with `home`, the home directory as
 /// `HOME` names it.
 ///
 /// # Errors
 ///
-/// Returns the [`AcceptanceRefusal`], the first met.
-pub fn check_accepted(
+/// Returns the [`TrustRefusal`], the first met.
+pub fn check_trusted(
     root: &Path,
     roots: Vec<OutsideRoot>,
     home: Option<&OsStr>,
     store_dir: Option<&Path>,
-) -> Result<(), AcceptanceRefusal> {
+) -> Result<(), TrustRefusal> {
     if roots.is_empty() {
         return Ok(());
     }
     if let Some((held, home)) = holding_home(&roots, home) {
-        return Err(AcceptanceRefusal::HoldsHome {
+        return Err(TrustRefusal::HoldsHome {
             root: held.clone(),
             home,
         });
     }
     let Some(store_dir) = store_dir else {
-        return Err(AcceptanceRefusal::NoStore { roots });
+        return Err(TrustRefusal::NoStore { roots });
     };
     let key = match project_key(root) {
         Ok(key) => key,
         Err(error) => {
-            return Err(AcceptanceRefusal::Key {
+            return Err(TrustRefusal::Key {
                 root: root.to_owned(),
                 error,
                 roots,
@@ -224,16 +224,16 @@ pub fn check_accepted(
     };
     let store = match read_store(store_dir) {
         Ok(store) => store,
-        Err(error) => return Err(AcceptanceRefusal::Store { error, roots }),
+        Err(error) => return Err(TrustRefusal::Store { error, roots }),
     };
-    let unaccepted: Vec<OutsideRoot> = roots
+    let untrusted: Vec<OutsideRoot> = roots
         .into_iter()
-        .filter(|outside| !store.accepts_read(&key, &outside.real))
+        .filter(|outside| !store.trusts_read(&key, &outside.real))
         .collect();
-    if unaccepted.is_empty() {
+    if untrusted.is_empty() {
         Ok(())
     } else {
-        Err(AcceptanceRefusal::Unaccepted { roots: unaccepted })
+        Err(TrustRefusal::Untrusted { roots: untrusted })
     }
 }
 
@@ -261,7 +261,7 @@ pub enum StoreHeld {
 
 /// What holds `store`, the store's directory, in the box `plan`.
 ///
-/// `store` is a real path ([`crate::accepted::real_store_dir`]) and `plan`
+/// `store` is a real path ([`crate::trust_store::real_store_dir`]) and `plan`
 /// was made from `facts`; as the [module doc](self)'s hold-out says, it's
 /// the first rule that writes and holds it or lies in it, else the first
 /// root it lies in.
@@ -305,7 +305,7 @@ pub fn store_held(plan: &BoxPlan, facts: &BoxFacts, store: &Path) -> Option<Stor
 /// It does where the plan has a rule that writes, but the private
 /// directory's, a fresh directory of gro's, which holds no store and from
 /// which the run reaches nothing beside it, and `/dev/null`'s, or there's a
-/// root outside to accept.
+/// root outside to trust.
 ///
 /// A run with neither can't write the store and doesn't read it, so it
 /// pays nothing for the store; a store lying in its project, or in its
@@ -362,10 +362,10 @@ pub fn project_outside_roots(root: &Path) -> Result<Vec<OutsideRoot>, OutsideRoo
     Ok(outside_roots(&plan, &facts))
 }
 
-/// Why `roots` couldn't be accepted for a project.
+/// Why `roots` couldn't be trusted for a project.
 #[derive(Debug)]
-pub enum AcceptError {
-    /// A root holds the home directory, which is never accepted.
+pub enum TrustError {
+    /// A root holds the home directory, which is never trusted.
     HoldsHome {
         /// The root.
         root: OutsideRoot,
@@ -388,7 +388,7 @@ pub enum AcceptError {
     Store(StoreError),
 }
 
-impl AcceptError {
+impl TrustError {
     /// Whether it's the caller's to change, not a failure to read or write.
     pub const fn is_refusal(&self) -> bool {
         match self {
@@ -399,72 +399,72 @@ impl AcceptError {
     }
 }
 
-/// Accepts `roots` for the project at `root` in the store in `store_dir`.
+/// Trusts `roots` for the project at `root` in the store in `store_dir`.
 ///
 /// `roots` are the roots outside the project, `root` a real path
 /// ([`project_outside_roots`]), and `home` the home directory as `HOME`
-/// names it. Returns those it hadn't accepted, in `roots`' order: none
+/// names it. Returns those it hadn't trusted, in `roots`' order: none
 /// written where none is new.
 ///
 /// # Errors
 ///
 /// Returns why: a root holding the home directory, or whose path isn't
 /// UTF-8, the project's key unread, or the store unread or unwritten.
-pub fn accept_roots(
+pub fn trust_roots(
     root: &Path,
     roots: Vec<OutsideRoot>,
     home: Option<&OsStr>,
     store_dir: &Path,
-) -> Result<Vec<OutsideRoot>, AcceptError> {
+) -> Result<Vec<OutsideRoot>, TrustError> {
     if let Some((held, home)) = holding_home(&roots, home) {
-        return Err(AcceptError::HoldsHome {
+        return Err(TrustError::HoldsHome {
             root: held.clone(),
             home,
         });
     }
     if let Some(root) = roots.iter().find(|root| root.real.to_str().is_none()) {
-        return Err(AcceptError::NotUtf8 { root: root.clone() });
+        return Err(TrustError::NotUtf8 { root: root.clone() });
     }
     if roots.is_empty() {
         return Ok(roots);
     }
-    let key = project_key(root).map_err(|error| AcceptError::Key {
+    let key = project_key(root).map_err(|error| TrustError::Key {
         root: root.to_owned(),
         error,
     })?;
     update_store(store_dir, |store| {
         let new: Vec<OutsideRoot> = roots
             .into_iter()
-            .filter(|outside| !store.accepts_read(&key, &outside.real))
+            .filter(|outside| !store.trusts_read(&key, &outside.real))
             .collect();
         let dirs: Vec<String> = new
             .iter()
             .filter_map(|outside| outside.real.to_str().map(str::to_owned))
             .collect();
         if !new.is_empty() {
-            store.accept_read(&key, &dirs);
+            store.trust_read(&key, &dirs);
         }
         let changed = !new.is_empty();
         (new, changed)
     })
-    .map_err(AcceptError::Store)
+    .map_err(TrustError::Store)
 }
 
-/// Revokes everything the store in `store_dir` accepts for the project at
-/// `root`, a real path, returning whether it accepted anything.
+/// Drops everything the store in `store_dir` trusts for the project at
+/// `root`, a real path, returning whether it trusted anything.
 ///
-/// Where it accepted nothing it writes nothing, so no store's directory or
+/// Where it trusted nothing it writes nothing, so no store's directory or
 /// lock file is made for it.
 ///
 /// # Errors
 ///
 /// Returns why the store can't be read or written. A root whose path
-/// isn't UTF-8 has nothing accepted, which the store can't hold.
-pub fn revoke_project(root: &Path, store_dir: &Path) -> Result<bool, StoreError> {
+/// isn't UTF-8 has nothing trusted, which the store can't hold.
+pub fn untrust_project(root: &Path, store_dir: &Path) -> Result<bool, StoreError> {
     let Some(root) = root.to_str() else {
         return Ok(false);
     };
-    // nothing to revoke writes nothing, the store's directory and lock file
+    // nothing to drop writes nothing, the store's directory and lock file
     // included
     if !read_store(store_dir)?
         .projects
@@ -474,7 +474,7 @@ pub fn revoke_project(root: &Path, store_dir: &Path) -> Result<bool, StoreError>
         return Ok(false);
     }
     update_store(store_dir, |store| {
-        let revoked = store.revoke(root);
-        (revoked, revoked)
+        let dropped = store.untrust(root);
+        (dropped, dropped)
     })
 }

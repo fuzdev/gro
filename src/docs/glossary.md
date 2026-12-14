@@ -6,12 +6,6 @@
 > [authority](authority.md) states the model, and [runtime](runtime.md) is the hub of the docs on what's built and marks the rest on its roadmap.
 > Where [gro](#gro) and [the Node gro](#the-node-gro) differ, an entry says which one it means.
 
-## acceptance store
-
-The file on a machine, `accepted.json` in `$XDG_STATE_HOME/gro` or `~/.local/state/gro`, that records what its owner accepted for each project,
-which no file of a project can grant itself: the directories outside the project that its boxed runs read whole.
-Written by `gro policy accept` and `revoke` ([box](box.md#machine-acceptance)).
-
 ## access manifest
 
 The record of what a run actually used (files read, processes spawned, env read, hosts reached),
@@ -277,7 +271,7 @@ each `node_modules` entry (and `@scope` entry) whose real path is a package's di
 (holding a `package.json` file of its own, holding no root, and held by no world-writable directory),
 then the same in each one's own `node_modules`, until nothing new is found.
 With the [project root](#project-root), it's what `gro eval`'s [box](#box) can read;
-the run's box reads each root outside the project only once the [acceptance store](#acceptance-store) accepts it for the project.
+the run's box reads each root outside the project only once the [trust store](#trust-store) trusts it for the project.
 
 ## narrowing
 
@@ -417,6 +411,12 @@ A directory in the project a tool writes on its own, like `.svelte-kit` or Vites
 which the run's [box](#box) makes a [write root](#write-root) of each tool whose grant in the grants table names it,
 and of Gro's own code where its `fs` scope covers the project, as under `gen` and `sync`;
 what a tool leaves there is code a later command may run ([box](box.md#what-a-commands-box-admits)).
+
+## trust store
+
+The file on a machine, `trust.json` in `$XDG_STATE_HOME/gro` or `~/.local/state/gro`, that records what its owner trusts for each project,
+which no file of a project can grant itself: the directories outside the project that its boxed runs read whole.
+Written by `gro trust` and `gro untrust` ([box](box.md#machine-trust)).
 
 ## type marker
 

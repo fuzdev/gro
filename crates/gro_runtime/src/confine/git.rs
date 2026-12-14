@@ -800,8 +800,8 @@ fn named_git_dir(dot_git: &Path) -> Result<PathBuf, &'static str> {
 /// and the checkout holding that has a `node_modules` that is a directory,
 /// not a symlink. None otherwise.
 ///
-/// Kind: a fact the acceptance check exempts a linked `node_modules` by
-/// (`confine::acceptance`), part of its boundary. Its adversary is the
+/// Kind: a fact the trust check exempts a linked `node_modules` by
+/// (`confine::trust`), part of its boundary. Its adversary is the
 /// project, which writes its own `.git` file; the backlink, the common
 /// directory's `worktrees/<name>/gitdir`, is the main checkout's, which a
 /// clone doesn't write.
