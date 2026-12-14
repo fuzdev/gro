@@ -23,7 +23,7 @@ and imports no `node:` builtin, so the plugins that run a file with the loader l
  * @see https://nodejs.org/api/packages.html#conditional-exports
  */
 export const spawn_with_loader = (
-	node: SpawnProgram,
+	node: Pick<SpawnProgram, 'run'>,
 	loader_path: string,
 	invoke_path: string,
 	argv: ReadonlyArray<string>,

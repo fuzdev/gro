@@ -765,6 +765,12 @@ A `--` before the path ends Gro's flags, so the arg after it is the path whateve
 With no path, as `gro run` or `gro run --`, it's a usage error, exit 2.
 Also like `node`, it prints no timings, and Gro exits with the script's exit code,
 or for a script killed by a signal, `128` plus the signal's number, like a shell (`143` for `SIGTERM`).
+On Node, a `SIGTERM` sent to `gro run` is passed to the script, and Gro waits for it and exits with its code,
+so a server that shuts down cleanly exits `0` through `gro run` too,
+and a script that ignores the signal keeps running.
+One sent to the whole process group, as `timeout` does, reaches the script more than once,
+so its handler must take repeats (`process.on`, not `once`).
+A task that calls `invoke_task('run', ...)` still dies by the signal.
 `invoke_task('run', {_: [path, ...positionals], ...named})` serializes the named args
 after the positionals, as code has no raw text to pass.
 

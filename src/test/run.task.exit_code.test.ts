@@ -1,5 +1,6 @@
 import { test, assert, onTestFinished } from 'vitest';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
 import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -16,17 +17,14 @@ import {
 } from './test_helpers.ts';
 
 const INVOKE_SOURCE_PATH = resolve('src/lib/invoke.ts');
+const GRO_SOURCE_PATH = resolve('src/lib/gro.ts');
 
 /**
- * Runs the CLI from source with `argv` in a temp project holding `file` with `contents`,
- * whose local Gro (`node_modules/.bin/gro`) has a `loader.js` sibling
- * re-exporting the source loader, which `gro run` resolves and spawns the script with.
+ * Creates a temp project holding `file` with `contents`,
+ * whose local Gro (`node_modules/.bin/gro`) has `loader.js` and `invoke.js` siblings
+ * importing the source's, which `gro run` resolves and spawns the script with.
  */
-const run_cli = async (
-	argv: Array<string>,
-	file: string,
-	contents: string
-): Promise<{ status: number | null; output: string }> => {
+const create_project = async (file: string, contents: string): Promise<string> => {
 	const dir = await mkdtemp(join(tmpdir(), 'gro_run_exit_code_'));
 	onTestFinished(() => rm(dir, { recursive: true, force: true }));
 	await mkdir(join(dir, 'node_modules/.bin'), { recursive: true });
@@ -36,9 +34,25 @@ const run_cli = async (
 		join(dir, 'local_gro/loader.js'),
 		`export * from ${JSON.stringify(LOADER_SOURCE_PATH)};\n`
 	);
+	await writeFile(
+		join(dir, 'local_gro/invoke.js'),
+		`import ${JSON.stringify(INVOKE_SOURCE_PATH)};\n`
+	);
 	await symlink(join(dir, 'local_gro/gro'), join(dir, 'node_modules/.bin/gro'));
 	await writeFile(join(dir, 'package.json'), '{"type": "module"}\n');
 	await writeFile(join(dir, file), contents);
+	return dir;
+};
+
+/**
+ * Runs the CLI from source with `argv` in a temp project holding `file` with `contents`.
+ */
+const run_cli = async (
+	argv: Array<string>,
+	file: string,
+	contents: string
+): Promise<{ status: number | null; output: string }> => {
+	const dir = await create_project(file, contents);
 	const result = spawnSync(
 		process.execPath,
 		spawn_with_loader_args(LOADER_SOURCE_PATH, INVOKE_SOURCE_PATH, argv, undefined),
@@ -66,6 +80,74 @@ test(
 		assert.equal(succeeded.status, 0);
 		assert.include(succeeded.output, 'ran');
 		assert.notInclude(succeeded.output, '🕒');
+	},
+	TEST_TIMEOUT_MD
+);
+
+/**
+ * Runs `argv` on `script` from the `gro` entry down, the launcher, the CLI, and the script
+ * each a process, and sends the launcher alone a `SIGTERM` once the script has printed `ready`.
+ * Resolves once every process holding its stdout has ended.
+ */
+const gro_run_and_sigterm = async (
+	script: string,
+	argv: ReadonlyArray<string> = ['run', 'script.ts'],
+	files: Record<string, string> = {}
+): Promise<{ code: number | null; signal: string | null; output: string }> => {
+	const dir = await create_project('script.ts', script);
+	for (const [name, contents] of Object.entries(files)) await writeFile(join(dir, name), contents);
+	const child = spawn(
+		process.execPath,
+		['--experimental-import-meta-resolve', GRO_SOURCE_PATH, ...argv],
+		{ cwd: dir, stdio: ['ignore', 'pipe', 'inherit'], timeout: SPAWN_SYNC_BOUNDS.timeout }
+	);
+	let output = '';
+	let sent = false;
+	child.stdout.setEncoding('utf8').on('data', (data: string) => {
+		output += data;
+		if (sent || !output.includes('ready')) return;
+		sent = true;
+		child.kill('SIGTERM');
+	});
+	const [code, signal] = (await once(child, 'close')) as [number | null, string | null];
+	return { code, signal, output };
+};
+
+const KEEP_ALIVE = "setInterval(() => {}, 1000);\nconsole.log('ready');\n";
+
+const to_shut_down = (code: number): string =>
+	`process.once('SIGTERM', () => setTimeout(() => { console.log('closed'); process.exit(${code}); }, 100));\n`;
+
+test(
+	'a `SIGTERM` of `gro run` ends the script, whose own exit code it waits for and exits with',
+	async () => {
+		for (const code of [0, 4]) {
+			const { output, ...ended } = await gro_run_and_sigterm(to_shut_down(code) + KEEP_ALIVE);
+			assert.deepEqual(ended, { code, signal: null });
+			assert.include(output, 'closed');
+		}
+		// with no handler the script dies by the signal, and `gro run` exits like a shell
+		const { output, ...killed } = await gro_run_and_sigterm(KEEP_ALIVE);
+		assert.deepEqual(killed, { code: 143, signal: null });
+		assert.include(output, 'ready');
+	},
+	TEST_TIMEOUT_MD
+);
+
+test(
+	'a `SIGTERM` ends a task that invokes `run`, which never goes on past the script',
+	async () => {
+		const { output, ...ended } = await gro_run_and_sigterm(
+			to_shut_down(0) + KEEP_ALIVE,
+			['task', 'x.task.ts'],
+			{
+				'x.task.ts':
+					"export const task = {run: async ({invoke_task}) => { await invoke_task('run', {_: ['script.ts']}); console.log('went on'); }};\n"
+			}
+		);
+		assert.deepEqual(ended, { code: null, signal: 'SIGTERM' });
+		assert.include(output, 'closed');
+		assert.notInclude(output, 'went on');
 	},
 	TEST_TIMEOUT_MD
 );

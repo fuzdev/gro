@@ -12,6 +12,8 @@ import type { Task } from './task.ts';
  * so `gro run -- -a.ts` runs `-a.ts`.
  * Also like `node`, `gro run` prints no timings and exits with the script's exit code,
  * or for a script killed by a signal, `128` plus the signal's number, like a shell.
+ * On Node, a `SIGTERM` of the `gro run` command is passed to the script and waited out
+ * (`internal/run_until_child_ends.ts`), though a task that invokes `run` dies by one.
  * `invoke_task('run', {_: [path, ...positionals], ...named})` has no raw text,
  * so it serializes the named args after the positionals.
  *

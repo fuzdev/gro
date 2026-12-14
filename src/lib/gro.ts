@@ -4,6 +4,7 @@
 
 import { spawn_with_loader } from './gro_helpers.ts';
 import { resolve_gro_module_path } from './internal/node_gro_module_path.ts';
+import { run_until_child_ends } from './internal/run_until_child_ends.ts';
 import { args } from './args.ts';
 import { env } from './env.ts';
 import { set_exit_code } from './exit.ts';
@@ -29,8 +30,11 @@ try {
 	const loader_path = resolve_gro_module_path('loader.js');
 	// the CLI forwards the whole environment to the process that runs the task
 	const node = spawn.program('node', { pass_env: 'all' });
+	// `gro run` ends with its script, a `SIGTERM` included, and so must the process over it
+	// @sync the test in `internal/run_task_run.ts`
+	const is_run = args[0] === 'run';
 	const spawned = await spawn_with_loader(
-		node,
+		is_run ? { run: (node_args) => run_until_child_ends(node, node_args) } : node,
 		loader_path,
 		invoke_path,
 		args,
