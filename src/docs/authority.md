@@ -83,8 +83,7 @@ A file that imports only `fuz_util` and the fs module can't spawn or fetch.
 That's `gro run`'s unit, one file's graph,
 and a tool that runs several entries in one invocation, like Gro's tasks,
 holds their union ([Gro's workflow](runtime.md#gros-workflow-on-the-runtime)).
-The source proposes grants (the host modules it imports, and as designed a static `grants` literal
-naming hosts and the like) and the committed policy file authorizes them,
+The source proposes grants by the host modules it imports, and the committed policy file authorizes them,
 so a dependency bump that newly imports a host module the package's entry in the policy file doesn't accept fails at link time in every run on gro that loads it, short of `-A`,
 the same shape as a lockfile change.
 `gro check` on gro fails on that bump before any JS runs, for a kind a package can be accepted (`args`, `exit`, `stdout`, `stderr`, and `fs`),

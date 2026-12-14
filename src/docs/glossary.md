@@ -102,9 +102,9 @@ and so is the box.
 
 ## declared
 
-A grant a person writes, in a flag or, as designed, a static `grants` literal, rather than one [inferred](#inference):
-named hosts, a read root outside the project, a spawn allowlist.
-A flag grants it for that run only, recorded nowhere; as designed, a literal is a proposal until the [policy file](#policy-file) accepts it.
+A grant a person writes, in a flag or, as designed, a task's or a script's entry in the [policy file](#policy-file),
+rather than one [inferred](#inference): named hosts, a read root outside the project, a spawn allowlist.
+A flag grants it for that run only, recorded nowhere.
 
 ## deny overlays
 
