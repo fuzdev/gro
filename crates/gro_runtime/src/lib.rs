@@ -642,13 +642,17 @@ pub struct ExecRootGrant {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ProgramGrant {
     /// A program `gro run`'s flags grant: its `pass_env` may name what
-    /// `--allow-run-env=` forwards, never `'all'`, and its `env` may set
-    /// any value.
+    /// `--allow-run-env=` forwards and what it's passed with no flag,
+    /// never `'all'`, and its `env` may set any value.
     Flag {
         /// The variables its `pass_env` may name: an exact name passes
         /// itself, and a `PREFIX_*` glob every name it covers, or a glob
         /// within it.
         forward: Vec<EnvPattern>,
+        /// The variables its `pass_env` may name besides, with no flag:
+        /// its program-needs rows' (`RunNeeds::pass_env`), kept apart so
+        /// a refusal of a glob over them can say so.
+        unflagged: Vec<EnvPattern>,
     },
     /// A program the grants table grants, by the fields of Gro's
     /// `BuiltinProgramGrant`. A program both a flag and the table grant

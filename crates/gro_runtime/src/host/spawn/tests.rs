@@ -146,6 +146,7 @@ fn a_base_set_name_is_held_and_any_other_needs_its_forwarding() {
         pin: Err(Fault::NotFound),
         grant: ProgramGrant::Flag {
             forward: vec![EnvPattern::parse("CARGO_*").unwrap()],
+            unflagged: Vec::new(),
         },
     };
     let asking = |names: &[&str]| {
@@ -204,6 +205,7 @@ fn a_refusal_names_every_pattern_the_grant_does_not_hold() {
             EnvPattern::parse("GIT_*").unwrap(),
             EnvPattern::parse("RUSTC").unwrap(),
         ],
+        unflagged: Vec::new(),
     };
     let asking = |names: &[&str]| {
         let patterns = names
@@ -263,6 +265,62 @@ fn a_refusal_names_every_pattern_the_grant_does_not_hold() {
             ..
         }) => assert_eq!(forward, ["B", "A_*"]),
         _ => panic!("the table's list doesn't refuse each pattern it doesn't hold"),
+    }
+}
+
+/// A program's `pass_env` may name what it's passed with no flag, and a
+/// refused glob over any of that says which, so `CARGO_*` is seldom the
+/// grant to add; a refused name beside them says nothing of them.
+#[test]
+fn a_refused_glob_says_what_passes_with_no_flag() {
+    let parse = |names: &[&str]| -> Vec<EnvPattern> {
+        names
+            .iter()
+            .map(|name| EnvPattern::parse(name).unwrap())
+            .collect()
+    };
+    let grant = ProgramGrant::Flag {
+        forward: parse(&["RUSTC"]),
+        unflagged: parse(&["CARGO_HOME", "CARGO_TARGET_DIR", "RUSTUP_HOME", "GIT_*"]),
+    };
+    let asking = |names: &[&str]| {
+        check_forwarding(
+            "cargo",
+            &options(PassEnv::Patterns(parse(names)), None),
+            &grant,
+        )
+    };
+    assert!(asking(&["CARGO_HOME", "RUSTC", "GIT_DIR", "GIT_*"]).is_ok());
+    for (names, listed, free) in [
+        (
+            &["CARGO_*"][..],
+            "CARGO_*",
+            "; CARGO_HOME and CARGO_TARGET_DIR pass with no flag",
+        ),
+        (
+            &["CARGO_HOME", "CARGO_T*"],
+            "CARGO_T*",
+            "; CARGO_TARGET_DIR passes with no flag",
+        ),
+        (
+            &["RUSTUP_*", "CARGO_*"],
+            "RUSTUP_* and CARGO_*",
+            "; CARGO_HOME, CARGO_TARGET_DIR, and RUSTUP_HOME pass with no flag",
+        ),
+        (&["G*"], "G*", "; GIT_* passes with no flag"),
+        (&["CARGO_REGISTRY_TOKEN"], "CARGO_REGISTRY_TOKEN", ""),
+        (&["CARGO_REGISTRY_*"], "CARGO_REGISTRY_*", ""),
+    ] {
+        match asking(names) {
+            Err(Failure::NotGranted { cause, .. }) => assert_eq!(
+                cause,
+                format!(
+                    "cargo isn't granted {listed} to be passed: --allow-run-env names what a \
+                     program may be passed{free}"
+                )
+            ),
+            _ => panic!("{names:?} isn't refused"),
+        }
     }
 }
 
@@ -429,6 +487,7 @@ fn a_program_s_env_values_are_only_those_its_grant_sets() {
     );
     let any = ProgramGrant::Flag {
         forward: Vec::new(),
+        unflagged: Vec::new(),
     };
     assert!(
         setting(

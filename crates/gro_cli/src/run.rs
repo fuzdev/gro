@@ -1071,11 +1071,8 @@ pub fn authority(spec: &RunSpec<'_>, dirs: GrantedDirs) -> Authority {
                                 let program =
                                     spec.programs.get(name).cloned().unwrap_or_else(|| {
                                         ProgramGrant::Flag {
-                                            forward: run_env
-                                                .iter()
-                                                .chain(spec.needs.pass_env(name))
-                                                .cloned()
-                                                .collect(),
+                                            forward: run_env.iter().cloned().collect(),
+                                            unflagged: spec.needs.pass_env(name).to_vec(),
                                         }
                                     });
                                 (name.clone(), program)

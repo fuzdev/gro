@@ -1193,9 +1193,10 @@ fn a_host_module_the_flags_dont_grant_names_its_flag() {
 
 /// A granted program's `pass_env` naming variables and globs the run
 /// doesn't forward is refused once, naming every one in order, each once,
-/// and the hint names them all, a namespace's glob among them, its value
+/// and the hint names them, a namespace's glob among them, its value
 /// quoted for a shell, which granted lets the call through; a glob past a
-/// namespace's is named in the refusal and left out of the hint, which
+/// namespace's, or over cargo's registry token, is named in the refusal,
+/// which says what passes with no flag, and left out of the hint, which
 /// says `some of what`.
 #[test]
 fn a_program_s_unforwarded_variables_are_refused_and_hinted_together() {
@@ -1209,8 +1210,9 @@ fn a_program_s_unforwarded_variables_are_refused_and_hinted_together() {
              }}\n"
         )
     };
-    let namespaced = script("['CARGO_*', 'RUSTUP_*', 'HOME', 'RUSTC', 'CARGO_*']");
+    let namespaced = script("['CARGO_PROFILE_*', 'RUSTUP_*', 'HOME', 'RUSTC', 'CARGO_PROFILE_*']");
     let wide = script("['A*', 'RUSTC', 'CARGO*']");
+    let token = script("['CARGO_*', 'RUSTUP_*', 'RUSTC']");
     let fixtures = temp_fixtures(
         "run_env_hint",
         &[
@@ -1220,6 +1222,7 @@ fn a_program_s_unforwarded_variables_are_refused_and_hinted_together() {
             ),
             ("namespaced.js", &namespaced),
             ("wide.js", &wide),
+            ("token.js", &token),
         ],
     );
     let refused = |names: &str, hint: &str| {
@@ -1227,7 +1230,12 @@ fn a_program_s_unforwarded_variables_are_refused_and_hinted_together() {
             1,
             format!(
                 "cargo isn't granted {names} to be passed: --allow-run-env names what a program \
-                 may be passed\n"
+                 may be passed{}\n",
+                if names.contains("CARGO*") || names.contains("CARGO_*") {
+                    "; CARGO_HOME and CARGO_TARGET_DIR pass with no flag"
+                } else {
+                    ""
+                }
             ),
             format!(
                 "error: spawn refused: not_granted: cargo\n{REFUSALS_FAIL}{hint}\n{GRANT_FLAGS_GO}"
@@ -1245,15 +1253,15 @@ fn a_program_s_unforwarded_variables_are_refused_and_hinted_together() {
     assert_eq!(
         ran(&["--allow-run=cargo"], "namespaced.js"),
         refused(
-            "CARGO_*, RUSTUP_*, and RUSTC",
-            "hint: add --allow-run-env='CARGO_*,RUSTUP_*,RUSTC' to grant what spawn refused"
+            "CARGO_PROFILE_*, RUSTUP_*, and RUSTC",
+            "hint: add --allow-run-env='CARGO_PROFILE_*,RUSTUP_*,RUSTC' to grant what spawn refused"
         )
     );
     assert_eq!(
         ran(
             &[
                 "--allow-run=cargo",
-                "--allow-run-env=CARGO_*,RUSTUP_*,RUSTC"
+                "--allow-run-env=CARGO_PROFILE_*,RUSTUP_*,RUSTC"
             ],
             "namespaced.js"
         ),
@@ -1264,6 +1272,13 @@ fn a_program_s_unforwarded_variables_are_refused_and_hinted_together() {
         refused(
             "A*, RUSTC, and CARGO*",
             "hint: add --allow-run-env=RUSTC to grant some of what spawn refused"
+        )
+    );
+    assert_eq!(
+        ran(&["--allow-run=cargo"], "token.js"),
+        refused(
+            "CARGO_*, RUSTUP_*, and RUSTC",
+            "hint: add --allow-run-env='RUSTUP_*,RUSTC' to grant some of what spawn refused"
         )
     );
 }

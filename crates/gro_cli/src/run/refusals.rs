@@ -495,8 +495,9 @@ fn hint_name(name: &str) -> bool {
 /// then its `*` (`CARGO_*`, `A__*`), which the hint quotes for a shell. A
 /// glob of any other prefix (`A*`, `CARGO*`, `_*`) isn't named, since the
 /// program chose it and pasting it would grant names past one namespace
-/// (`A*` holds `AWS_SECRET_ACCESS_KEY`) (`src/docs/run.md` §Errors and
-/// exit codes has why).
+/// (`A*` holds `AWS_SECRET_ACCESS_KEY`), nor is one over cargo's registry
+/// tokens ([`covers_registry_token`]) (`src/docs/run.md` §Errors and exit
+/// codes has why).
 fn hint_forward(pattern: &str) -> bool {
     pattern.strip_suffix('*').map_or_else(
         || hint_name(pattern),
@@ -504,8 +505,21 @@ fn hint_forward(pattern: &str) -> bool {
             prefix.ends_with('_')
                 && hint_name(prefix)
                 && prefix.bytes().any(|b| b.is_ascii_alphanumeric())
+                && !covers_registry_token(prefix)
         },
     )
+}
+
+/// Whether the glob of `prefix` covers a registry token of cargo's:
+/// `CARGO_REGISTRY_TOKEN`, or a named registry's
+/// `CARGO_REGISTRIES_<name>_TOKEN`. A cargo given it passes it to every
+/// build script it runs, and the variables that say where cargo's files are
+/// need no flag, so the hint never offers it.
+fn covers_registry_token(prefix: &str) -> bool {
+    const NAMED: &str = "CARGO_REGISTRIES_";
+    "CARGO_REGISTRY_TOKEN".starts_with(prefix)
+        || NAMED.starts_with(prefix)
+        || prefix.starts_with(NAMED)
 }
 
 /// Whether the hint names the program `name`: a plain name, of ASCII

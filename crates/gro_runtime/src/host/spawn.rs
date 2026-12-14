@@ -903,7 +903,7 @@ pub fn program_in<'s>(
             });
         };
         if let Some(forward) = &exec_root.forward {
-            check_forwarded_names(&name, &options, forward)?;
+            check_forwarded_names(&name, &options, forward, &[])?;
         }
         match exec_root.resolve(&name, &dir_path) {
             Ok(Some(found)) => {
@@ -1210,7 +1210,10 @@ pub fn run_of_scopes(scopes: Vec<TestScope<'_>>) -> SpawnRun {
                             .collect();
                         let granted = GrantedProgram {
                             pin: Err(Fault::NotFound),
-                            grant: ProgramGrant::Flag { forward },
+                            grant: ProgramGrant::Flag {
+                                forward,
+                                unflagged: Vec::new(),
+                            },
                         };
                         ((*name).to_owned(), granted)
                     })

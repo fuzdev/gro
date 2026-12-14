@@ -192,6 +192,7 @@ fn the_box_takes_the_grant_flags_directories_alone() {
         "node_modules/.bin/vitest".to_owned(),
         gro_runtime::ProgramGrant::Flag {
             forward: Vec::new(),
+            unflagged: Vec::new(),
         },
     );
     run.run_writes = BTreeMap::from([

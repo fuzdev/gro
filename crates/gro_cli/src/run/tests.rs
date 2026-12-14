@@ -989,8 +989,9 @@ fn the_spawn_hints_name_plain_programs_and_variables() {
 /// letter or a digit and ending in `_`, then its `*`, in the order
 /// needed, the whole value quoted for a shell when it holds a glob and
 /// bare when it doesn't; any other glob, which would grant past a
-/// namespace, and any name of another character, it leaves out, saying
-/// `some of what`, as it does past its bound. Env's hint names no glob.
+/// namespace, one covering a registry token of cargo's, and any name of
+/// another character, it leaves out, saying `some of what`, as it does past
+/// its bound. Env's hint names no glob.
 #[test]
 fn the_run_env_hint_names_a_namespace_s_glob_quoted() {
     use gro_runtime::{NameKind, NeededGrant, Refusals};
@@ -1023,10 +1024,10 @@ fn the_run_env_hint_names_a_namespace_s_glob_quoted() {
         hints(&["RUSTC", "A_1", "b"], &[]),
         flagged(all("RUSTC,A_1,b"))
     );
-    assert_eq!(hints(&["CARGO_*"], &[]), flagged(all("'CARGO_*'")));
+    assert_eq!(hints(&["RUSTUP_*"], &[]), flagged(all("'RUSTUP_*'")));
     assert_eq!(
-        hints(&["CARGO_*", "RUSTUP_*", "RUSTC"], &[]),
-        flagged(all("'CARGO_*,RUSTUP_*,RUSTC'"))
+        hints(&["CARGO_PROFILE_*", "RUSTUP_*", "RUSTC"], &[]),
+        flagged(all("'CARGO_PROFILE_*,RUSTUP_*,RUSTC'"))
     );
     assert_eq!(
         hints(&["RUSTC", "GIT_*"], &[]),
@@ -1037,19 +1038,38 @@ fn the_run_env_hint_names_a_namespace_s_glob_quoted() {
         flagged(all("'A_B_*,A_*,1_*,A__*,_A_*'"))
     );
     for unshown in [
-        "A*", "CARGO*", "C_A*", "A_*_*", "a-b_*", "$X_*", "A B_*", "é_*", "A,B_*", "A'_*", "*",
-        "_*", "__*", "a b", "$(x)", "A,B", "é",
+        "A*",
+        "CARGO*",
+        "C_A*",
+        "A_*_*",
+        "a-b_*",
+        "$X_*",
+        "A B_*",
+        "é_*",
+        "A,B_*",
+        "A'_*",
+        "*",
+        "_*",
+        "__*",
+        "a b",
+        "$(x)",
+        "A,B",
+        "é",
+        "CARGO_*",
+        "CARGO_REGISTRY_*",
+        "CARGO_REGISTRIES_*",
+        "CARGO_REGISTRIES_MINE_*",
     ] {
         assert_eq!(
-            hints(&[unshown, "CARGO_*", "RUSTC"], &[]),
-            flagged(some("'CARGO_*,RUSTC'")),
+            hints(&[unshown, "GIT_*", "RUSTC"], &[]),
+            flagged(some("'GIT_*,RUSTC'")),
             "{unshown}"
         );
         assert!(hints(&[unshown], &[]).is_empty(), "{unshown}");
     }
     assert_eq!(
-        hints(&["CARGO_*"], &[NameKind::RunEnv]),
-        flagged(some("'CARGO_*'"))
+        hints(&["GIT_*"], &[NameKind::RunEnv]),
+        flagged(some("'GIT_*'"))
     );
     assert_eq!(
         hints(&["RUSTC"], &[NameKind::RunEnv]),
@@ -1528,7 +1548,8 @@ fn a_verb_s_run_grants_its_closure_s_programs_by_their_policies() {
     assert_eq!(
         spawn.programs["cargo"],
         ProgramGrant::Flag {
-            forward: Vec::new()
+            forward: Vec::new(),
+            unflagged: Vec::new(),
         }
     );
     let whole = TestEnvironment::of(vars);
@@ -1579,7 +1600,10 @@ fn allow_run_grants_its_programs_and_reads_only_what_children_may_get() {
         EnvPattern::Exact("TOKEN".to_owned()),
         EnvPattern::Exact("UNSET".to_owned()),
     ];
-    let program = ProgramGrant::Flag { forward };
+    let program = ProgramGrant::Flag {
+        forward,
+        unflagged: Vec::new(),
+    };
     let gro_runtime::Authority::Confined {
         project: grants, ..
     } = options.authority
@@ -1643,8 +1667,10 @@ fn allow_run_grants_its_programs_and_reads_only_what_children_may_get() {
     let programs = grants.spawn.unwrap().programs;
     let flag = |names: &[&str]| ProgramGrant::Flag {
         forward: ["TOKEN", "UNSET"]
+            .map(|name| EnvPattern::parse(name).unwrap())
+            .to_vec(),
+        unflagged: names
             .iter()
-            .chain(names)
             .map(|name| EnvPattern::parse(name).unwrap())
             .collect(),
     };

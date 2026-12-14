@@ -83,6 +83,7 @@ pub fn run_authority() -> Authority {
                 "gro_test_program".to_owned(),
                 ProgramGrant::Flag {
                     forward: Vec::new(),
+                    unflagged: Vec::new(),
                 },
             )]
             .into(),

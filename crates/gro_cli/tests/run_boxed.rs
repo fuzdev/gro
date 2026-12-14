@@ -1042,7 +1042,7 @@ fn cargo_rustup_and_git_take_their_variables_with_no_flag() {
     let refused = |name: &str, pass: &str| {
         format!(
             "{name} isn't granted {pass} to be passed: --allow-run-env names what a program may \
-             be passed\n"
+             be passed"
         )
     };
     assert_eq!(
@@ -1051,7 +1051,7 @@ fn cargo_rustup_and_git_take_their_variables_with_no_flag() {
             Some(1),
             format!(
                 "settings registry config out t []\nfatal: not a git repository: 'planted'\n\
-                 {}{}{}{}",
+                 {}\n{}; CARGO_HOME and CARGO_TARGET_DIR pass with no flag\n{}\n{}\n",
                 refused("cargo", "CARGO_REGISTRY_TOKEN"),
                 refused("cargo", "CARGO_*"),
                 refused("cargo", "GIT_DIR"),

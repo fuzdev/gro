@@ -215,10 +215,12 @@ pub(super) fn check_forwarding(
     grant: &ProgramGrant,
 ) -> Result<(), Failure> {
     match grant {
-        ProgramGrant::Flag { forward } => check_forwarded_names(name, options, forward),
+        ProgramGrant::Flag { forward, unflagged } => {
+            check_forwarded_names(name, options, forward, unflagged)
+        }
         ProgramGrant::Table { pass_env, env } => {
             match pass_env {
-                PassEnvGrant::Names(forward) => check_forwarded_names(name, options, forward)?,
+                PassEnvGrant::Names(forward) => check_forwarded_names(name, options, forward, &[])?,
                 PassEnvGrant::All { omit_env } => check_omitted_names(name, options, omit_env)?,
             }
             check_env_values(name, options, env)
@@ -236,10 +238,16 @@ pub(super) fn check_forwarding(
 /// it lacks: a narrowed root passes on only exact names, each one its
 /// program's grant decides. A program found beneath an exec root is
 /// granted what the exec root forwards.
+///
+/// What its program-needs rows pass it, `unflagged`, it may name too, and
+/// a refused glob covering any of it says which passes with no flag, since
+/// a program that names `CARGO_*` often means `CARGO_HOME` alone and the
+/// glob's flag would pass it the registry token.
 pub(super) fn check_forwarded_names(
     name: &str,
     options: &ProgramOptions,
     forward: &[EnvPattern],
+    unflagged: &[EnvPattern],
 ) -> Result<(), Failure> {
     match &options.pass {
         PassEnv::All(_) => Err(Failure::NotGranted {
@@ -253,25 +261,42 @@ pub(super) fn check_forwarded_names(
         PassEnv::Patterns(patterns) => {
             // the order `pass_env` gave, and a set beside it, so a long
             // list is read once
-            let mut refused: Vec<String> = Vec::new();
+            let mut refused: Vec<&EnvPattern> = Vec::new();
             let mut seen: BTreeSet<&EnvPattern> = BTreeSet::new();
             for pattern in patterns {
                 if in_base_set(pattern)
-                    || forward.iter().any(|held| held.holds(pattern))
+                    || forward
+                        .iter()
+                        .chain(unflagged)
+                        .any(|held| held.holds(pattern))
                     || !seen.insert(pattern)
                 {
                     continue;
                 }
-                refused.push(pattern.to_string());
+                refused.push(pattern);
             }
             if refused.is_empty() {
                 return Ok(());
             }
+            let free: Vec<String> = unflagged
+                .iter()
+                .filter(|held| refused.iter().any(|pattern| pattern.holds(held)))
+                .map(ToString::to_string)
+                .collect();
+            let free = match free.len() {
+                0 => String::new(),
+                1 => format!("; {} passes with no flag", free[0]),
+                _ => format!(
+                    "; {} pass with no flag",
+                    prose_list(&free, Conjunction::And)
+                ),
+            };
+            let refused: Vec<String> = refused.iter().map(ToString::to_string).collect();
             Err(Failure::NotGranted {
                 program: name.to_owned(),
                 cause: format!(
                     "{name} isn't granted {} to be passed: --allow-run-env names what a program \
-                     may be passed",
+                     may be passed{free}",
                     prose_list(&refused, Conjunction::And)
                 ),
                 needed: Some(SpawnNeed::Forward(refused)),
