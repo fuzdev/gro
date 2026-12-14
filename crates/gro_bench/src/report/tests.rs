@@ -100,7 +100,7 @@ fn a_moved_checkout_is_noted_by_its_path() {
             .collect();
         record
     };
-    let zap = "../../../../../zap/src/lib/builder_fgro.js";
+    let zap = "../../../../../zap/crates/zap_core/src/config/driver.js";
     let forge = "../../../../../fuz_forge/zap.config.ts";
     let lines = |records: &[RunRecord]| records.iter().map(RunRecord::to_line).collect::<String>();
     // the same states: no note

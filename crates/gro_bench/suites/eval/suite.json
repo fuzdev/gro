@@ -8,7 +8,7 @@
 			"program": "../../../../target/gro_snapshot/release/fgro",
 			"args": ["eval", "--driver", "-"],
 			"env": {"TZ": "UTC"},
-			"stdin": {"file": "../../../../../zap/crates/zap_core/src/config/builder_fgro.js"},
+			"stdin": {"file": "../../../../../zap/crates/zap_core/src/config/driver.js"},
 			"stdout": "envelope"
 		}
 	],
