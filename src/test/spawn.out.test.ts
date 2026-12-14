@@ -1,12 +1,5 @@
 import { describe, test, assert, beforeEach, afterEach, vi } from 'vitest';
-import {
-	chmodSync,
-	existsSync,
-	mkdirSync,
-	readFileSync,
-	readlinkSync,
-	writeFileSync
-} from 'node:fs';
+import { mkdirSync, readFileSync, readlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { spawn, type SpawnOutOptions, type SpawnProgram } from '#lib/spawn.ts';
@@ -17,6 +10,12 @@ import {
 	remove_fs_sandbox,
 	type FsSandbox
 } from './fs_test_helpers.ts';
+import {
+	assert_gone,
+	is_process_alive,
+	read_pid_when_ready,
+	write_script
+} from './spawn_test_helpers.ts';
 
 // grace periods and child startups on a loaded machine, none of them a sleep the assertions rest on
 vi.setConfig({ testTimeout: 30_000 });
@@ -50,9 +49,7 @@ afterEach(() => {
 });
 
 const program_of = (name: string, body: string): SpawnProgram => {
-	const path = join(bin, name);
-	writeFileSync(path, `#!/bin/sh\n${body}\n`);
-	chmodSync(path, 0o755);
+	write_script(join(bin, name), body);
 	return spawn.program(name);
 };
 
@@ -85,34 +82,7 @@ const assert_plain_bytes = (actual: Uint8Array, expected: Uint8Array): void => {
 	assert.deepEqual([...actual], [...expected]);
 };
 
-const poll_alive = (pid: number): boolean => {
-	try {
-		process.kill(pid, 0);
-		return true;
-	} catch {
-		return false;
-	}
-};
-
-const assert_gone = async (pid: number): Promise<void> => {
-	const deadline = Date.now() + 8000;
-	while (poll_alive(pid)) {
-		if (Date.now() > deadline) assert.fail(`pid ${pid} still running`);
-		await new Promise((resolve) => setTimeout(resolve, 10));
-	}
-};
-
-const read_pid = async (path: string): Promise<number> => {
-	const deadline = Date.now() + 8000;
-	while (!existsSync(path) || !readFileSync(path, 'utf8').includes('\n')) {
-		if (Date.now() > deadline) assert.fail(`no pid at ${path}`);
-		await new Promise((resolve) => setTimeout(resolve, 10));
-	}
-	const pid = Number(readFileSync(path, 'utf8').trim());
-	assert.ok(pid > 1);
-	tracked_pids.push(pid);
-	return pid;
-};
+const read_pid = (path: string): Promise<number> => read_pid_when_ready(path, tracked_pids);
 
 describe('`stdin` and the session', () => {
 	const stat_script = 'cat /proc/$$/stat';
@@ -324,7 +294,10 @@ describe('a background process holding a pipe', () => {
 		assert.ok(output.kind === 'exited' && output.code === 2);
 		assert.strictEqual(output.stdout, 'text');
 		assert.strictEqual(output.truncated, true);
-		assert.ok(poll_alive(await read_pid(pid_path)), 'pid alone leaves the background process');
+		assert.ok(
+			is_process_alive(await read_pid(pid_path)),
+			'pid alone leaves the background process'
+		);
 	});
 
 	test('with stdin inherited, `out_bytes` reports `truncated`', async () => {
@@ -389,7 +362,10 @@ describe('timeouts and aborts', () => {
 		});
 		assert.strictEqual(output.kind, 'timed_out');
 		assert.strictEqual(output.truncated, true);
-		assert.ok(poll_alive(await read_pid(pid_path)), 'the grandchild outlives a pid-only stop');
+		assert.ok(
+			is_process_alive(await read_pid(pid_path)),
+			'the grandchild outlives a pid-only stop'
+		);
 	});
 
 	test('a stop by default reaches the group', async () => {

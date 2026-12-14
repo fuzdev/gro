@@ -20,6 +20,7 @@ import { register_fs_handle, to_fs_handle_resolve } from '#lib/internal/fs_handl
 import { spawn, type SpawnProgram } from '#lib/spawn.ts';
 import { is_spawn_error, type SpawnError, type SpawnErrorKind } from '#lib/spawn_error.ts';
 import { create_fs_sandbox, remove_fs_sandbox, type FsSandbox } from './fs_test_helpers.ts';
+import { assert_spawn_error, write_script } from './spawn_test_helpers.ts';
 import { paths } from './test_helpers.ts';
 
 let sandbox: FsSandbox;
@@ -42,22 +43,6 @@ const write_native = (path: string): void => {
 	mkdirSync(join(path, '..'), { recursive: true });
 	copyFileSync(NATIVE_SH, path);
 	chmodSync(path, 0o755);
-};
-
-const write_script = (path: string, body: string, mode = 0o755): void => {
-	mkdirSync(join(path, '..'), { recursive: true });
-	writeFileSync(path, `#!/bin/sh\n${body}\n`);
-	chmodSync(path, mode);
-};
-
-const assert_spawn_error = (fn: () => unknown, kind: SpawnErrorKind): SpawnError => {
-	try {
-		fn();
-	} catch (error) {
-		assert.ok(is_spawn_error(error, kind), `expected ${kind}, got ${String(error)}`);
-		return error;
-	}
-	throw new Error(`expected a SpawnError of kind ${kind}`);
 };
 
 // both methods agree on everything but `not_found`

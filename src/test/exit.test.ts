@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { to_lib_url, use_fixture_runner } from './host_fixture_helpers.ts';
+import { assert_gone } from './spawn_test_helpers.ts';
 
 vi.setConfig({ testTimeout: 30_000 });
 
@@ -12,18 +13,6 @@ const runner = use_fixture_runner(
 	`import {exit, set_exit_code} from ${JSON.stringify(to_lib_url('exit.ts'))};`
 );
 const { run_fixture, run_fixture_json } = runner;
-
-const assert_gone = async (pid: number): Promise<void> => {
-	for (let i = 0; i < 600; i++) {
-		try {
-			process.kill(pid, 0);
-		} catch {
-			return;
-		}
-		await new Promise((r) => setTimeout(r, 5));
-	}
-	assert.fail(`pid ${pid} is still running`);
-};
 
 describe('exit', () => {
 	const CODE_CHECKS = `

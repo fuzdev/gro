@@ -11,6 +11,13 @@ import {
 	remove_fs_sandbox,
 	type FsSandbox
 } from './fs_test_helpers.ts';
+import {
+	assert_gone,
+	is_process_alive,
+	poll_until,
+	read_pid_when_ready,
+	write_script
+} from './spawn_test_helpers.ts';
 import { assert_rejects_type, paths } from './test_helpers.ts';
 
 // grace periods and child startups on a loaded machine, none of them a sleep the assertions rest on
@@ -45,11 +52,6 @@ afterEach(async () => {
 	remove_fs_sandbox(sandbox);
 });
 
-const write_script = (path: string, body: string, mode = 0o755): void => {
-	writeFileSync(path, `#!/bin/sh\n${body}\n`);
-	chmodSync(path, mode);
-};
-
 const program_of = (name: string, body: string): SpawnProgram => {
 	write_script(join(bin, name), body);
 	return spawn.program(name);
@@ -57,37 +59,7 @@ const program_of = (name: string, body: string): SpawnProgram => {
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
-const poll_until = async (check: () => boolean, label: string, ms = 8000): Promise<void> => {
-	const deadline = Date.now() + ms;
-	while (!check()) {
-		if (Date.now() > deadline) assert.fail(`timed out waiting for ${label}`);
-		await sleep(10);
-	}
-};
-
-const is_process_alive = (pid: number): boolean => {
-	try {
-		process.kill(pid, 0);
-		return true;
-	} catch {
-		return false;
-	}
-};
-
-const read_file_when_ready = async (path: string): Promise<string> => {
-	await poll_until(() => existsSync(path) && readFileSync(path, 'utf8').includes('\n'), path);
-	return readFileSync(path, 'utf8');
-};
-
-const read_pid_when_ready = async (path: string): Promise<number> => {
-	const pid = Number((await read_file_when_ready(path)).trim());
-	assert.ok(pid > 1, `read pid ${pid}`);
-	tracked_pids.push(pid);
-	return pid;
-};
-
-const assert_gone = (pid: number, label: string): Promise<void> =>
-	poll_until(() => !is_process_alive(pid), `${label} (pid ${pid}) to end`);
+const read_pid = (path: string): Promise<number> => read_pid_when_ready(path, tracked_pids);
 
 const read_all = async (stream: AsyncIterable<Uint8Array>): Promise<string> => {
 	let text = '';
@@ -159,7 +131,7 @@ describe('start', () => {
 			'behind',
 			`sleep 100 &\necho $! > '${grandchild_path}'\ndd if=/dev/zero bs=65536 count=17 2>/dev/null`
 		).start([], { stdio: ['ignore', 'pipe', 'ignore'] });
-		const grandchild = await read_pid_when_ready(grandchild_path);
+		const grandchild = await read_pid(grandchild_path);
 		// claimed with nothing read, so the whole output counts against the buffer
 		const iterator = child.stdout![Symbol.asyncIterator]();
 		await child.closed;
@@ -593,7 +565,7 @@ describe('kill', () => {
 			[],
 			{ stdio: ['ignore', 'pipe', 'ignore'] }
 		);
-		const grandchild = await read_pid_when_ready(grandchild_path);
+		const grandchild = await read_pid(grandchild_path);
 		// Node reaps the child and emits `exit` in one callback, so a gone pid means `exit` ran
 		await poll_until(() => !is_process_alive(child.pid), 'the leader to be reaped');
 		assert.isFalse(child.kill('SIGKILL'));
@@ -608,7 +580,7 @@ describe('kill', () => {
 			'leader',
 			`sleep 100 &\necho $! > '${grandchild_path}'\nwait`
 		).start([], { stdio: 'pipe' });
-		const grandchild = await read_pid_when_ready(grandchild_path);
+		const grandchild = await read_pid(grandchild_path);
 		assert.isTrue(child.kill('SIGKILL'));
 		await assert_gone(grandchild, 'the grandchild');
 		await child.closed;
@@ -895,7 +867,7 @@ describe('timeout_ms and signal', () => {
 		);
 		const controller = new AbortController();
 		const call = program.out([], { signal: controller.signal });
-		const grandchild = await read_pid_when_ready(grandchild_path);
+		const grandchild = await read_pid(grandchild_path);
 		controller.abort();
 		assert.strictEqual((await call).kind, 'aborted');
 		await assert_gone(grandchild, 'the grandchild');
@@ -918,7 +890,7 @@ describe('timeout_ms and signal', () => {
 		const controller = new AbortController();
 		const call = program.out([], { signal: controller.signal });
 		await poll_until(() => existsSync(ready), 'the grandchild to start');
-		const grandchild = await read_pid_when_ready(grandchild_path);
+		const grandchild = await read_pid(grandchild_path);
 		controller.abort();
 		assert.strictEqual((await call).kind, 'aborted');
 		await assert_gone(grandchild, 'the grandchild, at the grace kill');
@@ -937,7 +909,7 @@ describe('timeout_ms and signal', () => {
 			`sleep 100 &\necho $! > '${grandchild_path}'\ntouch '${ready}'\nexec sleep 100`
 		).start([], { stdio: ['inherit', 'pipe', 'pipe'], signal: controller.signal });
 		await poll_until(() => existsSync(ready), 'the grandchild to start');
-		const grandchild = await read_pid_when_ready(grandchild_path);
+		const grandchild = await read_pid(grandchild_path);
 		controller.abort();
 		const result = await child.closed;
 		assert.strictEqual(result.kind, 'aborted');
@@ -960,7 +932,7 @@ describe('`out` with a background process', () => {
 		assert.strictEqual(output.kind === 'exited' ? output.code : -1, 2);
 		assert.strictEqual(output.stdout, 'text');
 		assert.strictEqual(output.truncated, true);
-		await assert_gone(await read_pid_when_ready(grandchild_path), 'the grandchild');
+		await assert_gone(await read_pid(grandchild_path), 'the grandchild');
 	});
 
 	test('a background process that ends inside the bound is not truncated', async () => {
@@ -982,7 +954,7 @@ describe('`out` with a background process', () => {
 		);
 		const output = await program.out([], { max_bytes: 5 });
 		assert.strictEqual(output.truncated, true);
-		await assert_gone(await read_pid_when_ready(grandchild_path), 'the grandchild');
+		await assert_gone(await read_pid(grandchild_path), 'the grandchild');
 	});
 });
 
@@ -1029,7 +1001,7 @@ describe('cleanup when the host exits', () => {
 		);
 		assert.strictEqual(result.kind, 'exited');
 		assert.strictEqual(result.code, 3);
-		await assert_gone(await read_pid_when_ready(ready), 'the piped child');
+		await assert_gone(await read_pid(ready), 'the piped child');
 	});
 
 	test('an inheriting child is killed by pid when the host hits an uncaught exception', async () => {
@@ -1043,7 +1015,7 @@ describe('cleanup when the host exits', () => {
 		);
 		assert.strictEqual(result.kind, 'exited');
 		assert.include(result.stderr, 'host boom');
-		await assert_gone(await read_pid_when_ready(ready), 'the inheriting child');
+		await assert_gone(await read_pid(ready), 'the inheriting child');
 	});
 
 	test('an uncaughtException handler that exits still cleans up', async () => {
@@ -1057,7 +1029,7 @@ describe('cleanup when the host exits', () => {
 			 throw new Error('x');`
 		);
 		assert.strictEqual(result.code, 5);
-		await assert_gone(await read_pid_when_ready(ready), 'the piped child');
+		await assert_gone(await read_pid(ready), 'the piped child');
 	});
 
 	test('an exit hook failure neither crashes nor hangs the exit', async () => {
@@ -1074,7 +1046,7 @@ describe('cleanup when the host exits', () => {
 		assert.strictEqual(result.code, 6);
 		assert.notInclude(result.stderr, 'Error');
 		// the patched `Set` kept the hook from reaching the child, so the test ends it
-		process.kill(await read_pid_when_ready(ready), 'SIGKILL');
+		process.kill(await read_pid(ready), 'SIGKILL');
 	});
 
 	test('a host killed by a signal kills a piped child, and the signal still ends it', async () => {
@@ -1089,7 +1061,7 @@ describe('cleanup when the host exits', () => {
 		);
 		assert.strictEqual(result.kind, 'signaled');
 		assert.strictEqual(result.signal, 'SIGTERM');
-		await assert_gone(await read_pid_when_ready(ready), 'the piped child');
+		await assert_gone(await read_pid(ready), 'the piped child');
 	});
 
 	test("another listener decides the signal's fate, and the exit hook still covers the child", async () => {
@@ -1105,7 +1077,7 @@ describe('cleanup when the host exits', () => {
 		);
 		assert.strictEqual(result.kind, 'exited');
 		assert.strictEqual(result.code, 4);
-		await assert_gone(await read_pid_when_ready(ready), 'the piped child');
+		await assert_gone(await read_pid(ready), 'the piped child');
 	});
 
 	test('a signal another listener handles leaves the child running', async () => {
@@ -1125,7 +1097,7 @@ describe('cleanup when the host exits', () => {
 		);
 		assert.strictEqual(result.kind, 'exited');
 		assert.strictEqual(result.stdout.trim(), 'running');
-		await assert_gone(await read_pid_when_ready(ready), 'the piped child');
+		await assert_gone(await read_pid(ready), 'the piped child');
 	});
 
 	test('a `process.once` handler finishes its work, its exit code standing, with a group running', async () => {
@@ -1142,7 +1114,7 @@ describe('cleanup when the host exits', () => {
 		assert.strictEqual(result.kind, 'exited');
 		assert.strictEqual(result.code, 4);
 		assert.include(result.stdout, 'graceful done');
-		await assert_gone(await read_pid_when_ready(ready), 'the piped child');
+		await assert_gone(await read_pid(ready), 'the piped child');
 	});
 
 	const start_inheriting_and_signal = (signal: string, ready: string): string =>
@@ -1168,7 +1140,7 @@ describe('cleanup when the host exits', () => {
 		);
 		assert.strictEqual(result.kind, 'signaled');
 		assert.strictEqual(result.kind === 'signaled' ? result.signal : null, 'SIGTERM');
-		await assert_gone(await read_pid_when_ready(ready), 'the inheriting child');
+		await assert_gone(await read_pid(ready), 'the inheriting child');
 	});
 
 	test('a `SIGTERM` passes down a chain of inheriting hosts', async () => {
@@ -1187,7 +1159,7 @@ describe('cleanup when the host exits', () => {
 			 await new Promise(() => {});`
 		);
 		assert.strictEqual(result.kind, 'signaled');
-		await assert_gone(await read_pid_when_ready(ready), 'the end of the chain');
+		await assert_gone(await read_pid(ready), 'the end of the chain');
 	});
 
 	// a host whose first launch raises `signal` on the host from inside Node's spawn, after the
@@ -1248,10 +1220,7 @@ describe('cleanup when the host exits', () => {
 				pid_path
 			);
 			assert.strictEqual(result.kind === 'signaled' ? result.signal : result.kind, signal);
-			await assert_gone(
-				await read_pid_when_ready(pid_path),
-				'the child launched as the signal came'
-			);
+			await assert_gone(await read_pid(pid_path), 'the child launched as the signal came');
 		});
 
 		test(`a \`${signal}\` that arrives while a launch with ${stdio} stdio fails still ends the host`, async () => {
@@ -1333,7 +1302,7 @@ describe('cleanup when the host exits', () => {
 				start_inheriting_and_signal(signal, ready)
 			);
 			assert.strictEqual(result.kind, 'signaled');
-			const pid = await read_pid_when_ready(ready);
+			const pid = await read_pid(ready);
 			await sleep(100);
 			assert.isTrue(is_process_alive(pid), 'expected the child to be left running');
 		});
@@ -1348,7 +1317,7 @@ describe('cleanup when the host exits', () => {
 		);
 		assert.strictEqual(result.kind, 'exited');
 		assert.strictEqual(result.kind === 'exited' ? result.code : null, 4);
-		await assert_gone(await read_pid_when_ready(ready), 'the inheriting child');
+		await assert_gone(await read_pid(ready), 'the inheriting child');
 	});
 
 	test('two copies of the module each kill their own group, and the signal still ends the host', async () => {
@@ -1369,8 +1338,8 @@ describe('cleanup when the host exits', () => {
 		);
 		assert.strictEqual(result.kind, 'signaled');
 		assert.strictEqual(result.signal, 'SIGTERM');
-		await assert_gone(await read_pid_when_ready(first), "the first copy's child");
-		await assert_gone(await read_pid_when_ready(second), "the second copy's child");
+		await assert_gone(await read_pid(first), "the first copy's child");
+		await assert_gone(await read_pid(second), "the second copy's child");
 	});
 
 	test('output past the buffer stays bounded after the leader exits, with or without a reader', async () => {
@@ -1410,7 +1379,7 @@ describe('cleanup when the host exits', () => {
 			 console.log(total);`,
 			20_000
 		);
-		await read_pid_when_ready(grandchild_path);
+		await read_pid(grandchild_path);
 		assert.strictEqual(result.kind, 'exited');
 		assert.strictEqual(result.code, 0, result.stderr);
 		assert.strictEqual(result.stdout.trim(), String(17 * 65536));
@@ -1457,7 +1426,7 @@ describe('cleanup when the host exits', () => {
 		assert.strictEqual(result.kind, 'exited');
 		assert.strictEqual(result.code, 0);
 		assert.include(result.stdout, 'settled');
-		await assert_gone(await read_pid_when_ready(grandchild_path), 'the bound kills the grandchild');
+		await assert_gone(await read_pid(grandchild_path), 'the bound kills the grandchild');
 	});
 
 	test('a host that does not spawn adds no listener, and the exit hook arrives once', async () => {

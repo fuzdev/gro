@@ -1,5 +1,5 @@
 import { describe, test, assert, beforeEach, afterEach, vi } from 'vitest';
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { spawn, type SpawnProgram } from '#lib/spawn.ts';
@@ -10,6 +10,7 @@ import {
 	remove_fs_sandbox,
 	type FsSandbox
 } from './fs_test_helpers.ts';
+import { assert_gone, read_pid_when_ready, write_script } from './spawn_test_helpers.ts';
 
 // grace periods and child startups on a loaded machine, none of them a sleep the assertions rest on
 vi.setConfig({ testTimeout: 30_000 });
@@ -46,9 +47,7 @@ afterEach(() => {
 });
 
 const program_of = (name: string, body: string): SpawnProgram => {
-	const path = join(bin, name);
-	writeFileSync(path, `#!/bin/sh\n${body}\n`);
-	chmodSync(path, 0o755);
+	write_script(join(bin, name), body);
 	return spawn.program(name);
 };
 
@@ -59,33 +58,7 @@ const assert_bytes_equal = (actual: Uint8Array, expected: Uint8Array): void => {
 	assert.strictEqual(Buffer.compare(actual, expected), 0);
 };
 
-const read_pid = async (path: string): Promise<number> => {
-	const deadline = Date.now() + 8000;
-	while (!existsSync(path) || !readFileSync(path, 'utf8').includes('\n')) {
-		if (Date.now() > deadline) assert.fail(`no pid at ${path}`);
-		await new Promise((resolve) => setTimeout(resolve, 10));
-	}
-	const pid = Number(readFileSync(path, 'utf8').trim());
-	assert.ok(pid > 1);
-	tracked_pids.push(pid);
-	return pid;
-};
-
-const assert_gone = async (pid: number): Promise<void> => {
-	const is_alive = (): boolean => {
-		try {
-			process.kill(pid, 0);
-			return true;
-		} catch {
-			return false;
-		}
-	};
-	const deadline = Date.now() + 8000;
-	while (is_alive()) {
-		if (Date.now() > deadline) assert.fail(`pid ${pid} still running`);
-		await new Promise((resolve) => setTimeout(resolve, 10));
-	}
-};
+const read_pid = (path: string): Promise<number> => read_pid_when_ready(path, tracked_pids);
 
 describe('`stdin` data', () => {
 	test('`out_bytes` sends every byte value', async () => {
