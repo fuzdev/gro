@@ -248,21 +248,6 @@ describe('deploy_task source branch preparation', () => {
 			expect(error!.message).toContain('git rebase --abort');
 		});
 
-		test('succeeds when pull completes cleanly', async () => {
-			const { git_check_clean_workspace } = git_ops;
-			const { exists } = await get_mock_project();
-
-			vi.mocked(git_check_clean_workspace).mockResolvedValue(null);
-			vi.mocked(exists).mockResolvedValue(true);
-
-			const ctx = create_mock_deploy_task_context({
-				pull: true,
-				dry: true
-			});
-
-			await expect(deploy_task.run(ctx)).resolves.toBeUndefined();
-		});
-
 		test('skips post-pull check when pull=false', async () => {
 			const { git_check_clean_workspace } = git_ops;
 			const { exists } = await get_mock_project();

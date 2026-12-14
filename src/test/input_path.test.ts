@@ -172,22 +172,17 @@ test('resolve_input_files', async () => {
 			{ id: 'fake/test2.ext.ts', path: 'fake/test2.ext.ts', is_directory: false }
 		],
 		'fake/test3': [
-			{ id: 'fake/test3', path: 'fake/test3', is_directory: true },
 			{ id: 'a.ts', path: 'a.ts', is_directory: false },
 			{ id: 'b.ts', path: 'b.ts', is_directory: false }
 		],
 		// duplicate
-		'fake/': [
-			{ id: 'fake/test3', path: 'fake/test3', is_directory: true },
-			{ id: 'test3/a.ts', path: 'test3/a.ts', is_directory: false }
-		],
+		'fake/': [{ id: 'test3/a.ts', path: 'test3/a.ts', is_directory: false }],
 		// duplicate and not
 		fake: [
-			{ id: 'fake/test3', path: 'fake/test3', is_directory: true },
 			{ id: 'test3/a.ts', path: 'test3/a.ts', is_directory: false },
 			{ id: 'test3/c.ts', path: 'test3/c.ts', is_directory: false }
 		],
-		'fake/nomatches': [{ id: 'fake/nomatches', path: 'fake/nomatches', is_directory: true }],
+		'fake/nomatches': [],
 		fake2: [{ id: 'test.ext.ts', path: 'test.ext.ts', is_directory: false }]
 	};
 	const a: ResolvedInputPath = {

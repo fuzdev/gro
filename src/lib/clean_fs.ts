@@ -115,23 +115,15 @@ const clean_gro_dir = async (
 	});
 	if (info === null) return;
 	if (info.kind === 'symlink') {
-		// dangling, like a link to a tmpfs path gone after a reboot: nothing to clean,
-		// and Gro creates and marks the target on its next write through the link
-		// followed wherever it points, as `open_path` follows, not confined beneath the project
-		let dangling = false;
-		try {
-			const opened = await fs_paths.open_path(resolved);
-			dangling = (await opened.dir.stat(opened.path)) === null;
-		} catch (error) {
-			// a loop, a path through a file, or unreadable, all unlinked below
-			if (!is_fs_error(error)) throw error;
-		}
-		if (dangling) return;
+		// followed wherever it points, not confined beneath the project
 		let target: FsDir | null = null;
 		try {
 			target = await fs_paths.open_dir_path(resolved);
+			// dangling, like a link to a tmpfs path gone after a reboot: nothing to clean,
+			// and Gro creates and marks the target on its next write through the link
+			if (target === null) return;
 		} catch (error) {
-			// a loop, a link to a file, or unreadable, all unlinked below
+			// a loop, a link to or through a file, or unreadable, all unlinked below
 			if (!is_fs_error(error)) throw error;
 		}
 		if (target !== null) {
@@ -187,6 +179,5 @@ export const discover_dist_dirs = async (fs_paths: FsPaths): Promise<Array<strin
 		}
 	}
 	const dist_dirs = await Promise.all(candidates);
-	// sorted, since a listing's order is volatile
-	return dist_dirs.filter((p): p is string => p !== null).sort();
+	return dist_dirs.filter((p): p is string => p !== null);
 };

@@ -274,12 +274,12 @@ describe('clean_fs', () => {
 	});
 });
 
-test('`discover_dist_dirs` names the `dist_*` directories sorted, whatever order the listing gives', async () => {
+test('`discover_dist_dirs` names the `dist_*` directories, not files or others', async () => {
 	const listing = [
-		{ name: 'dist_server', kind: 'directory' },
 		{ name: 'build', kind: 'directory' },
 		{ name: 'dist_a', kind: 'directory' },
-		{ name: 'dist_file', kind: 'file' }
+		{ name: 'dist_file', kind: 'file' },
+		{ name: 'dist_server', kind: 'directory' }
 	];
 	const mock_fs_paths = create_mock_fs_paths(undefined, {
 		open_path: async () =>

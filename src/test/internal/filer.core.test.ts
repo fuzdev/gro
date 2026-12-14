@@ -501,32 +501,6 @@ test('watch_dir filter controls which files are tracked', async () => {
 	assert.ok(!filer.get_by_id('/test/excluded.ts'));
 });
 
-test('filter method returns matching disknodes', async () => {
-	const mock_watch_dir = create_mock_watch_dir();
-	const filer = new Filer({ dir: paths.source, watch_dir: mock_watch_dir });
-
-	await filer.init();
-
-	// Filter for files containing "file1"
-	const results = filer.filter((disknode) => disknode.id.includes('file1'));
-
-	assert.ok(results);
-	assert.equal(results.length, 1);
-	assert.equal(results[0]!.id, '/test/file1.ts');
-});
-
-test('filter method returns null when no matches', async () => {
-	const mock_watch_dir = create_mock_watch_dir();
-	const filer = new Filer({ dir: paths.source, watch_dir: mock_watch_dir });
-
-	await filer.init();
-
-	// Filter for non-existent files
-	const results = filer.filter((disknode) => disknode.id.includes('nonexistent'));
-
-	assert.equal(results, null);
-});
-
 test('get_or_create creates disknode if not exists', async () => {
 	const mock_watch_dir = create_mock_watch_dir();
 	const filer = new Filer({ dir: paths.source, watch_dir: mock_watch_dir });

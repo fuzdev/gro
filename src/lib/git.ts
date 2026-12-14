@@ -662,15 +662,8 @@ export const git_push_to_create = async (
 	options?: SpawnCallOptions
 ): Promise<void> => {
 	const final_branch = await to_final_branch(git, branch, options);
-	const args = ['push'];
-	if (!(await git_remote_branch_exists(git, origin, final_branch, options))) args.push('-u');
-	args.push('--end-of-options', origin, final_branch);
-	const result = await git.run(args, options);
-	if (!spawn_result_is_ok(result)) {
-		throw Error(
-			`git_push failed for branch '${final_branch}' with ${to_spawn_result_message(result)}`
-		);
-	}
+	const set_upstream = !(await git_remote_branch_exists(git, origin, final_branch, options));
+	await git_push(git, origin, final_branch, options, set_upstream);
 };
 
 /**

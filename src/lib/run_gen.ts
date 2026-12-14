@@ -4,11 +4,11 @@ import { map_concurrent } from '@fuzdev/fuz_util/async.ts';
 
 import {
 	type GenFile,
+	type GenResult,
 	type GenResults,
 	type GenfileModuleResult,
 	type GenfileModuleMeta,
 	to_gen_result,
-	type RawGenResult,
 	normalize_gen_config,
 	create_gen_context,
 	type GenContextBase
@@ -41,35 +41,10 @@ export const run_gen = async (
 			// the label prints in the debug log
 			const timing_for_module = timings.start(escape_controls(id));
 
-			let gen_config;
+			let gen_result: GenResult;
 			try {
-				gen_config = normalize_gen_config(module_meta.mod.gen, id, root);
-			} catch (error) {
-				return {
-					ok: false,
-					id,
-					error,
-					reason: st('red', `Error generating ${print_path(id, root)}`),
-					elapsed: timing_for_module()
-				};
-			}
-			const gen_ctx = create_gen_context(base, id, root);
-			let raw_gen_result: RawGenResult;
-			try {
-				raw_gen_result = await gen_config.generate(gen_ctx);
-			} catch (error) {
-				return {
-					ok: false,
-					id,
-					error,
-					reason: st('red', `Error generating ${print_path(id, root)}`),
-					elapsed: timing_for_module()
-				};
-			}
-
-			// Convert the module's return value to a normalized form.
-			let gen_result;
-			try {
+				const gen_config = normalize_gen_config(module_meta.mod.gen, id, root);
+				const raw_gen_result = await gen_config.generate(create_gen_context(base, id, root));
 				gen_result = to_gen_result(id, raw_gen_result, root);
 			} catch (error) {
 				return {

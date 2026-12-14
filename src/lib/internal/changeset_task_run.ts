@@ -91,12 +91,11 @@ export const run_changeset_task = async (ctx: TaskContext<Args>): Promise<void> 
 
 		const access_color = access === CHANGESET_RESTRICTED_ACCESS ? 'blue' : 'red';
 		log.info('initing changeset with ' + st(access_color, access) + ' access');
-		await update_changeset_config(fs_paths, path, (config) => {
-			const updated = { ...config };
-			updated.access = access;
-			updated.changelog = changelog;
-			return updated;
-		});
+		await update_changeset_config(await fs_paths.open_path(path), (config) => ({
+			...config,
+			access,
+			changelog
+		}));
 
 		await git_add_or_throw(git, dir);
 
@@ -198,30 +197,16 @@ const create_new_changeset = (
 ${message}
 `;
 
-type ChangesetCallback = (config: WrittenConfig) => WrittenConfig | Promise<WrittenConfig>;
-
-type UpdateWrittenConfig = (
-	fs_paths: FsPaths,
-	path: string,
-	cb: ChangesetCallback
-) => Promise<boolean>;
-
-// TODO refactor all of this with fuz_schema schemas and package_json helpers - util file helper? JSON parse pluggable
-
-const update_changeset_config: UpdateWrittenConfig = async (fs_paths, path, cb) => {
-	const config_contents = await load_changeset_config_contents(fs_paths, path);
-	const config = parse_changeset_config(config_contents);
-
-	const updated = await cb(config);
-
-	const serialized = serialize_changeset_config(updated);
-
-	if (serialized === config_contents) {
-		return false;
-	}
-
-	await write_changeset_config(fs_paths, path, serialized);
-	return true;
+/**
+ * Rewrites the config Changesets wrote, when `update` changes it.
+ */
+const update_changeset_config = async (
+	{ dir, path }: FsOpenedPath,
+	update: (config: WrittenConfig) => WrittenConfig
+): Promise<void> => {
+	const contents = await dir.read_text(path);
+	const updated = JSON.stringify(update(JSON.parse(contents)), null, '\t') + '\n';
+	if (updated !== contents) await dir.write(path, updated);
 };
 
 const list_names = async ({ dir, path }: FsOpenedPath): Promise<Array<string>> => {
@@ -229,22 +214,3 @@ const list_names = async ({ dir, path }: FsOpenedPath): Promise<Array<string>> =
 	for await (const { name } of dir.list(path)) names.push(name);
 	return names;
 };
-
-const load_changeset_config_contents = async (fs_paths: FsPaths, path: string): Promise<string> => {
-	const opened = await fs_paths.open_path(path);
-	return opened.dir.read_text(opened.path);
-};
-
-const write_changeset_config = async (
-	fs_paths: FsPaths,
-	path: string,
-	serialized: string
-): Promise<void> => {
-	const opened = await fs_paths.open_path(path);
-	await opened.dir.write(opened.path, serialized);
-};
-
-const serialize_changeset_config = (config: WrittenConfig): string =>
-	JSON.stringify(config, null, '\t') + '\n';
-
-const parse_changeset_config = (contents: string): WrittenConfig => JSON.parse(contents);

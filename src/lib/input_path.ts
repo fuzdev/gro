@@ -5,8 +5,7 @@ import {
 	posix_join,
 	posix_resolve,
 	type PathInfo,
-	type PathId,
-	type ResolvedPath
+	type PathId
 } from '@fuzdev/fuz_util/path.ts';
 
 import type { FileInfo } from './fs.ts';
@@ -172,7 +171,7 @@ export interface ResolvedInputFiles {
  */
 export const resolve_input_files = async (
 	resolved_input_paths: Array<ResolvedInputPath>,
-	search: (dir: string) => Promise<Array<ResolvedPath>>
+	search: (dir: string) => Promise<Array<{ path: string }>>
 ): Promise<ResolvedInputFiles> => {
 	const resolved_input_files: Array<ResolvedInputFile> = [];
 	// Add all input paths initially, and remove each when resolved to a file.
@@ -194,8 +193,7 @@ export const resolve_input_files = async (
 			const files = await search(id);
 			if (!files.length) continue;
 			const path_ids: Array<PathId> = [];
-			for (const { path, is_directory } of files) {
-				if (is_directory) continue;
+			for (const { path } of files) {
 				const path_id = posix_join(id, path);
 				if (!existing_path_ids.has(path_id)) {
 					existing_path_ids.add(path_id);

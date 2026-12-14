@@ -45,13 +45,6 @@ export const create_mock_deploy_task_context = (
 	});
 
 /**
- * Creates mock spawn options for deploy directory operations.
- */
-export const create_mock_spawn_options = (deploy_dir = '.gro/deploy') => ({
-	cwd: deploy_dir
-});
-
-/**
  * The first commit of the mocked target branch, which `--reset` resets to.
  */
 export const FIRST_COMMIT_HASH = 'abc1234';

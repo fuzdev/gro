@@ -206,7 +206,7 @@ export const run_check = async (
 
 	// linting is opt-in, so forwarded args for the linter without `--lint` fail before any step,
 	// rather than being dropped
-	const forwarded_lint_args = await has_forwarded_lint_args(raw_rest_args, fs_paths);
+	const forwarded_lint_args = await has_forwarded_args(raw_rest_args, fs_paths, 'lint', ESLINT_CLI);
 	if (forwarded_lint_args && !lint) {
 		throw new TaskError(
 			'args are forwarded to the linter, which `gro check` runs only with --lint' +
@@ -259,7 +259,7 @@ export const run_check = async (
 	if (test) {
 		// forwarded args for the tests ask for them, so the test task decides
 		if (
-			(await has_forwarded_test_args(raw_rest_args, fs_paths)) ||
+			(await has_forwarded_args(raw_rest_args, fs_paths, 'test', VITEST_CLI)) ||
 			(await project_has_dependency(fs_paths, VITEST_CLI, log))
 		) {
 			// the typecheck synced SvelteKit already
@@ -352,25 +352,17 @@ export const run_check = async (
 	}
 };
 
-// a `-- gro test` section, which can name another `dir`, or args forwarded to vitest
-const has_forwarded_test_args = async (
+// a `-- gro <task_name>` section, which can name another `dir` for `test`, or args forwarded to its tool
+const has_forwarded_args = async (
 	raw_rest_args: ReadonlyArray<string>,
-	fs_paths: FsPaths
+	fs_paths: FsPaths,
+	task_name: string,
+	cli_name: string
 ): Promise<boolean> =>
 	Object.hasOwn(
 		await to_forwarded_args_by_command(raw_rest_args, fs_paths),
-		to_task_command('test')
-	) || to_forwarded_argv(VITEST_CLI, raw_rest_args).length > 0;
-
-// a `-- gro lint` section, or args forwarded to ESLint
-const has_forwarded_lint_args = async (
-	raw_rest_args: ReadonlyArray<string>,
-	fs_paths: FsPaths
-): Promise<boolean> =>
-	Object.hasOwn(
-		await to_forwarded_args_by_command(raw_rest_args, fs_paths),
-		to_task_command('lint')
-	) || to_forwarded_argv(ESLINT_CLI, raw_rest_args).length > 0;
+		to_task_command(task_name)
+	) || to_forwarded_argv(cli_name, raw_rest_args).length > 0;
 
 const find_eslint_config_or_throw = async (fs_paths: FsPaths): Promise<string | null> => {
 	try {

@@ -5,7 +5,7 @@
  * A formatter takes the source and returns `{ok: true, code}`, or `{ok: false, error}` for a
  * source it can't format: one that doesn't parse (`kind: 'parse'`), or, from `format_svelte`
  * alone, one that parses but can't be printed without changing its meaning (`kind:
- * 'refused'`). An import parse returns `{ok: true, hasModuleSyntax, imports}`, every request in
+ * 'refused'`). An import parse returns `{ok: true, hasModuleSyntax, records}`, every request in
  * source order, or the same `{ok: false, error}` for a source that doesn't parse. An error is a
  * plain object: its one-line `message`, the `frame` under it (`${message}\n${frame}` is what the
  * `tsv` CLI prints), and its span as UTF-16 offsets, `start` and `end`, and their `loc`, a

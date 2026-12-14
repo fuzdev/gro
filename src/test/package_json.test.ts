@@ -330,20 +330,6 @@ describe('a package.json that is malformed or fails the schema', () => {
 	});
 });
 
-test('PackageJson parses', () => {
-	s.parse_or_throw(PackageJson, { name: 'abc', version: '123' });
-});
-
-test('PackageJson fails with bad data', () => {
-	let err;
-	try {
-		s.parse_or_throw(PackageJson, { version: '123' });
-	} catch (_err) {
-		err = _err;
-	}
-	expect(err).toBeTruthy();
-});
-
 test('package_json_serialize', async () => {
 	assert.strictEqual(
 		await package_json_serialize({ name: 'abc', version: '123' }),

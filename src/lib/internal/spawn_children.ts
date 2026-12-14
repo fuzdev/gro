@@ -20,8 +20,8 @@ import { dispose_abort_listener } from './abort_listener.ts';
 import { create_record, freeze_methods } from './records.ts';
 import type { OutputFeed } from './spawn_capture.ts';
 
-// copied at load rather than imported by name, as `spawn.ts` copies the functions it calls
-// the signals' numbers by name, copied at load into a null-prototype record
+// copied at load rather than imported by name, as `spawn.ts` copies the functions it calls,
+// the signals' numbers by name into a null-prototype record
 const signal_numbers: Record<string, number> = create_record({ ...node_os.constants.signals });
 const { freeze } = Object;
 const { pid: host_pid } = process;
@@ -91,8 +91,6 @@ const signal_group = (pid: number, signal: NodeJS.Signals | 0): boolean => {
  * One child, from launch until it has ended and its pipes are done with.
  */
 export class ChildWatch {
-	readonly name: string;
-	readonly pin: string;
 	readonly child: ChildProcess;
 	readonly group: boolean;
 	readonly feeds: Array<OutputFeed> = [];
@@ -111,8 +109,6 @@ export class ChildWatch {
 	#drain_cut = false;
 
 	constructor(name: string, pin: string, child: ChildProcess, group: boolean) {
-		this.name = name;
-		this.pin = pin;
 		this.child = child;
 		this.group = group;
 		this.closed = new Promise((resolve) => {

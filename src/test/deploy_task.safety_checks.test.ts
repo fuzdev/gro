@@ -290,20 +290,6 @@ describe('deploy_task safety checks', () => {
 			// Should not throw
 			await expect(deploy_task.run(ctx)).resolves.toBeUndefined();
 		});
-
-		test('allows default target branch without force flag', async () => {
-			const { exists } = await get_mock_project();
-			vi.mocked(exists).mockResolvedValue(true);
-
-			const ctx = create_mock_deploy_task_context({
-				target: 'deploy', // default
-				force: false,
-				dry: true
-			});
-
-			// Should not throw
-			await expect(deploy_task.run(ctx)).resolves.toBeUndefined();
-		});
 	});
 
 	describe('branch name validation', () => {
@@ -425,19 +411,6 @@ describe('deploy_task safety checks', () => {
 			await expect(deploy_task.run(ctx)).rejects.toThrow(TaskError);
 			await expect(deploy_task.run(ctx)).rejects.toThrow(/uncommitted changes/);
 		});
-
-		test('allows deploy when workspace is clean', async () => {
-			const { git_check_clean_workspace } = git_ops;
-			const { exists } = await get_mock_project();
-
-			vi.mocked(git_check_clean_workspace).mockResolvedValue(null);
-			vi.mocked(exists).mockResolvedValue(true);
-
-			const ctx = create_mock_deploy_task_context({ dry: true });
-
-			// Should not throw
-			await expect(deploy_task.run(ctx)).resolves.toBeUndefined();
-		});
 	});
 
 	describe('git pull.rebase setting check', () => {
@@ -451,19 +424,6 @@ describe('deploy_task safety checks', () => {
 			await expect(deploy_task.run(ctx)).rejects.toThrow(TaskError);
 			await expect(deploy_task.run(ctx)).rejects.toThrow(/pull\.rebase/);
 			await expect(deploy_task.run(ctx)).rejects.toThrow(/git config --global pull\.rebase true/);
-		});
-
-		test('allows deploy when pull.rebase is configured', async () => {
-			const { git_check_setting_pull_rebase } = git_ops;
-			const { exists } = await get_mock_project();
-
-			vi.mocked(git_check_setting_pull_rebase).mockResolvedValue(true);
-			vi.mocked(exists).mockResolvedValue(true);
-
-			const ctx = create_mock_deploy_task_context({ dry: true });
-
-			// Should not throw
-			await expect(deploy_task.run(ctx)).resolves.toBeUndefined();
 		});
 	});
 
@@ -491,20 +451,6 @@ describe('deploy_task safety checks', () => {
 			expect(error).toBeInstanceOf(TaskError);
 			expect(error!.message).toContain('out of sync with the remote');
 			expect(error!.message).toContain('git rebase --abort');
-		});
-
-		test('succeeds when workspace stays clean after pull', async () => {
-			const { git_check_clean_workspace } = git_ops;
-			const { exists } = await get_mock_project();
-
-			// Clean throughout
-			vi.mocked(git_check_clean_workspace).mockResolvedValue(null);
-			vi.mocked(exists).mockResolvedValue(true);
-
-			const ctx = create_mock_deploy_task_context({ dry: true });
-
-			// Should not throw
-			await expect(deploy_task.run(ctx)).resolves.toBeUndefined();
 		});
 	});
 

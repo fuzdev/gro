@@ -132,9 +132,6 @@ export interface FormatDirectoryOptions {
  * included, fails the run before any file is formatted.
  * A default root file the project lacks, or that's a symlink, is skipped.
  *
- * This is separated from `./format_file` so modules that only need directory
- * traversal don't pull in the formatter (which loads the `tsv` native addon).
- *
  * @param fs_paths - opens the swept directories, the patterns' files, and the ignore files,
  * each directory once, its files read and written beneath its handle
  * @throws `TaskError` - naming each of `patterns` that finds no file to format, before any is

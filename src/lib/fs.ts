@@ -454,11 +454,9 @@ const to_time_ms = (value: unknown, name: string): number => {
 /**
  * Half the step the seconds Node's `utimes` takes are truncated to, in milliseconds.
  * Node's libuv truncates to a microsecond on 1.51 and to a nanosecond on 1.52.1, and any
- * libuv below 1.52 is taken as the microsecond step; Bun and Deno report a libuv version but
- * set times without it, Bun to the nanosecond and Deno to the millisecond.
+ * libuv below 1.52 is taken as the microsecond step.
  */
 const UTIMES_HALF_STEP_MS = ((): number => {
-	if (versions.bun !== undefined || versions.deno !== undefined) return 5e-7;
 	const [major = 0, minor = 0] = (versions.uv ?? '').split('.').map(Number);
 	return major === 1 && minor < 52 ? 5e-4 : 5e-7;
 })();

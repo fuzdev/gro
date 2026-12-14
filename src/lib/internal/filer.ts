@@ -113,20 +113,9 @@ export class Filer {
 		});
 	}
 
-	filter(predicate: (disknode: Disknode) => boolean): Array<Disknode> | null {
-		let found: Array<Disknode> | null = null;
-		for (const disknode of this.files.values()) {
-			if (predicate(disknode)) {
-				(found ??= []).push(disknode);
-			}
-		}
-		return found;
-	}
-
 	/**
 	 * Initialize the filer to populate files without watching.
 	 * Safe to call multiple times - subsequent calls are no-ops.
-	 * Used by gen files to access the file graph.
 	 */
 	async init(): Promise<void> {
 		// a close in flight cleans up when it finishes, so let it before initing again
