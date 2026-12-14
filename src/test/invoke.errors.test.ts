@@ -172,17 +172,27 @@ describe('SvelteKit sync without SvelteKit in the dependencies', () => {
 			for (const [package_json, bin] of [
 				[to_package_json({}), 'node_modules/.bin'],
 				[to_package_json({}), 'global_bin'],
-				[to_package_json({ peerDependencies: KIT }), 'node_modules/.bin'],
-				['null\n', 'node_modules/.bin'],
-				['{\n', 'node_modules/.bin']
+				[to_package_json({ peerDependencies: KIT }), 'node_modules/.bin']
 			] as const) {
 				const { status, ran, output } = await run_cli(['gen'], package_json, bin);
 				assert.isFalse(ran, `${package_json} with ${bin}`);
 				assert.strictEqual(status, 0, output);
-				assert.notInclude(output, 'Failed to load package.json');
 			}
 		},
 		TEST_TIMEOUT_MD * 2
+	);
+
+	test(
+		'`gen` in an unsynced project with a broken `package.json` runs no CLI and fails naming it',
+		async () => {
+			for (const package_json of ['null\n', '{\n']) {
+				const { status, ran, output } = await run_cli(['gen'], package_json, 'node_modules/.bin');
+				assert.isFalse(ran, package_json);
+				assert.strictEqual(status, 1, output);
+				assert.include(output, './package.json');
+			}
+		},
+		TEST_TIMEOUT_MD
 	);
 
 	test(

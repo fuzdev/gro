@@ -96,7 +96,6 @@ describe('gro check lint step', () => {
 		await run(deps);
 		assert.strictEqual(lint_invocations(deps), 1);
 		assert.strictEqual((await config_mock()).mock.calls.length, 0);
-		assert.strictEqual((await declared_mock()).mock.calls[0]![2], deps.log);
 	});
 
 	test('undeclared with no ESLint config skips with a log line', async () => {

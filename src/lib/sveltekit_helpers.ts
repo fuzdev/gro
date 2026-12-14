@@ -46,16 +46,13 @@ export const has_sveltekit_app = (
 
 /**
  * Whether the project's `package.json` declares a SvelteKit app, as `has_sveltekit_app` detects one.
- * Read without the schema, as only its dependencies matter, and one that can't be read is no app.
+ * Read without the schema, as only its dependencies matter.
  * @param fs_paths - reads the project's `package.json`
- * @param log - reports a `package.json` that exists but can't be read or parsed; with none, stays silent
  * @returns whether the project is a SvelteKit app
+ * @throws `TaskError` or `FsError` - as `package_json_load` does, for a broken `package.json`
  */
-export const project_has_sveltekit_app = async (
-	fs_paths: FsPaths,
-	log?: Logger
-): Promise<boolean> =>
-	has_sveltekit_app(await package_json_load(fs_paths, undefined, undefined, false, log)).ok;
+export const project_has_sveltekit_app = async (fs_paths: FsPaths): Promise<boolean> =>
+	has_sveltekit_app(await package_json_load(fs_paths, undefined, undefined, false)).ok;
 
 /**
  * Whether the project is a SvelteKit library: a SvelteKit app, as `has_sveltekit_app` detects one,

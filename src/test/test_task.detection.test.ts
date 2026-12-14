@@ -67,12 +67,6 @@ test('a project only peered on vitest throws', async () => {
 	await assert_no_runner(await run_with({ peerDependencies: { vitest: '5' } }));
 });
 
-test('reads package.json with the task log, so a malformed one is reported', async () => {
-	await run_with({ devDependencies: { vitest: '5' } });
-	const { project_has_dependency } = vi.mocked(await import('#lib/package_json.ts'));
-	assert.isDefined(project_has_dependency.mock.calls[0]![2]);
-});
-
 test('declared but not installed gives the install hint', async () => {
 	(await get_mock_spawn()).available = () => false;
 	const error = await run_with({ devDependencies: { vitest: '5' } });

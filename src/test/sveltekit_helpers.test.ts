@@ -1,4 +1,4 @@
-import { assert, describe, test, expect, vi } from 'vitest';
+import { assert, describe, test, expect } from 'vitest';
 import type { PackageJson } from '@fuzdev/fuz_util/package_json.ts';
 
 import {
@@ -13,7 +13,6 @@ import {
 	create_mock_project_fs_paths,
 	mock_tree
 } from './fs_mocks.ts';
-import { create_mock_logger } from './test_helpers.ts';
 
 const to_package_json = (
 	deps: Partial<Pick<PackageJson, 'dependencies' | 'devDependencies' | 'peerDependencies'>>
@@ -36,24 +35,18 @@ describe('project_has_sveltekit_app', () => {
 		expect(await project_has_sveltekit_app(fs_paths)).toBe(false);
 	});
 
-	test('a package.json that does not parse is no app, reported to the log', async () => {
-		const log = create_mock_logger();
-		expect(await project_has_sveltekit_app(to_project({ 'package.json': '{' }), log)).toBe(false);
-		expect(vi.mocked(log.error).mock.calls).toHaveLength(1);
-		expect(String(vi.mocked(log.error).mock.calls[0]![0])).toContain('package.json');
+	test('a broken package.json is refused, not read as no app', async () => {
+		// the second is a directory at the path, as a permission error or a symlink loop would be
+		for (const [path, contents] of [
+			['package.json', '{'],
+			['package.json/x', '']
+		] as const) {
+			await expect(project_has_sveltekit_app(to_project({ [path]: contents }))).rejects.toThrow();
+		}
 	});
 
-	test('a package.json that exists but cannot be read is no app, reported to the log', async () => {
-		const log = create_mock_logger();
-		// a directory at the path, as a permission error or a symlink loop would be
-		expect(await project_has_sveltekit_app(to_project({ 'package.json/x': '' }), log)).toBe(false);
-		expect(vi.mocked(log.error).mock.calls).toHaveLength(1);
-	});
-
-	test('a missing package.json is no app, with nothing to report', async () => {
-		const log = create_mock_logger();
-		expect(await project_has_sveltekit_app(to_project({}), log)).toBe(false);
-		expect(vi.mocked(log.error).mock.calls).toHaveLength(0);
+	test('a missing package.json is no app', async () => {
+		expect(await project_has_sveltekit_app(to_project({}))).toBe(false);
 	});
 });
 

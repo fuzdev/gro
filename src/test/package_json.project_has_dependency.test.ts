@@ -1,10 +1,10 @@
-import { describe, test, assert, vi } from 'vitest';
+import { describe, test, assert } from 'vitest';
 
 import { VITEST_CLI } from '#lib/constants.ts';
 import { project_has_dependency } from '#lib/package_json.ts';
+import { is_task_error } from '#lib/task_error.ts';
 
 import { create_mock_fs_dir, create_mock_project_fs_paths, mock_tree } from './fs_mocks.ts';
-import { create_mock_logger } from './test_helpers.ts';
 
 describe('project_has_dependency', () => {
 	const to_project = (tree: Record<string, string>) => {
@@ -37,17 +37,18 @@ describe('project_has_dependency', () => {
 		);
 	});
 
-	test('a missing package.json declares nothing and reports nothing', async () => {
-		const log = create_mock_logger();
-		assert.isFalse(await project_has_dependency(to_project({}), VITEST_CLI, log));
-		assert.strictEqual(vi.mocked(log.error).mock.calls.length, 0);
+	test('a missing package.json declares nothing', async () => {
+		assert.isFalse(await project_has_dependency(to_project({}), VITEST_CLI));
 	});
 
-	test('a package.json that does not parse declares nothing, reported to the log', async () => {
-		const log = create_mock_logger();
-		assert.isFalse(
-			await project_has_dependency(to_project({ 'package.json': '{' }), VITEST_CLI, log)
-		);
-		assert.strictEqual(vi.mocked(log.error).mock.calls.length, 1);
+	test('a package.json that does not parse is refused, not read as declaring nothing', async () => {
+		let error: unknown;
+		try {
+			await project_has_dependency(to_project({ 'package.json': '{' }), VITEST_CLI);
+		} catch (e) {
+			error = e;
+		}
+		assert.ok(is_task_error(error));
+		assert.include(error.message, "isn't valid JSON");
 	});
 });

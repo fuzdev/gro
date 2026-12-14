@@ -21,14 +21,13 @@ vi.mock('#lib/sveltekit_helpers.ts', async (import_original) => {
 		...original,
 		sveltekit_sync: vi.fn(async () => undefined),
 		project_has_sveltekit_app: vi.fn(
-			async (fs_paths, log) =>
+			async (fs_paths) =>
 				original.has_sveltekit_app(
 					await (await import('#lib/package_json.ts')).package_json_load(
 						fs_paths,
 						undefined,
 						undefined,
-						false,
-						log
+						false
 					)
 				).ok
 		)
@@ -42,10 +41,10 @@ vi.mock('#lib/package_json.ts', async (import_original) => {
 	return {
 		...original,
 		package_json_load,
-		project_has_dependency: vi.fn(async (fs_paths, dep_name: string, log) =>
+		project_has_dependency: vi.fn(async (fs_paths, dep_name: string) =>
 			original.package_json_has_dependency(
 				dep_name,
-				await package_json_load(fs_paths, undefined, undefined, false, log)
+				await package_json_load(fs_paths, undefined, undefined, false)
 			)
 		)
 	};

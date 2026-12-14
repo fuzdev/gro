@@ -122,10 +122,8 @@ describe('sync_task SvelteKit detection', () => {
 		vi.clearAllMocks();
 	});
 
-	test('syncs a project with SvelteKit, its log reporting a bad package.json', async () => {
-		const { project_has_sveltekit_app, sveltekit_sync } = vi.mocked(
-			await import('#lib/sveltekit_helpers.ts')
-		);
+	test('syncs a project with SvelteKit', async () => {
+		const { sveltekit_sync } = vi.mocked(await import('#lib/sveltekit_helpers.ts'));
 		const ctx = await create_mock_sync_task_context();
 
 		await sync_task.run(ctx);
@@ -139,7 +137,6 @@ describe('sync_task SvelteKit detection', () => {
 			{ pass_env: 'all' }
 		]);
 		assert.deepEqual(vi.mocked(ctx.log.info).mock.calls, [['synced SvelteKit']]);
-		assert.strictEqual(project_has_sveltekit_app.mock.calls[0]![1], ctx.log);
 	});
 
 	test('skips a project without SvelteKit and still runs gen', async () => {

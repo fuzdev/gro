@@ -1,14 +1,16 @@
 import type { Logger } from '@fuzdev/fuz_util/log.ts';
+import type { PackageJson } from '@fuzdev/fuz_util/package_json.ts';
 import { st } from '@fuzdev/fuz_util/print.ts';
 
-import { TaskError } from './task_error.ts';
+import { is_task_error, TaskError } from './task_error.ts';
 import { posix_dirname, posix_join } from '@fuzdev/fuz_util/path.ts';
 import { spawn_result_is_ok, to_spawn_result_message } from './cli.ts';
 import type { Spawn, SpawnProgram } from './spawn.ts';
 import type { BuiltinProgramGrant } from './builtin_host.ts';
 import { NPM_CLI } from './constants.ts';
 import { is_spawn_error } from './spawn_error.ts';
-import { package_json_load } from './package_json.ts';
+import { is_fs_error } from './fs_error.ts';
+import { PACKAGE_JSON_EMPTY, package_json_load } from './package_json.ts';
 import type { FsPaths } from './fs_paths.ts';
 import type { ProcessOutput } from './stdout.ts';
 import { format_error_detail } from './error_detail.ts';
@@ -241,6 +243,22 @@ export const install_with_cache_healing = async (
 export type GroPackageVersions = Map<string, string | null>;
 
 /**
+ * Reads the `package.json` of the installed package at `dir`, which the install being checked
+ * may have left broken, so one that can't be read counts as none.
+ */
+const installed_package_json_load = async (
+	fs_paths: FsPaths,
+	dir: string
+): Promise<PackageJson> => {
+	try {
+		return await package_json_load(fs_paths, dir, undefined, false);
+	} catch (error) {
+		if (is_task_error(error) || is_fs_error(error)) return PACKAGE_JSON_EMPTY;
+		throw error;
+	}
+};
+
+/**
  * Reads the installed version of `name` as Node would resolve it from `from_dir`,
  * searching each `node_modules` up to the filesystem root.
  */
@@ -251,12 +269,9 @@ const installed_version_load = async (
 ): Promise<string | null> => {
 	let dir = from_dir;
 	for (;;) {
-		// an unreadable package.json loads as `PACKAGE_JSON_EMPTY`, with an empty version
-		const { version } = await package_json_load(
+		const { version } = await installed_package_json_load(
 			fs_paths,
-			posix_join(dir, 'node_modules', name),
-			undefined,
-			false
+			posix_join(dir, 'node_modules', name)
 		);
 		if (version) return version;
 		const parent = posix_dirname(dir);
@@ -284,7 +299,7 @@ export const gro_package_versions_load = async (
 	names: Iterable<string> = []
 ): Promise<GroPackageVersions> => {
 	const versions: GroPackageVersions = new Map();
-	const gro_package_json = await package_json_load(fs_paths, gro_dir, undefined, false);
+	const gro_package_json = await installed_package_json_load(fs_paths, gro_dir);
 	versions.set('@fuzdev/gro', gro_package_json.version || null);
 	const dep_names = new Set([
 		...Object.keys(gro_package_json.dependencies ?? {}),

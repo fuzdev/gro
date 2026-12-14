@@ -115,7 +115,7 @@ export const run_sync = async (args: Args, options: SyncOptions, deps: SyncDeps)
 	}
 
 	// a project declaring SvelteKit that isn't installed still gets the install hint
-	if (sveltekit && (await project_has_sveltekit_app(fs_paths, log))) {
+	if (sveltekit && (await project_has_sveltekit_app(fs_paths))) {
 		await sveltekit_sync({ find: () => programs.find('sveltekit_cli') });
 		log.info('synced SvelteKit');
 	}

@@ -1,5 +1,4 @@
 import { strip_end } from '@fuzdev/fuz_util/string.ts';
-import type { Logger } from '@fuzdev/fuz_util/log.ts';
 import { st } from '@fuzdev/fuz_util/print.ts';
 import { to_error_message } from '@fuzdev/fuz_util/error.ts';
 import * as s from '@fuzdev/fuz_schema/schema.ts';
@@ -35,46 +34,38 @@ export const GITHUB_REPO_MATCHER = /.+github.com\/(.+)\/(.+)/;
 
 /**
  * Loads the `package.json` in `dir`, or `PACKAGE_JSON_EMPTY` when there is none.
- * Without `parse`, one that can't be read, isn't JSON, or holds no object is empty too.
+ * A broken one always fails, so it never passes for a project with none.
  * @param fs_paths - opens `dir`'s `package.json`
  * @param dir - absolute, or relative to the project; defaults to the project of `fs_paths`
  * @param cache - keyed by `dir` as given
- * @param parse - whether to validate it against the `PackageJson` schema, and fail on one that
- * can't be read, so a broken `package.json` never passes for a project with none
- * @param log - logs a failure to load that `parse` being `false` reads as empty
- * @throws `TaskError` - when `parse` and the file isn't valid JSON or fails the schema
- * @throws `FsError` - when `parse` and a file that's there can't be read
+ * @param parse - whether to validate it against the `PackageJson` schema
+ * @throws `TaskError` - when the file isn't valid JSON, holds no object, or, when `parse`, fails the schema
+ * @throws `FsError` - when a file that's there can't be read
  */
 export const package_json_load = async (
 	fs_paths: FsPaths,
 	dir: string = fs_paths.project.path,
 	cache?: Record<string, PackageJson>,
-	parse = true, // TODO pass `false` here in more places, especially anything perf-sensitive like work on startup
-	log?: Logger
+	parse = true // TODO pass `false` here in more places, especially anything perf-sensitive like work on startup
 ): Promise<PackageJson> => {
-	let package_json: PackageJson;
 	if (cache && dir in cache) {
 		return cache[dir]!;
 	}
+	let contents: string;
 	try {
-		package_json = parse_json_contents(
-			fs_paths,
-			dir,
-			await package_json_load_contents(fs_paths, dir)
-		) as PackageJson;
+		contents = await package_json_load_contents(fs_paths, dir);
 	} catch (error) {
 		if (is_fs_error(error, 'not_found')) return PACKAGE_JSON_EMPTY;
-		if (parse) throw error;
-		log?.error(st('yellow', `Failed to load ${print_package_json_path(fs_paths, dir)}`), error);
-		return PACKAGE_JSON_EMPTY;
+		throw error;
 	}
+	const json = parse_json_contents(fs_paths, dir, contents);
+	let package_json: PackageJson;
 	if (parse) {
-		package_json = await parse_package_json_from(
-			print_package_json_path(fs_paths, dir),
-			package_json
-		);
-	} else if (typeof package_json !== 'object' || package_json === null) {
-		return PACKAGE_JSON_EMPTY; // valid JSON that callers still read fields from
+		package_json = await parse_package_json_from(print_package_json_path(fs_paths, dir), json);
+	} else if (typeof json !== 'object' || json === null || Array.isArray(json)) {
+		throw new TaskError(`${print_package_json_path(fs_paths, dir)} holds no object`);
+	} else {
+		package_json = json as PackageJson;
 	}
 	if (cache) {
 		cache[dir] = package_json;
@@ -455,20 +446,19 @@ export const package_json_has_dependency = (dep_name: string, package_json: Pack
  * the rule a builtin follows before running a tool, so what runs is what `package.json` names.
  * Peer deps don't count - a package peered on a tool is built to work with one,
  * which says nothing about whether the package runs the tool on itself.
- * Read without the schema, as only its dependencies matter, and one that can't be read declares nothing.
+ * Read without the schema, as only its dependencies matter.
  * @param fs_paths - reads the project's `package.json`
  * @param dep_name - the package name, like `vitest` or `eslint`
- * @param log - reports a `package.json` that exists but can't be read or parsed; with none, stays silent
  * @returns whether the project declares `dep_name`
+ * @throws `TaskError` or `FsError` - as `package_json_load` does, for a broken `package.json`
  */
 export const project_has_dependency = async (
 	fs_paths: FsPaths,
-	dep_name: string,
-	log?: Logger
+	dep_name: string
 ): Promise<boolean> =>
 	package_json_has_dependency(
 		dep_name,
-		await package_json_load(fs_paths, undefined, undefined, false, log)
+		await package_json_load(fs_paths, undefined, undefined, false)
 	);
 
 export interface PackageJsonDep {

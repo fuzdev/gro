@@ -1,6 +1,5 @@
 import * as s from '@fuzdev/fuz_schema/schema.ts';
 import { meta } from '@fuzdev/fuz_schema/meta.ts';
-import type { Logger } from '@fuzdev/fuz_util/log.ts';
 
 import { has_forwarded_flag, to_forwarded_argv } from './forwarded_args.ts';
 import { assert_no_forwarded_info_flag } from './internal/forwarded_info_flags.ts';
@@ -81,11 +80,11 @@ export const task: BuiltinTask<Args, typeof grants> = {
 	summary: 'run tests with vitest',
 	Args,
 	grants,
-	run: ({ task_args, raw_rest_args, implicit_rest_args, vitest_module_cache, log, host }) =>
+	run: ({ task_args, raw_rest_args, implicit_rest_args, vitest_module_cache, host }) =>
 		run_test(
 			task_args,
 			{ raw_rest_args, implicit_rest_args, vitest_module_cache },
-			{ fs_paths: host.fs_paths, programs: host.programs, log }
+			{ fs_paths: host.fs_paths, programs: host.programs }
 		)
 };
 
@@ -115,7 +114,6 @@ export interface TestOptions {
 export interface TestDeps {
 	fs_paths: FsPaths;
 	programs: Pick<BuiltinPrograms<'sveltekit_cli' | 'vitest_cli'>, 'find'>;
-	log: Logger;
 }
 
 /**
@@ -130,14 +128,14 @@ export interface TestDeps {
  * and the editor trust what's there.
  * @param args - the task's parsed args
  * @param options - the forwarded args and where Vitest's module cache is
- * @param deps - the project's boundary, `svelte-kit` and vitest, and the log
+ * @param deps - the project's boundary, `svelte-kit`, and vitest
  */
 export const run_test = async (args: Args, options: TestOptions, deps: TestDeps): Promise<void> => {
 	const { _: patterns, dir, fail_without_tests, t, sync } = args;
 	const { raw_rest_args, implicit_rest_args, vitest_module_cache } = options;
-	const { fs_paths, programs, log } = deps;
+	const { fs_paths, programs } = deps;
 
-	if (!(await project_has_dependency(fs_paths, VITEST_CLI, log))) {
+	if (!(await project_has_dependency(fs_paths, VITEST_CLI))) {
 		throw new TaskError('no test runner found, add vitest to devDependencies');
 	}
 
@@ -146,7 +144,7 @@ export const run_test = async (args: Args, options: TestOptions, deps: TestDeps)
 		throw new TaskError('vitest is a dependency but not installed; run `npm i`?');
 	}
 
-	if (sync && (await project_has_sveltekit_app(fs_paths, log))) {
+	if (sync && (await project_has_sveltekit_app(fs_paths))) {
 		await sveltekit_sync({ find: () => programs.find('sveltekit_cli') });
 	}
 

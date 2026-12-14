@@ -260,7 +260,7 @@ export const run_check = async (
 		// forwarded args for the tests ask for them, so the test task decides
 		if (
 			(await has_forwarded_args(raw_rest_args, fs_paths, 'test', VITEST_CLI)) ||
-			(await project_has_dependency(fs_paths, VITEST_CLI, log))
+			(await project_has_dependency(fs_paths, VITEST_CLI))
 		) {
 			// the typecheck synced SvelteKit already
 			await invoke_task('test', typecheck ? { sync: false } : {});
@@ -298,7 +298,7 @@ export const run_check = async (
 	// but it's better for most usage.
 	if (lint) {
 		// forwarded args for the linter ask for it, so the lint task decides
-		if (forwarded_lint_args || (await project_has_dependency(fs_paths, ESLINT_CLI, log))) {
+		if (forwarded_lint_args || (await project_has_dependency(fs_paths, ESLINT_CLI))) {
 			await invoke_task('lint');
 		} else {
 			const eslint_config = await find_eslint_config_or_throw(fs_paths);

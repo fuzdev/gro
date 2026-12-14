@@ -74,7 +74,7 @@ export const run_lint = async (args: Args, options: LintOptions, deps: LintDeps)
 	const { _ } = args;
 	const { fs_paths, programs, log } = deps;
 
-	if (!(await project_has_dependency(fs_paths, ESLINT_CLI, log))) {
+	if (!(await project_has_dependency(fs_paths, ESLINT_CLI))) {
 		throw new TaskError('no linter found, add eslint to devDependencies');
 	}
 

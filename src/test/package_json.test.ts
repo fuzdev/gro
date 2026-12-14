@@ -23,7 +23,6 @@ import {
 	remove_fs_sandbox
 } from './fs_test_helpers.ts';
 import { create_mock_fs_dir, create_mock_project_fs_paths, mock_tree } from './fs_mocks.ts';
-import { create_mock_logger } from './test_helpers.ts';
 
 // this repo's own `package.json`
 const repo_fs_paths = await create_project_fs_paths(process.cwd());
@@ -61,18 +60,6 @@ test('package_json_load returns the empty package.json when it is missing', asyn
 	mock_tree(project, {});
 	const package_json = await package_json_load(create_mock_project_fs_paths(project));
 	assert.strictEqual(package_json, PACKAGE_JSON_EMPTY);
-});
-
-test('package_json_load without `parse` returns the empty package.json for JSON holding no object', async () => {
-	for (const contents of ['null', '1', '"a"']) {
-		const project = create_mock_fs_dir('/project');
-		mock_tree(project, { 'package.json': contents });
-		const fs_paths = create_mock_project_fs_paths(project);
-		assert.strictEqual(
-			await package_json_load(fs_paths, undefined, undefined, false),
-			PACKAGE_JSON_EMPTY
-		);
-	}
 });
 
 test('package_json_update writes the package.json in `dir`', async () => {
@@ -335,24 +322,21 @@ describe('a package.json that is malformed or fails the schema', () => {
 		assert.ok(is_fs_error(error) && error.kind !== 'not_found', String(error));
 	});
 
-	test('`package_json_load` without `parse` logs invalid JSON naming the file and returns the empty package.json', async () => {
-		const project = create_mock_fs_dir('/project');
-		mock_tree(project, { 'sub/package.json': '{' });
-		const log = create_mock_logger();
-		const package_json = await package_json_load(
-			create_mock_project_fs_paths(project),
-			'sub',
-			undefined,
-			false,
-			log
-		);
-		assert.strictEqual(package_json, PACKAGE_JSON_EMPTY);
-		const calls = vi.mocked(log.error).mock.calls;
-		assert.strictEqual(calls.length, 1);
-		assert.strictEqual(
-			stripVTControlCharacters(String(calls[0]![0])),
-			'Failed to load ./sub/package.json'
-		);
+	test('`package_json_load` without `parse` refuses invalid JSON and JSON holding no object', async () => {
+		for (const [contents, why] of [
+			['{', "isn't valid JSON: "],
+			['null', 'holds no object'],
+			['1', 'holds no object'],
+			['[]', 'holds no object']
+		] as const) {
+			const project = create_mock_fs_dir('/project');
+			mock_tree(project, { 'sub/package.json': contents });
+			const error = await to_error(() =>
+				package_json_load(create_mock_project_fs_paths(project), 'sub', undefined, false)
+			);
+			assert.ok(is_task_error(error), contents);
+			assert.include(stripVTControlCharacters(error.message), `./sub/package.json ${why}`);
+		}
 	});
 });
 

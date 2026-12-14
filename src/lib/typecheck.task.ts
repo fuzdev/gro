@@ -132,11 +132,11 @@ export const run_typecheck = async (
 	const { raw_rest_args } = options;
 	const { fs_paths, programs, stdout, stderr, log } = deps;
 
-	if (await project_has_sveltekit_app(fs_paths, log)) {
+	if (await project_has_sveltekit_app(fs_paths)) {
 		await sveltekit_sync({ find: () => programs.find('sveltekit_cli') });
 	}
 
-	if (await project_has_dependency(fs_paths, SVELTE_CHECK_CLI, log)) {
+	if (await project_has_dependency(fs_paths, SVELTE_CHECK_CLI)) {
 		// args forwarded to tsc ask for it, and svelte-check runs in its place
 		if (to_forwarded_argv(TYPESCRIPT_CLI, raw_rest_args).length > 0) {
 			throw new TaskError(
@@ -190,7 +190,7 @@ export const run_typecheck = async (
 		);
 	}
 
-	if (!(await project_has_dependency(fs_paths, TYPESCRIPT_DEP_NAME, log))) {
+	if (!(await project_has_dependency(fs_paths, TYPESCRIPT_DEP_NAME))) {
 		throw new TaskError(`no typechecker found, add ${TYPESCRIPT_DEP_NAME} to devDependencies`);
 	}
 	const found_typescript_cli = programs.find('typescript_cli');

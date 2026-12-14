@@ -131,13 +131,6 @@ describe('gro check test step', () => {
 		assert.deepEqual(await test_args({}), {});
 	});
 
-	test('reads package.json with the task log, so a malformed one is reported', async () => {
-		await declare(DECLARED);
-		const ctx = create_ctx();
-		await run(ctx);
-		assert.strictEqual((await load_mock()).mock.calls[0]![2], ctx.deps.log);
-	});
-
 	test('searches the same directory `gro test` defaults to', async () => {
 		await declare({});
 		const ctx = create_ctx();

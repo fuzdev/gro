@@ -16,14 +16,13 @@ vi.mock('#lib/sveltekit_helpers.ts', async (import_original) => {
 		...original,
 		sveltekit_sync: vi.fn(async () => undefined),
 		project_has_sveltekit_app: vi.fn(
-			async (fs_paths, log) =>
+			async (fs_paths) =>
 				original.has_sveltekit_app(
 					await (await import('#lib/package_json.ts')).package_json_load(
 						fs_paths,
 						undefined,
 						undefined,
-						false,
-						log
+						false
 					)
 				).ok
 		)
@@ -37,10 +36,10 @@ vi.mock('#lib/package_json.ts', async (import_original) => {
 	return {
 		...original,
 		package_json_load,
-		project_has_dependency: vi.fn(async (fs_paths, dep_name: string, log) =>
+		project_has_dependency: vi.fn(async (fs_paths, dep_name: string) =>
 			original.package_json_has_dependency(
 				dep_name,
-				await package_json_load(fs_paths, undefined, undefined, false, log)
+				await package_json_load(fs_paths, undefined, undefined, false)
 			)
 		)
 	};
@@ -62,7 +61,7 @@ beforeEach(async () => {
 	(await get_mock_spawn()).reset();
 });
 
-test('syncs first, reporting a bad package.json', async () => {
+test('syncs first', async () => {
 	const { package_json_load } = vi.mocked(await import('#lib/package_json.ts'));
 	package_json_load.mockResolvedValue({
 		name: 'a',
@@ -83,5 +82,4 @@ test('syncs first, reporting a bad package.json', async () => {
 	assert.strictEqual(spawned_before_sync, 0);
 	assert.strictEqual(mock_spawn.calls.length, 1);
 	assert.strictEqual(sveltekit_sync.mock.calls[0]!.length, 1);
-	assert.strictEqual(package_json_load.mock.calls[0]![4], ctx.log);
 });
