@@ -463,6 +463,21 @@
 				"XDG_CONFIG_HOME",
 				"SUDO_UID"
 			]
+		},
+		"cargo": {
+			"match": "name",
+			"pass_env": [
+				"CARGO_HOME",
+				"CARGO_TARGET_DIR"
+			],
+			"execute_writes": true
+		},
+		"rustup": {
+			"match": "file",
+			"pass_env": [
+				"RUSTUP_HOME",
+				"RUSTUP_TOOLCHAIN"
+			]
 		}
 	}
 }

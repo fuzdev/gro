@@ -43,7 +43,11 @@
 //!   holds either; for one a
 //!   flag grants, one found beneath an exec root, or one of the table that
 //!   names no tool directory, nothing of the project but what that flag
-//!   names for it;
+//!   names for it. Where the program executes what it writes, as cargo does
+//!   its build scripts and tests (`needs::ProgramNeedRow::execute_writes`),
+//!   those rules of the flag's execute too, for its box alone;
+//! - rustup's toolchains, read by every program and executed only by a
+//!   rustup proxy ([`ProgramWrites::toolchains`]);
 //! - nothing of what `--allow-write=` names, not even its read: that flag
 //!   is gro's own code's, and `--allow-read=` is what widens every box;
 //! - a temporary directory of its own, granted as the run's rule grants the
@@ -75,7 +79,8 @@
 //! programs' write roots and temporary directories, other processes'
 //! environment, memory, and working directory, and signalling the run or a
 //! sibling. It is defeated by a kernel bug; by a program's own write roots,
-//! which a later command runs; by a tool directory two programs of the
+//! which a later command runs, and which cargo's own box executes, so what
+//! cargo builds runs with all its box holds; by a tool directory two programs of the
 //! table both write (`.svelte-kit/generated/dev`, `.svelte-kit/types`
 //! within `svelte-kit`'s `.svelte-kit`, `node_modules/.vite-temp`), where
 //! one plants what the other reads; by
@@ -113,8 +118,9 @@ use super::rules::{InstalledRule, Kind, Rights};
 use super::tool_dirs::ToolDirs;
 use crate::error_chain::with_causes;
 
-/// What a program's box writes beyond its own temporary directory: its
-/// write set, which `program_rights` reads beside each rule's source.
+/// What a program's box has that another's may not, beyond its own
+/// temporary directory: its write set, and whether it executes rustup's
+/// toolchains, which `program_rights` reads beside each rule's source.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ProgramWrites {
     /// The tool directories it writes, as the grants table names them for
@@ -126,6 +132,9 @@ pub struct ProgramWrites {
     /// The program `--allow-run-write=` names it as, by its index in the
     /// plan's (`BoxPlan::run_write`), whose rules it reads and writes.
     pub run_write: Option<usize>,
+    /// Whether it executes rustup's toolchains, as a rustup proxy does
+    /// (`needs::RunNeeds::executes_toolchains`).
+    pub toolchains: bool,
 }
 
 impl ProgramWrites {
@@ -137,6 +146,7 @@ impl ProgramWrites {
         tool_dirs: ToolDirs::EMPTY,
         root: false,
         run_write: None,
+        toolchains: false,
     };
 }
 
@@ -181,7 +191,8 @@ const TEMP_MODE: u32 = 0o700;
 /// entry's rule for one that writes the root, the root of an entry in no
 /// project read for one that writes the root and none for any other, a
 /// rule `--allow-run-write=` made as the run has it for the program it
-/// names and none for any other, none for what a write flag names, and the
+/// names and none for any other, none for what a write flag names,
+/// rustup's toolchains executed only for a rustup proxy, and the
 /// rest without writing; none where that leaves nothing.
 /// The private directory's arm is the derivation's alone:
 /// `ProgramRules::hold` takes that rule apart before any rule is held, so
@@ -203,6 +214,9 @@ pub(super) const fn program_rights(
             _ => return None,
         },
         RuleSource::Device => rights,
+        RuleSource::RustupToolchains if !writes.toolchains => {
+            rights.without_write().without_execute()
+        }
         _ => rights.without_write(),
     };
     if rights.is_empty() {

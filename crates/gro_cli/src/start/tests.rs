@@ -3,7 +3,7 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 use gro_runtime::confine::ConfineError;
-use gro_runtime::confine::needs::{NeededProgram, ProgramNeeds};
+use gro_runtime::confine::needs::{NeededProgram, ProgramNeeds, RunNeeds};
 use gro_runtime::confine::plan::{
     BoxFacts, BoxInputs, BoxPlan, DirFlag, GRO_CODE, GrantedFlagDir, PlanRefusal, RootWriter,
     RuleSource, RunWriteDir, RunWriteGrant, ToolWrites,
@@ -64,11 +64,21 @@ fn tools(tools: &[(&str, &[ToolDir])]) -> BTreeMap<String, ToolWrites> {
 /// grants table's `tools` and `--allow-run-write=` naming `run_writes`,
 /// whose write sets a tools' note reads.
 fn spawning_plan(tools: BTreeMap<String, ToolWrites>, run_writes: Vec<RunWriteGrant>) -> BoxPlan {
+    spawning_plan_with(RunNeeds::default(), tools, run_writes)
+}
+
+/// [`spawning_plan`] of a run the program-needs rows `needs` apply to.
+fn spawning_plan_with(
+    needs: RunNeeds,
+    tools: BTreeMap<String, ToolWrites>,
+    run_writes: Vec<RunWriteGrant>,
+) -> BoxPlan {
     let inputs = BoxInputs {
         root: PathBuf::from("/p"),
         spawns: true,
         tools,
         run_writes,
+        needs,
         ..BoxInputs::default()
     };
     BoxPlan::for_run(&inputs, &BoxFacts::default()).unwrap()
@@ -241,7 +251,7 @@ fn the_box_takes_the_grant_flags_directories_alone() {
     assert_eq!(inputs.git_config_global, Some(PathBuf::from("/g/config")));
     assert!(inputs.programs.is_empty());
     // a command that may start any program reads what git does, since its
-    // tools run git
+    // tools run git, and nothing cargo does
     let mut no_git = command_run(FlagDirs::default(), false, FallbackPolicy::Command, None);
     if let RunGrant::Named(grant) = &mut no_git.grant {
         grant.run = set(&["node_modules/.bin/vitest"]);
@@ -1233,7 +1243,15 @@ fn a_file_s_run_names_fgro_run_and_reads_git_s_files_only_for_git() {
             .needs
             .reads(NeededProgram::Git)
     );
-    let plan = spawning_plan(
+    assert!(inputs(&cargo).needs.reads(NeededProgram::Cargo));
+    let plan = spawning_plan_with(
+        ProgramNeeds::carried().unwrap().for_run(
+            [
+                ("cargo", Some(Path::new("/h/.cargo/bin/rustup"))),
+                ("git", None),
+            ],
+            false,
+        ),
         BTreeMap::new(),
         vec![RunWriteGrant {
             program: "cargo".to_owned(),
@@ -1247,6 +1265,7 @@ fn a_file_s_run_names_fgro_run_and_reads_git_s_files_only_for_git() {
     let rules = [
         wall("/p", RuleSource::Project, false),
         wall("/p/target", RuleSource::RunWrite(0), true),
+        wall("/h/.rustup/toolchains", RuleSource::RustupToolchains, false),
         wall("/tmp/gro-1-2", RuleSource::PrivateTemp, true),
     ];
     assert_eq!(
@@ -1258,7 +1277,8 @@ fn a_file_s_run_names_fgro_run_and_reads_git_s_files_only_for_git() {
              run's, which lets them reach no network but the run's own loopback, write only to \
              a temporary directory of their own and to their own directories (cargo: target), \
              and run only the system's programs, the programs the run grants, and what their \
-             temporary directory holds: a program that hits a wall fails with EACCES, EXDEV, EPERM, or ENOSYS, or \
+             temporary directory holds (cargo runs rustup's toolchains and what it writes too): a \
+             program that hits a wall fails with EACCES, EXDEV, EPERM, or ENOSYS, or \
              finds no network (ENETUNREACH, or EAI_AGAIN for a host name); \
              --allow-run-write=<program>:<dirs> lets one of them (cargo) write more, \
              --allow-read=, --allow-run=, and --allow-run-in= widen every box, and \

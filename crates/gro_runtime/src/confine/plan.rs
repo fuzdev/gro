@@ -35,10 +35,15 @@
 //! runs under), `node_modules` read and executed (but beside an entry in
 //! no project), and a directory private
 //! to the run, read, written, and executed, which `--allow-temp` alone
-//! grants too. A run that may start git ([`BoxInputs::needs`]) gets what git
-//! reads from its home config and the project's git directories outside
-//! the root, each by its real path (`git.rs`, which refuses what it can't
-//! read).
+//! grants too. A run that may start a program the grants table has a needs
+//! row for ([`BoxInputs::needs`], `needs.rs`) gets what that program reads
+//! outside the project, each by its real path, refused where it can't be
+//! read: for git its home config and the project's git directories outside
+//! the root (`git.rs`), for cargo its config files and its home's registry
+//! and git checkouts, and for rustup, whose proxy a `cargo` may be, its
+//! settings, the toolchain files above the root, and its toolchains,
+//! executed too. Every program's box reads these, and only a rustup
+//! proxy's executes the toolchains (`program.rs`).
 //!
 //! A root with no project's `package.json` at or above it
 //! ([`BoxInputs::unbounded`]) gets none of the project's rules, since the
@@ -81,7 +86,11 @@
 //! either write flag names is written plain where it is a tool directory
 //! (any, made or not) or where a linked `node_modules` leads, lies in one,
 //! or holds one (`BoxPlan::flag_write_rights`). Each program's
-//! own box takes it for that program alone (`program.rs`). A flag naming an
+//! own box takes it for that program alone (`program.rs`). For a program
+//! whose needs row says so, cargo, each directory is executed too, where its
+//! build scripts and tests are, and where it names the root each per-entry
+//! rule has one beside it that executes, its source the flag's, so it's that
+//! program's box alone that does. A flag naming an
 //! excluded entry (`--allow-write=.git`, `--allow-run-write=git:.git`) is
 //! honored, but below.
 //!
@@ -96,10 +105,10 @@
 //! open them to it; a
 //! `node` that is a script, a version manager's shim, which can't read its
 //! manager's directory inside the box, unless a run-in flag admits it;
-//! for a run that may start git, git's files `git.rs` can't read
-//! (a [`GitFault`]); and a `node_modules` symlink to anything but a
-//! directory named `node_modules` outside the project, neither in it nor
-//! holding it, so a committed link to `~/.ssh` or to `.git` gets no rule;
+//! for a run that may start git, cargo, or rustup, its files `git.rs` or
+//! `needs.rs` can't read (a [`GitFault`], a [`NeedFault`]); and a
+//! `node_modules` symlink to anything but a directory named `node_modules`
+//! outside the project, neither in it nor holding it, so a committed link to `~/.ssh` or to `.git` gets no rule;
 //! beside an entry in no project none is refused, since none gets a rule.
 //! Another checkout's `node_modules` is followed, read, and executed for a
 //! run that may start a program, and the plan carries a note naming where
@@ -128,7 +137,7 @@ use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 
 use super::git::GitFault;
-use super::needs::{NeededProgram, RunNeeds};
+use super::needs::{NeedFault, NeededProgram, RunNeeds};
 use super::program::{ProgramWrites, program_rights};
 use super::rules::{Need, RealRights, Rights};
 use super::tool_dirs::{ToolDir, ToolDirs};
@@ -188,6 +197,10 @@ pub struct BoxInputs {
     pub xdg_config_home: Option<PathBuf>,
     /// `GIT_CONFIG_GLOBAL`, if it's set.
     pub git_config_global: Option<PathBuf>,
+    /// `CARGO_HOME`, if it's set.
+    pub cargo_home: Option<PathBuf>,
+    /// `RUSTUP_HOME`, if it's set.
+    pub rustup_home: Option<PathBuf>,
     /// The grants table's program-needs rows that apply to the run, whose
     /// programs read outside the project what the box then reads.
     pub needs: RunNeeds,
@@ -303,6 +316,13 @@ pub struct BoxFacts {
     /// Why git's home config or directories can't be read for the box, if
     /// they can't.
     pub git_fault: Option<GitFault>,
+    /// What cargo and rustup read outside the project that exists, each by
+    /// its real path with its rule's source (`needs::cargo_reads`,
+    /// `needs::rustup_reads`).
+    pub need_reads: Vec<(PathBuf, RuleSource)>,
+    /// Why what cargo or rustup reads can't be read for the box, if it
+    /// can't.
+    pub need_fault: Option<NeedFault>,
     /// The top-level entry that is the project's policy file, by its name as
     /// the root lists it: the regular file whose device and inode are those
     /// of the file `gro.policy.json` opens to in the root, so a root that
@@ -403,6 +423,9 @@ pub struct BoxPlan {
     /// The directories `--allow-run-write=` lists, by program, as the
     /// inputs held them: what a [`RuleSource::RunWrite`] indexes.
     run_writes: Vec<RunWriteGrant>,
+    /// The program-needs rows that apply to the run, as the inputs held
+    /// them.
+    needs: RunNeeds,
     /// The programs of the grants table that write tool directories, as the
     /// inputs held them.
     tools: BTreeMap<String, ToolWrites>,
@@ -514,6 +537,14 @@ pub enum RuleSource {
     GitHome,
     /// The project's git directory outside its root.
     GitDir,
+    /// A config file of cargo's, above the project or in its home.
+    CargoConfig,
+    /// The registry or the git checkouts in cargo's home.
+    CargoCache,
+    /// Rustup's settings, or a toolchain file above the project.
+    RustupConfig,
+    /// Rustup's toolchains, executed by its proxies' boxes alone.
+    RustupToolchains,
     /// The run's private directory.
     PrivateTemp,
     /// A grant flag.
@@ -630,6 +661,10 @@ pub enum PlanRefusal {
         read = .0.read
     )]
     Git(GitFault),
+    /// What cargo or rustup reads outside the project can't be read for a
+    /// run that may start it ([`BoxInputs::needs`]).
+    #[error("{0}")]
+    Need(NeedFault),
     /// `node_modules` is a symlink to anything but another checkout's
     /// `node_modules`: a directory named otherwise (`~/.ssh`), one inside
     /// the project (`.git`), or one that holds it, which a rule there would
@@ -757,6 +792,7 @@ impl BoxPlan {
             },
             bounded: !inputs.unbounded,
             run_writes: inputs.run_writes.clone(),
+            needs: inputs.needs.clone(),
             tools: inputs.tools.clone(),
             flag_programs: inputs.flag_programs,
             declared_in_node_modules: declared_in_node_modules(inputs),
@@ -855,6 +891,11 @@ impl BoxPlan {
         self.run_writes.get(index)
     }
 
+    /// The program-needs rows that apply to the run.
+    pub const fn needs(&self) -> &RunNeeds {
+        &self.needs
+    }
+
     /// Whether the run gets a directory private to it.
     pub const fn private_temp(&self) -> bool {
         self.private_temp
@@ -950,6 +991,14 @@ impl BoxPlan {
                 .or_insert(ProgramWrites::NONE);
             named.root = grant.dirs.iter().any(|dir| dir.real == self.root);
             named.run_write = Some(index);
+        }
+        for program in self.needs.programs.keys() {
+            if self.needs.executes_toolchains(program) {
+                writes
+                    .entry(program.clone())
+                    .or_insert(ProgramWrites::NONE)
+                    .toolchains = true;
+            }
         }
         writes
     }
@@ -1280,8 +1329,8 @@ impl BoxPlan {
     }
 
     /// What a run that may start a program needs: each pinned file,
-    /// `node_modules`, and for one that may start git, git's home config and
-    /// the project's git directories outside the root.
+    /// `node_modules`, and what the programs its needs rows are for read
+    /// outside the project.
     fn spawning(&mut self, inputs: &BoxInputs, facts: &BoxFacts) {
         for program in &inputs.programs {
             let (path, source) = match program {
@@ -1308,6 +1357,14 @@ impl BoxPlan {
             for dir in &facts.git_dirs {
                 self.real(dir, RealRights::Read, Need::Optional, RuleSource::GitDir);
             }
+        }
+        for (path, source) in &facts.need_reads {
+            let rights = if *source == RuleSource::RustupToolchains {
+                RealRights::ReadExecute
+            } else {
+                RealRights::Read
+            };
+            self.real(path, rights, Need::Optional, *source);
         }
     }
 
@@ -1366,18 +1423,30 @@ impl BoxPlan {
     /// The directories `--allow-run-write=` lists, read and written
     /// beneath `/` as [`BoxPlan::flag_write_rights`] says, each its own
     /// rule for its program, but one naming the root, which is the
-    /// per-entry set.
+    /// per-entry set; for a program that executes what it writes
+    /// ([`RunNeeds::executes_writes`]), executed too, by a rule of its own
+    /// beside each of the per-entry set's.
     fn run_write_rules(&mut self, inputs: &BoxInputs) {
         for (index, grant) in inputs.run_writes.iter().enumerate() {
+            let source = RuleSource::RunWrite(index);
+            let executes = inputs.needs.executes_writes(&grant.program);
             for dir in &grant.dirs {
                 if dir.real != inputs.root {
-                    let rights = self.flag_write_rights(&dir.real);
-                    self.beneath(
-                        Anchor::Slash,
-                        beneath_root(&dir.real),
-                        rights,
-                        RuleSource::RunWrite(index),
-                    );
+                    let mut rights = self.flag_write_rights(&dir.real);
+                    if executes {
+                        rights = rights | Rights::EXECUTE;
+                    }
+                    self.beneath(Anchor::Slash, beneath_root(&dir.real), rights, source);
+                } else if executes {
+                    let entries: Vec<PathBuf> = self
+                        .rules
+                        .iter()
+                        .filter(|rule| rule.source == RuleSource::Entry)
+                        .map(|rule| rule.opening.path().to_owned())
+                        .collect();
+                    for entry in entries {
+                        self.beneath(Anchor::Project, entry, Rights::EXECUTE, source);
+                    }
                 }
             }
         }
@@ -1522,6 +1591,9 @@ fn refuse(inputs: &BoxInputs, facts: &BoxFacts) -> Result<(), PlanRefusal> {
         && let Some(fault) = &facts.git_fault
     {
         return Err(PlanRefusal::Git(fault.clone()));
+    }
+    if let Some(fault) = &facts.need_fault {
+        return Err(PlanRefusal::Need(fault.clone()));
     }
     let run_in = |real: &Path| {
         inputs

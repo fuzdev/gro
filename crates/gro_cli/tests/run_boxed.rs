@@ -1,7 +1,9 @@
 //! `gro run` in the run's kernel box, end to end: what a script and the
 //! programs it's granted reach from inside it (a secret in the home
 //! directory, `.git`, a new top-level entry, a program's own directories and
-//! another program's temporary one, git's home files), where `fs.temp_dir`
+//! another program's temporary one, git's home files), what cargo, rustup,
+//! and git are passed with no flag, a config of cargo's that can't be read,
+//! and a repository's links above the project, where `fs.temp_dir`
 //! makes its directories, an entry with no project's `package.json` at or
 //! above it (its type marker read, its directory granted to its code and
 //! its programs only by a flag, a world-writable one that is the temporary
@@ -960,6 +962,227 @@ fn git_s_home_files_are_read_only_for_git() {
         &["run", "--allow-run=cat", "cat.mjs"],
     ));
     assert_eq!((code, stdout.as_str()), (Some(0), "1 true\n"), "{stderr}");
+}
+
+/// A tree whose `bin` holds a rustup layout, its homes moved by
+/// `CARGO_HOME` and `RUSTUP_HOME` rather than in the home directory: a
+/// `cargo` that links to a `rustup`, both shell scripts, which runs its
+/// toolchain's, which says what it was passed and what it can read.
+fn rustup_tree(name: &str, main: &str) -> Scratch {
+    let scratch = project(
+        name,
+        &[
+            ("project/main.mjs", main),
+            (
+                "bin/rustup",
+                "#!/bin/sh\nexec \"$RUSTUP_HOME/toolchains/t/bin/cargo\"\n",
+            ),
+            ("rustup/settings.toml", "settings"),
+            (
+                "rustup/toolchains/t/bin/cargo",
+                "#!/bin/sh\ncat \"$RUSTUP_HOME/settings.toml\" \"$CARGO_HOME/registry/x\" \
+                 \"$CARGO_HOME/config\"\necho \" $CARGO_TARGET_DIR $RUSTUP_TOOLCHAIN \
+                 [$CARGO_REGISTRY_TOKEN]\"\n",
+            ),
+            ("cargo/registry/x", " registry"),
+            ("cargo/config", " config"),
+        ],
+    );
+    for program in ["bin/rustup", "rustup/toolchains/t/bin/cargo"] {
+        scratch.make_executable(program);
+    }
+    std::os::unix::fs::symlink("rustup", scratch.0.join("bin/cargo")).unwrap();
+    scratch
+}
+
+/// `fgro` with `args` in `scratch`'s project, its [`rustup_tree`] first on
+/// `PATH` and named by the variables.
+fn with_rustup(scratch: &Scratch, args: &[&str]) -> Command {
+    let mut command = in_scratch(scratch, &scratch.0.join("project"), args);
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let path = std::env::join_paths(
+        std::iter::once(scratch.0.join("bin")).chain(std::env::split_paths(&path)),
+    )
+    .unwrap();
+    command
+        .env("PATH", path)
+        .env("CARGO_HOME", scratch.0.join("cargo"))
+        .env("CARGO_TARGET_DIR", "out")
+        .env("CARGO_REGISTRY_TOKEN", "token")
+        .env("RUSTUP_HOME", scratch.0.join("rustup"))
+        .env("RUSTUP_TOOLCHAIN", "t")
+        .env("GIT_DIR", "planted");
+    command
+}
+
+/// `pass_env` names cargo's, rustup's, and git's own variables with no
+/// `--allow-run-env=`, in the box and in none, and the box reads the homes
+/// the variables name; never a registry token, by name or by `CARGO_*`,
+/// nor one program's variables for another.
+#[test]
+fn cargo_rustup_and_git_take_their_variables_with_no_flag() {
+    let scratch = rustup_tree(
+        "run_boxed_needs_env",
+        "import {spawn} from '@fuzdev/gro/spawn.ts';\n\
+         const cargo = spawn.program('cargo', {pass_env: ['CARGO_HOME', 'CARGO_TARGET_DIR', \
+         'RUSTUP_HOME', 'RUSTUP_TOOLCHAIN']});\n\
+         const {stdout, stderr} = await cargo.out([]);\n\
+         console.log(stdout.trim() + stderr);\n\
+         const git = spawn.program('git', {pass_env: ['GIT_*', 'XDG_CONFIG_HOME', 'SUDO_UID']});\n\
+         console.log((await git.out(['rev-parse', '--git-dir'])).stderr.trim());\n\
+         for (const [name, pass] of [['cargo', 'CARGO_REGISTRY_TOKEN'], ['cargo', 'CARGO_*'], \
+         ['cargo', 'GIT_DIR'], ['git', 'CARGO_HOME']]) {\n\
+         \ttry {\n\t\tspawn.program(name, {pass_env: [pass]});\n\t\tconsole.log('passed');\n\
+         \t} catch (error) {\n\t\tconsole.log(error.cause?.message ?? error.cause);\n\t}\n}\n",
+    );
+    let (code, stdout, stderr) = run(with_rustup(
+        &scratch,
+        &["run", "--allow-run=cargo,git", "main.mjs"],
+    ));
+    let refused = |name: &str, pass: &str| {
+        format!(
+            "{name} isn't granted {pass} to be passed: --allow-run-env names what a program may \
+             be passed\n"
+        )
+    };
+    assert_eq!(
+        (code, stdout.as_str()),
+        (
+            Some(1),
+            format!(
+                "settings registry config out t []\nfatal: not a git repository: 'planted'\n\
+                 {}{}{}{}",
+                refused("cargo", "CARGO_REGISTRY_TOKEN"),
+                refused("cargo", "CARGO_*"),
+                refused("cargo", "GIT_DIR"),
+                refused("git", "CARGO_HOME"),
+            )
+            .as_str()
+        ),
+        "{stderr}"
+    );
+}
+
+/// A config of cargo's that isn't a regular file refuses a run that may
+/// start cargo before anything runs, never waited on, and no other run.
+#[test]
+#[cfg_attr(
+    not(feature = "snapshot"),
+    ignore = "fgro run runs in its box only from a snapshot build"
+)]
+fn a_fifo_at_cargo_s_config_refuses_a_run_granting_cargo() {
+    let scratch = rustup_tree("run_boxed_needs_fifo", "console.log('ran');\n");
+    let config = scratch.0.join(".cargo/config");
+    std::fs::create_dir(config.parent().unwrap()).unwrap();
+    assert!(
+        Command::new("mkfifo")
+            .arg(&config)
+            .status()
+            .unwrap()
+            .success()
+    );
+    let (code, stdout, stderr) = run(with_rustup(
+        &scratch,
+        &["run", "--allow-run=cargo", "main.mjs"],
+    ));
+    assert_eq!((code, stdout.as_str()), (Some(2), ""), "{stderr}");
+    assert_eq!(
+        stderr,
+        format!(
+            "error: the kernel box can't read what cargo reads outside the project: {} isn't a \
+             regular file. A run granted cargo is refused, since cargo could skip the file without \
+             a word: replace or remove it\n",
+            config.display()
+        )
+    );
+    let (code, stdout, stderr) = run(with_rustup(
+        &scratch,
+        &["run", "--allow-run=git", "main.mjs"],
+    ));
+    assert_eq!((code, stdout.as_str()), (Some(0), "ran\n"), "{stderr}");
+}
+
+/// A repository holding the project in a directory of its own picks nothing
+/// the box reads by a link it commits above the project: each refuses the
+/// run before it starts, a run granting neither cargo nor rustup aside, and
+/// the same file in its place runs.
+#[test]
+#[cfg_attr(
+    not(feature = "snapshot"),
+    ignore = "fgro run runs in its box only from a snapshot build"
+)]
+fn a_repository_s_links_above_the_project_never_choose_what_the_box_reads() {
+    let scratch = rustup_tree("run_boxed_needs_above", "");
+    let write = |path: &str, text: &str| {
+        let path = scratch.0.join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    };
+    write("home/.cargo/credentials.toml", "planted token");
+    write("home/.ssh/id_ed25519", "planted key");
+    write("home/work/mono/.cargo/.keep", "");
+    write("home/work/mono/pkg/package.json", "{\"name\": \"pkg\"}\n");
+    write(
+        "home/work/mono/pkg/main.mjs",
+        "import {spawn} from '@fuzdev/gro/spawn.ts';\n\
+         for (const path of ['../.cargo/config', '../rust-toolchain']) {\n\
+         \tconst read = await spawn.program('cat').out([path]);\n\
+         \tconsole.log(path + ': ' + read.stdout);\n}\n",
+    );
+    let mono = scratch.0.join("home/work/mono");
+    let in_pkg = |programs: &str| {
+        let mut command = with_rustup(&scratch, &["run", programs, "main.mjs"]);
+        command.current_dir(mono.join("pkg"));
+        run(command)
+    };
+    for (link, target, name, granted) in [
+        (
+            ".cargo/config",
+            "../../../.cargo/credentials.toml",
+            "cargo",
+            "cargo",
+        ),
+        (
+            "rust-toolchain",
+            "../../.ssh/id_ed25519",
+            "rustup",
+            "a program of rustup's",
+        ),
+    ] {
+        let path = mono.join(link);
+        std::os::unix::fs::symlink(target, &path).unwrap();
+        assert!(path.exists(), "{link} leads nowhere");
+        let (code, stdout, stderr) = in_pkg("--allow-run=cargo,cat");
+        assert_eq!((code, stdout.as_str()), (Some(2), ""), "{stderr}");
+        assert_eq!(
+            stderr,
+            format!(
+                "error: the kernel box can't read what {name} reads outside the project: {} links \
+                 out of the directory above the project that holds it. A run granted {granted} is \
+                 refused, since {name} could skip the file without a word: put the file itself \
+                 there\n",
+                path.display()
+            )
+        );
+        // a run granting neither reads neither
+        let (code, stdout, stderr) = in_pkg("--allow-run=cat");
+        assert_eq!(
+            (code, stdout.as_str()),
+            (Some(0), "../.cargo/config: \n../rust-toolchain: \n"),
+            "{stderr}"
+        );
+        std::fs::remove_file(&path).unwrap();
+        std::fs::write(&path, name).unwrap();
+    }
+    let (code, stdout, stderr) = in_pkg("--allow-run=cargo,cat");
+    assert_eq!(
+        (code, stdout.as_str()),
+        (
+            Some(0),
+            "../.cargo/config: cargo\n../rust-toolchain: rustup\n"
+        ),
+        "{stderr}"
+    );
 }
 
 /// Git granted runs where gro was given `GIT_CONFIG_GLOBAL` or

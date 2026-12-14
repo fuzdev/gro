@@ -2,7 +2,7 @@
 //! closure, the BPF interpreter and the seccomp tables and filters read by
 //! it (eval's, the tree assembler's, and the run's denylist), eval's filters
 //! in the kernel, the Landlock
-//! floor, the program-needs rows, the rules, the run's steps, and a program's own box, by topic.
+//! floor, the program-needs rows and what they read, the rules, the run's steps, and a program's own box, by topic.
 
 use std::path::{Path, PathBuf};
 

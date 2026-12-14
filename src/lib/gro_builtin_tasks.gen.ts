@@ -41,10 +41,13 @@ export const cli_grants = {
  * a command's closure, `gro task`, or `gro run` when `--allow-run=` names it,
  * rendered into the JSON's `program_needs` for gro alone: the Node gro runs no box and reads none of it.
  * A row is keyed by the program: `match` says whether it applies to a program granted by that name
- * or to one whose pinned file is that program, whatever name it's run by;
+ * or to one whose pinned file is that program, as a rustup proxy is whatever name it's run by;
  * `run_by_tools` says a command takes it whenever it may start any program, since its tools run that program;
- * and `pass_env` is what its `pass_env` may name with no `--allow-run-env=`.
- * What each reads, gro knows by the key: git its home config and the project's git directories.
+ * `pass_env` is what its `pass_env` may name with no `--allow-run-env=`, exact names but git's own glob;
+ * and `execute_writes` lets its own box, and no other program's, execute what it writes,
+ * as cargo runs the build scripts and tests it builds.
+ * What each reads, gro knows by the key: git its home config and the project's git directories,
+ * cargo its config files and the registry and git caches of its home, rustup its settings and toolchains.
  */
 const program_needs: Record<
 	string,
@@ -52,9 +55,13 @@ const program_needs: Record<
 		match: 'name' | 'file';
 		run_by_tools?: true;
 		pass_env: ReadonlyArray<string>;
+		execute_writes?: true;
 	}
 > = {
-	git: { match: 'name', run_by_tools: true, pass_env: GIT_LOCAL_PASS_ENV }
+	git: { match: 'name', run_by_tools: true, pass_env: GIT_LOCAL_PASS_ENV },
+	// never `CARGO_*`, which holds the registry tokens every build script would see
+	cargo: { match: 'name', pass_env: ['CARGO_HOME', 'CARGO_TARGET_DIR'], execute_writes: true },
+	rustup: { match: 'file', pass_env: ['RUSTUP_HOME', 'RUSTUP_TOOLCHAIN'] }
 };
 
 /**

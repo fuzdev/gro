@@ -504,7 +504,7 @@ mod tests {
         }
         assert!(sync.stderr && !sync.stdout && sync.fs.write == ["."]);
         // `gro run` reads the section alone, the same rows
-        assert_eq!(table.program_needs.0.len(), 1);
+        assert_eq!(table.program_needs.0.len(), 3);
         assert_eq!(table.program_needs, ProgramNeeds::carried().unwrap());
     }
 
@@ -521,6 +521,7 @@ mod tests {
             r#"{"git": {"match": "name", "pass_env": ["*"]}}"#,
             r#"{"git": {"match": "name", "pass_env": ["A=B"]}}"#,
             r#"{"git": {"match": "name", "pass_env": [], "run_by_tools": false}}"#,
+            r#"{"git": {"match": "name", "pass_env": [], "execute_writes": false}}"#,
             r#"{"git": {"match": "name", "pass_env": [], "read": ["/"]}}"#,
         ] {
             assert!(section(refused).is_err(), "{refused}");

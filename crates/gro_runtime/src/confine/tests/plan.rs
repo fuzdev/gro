@@ -91,6 +91,8 @@ fn facts() -> BoxFacts {
         git_home: vec!["/h/.gitconfig".into()],
         git_dirs: vec!["/m/.git".into()],
         git_fault: None,
+        need_reads: Vec::new(),
+        need_fault: None,
         policy_file: Some("gro.policy.json".into()),
     }
 }
@@ -466,6 +468,7 @@ fn each_program_writes_its_own_tool_directories() {
                     tool_dirs: vitest,
                     root: false,
                     run_write: Some(0),
+                    toolchains: false,
                 }
             ),
         ])
@@ -480,6 +483,7 @@ fn each_program_writes_its_own_tool_directories() {
                 tool_dirs: vitest,
                 root: false,
                 run_write: Some(0),
+                toolchains: false,
             },
         ]
     );
@@ -1772,6 +1776,7 @@ fn a_run_write_flag_holding_the_temporary_directory_is_found() {
                 tool_dirs: vitest_dirs(),
                 root: false,
                 run_write: Some(0),
+                toolchains: false,
             }
         ]
     );
@@ -1788,6 +1793,7 @@ fn a_run_write_flag_holding_the_temporary_directory_is_found() {
             tool_dirs: vitest_dirs(),
             root: true,
             run_write: Some(0),
+            toolchains: false,
         }
     );
     let still = BoxInputs {

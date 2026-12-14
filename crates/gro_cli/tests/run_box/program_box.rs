@@ -159,6 +159,7 @@ pub fn program_box(scratch: &Path, case: &str) {
                 tool_dirs: table_tools(&["svelte-kit"])["node_modules/.bin/svelte-kit"].tool_dirs,
                 root: false,
                 run_write: Some(0),
+                toolchains: false,
             },
             ProgramWrites {
                 run_write: Some(1),

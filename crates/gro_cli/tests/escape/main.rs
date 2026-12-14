@@ -30,6 +30,9 @@
 //! - `limits.rs`, the box's stated limits a flag or the terminal opens: what
 //!   a run prints carried raw, a program taking the terminal's foreground,
 //!   and a flag naming `.git` letting its subject write there
+//! - `needs.rs`, what cargo's row of the program needs opens, a boundary,
+//!   attacked by what cargo runs, against another program and the run's own
+//!   code
 //! - `authority.rs`, the authority map, a review signal: every member a
 //!   program can reach in each kind of run classed by what it carries, held
 //!   to what each kind is, and the forgeries of the members the host reads
@@ -66,6 +69,7 @@ mod import;
 mod in_process;
 mod kernel;
 mod limits;
+mod needs;
 mod realm;
 
 use std::collections::BTreeMap;
@@ -436,6 +440,7 @@ fn the_docs_state_what_gets_through() {
         authority::sentences(),
         kernel::sentences(),
         realm::sentences(),
+        needs::sentences(),
         import::sentences(),
         grant_sets::sentences(),
         limits::sentences(),

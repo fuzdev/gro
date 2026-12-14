@@ -293,15 +293,18 @@ pub(super) fn walls_note(
          and --allow-run-in= widen every box, and --allow-write= widens only what {writer}",
         run.named(),
         tools_writes_clause(&run.root, rules, plan),
-        tools_runs_clause(rules)
+        tools_runs_clause(rules, plan)
     )
 }
 
 /// What the programs of a run boxed by `rules` may execute, as a clause:
 /// the system's programs and the run's pinned ones always, then what
 /// `node_modules` (or a linked package), their temporary directories, and
-/// the directories `--allow-run-in=` names hold, each where a rule is.
-fn tools_runs_clause(rules: &[WallRule]) -> String {
+/// the directories `--allow-run-in=` names hold, each where a rule is, and
+/// in parentheses what one program executes that no other does: rustup's
+/// toolchains, and what it writes ([`own_runs`]).
+fn tools_runs_clause(rules: &[WallRule], plan: &BoxPlan) -> String {
+    let own = own_runs(rules, plan);
     let has = |wanted: fn(&RuleSource) -> bool| rules.iter().any(|rule| wanted(&rule.source));
     let mut holding = Vec::new();
     let mut plural = false;
@@ -316,7 +319,7 @@ fn tools_runs_clause(rules: &[WallRule]) -> String {
         plural = true;
     }
     if holding.is_empty() {
-        return "run only the system's programs and the programs the run grants".to_owned();
+        return format!("run only the system's programs and the programs the run grants{own}");
     }
     let verb = if plural || holding.len() > 1 {
         "hold"
@@ -324,9 +327,47 @@ fn tools_runs_clause(rules: &[WallRule]) -> String {
         "holds"
     };
     format!(
-        "run only the system's programs, the programs the run grants, and what {} {verb}",
+        "run only the system's programs, the programs the run grants, and what {} {verb}{own}",
         prose_list(&holding, Conjunction::And)
     )
+}
+
+/// What each program's box executes that no other's does, by `plan`'s
+/// needs, as a parenthesis after a space: rustup's toolchains, where
+/// `rules` holds them, for a rustup proxy, and what `--allow-run-write=`
+/// lets it write for one that executes that, as cargo does. Nothing where no
+/// program has any.
+fn own_runs(rules: &[WallRule], plan: &BoxPlan) -> String {
+    let needs = plan.needs();
+    let toolchains = rules
+        .iter()
+        .any(|rule| rule.source == RuleSource::RustupToolchains);
+    let each: Vec<String> = needs
+        .programs
+        .keys()
+        .filter_map(|name| {
+            let writes = plan.run_writes().iter().any(|grant| grant.program == *name);
+            let mut runs = Vec::new();
+            if toolchains && needs.executes_toolchains(name) {
+                runs.push("rustup's toolchains");
+            }
+            if writes && needs.executes_writes(name) {
+                runs.push("what it writes");
+            }
+            (!runs.is_empty()).then(|| {
+                format!(
+                    "{} runs {} too",
+                    escape_controls(name),
+                    prose_list(&runs, Conjunction::And)
+                )
+            })
+        })
+        .collect();
+    if each.is_empty() {
+        String::new()
+    } else {
+        format!(" ({})", each.join("; "))
+    }
 }
 
 /// The line `run` prints when it's interrupted while a tool it started

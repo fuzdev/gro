@@ -1312,7 +1312,7 @@ fn set_environment(private: Option<&RunPrivateDir>) -> Result<(), BoxStartError>
 /// flags resolved to, of which the grant flags' own widen the box,
 /// `run_writes`, those `--allow-run-write=` lists, each joined to the
 /// program the pre-pass resolved its name to, `pins`, the programs the run
-/// pinned, and the variables git's home config is
+/// pinned, and the variables git's, cargo's, and rustup's home files are
 /// found by, read from `environment`. `programs` names each file once, and
 /// `flag_programs` says whether `--allow-run=` grants a program the
 /// closure holds no policy for.
@@ -1356,6 +1356,8 @@ pub fn box_inputs(
         home: path("HOME"),
         xdg_config_home: path("XDG_CONFIG_HOME"),
         git_config_global: path("GIT_CONFIG_GLOBAL"),
+        cargo_home: path("CARGO_HOME"),
+        rustup_home: path("RUSTUP_HOME"),
         needs: needs.clone(),
     }
 }

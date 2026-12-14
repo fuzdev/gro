@@ -40,6 +40,7 @@ fn named(index: usize, table: bool, root: bool) -> ProgramWrites {
         tool_dirs: if table { kit_dirs() } else { ToolDirs::EMPTY },
         root,
         run_write: Some(index),
+        toolchains: false,
     }
 }
 

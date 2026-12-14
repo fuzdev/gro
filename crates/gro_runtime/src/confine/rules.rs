@@ -148,6 +148,16 @@ impl Rights {
         }
     }
 
+    /// These without executing: what a program's box keeps of rustup's
+    /// toolchains where the program is no proxy of rustup's
+    /// (`program::program_rights`).
+    pub(super) const fn without_execute(self) -> Self {
+        Self {
+            execute: false,
+            ..self
+        }
+    }
+
     /// Whether these grant nothing.
     pub(super) const fn is_empty(self) -> bool {
         !(self.read || self.write || self.execute)

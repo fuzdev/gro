@@ -1616,13 +1616,14 @@ fn allow_run_grants_its_programs_and_reads_only_what_children_may_get() {
     assert_eq!(options.env, gro_runtime::EnvVars::default());
 
     // what the program-needs rows pass each program, for it alone, with
-    // git's glob then read from the whole environment
+    // git's glob then read from the whole environment, and no `CARGO_*`
     let needs = ProgramNeeds::carried()
         .unwrap()
         .for_run([("git", None), ("cargo", None)], false);
     let vars: &[(&[u8], &[u8])] = &[
         (b"PATH", b"/bin"),
         (b"CARGO_HOME", b"/c"),
+        (b"CARGO_REGISTRY_TOKEN", b"t"),
         (b"GIT_DIR", b"/g"),
         (b"TOKEN", b"t"),
     ];
@@ -1651,8 +1652,9 @@ fn allow_run_grants_its_programs_and_reads_only_what_children_may_get() {
         programs["git"],
         flag(&["GIT_*", "XDG_CONFIG_HOME", "SUDO_UID"])
     );
-    assert_eq!(programs["cargo"], flag(&[]));
-    assert_eq!(options.spawn_env.get("CARGO_HOME"), None);
+    assert_eq!(programs["cargo"], flag(&["CARGO_HOME", "CARGO_TARGET_DIR"]));
+    assert_eq!(options.spawn_env.get("CARGO_REGISTRY_TOKEN"), None);
+    assert_eq!(options.spawn_env.get("CARGO_HOME"), Some("/c"));
     assert_eq!(options.spawn_env.get("GIT_DIR"), Some("/g"));
 
     let vars: &[(&[u8], &[u8])] = &[

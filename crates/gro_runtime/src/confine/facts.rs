@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 
 use super::closure::link_closure;
 use super::git::{self, GitDirs, GitFault, GitHomeInputs};
-use super::needs::NeededProgram;
+use super::needs::{NeedFault, NeedInputs, NeedReads, NeededProgram, cargo_reads, rustup_reads};
 use super::plan::{BoxFacts, BoxInputs, EntryKind, LinkedRoot, NodeModules, TopEntry};
 use super::rules::open_real_dir;
 use super::tool_dirs::{ToolDir, ToolDirs};
@@ -36,9 +36,10 @@ impl BoxFacts {
     /// worktree the root is (`git::main_checkout_node_modules`); the merged system directories' kinds;
     /// the link closure from the root and where `node_modules` leads, none
     /// for an entry in no project ([`BoxInputs::unbounded`]); and
-    /// for a run that may start git ([`BoxInputs::needs`]), what git reads
-    /// outside the project (`git::home_files`, `git::git_dirs`), or
-    /// why that can't be read.
+    /// for a run that may start git, cargo, or a rustup proxy
+    /// ([`BoxInputs::needs`]), what it reads outside the project
+    /// (`git::home_files`, `git::git_dirs`, `needs::cargo_reads`,
+    /// `needs::rustup_reads`), or why that can't be read.
     ///
     /// # Errors
     ///
@@ -96,6 +97,10 @@ impl BoxFacts {
         } else {
             (Vec::new(), Vec::new(), None)
         };
+        let (need_reads, need_fault) = match read_needs(inputs) {
+            Ok(reads) => (reads, None),
+            Err(fault) => (Vec::new(), Some(fault)),
+        };
         let seeded = seeds.len();
         // the run reads an entry in no project's modules, a project nested
         // in its directory and that project's packages included, before the
@@ -123,6 +128,8 @@ impl BoxFacts {
             git_home,
             git_dirs,
             git_fault,
+            need_reads,
+            need_fault,
             policy_file,
         })
     }
@@ -218,6 +225,34 @@ fn read_git(inputs: &BoxInputs) -> (Vec<PathBuf>, Vec<PathBuf>, Option<GitFault>
     });
     let fault = dirs_fault.or_else(|| files.as_ref().err().cloned());
     (files.unwrap_or_default(), dirs.dirs, fault)
+}
+
+/// What cargo and rustup read outside the project, each read only for a run
+/// that may start it, or the first fault reading it.
+fn read_needs(inputs: &BoxInputs) -> Result<NeedReads, NeedFault> {
+    let absolute = |path: &'_ Option<PathBuf>| {
+        path.as_deref()
+            .filter(|path| path.is_absolute())
+            .map(Path::to_owned)
+    };
+    let (home, cargo_home, rustup_home) = (
+        absolute(&inputs.home),
+        absolute(&inputs.cargo_home),
+        absolute(&inputs.rustup_home),
+    );
+    let of = |program_home| NeedInputs {
+        root: &inputs.root,
+        home: home.as_deref(),
+        program_home,
+    };
+    let mut reads = Vec::new();
+    if inputs.needs.reads(NeededProgram::Cargo) {
+        reads.extend(cargo_reads(&of(cargo_home.as_deref()))?);
+    }
+    if inputs.needs.reads(NeededProgram::Rustup) {
+        reads.extend(rustup_reads(&of(rustup_home.as_deref()))?);
+    }
+    Ok(reads)
 }
 
 /// The tool directories in `node_modules` that are directories in `real`,

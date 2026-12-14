@@ -273,7 +273,22 @@ impl Found<'_> {
 /// in place, so where it stands is always a real path; one past the
 /// kernel's link limit, or one whose link can't be read, counts as meeting
 /// it, granting nothing.
-fn meets_tree(path: &Path, top: &Path) -> bool {
+pub(super) fn meets_tree(path: &Path, top: &Path) -> bool {
+    walk(path, |at, _| at.starts_with(top))
+}
+
+/// Whether resolving `path` follows a link that is in the tree at `top`, a
+/// real path, as [`meets_tree`] walks: one a repository holding `top` can
+/// commit. A `..` that climbs out of the tree follows none.
+pub(super) fn follows_link_in(path: &Path, top: &Path) -> bool {
+    walk(path, |at, link| link && at.starts_with(top))
+}
+
+/// Resolves `path` one component at a time, `stop` asked of each directory
+/// or file the walk stands at, with whether it follows a link there, and
+/// says whether it stopped; a path past the kernel's link limit, or with a
+/// link that can't be read, stops it.
+fn walk(path: &Path, stop: impl Fn(&Path, bool) -> bool) -> bool {
     use std::path::Component;
     /// The kernel's limit on links followed in one resolution.
     const MAX_LINKS: usize = 40;
@@ -299,7 +314,7 @@ fn meets_tree(path: &Path, top: &Path) -> bool {
                         let Ok(target) = std::fs::read_link(&next) else {
                             return true;
                         };
-                        if links > MAX_LINKS {
+                        if links > MAX_LINKS || stop(&at, true) {
                             return true;
                         }
                         rest.extend(
@@ -314,7 +329,7 @@ fn meets_tree(path: &Path, top: &Path) -> bool {
             }
             Some(Component::CurDir | Component::Prefix(_)) | None => {}
         }
-        if at.starts_with(top) {
+        if stop(&at, false) {
             return true;
         }
     }
@@ -376,30 +391,9 @@ fn read_config(
 /// Returns why, as a fault's text.
 fn read_small(path: &Path) -> Result<Vec<u8>, &'static str> {
     use std::io::Read as _;
-    use std::os::unix::fs::OpenOptionsExt as _;
-    use std::os::unix::fs::{FileTypeExt as _, MetadataExt as _};
-    // held to a regular file before it's opened, as a device's open acts
-    // (a serial line's raises its modem lines), then opened without waiting
-    // (a FIFO's open would) and held to one again by what was opened; but
-    // `/dev/null`, which git reads as empty (`GIT_CONFIG_GLOBAL=/dev/null`),
-    // is empty, never opened
-    let Ok(stated) = std::fs::metadata(path) else {
-        return Err("can't be opened");
-    };
-    if stated.file_type().is_char_device() && stated.rdev() == DEV_NULL {
+    let Some(file) = open_regular(path).map_err(OpenFault::why)? else {
         return Ok(Vec::new());
-    }
-    if !stated.is_file() {
-        return Err("isn't a regular file");
-    }
-    let file = std::fs::OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_NONBLOCK | libc::O_NOCTTY)
-        .open(path)
-        .map_err(|_| "can't be opened")?;
-    if !file.metadata().is_ok_and(|metadata| metadata.is_file()) {
-        return Err("isn't a regular file");
-    }
+    };
     let mut bytes = Vec::new();
     file.take(MAX_READ + 1)
         .read_to_end(&mut bytes)
@@ -408,6 +402,57 @@ fn read_small(path: &Path) -> Result<Vec<u8>, &'static str> {
         return Err("is longer than the box's reader reads, 1 MiB");
     }
     Ok(bytes)
+}
+
+/// Why a file [`open_regular`] is asked for isn't opened.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum OpenFault {
+    /// It can't be opened.
+    Unopenable,
+    /// It isn't a regular file.
+    NotRegular,
+}
+
+impl OpenFault {
+    /// Why, as a fault's text.
+    pub(super) const fn why(self) -> &'static str {
+        match self {
+            Self::Unopenable => "can't be opened",
+            Self::NotRegular => "isn't a regular file",
+        }
+    }
+}
+
+/// The regular file at `path`, opened to read; none for `/dev/null`, which
+/// git and cargo read as empty (`GIT_CONFIG_GLOBAL=/dev/null`), never
+/// opened.
+///
+/// It's held to a regular file before it's opened, as a device's open acts
+/// (a serial line's raises its modem lines), then opened without waiting (a
+/// FIFO's open would) and held to one again by what was opened.
+///
+/// # Errors
+///
+/// Returns why it isn't opened.
+pub(super) fn open_regular(path: &Path) -> Result<Option<std::fs::File>, OpenFault> {
+    use std::os::unix::fs::OpenOptionsExt as _;
+    use std::os::unix::fs::{FileTypeExt as _, MetadataExt as _};
+    let stated = std::fs::metadata(path).map_err(|_| OpenFault::Unopenable)?;
+    if stated.file_type().is_char_device() && stated.rdev() == DEV_NULL {
+        return Ok(None);
+    }
+    if !stated.is_file() {
+        return Err(OpenFault::NotRegular);
+    }
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NONBLOCK | libc::O_NOCTTY)
+        .open(path)
+        .map_err(|_| OpenFault::Unopenable)?;
+    if !file.metadata().is_ok_and(|metadata| metadata.is_file()) {
+        return Err(OpenFault::NotRegular);
+    }
+    Ok(Some(file))
 }
 
 /// A key the reader acts on.
