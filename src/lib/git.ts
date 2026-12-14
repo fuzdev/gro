@@ -541,10 +541,9 @@ const run_git_fetch = async (
 	if (refspec !== undefined) args.push(refspec);
 	const result = await git.run(args, options);
 	if (!spawn_result_is_ok(result)) {
+		const target = refspec === undefined ? '' : ` and branch '${refspec}'`;
 		throw Error(
-			`git_fetch failed for origin '${escape_controls(origin)}' and branch '${
-				refspec
-			}' with ${to_spawn_result_message(result)}`
+			`git_fetch failed for origin '${escape_controls(origin)}'${target} with ${to_spawn_result_message(result)}`
 		);
 	}
 };
@@ -622,7 +621,8 @@ export const git_pull = async (
 	if (branch !== undefined) args.push(branch);
 	const result = await git.run(args, options);
 	if (!spawn_result_is_ok(result)) {
-		throw Error(`git_pull failed for branch '${branch}' with ${to_spawn_result_message(result)}`);
+		const target = branch === undefined ? '' : ` for branch '${branch}'`;
+		throw Error(`git_pull failed${target} with ${to_spawn_result_message(result)}`);
 	}
 };
 

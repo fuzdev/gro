@@ -338,6 +338,23 @@ describe('an origin a failure names', () => {
 	});
 });
 
+describe('a fetch or pull of no branch', () => {
+	test.each([
+		['git_fetch', git_fetch, "git_fetch failed for origin 'origin' with code 1"],
+		['git_pull', git_pull, 'git_pull failed with code 1']
+	] as const)('%s fails naming no branch', async (_, call, expected) => {
+		const { program } = create_recording_program({ kind: 'exited', code: 1 });
+		let error: unknown;
+		try {
+			await call(program);
+		} catch (e) {
+			error = e;
+		}
+		assert.instanceOf(error, Error);
+		assert.strictEqual(error.message, expected);
+	});
+});
+
 describe('how a stopped git reads', () => {
 	const TIMED_OUT: SpawnResult = {
 		kind: 'timed_out',
