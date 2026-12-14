@@ -113,6 +113,7 @@ mod closure;
 mod facts;
 pub mod git;
 mod landlock;
+pub mod needs;
 pub mod plan;
 pub mod program;
 pub mod rules;

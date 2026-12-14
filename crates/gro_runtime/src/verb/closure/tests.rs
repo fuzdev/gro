@@ -12,7 +12,7 @@ fn table(builtins: &str) -> BuiltinGrantsTable {
     let args = test_args(builtins);
     let summaries = test_summaries(builtins);
     BuiltinGrantsTable::parse(&format!(
-        r#"{{"description": "", "cli": {{"fs": {{"read": ["."]}}}}, "builtins": {builtins}, "args": {args}, "summaries": {summaries}}}"#
+        r#"{{"description": "", "cli": {{"fs": {{"read": ["."]}}}}, "builtins": {builtins}, "args": {args}, "summaries": {summaries}, "program_needs": {{}}}}"#
     ))
     .unwrap()
 }
@@ -179,7 +179,7 @@ fn positionals_after_the_name_are_the_command_s_underscore_arg() {
             "h": {{"invokes": {{"b": {{"check": true}}}}}},
             "i": {{"fs": {{"write": ["i"]}}}}
         }}, "args": {{"a": {{"check": false}}, "b": {{"check": false}}, {}, {}}},
-        "summaries": {{"a": "", "b": "", "h": "", "i": ""}}}}"#,
+        "summaries": {{"a": "", "b": "", "h": "", "i": ""}}, "program_needs": {{}}}}"#,
         positional("h"),
         positional("i")
     ))

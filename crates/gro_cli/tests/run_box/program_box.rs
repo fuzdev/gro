@@ -12,7 +12,7 @@ use gro_runtime::confine::plan::{
 use gro_runtime::confine::program::{ProgramBox, ProgramBoxError, ProgramWrites};
 
 use crate::support::KillOnDrop;
-use crate::tool_dirs::{hardened, table_tools};
+use crate::tool_dirs::{git_needs, hardened, table_tools};
 use crate::{EEXIST, outcome, say, status_field};
 
 /// What a program's probes print, each line `label: result`: a spec
@@ -126,7 +126,7 @@ pub fn program_box(scratch: &Path, case: &str) {
         writes_root: true,
         tools: table_tools(&["svelte-kit"]),
         spawns: true,
-        git: true,
+        needs: git_needs(),
         declared: ["@sveltejs/kit".to_owned()].into(),
         flags: vec![GrantedFlagDir {
             flag: DirFlag::Write,
@@ -401,7 +401,7 @@ pub fn program_box_umask(scratch: &Path) {
     let inputs = BoxInputs {
         root: base.join("project"),
         spawns: true,
-        git: true,
+        needs: git_needs(),
         home: Some(base.join("home")),
         ..BoxInputs::default()
     };

@@ -16,6 +16,7 @@ use std::path::{Path, PathBuf};
 
 use super::closure::link_closure;
 use super::git::{self, GitDirs, GitFault, GitHomeInputs};
+use super::needs::NeededProgram;
 use super::plan::{BoxFacts, BoxInputs, EntryKind, LinkedRoot, NodeModules, TopEntry};
 use super::rules::open_real_dir;
 use super::tool_dirs::{ToolDir, ToolDirs};
@@ -35,7 +36,7 @@ impl BoxFacts {
     /// worktree the root is (`git::main_checkout_node_modules`); the merged system directories' kinds;
     /// the link closure from the root and where `node_modules` leads, none
     /// for an entry in no project ([`BoxInputs::unbounded`]); and
-    /// for a run that may start git ([`BoxInputs::git`]), what git reads
+    /// for a run that may start git ([`BoxInputs::needs`]), what git reads
     /// outside the project (`git::home_files`, `git::git_dirs`), or
     /// why that can't be read.
     ///
@@ -90,7 +91,7 @@ impl BoxFacts {
         {
             seeds.push((real.clone(), pinned));
         }
-        let (git_home, git_dirs, git_fault) = if inputs.git {
+        let (git_home, git_dirs, git_fault) = if inputs.needs.reads(NeededProgram::Git) {
             read_git(inputs)
         } else {
             (Vec::new(), Vec::new(), None)

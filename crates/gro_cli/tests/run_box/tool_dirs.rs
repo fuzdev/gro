@@ -8,6 +8,7 @@ use std::os::fd::AsFd as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
+use gro_runtime::confine::needs::{NeededProgram, RunNeeds};
 use gro_runtime::confine::plan::{
     BoxFacts, BoxInputs, BoxPlan, DirFlag, GrantedFlagDir, ProgramFile, ToolWrites,
 };
@@ -17,6 +18,14 @@ use gro_runtime::confine::tool_dirs::ToolDirError;
 use gro_runtime::verb::table::BuiltinGrantsTable;
 
 use crate::{network_line, outcome, program, say};
+
+/// The needs of a run that may start git and no other program with a row.
+pub fn git_needs() -> RunNeeds {
+    RunNeeds {
+        reads: [NeededProgram::Git].into(),
+        ..RunNeeds::default()
+    }
+}
 
 /// A project of its own beneath the scratch directory, `node_modules`
 /// installed, made before the run's steps, its real path.
@@ -144,7 +153,7 @@ pub fn tool_dirs(scratch: &Path) {
     let spawning_inputs = BoxInputs {
         root: project.clone(),
         spawns: true,
-        git: true,
+        needs: git_needs(),
         ..BoxInputs::default()
     };
     let spawning =
@@ -305,7 +314,7 @@ pub fn planned(scratch: &Path, writing: bool) {
         writes_root: writing,
         tools: table_tools(&["svelte-kit"]),
         spawns: true,
-        git: true,
+        needs: git_needs(),
         declared: ["@sveltejs/kit".to_owned(), "vite".to_owned()].into(),
         programs: vec![ProgramFile::Node {
             script: {

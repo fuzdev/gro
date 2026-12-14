@@ -67,12 +67,21 @@ use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
+use gro_runtime::confine::needs::{NeededProgram, RunNeeds};
 use gro_runtime::confine::plan::{BoxFacts, BoxInputs, BoxPlan};
 use gro_runtime::confine::program::{ProgramBox, ProgramWrites};
 use gro_runtime::confine::run::{RunClosed, RunConfined, probe_floor};
 use gro_runtime::{LaunchStep, Spawned, Unspawned, observe_launch_steps, spawn_held};
 
 use support::{KillOnDrop, Scratch};
+
+/// The needs of a run that may start git and no other program with a row.
+fn git_needs() -> RunNeeds {
+    RunNeeds {
+        reads: [NeededProgram::Git].into(),
+        ..RunNeeds::default()
+    }
+}
 
 /// `SIGINT`'s number.
 const SIGINT: i32 = 2;
@@ -503,7 +512,7 @@ fn boxed(scratch: &Path) -> (RunConfined, ProgramBox, ProgramBox) {
         root: scratch.join("project"),
         writes_root: true,
         spawns: true,
-        git: true,
+        needs: git_needs(),
         ..BoxInputs::default()
     };
     let plan = BoxPlan::for_run(&inputs, &BoxFacts::read(&inputs).unwrap()).unwrap();

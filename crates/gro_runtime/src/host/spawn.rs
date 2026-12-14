@@ -93,7 +93,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::os::fd::{AsRawFd, OwnedFd, RawFd};
 use std::os::unix::fs::OpenOptionsExt as _;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -270,6 +270,16 @@ impl RunPins {
             }
         }
         files
+    }
+
+    /// The real path of the file the program granted as `name` executes
+    /// itself: none for a name that pinned nothing, or for a script that
+    /// runs under `node`.
+    pub fn real(&self, name: &str) -> Option<PathBuf> {
+        match ProgramFile::from(self.pinned.get(name)?.as_ref().ok()?) {
+            ProgramFile::Direct { real } => Some(real),
+            ProgramFile::Node { .. } => None,
+        }
     }
 
     /// The pin of `name`, taken: the pin made for it, or, for a name the

@@ -32,14 +32,25 @@ test('the JSON holds the TS table, deep, in its order', () => {
 	assert.strictEqual(JSON.stringify(builtins), JSON.stringify(GRO_BUILTIN_TASK_GRANTS));
 });
 
-test('the JSON has only its description, the two tables, the args, and the summaries', () => {
+test('the JSON has only its description, the two tables, the args, the summaries, and the program needs', () => {
 	assert.deepEqual(Object.keys(read_json()), [
 		'description',
 		'cli',
 		'builtins',
 		'args',
-		'summaries'
+		'summaries',
+		'program_needs'
 	]);
+});
+
+test("the program needs pass git `check`'s list", () => {
+	const { builtins, program_needs } = read_json() as {
+		builtins: Record<string, { programs?: Record<string, { pass_env?: unknown }> }>;
+		program_needs: Record<string, { match: string; pass_env: Array<string> }>;
+	};
+	assert.deepEqual(Object.keys(program_needs), ['git']);
+	// what `check`'s `git_cli` row passes, so a task's git and `gro run`'s pass the same
+	assert.deepEqual(program_needs.git!.pass_env, builtins.check!.programs!.git_cli!.pass_env);
 });
 
 test('the summaries are the TS summaries, in their order, which gro lists the builtins in', () => {

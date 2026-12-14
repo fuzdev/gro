@@ -3,6 +3,7 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 use gro_runtime::confine::ConfineError;
+use gro_runtime::confine::needs::{NeededProgram, ProgramNeeds};
 use gro_runtime::confine::plan::{
     BoxFacts, BoxInputs, BoxPlan, DirFlag, GRO_CODE, GrantedFlagDir, PlanRefusal, RootWriter,
     RuleSource, RunWriteDir, RunWriteGrant, ToolWrites,
@@ -129,6 +130,7 @@ fn command_run(
             tools: tools(&[("vitest", &[ToolDir::Vitest])]),
             declared: set(&["vitest"]),
             programs: BTreeMap::new(),
+            program_needs: ProgramNeeds::carried().unwrap(),
             development: true,
             gro,
             gro_checkout: false,
@@ -204,12 +206,15 @@ fn the_box_takes_the_grant_flags_directories_alone() {
     ];
     let tools = run.front.tools.clone();
     let run = RunStart::from(run);
+    let pins = RunPins::default();
+    let needs = run.needs(named(&run), &pins).unwrap();
     let inputs = box_inputs(
         &run,
         named(&run),
+        &needs,
         &resolved,
         &run_writes,
-        &RunPins::default(),
+        &pins,
         &environment,
     );
     assert_eq!(inputs.flags, resolved[1..]);
@@ -235,6 +240,16 @@ fn the_box_takes_the_grant_flags_directories_alone() {
     assert_eq!(inputs.xdg_config_home, None);
     assert_eq!(inputs.git_config_global, Some(PathBuf::from("/g/config")));
     assert!(inputs.programs.is_empty());
+    // a command that may start any program reads what git does, since its
+    // tools run git
+    let mut no_git = command_run(FlagDirs::default(), false, FallbackPolicy::Command, None);
+    if let RunGrant::Named(grant) = &mut no_git.grant {
+        grant.run = set(&["node_modules/.bin/vitest"]);
+    }
+    let no_git = RunStart::from(no_git);
+    let needs = no_git.needs(named(&no_git), &pins).unwrap();
+    assert_eq!(needs.reads, [NeededProgram::Git].into());
+    assert!(needs.programs.is_empty());
 }
 
 /// The kernel's shortfall reads from the floor probe's refusal, and an
@@ -1199,19 +1214,25 @@ fn a_file_s_run_names_fgro_run_and_reads_git_s_files_only_for_git() {
         front: FrontEnd::File(Box::new(entry.clone())),
     };
     let inputs = |start: &RunStart| {
+        let pins = RunPins::default();
         box_inputs(
             start,
             named(start),
+            &start.needs(named(start), &pins).unwrap(),
             &[],
             &[],
-            &RunPins::default(),
+            &pins,
             &TestEnvironment(Vec::new()),
         )
     };
     let cargo = file(&["cargo"]);
-    assert!(!inputs(&cargo).git);
+    assert!(!inputs(&cargo).needs.reads(NeededProgram::Git));
     assert!(inputs(&cargo).unbounded);
-    assert!(inputs(&file(&["cargo", "git"])).git);
+    assert!(
+        inputs(&file(&["cargo", "git"]))
+            .needs
+            .reads(NeededProgram::Git)
+    );
     let plan = spawning_plan(
         BTreeMap::new(),
         vec![RunWriteGrant {

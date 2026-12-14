@@ -4,6 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
+use crate::confine::needs::{NeededProgram, RunNeeds};
 use crate::confine::plan::{
     Anchor, BoxFacts, BoxInputs, BoxPlan, DirFlag, EntryKind, GRO_CODE, GrantedFlagDir, LinkedRoot,
     NodeModules, Opening, PlanRefusal, PlannedRule, ProgramFile, RootWriter, RuleSource,
@@ -13,6 +14,14 @@ use crate::confine::program::ProgramWrites;
 use crate::confine::rules::{Need, RealRights, Rights};
 use crate::confine::tool_dirs::{ToolDir, ToolDirs};
 use crate::verb::table::BuiltinGrantsTable;
+
+/// The needs of a run that may start git and no other program with a row.
+fn git_needs() -> RunNeeds {
+    RunNeeds {
+        reads: [NeededProgram::Git].into(),
+        ..RunNeeds::default()
+    }
+}
 
 /// `names` as a set.
 fn set(names: &[&str]) -> BTreeSet<String> {
@@ -109,7 +118,11 @@ fn inputs(
         writes_root: writes,
         tools: table_tools(tools),
         spawns: !programs.is_empty(),
-        git: !programs.is_empty(),
+        needs: if programs.is_empty() {
+            RunNeeds::default()
+        } else {
+            git_needs()
+        },
         declared: set(declared),
         programs,
         home: Some("/h".into()),
@@ -605,7 +618,7 @@ fn both_write_flags_write_a_tool_directory_plain() {
         real: "/usr/bin/git".into(),
     }];
     none_writes.spawns = true;
-    none_writes.git = true;
+    none_writes.needs = git_needs();
     none_writes.run_writes = vec![named_writes(
         "git",
         "git",
@@ -892,11 +905,11 @@ fn the_plan_refuses_what_no_box_holds() {
     let mut run_in = flagged(&[(DirFlag::RunIn, "~/.asdf", "/h/.asdf")]);
     run_in.programs = vec![shim.clone()];
     run_in.spawns = true;
-    run_in.git = true;
+    run_in.needs = git_needs();
     let mut read = flagged(&[(DirFlag::Read, "~/.asdf", "/h/.asdf")]);
     read.programs = vec![shim.clone()];
     read.spawns = true;
-    read.git = true;
+    read.needs = git_needs();
     // a `node` found through a link of its own, whose real path the
     // run-in flag covers
     let mut linked_shim = run_in.clone();
@@ -1436,7 +1449,7 @@ fn allow_temp_gets_the_private_directory() {
 fn a_rule_holding_the_temporary_directory_is_found() {
     let spawning = |flags: &[(DirFlag, &str, &str)]| BoxInputs {
         spawns: true,
-        git: true,
+        needs: git_needs(),
         programs: vec![node()],
         ..flagged(flags)
     };
@@ -1512,7 +1525,7 @@ fn run_writing(
     BoxInputs {
         writes_root: writes,
         spawns: true,
-        git: true,
+        needs: git_needs(),
         programs: vec![node()],
         run_writes,
         tools: table_tools(&["vitest"]),
@@ -1800,7 +1813,7 @@ fn git_s_files_hang_on_git() {
             real: "/usr/bin/cargo".into(),
         }],
     );
-    cargo.git = false;
+    cargo.needs = RunNeeds::default();
     let plan = BoxPlan::for_run(&cargo, &facts()).unwrap();
     let lines = render(&plan);
     assert!(
@@ -1818,7 +1831,7 @@ fn git_s_files_hang_on_git() {
         ..facts()
     };
     assert!(BoxPlan::for_run(&cargo, &faulty).is_ok());
-    cargo.git = true;
+    cargo.needs = git_needs();
     assert!(matches!(
         BoxPlan::for_run(&cargo, &faulty),
         Err(PlanRefusal::Git(_))

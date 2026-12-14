@@ -23,7 +23,16 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use super::Scratch;
+use crate::confine::needs::{NeededProgram, RunNeeds};
 use crate::confine::plan::{BoxFacts, BoxInputs};
+
+/// The needs of a run that may start git and no other program with a row.
+fn git_needs() -> RunNeeds {
+    RunNeeds {
+        reads: [NeededProgram::Git].into(),
+        ..RunNeeds::default()
+    }
+}
 
 /// A case's home, with `XDG_CONFIG_HOME` and `GIT_CONFIG_GLOBAL` where set.
 struct Case<'a> {
@@ -111,7 +120,7 @@ fn box_reads(project: &Path, home: &Path, case: &Case<'_>) -> BTreeSet<PathBuf> 
         xdg_config_home: case.xdg_config_home.clone(),
         git_config_global: case.config_global.clone(),
         spawns: true,
-        git: true,
+        needs: git_needs(),
         ..BoxInputs::default()
     };
     let facts = BoxFacts::read(&inputs).unwrap();

@@ -7,11 +7,20 @@ use std::path::{Path, PathBuf};
 use super::Scratch;
 use crate::confine::facts::{MERGED_DIRS, policy_entry};
 use crate::confine::git::GitRead;
+use crate::confine::needs::{NeededProgram, RunNeeds};
 use crate::confine::plan::{
     BoxFacts, BoxInputs, BoxPlan, EntryKind, LinkedRoot, NodeModules, PlanRefusal, PlannedRule,
     RuleSource, Skip, TopEntry,
 };
 use crate::confine::tool_dirs::ToolDir;
+
+/// The needs of a run that may start git and no other program with a row.
+fn git_needs() -> RunNeeds {
+    RunNeeds {
+        reads: [NeededProgram::Git].into(),
+        ..RunNeeds::default()
+    }
+}
 
 /// A run of the project at `root` with `HOME` at `home`, writing the root
 /// when `writes`.
@@ -29,7 +38,7 @@ fn inputs(root: &Path, home: &Path, writes: bool) -> BoxInputs {
 fn git_inputs(root: &Path, home: &Path) -> BoxInputs {
     BoxInputs {
         spawns: true,
-        git: true,
+        needs: git_needs(),
         ..inputs(root, home, false)
     }
 }
@@ -800,7 +809,7 @@ fn git_s_config_faults_refuse_a_spawning_run() {
         assert!(fault.why.contains(why), "{case}: {fault}");
         let mut spawning = inputs(&project, &home, false);
         spawning.spawns = true;
-        spawning.git = true;
+        spawning.needs = git_needs();
         assert_eq!(
             BoxPlan::for_run(&spawning, &facts).err(),
             Some(PlanRefusal::Git(fault)),

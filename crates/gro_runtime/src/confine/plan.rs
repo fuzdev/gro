@@ -35,7 +35,7 @@
 //! runs under), `node_modules` read and executed (but beside an entry in
 //! no project), and a directory private
 //! to the run, read, written, and executed, which `--allow-temp` alone
-//! grants too. A run that may start git ([`BoxInputs::git`]) gets what git
+//! grants too. A run that may start git ([`BoxInputs::needs`]) gets what git
 //! reads from its home config and the project's git directories outside
 //! the root, each by its real path (`git.rs`, which refuses what it can't
 //! read).
@@ -128,6 +128,7 @@ use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 
 use super::git::GitFault;
+use super::needs::{NeededProgram, RunNeeds};
 use super::program::{ProgramWrites, program_rights};
 use super::rules::{Need, RealRights, Rights};
 use super::tool_dirs::{ToolDir, ToolDirs};
@@ -187,11 +188,9 @@ pub struct BoxInputs {
     pub xdg_config_home: Option<PathBuf>,
     /// `GIT_CONFIG_GLOBAL`, if it's set.
     pub git_config_global: Option<PathBuf>,
-    /// Whether the run may start git, whose home config and the project's
-    /// git directories outside the root the box then reads: every run of a
-    /// command of Gro's that may start a program, whose tools run git, and
-    /// a `gro run` whose `--allow-run=` names `git`.
-    pub git: bool,
+    /// The grants table's program-needs rows that apply to the run, whose
+    /// programs read outside the project what the box then reads.
+    pub needs: RunNeeds,
 }
 
 /// The file a pinned program executes, as the box grants it.
@@ -623,7 +622,7 @@ pub enum PlanRefusal {
         found: PathBuf,
     },
     /// Git's home config or the project's git directories can't be read
-    /// for a run that may start git ([`BoxInputs::git`]); the refusal says
+    /// for a run that may start git ([`BoxInputs::needs`]); the refusal says
     /// which it grants ([`GitRead`](super::git::GitRead)).
     #[error(
         "the kernel box can't read git's files ({0}): it grants git {read}, so it refuses a run \
@@ -1302,7 +1301,7 @@ impl BoxPlan {
                 source: RuleSource::NodeModules,
             });
         }
-        if inputs.git {
+        if inputs.needs.reads(NeededProgram::Git) {
             for git in &facts.git_home {
                 self.real(git, RealRights::Read, Need::Optional, RuleSource::GitHome);
             }
@@ -1519,7 +1518,7 @@ fn refuse(inputs: &BoxInputs, facts: &BoxFacts) -> Result<(), PlanRefusal> {
     {
         return Err(PlanRefusal::NodeModulesLink { real: real.clone() });
     }
-    if inputs.git
+    if inputs.needs.reads(NeededProgram::Git)
         && let Some(fault) = &facts.git_fault
     {
         return Err(PlanRefusal::Git(fault.clone()));

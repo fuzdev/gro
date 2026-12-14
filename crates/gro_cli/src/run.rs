@@ -72,6 +72,7 @@ use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 
 use gro_runtime::confine::Confinement;
+use gro_runtime::confine::needs::{ProgramNeeds, RunNeeds};
 use gro_runtime::confine::plan::{DirFlag, GrantedFlagDir, RunWriteDir};
 use gro_runtime::engine::{EngineOptions, init_engine};
 use gro_runtime::file_id::FileId;
@@ -85,8 +86,8 @@ use gro_runtime::verb::table::BuiltinGrantsTable;
 use gro_runtime::{
     ArgsGrant, Authority, BINARY_NAME, CHILD_BASE_ENV, ChildFailure, EnvGrant, EnvPattern, EnvVars,
     ExecRootGrant, Exit, ExitGrant, FileEntry, FsGrant, GrantedDir, Grants, PassEnvGrant,
-    ProgramGrant, RunError, RunOutcome, RuntimeOptions, SpawnGrant, StderrGrant, StdoutGrant,
-    env_name_fault, resolve_file_entry,
+    ProgramGrant, RunError, RunOutcome, RunPins, RuntimeOptions, SpawnGrant, StderrGrant,
+    StdoutGrant, env_name_fault, resolve_file_entry,
 };
 
 use crate::cli::{FlagDirs, ListFlag, NamedGrant, RUN, RunGrant, RunInvocation};
@@ -123,6 +124,7 @@ enum Ended {
 
 /// What a run is handed beside its entry: `gro run`'s flags, or a verb's
 /// plan.
+#[derive(Clone, Copy)]
 pub struct RunSpec<'a> {
     /// What the run grants by the flags' shape.
     grant: &'a RunGrant,
@@ -131,6 +133,9 @@ pub struct RunSpec<'a> {
     /// The table's policy of each program it grants by one; any other
     /// program it grants is a flag's.
     programs: &'a BTreeMap<String, ProgramGrant>,
+    /// What the program-needs rows give the programs a flag grants
+    /// ([`run_needs`]).
+    needs: &'a RunNeeds,
     /// The script's arguments, or the command line without its grant flags.
     args: &'a [String],
     /// The conditions its packages match.
@@ -157,6 +162,7 @@ pub fn start_spec<'a>(run: &'a RunStart, packages: &'a [AcceptedPackage]) -> Run
         grant: &run.grant,
         dirs: &run.dirs,
         programs,
+        needs: NO_NEEDS,
         args: &run.cli_args,
         packages,
         conditions: Conditions { development },
@@ -166,6 +172,56 @@ pub fn start_spec<'a>(run: &'a RunStart, packages: &'a [AcceptedPackage]) -> Run
 
 /// The table's programs of a run that grants none, `gro run`'s.
 const NO_PROGRAMS: &BTreeMap<String, ProgramGrant> = &BTreeMap::new();
+
+/// The needs of a run before its programs are pinned.
+const NO_NEEDS: &RunNeeds = &RunNeeds {
+    reads: BTreeSet::new(),
+    programs: BTreeMap::new(),
+};
+
+impl<'a> RunSpec<'a> {
+    /// This with what the program-needs rows give its programs, which wait
+    /// on the pins.
+    pub const fn with_needs(self, needs: &'a RunNeeds) -> Self {
+        Self { needs, ..self }
+    }
+}
+
+/// The rows of the grants table's program-needs section that apply to a
+/// run granting `grant`, whose programs `pins` pinned: those of `table`, a
+/// command's, whose tools take the rows marked so when it may start any
+/// program, as `spawns` says; or, for `gro run`, which has none, those of
+/// the section the binary carries, read only when a flag names a program.
+///
+/// # Errors
+///
+/// Returns why the carried section can't be read, which it always can be:
+/// its test reads it.
+pub fn run_needs(
+    table: Option<&ProgramNeeds>,
+    grant: &NamedGrant,
+    pins: &RunPins,
+    spawns: bool,
+) -> Result<RunNeeds, CliError> {
+    let carried;
+    let rows = match table {
+        Some(rows) => rows,
+        None if grant.run.is_empty() => return Ok(RunNeeds::default()),
+        None => {
+            carried = ProgramNeeds::carried().map_err(CliError::Table)?;
+            &carried
+        }
+    };
+    let granted: Vec<(&str, Option<PathBuf>)> = grant
+        .run
+        .iter()
+        .map(|name| (name.as_str(), pins.real(name)))
+        .collect();
+    Ok(rows.for_run(
+        granted.iter().map(|(name, real)| (*name, real.as_deref())),
+        table.is_some() && spawns,
+    ))
+}
 
 /// Runs the command of gro's `cli_args` names, the args after the
 /// binary's own path: plans it on the calling thread, the main one, before
@@ -588,7 +644,19 @@ fn start_unboxed(spec: &RunSpec<'_>, cwd: &Path, entry: FileEntry) -> Result<Run
     }
     let engine = init_engine(Confinement::Unconfined, &EngineOptions::default())?;
     phases::mark(Phase::Engine);
-    let options = runtime_options(spec, &ProcessEnvironment, granted.dirs, cwd);
+    let needs = match spec.grant {
+        RunGrant::All => RunNeeds::default(),
+        RunGrant::Named(grant) => {
+            let path = ProcessEnvironment
+                .var("PATH")
+                .map(|path| path.to_string_lossy().into_owned());
+            let authority = authority(spec, granted.dirs.clone());
+            let pins = RunPins::pin(&authority, path.as_deref(), entry.root());
+            run_needs(None, grant, &pins, true)?
+        }
+    };
+    let spec = spec.with_needs(&needs);
+    let options = runtime_options(&spec, &ProcessEnvironment, granted.dirs, cwd);
     Ok(gro_runtime::run_file_unboxed(engine, &options, entry, cwd))
 }
 
@@ -928,6 +996,9 @@ pub fn runtime_options(
         RunGrant::Named(NamedGrant { run, run_env, .. }) => {
             let granted = !run.is_empty() || !dirs.exec_roots.is_empty();
             let mut forwards = run_env.clone();
+            for need in spec.needs.programs.values() {
+                forwards.extend(need.pass_env.iter().cloned());
+            }
             let mut whole = false;
             for program in spec.programs.values() {
                 match program {
@@ -971,7 +1042,8 @@ pub fn runtime_options(
 /// host module with those names, and, when it names any program or exec
 /// root, or `spec.verb`, the spawn host module with those programs,
 /// each by the table's policy where `spec.programs` holds one, else
-/// forwarded what `--allow-run-env=` lists, and exec roots, each forwarded
+/// forwarded what `--allow-run-env=` lists and what its program-needs rows
+/// pass (`spec.needs`), and exec roots, each forwarded
 /// what `--allow-run-env=` lists; with the packages the project's policy file
 /// accepts, whose grants are none of the run's.
 pub fn authority(spec: &RunSpec<'_>, dirs: GrantedDirs) -> Authority {
@@ -999,7 +1071,11 @@ pub fn authority(spec: &RunSpec<'_>, dirs: GrantedDirs) -> Authority {
                                 let program =
                                     spec.programs.get(name).cloned().unwrap_or_else(|| {
                                         ProgramGrant::Flag {
-                                            forward: run_env.iter().cloned().collect(),
+                                            forward: run_env
+                                                .iter()
+                                                .chain(spec.needs.pass_env(name))
+                                                .cloned()
+                                                .collect(),
                                         }
                                     });
                                 (name.clone(), program)

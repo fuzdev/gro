@@ -69,6 +69,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
+use gro_runtime::confine::needs::ProgramNeeds;
 use gro_runtime::confine::plan::ToolWrites;
 use gro_runtime::confine::tool_dirs::ToolDir;
 use gro_runtime::policy::{Policy, PolicyError};
@@ -192,6 +193,9 @@ pub struct CommandStart {
     /// The policy of each program the closure grants, by the name it's
     /// granted as; a program only a flag grants is in none.
     pub programs: BTreeMap<String, ProgramGrant>,
+    /// The grants table's program-needs section, whose rows the run's
+    /// programs take (`gro_runtime::confine::needs`).
+    pub program_needs: ProgramNeeds,
     /// Whether the run's packages match the `development` condition.
     pub development: bool,
     /// The Gro the project installed, at gro's version, if it
@@ -889,6 +893,7 @@ pub fn plan(
             tools,
             declared,
             programs,
+            program_needs: table.program_needs.clone(),
             development: !is_production(inputs.node_env),
             gro: installed,
             gro_checkout,

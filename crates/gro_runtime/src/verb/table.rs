@@ -10,7 +10,9 @@
 //! other than `true`, or a shape the TS types don't allow is refused. Beside
 //! the grants, the table holds each builtin's args as its `Args` declares
 //! them ([`BuiltinArgs`]), which the closure reads a command line against,
-//! and each builtin's summary, which a bare `gro` lists the builtins by.
+//! each builtin's summary, which a bare `gro` lists the builtins by, and
+//! what each program gro may start needs from outside the project
+//! ([`ProgramNeeds`]), data the TS table has no copy of.
 //! Beside the shape, a table is refused where the closure couldn't be read
 //! from it ([`TableError`]).
 
@@ -19,6 +21,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Deserializer};
 use thiserror::Error;
 
+use crate::confine::needs::ProgramNeeds;
 use crate::confine::tool_dirs::ToolDir;
 
 /// `src/builtin_grants.json`, as the binary carries it.
@@ -39,6 +42,9 @@ pub struct BuiltinGrantsTable {
     /// Each builtin's summary by name, as `GRO_BUILTIN_TASK_SUMMARIES`
     /// holds it, sorted by name as the TS table is.
     pub summaries: BTreeMap<String, String>,
+    /// What each program gro may start needs from outside the project, by
+    /// program, in every run kind (`confine::needs`).
+    pub program_needs: ProgramNeeds,
 }
 
 /// The args a builtin's `Args` holds, by name: a boolean's default, `None`
@@ -87,6 +93,7 @@ impl BuiltinGrantsTable {
             builtins,
             args,
             summaries,
+            program_needs,
         } = serde_json::from_str(json).map_err(TableError::Json)?;
         if let Some(name) = unmatched(&builtins, &args) {
             return Err(TableError::ArgsUnmatched(name.clone()));
@@ -140,6 +147,7 @@ impl BuiltinGrantsTable {
             builtins,
             args,
             summaries,
+            program_needs,
         })
     }
 }
@@ -241,6 +249,7 @@ struct TableJson {
     builtins: BTreeMap<String, Option<BuiltinTaskGrants>>,
     args: BTreeMap<String, Option<BuiltinArgs>>,
     summaries: BTreeMap<String, String>,
+    program_needs: ProgramNeeds,
 }
 
 /// What a builtin task, or the CLI's own steps, may reach: the TS
@@ -359,7 +368,7 @@ fn not_null<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
 
 /// Reads a mark the TS types as `true`, present or absent: `true` is set,
 /// and `false` is refused, since no TS table holds it.
-fn literal_true<'de, D: Deserializer<'de>>(deserializer: D) -> Result<bool, D::Error> {
+pub(crate) fn literal_true<'de, D: Deserializer<'de>>(deserializer: D) -> Result<bool, D::Error> {
     if bool::deserialize(deserializer)? {
         Ok(true)
     } else {
@@ -408,6 +417,7 @@ pub(crate) fn test_summaries(builtins: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::{BuiltinGrantsTable, PassEnv, TableError, test_args, test_summaries};
+    use crate::confine::needs::ProgramNeeds;
     use crate::confine::tool_dirs::ToolDir;
 
     /// A table of `builtins`, the JSON of each builtin's row by name, with an
@@ -426,7 +436,7 @@ mod tests {
         summaries: &str,
     ) -> Result<BuiltinGrantsTable, TableError> {
         BuiltinGrantsTable::parse(&format!(
-            r#"{{"description": "", "cli": {{}}, "builtins": {builtins}, "args": {args}, "summaries": {summaries}}}"#
+            r#"{{"description": "", "cli": {{}}, "builtins": {builtins}, "args": {args}, "summaries": {summaries}, "program_needs": {{}}}}"#
         ))
     }
 
@@ -493,6 +503,28 @@ mod tests {
             assert!(grants.programs[role].write.is_empty(), "{role}");
         }
         assert!(sync.stderr && !sync.stdout && sync.fs.write == ["."]);
+        // `gro run` reads the section alone, the same rows
+        assert_eq!(table.program_needs.0.len(), 1);
+        assert_eq!(table.program_needs, ProgramNeeds::carried().unwrap());
+    }
+
+    #[test]
+    fn a_program_needs_row_s_shape_is_the_genfile_s() {
+        let section = |rows: &str| serde_json::from_str::<ProgramNeeds>(rows);
+        assert!(section(r#"{"git": {"match": "name", "pass_env": ["GIT_*", "X"]}}"#).is_ok());
+        for refused in [
+            // a program gro reads nothing for, and a match it doesn't know
+            r#"{"npm": {"match": "name", "pass_env": []}}"#,
+            r#"{"git": {"match": "path", "pass_env": []}}"#,
+            r#"{"git": {"pass_env": []}}"#,
+            r#"{"git": {"match": "name"}}"#,
+            r#"{"git": {"match": "name", "pass_env": ["*"]}}"#,
+            r#"{"git": {"match": "name", "pass_env": ["A=B"]}}"#,
+            r#"{"git": {"match": "name", "pass_env": [], "run_by_tools": false}}"#,
+            r#"{"git": {"match": "name", "pass_env": [], "read": ["/"]}}"#,
+        ] {
+            assert!(section(refused).is_err(), "{refused}");
+        }
     }
 
     #[test]
@@ -569,7 +601,7 @@ mod tests {
     fn a_table_the_closure_can_t_read_is_refused() {
         assert!(matches!(
             BuiltinGrantsTable::parse(
-                r#"{"description": "", "cli": {"invokes": {"a": {}}}, "builtins": {"a": {}}, "args": {"a": null}, "summaries": {"a": ""}}"#
+                r#"{"description": "", "cli": {"invokes": {"a": {}}}, "builtins": {"a": {}}, "args": {"a": null}, "summaries": {"a": ""}, "program_needs": {}}"#
             ),
             Err(TableError::CliInvokes(name)) if name == "a"
         ));

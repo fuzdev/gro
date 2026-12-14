@@ -44,7 +44,9 @@
 //!    entry the box leaves out that it doesn't name, is refused, and for
 //!    `gro run` noted; those `--allow-run-write=` lists the box's alone;
 //!    and the programs the run grants, pinned ([`RunPins::pin`]) beneath
-//!    the project's root; then `gro run`'s entry prepared
+//!    the project's root, with the program-needs rows of the grants table
+//!    that apply to them, some by the file a pin found (`run_needs`); then
+//!    `gro run`'s entry prepared
 //!    (`FileEntry::prepare`): for an entry with no project's `package.json`
 //!    at or above it, its import graph read, on a thread with tsv's stack
 //!    reserved, joined before the next step, which its loader serves, so
@@ -179,6 +181,7 @@ use gro_runtime::confine::acceptance::{
     AcceptanceRefusal, StoreHeld, check_accepted, holding_home, outside_roots, store_held,
     store_may_be_held,
 };
+use gro_runtime::confine::needs::RunNeeds;
 use gro_runtime::confine::plan::{
     BoxFacts, BoxInputs, BoxPlan, DirFlag, GRO_CODE, GrantedFlagDir, PlanRefusal, RuleSource,
     RunWriteDir, RunWriteGrant, Skip,
@@ -211,8 +214,8 @@ use crate::policy::check_policy;
 use crate::print::{escape_controls, stderr_line, stdout_line};
 use crate::run::{
     DirCheck, Ending, Environment, NODE_ENV, ProcessEnvironment, authority, entry_dir_flag, finish,
-    granted_dirs, grants_programs, real_temp_dir, root_holds_home, run_unboxed, runtime_options,
-    start_spec, temp_dir,
+    granted_dirs, grants_programs, real_temp_dir, root_holds_home, run_needs, run_unboxed,
+    runtime_options, start_spec, temp_dir,
 };
 use crate::snapshot::STARTUP_SNAPSHOT;
 use crate::thread::{Joined, on_sized_thread};
@@ -334,21 +337,16 @@ impl RunStart {
         }
     }
 
-    /// Whether `grant`, the run's, grants git by the name `git`, or, for a
-    /// command of Gro's, a program, each of whose tools may run git: what
-    /// the box's rules for git's files outside the project hang on
-    /// ([`BoxInputs::git`]).
-    fn may_start_git(&self, grant: &NamedGrant) -> bool {
-        match self.front {
-            FrontEnd::Command(_) => grant.grants_programs(&self.dirs),
-            FrontEnd::File(_) => grant.run.contains(GIT),
-        }
+    /// The program-needs rows that apply to it, granting `grant`, its
+    /// programs pinned as `pins` ([`run_needs`]).
+    fn needs(&self, grant: &NamedGrant, pins: &RunPins) -> Result<RunNeeds, CliError> {
+        let table = match &self.front {
+            FrontEnd::Command(command) => Some(&command.program_needs),
+            FrontEnd::File(_) => None,
+        };
+        run_needs(table, grant, pins, grant.grants_programs(&self.dirs))
     }
 }
-
-/// The program whose home config the box reads for `gro run` only when
-/// `--allow-run=` names it.
-const GIT: &str = "git";
 
 /// The vendored `deno_core`'s diagnostic variables, removed from the run's
 /// environment: a phases file, a lazy-load log, and an import graph file
@@ -1008,9 +1006,12 @@ fn boxed<'a>(
             BoxedEntry::File(Box::new(prepared(entry, &authority, spec.conditions)?))
         }
     };
+    let needs = run.needs(grant, &pins)?;
+    let spec = spec.with_needs(&needs);
     let inputs = box_inputs(
         run,
         grant,
+        &needs,
         &granted.resolved,
         &granted.run_writes,
         &pins,
@@ -1306,18 +1307,19 @@ fn set_environment(private: Option<&RunPrivateDir>) -> Result<(), BoxStartError>
 }
 
 /// The box's inputs for `run`: what its front end handed over, `grant`,
-/// its grant, which can't be `-A`, `resolved`, the directories the run's
+/// its grant, which can't be `-A`, `needs`, the program-needs rows that
+/// apply to it ([`RunStart::needs`]), `resolved`, the directories the run's
 /// flags resolved to, of which the grant flags' own widen the box,
 /// `run_writes`, those `--allow-run-write=` lists, each joined to the
 /// program the pre-pass resolved its name to, `pins`, the programs the run
-/// pinned, and the variables git's home config is found by, read from
-/// `environment`, whose files the box reads for a run that may start git
-/// ([`RunStart::may_start_git`]). `programs` names each file once, and
+/// pinned, and the variables git's home config is
+/// found by, read from `environment`. `programs` names each file once, and
 /// `flag_programs` says whether `--allow-run=` grants a program the
 /// closure holds no policy for.
 pub fn box_inputs(
     run: &RunStart,
     grant: &NamedGrant,
+    needs: &RunNeeds,
     resolved: &[GrantedFlagDir],
     run_writes: &[RunWriteDir],
     pins: &RunPins,
@@ -1354,7 +1356,7 @@ pub fn box_inputs(
         home: path("HOME"),
         xdg_config_home: path("XDG_CONFIG_HOME"),
         git_config_global: path("GIT_CONFIG_GLOBAL"),
-        git: run.may_start_git(grant),
+        needs: needs.clone(),
     }
 }
 

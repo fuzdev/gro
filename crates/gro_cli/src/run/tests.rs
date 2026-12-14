@@ -4,6 +4,8 @@ use std::ffi::OsString;
 use std::os::unix::ffi::OsStringExt as _;
 use std::path::{Path, PathBuf};
 
+use gro_runtime::confine::needs::ProgramNeeds;
+
 use super::{
     Conditions, EXIT_FAILURE, Ended, Environment, FsGrant, GrantedDir, GrantedDirs, ProgramGrant,
     RUNTIME_VERSION, RunSpec, exit_code, exit_now, real_temp_dir, runtime_options,
@@ -23,6 +25,7 @@ fn spec(run: &RunInvocation) -> RunSpec<'_> {
         grant: &run.grant,
         dirs: &run.dirs,
         programs: &NO_TABLE_PROGRAMS,
+        needs: super::NO_NEEDS,
         args: &run.args,
         packages: &[],
         conditions: Conditions::default(),
@@ -1488,6 +1491,7 @@ fn a_verb_s_run_grants_its_closure_s_programs_by_their_policies() {
                 .iter()
                 .map(|(name, program)| ((*name).to_owned(), (*program).clone()))
                 .collect(),
+            program_needs: ProgramNeeds::carried().unwrap(),
             development,
             gro: None,
             gro_checkout: false,
@@ -1611,6 +1615,55 @@ fn allow_run_grants_its_programs_and_reads_only_what_children_may_get() {
     assert_eq!(read, [("PATH", "/bin"), ("HOME", "/h"), ("TOKEN", "t")]);
     assert_eq!(options.env, gro_runtime::EnvVars::default());
 
+    // what the program-needs rows pass each program, for it alone, with
+    // git's glob then read from the whole environment
+    let needs = ProgramNeeds::carried()
+        .unwrap()
+        .for_run([("git", None), ("cargo", None)], false);
+    let vars: &[(&[u8], &[u8])] = &[
+        (b"PATH", b"/bin"),
+        (b"CARGO_HOME", b"/c"),
+        (b"GIT_DIR", b"/g"),
+        (b"TOKEN", b"t"),
+    ];
+    let environment = TestEnvironment::of(vars);
+    let options = runtime_options(
+        &spec(&run).with_needs(&needs),
+        &environment,
+        GrantedDirs::default(),
+        Path::new("/w"),
+    );
+    let gro_runtime::Authority::Confined {
+        project: grants, ..
+    } = options.authority
+    else {
+        panic!("a run without -A is confined");
+    };
+    let programs = grants.spawn.unwrap().programs;
+    let flag = |names: &[&str]| ProgramGrant::Flag {
+        forward: ["TOKEN", "UNSET"]
+            .iter()
+            .chain(names)
+            .map(|name| EnvPattern::parse(name).unwrap())
+            .collect(),
+    };
+    assert_eq!(
+        programs["git"],
+        flag(&["GIT_*", "XDG_CONFIG_HOME", "SUDO_UID"])
+    );
+    assert_eq!(programs["cargo"], flag(&[]));
+    assert_eq!(options.spawn_env.get("CARGO_HOME"), None);
+    assert_eq!(options.spawn_env.get("GIT_DIR"), Some("/g"));
+
+    let vars: &[(&[u8], &[u8])] = &[
+        (b"PATH", b"/bin"),
+        (b"HOME", b"/h"),
+        (b"CARGO_HOME", b"/c\xff"),
+        (b"CARGO\xff", b"x"),
+        (b"XCARGO_HOME", b"x"),
+        (b"SECRET", b"s"),
+        (b"TOKEN", b"t"),
+    ];
     let run = invocation(&["--allow-run=git", "--allow-run-env=CARGO_*", "a.js"]);
     let environment = TestEnvironment::of(vars);
     let options = runtime_options(
