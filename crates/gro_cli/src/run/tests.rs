@@ -4,7 +4,7 @@ use std::ffi::OsString;
 use std::os::unix::ffi::OsStringExt as _;
 use std::path::{Path, PathBuf};
 
-use gro_runtime::confine::needs::ProgramNeeds;
+use gro_runtime::confine::needs::RunNeeds;
 
 use super::{
     Conditions, EXIT_FAILURE, Ended, Environment, FsGrant, GrantedDir, GrantedDirs, ProgramGrant,
@@ -1511,7 +1511,6 @@ fn a_verb_s_run_grants_its_closure_s_programs_by_their_policies() {
                 .iter()
                 .map(|(name, program)| ((*name).to_owned(), (*program).clone()))
                 .collect(),
-            program_needs: ProgramNeeds::carried().unwrap(),
             development,
             gro: None,
             gro_checkout: false,
@@ -1641,9 +1640,7 @@ fn allow_run_grants_its_programs_and_reads_only_what_children_may_get() {
 
     // what the program-needs rows pass each program, for it alone, with
     // git's glob then read from the whole environment, and no `CARGO_*`
-    let needs = ProgramNeeds::carried()
-        .unwrap()
-        .for_run([("git", None), ("cargo", None)], false);
+    let needs = RunNeeds::of([("git", None), ("cargo", None)], false);
     let vars: &[(&[u8], &[u8])] = &[
         (b"PATH", b"/bin"),
         (b"CARGO_HOME", b"/c"),

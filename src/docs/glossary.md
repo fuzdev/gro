@@ -184,8 +184,6 @@ The Node gro warns that they confine nothing there ([run](run.md#usage)).
 `src/builtin_grants.json`, each builtin's declared grants (fs, env, programs with their environment policy and tool directories, and the builtins it `invokes`),
 with the CLI's own row and the builtins' summaries, generated from each task's `task.grants` and carried in the binary,
 which reads a [command's closure](#commands-closure) from it natively before any JS runs.
-Its program needs are gro's alone, a row each for git, cargo, and rustup, applied in every run that may start the program, `gro run` included:
-what it may be passed with no flag, and what the run's [box](#box) reads and its own box executes for it ([box](box.md#a-box-for-each-tool)).
 On the Node gro the same grants cut each builtin's `host`, a [guardrail](#guardrail) ([task](task.md#a-builtins-host-and-grants)).
 
 ## graph dump

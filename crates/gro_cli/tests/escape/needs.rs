@@ -1,4 +1,4 @@
-//! What cargo's row of the grants table's program needs opens
+//! What cargo's row of the program needs opens
 //! (`gro_runtime::confine::needs`), a boundary, attacked by what cargo runs,
 //! as a build script runs: the home's registry and configs read and the rest
 //! of cargo's home refused, the registry and the toolchains written by

@@ -44,7 +44,7 @@
 //!   flag grants, one found beneath an exec root, or one of the table that
 //!   names no tool directory, nothing of the project but what that flag
 //!   names for it. Where the program executes what it writes, as cargo does
-//!   its build scripts and tests (`needs::ProgramNeedRow::execute_writes`),
+//!   its build scripts and tests (`needs::RunNeeds::executes_writes`),
 //!   those rules of the flag's execute too, for its box alone;
 //! - rustup's toolchains, read by every program and executed only by a
 //!   rustup proxy ([`ProgramWrites::toolchains`]);

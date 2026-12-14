@@ -583,7 +583,7 @@ Any other program, like one a flag grants, writes only its own temporary directo
 No command's closure grants npm: installing is never a grant inside a run, so a command that installs, like `sync --install` or `check --install`, runs on the Node gro,
 and a boxed `gro sync` refuses npm to its config and genfiles unless a flag grants it, as a flag would any program.
 Each program also writes what `--allow-run-write=` names for it, and nothing another program's flag names.
-What a program needs from outside the project, whatever run starts it, is a row of the [grants table](glossary.md#grants-table)'s program needs, for git, cargo, and rustup:
+What a program needs from outside the project, whatever run starts it, is a row of gro's program needs, for git, cargo, and rustup:
 the variables it may be passed with no flag ([run](run.md#usage)), what the run's box then reads, which every program's box reads with it ([above](#what-a-commands-box-admits)), and what its own box alone executes.
 Cargo's box executes what cargo writes, so a `build.rs`, a proc macro, or a test reads what cargo's box reads, the project, the registry, and a token in a config file among it,
 and writes what cargo writes; no other program's box executes those directories, nor does Gro's own code find a program in them without `--allow-run-in=`.

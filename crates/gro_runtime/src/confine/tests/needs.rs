@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use super::{Scratch, set_mode};
 use crate::EnvPattern;
-use crate::confine::needs::{NeededProgram, ProgramNeeds, RunNeeds};
+use crate::confine::needs::{NeededProgram, RunNeeds};
 use crate::confine::plan::{
     BoxFacts, BoxInputs, BoxPlan, EntryKind, Opening, RuleSource, RunWriteDir, RunWriteGrant,
     TopEntry,
@@ -14,11 +14,9 @@ use crate::confine::plan::{
 use crate::confine::program::{ProgramWrites, program_rights};
 use crate::confine::rules::Rights;
 
-/// The rows the binary carries applied to programs granted as `granted`.
+/// The rows that apply to programs granted as `granted`.
 fn needs(granted: &[(&str, Option<&Path>)], tools_start: bool) -> RunNeeds {
-    ProgramNeeds::carried()
-        .unwrap()
-        .for_run(granted.iter().copied(), tools_start)
+    RunNeeds::of(granted.iter().copied(), tools_start)
 }
 
 fn patterns(names: &[&str]) -> Vec<EnvPattern> {

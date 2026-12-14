@@ -201,7 +201,7 @@ pub struct BoxInputs {
     pub cargo_home: Option<PathBuf>,
     /// `RUSTUP_HOME`, if it's set.
     pub rustup_home: Option<PathBuf>,
-    /// The grants table's program-needs rows that apply to the run, whose
+    /// The program-needs rows that apply to the run, whose
     /// programs read outside the project what the box then reads.
     pub needs: RunNeeds,
 }

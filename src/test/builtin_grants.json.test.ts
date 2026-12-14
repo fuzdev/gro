@@ -32,29 +32,14 @@ test('the JSON holds the TS table, deep, in its order', () => {
 	assert.strictEqual(JSON.stringify(builtins), JSON.stringify(GRO_BUILTIN_TASK_GRANTS));
 });
 
-test('the JSON has only its description, the two tables, the args, the summaries, and the program needs', () => {
+test('the JSON has only its description, the two tables, the args, and the summaries', () => {
 	assert.deepEqual(Object.keys(read_json()), [
 		'description',
 		'cli',
 		'builtins',
 		'args',
-		'summaries',
-		'program_needs'
+		'summaries'
 	]);
-});
-
-test("the program needs pass git `check`'s list and cargo exact names, never a `CARGO_*` glob", () => {
-	const { builtins, program_needs } = read_json() as {
-		builtins: Record<string, { programs?: Record<string, { pass_env?: unknown }> }>;
-		program_needs: Record<string, { match: string; pass_env: Array<string> }>;
-	};
-	assert.deepEqual(Object.keys(program_needs), ['git', 'cargo', 'rustup']);
-	// what `check`'s `git_cli` row passes, so a task's git and `gro run`'s pass the same
-	assert.deepEqual(program_needs.git!.pass_env, builtins.check!.programs!.git_cli!.pass_env);
-	assert.deepEqual(program_needs.cargo!.pass_env, ['CARGO_HOME', 'CARGO_TARGET_DIR']);
-	assert.deepEqual(program_needs.rustup!.pass_env, ['RUSTUP_HOME', 'RUSTUP_TOOLCHAIN']);
-	// rustup's proxy is found by its file, whatever name runs it
-	assert.strictEqual(program_needs.rustup!.match, 'file');
 });
 
 test('the summaries are the TS summaries, in their order, which gro lists the builtins in', () => {

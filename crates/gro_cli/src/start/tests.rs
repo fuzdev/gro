@@ -3,7 +3,7 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 use gro_runtime::confine::ConfineError;
-use gro_runtime::confine::needs::{NeededProgram, ProgramNeeds, RunNeeds};
+use gro_runtime::confine::needs::{NeededProgram, RunNeeds};
 use gro_runtime::confine::plan::{
     BoxFacts, BoxInputs, BoxPlan, DirFlag, GRO_CODE, GrantedFlagDir, PlanRefusal, RootWriter,
     RuleSource, RunWriteDir, RunWriteGrant, ToolWrites,
@@ -140,7 +140,6 @@ fn command_run(
             tools: tools(&[("vitest", &[ToolDir::Vitest])]),
             declared: set(&["vitest"]),
             programs: BTreeMap::new(),
-            program_needs: ProgramNeeds::carried().unwrap(),
             development: true,
             gro,
             gro_checkout: false,
@@ -218,7 +217,7 @@ fn the_box_takes_the_grant_flags_directories_alone() {
     let tools = run.front.tools.clone();
     let run = RunStart::from(run);
     let pins = RunPins::default();
-    let needs = run.needs(named(&run), &pins).unwrap();
+    let needs = run.needs(named(&run), &pins);
     let inputs = box_inputs(
         &run,
         named(&run),
@@ -258,7 +257,7 @@ fn the_box_takes_the_grant_flags_directories_alone() {
         grant.run = set(&["node_modules/.bin/vitest"]);
     }
     let no_git = RunStart::from(no_git);
-    let needs = no_git.needs(named(&no_git), &pins).unwrap();
+    let needs = no_git.needs(named(&no_git), &pins);
     assert_eq!(needs.reads, [NeededProgram::Git].into());
     assert!(needs.programs.is_empty());
 }
@@ -1229,7 +1228,7 @@ fn a_file_s_run_names_fgro_run_and_reads_git_s_files_only_for_git() {
         box_inputs(
             start,
             named(start),
-            &start.needs(named(start), &pins).unwrap(),
+            &start.needs(named(start), &pins),
             &[],
             &[],
             &pins,
@@ -1246,7 +1245,7 @@ fn a_file_s_run_names_fgro_run_and_reads_git_s_files_only_for_git() {
     );
     assert!(inputs(&cargo).needs.reads(NeededProgram::Cargo));
     let plan = spawning_plan_with(
-        ProgramNeeds::carried().unwrap().for_run(
+        RunNeeds::of(
             [
                 ("cargo", Some(Path::new("/h/.cargo/bin/rustup"))),
                 ("git", None),

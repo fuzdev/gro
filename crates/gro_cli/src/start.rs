@@ -44,8 +44,8 @@
 //!    entry the box leaves out that it doesn't name, is refused, and for
 //!    `gro run` noted; those `--allow-run-write=` lists the box's alone;
 //!    and the programs the run grants, pinned ([`RunPins::pin`]) beneath
-//!    the project's root, with the program-needs rows of the grants table
-//!    that apply to them, some by the file a pin found (`run_needs`); then
+//!    the project's root, with the program-needs rows that apply to them,
+//!    some by the file a pin found (`run_needs`); then
 //!    `gro run`'s entry prepared
 //!    (`FileEntry::prepare`): for an entry with no project's `package.json`
 //!    at or above it, its import graph read, on a thread with tsv's stack
@@ -339,12 +339,12 @@ impl RunStart {
 
     /// The program-needs rows that apply to it, granting `grant`, its
     /// programs pinned as `pins` ([`run_needs`]).
-    fn needs(&self, grant: &NamedGrant, pins: &RunPins) -> Result<RunNeeds, CliError> {
-        let table = match &self.front {
-            FrontEnd::Command(command) => Some(&command.program_needs),
-            FrontEnd::File(_) => None,
+    fn needs(&self, grant: &NamedGrant, pins: &RunPins) -> RunNeeds {
+        let tools_start = match &self.front {
+            FrontEnd::Command(_) => grant.grants_programs(&self.dirs),
+            FrontEnd::File(_) => false,
         };
-        run_needs(table, grant, pins, grant.grants_programs(&self.dirs))
+        run_needs(grant, pins, tools_start)
     }
 }
 
@@ -1006,7 +1006,7 @@ fn boxed<'a>(
             BoxedEntry::File(Box::new(prepared(entry, &authority, spec.conditions)?))
         }
     };
-    let needs = run.needs(grant, &pins)?;
+    let needs = run.needs(grant, &pins);
     let spec = spec.with_needs(&needs);
     let inputs = box_inputs(
         run,

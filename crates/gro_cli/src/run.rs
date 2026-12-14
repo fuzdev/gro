@@ -72,7 +72,7 @@ use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 
 use gro_runtime::confine::Confinement;
-use gro_runtime::confine::needs::{ProgramNeeds, RunNeeds};
+use gro_runtime::confine::needs::RunNeeds;
 use gro_runtime::confine::plan::{DirFlag, GrantedFlagDir, RunWriteDir};
 use gro_runtime::engine::{EngineOptions, init_engine};
 use gro_runtime::file_id::FileId;
@@ -187,40 +187,19 @@ impl<'a> RunSpec<'a> {
     }
 }
 
-/// The rows of the grants table's program-needs section that apply to a
-/// run granting `grant`, whose programs `pins` pinned: those of `table`, a
-/// command's, whose tools take the rows marked so when it may start any
-/// program, as `spawns` says; or, for `gro run`, which has none, those of
-/// the section the binary carries, read only when a flag names a program.
-///
-/// # Errors
-///
-/// Returns why the carried section can't be read, which it always can be:
-/// its test reads it.
-pub fn run_needs(
-    table: Option<&ProgramNeeds>,
-    grant: &NamedGrant,
-    pins: &RunPins,
-    spawns: bool,
-) -> Result<RunNeeds, CliError> {
-    let carried;
-    let rows = match table {
-        Some(rows) => rows,
-        None if grant.run.is_empty() => return Ok(RunNeeds::default()),
-        None => {
-            carried = ProgramNeeds::carried().map_err(CliError::Table)?;
-            &carried
-        }
-    };
+/// The program-needs rows that apply to a run granting `grant`, whose
+/// programs `pins` pinned, and to a command's tools where `tools_start`
+/// says it may start any program.
+pub fn run_needs(grant: &NamedGrant, pins: &RunPins, tools_start: bool) -> RunNeeds {
     let granted: Vec<(&str, Option<PathBuf>)> = grant
         .run
         .iter()
         .map(|name| (name.as_str(), pins.real(name)))
         .collect();
-    Ok(rows.for_run(
+    RunNeeds::of(
         granted.iter().map(|(name, real)| (*name, real.as_deref())),
-        table.is_some() && spawns,
-    ))
+        tools_start,
+    )
 }
 
 /// Runs the command of gro's `cli_args` names, the args after the
@@ -652,7 +631,7 @@ fn start_unboxed(spec: &RunSpec<'_>, cwd: &Path, entry: FileEntry) -> Result<Run
                 .map(|path| path.to_string_lossy().into_owned());
             let authority = authority(spec, granted.dirs.clone());
             let pins = RunPins::pin(&authority, path.as_deref(), entry.root());
-            run_needs(None, grant, &pins, true)?
+            run_needs(grant, &pins, false)
         }
     };
     let spec = spec.with_needs(&needs);
