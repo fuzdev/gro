@@ -4,7 +4,7 @@
 > a package's grant, and `gro check` in its kernel box
 
 Gro is a task runner and toolkit for TypeScript and SvelteKit projects that is becoming its own JS runtime, `gro`, a Rust binary on V8.
-A run's code reaches only what its imports are granted, and short of `-A` the run and every program it starts sit in a Linux kernel box.
+A run's code can import only what it's granted, and by default the run and every program it starts sit in a Linux kernel box.
 
 This page is the short path in. The [runtime](runtime.md) doc has the why and the roadmap,
 [authority](authority.md) the security model, and [run](run.md) the reference for `gro run`.
@@ -103,7 +103,7 @@ Install Gro and TypeScript first, since npm removes a package it didn't install
 (the next section uses them; `<version>` is what `gro --version` prints):
 
 ```bash
-npm i -D --save-exact @fuzdev/gro@<version> typescript
+npm i -D --save-exact @fuzdev/gro@<version> typescript@6
 ```
 
 Then write `reader`'s three files by hand, starting with `node_modules/reader/package.json`:
@@ -186,8 +186,9 @@ A command of Gro's, like `gro check`, `test`, `typecheck`, `gen`, or `format`, r
 in a kernel box with every tool it starts, when the project installs `@fuzdev/gro` at the binary's exact version
 with the peers Gro's code imports, like `@fuzdev/fuz_util` and `@fuzdev/fuz_schema`, which npm installs beside it.
 `gro check`'s typecheck runs `tsc`, so the project installs TypeScript, as above, and has a `tsconfig.json` too.
-In the box the project is read-only but for the command's own [write roots](glossary.md#write-root), nothing under your home directory is readable but the project's own trees, what git reads there, what cargo and rustup read there when a flag grants them, the programs the run pins, and what a grant flag names,
+In the box the project is read-only but for the command's own [write roots](glossary.md#write-root), nothing under your home directory is readable but the project's own trees, the directories outside it that this machine accepts for it, what git reads there, what cargo and rustup read there when a flag grants them, the programs the run pins, and what a grant flag names,
 and there's no network but the run's own loopback ([box](box.md#what-a-commands-box-admits)).
+A project whose `node_modules` links a directory outside it, like a sibling checkout, is refused until you accept that directory with `gro policy accept` ([box](box.md#machine-acceptance)).
 
 `tsconfig.json`:
 

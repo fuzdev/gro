@@ -63,7 +63,7 @@ how strongly a run is contained is the box's, built for `gro eval`, `gro run`, a
 The difference between a guarantee by omission and an opt-out flag is where the guarantee lives.
 In Deno, safety belongs to the invocation,
 so auditing a project means auditing every way it's run and the flags each one passes.
-In Gro it belongs to the repo: it holds for every run,
+In Gro it belongs to the repo: it holds for every run on Gro's own runtime,
 so a reviewer reads the code, the policy file (built for the package grants that [scope nothing and `fs`](authority.md#the-policy-file)), and any invocation that passes `--allow-*` or `-A` for one run.
 Gro commits to never adding these paths.
 Where it keeps a Node convention, like `exports` resolution through `node_modules`,
@@ -101,7 +101,7 @@ Most of Gro's permission model follows from the first of these:
   so one policy file and one inference cover both.
 
 In one line, Deno's lockfile pins which code runs, and its config can hold a hand-written permission set for the process,
-while Gro's policy file pins what that code can reach, per package, inferred from the graph,
+while Gro's policy file records what each package may import, written by hand and checked against the graph,
 and is treated like the lockfile, committed, diffed, and reviewed.
 
 Two limits belong beside that claim, and one cost.
@@ -158,7 +158,7 @@ What changes for a script that runs on Deno today, as designed, except where a c
 |                      | Deno                                                                                   | Gro                                                                                                                                  |
 | -------------------- | -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
 | running it           | `deno run --allow-read=. --allow-net=api.example.com main.ts`, or the flags in a task | in a project, `gro run main.ts`, with the grants in the policy file; outside one, the same `--allow-*` flags, for that run only, and built: `gro run` outside a project reads its own directory only as `--allow-read=.` names it, and loads a module there only as an import names it by a string literal or that flag names its directory      |
-| a missing permission | a prompt on a terminal, else `NotCapable` at the call, which the code can catch        | the run fails before any code runs, naming the grant and the fix, never a prompt                                                     |
+| a missing permission | a prompt on a terminal, else `NotCapable` at the call, which the code can catch        | the run fails, naming the grant and the fix, never a prompt: before any code runs for a static import, at the call for a path, a variable, or a program |
 | changing permissions | edit the flags, or the permission set in `deno.json`                                   | inferred from the imports; a widening fails the project's check until accepted, like a lockfile change                               |
 | host APIs            | `Deno.readTextFile`, `Deno.Command`, `Deno.env`, anywhere                               | imports from the host modules, at the entry module, handed down; the code is ported, not run unchanged                               |
 | `fetch`              | a global, scoped by `--allow-net`                                                      | an import, `net.fetch` from the host's net module, bound to the accepted hosts; no global                                             |
@@ -166,7 +166,7 @@ What changes for a script that runs on Deno today, as designed, except where a c
 | TypeScript           | the full language, transpiled, `.tsx` included                                         | built: erasable syntax only, so an `enum` or a parameter property is refused with a fix; no `.tsx`, and no `tsconfig.json` read      |
 | `node:*` built-ins   | a compatibility layer                                                                  | none; the web globals and the host modules instead                                                                                   |
 | tools in the binary  | `deno fmt`, `lint`, `test`, `compile`, and a package manager                           | built: `gro format` on tsv's crates in the binary, `gro lint` and `gro test` on ESLint and Vitest as Node children; no `compile`         |
-| startup              | slower than Gro on every row of the bench                                              | built: faster than Deno on every row ([measured](#measured))                                                                         |
+| startup              | slower than Gro on every row when last measured                                        | built: faster than Deno on every row when last measured, 2026-11-10; its own start has slowed since ([measured](#measured))          |
 
 The shape of the move: a script that's already strict ESM over npm packages with `exports`,
 reaching the OS in a few places, ports by turning those places into imports.
@@ -308,24 +308,27 @@ Gro's cells here name the Node gro's command where the runtime has none yet.
 
 ## Measured
 
-From the [bench](../../crates/gro_bench) (suite `baseline` v6, 2026-11-07, not yet re-recorded at the suite's current version or the binary's current size, one quiet machine, interleaved, medians of 200 samples;
+From the [bench](../../crates/gro_bench) (suite `baseline` v6, 2026-11-10, not yet re-recorded at the suite's current version, one quiet machine, interleaved, medians of 200 samples;
 Node 26.13.0, Deno 2.9.8, Bun 1.4.4; gro from its startup snapshot).
 The module graph is fuz_util's `src/lib` modules with only relative imports, loaded as TypeScript each runtime strips itself.
 Warm keeps each runtime's on-disk caches; cold turns off their transpile and compiled-code caches.
-Node's column has its compile cache on in its warm rows and off in its cold one, so it matters only for the warm graph (plain Node takes 81 ms there);
+Node's column has its compile cache on in its warm rows and off in its cold one, so it matters only for the warm graph (plain Node takes 80 ms there);
 `gro` has no on-disk cache, so its cold and warm rows run the same command.
 
 |                        | Bun   | gro          | Node, compile cache | Deno |
 | ---------------------- | ----- | ------------ | ------------------- | ---- |
-| empty script, ms       | 3.4   | 6.9          | 17.3                | 14.1 |
-| `console.log`, ms      | 3.5   | 7.1          | 18.8                | 13.2 |
-| one small import, ms   | 3.9   | 7.1          | 17.4                | 13.4 |
-| module graph, warm, ms | 7.8   | 14.8         | 31.2                | 20.8 |
-| module graph, cold, ms | 8.6   | 14.9         | 80.7                | 24.9 |
-| binary, MB             | 107.3 | 55.3         | 150.3               | 96.1 |
-| binary, gzipped MB     | 51.8  | 20.6         | 49.6                | 42.0 |
+| empty script, ms       | 3.3   | 6.8          | 16.9                | 11.6 |
+| `console.log`, ms      | 3.4   | 7.0          | 18.4                | 11.7 |
+| one small import, ms   | 3.8   | 6.9          | 17.1                | 11.6 |
+| module graph, warm, ms | 7.6   | 14.6         | 30.8                | 15.9 |
+| module graph, cold, ms | 8.5   | 14.7         | 79.9                | 20.8 |
+| binary, MB             | 107.3 | 59.7         | 150.3               | 96.1 |
+| binary, gzipped MB     | 51.8  | 23.5         | 49.6                | 42.0 |
 
-Confined eval has its own suite, whose `eval` v1 (same day and machine) measured it beside Deno; later versions time gro alone.
+The times are from before `gro` ran in its kernel box and moved to a newer V8, which alone adds close to 3 ms to each start,
+so the warm module graph, the closest row, may no longer be faster than Deno's. The sizes are the current build's.
+
+Confined eval has its own suite, whose `eval` v1 (2026-11-07, the same machine) measured it beside Deno; later versions time gro alone.
 There, a zap config written for the bench, in a project with a couple hundred stub packages,
 took 20.5 ms through `gro eval` and 33.4 ms through `deno run` with the flags zap passed it before moving to gro.
 

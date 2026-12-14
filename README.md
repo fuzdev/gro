@@ -30,7 +30,7 @@ an unconfined run (`-A`) is the escape hatch when you need it.
 The runtime grew out of the loader Gro already uses to run tasks, config, and codegen,
 and makes a clean break from Node toward web standards.
 Its model, authority by import with nothing ambient, is why it's a new runtime and not Deno with other defaults.
-It's an in-progress design. Built so far: a kernel box for `gro eval`, and the run's kernel box, which every command of Gro's that gro runs itself and every `gro run` but `-A` start in where the box can go up
+It's an in-progress design. Built so far: a kernel box for `gro eval`, and the run's kernel box, which every command of Gro's that gro runs itself and every `gro run` but `-A` start in, refused by default where the box can't go up
 (the project read-only but for the write roots, each program in a narrower box of its own),
 and the link-time grant check of `gro run` and a command of Gro's,
 with a [policy file](/src/docs/authority.md#the-policy-file) that so far accepts a package the grants that scope nothing and `fs`.

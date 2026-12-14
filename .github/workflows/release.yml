@@ -13,8 +13,8 @@
 #   writes the Release notes from that section and uploads them as the
 #   `release-notes` artifact. Every `v*` tag releases a binary: gro runs a
 #   project's commands only where its installed `@fuzdev/gro` is gro's exact
-#   version, so a version with no binary would send every project that
-#   upgrades to it to the Node gro.
+#   version, so a version with no binary would have gro refuse its
+#   commands in every project that upgrades to it.
 # - `build` (read-only) builds the release `fgro` with its startup snapshot
 #   from fixed neutral paths, runs the snapshot build's checks (`--verify`),
 #   checks that no builder path outside the neutral prefix is in the binary
