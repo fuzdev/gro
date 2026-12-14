@@ -589,7 +589,7 @@ How it's built is in the module docs of `crates/gro_runtime/src/host/spawn.rs` a
 - A child's environment is built when its handle is made, from what gro read for children as the run started, never from the process:
   the base set, then what `pass_env` names, then `env`'s values, and every `PATH` a child gets keeps only its absolute entries,
   the base set's, one `pass_env: 'all'` passes, and one `env` sets alike, where Node passes `PATH` as it is.
-  A root lets `pass_env` name only what `--allow-run-env=` forwards: an exact name a pattern covers, a glob only within a glob the flag grants,
+  A root lets `pass_env` name only what `--allow-run-env=` forwards, and what git, cargo, and rustup may each be passed with no flag ([run](run.md#usage)): an exact name a pattern covers, a glob only within a glob granted,
   and an exact name of the base set, which every child is given anyway.
   Anything else, `pass_env: 'all'` among it, is `not_granted`; under `-A` any variable passes, `'all'` included.
   `env`'s values are set at the run's root, as on Node, and a narrowed root refuses them.

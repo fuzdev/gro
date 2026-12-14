@@ -186,7 +186,7 @@ A command of Gro's, like `gro check`, `test`, `typecheck`, `gen`, or `format`, r
 in a kernel box with every tool it starts, when the project installs `@fuzdev/gro` at the binary's exact version
 with the peers Gro's code imports, like `@fuzdev/fuz_util` and `@fuzdev/fuz_schema`, which npm installs beside it.
 `gro check`'s typecheck runs `tsc`, so the project installs TypeScript, as above, and has a `tsconfig.json` too.
-In the box the project is read-only but for the command's own [write roots](glossary.md#write-root), nothing under your home directory is readable but the project's own trees, what git reads there, the programs the run pins, and what a grant flag names,
+In the box the project is read-only but for the command's own [write roots](glossary.md#write-root), nothing under your home directory is readable but the project's own trees, what git reads there, what cargo and rustup read there when a flag grants them, the programs the run pins, and what a grant flag names,
 and there's no network but the run's own loopback ([box](box.md#what-a-commands-box-admits)).
 
 `tsconfig.json`:

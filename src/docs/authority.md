@@ -507,7 +507,7 @@ What the release claims, on Linux with Landlock's sixth ABI:
 every command of Gro's that gro runs runs in a kernel [box](glossary.md#box) (built; a bare `gro` and `gro -v`, which gro answers natively, run no JS and need none),
 covering Gro's code, the project's config and genfiles, a task the policy file lists, and the tools it spawns, which inherit it,
 and each tool it spawns runs in a narrower box of its own inside it (built), writing only its own directories and what `--allow-run-write=` names for it.
-The project is read-only but for the command's write roots, which never hold the policy file, nothing under the home directory is readable but the project's own trees, the directories outside it this machine accepts for it ([box](box.md#machine-acceptance)), what git reads there, the programs the run pins, and what a grant flag names,
+The project is read-only but for the command's write roots, which never hold the policy file, nothing under the home directory is readable but the project's own trees, the directories outside it this machine accepts for it ([box](box.md#machine-acceptance)), what git reads there, what cargo and rustup read there when a flag grants them, the programs the run pins, and what a grant flag names,
 and the network is a private one with only loopback, or, where unprivileged user namespaces are restricted, the host's with every internet socket refused.
 Inside the box the per-builtin grants are guardrails.
 [box](box.md#what-a-commands-box-admits) has the box's exact rules, and [a box for each tool](box.md#a-box-for-each-tool) each tool's.
@@ -515,7 +515,7 @@ Inside the box the per-builtin grants are guardrails.
 `gro run` makes the same claim for a script, on Linux with Landlock's sixth ABI and a snapshot build:
 every `gro run` but `-A` runs in the run's kernel box (built), which reads the entry's project root
 (for an entry in no project, none of its directory but what a flag names, its import graph read before the box goes up),
-the directories its flags name, and the system's, and nothing else under the home directory but the packages linked into the root from outside and a `node_modules` the root links to in another checkout, each once this machine accepts it for the project (a linked worktree's own main checkout's `node_modules` needs none) ([box](box.md#machine-acceptance)), the programs it pins, and, when it grants git, what git reads there;
+the directories its flags name, and the system's, and nothing else under the home directory but the packages linked into the root from outside and a `node_modules` the root links to in another checkout, each once this machine accepts it for the project (a linked worktree's own main checkout's `node_modules` needs none) ([box](box.md#machine-acceptance)), the programs it pins, and, when it grants git, cargo, or a program of rustup's, what each reads there;
 it writes only what `--allow-write=` and `--allow-run-write=` name and its private directory, opens no internet socket,
 and each program it grants runs in a narrower box of its own (built), writing only its own temporary directory and what `--allow-run-write=` names for it.
 Inside the box the run's native checks are boundaries against the run's own code; `gro run` on the Node gro confines nothing.
@@ -547,7 +547,8 @@ What the release leaves is stated with it:
   reads what the others write in the project, and can take the terminal's foreground
 - a hard link made outside the run reads as the file it links, under whatever name it has, and, in a directory the run writes, is written
 - the tools see the run's whole environment, as on Node, and what they print can carry it
-- git's global config stays readable to every tool, with any credential or token kept in it
+- git's global config stays readable to every tool, with any credential or token kept in it, and so do cargo's config files in a run a flag grants cargo, whose `credentials.toml` doesn't;
+  a build script, a proc macro, or a test cargo runs is code in cargo's own box, reading and writing what cargo does ([box](box.md#a-box-for-each-tool))
 - a write root is code the next unconfined command may run, as above:
   a tool directory's contents run later, like the modules in `.svelte-kit/generated/dev` that a dev server loads,
   and under a write command a `.git`, a `node_modules`, or a nested project's `gro.policy.json` in an included directory stays writable, which Landlock can't carve out

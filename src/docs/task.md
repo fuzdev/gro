@@ -110,7 +110,7 @@ since `--a` would take the path as its value.
 Grant flags, gro's (`-A`, `--allow-temp`, and `--allow-env`, `--allow-read`,
 `--allow-write`, `--allow-run`, `--allow-run-in`, `--allow-run-env`, and `--allow-run-write` with `=` and a list),
 go in a run right after the command word, before the task's own args or path:
-`gro check --allow-run=git --allow-run-env='GIT_*' --watch`, `gro task --allow-read=. src/lib/foo.task.ts`.
+`gro check --allow-run=node --allow-run-env='APP_*' --watch`, `gro task --allow-read=. src/lib/foo.task.ts`.
 A `--help` may sit among them, as `gro run` takes it, and stays the command's:
 `gro run --help --allow-read=. x.ts` asks for `run`'s help and hands the script no grant flag.
 The Node gro takes the same grammar and confines nothing,
@@ -135,7 +135,7 @@ So before the first `--` the `--allow-` prefix is reserved for grant flags, and 
 (a snake_case `--allow_dirty` is the task's).
 After `gro run`'s script path every arg is the script's, a flag's own `=` value is that flag's (`--name=--allow-read=.`),
 and `--` forwards as written.
-Gro doesn't expand `~` in a grant flag, and most shells leave it as written after the `=`, so name the home directory as `$HOME`, like `--allow-read=$HOME/.rustup`.
+Gro doesn't expand `~` in a grant flag, and most shells leave it as written after the `=`, so name the home directory as `$HOME`, like `--allow-read=$HOME/data`.
 
 ### define a task
 

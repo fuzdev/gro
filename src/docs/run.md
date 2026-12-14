@@ -15,9 +15,9 @@ gro run <file> [args...]   # a .js, .mjs, .ts, or .mts module, relative to the w
 gro run --allow-env=HOME,NO_COLOR <file>   # the env host module, with these two variables
 gro run --allow-read=../data --allow-write=out <file>   # fs reads ../data, and out/ is a write root
 gro run --allow-temp <file>   # fs.temp_dir makes fresh directories under the OS's temporary directory
-gro run --allow-run=git,cargo --allow-run-env='CARGO_*' <file>   # spawn makes these programs, each may be passed what CARGO_* covers when its pass_env names it
+gro run --allow-run=git,node --allow-run-env='APP_*' <file>   # spawn makes these programs, each may be passed what APP_* covers when its pass_env names it
 gro run --allow-write=target --allow-run-in=target <file>   # spawn.program_in runs what the run builds in target/
-gro run --allow-run=cargo --allow-run-write=cargo:target <file>   # cargo writes target/ from a kernel box of its own
+gro run --allow-run=cargo --allow-run-write=cargo:target <file>   # cargo writes target/, and runs what it builds there, from a kernel box of its own
 gro run -A <file>          # unconfined: every grant at its widest
 gro --version              # the version, the git commit, the V8 version, and whether a startup snapshot is embedded
 ```
@@ -76,7 +76,7 @@ and these widen it, for that run only:
   Every symlink is noted, a symlinked home's included; the working directory is read as its real path, so a relative path through no symlink notes nothing. `-A` notes nothing.
   `fs` opens each, by the real path it had as the run started, when the run first imports `fs`, and every op through one moved or replaced before then fails ([host modules](host_modules.md#fs-on-gro)).
   A bare flag, an empty list, an empty path (`--allow-read=a,`), a NUL byte, and a path that is `~` or starts with `~/` are usage errors too, and a path holding a comma can't be listed.
-  Gro doesn't expand `~`, and most shells leave it as written after a flag's `=`, where a directory named `~` would be `./~`, so name the home directory as `$HOME`, like `--allow-read=$HOME/.rustup`.
+  Gro doesn't expand `~`, and most shells leave it as written after a flag's `=`, where a directory named `~` would be `./~`, so name the home directory as `$HOME`, like `--allow-read=$HOME/data`.
   Write doesn't imply read: a directory only written is read by no read op, though `fs.open_dir`, `dir()`, and a write can still tell whether something is there,
   and a handle's `path`, its real path, where a directory symlink in it leads.
   A directory written inside one read is read too, and a handle reads and writes as the directory it was opened on, never more,
@@ -97,18 +97,22 @@ and these widen it, for that run only:
   a bare name is found on `PATH`, absolute entries only and never a `node_modules/.bin`, and a name holding `/` beneath the project's root.
   An empty list, an empty name, a NUL byte, a `*`, a name that is `~` or starts with `~/`, an absolute name, and one holding `/` that climbs above the project's root by `..` are usage errors, and so is a bare `--allow-run`;
   a program under the home directory runs from an exec root, like `--allow-run-in=$HOME/bin`, through `spawn.program_in`.
-  `gro` reads what a child may be given for a run that grants a program, once, as the run starts (`PATH`, `HOME`, `TMPDIR`, `TERM`, `NO_COLOR`, `FORCE_COLOR`, and what `--allow-run-env=` names),
+  `gro` reads what a child may be given for a run that grants a program, once, as the run starts (`PATH`, `HOME`, `TMPDIR`, `TERM`, `NO_COLOR`, `FORCE_COLOR`, what `--allow-run-env=` names, and what `git`, `cargo`, and a rustup program may each be passed with no flag),
   and pins each name then, once the entry has resolved and before any module evaluates, to the file it finds and that file's real path ([host modules](host_modules.md#spawn-on-gro)),
   a script at a `node_modules/.bin` name with the `node` it runs under, read from its `#!` line, which must name `node` through `/usr/bin/env`;
   a name that finds nothing is no error, and `find` returns `null` for it.
   Each program runs in a kernel box of its own inside the run's ([box](box.md#gro-run)), writing only a temporary directory of its own and what `--allow-run-write=` names for it,
-  and reading what the run's box reads, git's home config among it only when `--allow-run=` names `git`,
+  and reading what the run's box reads, git's home config among it only when `--allow-run=` names `git`, and cargo's and rustup's files only when it names `cargo` or a program rustup runs,
   but an entry in no project's own directory, its working directory among it, which a program reads only as a flag names it (`--allow-read=.` from there).
-  A program installed under the home directory reads its own files only as a flag names them: a rustup `cargo` needs `--allow-read=$HOME/.rustup` and `--allow-run-in=` naming its toolchain under `$HOME/.rustup/toolchains`,
-  `$HOME/.cargo/registry` too to resolve or build registry dependencies, which must be unpacked there already:
-  its box writes only what `--allow-run-write=` names, and naming the registry lets the run rewrite crate sources that builds outside it read.
-  Cargo reads every ancestor's config, so it also needs each `.cargo` above the project that holds a `config.toml`, like `../.cargo`.
-  A `config.toml` in `$HOME/.cargo` takes `$HOME/.cargo` whole, which grants its `credentials.toml`, a registry token, to the run's code and every program it starts.
+  Any other program installed under the home directory reads its own files only as a flag names them.
+  `cargo` needs only its writes named, `--allow-run=cargo --allow-run-write=cargo:target`, rustup's `cargo` too: the box reads its config files, its registry and git checkouts, and rustup's toolchains,
+  never its `credentials.toml`, and runs the build scripts and tests it builds ([box](box.md#what-a-commands-box-admits)).
+  The directories must exist as the run starts, and the registry is read only, so a dependency must be unpacked there already;
+  `Cargo.lock` must be there and current too, since a flag naming `target` alone doesn't let cargo write it.
+  A build directory cargo's config puts outside the project (`build.build-dir`, `build.target-dir`) is a write too, and cargo fails naming it until `--allow-run-write=cargo:` does;
+  one other projects share, named whole, lets this project's build scripts write what their builds run.
+  To keep `build.build-dir`'s files in the project instead, set `CARGO_BUILD_BUILD_DIR` in the `env` the script passes cargo to the target directory the flag already names,
+  like `spawn.program('cargo', {env: {CARGO_BUILD_BUILD_DIR: 'target'}})`, relative to cargo's working directory; that build reuses nothing from the directory outside.
   Most programs can be made to run code by their arguments or environment, a shell, git, and cargo among them, so a granted program reaches what its box holds,
   and the root's `env` values set any variable for a program; hand library code a narrowed root, which refuses `env` values.
 - `--allow-run-in=target,../tools` grants `@fuzdev/gro/spawn.ts` to the project's modules with these directories as exec roots, listed as `--allow-read=` lists its own:
@@ -120,11 +124,15 @@ and these widen it, for that run only:
 - `--allow-run-env=A,CARGO_*` lets the programs `--allow-run=` grants, and those found beneath what `--allow-run-in=` grants, be passed these variables, when a program's `pass_env` names them:
   each an exact name, or a `PREFIX_*` glob, which covers every name it starts and lets `pass_env` name a glob within it.
   It's repeatable, its names one set, and it's a usage error without `--allow-run=` or `--allow-run-in=`, bare, or naming what no variable can be named: an empty name, a NUL byte, a `=`, a `*` before a name's end, or `*` alone, which would pass every variable without saying so.
-  `gro` reads each exact name by name, and the whole environment only when a glob is granted, keeping what a glob covers, so the run holds no variable it could pass no child;
+  `gro` reads each exact name by name, and the whole environment only when a glob is granted, as `GIT_*` is to a run granted `git`, keeping what a glob covers, so the run holds no variable it could pass no child;
   a script reads none of them: the spawn module gives a child what its program's options name, and no member returns a value.
   A variable of the base set needs no grant: `pass_env` may name one exactly, since every child is given it.
+  Neither do these, for that program alone, granted by `--allow-run=`:
+  `GIT_*`, `XDG_CONFIG_HOME`, and `SUDO_UID` for `git`; `CARGO_HOME` and `CARGO_TARGET_DIR` for `cargo`; and `RUSTUP_HOME` and `RUSTUP_TOOLCHAIN` for a program on `PATH` whose file is rustup, as a rustup `cargo` is.
+  `GIT_*` covers more than git's paths: a command like `GIT_SSH_COMMAND`, and a config value like `GIT_CONFIG_VALUE_0`, which can hold a token, and the run's code can have git print what it's passed.
+  A `CARGO_*` glob still takes the flag, since it covers the registry tokens (`CARGO_REGISTRY_TOKEN`), which every build script would then see.
 - `--allow-run-write=cargo:target,out` names one program `--allow-run=` grants, then `:`, then directories as `--allow-write=` lists them,
-  which that program writes from its own box, as under a command of Gro's ([box](box.md#what-a-commands-box-admits)).
+  which that program writes from its own box, as under a command of Gro's ([box](box.md#what-a-commands-box-admits)), and which `cargo` also executes from its own.
   It's repeatable, one program each, the directories of a program joined across flags, and it grants the project's modules nothing.
   The value splits at its first `:`, so a directory may hold one and a program's name can't.
   It's a usage error bare, with no `:`, nothing before or after it, or a `,` before it, which would name two programs;
