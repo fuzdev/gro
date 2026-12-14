@@ -5,7 +5,7 @@ import { join } from 'node:path';
 
 import { fs, type FsDir, type FsReadDir } from '#lib/fs.ts';
 import { is_fs_error, type FsError, type FsErrorKind } from '#lib/fs_error.ts';
-import { create_fs_paths, type FsPaths, type FsPathsOptions } from '#lib/fs_paths.ts';
+import { create_fs_paths, type FsPathsOptions, type FsRemovablePaths } from '#lib/fs_paths.ts';
 
 /**
  * A real directory tree for fs tests: `root` is the handle's directory,
@@ -29,7 +29,7 @@ export const create_fs_sandbox = async (): Promise<FsSandbox> => {
 };
 
 /**
- * What a root passes `create_fs_paths`, read from the process when called,
+ * What a root passes `create_fs_paths` to remove through it, read from the process when called,
  * so a test that changes directory protects the directory it's in.
  */
 export const to_fs_paths_options = (): FsPathsOptions => ({
@@ -42,7 +42,7 @@ export const to_fs_paths_options = (): FsPathsOptions => ({
  * so library code runs on a temp project with no `chdir`, its relative paths beneath it.
  * @param project_path - an absolute path to an existing directory
  */
-export const create_project_fs_paths = async (project_path: string): Promise<FsPaths> =>
+export const create_project_fs_paths = async (project_path: string): Promise<FsRemovablePaths> =>
 	create_fs_paths({ ...fs, project: await fs.open_dir(project_path) }, to_fs_paths_options());
 
 /**

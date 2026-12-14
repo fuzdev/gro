@@ -128,7 +128,6 @@ const load_async = async (request: LoaderWorkerRequest): Promise<string> => {
 		fs_module_specifier: to_sibling_url('fs'),
 		fs_paths_module_specifier: to_sibling_url('fs_paths'),
 		env_module_specifier: to_sibling_url('env'),
-		cwd_module_specifier: to_sibling_url('cwd'),
 		dev,
 		env_dir: config.env_dir
 	});

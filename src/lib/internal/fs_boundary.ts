@@ -4,8 +4,8 @@
  *
  * It resolves a path's symlinks through the `Fs` it's given, `fs.real_path` and a handle's
  * `read_link`, so building an `FsPaths` grants nothing beyond what that `Fs` holds.
- * It reads nothing of the process: the working directory and `$HOME` it protects are the root's
- * to pass. It's internal: code gets the boundary as an `FsPaths` built from the root `Fs`.
+ * It reads nothing of the process: the working directory and `$HOME` its removals refuse
+ * are the root's to pass. It's internal: code gets the boundary as an `FsPaths` built from the root `Fs`.
  *
  * @module
  */
@@ -13,7 +13,7 @@
 import type { Fs, FsCopyOptions, FsDir, FsRemoveOptions } from '../fs.ts';
 import { FsError, is_fs_error } from '../fs_error.ts';
 import { fs_search, type FsSearchOptions, type FsSearchResult } from '../fs_search.ts';
-import type { FsOpenedPath, FsPaths, FsPathsOptions } from '../fs_paths.ts';
+import type { FsOpenedPath, FsPaths, FsPathsOptions, FsRemovablePaths } from '../fs_paths.ts';
 import { create_record } from './records.ts';
 import { posix_basename, posix_dirname, posix_join, posix_resolve } from '@fuzdev/fuz_util/path.ts';
 
@@ -136,24 +136,10 @@ const to_opened_path = (dir: FsDir, path: string): FsOpenedPath =>
  * @param fs - the fs root, whose `project` an `open_path` result beneath the project is
  * relative to, whose `open_dir` opens every other directory, and whose `real_path` resolves
  * symlinks
- * @param options - the working directory and `$HOME`, read when this is called,
- * whose protected directories are resolved at the first removal or emptying
  * @param to_absolute - resolves a path as given to an absolute, normalized one
- * @throws `TypeError` - when `options.cwd` isn't an absolute path
  */
-export const create_fs_boundary = (
-	fs: Fs,
-	options: FsPathsOptions,
-	to_absolute: (path: string) => string
-): FsPaths => {
+export const create_fs_boundary = (fs: Fs, to_absolute: (path: string) => string): FsPaths => {
 	const { project } = fs;
-	const { cwd, home } = options;
-	if (typeof cwd !== 'string' || !cwd.startsWith('/')) {
-		throw new TypeError(`an \`FsPaths\` takes an absolute \`cwd\`, not ${JSON.stringify(cwd)}`);
-	}
-	let protected_dirs: Promise<Array<string>> | undefined;
-	const get_protected_dirs = (): Promise<Array<string>> =>
-		(protected_dirs ??= to_protected_dirs(fs, project.path, { cwd, home }));
 
 	const to_project_relative = (real: string): string | null => {
 		const project_path = project.path;
@@ -214,6 +200,37 @@ export const create_fs_boundary = (
 		await dir.copy(real_from.slice(start), real_to.slice(start), options);
 	};
 
+	return Object.freeze(
+		create_record<FsPaths>({ project, open_path, open_dir_path, search_path, copy_path })
+	);
+};
+
+/**
+ * Builds the boundary's ops as `create_fs_boundary` does, with the removals beside them.
+ * `FsRemovablePaths` documents each.
+ * @param fs - as `create_fs_boundary` takes it
+ * @param options - the working directory and `$HOME`, read when this is called,
+ * whose protected directories are resolved at the first removal or emptying
+ * @param to_absolute - as `create_fs_boundary` takes it
+ * @throws `TypeError` - when `options.cwd` isn't an absolute path
+ */
+export const create_removable_fs_boundary = (
+	fs: Fs,
+	options: FsPathsOptions,
+	to_absolute: (path: string) => string
+): FsRemovablePaths => {
+	const { cwd, home } = options;
+	if (typeof cwd !== 'string' || !cwd.startsWith('/')) {
+		throw new TypeError(
+			`an \`FsRemovablePaths\` takes an absolute \`cwd\`, not ${JSON.stringify(cwd)}`
+		);
+	}
+	const boundary = create_fs_boundary(fs, to_absolute);
+	const { project, open_path, open_dir_path, search_path, copy_path } = boundary;
+	let protected_dirs: Promise<Array<string>> | undefined;
+	const get_protected_dirs = (): Promise<Array<string>> =>
+		(protected_dirs ??= to_protected_dirs(fs, project.path, { cwd, home }));
+
 	const empty_dir_path = async (path: string): Promise<void> => {
 		const dir = await open_dir_path(path);
 		if (dir === null) return;
@@ -262,7 +279,7 @@ export const create_fs_boundary = (
 	};
 
 	return Object.freeze(
-		create_record<FsPaths>({
+		create_record<FsRemovablePaths>({
 			project,
 			open_path,
 			open_dir_path,

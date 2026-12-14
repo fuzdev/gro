@@ -3,7 +3,7 @@ import { isAbsolute, relative, resolve } from 'node:path';
 
 import type { DirEntry, FileInfo, FsDir, FsStatOptions } from '#lib/fs.ts';
 import { FsError, is_fs_error } from '#lib/fs_error.ts';
-import type { FsOpenedPath, FsPaths } from '#lib/fs_paths.ts';
+import type { FsOpenedPath, FsRemovablePaths } from '#lib/fs_paths.ts';
 import { fs_search } from '#lib/fs_search.ts';
 import { compare_code_points } from '#lib/internal/code_points.ts';
 
@@ -271,12 +271,14 @@ export const mock_tree = (dir: MockFsDir, tree: Record<string, string | MockTree
 };
 
 /**
- * An `FsPaths` whose ops are all `vi.fn` mocks, over a mock project.
+ * An `FsRemovablePaths` whose ops are all `vi.fn` mocks, over a mock project.
  */
-export type MockFsPaths = FsPaths & {
-	[K in Exclude<keyof FsPaths, 'project'>]: FsPaths[K] extends (...args: infer A) => infer R
+export type MockFsPaths = FsRemovablePaths & {
+	[K in Exclude<keyof FsRemovablePaths, 'project'>]: FsRemovablePaths[K] extends (
+		...args: infer A
+	) => infer R
 		? Mock<(...args: A) => R>
-		: FsPaths[K];
+		: FsRemovablePaths[K];
 } & { readonly project: FsDir & MockFsDir };
 
 const FS_PATHS_OPS = [
@@ -297,7 +299,7 @@ const FS_PATHS_OPS = [
  */
 export const create_mock_fs_paths = (
 	project: MockFsDir = create_mock_fs_dir('/project'),
-	overrides: Partial<Omit<FsPaths, 'project'>> = {}
+	overrides: Partial<Omit<FsRemovablePaths, 'project'>> = {}
 ): MockFsPaths => {
 	const fs_paths: Record<string, unknown> = { project };
 	for (const op of FS_PATHS_OPS) {

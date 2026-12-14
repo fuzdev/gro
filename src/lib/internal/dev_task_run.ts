@@ -3,7 +3,6 @@ import type { Args } from '../dev.task.ts';
 import { Plugins, to_plugin_context, type PluginHost } from '../plugin.ts';
 import { fs } from '../fs.ts';
 import { create_fs_paths } from '../fs_paths.ts';
-import { cwd } from '../cwd.ts';
 import { env } from '../env.ts';
 import { spawn } from '../spawn.ts';
 import { import_module_node } from './node_import_module.ts';
@@ -25,7 +24,7 @@ export const run_dev_task = async (ctx: TaskContext<Args>): Promise<void> => {
 	// a builtin with no grants, so a root: its plugins get the handles it opens,
 	// the Node project loader, and the loader of the Gro it runs files with
 	const host: PluginHost = {
-		fs_paths: create_fs_paths(fs, { cwd: cwd(), home: env.get('HOME') }),
+		fs_paths: create_fs_paths(fs),
 		env,
 		spawn,
 		import_module: import_module_node,

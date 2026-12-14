@@ -325,7 +325,7 @@ A project task runs on gro, in the run's box, only when the policy file lists it
 and its `invoke_task`, and that of every project task it invokes by path, refuses a builtin the entry doesn't list with a `TaskError`, a guardrail, as the cut is.
 The cut above is a [guardrail](glossary.md#guardrail) on either runtime, against a builtin's own mistakes,
 never a boundary. On Node `env` is narrowed and `programs` refuses an ungranted role,
-but `fs_paths` is the run's whole `FsPaths`.
+but `fs_paths` is the run's whole `FsPaths`, typed with its removals only for a builtin granted an fs `write`.
 On gro (built, in the run's kernel box), a command runs under one grant set, its closure's,
 the CLI's row and the grants of every builtin the command invokes, directly or in turn, as its `invokes` mark them, beside the grant flags,
 and the cut gives each builtin its own part of that set.
@@ -446,13 +446,11 @@ handing it the fs boundary the genfile builds as its composition root:
 
 ```ts
 // src/gro_tasks.gen.ts
-import {cwd} from '@fuzdev/gro/cwd.ts';
-import {env} from '@fuzdev/gro/env.ts';
 import {fs} from '@fuzdev/gro/fs.ts';
 import {create_fs_paths} from '@fuzdev/gro/fs_paths.ts';
 import {gen_task_registry} from '@fuzdev/gro/task_registry.ts';
 
-export const gen = gen_task_registry(create_fs_paths(fs, {cwd: cwd(), home: env.get('HOME')}));
+export const gen = gen_task_registry(create_fs_paths(fs));
 ```
 
 `gro gen` then writes `src/gro_tasks.ts`, which augments the `ProjectTasks` interface

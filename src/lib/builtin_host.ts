@@ -2,7 +2,7 @@ import type { Args } from '@fuzdev/fuz_util/args.ts';
 import type { Schema } from '@fuzdev/fuz_schema/schema.ts';
 
 import type { Env } from './env.ts';
-import type { FsPaths } from './fs_paths.ts';
+import type { FsPaths, FsRemovablePaths } from './fs_paths.ts';
 import type { SpawnProgram, SpawnProgramOptions } from './spawn.ts';
 import type { ProcessOutput } from './stdout.ts';
 import type { GroBuiltinTasks } from './gro_builtin_tasks.ts';
@@ -191,10 +191,17 @@ export interface BuiltinPrograms<TRole extends string = string> {
 }
 
 /**
- * The handles a builtin task gets, each present only when its grants name it.
+ * The handles a builtin task gets, each present only when its grants name it,
+ * its `fs_paths` with removals only when they name a `write`.
  */
 export type BuiltinHost<TGrants extends BuiltinTaskGrants = BuiltinTaskGrants> = object &
-	(TGrants extends { fs: BuiltinFsGrant } ? { readonly fs_paths: FsPaths } : unknown) &
+	(TGrants extends { fs: BuiltinFsGrant }
+		? {
+				readonly fs_paths: TGrants extends { fs: { write: ReadonlyArray<string> } }
+					? FsRemovablePaths
+					: FsPaths;
+			}
+		: unknown) &
 	(TGrants extends { env: ReadonlyArray<string> } ? { readonly env: Env } : unknown) &
 	(TGrants extends { stdout: true } ? { readonly stdout: ProcessOutput } : unknown) &
 	(TGrants extends { stderr: true } ? { readonly stderr: ProcessOutput } : unknown) &

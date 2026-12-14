@@ -22,8 +22,6 @@ import {
 import { TaskError } from '../task_error.ts';
 import { fs } from '../fs.ts';
 import { create_fs_paths, type FsPaths } from '../fs_paths.ts';
-import { cwd } from '../cwd.ts';
-import { env } from '../env.ts';
 import { spawn } from '../spawn.ts';
 import { escape_controls } from '../escape_controls.ts';
 import { shell_quote } from './shell_quote.ts';
@@ -37,7 +35,7 @@ export const run_upgrade_task = async ({ task_args, log }: TaskContext<Args>): P
 		task_args,
 		{ forwarded_npm_argv: to_forwarded_argv(NPM_CLI, to_raw_rest_args(args)) },
 		{
-			fs_paths: create_fs_paths(fs, { cwd: cwd(), home: env.get('HOME') }),
+			fs_paths: create_fs_paths(fs),
 			// reaches the remote and the user's credential helpers, so the whole environment
 			git_pull: (origin) => git_pull(to_git_program(spawn, { pass_env: 'all' }), origin),
 			install: (options) =>

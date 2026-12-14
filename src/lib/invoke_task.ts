@@ -49,7 +49,7 @@ import { LIB_DIR, SOURCE_DIR } from './constants.ts';
 import { print_path } from './paths.ts';
 import type { FileInfo } from './fs.ts';
 import { is_fs_error } from './fs_error.ts';
-import type { FsPaths } from './fs_paths.ts';
+import type { FsPaths, FsRemovablePaths } from './fs_paths.ts';
 import type { ImportModule } from './modules.ts';
 import type { Env } from './env.ts';
 import type { Spawn } from './spawn.ts';
@@ -65,10 +65,11 @@ import { shell_quote, shell_quote_args } from './internal/shell_quote.ts';
  */
 export interface GroHandles {
 	/**
-	 * The run's boundary, built from the fs host module with the working directory and `HOME`,
+	 * The run's boundary, built from the fs host module with the working directory and `HOME`
+	 * its removals refuse,
 	 * which opens the task's path and the paths of the hints for a missing one.
 	 */
-	readonly fs_paths: FsPaths;
+	readonly fs_paths: FsRemovablePaths;
 	/**
 	 * Loads the project's modules: its config, its tasks, and its genfiles.
 	 */

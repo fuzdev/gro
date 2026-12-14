@@ -1100,9 +1100,7 @@ Its results are the Node module's, held to them by the differential cases on Gro
   `@fuzdev/gro/fs.ts` is the specifier for every other package.
 - A path that arrives from outside, like a CLI arg, a config value, or one of Gro's well-known paths,
   becomes a handle at one boundary, an `FsPaths` (`@fuzdev/gro/fs_paths.ts`).
-  A composition root builds one from the root and passes it down,
-  `create_fs_paths(fs, {cwd: cwd(), home: env.get('HOME')})`, the working directory and `$HOME` read
-  through their host modules for the directories its removals refuse;
+  A composition root builds one from the root and passes it down, `create_fs_paths(fs)`;
   it opens any path, so nothing builds one from a handle.
   It resolves a relative path against `fs.project`, follows the path's symlinks the way `fs.open_dir` does,
   the same inside and outside the project; then its `open_path` hands back `fs.project` for a real path beneath the project,
@@ -1111,6 +1109,10 @@ Its results are the Node module's, held to them by the differential cases on Gro
   Its `open_dir_path` returns that directory's handle, `null` when nothing is there,
   so on gro a directory a narrow flag grants, like `--allow-write=out`, is written through it,
   while `fs.project` and an `open_path` result beneath the project hold only what the project's root does.
+  It removes nothing: a root that removes builds an `FsRemovablePaths`,
+  `create_fs_paths(fs, {cwd: cwd(), home: env.get('HOME')})`, the working directory and `$HOME` read
+  through their host modules for the directories its removals refuse,
+  and code that takes an `FsPaths` can't remove through one.
   Its `remove_path` and `empty_dir_path` refuse `/`, the project, the working directory, `$HOME` as given and as its real path, and an ancestor of any of them,
   and fail before they act when `$HOME`'s real path can't be read, unless it's missing.
   So on gro any removal or emptying through one given a `$HOME` takes `--allow-read` on `$HOME`, or on its nearest existing ancestor when it's missing,
@@ -1137,8 +1139,8 @@ Its results are the Node module's, held to them by the differential cases on Gro
   the project's modules ([task.md](task.md#a-builtins-host-and-grants)).
   The config loads through a host cut the same way, by the CLI's own grants.
   The rendered `$app/env/public` and `$app/env/private` modules are roots too,
-  importing `fs` and `create_fs_paths` to read the `.env` files, and `env` and `cwd`
-  for the ambient env and the `FsPaths`' protected directories, when they run, so a module importing `$app/env/*` shows those reads in its import graph,
+  importing `fs` and `create_fs_paths` to read the `.env` files, and `env`
+  for the ambient env, when they run, so a module importing `$app/env/*` shows those reads in its import graph,
   while the loader that renders them, on its worker, never loads the host module.
   Nothing imports Gro's `package.json`, and beside the Node-only bootstrap and loader
   (`internal/node_gro_module_path.ts`, `loader.ts`, and its worker's `internal/loader_worker.ts` and `internal/loader_worker_client.ts`), only `internal/node_platform.ts` reads its own
@@ -1444,7 +1446,7 @@ What follows isn't built yet.
 
 - Refuse, in the remove ops themselves, to remove `$HOME` and the working directory, each resolved by the host
   as the run starts, as the roots' rule already refuses the project's directory. The read grant on `$HOME`
-  that `FsPaths`' guard takes on gro goes only once its boundary stops resolving `$HOME` itself.
+  that an `FsRemovablePaths`' guard takes on gro goes only once its boundary stops resolving `$HOME` itself.
 - Bound `set_times` and `chmod` in the run's box. Landlock gates neither at any ABI, and the box allows both
   ([box](box.md#what-a-commands-box-admits)), so code that escapes V8 can retime and rechmod any file it can open, every read root included.
   The descriptor forms (`utimensat(fd, NULL, …)` and `fchmod(fd)`) are ones seccomp could pin, but the built ops pass a path through `/proc/self/fd`,

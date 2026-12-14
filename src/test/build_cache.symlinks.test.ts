@@ -14,7 +14,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import * as build_cache from '#lib/build_cache.ts';
-import type { FsPaths } from '#lib/fs_paths.ts';
+import type { FsRemovablePaths } from '#lib/fs_paths.ts';
 
 import { create_mock_build_cache_metadata } from './build_cache_test_helpers.ts';
 import { create_project_fs_paths } from './fs_test_helpers.ts';
@@ -30,7 +30,7 @@ that the `FsPaths` resolves every relative path beneath, so no op reaches the re
 let base: string;
 let project: string;
 let outside: string;
-let fs_paths: FsPaths;
+let fs_paths: FsRemovablePaths;
 
 beforeEach(async () => {
 	base = realpathSync(mkdtempSync(join(tmpdir(), 'gro-build-cache-symlinks-')));

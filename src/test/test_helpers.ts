@@ -20,7 +20,7 @@ import {
 } from '#lib/builtin_host.ts';
 import type { Spawn } from '#lib/spawn.ts';
 import type { ProcessOutput } from '#lib/stdout.ts';
-import type { FsPaths } from '#lib/fs_paths.ts';
+import type { FsRemovablePaths } from '#lib/fs_paths.ts';
 import { to_raw_rest_args, to_task_args } from '#lib/task_args.ts';
 import { to_implicit_rest_args } from '#lib/forwarded_args.ts';
 import type { GroHandles, GroPlatform, InvokeTaskDeps } from '#lib/invoke_task.ts';
@@ -118,7 +118,7 @@ export interface MockBuiltinContextOptions {
 	spawn?: Spawn;
 	stdout?: ProcessOutput;
 	stderr?: ProcessOutput;
-	fs_paths?: FsPaths;
+	fs_paths?: FsRemovablePaths;
 	/**
 	 * The command plan's `vitest_module_cache`, by default `null`, as on the Node gro.
 	 */

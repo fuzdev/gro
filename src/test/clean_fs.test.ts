@@ -16,7 +16,7 @@ import { join } from 'node:path';
 
 import { clean_fs, discover_dist_dirs } from '#lib/clean_fs.ts';
 import { is_fs_error } from '#lib/fs_error.ts';
-import type { FsPaths } from '#lib/fs_paths.ts';
+import type { FsRemovablePaths } from '#lib/fs_paths.ts';
 import {
 	GRO_DIR_MARKER_CONTENT,
 	GRO_DIR_MARKER_FILENAME,
@@ -37,7 +37,7 @@ relative to it, so cleaning never reaches the repo.
 let base: string;
 let project: string;
 let outside: string;
-let fs_paths: FsPaths;
+let fs_paths: FsRemovablePaths;
 
 beforeEach(async () => {
 	base = realpathSync(mkdtempSync(join(tmpdir(), 'gro-clean-fs-')));

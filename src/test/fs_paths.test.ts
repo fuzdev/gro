@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
 import { fs } from '#lib/fs.ts';
-import { create_fs_paths, type FsPaths } from '#lib/fs_paths.ts';
+import { create_fs_paths, type FsRemovablePaths } from '#lib/fs_paths.ts';
 
 import {
 	assert_fs_error_rejects,
@@ -24,7 +24,7 @@ The boundary's resolution itself is tested in `internal/fs_boundary.test.ts`.
 */
 
 let sandbox: FsSandbox;
-let fs_paths: FsPaths;
+let fs_paths: FsRemovablePaths;
 
 beforeEach(async () => {
 	sandbox = await create_fs_sandbox();

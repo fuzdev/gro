@@ -13,7 +13,7 @@ import {
 import { is_fs_error } from './fs_error.ts';
 import { escape_controls } from './escape_controls.ts';
 import type { FsDir } from './fs.ts';
-import type { FsPaths } from './fs_paths.ts';
+import type { FsPaths, FsRemovablePaths } from './fs_paths.ts';
 import { posix_basename, posix_dirname, posix_resolve } from '@fuzdev/fuz_util/path.ts';
 import {
 	GRO_DIR_MARKER_FILENAME,
@@ -29,7 +29,7 @@ export interface CleanFsDeps {
 	/**
 	 * Opens and removes each cleaned path, relative to the project.
 	 */
-	fs_paths: FsPaths;
+	fs_paths: FsRemovablePaths;
 	/**
 	 * Warned when a linked `.gro/` is unlinked rather than emptied, saying why.
 	 */
@@ -90,7 +90,7 @@ const is_in_project = (fs_paths: FsPaths, real: string): boolean => {
 };
 
 // without a trailing `/`, which would refuse a symlink rather than remove it
-const remove_path = (fs_paths: FsPaths, path: string): Promise<void> =>
+const remove_path = (fs_paths: FsRemovablePaths, path: string): Promise<void> =>
 	fs_paths.remove_path(strip_end(path, '/'), { recursive: true, missing_ok: true });
 
 /**
@@ -103,7 +103,7 @@ const remove_path = (fs_paths: FsPaths, path: string): Promise<void> =>
  * project, unmarked or in a git work tree.
  */
 const clean_gro_dir = async (
-	fs_paths: FsPaths,
+	fs_paths: FsRemovablePaths,
 	path: string,
 	log: Logger | undefined
 ): Promise<void> => {

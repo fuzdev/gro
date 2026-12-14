@@ -4,14 +4,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { fs } from '#lib/fs.ts';
-import { create_fs_paths } from '#lib/fs_paths.ts';
+import { create_fs_paths, type FsRemovablePaths } from '#lib/fs_paths.ts';
 import { FsError } from '#lib/fs_error.ts';
 import { is_protected_dir, to_protected_dirs } from '#lib/internal/fs_boundary.ts';
 import { assert_fs_error_rejects } from '../fs_test_helpers.ts';
 
 /*
 
-The working directory and `$HOME` an `FsPaths` protects are the ones its root passes,
+The working directory and `$HOME` an `FsRemovablePaths` protects are the ones its root passes,
 `$HOME`'s real path resolved through the `Fs` given.
 
 */
@@ -81,6 +81,22 @@ describe('to_protected_dirs and `$HOME`', () => {
 });
 
 describe('create_fs_paths and its options', () => {
+	test('without options, has no removal and resolves no `$HOME`', async () => {
+		const base = create_base();
+		const given = { ...fs, project: await fs.open_dir(base) };
+		const fs_paths = create_fs_paths(given);
+		assert.notProperty(fs_paths, 'remove_path');
+		assert.notProperty(fs_paths, 'empty_dir_path');
+		// every other op is there, as on one with removals
+		const removable = create_fs_paths(given, { cwd: base, home: undefined });
+		assert.deepEqual(
+			Object.keys(removable).filter((key) => !(key in fs_paths)),
+			['empty_dir_path', 'remove_path']
+		);
+		// @ts-expect-error - an `FsPaths` can't be handed to code that removes
+		const _removes: FsRemovablePaths = fs_paths;
+	});
+
 	test('a `$HOME` whose real path fails to resolve refuses the removal before it acts', async () => {
 		const base = create_base();
 		mkdirSync(join(base, 'project'));
@@ -158,7 +174,7 @@ describe('create_fs_paths and its options', () => {
 			assert.throws(
 				() => create_fs_paths(fs, { cwd: cwd as string, home: undefined }),
 				TypeError,
-				'an `FsPaths` takes an absolute `cwd`',
+				'an `FsRemovablePaths` takes an absolute `cwd`',
 				String(cwd)
 			);
 		}

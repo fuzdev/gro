@@ -12,7 +12,7 @@ import {
 } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 
-import type { FsPaths } from '#lib/fs_paths.ts';
+import type { FsPaths, FsRemovablePaths } from '#lib/fs_paths.ts';
 import { format_error_detail } from '#lib/error_detail.ts';
 
 import {
@@ -38,10 +38,10 @@ let project: string;
 let cwd: string;
 let fs: (typeof import('#lib/fs.ts'))['fs'];
 let fs_copy_path: FsPaths['copy_path'];
-let fs_empty_dir_path: FsPaths['empty_dir_path'];
+let fs_empty_dir_path: FsRemovablePaths['empty_dir_path'];
 let fs_open_dir_path: FsPaths['open_dir_path'];
 let fs_open_path: FsPaths['open_path'];
-let fs_remove_path: FsPaths['remove_path'];
+let fs_remove_path: FsRemovablePaths['remove_path'];
 let fs_search_path: FsPaths['search_path'];
 let fs_protected_dirs: () => Promise<Array<string>>;
 let is_protected_dir: (typeof import('#lib/internal/fs_boundary.ts'))['is_protected_dir'];
@@ -460,7 +460,10 @@ describe('fs_open_dir_path', () => {
 describe('a directory beneath the project', () => {
 	// each path the ops open with `fs.open_dir`, which on gro gives the handle the scope
 	// of the run's root holding the directory, where `fs.project` holds only the project's
-	const create_recording = async (): Promise<{ paths: FsPaths; opened: Array<string> }> => {
+	const create_recording = async (): Promise<{
+		paths: FsRemovablePaths;
+		opened: Array<string>;
+	}> => {
 		const { create_fs_paths } = await import('#lib/fs_paths.ts');
 		const opened: Array<string> = [];
 		const paths = create_fs_paths(

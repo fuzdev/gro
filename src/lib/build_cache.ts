@@ -10,7 +10,7 @@ import type { BuildCacheDependencies } from './build_cache_dependencies.ts';
 import { posix_join, posix_normalize } from '@fuzdev/fuz_util/path.ts';
 import type { FsDir } from './fs.ts';
 import { FsError, is_fs_error } from './fs_error.ts';
-import type { FsOpenedPath, FsPaths } from './fs_paths.ts';
+import type { FsOpenedPath, FsPaths, FsRemovablePaths } from './fs_paths.ts';
 import { fs_search } from './fs_search.ts';
 import { git_current_commit_hash } from './git.ts';
 import type { SpawnProgram } from './spawn.ts';
@@ -43,9 +43,12 @@ export interface BuildCacheSaveDeps {
 }
 
 /**
- * What the build cache's checks reach, its key and its save.
+ * What the build cache's checks reach, its key and its save,
+ * and the removal of a cache file that's invalid.
  */
-export interface BuildCacheDeps extends BuildCacheKeyDeps, BuildCacheSaveDeps {}
+export interface BuildCacheDeps extends BuildCacheKeyDeps, BuildCacheSaveDeps {
+	fs_paths: FsRemovablePaths;
+}
 
 /**
  * The inputs to the build cache key.
@@ -151,10 +154,10 @@ export const compute_build_cache_key = async (
  * A cache file that's read but invalid (corrupt, the wrong shape, or an old version)
  * is deleted, the file entry itself, never what a symlink there points at;
  * one that can't be read is left in place.
- * @param fs_paths - opens the project's `.gro/`
+ * @param fs_paths - opens the project's `.gro/`, and removes an invalid file there
  */
 export const load_build_cache_metadata = async (
-	fs_paths: FsPaths
+	fs_paths: FsRemovablePaths
 ): Promise<BuildCacheMetadata | null> => {
 	let contents: string | null;
 	try {

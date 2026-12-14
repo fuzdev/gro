@@ -4,7 +4,7 @@ import type { Logger } from '@fuzdev/fuz_util/log.ts';
 
 import { TaskError } from './task_error.ts';
 import { clean_fs } from './clean_fs.ts';
-import type { FsPaths } from './fs_paths.ts';
+import type { FsRemovablePaths } from './fs_paths.ts';
 import { GitOrigin, to_git_program } from './git.ts';
 import { spawn_result_is_ok, to_spawn_result_message } from './cli.ts';
 import type { BuiltinPrograms, BuiltinTask, BuiltinTaskGrants } from './builtin_host.ts';
@@ -61,7 +61,7 @@ export const task: BuiltinTask<Args, typeof grants> = {
  * What `run_clean` reaches, picked from a builtin's `host` and context.
  */
 export interface CleanDeps {
-	fs_paths: FsPaths;
+	fs_paths: FsRemovablePaths;
 	programs: Pick<BuiltinPrograms<'git_cli'>, 'find'>;
 	log: Logger;
 }

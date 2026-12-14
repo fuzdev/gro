@@ -1,7 +1,6 @@
 import type { Gen } from '../lib/gen.ts';
 import { fs } from '../lib/fs.ts';
 import { create_fs_paths } from '../lib/fs_paths.ts';
-import { cwd } from '../lib/cwd.ts';
 import { task_registry_find_builtins } from '../lib/task_registry.ts';
 import { import_module_node } from '../lib/internal/node_import_module.ts';
 import { posix_dirname, posix_join, posix_relative } from '@fuzdev/fuz_util/path.ts';
@@ -28,7 +27,7 @@ export const gen: Gen = async ({ origin_id }) => {
 	// Gro's `src/lib/`, beside this genfile's `src/docs/`
 	const src_lib_path = posix_join(posix_dirname(origin_id), '../lib');
 	// it removes nothing, so it has no `HOME` to protect
-	const fs_paths = create_fs_paths(fs, { cwd: cwd(), home: undefined });
+	const fs_paths = create_fs_paths(fs);
 	const opened = await fs_paths.open_dir_path(src_lib_path);
 	if (!opened) throw Error(`no directory at ${src_lib_path}`);
 	const tasks = await task_registry_find_builtins(

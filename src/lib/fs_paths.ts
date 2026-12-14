@@ -9,19 +9,19 @@
  * beneath a handle it already holds.
  *
  * It opens any path, so it's built from the root `Fs` and never from a handle:
- * a composition root that imports the host modules builds one with
- * `create_fs_paths(fs, {cwd: cwd(), home: env.get('HOME')})` and passes it down,
- * and code given one reaches what the root's `fs` reaches.
+ * a composition root that imports the host modules builds one with `create_fs_paths(fs)`
+ * and passes it down, and code given one reaches what the root's `fs` reaches.
  * Code that holds a handle gets narrower handles from it, never wider ones by path.
- * The root reads the working directory and `HOME` for the directories its removals refuse,
- * so this module reads nothing of the process and imports no host module.
+ * It removes nothing unless the root passes the directories its removals refuse,
+ * `create_fs_paths(fs, {cwd: cwd(), home: env.get('HOME')})`, which builds an `FsRemovablePaths`.
+ * The root reads both, so this module reads nothing of the process and imports no host module.
  *
  * @module
  */
 
 import type { Fs, FsCopyOptions, FsDir, FsRemoveOptions } from './fs.ts';
 import type { FsSearchOptions, FsSearchResult } from './fs_search.ts';
-import { create_fs_boundary } from './internal/fs_boundary.ts';
+import { create_fs_boundary, create_removable_fs_boundary } from './internal/fs_boundary.ts';
 import { posix_resolve } from '@fuzdev/fuz_util/path.ts';
 
 /**
@@ -99,6 +99,14 @@ export interface FsPaths {
 	 * @throws `FsError` - as `open_path` and `FsDir.copy` do
 	 */
 	copy_path(from: string, to: string, options?: FsCopyOptions): Promise<void>;
+}
+
+/**
+ * An `FsPaths` that also removes: what `create_fs_paths` builds only for a root that says
+ * what its removals refuse (`FsPathsOptions`). Code that removes nothing takes an `FsPaths`,
+ * which one of these is.
+ */
+export interface FsRemovablePaths extends FsPaths {
 	/**
 	 * Empties a directory, its symlinks followed, removing everything in it
 	 * but never the directory itself, so a symlink to it is kept.
@@ -124,8 +132,8 @@ export interface FsPaths {
 }
 
 /**
- * What an `FsPaths` protects beyond its project: the directories its `remove_path` and
- * `empty_dir_path` refuse, with their ancestors and `/`, beside the project.
+ * What an `FsRemovablePaths` protects beyond its project: the directories its `remove_path`
+ * and `empty_dir_path` refuse, with their ancestors and `/`, beside the project.
  * A root reads both from the host modules, so leaving one out fails to typecheck.
  */
 export interface FsPathsOptions {
@@ -148,11 +156,17 @@ export interface FsPathsOptions {
 
 /**
  * Builds the boundary over the fs root, resolving relative paths against `fs.project`.
+ * Without `options` it has no removals, and with them it's an `FsRemovablePaths`.
  * @param fs - the fs host module's `fs`, from `fs.ts`, or a mock of it
  * @param options - the working directory and `$HOME`, which its removals refuse
- * @throws `TypeError` - when `options.cwd` isn't an absolute path
+ * @throws `TypeError` - when `options` are given and their `cwd` isn't an absolute path
  */
-export const create_fs_paths = (fs: Fs, options: FsPathsOptions): FsPaths => {
+export function create_fs_paths(fs: Fs): FsPaths;
+export function create_fs_paths(fs: Fs, options: FsPathsOptions): FsRemovablePaths;
+export function create_fs_paths(fs: Fs, options?: FsPathsOptions): FsPaths {
 	const project_path = fs.project.path;
-	return create_fs_boundary(fs, options, (path) => posix_resolve(project_path, path));
-};
+	const to_absolute = (path: string): string => posix_resolve(project_path, path);
+	return options === undefined
+		? create_fs_boundary(fs, to_absolute)
+		: create_removable_fs_boundary(fs, options, to_absolute);
+}
