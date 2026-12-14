@@ -138,25 +138,6 @@ describe('resolve_task', () => {
 		});
 	});
 
-	test('the `gro/` prefix errors naming the plain builtin', async () => {
-		const resolved = await resolve('gro/check');
-		assert.deepEqual(resolved, {
-			ok: false,
-			reasons: [
-				'The `gro/` prefix is removed, builtins are plain names: use `check`, as in `gro check`.'
-			]
-		});
-		const unknown = await resolve('gro/greet');
-		assert.deepEqual(unknown, {
-			ok: false,
-			reasons: ["The `gro/` prefix is removed, and there's no builtin `greet`."]
-		});
-		assert.deepEqual(await resolve('gro/'), {
-			ok: false,
-			reasons: ['The `gro/` prefix is removed, builtins are plain names: run `gro` to list them.']
-		});
-	});
-
 	test('a path needs a task suffix, with no probing, hinting what exists', async () => {
 		write_tasks(['src/lib/greet.task.ts', 'src/lib/hi.task.js', 'src/lib/hi/a.task.ts']);
 		const not_a_task_path = (input: string) =>
@@ -256,10 +237,6 @@ describe('resolve_task', () => {
 		const unknown = await resolve('gr\u001beet');
 		assert.ok(!unknown.ok);
 		assert.strictEqual(unknown.reasons[0], 'No builtin `gr\\u{1b}eet`.');
-		assert.deepEqual(await resolve('gro/gr\u001beet'), {
-			ok: false,
-			reasons: ["The `gro/` prefix is removed, and there's no builtin `gr\\u{1b}eet`."]
-		});
 	});
 
 	// root reads through the mode, so nothing fails

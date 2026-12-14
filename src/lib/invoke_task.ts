@@ -29,8 +29,6 @@ import { is_reported_error, is_task_error, ReportedError } from './task_error.ts
 import {
 	TASK_PATH_SUFFIX_RULE,
 	find_task_file_for_input,
-	is_removed_builtin_prefix,
-	to_removed_builtin_prefix_message,
 	to_run_task_file_hint,
 	to_task_path_hint,
 	to_task_path_without_verb_message
@@ -396,9 +394,6 @@ export const resolve_task = async (
 		return { ok: false, reasons: await to_no_builtin_reasons(fs_paths, task_name, project_root) };
 	}
 	if (!is_task_path(task_name)) {
-		if (is_removed_builtin_prefix(task_name)) {
-			return { ok: false, reasons: [to_removed_builtin_prefix_message(task_name)] };
-		}
 		const reasons = [
 			`\`${escape_controls(task_name)}\` is not a task path: ${TASK_PATH_SUFFIX_RULE}.`
 		];
@@ -526,7 +521,7 @@ export const invoke_cli = async (
 		return;
 	}
 
-	if (is_task_path_input(task_name) && !is_removed_builtin_prefix(task_name)) {
+	if (is_task_path_input(task_name)) {
 		const log = new Logger('gro');
 		log_error_reasons(log, [await to_task_path_without_verb_message(task_name, fs_paths)]);
 		throw new ReportedError();

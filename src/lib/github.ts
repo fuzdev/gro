@@ -30,13 +30,10 @@ export const github_fetch_commit_prs = async (
 	fetch: typeof globalThis.fetch,
 	token?: string,
 	log?: Logger,
-	cache?: FetchValueCache,
-	api_version?: string
+	cache?: FetchValueCache
 ): Promise<Array<GithubPullRequest> | null> => {
-	const headers = api_version ? new Headers({ 'x-github-api-version': api_version }) : undefined;
 	const url = `https://api.github.com/repos/${owner}/${repo}/commits/${commit_sha}/pulls`;
 	const fetched = await fetch_value(url, {
-		request: { headers },
 		parse: (v: Array<any>) => v.map((p) => s.parse_or_throw(GithubPullRequest, p)),
 		token,
 		cache,

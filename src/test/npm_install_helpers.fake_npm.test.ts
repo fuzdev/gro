@@ -5,7 +5,6 @@ import { join } from 'node:path';
 
 import { install_with_cache_healing, to_install_programs } from '#lib/npm_install_helpers.ts';
 import { spawn } from '#lib/spawn.ts';
-import { fs } from '#lib/fs.ts';
 import { create_mock_process_output } from './process_output_mocks.ts';
 
 /*
@@ -130,18 +129,6 @@ exit 0`);
 		});
 		expect(result).toEqual({ ok: false, stderr: '', detail: 'code 3' });
 		expect((await readFile(join(dir, 'calls'), 'utf8')).trim().split('\n')).toEqual(['called']);
-	});
-
-	test('runs in the cwd handle', async () => {
-		const dir = await create_fake_npm(`pwd -P > "$DIR/cwd"`);
-		const work = join(dir, 'work');
-		await mkdir(work);
-		const handle = await fs.open_dir(work);
-		await install_with_cache_healing(to_install_programs(spawn), {
-			stderr: create_mock_process_output(),
-			cwd: handle
-		});
-		expect((await readFile(join(dir, 'cwd'), 'utf8')).trim()).toBe(handle.path);
 	});
 
 	test('names a missing program in a failed result', async () => {

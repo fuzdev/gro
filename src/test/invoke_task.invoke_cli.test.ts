@@ -559,11 +559,6 @@ describe('invoke_cli', () => {
 		assert.strictEqual(vi.mocked(run_task).mock.calls.length, 0);
 	});
 
-	test('`gro gro/<name>` errors naming the plain builtin', async () => {
-		await assert_reported(cli(cli_task_args('gro/check'), config));
-		assert.include(error_text(), 'use `check`, as in `gro check`');
-	});
-
 	test('`gro <unknown>` errors with no listing fallthrough', async () => {
 		await assert_reported(cli(cli_task_args('greet'), config));
 		assert.include(error_text(), 'No builtin `greet`.');

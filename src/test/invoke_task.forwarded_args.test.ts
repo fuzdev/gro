@@ -9,10 +9,7 @@ import { run_task } from '#lib/run_task.ts';
 import type { GroConfig } from '#lib/gro_config.ts';
 import { log_error_reasons } from '#lib/task_logging.ts';
 import { ReportedError } from '#lib/task_error.ts';
-import {
-	to_removed_builtin_prefix_message,
-	to_task_path_without_verb_message
-} from '#lib/internal/task_hints.ts';
+import { to_task_path_without_verb_message } from '#lib/internal/task_hints.ts';
 import { create_mock_module_graph, create_test_deps } from './test_helpers.ts';
 import { create_project_fs_paths } from './fs_test_helpers.ts';
 import { to_raw_rest_args } from '#lib/task_args.ts';
@@ -149,7 +146,7 @@ describe('invoke_task forwarded args', () => {
 		expect(vi.mocked(run_task).mock.calls[0]![2]).toEqual({ b: true });
 	});
 
-	test('a forwarded path without `gro task` or with the removed prefix fails with the CLI hint', async () => {
+	test('a forwarded path without `gro task` fails with the CLI hint', async () => {
 		for (const input of ['src/lib/check.task.ts', 'gro/check']) {
 			const raw_rest_args = to_raw_rest_args(['check', '--', 'gro', input, '--a']);
 			await expect(
@@ -171,7 +168,7 @@ describe('invoke_task forwarded args', () => {
 		const reasons = vi.mocked(log_error_reasons).mock.calls.map((c) => c[1]);
 		expect(reasons).toEqual([
 			[await to_task_path_without_verb_message('src/lib/check.task.ts', fs_paths, false)],
-			[to_removed_builtin_prefix_message('gro/check')]
+			[await to_task_path_without_verb_message('gro/check', fs_paths, false)]
 		]);
 	});
 

@@ -8,7 +8,6 @@ import type { Spawn, SpawnProgram } from './spawn.ts';
 import type { BuiltinProgramGrant } from './builtin_host.ts';
 import { NPM_CLI } from './constants.ts';
 import { is_spawn_error } from './spawn_error.ts';
-import type { FsReadDir } from './fs.ts';
 import { package_json_load } from './package_json.ts';
 import type { FsPaths } from './fs_paths.ts';
 import type { ProcessOutput } from './stdout.ts';
@@ -102,8 +101,7 @@ export interface NpmCommandResult {
  */
 export type NpmCommandRunner = (
 	program: SpawnProgram,
-	args: ReadonlyArray<string>,
-	options?: { cwd?: FsReadDir }
+	args: ReadonlyArray<string>
 ) => Promise<NpmCommandResult>;
 
 /**
@@ -113,10 +111,10 @@ export type NpmCommandRunner = (
  */
 const create_npm_command_runner =
 	(tee_stderr: ProcessOutput): NpmCommandRunner =>
-	async (program, args, options) => {
+	async (program, args) => {
 		let child;
 		try {
-			child = await program.start(args, { ...options, stdio: ['inherit', 'inherit', 'pipe'] });
+			child = await program.start(args, { stdio: ['inherit', 'inherit', 'pipe'] });
 		} catch (error) {
 			if (is_spawn_error(error))
 				return { ok: false, stderr: '', detail: format_error_detail(error) };
@@ -156,8 +154,6 @@ export type InstallCacheHealingOptions = InstallCacheHealingBaseOptions &
 	);
 
 export interface InstallCacheHealingBaseOptions {
-	/** working directory for the install; defaults to the project root */
-	cwd?: FsReadDir;
 	/** logger for cache-heal progress */
 	log?: Logger;
 	/**
@@ -194,14 +190,14 @@ export interface InstallCacheHealingBaseOptions {
  * and the program is pinned once, for the install and its retry.
  *
  * @param programs - builds npm with the install's environment
- * @param options - cwd, stderr, logger, extra install args, and an injectable runner
+ * @param options - stderr, logger, extra install args, and an injectable runner
  * @returns the result of the (possibly retried) install
  */
 export const install_with_cache_healing = async (
 	programs: InstallPrograms,
 	options: InstallCacheHealingOptions
 ): Promise<NpmCommandResult> => {
-	const { cwd, log, install_args = [], heal_cache = true } = options;
+	const { log, install_args = [], heal_cache = true } = options;
 	const run = options.run ?? create_npm_command_runner(options.stderr);
 	let program: SpawnProgram;
 	try {
@@ -210,10 +206,9 @@ export const install_with_cache_healing = async (
 		if (is_spawn_error(error)) return { ok: false, stderr: '', detail: format_error_detail(error) };
 		throw error;
 	}
-	const install_options = { cwd };
 	const install_command_args = ['install', ...install_args];
 
-	const first = await run(program, install_command_args, install_options);
+	const first = await run(program, install_command_args);
 	if (first.ok) return first;
 
 	// heal only ETARGET-class failures, any other is surfaced as-is
@@ -223,7 +218,7 @@ export const install_with_cache_healing = async (
 
 	log?.warn(st('yellow', 'ETARGET detected \u2014 running `npm cache clean --force` and retrying'));
 
-	const cache_clean = await run(program, ['cache', 'clean', '--force'], install_options);
+	const cache_clean = await run(program, ['cache', 'clean', '--force']);
 	if (!cache_clean.ok) {
 		return {
 			ok: false,
@@ -232,7 +227,7 @@ export const install_with_cache_healing = async (
 		};
 	}
 
-	const retry = await run(program, install_command_args, install_options);
+	const retry = await run(program, install_command_args);
 	if (retry.ok) {
 		log?.info(st('green', 'dependencies installed after cache heal'));
 	}

@@ -12,57 +12,40 @@ export interface ChildOutputTargets {
 }
 
 /**
- * Maps a child's piped output through a transform function to `targets`,
- * chunk by chunk, decoding each stream as UTF-8 across chunk boundaries.
- * Each write is awaited, so a slow reader paces the child.
- * @param targets - where the output goes, `stdout` and `stderr` at a root
+ * Pipes both of a child's piped streams through `transform`, each write awaited,
+ * so a slow reader paces the child.
  * @returns a promise that resolves once both streams have ended and been written
  */
-export const map_child_process_output = async (
+const pipe_both = async (
 	child: SpawnChild,
 	transform: (data: string) => string,
 	targets: ChildOutputTargets
 ): Promise<void> => {
-	await pipe_both(child, transform, targets, false);
-};
-
-const pipe_both = async (
-	child: SpawnChild,
-	transform: (data: string) => string,
-	targets: ChildOutputTargets,
-	by_line: boolean
-): Promise<void> => {
 	await Promise.all([
-		pipe_mapped(child.stdout, targets.stdout, transform, by_line),
-		pipe_mapped(child.stderr, targets.stderr, transform, by_line)
+		pipe_mapped(child.stdout, targets.stdout, transform),
+		pipe_mapped(child.stderr, targets.stderr, transform)
 	]);
 };
 
 /**
- * Pipes `source` to `target` through `transform`, chunk by chunk, or with `by_line`,
+ * Pipes `source` to `target` through `transform`, decoded as UTF-8 across chunk boundaries,
  * whole lines at a time, holding a chunk's text after its last newline until the next completes
  * it, so text a transform matches can't straddle two calls.
  */
 const pipe_mapped = async (
 	source: AsyncIterable<Uint8Array> | null,
 	target: ProcessOutput,
-	transform: (data: string) => string,
-	by_line: boolean
+	transform: (data: string) => string
 ): Promise<void> => {
 	if (source === null) return;
 	const decoder = new TextDecoder('utf-8', { ignoreBOM: true });
 	let held = '';
 	for await (const chunk of source) {
-		let text = decoder.decode(chunk, { stream: true });
-		if (by_line) {
-			text = held + text;
-			const end = text.lastIndexOf('\n') + 1;
-			held = text.slice(end);
-			text = text.slice(0, end);
-			if (!text) continue;
-		}
+		const text = held + decoder.decode(chunk, { stream: true });
+		const end = text.lastIndexOf('\n') + 1;
+		held = text.slice(end);
 		// `false` means the reader left: keep reading so the child never blocks on a full pipe
-		await target.write(transform(text));
+		if (end) await target.write(transform(text.slice(0, end)));
 	}
 	const rest = held + decoder.decode();
 	if (rest) await target.write(transform(rest));
@@ -90,17 +73,11 @@ export const map_child_process_output_cwd = (
 	const color = colors ? (data: string): string => data : strip_ansi;
 	// Escape special characters in the cwd for regexp safety
 	const cwd_escaped = strip_end(cwd, '/').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-	// a cwd of `/` names every path, so none is shortened, and only a stripped output is mapped by
-	// line, so no ANSI code is split across two reads
-	if (!cwd_escaped) return pipe_both(child, color, targets, !colors);
+	// a cwd of `/` names every path, so none is shortened
+	if (!cwd_escaped) return pipe_both(child, color, targets);
 	// not followed by a character that would continue its last segment's name
 	const cwd_reg_exp = new RegExp(cwd_escaped + '(?![\\p{L}\\p{N}_.\\-+@~%=#])', 'gu');
 
 	// a function, so a `$` in the replacement is never read as a pattern
-	return pipe_both(
-		child,
-		(data) => color(data).replace(cwd_reg_exp, () => replacement),
-		targets,
-		true
-	);
+	return pipe_both(child, (data) => color(data).replace(cwd_reg_exp, () => replacement), targets);
 };

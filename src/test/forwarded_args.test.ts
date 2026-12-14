@@ -17,10 +17,7 @@ import {
 } from '#lib/forwarded_args.ts';
 import { TaskError } from '#lib/task_error.ts';
 import { create_project_fs_paths } from './fs_test_helpers.ts';
-import {
-	to_removed_builtin_prefix_message,
-	to_task_path_without_verb_message
-} from '#lib/internal/task_hints.ts';
+import { to_task_path_without_verb_message } from '#lib/internal/task_hints.ts';
 
 const fs_paths = await create_project_fs_paths(process.cwd());
 
@@ -151,15 +148,6 @@ describe('to_forwarded_args_by_command', () => {
 		expect(await to_task_path_without_verb_message('src/lib', fs_paths)).toContain(
 			"List the directory's tasks with `gro task src/lib`."
 		);
-	});
-
-	test('the removed `gro/` prefix throws the CLI hint', async () => {
-		const raw_rest_args = to_raw_rest_args('check -- gro gro/test --a'.split(' '));
-		await expect(to_forwarded_args_by_command(raw_rest_args, fs_paths)).rejects.toThrow(TaskError);
-		await expect(to_forwarded_args_by_command(raw_rest_args, fs_paths)).rejects.toThrow(
-			to_removed_builtin_prefix_message('gro/test')
-		);
-		expect(to_removed_builtin_prefix_message('gro/test')).toContain('use `test`');
 	});
 
 	test('a forwarded flag replacing the positional args is a usage error', async () => {

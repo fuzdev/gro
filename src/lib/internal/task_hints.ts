@@ -1,13 +1,7 @@
 import type { FileInfo } from '../fs.ts';
 import type { FsPaths } from '../fs_paths.ts';
 import { is_fs_error } from '../fs_error.ts';
-import {
-	is_builtin_task_name,
-	is_task_path,
-	TASK_FILE_SUFFIX_JS,
-	TASK_FILE_SUFFIX_TS,
-	TASK_VERB
-} from '../task.ts';
+import { is_task_path, TASK_FILE_SUFFIX_JS, TASK_FILE_SUFFIX_TS, TASK_VERB } from '../task.ts';
 import { escape_controls } from '../escape_controls.ts';
 import { posix_resolve } from '@fuzdev/fuz_util/path.ts';
 import { shell_quote } from './shell_quote.ts';
@@ -16,30 +10,6 @@ import { shell_quote } from './shell_quote.ts';
  * The rule every task path follows, for errors about one that doesn't.
  */
 export const TASK_PATH_SUFFIX_RULE = `task paths end in \`${TASK_FILE_SUFFIX_TS}\` or \`${TASK_FILE_SUFFIX_JS}\``;
-
-/**
- * The prefix that once forced a builtin, now an error naming the plain builtin.
- */
-const REMOVED_BUILTIN_PREFIX = 'gro/';
-
-/**
- * Whether a task input uses the removed `gro/` prefix, as opposed to a task path that starts with `gro/`.
- */
-export const is_removed_builtin_prefix = (input: string): boolean =>
-	input.startsWith(REMOVED_BUILTIN_PREFIX) && !is_task_path(input);
-
-/**
- * The error for a task input with the removed `gro/` prefix, naming the plain builtin when there is one.
- * @param input - a task input for which `is_removed_builtin_prefix` is true
- */
-export const to_removed_builtin_prefix_message = (input: string): string => {
-	const builtin_name = input.slice(REMOVED_BUILTIN_PREFIX.length);
-	return is_builtin_task_name(builtin_name)
-		? `The \`${REMOVED_BUILTIN_PREFIX}\` prefix is removed, builtins are plain names: use \`${builtin_name}\`, as in \`gro ${builtin_name}\`.`
-		: builtin_name
-			? `The \`${REMOVED_BUILTIN_PREFIX}\` prefix is removed, and there's no builtin \`${escape_controls(builtin_name)}\`.`
-			: `The \`${REMOVED_BUILTIN_PREFIX}\` prefix is removed, builtins are plain names: run \`gro\` to list them.`;
-};
 
 /**
  * The error for a path given where a task name goes, like `gro src/lib/x.task.ts`,

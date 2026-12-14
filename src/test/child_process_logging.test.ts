@@ -3,7 +3,6 @@ import { wait } from '@fuzdev/fuz_util/async.ts';
 
 import {
 	map_child_process_output_cwd,
-	map_child_process_output,
 	type ChildOutputTargets
 } from '#lib/child_process_logging.ts';
 
@@ -33,15 +32,17 @@ afterEach(() => {
 	vi.restoreAllMocks();
 });
 
-describe('map_child_process_output', () => {
+describe('map_child_process_output_cwd', () => {
 	test('a multi-byte character split across chunks decodes whole, per stream', async () => {
 		const { out, err, targets } = capture_output();
 		const stdout = create_mock_stream();
 		const stderr = create_mock_stream();
-		const written = map_child_process_output(
+		const written = map_child_process_output_cwd(
 			create_mock_child({ stdout: stdout.stream, stderr: stderr.stream }),
-			(data) => data,
-			targets
+			'.',
+			'/a',
+			targets,
+			true
 		);
 		// the euro sign's three bytes and a four-byte emoji, interleaved across the streams
 		stdout.push(bytes(0x61, 0xe2));
@@ -57,18 +58,20 @@ describe('map_child_process_output', () => {
 		assert.strictEqual(err.join(''), '🙂');
 	});
 
-	test('a truncated character at the end is flushed through the transform', async () => {
+	test('a truncated character at the end is flushed', async () => {
 		const { out, targets } = capture_output();
 		const stdout = create_mock_stream();
-		const written = map_child_process_output(
+		const written = map_child_process_output_cwd(
 			create_mock_child({ stdout: stdout.stream }),
-			(data) => `[${data}]`,
-			targets
+			'.',
+			'/a',
+			targets,
+			true
 		);
 		stdout.push(bytes(0x61, 0xe2));
 		stdout.end();
 		await written;
-		assert.strictEqual(out.join(''), '[a][�]');
+		assert.strictEqual(out.join(''), 'a�');
 	});
 
 	test('resolves only after both streams have ended and been written', async () => {
@@ -76,26 +79,28 @@ describe('map_child_process_output', () => {
 		const stdout = create_mock_stream();
 		const stderr = create_mock_stream();
 		let settled = false;
-		const written = map_child_process_output(
+		const written = map_child_process_output_cwd(
 			create_mock_child({ stdout: stdout.stream, stderr: stderr.stream }),
-			(data) => data,
-			targets
+			'.',
+			'/a',
+			targets,
+			true
 		).then(() => {
 			settled = true;
 		});
 
-		stdout.push(bytes(0x61));
+		stdout.push(bytes(0x61, 0x0a));
 		await wait(0);
-		assert.strictEqual(out.join(''), 'a');
+		assert.strictEqual(out.join(''), 'a\n');
 		assert.ok(!settled);
 
 		stdout.end();
 		await wait(0);
 		assert.ok(!settled, 'stderr is still open');
 
-		stderr.push(bytes(0x62));
+		stderr.push(bytes(0x62, 0x0a));
 		await wait(0);
-		assert.strictEqual(err.join(''), 'b');
+		assert.strictEqual(err.join(''), 'b\n');
 		assert.ok(!settled, 'stderr has not ended');
 
 		stderr.end();
@@ -104,11 +109,15 @@ describe('map_child_process_output', () => {
 	});
 
 	test('a child with no piped output resolves', async () => {
-		await map_child_process_output(create_mock_child(), (data) => data, capture_output().targets);
+		await map_child_process_output_cwd(
+			create_mock_child(),
+			'.',
+			'/a',
+			capture_output().targets,
+			true
+		);
 	});
-});
 
-describe('map_child_process_output_cwd', () => {
 	test('replaces the cwd, trailing slash and regexp characters included, keeping colors', async () => {
 		const { out, targets } = capture_output();
 		const stdout = create_mock_stream();

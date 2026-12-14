@@ -14,11 +14,7 @@ import { TaskError } from './task_error.ts';
 import type { FsPaths } from './fs_paths.ts';
 import { to_optional_string, to_positionals } from './internal/task_positionals.ts';
 import { shell_quote_args } from './internal/shell_quote.ts';
-import {
-	is_removed_builtin_prefix,
-	to_removed_builtin_prefix_message,
-	to_task_path_without_verb_message
-} from './internal/task_hints.ts';
+import { to_task_path_without_verb_message } from './internal/task_hints.ts';
 
 /**
  * Splits `raw_rest_args` into its sections, each the verbatim args after a `--`
@@ -207,8 +203,7 @@ export const merge_forwarded_args = (args: Args | undefined, forwarded: Args): A
  *   and it stats a path given without `gro task` for the error's hint
  * @returns the forwarded args of each Gro task command
  * @throws TaskError when a `gro` section names no task, a `gro task` section no path,
- *   a section names a path without `gro task` or a task with the removed `gro/` prefix,
- *   or a flag replaces a section's positional args
+ *   a section names a path without `gro task`, or a flag replaces a section's positional args
  */
 export const to_forwarded_args_by_command = async (
 	raw_rest_args: ReadonlyArray<string>,
@@ -235,8 +230,6 @@ export const to_forwarded_args_by_command = async (
 				);
 			}
 			command += ' ' + to_task_path(task_path, root);
-		} else if (is_removed_builtin_prefix(task_name)) {
-			throw new TaskError(to_removed_builtin_prefix_message(task_name));
 		} else if (is_task_path_input(task_name)) {
 			// a forwarded section can run a task but not list one
 			throw new TaskError(await to_task_path_without_verb_message(task_name, fs_paths, false));
