@@ -71,7 +71,7 @@ fn a_read_the_prepass_kept_is_checked_against_the_box() {
     tree.files.insert("/q/pkg.json", project);
     tree.links.insert("/p/package.json", "/q/pkg.json");
     let mut reads = Reads::default();
-    let (entry, roots) = resolver::resolve_entry(
+    let (entry, roots, _) = resolver::resolve_entry(
         &RecordingTree::new(&tree, &mut reads),
         Path::new("/p/main.ts"),
         Path::new("/"),

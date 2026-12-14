@@ -45,7 +45,7 @@ fn settled_after_a_stop(name: &str, main: &str) -> String {
     std::thread::Builder::new()
         .stack_size(STACK_SIZE)
         .spawn(move || {
-            let (entry, roots) = resolve_entry(&DiskTree, Path::new("main.mjs"), &cwd).unwrap();
+            let (entry, roots, _) = resolve_entry(&DiskTree, Path::new("main.mjs"), &cwd).unwrap();
             let loader = Rc::new(Loader::new(&entry, roots, Recording::Off));
             let event_loop = tokio::runtime::Builder::new_current_thread()
                 .enable_all()

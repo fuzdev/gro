@@ -29,7 +29,7 @@ fn a_resolution_carries_its_file_id() {
     assert_ne!(id("/p/a.js"), id("/p/b.mjs"));
     assert_eq!(file_id("./link.js"), id("/p/real/linked.js"));
     assert_eq!(file_id("./real/linked.js"), id("/p/real/linked.js"));
-    let (entry, _) = resolve_entry(&tree, Path::new("main.js"), Path::new("/p")).unwrap();
+    let (entry, _, _) = resolve_entry(&tree, Path::new("main.js"), Path::new("/p")).unwrap();
     assert_eq!(entry.file_id, id("/p/main.js"));
     // a bare specifier's target too
     let packages = packages();

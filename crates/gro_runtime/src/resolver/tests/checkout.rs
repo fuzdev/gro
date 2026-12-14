@@ -248,7 +248,7 @@ fn a_package_s_host_module_file_in_gro_s_checkout_is_never_its_builtin() {
 fn the_entry_records_its_project_s_name() {
     for package_json in [GRO_PACKAGE_JSON, r#"{"name": "p", "type": "module"}"#] {
         let tree = checkout(package_json);
-        let (resolution, roots) =
+        let (resolution, roots, _) =
             resolve_entry(&tree, Path::new("src/lib/n.gen.ts"), Path::new("/p")).unwrap();
         assert_eq!(roots.gro_checkout(), package_json == GRO_PACKAGE_JSON);
         let project = resolution

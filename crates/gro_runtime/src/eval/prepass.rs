@@ -123,7 +123,7 @@ pub fn prepass(options: EvalOptions) -> Result<Prepass, PrepassError> {
         failure
     };
     let mut reads = Reads::default();
-    let resolved = resolver::resolve_entry_with_bound(
+    let resolved = resolver::resolve_entry(
         &RecordingTree::new(&DiskTree, &mut reads),
         &options.entry,
         &options.cwd,

@@ -442,7 +442,7 @@ fn a_self_reference_stays_inside_its_package_directory() {
 #[test]
 fn an_entry_inside_node_modules_runs_as_its_package() {
     let tree = contained();
-    let (entry, roots) =
+    let (entry, roots, _) =
         resolve_entry(&tree, Path::new("node_modules/foo/i.mjs"), Path::new("/p")).unwrap();
     let foo = package_root("/p/node_modules/foo", "foo", Some("1.0.0"), false);
     assert_eq!(entry.root.dir, foo.dir);
@@ -456,7 +456,8 @@ fn an_entry_inside_node_modules_runs_as_its_package() {
         }]
     );
     // a project's entry reads the walk for its project root, and its name
-    let (project_entry, _) = resolve_entry(&tree, Path::new("main.ts"), Path::new("/p")).unwrap();
+    let (project_entry, _, _) =
+        resolve_entry(&tree, Path::new("main.ts"), Path::new("/p")).unwrap();
     assert_eq!(
         project_entry.files_consulted,
         [ConsultedFile {
@@ -483,7 +484,7 @@ fn an_entry_inside_node_modules_runs_as_its_package() {
         files,
         ..MemoryTree::default()
     };
-    let (entry, roots) = resolve_entry(
+    let (entry, roots, _) = resolve_entry(
         &tree,
         Path::new("/p/node_modules/.deno/q@1/node_modules/q/i.mjs"),
         Path::new("/"),
@@ -507,7 +508,7 @@ fn an_entry_inside_node_modules_runs_as_its_package() {
             ..contained()
         };
         let error = resolve_entry(&tree, Path::new(path), Path::new("/p"))
-            .map(|(entry, _)| entry)
+            .map(|(entry, ..)| entry)
             .unwrap_err();
         assert_eq!(
             error.kind,

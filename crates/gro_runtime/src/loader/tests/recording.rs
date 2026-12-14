@@ -124,7 +124,7 @@ fn the_consulted_files_are_the_union_of_every_resolution() {
 fn resolve_bar_twice(recording: Recording) -> (Graph, usize) {
     let mut tree = tree();
     tree.files.insert("/p/src/deep.ts", "");
-    let (entry, roots) =
+    let (entry, roots, _) =
         resolver::resolve_entry(&tree, Path::new("/p/main.ts"), Path::new("/")).unwrap();
     let tree = LoggingTree::new(tree);
     let loader = Loader::new(&entry, roots, recording);
@@ -181,7 +181,7 @@ fn a_consulted_file_is_read_once_and_each_path_passed_is_absent() {
     // and a record passed in is dropped off
     let mut reads = Reads::default();
     RecordingTree::new(&tree(), &mut reads).note_absent(Path::new("/p/x"));
-    let (entry, roots) =
+    let (entry, roots, _) =
         resolver::resolve_entry(&tree(), Path::new("/p/main.ts"), Path::new("/")).unwrap();
     let loader = Loader::new(&entry, roots.clone(), Recording::Off).with_reads(reads.clone());
     assert!(loader.into_graph().reads().absent().is_empty());

@@ -17,7 +17,7 @@ fn read(fixtures: &DiskFixtures, entry: &str) -> ReadGraph {
 /// The graph of `entry` among `fixtures`, read as a run reads it with
 /// `--allow-read=` naming `read`, real paths, the walk on tsv's stack.
 fn read_with(fixtures: &DiskFixtures, entry: &str, read: &[PathBuf]) -> ReadGraph {
-    let (entry, roots) =
+    let (entry, roots, _) =
         resolver::resolve_entry(&DiskTree, Path::new(entry), fixtures.dir()).unwrap();
     tsv_ts::run_with_stack(|| {
         crate::loader::prepass::read_graph(

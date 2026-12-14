@@ -376,7 +376,7 @@ fn invalid_import_specifiers_and_empty() {
 #[test]
 fn entry() {
     let cwd = Path::new("/p");
-    let entry = |path| resolve_entry(&tree(), Path::new(path), cwd).map(|(entry, _)| entry);
+    let entry = |path| resolve_entry(&tree(), Path::new(path), cwd).map(|(entry, ..)| entry);
     assert_eq!(entry("main.js").unwrap().url.as_str(), "file:///p/main.js");
     assert_eq!(
         entry("lib/c.js").unwrap().url.as_str(),

@@ -98,6 +98,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use deno_core::{OpState, v8};
+use gro_v8::PendingArrayBuffer;
 
 use super::error_class::{DeclaredFamily, ErrorClasses};
 use super::handle::{self, FS_READ_DIR, HandleKind, SPAWN, SPAWN_PROGRAM};
@@ -721,6 +722,19 @@ fn make_root<'s>(
     let place = v8::Integer::new_from_unsigned(scope, u32::try_from(place).ok()?).into();
     let held = frozen_record(scope, &[(SCOPE, place), (NAMES, names)])?;
     handle::make(scope, &SPAWN, prototype, held.into(), &[])
+}
+
+/// `bytes` copied into a `Uint8Array` of its own buffer, from the isolate's
+/// allocator, none when V8 makes none.
+fn bytes_value<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    bytes: &[u8],
+) -> Option<v8::Local<'s, v8::Uint8Array>> {
+    let mut buffer = PendingArrayBuffer::new(scope, bytes.len());
+    buffer.bytes_mut().copy_from_slice(bytes);
+    let length = buffer.len();
+    let buffer = buffer.into_array_buffer(scope);
+    v8::Uint8Array::new(scope, buffer, 0, length)
 }
 
 /// A new frozen null-prototype record of `entries`.

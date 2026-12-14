@@ -209,7 +209,7 @@ fn on_loader<T: Send + 'static>(
     std::thread::Builder::new()
         .stack_size(STACK_SIZE)
         .spawn(move || {
-            let (entry, roots) =
+            let (entry, roots, _) =
                 crate::resolver::resolve_entry(&DiskTree, Path::new("main.mjs"), &cwd).unwrap();
             let loader = Rc::new(Loader::new(&entry, roots, Recording::Off));
             let tokio = tokio::runtime::Builder::new_current_thread()

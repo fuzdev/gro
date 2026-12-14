@@ -79,7 +79,6 @@ use gro_sys::signal::{
     FORWARDED_CHILDREN, ForwardReservation, GUARDED_GROUPS, GroupGuard, GroupReservation,
     SignalForward, Unreserved,
 };
-use gro_v8::PendingArrayBuffer;
 use tokio::net::unix::pipe;
 
 use super::pins::{Pin, PinKind};
@@ -1041,11 +1040,7 @@ pub(super) fn finish<'s>(
                     throw_range_error(scope, UNALLOCATED);
                     return None;
                 }
-                let mut buffer = PendingArrayBuffer::new(scope, bytes.len());
-                buffer.bytes_mut().copy_from_slice(bytes);
-                let length = buffer.len();
-                let buffer = buffer.into_array_buffer(scope);
-                entries.push((key, v8::Uint8Array::new(scope, buffer, 0, length)?.into()));
+                entries.push((key, super::bytes_value(scope, bytes)?.into()));
             }
         }
     }

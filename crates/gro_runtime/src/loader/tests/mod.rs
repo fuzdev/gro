@@ -53,7 +53,7 @@ const STATIC: Reached = Reached::Import(Reach::Static);
 
 /// A loader for the graph of `/p/main.ts` in `tree`, recording in full.
 fn new_loader(tree: &MemoryTree) -> Loader {
-    let (entry, roots) =
+    let (entry, roots, _) =
         resolver::resolve_entry(tree, Path::new("/p/main.ts"), Path::new("/")).unwrap();
     Loader::new(&entry, roots, Recording::Full)
 }
@@ -104,7 +104,7 @@ impl DiskFixtures {
 
     /// A loader for the graph of `entry`, recording as `recording` says.
     fn loader_recording(&self, entry: &str, recording: Recording) -> Loader {
-        let (entry, roots) =
+        let (entry, roots, _) =
             resolver::resolve_entry(&DiskTree, Path::new(entry), self.dir()).unwrap();
         Loader::new(&entry, roots, recording)
     }

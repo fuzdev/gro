@@ -12,8 +12,30 @@ use super::roots::{Origin, Root, Roots};
 use super::tree::SourceTree;
 use super::walk::{Consulted, Walk, find_bound, read_package_json};
 
-/// Resolves the entry module at `path`, relative to `cwd`, returning it and
-/// the roots its graph starts with.
+/// How the entry's project root was found, which [`resolve_entry`] reports
+/// beside the resolution.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum EntryBound {
+    /// The walk for the project root found one: the project root is the
+    /// directory of the first `package.json` at or above the entry, outside
+    /// `node_modules`, that isn't a type marker.
+    Found,
+    /// The walk ended with none, at the filesystem's root or, when
+    /// `stopped_at` is set, at that world-writable directory, so the project
+    /// root is the entry's own directory.
+    Unbounded {
+        /// The world-writable directory the walk stopped at, reading nothing
+        /// in it; unset when it reached the filesystem's root.
+        stopped_at: Option<PathBuf>,
+    },
+    /// The entry is inside `node_modules`: its project root is the directory
+    /// holding the first `node_modules` segment, found by the path, not by a
+    /// walk.
+    InNodeModules,
+}
+
+/// Resolves the entry module at `path`, relative to `cwd`, returning it,
+/// the roots its graph starts with, and how its project root was found.
 ///
 /// `cwd` is an absolute path, and an absolute `path` ignores it. The same rules
 /// apply as to an import: the extension is mandatory, a path ending in `/`, or
@@ -35,42 +57,6 @@ use super::walk::{Consulted, Walk, find_bound, read_package_json};
 ///
 /// Returns a [`ResolveError`] when the path names no loadable module.
 pub fn resolve_entry(
-    tree: &(impl SourceTree + ?Sized),
-    path: &Path,
-    cwd: &Path,
-) -> Result<(Resolution, Roots), ResolveError> {
-    resolve_entry_with_bound(tree, path, cwd).map(|(resolution, roots, _)| (resolution, roots))
-}
-
-/// How the entry's project root was found, which [`resolve_entry_with_bound`]
-/// reports beside the resolution.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum EntryBound {
-    /// The walk for the project root found one: the project root is the
-    /// directory of the first `package.json` at or above the entry, outside
-    /// `node_modules`, that isn't a type marker.
-    Found,
-    /// The walk ended with none, at the filesystem's root or, when
-    /// `stopped_at` is set, at that world-writable directory, so the project
-    /// root is the entry's own directory.
-    Unbounded {
-        /// The world-writable directory the walk stopped at, reading nothing
-        /// in it; unset when it reached the filesystem's root.
-        stopped_at: Option<PathBuf>,
-    },
-    /// The entry is inside `node_modules`: its project root is the directory
-    /// holding the first `node_modules` segment, found by the path, not by a
-    /// walk.
-    InNodeModules,
-}
-
-/// Resolves the entry as [`resolve_entry`] does, and also returns how its
-/// project root was found.
-///
-/// # Errors
-///
-/// Returns a [`ResolveError`] when the path names no loadable module.
-pub fn resolve_entry_with_bound(
     tree: &(impl SourceTree + ?Sized),
     path: &Path,
     cwd: &Path,

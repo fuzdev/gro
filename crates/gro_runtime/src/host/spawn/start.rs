@@ -35,7 +35,6 @@ use std::sync::Arc;
 
 use deno_core::{JsRuntime, OpState, v8};
 use gro_sys::child::Ended;
-use gro_v8::PendingArrayBuffer;
 
 use super::child::{Child, ChildTask, Chunk, Closed, StartedChild};
 use super::launch::{self, Reads, Stream};
@@ -610,13 +609,7 @@ fn chunk_result<'s>(
 ) -> Option<v8::Local<'s, v8::Value>> {
     let (done, value): (bool, v8::Local<v8::Value>) = match chunk {
         None => (true, v8::undefined(scope).into()),
-        Some(bytes) => {
-            let mut buffer = PendingArrayBuffer::new(scope, bytes.len());
-            buffer.bytes_mut().copy_from_slice(&bytes);
-            let length = buffer.len();
-            let buffer = buffer.into_array_buffer(scope);
-            (false, v8::Uint8Array::new(scope, buffer, 0, length)?.into())
-        }
+        Some(bytes) => (false, super::bytes_value(scope, &bytes)?.into()),
     };
     let keys = [name(scope, "done")?, name(scope, "value")?];
     let values = [v8::Boolean::new(scope, done).into(), value];

@@ -63,7 +63,7 @@ fn tree(base: &str) -> MemoryTree {
 fn dump_of(base: &str, imports: &[(&str, &str)]) -> GraphDump {
     let tree = tree(base);
     let mut reads = Reads::default();
-    let (entry, roots, _) = resolver::resolve_entry_with_bound(
+    let (entry, roots, _) = resolver::resolve_entry(
         &RecordingTree::new(&tree, &mut reads),
         Path::new(&format!("{base}/p/src/main.ts")),
         Path::new("/"),
@@ -281,7 +281,7 @@ fn an_absent_path_appearing_changes_the_dump() {
     tree.files
         .insert("/w/p/src/package.json", r#"{"type": "module"}"#);
     let mut reads = Reads::default();
-    let (entry, roots, _) = resolver::resolve_entry_with_bound(
+    let (entry, roots, _) = resolver::resolve_entry(
         &RecordingTree::new(&tree, &mut reads),
         Path::new("/w/p/src/main.ts"),
         Path::new("/"),
@@ -325,7 +325,7 @@ fn ids_are_relative_to_the_project_and_escaped() {
 #[test]
 fn a_consulted_file_with_no_read_is_unread() {
     let tree = tree("/w");
-    let (entry, roots) =
+    let (entry, roots, _) =
         resolver::resolve_entry(&tree, Path::new("/w/p/src/main.ts"), Path::new("/")).unwrap();
     let graph = Graph::new(&entry, roots, Recording::Full);
     assert_eq!(
@@ -343,7 +343,7 @@ fn a_builtin_module_recorded_has_no_dump() {
     let base = "/w";
     let tree = tree(base);
     let mut reads = Reads::default();
-    let (entry, roots, _) = resolver::resolve_entry_with_bound(
+    let (entry, roots, _) = resolver::resolve_entry(
         &RecordingTree::new(&tree, &mut reads),
         Path::new("/w/p/src/main.ts"),
         Path::new("/"),

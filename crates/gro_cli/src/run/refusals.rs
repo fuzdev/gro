@@ -394,63 +394,50 @@ fn module_hint(capability: Capability) -> Option<String> {
 }
 
 /// The hint naming what the policy file could accept for the packages that
-/// imported what needs it, if any did: each package's kind of grant by its
-/// JSON path in the file, of a package whose name [`is_npm_name`] takes,
-/// saying `some of what` when it can't show each, and none when it can show
-/// none. `fs`, whose entry is an object, not `true`, has its own line
-/// ([`package_fs_hint`]).
+/// imported what needs it, if any did, but for `fs`, whose entry is an
+/// object, not `true`, and has its own line ([`package_fs_hint`]).
 fn package_hint(refused: &Refusals) -> Option<String> {
-    let needs = refused.needed.iter().filter_map(|needed| match needed {
-        NeededGrant::Package { name, capability } if *capability != Capability::Fs => {
-            Some((name, capability))
-        }
-        _ => None,
-    });
+    let (paths, what) = package_paths(refused, |capability| capability != Capability::Fs)?;
+    Some(format!(
+        "hint: set {paths} to true in the project's {POLICY_FILE} to grant {what} packages imported"
+    ))
+}
+
+/// The hint naming the packages whose import of `fs` the policy file could
+/// let through by accepting them `fs`.
+fn package_fs_hint(refused: &Refusals) -> Option<String> {
+    let (paths, what) = package_paths(refused, |capability| capability == Capability::Fs)?;
+    Some(format!(
+        "hint: add {paths}, naming the directories each reads and writes, in the project's \
+         {POLICY_FILE} to grant {what} packages imported"
+    ))
+}
+
+/// What packages imported that needs a capability `wanted` takes, as a hint
+/// names it: each package's kind of grant by its JSON path in the policy
+/// file, of a package whose name [`is_npm_name`] takes, beside `what`, or
+/// `some of what` when it can't show each. None when it can show none.
+fn package_paths(
+    refused: &Refusals,
+    wanted: impl Fn(Capability) -> bool,
+) -> Option<(String, &'static str)> {
     let mut some = refused.more_names.contains(&NameKind::Package);
     let mut paths = Vec::new();
-    for (name, capability) in needs {
+    for needed in &refused.needed {
+        let NeededGrant::Package { name, capability } = needed else {
+            continue;
+        };
+        if !wanted(*capability) {
+            continue;
+        }
         if is_npm_name(name) {
             paths.push(format!("{}.{capability}", package_path(name)));
         } else {
             some = true;
         }
     }
-    (!paths.is_empty()).then(|| {
-        let what = if some { "some of what" } else { "what" };
-        format!(
-            "hint: set {} to true in the project's {POLICY_FILE} to grant {what} packages imported",
-            prose_list(&paths, Conjunction::And)
-        )
-    })
-}
-
-/// The hint naming the packages whose import of `fs` the policy file could
-/// let through by accepting them `fs`, by each one's JSON path in the file,
-/// as [`package_hint`] names them.
-fn package_fs_hint(refused: &Refusals) -> Option<String> {
-    let mut some = refused.more_names.contains(&NameKind::Package);
-    let mut paths = Vec::new();
-    for needed in &refused.needed {
-        if let NeededGrant::Package {
-            name,
-            capability: Capability::Fs,
-        } = needed
-        {
-            if is_npm_name(name) {
-                paths.push(format!("{}.fs", package_path(name)));
-            } else {
-                some = true;
-            }
-        }
-    }
-    (!paths.is_empty()).then(|| {
-        let what = if some { "some of what" } else { "what" };
-        format!(
-            "hint: add {}, naming the directories each reads and writes, in the project's \
-             {POLICY_FILE} to grant {what} packages imported",
-            prose_list(&paths, Conjunction::And)
-        )
-    })
+    let what = if some { "some of what" } else { "what" };
+    (!paths.is_empty()).then(|| (prose_list(&paths, Conjunction::And), what))
 }
 
 /// The hint for what `fs` refused the package `name`, one [`is_npm_name`]

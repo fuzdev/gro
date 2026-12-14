@@ -252,46 +252,25 @@ pub enum Need {
     Optional,
 }
 
-/// One rule: a handle opened before the box goes up, what it names, and
-/// what it grants beneath it.
+/// One rule: a handle opened before the box goes up, and what it names and
+/// grants beneath it.
 #[derive(Debug)]
 pub struct Rule {
     /// The handle, `O_PATH`: what Landlock's rule names.
     handle: OwnedFd,
-    /// Its absolute path when it opened, for messages.
-    path: PathBuf,
-    /// What it names.
-    kind: Kind,
-    /// What it grants.
-    rights: Rights,
-    /// Why it's there.
-    source: RuleSource,
+    /// What it names and grants, which outlives the handle.
+    installed: InstalledRule,
 }
 
 impl Rule {
-    /// Its absolute path when it opened.
-    pub fn path(&self) -> &Path {
-        &self.path
-    }
-
-    /// What it names.
-    pub const fn kind(&self) -> Kind {
-        self.kind
-    }
-
-    /// What it grants.
-    pub const fn rights(&self) -> Rights {
-        self.rights
-    }
-
-    /// Why it's there.
-    pub const fn source(&self) -> RuleSource {
-        self.source
+    /// What it names and grants.
+    pub const fn installed(&self) -> &InstalledRule {
+        &self.installed
     }
 
     /// The Landlock rights it grants (`Rights::access`).
     pub(super) fn access(&self) -> BitFlags<AccessFs> {
-        self.rights.access(self.kind)
+        self.installed.rights.access(self.installed.kind)
     }
 
     /// Its handle, which Landlock's rule names.
@@ -300,14 +279,14 @@ impl Rule {
     }
 }
 
-/// A rule as the box installed it: what it named and granted, without its
-/// handle, which the box's install hands back beside it
-/// (`BoxRules::into_installed`).
+/// What a rule names and grants, without its handle: a [`Rule`] holds one
+/// beside its handle from its open, and the box's install hands it back to
+/// outlive that handle (`BoxRules::into_installed`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InstalledRule {
     /// Its absolute path when it opened, for messages.
     path: PathBuf,
-    /// What it named.
+    /// What it names.
     kind: Kind,
     /// What it grants.
     rights: Rights,
@@ -321,7 +300,7 @@ impl InstalledRule {
         &self.path
     }
 
-    /// What it named.
+    /// What it names.
     pub const fn kind(&self) -> Kind {
         self.kind
     }
@@ -364,13 +343,15 @@ impl BoxRules {
                 .enumerate()
                 .map(|(at, (path, handle))| Rule {
                     handle,
-                    path,
-                    kind: Kind::Directory,
-                    rights: Rights::READ,
-                    source: if at == 0 {
-                        RuleSource::Project
-                    } else {
-                        RuleSource::Linked
+                    installed: InstalledRule {
+                        path,
+                        kind: Kind::Directory,
+                        rights: Rights::READ,
+                        source: if at == 0 {
+                            RuleSource::Project
+                        } else {
+                            RuleSource::Linked
+                        },
                     },
                 })
                 .collect(),
@@ -465,15 +446,7 @@ impl BoxRules {
         let rules = self
             .rules
             .into_iter()
-            .map(|rule| {
-                let installed = InstalledRule {
-                    path: rule.path,
-                    kind: rule.kind,
-                    rights: rule.rights,
-                    source: rule.source,
-                };
-                (installed, rule.handle)
-            })
+            .map(|Rule { handle, installed }| (installed, handle))
             .collect();
         (rules, self.absent)
     }
@@ -492,10 +465,12 @@ impl BoxRules {
             Ok((handle, kind)) => {
                 self.rules.push(Rule {
                     handle,
-                    path,
-                    kind,
-                    rights,
-                    source,
+                    installed: InstalledRule {
+                        path,
+                        kind,
+                        rights,
+                        source,
+                    },
                 });
                 Ok(())
             }

@@ -80,9 +80,9 @@ fn eval_s_rules_read_each_root() {
     let rules = prepared.rules.rules();
     assert_eq!(rules.len(), 2);
     for (rule, root) in rules.iter().zip([&project, &lib]) {
-        assert_eq!(rule.path(), root);
-        assert_eq!(rule.kind(), Kind::Directory);
-        assert_eq!(rule.rights(), Rights::READ);
+        assert_eq!(rule.installed().path(), root);
+        assert_eq!(rule.installed().kind(), Kind::Directory);
+        assert_eq!(rule.installed().rights(), Rights::READ);
         assert_eq!(rule.access(), AccessFs::ReadFile | AccessFs::ReadDir);
         assert_eq!(&named(rule.handle()), root);
     }
@@ -177,13 +177,16 @@ fn a_rule_beneath_never_passes_through_a_symlink() {
     let [temp, json] = rules.rules() else {
         panic!("{:?}", rules.rules());
     };
-    assert_eq!(temp.path(), project.join("node_modules/.vite-temp"));
-    assert_eq!(temp.kind(), Kind::Directory);
+    assert_eq!(
+        temp.installed().path(),
+        project.join("node_modules/.vite-temp")
+    );
+    assert_eq!(temp.installed().kind(), Kind::Directory);
     assert_eq!(
         named(temp.handle()),
         project.join("node_modules/.vite-temp")
     );
-    assert_eq!(json.kind(), Kind::File);
+    assert_eq!(json.installed().kind(), Kind::File);
     assert_eq!(
         json.access(),
         AccessFs::ReadFile | AccessFs::WriteFile | AccessFs::Truncate
@@ -338,10 +341,10 @@ fn a_rule_by_real_path_names_only_a_real_path() {
     let [dir, file] = rules.rules() else {
         panic!("{:?}", rules.rules());
     };
-    assert_eq!(dir.kind(), Kind::Directory);
-    assert_eq!(dir.rights(), Rights::READ | Rights::EXECUTE);
+    assert_eq!(dir.installed().kind(), Kind::Directory);
+    assert_eq!(dir.installed().rights(), Rights::READ | Rights::EXECUTE);
     assert_eq!(named(dir.handle()), bin);
-    assert_eq!(file.kind(), Kind::File);
+    assert_eq!(file.installed().kind(), Kind::File);
     assert_eq!(file.access(), BitFlags::from(AccessFs::ReadFile));
     let link = scratch.path().join("linked_tool");
     let error = rules

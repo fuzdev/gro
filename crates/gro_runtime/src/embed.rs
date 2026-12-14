@@ -860,6 +860,7 @@ impl<'a> Embed<'a> {
     /// # Errors
     ///
     /// Returns [`EmbedError::Malformed`] when its code isn't UTF-8.
+    #[cfg(test)]
     pub fn get(&self, path: &str) -> Result<Option<&'a str>, EmbedError> {
         self.find(path).map(|index| self.code(index)).transpose()
     }

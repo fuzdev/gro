@@ -632,8 +632,11 @@ pub fn infer(project: &Path, entries: &RunEntries, options: InferOptions<'_>) ->
                         let Step::Refused { reason } = step else {
                             continue;
                         };
-                        let fatal = statics.contains(url) && *reach == Reach::Static;
-                        if !fatal || !is_the_project_s(reason) {
+                        // kept only when it fails the run and is the project's to fix
+                        if !statics.contains(url)
+                            || *reach != Reach::Static
+                            || !is_the_project_s(reason)
+                        {
                             continue;
                         }
                         let once = match reason {
@@ -642,10 +645,10 @@ pub fn infer(project: &Path, entries: &RunEntries, options: InferOptions<'_>) ->
                             }
                             _ => specifier.clone(),
                         };
-                        if refused_once.insert((None, once, fatal))
-                            && keep(&mut out, fatal, || EntryRefusal {
+                        if refused_once.insert((None, once, true))
+                            && keep(&mut out, true, || EntryRefusal {
                                 specifier: Some(specifier.clone()),
-                                fatal,
+                                fatal: true,
                                 why: refusal_why(reason, project),
                                 chain: chain(url).reaching(*reach),
                             })

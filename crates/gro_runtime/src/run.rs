@@ -181,7 +181,7 @@ impl FileEntry {
 ///
 /// Returns a [`ResolveError`] when the path names no loadable module.
 pub fn resolve_file_entry(path: &Path, cwd: &Path) -> Result<FileEntry, ResolveError> {
-    let (resolution, roots, bound) = resolver::resolve_entry_with_bound(&DiskTree, path, cwd)?;
+    let (resolution, roots, bound) = resolver::resolve_entry(&DiskTree, path, cwd)?;
     Ok(FileEntry {
         resolution,
         roots,

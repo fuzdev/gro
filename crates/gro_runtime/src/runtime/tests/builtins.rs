@@ -61,7 +61,7 @@ check('an op was made again', globalThis.core_ops.op_gro_color === globalThis.op
     let imported = std::thread::Builder::new()
         .stack_size(STACK_SIZE)
         .spawn(move || -> Result<(), String> {
-            let (entry, roots) =
+            let (entry, roots, _) =
                 crate::resolver::resolve_entry(&DiskTree, Path::new("main.mjs"), &cwd).unwrap();
             let authority = crate::test_support::run_authority();
             let loader = Loader::new(&entry, roots, Recording::Off);

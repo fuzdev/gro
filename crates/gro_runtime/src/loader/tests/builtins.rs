@@ -767,7 +767,7 @@ fn a_package_no_entry_can_name_is_told_why() {
             format!("no entry can name the package, because it's Gro itself{HAND_IT}"),
         ),
     ] {
-        let (entry, roots) =
+        let (entry, roots, _) =
             resolver::resolve_entry(&tree, Path::new(entry), Path::new("/")).unwrap();
         let loader = Loader::new(&entry, roots, Recording::Full).with_authority(granted());
         for (specifier, importer) in imports {

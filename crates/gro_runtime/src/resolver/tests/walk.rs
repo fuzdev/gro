@@ -9,7 +9,7 @@ use crate::file_id::FileId;
 use crate::resolver::test_tree::{LoggingTree, MemoryTree};
 use crate::resolver::{
     ConsultedFile, DiskTree, Entry, EntryBound, MAX_PACKAGE_JSON_SIZE, PackageField, PackageFields,
-    PackageSearchBound, ResolveErrorKind, SourceTree, resolve_entry, resolve_entry_with_bound,
+    PackageSearchBound, ResolveErrorKind, SourceTree, resolve_entry,
 };
 use crate::test_support::TestDir;
 
@@ -454,7 +454,7 @@ fn a_world_writable_importer_dir_gets_relative_imports_only() {
     assert_eq!(from("./c.js").unwrap_err().kind, no_type_scope);
     assert_eq!(
         resolve_entry(&tree, Path::new("c.js"), Path::new("/tmp"))
-            .map(|(entry, _)| entry)
+            .map(|(entry, ..)| entry)
             .unwrap_err()
             .kind,
         no_type_scope
@@ -956,8 +956,7 @@ fn the_entry_bound_says_how_the_project_root_was_found() {
         ..MemoryTree::default()
     };
     let bound = |entry: &str| {
-        let (_, roots, bound) =
-            resolve_entry_with_bound(&tree, Path::new(entry), Path::new("/")).unwrap();
+        let (_, roots, bound) = resolve_entry(&tree, Path::new(entry), Path::new("/")).unwrap();
         (roots.project().dir.clone(), bound)
     };
     assert_eq!(
