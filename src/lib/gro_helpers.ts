@@ -23,7 +23,7 @@ and imports no `node:` builtin, so the plugins that run a file with the loader l
  * @see https://nodejs.org/api/packages.html#conditional-exports
  */
 export const spawn_with_loader = (
-	node: Pick<SpawnProgram, 'run'>,
+	node: SpawnProgram,
 	loader_path: string,
 	invoke_path: string,
 	argv: ReadonlyArray<string>,
@@ -34,6 +34,8 @@ export const spawn_with_loader = (
 /**
  * The Node args that run `invoke_path` with Gro's loader registered.
  * @param loader_path - absolute path to the loader
+ * @param invoke_path - path to the file, one starting with `-` given to Node as a relative path,
+ *   so it's never read as Node's option
  * @param node_env - the host's `NODE_ENV`, read by the root
  * @throws `TypeError` - when `loader_path` isn't absolute
  */
@@ -56,7 +58,7 @@ export const spawn_with_loader_args = (
 	if (node_env !== 'production') {
 		args.push('-C', 'development'); // same as `--conditions`
 	}
-	args.push(invoke_path, ...argv);
+	args.push(invoke_path.startsWith('-') ? './' + invoke_path : invoke_path, ...argv);
 	return args;
 };
 

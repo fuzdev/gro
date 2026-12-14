@@ -1,7 +1,7 @@
 import { test, expect, vi, afterEach } from 'vitest';
 
 import { invoke_cli } from '#lib/invoke_task.ts';
-import { to_raw_rest_args, to_task_args } from '#lib/task_args.ts';
+import { to_raw_rest_args, to_run_script, to_task_args } from '#lib/task_args.ts';
 import { spawn_with_loader } from '#lib/gro_helpers.ts';
 import { create_mock_config, create_test_deps } from './test_helpers.ts';
 import { create_mock_fs_paths } from './fs_mocks.ts';
@@ -41,16 +41,15 @@ const run_cli = async (argv: Array<string>): Promise<[string, Array<string>]> =>
 };
 
 test("`gro run -- <path>` runs the path whatever it's named, as the gro binary does", async () => {
-	// the rows of the gro binary's `run` table (`run_parses_its_options_up_to_the_file`),
-	// a path starting with `-` given to Node as a relative path, so Node reads no option
+	// the rows of the gro binary's `run` table (`run_parses_its_options_up_to_the_file`)
 	for (const [argv, expected] of [
 		[
 			['--', '-a.js'],
-			['./-a.js', []]
+			['-a.js', []]
 		],
 		[
 			['--', '--'],
-			['./--', []]
+			['--', []]
 		],
 		[
 			['--', 'help'],
@@ -63,5 +62,7 @@ test("`gro run -- <path>` runs the path whatever it's named, as the gro binary d
 	] as const) {
 		vi.clearAllMocks();
 		expect(await run_cli(['run', ...argv])).toEqual(expected);
+		const [path, script_argv] = expected;
+		expect(to_run_script(['run', ...argv])).toEqual({ path, argv: script_argv, grant_flags: [] });
 	}
 });

@@ -1,19 +1,19 @@
 import { describe, test, expect, onTestFinished } from 'vitest';
-import { spawnSync } from 'node:child_process';
+import { spawnSync, type SpawnSyncReturns } from 'node:child_process';
 import { mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { paths, SPAWN_SYNC_BOUNDS } from './test_helpers.ts';
 
 /*
 
-Runs the CLI entry itself, under a given `PATH`, to see what a failure to find `node` prints.
+Runs the CLI entry itself, under a given `PATH`.
 The environment holds only `PATH`, so nothing from the host reaches the output.
 
 */
 
-const run_gro = (path: string, cwd: string): { status: number | null; stderr: string } =>
+const run_gro = (path: string, cwd: string): SpawnSyncReturns<string> =>
 	spawnSync(
 		process.execPath,
 		['--experimental-import-meta-resolve', join(paths.lib, 'gro.ts'), 'task'],
@@ -26,28 +26,9 @@ const create_dir = (): string => {
 	return dir;
 };
 
-describe('the gro entry with no usable node', () => {
-	test('no `node` on PATH prints the message without a stack and exits 1', () => {
-		const { status, stderr } = run_gro('/nonexistent', create_dir());
-		expect(status).toBe(1);
-		expect(stderr).toContain('not_found');
-		expect(stderr).toContain('absolute PATH entry');
-		expect(stderr).not.toMatch(/^\s+at /m);
-	});
-
-	test('a `node` only on a relative PATH entry is refused the same way', () => {
-		const dir = create_dir();
-		mkdirSync(join(dir, 'bin'));
-		symlinkSync(process.execPath, join(dir, 'bin', 'node'));
-		const { status, stderr } = run_gro('bin', dir);
-		expect(status).toBe(1);
-		expect(stderr).toContain('not_found');
-		expect(stderr).not.toMatch(/^\s+at /m);
-	});
-});
-
-describe('the gro entry with a child killed by a signal', () => {
-	test('exits `128` plus the signal number, like a shell', () => {
+describe('the gro entry', () => {
+	// a project whose local Gro's `invoke.js` holds `invoke`
+	const create_project = (invoke: string): string => {
 		const dir = create_dir();
 		mkdirSync(join(dir, 'node_modules/.bin'), { recursive: true });
 		mkdirSync(join(dir, 'local_gro'));
@@ -57,9 +38,25 @@ describe('the gro entry with a child killed by a signal', () => {
 			join(dir, 'local_gro/loader.js'),
 			'export const resolve = (s, c, next) => next(s, c);\nexport const load = (u, c, next) => next(u, c);\n'
 		);
-		writeFileSync(join(dir, 'local_gro/invoke.js'), "process.kill(process.pid, 'SIGTERM');\n");
+		writeFileSync(join(dir, 'local_gro/invoke.js'), invoke);
 		symlinkSync(join(dir, 'local_gro/gro'), join(dir, 'node_modules/.bin/gro'));
-		expect(run_gro(dirname(process.execPath), dir).status).toBe(143);
+		return dir;
+	};
+
+	test('becomes the CLI on the `node` it runs on, whatever `PATH` holds', () => {
+		const dir = create_project(
+			'console.log(JSON.stringify([process.pid, process.execPath, process.argv.slice(2)]));\n'
+		);
+		const { status, pid, stdout } = run_gro('/nonexistent', dir);
+		expect(status).toBe(0);
+		expect(JSON.parse(stdout)).toEqual([pid, process.execPath, ['task']]);
+	});
+
+	test('ends as the CLI does, by its signal too', () => {
+		const exited = run_gro('', create_project('process.exit(3);\n'));
+		expect([exited.status, exited.signal]).toEqual([3, null]);
+		const killed = run_gro('', create_project("process.kill(process.pid, 'SIGTERM');\n"));
+		expect([killed.status, killed.signal]).toEqual([null, 'SIGTERM']);
 	});
 });
 

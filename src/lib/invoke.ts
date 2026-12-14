@@ -10,6 +10,7 @@ import { stderr } from './stderr.ts';
 import { stdout } from './stdout.ts';
 import { listen_to_node_process } from './internal/node_cli_process.ts';
 import { import_module_node } from './internal/node_import_module.ts';
+import { exec_run_script } from './internal/node_run_script.ts';
 import { create_node_platform, NODE_COMMAND_PLAN } from './internal/node_platform.ts';
 
 /*
@@ -17,8 +18,8 @@ import { create_node_platform, NODE_COMMAND_PLAN } from './internal/node_platfor
 This module is the Node gro CLI's entry, its composition root:
 the fs, env, spawn, and stream host modules, `PUBLIC_LOG_LEVEL`, the project loader, and the platform enter here,
 and `gro_main` (`gro_main.ts`) runs what the CLI args name with them.
-Only the Node-only parts stay here: the listeners on the global `process`
-and the exit's flush.
+Only the Node-only parts stay here: `gro run <file>` becoming its script,
+the listeners on the global `process`, and the exit's flush.
 
 */
 
@@ -41,6 +42,9 @@ const flush_output = async (): Promise<void> => {
 		})
 	]);
 };
+
+// first, while no write is queued: `gro run <file>` is its script from here
+exec_run_script(args, env.get('NODE_ENV'));
 
 // handle uncaught errors, the spawn module's exit hook ending any child still running
 listen_to_node_process((err, origin) => {

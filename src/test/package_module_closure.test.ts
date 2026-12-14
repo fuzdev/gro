@@ -99,6 +99,7 @@ const PACKAGE_MODULES = [
 	'github.ts',
 	'gro_builtin_task_imports.ts',
 	'gro_builtin_tasks.ts',
+	'gro_helpers.ts',
 	'gro_plugin_server.ts',
 	'gro_plugin_sveltekit_app.ts',
 	'input_path.ts',

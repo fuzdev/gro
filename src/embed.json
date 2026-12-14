@@ -138,7 +138,7 @@
 			]
 		},
 		"node_only": {
-			"reason": "Machinery only the Node gro runs, which the runtime replaces rather than loads: the checked working directory, the streams behind the Node host modules, the private parts of `fs.ts` and `spawn.ts`, the abort listener the spawn, watch, and net host modules share, the CLI's process listeners, the `SIGTERM` `gro run` passes to its script, the running Node gro's module paths, Node's project loader and platform, the Svelte config read through Vite, and the Node module graph with the Filer family.",
+			"reason": "Machinery only the Node gro runs, which the runtime replaces rather than loads: the checked working directory, the streams behind the Node host modules, the private parts of `fs.ts` and `spawn.ts`, the abort listener the spawn, watch, and net host modules share, the CLI's process listeners, the `execve` by which the CLI becomes its command's process and `gro run` its script, the running Node gro's module paths, Node's project loader and platform, the Svelte config read through Vite, and the Node module graph with the Filer family.",
 			"modules": [
 				"internal/abort_listener.ts",
 				"internal/cwd.ts",
@@ -146,12 +146,13 @@
 				"internal/filer.ts",
 				"internal/fs_confine.ts",
 				"internal/node_cli_process.ts",
+				"internal/node_exec.ts",
 				"internal/node_gro_module_path.ts",
 				"internal/node_import_module.ts",
 				"internal/node_platform.ts",
+				"internal/node_run_script.ts",
 				"internal/parse_imports.ts",
 				"internal/process_output.ts",
-				"internal/run_until_child_ends.ts",
 				"internal/spawn_capture.ts",
 				"internal/spawn_children.ts",
 				"internal/spawn_env.ts",

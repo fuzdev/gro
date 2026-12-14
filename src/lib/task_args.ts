@@ -1,7 +1,7 @@
 import { argv_parse, type Args } from '@fuzdev/fuz_util/args.ts';
 
 import { is_task_path, is_task_path_input, TASK_VERB } from './task.ts';
-import { TaskError } from './task_error.ts';
+import { is_task_error, TaskError } from './task_error.ts';
 import { to_optional_string, to_positionals } from './internal/task_positionals.ts';
 import { shell_quote } from './internal/shell_quote.ts';
 import { escape_controls } from './escape_controls.ts';
@@ -433,6 +433,40 @@ export const to_task_args = (
 	}
 	if (!positionals.length) delete (args as Args)._; // enable schema defaults
 	return { task_name, task_path, args };
+};
+
+/**
+ * The script `gro run` runs, as the CLI args name it.
+ */
+export interface CliRunScript {
+	path: string;
+	/**
+	 * Everything after the path, verbatim.
+	 */
+	argv: Array<string>;
+	/**
+	 * The grant flags before the path, as written, in order.
+	 */
+	grant_flags: Array<string>;
+}
+
+/**
+ * Reads the script `gro run [grant flags] [--] <path> ...rest` runs, or `null`
+ * when `cli_args` run none: for another command, one that asks for `run`'s help,
+ * and one `to_grant_flags` or `to_task_args` refuses, whose refusal is theirs to throw.
+ * @param cli_args - the args after the CLI's own path, grant flags included
+ */
+export const to_run_script = (cli_args: ReadonlyArray<string>): CliRunScript | null => {
+	if (cli_args[0] !== RUN_TASK_NAME) return null;
+	try {
+		const { cli_args: args, grant_flags } = to_grant_flags(cli_args);
+		const path_index = to_run_path_index(args);
+		if (path_index === -1 || 'help' in to_task_args(args, grant_flags).args) return null;
+		return { path: args[path_index]!, argv: args.slice(path_index + 1), grant_flags };
+	} catch (error) {
+		if (is_task_error(error)) return null;
+		throw error;
+	}
 };
 
 /**

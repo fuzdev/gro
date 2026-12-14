@@ -1,7 +1,7 @@
 import { args_serialize, argv_parse } from '@fuzdev/fuz_util/args.ts';
 import { describe, test, expect } from 'vitest';
 
-import { to_grant_flags, to_raw_rest_args, to_task_args } from '#lib/task_args.ts';
+import { to_grant_flags, to_raw_rest_args, to_run_script, to_task_args } from '#lib/task_args.ts';
 import { to_forwarded_argv } from '#lib/forwarded_args.ts';
 import { TaskError } from '#lib/task_error.ts';
 
@@ -648,5 +648,37 @@ describe('to_grant_flags', () => {
 		expect(
 			to_grant_flags('run --allow-run=x --allow-run-write=x:out x.ts'.split(' ')).grant_flags
 		).toEqual(['--allow-run=x', '--allow-run-write=x:out']);
+	});
+});
+
+describe('to_run_script', () => {
+	test('reads the script, its args verbatim, and the grant flags before it', () => {
+		expect(to_run_script(['run', 'x.ts', '--help', '--', '-A'])).toEqual({
+			path: 'x.ts',
+			argv: ['--help', '--', '-A'],
+			grant_flags: []
+		});
+		expect(to_run_script(['run', '-A', '--allow-read=.', '--', '-a.ts', 'b'])).toEqual({
+			path: '-a.ts',
+			argv: ['b'],
+			grant_flags: ['-A', '--allow-read=.']
+		});
+	});
+
+	test('is `null` for what the `run` task or a refusal answers, and for any other command', () => {
+		for (const argv of [
+			[],
+			['run'],
+			['run', '--'],
+			['run', '--help', 'x.ts'],
+			['run', '--allow-read=.', '--help', 'x.ts'],
+			['run', '--watch', 'x.ts'],
+			['run', '--allow-nope', 'x.ts'],
+			['-A', 'run', 'x.ts'],
+			['task', 'x.task.ts'],
+			['x.ts']
+		]) {
+			expect(to_run_script(argv), argv.join(' ')).toBe(null);
+		}
 	});
 });

@@ -51,55 +51,95 @@ const run_cli = async (
 	argv: Array<string>,
 	file: string,
 	contents: string
-): Promise<{ status: number | null; output: string }> => {
+): Promise<{ status: number | null; signal: string | null; output: string }> => {
 	const dir = await create_project(file, contents);
 	const result = spawnSync(
 		process.execPath,
 		spawn_with_loader_args(LOADER_SOURCE_PATH, INVOKE_SOURCE_PATH, argv, undefined),
 		{ ...SPAWN_SYNC_BOUNDS, cwd: dir, encoding: 'utf8', env: { ...process.env, NO_COLOR: '1' } }
 	);
-	return { status: result.status, output: result.stdout + result.stderr };
+	return {
+		status: result.status,
+		signal: result.signal,
+		output: result.stdout + result.stderr
+	};
 };
 
 const gro_run = (script: string) => run_cli(['run', 'script.ts'], 'script.ts', script);
 
 test(
-	"`gro run` exits with the script's exit code, or a shell's for a signal, and prints no timings",
+	'`gro run` ends as its script does, and prints nothing of its own',
 	async () => {
 		const failed = await gro_run("console.log('ran');\nprocess.exit(3);\n");
-		assert.equal(failed.status, 3);
-		assert.include(failed.output, 'ran');
-		assert.notInclude(failed.output, '🕒');
+		assert.deepEqual(failed, { status: 3, signal: null, output: 'ran\n' });
 
-		// a signal exits like a shell, `128` plus its number
 		const signaled = await gro_run("process.kill(process.pid, 'SIGTERM');\n");
-		assert.equal(signaled.status, 143);
-		assert.notInclude(signaled.output, '🕒');
+		assert.deepEqual(signaled, { status: null, signal: 'SIGTERM', output: '' });
 
 		const succeeded = await gro_run("console.log('ran');\n");
-		assert.equal(succeeded.status, 0);
-		assert.include(succeeded.output, 'ran');
-		assert.notInclude(succeeded.output, '🕒');
+		assert.deepEqual(succeeded, { status: 0, signal: null, output: 'ran\n' });
 	},
 	TEST_TIMEOUT_MD
 );
 
+test(
+	'`gro run` warns that its grant flags confine nothing, then runs the script',
+	async () => {
+		const { status, output } = await run_cli(
+			['run', '--allow-read=.', 'script.ts', '--allow-read=x'],
+			'script.ts',
+			'console.log(process.argv.slice(2).join());\n'
+		);
+		assert.equal(status, 0);
+		assert.match(output, /^--allow-read=x$/m);
+		assert.include(output, 'grant flags have no effect on the Node gro');
+	},
+	TEST_TIMEOUT_MD
+);
+
+test(
+	'`gro run` runs a path starting with `-` after `--`, with the rest verbatim',
+	async () => {
+		const { status, output } = await run_cli(
+			['run', '--', '-a.ts', '--', '--help'],
+			'-a.ts',
+			'console.log(process.argv.slice(2).join());\n'
+		);
+		assert.deepEqual([status, output], [0, '--,--help\n']);
+	},
+	TEST_TIMEOUT_MD
+);
+
+interface SigtermOptions {
+	argv?: ReadonlyArray<string>;
+	files?: Record<string, string>;
+	/**
+	 * Whether the whole process group gets the signal, as `timeout` sends it, not only `gro`.
+	 */
+	group?: boolean;
+}
+
 /**
- * Runs `argv` on `script` from the `gro` entry down, the launcher, the CLI, and the script
- * each a process, and sends the launcher alone a `SIGTERM` once the script has printed `ready`.
+ * Runs `argv` on `script` from the `gro` entry down, and sends it a `SIGTERM`
+ * once the script has printed `ready`.
  * Resolves once every process holding its stdout has ended.
  */
 const gro_run_and_sigterm = async (
 	script: string,
-	argv: ReadonlyArray<string> = ['run', 'script.ts'],
-	files: Record<string, string> = {}
+	{ argv = ['run', 'script.ts'], files = {}, group = false }: SigtermOptions = {}
 ): Promise<{ code: number | null; signal: string | null; output: string }> => {
 	const dir = await create_project('script.ts', script);
 	for (const [name, contents] of Object.entries(files)) await writeFile(join(dir, name), contents);
 	const child = spawn(
 		process.execPath,
 		['--experimental-import-meta-resolve', GRO_SOURCE_PATH, ...argv],
-		{ cwd: dir, stdio: ['ignore', 'pipe', 'inherit'], timeout: SPAWN_SYNC_BOUNDS.timeout }
+		{
+			cwd: dir,
+			// leading a group of its own, so a group signal never reaches the tests
+			detached: true,
+			stdio: ['ignore', 'pipe', 'inherit'],
+			timeout: SPAWN_SYNC_BOUNDS.timeout
+		}
 	);
 	let output = '';
 	let sent = false;
@@ -107,7 +147,7 @@ const gro_run_and_sigterm = async (
 		output += data;
 		if (sent || !output.includes('ready')) return;
 		sent = true;
-		child.kill('SIGTERM');
+		process.kill(group ? -child.pid! : child.pid!, 'SIGTERM');
 	});
 	const [code, signal] = (await once(child, 'close')) as [number | null, string | null];
 	return { code, signal, output };
@@ -115,21 +155,43 @@ const gro_run_and_sigterm = async (
 
 const KEEP_ALIVE = "setInterval(() => {}, 1000);\nconsole.log('ready');\n";
 
+// `once`, so a second `SIGTERM` would kill the script before it closes
 const to_shut_down = (code: number): string =>
 	`process.once('SIGTERM', () => setTimeout(() => { console.log('closed'); process.exit(${code}); }, 100));\n`;
 
 test(
-	'a `SIGTERM` of `gro run` ends the script, whose own exit code it waits for and exits with',
+	'a `SIGTERM` of `gro run`, alone or with its process group, reaches the script once',
 	async () => {
-		for (const code of [0, 4]) {
-			const { output, ...ended } = await gro_run_and_sigterm(to_shut_down(code) + KEEP_ALIVE);
-			assert.deepEqual(ended, { code, signal: null });
-			assert.include(output, 'closed');
+		for (const group of [false, true]) {
+			for (const code of [0, 4]) {
+				const closed = await gro_run_and_sigterm(to_shut_down(code) + KEEP_ALIVE, { group });
+				assert.deepEqual(closed, { code, signal: null, output: 'ready\nclosed\n' });
+			}
+			const killed = await gro_run_and_sigterm(KEEP_ALIVE, { group });
+			assert.deepEqual(killed, { code: null, signal: 'SIGTERM', output: 'ready\n' });
 		}
-		// with no handler the script dies by the signal, and `gro run` exits like a shell
-		const { output, ...killed } = await gro_run_and_sigterm(KEEP_ALIVE);
-		assert.deepEqual(killed, { code: 143, signal: null });
-		assert.include(output, 'ready');
+	},
+	TEST_TIMEOUT_MD
+);
+
+// a pipe left non-blocking by the CLI stays so for everything else that holds it
+test.skipIf(process.platform !== 'linux')(
+	'the script is the process `gro` started, its stdio pipes still blocking',
+	async () => {
+		const dir = await create_project(
+			'script.ts',
+			`import {readFileSync, writeSync} from 'node:fs';
+const flags = [0, 1, 2].map((fd) => /flags:\\s*(\\d+)/.exec(readFileSync('/proc/self/fdinfo/' + fd, 'utf8'))[1]);
+writeSync(1, JSON.stringify({pid: process.pid, nonblocking: flags.map((f) => (parseInt(f, 8) & 0o4000) !== 0)}));
+`
+		);
+		const { pid, stdout } = spawnSync(
+			process.execPath,
+			// a grant flag too, whose warning is written before the script
+			['--experimental-import-meta-resolve', GRO_SOURCE_PATH, 'run', '--allow-read=.', 'script.ts'],
+			{ ...SPAWN_SYNC_BOUNDS, cwd: dir, encoding: 'utf8' }
+		);
+		assert.deepEqual(JSON.parse(stdout), { pid, nonblocking: [false, false, false] });
 	},
 	TEST_TIMEOUT_MD
 );
@@ -137,14 +199,13 @@ test(
 test(
 	'a `SIGTERM` ends a task that invokes `run`, which never goes on past the script',
 	async () => {
-		const { output, ...ended } = await gro_run_and_sigterm(
-			to_shut_down(0) + KEEP_ALIVE,
-			['task', 'x.task.ts'],
-			{
+		const { output, ...ended } = await gro_run_and_sigterm(to_shut_down(0) + KEEP_ALIVE, {
+			argv: ['task', 'x.task.ts'],
+			files: {
 				'x.task.ts':
 					"export const task = {run: async ({invoke_task}) => { await invoke_task('run', {_: ['script.ts']}); console.log('went on'); }};\n"
 			}
-		);
+		});
 		assert.deepEqual(ended, { code: null, signal: 'SIGTERM' });
 		assert.include(output, 'closed');
 		assert.notInclude(output, 'went on');
