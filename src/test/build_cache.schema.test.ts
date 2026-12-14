@@ -54,28 +54,14 @@ describe('BuildCacheMetadata schema', () => {
 		expect(() => s.parse_or_throw(BuildCacheMetadata, metadata)).not.toThrow();
 	});
 
-	test('rejects metadata with missing fields', () => {
-		expect(() =>
-			s.parse_or_throw(BuildCacheMetadata, {
-				version: '1',
-				git_commit: 'abc123',
-				// missing build_cache_config_hash
-				timestamp: '2025-10-23T12:00:00Z',
-				outputs: []
-			})
-		).toThrow();
+	test('rejects metadata with a missing field', () => {
+		const { build_cache_config_hash: _, ...metadata } = create_mock_build_cache_metadata();
+		expect(() => s.parse_or_throw(BuildCacheMetadata, metadata)).toThrow('build_cache_config_hash');
 	});
 
-	test('rejects metadata with wrong types', () => {
-		expect(() =>
-			s.parse_or_throw(BuildCacheMetadata, {
-				version: 1, // should be string
-				git_commit: 'abc123',
-				build_cache_config_hash: 'hash',
-				timestamp: '2025-10-23T12:00:00Z',
-				outputs: []
-			})
-		).toThrow();
+	test('rejects metadata with a wrong type', () => {
+		const metadata = { ...create_mock_build_cache_metadata(), version: 1 };
+		expect(() => s.parse_or_throw(BuildCacheMetadata, metadata)).toThrow('version');
 	});
 
 	test('accepts a null git_commit and rejects a missing one', () => {
@@ -87,16 +73,8 @@ describe('BuildCacheMetadata schema', () => {
 		);
 	});
 
-	test('rejects metadata with unexpected extra fields', () => {
-		expect(() =>
-			s.parse_or_throw(BuildCacheMetadata, {
-				version: '1',
-				git_commit: 'abc',
-				build_cache_config_hash: 'hash',
-				timestamp: '2025-10-23T12:00:00Z',
-				outputs: [],
-				unexpected_field: 'bad'
-			})
-		).toThrow();
+	test('rejects metadata with an unexpected field', () => {
+		const metadata = { ...create_mock_build_cache_metadata(), unexpected_field: 'bad' };
+		expect(() => s.parse_or_throw(BuildCacheMetadata, metadata)).toThrow('unexpected_field');
 	});
 });

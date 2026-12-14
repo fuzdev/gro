@@ -8,9 +8,10 @@ import { hash_blake3 } from '@fuzdev/fuz_util/hash_blake3.ts';
 import { SVELTEKIT_BUILD_DIRNAME, SVELTEKIT_DIST_DIRNAME, GRO_DIRNAME } from './constants.ts';
 import type { BuildCacheDependencies } from './build_cache_dependencies.ts';
 import { posix_join, posix_normalize } from '@fuzdev/fuz_util/path.ts';
-import type { DirEntry, FsDir } from './fs.ts';
+import type { FsDir } from './fs.ts';
 import { FsError, is_fs_error } from './fs_error.ts';
 import type { FsOpenedPath, FsPaths } from './fs_paths.ts';
+import { fs_search } from './fs_search.ts';
 import { git_current_commit_hash } from './git.ts';
 import type { SpawnProgram } from './spawn.ts';
 import { gro_dir_ensure } from './internal/gro_dir.ts';
@@ -340,55 +341,20 @@ export const collect_build_outputs = async (
 	fs_paths: FsPaths,
 	build_dirs: Array<string>
 ): Promise<Array<BuildOutputEntry>> => {
-	// Collect all files to hash first
-	interface FileEntry {
+	const files_to_hash: Array<{
 		dir: FsDir;
 		// beneath `dir`
 		path: string;
 		cache_key: string;
-	}
+	}> = [];
 
-	const files_to_hash: Array<FileEntry> = [];
-
-	// Recursively collect files
-	const collect_files = async (
-		dir: FsDir,
-		dir_path: string,
-		relative_base: string,
-		dir_prefix: string
-	): Promise<void> => {
-		const list_path = relative_base ? posix_join(dir_path, relative_base) : dir_path;
-		const entries: Array<DirEntry> = [];
-		for await (const entry of dir.list(list_path)) entries.push(entry);
-		// sorted, since a listing's order is volatile
-		entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
-		for (const entry of entries) {
-			// Skip metadata file itself
-			if (entry.name === BUILD_CACHE_METADATA_FILENAME) {
-				continue;
-			}
-
-			const relative_path = relative_base ? posix_join(relative_base, entry.name) : entry.name;
-			const path = dir_path ? posix_join(dir_path, relative_path) : relative_path;
-			const cache_key = posix_join(dir_prefix, relative_path);
-
-			if (entry.kind === 'directory') {
-				await collect_files(dir, dir_path, relative_path, dir_prefix);
-			} else if (entry.kind === 'file') {
-				files_to_hash.push({ dir, path, cache_key });
-			}
-			// Symlinks are intentionally ignored - we only hash regular files
-		}
-	};
-
-	// Collect files from all build directories sequentially
 	for (const build_dir of build_dirs) {
-		const opened = await fs_paths.open_path(build_dir);
-		if (!(await opened.dir.exists(opened.path))) {
-			continue; // Skip non-existent directories
+		const dir = await fs_paths.open_dir_path(build_dir);
+		if (dir === null) continue;
+		for (const { path, kind } of await fs_search(dir)) {
+			if (kind !== 'file') continue;
+			files_to_hash.push({ dir, path, cache_key: posix_join(build_dir, path) });
 		}
-
-		await collect_files(opened.dir, opened.path, '', build_dir);
 	}
 
 	// Hash files with controlled concurrency and collect stats (could be 10k+ files)

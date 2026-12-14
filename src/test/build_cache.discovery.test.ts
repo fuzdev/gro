@@ -127,14 +127,22 @@ describe('collect_build_outputs', () => {
 		]);
 	});
 
-	test('skips build.json file', async () => {
+	test('includes an output named like the cache metadata, at any depth', async () => {
 		const { hash_blake3 } = await import('@fuzdev/fuz_util/hash_blake3.ts');
-		mock_tree(fs_paths.project, { 'build/build.json': '{}', 'build/index.html': '' });
+		mock_tree(fs_paths.project, {
+			'build/build.json': '{}',
+			'build/index.html': '',
+			'build/sub/build.json': '{}'
+		});
 		vi.mocked(hash_blake3).mockReturnValue('hash');
 
 		const result = await collect_build_outputs(fs_paths, ['build']);
 
-		expect(result.map((o) => o.path)).toEqual(['build/index.html']);
+		expect(result.map((o) => o.path)).toEqual([
+			'build/build.json',
+			'build/index.html',
+			'build/sub/build.json'
+		]);
 	});
 
 	test('skips symlinks', async () => {
@@ -210,7 +218,10 @@ describe('collect_build_outputs', () => {
 		const project = fs_paths.project;
 		mock_tree(project, { 'build/index.html': '<html></html>' });
 		// found by the listing and the read, missed by the stat in between
-		project.stat.mockImplementation(async () => null);
+		const stat = project.stat.getMockImplementation()!;
+		project.stat.mockImplementation(async (path, options) =>
+			path === 'build/index.html' ? null : stat(path, options)
+		);
 
 		const error = await collect_build_outputs(fs_paths, ['build']).catch((e: unknown) => e);
 
