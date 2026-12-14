@@ -213,26 +213,25 @@ const to_project_entry = async (fs_paths: FsPaths, path: string, flag: string): 
 	return parent.path ? parent.path + '/' + name : name;
 };
 
-const EXACT_VERSION_MATCHER = /^..*@.+/;
-const CUSTOM_TAG_MATCHER = /^[\^~><=]*.+-(.+)/;
+// the words that start a version's prerelease, like `next` in `^2.0.0-next.3` and `rc` in
+// `19.0.0-rc-66855b96-20241106`, which npm publishes under a tag of that name by convention,
+// digits kept where a dot ends them, like `next14` in `1.0.0-next14.2`
+const PRERELEASE_TAG_MATCHER =
+	/^[\^~><=\s]*v?\d[^\s+-]*-([a-z][a-z\d]*(?=\.)|[a-z]+(?:-[a-z]+(?![a-z\d]))*)/i;
+// a tag in place of a version, like `next`, and not a range npm reads, like `x` or `v1`
+const TAG_MATCHER = /^(?!v?(?:\d+|x)(?:\.|$))[a-z][\w.-]*$/i;
 // a version no registry resolves, a protocol's (`file:`, `link:`, `workspace:`, `git+ssh:`,
 // `github:`, an `npm:` alias) or a path or `user/repo`, which no range or tag holds
 const NON_REGISTRY_VERSION_MATCHER = /[:/]/;
 
-// TODO hacky and limited
-// TODO probably want to pass through exact deps as well, e.g. @foo/bar@1
 const to_upgrade_items = (deps: Array<PackageJsonDep>): Array<string> =>
 	deps.map((dep) => {
-		if (EXACT_VERSION_MATCHER.test(dep.name)) {
-			return dep.name;
-		}
-		// installed as declared: a tag or `latest` would replace it with the registry's package
-		if (NON_REGISTRY_VERSION_MATCHER.test(dep.version)) {
+		// installed as declared: `latest` would replace it with the registry's package,
+		// or move it off the tag it follows
+		if (NON_REGISTRY_VERSION_MATCHER.test(dep.version) || TAG_MATCHER.test(dep.version)) {
 			return dep.name + '@' + dep.version;
 		}
-		const custom_tag_matches = CUSTOM_TAG_MATCHER.exec(dep.version);
-		if (custom_tag_matches) {
-			return dep.name + '@' + custom_tag_matches[1]!.split('.')[0]; // I tried adding `\.?` to the end but doesn't work and I'm being lazy so I'm just splitting
-		}
+		const prerelease_tag = PRERELEASE_TAG_MATCHER.exec(dep.version)?.[1];
+		if (prerelease_tag !== undefined) return dep.name + '@' + prerelease_tag;
 		return dep.name + '@latest';
 	});
