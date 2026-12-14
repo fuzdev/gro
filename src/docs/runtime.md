@@ -382,20 +382,14 @@ Built, except where a bullet says designed:
   so a write outside the command's write roots fails at the kernel where the Node gro writes it, and some setups the box can't hold, like a `node` that's a version manager's script or a working directory that is or holds the home directory, are refused before it goes up, exit 2
   ([box](box.md#what-a-commands-box-admits) has each rule, and [how it goes up](box.md#how-it-goes-up) each refusal).
 - A command gro leaves to Node, like `dev`, `build`, `clean`, `check --build`, a project task the policy file doesn't list, or `task`'s listing,
-  and under `GRO_FALLBACK=all` one in a project that installed another version of Gro, or any command where Landlock is missing, off, below its sixth ABI (Linux 6.12), or refused by a seccomp filter, which can't put up the box,
-  runs on the Node gro the project installed (built):
-  one `note:` line says why, then `node`, found on `PATH` by its absolute entries with `node_modules/.bin` ones skipped,
-  replaces the process, running `node_modules/@fuzdev/gro/dist/invoke.js` with the command line as written
-  and Gro's loader registered as the Node gro registers it, `development` condition included unless `NODE_ENV` is `production`.
-  In Gro's own checkout (its `package.json` names `@fuzdev/gro`), which installs no Gro, it runs the checkout's own build the same way,
-  `dist/invoke.js` with `dist/loader.js` registered, its version the checkout's, the note naming it (`… on the Node gro in ./dist, this checkout's own build, which confines nothing, …`);
-  with that build missing, it's refused, exit 2, naming the missing file and `npm i` and `npm run bootstrap`, which build it (built).
-  The host's fallback names its reason, like
-  `note: gro check runs on the Node gro in node_modules/@fuzdev/gro <version>, which confines nothing, because Landlock isn't available here (the kernel has none, or a seccomp filter refuses its calls), which the kernel box needs at ABI 6 (Linux 6.12) or later`.
-  Without `GRO_FALLBACK=all`, a fallback the project's files or the host decide is refused, exit 2, before anything runs, naming the variable ([authority](authority.md#what-the-first-release-is-for)).
-  A builtin's help, a bare `--help` among the command's own args with nothing forwarded, like `gro build --help` or `gro sync --install --help`,
-  runs on gro where only the builtins the command runs or an install would leave it to Node, under the CLI's row alone,
-  reading the project and writing nothing, since the Node gro prints it from the builtin's `Args` and runs none of the builtin, its install included (built).
+  runs on the Node gro the project installed, after a `note:` line that says why (built).
+  The program is `node`, found on `PATH` by its absolute entries with `node_modules/.bin` ones skipped, and it replaces the process,
+  running the installed Gro's CLI with the command line as written and Gro's loader registered.
+  In Gro's own checkout (its `package.json` names `@fuzdev/gro`) that's the checkout's own build, `./dist`,
+  and with that build missing the command is refused, exit 2, naming `npm i` and `npm run bootstrap`, which build it.
+  A [fallback](glossary.md#fallback) the project's files or the host decide, like another installed version of Gro or a kernel older than Linux 6.12,
+  is refused, exit 2, before anything runs, unless `GRO_FALLBACK=all` ([authority](authority.md#what-the-first-release-is-for)).
+  A builtin's help with nothing forwarded, like `gro build --help`, runs on gro in the box, writing nothing, even for a builtin left to Node (built).
   So a project's policy file lists its own tasks (built: which run on gro and the builtins each invokes),
   and `gro check`, which spawns Node tools through Gro's own tasks, leaves the project nothing to declare for them.
 

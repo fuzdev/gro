@@ -79,22 +79,15 @@ It runs only on Linux, with Landlock ABI 6 or later (Linux 6.12), from a build w
   A caller's limit too low for the engine to start (with `--jit`, one under the code range V8 reserves)
   aborts the process the same way, with no envelope.
 
-  When the heap can grow no more, the kind comes from the run's configuration and recorded facts,
-  never from how much the heap holds, which V8's collections change from one moment to the next.
-  It's `memory` when the allocator behind array buffers recorded that its latest allocation failed;
+  When the heap can grow no more, the kind is `heap` or `memory`.
+  It comes from the run's configuration and recorded facts, never from how much the heap holds, which V8's collections change from one moment to the next.
+  It's `memory` when an array buffer's allocation had just failed,
   when the process's data limit, read before the box, leaves no room for the heap at its cap and the engine beside it
-  (800 MiB jitless, 1312 MiB with `--jit`, where the code range V8 reserves counts whole, measured with room to spare),
-  and then the message names the limit and that room;
-  and when V8 runs out of memory on the heap's pages without first stopping the heap as near its cap.
-  Otherwise it's `heap`.
-  The 2 GiB cap leaves that room, so under it a stop of the heap is `memory` only when memory outside the heap ran out,
-  and under a caller's lower limit with no room every stop of the heap is `memory`, even one that reached the heap's cap first.
-  Memory outside the heap of any kind can still be reported as `heap`
-  when the allocation that fails makes V8 stop the heap as though it were full with nothing recorded:
-  a resizable `ArrayBuffer` or a `WebAssembly.Memory`, made or grown, that can't get its pages, which V8 commits outside that allocator,
-  and a heap page V8 retries that way after memory outside the heap, array buffers made earlier included, took the rest of the limit,
-  and one large young object (above) larger than what the limit has left.
-  A heap page that fails with no such retry is `memory`.
+  (800 MiB jitless, 1312 MiB with `--jit`), and then the message names the limit and that room,
+  and when V8 runs out of memory for the heap's pages without first stopping the heap as near its cap.
+  The 2 GiB cap leaves that room. Under a caller's lower limit with no room, every stop of the heap is `memory`, even one that reached the heap's cap first.
+  Memory outside the heap can still be reported as `heap`,
+  like a resizable `ArrayBuffer` or a `WebAssembly.Memory` that can't get its pages.
   A caller treats a missing envelope as a failure.
 - **A module's source is capped at 16 MiB**, as [run](run.md)'s is:
   a larger module is refused as it's read, before any of it is parsed or stripped, and fails as `link`,
@@ -238,18 +231,12 @@ The walls, in order:
   since nothing in the runtime makes them: a tripwire for code that escaped the engine.
   The second is an allowlist: the calls the runtime makes once the box is up pass,
   and every other call fails with `ENOSYS`, but those a kernel may run past every filter, the uprobe trampoline's `uretprobe` and `uprobe`, each of which fails with an error or ends the process with `SIGILL` made anywhere but where the kernel makes it itself.
-  The allowed calls (the ones the census saw, then their siblings, each sibling with its reason in the source) cover memory (`madvise`, `mremap`, `munmap`, and the rest),
-  threads and their futexes, the clock, sleeping, signal handlers and `abort`, `read`, `write`, `openat`, `close`, `lseek`,
-  `statx` (and `fstat` and `newfstatat`, std's fallback), `readlink`, `uname`,
-  the event loop's `epoll` and `eventfd2` calls, `getrandom`, the process's and thread's ids,
-  and reading scheduling and CPU affinity (another process's included, which tells only whether it exists and how it's scheduled).
-  Some pass only with the arguments the runtime uses:
-  `prctl` to name a thread or a mapping;
-  `fcntl` to read and set a descriptor's flags and duplicate it close-on-exec (no locks, leases, or change notices);
-  `ioctl` for non-blocking and close-on-exec, the bytes waiting, and a terminal's settings and size;
-  `socketpair` as a unix stream pair only
-  (a datagram pair could send to a socket file outside the box, which Landlock below ABI 9 doesn't gate);
-  and `clone` only to start a thread, with no namespace flag, so no process is forked and no namespace made.
+  The allowed calls cover memory, threads and their futexes, the clock, signal handlers, reading what the box admits, writing to any descriptor already open, the event loop,
+  `getrandom`, and reading ids, scheduling, and CPU affinity (another process's included, which tells only whether it exists and how it's scheduled).
+  Some pass only with the arguments the runtime uses, like `socketpair` as a unix stream pair only
+  (a datagram pair could send to a socket file outside the box, which Landlock below ABI 9 doesn't gate)
+  and `clone` only to start a thread, so no process is forked and no namespace made.
+  The source lists them, with a reason for each the census didn't see.
   When the JIT is off, no mapping can be made executable:
   `mmap`, `mprotect`, and `pkey_mprotect` with `PROT_EXEC` fail with `ENOSYS`,
   and with `--jit` they pass whatever they ask, since the JIT's compiled code needs executable memory.
@@ -285,23 +272,6 @@ or drops (one to a directory holding the project or another package's directory,
 and reads a `package.json` symlinked out of the roots at its real path.
 Such a read is refused, and the eval fails as `internal`, naming the path, whatever the code did with the error;
 the fix is to link the package's own directory directly into the project's `node_modules`, and to keep each `package.json` a file.
-
-### Changing the allowlist
-
-The allowlist comes from a census: what the runtime calls once the box is up, on a real kernel.
-To take one, in a scratch copy of the repo:
-
-1. Change the allowlist's mismatch action in `seccomp_filters` to `SeccompAction::Log` (`SECCOMP_RET_LOG`), allowing the candidate list, and build with `cargo xtask build`.
-2. Run the eval tests' fixtures and real projects' config modules through `gro eval`, with and without `--jit` and `--graph`, and with a driver.
-3. Read the kernel's audit records, `type=1326 ... syscall=N`, with `journalctl -k`.
-   The printk rate limit drops records, shown as `kauditd_printk_skb: N callbacks suppressed`,
-   so pause between runs.
-4. Add each call logged, and repeat until a run logs nothing and nothing is suppressed.
-
-Then restore `ENOSYS`, run `cargo xtask build --verify`, and check those config modules exit as before.
-Take it again when deno_core, tokio, V8, the Rust toolchain, or the host's glibc or kernel moves
-(glibc 2.41 on Linux 6.11 or later takes `getrandom` from the vDSO, so what a census sees depends on both).
-A call the census didn't see is added only as a sibling, with a reason the code states.
 
 ## The driver
 

@@ -429,16 +429,15 @@ an exploit of the engine under an entry in no project reads the modules of the i
 
 `gro` takes the box's steps on its one thread, before V8 or any other thread starts, in an order that keeps a fallback an unchanged process:
 
-1. The pre-pass reads the command's closure, the grant flags, the project, and, for `gro task <path>` and every command the pre-pass doesn't send to the Node gro, one that then falls back below the kernel's floor included, the project's [policy file](authority.md#the-policy-file), refusing one it doesn't take, exit 2, and holds no descriptor when it returns.
-   A fallback the command line alone decides runs the Node gro here; one the project's files decide (another installed version of Gro), alone or with the command line, is refused, exit 2, unless `GRO_FALLBACK=all`, and so is any fallback with no Node gro to run.
-   One that runs here gives Node the process the Node gro would have,
-   and what it refuses, like `-A` before the command word, or `--allow-run-write=` naming a program the command may start by no name, exits 2.
+1. The pre-pass reads the command's closure, the grant flags, the project, and, for `gro task <path>` and every command it doesn't send to the Node gro,
+   its [policy file](authority.md#the-policy-file), and holds no descriptor when it returns.
+   A [fallback](glossary.md#fallback) the command line alone decides runs the Node gro here, in the process the Node gro would have;
+   one the project's files decide is refused unless `GRO_FALLBACK=all` ([authority](authority.md#what-the-first-release-is-for)).
    `-A` before the command word is refused as `-A comes before the command, and gro runs each command of Gro's in a kernel box, which -A can't lift: …`,
-   ending, once the project is read, with the whole command on its Node gro, or that it installs none
-   (a project that can't be read is refused first, as for any command, `-A` before any command word but `run` or gro's own included);
-   before `run`, as in `gro -A run x.ts`, the refusal says grant flags go after the command word, like `gro run -A`;
-   and before a word of gro's own (`eval`, `policy`, `--version`, `help`, `--help`, or the internal `make-snapshot`, `make-embed`, and `make-script-cache`), which takes no grant flags,
-   any grant flag is refused before the pre-pass, reading no project, exit 2, as ``-A comes before the command, and `gro eval` takes no grant flags``.
+   ending with the whole command on the project's Node gro, or that it installs none.
+   Before `run`, as in `gro -A run x.ts`, the refusal says grant flags go after the command word, like `gro run -A`.
+   Before any other word of gro's own, like `eval` or `policy`, which takes no grant flags,
+   any grant flag is refused before the pre-pass, reading no project, as ``-A comes before the command, and `gro eval` takes no grant flags``.
 2. It refuses what can't run boxed, before anything changes:
    a binary built without its snapshot, which would read its own sources from its build tree, exit 1,
    and `-A` after the command word, whose unconfined spelling is the Node gro, exit 2, as
@@ -461,16 +460,10 @@ an exploit of the engine under an entry in no project reads the modules of the i
 6. It resolves once what the run and its box both use: the directories the grant flags list, the programs it pins, `node` among them, and the working directory,
    refusing, exit 2, a directory listed inside the project that leads out of it through a symlink, or through one into a dot-entry or `node_modules` it doesn't name.
 7. It derives the box's plan from that resolution and the disk's facts, read once, checks this machine's acceptance of the directories outside the project the plan reads ([above](#machine-acceptance)), and prints the plan's note.
-   The plan refuses, exit 2, a write flag or a program's write directory naming a directory that holds the project root;
-   a program's write directory under a dot-entry or `node_modules` where gro's own code writes the whole project and no `--allow-write=` names it, naming the command;
-   a `node` on `PATH` that's a script, like an asdf or nodenv shim, which reads its manager's tree under the home directory, naming the shim and the fix
-   (the real `node` first on `PATH`, or `--allow-run-in=` naming the version manager's directory), unless an `--allow-run-in=` names the directory it's in,
-   while a native shim, like volta's, can't be told apart from `node`, and its tools fail inside the box;
-   a `node_modules` symlink to anything but another checkout's `node_modules`;
-   and, for a command that may start a program, or a `gro run` that may start git, git's files it can't read, and for a run that may start cargo or a rustup program, theirs.
-   Then a directory outside the project the box reads that holds the home directory refuses the run, exit 2;
-   then, where the box has a rule that writes or a directory outside the project to read, so does a rule that writes holding this machine's acceptance store or lying in it, or the store lying in a directory the box reads;
-   and then a directory outside the project the box reads that this machine hasn't accepted for the project, the store read only where there's one.
+   The plan refuses, exit 2, the flags, links, and files the list below names.
+   A `node` on `PATH` that's a script, like an asdf or nodenv shim, reads its manager's tree under the home directory, so its refusal names the shim and the fix:
+   the real `node` first on `PATH`, or `--allow-run-in=` naming a directory that holds the shim, like the version manager's, which lifts the refusal.
+   A native shim, like volta's, can't be told apart from `node`, and its tools fail inside the box.
 8. It makes its private directory, where it has one, refusing an OS temporary directory inside the project, exit 2,
    after removing the stale private directories there, then the tool directories.
 9. It sets the run's environment, the temp and XDG variables pointed into the private directory and the vendored `deno_core`'s diagnostic variables removed,
@@ -498,7 +491,7 @@ So a command of Gro's on gro exits with Gro's code as a run does, and `2` when i
 - a policy file it doesn't take, read in the pre-pass, or an entry of it naming a package that is the project or holds it, or two naming one package
 - a forwarded section turning off a check the command's invoke runs, like `-- gro gen --no-check` after `check` ([task](task.md#a-builtins-host-and-grants))
 - a `node` on `PATH` that's a script
-- a `node_modules` symlink to anything but another checkout's `node_modules`, or git's files the box can't read for a command that may start a program
+- a `node_modules` symlink to anything but another checkout's `node_modules`, or git's files the box can't read for a command that may start a program, or cargo's or rustup's for one granted them
 - a directory outside the project the box reads, a linked package or another checkout's `node_modules`, that this machine hasn't accepted for the project, or one holding the home directory, or none can be accepted, with no store or no file handle for the project's directory (`1` where the store or the handle can't be read)
 - a rule that writes holding this machine's acceptance store or lying in it, or the store inside a directory the box reads, where the box has a rule that writes or a directory outside the project to read
 - a socket on stdin, stdout, or stderr that isn't a connected unix stream, or an OS temporary directory inside the project
@@ -607,6 +600,7 @@ A tool still reads what the others write in the project, sees their command line
 gets a handle from `pidfd_open` on another or on the run, one that can't signal, and can take the terminal's foreground.
 A child that sets `PR_SET_PDEATHSIG` while the short-lived thread that started it still runs is killed when that thread ends,
 and a signal sent to that thread alone as it ends is lost.
+What a flag names for a tool is written by everything that tool runs, its config, plugins, and tests, and code in the run can start it with arguments of its own.
 
 ### What stays coarse
 

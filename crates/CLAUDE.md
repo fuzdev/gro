@@ -391,7 +391,7 @@ and the contracts no one module doc owns.
   where one would (`loader/refused.rs`), from which the binary prints its hints. No in-process
   test grants a step that returns.
 - A change to eval's seccomp allowlist reruns the census
-  ([eval](../src/docs/eval.md#changing-the-allowlist)).
+  ([below](#evals-seccomp-allowlist)).
 - The run's seccomp denylist (`confine/seccomp/denylist.rs`) classifies
   every `x86_64` call number, each family with its reason, and refuses
   every number above the highest classified; its tests hold the table to
@@ -481,6 +481,23 @@ does `gro_runtime`'s `tests/denylist.rs`, which installs the run's denylist
 and runs `python3` under it for the socket cases std can't make. The
 namespace cases need unprivileged user namespaces and fail, naming the
 setting, where a kernel restricts them.
+
+## Eval's seccomp allowlist
+
+The allowlist comes from a census: what the runtime calls once the box is up, on a real kernel.
+To take one, in a scratch copy of the repo:
+
+1. Change the allowlist's mismatch action in `seccomp_filters` to `SeccompAction::Log` (`SECCOMP_RET_LOG`), allowing the candidate list, and build with `cargo xtask build`.
+2. Run the eval tests' fixtures and real projects' config modules through `gro eval`, with and without `--jit` and `--graph`, and with a driver.
+3. Read the kernel's audit records, `type=1326 ... syscall=N`, with `journalctl -k`.
+   The printk rate limit drops records, shown as `kauditd_printk_skb: N callbacks suppressed`,
+   so pause between runs.
+4. Add each call logged, and repeat until a run logs nothing and nothing is suppressed.
+
+Then restore `ENOSYS`, run `cargo xtask build --verify`, and check those config modules exit as before.
+Take it again when deno_core, tokio, V8, the Rust toolchain, or the host's glibc or kernel moves
+(glibc 2.41 on Linux 6.11 or later takes `getrandom` from the vDSO, so what a census sees depends on both).
+A call the census didn't see is added only as a sibling, with a reason the code states.
 
 ## Reproducible builds
 

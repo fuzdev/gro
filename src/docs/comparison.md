@@ -113,11 +113,10 @@ since a module whose origin isn't granted one can't link it, short of an engine 
 A dependency built to steal goes around it without importing, by being handed a handle,
 or by patching a shared prototype in the same realm to catch one passing through project code
 (the runtime's [threat model](authority.md#threat-model) says where the bound is then).
-And of all this, the omissions are built (gro has no runtime namespace, no Node compat, and no remote imports),
-the link-time grant check by origin is built for the builtin modules, with the grant flags listed in [run](run.md#usage),
-the policy file is built for the package grants that scope nothing and `fs`, a package's `fs` refusals attributed to it,
-the policy diff's inference of what packages need is built, as `gro policy` and `gro check`,
-and inference of a run's own grants, writing the file from the diff, the rest of attribution by package, the other grant flags, and the rest of the policy file are designed.
+And of all this, the omissions, the link-time check, and the diff of what packages need are built.
+The policy file is built for a package's `fs` and the grants that scope nothing.
+Inferring a run's own grants, and writing the file from the diff, are designed.
+The cells [below](#by-axis) mark each.
 
 ### What Deno could adopt, and Gro turns on
 

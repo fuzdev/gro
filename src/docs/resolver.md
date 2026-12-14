@@ -58,14 +58,12 @@ A linked package's real path has no `node_modules` in it, so only its admission 
 - **No Node built-ins:** a `node:` specifier is refused, and so is a bare specifier that is exactly a name Node resolves as its built-in
   (`fs`, `fs/promises`, `crypto`, …: `builtinModules` less the names only `node:` reaches and the internals starting with `_`),
   ahead of any package lookup, as Node resolves one ahead of `node_modules`, so a package installed under such a name never stands in for the built-in.
-  The refusal's fix is for its importer: a package's module is told to use a version of the package that doesn't import it, or the Node gro (`node_modules/.bin/gro <args>` at the root of a project that installs `@fuzdev/gro`, or in Gro's own checkout from its root `./dist/gro.js <args>`),
-  and a module of Gro's own checkout (the project's `package.json` names `@fuzdev/gro`), whose source is written for Node, to run on the checkout's Node gro from its root (`./dist/gro.js <args>`);
-  the project's own module is told Gro's host module for it where there is one, by the table in [host modules](host_modules.md#where-to-import-them)
-  (`@fuzdev/gro/fs.ts` for `node:fs`, `@fuzdev/gro/spawn.ts` for `node:child_process`, the process modules for `node:process`),
-  that the module isn't on gro yet where it isn't (`node:net` and the rest of the network's),
-  and that Gro has none where it has none.
-  An [eval](eval.md)'s module, which imports no builtin module and which the Node gro has no `eval` for, is told neither:
-  the project's is told to compute its value without the built-in, and a package's to use a version of the package that doesn't import it.
+  The refusal's fix is for its importer. The project's own module is told Gro's host module for it, by the table in [host modules](host_modules.md#where-to-import-them)
+  (`@fuzdev/gro/fs.ts` for `node:fs`, the process modules for `node:process`), that the module isn't on gro yet, or that Gro has none.
+  A package's module is told to use a version of the package that doesn't import it, or the Node gro (`node_modules/.bin/gro <args>`),
+  and a module of Gro's own checkout, whose source is written for Node, the checkout's Node gro (`./dist/gro.js <args>`).
+  In an [eval](eval.md), which imports no builtin module and has no Node gro to fall back on, the project's module is told to compute its value without it,
+  and a package's to use a version of the package that doesn't import it.
   A `node:` specifier naming no built-in gro knows of, like `node:nonexistent`, is refused saying so, with a fix for its importer.
   A name only `node:` reaches, like `test`, and a subpath that names no built-in, like `punycode/`, resolve as packages, as in Node.
   Unlike a missing package, its refusal of an `import()` fails the run even when caught, and is listed ([run](run.md#errors-and-exit-codes)),
@@ -254,26 +252,18 @@ the condition set can pick another target than Node's, and `.ts` inside `node_mo
   the load fails with `cannot load <url>: the file at its path is not the one resolved, so it isn't loaded`.
   The first resolution of a URL is the one checked: resolving it again changes nothing,
   and a module already loaded is served from the module map, not read again.
-  So an import of a URL whose module loaded, and `import.meta.resolve` of it, skip the walk for a `.js` file's `"type"`:
-  a scope changed since doesn't refuse it, as in Node, which reads each `package.json` once a process.
-  A URL whose load failed is walked again, but one whose source loaded and then didn't compile,
-  or whose own imports didn't resolve, isn't in the module map, so an `import()` retrying it loads it again unwalked,
-  its file still checked to be the one resolved: only a `"type"` changed since could differ.
+  So a `"type"` changed since doesn't refuse a module already loaded, as in Node, which reads each `package.json` once a process,
+  and neither does one changed since for an `import()` that retries a module whose source loaded and then failed to compile or link,
+  its file still checked to be the one resolved.
   Each `package.json` is read the same way, checked against its own lookup.
   In `gro eval`, which records its graph in full, each `package.json` is read once per run:
   a later resolution that finds the same file there is served the first read's bytes,
   even when it was rewritten in place since,
   and one that finds another file at the path is refused,
   so every resolution in the run parses the same bytes, whose BLAKE3 hash the graph keeps.
-  `gro run` and every `gro <cmd>` keep each `package.json`'s parse for the run
-  and read and parse the file again only when its lookup finds another file at the path or the same one changed,
-  its status-change time or its size moved.
-  A file changed less than 2 seconds before its read began is read again at each resolution,
-  since a rewrite to the same size within the same tick of the filesystem's clock moves neither.
-  A file removed and made again is told apart by its birth time,
-  since ext4 hands the new file the old one's inode number;
-  where the filesystem records no birth time, or the new file is made within the same tick of its clock as the original's birth,
-  the identity falls back to the device and inode numbers, and the remade file loads.
+  `gro run` and every `gro <cmd>` keep each `package.json`'s parse for the run, and read the file again when its lookup finds it changed.
+  A file removed and made again is told apart by its birth time, since ext4 hands the new file the old one's inode number.
+  Where the filesystem records none, or the new file is made within the same tick of its clock, the remade file loads.
   A file removed while it is looked up is found absent.
   The lookup walks the path as an open does, so a path that enters a directory the process can't search
   fails there, as an open of it would, even where a `..` would leave that directory again.

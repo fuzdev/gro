@@ -20,20 +20,14 @@ It runs on Node and is a dev tool, not for production use.
 
 Gro is also becoming its own JS runtime,
 a Rust binary on V8 with granular control over what your dependencies and agents can reach.
-As designed, a run is confined by default: code reaches only what its imports declare,
-reads of the project's own files without asking, and the network, processes, and anything outside the project
-only once accepted in a small policy file you review like a lockfile,
-so changing capabilities is a diff, and the runtime is designed to enforce it.
-A hermetic run is also confined but strictly deterministic, with its clock and randomness fixed or denied,
-so it's designed to replay and cache;
-an unconfined run (`-A`) is the escape hatch when you need it.
-The runtime grew out of the loader Gro already uses to run tasks, config, and codegen,
-and makes a clean break from Node toward web standards.
-Its model, authority by import with nothing ambient, is why it's a new runtime and not Deno with other defaults.
-It's an in-progress design. Built so far: a kernel box for `gro eval`, and the run's kernel box, which every command of Gro's that gro runs itself and every `gro run` but `-A` start in, refused by default where the box can't go up
-(the project read-only but for the write roots, each program in a narrower box of its own),
-and the link-time grant check of `gro run` and a command of Gro's,
-with a [policy file](/src/docs/authority.md#the-policy-file) that so far accepts a package the grants that scope nothing and `fs`.
+Code reaches only what its imports declare. A `gro run` reads its own project,
+and starts programs or reaches files outside it only when you grant it, by a flag or, for a linked package, by accepting it on your machine.
+A command like `gro check` also starts the tools it's built to run.
+A package also needs an entry in a small [policy file](/src/docs/authority.md#the-policy-file) you review like a lockfile.
+On Linux a kernel box holds the run and every program it starts,
+and `-A` lifts it all for one `gro run` when you need that.
+It's in progress. `gro run`, `gro eval`, and commands like `gro check` run in the box today,
+the network module isn't on gro yet, and the policy file covers some grants so far.
 To try it, start with the [quickstart](/src/docs/quickstart.md),
 and see [the runtime docs](/src/docs/runtime.md) for why it exists, the model in a page, the design, and the roadmap;
 feedback is welcome in [discussions](https://github.com/fuzdev/gro/discussions).
@@ -285,8 +279,8 @@ the pinned V8 archive it downloads and verifies.
 `target/gro_snapshot/release/fgro run file.ts` runs a module,
 in a project `target/gro_snapshot/release/fgro check` runs a command of Gro's in its kernel box (a binary from a plain `cargo build`, with no snapshot, refuses one),
 and `cargo xtask check` runs every gate, the Rust and JS halves together.
-The snapshot build is reproducible: a clean checkout of one commit, with the same toolchain (Rust's, and the system's C compiler and C library) and cargo home (whose registry paths the binary names), builds the same binary, byte for byte, from any path.
-The binary embeds the commit, so a dirty tree (a changed file, or an untracked one git doesn't ignore) builds other bytes, and so does one git can't read as its own checkout (outside git, or a copy inside another repo), which embeds none.
+The snapshot build is reproducible: a clean checkout of one commit, with the same toolchain and cargo home, builds the same binary, byte for byte.
+The binary embeds its commit, so a dirty tree builds other bytes.
 
 ## Credits 🐢<sub>🐢</sub><sub><sub>🐢</sub></sub>
 
