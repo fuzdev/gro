@@ -249,30 +249,30 @@ anything else that keeps a rule from opening, like a symlink on its path, refuse
 - **The grant flags** widen the box as they widen the realm, `--allow-run-write=` the box alone:
   `--allow-read=` reads a directory by its real path, `--allow-write=` reads and writes one (opened beneath `/` by its real path, with every symlink refused),
   `--allow-run-in=` reads and executes one, `--allow-run=` pins a program whose file is read and executed, and `--allow-temp` grants the run's temp directory.
-  A write flag naming the project root, by any spelling, adds the same rule per top-level entry a write on the project gets,
-  and lets Gro's own code write the tool directories of a command that may start their tools, as above.
-  One naming an entry the box leaves out, like `--allow-write=.git`, is honored, the command line's own choice.
-  One naming a directory that holds the project root, like `--allow-write=..`, is refused, exit 2,
-  since a rule there would cover `.git` and every entry the box leaves out, and Landlock can't carve them back out.
-  A directory any of these flags lists that lies inside the project, by its text (relative or absolute) or through a link to the project,
-  is refused, exit 2, when it leads out of the project through a symlink, like `--allow-read=src` with a committed `src -> ~`,
-  naming the real path to type instead, so a flag typed as documented never grants what a link in the tree points at.
-  One through a symlink that stays inside is noted, as `gro run` notes every one ([run](run.md#usage)).
-  One that lands in a dot-entry or `node_modules` the path doesn't name, like `src/fixtures -> ../.git`, is refused, exit 2, naming that entry's path to type instead,
-  as is a path typed outside the project through a link of your own into such an entry,
-  so an entry the box leaves out is written only when a flag names it.
-  `--allow-run-write=<program>:<dirs>` reads and writes directories for one program the command starts,
+  - A write flag naming the project root, by any spelling, adds the same rule per top-level entry a write on the project gets,
+    and lets Gro's own code write the tool directories of a command that may start their tools, as above.
+    One naming an entry the box leaves out, like `--allow-write=.git`, is honored, the command line's own choice.
+    One naming a directory that holds the project root, like `--allow-write=..`, is refused, exit 2,
+    since a rule there would cover `.git` and every entry the box leaves out, and Landlock can't carve them back out.
+  - A directory any of these flags lists that lies inside the project, by its text (relative or absolute) or through a link to the project,
+    is refused, exit 2, when it leads out of the project through a symlink, like `--allow-read=src` with a committed `src -> ~`,
+    naming the real path to type instead, so a flag typed as documented never grants what a link in the tree points at.
+    One through a symlink that stays inside is noted, as `gro run` notes every one ([run](run.md#usage)).
+    One that lands in a dot-entry or `node_modules` the path doesn't name, like `src/fixtures -> ../.git`, is refused, exit 2, naming that entry's path to type instead,
+    as is a path typed outside the project through a link of your own into such an entry,
+    so an entry the box leaves out is written only when a flag names it.
+- **`--allow-run-write=<program>:<dirs>`** reads and writes directories for one program the command starts,
   named as the tool is called, like `vitest`, or as `--allow-run=` names it, or by its name in the run, like `node_modules/.bin/vitest`,
   each opened as a write flag's is, a rule of its own, and the root the same per-entry set.
-  Gro's own code gains nothing there.
-  A name the command may start no program by is refused, exit 2, naming those it may start,
-  and so is a plain name both the project's own tool and an `--allow-run=` grant have, the project's own then named by `node_modules/.bin/<name>`.
-  Where gro's own code writes the whole project, as under `gen`, `format`, or `sync`, or with `--allow-write=.`,
-  a program's directory under a dot-entry or `node_modules` is refused, exit 2, unless `--allow-write=` names it too,
-  since the box alone keeps gro's code out of those.
-  So is one holding the project root, and for a command that may start a program one holding the OS temporary directory.
-  Only the program it names writes there: `--allow-read=`, `--allow-run=`, and `--allow-run-in=` widen every program's box, `--allow-write=` none of them,
-  so a tool's own write, like a test updating its snapshots or `eslint --fix`, takes `--allow-run-write=`.
+  - Only the program it names writes there, and Gro's own code gains nothing:
+    `--allow-read=`, `--allow-run=`, and `--allow-run-in=` widen every program's box, `--allow-write=` none of them,
+    so a tool's own write, like a test updating its snapshots or `eslint --fix`, takes `--allow-run-write=`.
+  - A name the command may start no program by is refused, exit 2, naming those it may start,
+    and so is a plain name both the project's own tool and an `--allow-run=` grant have, the project's own then named by `node_modules/.bin/<name>`.
+  - Where gro's own code writes the whole project, as under `gen`, `format`, or `sync`, or with `--allow-write=.`,
+    a program's directory under a dot-entry or `node_modules` is refused, exit 2, unless `--allow-write=` names it too,
+    since the box alone keeps gro's code out of those.
+  - A directory holding the project root is refused too, exit 2, and for a command that may start a program one holding the OS temporary directory.
 - **A `node_modules` that's a symlink**, as agent worktrees and scratch copies make, is followed only to another checkout's:
   a directory named `node_modules` outside the project, neither inside it nor holding it.
   It's read there on its real path (and executed, for a command that may start a program), and one `note:` line names where it leads.
