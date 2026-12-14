@@ -430,7 +430,11 @@ where the host modules and grants land with their first consumer.
       (built so far: the escape suite's kernel and realm batteries, run from each place code runs under `gro run` and each command that runs on gro,
       the grant sets enumerated from the grants table with a vantage for each plan, program box, and command,
       every route to a host module from each origin, and the probes for a symlink and a hard link out of the roots,
-      the killed syscalls sampled by family, a same-realm `then` patch, and a child reaching a unix socket,
+      the killed syscalls sampled by family, every call eval's filters refuse made under them,
+      a same-realm `then` patch, and a child reaching a unix socket,
+      every method of every kind of handle called on each other kind and on forgeries of its own,
+      the static imports Gro reads of a module compared with those V8 requests,
+      over Gro's own source in every test run and over real packages by hand,
       and the [authority map](authority.md#the-authority-map) of every member in each kind of run, with the forgeries of its hooks and slots)
 - [ ] startup: Gro's own code embedded in the binary, stripped at build time and loaded when a run first imports it,
       with V8's code cache of it and of the peer files it loads made at build time (built for `gro run` and `gro <command>`),
