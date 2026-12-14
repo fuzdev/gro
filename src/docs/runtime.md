@@ -62,7 +62,7 @@ so these docs say gro for the runtime and "the Node gro" for the TypeScript vers
 "the binary" is only the executable file (its size, what's embedded in it, building or installing it),
 and a `gro` command they describe as boxed, granted, or refused runs on gro, never on the Node gro.
 
-It starts with `gro eval`, then runs Gro's own workflow (tasks, gen, and config,
+It runs `gro eval`, `gro run`, and Gro's own workflow (tasks, gen, and config,
 [below](#gros-workflow-on-the-runtime)),
 and grows into the toolchain for the whole Fuz stack,
 including the server side of [fuz_app](https://github.com/fuzdev/fuz_app),
@@ -245,16 +245,8 @@ Each bullet marks what's built; anything unmarked past the omissions is designed
   built for the builtin modules: a module's script is outside the snapshot, run when a run first imports its module,
   from V8's cache of it that a snapshot build makes, so a run pays for the ones it imports.
   A run or an eval that is over exits without tearing its runtime down (built), leaving the OS to reclaim it.
-  A code cache entry is code to V8, so who writes the cache, and that a peer file's is handed only to the code it was made from, is the whole defense,
-  and no run writes one: Gro's own code is embedded in the binary, its types stripped when the binary is built,
-  with V8's cache of each of its modules, every function compiled when the binary is built, from the binary's own startup snapshot,
-  which a run hands V8 when it first imports the module (built for `gro run` and `gro <command>`),
-  and V8's cache of each file of Gro's peers that its modules load, the files `src/peer_cache.json` pins by BLAKE3,
-  which a run that has loaded Gro's library hands V8 for a file it loads from disk only when its code is the code the build compiled,
-  matched by length and BLAKE3, so another version or a changed file compiles from source (built);
-  each cache carries the binary's trust, as the snapshot does, and only the build writes it: no protection,
-  as whoever writes the binary or the build's output chooses what V8 reads, and handing a peer's cache to other bytes takes a BLAKE3 second preimage;
-  `gro eval` and hermetic runs never read a module's cache.
+  V8's compiled code for Gro's own modules and the peer files they load is embedded when the binary is built (built), no run writes a cache,
+  and `gro eval` and hermetic runs never read a module's.
   A writer outside the box, compiling from source itself, is the route if a measurement on third-party graphs shows a cache worth it,
   and a cache for unconfined runs is undecided ([box](box.md#open)).
 - **Fewer platform-isms** (designed). URL resolution with no path separators (built) and argv-only spawn
@@ -323,13 +315,13 @@ The design's open questions live with the layer they belong to:
 
 Gro's task runner, gen, and config move onto the runtime at Gro on Gro ([roadmap](#roadmap)),
 its first large consumer and the shape other tools built on it can take.
-As designed, except where marked built:
+Built, except where a bullet says designed:
 
 - `gro task <path>` is the workflow layer that carries the original TS Gro API forward,
   running project tasks by full path for explicit resolution,
   while the builtins stay first-class subcommands (`gro check`, `gro dev`) (built on the Node gro, and on gro for a command that needs no [fallback](glossary.md#fallback)).
-- A task runs under the union of what the invocation reaches,
-  its own graph plus the tasks it invokes by a literal name (`invoke_task`), since every task holds the shared context (config, `invoke_task`).
+- A task the policy file lists runs under the CLI's own grants, those of the builtins its entry lists, and the grant flags ([its tasks](authority.md#its-tasks));
+  inferring them from its graph and the tasks it invokes by a literal name is designed.
   Each builtin's `host` is cut from that union by its own grants, a [guardrail](glossary.md#guardrail) against Gro's own mistakes,
   while the project's code in the same realm holds the whole union, which only the native checks and the run's box bound
   ([threat model](authority.md#threat-model)).
@@ -341,9 +333,9 @@ As designed, except where marked built:
   `gro policy` prints the same diff on gro alone, by origin with each kind's chain of imports,
   then the file against the host modules installed packages' files import, a review signal that writes nothing ([authority](authority.md#listing-it));
   recording what the diff names is by hand until a command that accepts a package is built.
-- Gen files are hermetic by default, with each one's run kind shown in the task listing,
+- Gen files are hermetic by default (designed), with each one's run kind shown in the task listing,
   so a gen file that stops being hermetic is a reviewed diff, and `gro gen --check` becomes a cache probe.
-- `publish`, `deploy`, `commit`, and `changeset` push and use credentials, so they're named unconfined phases.
+- `publish`, `deploy`, `commit`, and `changeset` push and use credentials, so they're named unconfined phases (designed).
 - The builtins' grants live in Gro: each builtin's `task.grants`, generated into a table the binary carries
   and reads into a [command's closure](glossary.md#commands-closure) before any JS runs
   (built; [task](task.md#a-builtins-host-and-grants)).
@@ -412,7 +404,8 @@ As designed, except where marked built:
 The first target, retiring Deno from the Fuz stack before its end of life
 in October 2027 (see [Why](#why)), is met.
 Until Node leaves much later, third-party Node tools (Vite, vitest, eslint, svelte-check)
-run as Node subprocesses; the design puts them under the invocation's kernel rules.
+run as Node subprocesses, each in a kernel box of its own under a command gro runs itself;
+`dev` and `build`, which run Vite, run on the Node gro.
 The runtime and Gro's workflow on it are two tracks, and they meet at Gro on Gro,
 where the host modules and grants land with their first consumer.
 

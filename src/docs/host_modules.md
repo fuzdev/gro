@@ -1337,7 +1337,7 @@ It documents each gap rather than weakening the API to match, and its checks are
   where about half come back one step of their own double off,
   and from 1970-04-08 to 1972-02-16, where some come back a nanosecond or a few off.
   Past 2242 the double itself is the limit on either step.
-  The runtime's builtin module stores a time exactly.
+  The runtime's builtin module stores a time to the nearest nanosecond.
 - Intrinsics stay pollutable. Code that patches `String.prototype`, `Array.prototype`, `Promise`,
   `Error`, `TextDecoder`, or `Reflect` after the module loads runs inside its ops,
   and the module blocks only the forgeries named above.
@@ -1472,149 +1472,41 @@ It documents each gap rather than weakening the API to match, and its checks are
 
 ## Native requirements
 
-What the runtime's builtin module must do that the Node implementation can't.
-Each handle holds a native resource of its own, and every confinement decision is the host's.
-The builtin module's JS reads nothing and decides nothing: each export is a function or a value the host makes natively,
-a function checking its arguments and raising the errors, as each builtin's are,
-and whatever has identity or state, a class, a brand, a registry, is the host's.
-So a function's source text is native code's, and a throw's stack starts at the caller, with no frame of the module's.
-
-That JS is one script the runtime makes from the module's row, the same for every module but whether it hands the host the realm's `Error`,
-and it runs when a run first imports the module, which can be after user code has patched the intrinsics,
-where the Node implementation copies what it needs when it loads and can be loaded first.
-So the script reaches intrinsics only through the runtime's own references to them, taken before any user code ran:
-it names no global, calls nothing but the host, reads only what the runtime handed it, and hands on only what the host returns,
-and what that hands to user code is made natively: a frozen function, a frozen array, a number or a string, a class, or a frozen null-prototype record.
-A test holds every module's script to its template, byte for byte,
-and every builtin module is imported by a test in a realm whose every reachable intrinsic reports its use,
-where each function it exports or reaches is called with hostile arguments: a proxy, a callback that reports its call, an object of getters, a subclassed string and array.
+Each handle holds a native resource of its own, and every confinement decision is the host's; `fs` makes each in the op that acts.
+The builtin module's JS reads nothing and decides nothing: it reaches intrinsics only through the runtime's own references,
+taken before any user code ran, and hands on only what the host made natively.
+So code that patches an intrinsic changes nothing a builtin module holds.
 It shares no source with the Node implementation: the cases run under both runtimes hold the two to one behavior.
-A builtin module's script runs the first time a run imports it, and an `import()` runs it on the caller's stack,
-so a first `import()` started with less than 96 KiB of stack left runs the script from the event loop instead, with nearly the whole stack,
-and settles from the event loop, after the current turn's microtasks and before a 0 ms timer, where one started shallower settles in the turn;
-every import of the module gets the one module, however the first ones interleave.
-Called from a callback the event loop runs, such as a timer's, and not from a microtask or a module's evaluation,
-a first `import()` that runs the script on the caller's stack also empties the microtask queue before it returns,
-where Node runs those microtasks after the call returns,
-so on gro an uncaught error in one of them stops the run before the code after the call.
-Nearest the stack's limit, as for any `import()` there, the import can reject with the engine's own `RangeError`,
-which can also leave a promise the program never saw rejected and unhandled, failing the run.
-A builtin module throws nothing as it loads, so nothing it does then is left half-done, or done twice to any effect:
-what can fail for a reason of the run's fails in what the module exports, as `cwd` does when called.
+
+What follows isn't built yet.
 
 ### fs
 
-- Make each confinement decision in one op, `openat2` with `RESOLVE_BENEATH` beneath the handle's directory,
-  opened beneath its root's descriptor, never a check followed by an open (built).
-- Make `fs.project`, and spawn's project root, the entry's project root, never the working directory,
-  so the working directory is a string with no authority (built for `fs.project`).
-- Pass `RESOLVE_NO_MAGICLINKS` explicitly, so a handle on `/proc` refuses its magic links (built).
-- Copy and remove a tree recursively beneath the handle's directory, each entry opened relative to its parent's
-  (built for `remove` and `copy`).
 - Refuse, in the remove ops themselves, to remove `$HOME` and the working directory, each resolved by the host
-  as the run starts, as the roots' rule already refuses the project's directory (designed). The read grant on `$HOME`
+  as the run starts, as the roots' rule already refuses the project's directory. The read grant on `$HOME`
   that `FsPaths`' guard takes on gro goes only once its boundary stops resolving `$HOME` itself.
-- Check `write`'s data is a string or a `Uint8Array`, and mask its `mode` to `0o777`,
-  refusing one that isn't an integer from `0` to `0o7777` with a `TypeError`, as the Node implementation does (built).
-- Read a link from its own descriptor, opened as a path only beneath the handle without following it,
-  by `readlinkat` with an empty path, so the link read is the one the open resolved (built).
-- Check `open_dir`'s and `real_path`'s absolute paths against the run's grants (built).
-  Landlock doesn't gate resolving a path, which reads only metadata.
-- Create a link with `symlinkat` on the parent's descriptor, never checking the target, which is data (built).
-  Landlock's `MAKE_SYM` limits where links are made, the write roots, and Landlock's own walk refuses to follow one
-  out of a granted hierarchy for the confined process and its children;
-  a link a later unconfined tool follows is the time-shifted case [box](box.md#what-it-holds-and-what-it-leaves) accepts for writes.
-- Set times and mode, following a final symlink, on an entry opened as a path beneath the handle,
-  through its `/proc/self/fd` link (built).
-  Landlock gates neither at any ABI, so the run box has to admit them by form (designed, and open:
-  the descriptor forms `utimensat(fd, NULL, …)` and `fchmod(fd)`, which seccomp could pin, aren't the built one), bounded by what the process can open:
-  code that escapes V8 can retime and rechmod any file it can open, every read root included, not only the write roots.
-  Bounding them to the write roots would take a broker outside the box.
-  The run's box, built, allows both, a stated gap ([box](box.md#what-a-commands-box-admits)).
-- Refuse `set_times` with `follow: false` in the run box with `permission_denied`, unless a broker outside the box does it (designed).
-  A link's own times take `utimensat` on a name in the link's parent with `AT_SYMLINK_NOFOLLOW`, the built form,
-  which the kernel refuses with a `NULL` path, and seccomp can't read the name, so nothing pins that form to the handle:
-  allowed in the box, it would retime any file the user owns.
-  The run's box, built, allows it with every other `utimensat`, so refusing it closes nothing
-  until the box pins `utimensat` to the descriptor form above and refuses `utime`, `utimes`, and `futimesat`: the built follow form passes a path too, through `/proc/self/fd`.
-- Change the mode of a file whose mode denies its owner an open, like `0000`, as the Node implementation's path `chmod` does,
-  since a path-only open allows any entry (built). The descriptor form `fchmod(fd)` couldn't reach it,
-  one more reason that form isn't the built one.
-- Return owned buffers from `read`, never a view of memory the runtime reuses (built).
-- Keep `/proc/*/environ`, `/proc/*/mem`, and `/proc/*/cmdline` in the read-deny overlay, always on, `-A` included,
-  since they're regular files, not magic links (designed; the [deny overlays](glossary.md#deny-overlays)).
-- Refuse a read that reaches a denied file through another name (a hard link), by the rule [box](box.md#open) settles on (designed).
+- Bound `set_times` and `chmod` in the run's box. Landlock gates neither at any ABI, and the box allows both
+  ([box](box.md#what-a-commands-box-admits)), so code that escapes V8 can retime and rechmod any file it can open, every read root included.
+  The descriptor forms (`utimensat(fd, NULL, …)` and `fchmod(fd)`) are ones seccomp could pin, but the built ops pass a path through `/proc/self/fd`,
+  since `fchmod` can't reach a file whose mode denies its owner an open. Bounding them to the write roots would take a broker outside the box.
+- Refuse `set_times` with `follow: false` in the run's box with `permission_denied`, unless a broker outside the box does it.
+  A link's own times take `utimensat` on a name in the link's parent, which seccomp can't read, so nothing pins that form to the handle.
+  Refusing it closes nothing until the box pins `utimensat` to the descriptor form and refuses `utime`, `utimes`, and `futimesat`.
+- Refuse reads of `.env*` and credential files and writes under `.git` and `node_modules`, the [deny overlays](glossary.md#deny-overlays),
+  and, always on, `-A` included, reads of `/proc/*/environ`, `/proc/*/mem`, and `/proc/*/cmdline`, since they're regular files, not magic links.
+- Refuse a read that reaches a denied file through another name (a hard link), by the rule [box](box.md#open) settles on.
 
 ### spawn
 
-- Start a child from one op taking a program resource, argv, and a cwd resource,
-  so a call names nothing a path could swap: the pinned program runs by descriptor where the kernel allows it,
-  the cwd by a descriptor of its handle's directory, opened beneath its root. A shebang script runs by the path it was found at, since `/proc/self/fd` can't reach one
-  and its `$0` is that path, checked against its pin by identity and change time just before the exec (built).
-  The interpreter opens it by path after the exec, so the window between that check and the interpreter's open stays open natively too.
-- Clear the environment in the op (`env_clear`) and set only what the handle holds,
-  with no way for a call to add to it (built).
-- Inherit only fds 0, 1, and 2 into the child (built: a run that grants a program marks every descriptor it inherited
-  above stderr close-on-exec before anything runs, and what the runtime opens is close-on-exec already).
-- Confine the child with the run's kernel rules:
-  the project and the linked packages readable, writable only its own tool directories (a command's grants table names them, `gro run` none), its own temporary directory, and what `--allow-run-write=` names for it, never the project root,
-  the network the run's own loopback (or, where user namespaces are restricted, no internet socket), and seccomp refusing unix sockets by path, nested user namespaces, and terminal input injection (`TIOCSTI`, `TIOCLINUX`)
-  ([box](box.md#what-a-commands-box-admits)) (built for a command of Gro's and `gro run`, whose children start each in a box of its own inside the run's).
-- Keep the runtime's own environment and memory from a child that can read `/proc`:
-  the run marks itself not dumpable before its box goes up (built for a command of Gro's and `gro run`, whose box reads `/proc` whole,
-  refusing the environment, memory, and working directory of a process outside it, [box](box.md#what-a-commands-box-admits)).
-- Hand the child a `PATH` filtered to absolute entries (built).
-- Refuse a name or argument holding a NUL byte or a lone surrogate before it reaches the kernel (built).
-- Report a child killed by any signal, real-time ones included, from what `waitid` reports on its pidfd (built).
-- Make a group-leading child's process group with `setpgid`, not a new session,
-  so a piped child keeps the controlling terminal, and guard it the way `guard_group` does,
-  with `guard_children_on_signal` handling the signals that end the host (built).
-  A captured child with `stdin: 'ignore'` must fail on `/dev/tty`, not stop on `SIGTTIN`, so it needs a new session or a refused read
-  (designed; the built child stays in the terminal's session and stops).
-- Leave a captured child with `stdin: 'inherit'` in the host's foreground group, with no `setpgid`,
-  since a background group's read of `/dev/tty` stops on `SIGTTIN`, stopping and capping it by pid alone (built).
-- Capture `out` and `out_bytes` in the op, enforcing `max_bytes` and reporting `truncated` there,
-  decoding only for `out`, whole, so a multi-byte character split across reads stays one character.
-  Return `out_bytes`'s streams as owned buffers, never a view of memory the runtime reuses (built).
-- Write `stdin` data in the same op, interleaved with the capture so neither pipe can block the other,
-  from a buffer copied before the op starts, with `EPIPE` ending the write rather than failing the call
-  and no `SIGPIPE` reaching the runtime (built).
-- Kill every child still running when the host exits, the group for a group leader, from the runtime's own exit path (built).
-- Resolve the `PATH` walk and the realpath pin at grant time, so a handle's reach is decided once,
-  skipping `node_modules/.bin` entries by the rule above (built, as the run starts, for each program `--allow-run=` names),
-  and pin the `node` a `node_modules/.bin` script runs under the same way, read from its `#!` line, so the script never runs by the interpreter its line names (built).
-  The policy file names the program, and its pin, a real path that differs per machine, is recorded in a local file that isn't committed (designed).
-- Check a name against a narrowed root's set before any resolution, so a name outside it touches nothing on disk (built).
-- Decide the lexical check on a name holding `/` natively, refusing an absolute name or one climbing above the project,
-  so a patched `String.prototype.split` can't forge a segment (built).
-- Resolve `program_in`'s name beneath an exec root's own descriptor: the handle's directory by its real path with no symlink on the way,
-  then the name beneath it with `openat2` and `RESOLVE_BENEATH`; launch a native binary by its pin's descriptor,
-  `/proc/self/fd/N` through `posix_spawn`, and a script by its found path, checked by identity as above (built).
-  Refuse a handle the runtime didn't make, a resource rather than a shape,
-  and check that the handle's directory is beneath an exec root of the spawn root's scope before resolving, else `not_granted` (built).
-  An exec root may also be a write root, as a build's output directory is ([box](box.md#the-box-for-runs-and-children)).
-- Refuse `env`, `pass_env: 'all'`, and `pass_env` globs on a narrowed root natively,
-  so a patched `String.prototype.endsWith` can't pass a glob through (built).
-- Read a started child's output without passing a bare chunk through promise resolution:
-  each chunk reaches the reader in a null-prototype iterator result (built).
-- Expand a `pass_env` glob against the host's environment natively, so script code never enumerates the variables' names (built).
-- Check each `pass_env` name against that program's spawn grant, narrowed or not (built).
-  Reading a variable and forwarding it are separate grants, so a credential can reach one child without the script reading it.
+- Fail a captured child with `stdin: 'ignore'` on `/dev/tty`, where the built child stays in the terminal's session and stops on `SIGTTIN`:
+  it needs a new session or a refused read.
+- Take a call's `signal` option, which rejects today.
+- Reset a child's signal dispositions and mask at launch, as Node does.
+- Record a program's pin, a real path that differs per machine, in a local file that isn't committed, the policy file naming only the program.
 
-### The process modules
+### stdin
 
-These hold for the process modules' builtins on gro ([on gro](#the-process-modules-on-gro)).
-
-- Hold no ambient environment. A grant names each variable, and `get` for a name outside the grants throws `not_granted`,
-  `get_all` holding only the granted names that are set.
-- Refuse a name holding a NUL byte, a `=`, or a lone surrogate before it reaches the OS.
-- Make the environment fixed at startup, with no way for a run to change it.
-- Give `exit` the runtime's own path, so the spawn children are killed from it, and validate the code there too.
-  A script's exit code passes to the process verbatim, so `1` and `2` are shared with gro's own failures,
-  but for a `0` in a run that was refused an `import()` or a host function's call by rule, which exits 1 ([run](run.md#errors-and-exit-codes)).
-- Answer `is_terminal` by `isatty` on the descriptor, and report a broken pipe as `false` from `write` rather than a signal,
-  ignoring `SIGPIPE`.
-- Return `stdin` chunks as owned buffers, never a view of memory the runtime reuses (designed: `stdin` isn't on gro yet).
+- Return chunks as owned buffers, never a view of memory the runtime reuses.
 
 ### net
 

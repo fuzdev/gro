@@ -1,10 +1,9 @@
 # crates/
 
 Gro's Rust workspace: Gro's JS runtime, its binary (built as `fgro`, printing
-`gro`), and the tools that build
-and measure it. Gro's root [CLAUDE.md](../CLAUDE.md) §Rust workspace has the
-crate map, the commands, and the perf rule; this file holds what an editor of
-`crates/` must not miss. Read it before editing anything here.
+`gro`), and the tools that build and measure it. Gro's root
+[CLAUDE.md](../CLAUDE.md) §Rust workspace has the commands and the perf rule;
+this file holds what an editor of `crates/` must not miss. Read it before editing anything here.
 [vendor/CLAUDE.md](../vendor/CLAUDE.md) holds the vendored crates' rules.
 
 ## Crates
@@ -511,7 +510,15 @@ suite on a quiet machine, after `cargo xtask build --release`:
 `cargo xtask bench crates/gro_bench/suites/baseline/suite.json --attest-quiet`
 (or `suites/eval/suite.json`, or `suites/verb/suite.json`, whose Node row
 reads the checkout's built `dist/`). The perf rule's
-A/Bs run each of them (gro's root `CLAUDE.md`).
+A/Bs run each of them (gro's root `CLAUDE.md`), building the release `fgro` at
+the base revision in a clone, on that revision's own locked packages, so an A/B
+across a lock bump counts the bumped peers' code against the head
+(`crates/xtask/src/bench/base.rs`). Only the verb's suite runs a command of
+Gro's, so only it reaches the pre-pass, the closure, the box's start, and the
+embed's load. Its `workspace`, `genfiles`, and `genfiles_gen` rows start a
+program (`git`, for `--workspace`), pricing a program's box and its launch, and
+the two `genfiles` rows alone walk an unpinned package's JS (svelte's server
+entry) and load genfiles.
 To profile by hand (`perf record`, `perf report`, `perf annotate`), build with
 `cargo xtask build --profiling` (gro's root `CLAUDE.md`), which makes
 `<target>/gro_snapshot/profiling/fgro`.

@@ -12,7 +12,8 @@
  * failures included, but one that dies outright, out of memory, can't, so the wait is bounded.
  *
  * Node runs a process's `--import` preloads in its file workers too, so when the loader is
- * registered by `--import` the worker loads through the same hooks as the thread that started it;
+ * registered by `--import` the worker loads through the same hooks as the thread that started it,
+ * and a preload of the process's own runs there again, its side effects included;
  * hooks a program registers itself with `registerHooks` cover only that thread. A hook in the worker that needs the config
  * can't ask a worker of its own: the worker hands it to the handler it sets here,
  * which answers when the config has loaded and refuses otherwise.

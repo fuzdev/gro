@@ -7,10 +7,6 @@ If a project does not define a config, Gro imports a default config from
 which looks at your project for the familiar patterns and tries to do the right thing,
 without required deps.
 
-> Where it's going: config stays a TypeScript module.
-> On the [runtime](runtime.md) it runs confined like any other,
-> and `gro eval` gives any tool a confined, deterministic one-shot eval of a module like this one.
-
 > The [default config](/src/lib/gro.config.default.ts)
 > detects two types of projects that can coexist in one repo:
 > SvelteKit frontends
@@ -82,7 +78,7 @@ const config: CreateGroConfig = async (cfg) => {
 	// can be mutated or you can return your own.
 	// A return value is required to avoid potential errors and reduce ambiguity.
 
-	// example setting your own plugins):
+	// example setting your own plugins:
 	cfg.plugins = async () => [
 		gro_plugin_sveltekit_app(),
 		(await import('./src/custom_plugin.ts')).plugin(),

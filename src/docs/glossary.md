@@ -6,6 +6,12 @@
 > [authority](authority.md) states the model, and [runtime](runtime.md) is the hub of the docs on what's built and marks the rest on its roadmap.
 > Where [gro](#gro) and [the Node gro](#the-node-gro) differ, an entry says which one it means.
 
+## acceptance store
+
+The file on a machine, `accepted.json` in `$XDG_STATE_HOME/gro` or `~/.local/state/gro`, that records what its owner accepted for each project,
+which no file of a project can grant itself: the directories outside the project that its boxed runs read whole.
+Written by `gro policy accept` and `revoke` ([box](box.md#machine-acceptance)).
+
 ## access manifest
 
 The record of what a run actually used (files read, processes spawned, env read, hosts reached),
@@ -13,12 +19,6 @@ taken by the host as each call happens.
 A host op isn't told which module called it: attributing a use to a package takes an instance of the host module per origin,
 built for `fs` (a package's `fs` refusal names the package), and to a module a stack walk per call, so how finely a use is attributed (the entry, a package, or a module) is open.
 It's evidence of [use](#reach-need-and-use), and it enforces nothing.
-
-## acceptance store
-
-The file on a machine, `accepted.json` in `$XDG_STATE_HOME/gro` or `~/.local/state/gro`, that records what its owner accepted for each project,
-which no file of a project can grant itself: built so far, the directories outside the project, each a root of its [link closure](#link-closure) or where its `node_modules` leads, that its boxed runs read whole.
-Keyed by the project's real path and its directory's file handle, written by `gro policy accept` and `revoke` ([box](box.md#machine-acceptance)).
 
 ## admission
 
@@ -63,7 +63,7 @@ each with what defeats it, like an engine exploit for the runtime's own checks (
 
 ## box
 
-The kernel rules (Landlock and seccomp, and for a run a network namespace) a process is held in on Linux, with every program it starts:
+The kernel rules (Landlock and seccomp, and for a run that may start a program a network namespace) a process is held in on Linux, with every program it starts:
 a coarsening of the grant set, installed from the process's one thread before V8 starts and inherited by every child process,
 which backs up the runtime's own checks rather than replacing them.
 Built for `gro eval` ([eval](eval.md#the-box)), for `gro run` ([box](box.md#gro-run)), and for every command of Gro's that gro runs, each program they start in a box of its own inside it
@@ -82,18 +82,10 @@ Not a builtin task, which Gro's CLI runs by name.
 
 ## command's closure
 
-What one of Gro's commands runs and may reach, read from its command line before any JS runs:
-the builtins it runs, each builtin's `invokes` joined in turn as their marks allow
-(one marked `when` only when that arg of the command's is on, its default and its `no-` dual applied, so `check --no-test` holds no `test`, and one marked `check` without its writes,
-as is the command itself under `--check` when an invoke anywhere marks it `check`, like `gro gen --check`),
-and the union of their grants with the CLI's own row,
-or why the command runs on the Node gro instead, like a builtin that declares no grants, an install, or a project task the policy file doesn't list;
-a task it lists has the closure of the CLI's row and the builtins its entry lists.
-The grant flags sit beside it.
-The runtime reads it natively from the grants table the binary carries (`gro_runtime::verb`) for `gro <command>`,
-as the [boundary](#boundary) for what grants a run of the command gets, the run held to it joined to the grant flags;
-what it can't bound is the union itself, which the command line chose.
-Not the [link closure](#link-closure). [task](task.md#a-builtins-host-and-grants) has the marks.
+The builtins one of Gro's commands runs, directly or in turn, and the union of their grants with the CLI's own.
+gro reads it from the command line before any JS runs, and it bounds the grants of the run, joined to any [grant flags](#grant-flags).
+It also says when a command runs on the Node gro instead, a [fallback](#fallback).
+Not the [link closure](#link-closure). [task](task.md#a-builtins-host-and-grants) has the rules.
 
 ## composition root
 
@@ -116,16 +108,12 @@ A flag grants it for that run only, recorded nowhere; as designed, a literal is 
 
 ## deny overlays
 
-Refusals that hold inside a granted root, the read-deny overlay for reads and the write-deny overlay for writes.
-Short of `-A`: reads of `.env*` files except through the host's env reader and of credential files (`~/.ssh`, `.git/config`),
-and writes under `.git` and `node_modules`.
-Always on, `-A` included: reads of a process's environment, memory, and command line (`/proc/*/environ`, `/proc/*/mem`, `/proc/*/cmdline`) through the runtime's own `fs`;
-the [box](#box) a command of Gro's runs in lets its tools read `/proc` and refuses only the environment, memory, and working directory of a process outside it,
-and each tool's own box inside it refuses those of every other tool and of the run.
-Designed ([authority](authority.md#secure-by-default), [host modules](host_modules.md#native-requirements));
-until they land, `fs` on gro reads any file beneath a root that reads (`.env` included)
-and writes any beneath a root that writes (`.git` and `node_modules` included) ([host modules](host_modules.md#fs-on-gro));
-in a run of `gro <command>` the run's [box](#box) refuses those writes to the project's own `.git` and `node_modules` at the kernel (outside its [tool directories](#tool-directory) and what a grant flag names), as it refuses writes under every dot-entry, and leaves `.env*` readable.
+Refusals that hold inside a directory a run may otherwise read or write:
+reads of `.env*` and credential files, and writes under `.git` and `node_modules`, short of `-A`,
+and, `-A` included, reads of any process's environment, memory, and command line.
+Designed ([authority](authority.md#secure-by-default)); until they land, `fs` on gro reads every file beneath a [root](#root) that reads, `.env` included,
+and writes every file beneath one that writes.
+Under a command of Gro's the [box](#box) already refuses most of those writes, but leaves `.env*` readable ([box](box.md#what-a-commands-box-admits)).
 
 ## determinism modes
 
@@ -164,14 +152,11 @@ In a run of `gro <command>` or `gro run` the run's box reads and executes beneat
 
 ## fallback
 
-A command of Gro's that `gro <command>` runs on the Node gro the project installed, or Gro's own checkout's build, instead of running it itself,
-after one `note:` line saying why: its [command's closure](#commands-closure) holds a builtin that declares no grants, an install, or a project task the policy file doesn't list,
-the command is `task` listing the project's tasks, gro leaves a builtin to Node by policy (`clean`), the project installed another version of Gro,
-or the kernel's Landlock is missing, off, or below its sixth ABI (Linux 6.12), or a seccomp filter refuses its calls, so the run's [box](#box) can't go up.
-A builtin's help, like `gro build --help` or `gro sync --install --help`, isn't a fallback when only the builtins the command runs or an install would make it one: it runs on gro under the CLI's row alone.
-Each reason is decided by the command line, by the project's files, or by the host, and gro refuses the last two kinds unless `GRO_FALLBACK=all`
+A command of Gro's that runs on [the Node gro](#the-node-gro) instead of gro, which confines nothing,
+after one `note:` line saying why, a [review signal](#review-signal).
+The command line decides some, like `dev`, an install, or a project task the policy file doesn't list.
+One the project's files or the host decide, like another installed version of Gro or a kernel that can't hold the [box](#box), is refused unless `GRO_FALLBACK=all`
 ([authority](authority.md#what-the-first-release-is-for)).
-The line is a [review signal](#review-signal); what runs is the Node gro, which confines nothing.
 
 ## generated entry
 
@@ -325,20 +310,11 @@ or enters another root nested in it, and `"exports"` targets and self-references
 
 ## pin
 
-In `spawn`, what a granted program's name resolves to, held for the run:
-the file found (on `PATH` for a bare name, beneath the [project root](#project-root) for one holding `/`), its identity, and its real path,
-and on gro for a native binary a descriptor on it, which it runs by; a script keeps none and runs by the path it was found at;
-on gro, a script at a `node_modules/.bin` name runs instead under a `node` pinned with it, by its real path ([host modules](host_modules.md#spawn-on-gro)).
-On gro a pin also holds the file's change time (`ctime`), checked with its identity as it launches,
-so a later change on disk never changes which file a handle runs:
-a file replaced, removed, or made at its path since is never what it runs,
-and one rewritten in place, which keeps its identity, is refused, as is one whose mode, owner, or links changed,
-short of a change within the filesystem clock's tick of the file's last change before the pin.
-On Node a script's pin holds its identity alone, so one rewritten in place runs as rewritten,
-and a native binary replaced at its path runs the new file ([host modules](host_modules.md#the-node-implementations-gaps)).
-`gro run` pins each program `--allow-run=` names as the run starts, before any module evaluates, a name that finds nothing included,
-and `gro <command>` those and each program its [command's closure](#commands-closure) grants;
-under `-A`, and on Node, a name is pinned when a handle is made of it ([host modules](host_modules.md#spawn-on-gro)).
+In `spawn`, what a granted program's name resolves to, held for the run: the file found, its identity, and its real path.
+On gro a file replaced or rewritten since is never run, short of a change within the filesystem clock's tick;
+on Node a script rewritten in place runs as rewritten, and a native binary replaced at its path runs the new file ([the gaps](host_modules.md#the-node-implementations-gaps)).
+gro pins each program a flag or the [command's closure](#commands-closure) grants as the run starts, before any module evaluates,
+and under `-A`, or on Node, when a handle is made of the name ([host modules](host_modules.md#spawn-on-gro)).
 It isn't a release binary's hash pin, the hash a caller checks the binary's file against ([eval](eval.md#the-envelope)).
 
 ## policy file
@@ -424,21 +400,12 @@ Designed ([authority](authority.md#by-construction-or-by-default)); today the gl
 
 ## security gate
 
-A suite of escape probes run under every grant set,
-the way the bench measures speed.
-Built in part, as the binary's escape suite, which `cargo xtask build --verify` and CI run:
-one battery of the kernel's walls, run from each place hostile code runs
-(a program of `gro run`'s, one a genfile, the config, or a listed task starts under each command that runs on gro, and the grants table's tools made to run code),
-Gro's own realm writing against the box, and every route to a host module from each origin,
-each row that gets through quoting the sentence of these docs that states it.
-The grant sets are enumerated from the grants table with no run:
-each command line's closure is held to what the [box](box.md#what-a-commands-box-admits) says it writes and starts,
-the kernel's battery attacks each plan no other contains, each program's own box, and each command,
-and the realm's each kind of realm, by the writes that get through it.
-Its oracle is the [authority map](#authority-map), with the forgeries of what the host reads off any value and of the web classes' internal state.
-It's a [review signal](#review-signal): it samples, and proves nothing of a wall no row tries.
-The handle probes past `fs`, a sweep of every killed syscall from inside the box,
-one of an escape sequence in confined output, and the type strip's fuzz are designed, not built.
+A suite of escape probes run from each place hostile code runs, under every grant set, the way the bench measures speed.
+Built in part, as the binary's escape suite (`crates/gro_cli/tests/escape/`), which `cargo xtask build --verify` and CI run:
+the kernel's walls, Gro's own realm writing against the [box](#box), and every route to a host module from each [origin](#origin).
+A probe that gets through quotes the sentence of these docs that states it.
+Its oracle is the [authority map](#authority-map).
+It's a [review signal](#review-signal): it samples, and proves nothing of a wall no probe tries.
 
 ## self-reference
 

@@ -3,10 +3,6 @@
 > automated codegen by convention for
 > [Gro](https://github.com/fuzdev/gro)
 
-> Where it's going: on the [runtime](runtime.md), gen files run hermetic by default,
-> so `gro gen --check` becomes a cache probe
-> and a gen file that stops being hermetic is a reviewed diff.
-
 ## motivation
 
 The [`gro gen` task](/src/lib/gen.task.ts) helps us enhance our projects
@@ -44,7 +40,7 @@ We can generate documentation, types,
 data for a UI,
 validators, tests, fakes,
 and more by introspecting our data at buildtime,
-which speeds up development
+which speeds up development.
 The goal is to leverage automation to increase the power we wield over our code
 with a straightforward developer experience.
 Ergonomics are key to unlocking codegen's full potential.
@@ -55,15 +51,7 @@ and it's possible to tie yourself into knots with dependencies.
 Also, you could introduce security vulnerabilities
 if you fail to escape certain inputs.
 
-> ⚠️ Generated files should never be edited directly,
-> because the next time `gro gen` or `gro sync` runs,
-> any uncommitted changes will be lost!
-> I considered making `gen` only write to files that have no uncommitted changes,
-> but that would impede many workflows,
-> and I don't want to nudge users towards a habit of always adding an override flag.
-> I can see one possible improvement that lets the user
-> opt into making gen write only to unchanged files for those workflows that don't mind it,
-> so if you would like to see that or something similar please open an issue.
+> ⚠️ Never edit a generated file. The next `gro gen` or `gro sync` overwrites it, uncommitted changes included.
 
 Inspirations include Lisp macros, the
 [Svelte](https://github.com/sveltejs/svelte) compiler,

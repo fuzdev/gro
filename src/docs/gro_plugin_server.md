@@ -3,9 +3,6 @@
 Gro's [server plugin](/src/lib/gro_plugin_server.ts) runs a server during `gro dev`,
 beside the Vite dev server, and restarts it when its entry or anything the entry imports changes.
 
-> Where it's going: the entry runs as `gro run` runs a file, so when Gro's own
-> [runtime](runtime.md) runs servers, the plugin keeps its options and the server moves with it.
-
 ```ts
 // gro.config.ts
 import type {CreateGroConfig} from '@fuzdev/gro/gro_config.ts';

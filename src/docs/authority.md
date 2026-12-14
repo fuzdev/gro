@@ -68,7 +68,7 @@ As designed, a run gets:
 - **never, `-A` included:** reads of a process's environment, memory, and command line
   (`/proc/*/environ`, `/proc/*/mem`, `/proc/*/cmdline`), the always-on part of the read-deny overlay,
   a check of the runtime's own `fs` (designed); the kernel box a command of Gro's runs in lets its tools read every process's command line,
-  and refuses only the environment, memory, and working directory of a process outside it ([box](box.md#what-a-commands-box-admits))
+  and refuses them the environment, memory, and working directory of any process outside their own box ([box](box.md#what-a-commands-box-admits))
 - **under `gro eval`:** the module files of its project and linked packages, read-only (the kernel admits those trees whole today, [eval](eval.md#the-box)), with no network, writes, env, or spawn,
   and the JIT off unless a flag turns it on
   (with the JIT off V8 has no `WebAssembly` at all, so a config that uses WASM needs the flag)
@@ -533,13 +533,14 @@ What the release leaves is stated with it:
   and an inotify watch tells the names of entries made, changed, and removed in any directory your user can reach
 - `.env*` files in the project stay readable to every process in the box, and so does any other secret kept in the tree,
   since `dev` and `build` read them unconfined anyway; the read-deny overlay that would refuse them is designed, not part of the release
-- a package linked into the project from outside, and another checkout's `node_modules` it links, are read whole by the box once this machine accepts them for the project, their `.env*`, `.git`, and any other secret included, so every program the run starts can read them,
-  though Gro's own `fs` reads them only where a flag names them and the loader loads only the modules a package's `exports` name;
-  the project's own links choose which, and each linked package's links in turn: git keeps symlinks, so a cloned repo can commit a link in its `node_modules` to any directory outside it that holds a `package.json` file and doesn't hold the project ([link closure](glossary.md#link-closure)), another of your checkouts among them,
-  or commit its `node_modules` itself as a link to another checkout's, which a `note:` line names, and with no install a boxed run would read either.
-  So every such directory needs this machine's acceptance for the project, a [boundary](glossary.md#boundary) checked natively before the box goes up, and a run is refused, exit 2, naming each one not accepted ([box](box.md#machine-acceptance)), but a linked worktree's own main checkout's `node_modules`;
-  whoever runs `gro policy accept` decides what's read, and gro can't tell an agent from a person, so a harness driving an agent can deny it the command, a guardrail;
-  a command run outside the box (an install, `dev`, a shell) can write the acceptance store, which holds for every project
+- a package linked into the project from outside, and another checkout's `node_modules` it links, is readable whole
+  once this machine accepts it for the project, its `.env*` and `.git` included.
+  Git keeps symlinks, so a cloned repo can commit a link to any package on your disk, another of your checkouts among them.
+  So each such directory needs `gro policy accept`, and a run is refused, exit 2, until it has it,
+  but for a linked worktree's own main checkout's `node_modules` ([machine acceptance](box.md#machine-acceptance)).
+  The check is a [boundary](glossary.md#boundary), but gro can't tell an agent from a person.
+  To stop an agent accepting one, deny it the command, a guardrail,
+  since a command run outside the box (an install, `dev`, a shell) can write the store, which holds for every project
 - `/proc` stays readable, so boxed code sees the command line and status of every process your user can see, as an unconfined `dev` does, and gets a handle from `pidfd_open` on one outside its box, which can't signal it;
   the environment, memory, and working directory of a process outside the box stay refused,
   and each tool runs in a box of its own, so the tools never read one another's environment, memory, or working directory;
@@ -713,7 +714,7 @@ The design doesn't have every answer, and these are the ones it knows it's missi
   What the opt-in tier looks like is undecided, the limit is stated in the meantime, and the gate suite carries a probe either way.
 - **Freezing the intrinsics in the one realm.** Separate realms are the costly option above; freezing the shared prototypes
   in the single realm needs no second realm, and the seal already has a named-exception mechanism.
-  Lockdown, that freezing, is adopted for every confined run, prototyped and built after the first release.
+  Lockdown, that freezing, is planned for every confined run, to be prototyped and built after the first release.
   How lockdown meets the seal, and how a package that patches a prototype opts out at a measured compatibility cost, stay open.
 - **Free names through the global's prototype.** `Object.prototype.fetch = …` makes a free `fetch` resolve
   without touching the seal; how to close that, and at what cost to compatibility, is undecided.

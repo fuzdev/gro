@@ -483,8 +483,9 @@ fn package_fs_need_hint(name: &str, need: FsNeed) -> String {
     }
 }
 
-/// Whether the hint names `name`: ASCII letters, digits, and `_` only
-/// (`src/docs/run.md` §Errors and exit codes has why).
+/// Whether the hint names `name`: ASCII letters, digits, and `_` only,
+/// which every shell passes as printed, since the program chose the name
+/// and pasting the hint mustn't run anything.
 fn hint_name(name: &str) -> bool {
     !name.is_empty() && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
 }
@@ -496,8 +497,7 @@ fn hint_name(name: &str) -> bool {
 /// glob of any other prefix (`A*`, `CARGO*`, `_*`) isn't named, since the
 /// program chose it and pasting it would grant names past one namespace
 /// (`A*` holds `AWS_SECRET_ACCESS_KEY`), nor is one over cargo's registry
-/// tokens ([`covers_registry_token`]) (`src/docs/run.md` §Errors and exit
-/// codes has why).
+/// tokens ([`covers_registry_token`]).
 fn hint_forward(pattern: &str) -> bool {
     pattern.strip_suffix('*').map_or_else(
         || hint_name(pattern),

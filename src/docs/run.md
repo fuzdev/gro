@@ -146,6 +146,7 @@ and these widen it, for that run only:
   It lifts no rule but a grant: a host module not built yet, a reserved specifier, a package's import of the project,
   and an `import()` in code compiled from a string stay refused, and it adds no global.
   `fs` reads and writes every directory under it, one root at `/` that resolves an absolute path as the kernel does.
+
 The script reads its arguments as `args`, from `import {args} from '@fuzdev/gro/args.ts'`,
 one of the [builtin modules](glossary.md#builtin-module) built so far ([host modules](host_modules.md#the-modules) lists them),
 and ends the run or sets its exit code with `exit` and `set_exit_code`, from `@fuzdev/gro/exit.ts` ([below](#errors-and-exit-codes)).
@@ -153,24 +154,21 @@ User code can't read stdin (there is no `process` global, `Deno`, or `Bun`) and 
 it reads the filesystem only through `@fuzdev/gro/fs.ts`, beneath the project's root, the directories `--allow-read=` names, and those `fs.temp_dir` makes under `--allow-temp` (everything under `-A`),
 and writes only beneath the directories `--allow-write=` names and those `fs.temp_dir` makes under `--allow-temp`;
 it starts only the programs `--allow-run=` names and those found beneath what `--allow-run-in=` names, through `@fuzdev/gro/spawn.ts` (any under `-A`), and no module gives it the network.
-Those are the runtime's native checks. Under them the run's process runs in the run's kernel box ([box](box.md#gro-run)), on Linux with Landlock at ABI 6 (Linux 6.12) or later and a snapshot build:
-it reads the project's root (of an entry's own directory in no project, only what a flag names), the directories the flags name, and the system's;
-it writes only what `--allow-write=` and `--allow-run-write=` name and its private directory, a flag naming the root writing the root's top-level entries as the run started but `.git`, `node_modules`, the dot-entries, symlinks, hard-linked files, and the policy file,
-so `--allow-write=.` writes neither `.git` nor a new top-level entry, and a write the box refuses names where it lets the run write;
-a run that starts no program stays in the host's network with every internet socket refused, and one that may start one takes a network namespace of its own, its loopback only;
-the process isn't dumpable, its `core` limit 0, and a run that fails after a program it started failed ends with a note naming the box's walls,
-and an interrupted one (a signal ending it while a program runs, or a program it started ending by Ctrl-C) prints one line instead, saying a program that looked stuck may have been waiting on a wall ([box](box.md#when-a-command-hits-a-wall)).
-An exploit of the engine lands in the box; what the box leaves open, `.env*` and every other secret in the readable tree among it, is [box](box.md#gro-run)'s.
-`-A` runs in no box, unconfined, and says nothing.
-Where the box can't go up, the kernel's Landlock missing, off, or below ABI 6, or a build with no snapshot, the run is refused, exit 2, before anything runs, with
+
+Those are the runtime's own checks. Under them the run is in a kernel box, where an exploit of the engine lands.
+It needs Linux with Landlock at ABI 6 (Linux 6.12) or later and a snapshot build.
+[box](box.md#gro-run) says what it reads and writes, and what it leaves open, `.env*` in the project among it.
+When a run fails after a program it started did, it ends with a note naming the walls, since one may be why ([box](box.md#when-a-command-hits-a-wall)).
+`-A` runs in no box and says nothing.
+
+Where the box can't go up, the run is refused, exit 2, before anything runs:
+
 `error: gro run refuses to run in no kernel box, where only the runtime's own checks hold its grants, unless GRO_FALLBACK=all: <why>`
-(for a plain build, `<why>` is `this build has no startup snapshot (cargo xtask build makes one)`);
-under `GRO_FALLBACK=all` it runs in no box after
-`note: gro run runs in no kernel box here, so only the runtime's own checks hold its grants: <why>`
-(for a plain build, `note: gro run runs in no kernel box, since this build has no startup snapshot (cargo xtask build makes one), so only the runtime's own checks hold its grants`),
-with `, and the programs it starts run in no box of their own, writing wherever you can` before the `: <why>` (at the end of the plain-build note) for a run that may start a program.
-`GRO_FALLBACK=command` spells the default, and a `GRO_FALLBACK` naming no policy is refused before anything runs, as for a command of Gro's.
-A project root that is or holds the home directory, found by a `package.json` or a `node_modules` at or above the entry (a stray `~/package.json`), is refused before anything runs, short of `-A`, naming what made it the root;
+
+Under `GRO_FALLBACK=all` it runs in no box after a `note:` that says why, and the programs it starts run in none either.
+A `GRO_FALLBACK` naming no policy is refused, as for a command of Gro's.
+A project root that is or holds the home directory, found by a `package.json` or a `node_modules` at or above the entry (a stray `~/package.json`),
+is refused before anything runs, short of `-A`, naming what made it the root;
 an entry in no project is never refused, its own directory read, by the run and by every program it starts, only as a flag names it.
 There are no resource limits, the JIT is on,
 and console output reaches the terminal unescaped: it's the program's own, and can imitate gro's lines, an `error:` or a `hint:` among them.
@@ -205,6 +203,12 @@ A binary from a plain `cargo build`, with no snapshot, runs only from its build 
   ([resolver](resolver.md#departures-from-node) has the rules,
   and [roots and origins](resolver.md#roots-and-origins) an entry inside `node_modules`).
   A module's `import.meta.url` is its real path, after symlinks.
+- A builtin module's script runs the first time a run imports it.
+  A first `import()` made with less than 96 KiB of stack left runs the script from the event loop instead,
+  so it settles after the current turn's microtasks and before a 0 ms timer.
+  A first `import()` made in an event loop callback, such as a timer's, also empties the microtask queue before it returns,
+  where Node runs those microtasks after, so an uncaught error in one of them stops the run before the code after the call.
+  Near the stack's limit the `import()` can reject with the engine's `RangeError`, as any can.
 - `@fuzdev/gro/args.ts`, a builtin module: gro resolves it ahead of package lookup, reading no `package.json`,
   and grants it to the project's own modules, and to a package's where the project's [policy file](authority.md#the-policy-file) accepts it, while a module of any other installed or linked package is refused it
   when the graph links, the message naming the grant and the package ([resolver](resolver.md#builtin-modules)).
@@ -302,7 +306,7 @@ Absent by design are the [authority globals](glossary.md#authority-globals), whi
 `fetch` is `net.fetch` on the `net` host module (built as its Node implementation, a builtin module on gro once `net` lands),
 `WebSocket` and `EventSource` would join it there when a consumer needs them,
 and any other web API that carries authority is an import too, if Gro implements it.
-Absent until a consumer needs them, with no grant involved, are `Headers`, `Request`, `Response`,
+Absent until a consumer needs them, with no grant involved, are, among others, `Headers`, `Request`, `Response`,
 the rest of Web Crypto (`crypto.getRandomValues`, `crypto.randomUUID`, and `SubtleCrypto` past `digest`),
 `self`, `navigator`, `location`, `reportError`, `MessageChannel`,
 `MessagePort`, and `FileReader`.
@@ -456,79 +460,42 @@ then closes with `error: a refusal fails the run, whether or not the program cau
 One that is the run's uncaught error (a `TypeError`, an `EnvError`, an `FsError`, or a `SpawnError` with its message) prints as that and isn't listed, though past the listed ones it's still counted;
 an `FsError` names no need, so when `fs` refused its path more than once, needing different grants, each of those stays listed,
 and once any refusal was counted, the uncaught one may be among the counted, so every listed one stays.
-Last come the hints.
-The first hints name the flag that grants a builtin module the project's own module imported, by a static import or `import()`, when the run's flags don't grant it,
-once each, naming no name, since an import names none:
-`hint: add --allow-env naming each variable the run reads to grant the import of '@fuzdev/gro/env.ts'`,
-and `hint: add --allow-run naming each program the run starts, or --allow-run-in naming a directory holding them, to grant the import of '@fuzdev/gro/spawn.ts'`.
-A package's import of a builtin module, or Gro's library's, has none of these, since no flag of the project's lets it through.
-Then, for what the [policy file](authority.md#the-policy-file) could accept, `hint: set packages["a"].stdout and packages["b"].exit to true in the project's gro.policy.json to grant what packages imported`,
-naming each package, by its key in the file, and the kind of grant, distinct, in the order each was first refused, the first 8:
-only a package whose entry would let its import through, the one in the project root's own `node_modules` importing a kind the file accepts,
-and so only one named as a key is, in npm's ASCII form ([the policy file](authority.md#the-policy-file)).
-It reads `some of what packages imported` when it can't name them all, and with no package it can name there's no line.
-`fs`, whose entry is an object, has its own line by the same rules, `hint: add packages["a"].fs, naming the directories each reads and writes, in the project's gro.policy.json to grant what packages imported`.
-Then, for what `fs` refused a package accepted it, one line per package and kind, in the order each was first refused, each naming the entry's JSON path and never a directory:
-`hint: add the directory to packages["a"].fs.read in the project's gro.policy.json to grant what fs refused package 'a'`, for a reach or a read the entry names no directory for;
-`hint: add the directory to packages["a"].fs.write, at or beneath one packages["a"].fs.read names, in the project's gro.policy.json to grant what fs refused package 'a'`, for a write it names none for;
-`hint: set packages["a"].fs.temp to true in the project's gro.policy.json to grant what fs refused package 'a'`;
-`hint: what fs refused package 'a' is granted it: open the directory with fs.open_dir and use that handle`, for a call through a handle that lacks what the package's entry and the run grant there, like its `fs.project`;
-and `hint: fs refused package 'a' a symlink leaving a directory gro.policy.json accepts it: accept the target's directory in the project by its own path and open it there with fs.open_dir, or keep the link within the directory`.
-Where the run lacks the grant too, the flag's hint below prints beside it, and where only the run does, the flag's alone, so each line names a half of the overlap that's missing.
-A path outside the project's root, which no entry can name, gets neither.
-Then `hint: add --allow-env=A,B to grant what env refused`, naming each variable the run's own grant lacked,
-distinct, in the order each was first refused, the first 8, its uncaught one's and the counted ones' included:
-a name the root `env` refused, which holds what `--allow-env=` gave the project, so the flag lets the call through, whichever module made it.
-It names only ASCII letters, digits, and `_`, which every shell passes as printed, since the program chose the names and pasting the hint mustn't run anything,
-and reads `some of what env refused` when it can't name them all: past 8 names, a name longer than 2 KiB, or a name of any other character
-(a comma, which separates the flag's names, a glob, a space, a quote, a shell's `$`, a control character, a lookalike letter).
-With no name it can show, there's no hint line, so a run whose first 8 refused names all fall outside these characters prints none.
-Then, by the same rules, `hint: add --allow-run=a,b to grant what spawn refused`, naming each program the run's root refused,
-only a plain name, of ASCII letters, digits, `.`, `_`, `+`, and `-`, starting with a letter or a digit, never a name holding `/`, which is a path the program chose;
-and `hint: add --allow-run-env=A,B to grant what spawn refused`, naming each variable a granted program's `pass_env` named that the flag doesn't forward, by `env`'s rule,
-whichever root passed it on, a narrowed one included, since the flag widens the program's grant.
-It also names a namespace's glob, a prefix of those characters holding a letter or a digit and ending in `_`, then its `*` (`APP_*`, `RUSTUP_*`), and then quotes its whole value for a shell, which would otherwise expand the `*` or refuse it unmatched, as fish does:
-`hint: add --allow-run-env='APP_*,DB_*,TOKEN' to grant what spawn refused`.
-Any other glob (`A*`, `CARGO*`, `_*`) is left out, though the refusal names it, since the program chose it and pasting a glob past one namespace grants names nobody read (`A*` holds `AWS_SECRET_ACCESS_KEY`);
-so is one covering a registry token of cargo's (`CARGO_*`, `CARGO_REGISTRY_*`, `CARGO_REGISTRIES_*`), which each build script would be passed.
-Each counts its own names, and reads `some of what spawn refused` when it can't name them all of its kind.
-Then `hint: add --allow-run-in naming the directory to grant what spawn refused`, once, for a directory the run's root found in no exec root, fixed text naming no path, as `fs`'s hints are.
-After them come the hints for `fs`, each once when a refusal needed it, in this order, each fixed text that names no path:
-`hint: add --allow-read naming the directory to grant what fs refused`, for a reach outside every root or a read through a handle that doesn't read;
-`hint: fs refused a symlink leaving its root (an absolute target, or a .. above the root, even one leading back in): keep the link relative within its root, or open its target's directory by its own path with fs.open_dir, under a flag naming it where no root already holds it`,
-for a reach that left every root holding its path through a symlink whose target leaves the root by its text ([host modules](host_modules.md#fs-on-gro)),
-which a grant of the target's directory doesn't let through, since a root holds a path by its text, not by where a link leads
-(a target in no root needs that grant before its directory opens, which a read refusal of it then hints;
-`gro run` also takes a flag naming the link, which grants its target with a note, where a command of Gro's refuses one leading out of the project ([box](box.md#what-a-commands-box-admits)), so the hint, which both print, names the target's directory);
-`hint: add --allow-write naming the directory to grant what fs refused, then open it with fs.open_dir and write through that handle`, for a write through a handle that doesn't write,
-since a handle never gains what its root lacked, so `fs.project` writes nothing, whatever is granted inside it;
-in its place, in the run's box, for the project's code making an entry (`write`, `mkdir`, `symlink`, a copy's `to`, or a rename's `to`) under a name at the top level of the project's root that the root doesn't hold as the refusal is made, the path's first name beneath it,
-`hint: a new entry at the project's top level stays read-only in the run's box, so add --allow-write naming a directory already there, open it with fs.open_dir, and write through that handle, or create the entry before the run`,
-since the box writes only the top-level entries the project had as the run started, so `--allow-write=.` wouldn't let it through ([box](box.md#what-a-commands-box-admits));
-under `--allow-write=.` the same write isn't refused but fails `permission_denied`, its cause naming the box's rule, with no hint;
-a refused write to a top-level entry already there that the box keeps read-only even under `--allow-write=.` (`.git`, `node_modules`, a dot-entry, a symlink, a hard-linked file, or the policy file) gets the generic write hint, which `--allow-write=.` can't satisfy: a directory among them is written only through a flag naming it, like `--allow-write=.github` ([box](box.md#what-a-commands-box-admits)), and a file among them can't be written from the run at all;
-and, when a root already grants what was refused, holding by its text the path a read reads or each path a write writes (a copy's `to`, a rename's `from` and `to`), `hint: the run grants what fs refused, but a handle keeps the grant it was opened with, as fs.project keeps the project's: open the directory with fs.open_dir and use that handle`,
-never a flag, which would widen the handle's root (the whole project, for a write through `fs.project`);
-the same line ends the report of an uncaught `outside_root`, a path that leaves its handle by `..` or is absolute, like `fs.project.read_text('../x/f')`,
-when one root the run already has grants the whole call there, each path it names (a copy's or a rename's both ends) read against the handle's own (`${fs.project.path}/../x/f`, which `fs.open_dir` takes),
-even under `-A`; an `outside_root` isn't a refusal, so caught it prints nothing and fails nothing;
-and `hint: add --allow-temp to grant what fs refused`, for an `fs.temp_dir` the run doesn't grant.
-Last, once, when any hint above names a flag to add, `hint: grant flags go right after the command word, before any path or other arg`,
-since a flag after the entry's path is the program's arg, and one after a task's path is refused as the task's;
-the symlink's, the handle's, and the policy file's hints name no flag to add, so alone they don't print it.
+Last come the hints, each saying what would let a refused call through:
+
+- **a flag to add**, like `hint: add --allow-env=A,B to grant what env refused`, for what the project's own code was refused:
+  a builtin module it imported, a variable, a program, a variable forwarded to a program, or a directory.
+- **an entry to add to the [policy file](authority.md#the-policy-file)**, for what it could accept of a package's, like
+  `hint: set packages["a"].stdout and packages["b"].exit to true in the project's gro.policy.json to grant what packages imported`.
+  Where the run lacks the grant too, the flag's hint prints beside it, as a package needs both.
+- **a change to the code**, where a flag alone isn't enough. A handle keeps the grant it was opened with,
+  so under `--allow-write=out` `fs.project` still can't write in `out`: open the directory with `fs.open_dir` and write through that handle.
+  A symlink that leaves its root stays refused even when its target's directory is granted: keep the link relative within its root,
+  or open the target's directory by its own path, under a flag naming it where no root already holds it.
+  A new entry at the project's top level stays read-only in the run's box: create it before the run, or write in a directory a flag names.
+
+The refused names are the program's choice, so pasting a hint runs nothing beyond the command, but it grants what the program asked for: read the names first.
+It names only variables, programs, and packages of plain characters, quotes a glob, leaves out a glob wider than one namespace (`A*` holds `AWS_SECRET_ACCESS_KEY`) or over cargo's registry tokens,
+and never names a path the program chose, which could grant another directory than it seems to:
+it names only the directory of an entry in no project, which gro resolved.
+A hint names the first 8, says `some of what` when it leaves any out, and prints no line when it can name none.
+When a hint names a flag, a last one says that grant flags go right after the command word, since one after the entry's path is the program's arg.
+
+An uncaught `outside_root`, like `fs.project.read_text('../x/f')`, isn't a refusal, so caught it prints nothing and fails nothing,
+but its report ends with the same advice to open the directory, when the run already grants it.
+Under `--allow-write=.` a new top-level entry isn't refused but fails `permission_denied`, its cause naming the box's rule,
+and an entry the box keeps read-only even then (`.git`, `node_modules`, a dot-entry, a symlink, a hard-linked file, or the policy file)
+is written only through a flag naming it, like `--allow-write=.github`, when it's a directory, and never when it's a file ([box](box.md#what-a-commands-box-admits)).
+
 A copy is refused naming the path it writes, its `to`, and judged by it, so a copy into a directory written from outside it hints the handle to open, which writes the copy but can't name its source: the program reads through one handle and writes through the other.
 A walk opens the names before a `..` first, so `fs.real_path('/usr/../etc')` needs `/usr` granted as well as `/etc`.
 An fs refusal's `<need>` is the kind of grant it needed, in its hint's words:
 `a read`, `a symlink leaving its root` (a package's reads `a symlink leaving a directory it's accepted`), `a write`, `what the run grants` (a handle to open; a package's reads `what its handle lacks`), `a temporary directory`, or `what no grant allows`,
 for a `remove` or `rename`, through a handle that doesn't write, of a path that is, or holds, a root's directory by its text, which the rule keeping each root's directory in place refuses whatever the run grants ([host modules](host_modules.md#fs-on-gro)),
-so a hint pairs with the listed refusals of its kind or with none listed, never with another kind's,
 and two refusals of one path that needed different kinds are two lines.
-The listed refusal names the path; a hint never does, since a path the program chose, shown back, can grant another directory than it names, through a symlink, or run something when pasted.
 There's no hint for a name outside a narrowed handle's set, which no flag widens, for any refusal under `-A`, whose roots reach everything,
 for `pass_env: 'all'`, which no flag grants,
 or for a refused `import()` but the project's own of a builtin module the flags don't grant, which records the row it needed, and a package's of one the policy file could accept:
 a package is granted no host module by any flag, and most rules are grantable by nothing.
-The hint is made from what the run recorded of each refusal, the grant that would have allowed it, never from the listed text.
 A refusal because nothing is there to load (no such file or package, no matching export or condition, an extension or format that doesn't load, a registry specifier,
 a `package.json` target that names nothing, like `"#x": ".x"` or an `"exports"` target without `./` like `"x.js"`, or isn't a target at all, like a number, which Node refuses too)
 or because a feature isn't supported (an import attribute under a key but `type`, a file imported with a `type`)

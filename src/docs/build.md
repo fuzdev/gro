@@ -2,9 +2,6 @@
 
 > these docs are for production builds, for development see [dev.md](dev.md)
 
-> Where it's going: on the [runtime](runtime.md), builds keep this command and its cache,
-> with Vite as a confined subprocess until Gro bundles on its own host.
-
 ## usage
 
 The `gro build` task produces outputs for production:
@@ -174,15 +171,7 @@ Cache not working as expected?
 - **enable debug logging** - `PUBLIC_LOG_LEVEL=debug gro build`
 - **corrupted cache** - delete `.gro/build.json` and rebuild
 - **platform differences** - add platform/arch to `build_cache_config`
-- **non-deterministic builds** - builds with timestamps/UUIDs/random data invalidate cache every run
-  - diagnostic: if cache never hits, run `gro build` twice and compare outputs:
-    ```bash
-    gro build && cp -r build build_1
-    gro build && diff -r build build_1
-    ```
-  - if files differ, your build is non-deterministic
-  - common causes: `new Date()`, `Math.random()`, `process.pid` in build-time code
-  - solution: use `import.meta.env.MODE` checks or build-time constants
+- **a rebuild on every run** - a value in `build_cache_config` that changes each run, like a timestamp, changes the key each time
 
 > ⚠️ the cache is conservative - when in doubt, it rebuilds
 
@@ -190,59 +179,13 @@ For implementation details, see [cache implementation](#cache-implementation).
 
 ## advanced topics
 
-For advanced use cases, you can customize cache behavior or extend it for plugins.
-
 ### cache configuration
 
-If your build depends on external factors (environment variables, data files, feature flags),
-use `build_cache_config` in `gro.config.ts` to invalidate the cache when they change:
-
-```typescript
-// gro.config.ts
-import type {RawGroConfig} from '@fuzdev/gro';
-import {env} from '@fuzdev/gro/env.ts';
-import {fs} from '@fuzdev/gro/fs.ts';
-
-export default {
-	build_cache_config: {
-		api_endpoint: env.get('PUBLIC_API_URL'),
-		data_version: fs.project.read_text_sync('data/version.txt'),
-		features: {analytics: true, beta_ui: false},
-	},
-} satisfies RawGroConfig;
-```
-
-A static object's expressions evaluate when the config loads, which is every command that runs Gro's CLI,
-so on gro each variable it reads takes `--allow-env=NAME` after the command word;
-a function form runs only during a build
-(see [async function usage](config.md#async-function-usage)).
-The config is hashed and never logged, and only the hash is stored.
-The hash hides only high-entropy values, so see
-[security considerations](config.md#security-considerations) before including secrets.
-Any change triggers a rebuild.
-
-See [config.md](config.md#build_cache_config) for more details on `build_cache_config`.
-
-### extending the cache
-
-To influence the cache, plugins should contribute configuration
-in `gro.config.ts` before config normalization.
-Since config normalization moves `build_cache_config` out of the config
-and the build hashes it before any plugin runs, plugins cannot modify it.
-
-Instead, include any plugin-specific cache factors in your `gro.config.ts`:
-
-```ts
-// gro.config.ts
-import {env} from '@fuzdev/gro/env.ts';
-
-export default {
-	build_cache_config: {
-		my_plugin_version: '1.0.0', // plugin version affects cache
-		other_factor: env.get('MY_BUILD_FACTOR'),
-	},
-};
-```
+When a build depends on something outside the repo, like an environment variable, a data file, or a plugin's version,
+add it to `build_cache_config` in `gro.config.ts`, and any change to it triggers a rebuild.
+Plugins can't add to it, since it's hashed before they run.
+See [config.md](config.md#build_cache_config),
+and its [security considerations](config.md#security-considerations) before including a secret.
 
 See [`internal/build_task_run.ts`](../lib/internal/build_task_run.ts) for integration with the build pipeline.
 
