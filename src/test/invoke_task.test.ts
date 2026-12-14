@@ -1,5 +1,5 @@
 import { describe, test, assert, vi } from 'vitest';
-import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { invoke_cli, invoke_task, type InvokeTaskOptions } from '#lib/invoke_task.ts';
@@ -83,6 +83,39 @@ describe('resolve_task', () => {
 			'`src/lib/greet.task.ts` exists, run it by path: `gro task src/lib/greet.task.ts`'
 		);
 	});
+
+	test('an unknown name is reported as missing when `src` or `src/lib` is a file', async () => {
+		const missing =
+			'Project tasks run by path, like `gro task src/lib/greet.task.ts` (no file there).';
+		writeFileSync(join(dir, 'src'), '');
+		const under_src = await resolve('greet');
+		assert.ok(!under_src.ok);
+		assert.strictEqual(under_src.reasons[2], missing);
+		rmSync(join(dir, 'src'));
+		mkdirSync(join(dir, 'src'));
+		writeFileSync(join(dir, 'src/lib'), '');
+		const under_lib = await resolve('greet');
+		assert.ok(!under_lib.ok);
+		assert.strictEqual(under_lib.reasons[2], missing);
+	});
+
+	test.skipIf(process.getuid?.() === 0)(
+		"an unknown name says when the hinted path can't be read",
+		async () => {
+			write_tasks(['src/lib/greet.task.ts']);
+			chmodSync(join(dir, 'src/lib'), 0o000);
+			try {
+				const resolved = await resolve('greet');
+				assert.ok(!resolved.ok);
+				assert.match(
+					resolved.reasons[2]!,
+					/^Can't read `src\/lib\/greet\.task\.ts`: permission_denied/
+				);
+			} finally {
+				chmodSync(join(dir, 'src/lib'), 0o700);
+			}
+		}
+	);
 
 	test('a name that could not be a file stem gets no path hint', async () => {
 		const resolved = await resolve('task.ts');

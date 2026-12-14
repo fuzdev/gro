@@ -466,9 +466,13 @@ const to_no_builtin_reasons = async (
 	];
 	if (!TASK_STEM_MATCHER.test(task_name)) return reasons; // like `task.ts`, no sensible path to hint
 	const hint_path = LIB_DIR + task_name + TASK_FILE_SUFFIX_TS;
-	const hint_file = await fs_paths.open_path(posix_join(project_root, hint_path));
+	const hint_file = await stat_path(fs_paths, posix_join(project_root, hint_path));
+	if (!hint_file.ok) {
+		reasons.push(`Can't read \`${hint_path}\`: ${hint_file.message}`);
+		return reasons;
+	}
 	reasons.push(
-		(await hint_file.dir.exists(hint_file.path))
+		hint_file.info !== null
 			? `\`${hint_path}\` exists, run it by path: \`gro task ${hint_path}\``
 			: `Project tasks run by path, like \`gro task ${hint_path}\` (no file there).`
 	);
