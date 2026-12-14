@@ -1,5 +1,47 @@
 # @fuzdev/gro
 
+## 0.244.0
+
+### Minor Changes
+
+- **breaking** fix: on gro, the hint for a misplaced grant flag, or for a flag before `gro task`'s path, keeps the grant flags already given after the command word, as the Node gro's does; `GroMainDeps` and `BinaryMainPlan` take a required `grant_flags`, `null` in `GroMainDeps` on the Node gro ([dc658a0](https://github.com/fuzdev/gro/commit/dc658a0))
+- **breaking** fix: on Node, `gro` becomes the process of the command it runs, and `gro run` that of its script, so a script gets a signal once and can shut down cleanly on it, where `gro` died first ([5926ee3](https://github.com/fuzdev/gro/commit/5926ee3))
+  - `gro run` no longer loads `gro.config.ts` or prints a line of its own, like `node`
+  - a `gro` killed by a signal ends by it, where it exited with `128` plus the signal's number; a shell shows the same code
+- **breaking** feat: on gro, a boxed run that would read a directory outside the project, like a linked package or another checkout's `node_modules`, is refused, exit 2, naming each, until this machine trusts it for the project ([a9d12c3](https://github.com/fuzdev/gro/commit/a9d12c3))
+  - `gro trust` trusts them, `gro untrust` drops them, and `gro policy` lists them
+  - they're kept in `$XDG_STATE_HOME/gro/trust.json` (else `~/.local/state/gro`), and a run whose write grants would reach that store is refused
+- **breaking** fix: a `package.json` that isn't valid JSON or can't be read fails every task that reads it, naming the file; read as empty, it dropped a project's default plugins and had `gro typecheck`, `test`, and `lint` say to add a dependency it declares ([60b64f2](https://github.com/fuzdev/gro/commit/60b64f2))
+  - `package_json_load` fails on one with `parse` `false` too, which skips only the schema; a missing file is still empty
+  - `package_json_load`, `project_has_dependency`, and `project_has_sveltekit_app` lose their `log` parameter, and `TestDeps` its `log`
+- feat: on gro, a run granted `cargo` or `git` needs fewer flags ([c611ab5](https://github.com/fuzdev/gro/commit/c611ab5))
+  - `cargo`, rustup's included, needs only `--allow-run=cargo` and its writes (`--allow-run-write=cargo:target`): it reads its config files, registry, git checkouts, and toolchains, never `credentials.toml`, and runs what it builds
+  - `pass_env` needs no `--allow-run-env=` for `GIT_*`, `XDG_CONFIG_HOME`, and `SUDO_UID` for `git`, `CARGO_HOME` and `CARGO_TARGET_DIR` for `cargo`, and `RUSTUP_HOME` and `RUSTUP_TOOLCHAIN` for a rustup program
+  - a config, toolchain file, or cache of theirs that the box can't read, or that a link leads somewhere the project or its repository could choose, refuses the run, exit 2, naming it
+- **breaking** refactor: remove what nothing used ([9ac6eaf](https://github.com/fuzdev/gro/commit/9ac6eaf))
+  - `map_child_process_output`
+  - the `api_version` of `github_fetch_commit_prs`
+  - the `cwd` of `install_with_cache_healing` and its `NpmCommandRunner`
+  - the directory check of `resolve_input_files`, whose `search` must return only files
+  - the error for the old `gro/` prefix, so `gro gro/check` gets the one any path does
+- **breaking** deps: upgrade to `@fuzdev/tsv@0.12.0`, and gro's tsv crates with it ([9df1013](https://github.com/fuzdev/gro/commit/9df1013))
+  - `parse_imports_typescript` and `parse_imports_svelte` from `@fuzdev/gro/tsv.ts` return the requests under `records`, not `imports`
+  - a `TsvError`'s `kind` is `'too_deep'` for a source past tsv's depth limits, which was `'parse'`
+  - `gro format` and the type strip reject code tsc rejects that 0.10 took: a comma expression after `export default`, a bare `??` beside `||` or `&&`, a declaration as an `if`'s lone body, and a parenthesized pattern in a destructuring assignment, among others
+  - `gro format` rejects a `//` in CSS, and in Svelte a space between `/` and `>` and an invalid component name, and settles in one pass on more layouts
+  - `gro eval`'s envelope names tsv 0.12.0's commit as `runtime.tsv_rev`
+
+### Patch Changes
+
+- fix: `gro build`'s cache covers an output named `build.json`, which it skipped, so changing or deleting one no longer leaves the cache valid ([7f7bd0a](https://github.com/fuzdev/gro/commit/7f7bd0a))
+- fix: `git_pull` and `git_fetch` name no branch when one called with none fails, as `gro upgrade`'s pull does, not `branch 'undefined'` ([0892e6d](https://github.com/fuzdev/gro/commit/0892e6d))
+- fix: the Node loader hands a `type: 'json'` import to Node as JSON, where it ran the text as code, so a file that isn't JSON is refused by name, a `__proto__` key is the object's own, and the object is the one `require` gives ([96a1a45](https://github.com/fuzdev/gro/commit/96a1a45))
+- fix: the order of generated task registries, of `gro task`'s listing, and of `find_test_files`' results no longer depends on the machine's locale, so `gro gen` may reorder a registry once ([569612b](https://github.com/fuzdev/gro/commit/569612b))
+- fix: on gro, the `--allow-run-env` hint no longer offers a glob covering cargo's registry tokens, like the `CARGO_*` that 0.243.0 hinted, so a script that took it should name the variables instead; the refusal says which variables the glob covers pass with no flag ([de0e674](https://github.com/fuzdev/gro/commit/de0e674))
+- fix: a task's unexpected error no longer suggests running `npm install` and `gro clean` ([6c4a36d](https://github.com/fuzdev/gro/commit/6c4a36d))
+- fix: an unknown task name is always reported as one, where it gave a stack when `src` or `src/lib` is a file or the hinted path can't be read, and on gro, in a project that installs no Gro, named a missing peer of Gro's ([fa7e2e0](https://github.com/fuzdev/gro/commit/fa7e2e0))
+- fix: `gro upgrade` keeps a dep declared by a tag, like `next`, on that tag, and reads a prerelease's tag from its words (`rc` in `19.0.0-rc-66855b96-20241106`); a hyphen range, a numeric prerelease, and a range whose prerelease isn't in its first version, like `^1 || ^2.0.0-rc.1`, go to `latest`, where it asked npm for a wrong version ([3a47a57](https://github.com/fuzdev/gro/commit/3a47a57))
+
 ## 0.243.0
 
 ### Minor Changes
