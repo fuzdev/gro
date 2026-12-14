@@ -147,15 +147,8 @@ export const load: LoadHookSync = (url, context, nextLoad) => {
 		});
 		return { format: 'module', shortCircuit: true, source };
 	} else if (context.importAttributes?.type === 'json') {
-		// json - any file extension
-		// TODO probably follow esbuild and also export every top-level property for objects from the module for good treeshaking - https://esbuild.github.io/content-types/#json (type generation?)
-		// read as a module's source, which the default load hands back unparsed, as it would refuse
-		// a `json` format without the attribute and the attribute on any other format
-		const loaded = nextLoad(url, { ...context, format: 'module', importAttributes: {} });
-		const raw_source = loaded.source?.toString(); // eslint-disable-line @typescript-eslint/no-base-to-string
-		if (raw_source == null) throw Error(`Failed to load ${url}`);
-		const source = `export default ` + raw_source;
-		return { format: 'module', shortCircuit: true, source };
+		// json - any file extension, parsed by Node as data, never run as code
+		return nextLoad(url, { ...context, format: 'json' });
 	} else if (RAW_MATCHER.test(url)) {
 		// raw text imports like `?raw`, `.css`, `.svg`
 		const filename = fileURLToPath(url); // without the `?raw` query
