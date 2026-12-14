@@ -39,10 +39,9 @@ fn a_caught_refusal_by_rule_fails_the_run_and_is_listed_once() {
              '@fuzdev/gro/args.ts', reserved so it never resolves to a package. Fix: import \
              '@fuzdev/gro/args.ts'\n\
              error: import() refused: cannot import './sibling.js' from code compiled from a \
-             string (eval, a Function constructor, or a string passed to a timer): V8 can share \
-             such code between modules that compile the same string, so it has no importer of \
-             its own. Fix: call import() in a module and pass what it returns to the compiled \
-             code\n{REFUSALS_FAIL}"
+             string (eval, a Function constructor, or a string passed to a timer): gro gives \
+             such code no importer, not even the module that compiled it. Fix: call import() in \
+             a module and pass what it returns to the compiled code\n{REFUSALS_FAIL}"
         )
     );
 }
@@ -855,9 +854,8 @@ fn a_listed_refusal_escapes_control_characters() {
              disk (file: URLs) load\n\
              error: import() refused: cannot import 'z\\u{{a}}error: x\\u{{202e}}' from code \
              compiled from a string (eval, a Function constructor, or a string passed to a \
-             timer): V8 can share such code between modules that compile the same string, so it \
-             has no importer of its own. Fix: call import() in a module and pass what it returns \
-             to the compiled code\n{REFUSALS_FAIL}"
+             timer): gro gives such code no importer, not even the module that compiled it. \
+             Fix: call import() in a module and pass what it returns to the compiled code\n{REFUSALS_FAIL}"
         )
     );
 }

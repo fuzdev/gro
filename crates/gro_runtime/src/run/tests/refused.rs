@@ -160,7 +160,7 @@ fn a_caught_refusal_by_rule_is_listed_once() {
             ),
             (
                 "cannot import './who.mjs' from code compiled from a string".to_owned(),
-                "it has no importer of its own",
+                "gives such code no importer, not even the module that compiled it",
             ),
             (
                 format!("cannot resolve 'node:fs' from {main}: "),
@@ -241,7 +241,7 @@ export const probe = async () => {
         &[
             (
                 "cannot import '@fuzdev/gro/args.ts' from code compiled from a string".to_owned(),
-                "it has no importer of its own",
+                "gives such code no importer, not even the module that compiled it",
             ),
             (
                 from_pkg.clone(),

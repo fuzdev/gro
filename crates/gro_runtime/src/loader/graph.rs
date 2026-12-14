@@ -258,10 +258,9 @@ pub enum FailureReason {
     /// An `import()`, in a graph that refuses every one, whatever its
     /// specifier.
     DynamicImport,
-    /// An `import()` in code compiled from a string, which has no importer
-    /// of its own: V8 can share that code between the modules compiling the
-    /// same string and names the first one as the importer, so its site
-    /// names none.
+    /// An `import()` in code compiled from a string, which gro gives no
+    /// importer: V8 names the function that compiled it, or for a string
+    /// timer the runtime's own timer script, so its site names none.
     StringCompiledImport,
 }
 

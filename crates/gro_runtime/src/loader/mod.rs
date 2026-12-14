@@ -84,12 +84,11 @@
 //! An `import()` in code compiled from a string (an `eval`, a `Function`
 //! constructor, a string passed to a timer) is refused, whatever it names
 //! and whatever its attributes, ahead of every other check of the import
-//! but eval's own rules ([`FailureReason::StringCompiledImport`]): V8 can
-//! cache that code by its source and name as its importer the module that
-//! compiled the string first, so another module compiling the same string
-//! would import on that module's grants. Its record names no importer. A
-//! function such code calls that was defined in a module imports as that
-//! module.
+//! but eval's own rules ([`FailureReason::StringCompiledImport`]): V8 names
+//! as its importer the function that compiled it, or for a string timer the
+//! runtime's own timer script, and gro gives the code neither's imports.
+//! Its record names no importer. A function such code calls that was
+//! defined in a module imports as that module.
 //!
 //! Import attributes are refused: an attribute under any key but `type`
 //! before anything resolves, as the language orders it, for a file and a
@@ -179,7 +178,6 @@ use deno_core::{
 };
 use url::Url;
 
-use crate::Authority;
 use crate::bootstrap::Instances;
 use crate::code_cache::scripts::ScriptCache;
 use crate::confine::BoxRoots;
@@ -190,6 +188,7 @@ use crate::resolver::{
     SourceTree,
 };
 use crate::stack::shown_url;
+use crate::{Authority, BINARY_NAME};
 use boxed::{BoxCheck, Boxed};
 use graph::{
     Failure, FailureReason, Graph, LoadFailure, Position, Reach, Reached, Record, Recording,
@@ -789,16 +788,17 @@ impl Loader {
     }
 
     /// Refuses an `import()` of `specifier` in code compiled from a string,
-    /// recording why under no importer: the module V8 names may have
-    /// compiled that string first without being the caller.
+    /// recording why under no importer: V8 names the module that compiled the
+    /// string, or for a string timer the runtime's own timer script, and gro
+    /// gives the code neither's imports.
     fn refuse_string_code(&self, specifier: &str) -> ModuleLoaderError {
         let refused = Refused::new(
             FailureReason::StringCompiledImport,
             format!(
                 "cannot import '{specifier}' from code compiled from a string (eval, a Function \
-                 constructor, or a string passed to a timer): V8 can share such code between \
-                 modules that compile the same string, so it has no importer of its own. Fix: \
-                 call import() in a module and pass what it returns to the compiled code"
+                 constructor, or a string passed to a timer): {BINARY_NAME} gives such code no \
+                 importer, not even the module that compiled it. Fix: call import() in a module \
+                 and pass what it returns to the compiled code"
             ),
         );
         self.record_refused(
@@ -1056,9 +1056,9 @@ fn hand_peer_cache(
 /// own frame, a stack trace lists an inlined function as a frame of its own,
 /// innermost first, and the frames it skips (V8's builtins and scripts that
 /// aren't user JS) never hold an `import()` call. V8 names the referrer of
-/// that call from the same function's script, and from the module that
-/// first compiled that source when the script is compiled from a string,
-/// which is exactly when the frame `is_eval`.
+/// that call from the same function's script, and for a script compiled from
+/// a string, which is exactly when the frame `is_eval`, from the function
+/// that compiled it.
 fn called_from_string_code(scope: &v8::PinScope) -> bool {
     // with no JS frame on the stack, as when the imports of a module an
     // `import()` loads resolve, the trace is empty, and reading a frame past
