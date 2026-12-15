@@ -1,5 +1,22 @@
 # @fuzdev/gro
 
+## 0.246.0
+
+### Minor Changes
+
+- feat: on gro, `crypto.getRandomValues` and `crypto.randomUUID` come from the operating system's random source with no grant, as `Math.random` needs none; `gro eval` refuses both, as it refuses `Math.random` ([f540ed2](https://github.com/fuzdev/gro/commit/f540ed2))
+- feat: `FsReadDir.open_read` and `FsDir.open_write` open a regular file to hold, an `FsReadFile` with `read(buffer)`, `read_all({max_bytes})`, and `stat()`, or an `FsWriteFile` with `write(data)`, `sync()`, and `stat()`, each closed by `close()` or `await using`; `open_write` takes `create` (`true`, `false`, or `'new'`), `append`, `mode`, and `follow` ([2ba6e6f](https://github.com/fuzdev/gro/commit/2ba6e6f))
+- **breaking** feat: `FsDir.sync()` flushes a handle's directory to storage, `stat` reports `nlink`, and a full filesystem is the `FsError` kind `no_space` ([280b795](https://github.com/fuzdev/gro/commit/280b795))
+  
+  - `FileInfo` has a required `nlink`, so a `FileInfo` built by hand, like a fake `stat`'s, adds one
+  - a full filesystem was `io_error`; a `switch` on `kind` that handled it there adds `no_space`, and a reached quota is still `io_error`
+- feat: `FsDir.mkdir` takes a `mode` for each directory it makes, so a private directory is `0o700` from the start, with no window between `mkdir` and `set_mode` ([d125ce5](https://github.com/fuzdev/gro/commit/d125ce5))
+
+### Patch Changes
+
+- fix: `gro eval` pins its time zone to UTC itself, whatever the host's `TZ` or `/etc/localtime`, where it refused any other ([f605b89](https://github.com/fuzdev/gro/commit/f605b89))
+- fix: on gro, a read whose buffer can't be allocated rejects with `io_error`, its cause Node's message, and a spawn result whose buffer can't be allocated rejects with `RangeError`, as does a started child's chunk, its stream then ending as when its reader leaves early; each ended the process ([ad2a0d7](https://github.com/fuzdev/gro/commit/ad2a0d7))
+
 ## 0.245.0
 
 ### Minor Changes
