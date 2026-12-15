@@ -34,6 +34,16 @@ const entries = [
 			reflect: () => Reflect.apply(Reflect.get(Math, 'random'), Math, [])
 		}
 	],
+	...['getRandomValues', 'randomUUID'].map((name) => [
+		`crypto.${name}`,
+		() => crypto[name](new Uint8Array(1)),
+		{
+			descriptor: () =>
+				descriptor(Object.getPrototypeOf(crypto), name).value.call(crypto, new Uint8Array(1)),
+			reflect: () => Reflect.apply(Reflect.get(crypto, name), crypto, [new Uint8Array(1)]),
+			constructor: () => crypto.constructor.prototype[name].call(crypto, new Uint8Array(1))
+		}
+	]),
 	...['now', 'mark', 'measure', 'toJSON'].map((name) => [
 		`performance.${name}`,
 		() => performance[name]('a'),

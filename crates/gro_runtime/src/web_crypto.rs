@@ -1,11 +1,14 @@
-//! `crypto.subtle.digest`'s native half: the digest of the bytes a run
-//! hands it, by an algorithm the bootstrap names by its place in
-//! [`DigestAlgorithm::ALL`].
+//! The native half of `crypto`: `crypto.subtle.digest`'s, the digest of
+//! the bytes a run hands it, by an algorithm the bootstrap names by its
+//! place in [`DigestAlgorithm::ALL`]; and `getRandomValues`' and
+//! `randomUUID`'s, bytes from the operating system's random source
+//! ([`op_gro_random_fill`]).
 //!
-//! A pure function of its input: it reads nothing outside the run and
-//! decides nothing, so it carries no authority and protects nothing, and
-//! eval keeps it. The bootstrap (`js/bootstrap.js`) does everything Web
-//! Crypto checks first, the receiver, the arguments, the buffer, and the
+//! The digest is a pure function of its input: it reads nothing outside
+//! the run and decides nothing, so it carries no authority and protects
+//! nothing, and eval keeps it. The random bytes carry no authority either,
+//! but differ from run to run, so eval refuses them. The bootstrap
+//! (`js/bootstrap.js`) does everything Web Crypto checks first, the receiver, the arguments, the buffer, and the
 //! algorithm's name, which it matches to an index in its own list, the
 //! same names in the same order (a test holds the two lists equal); this
 //! side hashes, in the call, so a later change to the buffer changes
@@ -72,6 +75,19 @@ pub fn op_gro_digest(
     let algorithm = DigestAlgorithm::from_index(algorithm)
         .ok_or_else(|| JsErrorBox::generic("no digest algorithm has this index"))?;
     Ok(algorithm.digest(data))
+}
+
+/// Fills `data` from the operating system's random source (`getrandom`,
+/// the source V8's own entropy comes from, `engine.rs`), for
+/// `crypto.getRandomValues` and `crypto.randomUUID`, whose checks the
+/// bootstrap runs first, a view on a resizable buffer refused among them.
+/// A detached buffer holds no bytes and is filled with none. Eval
+/// refuses it (`bootstrap::REFUSED_OPS`), as its `deny` refuses both
+/// members.
+#[op2]
+pub fn op_gro_random_fill(#[anybuffer] data: &mut [u8]) -> Result<(), JsErrorBox> {
+    getrandom::fill(data)
+        .map_err(|_| JsErrorBox::generic("the operating system's random source failed"))
 }
 
 #[cfg(test)]

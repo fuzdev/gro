@@ -60,6 +60,8 @@
 		"%Crypto.prototype%": "pure",
 		"%Crypto.prototype%.constructor": "pure",
 		"%Crypto.prototype%.constructor.prototype": "pure",
+		"%Crypto.prototype%.getRandomValues": ["observes:random", "eval:refused", "eval_jit:refused"],
+		"%Crypto.prototype%.randomUUID": ["observes:random", "eval:refused", "eval_jit:refused"],
 		"%Crypto.prototype%.subtle": "pure",
 		"%Crypto.prototype%[Symbol.toStringTag]": "pure",
 		"%GeneratorFunction%": "ecma",

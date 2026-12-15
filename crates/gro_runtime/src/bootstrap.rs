@@ -1,6 +1,6 @@
 //! gro's bootstrap extension: installs the pure web globals, `deno_web`'s and
-//! `crypto` with `subtle.digest` alone, and hides the host's internals from
-//! user code.
+//! `crypto` with `getRandomValues`, `randomUUID`, and `subtle.digest` alone,
+//! and hides the host's internals from user code.
 //!
 //! Its JS (`js/bootstrap.js`) is embedded in the binary at compile time. The
 //! embedding (`ascii_str_include!`) asserts in a constant that the source is
@@ -168,7 +168,7 @@ use crate::loader::headroom::{Headroom, LAZY_SCRIPT_STACK};
 use crate::policy::Installed;
 use crate::resolver::{BUILTINS, builtin_rows, builtin_url};
 use crate::snapshot::WebScripts;
-use crate::web_crypto::op_gro_digest;
+use crate::web_crypto::{op_gro_digest, op_gro_random_fill};
 use crate::{Authority, ConsoleOptions, ConsoleRouting};
 
 /// The bootstrap module's specifier.
@@ -470,20 +470,21 @@ const STACK_OVERFLOW: &str = "Maximum call stack size exceeded";
 /// declared through the choke point (`crate::host`); a test fails on one
 /// that is neither.
 #[cfg(test)]
-pub const UNGATED_OPS: [&str; 7] = [
+pub const UNGATED_OPS: [&str; 8] = [
     "op_gro_color",
     "op_gro_console_stderr",
     "op_gro_print",
     "op_gro_deny",
     "op_gro_digest",
+    "op_gro_random_fill",
     "op_gro_refused",
     "op_gro_check_headroom",
 ];
 
 /// What [`op_gro_refused`] throws.
 pub const REFUSED: &str = "a host operation eval refuses was called: eval has no timers, no \
-                          clock or machine reads, no blobs, no code generation from strings, \
-                          no write to stdout, and no import past its loader";
+                          clock, randomness, or machine reads, no blobs, no code generation \
+                          from strings, no write to stdout, and no import past its loader";
 
 /// The implementation [`refuse_ops`] puts in place of each op in
 /// [`REFUSED_OPS`]: it throws an `Error` saying so, whatever it's passed.
@@ -497,19 +498,21 @@ fn op_gro_refused(scope: &v8::PinScope<'_, '_>) {
     }
 }
 
-/// The ops an eval runtime refuses, each `deno_core`'s or `deno_web`'s:
-/// the timers (`setTimeout`'s and `AbortSignal.timeout`'s path), the
+/// The ops an eval runtime refuses, each `deno_core`'s or `deno_web`'s but
+/// the last: the timers (`setTimeout`'s and `AbortSignal.timeout`'s path), the
 /// clock and memory reads, the ops that compile code past the
 /// code-generation flag (`op_eval_context`, `op_compile_function`) or load
 /// a module past the loader (`op_import_sync*`), `op_print`, which writes
 /// past the console to stdout, the envelope's channel, and the blob ops,
 /// which only `Blob`, `File`, and the object URLs call (eval deletes all of
-/// them; a blob part's id is random). None is reachable from user code, which
-/// sees no op; this is defence in depth. `op_time_origin` stays: the start
-/// calls it, before any user code. A snapshot is made only of a runtime
-/// where each one's function is at an address the snapshot can tell from
-/// those of the ops eval keeps (`crate::snapshot`).
-pub const REFUSED_OPS: [&str; 18] = [
+/// them; a blob part's id is random), and gro's random source
+/// (`op_gro_random_fill`, behind `crypto`'s two members `deny` refuses).
+/// None is reachable from user code, which sees no op; this is defence
+/// in depth. `op_time_origin` stays: the start calls it, before any user
+/// code. A snapshot is made only of a runtime where each one's function is
+/// at an address the snapshot can tell from those of the ops eval keeps
+/// (`crate::snapshot`).
+pub const REFUSED_OPS: [&str; 19] = [
     "op_timer_schedule",
     "op_timer_track",
     "op_timer_now",
@@ -528,6 +531,7 @@ pub const REFUSED_OPS: [&str; 18] = [
     "op_blob_create_object_url",
     "op_blob_revoke_object_url",
     "op_blob_from_object_url",
+    "op_gro_random_fill",
 ];
 
 /// The ops of `deno_web` the runtime registers, in the order `deno_web`
@@ -624,6 +628,7 @@ deno_core::extension!(
         op_gro_print,
         op_gro_deny,
         op_gro_digest,
+        op_gro_random_fill,
         op_gro_refused,
         op_gro_check_headroom
     ],

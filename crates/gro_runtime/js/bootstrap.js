@@ -6,11 +6,11 @@
 // its siblings will be on the net host module's handle, never installed here.
 // The set is the part of the WinterTC minimum common API that deno_web carries
 // (`fetch` lives in another crate, not linked), less `MessageChannel` and
-// `MessagePort`, which wait for a consumer, plus `crypto` with `subtle.digest`
-// alone, made here over gro's own op. `BroadcastChannel` is a by-name
-// channel, so it carries authority, and gro builds deno_web without it.
-// `reportError`, `self`, and the global object as an `EventTarget` wait for a
-// consumer.
+// `MessagePort`, which wait for a consumer, plus `crypto` with
+// `getRandomValues`, `randomUUID`, and `subtle.digest` alone, made here over
+// gro's own ops. `BroadcastChannel` is a by-name channel, so it carries
+// authority, and gro builds deno_web without it. `reportError`, `self`, and
+// the global object as an `EventTarget` wait for a consumer.
 //
 // This file must stay 7-bit ASCII: the build fails otherwise.
 
@@ -23,12 +23,15 @@ import {
 	op_gro_deny,
 	op_gro_digest,
 	op_gro_print,
+	op_gro_random_fill,
 	op_set_captured_bootstrap,
 	op_set_wasm_streaming_callback
 } from 'ext:core/ops';
 
 const {
 	ArrayBufferPrototypeGetDetached,
+	ArrayBufferPrototypeGetResizable,
+	DataViewPrototypeGetBuffer,
 	ErrorCaptureStackTrace,
 	ObjectAssign,
 	ObjectDefineProperty,
@@ -44,7 +47,11 @@ const {
 	ReflectSet,
 	SafeSet,
 	SymbolIterator,
-	TypeError: IntrinsicTypeError
+	TypedArrayPrototypeGetBuffer,
+	TypedArrayPrototypeGetByteLength,
+	TypedArrayPrototypeGetSymbolToStringTag,
+	TypeError: IntrinsicTypeError,
+	Uint8Array: IntrinsicUint8Array
 } = primordials;
 
 // `deno_core` copies the SharedArrayBuffer primordials at their first read,
@@ -617,16 +624,19 @@ function structuredClone(value, options) {
 	return transfer_message_port(value, { transfer: iterate_checked(transfer) });
 }
 
-// `crypto`, with Web Crypto's `subtle.digest` alone: the digest of the bytes
-// it's handed, a pure function of its input that carries no authority and
-// protects nothing, so a pure global, and eval keeps it. Node's shape and
-// words, but for the buffer's refusals, which are webidl's, and the global, a
-// data property like `performance` where Node's is an accessor; `Crypto` and
-// `SubtleCrypto` aren't globals, but each object's `constructor` is its class.
-// `crypto.subtle` is made at a run's first read of it, by `make_subtle`: the
-// snapshot holds that one function rather than the class, its helpers, and
-// their closures, which every start would pay to deserialize, and a run that
-// reads it pays once to make them.
+// `crypto`, with `getRandomValues`, `randomUUID`, and Web Crypto's
+// `subtle.digest` alone. The digest is a pure function of the bytes it's
+// handed, so eval keeps it. Randomness reaches nothing outside the run, so it
+// carries no authority and no grant gates it, as none gates `Math.random`;
+// it's on the determinism axis instead, and eval's `deny` refuses both of its
+// members. Node's shape and words, but for the refusals of what isn't a
+// buffer or view and of a view on a `SharedArrayBuffer`, which are webidl's,
+// and the global, a data property like `performance` where Node's
+// is an accessor; `Crypto` and `SubtleCrypto` aren't globals, but each
+// object's `constructor` is its class. `crypto.subtle` is made at a run's
+// first read of it, by `make_subtle`: the snapshot holds that one function
+// rather than the class, its helpers, and their closures, which every start
+// would pay to deserialize, and a run that reads it pays once to make them.
 class Crypto {
 	constructor() {
 		webidl.illegalConstructor();
@@ -636,7 +646,114 @@ class Crypto {
 		if (this !== the_crypto) throw invalid_this('Crypto');
 		return (subtle ??= make_subtle());
 	}
+
+	/**
+	 * Fills an integer-type typed array from the operating system's random
+	 * source, in place, and returns it. Node's checks in Node's order: the
+	 * receiver, the argument count, the view (webidl's words), its buffer,
+	 * which mustn't be resizable, its type, then its length, at most 65,536
+	 * bytes. A detached view on a fixed-length buffer holds no bytes and is
+	 * returned as it is.
+	 * @template {ArrayBufferView} T
+	 * @param {T} array
+	 * @returns {T}
+	 */
+	getRandomValues(array) {
+		if (this !== the_crypto) throw invalid_this('Crypto');
+		if (arguments.length < 1) {
+			throw with_code(
+				new IntrinsicTypeError(`${RANDOM_PREFIX}: 1 argument required, but only 0 present.`),
+				'ERR_MISSING_ARGS'
+			);
+		}
+		const view = webidl.converters.ArrayBufferView(array, RANDOM_PREFIX, '1st argument');
+		const kind = TypedArrayPrototypeGetSymbolToStringTag(view);
+		const buffer =
+			kind === undefined
+				? DataViewPrototypeGetBuffer(/** @type {DataView} */ (view))
+				: TypedArrayPrototypeGetBuffer(view);
+		if (ArrayBufferPrototypeGetResizable(buffer)) {
+			throw with_code(
+				new IntrinsicTypeError(
+					`${RANDOM_PREFIX}: 1st argument is backed by a resizable ArrayBuffer, which is not allowed.`
+				),
+				'ERR_INVALID_ARG_TYPE'
+			);
+		}
+		if (!is_integer_kind(kind)) {
+			throw new dom_exception_ns.DOMException(
+				'The data argument must be an integer-type TypedArray',
+				'TypeMismatchError'
+			);
+		}
+		if (TypedArrayPrototypeGetByteLength(view) > 65536) {
+			throw new dom_exception_ns.QuotaExceededError('The requested length exceeds 65,536 bytes');
+		}
+		op_gro_random_fill(view);
+		return array;
+	}
+
+	/**
+	 * A version 4 UUID from the operating system's random source, in
+	 * lowercase hex, as RFC 9562 lays it out.
+	 * @returns {string}
+	 */
+	randomUUID() {
+		if (this !== the_crypto) throw invalid_this('Crypto');
+		const bytes = new IntrinsicUint8Array(16);
+		op_gro_random_fill(bytes);
+		// the version, 4, and the variant, `10`
+		bytes[6] = (/** @type {number} */ (bytes[6]) & 0x0f) | 0x40;
+		bytes[8] = (/** @type {number} */ (bytes[8]) & 0x3f) | 0x80;
+		let text = '';
+		for (let i = 0; i < 16; i++) {
+			if (i === 4 || i === 6 || i === 8 || i === 10) text += '-';
+			const byte = /** @type {number} */ (bytes[i]);
+			text +=
+				/** @type {string} */ (HEX_DIGITS[byte >> 4]) +
+				/** @type {string} */ (HEX_DIGITS[byte & 0x0f]);
+		}
+		return text;
+	}
 }
+
+const RANDOM_PREFIX = "Failed to execute 'getRandomValues' on 'Crypto'";
+
+/** The lowercase hex digits, each at its value: a string's own index, which no code can patch. */
+const HEX_DIGITS = '0123456789abcdef';
+
+/**
+ * Whether `kind`, a view's typed array kind (`undefined` for a `DataView`),
+ * is one of integers, which `getRandomValues` fills: not a `DataView` or a
+ * float array.
+ * @param {string | undefined} kind
+ */
+const is_integer_kind = (kind) => {
+	switch (kind) {
+		case 'Int8Array':
+		case 'Uint8Array':
+		case 'Uint8ClampedArray':
+		case 'Int16Array':
+		case 'Uint16Array':
+		case 'Int32Array':
+		case 'Uint32Array':
+		case 'BigInt64Array':
+		case 'BigUint64Array':
+			return true;
+		default:
+			return false;
+	}
+};
+
+/**
+ * `error` with Node's `code` for it.
+ * @param {Error} error
+ * @param {string} code
+ */
+const with_code = (error, code) => {
+	/** @type {any} */ (error).code = code;
+	return error;
+};
 webidl.configureInterface(Crypto);
 const the_crypto = webidl.createBranded(Crypto);
 
@@ -667,20 +784,9 @@ let subtle;
  * equal).
  */
 const make_subtle = () => {
-	const { DataViewPrototypeGetBuffer, DataViewPrototypeGetByteLength, StringPrototypeCharCodeAt } =
-		primordials;
+	const { DataViewPrototypeGetByteLength, StringPrototypeCharCodeAt } = primordials;
 	const DIGESTS = ['SHA-1', 'SHA-256', 'SHA-384', 'SHA-512'];
 	const DIGEST_PREFIX = "Failed to execute 'digest' on 'SubtleCrypto'";
-
-	/**
-	 * `error` with Node's `code` for it.
-	 * @param {Error} error
-	 * @param {string} code
-	 */
-	const with_code = (error, code) => {
-		/** @type {any} */ (error).code = code;
-		return error;
-	};
 
 	/**
 	 * The index in `DIGESTS` of the name `name` matches ASCII
@@ -1018,7 +1124,7 @@ const replace_member = (owner, name, replace) => {
  *
  * Owners the runtime lacks are skipped by construction: `navigator`, the
  * storage globals, `Worker`, and `PerformanceMark` aren't installed, so they
- * need no entry. `crypto` needs none either: it holds only `subtle.digest`,
+ * need no entry. `crypto.subtle` needs none either: it holds only `digest`,
  * a function of its input alone, which eval keeps.
  */
 const deny = () => {
@@ -1029,6 +1135,8 @@ const deny = () => {
 	/** @type {Array<[any, string, string, keyof typeof WHY]>} */
 	const closed_functions = [
 		[Math, 'random', 'Math.random()', 'random'],
+		[Crypto.prototype, 'getRandomValues', 'crypto.getRandomValues()', 'random'],
+		[Crypto.prototype, 'randomUUID', 'crypto.randomUUID()', 'random'],
 		[performance_prototype, 'now', 'performance.now()', 'clock'],
 		[performance_prototype, 'mark', 'performance.mark()', 'clock'],
 		[performance_prototype, 'measure', 'performance.measure()', 'clock'],

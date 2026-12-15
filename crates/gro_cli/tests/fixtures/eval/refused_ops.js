@@ -12,5 +12,6 @@ const call = (/** @type {() => unknown} */ f) => {
 export default {
 	now: call(() => performance.now()),
 	blob: call(() => new Blob(['a'])),
-	timer: call(() => clearTimeout(setTimeout(() => {}, 1)))
+	timer: call(() => clearTimeout(setTimeout(() => {}, 1))),
+	random: call(() => crypto.getRandomValues(new Uint8Array(1)))
 };

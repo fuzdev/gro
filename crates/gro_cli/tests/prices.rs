@@ -244,8 +244,8 @@ fn a_priced_build_turns_off_what_it_names() {
 }
 
 /// The op refusals stand behind `determinism: deny` in a build that starts
-/// from its snapshot: with `deny` off, the clock, a blob, and a timer each
-/// reach an op eval refuses and throw its refusal, and with the refusals
+/// from its snapshot: with `deny` off, the clock, a blob, a timer, and
+/// randomness each reach an op eval refuses and throw its refusal, and with the refusals
 /// off too each runs.
 #[cfg(feature = "prices")]
 #[test]
@@ -255,15 +255,15 @@ fn a_priced_build_turns_off_what_it_names() {
 )]
 fn the_op_refusals_stand_behind_deny() {
     const REFUSED: &str = "a host operation eval refuses was called: eval has no timers, no \
-                           clock or machine reads, no blobs, no code generation from strings, \
-                           no write to stdout, and no import past its loader";
+                           clock, randomness, or machine reads, no blobs, no code generation \
+                           from strings, no write to stdout, and no import past its loader";
     assert_eq!(
         value(&eval(&["refused_ops.js"], Some("deny"))),
-        serde_json::json!({ "now": REFUSED, "blob": REFUSED, "timer": REFUSED })
+        serde_json::json!({ "now": REFUSED, "blob": REFUSED, "timer": REFUSED, "random": REFUSED })
     );
     assert_eq!(
         value(&eval(&["refused_ops.js"], Some("deny,refuse_ops"))),
-        serde_json::json!({ "now": "ran", "blob": "ran", "timer": "ran" })
+        serde_json::json!({ "now": "ran", "blob": "ran", "timer": "ran", "random": "ran" })
     );
 }
 

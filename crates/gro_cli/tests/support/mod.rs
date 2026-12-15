@@ -153,18 +153,59 @@ const WEB_CRYPTO_NOT_A_BUFFER: &str = "rejected TypeError TypeError ERR_INVALID_
 
 /// What `run/web_crypto.js` prints on gro, `gro run`'s stdout and the lines
 /// eval's value holds: Node's lines, `run/web_crypto.txt`, but for
-/// [`WEB_CRYPTO_DIFFERS`], each of which must name a line Node printed.
+/// [`WEB_CRYPTO_DIFFERS`].
 pub fn web_crypto_expected() -> Vec<String> {
-    let node = std::fs::read_to_string(fixtures("run").join("web_crypto.txt")).unwrap();
+    node_lines_but("web_crypto.txt", WEB_CRYPTO_DIFFERS)
+}
+
+/// The lines of `run/web_random.txt`, what Node prints for
+/// `run/web_random.js`, that gro prints otherwise, by design, with gro's:
+/// an argument that is no view, or a view on a `SharedArrayBuffer`,
+/// refused in webidl's words, where Node's are its own, and each member, a
+/// method, no constructor, where Node's are functions that check their
+/// receiver when called with `new`.
+const WEB_RANDOM_DIFFERS: &[(&str, &str)] = &[
+    ("undefined", WEB_RANDOM_NOT_A_VIEW),
+    ("number", WEB_RANDOM_NOT_A_VIEW),
+    ("array", WEB_RANDOM_NOT_A_VIEW),
+    ("array_buffer", WEB_RANDOM_NOT_A_VIEW),
+    (
+        "shared_view",
+        "threw TypeError TypeError undefined: Failed to execute 'getRandomValues' on 'Crypto': \
+         1st argument is a view on a SharedArrayBuffer, which is not allowed",
+    ),
+    (
+        "new_get_random_values",
+        "threw TypeError TypeError undefined: crypto.getRandomValues is not a constructor",
+    ),
+    (
+        "new_random_uuid",
+        "threw TypeError TypeError undefined: crypto.randomUUID is not a constructor",
+    ),
+];
+
+/// webidl's refusal of a `getRandomValues` argument that is no view.
+const WEB_RANDOM_NOT_A_VIEW: &str = "threw TypeError TypeError ERR_INVALID_ARG_TYPE: Failed to \
+                                     execute 'getRandomValues' on 'Crypto': 1st argument is not \
+                                     a view on an ArrayBuffer or SharedArrayBuffer";
+
+/// What `run/web_random.js` prints on gro: Node's lines,
+/// `run/web_random.txt`, but for [`WEB_RANDOM_DIFFERS`].
+pub fn web_random_expected() -> Vec<String> {
+    node_lines_but("web_random.txt", WEB_RANDOM_DIFFERS)
+}
+
+/// The lines of `file` in the `run` fixtures, what Node printed, each named
+/// by `differs` replaced with gro's; each of `differs` must name a line Node
+/// printed.
+fn node_lines_but(file: &str, differs: &[(&str, &str)]) -> Vec<String> {
+    let node = std::fs::read_to_string(fixtures("run").join(file)).unwrap();
     let mut used = 0;
     let lines: Vec<String> = node
         .lines()
         .map(|line| {
             let (name, _) = line.split_once('=').unwrap();
-            match WEB_CRYPTO_DIFFERS
-                .iter()
-                .find(|(differs, _)| *differs == name)
-            {
+            match differs.iter().find(|(differs, _)| *differs == name) {
                 Some((_, gro)) => {
                     used += 1;
                     format!("{name}={gro}")
@@ -173,7 +214,7 @@ pub fn web_crypto_expected() -> Vec<String> {
             }
         })
         .collect();
-    assert_eq!(used, WEB_CRYPTO_DIFFERS.len());
+    assert_eq!(used, differs.len());
     lines
 }
 

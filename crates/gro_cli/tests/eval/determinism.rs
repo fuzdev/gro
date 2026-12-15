@@ -27,6 +27,12 @@ fn determinism_deny_refuses_each_entry_and_keeps_no_original() {
     let value = &run.envelope["value"];
     let mut entries = vec![
         ("Math.random", "Math.random()", "random"),
+        (
+            "crypto.getRandomValues",
+            "crypto.getRandomValues()",
+            "random",
+        ),
+        ("crypto.randomUUID", "crypto.randomUUID()", "random"),
         ("performance.now", "performance.now()", "clock"),
         ("performance.mark", "performance.mark()", "clock"),
         ("performance.measure", "performance.measure()", "clock"),

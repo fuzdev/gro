@@ -7,7 +7,7 @@ use std::process::{Command, Stdio};
 
 use crate::support::{
     LAZY_STACK_CASES, WASM_STREAMING_REFUSAL, assert_swept, fgro_command, spawn,
-    web_crypto_expected, without_unboxed_note, wrapped_fgro_command,
+    web_crypto_expected, web_random_expected, without_unboxed_note, wrapped_fgro_command,
 };
 use crate::{
     REFUSALS_FAIL, fgro_with_env, fixtures, fixtures_frame_url, fixtures_url, run, run_in,
@@ -326,6 +326,21 @@ fn crypto_subtle_digest_is_nodes_but_where_it_says() {
     assert_eq!(run.code, 0, "{}", run.stderr);
     assert_eq!(run.stderr, "");
     let mut expected = web_crypto_expected().join("\n");
+    expected.push('\n');
+    assert_eq!(run.stdout, expected);
+}
+
+/// `crypto.getRandomValues` and `crypto.randomUUID` as Node's, but for the
+/// lines `web_random_expected` names: every integer-type typed array filled
+/// in place, a view's own bytes alone, the 65,536-byte bound, a detached
+/// view returned as it is, version 4 UUIDs, the members' shape, and every
+/// refusal's class, code, and text in Node's order.
+#[test]
+fn crypto_random_is_nodes_but_where_it_says() {
+    let run = run("web_random.js");
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert_eq!(run.stderr, "");
+    let mut expected = web_random_expected().join("\n");
     expected.push('\n');
     assert_eq!(run.stdout, expected);
 }

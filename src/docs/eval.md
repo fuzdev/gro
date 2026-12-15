@@ -127,7 +127,7 @@ the class is absent instead (below).
 
 Refused:
 
-- `Math.random()`
+- `Math.random()`, `crypto.getRandomValues()`, and `crypto.randomUUID()`
 - `performance.now()`, `mark()`, `measure()`, `toJSON()`, and `performance.timeOrigin`
 - every `Temporal.Now` function
 - `Date()`, `new Date()`, and `Date.now()`;

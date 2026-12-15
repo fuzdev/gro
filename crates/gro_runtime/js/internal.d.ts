@@ -37,6 +37,8 @@ declare module 'ext:core/mod.js' {
 	export const primordials: {
 		/** `ArrayBuffer.prototype.detached`'s getter, called on `buffer`. */
 		ArrayBufferPrototypeGetDetached: (buffer: ArrayBuffer) => boolean;
+		/** `ArrayBuffer.prototype.resizable`'s getter, called on `buffer`. */
+		ArrayBufferPrototypeGetResizable: (buffer: ArrayBuffer) => boolean;
 		DataViewPrototypeGetBuffer: (view: DataView) => ArrayBuffer;
 		DataViewPrototypeGetByteLength: (view: DataView) => number;
 		/** `Error.captureStackTrace`: sets `error`'s stack to the current one, less `above` and the frames it called. */
@@ -58,7 +60,14 @@ declare module 'ext:core/mod.js' {
 		SharedArrayBuffer: SharedArrayBufferConstructor;
 		StringPrototypeCharCodeAt: (text: string, index: number) => number;
 		SymbolIterator: typeof Symbol.iterator;
+		/** `%TypedArray%.prototype.byteLength`'s getter, called on `view`: 0 for a view detached or out of bounds. */
+		TypedArrayPrototypeGetByteLength: (view: ArrayBufferView) => number;
+		/** `%TypedArray%.prototype.buffer`'s getter, called on `view`. */
+		TypedArrayPrototypeGetBuffer: (view: ArrayBufferView) => ArrayBuffer;
+		/** `%TypedArray%.prototype[Symbol.toStringTag]`'s getter, called on `value`: its kind's name, or `undefined` for anything but a typed array. */
+		TypedArrayPrototypeGetSymbolToStringTag: (value: unknown) => string | undefined;
 		TypeError: TypeErrorConstructor;
+		Uint8Array: Uint8ArrayConstructor;
 	};
 }
 
@@ -77,6 +86,8 @@ declare module 'ext:core/ops' {
 	) => ArrayBuffer;
 	/** Writes a console message to stdout, or to stderr when `stderr` is true or the run sends every level there. */
 	export const op_gro_print: (message: string, stderr: boolean) => void;
+	/** Fills `data`'s bytes from the operating system's random source. */
+	export const op_gro_random_fill: (data: ArrayBufferView) => void;
 	/** Sets the bootstrap object `deno_core` hands each lazily loaded script. */
 	export const op_set_captured_bootstrap: (bootstrap: object) => void;
 	/** Sets the function V8's streaming compiles hand their settled source and their id to. */

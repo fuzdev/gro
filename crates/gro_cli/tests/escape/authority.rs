@@ -805,7 +805,7 @@ const V8_REFUSED: (&str, &str) = (
 
 /// Each member eval refuses by its own refusal, by its path in the map,
 /// with what the refusal names it and the reason it gives.
-const EVAL_REFUSED: [(&str, &str, &str); 19] = [
+const EVAL_REFUSED: [(&str, &str, &str); 21] = [
     ("Date", "Date()", "clock"),
     ("Date.now", "Date.now()", "clock"),
     ("Date.prototype.constructor", "new Date()", "clock"),
@@ -850,6 +850,16 @@ const EVAL_REFUSED: [(&str, &str, &str); 19] = [
         "Atomics.waitAsync",
         "Atomics.waitAsync() with a timeout",
         "timer",
+    ),
+    (
+        "%Crypto.prototype%.getRandomValues",
+        "crypto.getRandomValues()",
+        "random",
+    ),
+    (
+        "%Crypto.prototype%.randomUUID",
+        "crypto.randomUUID()",
+        "random",
     ),
     ("%Performance.prototype%.now", "performance.now()", "clock"),
     (

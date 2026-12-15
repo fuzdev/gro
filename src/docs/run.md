@@ -297,7 +297,7 @@ The ECMAScript globals, including `Intl`, `Temporal`, and `WebAssembly`, plus th
 - `ReadableStream`, `WritableStream`, `TransformStream`, their readers, writers, controllers, and queuing strategies
 - `Blob`, `File`, `CompressionStream`, `DecompressionStream`
 - `AbortController`, `AbortSignal`, `Event`, `EventTarget`, `CustomEvent`, `ErrorEvent`, `PromiseRejectionEvent`, `DOMException`
-- `crypto`, with `crypto.subtle.digest` alone, for SHA-1, SHA-256, SHA-384, and SHA-512
+- `crypto`, with `crypto.getRandomValues`, `crypto.randomUUID`, and `crypto.subtle.digest` alone, for SHA-1, SHA-256, SHA-384, and SHA-512
 
 `URLPattern`, the streams, `Blob` and `File` (with `URL.createObjectURL` and `URL.revokeObjectURL`), and the compression streams are accessors until a run first gets or sets one of a group, which loads its code and makes each of the group a data property (one the program made non-configurable, freezing or sealing its owner, stays the accessor, and a static on `URL` the program deleted or redefined first stays as it left it).
 A use that first loads this code, a blob's first `stream()` and a transfer through `structuredClone` among them, runs it on the caller's stack: with too little stack left it throws a `RangeError`, as a call past the stack's limit does, and loads nothing.
@@ -307,7 +307,7 @@ Absent by design are the [authority globals](glossary.md#authority-globals), whi
 `WebSocket` and `EventSource` would join it there when a consumer needs them,
 and any other web API that carries authority is an import too, if Gro implements it.
 Absent until a consumer needs them, with no grant involved, are, among others, `Headers`, `Request`, `Response`,
-the rest of Web Crypto (`crypto.getRandomValues`, `crypto.randomUUID`, and `SubtleCrypto` past `digest`),
+the rest of Web Crypto (`SubtleCrypto` past `digest`),
 `self`, `navigator`, `location`, `reportError`, `MessageChannel`,
 `MessagePort`, and `FileReader`.
 Without `Response`, `WebAssembly.compileStreaming` and `WebAssembly.instantiateStreaming` reject with a `TypeError` that names the fix,
@@ -342,6 +342,13 @@ so a list holding one and a later bad item throws the later item's error, where 
 Options that aren't a dictionary, a `transfer` that isn't a list or holds a primitive, and a call with no value throw a `TypeError` as on Node, worded otherwise.
 A `Proxy` passed as the value itself has its `get` and `getOwnPropertyDescriptor` traps run, reading `deno_web`'s markers of what can't be cloned, before it's refused with Node's `DataCloneError`,
 where Node runs none; a `Proxy` nested in the value runs none either.
+
+`crypto.getRandomValues` and `crypto.randomUUID` draw from the operating system's random source, as V8's own seeds do, with no grant, as `Math.random` needs none:
+randomness reaches nothing outside the run, so it's on the determinism axis, which [eval](eval.md#determinism) denies, and not a grant.
+`getRandomValues` fills an integer-type typed array of at most 65,536 bytes in place and returns it, with Node's checks in Node's order and Node's errors, a view on a resizable buffer's among them,
+but for an argument that isn't a view and a view on a `SharedArrayBuffer`, each refused in webidl's words, the latter with no `code`,
+and a detached view on a fixed-length buffer is returned as it is.
+Each member is a method, so calling one with `new` throws that it isn't a constructor, where Node's checks its receiver.
 
 `crypto.subtle.digest` digests as Node does, and every failure rejects its promise with Node's error,
 checked in Node's order: the receiver, which must be `crypto.subtle` itself, the argument count, a symbol for the algorithm, the data,

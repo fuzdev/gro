@@ -59,13 +59,14 @@
 //! - `bootstrap`: the extension that installs the pure web globals from
 //!   `deno_web` (console, URL, encoding, timers, streams, `structuredClone`,
 //!   `AbortController`, `performance`, and the rest) and `crypto`, with
-//!   `subtle.digest` alone, serves the builtins
+//!   `getRandomValues`, `randomUUID`, and `subtle.digest` alone, serves the builtins
 //!   (the host modules the runtime implements, each a synthetic module over
 //!   a script made from its row, which no snapshot holds, run when a run
 //!   first imports it), and removes `Deno` and `__bootstrap` from the
 //!   global object
-//! - `web_crypto`: `crypto.subtle.digest`'s native half, the SHA-1 and
-//!   SHA-2 digests of the bytes a run hands it
+//! - `web_crypto`: `crypto`'s native half, the SHA-1 and SHA-2 digests of
+//!   the bytes a run hands `subtle.digest`, and the operating system's
+//!   random bytes `getRandomValues` and `randomUUID` draw
 //! - `host`: the native half of the builtins, their members, each declared
 //!   through the one choke point that checks the run's [`Grants`] first, or,
 //!   for a grant-free builtin's, that the runtime holds an [`Authority`],
