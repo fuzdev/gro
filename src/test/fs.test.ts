@@ -394,6 +394,39 @@ describe('mkdir and remove', () => {
 		assert.ok(!existsSync(join(sandbox.root, 'a')));
 	});
 
+	test('mkdir gives each directory it makes the mode, and one already there keeps its own', async () => {
+		await dir.mkdir('a', { mode: 0o700 });
+		await dir.mkdir('b', { mode: 0o755 });
+		await dir.mkdir('b/c/d', { recursive: true, mode: 0o700 });
+		await dir.mkdir('a', { exists_ok: true, mode: 0o755 });
+		await dir.mkdir('b', { recursive: true, mode: 0o700 });
+		const modes = ['a', 'b', 'b/c', 'b/c/d'].map(
+			(path) => lstatSync(join(sandbox.root, path)).mode & 0o7777
+		);
+		assert.deepEqual(modes, [0o700, 0o755, 0o700, 0o700]);
+	});
+
+	test('mkdir masks the mode to `0o777`, so it sets no sticky, setuid, or setgid bit', async () => {
+		for (const mode of [0o1700, 0o2700, 0o4700]) {
+			const name = `m${mode.toString(8)}`;
+			await dir.mkdir(name, { mode });
+			assert.strictEqual(lstatSync(join(sandbox.root, name)).mode & 0o7777, 0o700, name);
+		}
+	});
+
+	test('a mkdir mode that is not an integer from 0 to 0o7777 is a `TypeError`, making nothing', async () => {
+		for (const mode of ['700', 1.5, -1, 0o10000, NaN, null]) {
+			try {
+				await dir.mkdir('a', { mode: mode as any });
+				assert.fail(`expected a TypeError for ${String(mode)}`);
+			} catch (error) {
+				assert.instanceOf(error, TypeError, String(mode));
+				assert.strictEqual(error.message, 'fs mkdir modes are integers from 0 to 0o7777');
+			}
+		}
+		assert.deepEqual(readdirSync(sandbox.root), []);
+	});
+
 	test('mkdir throws `already_exists` unless `exists_ok` and a directory is there', async () => {
 		await dir.mkdir('a');
 		await assert_fs_error_rejects(dir.mkdir('a'), 'already_exists');

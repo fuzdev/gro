@@ -151,7 +151,8 @@ await out.write('notes.json', JSON.stringify({text}));
 - `dir.set_mode(path, mode)` sets the permission bits, an integer from `0` to `0o777`, else a `TypeError`:
   absolute, never symbolic or a string, and never a setuid, setgid, or sticky bit.
   It follows a final symlink, confined, since Linux has no mode for a link.
-  `write`'s `mode` takes the same bits, an integer from `0` to `0o7777` masked to `0o777`, before the umask applies.
+  `write`'s and `mkdir`'s `mode` take the same bits, an integer from `0` to `0o7777` masked to `0o777`, before the umask applies;
+  `mkdir`'s goes to each directory it makes, `recursive` included, and one already there keeps its own.
 
 The module's TSDoc has each op's contract.
 

@@ -130,7 +130,7 @@ pub fn write<'s>(
         written.push((end.target.clone(), Resolve::Whole));
         let bytes = data_bytes(scope, data)?;
         let create_new = read_flag(scope, options, "create_new")?;
-        let mode = write_mode(scope, options)?;
+        let mode = create_mode(scope, options, FILE_MODE, "write")?;
         op.check_creating(Access::Write, &[&end], false, Some(&end))?;
         let (fd, dir, rel) = op.call(&end)?;
         let written = sys::write(fd, dir, rel, bytes, create_new, mode);
@@ -177,19 +177,21 @@ fn data_bytes(
     ))
 }
 
-/// The permission bits `options.mode` gives a file `write` makes, as the
-/// Node module's `to_write_mode` checks them: [`FILE_MODE`] when it's
-/// missing or `undefined`, else an integer from `0` to `0o7777`, masked to
-/// `0o777`, so no write makes a setuid, setgid, or sticky file; anything
-/// else a `TypeError`, a `Number` object among them, never converted, so no
-/// code of a caller's runs.
-fn write_mode(
+/// The permission bits `options.mode` gives what `op`, `write` or
+/// `mkdir`, makes, as the Node module's `to_create_mode` checks them:
+/// `default` when it's missing or `undefined`, else an integer from `0`
+/// to `0o7777`, masked to `0o777`, so neither asks for a setuid, setgid,
+/// or sticky bit; anything else a `TypeError`, a `Number` object among
+/// them, never converted, so no code of a caller's runs.
+fn create_mode(
     scope: &v8::PinScope<'_, '_>,
     options: v8::Local<'_, v8::Value>,
+    default: u32,
+    op: &str,
 ) -> Result<u32, Failure> {
     let Some(mode) = read_option(scope, options, "mode")?.filter(|mode| !mode.is_undefined())
     else {
-        return Ok(FILE_MODE);
+        return Ok(default);
     };
     v8::Local::<v8::Number>::try_from(mode)
         .ok()
@@ -204,11 +206,13 @@ fn write_mode(
             let mode = mode as u32;
             mode & 0o777
         })
-        .ok_or_else(|| Failure::Type("fs write modes are integers from 0 to 0o7777".to_owned()))
+        .ok_or_else(|| Failure::Type(format!("fs {op} modes are integers from 0 to 0o7777")))
 }
 
 /// `mkdir(path, options?)` called on `receiver`: makes the directory at
-/// `path`, and with `recursive` each directory missing on the way. An
+/// `path`, and with `recursive` each directory missing on the way, each
+/// with `options.mode` ([`create_mode`]), a directory already there
+/// keeping its own. An
 /// entry already there is judged as Node judges it ([`sys::mkdir`]): a
 /// final symlink is followed beneath the handle, and a failure to resolve
 /// it, but for nothing there, is the call's (`io_error` for a loop,
@@ -232,9 +236,11 @@ pub fn mkdir<'s>(
         written.push((end.target.clone(), Resolve::Parent));
         let recursive = read_flag(scope, options, "recursive")?;
         let exists_ok = read_flag(scope, options, "exists_ok")?;
+        let mode = create_mode(scope, options, sys::DIR_MODE, "mkdir")?;
         op.check_creating(Access::Write, &[&end], false, Some(&end))?;
         let (fd, dir, rel) = op.call(&end)?;
-        sys::mkdir(fd, dir, rel, recursive, exists_ok).map_err(|error| op.failure(&end, error))?;
+        sys::mkdir(fd, dir, rel, recursive, exists_ok, mode)
+            .map_err(|error| op.failure(&end, error))?;
         Ok(v8::undefined(scope).into())
     })();
     finish_write(state, scope, Some(errors), result, &written)

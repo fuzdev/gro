@@ -708,6 +708,49 @@ const SCENARIOS = {
 			recursive_again: () => dir.mkdir('r/s/t', { recursive: true }),
 			recursive_truthy: () => dir.mkdir('n/o', /** @type {any} */ ({ recursive: 1 })),
 			recursive_falsy: () => dir.mkdir('m/o', /** @type {any} */ ({ recursive: 0 })),
+			mode: async () => {
+				await dir.mkdir('mode_d', { mode: 0o750 });
+				return (await dir.stat('mode_d'))?.mode;
+			},
+			// each directory a recursive `mkdir` makes gets the mode
+			mode_recursive: async () => {
+				await dir.mkdir('mode_r/s', { recursive: true, mode: 0o710 });
+				return `${(await dir.stat('mode_r'))?.mode} ${(await dir.stat('mode_r/s'))?.mode}`;
+			},
+			// a directory already there keeps its own
+			mode_exists_ok: async () => {
+				await dir.mkdir('mode_d', { exists_ok: true, mode: 0o700 });
+				return (await dir.stat('mode_d'))?.mode;
+			},
+			// the sticky bit, which a directory would take, masked off
+			mode_masked: async () => {
+				await dir.mkdir('mode_masked', { mode: 0o1750 });
+				return (await dir.stat('mode_masked'))?.mode;
+			},
+			mode_undefined: () => dir.mkdir('mode_undefined', { mode: undefined }),
+			// a mode refused before anything is looked up, an existing directory with `exists_ok` included
+			mode_refused_exists_ok: () =>
+				dir.mkdir('mode_d', /** @type {any} */ ({ exists_ok: true, mode: 1.5 })),
+			mode_negative_zero: async () => {
+				await dir.mkdir('mode_z', { mode: -0 });
+				const mode = (await dir.stat('mode_z'))?.mode;
+				await dir.set_mode('mode_z', 0o700);
+				return mode;
+			},
+			...Object.fromEntries(
+				/** @type {Array<[string, unknown]>} */ ([
+					['a string', '755'],
+					['a fraction', 1.5],
+					['negative', -1],
+					['too large', 0o10000],
+					['NaN', NaN],
+					['null', null],
+					['a boxed number', new Number(0o700)]
+				]).map(([what, mode]) => [
+					`mode ${what}`,
+					() => dir.mkdir('mode_refused', /** @type {any} */ ({ mode }))
+				])
+			),
 			slashed: () => dir.mkdir('slashed/'),
 			a_missing_parent: () => dir.mkdir('missing/x'),
 			a_file: () => dir.mkdir('a.txt'),

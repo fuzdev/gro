@@ -213,6 +213,13 @@ export interface FsMkdirOptions {
 	 * Return normally when the directory exists. An existing non-directory still throws.
 	 */
 	exists_ok?: boolean;
+	/**
+	 * The permission bits of each directory the call makes, before the umask, masked to `0o777`,
+	 * so the mode asks for no setuid, setgid, or sticky bit (a directory made in a setgid directory
+	 * still takes setgid from it, as Linux gives it); a directory already there keeps its own.
+	 * An integer from `0` to `0o7777`, else a `TypeError`.
+	 */
+	mode?: number;
 }
 
 export interface FsRemoveOptions {
@@ -490,13 +497,13 @@ const to_permission_mode = (mode: unknown): number => {
 };
 
 /**
- * Checks `write`'s mode, an integer from `0` to `0o7777`, and masks it to `0o777`,
- * as the runtime's builtin does, so no write creates a setuid, setgid, or sticky file
- * and no string reaches Node, which would parse it as octal.
+ * Checks the mode of what `write` or `mkdir` makes, an integer from `0` to `0o7777`,
+ * and masks it to `0o777`, as the runtime's builtin does, so neither asks for a setuid,
+ * setgid, or sticky bit and no string reaches Node, which would parse it as octal.
  */
-const to_write_mode = (mode: unknown): number => {
+const to_create_mode = (mode: unknown, op: 'write' | 'mkdir'): number => {
 	if (typeof mode !== 'number' || !Number.isInteger(mode) || mode < 0 || mode > 0o7777) {
-		throw new TypeError('fs write modes are integers from 0 to 0o7777');
+		throw new TypeError(`fs ${op} modes are integers from 0 to 0o7777`);
 	}
 	return mode & 0o777;
 };
@@ -797,7 +804,7 @@ class NodeFsDir extends NodeFsReadDir implements FsDir {
 		const bytes = to_write_data(data);
 		const create_new = options?.create_new ?? false;
 		const requested_mode = options?.mode;
-		const mode = requested_mode === undefined ? undefined : to_write_mode(requested_mode);
+		const mode = requested_mode === undefined ? undefined : to_create_mode(requested_mode, 'write');
 		try {
 			const target = await confine(this.#root, path, lexical, true);
 			await writeFile(to_op_path(target, lexical), bytes, {
@@ -813,9 +820,12 @@ class NodeFsDir extends NodeFsReadDir implements FsDir {
 
 	async mkdir(path: string, options?: FsMkdirOptions): Promise<void> {
 		const lexical = to_lexical_path(this.#root, path);
+		const requested_mode = options?.mode;
+		const mode = requested_mode === undefined ? undefined : to_create_mode(requested_mode, 'mkdir');
 		try {
 			await mkdir(await confine(this.#root, path, lexical, true), {
-				recursive: !!options?.recursive
+				recursive: !!options?.recursive,
+				mode
 			});
 		} catch (error) {
 			if (options?.exists_ok && code_of(error) === 'EEXIST') {

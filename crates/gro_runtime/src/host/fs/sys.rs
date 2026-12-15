@@ -265,9 +265,9 @@ pub fn open_dir(
         .map_err(OpError::Target)
 }
 
-/// The permission bits a directory is made with, less the
-/// process's umask, as Node's `mkdir` makes one.
-const DIR_MODE: u32 = 0o777;
+/// The permission bits a directory is made with when its maker names
+/// none, less the process's umask, as Node's `mkdir` makes one.
+pub(super) const DIR_MODE: u32 = 0o777;
 
 /// Writes `bytes` to the regular file at `rel` beneath the handle's
 /// directory, at `beneath` the root, a final symlink followed
@@ -303,7 +303,8 @@ pub fn write(
 /// Makes the directory at `rel` beneath the handle's directory, at
 /// `beneath` the root, `rel` as the lexical path spells it (`.` for the
 /// handle's own, which is there, and a trailing `/` kept): with
-/// `recursive`, each directory missing on the way too. An entry already
+/// `recursive`, each directory missing on the way too, each made with
+/// `mode` less the process's umask, as Node's `mkdir` makes them. An entry already
 /// there is judged as through the Node module: a final symlink is
 /// followed beneath the handle, as the Node module's confinement follows
 /// it, so a `stat` of the entry that fails for anything but nothing there
@@ -321,6 +322,7 @@ pub fn mkdir(
     rel: String,
     recursive: bool,
     exists_ok: bool,
+    mode: u32,
 ) -> Result<(), OpError> {
     let handle = HandleDir::open(&root, &beneath).map_err(OpError::Handle)?;
     let dir = handle.fd();
@@ -328,9 +330,9 @@ pub fn mkdir(
     let made = if name == "." {
         Err(io::Error::from_raw_os_error(libc::EEXIST))
     } else if recursive {
-        mkdir_all(dir, name)
+        mkdir_all(dir, name, mode)
     } else {
-        Last::open(dir, Path::new(name)).and_then(|last| last.mkdir(DIR_MODE))
+        Last::open(dir, Path::new(name)).and_then(|last| last.mkdir(mode))
     };
     let error = match made {
         Err(error) if error.raw_os_error() == Some(libc::EEXIST) => error,
@@ -364,17 +366,18 @@ pub(super) fn is_absent(dir: BorrowedFd<'_>, name: &str) -> bool {
 }
 
 /// Makes the directory at `rel`, names joined by `/`, beneath `dir`,
-/// and each directory missing on the way, as Node's recursive
+/// and each directory missing on the way, each with `mode` less the
+/// process's umask, as Node's recursive
 /// `mkdir` does: the whole path first, then, while a parent is
 /// missing, the path a name shorter, until one is made or found,
 /// then each after it. A directory found on the way, a final symlink
 /// followed beneath, is passed; anything else there is `ENOTDIR`,
 /// and at the end, `EEXIST`.
-fn mkdir_all(dir: BorrowedFd<'_>, rel: &str) -> io::Result<()> {
+fn mkdir_all(dir: BorrowedFd<'_>, rel: &str, mode: u32) -> io::Result<()> {
     let names: Vec<&str> = rel.split('/').collect();
     let make = |count: usize| {
         let path = names[..count].join("/");
-        Last::open(dir, Path::new(&path)).and_then(|last| last.mkdir(DIR_MODE))
+        Last::open(dir, Path::new(&path)).and_then(|last| last.mkdir(mode))
     };
     // what's there at a prefix the path runs through
     let through = |count: usize, error: io::Error| {
@@ -916,7 +919,9 @@ fn copy_link(dir: BorrowedFd<'_>, name: &OsStr, target: &OsStr) -> Result<(), Fa
 fn make_parents(dir: BorrowedFd<'_>, to: &Path) -> Result<(), Failed> {
     let text = to.to_string_lossy();
     match text.trim_end_matches('/').rsplit_once('/') {
-        Some((parent, _)) if !parent.is_empty() => mkdir_all(dir, parent).map_err(at_destination),
+        Some((parent, _)) if !parent.is_empty() => {
+            mkdir_all(dir, parent, DIR_MODE).map_err(at_destination)
+        }
         _ => Ok(()),
     }
 }
