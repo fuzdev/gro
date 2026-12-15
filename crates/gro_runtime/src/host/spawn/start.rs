@@ -26,7 +26,10 @@
 //! the child's task settles with a chunk, a `Uint8Array` of its own
 //! buffer, or done; `return()` drops the rest, as the Node module's early
 //! exit from a `for await` does, and `throw(error)` drops the rest and
-//! rejects with `error`, as the Node module's does.
+//! rejects with `error`, as the Node module's does. A `next()` whose
+//! chunk's buffer can't be allocated rejects with `RangeError` and drops
+//! the rest the same way, a chunk already handed to another pending
+//! `next()` reading as done.
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -36,7 +39,7 @@ use std::sync::Arc;
 use deno_core::{JsRuntime, OpState, v8};
 use gro_sys::child::Ended;
 
-use super::child::{Child, ChildTask, Chunk, Closed, StartedChild};
+use super::child::{Child, ChildTask, Chunk, Closed, Pulled, StartedChild};
 use super::launch::{self, Reads, Stream};
 use super::watch::{Capture, Outcome};
 use super::{Failure, HostData, frozen_record, read_handle, run_state, throw};
@@ -591,12 +594,21 @@ fn finish_bool<'s>(
     Some(v8::Boolean::new(scope, taken).into())
 }
 
-/// A `next()`'s value: its chunk's iterator result.
+/// A `next()`'s value: its chunk's iterator result, done when a chunk
+/// before it was lost; or, when the result can't be made (the chunk's
+/// buffer can't be allocated, a `RangeError` pending), the stream marked
+/// lost and the rest of it dropped (`Source::lose`).
 fn finish_chunk<'s>(
     scope: &mut v8::PinScope<'s, '_>,
-    chunk: Chunk,
+    pulled: Pulled,
 ) -> Option<v8::Local<'s, v8::Value>> {
-    chunk_result(scope, chunk)
+    let Pulled { chunk, source } = pulled;
+    let chunk = chunk.filter(|_| !source.is_lost());
+    let result = chunk_result(scope, chunk);
+    if result.is_none() {
+        source.lose();
+    }
+    result
 }
 
 /// An iterator's result for `chunk`, a null-prototype record, so a promise

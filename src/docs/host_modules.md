@@ -472,7 +472,10 @@ const result = await check.closed;
   and `close` ends the stream.
   `stdout` and `stderr` are `AsyncIterable<Uint8Array>` or `null`, read once:
   a second iteration is a `TypeError`, and leaving a `for await` early discards the rest while the child keeps running.
-  Each chunk is a plain `Uint8Array` copy. A stream nobody reads buffers to a limit and pauses,
+  Each chunk is a plain `Uint8Array` copy.
+  A chunk that can't be allocated rejects its `next()` with `RangeError` and ends the stream, the rest discarded as when a reader leaves early,
+  where the Node module's copy throws it uncaught, which ends the process unless a handler catches it.
+  A stream nobody reads buffers to a limit and pauses,
   so a child blocks once its pipe fills, as with any pipe nobody reads.
 - `child.kill(signal?)` sends a signal by name from a short allow-list, `SIGTERM` by default,
   and any other name or a number is a `TypeError`.

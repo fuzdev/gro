@@ -18,9 +18,11 @@
 //!   as the pipe gives it; past [`OUTPUT_BUFFER_BYTES`] buffered the pipe
 //!   is left unread (paused), so the child can block on a full pipe, until
 //!   its reader takes the buffer to half that. A chunk goes straight to a
-//!   reader waiting for one. A reader that leaves early (`return`) drops
-//!   what's buffered and every later chunk, the pipe still read so the
-//!   child can't block on it.
+//!   reader waiting for one. A reader that leaves early (`return`), or
+//!   whose chunk can't be made into a value, drops what's buffered and
+//!   every later chunk, the pipe still read so the child can't block on
+//!   it; after a lost chunk, a chunk already handed to another pending
+//!   `next()` reads as done too.
 //! - **The end.** `closed` settles once the child has exited and each
 //!   output pipe has ended, with how it ended, as `run`'s result, or, when
 //!   a pipe is still held once [`EXIT_DRAIN`] has passed after the exit,
@@ -56,7 +58,8 @@
 use std::collections::VecDeque;
 use std::future::Future;
 use std::pin::Pin;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::task::{Context, Poll, Waker};
 use std::time::Duration;
 
@@ -75,6 +78,70 @@ pub const OUTPUT_BUFFER_BYTES: usize = 1024 * 1024;
 /// A chunk a reader's `next()` settles with, or `None` once the stream is
 /// done.
 pub type Chunk = Option<Vec<u8>>;
+
+/// What a reader's `next()` settles with: its chunk, and the stream it
+/// came from, so a chunk the reader can't take ends the stream for it.
+#[derive(Debug)]
+pub struct Pulled {
+    /// The chunk.
+    pub chunk: Chunk,
+    /// The stream it came from.
+    pub source: Source,
+}
+
+/// A started child's output stream, as a reader's `next()` holds it: the
+/// child weakly, since the child holds the reader while it waits, and the
+/// stream's lost flag, shared, so it reads the same once the child is gone.
+#[derive(Debug)]
+pub struct Source {
+    /// The child.
+    child: Weak<Child>,
+    /// The stream's place among its outputs.
+    stream: usize,
+    /// Whether a chunk of the stream couldn't be made into its reader's
+    /// value, so every chunk after it reads as done, one already handed to
+    /// another pending `next()` included.
+    lost: Arc<AtomicBool>,
+}
+
+impl Source {
+    /// Whether a chunk of the stream was lost ([`lose`](Self::lose)).
+    pub fn is_lost(&self) -> bool {
+        self.lost.load(Ordering::Relaxed)
+    }
+
+    /// A chunk of the stream couldn't be made into its reader's value: the
+    /// stream is marked lost, so a chunk already handed to another pending
+    /// `next()` reads as done, and the rest is dropped as its reader leaving
+    /// drops it ([`Child::discard`]), so no later chunk reads as if the lost
+    /// one never came.
+    pub fn lose(&self) {
+        self.lost.store(true, Ordering::Relaxed);
+        if let Some(child) = self.child.upgrade() {
+            child.discard(self.stream);
+        }
+    }
+}
+
+/// A reader's `next()` waiting on a stream: its promise's settler, and the
+/// stream it reads.
+#[derive(Debug)]
+struct Waiter {
+    /// The promise's settler.
+    settler: Settler<Pulled>,
+    /// The stream it reads.
+    source: Source,
+}
+
+impl Waiter {
+    /// Settles the promise with `chunk`.
+    fn settle(self, chunk: Chunk) {
+        self.settler.settle(Pulled {
+            chunk,
+            source: self.source,
+        });
+    }
+}
 
 /// How a started child ended, for `closed`'s record: how it ended, or why
 /// that's unknown, and why the module stopped it, if it did.
@@ -162,6 +229,9 @@ struct Output {
     ended: bool,
     /// Whether its reader left early, so every chunk is dropped.
     discarding: bool,
+    /// Whether a chunk couldn't be made into its reader's value, shared with
+    /// each [`Source`] of it.
+    lost: Arc<AtomicBool>,
     /// Whether its pipe is left unread for its reader to catch up.
     paused: bool,
     /// Whether the drain bound found it paused for a reader behind it.
@@ -169,7 +239,7 @@ struct Output {
     /// Whether a reader took it.
     claimed: bool,
     /// The readers waiting for a chunk, in order.
-    waiters: VecDeque<Settler<Chunk>>,
+    waiters: VecDeque<Waiter>,
     /// The bound past a bounded stream's resumption, while it's pending.
     resumed: Option<Pin<Box<Sleep>>>,
 }
@@ -198,13 +268,14 @@ enum StdinStep {
 
 impl Output {
     /// A stream reading `pipe`.
-    const fn new(pipe: pipe::Receiver) -> Self {
+    fn new(pipe: pipe::Receiver) -> Self {
         Self {
             pipe: Some(pipe),
             chunks: VecDeque::new(),
             buffered: 0,
             ended: false,
             discarding: false,
+            lost: Arc::new(AtomicBool::new(false)),
             paused: false,
             bounded: false,
             claimed: false,
@@ -402,27 +473,39 @@ impl Child {
     /// A reader's `next()` on the stream at `stream`, settled by `settler`:
     /// the first chunk buffered, the pipe resumed once there's room, or
     /// none once it's done or its reader left, else once a chunk comes.
-    pub fn next(&self, stream: usize, settler: Settler<Chunk>) {
+    pub fn next(self: &Arc<Self>, stream: usize, settler: Settler<Pulled>) {
+        let source = |lost| Source {
+            child: Arc::downgrade(self),
+            stream,
+            lost,
+        };
         let mut state = self.lock();
         let Some(output) = state.outputs.get_mut(stream).and_then(Option::as_mut) else {
             drop(state);
-            settler.settle(None);
+            settler.settle(Pulled {
+                chunk: None,
+                source: source(Arc::default()),
+            });
             return;
+        };
+        let waiter = Waiter {
+            settler,
+            source: source(Arc::clone(&output.lost)),
         };
         if let Some(chunk) = output.chunks.pop_front() {
             output.buffered -= chunk.len();
             let resumed = output.resume_if_room();
-            settler.settle(Some(chunk));
+            waiter.settle(Some(chunk));
             if resumed {
                 state.wake();
             }
             return;
         }
         if output.ended || output.discarding {
-            settler.settle(None);
+            waiter.settle(None);
             return;
         }
-        output.waiters.push_back(settler);
+        output.waiters.push_back(waiter);
     }
 
     /// The reader of the stream at `stream` left early: what's buffered is
