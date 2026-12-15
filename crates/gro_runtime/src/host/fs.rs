@@ -476,9 +476,13 @@ fn fs_holder(state: &OpState, holder: Holder, need: Option<FsNeed>, path: &str) 
             (!project.fs.as_ref().is_some_and(|fs| fs.temp)).then_some(FsNeed::Temp),
         ),
         Some(need @ (FsNeed::LinkTarget | FsNeed::OpenDir)) => (Some(need), None),
-        Some(FsNeed::EntryDirRead | FsNeed::EntryDirWrite | FsNeed::TopLevelEntry) | None => {
-            (None, None)
-        }
+        Some(
+            FsNeed::EntryDirRead
+            | FsNeed::EntryDirWrite
+            | FsNeed::TopLevelEntry
+            | FsNeed::TopLevelDotEntry,
+        )
+        | None => (None, None),
     };
     FsHolder::Package {
         name: package.name.clone(),
@@ -752,16 +756,18 @@ impl<'r> Op<'r> {
     }
 
     /// That the handle's scope allows `access` to `ends`, the paths the op
-    /// does it to, in the order it was given them, `created` the one where
-    /// it makes an entry, if it makes one: else `not_granted`
+    /// does it to, in the order it was given them, `written` the one whose
+    /// entry it writes or makes, if any: else `not_granted`
     /// naming the first, or the handle's own directory for none, before
     /// anything is looked up, recorded as it's thrown with what would let
     /// it through ([`scope_needed`]), a grant in the project's root where
     /// that's the entry's own directory as its own kind
     /// ([`FsNeed::EntryDirRead`], [`FsNeed::EntryDirWrite`]), and, in the
     /// run's box, the project's making an entry under a new name at its
-    /// root's top level as its own ([`FsNeed::TopLevelEntry`], the one case
-    /// looked up, after the refusal is decided and only for its hint); but
+    /// root's top level as its own ([`FsNeed::TopLevelEntry`]), and
+    /// writing a top-level dot-name, made or there but a directory
+    /// ([`FsNeed::TopLevelDotEntry`]), the one case
+    /// looked up, after the refusal is decided and only for its hint; but
     /// with nothing that would, when `ruled`, an op the rule for a root's
     /// directory refuses, and one of `ends` is or holds a root's directory
     /// by its text, which no grant lets through.
@@ -770,7 +776,7 @@ impl<'r> Op<'r> {
         access: Access,
         ends: &[&End],
         ruled: bool,
-        created: Option<&End>,
+        written: Option<&End>,
     ) -> Result<(), Failure> {
         if self.handle.scope.meets(access.scope()) {
             return Ok(());
@@ -784,15 +790,17 @@ impl<'r> Op<'r> {
             let project = self.handle.holder == Holder::PROJECT && need == access.grant();
             // the unbounded root grants only as a flag naming it joins to
             // it, the project's; in the run's box, an entry made under a new
-            // name at the top level of a bounded one stays read-only
-            // whatever the flags grant
+            // name at the top level of a bounded one, and a top-level
+            // dot-name but a directory there, stay read-only whatever the
+            // flags grant
             Some(if project && self.table.in_unbounded_root(&targets) {
                 access.entry_dir()
             } else if project
                 && self.boxed
-                && created.is_some_and(|created| self.under_new_top_level_name(&created.target))
+                && let Some(top_level) =
+                    written.and_then(|written| self.top_level_need(&written.target))
             {
-                FsNeed::TopLevelEntry
+                top_level
             } else {
                 need
             })
@@ -806,24 +814,39 @@ impl<'r> Op<'r> {
         })
     }
 
-    /// Whether `target`, an absolute path, lies beneath the project's root,
-    /// the table's first, by its text, under a first name the root's
-    /// directory doesn't hold now: a review signal's input, read only for a
-    /// refusal's hint, so a root that isn't open reads as none.
-    fn under_new_top_level_name(&self, target: &str) -> bool {
-        let Some(root) = self.table.roots().first() else {
-            return false;
-        };
+    /// The need of making `target`, an absolute path, where it lies beneath
+    /// the project's root, the table's first, by its text, and the box
+    /// wouldn't let it through whatever the flags grant:
+    /// [`FsNeed::TopLevelDotEntry`] where `target` is a top-level name
+    /// beginning with `.`, nothing there now or anything but a directory,
+    /// since the box writes no top-level dot-entry but a directory a flag
+    /// names; else [`FsNeed::TopLevelEntry`] where its first name is one the
+    /// root's directory doesn't hold now. A review signal's input, read only
+    /// for a refusal's hint, so a root that isn't open, or a name the kernel
+    /// can't stat, reads as neither.
+    fn top_level_need(&self, target: &str) -> Option<FsNeed> {
+        let root = self.table.roots().first()?;
         let (Some(base), Ok(fd)) = (root.path(), root.fd.as_ref()) else {
-            return false;
+            return None;
         };
-        target
-            .strip_prefix(base)
-            .and_then(|rest| rest.strip_prefix('/'))
-            .and_then(|rest| rest.split('/').next())
-            .is_some_and(|name| {
-                !name.is_empty() && name != "." && name != ".." && sys::is_absent(fd.as_fd(), name)
-            })
+        let rest = target.strip_prefix(base)?.strip_prefix('/')?;
+        let (name, beneath) = rest
+            .split_once('/')
+            .map_or((rest, false), |(name, _)| (name, true));
+        if name.is_empty() || name == "." || name == ".." {
+            return None;
+        }
+        let found = sys::entry_kind(fd.as_fd(), name).ok()?;
+        let dot = name.starts_with('.') && !beneath;
+        match found {
+            None | Some(FileKind::File | FileKind::Symlink | FileKind::Other) if dot => {
+                Some(FsNeed::TopLevelDotEntry)
+            }
+            None => Some(FsNeed::TopLevelEntry),
+            Some(FileKind::File | FileKind::Symlink | FileKind::Other | FileKind::Directory) => {
+                None
+            }
+        }
     }
 
     /// The view of the handle's holder, which a refusal's hint reads.

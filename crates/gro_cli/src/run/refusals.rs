@@ -69,7 +69,12 @@ pub(super) fn refusal_line(refusal: &Refusal) -> String {
                     "a symlink leaving a directory it's accepted"
                 }
                 Some(FsNeed::LinkTarget) => "a symlink leaving its root",
-                Some(FsNeed::Write | FsNeed::EntryDirWrite | FsNeed::TopLevelEntry) => "a write",
+                Some(
+                    FsNeed::Write
+                    | FsNeed::EntryDirWrite
+                    | FsNeed::TopLevelEntry
+                    | FsNeed::TopLevelDotEntry,
+                ) => "a write",
                 Some(FsNeed::OpenDir) if refusal.package.is_some() => "what its handle lacks",
                 Some(FsNeed::OpenDir) => "what the run grants",
                 Some(FsNeed::Temp) => "a temporary directory",
@@ -118,6 +123,7 @@ pub(super) fn grant_hints(refused: &Refusals, entry_dir: Option<&EntryDir>) -> V
     let (mut read, mut link, mut write, mut open_dir, mut temp, mut run_in) =
         (false, false, false, false, false, false);
     let mut top_level = false;
+    let mut top_level_dot = false;
     let (mut entry_read, mut entry_write, mut entry_import) = (false, false, false);
     let mut hints: Vec<String> = refused
         .needed
@@ -156,6 +162,7 @@ pub(super) fn grant_hints(refused: &Refusals, entry_dir: Option<&EntryDir>) -> V
             NeededGrant::Fs(FsNeed::EntryDirRead) => entry_read = true,
             NeededGrant::Fs(FsNeed::EntryDirWrite) => entry_write = true,
             NeededGrant::Fs(FsNeed::TopLevelEntry) => top_level = true,
+            NeededGrant::Fs(FsNeed::TopLevelDotEntry) => top_level_dot = true,
             NeededGrant::RunIn => run_in = true,
             NeededGrant::EntryDirImport => entry_import = true,
         }
@@ -220,6 +227,13 @@ pub(super) fn grant_hints(refused: &Refusals, entry_dir: Option<&EntryDir>) -> V
             "hint: a new entry at the project's top level stays read-only in the run's box, so \
              add --allow-write naming a directory already there, open it with fs.open_dir, and \
              write through that handle, or create the entry before the run"
+                .to_owned(),
+        );
+    }
+    if top_level_dot {
+        hints.push(
+            "hint: the run's box keeps the project's top-level dot-entries read-only, there \
+             before the run or not, so write this one outside the run"
                 .to_owned(),
         );
     }
@@ -451,7 +465,10 @@ fn package_fs_need_hint(name: &str, need: FsNeed) -> String {
             "hint: add the directory to {path}.fs.read in the project's {POLICY_FILE} to grant \
              {refused}"
         ),
-        FsNeed::Write | FsNeed::EntryDirWrite | FsNeed::TopLevelEntry => format!(
+        FsNeed::Write
+        | FsNeed::EntryDirWrite
+        | FsNeed::TopLevelEntry
+        | FsNeed::TopLevelDotEntry => format!(
             "hint: add the directory to {path}.fs.write, at or beneath one {path}.fs.read \
              names, in the project's {POLICY_FILE} to grant {refused}"
         ),

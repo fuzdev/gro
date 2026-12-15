@@ -534,6 +534,7 @@ The grant flags, right after the command word, widen the box for one run:
 
 No flag gives a new top-level entry a rule, since `--allow-write=.` adds one for each entry the project has as the run starts,
 so make the entry before the run.
+A dot-entry stays read-only made or not, unless it's a directory a flag names, like `--allow-write=.github`.
 No flag gives the policy file one: a flag names a directory, and one naming the root leaves the file out.
 Nothing widens the network past the run's own loopback.
 What no flag reaches runs on the Node gro, `node_modules/.bin/gro <command>`, or `./dist/gro.js <command>` in Gro's own checkout, which confines nothing.

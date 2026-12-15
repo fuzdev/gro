@@ -225,7 +225,9 @@ for (const [name, call] of [['copy', () => fs.project.copy('src/a.txt', 'new.txt
 
 /// A write of a new top-level entry with no write grant is refused
 /// `not_granted`, hinting the box's rule, which `--allow-write=.` wouldn't
-/// get past, not the flag; an entry already there still hints the flag.
+/// get past, not the flag; a top-level dot-name, new or a file already
+/// there, which the box keeps read-only either way, hints writing it outside
+/// the run, naming no flag; another entry already there still hints the flag.
 #[test]
 #[cfg_attr(
     not(feature = "snapshot"),
@@ -236,6 +238,7 @@ fn a_new_top_level_entry_s_refusal_hints_the_box_s_rule() {
         "run_boxed_top_level",
         &[
             ("project/old.txt", "o"),
+            ("project/.env.old", "o"),
             (
                 "project/main.mjs",
                 "import {fs} from '@fuzdev/gro/fs.ts';
@@ -251,17 +254,31 @@ try {
     );
     let p = std::fs::canonicalize(scratch.0.join("project")).unwrap();
     let p = p.display();
-    for (path, hint) in [
+    for (path, hint, go) in [
         (
             "REPORT.md",
             "hint: a new entry at the project's top level stays read-only in the run's box, so \
              add --allow-write naming a directory already there, open it with fs.open_dir, and \
              write through that handle, or create the entry before the run",
+            GRANT_FLAGS_GO,
+        ),
+        (
+            ".env.production",
+            "hint: the run's box keeps the project's top-level dot-entries read-only, there \
+             before the run or not, so write this one outside the run",
+            "",
+        ),
+        (
+            ".env.old",
+            "hint: the run's box keeps the project's top-level dot-entries read-only, there \
+             before the run or not, so write this one outside the run",
+            "",
         ),
         (
             "old.txt",
             "hint: add --allow-write naming the directory to grant what fs refused, then open it \
              with fs.open_dir and write through that handle",
+            GRANT_FLAGS_GO,
         ),
     ] {
         let (code, stdout, stderr) = run(in_scratch(
@@ -278,12 +295,16 @@ try {
             stderr,
             format!(
                 "error: fs refused a write: not_granted: {p}/{path}\n\
-                 error: a refusal fails the run, whether or not the program caught it\n{hint}\n\
-                 {GRANT_FLAGS_GO}"
+                 error: a refusal fails the run, whether or not the program caught it\n{hint}\n{go}"
             )
         );
     }
     assert!(!scratch.0.join("project/REPORT.md").exists());
+    assert!(!scratch.0.join("project/.env.production").exists());
+    assert_eq!(
+        std::fs::read_to_string(scratch.0.join("project/.env.old")).unwrap(),
+        "o"
+    );
 }
 
 /// A program the run grants writes its own temporary directory and what

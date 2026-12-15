@@ -778,29 +778,53 @@ for (const call of [() => fs.project.read_text('d.txt'), () => fs.project.write(
 /// beneath a directory, and a remove of a name that isn't there, which
 /// makes nothing, which a grant would let through. With no box, as below
 /// the kernel's floor, there's no such wall, and each needs the grant. The
-/// program sees `not_granted` either way.
+/// program sees `not_granted` either way. A top-level dot-name itself,
+/// made or there but a directory, needs another kind, since neither a flag
+/// nor making it first would let it through.
 #[test]
 fn a_new_top_level_entry_s_write_needs_its_own_kind() {
-    let script = "import { fs } from '@fuzdev/gro/fs.ts';
+    // each call refused, within the record's bound on listed refusals
+    let script = |calls: &[&str]| {
+        let count = calls.len();
+        assert!(count <= MAX_LISTED_REFUSALS);
+        let calls: String = calls
+            .iter()
+            .flat_map(|call| ["\t() => ", call, ",\n"])
+            .collect();
+        format!(
+            "import {{ fs }} from '@fuzdev/gro/fs.ts';
 const kinds = [];
 for (const call of [
-\t() => fs.project.write('NEW.md', 'x'),
-\t() => fs.project.write('NEW_DIR/x.txt', 'x'),
-\t() => fs.project.mkdir('NEW_TREE/a/b', { recursive: true }),
-\t() => fs.project.rename('sub/a.txt', 'RENAMED.txt'),
-\t() => fs.project.write('old.txt', 'x'),
-\t() => fs.project.write('sub/new.txt', 'x'),
-\t() => fs.project.remove('ABSENT', { missing_ok: true }),
-]) {
-\ttry {
+{calls}]) {{
+\ttry {{
 \t\tawait call();
-\t} catch (error) {
+\t}} catch (error) {{
 \t\tkinds.push(error.kind);
-\t}
-}
-if (kinds.join() !== Array(7).fill('not_granted').join()) throw Error(kinds.join());
-";
-    let needed = |boxed: bool| {
+\t}}
+}}
+if (kinds.join() !== Array({count}).fill('not_granted').join()) throw Error(kinds.join());
+"
+        )
+    };
+    let new_names = script(&[
+        "fs.project.write('NEW.md', 'x')",
+        "fs.project.write('NEW_DIR/x.txt', 'x')",
+        "fs.project.mkdir('NEW_TREE/a/b', { recursive: true })",
+        "fs.project.rename('sub/a.txt', 'RENAMED.txt')",
+        "fs.project.write('old.txt', 'x')",
+        "fs.project.write('sub/new.txt', 'x')",
+        "fs.project.remove('ABSENT', { missing_ok: true })",
+    ]);
+    let dot_names = script(&[
+        "fs.project.write('.env.production', 'x')",
+        "fs.project.mkdir('.NEW_DOT')",
+        "fs.project.write('.env.old', 'x')",
+        "fs.project.mkdir('.NEW_DOT_TREE/a', { recursive: true })",
+        "fs.project.write('NEW.md', 'x')",
+        "fs.project.write('.old/x.txt', 'x')",
+        "fs.project.open_write('.env.kept', { create: false })",
+    ]);
+    let needed = |script: &str, boxed: bool| {
         let engine = init_engine(Confinement::Unconfined, &EngineOptions::default()).unwrap();
         let test_dir = TestDir::in_system_temp(if boxed {
             "refused_top_level_boxed"
@@ -812,6 +836,9 @@ if (kinds.join() !== Array(7).fill('not_granted').join()) throw Error(kinds.join
         std::fs::write(dir.join("old.txt"), "o").unwrap();
         std::fs::create_dir(dir.join("sub")).unwrap();
         std::fs::write(dir.join("sub/a.txt"), "a").unwrap();
+        std::fs::create_dir(dir.join(".old")).unwrap();
+        std::fs::write(dir.join(".env.old"), "o").unwrap();
+        std::fs::write(dir.join(".env.kept"), "o").unwrap();
         std::fs::write(dir.join("main.mjs"), script).unwrap();
         // the embedder's cause for a write its box refuses, which a run in
         // its box has
@@ -833,8 +860,23 @@ if (kinds.join() !== Array(7).fill('not_granted').join()) throw Error(kinds.join
             .join()
             .unwrap();
         assert!(outcome.result.is_ok(), "{:?}", outcome.result);
-        for name in ["NEW.md", "NEW_DIR", "NEW_TREE", "RENAMED.txt"] {
+        for name in [
+            "NEW.md",
+            "NEW_DIR",
+            "NEW_TREE",
+            "RENAMED.txt",
+            ".env.production",
+            ".NEW_DOT",
+            ".NEW_DOT_TREE",
+        ] {
             assert!(!test_dir.path().join(name).exists(), "{name}");
+        }
+        for name in [".env.old", ".env.kept"] {
+            assert_eq!(
+                std::fs::read_to_string(test_dir.path().join(name)).unwrap(),
+                "o",
+                "{name}"
+            );
         }
         // each op's refusal by the kind it needed and the path it names,
         // beneath the project
@@ -860,6 +902,7 @@ if (kinds.join() !== Array(7).fill('not_granted').join()) throw Error(kinds.join
         (listed, outcome.refused.needed)
     };
     let top = Some(FsNeed::TopLevelEntry);
+    let dot = Some(FsNeed::TopLevelDotEntry);
     let write = Some(FsNeed::Write);
     let rows = |made: Option<FsNeed>| {
         [
@@ -877,7 +920,7 @@ if (kinds.join() !== Array(7).fill('not_granted').join()) throw Error(kinds.join
         .to_vec()
     };
     assert_eq!(
-        needed(true),
+        needed(&new_names, true),
         (
             rows(top),
             vec![
@@ -887,7 +930,41 @@ if (kinds.join() !== Array(7).fill('not_granted').join()) throw Error(kinds.join
         )
     );
     assert_eq!(
-        needed(false),
+        needed(&new_names, false),
         (rows(write), vec![NeededGrant::Fs(FsNeed::Write)])
+    );
+    // a top-level dot-name itself, a new file's, a new directory's, or a
+    // file's already there, is the dot-entry's kind, which no flag lets
+    // through; beneath a new dot-name it's the new entry's, since a
+    // directory made first is written through a flag naming it, and
+    // beneath a dot directory already there, the grant's
+    let dot_rows = |made: Option<FsNeed>, dot_made: Option<FsNeed>| {
+        [
+            (dot_made, "/.env.production"),
+            (dot_made, "/.NEW_DOT"),
+            (dot_made, "/.env.old"),
+            (made, "/.NEW_DOT_TREE/a"),
+            (made, "/NEW.md"),
+            (write, "/.old/x.txt"),
+            // an open that never makes the file is judged as a write of it
+            (dot_made, "/.env.kept"),
+        ]
+        .map(|(need, path)| (need, path.to_owned()))
+        .to_vec()
+    };
+    assert_eq!(
+        needed(&dot_names, true),
+        (
+            dot_rows(top, dot),
+            vec![
+                NeededGrant::Fs(FsNeed::TopLevelDotEntry),
+                NeededGrant::Fs(FsNeed::TopLevelEntry),
+                NeededGrant::Fs(FsNeed::Write),
+            ]
+        )
+    );
+    assert_eq!(
+        needed(&dot_names, false),
+        (dot_rows(write, write), vec![NeededGrant::Fs(FsNeed::Write)])
     );
 }

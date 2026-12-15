@@ -369,12 +369,16 @@ pub fn mkdir(
     Err(OpError::Target(error))
 }
 
-/// Whether `dir` holds nothing by the name `name`, its final symlink
-/// kept, as the kernel reports it now: a review signal's input, so any
-/// other error reads as there being something.
-pub(super) fn is_absent(dir: BorrowedFd<'_>, name: &str) -> bool {
-    beneath::stat(dir, Path::new(name), FinalLink::Keep)
-        .is_err_and(|error| error.kind() == io::ErrorKind::NotFound)
+/// What `dir` holds by the name `name`, its final symlink kept, as the
+/// kernel reports it now: the entry's kind, or `None` for nothing there; a
+/// review signal's input, so any other error is the caller's to read as
+/// not knowing.
+pub(super) fn entry_kind(dir: BorrowedFd<'_>, name: &str) -> io::Result<Option<FileKind>> {
+    match beneath::stat(dir, Path::new(name), FinalLink::Keep) {
+        Ok(stat) => Ok(Some(stat.kind)),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error),
+    }
 }
 
 /// Makes the directory at `rel`, names joined by `/`, beneath `dir`,

@@ -290,6 +290,13 @@ pub enum FsNeed {
     /// report: the error the program sees is `not_granted`, as for
     /// [`FsNeed::Write`].
     TopLevelEntry,
+    /// A write of a top-level name beginning with `.` itself, a file, a
+    /// link, or a directory made at that name, nothing there or anything
+    /// but a directory: the box writes no top-level dot-entry but a
+    /// directory a flag names, so neither a grant nor making the entry
+    /// first would let it through. Internal to the report, as
+    /// [`FsNeed::TopLevelEntry`] is.
+    TopLevelDotEntry,
 }
 
 /// One refusal, as a run's record lists it.

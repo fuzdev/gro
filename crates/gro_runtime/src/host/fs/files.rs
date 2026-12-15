@@ -144,8 +144,10 @@ pub fn open_write<'s>(
         let append = super::read_flag(scope, options, "append")?;
         let mode = create_mode(scope, options, FILE_MODE, "open_write")?;
         let links = links_of(read_follow(scope, options)?);
-        let created = (create != Create::Never).then_some(&end);
-        op.check_creating(Access::Write, &[&end], false, created)?;
+        // judged by its end even with `create: false`: the box keeps a
+        // top-level dot file read-only, there or not, as it keeps a new
+        // top-level name
+        op.check_creating(Access::Write, &[&end], false, Some(&end))?;
         let (fd, dir, rel) = op.call(&end)?;
         let how = OpenAs::Write {
             create,

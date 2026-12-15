@@ -513,6 +513,24 @@ fn the_hints_name_env_s_variables_and_fs_s_kinds() {
         ),
         [write, top_level, go]
     );
+    // a new top-level dot-entry, which the box keeps read-only made or not,
+    // has its own line, naming no flag, and the new entry's beside it
+    let top_level_dot = "hint: the run's box keeps the project's top-level dot-entries read-only, \
+                         there before the run or not, so write this one outside the run";
+    assert_eq!(
+        hints(&[NeededGrant::Fs(FsNeed::TopLevelDotEntry)], false),
+        [top_level_dot]
+    );
+    assert_eq!(
+        hints(
+            &[
+                NeededGrant::Fs(FsNeed::TopLevelDotEntry),
+                NeededGrant::Fs(FsNeed::TopLevelEntry),
+            ],
+            false
+        ),
+        [top_level, top_level_dot, go]
+    );
     assert_eq!(
         hints(&[NeededGrant::Fs(FsNeed::OpenDir)], false),
         [open_dir]
@@ -592,6 +610,7 @@ fn the_hints_say_where_flags_go_after_a_flag_to_add_alone() {
     ];
     let unflagged = [
         NeededGrant::Fs(FsNeed::LinkTarget),
+        NeededGrant::Fs(FsNeed::TopLevelDotEntry),
         NeededGrant::Fs(FsNeed::OpenDir),
         package(Capability::Exit),
         package(Capability::Fs),

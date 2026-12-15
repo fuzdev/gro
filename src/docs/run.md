@@ -479,6 +479,7 @@ Last come the hints, each saying what would let a refused call through:
   A symlink that leaves its root stays refused even when its target's directory is granted: keep the link relative within its root,
   or open the target's directory by its own path, under a flag naming it where no root already holds it.
   A new entry at the project's top level stays read-only in the run's box: create it before the run, or write in a directory a flag names.
+  A top-level dot-name, like `.env.production`, stays read-only made or not, but for a directory a flag names, so a write of the name itself hints writing it outside the run.
 
 The refused names are the program's choice, so pasting a hint runs nothing beyond the command, but it grants what the program asked for: read the names first.
 It names only variables, programs, and packages of plain characters, quotes a glob, leaves out a glob wider than one namespace (`A*` holds `AWS_SECRET_ACCESS_KEY`) or over cargo's registry tokens,
