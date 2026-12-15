@@ -89,7 +89,7 @@ break without noticing, each with the file that owns it.
   roots is read only to refuse moving a root's directory and to word a
   refusal's hint, and no lookup leaves a root (`host/fs.rs` maps its children).
   An op's I/O takes owned arguments, so it can move off the thread, but for a
-  read's fill of V8's buffer.
+  read's fill of V8's buffer and an open file's methods.
 - These fail when the surface moves, and each is updated by review, not by
   regenerating it blind:
   - `gro_runtime/tests/native_members.txt`, `op_names.txt`,

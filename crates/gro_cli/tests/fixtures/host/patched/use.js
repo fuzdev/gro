@@ -52,6 +52,13 @@ const written = await namespace_of('@fuzdev/gro/fs.ts').fs.open_dir(
 );
 
 /**
+ * A file of the project opened to read and one of `w` opened to write, before the realm is
+ * armed, past the walk's reach as a call's result is: their methods are exercised below.
+ */
+const read_file = await namespace_of('@fuzdev/gro/fs.ts').fs.project.open_read('package.json');
+const write_file = await written.open_write('opened.txt');
+
+/**
  * A temporary directory the run's grant makes, made before the realm is armed, whose disposal is
  * exercised below.
  */
@@ -199,6 +206,8 @@ const EXERCISES = new Map([
 	['@fuzdev/gro/fs.ts fs.project.set_times', [[ABOVE, { mtime_ms: 0 }]]],
 	['@fuzdev/gro/fs.ts fs.project.set_mode', [[ABOVE, 0o644]]],
 	['@fuzdev/gro/fs.ts fs.project.symlink', [[ABOVE, 'x']]],
+	['@fuzdev/gro/fs.ts fs.project.open_read', [[ABOVE, { follow: false }]]],
+	['@fuzdev/gro/fs.ts fs.project.open_write', [[ABOVE, { create: 'new' }]]],
 	// the project's directory synced, which takes only the read the run has
 	['@fuzdev/gro/fs.ts fs.project.sync', []],
 	// each write built on gro through `written`, a handle on a directory the run writes, with
@@ -228,6 +237,25 @@ const EXERCISES = new Map([
 	['@fuzdev/gro/fs.ts written.set_mode', [['made.txt', 0o644]]],
 	['@fuzdev/gro/fs.ts written.symlink', [['link', 'made.txt']]],
 	['@fuzdev/gro/fs.ts written.sync', []],
+	[
+		'@fuzdev/gro/fs.ts written.open_write',
+		[
+			['appended.txt', { append: true, mode: 0o600, follow: false }],
+			['made_new.txt', { create: 'new' }]
+		]
+	],
+	// the open files' methods: reads into a buffer and of the rest within a cap, writes of text
+	// and bytes, a sync, each file's info, and each closed, then disposed of
+	['@fuzdev/gro/fs.ts read_file.read', [[new Uint8Array(4)]]],
+	['@fuzdev/gro/fs.ts read_file.read_all', [[{ max_bytes: 4096 }]]],
+	['@fuzdev/gro/fs.ts read_file.stat', []],
+	['@fuzdev/gro/fs.ts read_file.close', []],
+	['@fuzdev/gro/fs.ts read_file.Symbol(Symbol.asyncDispose)', []],
+	['@fuzdev/gro/fs.ts write_file.write', [['a'], [new Uint8Array(1)]]],
+	['@fuzdev/gro/fs.ts write_file.sync', []],
+	['@fuzdev/gro/fs.ts write_file.stat', []],
+	['@fuzdev/gro/fs.ts write_file.close', []],
+	['@fuzdev/gro/fs.ts write_file.Symbol(Symbol.asyncDispose)', []],
 	[
 		'@fuzdev/gro/fs.ts written.copy',
 		[
@@ -388,7 +416,8 @@ for (const name of [
 	'set_times',
 	'set_mode',
 	'symlink',
-	'sync'
+	'sync',
+	'open_write'
 ]) {
 	exerciser.exercise(`@fuzdev/gro/fs.ts written.${name}`, written_prototype[name], written, 1);
 }
@@ -397,6 +426,11 @@ for (const name of [
 exerciser.exercise('@fuzdev/gro/spawn.ts started', started, undefined, DEPTH);
 
 exerciser.exercise('@fuzdev/gro/spawn.ts started_iterator', started_iterator, undefined, DEPTH);
+
+// the open files' methods, reached through each file
+exerciser.exercise('@fuzdev/gro/fs.ts read_file', read_file, undefined, DEPTH);
+
+exerciser.exercise('@fuzdev/gro/fs.ts write_file', write_file, undefined, DEPTH);
 
 // a temporary directory's disposal, reached through its handle
 exerciser.exercise(

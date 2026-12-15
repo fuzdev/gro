@@ -333,7 +333,8 @@ impl Reports {
         lines
             .map(|line| {
                 let line = without_private_dirs(&line.replace(&tmp, "{project}/tmp"));
-                unrandom_pids(&unrandom_temp_names(&line.replace(dir, "{project}")))
+                let line = unrandom_pids(&unrandom_temp_names(&line.replace(dir, "{project}")));
+                unrandom_written_times(&line)
             })
             .collect()
     }
@@ -390,10 +391,22 @@ impl Reports {
 /// no API skips. A read that fulfils with a `Uint8Array`, as the Node
 /// module's does, reads `Object.prototype.then` so, once its work is done
 /// and with none of the host's state borrowed, so a `then` a program set
-/// there runs as it would on Node.
-const SETTLED_THEN_READS: [&str; 2] = [
+/// there runs as it would on Node: a directory's whole-file reads, and an
+/// open file's `read_all`, each call of which fulfils, its options as given
+/// or ignored when no record.
+const SETTLED_THEN_READS: [&str; 12] = [
     "@fuzdev/gro/fs.ts fs.project.read(arguments 1): get Object.prototype.then",
     "@fuzdev/gro/fs.ts fs.project.read_if_exists(arguments 1): get Object.prototype.then",
+    "@fuzdev/gro/fs.ts read_file.read_all(): get Object.prototype.then",
+    "@fuzdev/gro/fs.ts read_file.read_all(arguments 1): get Object.prototype.then",
+    "@fuzdev/gro/fs.ts read_file.read_all(arguments 1, getters at 0): get Object.prototype.then",
+    "@fuzdev/gro/fs.ts read_file.read_all(arguments 1, string at 0): get Object.prototype.then",
+    "@fuzdev/gro/fs.ts read_file.read_all(arguments 1, array at 0): get Object.prototype.then",
+    "@fuzdev/gro/fs.ts read_file.read_all(arguments 1, indexed at 0): get Object.prototype.then",
+    "@fuzdev/gro/fs.ts read_file.read_all(getters): get Object.prototype.then",
+    "@fuzdev/gro/fs.ts read_file.read_all(string): get Object.prototype.then",
+    "@fuzdev/gro/fs.ts read_file.read_all(array): get Object.prototype.then",
+    "@fuzdev/gro/fs.ts read_file.read_all(indexed): get Object.prototype.then",
 ];
 
 /// Asserts that each of `traps`, as [`Reports::traps`] gives them, is one
@@ -470,6 +483,20 @@ fn unrandom_temp_names(line: &str) -> String {
     }
     shown.push_str(rest);
     shown
+}
+
+/// `line` with the modification time of the file the run opens to write,
+/// which its writes set to the clock's time, in place of its digits, when
+/// `line` shows that file's `stat`.
+fn unrandom_written_times(line: &str) -> String {
+    const STAT: &str = "@fuzdev/gro/fs.ts write_file.stat(";
+    const TIME: &str = "mtime_ms [ecw]: number ";
+    let Some(at) = line.starts_with(STAT).then(|| line.find(TIME)).flatten() else {
+        return line.to_owned();
+    };
+    let (before, after) = line.split_at(at + TIME.len());
+    let rest = after.trim_start_matches(|c: char| c.is_ascii_digit() || c == '.');
+    format!("{before}<written>{rest}")
 }
 
 /// `line` with each started child's `pid`, a number of the process's, in

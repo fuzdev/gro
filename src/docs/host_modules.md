@@ -160,6 +160,25 @@ await out.write('notes.json', JSON.stringify({text}));
 - `dir.sync()` flushes the handle's own directory to storage (`fsync`), so the entries made, renamed, or removed in it outlast a crash,
   as after a temp file is renamed into place; a directory beneath syncs through the handle `dir()` makes on it.
   It changes no entry, and the kernel syncs a directory only through a read open of it, so it takes the handle's read, never its write.
+- `dir.open_read(path, {follow?})` opens a regular file to read, an `FsReadFile`,
+  and `dir.open_write(path, {create?, append?, mode?, follow?})` one to write, an `FsWriteFile`,
+  each holding the file opened, wherever its names go, until `close()` or `await using` closes it.
+  An open is judged as the whole-file op it stands for, `open_read` as a read of its path and `open_write` as a write,
+  and a file's methods then judge nothing: the open file is what they reach.
+  A read file has `read(buffer)`, one read of the kernel's into a `Uint8Array`, resolving with how many bytes it read, `0` at the end,
+  `read_all({max_bytes?})`, the rest of the file within `max_bytes`, `2 ** 31 - 1` by default, and `stat()`;
+  a written file has `write(data)`, all of a string as UTF-8 or a `Uint8Array`'s bytes,
+  `sync()`, which flushes what was written to storage, and `stat()`.
+  `open_write` makes the file when missing, `create: false` opens only one there and `create: 'new'` only makes one, `already_exists` for any entry there;
+  it empties the file as it opens unless `append`, which lands each write at its end.
+  `follow: false` refuses a final symlink with `io_error`, and `create: 'new'` never follows one.
+  `stat()` reads the file opened, so a check on the descriptor and the read after it are of one file:
+  `open_read(path, {follow: false})`, then `stat()` for its `kind`, `mode`, `size`, and `nlink`, then `read_all({max_bytes})` reads a secret
+  no name swapped in between can stand in for.
+  A file closed is closed once, and every method but `close` on one is `io_error`;
+  one collected open is closed then, a backstop, never a way to rely on.
+  A read into a view of a detached, shared, or resizable buffer is a `TypeError`.
+  A file renamed into place outlasts a crash once its directory is synced too: `file.sync()`, `close()`, `dir.rename(...)`, `dir.sync()`.
 
 The module's TSDoc has each op's contract.
 
@@ -1313,6 +1332,11 @@ It documents each gap rather than weakening the API to match, and its checks are
   so `syncBuiltinESMExports` can't rebind them.
 - A handle opened on `/proc` follows its magic links (`/proc/self/fd/1`, `/proc/self/root`),
   which the kernel resolves without a path the walk can check.
+- `open_read` and `open_write` confine the path, then open it, a final symlink refused with `O_NOFOLLOW` for `follow: false`,
+  so a symlink swapped in on the way between escapes as any op's does; the file held from then on is the one opened.
+  A file collected open is closed through a `FinalizationRegistry` holding Node's handle, so Node never closes one itself and warns.
+  `read_all` awaits several of Node's calls, so a `close()` between them ends it with `io_error`, its cause Node's `EBADF`,
+  where the runtime's has already settled.
 - `fs.open_dir` and `fs.real_path` take any absolute path, checked against no grant,
   so no op throws `not_granted`, which the runtime's throws for a reach outside the run's grants.
 - Any module can import the `node:` builtin a host module stands for, and the `process` global and the global `fetch` stay,

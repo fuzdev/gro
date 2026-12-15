@@ -67,6 +67,7 @@
 import * as node_fs_promises from 'node:fs/promises';
 import * as node_fs from 'node:fs';
 import type { Dir, Dirent, Stats } from 'node:fs';
+import type { FileHandle } from 'node:fs/promises';
 import * as node_buffer from 'node:buffer';
 import * as node_os from 'node:os';
 import * as node_path from 'node:path';
@@ -120,18 +121,30 @@ const {
 	writeFile
 } = node_fs_promises;
 const { closeSync, fstatSync, lstatSync, openSync, readFileSync, statSync } = node_fs;
-const { O_DIRECTORY, O_RDONLY } = node_fs.constants;
+const {
+	O_APPEND,
+	O_CREAT,
+	O_DIRECTORY,
+	O_EXCL,
+	O_NOFOLLOW,
+	O_NOCTTY,
+	O_NONBLOCK,
+	O_RDONLY,
+	O_TRUNC,
+	O_WRONLY
+} = node_fs.constants;
 const { tmpdir } = node_os;
 const { versions } = globalThis.process;
 const { dirname, isAbsolute } = node_path;
 const { compare: compare_bytes } = node_buffer.Buffer;
-const { isUint8Array: is_uint8_array } = node_util.types;
+const { isSharedArrayBuffer: is_shared_array_buffer, isUint8Array: is_uint8_array } =
+	node_util.types;
 
 // the most bytes a whole-file read reads, `readFile`'s limit, as on the runtime
 const MAX_READ_BYTES = 2 ** 31 - 1;
 
-// TODO: `FsFile` and `dir.open(path)`, a file handle for byte-level reads and writes
-// into caller buffers, the native-first byte path, once a caller needs one
+// TODO: `FsFile` and `dir.open(path)`, a file open to read and write, extending `FsReadFile` and
+// `FsWriteFile`, once a caller needs one
 
 /**
  * The kind of a filesystem entry. `stat` with `follow` (the default) never
@@ -248,6 +261,128 @@ export interface FsCopyOptions {
 	recursive?: boolean;
 }
 
+export interface FsOpenReadOptions {
+	/**
+	 * Whether a final symlink is followed to its target, confined as any path is.
+	 * Defaults to `true`; `false` refuses one with `io_error`, so the file opened is the entry
+	 * the path names.
+	 */
+	follow?: boolean;
+}
+
+export interface FsOpenWriteOptions {
+	/**
+	 * Whether the open makes the file: `true` (the default) when nothing is there,
+	 * `false` never, so a missing file is `not_found`, and `'new'` only,
+	 * so any entry there is `already_exists`, a symlink never followed.
+	 */
+	create?: boolean | 'new';
+	/**
+	 * Keep what the file holds and land each write at its end. Without it, the file is emptied
+	 * as it opens.
+	 */
+	append?: boolean;
+	/**
+	 * The permission bits of a file the open makes, before the umask, masked to `0o777`,
+	 * `0o666` by default; a file already there keeps its own.
+	 * An integer from `0` to `0o7777`, else a `TypeError`.
+	 */
+	mode?: number;
+	/**
+	 * Whether a final symlink is followed to its target, confined as any path is.
+	 * Defaults to `true`; `false` refuses one with `io_error`.
+	 */
+	follow?: boolean;
+}
+
+export interface FsReadAllOptions {
+	/**
+	 * The most bytes read, an integer from `0` to `2 ** 31 - 1`, which is the default.
+	 * A file holding more past where it is fails with `io_error`, before a byte is read
+	 * when its size says so.
+	 */
+	max_bytes?: number;
+}
+
+/**
+ * A regular file open to read, from `open_read`.
+ * It holds the file opened, wherever its names go, until `close` or `await using` closes it;
+ * collecting an open one closes it too, as a backstop, never a way to rely on.
+ * Reads are sequential, each from where the last ended.
+ * Every method but `close` on a closed file is `io_error`.
+ */
+export interface FsReadFile {
+	/**
+	 * The absolute path the file was opened by, for display. It carries no authority.
+	 */
+	readonly path: string;
+	/**
+	 * Reads into `buffer` from where the file is, by one read of the kernel's.
+	 * @returns how many bytes it read, `0` at the file's end or for an empty buffer
+	 * @throws `TypeError` - for anything but a `Uint8Array`, and a view of a detached,
+	 * shared, or resizable buffer
+	 */
+	read(buffer: Uint8Array): Promise<number>;
+	/**
+	 * Reads the rest of the file, from where it is to its end.
+	 * @returns the bytes, spanning a plain `ArrayBuffer` of their own, as `FsReadDir.read`'s do
+	 * @throws `TypeError` - for a `max_bytes` that isn't an integer from `0` to `2 ** 31 - 1`
+	 * @throws `FsError` - `io_error` for a file holding more than `max_bytes` past where it is
+	 */
+	read_all(options?: FsReadAllOptions): Promise<Uint8Array<ArrayBuffer>>;
+	/**
+	 * @returns what the open file is now, read from the file opened, wherever its names went
+	 */
+	stat(): Promise<FileInfo>;
+	/**
+	 * Closes the file. A file closed already is left as it is.
+	 */
+	close(): Promise<void>;
+	/**
+	 * Closes the file, as `close` does.
+	 */
+	[Symbol.asyncDispose](): Promise<void>;
+}
+
+/**
+ * A regular file open to write, from `open_write`.
+ * It holds the file opened, wherever its names go, until `close` or `await using` closes it;
+ * collecting an open one closes it too, as a backstop, never a way to rely on.
+ * Writes are sequential, each after the last, or at the file's end when it was opened to append.
+ * Every method but `close` on a closed file is `io_error`.
+ */
+export interface FsWriteFile {
+	/**
+	 * The absolute path the file was opened by, for display. It carries no authority.
+	 */
+	readonly path: string;
+	/**
+	 * Writes all of `data`, a string as UTF-8 or a `Uint8Array`'s bytes, copied first.
+	 * A write that fails partway may leave part written.
+	 * @throws `TypeError` - for anything else, and a view of a detached buffer
+	 * @throws `FsError` - `no_space` when the filesystem has no room
+	 */
+	write(data: Uint8Array | string): Promise<void>;
+	/**
+	 * Flushes what was written, and the file's metadata, to storage (`fsync`),
+	 * so it outlasts a crash. A new file's name outlasts one only once its directory is
+	 * synced too (`FsDir.sync`).
+	 */
+	sync(): Promise<void>;
+	/**
+	 * @returns what the open file is now, read from the file opened, wherever its names went
+	 */
+	stat(): Promise<FileInfo>;
+	/**
+	 * Closes the file. A file closed already is left as it is.
+	 */
+	close(): Promise<void>;
+	/**
+	 * Closes the file, as `close` does.
+	 */
+	[Symbol.asyncDispose](): Promise<void>;
+}
+
 /**
  * A read-only handle on a directory. Every path is relative to it.
  */
@@ -289,6 +424,16 @@ export interface FsReadDir {
 	 * @returns the file's UTF-8 text, or `null` when nothing is at `path`
 	 */
 	read_text_if_exists(path: string): Promise<string | null>;
+	/**
+	 * Opens a regular file to read, held open until it's closed,
+	 * for a check on the file opened and a read of it that can't be told apart from another,
+	 * or reads of a file too large to hold at once.
+	 * Anything else is refused before it's returned: a directory `is_a_directory`,
+	 * and a FIFO, socket, or device `io_error`, never waited on.
+	 * @throws `FsError` - `not_found`, `not_a_directory`, `is_a_directory`, `permission_denied`,
+	 * `outside_root`, `io_error` for a final symlink with `follow: false`, `not_granted` on the runtime
+	 */
+	open_read(path: string, options?: FsOpenReadOptions): Promise<FsReadFile>;
 	/**
 	 * Lists a directory's entries sorted by name, comparing the names' UTF-8 bytes,
 	 * which is code point order, never a locale's or UTF-16's,
@@ -341,6 +486,19 @@ export interface FsDir extends FsReadDir {
 		data: Uint8Array | string,
 		options?: FsWriteOptions
 	): Promise<'created' | 'exists' | void>;
+	/**
+	 * Opens a regular file to write, held open until it's closed, for writes of what can't be
+	 * held at once, a `sync` of the file written, or appends.
+	 * It's made as `create` says, and emptied as it opens unless `append`.
+	 * Anything else is refused before it's returned, a directory `is_a_directory`,
+	 * and a FIFO, socket, or device `io_error`, never waited on.
+	 * @throws `TypeError` - for a `create` that isn't a boolean or `'new'`, and a mode that isn't an
+	 * integer from `0` to `0o7777`
+	 * @throws `FsError` - `not_found` with `create: false`, `already_exists` with `create: 'new'`,
+	 * `not_a_directory`, `is_a_directory`, `permission_denied`, `no_space`, `outside_root`,
+	 * `io_error` for a final symlink with `follow: false`, `not_granted` on the runtime
+	 */
+	open_write(path: string, options?: FsOpenWriteOptions): Promise<FsWriteFile>;
 	mkdir(path: string, options?: FsMkdirOptions): Promise<void>;
 	/**
 	 * Removes an entry. A final symlink is removed, not its target,
@@ -520,7 +678,7 @@ const to_permission_mode = (mode: unknown): number => {
  * and masks it to `0o777`, as the runtime's builtin does, so neither asks for a setuid,
  * setgid, or sticky bit and no string reaches Node, which would parse it as octal.
  */
-const to_create_mode = (mode: unknown, op: 'write' | 'mkdir'): number => {
+const to_create_mode = (mode: unknown, op: 'write' | 'mkdir' | 'open_write'): number => {
 	if (typeof mode !== 'number' || !Number.isInteger(mode) || mode < 0 || mode > 0o7777) {
 		throw new TypeError(`fs ${op} modes are integers from 0 to 0o7777`);
 	}
@@ -627,6 +785,234 @@ const check_handle_key = (key: symbol): void => {
 	}
 };
 
+const NOT_A_BUFFER = 'fs read takes a Uint8Array to read into';
+
+/**
+ * Checks `read`'s buffer as the runtime's builtin does: a `Uint8Array` whose buffer is neither
+ * detached, shared, nor resizable, so how many bytes it spans is fixed while the read fills it.
+ */
+const assert_fillable = (buffer: unknown): Uint8Array => {
+	if (!is_uint8_array(buffer)) throw new TypeError(NOT_A_BUFFER);
+	const backing = buffer.buffer;
+	if (is_shared_array_buffer(backing)) {
+		throw new TypeError("fs can't read into a view of a SharedArrayBuffer");
+	}
+	if (backing.detached) {
+		throw new TypeError("fs can't read into a view of a detached buffer");
+	}
+	if (backing.resizable) {
+		throw new TypeError("fs can't read into a view of a resizable buffer");
+	}
+	return buffer;
+};
+
+/**
+ * Checks `read_all`'s `max_bytes`, an integer from `0` to `MAX_READ_BYTES`, which it defaults to.
+ */
+const to_max_bytes = (max: unknown): number => {
+	if (max === undefined) return MAX_READ_BYTES;
+	if (typeof max !== 'number' || !Number.isInteger(max) || max < 0 || max > MAX_READ_BYTES) {
+		throw new TypeError("fs read_all's max_bytes is an integer from 0 to 2 ** 31 - 1");
+	}
+	return max;
+};
+
+/**
+ * The flags `open_write`'s `create` gives, `true` or `undefined` to make the file when missing,
+ * `false` never, `'new'` only, else a `TypeError`.
+ */
+const to_create_flags = (create: unknown): number => {
+	if (create === undefined || create === true) return O_CREAT;
+	if (create === false) return 0;
+	if (create === 'new') return O_CREAT | O_EXCL;
+	throw new TypeError("fs open_write's create is a boolean or 'new'");
+};
+
+/**
+ * Opens `target` with `flags`, never waiting, and keeps a regular file only, as the runtime's
+ * builtin does: a directory is `is_a_directory`, and anything else `io_error`, closed first.
+ */
+const open_regular = async (
+	target: string,
+	flags: number,
+	mode: number,
+	path: string
+): Promise<FileHandle> => {
+	const handle = await open(target, flags | O_NONBLOCK | O_NOCTTY, mode);
+	try {
+		const s = await handle.stat();
+		if (s.isFile()) return handle;
+		if (s.isDirectory()) throw new FsError('is_a_directory', path);
+		throw new FsError('io_error', path, { cause: new Error(`${path} isn't a regular file`) });
+	} catch (error) {
+		await handle.close();
+		throw error;
+	}
+};
+
+// closes a file whose handle was collected open, quietly: the registry holds the Node handle,
+// so Node never closes one itself on collection, which it warns of
+const open_files = new FinalizationRegistry<FileHandle>((handle) => {
+	handle.close().catch(() => {});
+});
+
+const to_closed_error = (path: string): FsError =>
+	new FsError('io_error', path, { cause: new Error(`${path} is closed`) });
+
+class NodeFsReadFile implements FsReadFile {
+	readonly path: string;
+	#handle: FileHandle | null;
+	// the bytes read so far, where the next read starts, which `read_all` checks the size past
+	#position = 0;
+
+	constructor(key: symbol, path: string, handle: FileHandle) {
+		check_handle_key(key);
+		this.path = path;
+		this.#handle = handle;
+		open_files.register(this, handle, this);
+	}
+
+	#open(): FileHandle {
+		if (this.#handle === null) throw to_closed_error(this.path);
+		return this.#handle;
+	}
+
+	async read(buffer: Uint8Array): Promise<number> {
+		const handle = this.#open();
+		const view = assert_fillable(buffer);
+		try {
+			const { bytesRead } = await handle.read(view, 0, view.byteLength, null);
+			this.#position += bytesRead;
+			return bytesRead;
+		} catch (error) {
+			throw to_fs_error(error, this.path);
+		}
+	}
+
+	async read_all(options?: FsReadAllOptions): Promise<Uint8Array<ArrayBuffer>> {
+		const handle = this.#open();
+		const max = to_max_bytes(options?.max_bytes);
+		const too_large = (): FsError =>
+			new FsError('io_error', this.path, {
+				cause: new Error(`${this.path} holds more than ${max} bytes past where it is`)
+			});
+		try {
+			const size = (await handle.stat()).size - this.#position;
+			if (size > max) throw too_large();
+			const chunks: Array<Uint8Array> = [];
+			let total = 0;
+			for (;;) {
+				// one byte past `max` at most, so a file grown past it fails without being read whole
+				const chunk = new Uint8Array(
+					Math.max(1, Math.min(max + 1 - total, Math.max(size - total, 0) || 65536))
+				);
+				const { bytesRead } = await handle.read(chunk, 0, chunk.byteLength, null);
+				if (bytesRead === 0) break;
+				total += bytesRead;
+				this.#position += bytesRead;
+				if (total > max) throw too_large();
+				chunks.push(chunk.subarray(0, bytesRead));
+			}
+			const bytes = new Uint8Array(total);
+			let at = 0;
+			for (const chunk of chunks) {
+				bytes.set(chunk, at);
+				at += chunk.byteLength;
+			}
+			return bytes;
+		} catch (error) {
+			throw to_fs_error(error, this.path);
+		}
+	}
+
+	async stat(): Promise<FileInfo> {
+		const handle = this.#open();
+		try {
+			return to_file_info(await handle.stat());
+		} catch (error) {
+			throw to_fs_error(error, this.path);
+		}
+	}
+
+	async close(): Promise<void> {
+		const handle = this.#handle;
+		if (handle === null) return;
+		this.#handle = null;
+		open_files.unregister(this);
+		try {
+			await handle.close();
+		} catch (error) {
+			throw to_fs_error(error, this.path);
+		}
+	}
+
+	async [Symbol.asyncDispose](): Promise<void> {
+		await this.close();
+	}
+}
+
+class NodeFsWriteFile implements FsWriteFile {
+	readonly path: string;
+	#handle: FileHandle | null;
+
+	constructor(key: symbol, path: string, handle: FileHandle) {
+		check_handle_key(key);
+		this.path = path;
+		this.#handle = handle;
+		open_files.register(this, handle, this);
+	}
+
+	#open(): FileHandle {
+		if (this.#handle === null) throw to_closed_error(this.path);
+		return this.#handle;
+	}
+
+	async write(data: Uint8Array | string): Promise<void> {
+		const handle = this.#open();
+		const bytes = to_write_data(data);
+		try {
+			// a `FileHandle`'s `writeFile` writes all of it from where the file is, never emptying it
+			await handle.writeFile(bytes);
+		} catch (error) {
+			throw to_fs_error(error, this.path);
+		}
+	}
+
+	async sync(): Promise<void> {
+		const handle = this.#open();
+		try {
+			await handle.sync();
+		} catch (error) {
+			throw to_fs_error(error, this.path);
+		}
+	}
+
+	async stat(): Promise<FileInfo> {
+		const handle = this.#open();
+		try {
+			return to_file_info(await handle.stat());
+		} catch (error) {
+			throw to_fs_error(error, this.path);
+		}
+	}
+
+	async close(): Promise<void> {
+		const handle = this.#handle;
+		if (handle === null) return;
+		this.#handle = null;
+		open_files.unregister(this);
+		try {
+			await handle.close();
+		} catch (error) {
+			throw to_fs_error(error, this.path);
+		}
+	}
+
+	async [Symbol.asyncDispose](): Promise<void> {
+		await this.close();
+	}
+}
+
 class NodeFsReadDir implements FsReadDir {
 	readonly path: string;
 	readonly #root: Root;
@@ -690,6 +1076,19 @@ class NodeFsReadDir implements FsReadDir {
 			return await readFile(to_op_path(target, lexical), 'utf8');
 		} catch (error) {
 			if (is_not_found(error)) return null;
+			throw to_fs_error(error, lexical.path);
+		}
+	}
+
+	async open_read(path: string, options?: FsOpenReadOptions): Promise<FsReadFile> {
+		const lexical = to_lexical_path(this.#root, path);
+		const follow = options?.follow ?? true;
+		try {
+			const target = to_op_path(await confine(this.#root, path, lexical, follow), lexical);
+			const flags = O_RDONLY | (follow ? 0 : O_NOFOLLOW);
+			const handle = await open_regular(target, flags, 0, lexical.path);
+			return Object.freeze(new NodeFsReadFile(HANDLE_KEY, lexical.path, handle));
+		} catch (error) {
 			throw to_fs_error(error, lexical.path);
 		}
 	}
@@ -835,6 +1234,25 @@ class NodeFsDir extends NodeFsReadDir implements FsDir {
 			throw to_fs_error(error, lexical.path);
 		}
 		if (create_new) return 'created';
+	}
+
+	async open_write(path: string, options?: FsOpenWriteOptions): Promise<FsWriteFile> {
+		const lexical = to_lexical_path(this.#root, path);
+		const created = to_create_flags(options?.create);
+		const kept = options?.append ? O_APPEND : O_TRUNC;
+		const requested_mode = options?.mode;
+		const mode =
+			requested_mode === undefined ? 0o666 : to_create_mode(requested_mode, 'open_write');
+		// `'new'` never follows a final symlink, as `O_EXCL` doesn't
+		const follow = (options?.follow ?? true) && (created & O_EXCL) === 0;
+		try {
+			const target = to_op_path(await confine(this.#root, path, lexical, follow), lexical);
+			const flags = O_WRONLY | created | kept | (follow ? 0 : O_NOFOLLOW);
+			const handle = await open_regular(target, flags, mode, lexical.path);
+			return Object.freeze(new NodeFsWriteFile(HANDLE_KEY, lexical.path, handle));
+		} catch (error) {
+			throw to_fs_error(error, lexical.path);
+		}
 	}
 
 	async mkdir(path: string, options?: FsMkdirOptions): Promise<void> {
@@ -1037,7 +1455,15 @@ class NodeFsTempDir extends NodeFsDir implements AsyncDisposable {
 // the subclasses through this base, and frozen with their methods, so one holder of a handle
 // can't patch the ops another holder calls or leave a value on one
 Object.setPrototypeOf(NodeFsReadDir.prototype, null);
-for (const handle_class of [NodeFsReadDir, NodeFsDir, NodeFsTempDir]) {
+Object.setPrototypeOf(NodeFsReadFile.prototype, null);
+Object.setPrototypeOf(NodeFsWriteFile.prototype, null);
+for (const handle_class of [
+	NodeFsReadDir,
+	NodeFsDir,
+	NodeFsTempDir,
+	NodeFsReadFile,
+	NodeFsWriteFile
+]) {
 	freeze_methods(handle_class.prototype);
 	Object.freeze(handle_class);
 }

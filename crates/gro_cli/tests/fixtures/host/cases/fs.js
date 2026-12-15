@@ -1007,6 +1007,120 @@ const SCENARIOS = {
 		});
 		return { ...ended, tree: await tree(dir) };
 	},
+	// `open_read` and `open_write` of each kind of path and option, through a handle on
+	// `scratch/`, each file opened read, written, and closed, its info shown without its time
+	files: async (ns) => {
+		const dir = await open_scratch(ns);
+		await dir.write('digits.txt', '0123456789');
+		// the mode only where the case sets one, since a default is the umask's
+		/** @type {(info: any, mode?: boolean) => unknown} */
+		const shown = (info, mode = false) =>
+			`${info.kind} size ${info.size} nlink ${info.nlink}` +
+			(mode ? ` mode ${info.mode.toString(8)}` : '');
+		const text = (/** @type {Uint8Array} */ bytes) => new TextDecoder().decode(bytes);
+		/** @type {(path: any, options?: any) => () => Promise<unknown>} */
+		const read = (path, options) => async () => {
+			const file = await dir.open_read(path, options);
+			try {
+				const head = new Uint8Array(3);
+				const count = await file.read(head);
+				return `${count}: ${text(head.subarray(0, count))} | ${text(await file.read_all())}`;
+			} finally {
+				await file.close();
+			}
+		};
+		/** @type {(path: any, options?: any, data?: any) => () => Promise<unknown>} */
+		const write =
+			(path, options, data = 'w') =>
+			async () => {
+				const file = await dir.open_write(path, options);
+				try {
+					await file.write(data);
+					await file.sync();
+					return shown(await file.stat(), options?.mode !== undefined);
+				} finally {
+					await file.close();
+				}
+			};
+		const ended = await outcomes({
+			read_a_file: read('digits.txt'),
+			read_through_a_link: read('to_file'),
+			read_a_link_kept: read('to_file', { follow: false }),
+			read_a_directory: read('sub'),
+			read_missing: read('missing'),
+			read_through_a_file: read('a.txt/x'),
+			read_a_link_out: read('escape'),
+			read_an_absolute_link: read('absolute'),
+			read_above: read('../x'),
+			read_a_dangling_link: read('dangling'),
+			read_not_a_path: read(1),
+			read_all_capped: async () => {
+				await using file = await dir.open_read('digits.txt');
+				return await file.read_all({ max_bytes: 9 });
+			},
+			read_all_bad_max: async () => {
+				await using file = await dir.open_read('digits.txt');
+				return await file.read_all({ max_bytes: -1 });
+			},
+			read_into_nothing: async () => {
+				await using file = await dir.open_read('digits.txt');
+				return await file.read(/** @type {any} */ ('x'));
+			},
+			read_stat: async () => {
+				await using file = await dir.open_read('digits.txt');
+				return shown(await file.stat());
+			},
+			write_made: write('made.txt', { mode: 0o600 }),
+			write_emptied: write('digits.txt'),
+			write_appended: write('a.txt', { append: true }, new Uint8Array([98])),
+			write_existing_only: write('a.txt', { create: false, append: true }),
+			write_missing_only: write('nothing.txt', { create: false }),
+			write_new: write('new.txt', { create: 'new' }),
+			write_new_there: write('a.txt', { create: 'new' }),
+			write_new_dangling: write('dangling', { create: 'new' }),
+			write_through_a_link: write('to_file', { append: true }),
+			write_a_link_kept: write('to_file', { follow: false }),
+			write_a_directory: write('sub'),
+			write_a_link_out: write('escape'),
+			write_above: write('../x'),
+			write_bad_create: write('x.txt', { create: 'yes' }),
+			write_bad_mode: write('x.txt', { mode: 0o10000 }),
+			write_bad_data: write('x.txt', undefined, 1),
+			closed: async () => {
+				const file = await dir.open_read('a.txt');
+				await file.close();
+				await file.close();
+				return await file.read_all();
+			},
+			closed_written: async () => {
+				const file = await dir.open_write('closed.txt');
+				await file[Symbol.asyncDispose]();
+				return await file.write('x');
+			},
+			path: async () => {
+				await using file = await dir.open_read('sub/../a.txt');
+				return file.path;
+			},
+			read_the_handle_itself: read(''),
+			write_the_handle_itself: write('.'),
+			read_past_a_file: read('a.txt/'),
+			write_past_a_file: write('a.txt/', { append: true }),
+			read_all_refused_reads_nothing: async () => {
+				await using file = await dir.open_read('a.txt');
+				const refused = await outcome(() => file.read_all({ max_bytes: 0 }));
+				return `${Object.keys(refused)[0]}, then ${text(await file.read_all())}`;
+			},
+			read_all_capped_after_a_read: async () => {
+				await using file = await dir.open_read('a.txt');
+				await file.read(new Uint8Array(1));
+				return text(await file.read_all({ max_bytes: 3 }));
+			},
+			write_a_dangling_link_kept: write('dangling', { follow: false }),
+			write_a_dangling_link_existing_only: write('dangling', { create: false }),
+			write_through_a_dangling_link: write('dangling')
+		});
+		return { ...ended, tree: await tree(dir) };
+	},
 	// `symlink` of each kind of path and target, through a handle on `scratch/`, each link made
 	// shown by the target `read_link` reads back
 	symlink: async (ns) => {

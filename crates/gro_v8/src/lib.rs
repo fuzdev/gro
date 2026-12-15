@@ -15,6 +15,8 @@
 //! - [`PendingArrayBuffer`] is an `ArrayBuffer`'s bytes allocated by the
 //!   isolate's own allocator, which V8 paces its collector by, written by
 //!   the host as `&mut [u8]` before any JS can see them.
+//! - [`read_into_view`] reads a file into the bytes a JS `Uint8Array`
+//!   spans, while no JS can run.
 
 use std::alloc::{GlobalAlloc as _, Layout, System};
 use std::ffi::c_void;
@@ -264,4 +266,88 @@ impl PendingArrayBuffer {
     ) -> v8::Local<'s, v8::ArrayBuffer> {
         v8::ArrayBuffer::with_backing_store(scope, &self.0.make_shared())
     }
+}
+
+/// Why [`read_into_view`] read nothing into a view.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Unfillable {
+    /// Its buffer was detached.
+    Detached,
+    /// Its buffer is a `SharedArrayBuffer`, whose bytes another thread
+    /// could write as the host does.
+    Shared,
+    /// Its buffer is resizable or growable, so how many bytes it spans is
+    /// JS's to change.
+    Resizable,
+}
+
+/// Reads from `file`, where it is, into the bytes `view` spans, by one
+/// `read` of the kernel's (retried when a signal interrupts it), and
+/// returns how many it read; or why it can't, without reading.
+///
+/// Asking for the view's buffer gives it one of its own when its bytes are
+/// still on V8's heap, where they could move, so the read lands in a
+/// backing store V8 never moves, which the [`v8::SharedRef`] held here
+/// keeps alive while it runs.
+///
+/// # Errors
+///
+/// Returns why without reading when the view's buffer is detached, a
+/// `SharedArrayBuffer`, or resizable ([`Unfillable`]); the read's own
+/// error is the inner `Err`.
+#[expect(
+    unsafe_code,
+    reason = "`rusty_v8` gives a backing store's bytes as a pointer or as cells only"
+)]
+pub fn read_into_view(
+    scope: &v8::PinScope<'_, '_>,
+    view: v8::Local<'_, v8::Uint8Array>,
+    file: &std::fs::File,
+) -> Result<std::io::Result<usize>, Unfillable> {
+    use std::io::Read as _;
+
+    let buffer = view.buffer(scope).ok_or(Unfillable::Detached)?;
+    if buffer.was_detached() {
+        return Err(Unfillable::Detached);
+    }
+    let store = buffer.get_backing_store();
+    if store.is_shared() {
+        return Err(Unfillable::Shared);
+    }
+    if store.is_resizable_by_user_javascript() {
+        return Err(Unfillable::Resizable);
+    }
+    let (offset, len) = (view.byte_offset(), view.byte_length());
+    let Some(data) = store.data() else {
+        // a store of no bytes has no allocation, and a view of it spans none
+        return Ok(Ok(0));
+    };
+    if offset
+        .checked_add(len)
+        .is_none_or(|end| end > store.byte_length())
+    {
+        // a fixed-length buffer's views stay within it while it's attached
+        return Err(Unfillable::Detached);
+    }
+    // SAFETY: `data` starts a backing store of at least `offset + len`
+    // bytes, checked above, neither shared nor resizable, so its length is
+    // fixed; `store`, a `SharedRef`, keeps it alive, and V8 never moves a
+    // store's bytes, while the slice lives, which is only for the reads
+    // below; every byte is initialized (a store's bytes are zeroed or
+    // written as it's made). Nothing else reads or writes them while it
+    // lives: the only code that runs is std's `Read for &File`, a `read(2)`
+    // of `file`'s descriptor, which reaches no other memory, calls into no
+    // V8, so runs no JS and no collection, and this function holds no other
+    // view of the store; and no op of the runtime moves a non-shared
+    // buffer's bytes to another thread (a `JsBuffer` is `Send`, so that
+    // rests on the runtime's op set, not on a type). A `u8` needs no
+    // alignment, and an allocation never exceeds `isize::MAX` bytes.
+    let bytes =
+        unsafe { std::slice::from_raw_parts_mut(data.as_ptr().cast::<u8>().add(offset), len) };
+    Ok(loop {
+        match (&*file).read(bytes) {
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
+            read => break read,
+        }
+    })
 }

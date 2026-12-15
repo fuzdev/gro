@@ -18816,6 +18816,294 @@
 			]
 		}
 	},
+	"fs_files": {
+		"code": 0,
+		"output": {
+			"read_a_file": {
+				"resolved": "3: 012 | 3456789"
+			},
+			"read_through_a_link": {
+				"resolved": "1: a | "
+			},
+			"read_a_link_kept": {
+				"rejected": {
+					"class": "FsError",
+					"message": "io_error: {project}/scratch/to_file",
+					"kind": "io_error",
+					"path": "{project}/scratch/to_file"
+				}
+			},
+			"read_a_directory": {
+				"rejected": {
+					"class": "FsError",
+					"message": "is_a_directory: {project}/scratch/sub",
+					"kind": "is_a_directory",
+					"path": "{project}/scratch/sub"
+				}
+			},
+			"read_missing": {
+				"rejected": {
+					"class": "FsError",
+					"message": "not_found: {project}/scratch/missing",
+					"kind": "not_found",
+					"path": "{project}/scratch/missing"
+				}
+			},
+			"read_through_a_file": {
+				"rejected": {
+					"class": "FsError",
+					"message": "not_a_directory: {project}/scratch/a.txt/x",
+					"kind": "not_a_directory",
+					"path": "{project}/scratch/a.txt/x"
+				}
+			},
+			"read_a_link_out": {
+				"rejected": {
+					"class": "FsError",
+					"message": "outside_root: escape",
+					"kind": "outside_root",
+					"path": "escape"
+				}
+			},
+			"read_an_absolute_link": {
+				"rejected": {
+					"class": "FsError",
+					"message": "outside_root: absolute",
+					"kind": "outside_root",
+					"path": "absolute"
+				}
+			},
+			"read_above": {
+				"rejected": {
+					"class": "FsError",
+					"message": "outside_root: ../x",
+					"kind": "outside_root",
+					"path": "../x"
+				}
+			},
+			"read_a_dangling_link": {
+				"rejected": {
+					"class": "FsError",
+					"message": "not_found: {project}/scratch/dangling",
+					"kind": "not_found",
+					"path": "{project}/scratch/dangling"
+				}
+			},
+			"read_not_a_path": {
+				"rejected": {
+					"class": "TypeError",
+					"message": "fs paths are strings"
+				}
+			},
+			"read_all_capped": {
+				"rejected": {
+					"class": "FsError",
+					"message": "io_error: {project}/scratch/digits.txt",
+					"kind": "io_error",
+					"path": "{project}/scratch/digits.txt"
+				}
+			},
+			"read_all_bad_max": {
+				"rejected": {
+					"class": "TypeError",
+					"message": "fs read_all's max_bytes is an integer from 0 to 2 ** 31 - 1"
+				}
+			},
+			"read_into_nothing": {
+				"rejected": {
+					"class": "TypeError",
+					"message": "fs read takes a Uint8Array to read into"
+				}
+			},
+			"read_stat": {
+				"resolved": "file size 10 nlink 1"
+			},
+			"write_made": {
+				"resolved": "file size 1 nlink 1 mode 600"
+			},
+			"write_emptied": {
+				"resolved": "file size 1 nlink 1"
+			},
+			"write_appended": {
+				"resolved": "file size 2 nlink 1"
+			},
+			"write_existing_only": {
+				"resolved": "file size 3 nlink 1"
+			},
+			"write_missing_only": {
+				"rejected": {
+					"class": "FsError",
+					"message": "not_found: {project}/scratch/nothing.txt",
+					"kind": "not_found",
+					"path": "{project}/scratch/nothing.txt"
+				}
+			},
+			"write_new": {
+				"resolved": "file size 1 nlink 1"
+			},
+			"write_new_there": {
+				"rejected": {
+					"class": "FsError",
+					"message": "already_exists: {project}/scratch/a.txt",
+					"kind": "already_exists",
+					"path": "{project}/scratch/a.txt"
+				}
+			},
+			"write_new_dangling": {
+				"rejected": {
+					"class": "FsError",
+					"message": "already_exists: {project}/scratch/dangling",
+					"kind": "already_exists",
+					"path": "{project}/scratch/dangling"
+				}
+			},
+			"write_through_a_link": {
+				"resolved": "file size 4 nlink 1"
+			},
+			"write_a_link_kept": {
+				"rejected": {
+					"class": "FsError",
+					"message": "io_error: {project}/scratch/to_file",
+					"kind": "io_error",
+					"path": "{project}/scratch/to_file"
+				}
+			},
+			"write_a_directory": {
+				"rejected": {
+					"class": "FsError",
+					"message": "is_a_directory: {project}/scratch/sub",
+					"kind": "is_a_directory",
+					"path": "{project}/scratch/sub"
+				}
+			},
+			"write_a_link_out": {
+				"rejected": {
+					"class": "FsError",
+					"message": "outside_root: escape",
+					"kind": "outside_root",
+					"path": "escape"
+				}
+			},
+			"write_above": {
+				"rejected": {
+					"class": "FsError",
+					"message": "outside_root: ../x",
+					"kind": "outside_root",
+					"path": "../x"
+				}
+			},
+			"write_bad_create": {
+				"rejected": {
+					"class": "TypeError",
+					"message": "fs open_write's create is a boolean or 'new'"
+				}
+			},
+			"write_bad_mode": {
+				"rejected": {
+					"class": "TypeError",
+					"message": "fs open_write modes are integers from 0 to 0o7777"
+				}
+			},
+			"write_bad_data": {
+				"rejected": {
+					"class": "TypeError",
+					"message": "fs write data is a string or a Uint8Array"
+				}
+			},
+			"closed": {
+				"rejected": {
+					"class": "FsError",
+					"message": "io_error: {project}/scratch/a.txt",
+					"kind": "io_error",
+					"path": "{project}/scratch/a.txt"
+				}
+			},
+			"closed_written": {
+				"rejected": {
+					"class": "FsError",
+					"message": "io_error: {project}/scratch/closed.txt",
+					"kind": "io_error",
+					"path": "{project}/scratch/closed.txt"
+				}
+			},
+			"path": {
+				"resolved": "{project}/scratch/a.txt"
+			},
+			"read_the_handle_itself": {
+				"rejected": {
+					"class": "FsError",
+					"message": "is_a_directory: {project}/scratch",
+					"kind": "is_a_directory",
+					"path": "{project}/scratch"
+				}
+			},
+			"write_the_handle_itself": {
+				"rejected": {
+					"class": "FsError",
+					"message": "is_a_directory: {project}/scratch",
+					"kind": "is_a_directory",
+					"path": "{project}/scratch"
+				}
+			},
+			"read_past_a_file": {
+				"rejected": {
+					"class": "FsError",
+					"message": "not_a_directory: {project}/scratch/a.txt",
+					"kind": "not_a_directory",
+					"path": "{project}/scratch/a.txt"
+				}
+			},
+			"write_past_a_file": {
+				"rejected": {
+					"class": "FsError",
+					"message": "is_a_directory: {project}/scratch/a.txt",
+					"kind": "is_a_directory",
+					"path": "{project}/scratch/a.txt"
+				}
+			},
+			"read_all_refused_reads_nothing": {
+				"resolved": "rejected, then abww"
+			},
+			"read_all_capped_after_a_read": {
+				"resolved": "bww"
+			},
+			"write_a_dangling_link_kept": {
+				"rejected": {
+					"class": "FsError",
+					"message": "io_error: {project}/scratch/dangling",
+					"kind": "io_error",
+					"path": "{project}/scratch/dangling"
+				}
+			},
+			"write_a_dangling_link_existing_only": {
+				"rejected": {
+					"class": "FsError",
+					"message": "not_found: {project}/scratch/dangling",
+					"kind": "not_found",
+					"path": "{project}/scratch/dangling"
+				}
+			},
+			"write_through_a_dangling_link": {
+				"resolved": "file size 1 nlink 1"
+			},
+			"tree": [
+				"a.txt: abww",
+				"absolute (symlink)",
+				"closed.txt: ",
+				"dangling (symlink)",
+				"digits.txt: w",
+				"escape (symlink)",
+				"made.txt: w",
+				"missing.txt: w",
+				"new.txt: w",
+				"sub/",
+				"sub/b.txt: b",
+				"to_file (symlink)",
+				"to_sub (symlink)",
+				"x.txt: "
+			]
+		}
+	},
 	"fs_sync": {
 		"code": 0,
 		"output": {

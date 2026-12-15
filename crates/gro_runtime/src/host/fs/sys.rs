@@ -4,7 +4,8 @@
 //! ([`Held`]), so none borrows V8's heap and any can move to another
 //! thread. A read's open does too, and the [`Reading`] it returns can move;
 //! the read into the buffer V8 allocated, which isn't `Send`, is made on
-//! the isolate's thread.
+//! the isolate's thread. An open file's descriptor is the run's, shared by
+//! an `Rc`, so the methods of [`super::files`] call on it there.
 
 #![expect(
     clippy::needless_pass_by_value,
@@ -18,7 +19,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 pub use gro_sys::beneath::Reading;
-use gro_sys::beneath::{self, FileKind, FinalLink, Last, Links, OpenAs};
+use gro_sys::beneath::{self, Create, FileKind, FinalLink, Last, Links, OpenAs};
 
 use super::roots::{Held, HoldsARoot, MoveRefusal, RenameEnd};
 
@@ -179,18 +180,29 @@ pub fn stat(
         FinalLink::Keep
     };
     let stat = beneath::stat(dir, Path::new(&rel), final_link).map_err(OpError::Target)?;
+    Ok(info_of(&stat))
+}
+
+/// What the open `file` is now, read from its descriptor
+/// ([`beneath::stat_file`]).
+pub fn stat_file(file: &std::fs::File) -> io::Result<Info> {
+    beneath::stat_file(file).map(|stat| info_of(&stat))
+}
+
+/// `stat` as `stat` reports it.
+fn info_of(stat: &beneath::Stat) -> Info {
     #[expect(
         clippy::cast_precision_loss,
         reason = "Node's `size` and `nlink` are the same doubles"
     )]
     let (size, nlink) = (stat.size as f64, stat.nlink as f64);
-    Ok(Info {
+    Info {
         kind: stat.kind,
         size,
         mtime_ms: stat.mtime_ms(),
         mode: stat.mode,
         nlink,
-    })
+    }
 }
 
 /// The regular file at `rel` beneath the handle's directory, at
@@ -292,10 +304,15 @@ pub fn write(
 
     let handle = HandleDir::open(&root, &beneath).map_err(OpError::Handle)?;
     let dir = handle.fd();
-    let how = if create_new {
-        OpenAs::CreateNew { mode }
+    let create = if create_new {
+        Create::New
     } else {
-        OpenAs::Write { mode }
+        Create::IfMissing
+    };
+    let how = OpenAs::Write {
+        create,
+        append: false,
+        mode,
     };
     let fd = beneath::open(dir, Path::new(&rel), how, Links::Beneath).map_err(OpError::Target)?;
     std::fs::File::from(fd)
@@ -428,6 +445,22 @@ pub fn set_mode(
 ) -> Result<(), OpError> {
     let handle = HandleDir::open(&root, &beneath).map_err(OpError::Handle)?;
     beneath::set_mode(handle.fd(), Path::new(&rel), mode).map_err(OpError::Target)
+}
+
+/// The regular file at `rel` beneath the handle's directory, at `beneath`
+/// the root, opened as `how` and `links` say ([`beneath::open`]), to hold:
+/// anything but a regular file is refused before it's returned.
+pub fn open_file(
+    root: Arc<OwnedFd>,
+    beneath: String,
+    rel: String,
+    how: OpenAs,
+    links: Links,
+) -> Result<std::fs::File, OpError> {
+    let handle = HandleDir::open(&root, &beneath).map_err(OpError::Handle)?;
+    beneath::open(handle.fd(), Path::new(&rel), how, links)
+        .map(std::fs::File::from)
+        .map_err(OpError::Target)
 }
 
 /// Flushes the directory at `rel` beneath the handle's directory, at
@@ -864,8 +897,12 @@ fn copy_entries(source: OwnedFd, destination: OwnedFd, mode: Option<u32>) -> Res
                     beneath::open(from, name, OpenAs::Read, Links::Refused).map_err(at_source)?;
                 let source = std::fs::File::from(source);
                 let mode = copied_mode(&source.metadata().map_err(at_source)?);
-                let made = beneath::open(to, name, OpenAs::CreateNew { mode }, Links::Refused)
-                    .map_err(at_destination)?;
+                let how = OpenAs::Write {
+                    create: Create::New,
+                    append: false,
+                    mode,
+                };
+                let made = beneath::open(to, name, how, Links::Refused).map_err(at_destination)?;
                 write_copy(source, mode, std::fs::File::from(made))?;
                 None
             }

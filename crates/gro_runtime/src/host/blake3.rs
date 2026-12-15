@@ -141,11 +141,13 @@ pub fn hasher<'s>(
         throw_error(scope, NO_PROTOTYPE);
         return None;
     };
-    let made =
-        blake3
-            .hashers
-            .get_or_init(Rc::default)
-            .make(scope, &BLAKE3_HASHER, prototype, hasher)?;
+    let made = blake3.hashers.get_or_init(Rc::default).make(
+        scope,
+        &BLAKE3_HASHER,
+        prototype,
+        hasher,
+        &[],
+    )?;
     Some(made.into())
 }
 

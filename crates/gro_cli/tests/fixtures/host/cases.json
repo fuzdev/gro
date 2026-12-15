@@ -891,6 +891,23 @@
 		"differs": []
 	},
 	{
+		"name": "fs_files",
+		"module": "fs",
+		"args": ["files"],
+		"flags": ["--allow-write=scratch"],
+		"scratch": {
+			"dir": "scratch",
+			"links": {
+				"dangling": "missing.txt",
+				"to_sub": "sub",
+				"to_file": "a.txt",
+				"escape": "../outside.txt",
+				"absolute": "/proc/self/status"
+			}
+		},
+		"differs": []
+	},
+	{
 		"name": "fs_sync",
 		"module": "fs",
 		"args": ["sync"],

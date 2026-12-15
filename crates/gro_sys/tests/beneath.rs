@@ -17,7 +17,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use gro_sys::beneath::{self, DirEntry, FileKind, FinalLink, Last, Links, OpenAs, Stat};
+use gro_sys::beneath::{
+    self, Create, DirEntry, FileKind, FinalLink, Last, Links, OpenAs, Reading, Stat,
+};
 
 /// A scratch tree, `root/` and `outside/` beside it, removed when dropped;
 /// its base is the owner's alone (`0700`), so no other user opens a FIFO in
@@ -63,6 +65,16 @@ impl Drop for Scratch {
         // entries can go
         let _ = fs::set_permissions(self.root("locked"), fs::Permissions::from_mode(0o755));
         let _ = fs::remove_dir_all(&self.base);
+    }
+}
+
+/// An open to write a file, made with `mode` when missing and emptied when
+/// there.
+const fn write_as(mode: u32) -> OpenAs {
+    OpenAs::Write {
+        create: Create::IfMissing,
+        append: false,
+        mode,
     }
 }
 
@@ -138,12 +150,7 @@ fn a_symlink_pointing_out_is_refused() {
     for path in ["relative", "absolute", "dir/f", "dir/new"] {
         let opened = beneath::open(root.as_fd(), p(path), OpenAs::Read, Links::Beneath);
         assert_eq!(code(opened), libc::EXDEV, "{path}");
-        let written = beneath::open(
-            root.as_fd(),
-            p(path),
-            OpenAs::Write { mode: 0o644 },
-            Links::Beneath,
-        );
+        let written = beneath::open(root.as_fd(), p(path), write_as(0o644), Links::Beneath);
         assert_eq!(code(written), libc::EXDEV, "{path}");
         let stat = beneath::stat(root.as_fd(), p(path), FinalLink::Follow);
         assert_eq!(code(stat), libc::EXDEV, "{path}");
@@ -323,7 +330,7 @@ fn open_reads_and_writes_beneath() {
     let fd = beneath::open(root.as_fd(), p("f"), OpenAs::Read, Links::Beneath).unwrap();
     assert_eq!(read_all(fd), "old contents");
 
-    let write = OpenAs::Write { mode: 0o600 };
+    let write = write_as(0o600);
     let fd = beneath::open(root.as_fd(), p("new"), write, Links::Beneath).unwrap();
     io::Write::write_all(&mut File::from(fd), b"new").unwrap();
     assert_eq!(fs::read_to_string(scratch.root("new")).unwrap(), "new");
@@ -365,7 +372,7 @@ fn open_reads_and_writes_beneath() {
         )),
         libc::ENOTDIR
     );
-    let too_wide = OpenAs::Write { mode: 0o10000 };
+    let too_wide = write_as(0o10000);
     assert_eq!(
         code(beneath::open(
             root.as_fd(),
@@ -377,7 +384,7 @@ fn open_reads_and_writes_beneath() {
     );
 }
 
-/// `CreateNew` makes only a new file: any entry there, a dangling symlink
+/// `Create::New` makes only a new file: any entry there, a dangling symlink
 /// included, fails with `EEXIST` and is left as it was.
 #[test]
 fn create_new_refuses_any_entry_there() {
@@ -387,7 +394,11 @@ fn create_new_refuses_any_entry_there() {
     symlink("f", scratch.root("to_f")).unwrap();
     symlink("made", scratch.root("dangling")).unwrap();
     let root = scratch.root_fd();
-    let create_new = OpenAs::CreateNew { mode: 0o644 };
+    let create_new = OpenAs::Write {
+        create: Create::New,
+        append: false,
+        mode: 0o644,
+    };
 
     let fd = beneath::open(root.as_fd(), p("new"), create_new, Links::Beneath).unwrap();
     drop(fd);
@@ -399,6 +410,108 @@ fn create_new_refuses_any_entry_there() {
     }
     assert_eq!(fs::read_to_string(scratch.root("f")).unwrap(), "kept");
     assert!(!scratch.root("made").exists());
+}
+
+/// `Create::Never` opens only a file there, emptied as it opens, and
+/// `append` keeps what a file holds, each write landing at its end, made or
+/// not as `create` says.
+#[test]
+fn a_write_opens_as_create_and_append_say() {
+    let scratch = Scratch::new("write_as");
+    fs::write(scratch.root("f"), "kept").unwrap();
+    let root = scratch.root_fd();
+    let never = |append| OpenAs::Write {
+        create: Create::Never,
+        append,
+        mode: 0o644,
+    };
+    assert_eq!(
+        code(beneath::open(
+            root.as_fd(),
+            p("missing"),
+            never(false),
+            Links::Beneath
+        )),
+        libc::ENOENT
+    );
+    assert_eq!(
+        code(beneath::open(
+            root.as_fd(),
+            p("missing"),
+            never(true),
+            Links::Beneath
+        )),
+        libc::ENOENT
+    );
+    let fd = beneath::open(root.as_fd(), p("f"), never(true), Links::Beneath).unwrap();
+    io::Write::write_all(&mut File::from(fd), b"+more").unwrap();
+    assert_eq!(fs::read_to_string(scratch.root("f")).unwrap(), "kept+more");
+    let appended = OpenAs::Write {
+        create: Create::IfMissing,
+        append: true,
+        mode: 0o600,
+    };
+    for _ in 0..2 {
+        let fd = beneath::open(root.as_fd(), p("log"), appended, Links::Beneath).unwrap();
+        io::Write::write_all(&mut File::from(fd), b"line\n").unwrap();
+    }
+    assert_eq!(
+        fs::read_to_string(scratch.root("log")).unwrap(),
+        "line\nline\n"
+    );
+    assert_eq!(
+        fs::metadata(scratch.root("log")).unwrap().mode() & 0o777,
+        0o600
+    );
+    let fd = beneath::open(root.as_fd(), p("f"), never(false), Links::Beneath).unwrap();
+    drop(fd);
+    assert_eq!(fs::read_to_string(scratch.root("f")).unwrap(), "");
+}
+
+/// `Links::NotFinal` refuses a symlink at the path's end, for a read and a
+/// write alike, and follows one on the way, beneath.
+#[test]
+fn not_final_refuses_only_the_final_link() {
+    let scratch = Scratch::new("not_final");
+    fs::create_dir(scratch.root("d")).unwrap();
+    fs::write(scratch.root("d/f"), "inside").unwrap();
+    symlink("d/f", scratch.root("to_f")).unwrap();
+    symlink("d", scratch.root("to_d")).unwrap();
+    let root = scratch.root_fd();
+    for how in [OpenAs::Read, write_as(0o644)] {
+        let opened = beneath::open(root.as_fd(), p("to_f"), how, Links::NotFinal);
+        assert_eq!(code(opened), libc::ELOOP, "{how:?}");
+    }
+    let fd = beneath::open(root.as_fd(), p("to_d/f"), OpenAs::Read, Links::NotFinal).unwrap();
+    assert_eq!(read_all(fd), "inside");
+    assert_eq!(fs::read_to_string(scratch.root("d/f")).unwrap(), "inside");
+}
+
+/// `stat_file` reports the open file, wherever its name went, and
+/// `Reading::from_here` reads its rest from where it is, refused at once
+/// when that's past its limit.
+#[test]
+fn an_open_file_stats_and_reads_from_where_it_is() {
+    use std::io::Read as _;
+
+    let scratch = Scratch::new("open_file");
+    fs::write(scratch.root("f"), "0123456789").unwrap();
+    let root = scratch.root_fd();
+    let fd = beneath::open(root.as_fd(), p("f"), OpenAs::Read, Links::Beneath).unwrap();
+    let mut file = File::from(fd);
+    fs::rename(scratch.root("f"), scratch.root("g")).unwrap();
+    let stat = beneath::stat_file(&file).unwrap();
+    assert_eq!((stat.kind, stat.size, stat.nlink), (FileKind::File, 10, 1));
+    let mut head = [0; 4];
+    file.read_exact(&mut head).unwrap();
+    let too_small = Reading::from_here(file.try_clone().unwrap(), 5).unwrap_err();
+    assert_eq!(too_small.kind(), io::ErrorKind::FileTooLarge);
+    assert_eq!(
+        too_small.to_string(),
+        "the file holds more than 5 bytes past where it is"
+    );
+    let rest = Reading::from_here(file, 6).unwrap().to_end().unwrap();
+    assert_eq!(rest, b"456789");
 }
 
 /// No open waits on a FIFO: a read with no writer fails at once as no
@@ -423,7 +536,7 @@ fn no_open_waits_on_a_fifo() {
             // on its read end exists: one a read opened and closed could
             // still be held by a child another test spawns, from its fork
             // until its exec, and the write would find a reader
-            let write = OpenAs::Write { mode: 0o644 };
+            let write = write_as(0o644);
             let written = beneath::open(root.as_fd(), p("pipe"), write, Links::Beneath).map(drop);
             let read =
                 beneath::open(root.as_fd(), p("pipe"), OpenAs::Read, Links::Beneath).map(drop);
@@ -497,7 +610,7 @@ fn only_a_regular_file_opens_for_its_contents() {
         // a child another test spawns, from its fork until its exec
         let mut written = Vec::new();
         for path in paths {
-            let write = OpenAs::Write { mode: 0o644 };
+            let write = write_as(0o644);
             let opening = beneath::open(root.as_fd(), p(&path), write, Links::Beneath);
             written.push((path, opened(opening)));
         }
@@ -556,7 +669,7 @@ fn a_device_is_refused_as_no_regular_file() {
 /// The whole regular file at `path` beneath `dir`, as a [`beneath::Reading`]
 /// reads it at once.
 fn read_whole(dir: BorrowedFd<'_>, path: &Path) -> io::Result<Vec<u8>> {
-    beneath::open_read(dir, path).and_then(beneath::Reading::to_end)
+    beneath::open_read(dir, path).and_then(Reading::to_end)
 }
 
 /// The whole regular file at `path` beneath `dir`, as a [`beneath::Reading`]

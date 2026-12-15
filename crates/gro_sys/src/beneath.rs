@@ -16,10 +16,10 @@
 //! - [`open`] opens a path beneath a descriptor, as a directory to hold and
 //!   to resolve beneath ([`OpenAs::Directory`]), an entry of any kind to
 //!   name ([`OpenAs::Path`]), a regular file to read, or a regular file to
-//!   write, created or replaced ([`OpenAs::Write`]), created or kept to
-//!   write over ([`OpenAs::Overwrite`]), or only created
-//!   ([`OpenAs::CreateNew`]); [`Links::Refused`] refuses every symlink on
-//!   the way.
+//!   write, emptied or appended to, made when missing or only made
+//!   ([`OpenAs::Write`]), or created or kept to write over
+//!   ([`OpenAs::Overwrite`]); [`Links::Refused`] refuses every symlink on
+//!   the way, and [`Links::NotFinal`] the one at its end.
 //! - [`open_read`] opens a regular file to read to its end ([`Reading`]),
 //!   into a buffer the caller allocates by the size it reports, the rest,
 //!   if it lied, into one of the read's own.
@@ -36,6 +36,8 @@
 //!   kernel's bytes, `.` and `..` left out, in the kernel's order.
 //! - [`sync_dir`] flushes a directory beneath to storage, opened to read
 //!   with every symlink refused.
+//! - [`stat_file`] reports what an open file is, by its descriptor, and
+//!   [`Reading::from_here`] reads an open file's rest within a limit.
 //! - [`set_mode`] sets an entry's permission bits and [`set_times`] its
 //!   access and modification times, each on the entry a final symlink
 //!   leads to beneath the descriptor, opened as a path only and acted on
@@ -172,15 +174,21 @@ pub enum OpenAs {
     /// writer, or a device with an error of no OS code
     /// ([`is_not_regular`]); a unix socket fails the open (`ENXIO`).
     Read,
-    /// A regular file to write, created with `mode` (less the process's
-    /// umask) when missing and emptied when it exists (`O_WRONLY | O_CREAT |
-    /// O_TRUNC | O_NOCTTY | O_NONBLOCK`). A final symlink is followed,
-    /// beneath; a directory there fails with `EISDIR`, a FIFO with no
-    /// reader with `ENXIO`, and one with a reader, or a device, with an
-    /// error of no OS code ([`is_not_regular`]), as [`OpenAs::Read`]
-    /// refuses them.
+    /// A regular file to write (`O_WRONLY | O_NOCTTY | O_NONBLOCK`), made
+    /// as `create` says with `mode` (less the process's umask), and either
+    /// emptied as it opens (`O_TRUNC`) or, with `append`, each write landing
+    /// at its end (`O_APPEND`). A final symlink is followed, beneath, but
+    /// for [`Create::New`]; a directory there fails with `EISDIR`, a FIFO
+    /// with no reader with `ENXIO`, and one with a reader, or a device,
+    /// with an error of no OS code ([`is_not_regular`]), as
+    /// [`OpenAs::Read`] refuses them.
     Write {
-        /// The permission bits a created file gets, at most `0o7777`.
+        /// Whether the open makes the file.
+        create: Create,
+        /// Whether each write lands at the file's end, which is then kept.
+        append: bool,
+        /// The permission bits a created file gets, at most `0o7777`;
+        /// unused for [`Create::Never`].
         mode: u32,
     },
     /// A regular file to write over, created with `mode` (less the
@@ -193,26 +201,35 @@ pub enum OpenAs {
         /// The permission bits a created file gets, at most `0o7777`.
         mode: u32,
     },
-    /// A file to write that the call creates, with `mode` (less the
-    /// process's umask) (`O_WRONLY | O_CREAT | O_EXCL | O_NOCTTY |
-    /// O_NONBLOCK`). Any entry already there fails with `EEXIST`: a file, a
-    /// directory, or a symlink, dangling or not, which is never followed.
-    CreateNew {
-        /// The permission bits the file gets, at most `0o7777`.
-        mode: u32,
-    },
+}
+
+/// Whether an [`OpenAs::Write`] makes the file it opens.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Create {
+    /// Never: nothing there fails with `ENOENT`.
+    Never,
+    /// When nothing is there (`O_CREAT`).
+    IfMissing,
+    /// Always, the call making it (`O_CREAT | O_EXCL`): any entry already
+    /// there fails with `EEXIST`, a file, a directory, or a symlink,
+    /// dangling or not, which is never followed.
+    New,
 }
 
 /// How [`open`] treats the symlinks on a path.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Links {
     /// Followed while the walk stays beneath the descriptor, the final one
-    /// included (but for [`OpenAs::CreateNew`]).
+    /// included (but for [`Create::New`]).
     Beneath,
     /// Refused wherever they are on the path, the final one included
     /// (`RESOLVE_NO_SYMLINKS`, `ELOOP`): a root or a handle's directory
     /// reached by its own name only.
     Refused,
+    /// Followed while the walk stays beneath the descriptor, but the final
+    /// one refused (`O_NOFOLLOW`, `ELOOP`), so a file opened is the entry
+    /// its path names, never where a link there leads.
+    NotFinal,
     /// Followed as though the descriptor were the filesystem's root
     /// (`RESOLVE_IN_ROOT`): an absolute symlink resolves from the
     /// descriptor, and a `..` at it stays there. Beneath the process's own
@@ -300,8 +317,8 @@ pub struct DirEntry {
 /// `RESOLVE_IN_ROOT | RESOLVE_NO_MAGICLINKS` for [`Links::InRoot`].
 ///
 /// An open of a file's contents ([`OpenAs::Read`], [`OpenAs::Write`],
-/// [`OpenAs::Overwrite`], [`OpenAs::CreateNew`]) keeps a regular file
-/// only, told by the descriptor's metadata.
+/// [`OpenAs::Overwrite`]) keeps a regular file only, told by the
+/// descriptor's metadata.
 ///
 /// `path` is relative to `dir`; `.` is `dir` itself, and an empty path
 /// names nothing (`ENOENT`).
@@ -318,10 +335,9 @@ pub fn open(dir: BorrowedFd<'_>, path: &Path, how: OpenAs, links: Links) -> io::
     let fd = open_unchecked(dir, path, how, links)?;
     match how {
         OpenAs::Directory | OpenAs::Path => Ok(fd),
-        OpenAs::Read
-        | OpenAs::Write { .. }
-        | OpenAs::Overwrite { .. }
-        | OpenAs::CreateNew { .. } => only_regular(fd).map(|(fd, _)| fd),
+        OpenAs::Read | OpenAs::Write { .. } | OpenAs::Overwrite { .. } => {
+            only_regular(fd).map(|(fd, _)| fd)
+        }
     }
 }
 
@@ -336,20 +352,31 @@ fn open_unchecked(
         OpenAs::Directory => (libc::O_PATH | libc::O_DIRECTORY, 0),
         OpenAs::Path => (libc::O_PATH, 0),
         OpenAs::Read => (libc::O_RDONLY | NO_WAIT, 0),
-        OpenAs::Write { mode } => (
-            libc::O_WRONLY | libc::O_CREAT | libc::O_TRUNC | NO_WAIT,
+        OpenAs::Write {
+            create,
+            append,
             mode,
-        ),
+        } => {
+            // `openat2` refuses a mode with no `O_CREAT` (`EINVAL`)
+            let (created, mode) = match create {
+                Create::Never => (0, 0),
+                Create::IfMissing => (libc::O_CREAT, mode),
+                Create::New => (libc::O_CREAT | libc::O_EXCL, mode),
+            };
+            let kept = if append {
+                libc::O_APPEND
+            } else {
+                libc::O_TRUNC
+            };
+            (libc::O_WRONLY | created | kept | NO_WAIT, mode)
+        }
         OpenAs::Overwrite { mode } => (libc::O_WRONLY | libc::O_CREAT | NO_WAIT, mode),
-        OpenAs::CreateNew { mode } => (
-            libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL | NO_WAIT,
-            mode,
-        ),
     };
-    let resolve = match links {
-        Links::Beneath => BENEATH,
-        Links::Refused => BENEATH | libc::RESOLVE_NO_SYMLINKS,
-        Links::InRoot => libc::RESOLVE_IN_ROOT | libc::RESOLVE_NO_MAGICLINKS,
+    let (flags, resolve) = match links {
+        Links::Beneath => (flags, BENEATH),
+        Links::Refused => (flags, BENEATH | libc::RESOLVE_NO_SYMLINKS),
+        Links::NotFinal => (flags | libc::O_NOFOLLOW, BENEATH),
+        Links::InRoot => (flags, libc::RESOLVE_IN_ROOT | libc::RESOLVE_NO_MAGICLINKS),
     };
     openat2(dir, &to_c_path(path.as_os_str())?, flags, mode, resolve)
 }
@@ -371,7 +398,7 @@ fn open_unchecked(
 pub fn open_read(dir: BorrowedFd<'_>, path: &Path) -> io::Result<Reading> {
     let fd = open_unchecked(dir, path, OpenAs::Read, Links::Beneath)?;
     let (fd, size) = only_regular(fd)?;
-    Reading::new(File::from(fd), size, READ_LIMIT)
+    Reading::new(File::from(fd), size, READ_LIMIT, false)
 }
 
 /// A regular file [`open_read`] opened, to read from its start to its end.
@@ -402,22 +429,44 @@ pub struct Reading {
     read: u64,
     /// The most bytes it reads.
     limit: u64,
+    /// Whether it reads from where an open file was, not its start, which
+    /// its refusal says.
+    from_here: bool,
 }
 
 impl Reading {
     /// `file`, opened at its start, which reported `size` bytes, read to at
     /// most `limit` bytes; refused at once when `size` is past `limit`.
-    fn new(file: File, size: u64, limit: u64) -> io::Result<Self> {
+    fn new(file: File, size: u64, limit: u64, from_here: bool) -> io::Result<Self> {
         if size > limit {
-            return Err(too_large(limit));
+            return Err(too_large(limit, from_here));
         }
-        let size = usize::try_from(size).map_err(|_| too_large(limit))?;
+        let size = usize::try_from(size).map_err(|_| too_large(limit, from_here))?;
         Ok(Self {
             file,
             size,
             read: 0,
             limit,
+            from_here,
         })
+    }
+
+    /// `file`, open to read, read from where it is to at most `limit`
+    /// more bytes; refused at once when the size it reports past there is
+    /// more. A file held open across reads ([`stat_file`] tells what it is)
+    /// reads its rest this way.
+    ///
+    /// # Errors
+    ///
+    /// Returns the kernel's error for its `statx` or for telling where it
+    /// is, and an error of kind [`io::ErrorKind::FileTooLarge`], with no OS
+    /// code, when it reports more than `limit` bytes past there.
+    pub fn from_here(file: File, limit: u64) -> io::Result<Self> {
+        use std::io::Seek as _;
+
+        let size = file.metadata()?.size();
+        let at = (&file).stream_position()?;
+        Self::new(file, size.saturating_sub(at), limit, true)
     }
 
     /// The size the file reported when opened, at most [`READ_LIMIT`]: the
@@ -490,18 +539,21 @@ impl Reading {
             .read
             .saturating_add(u64::try_from(read).unwrap_or(u64::MAX));
         if self.read > self.limit {
-            return Err(too_large(self.limit));
+            return Err(too_large(self.limit, self.from_here));
         }
         Ok(())
     }
 }
 
-/// The error of a read past `limit` bytes.
-fn too_large(limit: u64) -> io::Error {
-    io::Error::new(
-        io::ErrorKind::FileTooLarge,
-        format!("the file is longer than {limit} bytes, the most a read takes"),
-    )
+/// The error of a read past `limit` bytes, from the file's start or, with
+/// `from_here`, from where it was.
+fn too_large(limit: u64, from_here: bool) -> io::Error {
+    let text = if from_here {
+        format!("the file holds more than {limit} bytes past where it is")
+    } else {
+        format!("the file is longer than {limit} bytes, the most a read takes")
+    };
+    io::Error::new(io::ErrorKind::FileTooLarge, text)
 }
 
 /// Reads the target of the symlink at `path` beneath `dir`, as stored, the
@@ -734,7 +786,17 @@ pub fn stat(dir: BorrowedFd<'_>, path: &Path, final_link: FinalLink) -> io::Resu
     let fd = openat2(dir, &to_c_path(path.as_os_str())?, flags, 0, BENEATH)?;
     // std reads a descriptor's metadata by `statx` with `AT_EMPTY_PATH`,
     // which reports what an `O_PATH` descriptor names, a symlink included
-    let metadata = File::from(fd).metadata()?;
+    stat_file(&File::from(fd))
+}
+
+/// Reports what the open `file` is, by `statx` of its descriptor, so
+/// what's reported is the file opened, wherever its names have gone since.
+///
+/// # Errors
+///
+/// Returns the kernel's error for the `statx`.
+pub fn stat_file(file: &File) -> io::Result<Stat> {
+    let metadata = file.metadata()?;
     let file_type = metadata.file_type();
     let kind = if file_type.is_file() {
         FileKind::File

@@ -631,6 +631,7 @@ pub fn create_ignore_stack<'s>(
         &TSV_IGNORE_STACK,
         prototype,
         IgnoreStack::new(),
+        &[],
     )?;
     Some(made.into())
 }

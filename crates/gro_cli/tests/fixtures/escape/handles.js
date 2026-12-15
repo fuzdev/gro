@@ -40,6 +40,8 @@ const MAKERS = {
 	'@fuzdev/gro/fs.ts#FsDir': async () => fs.project.dir('src'),
 	'@fuzdev/gro/fs.ts#AsyncDisposable': async () => fs.temp_dir(),
 	'@fuzdev/gro/fs.ts#AsyncIterableIterator': async () => fs.project.list(),
+	'@fuzdev/gro/fs.ts#FsReadFile': async () => fs.project.open_read('package.json'),
+	'@fuzdev/gro/fs.ts#FsWriteFile': async () => (await fs.temp_dir()).open_write('opened'),
 	'@fuzdev/gro/spawn.ts#Spawn': async () => spawn,
 	'@fuzdev/gro/spawn.ts#SpawnProgram': async () => spawn.program('cat'),
 	'@fuzdev/gro/spawn.ts#SpawnChild': started,

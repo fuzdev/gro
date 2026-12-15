@@ -81,7 +81,7 @@ use crate::host::utf16_of;
 
 /// The permission bits a file `write` makes gets when its options name
 /// none, less the process's umask, as Node's `writeFile` makes one.
-const FILE_MODE: u32 = 0o666;
+pub(super) const FILE_MODE: u32 = 0o666;
 
 impl End {
     /// Whether it's the handle's own directory.
@@ -156,7 +156,7 @@ pub fn write<'s>(
 /// them; a `TypeError` for a view of a detached buffer, before anything is
 /// opened or truncated, and for anything else, read without running any of
 /// its code.
-fn data_bytes(
+pub(super) fn data_bytes(
     scope: &v8::PinScope<'_, '_>,
     data: v8::Local<'_, v8::Value>,
 ) -> Result<Vec<u8>, Failure> {
@@ -185,7 +185,7 @@ fn data_bytes(
 /// to `0o7777`, masked to `0o777`, so neither asks for a setuid, setgid,
 /// or sticky bit; anything else a `TypeError`, a `Number` object among
 /// them, never converted, so no code of a caller's runs.
-fn create_mode(
+pub(super) fn create_mode(
     scope: &v8::PinScope<'_, '_>,
     options: v8::Local<'_, v8::Value>,
     default: u32,

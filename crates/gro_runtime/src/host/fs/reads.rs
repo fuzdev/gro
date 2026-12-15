@@ -167,7 +167,7 @@ pub fn read<'s>(
 /// it held; one that grew, or reported none, as a `/proc` file reports 0,
 /// has its rest read into a `Vec` and both parts copied into a buffer of
 /// their length.
-fn read_bytes(
+pub(super) fn read_bytes(
     isolate: &mut v8::Isolate,
     mut reading: sys::Reading,
 ) -> std::io::Result<PendingArrayBuffer> {
@@ -185,7 +185,7 @@ fn read_bytes(
 }
 
 /// `bytes` as a `Uint8Array` of the buffer of its own they become.
-fn to_bytes<'s>(
+pub(super) fn to_bytes<'s>(
     scope: &v8::PinScope<'s, '_>,
     bytes: PendingArrayBuffer,
 ) -> Result<v8::Local<'s, v8::Value>, Failure> {
@@ -272,7 +272,7 @@ pub(in crate::host) fn escaped(bytes: &[u8]) -> String {
 /// `kind`, `size`, `mtime_ms`, `mode`, and `nlink`, its own to change, as the Node
 /// module's plain object is; null-prototype, so a promise resolved with it
 /// finds no `then` of the realm's.
-fn file_info<'s>(
+pub(super) fn file_info<'s>(
     scope: &v8::PinScope<'s, '_>,
     info: &sys::Info,
 ) -> Option<v8::Local<'s, v8::Value>> {

@@ -7,30 +7,31 @@
 //! absolute path from the roots, which `fs.open_dir` and `fs.real_path`
 //! take, and the grant a refusal needs ([`walk`]); the members that make a
 //! handle ([`dirs`]), read beneath one ([`reads`]), list a directory
-//! ([`listing`]), and write ([`writes`]); and the calls each op makes
-//! ([`sys`]). This module's doc owns what they share: a handle's state and
-//! scope, the lookup of a path beneath a handle, the check that the kernel
-//! serves `openat2`, how an argument is read and a failure thrown, and how
-//! an op's I/O runs.
+//! ([`listing`]), write ([`writes`]), and open a file to hold
+//! ([`files`]); and the calls each op makes ([`sys`]). This module's doc
+//! owns what they share: a handle's state and scope, the lookup of a path
+//! beneath a handle, the check that the kernel serves `openat2`, how an
+//! argument is read and a failure thrown, and how an op's I/O runs.
 //!
-//! Only a root holds a descriptor. A handle, an `FsReadDir` or an `FsDir`
-//! (`handle.rs`), holds plain data under its brand: its root's place in
-//! the table, its directory's real path beneath the root, its scope,
-//! whether it may read and whether it may write, and its holder, the
-//! project or a package, the one whose namespace made it. Its scope is what
-//! its holder's view gives the directory `fs.open_dir` or `fs.project`
-//! makes it on, and narrows: `dir()` keeps its receiver's, an
+//! A root holds a descriptor, and so does an open file ([`files`]), its
+//! own, which `close` ends; no directory handle does. A handle, an
+//! `FsReadDir` or an `FsDir` (`handle.rs`), holds plain data under its
+//! brand: its root's place in the table, its directory's real path beneath
+//! the root, its scope, whether it may read and whether it may write, and
+//! its holder, the project or a package, the one whose namespace made it.
+//! Its scope is what its holder's view gives the directory `fs.open_dir` or
+//! `fs.project` makes it on, and narrows: `dir()` keeps its receiver's, an
 //! `FsReadDir`'s dropping the write, and `readonly()` drops the write;
 //! nothing widens it, and what an op may do is never read from the run's
 //! roots, which a `remove` or a `rename` reads only to refuse a root's
 //! directory ([`roots::Held`]). Its holder is kept by every handle made
 //! from it, so it acts as that holder wherever it goes, whoever calls it,
 //! and an op's refusal is that holder's, its hint read from that holder's
-//! view. An op a handle's scope lacks is `not_granted`. Its
-//! directory's absolute path is its own `path`. So no handle owns a
-//! descriptor, none needs closing, and a handle follows its path as the
-//! Node module's does: a directory moved away isn't followed, and one moved
-//! in is what the handle names.
+//! view. An op a handle's scope lacks is `not_granted`. Its directory's
+//! absolute path is its own `path`. So no directory handle owns a
+//! descriptor, none needs closing, and one follows its path as the Node
+//! module's does: a directory moved away isn't followed, and one moved in
+//! is what the handle names.
 //!
 //! An op on a handle opens the handle's directory beneath its root's
 //! descriptor, refusing any symlink on the way, since the path it holds is
@@ -71,9 +72,12 @@
 //! exception: the buffer is V8's, so its collector counts it, and isn't
 //! `Send` (`gro_v8::PendingArrayBuffer`): the open, whose `Reading` is
 //! `Send`, can move, and the read into the buffer stays on the isolate's
-//! thread.
+//! thread. An open file's methods ([`files`]) are the other: they read
+//! and write through the run's handle on the file, an `Rc`, so they stay
+//! on that thread, and its `read` fills a view of V8's in place.
 
 pub(super) mod dirs;
+pub(super) mod files;
 pub(super) mod listing;
 pub(super) mod reads;
 mod roots;
@@ -132,6 +136,8 @@ pub struct FsState {
     /// failed check for the process, so this holds the other answer for the
     /// run, sparing every op after the first its probe.
     served: Cell<bool>,
+    /// The files the run holds open ([`files::OpenFiles`]).
+    files: files::OpenFiles,
 }
 
 /// What a root or a handle may do.

@@ -50,9 +50,9 @@ use error_class::{ENV_ERROR, FS_ERROR, NET_ERROR, SPAWN_ERROR, STDIO_ERROR};
 use exit::{ExitState, NOT_A_CODE, to_exit_code};
 use grant::require_authority;
 use handle::{
-    BLAKE3_HASHER, ENV_HANDLE, FS_DIR, FS_LISTING, FS_READ_DIR, FS_ROOT, FS_TEMP_DIR, SPAWN,
-    SPAWN_CHILD, SPAWN_OUTPUT, SPAWN_OUTPUT_ITERATOR, SPAWN_PROGRAM, SPAWN_STDIN, STDERR, STDOUT,
-    TSV_IGNORE_STACK,
+    BLAKE3_HASHER, ENV_HANDLE, FS_DIR, FS_LISTING, FS_READ_DIR, FS_READ_FILE, FS_ROOT, FS_TEMP_DIR,
+    FS_WRITE_FILE, SPAWN, SPAWN_CHILD, SPAWN_OUTPUT, SPAWN_OUTPUT_ITERATOR, SPAWN_PROGRAM,
+    SPAWN_STDIN, STDERR, STDOUT, TSV_IGNORE_STACK,
 };
 use native::native_members;
 use native::{ASYNC_DISPOSE, ASYNC_ITERATOR};
@@ -561,6 +561,13 @@ native_members! {
         fs::reads::read(state, scope, handle, path, fs::reads::Contents::Text, true, errors)
     }
 
+    /// `dir.open_read(path, options?)` ([`fs::files::open_read`]).
+    async open_read(state, _granted: FsGrant; scope, path, options) for "@fuzdev/gro/fs.ts"
+        on FS_READ_DIR(handle) throws FS_ERROR(errors)
+    {
+        fs::files::open_read(state, scope, handle, path, options, errors)
+    }
+
     /// `dir.list(path?)`, called on `handle`, which the listing's first
     /// `next()` reads ([`fs::listing::list`]).
     fn list(state, _granted: FsGrant; scope, [path]) for "@fuzdev/gro/fs.ts"
@@ -648,6 +655,13 @@ native_members! {
         fs::writes::write(state, scope, handle, path, data, options, errors)
     }
 
+    /// `dir.open_write(path, options?)` ([`fs::files::open_write`]).
+    async open_write(state, _granted: FsGrant; scope, path, options) for "@fuzdev/gro/fs.ts"
+        on FS_DIR(handle) throws FS_ERROR(errors)
+    {
+        fs::files::open_write(state, scope, handle, path, options, errors)
+    }
+
     /// `dir.mkdir(path, options?)` ([`fs::writes::mkdir`]).
     async mkdir(state, _granted: FsGrant; scope, path, options) for "@fuzdev/gro/fs.ts"
         on FS_DIR(handle) throws FS_ERROR(errors)
@@ -710,6 +724,78 @@ native_members! {
         on FS_DIR(handle) throws FS_ERROR(errors)
     {
         fs::writes::sync(state, scope, handle, errors)
+    }
+
+    /// A read file's `read(buffer)` ([`fs::files::read`]).
+    async read(state, _granted: FsGrant; scope, buffer) for "@fuzdev/gro/fs.ts"
+        on FS_READ_FILE(file) throws FS_ERROR(errors)
+    {
+        fs::files::read(state, scope, file, buffer, errors)
+    }
+
+    /// A read file's `read_all(options?)` ([`fs::files::read_all`]).
+    async read_all(state, _granted: FsGrant; scope, options) for "@fuzdev/gro/fs.ts"
+        on FS_READ_FILE(file) throws FS_ERROR(errors)
+    {
+        fs::files::read_all(state, scope, file, options, errors)
+    }
+
+    /// A read file's `stat()` ([`fs::files::stat`]).
+    async stat(state, _granted: FsGrant; scope) for "@fuzdev/gro/fs.ts"
+        on FS_READ_FILE(file) throws FS_ERROR(errors)
+    {
+        fs::files::stat(state, scope, &FS_READ_FILE, file, errors)
+    }
+
+    /// A read file's `close()` ([`fs::files::close`]).
+    async close(state, _granted: FsGrant; scope) for "@fuzdev/gro/fs.ts"
+        on FS_READ_FILE(file)
+    {
+        fs::files::close(state, scope, &FS_READ_FILE, file)
+    }
+
+    /// A read file's `[Symbol.asyncDispose]()`, its `close()`
+    /// ([`fs::files::close`]).
+    async [ASYNC_DISPOSE](state, _granted: FsGrant; scope) for "@fuzdev/gro/fs.ts"
+        on FS_READ_FILE(file)
+    {
+        fs::files::close(state, scope, &FS_READ_FILE, file)
+    }
+
+    /// A written file's `write(data)` ([`fs::files::write`]).
+    async write(state, _granted: FsGrant; scope, data) for "@fuzdev/gro/fs.ts"
+        on FS_WRITE_FILE(file) throws FS_ERROR(errors)
+    {
+        fs::files::write(state, scope, file, data, errors)
+    }
+
+    /// A written file's `sync()` ([`fs::files::sync`]).
+    async sync(state, _granted: FsGrant; scope) for "@fuzdev/gro/fs.ts"
+        on FS_WRITE_FILE(file) throws FS_ERROR(errors)
+    {
+        fs::files::sync(state, scope, file, errors)
+    }
+
+    /// A written file's `stat()` ([`fs::files::stat`]).
+    async stat(state, _granted: FsGrant; scope) for "@fuzdev/gro/fs.ts"
+        on FS_WRITE_FILE(file) throws FS_ERROR(errors)
+    {
+        fs::files::stat(state, scope, &FS_WRITE_FILE, file, errors)
+    }
+
+    /// A written file's `close()` ([`fs::files::close`]).
+    async close(state, _granted: FsGrant; scope) for "@fuzdev/gro/fs.ts"
+        on FS_WRITE_FILE(file)
+    {
+        fs::files::close(state, scope, &FS_WRITE_FILE, file)
+    }
+
+    /// A written file's `[Symbol.asyncDispose]()`, its `close()`
+    /// ([`fs::files::close`]).
+    async [ASYNC_DISPOSE](state, _granted: FsGrant; scope) for "@fuzdev/gro/fs.ts"
+        on FS_WRITE_FILE(file)
+    {
+        fs::files::close(state, scope, &FS_WRITE_FILE, file)
     }
     /// `SpawnError`, the spawn host module's error class, the host's
     /// ([`error_class::exported_class`]), extending the realm's `Error` the

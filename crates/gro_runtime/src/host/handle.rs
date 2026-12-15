@@ -140,6 +140,24 @@ pub const FS_TEMP_DIR: HandleKind = HandleKind {
     fields: &[],
 };
 
+/// The fs host module's files opened to read, its `FsReadFile`, what
+/// `open_read` returns, each holding the absolute path it was opened by as
+/// its `path`.
+pub const FS_READ_FILE: HandleKind = HandleKind {
+    brand: "@fuzdev/gro/fs.ts#FsReadFile",
+    parent: None,
+    fields: &[Field::data("path")],
+};
+
+/// The fs host module's files opened to write, its `FsWriteFile`, what
+/// `open_write` returns, each holding the absolute path it was opened by as
+/// its `path`.
+pub const FS_WRITE_FILE: HandleKind = HandleKind {
+    brand: "@fuzdev/gro/fs.ts#FsWriteFile",
+    parent: None,
+    fields: &[Field::data("path")],
+};
+
 /// The fs host module's listings, what `list` returns: an async iterator
 /// of a directory's entries, a TypeScript `AsyncIterableIterator`, as the
 /// Node module's async generator is.
@@ -384,21 +402,23 @@ impl<T: 'static> NativeTable<T> {
         self.table.borrow().len()
     }
 
-    /// Makes a handle of `kind` of `prototype` whose state names `value`,
-    /// which the table holds until the handle is collected. `None` with an
-    /// exception pending when V8 failed to make it.
+    /// Makes a handle of `kind` of `prototype`, holding `own` as its
+    /// fields ([`make`]), whose state names `value`, which the table holds
+    /// until the handle is collected. `None` with an exception pending when
+    /// V8 failed to make it.
     pub fn make<'s>(
         self: &Rc<Self>,
         scope: &mut v8::PinScope<'s, '_>,
         kind: &'static HandleKind,
         prototype: v8::Local<'s, v8::Object>,
         value: T,
+        own: &[v8::Local<'s, v8::Value>],
     ) -> Option<v8::Local<'s, v8::Object>> {
         let number = self.next.get();
         self.next.set(number + 1.0);
         let id = number.to_bits();
         let held = v8::Number::new(scope, number);
-        let made = make(scope, kind, prototype, held.into(), &[])?;
+        let made = make(scope, kind, prototype, held.into(), own)?;
         let finalized = Rc::clone(self);
         let weak = v8::Weak::with_finalizer(
             scope,
