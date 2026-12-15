@@ -34,7 +34,7 @@ enum Found {
 }
 
 /// `stat(path, options?)` called on `receiver`: the entry's info, a
-/// null-prototype record of its `kind`, `size`, `mtime_ms`, and `mode`, or
+/// null-prototype record of its `kind`, `size`, `mtime_ms`, `mode`, and `nlink`, or
 /// `null` when nothing is at `path`, following a final symlink unless
 /// `options` says `follow: false`, which a trailing `/` overrides, as in the
 /// kernel.
@@ -269,7 +269,7 @@ pub(in crate::host) fn escaped(bytes: &[u8]) -> String {
 }
 
 /// `info` as `stat` returns it: a null-prototype record of the entry's
-/// `kind`, `size`, `mtime_ms`, and `mode`, its own to change, as the Node
+/// `kind`, `size`, `mtime_ms`, `mode`, and `nlink`, its own to change, as the Node
 /// module's plain object is; null-prototype, so a promise resolved with it
 /// finds no `then` of the realm's.
 fn file_info<'s>(
@@ -281,12 +281,14 @@ fn file_info<'s>(
         name(scope, "size")?,
         name(scope, "mtime_ms")?,
         name(scope, "mode")?,
+        name(scope, "nlink")?,
     ];
     let values = [
         string(scope, file_kind_name(info.kind))?.into(),
         v8::Number::new(scope, info.size).into(),
         v8::Number::new(scope, info.mtime_ms).into(),
         v8::Integer::new_from_unsigned(scope, info.mode).into(),
+        v8::Number::new(scope, info.nlink).into(),
     ];
     let null = v8::null(scope).into();
     Some(v8::Object::with_prototype_and_properties(scope, null, &keys, &values).into())

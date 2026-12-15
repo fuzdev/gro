@@ -51,6 +51,7 @@
 @fuzdev/gro/fs.ts set_times method of @fuzdev/gro/fs.ts#FsDir length 3 async grant fs throws FsError
 @fuzdev/gro/fs.ts set_mode method of @fuzdev/gro/fs.ts#FsDir length 2 async grant fs throws FsError
 @fuzdev/gro/fs.ts symlink method of @fuzdev/gro/fs.ts#FsDir length 2 async grant fs throws FsError
+@fuzdev/gro/fs.ts sync method of @fuzdev/gro/fs.ts#FsDir length 0 async grant fs throws FsError
 @fuzdev/gro/spawn_error.ts SpawnError export class SpawnError grant-free
 @fuzdev/gro/spawn_error.ts is_spawn_error export length 2 grant-free
 @fuzdev/gro/spawn.ts spawn export handle @fuzdev/gro/spawn.ts#Spawn grant spawn

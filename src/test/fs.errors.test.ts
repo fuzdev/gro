@@ -12,6 +12,7 @@ import { join } from 'node:path';
 
 import { fs, type FsDir } from '#lib/fs.ts';
 import { FsError, is_fs_error } from '#lib/fs_error.ts';
+import { to_kind } from '#lib/internal/fs_confine.ts';
 import {
 	assert_fs_error_rejects,
 	assert_fs_error_throws,
@@ -33,6 +34,11 @@ afterEach(() => {
 });
 
 describe('error kinds', () => {
+	test('a full filesystem is `no_space`, a quota reached `io_error`', () => {
+		assert.strictEqual(to_kind('ENOSPC'), 'no_space');
+		assert.strictEqual(to_kind('EDQUOT'), 'io_error');
+	});
+
 	test('reading a directory is `is_a_directory`, through a file is `not_a_directory`', async () => {
 		mkdirSync(join(sandbox.root, 'd'));
 		writeFileSync(join(sandbox.root, 'f.txt'), '');

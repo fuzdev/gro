@@ -1,7 +1,7 @@
 //! What no committed tree or Node run can show: a FIFO's read refused at
 //! once, reads held within a data cap and in memory once, a name that
-//! isn't UTF-8, listings holding no descriptor, and a write of a view of a
-//! detached buffer refused before its target is opened.
+//! isn't UTF-8, a hard link's count, listings holding no descriptor, and a
+//! write of a view of a detached buffer refused before its target is opened.
 
 use std::time::Duration;
 
@@ -501,5 +501,53 @@ fn fs_write_refuses_a_view_of_a_detached_buffer() {
             "new_exists": false,
             "live_text": "hi",
         })
+    );
+}
+
+/// The script [`fs_stat_counts_hard_links`] runs: `nlink` of a file with a
+/// second name, read by each name, by `stat_sync`, and of a symlink to it
+/// kept and followed, as a JSON line.
+const FS_NLINK: &str = "import { fs } from '@fuzdev/gro/fs.ts';
+const p = fs.project;
+console.log(JSON.stringify({
+\ta: (await p.stat('a.txt')).nlink,
+\tb: (await p.stat('b.txt')).nlink,
+\tsync: p.stat_sync('a.txt').nlink,
+\tkept: (await p.stat('to_a', { follow: false })).nlink,
+\tfollowed: (await p.stat('to_a')).nlink,
+\tlone: (await p.stat('package.json')).nlink,
+}));
+";
+
+/// `stat`'s `nlink` is the entry's own count of hard links, which no
+/// committed tree can hold: a file with a second name counts two by either
+/// name and through a symlink followed, the symlink kept counts its own one.
+#[test]
+fn fs_stat_counts_hard_links() {
+    let project = Scratch::new(
+        "fs_nlink",
+        &[
+            (
+                "package.json",
+                "{\"name\": \"fs_nlink\", \"type\": \"module\"}\n",
+            ),
+            ("main.js", FS_NLINK),
+            ("a.txt", "abc"),
+        ],
+    );
+    std::fs::hard_link(project.0.join("a.txt"), project.0.join("b.txt")).unwrap();
+    std::os::unix::fs::symlink("a.txt", project.0.join("to_a")).unwrap();
+    let mut command = fgro_command(&["run", "main.js"]);
+    command.env_clear().current_dir(&project.0);
+    let output = spawn(command, b"");
+    assert_eq!(
+        String::from_utf8(without_unboxed_note(output.stderr)).unwrap(),
+        ""
+    );
+    assert_eq!(output.status.code(), Some(0));
+    let ended: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(
+        ended,
+        serde_json::json!({"a": 2, "b": 2, "sync": 2, "kept": 1, "followed": 2, "lone": 1})
     );
 }

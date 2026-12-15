@@ -1327,6 +1327,8 @@ fs_error_kinds! {
     OutsideRoot => "outside_root",
     /// A reach outside what the run granted.
     NotGranted => NOT_GRANTED,
+    /// The filesystem has no space left (`ENOSPC`).
+    NoSpace => "no_space",
     /// Every failure without a kind of its own.
     IoError => "io_error",
 }
@@ -1351,6 +1353,7 @@ fn kind_of(error: &std::io::Error) -> FsErrorKind {
         ErrorKind::NotADirectory => FsErrorKind::NotADirectory,
         ErrorKind::IsADirectory => FsErrorKind::IsADirectory,
         ErrorKind::DirectoryNotEmpty => FsErrorKind::NotEmpty,
+        ErrorKind::StorageFull => FsErrorKind::NoSpace,
         _ => FsErrorKind::IoError,
     }
 }

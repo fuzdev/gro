@@ -1,6 +1,7 @@
 import { describe, test, assert, beforeEach, afterEach } from 'vitest';
 import {
 	existsSync,
+	linkSync,
 	lstatSync,
 	mkdirSync,
 	readdirSync,
@@ -22,7 +23,7 @@ import {
 	remove_fs_sandbox,
 	type FsSandbox
 } from './fs_test_helpers.ts';
-import { assert_awaits_as_itself } from './test_helpers.ts';
+import { assert_awaits_as_itself, assert_rejects_type } from './test_helpers.ts';
 
 let sandbox: FsSandbox;
 let dir: FsDir;
@@ -285,7 +286,7 @@ describe('read and write', () => {
 });
 
 describe('stat, exists, list', () => {
-	test('stat reports kind, size, mode, and mtime', async () => {
+	test('stat reports kind, size, mode, mtime, and link count', async () => {
 		await dir.write('a.txt', 'abc');
 		await dir.mkdir('d');
 		const info = await dir.stat('a.txt');
@@ -294,9 +295,13 @@ describe('stat, exists, list', () => {
 		assert.strictEqual(info.size, 3);
 		assert.strictEqual(info.mtime_ms, lstatSync(join(sandbox.root, 'a.txt')).mtimeMs);
 		assert.strictEqual(info.mode, lstatSync(join(sandbox.root, 'a.txt')).mode & 0o7777);
+		assert.strictEqual(info.nlink, 1);
 		assert.strictEqual((await dir.stat('d'))!.kind, 'directory');
 		assert.strictEqual((await dir.stat(''))!.kind, 'directory');
 		assert.deepEqual(dir.stat_sync('a.txt'), info);
+		linkSync(join(sandbox.root, 'a.txt'), join(sandbox.root, 'b.txt'));
+		assert.strictEqual((await dir.stat('a.txt'))!.nlink, 2);
+		assert.strictEqual(dir.stat_sync('b.txt')!.nlink, 2);
 	});
 
 	test('stat follows a symlink unless told not to', async () => {
@@ -483,6 +488,41 @@ describe('mkdir and remove', () => {
 	});
 });
 
+describe('sync', () => {
+	test("syncs the handle's own directory, a subdirectory through its handle", async () => {
+		await dir.mkdir('d');
+		await dir.write('d/a.txt', 'a');
+		await dir.sync();
+		await dir.dir('d').sync();
+	});
+
+	test("a handle whose directory is gone or replaced can't sync it", async () => {
+		await dir.mkdir('d');
+		await dir.mkdir('e');
+		const d = dir.dir('d');
+		await dir.remove('d');
+		await assert_fs_error_rejects(d.sync(), 'not_found');
+		await dir.write('d', '');
+		await assert_fs_error_rejects(d.sync(), 'not_a_directory');
+		await dir.remove('d');
+		symlinkSync('e', join(sandbox.root, 'd'));
+		await assert_fs_error_rejects(d.sync(), 'outside_root');
+		await dir.remove('d');
+		symlinkSync(sandbox.outside, join(sandbox.root, 'd'));
+		await assert_fs_error_rejects(d.sync(), 'outside_root');
+	});
+
+	test('takes no receiver but a handle', async () => {
+		const proto = Object.getPrototypeOf(dir);
+		for (const fake of [
+			{ path: sandbox.outside },
+			Object.assign(Object.create(proto), { path: sandbox.outside })
+		]) {
+			await assert_rejects_type(async () => proto.sync.apply(fake, []), 'sync');
+		}
+	});
+});
+
 describe('rename and copy', () => {
 	test('rename moves an entry, replacing a file at the target', async () => {
 		await dir.write('a.txt', 'a');
@@ -607,6 +647,7 @@ describe('narrowing', () => {
 				'set_times',
 				'set_mode',
 				'symlink',
+				'sync',
 				'readonly'
 			]) {
 				assert.ok(!(name in handle), `read-only handle has \`${name}\``);

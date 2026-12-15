@@ -106,6 +106,7 @@ const {
 	lutimes,
 	mkdir,
 	mkdtemp,
+	open,
 	opendir,
 	readFile,
 	readlink,
@@ -119,6 +120,7 @@ const {
 	writeFile
 } = node_fs_promises;
 const { closeSync, fstatSync, lstatSync, openSync, readFileSync, statSync } = node_fs;
+const { O_DIRECTORY, O_RDONLY } = node_fs.constants;
 const { tmpdir } = node_os;
 const { versions } = globalThis.process;
 const { dirname, isAbsolute } = node_path;
@@ -154,6 +156,11 @@ export interface FileInfo {
 	 * The permission bits, like `0o644`, without the file type bits.
 	 */
 	mode: number;
+	/**
+	 * The count of hard links, the names the entry has across the filesystem,
+	 * so a check can refuse a file that another name could change.
+	 */
+	nlink: number;
 }
 
 /**
@@ -383,6 +390,17 @@ export interface FsDir extends FsReadDir {
 	 * `outside_root`
 	 */
 	symlink(path: string, target: string): Promise<'created' | 'exists'>;
+	/**
+	 * Flushes the handle's own directory to storage (`fsync`), so the entries made, renamed,
+	 * or removed in it outlast a crash, as after a write's temp file is renamed into place.
+	 * It changes no entry, and the kernel syncs a directory only through a read open of it,
+	 * so on the runtime it takes the handle's read: one that doesn't read is refused.
+	 * To sync a directory beneath, sync the handle `dir()` makes on it.
+	 * @throws `FsError` - `not_found` for a handle whose directory is gone, `not_a_directory` when a
+	 * file is in its place, `outside_root` when a symlink is, `permission_denied`, `io_error`,
+	 * `not_granted` on the runtime
+	 */
+	sync(): Promise<void>;
 }
 
 /**
@@ -431,7 +449,8 @@ const to_file_info = (s: Stats): FileInfo => ({
 	kind: to_file_kind(s),
 	size: s.size,
 	mtime_ms: s.mtimeMs,
-	mode: s.mode & 0o7777
+	mode: s.mode & 0o7777,
+	nlink: s.nlink
 });
 
 // a plain `Uint8Array` of a Node `Buffer`'s bytes, so code can't come to rely on `Buffer` methods:
@@ -924,6 +943,22 @@ class NodeFsDir extends NodeFsReadDir implements FsDir {
 		try {
 			const target = await confine(this.#root, path, lexical, true, true);
 			await chmod(to_op_path(target, lexical), checked_mode);
+		} catch (error) {
+			throw to_fs_error(error, lexical.path);
+		}
+	}
+
+	async sync(): Promise<void> {
+		const lexical = to_lexical_path(this.#root, '.');
+		try {
+			const target = to_op_path(await confine(this.#root, '.', lexical, true, true), lexical);
+			// `O_DIRECTORY`, so a file in the directory's place is `not_a_directory`, as on the runtime
+			const file = await open(target, O_RDONLY | O_DIRECTORY);
+			try {
+				await file.sync();
+			} finally {
+				await file.close();
+			}
 		} catch (error) {
 			throw to_fs_error(error, lexical.path);
 		}

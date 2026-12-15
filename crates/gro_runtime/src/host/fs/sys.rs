@@ -33,6 +33,8 @@ pub struct Info {
     pub mtime_ms: f64,
     /// Its permission bits, without the file type's.
     pub mode: u32,
+    /// Its count of hard links, as Node's `nlink`.
+    pub nlink: f64,
 }
 
 /// An entry of a listed directory.
@@ -179,14 +181,15 @@ pub fn stat(
     let stat = beneath::stat(dir, Path::new(&rel), final_link).map_err(OpError::Target)?;
     #[expect(
         clippy::cast_precision_loss,
-        reason = "Node's `size` is the same double"
+        reason = "Node's `size` and `nlink` are the same doubles"
     )]
-    let size = stat.size as f64;
+    let (size, nlink) = (stat.size as f64, stat.nlink as f64);
     Ok(Info {
         kind: stat.kind,
         size,
         mtime_ms: stat.mtime_ms(),
         mode: stat.mode,
+        nlink,
     })
 }
 
@@ -425,6 +428,13 @@ pub fn set_mode(
 ) -> Result<(), OpError> {
     let handle = HandleDir::open(&root, &beneath).map_err(OpError::Handle)?;
     beneath::set_mode(handle.fd(), Path::new(&rel), mode).map_err(OpError::Target)
+}
+
+/// Flushes the directory at `rel` beneath the handle's directory, at
+/// `beneath` the root, to its storage ([`beneath::sync_dir`]).
+pub fn sync_dir(root: Arc<OwnedFd>, beneath: String, rel: String) -> Result<(), OpError> {
+    let handle = HandleDir::open(&root, &beneath).map_err(OpError::Handle)?;
+    beneath::sync_dir(handle.fd(), Path::new(&rel)).map_err(OpError::Target)
 }
 
 /// Sets the access and modification times of the entry at `rel` beneath

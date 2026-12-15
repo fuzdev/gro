@@ -199,6 +199,8 @@ const EXERCISES = new Map([
 	['@fuzdev/gro/fs.ts fs.project.set_times', [[ABOVE, { mtime_ms: 0 }]]],
 	['@fuzdev/gro/fs.ts fs.project.set_mode', [[ABOVE, 0o644]]],
 	['@fuzdev/gro/fs.ts fs.project.symlink', [[ABOVE, 'x']]],
+	// the project's directory synced, which takes only the read the run has
+	['@fuzdev/gro/fs.ts fs.project.sync', []],
 	// each write built on gro through `written`, a handle on a directory the run writes, with
 	// data and options, so a hostile one in their place is read: a file written, made new, a
 	// directory made, a file renamed, a missing file and a directory removed, a file's times and
@@ -225,6 +227,7 @@ const EXERCISES = new Map([
 	],
 	['@fuzdev/gro/fs.ts written.set_mode', [['made.txt', 0o644]]],
 	['@fuzdev/gro/fs.ts written.symlink', [['link', 'made.txt']]],
+	['@fuzdev/gro/fs.ts written.sync', []],
 	[
 		'@fuzdev/gro/fs.ts written.copy',
 		[
@@ -384,7 +387,8 @@ for (const name of [
 	'copy',
 	'set_times',
 	'set_mode',
-	'symlink'
+	'symlink',
+	'sync'
 ]) {
 	exerciser.exercise(`@fuzdev/gro/fs.ts written.${name}`, written_prototype[name], written, 1);
 }

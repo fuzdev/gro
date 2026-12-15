@@ -231,6 +231,7 @@ const ended = {
 \twrite_only_reads: await how(async () => (await fs.open_dir(w)).read_text('f.txt')),
 \twrite_only_stats: await how(async () => (await fs.open_dir(w)).stat('f.txt')),
 \twrite_only_lists: await how(async () => first((await fs.open_dir(w)).list())),
+\twrite_only_syncs: await how(async () => (await fs.open_dir(w)).sync()),
 \twrite_only_writes: await how(async () => (await fs.open_dir(w)).write('x.txt', 'x')),
 \twrite_only_sub_writes: await how(async () => (await fs.open_dir(w)).dir('sub').mkdir('x')),
 \twrite_only_sub_reads: await how(async () => (await fs.open_dir(w)).dir('sub').exists('g.txt')),
@@ -238,6 +239,7 @@ const ended = {
 \twrite_only_real_path: await how(() => fs.real_path(`${w}/f.txt`)),
 \tinner_write_reads: await how(async () => (await fs.open_dir(`${p}/out`)).read_text('f.txt')),
 \tinner_write_writes: await how(async () => (await fs.open_dir(`${p}/out`)).remove('f.txt')),
+\tinner_write_syncs: await how(async () => (await fs.open_dir(`${p}/out`)).sync()),
 \tinner_write_climbs: await how(async () => (await fs.open_dir(`${p}/out/up/sub`)).path === `${p}/sub`),
 \tproject_dir_writes: await how(() => fs.project.dir('out').write('x.txt', 'x')),
 \tproject_writes: await how(() => fs.project.write('x.txt', 'x')),
@@ -251,7 +253,8 @@ console.log(JSON.stringify(ended));
 /// project's: a read root by a path through a symlink, which matches by
 /// that path and its real one alike, the handle named by its real path; a
 /// root only written, whose handles write and narrow, each write landing
-/// where it names, but read nothing, `fs.real_path` included; a relative
+/// where it names, but read nothing, `fs.real_path` included, nor sync
+/// their directory, which the kernel does through a read; a relative
 /// write root inside the project, read as the project is, and reaching
 /// the project through a symlink out of it; and
 /// `fs.project`, whose handles never write, whatever root inside it is
@@ -331,6 +334,7 @@ fn fs_roots_by_flag_scope_their_handles() {
             "write_only_reads": ["FsError", "not_granted"],
             "write_only_stats": ["FsError", "not_granted"],
             "write_only_lists": ["FsError", "not_granted"],
+            "write_only_syncs": ["FsError", "not_granted"],
             "write_only_writes": ["ok", null],
             "write_only_sub_writes": ["ok", null],
             "write_only_sub_reads": ["FsError", "not_granted"],
@@ -338,6 +342,7 @@ fn fs_roots_by_flag_scope_their_handles() {
             "write_only_real_path": ["FsError", "not_granted"],
             "inner_write_reads": ["ok", "inner"],
             "inner_write_writes": ["ok", null],
+            "inner_write_syncs": ["ok", null],
             "inner_write_climbs": ["ok", true],
             "project_dir_writes": ["FsError", "not_granted"],
             "project_writes": ["FsError", "not_granted"],

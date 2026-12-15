@@ -115,7 +115,9 @@ const to_tree_dir = (entries: Array<TreeEntry>): FsReadDir => {
 	}
 	const stat = (path: string): Promise<FileInfo | null> => {
 		const entry = path === '' ? { kind: 'directory' as const } : kinds.get(path);
-		return Promise.resolve(entry ? { kind: entry.kind, size: 0, mtime_ms: 0, mode: 0o755 } : null);
+		return Promise.resolve(
+			entry ? { kind: entry.kind, size: 0, mtime_ms: 0, mode: 0o755, nlink: 1 } : null
+		);
 	};
 	async function* list(path = ''): AsyncIterable<DirEntry> {
 		if (kinds.get(path)?.unreadable) throw new FsError('permission_denied', `${ROOT}/${path}`);

@@ -704,6 +704,13 @@ native_members! {
     {
         fs::writes::symlink(state, scope, handle, path, target, errors)
     }
+
+    /// `dir.sync()` ([`fs::writes::sync`]).
+    async sync(state, _granted: FsGrant; scope) for "@fuzdev/gro/fs.ts"
+        on FS_DIR(handle) throws FS_ERROR(errors)
+    {
+        fs::writes::sync(state, scope, handle, errors)
+    }
     /// `SpawnError`, the spawn host module's error class, the host's
     /// ([`error_class::exported_class`]), extending the realm's `Error` the
     /// namespace op held.

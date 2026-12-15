@@ -229,6 +229,8 @@ fn an_op_s_failure_is_named_as_the_node_module_names_it() {
         (libc::ENOTDIR, "not_a_directory"),
         (libc::EISDIR, "is_a_directory"),
         (libc::ENOTEMPTY, "not_empty"),
+        (libc::ENOSPC, "no_space"),
+        (libc::EDQUOT, "io_error"),
         (libc::EAGAIN, "io_error"),
         (libc::ENAMETOOLONG, "io_error"),
         (libc::EXDEV, "io_error"),

@@ -29,11 +29,13 @@
 //! - [`path_beneath`] reads the path the kernel holds for what a
 //!   descriptor names, beneath a root's, held to name that entry by a
 //!   lookup beneath the root's descriptor.
-//! - [`stat`] reports an entry's kind, size, permission bits, and
-//!   modification time ([`Stat`]), its final symlink followed or not
-//!   ([`FinalLink`]).
+//! - [`stat`] reports an entry's kind, size, permission bits,
+//!   modification time, and link count ([`Stat`]), its final symlink
+//!   followed or not ([`FinalLink`]).
 //! - [`read_dir`] lists a directory's entries ([`DirEntry`]), names as the
 //!   kernel's bytes, `.` and `..` left out, in the kernel's order.
+//! - [`sync_dir`] flushes a directory beneath to storage, opened to read
+//!   with every symlink refused.
 //! - [`set_mode`] sets an entry's permission bits and [`set_times`] its
 //!   access and modification times, each on the entry a final symlink
 //!   leads to beneath the descriptor, opened as a path only and acted on
@@ -259,6 +261,8 @@ pub struct Stat {
     /// Its modification time's nanoseconds past [`Stat::mtime_sec`], below a
     /// billion.
     pub mtime_nsec: u32,
+    /// Its count of hard links, the names it has across the filesystem.
+    pub nlink: u64,
 }
 
 impl Stat {
@@ -748,6 +752,7 @@ pub fn stat(dir: BorrowedFd<'_>, path: &Path, final_link: FinalLink) -> io::Resu
         mtime_sec: metadata.mtime(),
         // the kernel's are below a billion
         mtime_nsec: u32::try_from(metadata.mtime_nsec()).unwrap_or(0),
+        nlink: metadata.nlink(),
     })
 }
 
@@ -772,6 +777,30 @@ pub fn read_dir(dir: BorrowedFd<'_>, path: &Path) -> io::Result<Vec<DirEntry>> {
         BENEATH,
     )?;
     entries(fd.as_fd())
+}
+
+/// Flushes the directory at `path` beneath `dir` to its storage (`fsync`),
+/// so the entries made, renamed, or removed in it outlast a crash.
+///
+/// The directory is opened by `openat2` (`O_RDONLY | O_DIRECTORY`, every
+/// symlink refused), since the kernel syncs no `O_PATH` descriptor
+/// (`EBADF`), so Landlock allows it only where it lets the directory be
+/// read (`ReadDir`).
+///
+/// # Errors
+///
+/// Returns the kernel's error as the [module doc](self) lists them,
+/// `ENOTDIR` for anything but a directory and `ELOOP` for a symlink, else
+/// the sync's.
+pub fn sync_dir(dir: BorrowedFd<'_>, path: &Path) -> io::Result<()> {
+    let fd = openat2(
+        dir,
+        &to_c_path(path.as_os_str())?,
+        libc::O_RDONLY | libc::O_DIRECTORY,
+        0,
+        BENEATH | libc::RESOLVE_NO_SYMLINKS,
+    )?;
+    File::from(fd).sync_all()
 }
 
 /// Sets the permission bits of the entry at `path` beneath `dir`, a final

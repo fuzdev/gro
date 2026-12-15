@@ -15,7 +15,8 @@ import { is_error_class_named } from './internal/error_class.ts';
  * Why an fs op failed. `outside_root` is a path that would leave its handle;
  * `not_granted` is a reach outside what the run granted, refused whether or not anything
  * is there, which only the runtime's builtin module throws, since the Node module checks
- * no grant; `io_error` is every failure without a kind of its own.
+ * no grant; `no_space` is a filesystem with no space left (`ENOSPC`), so a caller can tell
+ * a full disk from another failure; `io_error` is every failure without a kind of its own.
  */
 export type FsErrorKind =
 	| 'not_found'
@@ -26,6 +27,7 @@ export type FsErrorKind =
 	| 'not_empty'
 	| 'outside_root'
 	| 'not_granted'
+	| 'no_space'
 	| 'io_error';
 
 // set in the class's static block, where the private brand is in scope

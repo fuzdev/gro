@@ -891,6 +891,19 @@
 		"differs": []
 	},
 	{
+		"name": "fs_sync",
+		"module": "fs",
+		"args": ["sync"],
+		"flags": ["--allow-write=scratch"],
+		"scratch": {
+			"dir": "scratch",
+			"links": {
+				"to_sub": "sub"
+			}
+		},
+		"differs": []
+	},
+	{
 		"name": "fs_symlink",
 		"module": "fs",
 		"args": ["symlink"],

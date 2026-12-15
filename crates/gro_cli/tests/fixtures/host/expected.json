@@ -9787,7 +9787,8 @@
 				"kind",
 				"size",
 				"mtime_ms",
-				"mode"
+				"mode",
+				"nlink"
 			],
 			"info_null_prototype": false,
 			"listing": {
@@ -18812,6 +18813,52 @@
 				"to_file (symlink)",
 				"to_sub (symlink)",
 				"zero.txt: "
+			]
+		}
+	},
+	"fs_sync": {
+		"code": 0,
+		"output": {
+			"its_own_directory": {},
+			"a_subdirectory": {},
+			"through_a_link": {},
+			"gone": {
+				"rejected": {
+					"class": "FsError",
+					"message": "not_found: {project}/scratch/replaced",
+					"kind": "not_found",
+					"path": "{project}/scratch/replaced"
+				}
+			},
+			"by_a_file": {
+				"rejected": {
+					"class": "FsError",
+					"message": "not_a_directory: {project}/scratch/replaced",
+					"kind": "not_a_directory",
+					"path": "{project}/scratch/replaced"
+				}
+			},
+			"by_a_link_inside": {
+				"rejected": {
+					"class": "FsError",
+					"message": "outside_root: .",
+					"kind": "outside_root",
+					"path": "."
+				}
+			},
+			"by_a_link_out": {
+				"rejected": {
+					"class": "FsError",
+					"message": "outside_root: .",
+					"kind": "outside_root",
+					"path": "."
+				}
+			},
+			"tree": [
+				"a.txt: a",
+				"sub/",
+				"sub/b.txt: b",
+				"to_sub (symlink)"
 			]
 		}
 	},

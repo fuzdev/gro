@@ -729,7 +729,7 @@ fn open_as_a_directory() {
 }
 
 /// `stat` reports a file's, a directory's, and a symlink's kind, size,
-/// mode, and modification time, the link kept or followed.
+/// mode, modification time, and link count, the link kept or followed.
 #[test]
 fn stat_reports_each_kind() {
     let scratch = Scratch::new("stat");
@@ -751,8 +751,13 @@ fn stat_reports_each_kind() {
             mode: 0o640,
             mtime_sec: there.mtime(),
             mtime_nsec: u32::try_from(there.mtime_nsec()).unwrap(),
+            nlink: 1,
         }
     );
+    fs::hard_link(scratch.root("f"), scratch.root("f2")).unwrap();
+    let linked = beneath::stat(root.as_fd(), p("f"), FinalLink::Keep).unwrap();
+    assert_eq!(linked.nlink, 2);
+    fs::remove_file(scratch.root("f2")).unwrap();
     let followed = beneath::stat(root.as_fd(), p("to_f"), FinalLink::Follow).unwrap();
     assert_eq!(followed, f);
     let kept = beneath::stat(root.as_fd(), p("to_f"), FinalLink::Keep).unwrap();
@@ -775,6 +780,31 @@ fn stat_reports_each_kind() {
     }
 }
 
+/// `sync_dir` syncs a directory beneath, its own included, and refuses a
+/// file and any symlink, even to a directory beneath.
+#[test]
+fn sync_dir_syncs_only_a_directory() {
+    let scratch = Scratch::new("sync_dir");
+    fs::create_dir(scratch.root("d")).unwrap();
+    fs::write(scratch.root("f"), "").unwrap();
+    symlink("d", scratch.root("to_d")).unwrap();
+    let root = scratch.root_fd();
+    beneath::sync_dir(root.as_fd(), p(".")).unwrap();
+    beneath::sync_dir(root.as_fd(), p("d")).unwrap();
+    for (path, expected) in [
+        ("f", libc::ENOTDIR),
+        ("to_d", libc::ELOOP),
+        ("missing", libc::ENOENT),
+        ("..", libc::EXDEV),
+    ] {
+        assert_eq!(
+            code(beneath::sync_dir(root.as_fd(), p(path))),
+            expected,
+            "{path}"
+        );
+    }
+}
+
 /// `mtime_ms` is the double Node's `mtimeMs` is, each value here printed by
 /// Node 26 for a file with that time.
 #[test]
@@ -794,6 +824,7 @@ fn mtime_ms_is_node_s_double() {
             mode: 0,
             mtime_sec: sec,
             mtime_nsec: nsec,
+            nlink: 1,
         };
         assert_eq!(
             stat.mtime_ms().to_bits(),

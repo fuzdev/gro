@@ -102,7 +102,9 @@ await out.write('notes.json', JSON.stringify({text}));
   When the directory is moved or replaced, the handle follows the path,
   refused when the path now resolves elsewhere (`outside_root`) or nowhere (`not_found`).
 - Errors are `FsError`, typed by `kind` (`not_found`, `already_exists`, `permission_denied`,
-  `not_a_directory`, `is_a_directory`, `not_empty`, `outside_root`, `not_granted`, `io_error`).
+  `not_a_directory`, `is_a_directory`, `not_empty`, `outside_root`, `not_granted`, `no_space`, `io_error`).
+  `no_space` is a filesystem with no space left (`ENOSPC`), so a caller can tell a full disk from another failure;
+  a quota reached (`EDQUOT`) stays `io_error`.
   `not_granted` is a reach outside what the run granted, refused at the call whether or not anything is there,
   so it reveals nothing outside the grants; only the runtime's builtin module throws it, since the Node module checks no grant.
   What a handle may do still tells what it reaches: a handle that only writes learns, from how its writes end,
@@ -153,6 +155,11 @@ await out.write('notes.json', JSON.stringify({text}));
   It follows a final symlink, confined, since Linux has no mode for a link.
   `write`'s and `mkdir`'s `mode` take the same bits, an integer from `0` to `0o7777` masked to `0o777`, before the umask applies;
   `mkdir`'s goes to each directory it makes, `recursive` included, and one already there keeps its own.
+- `stat`'s record holds `kind`, `size`, `mtime_ms`, `mode`, and `nlink`, the entry's count of hard links,
+  so a check can refuse a file another name could change.
+- `dir.sync()` flushes the handle's own directory to storage (`fsync`), so the entries made, renamed, or removed in it outlast a crash,
+  as after a temp file is renamed into place; a directory beneath syncs through the handle `dir()` makes on it.
+  It changes no entry, and the kernel syncs a directory only through a read open of it, so it takes the handle's read, never its write.
 
 The module's TSDoc has each op's contract.
 
@@ -186,7 +193,7 @@ How each part is built is in the module docs of `crates/gro_runtime/src/host/fs.
   a program writes a granted directory through a handle `fs.open_dir` makes on it.
   A package's handles take the scope its accepted directories have there instead, and act as the package wherever they go;
   its `dir()` on a handle above every one of them reaches none outside them ([the policy file](authority.md#the-policy-file)).
-  A read op (`stat`, `exists`, the reads, `read_link`, `list`) through a handle that doesn't read is `not_granted`, after its path is checked and before anything is looked up,
+  A read op (`stat`, `exists`, the reads, `read_link`, `list`, and `sync`, whose kernel call opens the directory to read) through a handle that doesn't read is `not_granted`, after its path is checked and before anything is looked up,
   and so is a write op through one that doesn't write, after its paths are checked, and a built one's other arguments.
   A `copy` reads its `from`, so a handle that doesn't read is refused it naming `from`, before the write is judged.
   `set_times`, `set_mode`, and `symlink` each write.

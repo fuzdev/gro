@@ -52,6 +52,8 @@ export const to_kind = (code: unknown): FsErrorKind => {
 			return 'is_a_directory';
 		case 'ENOTEMPTY':
 			return 'not_empty';
+		case 'ENOSPC':
+			return 'no_space';
 		default:
 			return 'io_error';
 	}

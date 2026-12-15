@@ -980,6 +980,33 @@ const SCENARIOS = {
 		await dir.set_mode('zero.txt', 0o644);
 		return { ...ended, tree: await tree(dir) };
 	},
+	// `sync` of a handle on `scratch/`, one beneath it, and handles whose directory is gone,
+	// replaced by a file, or replaced by a link inside the handle's root or out of it
+	sync: async (ns) => {
+		const dir = await open_scratch(ns);
+		/** @type {(make: (name: string) => Promise<unknown>) => () => Promise<unknown>} */
+		const replaced = (make) => async () => {
+			await dir.mkdir('replaced');
+			const handle = dir.dir('replaced');
+			await dir.remove('replaced');
+			await make('replaced');
+			try {
+				return await handle.sync();
+			} finally {
+				await dir.remove('replaced', { missing_ok: true });
+			}
+		};
+		const ended = await outcomes({
+			its_own_directory: () => dir.sync(),
+			a_subdirectory: () => dir.dir('sub').sync(),
+			through_a_link: () => dir.dir('to_sub').sync(),
+			gone: replaced(async () => {}),
+			by_a_file: replaced((name) => dir.write(name, '')),
+			by_a_link_inside: replaced((name) => dir.symlink(name, 'sub')),
+			by_a_link_out: replaced((name) => dir.symlink(name, '..'))
+		});
+		return { ...ended, tree: await tree(dir) };
+	},
 	// `symlink` of each kind of path and target, through a handle on `scratch/`, each link made
 	// shown by the target `read_link` reads back
 	symlink: async (ns) => {

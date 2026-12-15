@@ -1,5 +1,7 @@
-//! The ops that write through an `FsDir`: `write`, `mkdir`, `remove`,
-//! `rename`, `copy`, `set_times`, `set_mode`, and `symlink`. Each checks its
+//! The ops of an `FsDir` beyond its reads: `write`, `mkdir`, `remove`,
+//! `rename`, `copy`, `set_times`, `set_mode`, and `symlink`, each a write,
+//! and `sync`, which flushes the handle's directory to storage and takes
+//! the handle's read ([`sync`]). Each checks its
 //! paths as the Node module checks them, then its other arguments, read as
 //! data ([`read_option`]), then that the handle may do it: `copy`, which
 //! reads its `from`, is refused `not_granted` naming `from` when the handle
@@ -468,6 +470,32 @@ pub fn set_mode<'s>(
     })();
     // no box's cause: Landlock gates no mode or time, so the box never
     // refuses one
+    finish(state, scope, Some(errors), result)
+}
+
+/// `sync()` called on `receiver`: flushes the handle's own directory to its
+/// storage (`fsync`), so the entries made, renamed, or removed in it outlast
+/// a crash ([`sys::sync_dir`]). It changes no entry, and the kernel syncs a
+/// directory only through a read open of it, which the box allows only
+/// where the handle's root reads, so it takes the handle's read, never its
+/// write: a handle that doesn't read is refused it `not_granted`, naming
+/// its own directory.
+pub fn sync<'s>(
+    state: &OpState,
+    scope: &v8::PinScope<'s, '_>,
+    receiver: v8::Local<'s, v8::Value>,
+    errors: DeclaredFamily,
+) -> Option<v8::Local<'s, v8::Value>> {
+    let result = (|| {
+        let op = Op::new(state, scope, &FS_DIR, receiver)?;
+        let end = op.resolve(".".to_owned(), Access::Read)?;
+        op.check(Access::Read, &[&end], false)?;
+        let (fd, dir, rel) = op.call(&end)?;
+        sys::sync_dir(fd, dir, rel).map_err(|error| op.failure(&end, error))?;
+        Ok(v8::undefined(scope).into())
+    })();
+    // no box's cause: the handle reads its directory, so its root does,
+    // and the box lets that root's directories be read
     finish(state, scope, Some(errors), result)
 }
 

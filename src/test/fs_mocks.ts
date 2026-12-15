@@ -37,7 +37,8 @@ const OPS = [
 	'copy',
 	'set_times',
 	'set_mode',
-	'symlink'
+	'symlink',
+	'sync'
 ] as const;
 
 /**
@@ -56,7 +57,9 @@ export const create_mock_fs_dir = (path: string): MockFsDir => {
 };
 
 // the ops whose first argument is a path, and the two that take two
-const PATH_OPS = OPS.filter((op) => op !== 'readonly' && op !== 'rename' && op !== 'copy');
+const PATH_OPS = OPS.filter(
+	(op) => op !== 'readonly' && op !== 'sync' && op !== 'rename' && op !== 'copy'
+);
 
 /**
  * A handle on the directory at `path` beneath the mock `project`, each op run on `project`
@@ -75,6 +78,10 @@ const create_mock_fs_subdir = (project: MockFsDir, path: string): FsDir => {
 			(project[op] as (...args: Array<unknown>) => unknown)(beneath(from), beneath(to), ...rest);
 	}
 	dir.readonly = () => dir;
+	// the project's mock syncs the project, so a subdirectory's sync has none to run on
+	dir.sync = () => {
+		throw Error(`mock FsDir.sync not set for ${path}`);
+	};
 	return dir as unknown as FsDir;
 };
 
@@ -155,7 +162,8 @@ export const to_mock_file_info = (size = 1024): FileInfo => ({
 	kind: 'file',
 	size,
 	mtime_ms: 1729512000000,
-	mode: 0o644
+	mode: 0o644,
+	nlink: 1
 });
 
 /**
