@@ -429,7 +429,8 @@ export interface SpawnProgram {
 	 * or a malformed option
 	 * @throws `SpawnError` - `launch_failed`, also for a `signal` already aborted or a script
 	 * whose found path now leads to another file
-	 * @throws `RangeError` - when memory for a stream can't be allocated, the child killed first
+	 * @throws `RangeError` - when memory for a stream can't be allocated, a child still running
+	 * killed first
 	 */
 	out(args: ReadonlyArray<string>, options?: SpawnOutOptions): Promise<SpawnOutput>;
 	/**
@@ -440,7 +441,8 @@ export interface SpawnProgram {
 	 * or a malformed option
 	 * @throws `SpawnError` - `launch_failed`, also for a `signal` already aborted or a script
 	 * whose found path now leads to another file
-	 * @throws `RangeError` - when memory for a stream can't be allocated, the child killed first
+	 * @throws `RangeError` - when memory for a stream can't be allocated, a child still running
+	 * killed first
 	 */
 	out_bytes(args: ReadonlyArray<string>, options?: SpawnOutOptions): Promise<SpawnOutputBytes>;
 	/**
@@ -496,10 +498,12 @@ export interface SpawnChild extends AsyncDisposable {
 	 */
 	readonly closed: Promise<SpawnResult>;
 	/**
-	 * The child's stdout, or `null` unless `'pipe'`. Iterating is once only: a
-	 * second iteration throws `TypeError`, and leaving the loop early, or the iterator's
-	 * `throw`, discards the rest, the child still running. Chunks are plain `Uint8Array` copies. A stream nobody reads
-	 * pauses once its buffer fills, so the child can block on a full pipe.
+	 * The child's stdout, or `null` unless `'pipe'`. Iterating is once only: a second
+	 * iteration throws `TypeError`, and leaving the loop early, or the iterator's `throw`,
+	 * discards the rest, the child still running. Chunks are plain `Uint8Array` copies. On
+	 * the runtime, a chunk that can't be allocated rejects its `next()` with `RangeError` and
+	 * ends the stream, the rest discarded as when the loop is left early. A stream nobody
+	 * reads pauses once its buffer fills, so the child can block on a full pipe.
 	 */
 	readonly stdout: AsyncIterable<Uint8Array<ArrayBuffer>> | null;
 	/**

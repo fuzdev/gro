@@ -175,6 +175,7 @@ await out.write('notes.json', JSON.stringify({text}));
   `stat()` reads the file opened, so a check on the descriptor and the read after it are of one file:
   `open_read(path, {follow: false})`, then `stat()` for its `kind`, `mode`, `size`, and `nlink`, then `read_all({max_bytes})` reads a secret
   no name swapped in between can stand in for.
+  A failure `close` reports rejects with `FsError` on Node and is dropped on the runtime.
   A file closed is closed once, and every method but `close` on one is `io_error`;
   one collected open is closed then, a backstop, never a way to rely on.
   A read into a view of a detached, shared, or resizable buffer is a `TypeError`.
@@ -460,7 +461,7 @@ const result = await check.closed;
   A signal is named, like `SIGTERM`, and numbered, so a shell's exit code for it is `128 + signal_number` with nothing more imported,
   and a stopped call's result, below, carries both too.
   A program that can't start throws `SpawnError` of kind `launch_failed`, as does a script whose found path now leads to another file.
-  A captured call that can't allocate memory for a stream kills the child and rejects with `RangeError` once it has ended.
+  A captured call that can't allocate memory for a stream rejects with `RangeError` once the child has ended, a child still running killed first.
   `not_found`, `not_executable`, `not_granted`, and `launch_failed` are the kinds,
   matched with `is_spawn_error(error, kind?)` from `@fuzdev/gro/spawn_error.ts`.
 - `program.start(args, options?)` resolves to a `SpawnChild` once the child is running,

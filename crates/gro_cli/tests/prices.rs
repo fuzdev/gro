@@ -128,23 +128,24 @@ fn a_priced_build_turns_off_what_it_names() {
     );
     // the time zone: UTC whatever the host's, unless the pin is off and
     // the environment kept, so ICU reads `TZ`; the pin off alone, the
-    // cleared environment still keeps `TZ` from ICU
-    let tokyo = [("TZ", "Asia/Tokyo")];
+    // cleared environment still keeps `TZ` from ICU, which then reads the
+    // host's `/etc/localtime`, so `TZ` names a zone no host plausibly has
+    let chatham = [("TZ", "Pacific/Chatham")];
     assert_eq!(
-        value(&eval_in(&["time_zone.js"], None, &tokyo))["intl"],
+        value(&eval_in(&["time_zone.js"], None, &chatham))["intl"],
         "UTC"
     );
     assert_ne!(
-        value(&eval_in(&["time_zone.js"], Some("time_zone"), &tokyo))["intl"],
-        "Asia/Tokyo"
+        value(&eval_in(&["time_zone.js"], Some("time_zone"), &chatham))["intl"],
+        "Pacific/Chatham"
     );
     assert_eq!(
         value(&eval_in(
             &["time_zone.js"],
             Some("time_zone,clear_env"),
-            &tokyo
+            &chatham
         ))["intl"],
-        "Asia/Tokyo"
+        "Pacific/Chatham"
     );
     // the timeout: a millisecond stops the work, unless no watchdog keeps it
     let output = fgro(&["eval", "--timeout", "1", "busy.js"], None);

@@ -779,3 +779,6 @@ impl Future for ChildTask {
         Poll::Ready(())
     }
 }
+
+#[cfg(test)]
+mod tests;

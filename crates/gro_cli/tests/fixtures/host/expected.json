@@ -18932,6 +18932,12 @@
 			"read_stat": {
 				"resolved": "file size 10 nlink 1"
 			},
+			"read_after_its_name_moved": {
+				"resolved": "file size 4 nlink 1 | held"
+			},
+			"write_after_its_name_moved": {
+				"resolved": "file size 7 nlink 1 | written | swapped in"
+			},
 			"write_made": {
 				"resolved": "file size 1 nlink 1 mode 600"
 			},
@@ -19085,13 +19091,17 @@
 				"dangling (symlink)",
 				"digits.txt: w",
 				"escape (symlink)",
+				"held.txt: swapped in",
+				"kept.txt: swapped in",
 				"made.txt: w",
 				"missing.txt: w",
+				"moved.txt: held",
 				"new.txt: w",
 				"sub/",
 				"sub/b.txt: b",
 				"to_file (symlink)",
 				"to_sub (symlink)",
+				"went.txt: written",
 				"x.txt: "
 			]
 		}

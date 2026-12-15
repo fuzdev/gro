@@ -1078,6 +1078,21 @@ const SCENARIOS = {
 				await using file = await dir.open_read('digits.txt');
 				return shown(await file.stat());
 			},
+			// the file opened, wherever its name moves
+			read_after_its_name_moved: async () => {
+				await dir.write('held.txt', 'held');
+				await using file = await dir.open_read('held.txt');
+				await dir.rename('held.txt', 'moved.txt');
+				await dir.write('held.txt', 'swapped in');
+				return `${shown(await file.stat())} | ${text(await file.read_all())}`;
+			},
+			write_after_its_name_moved: async () => {
+				await using file = await dir.open_write('kept.txt');
+				await dir.rename('kept.txt', 'went.txt');
+				await dir.write('kept.txt', 'swapped in');
+				await file.write('written');
+				return `${shown(await file.stat())} | ${await dir.read_text('went.txt')} | ${await dir.read_text('kept.txt')}`;
+			},
 			write_made: write('made.txt', { mode: 0o600 }),
 			write_emptied: write('digits.txt'),
 			write_appended: write('a.txt', { append: true }, new Uint8Array([98])),

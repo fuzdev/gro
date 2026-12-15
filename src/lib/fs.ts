@@ -335,7 +335,8 @@ export interface FsReadFile {
 	 */
 	stat(): Promise<FileInfo>;
 	/**
-	 * Closes the file. A file closed already is left as it is.
+	 * Closes the file. A file closed already is left as it is. A failure the close reports
+	 * rejects with `FsError` on Node and is dropped on the runtime.
 	 */
 	close(): Promise<void>;
 	/**
@@ -374,7 +375,9 @@ export interface FsWriteFile {
 	 */
 	stat(): Promise<FileInfo>;
 	/**
-	 * Closes the file. A file closed already is left as it is.
+	 * Closes the file. A file closed already is left as it is. A failure the close reports
+	 * rejects with `FsError` on Node and is dropped on the runtime, so what must be durable
+	 * is synced first.
 	 */
 	close(): Promise<void>;
 	/**

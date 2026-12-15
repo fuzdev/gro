@@ -228,10 +228,13 @@ const ended = {
 \treal_path_by_alias: await how(async () => (await fs.real_path(`${l}/f.txt`)) === `${r}/f.txt`),
 \tread_by_real: await how(async () => (await fs.open_dir(r)).dir('sub').read_text('g.txt')),
 \tread_root_writes: await how(async () => (await fs.open_dir(r)).write('x.txt', 'x')),
+\tread_root_opens_write: await how(async () => (await fs.open_dir(r)).open_write('x.txt')),
 \twrite_only_reads: await how(async () => (await fs.open_dir(w)).read_text('f.txt')),
 \twrite_only_stats: await how(async () => (await fs.open_dir(w)).stat('f.txt')),
 \twrite_only_lists: await how(async () => first((await fs.open_dir(w)).list())),
 \twrite_only_syncs: await how(async () => (await fs.open_dir(w)).sync()),
+\twrite_only_opens_read: await how(async () => (await fs.open_dir(w)).open_read('f.txt')),
+\twrite_only_opens_write: await how(async () => (await (await fs.open_dir(w)).open_write('y.txt')).close()),
 \twrite_only_writes: await how(async () => (await fs.open_dir(w)).write('x.txt', 'x')),
 \twrite_only_sub_writes: await how(async () => (await fs.open_dir(w)).dir('sub').mkdir('x')),
 \twrite_only_sub_reads: await how(async () => (await fs.open_dir(w)).dir('sub').exists('g.txt')),
@@ -243,6 +246,8 @@ const ended = {
 \tinner_write_climbs: await how(async () => (await fs.open_dir(`${p}/out/up/sub`)).path === `${p}/sub`),
 \tproject_dir_writes: await how(() => fs.project.dir('out').write('x.txt', 'x')),
 \tproject_writes: await how(() => fs.project.write('x.txt', 'x')),
+\tproject_opens_write: await how(() => fs.project.open_write('x.txt')),
+\treadonly_opens_no_write: await how(async () => typeof fs.project.readonly().open_write),
 \tleaves_its_root: await how(() => fs.open_dir(`${r}/abs`)),
 \tabsolute_link_in_project: await how(() => fs.open_dir(`${p}/to_r`)),
 };
@@ -314,6 +319,7 @@ fn fs_roots_by_flag_scope_their_handles() {
     let stderr = String::from_utf8(without_unboxed_note(output.stderr)).unwrap();
     let written = (
         std::fs::read_to_string(Path::new(&w).join("x.txt")).ok(),
+        Path::new(&w).join("y.txt").is_file(),
         Path::new(&w).join("sub/x").is_dir(),
         project.0.join("out/f.txt").exists(),
     );
@@ -321,7 +327,7 @@ fn fs_roots_by_flag_scope_their_handles() {
         let _ = std::fs::remove_dir_all(dir);
     }
     let _ = std::fs::remove_file(&l);
-    assert_eq!(written, (Some("x".to_owned()), true, false));
+    assert_eq!(written, (Some("x".to_owned()), true, true, false));
     let ended: Value = serde_json::from_str(&stdout).unwrap_or_else(|_| panic!("{stderr}"));
     assert_eq!(
         ended,
@@ -331,10 +337,13 @@ fn fs_roots_by_flag_scope_their_handles() {
             "real_path_by_alias": ["ok", true],
             "read_by_real": ["ok", "deeper"],
             "read_root_writes": ["FsError", "not_granted"],
+            "read_root_opens_write": ["FsError", "not_granted"],
             "write_only_reads": ["FsError", "not_granted"],
             "write_only_stats": ["FsError", "not_granted"],
             "write_only_lists": ["FsError", "not_granted"],
             "write_only_syncs": ["FsError", "not_granted"],
+            "write_only_opens_read": ["FsError", "not_granted"],
+            "write_only_opens_write": ["ok", null],
             "write_only_writes": ["ok", null],
             "write_only_sub_writes": ["ok", null],
             "write_only_sub_reads": ["FsError", "not_granted"],
@@ -346,6 +355,8 @@ fn fs_roots_by_flag_scope_their_handles() {
             "inner_write_climbs": ["ok", true],
             "project_dir_writes": ["FsError", "not_granted"],
             "project_writes": ["FsError", "not_granted"],
+            "project_opens_write": ["FsError", "not_granted"],
+            "readonly_opens_no_write": ["ok", "undefined"],
             "leaves_its_root": ["FsError", "not_granted"],
             "absolute_link_in_project": ["FsError", "not_granted"],
         })
@@ -837,6 +848,7 @@ console.log(JSON.stringify({
 \tclimbs_from_the_top: await how(async () => (await fs.open_dir(`/../..${p}`)).path === p),
 \tproject_writes: await how(() => fs.project.write('x.txt', 'x')),
 \treadonly_writes: await how(() => Object.getPrototypeOf(fs.project).write.call(fs.project.readonly(), 'x', 'y')),
+\treadonly_opens_write: await how(() => Object.getPrototypeOf(fs.project).open_write.call(fs.project.readonly(), 'x')),
 \thandle_still_beneath: await how(() => fs.project.stat('to_outside/f.txt')),
 }));
 ";
@@ -886,6 +898,7 @@ fn fs_unconfined_reads_and_writes_everything() {
             "climbs_from_the_top": ["ok", true],
             "project_writes": ["ok", null],
             "readonly_writes": ["TypeError", "fs's methods are called on an fs handle of their kind, not another object"],
+            "readonly_opens_write": ["TypeError", "fs's methods are called on an fs handle of their kind, not another object"],
             "handle_still_beneath": ["FsError", "outside_root"],
         })
     );
