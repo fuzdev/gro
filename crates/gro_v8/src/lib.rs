@@ -189,20 +189,20 @@ pub struct PendingArrayBuffer(v8::UniqueRef<v8::BackingStore>);
 
 impl PendingArrayBuffer {
     /// `len` zeroed bytes from `isolate`'s `ArrayBuffer` allocator, under
-    /// V8's pacing.
+    /// V8's pacing, or `None` when they can't be had.
     ///
     /// V8 may collect garbage first, and retries a failed allocation after
-    /// collecting all it can; one that still fails ends the process as out
-    /// of memory (V8's `FatalProcessOutOfMemory`, which an isolate's
-    /// out-of-memory handler sees). It takes the aborting form; `rusty_v8`
-    /// also binds one that returns the failure
-    /// (`ArrayBuffer::new_backing_store_with_mode`), which gro doesn't use
-    /// yet. A `len` past V8's largest
-    /// `ArrayBuffer` fails a check of V8's, which ends the process too, so
-    /// a caller bounds it, as the fs reads do at `2 ** 31 - 1`. An empty
-    /// buffer allocates nothing.
-    pub fn new(isolate: &mut v8::Isolate, len: usize) -> Self {
-        Self(v8::ArrayBuffer::new_backing_store(isolate, len))
+    /// collecting all it can; one that still fails is `None`, as is a `len`
+    /// past V8's largest `ArrayBuffer`, and the process goes on, where JS's
+    /// own `new ArrayBuffer` throws a `RangeError` for the same failure.
+    /// An empty buffer allocates nothing.
+    pub fn new(isolate: &mut v8::Isolate, len: usize) -> Option<Self> {
+        v8::ArrayBuffer::new_backing_store_with_mode(
+            isolate,
+            len,
+            v8::BackingStoreOnFailureMode::ReturnNull,
+        )
+        .map(Self)
     }
 
     /// How many bytes it holds.
@@ -229,8 +229,8 @@ impl PendingArrayBuffer {
         // allocation of the isolate's allocator, which V8 neither moves nor
         // resizes (the store isn't resizable) and frees only when the store
         // is destroyed, which the borrow of `self` rules out while the slice
-        // lives; every byte is initialized, zeroed by the allocation (V8's
-        // default `kZeroInitialized`, which calls the allocator's
+        // lives; every byte is initialized, zeroed by the allocation (the
+        // `ZeroInitialized` mode `new` asks for, which calls the allocator's
         // `Allocate`, whose contract zeroes them) and written only as `u8`
         // since then; no `&mut` to them exists while `self` is borrowed shared,
         // the store being this value's alone ([`PendingArrayBuffer`]); a

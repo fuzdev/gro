@@ -240,8 +240,10 @@ How each part is built is in the module docs of `crates/gro_runtime/src/host/fs.
   and one longer than `2 ** 31 - 1` bytes, the most Node's `readFile` reads, or that reports more, is `io_error`,
   a size past it refused before a byte is read, as on Node.
 - `read` and `read_if_exists` resolve with a `Uint8Array` of a plain `ArrayBuffer` of its own, which the program owns.
-  A buffer V8 can't allocate, after collecting all it can, ends the process as out of memory, and so does `read_text`'s,
-  where the Node module's read rejects with `io_error`, its cause Node's `RangeError` (`ERR_MEMORY_ALLOCATION_FAILED`).
+  A read whose bytes can't be allocated, V8's buffer after collecting all it can or the bytes `read_text` decodes, rejects with `io_error`,
+  and so does an open file's `read_all`,
+  its cause Node's message, as the Node module's cause is Node's `RangeError` (`ERR_MEMORY_ALLOCATION_FAILED`).
+  A decoded string past the heap's room ends the process as out of memory, as Node's does.
   `read_text` decodes as Node's does: each malformed sequence a U+FFFD, a BOM kept.
   As a promise fulfilled with any object does, the bytes' promise looks their `then` up through the realm's prototypes,
   so a `then` a program put on `Object.prototype` runs there, as on Node.

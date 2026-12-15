@@ -103,8 +103,8 @@ use gro_v8::PendingArrayBuffer;
 use super::error_class::{DeclaredFamily, ErrorClasses};
 use super::handle::{self, FS_READ_DIR, HandleKind, SPAWN, SPAWN_PROGRAM};
 use super::{
-    HostData, NO_ERROR_CLASSES, name, native, own_data, string, throw_error, throw_type_error,
-    utf16_of,
+    HostData, NO_ERROR_CLASSES, name, native, own_data, string, throw_error, throw_range_error,
+    throw_type_error, utf16_of,
 };
 use crate::confine::plan::ProgramFile;
 use crate::confine::program::{ProgramBox, ProgramBoxes, ProgramRules, ProgramWrites};
@@ -724,13 +724,21 @@ fn make_root<'s>(
     handle::make(scope, &SPAWN, prototype, held.into(), &[])
 }
 
+/// What a capture or a chunk whose buffer can't be allocated throws, V8's
+/// message for an `ArrayBuffer` it can't allocate.
+const UNALLOCATED: &str = "Array buffer allocation failed";
+
 /// `bytes` copied into a `Uint8Array` of its own buffer, from the isolate's
-/// allocator, none when V8 makes none.
+/// allocator, none when V8 makes none, with a `RangeError` pending when the
+/// buffer can't be allocated.
 fn bytes_value<'s>(
     scope: &mut v8::PinScope<'s, '_>,
     bytes: &[u8],
 ) -> Option<v8::Local<'s, v8::Uint8Array>> {
-    let mut buffer = PendingArrayBuffer::new(scope, bytes.len());
+    let Some(mut buffer) = PendingArrayBuffer::new(scope, bytes.len()) else {
+        throw_range_error(scope, UNALLOCATED);
+        return None;
+    };
     buffer.bytes_mut().copy_from_slice(bytes);
     let length = buffer.len();
     let buffer = buffer.into_array_buffer(scope);

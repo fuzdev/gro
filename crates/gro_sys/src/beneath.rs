@@ -513,9 +513,10 @@ impl Reading {
     ///
     /// # Errors
     ///
-    /// Returns the kernel's error for a read, and an error of kind
+    /// Returns the kernel's error for a read, an error of kind
     /// [`io::ErrorKind::FileTooLarge`] once more than the limit is read,
-    /// counting what was read before.
+    /// counting what was read before, and one of kind
+    /// [`io::ErrorKind::OutOfMemory`] when the buffer can't grow.
     pub fn rest(&mut self) -> io::Result<Vec<u8>> {
         let mut bytes = Vec::new();
         self.read_rest(&mut bytes)?;
@@ -529,7 +530,10 @@ impl Reading {
     ///
     /// As [`rest`](Self::rest).
     pub fn to_end(mut self) -> io::Result<Vec<u8>> {
-        let mut bytes = Vec::with_capacity(self.size);
+        let mut bytes = Vec::new();
+        bytes
+            .try_reserve_exact(self.size)
+            .map_err(|_| io::Error::from(io::ErrorKind::OutOfMemory))?;
         self.read_rest(&mut bytes)?;
         Ok(bytes)
     }

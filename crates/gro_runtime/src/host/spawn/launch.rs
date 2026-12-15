@@ -84,8 +84,8 @@ use tokio::net::unix::pipe;
 use super::pins::{Pin, PinKind};
 use super::watch::{Capture, Guard, Held, Outcome, Started, Stop, Watch};
 use super::{
-    Failure, MODULE, NOT_AN_FS_HANDLE, SpawnErrorKind, SpawnRun, array, checked_text, element,
-    own_option, read_handle, run_state, throw,
+    Failure, MODULE, NOT_AN_FS_HANDLE, SpawnErrorKind, SpawnRun, UNALLOCATED, array, checked_text,
+    element, own_option, read_handle, run_state, throw,
 };
 use crate::BINARY_NAME;
 use crate::confine::program::{ProgramBox, ProgramBoxError, REDIRECTED, Redirect};
@@ -106,13 +106,9 @@ const MAX_TIMEOUT_MS: f64 = 2_147_483_647.0;
 /// The largest safe integer, `Number.MAX_SAFE_INTEGER`.
 const MAX_SAFE_INTEGER: f64 = 9_007_199_254_740_991.0;
 
-/// The most bytes `out_bytes` hands back in one buffer, the bound the fs
-/// reads keep too, past which V8's allocator would end the process.
+/// The most bytes `out_bytes` hands back in one buffer, the most Node's
+/// `readFile` reads, a bound the fs reads keep too.
 const MAX_BUFFER: usize = 2_147_483_647;
-
-/// What a capture that couldn't grow throws, V8's message for an
-/// `ArrayBuffer` it can't allocate.
-const UNALLOCATED: &str = "Array buffer allocation failed";
 
 /// What a call's result throws for text past V8's longest string.
 const TOO_LONG: &str = "Invalid string length";

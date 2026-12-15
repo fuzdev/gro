@@ -177,6 +177,56 @@ fn fs_reads_dropped_stay_within_a_data_cap() {
     );
 }
 
+/// The script [`fs_a_read_that_can_t_allocate_is_io_error`] runs: a whole
+/// read, a text read, and an open file's `read_all` of a file larger than
+/// the run may allocate, each caught, then a small read, which still
+/// succeeds.
+const FS_UNALLOCATED_READS: &str = "import { fs } from '@fuzdev/gro/fs.ts';
+const failed = (error) => console.log(error.name, error.kind, error.cause.message);
+await fs.project.read('large').then(() => console.log('read'), failed);
+await fs.project.read_text('large').then(() => console.log('read_text'), failed);
+await using file = await fs.project.open_read('large');
+await file.read_all().then(() => console.log('read_all'), failed);
+console.log((await fs.project.read('package.json')).length > 0);
+";
+
+/// A read whose buffer can't be allocated, V8's after collecting all it
+/// can or `read_text`'s, is `io_error` with Node's message as its cause, as
+/// the Node module gives for the `RangeError` Node's read throws, and the
+/// run goes on: a sparse 1.5 GiB file read under a 1 GiB data cap
+/// (`RLIMIT_DATA`, util-linux's `prlimit`).
+#[test]
+fn fs_a_read_that_can_t_allocate_is_io_error() {
+    let project = Scratch::new(
+        "fs_unallocated_reads",
+        &[
+            (
+                "package.json",
+                "{\"name\": \"fs_unallocated_reads\", \"type\": \"module\"}\n",
+            ),
+            ("main.js", FS_UNALLOCATED_READS),
+        ],
+    );
+    let large = std::fs::File::create(project.0.join("large")).unwrap();
+    large.set_len(3 << 29).unwrap();
+    drop(large);
+    let cap = 1u64 << 30;
+    let mut prlimit = std::process::Command::new("prlimit");
+    prlimit.arg(format!("--data={cap}:{cap}"));
+    let mut command = support::wrapped_fgro_command(prlimit, &["run", "main.js"]);
+    command.env_clear().current_dir(&project.0);
+    let output = spawn(command, b"");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(0), "{stderr}");
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        "FsError io_error Failed to allocate memory\n\
+         FsError io_error Failed to allocate memory\n\
+         FsError io_error Failed to allocate memory\n\
+         true\n"
+    );
+}
+
 /// A file read of the size it reports is in memory once, read straight into
 /// the buffer V8 allocated of that size, never copied: a read of a 256 MiB
 /// file peaks at less than 128 MiB more than the file (a start takes about

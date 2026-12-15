@@ -138,7 +138,10 @@ pub fn read<'s>(
                 to_bytes(scope, bytes)
             }
             Contents::Text => {
-                let bytes = reading.to_end().map_err(read_failure)?;
+                let bytes = reading
+                    .to_end()
+                    .map_err(unallocated)
+                    .map_err(read_failure)?;
                 v8::String::new_from_utf8(scope, &bytes, v8::NewStringType::Normal)
                     .map(Into::into)
                     .ok_or_else(|| Failure::Fs {
@@ -167,21 +170,47 @@ pub fn read<'s>(
 /// it held; one that grew, or reported none, as a `/proc` file reports 0,
 /// has its rest read into a `Vec` and both parts copied into a buffer of
 /// their length.
+///
+/// A buffer that can't be allocated, V8's after collecting all it can or
+/// the rest's, is [`unallocated`]'s error.
 pub(super) fn read_bytes(
     isolate: &mut v8::Isolate,
     mut reading: sys::Reading,
 ) -> std::io::Result<PendingArrayBuffer> {
-    let mut sized = PendingArrayBuffer::new(isolate, reading.size());
+    let mut sized = allocated(isolate, reading.size())?;
     let filled = reading.fill(sized.bytes_mut())?;
     if filled < sized.len() {
         // the file ended short of its size, so its end is read
-        return Ok(copied(isolate, &sized.bytes()[..filled], &[]));
+        return copied(isolate, &sized.bytes()[..filled], &[]);
     }
-    let rest = reading.rest()?;
+    let rest = reading.rest().map_err(unallocated)?;
     if rest.is_empty() {
         return Ok(sized);
     }
-    Ok(copied(isolate, sized.bytes(), &rest))
+    copied(isolate, sized.bytes(), &rest)
+}
+
+/// `len` zeroed bytes V8 allocated, or [`unallocated`]'s error when it
+/// can't.
+fn allocated(isolate: &mut v8::Isolate, len: usize) -> std::io::Result<PendingArrayBuffer> {
+    PendingArrayBuffer::new(isolate, len)
+        .ok_or_else(|| unallocated(std::io::ErrorKind::OutOfMemory.into()))
+}
+
+/// The cause of a read whose buffer can't be allocated, Node's message for
+/// it (`ERR_MEMORY_ALLOCATION_FAILED`).
+const UNALLOCATED: &str = "Failed to allocate memory";
+
+/// `error`, but a read's buffer that couldn't be allocated
+/// ([`ErrorKind::OutOfMemory`](std::io::ErrorKind::OutOfMemory)) worded as
+/// Node's [`UNALLOCATED`], so the read is the `io_error` the Node module
+/// gives for the `RangeError` Node's read throws, its cause that message.
+fn unallocated(error: std::io::Error) -> std::io::Error {
+    if error.kind() == std::io::ErrorKind::OutOfMemory {
+        std::io::Error::new(std::io::ErrorKind::OutOfMemory, UNALLOCATED)
+    } else {
+        error
+    }
 }
 
 /// `bytes` as a `Uint8Array` of the buffer of its own they become.
@@ -197,12 +226,16 @@ pub(super) fn to_bytes<'s>(
 }
 
 /// `head` then `tail` in a buffer of their length, which V8 allocated.
-fn copied(isolate: &mut v8::Isolate, head: &[u8], tail: &[u8]) -> PendingArrayBuffer {
-    let mut whole = PendingArrayBuffer::new(isolate, head.len() + tail.len());
+fn copied(
+    isolate: &mut v8::Isolate,
+    head: &[u8],
+    tail: &[u8],
+) -> std::io::Result<PendingArrayBuffer> {
+    let mut whole = allocated(isolate, head.len() + tail.len())?;
     let (start, end) = whole.bytes_mut().split_at_mut(head.len());
     start.copy_from_slice(head);
     end.copy_from_slice(tail);
-    whole
+    Ok(whole)
 }
 
 /// `read_link(path)` called on `receiver`: the target of the symlink at
@@ -297,6 +330,28 @@ pub(super) fn file_info<'s>(
 #[cfg(test)]
 mod tests {
     use super::sys;
+
+    /// Bytes V8 can't allocate are `None`, the process going on: a length
+    /// no process can hold and one past V8's largest `ArrayBuffer`, after
+    /// which an allocation still succeeds.
+    #[test]
+    fn bytes_v8_can_t_allocate_are_none() {
+        use deno_core::{JsRuntime, RuntimeOptions};
+        use gro_v8::PendingArrayBuffer;
+
+        // the collections after a failed allocation post delayed tasks
+        let tokio = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let _entered = tokio.enter();
+        let mut runtime = JsRuntime::new(RuntimeOptions::default());
+        let isolate = runtime.v8_isolate();
+        assert!(PendingArrayBuffer::new(isolate, 1 << 52).is_none());
+        assert!(PendingArrayBuffer::new(isolate, usize::MAX).is_none());
+        let allocated = PendingArrayBuffer::new(isolate, 5).unwrap();
+        assert_eq!(allocated.bytes(), [0; 5]);
+    }
 
     /// A read's bytes come from the isolate's own `ArrayBuffer` allocator,
     /// a success after a failed allocation clearing what the recording
