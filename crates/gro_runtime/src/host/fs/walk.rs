@@ -40,7 +40,7 @@
 //! symlink, and the refusal itself names the path.
 
 use super::roots::{Root, View};
-use super::{Access, Failure, FsErrorKind, Scope, beneath_of, join, kind_of, root_fd, sys};
+use super::{Access, Failure, FsErrorKind, Scope, beneath_of, join, root_fd, sys};
 use crate::FsNeed;
 use crate::host::native::Holder;
 
@@ -140,7 +140,7 @@ pub(super) fn reach<'r>(
                     }
                 }
                 sys::InRootError::Base(error) | sys::InRootError::Target(error) => {
-                    Failure::of(kind_of(&error), path, &error)
+                    Failure::io(path, &error)
                 }
             })?;
             beneath_of(root.handle_base(), found).map_err(|why| Failure::Fs {

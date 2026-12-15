@@ -104,7 +104,7 @@ await out.write('notes.json', JSON.stringify({text}));
 - Errors are `FsError`, typed by `kind` (`not_found`, `already_exists`, `permission_denied`,
   `not_a_directory`, `is_a_directory`, `not_empty`, `outside_root`, `not_granted`, `no_space`, `io_error`).
   `no_space` is a filesystem with no space left (`ENOSPC`), so a caller can tell a full disk from another failure;
-  a quota reached (`EDQUOT`) stays `io_error`.
+  a quota reached (`EDQUOT`) is `io_error`.
   `not_granted` is a reach outside what the run granted, refused at the call whether or not anything is there,
   so it reveals nothing outside the grants; only the runtime's builtin module throws it, since the Node module checks no grant.
   What a handle may do still tells what it reaches: a handle that only writes learns, from how its writes end,

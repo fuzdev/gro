@@ -233,7 +233,7 @@ fn a_read_ends_at_the_file_s_end_within_its_limit() {
         let expected = expected.map(<[u8]>::to_vec);
         let mut at_start = || {
             file.rewind().unwrap();
-            super::Reading::new(file.try_clone().unwrap(), size, limit, false)
+            super::Reading::new(file.try_clone().unwrap(), size, limit, super::Origin::Start)
         };
         let whole = at_start().and_then(super::Reading::to_end);
         assert_eq!(shown(whole), expected, "{size} {limit} whole");
@@ -262,7 +262,7 @@ fn a_fill_reads_until_its_buffer_is_full() {
     writer.send(b"12").unwrap();
     writer.send(b"345").unwrap();
     let file = std::fs::File::from(std::os::fd::OwnedFd::from(reader));
-    let mut reading = super::Reading::new(file, 5, 5, false).unwrap();
+    let mut reading = super::Reading::new(file, 5, 5, super::Origin::Start).unwrap();
     let mut bytes = [0; 5];
     assert_eq!(reading.fill(&mut bytes).unwrap(), 5);
     assert_eq!(&bytes, b"12345");
@@ -278,7 +278,8 @@ fn a_read_past_its_limit_reads_one_byte_past_it() {
     writer.write_all(b"1234567890").unwrap();
     drop(writer);
     let mut file = std::fs::File::from(std::os::fd::OwnedFd::from(reader));
-    let mut reading = super::Reading::new(file.try_clone().unwrap(), 2, 4, false).unwrap();
+    let mut reading =
+        super::Reading::new(file.try_clone().unwrap(), 2, 4, super::Origin::Start).unwrap();
     let mut bytes = [0; 2];
     assert_eq!(reading.fill(&mut bytes).unwrap(), 2);
     let error = reading.rest().unwrap_err();
@@ -337,12 +338,13 @@ fn a_read_from_here_says_so_when_refused() {
     writer.write_all(b"1234567890").unwrap();
     drop(writer);
     let file = std::fs::File::from(std::os::fd::OwnedFd::from(reader));
-    let refused = super::Reading::new(file.try_clone().unwrap(), 5, 4, true).unwrap_err();
+    let refused =
+        super::Reading::new(file.try_clone().unwrap(), 5, 4, super::Origin::Here).unwrap_err();
     assert_eq!(
         refused.to_string(),
         "the file holds more than 4 bytes past where it is"
     );
-    let grown = super::Reading::new(file, 2, 4, true)
+    let grown = super::Reading::new(file, 2, 4, super::Origin::Here)
         .unwrap()
         .rest()
         .unwrap_err();

@@ -38,7 +38,7 @@ use gro_v8::{Unfillable, read_into_view};
 use super::reads::{file_info, read_bytes, to_bytes};
 use super::writes::{FILE_MODE, create_mode, data_bytes};
 use super::{
-    Access, Failure, FsErrorKind, Op, Resolve, finish, finish_write, kind_of, read_follow,
+    Access, Failure, FsErrorKind, Op, Resolve, finish, finish_write, read_follow, read_integer,
     read_option, run_state, sys,
 };
 use crate::host::error_class::DeclaredFamily;
@@ -65,6 +65,19 @@ const NOT_A_BUFFER: &str = "fs read takes a Uint8Array to read into";
 #[derive(Default)]
 pub struct OpenFiles(OnceCell<Rc<NativeTable<OpenFile>>>);
 
+impl OpenFiles {
+    /// The table, joined now when the run had none.
+    fn table(&self) -> Rc<NativeTable<OpenFile>> {
+        Rc::clone(self.0.get_or_init(Rc::default))
+    }
+
+    /// Runs `step` on the open file `id` names, when the run's table holds
+    /// it and isn't borrowed.
+    fn with<R>(&self, id: u64, step: impl FnOnce(&mut OpenFile) -> R) -> Option<R> {
+        self.0.get().and_then(|files| files.with(id, step))
+    }
+}
+
 impl std::fmt::Debug for OpenFiles {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter.write_str("OpenFiles")
@@ -74,8 +87,8 @@ impl std::fmt::Debug for OpenFiles {
 /// An open file, as its handle names it.
 pub struct OpenFile {
     /// Its descriptor, none once closed; counted, so a method holds it
-    /// with no borrow of the table while it calls into V8, and a close
-    /// meanwhile closes it once that method lets go.
+    /// with no borrow of the table while V8 runs (an allocation, and the
+    /// finalizers a collection runs), as [`NativeTable::with`] asks.
     file: Option<Rc<File>>,
     /// The absolute path it was opened by, which its errors name.
     path: String,
@@ -92,7 +105,7 @@ pub fn open_read<'s>(
     options: v8::Local<'s, v8::Value>,
     errors: DeclaredFamily,
 ) -> Option<v8::Local<'s, v8::Value>> {
-    let result = (|| {
+    let opened = (|| {
         let op = Op::new(state, scope, &FS_READ_DIR, receiver)?;
         let end = op.path(scope, path, Access::Read)?;
         let links = links_of(read_follow(scope, options)?);
@@ -100,10 +113,9 @@ pub fn open_read<'s>(
         let (fd, dir, rel) = op.call(&end)?;
         let file = sys::open_file(fd, dir, rel, OpenAs::Read, links)
             .map_err(|error| op.failure(&end, error))?;
-        let target = end.target;
-        drop(op);
-        make(state, scope, &FS_READ_FILE, file, target)
+        Ok((file, end.target))
     })();
+    let result = opened.and_then(|(file, path)| make(state, scope, &FS_READ_FILE, file, path));
     finish(state, scope, Some(errors), result)
 }
 
@@ -124,7 +136,7 @@ pub fn open_write<'s>(
     errors: DeclaredFamily,
 ) -> Option<v8::Local<'s, v8::Value>> {
     let mut written: Vec<(String, Resolve)> = Vec::new();
-    let result = (|| {
+    let opened = (|| {
         let op = Op::new(state, scope, &FS_DIR, receiver)?;
         let end = op.path(scope, path, Access::Write)?;
         written.push((end.target.clone(), Resolve::Whole));
@@ -142,10 +154,9 @@ pub fn open_write<'s>(
         };
         let file =
             sys::open_file(fd, dir, rel, how, links).map_err(|error| op.failure(&end, error))?;
-        let target = end.target;
-        drop(op);
-        make(state, scope, &FS_WRITE_FILE, file, target)
+        Ok((file, end.target))
     })();
+    let result = opened.and_then(|(file, path)| make(state, scope, &FS_WRITE_FILE, file, path));
     finish_write(state, scope, Some(errors), result, &written)
 }
 
@@ -192,7 +203,7 @@ fn make<'s>(
     file: File,
     path: String,
 ) -> Result<v8::Local<'s, v8::Value>, Failure> {
-    let files = Rc::clone(run_state(state)?.files.0.get_or_init(Rc::default));
+    let files = run_state(state)?.files.table();
     let prototype = native::prototype(state, scope, kind).ok_or_else(|| {
         Failure::Plain(format!("the fs namespace made no {} prototype", kind.brand))
     })?;
@@ -207,6 +218,16 @@ fn make<'s>(
         .ok_or(Failure::Thrown)
 }
 
+/// The number `receiver`'s state names its open file by, a `TypeError`
+/// when it's no file of `kind`.
+fn file_id(
+    scope: &v8::PinScope<'_, '_>,
+    kind: &HandleKind,
+    receiver: v8::Local<'_, v8::Value>,
+) -> Result<u64, Failure> {
+    handle::read_number(scope, kind, receiver).ok_or_else(|| Failure::Type(NOT_A_FILE.to_owned()))
+}
+
 /// The open file `receiver` is, of `kind`: its descriptor and its path; a
 /// `TypeError` when it's no such file, and `io_error` about its path once
 /// it's closed.
@@ -216,13 +237,10 @@ fn held_file(
     kind: &HandleKind,
     receiver: v8::Local<'_, v8::Value>,
 ) -> Result<(Rc<File>, String), Failure> {
-    let id = handle::read_number(scope, kind, receiver)
-        .ok_or_else(|| Failure::Type(NOT_A_FILE.to_owned()))?;
+    let id = file_id(scope, kind, receiver)?;
     let held = run_state(state)?
         .files
-        .0
-        .get()
-        .and_then(|files| files.with(id, |open| (open.file.clone(), open.path.clone())));
+        .with(id, |open| (open.file.clone(), open.path.clone()));
     match held {
         Some((Some(file), path)) => Ok((file, path)),
         Some((None, path)) => Err(Failure::Fs {
@@ -232,11 +250,6 @@ fn held_file(
         }),
         None => Err(Failure::Plain(NOT_A_FILE.to_owned())),
     }
-}
-
-/// An `FsError` of the kind `error` is, about `path`, its cause the OS's.
-fn failure_of(path: &str, error: &std::io::Error) -> Failure {
-    Failure::of(kind_of(error), path, error)
 }
 
 /// `file.read(buffer)` called on `receiver`: reads into `buffer`, a
@@ -258,7 +271,7 @@ pub fn read<'s>(
             .map_err(|_| Failure::Type(NOT_A_BUFFER.to_owned()))?;
         let read = read_into_view(scope, view, &file)
             .map_err(|unfillable| Failure::Type(unfillable_text(unfillable).to_owned()))?
-            .map_err(|error| failure_of(&path, &error))?;
+            .map_err(|error| Failure::io(&path, &error))?;
         #[expect(
             clippy::cast_precision_loss,
             reason = "at most a buffer's length, below 2 ** 53"
@@ -294,7 +307,7 @@ pub fn read_all<'s>(
     let result = (|| {
         let (file, path) = held_file(state, scope, &FS_READ_FILE, receiver)?;
         let limit = read_max_bytes(scope, options)?;
-        let failed = |error: std::io::Error| failure_of(&path, &error);
+        let failed = |error: std::io::Error| Failure::io(&path, &error);
         let duplicate = file.try_clone().map_err(failed)?;
         let reading = Reading::from_here(duplicate, limit).map_err(failed)?;
         let bytes = read_bytes(scope, reading).map_err(failed)?;
@@ -310,26 +323,9 @@ fn read_max_bytes(
     scope: &v8::PinScope<'_, '_>,
     options: v8::Local<'_, v8::Value>,
 ) -> Result<u64, Failure> {
-    let Some(max) = read_option(scope, options, "max_bytes")?.filter(|max| !max.is_undefined())
-    else {
-        return Ok(READ_LIMIT);
-    };
-    #[expect(clippy::cast_precision_loss, reason = "2 ** 31 - 1 is exact")]
-    let limit = READ_LIMIT as f64;
-    v8::Local::<v8::Number>::try_from(max)
-        .ok()
-        .map(|number| number.value())
-        .filter(|max| max.fract() == 0.0 && (0.0..=limit).contains(max))
-        .map(|max| {
-            #[expect(
-                clippy::cast_possible_truncation,
-                clippy::cast_sign_loss,
-                reason = "an integer from 0 to 2 ** 31 - 1, checked"
-            )]
-            let max = max as u64;
-            max
-        })
-        .ok_or_else(|| Failure::Type(NOT_A_MAX.to_owned()))
+    let limit = u32::try_from(READ_LIMIT).unwrap_or(u32::MAX);
+    let max = read_integer(scope, options, "max_bytes", limit, || NOT_A_MAX.to_owned())?;
+    Ok(max.map_or(READ_LIMIT, u64::from))
 }
 
 /// `file.stat()` called on `receiver`, a file of `kind`: what the open
@@ -344,7 +340,7 @@ pub fn stat<'s>(
 ) -> Option<v8::Local<'s, v8::Value>> {
     let result = (|| {
         let (file, path) = held_file(state, scope, kind, receiver)?;
-        let info = sys::stat_file(&file).map_err(|error| failure_of(&path, &error))?;
+        let info = sys::stat_file(&file).map_err(|error| Failure::io(&path, &error))?;
         file_info(scope, &info).ok_or(Failure::Thrown)
     })();
     finish(state, scope, Some(errors), result)
@@ -366,7 +362,7 @@ pub fn write<'s>(
         let bytes = data_bytes(scope, data)?;
         (&*file)
             .write_all(&bytes)
-            .map_err(|error| failure_of(&path, &error))?;
+            .map_err(|error| Failure::io(&path, &error))?;
         Ok(v8::undefined(scope).into())
     })();
     finish(state, scope, Some(errors), result)
@@ -382,15 +378,16 @@ pub fn sync<'s>(
 ) -> Option<v8::Local<'s, v8::Value>> {
     let result = (|| {
         let (file, path) = held_file(state, scope, &FS_WRITE_FILE, receiver)?;
-        file.sync_all().map_err(|error| failure_of(&path, &error))?;
+        file.sync_all()
+            .map_err(|error| Failure::io(&path, &error))?;
         Ok(v8::undefined(scope).into())
     })();
     finish(state, scope, Some(errors), result)
 }
 
 /// `file.close()` and `file[Symbol.asyncDispose]()` called on `receiver`,
-/// a file of `kind`: closes its descriptor, once no method still holds it;
-/// a file closed already is left as it is. A `TypeError` when the receiver
+/// a file of `kind`: closes its descriptor; a file closed already is left
+/// as it is. A `TypeError` when the receiver
 /// is no such file.
 pub fn close<'s>(
     state: &OpState,
@@ -399,13 +396,8 @@ pub fn close<'s>(
     receiver: v8::Local<'s, v8::Value>,
 ) -> Option<v8::Local<'s, v8::Value>> {
     let result = (|| {
-        let id = handle::read_number(scope, kind, receiver)
-            .ok_or_else(|| Failure::Type(NOT_A_FILE.to_owned()))?;
-        let closed = run_state(state)?
-            .files
-            .0
-            .get()
-            .and_then(|files| files.with(id, |open| open.file.take()));
+        let id = file_id(scope, kind, receiver)?;
+        let closed = run_state(state)?.files.with(id, |open| open.file.take());
         // dropped once the table's borrow ended
         drop(closed);
         Ok(v8::undefined(scope).into())

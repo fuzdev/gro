@@ -23,6 +23,8 @@ import { assert_rejects_type } from './test_helpers.ts';
 let sandbox: FsSandbox;
 let dir: FsDir;
 
+const text = (bytes: Uint8Array): string => new TextDecoder().decode(bytes);
+
 beforeEach(async () => {
 	sandbox = await create_fs_sandbox();
 	dir = sandbox.dir;
@@ -44,7 +46,7 @@ describe('open_read', () => {
 		assert.deepEqual(Array.from(buffer), [48, 49, 50, 51]);
 		assert.strictEqual(await file.read(new Uint8Array(0)), 0);
 		const rest = await file.read_all();
-		assert.strictEqual(new TextDecoder().decode(rest), '456789');
+		assert.strictEqual(text(rest), '456789');
 		assert.strictEqual(rest.byteOffset, 0);
 		assert.strictEqual(rest.byteLength, rest.buffer.byteLength);
 		assert.strictEqual(await file.read(buffer), 0);
@@ -69,7 +71,7 @@ describe('open_read', () => {
 			await using file = await dir.open_read('f.txt');
 			await assert_fs_error_rejects(file.read_all({ max_bytes: 9 }), 'io_error');
 			// refused by the size it reports, before a byte is read
-			assert.strictEqual(new TextDecoder().decode(await file.read_all()), '0123456789');
+			assert.strictEqual(text(await file.read_all()), '0123456789');
 		}
 		{
 			await using file = await dir.open_read('f.txt');
@@ -92,7 +94,7 @@ describe('open_read', () => {
 		assert.strictEqual(info.kind, 'file');
 		assert.strictEqual(info.size, 3);
 		assert.strictEqual(info.nlink, 2);
-		assert.strictEqual(new TextDecoder().decode(await file.read_all()), 'abc');
+		assert.strictEqual(text(await file.read_all()), 'abc');
 	});
 
 	test('refuses what is not a regular file, and a final symlink with follow: false', async () => {
@@ -105,7 +107,7 @@ describe('open_read', () => {
 		await assert_fs_error_rejects(dir.open_read('../outside/secret.txt'), 'outside_root');
 		await assert_fs_error_rejects(dir.open_read('link', { follow: false }), 'io_error');
 		await using followed = await dir.open_read('link');
-		assert.strictEqual(new TextDecoder().decode(await followed.read_all()), 'f');
+		assert.strictEqual(text(await followed.read_all()), 'f');
 		execFileSync('mkfifo', [at('fifo')]);
 		await assert_fs_error_rejects(dir.open_read('fifo'), 'io_error');
 	});

@@ -491,7 +491,10 @@ fn unrandom_temp_names(line: &str) -> String {
 fn unrandom_written_times(line: &str) -> String {
     const STAT: &str = "@fuzdev/gro/fs.ts write_file.stat(";
     const TIME: &str = "mtime_ms [ecw]: number ";
-    let Some(at) = line.starts_with(STAT).then(|| line.find(TIME)).flatten() else {
+    if !line.starts_with(STAT) {
+        return line.to_owned();
+    }
+    let Some(at) = line.find(TIME) else {
         return line.to_owned();
     };
     let (before, after) = line.split_at(at + TIME.len());

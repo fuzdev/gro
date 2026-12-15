@@ -331,6 +331,12 @@ impl Failure {
         }
     }
 
+    /// The `FsError` of the OS's `error` about `path`, its kind the
+    /// error's ([`kind_of`]).
+    fn io(path: &str, error: &std::io::Error) -> Self {
+        Self::of(kind_of(error), path, error)
+    }
+
     /// `holder`'s `not_granted` about `path`, which no root the call may use
     /// holds by its text, so a grant to read lets the call through.
     fn unreached(path: &str, holder: Holder) -> Self {
@@ -1140,6 +1146,38 @@ fn read_flag(
     Ok(read_option(scope, options, key)?.is_some_and(|value| value.boolean_value(scope)))
 }
 
+/// `value` when it's a number holding an integer from `0` to `max`, never
+/// converted, so a `Number` object or a string is none.
+fn integer_in(value: v8::Local<'_, v8::Value>, max: u32) -> Option<u32> {
+    let number = v8::Local::<v8::Number>::try_from(value).ok()?.value();
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "an integer from 0 to a u32, checked"
+    )]
+    let integer = number as u32;
+    (number.fract() == 0.0 && (0.0..=f64::from(max)).contains(&number)).then_some(integer)
+}
+
+/// `options`' `key` as an integer from `0` to `max` ([`integer_in`]), none
+/// when it's missing or `undefined`, else `invalid`'s `TypeError`
+/// ([`read_option`]).
+fn read_integer(
+    scope: &v8::PinScope<'_, '_>,
+    options: v8::Local<'_, v8::Value>,
+    key: &str,
+    max: u32,
+    invalid: impl FnOnce() -> String,
+) -> Result<Option<u32>, Failure> {
+    let Some(value) = read_option(scope, options, key)?.filter(|value| !value.is_undefined())
+    else {
+        return Ok(None);
+    };
+    integer_in(value, max)
+        .map(Some)
+        .ok_or_else(|| Failure::Type(invalid()))
+}
+
 /// Whether `options` say to follow a final symlink, as the Node module
 /// reads `options?.follow ?? true` ([`read_option`]).
 fn read_follow(
@@ -1258,9 +1296,7 @@ fn op_failure(error: sys::OpError, requested: &str, handle_path: &str, target: &
             requested,
             format!("{requested} resolves outside {handle_path}: {error}"),
         ),
-        sys::OpError::Handle(error) | sys::OpError::Target(error) => {
-            Failure::of(kind_of(&error), target, &error)
-        }
+        sys::OpError::Handle(error) | sys::OpError::Target(error) => Failure::io(target, &error),
         sys::OpError::Refused(roots::HoldsARoot) => holds_a_root_failure(target),
     }
 }

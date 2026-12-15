@@ -271,7 +271,8 @@ impl PendingArrayBuffer {
 /// Why [`read_into_view`] read nothing into a view.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Unfillable {
-    /// Its buffer was detached.
+    /// Its buffer was detached, or the view spans past its store, which an
+    /// attached fixed-length buffer's view never does.
     Detached,
     /// Its buffer is a `SharedArrayBuffer`, whose bytes another thread
     /// could write as the host does.

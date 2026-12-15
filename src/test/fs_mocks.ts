@@ -82,7 +82,7 @@ const create_mock_fs_subdir = (project: MockFsDir, path: string): FsDir => {
 	dir.readonly = () => dir;
 	// the project's mock syncs the project, so a subdirectory's sync has none to run on
 	dir.sync = () => {
-		throw Error(`mock FsDir.sync not set for ${path}`);
+		throw Error(`a mock subdirectory has no sync of its own (${path}): sync the project's mock`);
 	};
 	return dir as unknown as FsDir;
 };

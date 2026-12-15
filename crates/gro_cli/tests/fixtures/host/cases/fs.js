@@ -1047,6 +1047,8 @@ const SCENARIOS = {
 			read_through_a_link: read('to_file'),
 			read_a_link_kept: read('to_file', { follow: false }),
 			read_a_directory: read('sub'),
+			read_the_handle_itself: read(''),
+			read_past_a_file: read('a.txt/'),
 			read_missing: read('missing'),
 			read_through_a_file: read('a.txt/x'),
 			read_a_link_out: read('escape'),
@@ -1054,9 +1056,15 @@ const SCENARIOS = {
 			read_above: read('../x'),
 			read_a_dangling_link: read('dangling'),
 			read_not_a_path: read(1),
-			read_all_capped: async () => {
+			read_all_refused_reads_nothing: async () => {
 				await using file = await dir.open_read('digits.txt');
-				return await file.read_all({ max_bytes: 9 });
+				const refused = await outcome(() => file.read_all({ max_bytes: 0 }));
+				return `${Object.keys(refused)[0]}, then ${text(await file.read_all())}`;
+			},
+			read_all_capped_after_a_read: async () => {
+				await using file = await dir.open_read('digits.txt');
+				await file.read(new Uint8Array(1));
+				return text(await file.read_all({ max_bytes: 9 }));
 			},
 			read_all_bad_max: async () => {
 				await using file = await dir.open_read('digits.txt');
@@ -1078,9 +1086,14 @@ const SCENARIOS = {
 			write_new: write('new.txt', { create: 'new' }),
 			write_new_there: write('a.txt', { create: 'new' }),
 			write_new_dangling: write('dangling', { create: 'new' }),
+			write_a_dangling_link_kept: write('dangling', { follow: false }),
+			write_a_dangling_link_existing_only: write('dangling', { create: false }),
+			write_through_a_dangling_link: write('dangling'),
 			write_through_a_link: write('to_file', { append: true }),
 			write_a_link_kept: write('to_file', { follow: false }),
 			write_a_directory: write('sub'),
+			write_the_handle_itself: write('.'),
+			write_past_a_file: write('a.txt/', { append: true }),
 			write_a_link_out: write('escape'),
 			write_above: write('../x'),
 			write_bad_create: write('x.txt', { create: 'yes' }),
@@ -1100,24 +1113,7 @@ const SCENARIOS = {
 			path: async () => {
 				await using file = await dir.open_read('sub/../a.txt');
 				return file.path;
-			},
-			read_the_handle_itself: read(''),
-			write_the_handle_itself: write('.'),
-			read_past_a_file: read('a.txt/'),
-			write_past_a_file: write('a.txt/', { append: true }),
-			read_all_refused_reads_nothing: async () => {
-				await using file = await dir.open_read('a.txt');
-				const refused = await outcome(() => file.read_all({ max_bytes: 0 }));
-				return `${Object.keys(refused)[0]}, then ${text(await file.read_all())}`;
-			},
-			read_all_capped_after_a_read: async () => {
-				await using file = await dir.open_read('a.txt');
-				await file.read(new Uint8Array(1));
-				return text(await file.read_all({ max_bytes: 3 }));
-			},
-			write_a_dangling_link_kept: write('dangling', { follow: false }),
-			write_a_dangling_link_existing_only: write('dangling', { create: false }),
-			write_through_a_dangling_link: write('dangling')
+			}
 		});
 		return { ...ended, tree: await tree(dir) };
 	},

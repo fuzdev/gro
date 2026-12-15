@@ -287,7 +287,7 @@ pub(super) const DIR_MODE: u32 = 0o777;
 /// Writes `bytes` to the regular file at `rel` beneath the handle's
 /// directory, at `beneath` the root, a final symlink followed
 /// beneath: replacing what it held, or made with `mode` (less the
-/// process's umask) when missing; with `create_new`, only made, any
+/// process's umask) when missing; with [`Create::New`], only made, any
 /// entry there failing with `EEXIST`. Anything but a regular file is
 /// refused before a byte is written ([`OpenAs::Write`]), though a
 /// file's contents are emptied as it opens, before the write, as
@@ -297,25 +297,17 @@ pub fn write(
     beneath: String,
     rel: String,
     bytes: Vec<u8>,
-    create_new: bool,
+    create: Create,
     mode: u32,
 ) -> Result<(), OpError> {
     use std::io::Write as _;
 
-    let handle = HandleDir::open(&root, &beneath).map_err(OpError::Handle)?;
-    let dir = handle.fd();
-    let create = if create_new {
-        Create::New
-    } else {
-        Create::IfMissing
-    };
     let how = OpenAs::Write {
         create,
         append: false,
         mode,
     };
-    let fd = beneath::open(dir, Path::new(&rel), how, Links::Beneath).map_err(OpError::Target)?;
-    std::fs::File::from(fd)
+    open_file(root, beneath, rel, how, Links::Beneath)?
         .write_all(&bytes)
         .map_err(OpError::Target)
 }

@@ -28,6 +28,12 @@ const started = async () => {
 };
 
 /**
+ * One temporary directory the `FsWriteFile` maker opens each file in, made at its first call.
+ * @type {Promise<any> | undefined}
+ */
+let written_dir;
+
+/**
  * A fresh handle of each kind, by its brand, the name `tests/native_members.txt` gives it.
  * @type {Record<string, () => Promise<any>>}
  */
@@ -41,7 +47,8 @@ const MAKERS = {
 	'@fuzdev/gro/fs.ts#AsyncDisposable': async () => fs.temp_dir(),
 	'@fuzdev/gro/fs.ts#AsyncIterableIterator': async () => fs.project.list(),
 	'@fuzdev/gro/fs.ts#FsReadFile': async () => fs.project.open_read('package.json'),
-	'@fuzdev/gro/fs.ts#FsWriteFile': async () => (await fs.temp_dir()).open_write('opened'),
+	'@fuzdev/gro/fs.ts#FsWriteFile': async () =>
+		(await (written_dir ??= fs.temp_dir())).open_write('opened'),
 	'@fuzdev/gro/spawn.ts#Spawn': async () => spawn,
 	'@fuzdev/gro/spawn.ts#SpawnProgram': async () => spawn.program('cat'),
 	'@fuzdev/gro/spawn.ts#SpawnChild': started,

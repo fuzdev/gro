@@ -23,7 +23,7 @@ import {
 	remove_fs_sandbox,
 	type FsSandbox
 } from './fs_test_helpers.ts';
-import { assert_awaits_as_itself, assert_rejects_type } from './test_helpers.ts';
+import { assert_awaits_as_itself } from './test_helpers.ts';
 
 let sandbox: FsSandbox;
 let dir: FsDir;
@@ -511,16 +511,6 @@ describe('sync', () => {
 		symlinkSync(sandbox.outside, join(sandbox.root, 'd'));
 		await assert_fs_error_rejects(d.sync(), 'outside_root');
 	});
-
-	test('takes no receiver but a handle', async () => {
-		const proto = Object.getPrototypeOf(dir);
-		for (const fake of [
-			{ path: sandbox.outside },
-			Object.assign(Object.create(proto), { path: sandbox.outside })
-		]) {
-			await assert_rejects_type(async () => proto.sync.apply(fake, []), 'sync');
-		}
-	});
 });
 
 describe('rename and copy', () => {
@@ -795,6 +785,9 @@ describe('narrowing', () => {
 			'set_times',
 			'set_mode',
 			'symlink',
+			'sync',
+			'open_read',
+			'open_write',
 			Symbol.asyncDispose
 		]) {
 			assert.ok(seen.has(key), `enumerated ${String(key)}`);

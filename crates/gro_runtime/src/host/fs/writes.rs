@@ -1,10 +1,10 @@
-//! The ops of an `FsDir` beyond its reads: `write`, `mkdir`, `remove`,
-//! `rename`, `copy`, `set_times`, `set_mode`, and `symlink`, each a write,
-//! and `sync`, which flushes the handle's directory to storage and takes
-//! the handle's read ([`sync`]). Each checks its
-//! paths as the Node module checks them, then its other arguments, read as
-//! data ([`read_option`]), then that the handle may do it: `copy`, which
-//! reads its `from`, is refused `not_granted` naming `from` when the handle
+//! The ops of an `FsDir` that change the tree: `write`, `mkdir`, `remove`,
+//! `rename`, `copy`, `set_times`, `set_mode`, and `symlink`, each a write;
+//! and `sync`, which flushes the handle's directory to storage, and so
+//! takes only the handle's read ([`sync`]). Each checks its paths as the
+//! Node module checks them, then its other arguments, read as data
+//! ([`read_option`]), then that the handle may do it: `copy`, which reads
+//! its `from`, is refused `not_granted` naming `from` when the handle
 //! doesn't read, before the write is judged, as the op would read it first;
 //! and an op the handle may not write is refused naming the first path it
 //! writes; each recorded as it's thrown with what would let it through
@@ -67,11 +67,13 @@
 use std::time::Duration;
 
 use deno_core::{OpState, v8};
+use gro_sys::beneath::Create;
 
 use super::roots::{Held, MoveRefusal, RenameEnd};
 use super::{
     Access, End, Failure, FsErrorKind, Op, Resolve, finish, finish_write, gains_scope_failure,
-    holds_a_root_failure, is_missing, read_flag, read_follow, read_option, sys,
+    holds_a_root_failure, integer_in, is_missing, read_flag, read_follow, read_integer,
+    read_option, sys,
 };
 use crate::host::error_class::DeclaredFamily;
 use crate::host::handle::FS_DIR;
@@ -79,8 +81,9 @@ use crate::host::is_detached;
 use crate::host::string;
 use crate::host::utf16_of;
 
-/// The permission bits a file `write` makes gets when its options name
-/// none, less the process's umask, as Node's `writeFile` makes one.
+/// The permission bits a file `write` or `open_write` makes gets when its
+/// options name none, less the process's umask, as Node's `writeFile`
+/// makes one.
 pub(super) const FILE_MODE: u32 = 0o666;
 
 impl End {
@@ -135,7 +138,12 @@ pub fn write<'s>(
         let mode = create_mode(scope, options, FILE_MODE, "write")?;
         op.check_creating(Access::Write, &[&end], false, Some(&end))?;
         let (fd, dir, rel) = op.call(&end)?;
-        let written = sys::write(fd, dir, rel, bytes, create_new, mode);
+        let create = if create_new {
+            Create::New
+        } else {
+            Create::IfMissing
+        };
+        let written = sys::write(fd, dir, rel, bytes, create, mode);
         let answer = match written {
             Ok(()) if create_new => "created",
             Ok(()) => return Ok(v8::undefined(scope).into()),
@@ -179,8 +187,8 @@ pub(super) fn data_bytes(
     ))
 }
 
-/// The permission bits `options.mode` gives what `op`, `write` or
-/// `mkdir`, makes, as the Node module's `to_create_mode` checks them:
+/// The permission bits `options.mode` gives what `op`, `write`,
+/// `open_write`, or `mkdir`, makes, as the Node module's `to_create_mode` checks them:
 /// `default` when it's missing or `undefined`, else an integer from `0`
 /// to `0o7777`, masked to `0o777`, so neither asks for a setuid, setgid,
 /// or sticky bit; anything else a `TypeError`, a `Number` object among
@@ -191,24 +199,10 @@ pub(super) fn create_mode(
     default: u32,
     op: &str,
 ) -> Result<u32, Failure> {
-    let Some(mode) = read_option(scope, options, "mode")?.filter(|mode| !mode.is_undefined())
-    else {
-        return Ok(default);
-    };
-    v8::Local::<v8::Number>::try_from(mode)
-        .ok()
-        .map(|number| number.value())
-        .filter(|mode| mode.fract() == 0.0 && (0.0..=f64::from(0o7777)).contains(mode))
-        .map(|mode| {
-            #[expect(
-                clippy::cast_possible_truncation,
-                clippy::cast_sign_loss,
-                reason = "an integer from 0 to 0o7777, checked"
-            )]
-            let mode = mode as u32;
-            mode & 0o777
-        })
-        .ok_or_else(|| Failure::Type(format!("fs {op} modes are integers from 0 to 0o7777")))
+    let mode = read_integer(scope, options, "mode", 0o7777, || {
+        format!("fs {op} modes are integers from 0 to 0o7777")
+    })?;
+    Ok(mode.map_or(default, |mode| mode & 0o777))
 }
 
 /// `mkdir(path, options?)` called on `receiver`: makes the directory at
@@ -457,11 +451,7 @@ pub fn set_mode<'s>(
     let result = (|| {
         let op = Op::new(state, scope, &FS_DIR, receiver)?;
         let end = op.path(scope, path, Access::Write)?;
-        let mode = v8::Local::<v8::Number>::try_from(mode)
-            .ok()
-            .map(|number| number.value())
-            .filter(|mode| mode.fract() == 0.0 && (0.0..=f64::from(0o777)).contains(mode))
-            .map(permission_bits)
+        let mode = integer_in(mode, 0o777)
             .ok_or_else(|| Failure::Type("fs modes are integers from 0 to 0o777".to_owned()))?;
         op.check(Access::Write, &[&end], false)?;
         let (fd, dir, rel) = op.call(&end)?;
@@ -497,16 +487,6 @@ pub fn sync<'s>(
     // no box's cause: the handle reads its directory, so its root does,
     // and the box lets that root's directories be read
     finish(state, scope, Some(errors), result)
-}
-
-/// `mode`, an integer from `0` to `0o777`, as its bits.
-#[expect(
-    clippy::cast_possible_truncation,
-    clippy::cast_sign_loss,
-    reason = "an integer from 0 to 0o777, checked"
-)]
-const fn permission_bits(mode: f64) -> u32 {
-    mode as u32
 }
 
 /// `symlink(path, target)` called on `receiver`: makes a symlink at `path`

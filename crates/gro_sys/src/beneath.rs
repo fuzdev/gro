@@ -398,18 +398,20 @@ fn open_unchecked(
 pub fn open_read(dir: BorrowedFd<'_>, path: &Path) -> io::Result<Reading> {
     let fd = open_unchecked(dir, path, OpenAs::Read, Links::Beneath)?;
     let (fd, size) = only_regular(fd)?;
-    Reading::new(File::from(fd), size, READ_LIMIT, false)
+    Reading::new(File::from(fd), size, READ_LIMIT, Origin::Start)
 }
 
-/// A regular file [`open_read`] opened, to read from its start to its end.
+/// A regular file read to its end, to at most a limit: from its start,
+/// as [`open_read`] opens it, or from where an open file is
+/// ([`from_here`](Self::from_here)).
 ///
 /// It's read in at most two parts: [`fill`](Self::fill) reads into a buffer the caller
 /// allocates of the [`size`](Self::size) the file reported, then
 /// [`rest`](Self::rest) reads whatever is past it into a buffer of its
 /// own, nothing when the size was right, which takes one more read to
 /// tell. Or [`to_end`](Self::to_end) reads it all into one buffer of its
-/// own. Past its limit, [`READ_LIMIT`], each fails with an error of kind
-/// [`io::ErrorKind::FileTooLarge`] and no OS code.
+/// own. Past its limit ([`READ_LIMIT`] for [`open_read`]), each fails
+/// with an error of kind [`io::ErrorKind::FileTooLarge`] and no OS code.
 ///
 /// A file whose size is right is read straight into the caller's buffer,
 /// and nothing more is allocated. One that grew since it reported its
@@ -423,38 +425,46 @@ pub fn open_read(dir: BorrowedFd<'_>, path: &Path) -> io::Result<Reading> {
 pub struct Reading {
     /// The file, opened.
     file: File,
-    /// The size it reported when opened, at most `limit`.
+    /// The size it reported past where it's read from, at most `limit`.
     size: usize,
     /// The bytes read of it so far.
     read: u64,
     /// The most bytes it reads.
     limit: u64,
-    /// Whether it reads from where an open file was, not its start, which
-    /// its refusal says.
-    from_here: bool,
+    /// Where it's read from, which its refusal says.
+    origin: Origin,
+}
+
+/// Where a [`Reading`] starts, which its refusal words.
+#[derive(Debug, Clone, Copy)]
+enum Origin {
+    /// The file's start.
+    Start,
+    /// Where an open file is.
+    Here,
 }
 
 impl Reading {
-    /// `file`, opened at its start, which reported `size` bytes, read to at
-    /// most `limit` bytes; refused at once when `size` is past `limit`.
-    fn new(file: File, size: u64, limit: u64, from_here: bool) -> io::Result<Self> {
+    /// `file`, read from `origin`, past which it reported `size` bytes,
+    /// read to at most `limit` bytes; refused at once when `size` is past
+    /// `limit`.
+    fn new(file: File, size: u64, limit: u64, origin: Origin) -> io::Result<Self> {
         if size > limit {
-            return Err(too_large(limit, from_here));
+            return Err(too_large(limit, origin));
         }
-        let size = usize::try_from(size).map_err(|_| too_large(limit, from_here))?;
+        let size = usize::try_from(size).map_err(|_| too_large(limit, origin))?;
         Ok(Self {
             file,
             size,
             read: 0,
             limit,
-            from_here,
+            origin,
         })
     }
 
     /// `file`, open to read, read from where it is to at most `limit`
     /// more bytes; refused at once when the size it reports past there is
-    /// more. A file held open across reads ([`stat_file`] tells what it is)
-    /// reads its rest this way.
+    /// more. A file held open across reads reads its rest this way.
     ///
     /// # Errors
     ///
@@ -466,11 +476,11 @@ impl Reading {
 
         let size = file.metadata()?.size();
         let at = (&file).stream_position()?;
-        Self::new(file, size.saturating_sub(at), limit, true)
+        Self::new(file, size.saturating_sub(at), limit, Origin::Here)
     }
 
-    /// The size the file reported when opened, at most [`READ_LIMIT`]: the
-    /// bytes to allocate for [`fill`](Self::fill).
+    /// The size the file reported past where it's read from, at most its
+    /// limit: the bytes to allocate for [`fill`](Self::fill).
     pub const fn size(&self) -> usize {
         self.size
     }
@@ -539,19 +549,17 @@ impl Reading {
             .read
             .saturating_add(u64::try_from(read).unwrap_or(u64::MAX));
         if self.read > self.limit {
-            return Err(too_large(self.limit, self.from_here));
+            return Err(too_large(self.limit, self.origin));
         }
         Ok(())
     }
 }
 
-/// The error of a read past `limit` bytes, from the file's start or, with
-/// `from_here`, from where it was.
-fn too_large(limit: u64, from_here: bool) -> io::Error {
-    let text = if from_here {
-        format!("the file holds more than {limit} bytes past where it is")
-    } else {
-        format!("the file is longer than {limit} bytes, the most a read takes")
+/// The error of a read past `limit` bytes from `origin`.
+fn too_large(limit: u64, origin: Origin) -> io::Error {
+    let text = match origin {
+        Origin::Start => format!("the file is longer than {limit} bytes, the most a read takes"),
+        Origin::Here => format!("the file holds more than {limit} bytes past where it is"),
     };
     io::Error::new(io::ErrorKind::FileTooLarge, text)
 }

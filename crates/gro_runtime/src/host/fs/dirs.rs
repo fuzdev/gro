@@ -8,8 +8,8 @@ use deno_core::{OpState, v8};
 use super::roots::Root;
 use super::walk::reach;
 use super::{
-    Access, Failure, NO_FS_STATE, Op, Scope, beneath_of, finish, join, kind_of, make_dir,
-    path_text, read_handle, run_roots, run_state, sys,
+    Access, Failure, NO_FS_STATE, Op, Scope, beneath_of, finish, join, make_dir, path_text,
+    read_handle, run_roots, run_state, sys,
 };
 use crate::host::error_class::DeclaredFamily;
 use crate::host::handle::{FS_DIR, FS_READ_DIR, FS_TEMP_DIR, HandleKind};
@@ -286,8 +286,7 @@ pub fn temp_dir<'s>(
             .clone()
             .ok_or_else(|| Failure::Plain(NO_TEMP_DIR.to_owned()))?;
         let template = format!("{}/{prefix}", temp.to_string_lossy());
-        let made = sys::make_temp(temp, prefix)
-            .map_err(|error| Failure::of(kind_of(&error), &template, &error))?;
+        let made = sys::make_temp(temp, prefix).map_err(|error| Failure::io(&template, &error))?;
         let path = made.path.clone();
         let root = Root::made(made.path, made.fd, made.parent, made.name);
         let authority = state.try_borrow::<Authority>();
@@ -349,8 +348,7 @@ pub fn dispose<'s>(
         let (Some((parent, name)), Ok(fd)) = (made_in, fd) else {
             return Ok(v8::undefined(scope).into());
         };
-        sys::remove_temp(fd, parent, name)
-            .map_err(|error| Failure::of(kind_of(&error), &path, &error))?;
+        sys::remove_temp(fd, parent, name).map_err(|error| Failure::io(&path, &error))?;
         fs.retire(handle.root, retired_why(&path))?;
         Ok(v8::undefined(scope).into())
     })();

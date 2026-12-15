@@ -426,7 +426,7 @@ export interface FsReadDir {
 	read_text_if_exists(path: string): Promise<string | null>;
 	/**
 	 * Opens a regular file to read, held open until it's closed,
-	 * for a check on the file opened and a read of it that can't be told apart from another,
+	 * for a check on the file opened and a read of it that no name swapped in between can stand in for,
 	 * or reads of a file too large to hold at once.
 	 * Anything else is refused before it's returned: a directory `is_a_directory`,
 	 * and a FIFO, socket, or device `io_error`, never waited on.
@@ -785,14 +785,12 @@ const check_handle_key = (key: symbol): void => {
 	}
 };
 
-const NOT_A_BUFFER = 'fs read takes a Uint8Array to read into';
-
 /**
  * Checks `read`'s buffer as the runtime's builtin does: a `Uint8Array` whose buffer is neither
  * detached, shared, nor resizable, so how many bytes it spans is fixed while the read fills it.
  */
 const assert_fillable = (buffer: unknown): Uint8Array => {
-	if (!is_uint8_array(buffer)) throw new TypeError(NOT_A_BUFFER);
+	if (!is_uint8_array(buffer)) throw new TypeError('fs read takes a Uint8Array to read into');
 	const backing = buffer.buffer;
 	if (is_shared_array_buffer(backing)) {
 		throw new TypeError("fs can't read into a view of a SharedArrayBuffer");
@@ -836,14 +834,16 @@ const open_regular = async (
 	target: string,
 	flags: number,
 	mode: number,
-	path: string
+	lexical_path: string
 ): Promise<FileHandle> => {
 	const handle = await open(target, flags | O_NONBLOCK | O_NOCTTY, mode);
 	try {
 		const s = await handle.stat();
 		if (s.isFile()) return handle;
-		if (s.isDirectory()) throw new FsError('is_a_directory', path);
-		throw new FsError('io_error', path, { cause: new Error(`${path} isn't a regular file`) });
+		if (s.isDirectory()) throw new FsError('is_a_directory', lexical_path);
+		throw new FsError('io_error', lexical_path, {
+			cause: new Error(`${lexical_path} isn't a regular file`)
+		});
 	} catch (error) {
 		await handle.close();
 		throw error;
@@ -855,6 +855,9 @@ const open_regular = async (
 const open_files = new FinalizationRegistry<FileHandle>((handle) => {
 	handle.close().catch(() => {});
 });
+
+/** The bytes `read_all` asks for at a time past the size a file reported. */
+const READ_ALL_STEP = 64 * 1024;
 
 const to_closed_error = (path: string): FsError =>
 	new FsError('io_error', path, { cause: new Error(`${path} is closed`) });
@@ -902,9 +905,12 @@ class NodeFsReadFile implements FsReadFile {
 			const chunks: Array<Uint8Array> = [];
 			let total = 0;
 			for (;;) {
-				// one byte past `max` at most, so a file grown past it fails without being read whole
+				// the rest the size reported, or a step once it's read (a file that grew, or a `/proc`
+				// file, which reports 0), one byte past `max` at most, so a file grown past it fails
+				// without being read whole
+				const left = size - total;
 				const chunk = new Uint8Array(
-					Math.max(1, Math.min(max + 1 - total, Math.max(size - total, 0) || 65536))
+					Math.max(1, Math.min(max + 1 - total, left > 0 ? left : READ_ALL_STEP))
 				);
 				const { bytesRead } = await handle.read(chunk, 0, chunk.byteLength, null);
 				if (bytesRead === 0) break;

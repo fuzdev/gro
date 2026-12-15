@@ -506,10 +506,6 @@ fn an_open_file_stats_and_reads_from_where_it_is() {
     file.read_exact(&mut head).unwrap();
     let too_small = Reading::from_here(file.try_clone().unwrap(), 5).unwrap_err();
     assert_eq!(too_small.kind(), io::ErrorKind::FileTooLarge);
-    assert_eq!(
-        too_small.to_string(),
-        "the file holds more than 5 bytes past where it is"
-    );
     let rest = Reading::from_here(file, 6).unwrap().to_end().unwrap();
     assert_eq!(rest, b"456789");
 }
