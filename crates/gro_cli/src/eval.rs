@@ -73,7 +73,7 @@ pub fn eval(args: EvalInvocation) -> u8 {
 ///    inherited, first, before anything opens one, since the box gates only
 ///    new opens
 /// 2. `phases::open`: a phases build's file, opened before the box
-/// 3. [`clear_env`]: the environment but `TZ`, so no library eval starts
+/// 3. [`clear_env`]: the whole environment, so no library eval starts
 ///    reads a variable (a phases or priced build has read its own by now,
 ///    and a test build its code cache report's)
 /// 4. [`limit_memory`]: the default thread stack lowered

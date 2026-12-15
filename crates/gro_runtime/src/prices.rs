@@ -47,7 +47,7 @@ pub enum EvalDefault {
     /// The descriptors the process inherited, closed before anything opens
     /// one.
     CloseFds,
-    /// The environment cleared but `TZ`, so no library reads a variable.
+    /// The environment cleared, so no library reads a variable.
     ClearEnv,
     /// The process's data segment capped (`eval::MEMORY_LIMIT`), and the
     /// default thread stack it counts lowered (`eval::DEFAULT_THREAD_STACK`).
@@ -70,6 +70,8 @@ pub enum EvalDefault {
     Codegen,
     /// The ICU default locale pinned to `en-US`.
     Locale,
+    /// The ICU default time zone pinned to UTC.
+    TimeZone,
     /// The isolate's heap capped (`eval::HEAP_LIMIT`).
     HeapCap,
     /// The near-heap-limit callback and the out-of-memory backstop.
@@ -77,8 +79,6 @@ pub enum EvalDefault {
     /// The timeout: its watchdog thread, and the deadline each step the
     /// eval awaits races.
     Watchdog,
-    /// The check that the time zone is UTC.
-    UtcCheck,
     /// The loader's full record of the graph (`Recording::Full`), which the
     /// envelope's `access` and a failure's kind read.
     Recording,
@@ -100,10 +100,10 @@ impl EvalDefault {
         Self::RefuseOps,
         Self::Codegen,
         Self::Locale,
+        Self::TimeZone,
         Self::HeapCap,
         Self::HeapWatch,
         Self::Watchdog,
-        Self::UtcCheck,
         Self::Recording,
         Self::EnvelopeCap,
     ];
@@ -121,10 +121,10 @@ impl EvalDefault {
             Self::RefuseOps => "refuse_ops",
             Self::Codegen => "codegen",
             Self::Locale => "locale",
+            Self::TimeZone => "time_zone",
             Self::HeapCap => "heap_cap",
             Self::HeapWatch => "heap_watch",
             Self::Watchdog => "watchdog",
-            Self::UtcCheck => "utc_check",
             Self::Recording => "recording",
             Self::EnvelopeCap => "envelope_cap",
         }

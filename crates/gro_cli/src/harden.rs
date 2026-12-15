@@ -11,18 +11,14 @@ pub fn close_inherited() -> std::io::Result<()> {
     gro_sys::close_inherited_fds()
 }
 
-/// The variables eval keeps from its environment: `TZ` alone, which ICU
-/// reads for the time zone eval then checks is UTC.
-const KEPT_ENV: &[&str] = &["TZ"];
-
-/// Clears the process's environment but [`KEPT_ENV`], so no library eval
-/// starts (`deno_core`'s diagnostics and import graph file, ICU's locale,
-/// std's backtrace and stack size, any other) reads a variable:
-/// `gro_sys::clear_env_except`, sound because it runs on the main thread,
-/// the only one, before anything that keeps a pointer into the environment
+/// Clears the process's whole environment, so no library eval starts
+/// (`deno_core`'s diagnostics and import graph file, ICU's locale and time
+/// zone, std's backtrace and stack size, any other) reads a variable:
+/// `gro_sys::clear_env`, sound because it runs on the main thread, the
+/// only one, before anything that keeps a pointer into the environment
 /// has run.
 pub fn clear_env() -> std::io::Result<()> {
-    gro_sys::clear_env_except(KEPT_ENV)
+    gro_sys::clear_env()
 }
 
 /// Lowers the stack of a thread started without a size of its own (V8's

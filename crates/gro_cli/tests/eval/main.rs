@@ -107,8 +107,7 @@ struct Output {
 
 /// Runs `gro eval` with `args` from the fixtures directory, `driver`'s
 /// file piped to stdin when given (stdin is empty otherwise), with `env`
-/// set, `TZ=UTC` unless `env` sets it, and every color variable cleared
-/// otherwise.
+/// set and every color variable cleared otherwise.
 fn spawn_eval(args: &[&str], driver: Option<&str>, env: &[(&str, &str)]) -> Output {
     spawn(command("eval", args, env), driver)
 }

@@ -9,20 +9,17 @@ use std::rc::Rc;
 use std::task::Poll;
 
 use deno_core::error::{CoreError, JsError};
-use deno_core::{FastStaticString, JsRuntime, PollEventLoopOptions, ascii_str, v8};
+use deno_core::{JsRuntime, PollEventLoopOptions, v8};
 use gro_v8::ArrayBufferRecord;
 use url::Url;
 
 use super::failure::{Failed, Step};
 use super::limits::{self, Deadline, HeapReach, Stopped};
-use super::{
-    AFTER_DRAIN, DEFAULT_EXPORT, EvalOptions, MAX_ENVELOPE_SIZE, TIME_ZONE, UTC_EPOCH, serialize,
-};
+use super::{AFTER_DRAIN, DEFAULT_EXPORT, EvalOptions, MAX_ENVELOPE_SIZE, serialize};
 use crate::loader::Loader;
 use crate::prices::{self, EvalDefault};
-use crate::report::report_js;
 use crate::runtime::{SpentRuntime, start_eval_runtime};
-use crate::{BINARY_NAME, ConsoleOptions, ConsoleRouting, phases};
+use crate::{ConsoleOptions, ConsoleRouting, phases};
 
 /// The console eval writes with: every level to stderr, uncolored.
 const CONSOLE: ConsoleOptions = ConsoleOptions {
@@ -108,9 +105,6 @@ async fn run_steps(
             })?,
         )
     };
-    if !prices::off(EvalDefault::UtcCheck) {
-        check_time_zone(runtime)?;
-    }
     phases::mark(phases::Phase::Guards);
     let deadline = deadline.as_ref();
     let driver = match &options.driver {
@@ -179,60 +173,6 @@ async fn run_steps(
     }
     phases::mark(phases::Phase::Drain);
     Ok(json)
-}
-
-/// Refuses a time zone other than [`TIME_ZONE`] on the started runtime, before
-/// any user code runs: anything whose epoch isn't [`UTC_EPOCH`] under
-/// [`LOCALE`](super::LOCALE), which only `UTC` and its aliases that display as
-/// it write. ICU takes the zone from the host's `TZ`, which eval itself doesn't
-/// read.
-///
-/// Acceptance reads the `Date` string alone, since the first
-/// `Intl.DateTimeFormat` builds V8's set of every ICU date-format locale,
-/// which costs more than the rest of eval's setup; `Intl` is consulted only
-/// to name a refused zone.
-fn check_time_zone(runtime: &mut JsRuntime) -> Result<(), Failed> {
-    // `new Date(value)` is kept under `determinism: deny`
-    let epoch = read_script(runtime, ascii_str!("`${new Date(0)}`"))?;
-    if epoch == UTC_EPOCH {
-        return Ok(());
-    }
-    // the id, empty when ICU knows no zone by that name
-    let zone = read_script(
-        runtime,
-        ascii_str!(
-            "((zone) => typeof zone === 'string' && zone !== 'Etc/Unknown' ? zone : \
-             '')(new Intl.DateTimeFormat().resolvedOptions().timeZone)"
-        ),
-    )?;
-    let found = if zone.is_empty() {
-        "this process's time zone isn't one ICU knows".to_owned()
-    } else if zone == TIME_ZONE {
-        // the name `Date#toString` gives in parentheses
-        let name = epoch
-            .rsplit_once(" (")
-            .map_or(epoch.as_str(), |(_, name)| name.trim_end_matches(')'));
-        format!("this process's is an alias of {TIME_ZONE} that dates name {name}")
-    } else {
-        format!("this process's is {zone}")
-    };
-    Err(Failed::new(
-        Step::Environment,
-        format!(
-            "eval runs only in the time zone {TIME_ZONE}, so dates read and format the same \
-             everywhere, and {found}: run {BINARY_NAME} with TZ=UTC in its environment"
-        ),
-    ))
-}
-
-/// Runs `source`, the host's own script, on the started runtime, and reads
-/// its value as a string.
-fn read_script(runtime: &mut JsRuntime, source: FastStaticString) -> Result<String, Failed> {
-    let read = runtime
-        .execute_script("ext:gro/time_zone.js", source)
-        .map_err(|error| Failed::new(Step::Internal, report_js(&error)))?;
-    deno_core::scope!(scope, runtime);
-    Ok(v8::Local::new(scope, read).to_rust_string_lossy(scope))
 }
 
 /// Loads and evaluates the driver from `source` at `url`, each step racing

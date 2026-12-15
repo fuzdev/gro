@@ -23,8 +23,8 @@ The module is a `.js`, `.mjs`, `.ts`, or `.mts` file, relative to the working di
 `--export` and `--driver` don't combine: a driver is handed the whole namespace.
 `--driver` takes only `-`.
 Every setting is a flag.
-The one environment variable eval keeps is `TZ`, which must name UTC (below), so run it with `TZ=UTC`;
-it clears every other before it starts a thread ([the box](#the-box)).
+Eval reads no environment variable:
+it clears its whole environment before it starts a thread ([the box](#the-box)).
 It runs only on Linux, with Landlock ABI 6 or later (Linux 6.12), from a build with its startup snapshot embedded ([the box](#the-box)).
 
 ## The engine
@@ -38,11 +38,8 @@ It runs only on Linux, with Landlock ABI 6 or later (Linux 6.12), from a build w
 - **The locale is `en-US`**, whatever the host's `LC_ALL` or `LANG`, so `Intl` formats the same everywhere.
 - **The console** writes every level to stderr, uncolored, whatever `FORCE_COLOR` says,
   leaving stdout to the envelope.
-- **The time zone is UTC**, or the eval fails as `environment` before any code runs,
-  with a message naming `TZ=UTC`.
-  UTC's aliases that display as UTC (`Etc/UTC`, `Universal`, `Zulu`, `UCT`) are accepted;
-  those that display another name (`Etc/GMT`, `GMT0`, `Greenwich`, which dates name `Greenwich Mean Time`)
-  are refused, and so is a zone ICU doesn't know.
+- **The time zone is UTC**, whatever the host's `TZ` or `/etc/localtime`, so dates read and format the same everywhere.
+  `Temporal` reads the same zone, through `Temporal.Now` (denied, below) and `toLocaleString`.
 - **The heap's growth is capped at 512 MiB**, a provisional cap until it's measured against real configs.
   Near it, the run is stopped and fails as `heap`
   (as `memory` under a caller's data limit too low for the cap, next).
@@ -208,8 +205,8 @@ so one swapped in at a root's path afterward isn't what the box admits.
 Before anything else, the process closes every file descriptor above stderr it inherited:
 a file, a socket, or a device its parent left open, which the box, gating only new opens, wouldn't reach.
 If they can't be closed, the eval fails as `environment`.
-Then it clears its environment but `TZ`, from its one thread, so nothing it runs after,
-deno_core, V8, ICU, or glibc, reads another variable, and `RUST_BACKTRACE` has no effect on a panic; if it can't, the eval fails as `environment`.
+Then it clears its environment, from its one thread, so nothing it runs after,
+deno_core, V8, ICU, or glibc, reads a variable, and `RUST_BACKTRACE` has no effect on a panic; if it can't, the eval fails as `environment`.
 Then it caps its memory ([the engine](#the-engine)), before any thread starts, so the cap holds for every thread; if it can't, the eval fails as `environment`.
 The dynamic loader reads its own variables (`LD_PRELOAD`, `LD_LIBRARY_PATH`, glibc's tunables) before that, at exec.
 The process resolves the module and finds the roots on a thread it then ends,
@@ -395,7 +392,7 @@ a failure past the cap keeps its kind, its `access` and `graph` dropped and its 
 | `heap`           | the heap can grow no more under a data limit with room for its cap ([the engine](#the-engine)): the run was stopped, or the process ran out of memory |
 | `memory`         | the process reached its memory cap outside the heap's cap: an array buffer's allocation failed and the run was stopped, the heap stopped growing under a caller's data limit with no room for its cap (the message names both), the heap's pages ran out before V8 stopped it near its cap, or V8 ran out of memory outside its heap |
 | `timeout`        | the run passed its timeout and was stopped                                                                             |
-| `environment`    | the process's time zone isn't UTC, the descriptors it inherited can't be closed, its environment cleared, or its memory capped, or the host can't hold the box: no Landlock, Landlock below ABI 6, or an architecture or kernel the seccomp filters don't hold on |
+| `environment`    | the descriptors it inherited can't be closed, its environment cleared, or its memory capped, or the host can't hold the box: no Landlock, Landlock below ABI 6, or an architecture or kernel the seccomp filters don't hold on |
 | `internal`       | the host failed: a module replaced on disk between resolving and loading, a read failed, a symlink loop, a read outside the box's roots was refused, the build has no snapshot, the graph names a `package.json` with no read of it kept, or a host invariant broke |
 
 ## The graph

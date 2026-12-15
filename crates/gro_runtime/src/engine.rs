@@ -37,11 +37,13 @@
 //! reads from platform init on; then V8's flags (the JIT and code generation
 //! from strings), which V8 freezes once its platform starts, and to which
 //! `deno_core` adds its own without touching these; then the ICU default
-//! locale, which each isolate reads when its `Intl` first asks. ICU's data is
+//! locale, which each isolate reads when its `Intl` first asks, and the ICU
+//! default time zone, which each isolate reads as it starts, so ICU never
+//! looks for the host's (`TZ`, `/etc/localtime`). ICU's data is
 //! linked into the V8 library (`icu_use_data_file = false` in the `v8` crate's
 //! build), and `deno_core` loads data of its own (`set_common_data_77`) only
 //! under its `include_icu_data` feature, which this crate doesn't enable, so no
-//! data load comes after the locale is set.
+//! data load comes after the locale and the zone are set.
 
 use std::io::Write as _;
 use std::sync::OnceLock;
@@ -52,13 +54,19 @@ use crate::confine::run::RunConfined;
 use crate::confine::{Confinement, EvalConfined, Jit};
 
 /// The engine's process-wide options. The default is what `gro run` uses:
-/// the JIT on, code generation from strings allowed, and ICU's own locale.
+/// the JIT on, code generation from strings allowed, and ICU's own locale
+/// and time zone.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EngineOptions {
     /// The ICU default locale every runtime's `Intl` starts from, such as
     /// `en-US`. `None` keeps ICU's own default, which it takes from the
     /// host (`LC_ALL`, then `LC_MESSAGES`, then `LANG`).
     pub locale: Option<&'static str>,
+    /// The ICU default time zone every runtime's `Date`, `Intl`, and
+    /// `Temporal` start from, by an id ICU knows, such as `UTC`. `None`
+    /// keeps ICU's own default, which it takes from the host (`TZ`, then
+    /// `/etc/localtime`).
+    pub time_zone: Option<&'static str>,
     /// Whether V8's JIT runs. [`Jit::Off`] is V8's `--jitless`: JS runs in
     /// the interpreter alone, with no code compiled at run time, and
     /// `WebAssembly` is absent from every global scope, since it needs the
@@ -74,6 +82,7 @@ impl Default for EngineOptions {
     fn default() -> Self {
         Self {
             locale: None,
+            time_zone: None,
             jit: Jit::On,
             disallow_code_generation_from_strings: false,
         }
@@ -293,7 +302,8 @@ pub fn init_eval_engine(
 ///
 /// # Panics
 ///
-/// When the locale contains a NUL byte, which no locale name does.
+/// When the locale contains a NUL byte, which no locale name does, or ICU
+/// knows no time zone by the id.
 pub fn init_engine(
     confinement: Confinement,
     options: &EngineOptions,
@@ -352,6 +362,12 @@ fn apply(options: &EngineOptions, confinement: &Confinement) {
     }
     if let Some(locale) = options.locale {
         v8::icu::set_default_locale(locale);
+    }
+    if let Some(zone) = options.time_zone {
+        assert!(
+            v8::icu::set_default_time_zone(zone),
+            "ICU knows no time zone {zone}"
+        );
     }
 }
 

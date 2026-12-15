@@ -17,8 +17,8 @@
 //! [`DEFAULT_EXPORT`] (unless the caller names another) is the value, and a
 //! driver's [`AFTER_DRAIN`] runs after the drain. The engine is jitless
 //! unless the caller turns the JIT on, with code generation from strings
-//! off and the locale [`LOCALE`]; the time zone must be [`TIME_ZONE`]
-//! ([`UTC_EPOCH`]). The limits are `limits.rs`'s: [`HEAP_LIMIT`],
+//! off, the locale [`LOCALE`], and the time zone [`TIME_ZONE`], whatever
+//! the host's. The limits are `limits.rs`'s: [`HEAP_LIMIT`],
 //! [`DEFAULT_TIMEOUT`], [`MEMORY_LIMIT`], [`MAX_ENVELOPE_SIZE`], and each
 //! module's [`MAX_MODULE_SIZE`](crate::resolver::MAX_MODULE_SIZE). With
 //! [`EvalOptions::graph`], the envelope carries the run's graph
@@ -88,26 +88,17 @@ pub const AFTER_DRAIN: &str = "after_drain";
 /// output V8 gives byte for byte as ICU's `en_US_POSIX`.
 pub const LOCALE: &str = "en-US";
 
-/// The only time zone eval runs in, by its IANA id; [`UTC_EPOCH`] decides
-/// it.
+/// The ICU time zone eval's `Date`, `Intl`, and `Temporal` use, whatever
+/// the host's, by its IANA id.
 pub const TIME_ZONE: &str = "UTC";
 
-/// The epoch as `Date#toString` writes it in [`TIME_ZONE`] under [`LOCALE`].
-///
-/// It names the zone as `Date` displays it, and eval accepts a zone exactly
-/// when its epoch reads this: `UTC` and the aliases that display as it
-/// (`Etc/UTC`, `Universal`, `Zulu`, `UCT`). An alias that displays another
-/// name (`Etc/GMT`, `GMT0`, and `Greenwich` print `Greenwich Mean Time`), a
-/// zone ICU doesn't know (printed `GMT`), and every other zone write
-/// something else.
-pub const UTC_EPOCH: &str = "Thu Jan 01 1970 00:00:00 GMT+0000 (Coordinated Universal Time)";
-
 /// The engine eval runs on: jitless unless `jit` is on, code generation
-/// from strings off either way, and [`LOCALE`]. A priced build can turn
-/// either of the last two off ([`prices`]).
+/// from strings off either way, [`LOCALE`], and [`TIME_ZONE`]. A priced
+/// build can turn any of the last three off ([`prices`]).
 pub fn engine_options(jit: Jit) -> EngineOptions {
     EngineOptions {
         locale: (!prices::off(EvalDefault::Locale)).then_some(LOCALE),
+        time_zone: (!prices::off(EvalDefault::TimeZone)).then_some(TIME_ZONE),
         jit,
         disallow_code_generation_from_strings: !prices::off(EvalDefault::Codegen),
     }
@@ -374,6 +365,7 @@ mod tests {
             engine_options(Jit::Off),
             EngineOptions {
                 locale: Some("en-US"),
+                time_zone: Some("UTC"),
                 jit: Jit::Off,
                 disallow_code_generation_from_strings: true,
             }

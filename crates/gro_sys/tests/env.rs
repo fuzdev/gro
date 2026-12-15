@@ -1,4 +1,4 @@
-//! `clear_env_except`, `set_env`, and `remove_env` from inside a child
+//! `clear_env`, `set_env`, and `remove_env` from inside a child
 //! process: each case runs this binary again, the child, with an
 //! environment the parent sets, and the child reports the environment it
 //! then has. Changing the environment is only
@@ -25,8 +25,7 @@ fn parent() {
         ("DENO_STARTUP_PHASES", "1"),
     ];
     for (case, env, expected) in [
-        ("clears", &set[..], "cleared: ok\nafter: TZ=UTC\n"),
-        ("unset", &set[1..], "cleared: ok\nafter: \n"),
+        ("clears", &set[..], "cleared: ok\nafter: \n"),
         (
             "threads",
             &set[..],
@@ -54,12 +53,6 @@ fn parent() {
              refused: TZ's value holds a NUL, which no environment variable's can\nafter: \
              DENO_STARTUP_PHASES=1 LC_ALL=tr_TR.UTF-8 TZ=UTC\n",
         ),
-        (
-            "names",
-            &set[..],
-            "refused: \"A=B\" can't name an environment variable\nafter: \
-             DENO_STARTUP_PHASES=1 LC_ALL=tr_TR.UTF-8 TZ=UTC\n",
-        ),
     ] {
         let mut command = Command::new(&exe);
         command
@@ -82,15 +75,15 @@ fn environment() -> String {
 /// Runs `case` in this process, the child.
 fn child(case: &str) {
     match case {
-        "clears" | "unset" => {
-            gro_sys::clear_env_except(&["TZ"]).unwrap();
+        "clears" => {
+            gro_sys::clear_env().unwrap();
             println!("cleared: ok");
             println!("after: {}", environment());
         }
         "threads" => {
             let (stop, wait) = std::sync::mpsc::channel::<()>();
             let other = std::thread::spawn(move || wait.recv());
-            let refused = gro_sys::clear_env_except(&["TZ"]).unwrap_err();
+            let refused = gro_sys::clear_env().unwrap_err();
             println!("refused: {refused}");
             stop.send(()).unwrap();
             other.join().unwrap().unwrap();
@@ -127,11 +120,6 @@ fn child(case: &str) {
                 );
             }
             let refused = gro_sys::set_env("TZ", OsStr::new("a\0b")).unwrap_err();
-            println!("refused: {refused}");
-            println!("after: {}", environment());
-        }
-        "names" => {
-            let refused = gro_sys::clear_env_except(&["TZ", "A=B"]).unwrap_err();
             println!("refused: {refused}");
             println!("after: {}", environment());
         }

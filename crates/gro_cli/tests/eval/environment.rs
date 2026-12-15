@@ -118,16 +118,15 @@ fn an_eval_leaves_the_project_tree_unchanged() {
     assert_eq!(tree_state(&scratch.0), before);
 }
 
-/// Eval clears its environment but `TZ`, so no variable configures it: a
+/// Eval clears its whole environment, so no variable configures it: a
 /// run under a broad hostile environment, the variables its dependencies
 /// and neighbors read (`deno_core`'s diagnostics and import graph file,
 /// Deno's and Node's own, Rust's, tokio's, glibc's and the dynamic loader's,
-/// ICU's, the locale and color, the home and temporary directories, and
-/// gro's own build-time and feature-gated names), writes the same envelope,
-/// byte for byte, as a run with `TZ=UTC` alone, and the same stderr but for
-/// the loader's warning, which comes at exec, before eval runs, and creates
-/// no file a variable names. `TZ` itself is read, and refused when not UTC,
-/// which the time zone tests cover.
+/// ICU's, the locale, the time zone, and color, the home and temporary
+/// directories, and gro's own build-time and feature-gated names), writes
+/// the same envelope, byte for byte, as a run with no environment, and the
+/// same stderr but for the loader's warning, which comes at exec, before
+/// eval runs, and creates no file a variable names.
 ///
 /// Left out: variables only a debugger or a sanitizer build reads.
 #[test]
@@ -174,7 +173,7 @@ fn the_environment_configures_nothing() {
         // gro's: build time only, or read only by a feature this build lacks
         (
             "GRO_PRICES_OFF",
-            "landlock,seccomp,deny,locale,utc_check".to_owned(),
+            "landlock,seccomp,deny,locale,time_zone".to_owned(),
         ),
         ("GRO_PHASES_FILE", named_files[0].clone()),
         ("GRO_SNAPSHOT_DIR", at("empty")),
@@ -203,6 +202,7 @@ fn the_environment_configures_nothing() {
         ("ICU_TIMEZONE_FILES_DIR", at("icu")),
         ("TZDIR", at("icu")),
         // the locale, Turkish's dotted capital I among it
+        ("TZ", "Asia/Tokyo".to_owned()),
         ("LANG", "de_DE.UTF-8".to_owned()),
         ("LC_ALL", "tr_TR.UTF-8".to_owned()),
         ("LC_NUMERIC", "fr_FR.UTF-8".to_owned()),
@@ -225,7 +225,7 @@ fn the_environment_configures_nothing() {
     let config = scratch.path("project/config.js");
     let run_in = |env: &[(&str, String)]| {
         let mut command = command("eval", &[&config, "--graph"], &[]);
-        command.env_clear().env("TZ", "UTC");
+        command.env_clear();
         for (name, value) in env {
             command.env(name, value);
         }
@@ -296,7 +296,7 @@ fn deno_cores_import_graph_variable_is_ignored() {
     let config = scratch.path("project/config.js");
     let run_in = |env: &[(&str, &Path)]| {
         let mut command = command("eval", &[&config], &[]);
-        command.env_clear().env("TZ", "UTC");
+        command.env_clear();
         for (name, value) in env {
             command.env(name, value);
         }

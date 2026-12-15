@@ -285,18 +285,13 @@ pub fn wrapped_fgro_command(mut wrapper: Command, args: &[&str]) -> Command {
     fgro_command_in(wrapper, args)
 }
 
-/// Adds `args` to `command`, clears every color variable, sets `TZ=UTC`
-/// when the subcommand is `eval`, which refuses any other time zone, since
-/// ICU reads the host's, and takes the build's fallback
-/// ([`take_build_fallback`]).
+/// Adds `args` to `command`, clears every color variable, and takes the
+/// build's fallback ([`take_build_fallback`]).
 fn fgro_command_in(mut command: Command, args: &[&str]) -> Command {
     for name in COLOR_VARS {
         command.env_remove(name);
     }
     command.args(args);
-    if args.first() == Some(&"eval") {
-        command.env("TZ", "UTC");
-    }
     take_build_fallback(&mut command);
     command
 }

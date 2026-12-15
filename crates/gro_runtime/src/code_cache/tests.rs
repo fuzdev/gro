@@ -171,6 +171,10 @@ fn only_a_run_s_engine_options_make_a_cache() {
             locale: Some("en-US"),
             ..EngineOptions::default()
         },
+        EngineOptions {
+            time_zone: Some("UTC"),
+            ..EngineOptions::default()
+        },
     ] {
         assert!(
             matches!(

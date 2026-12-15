@@ -275,7 +275,7 @@
 			"stdout": "envelope"
 		},
 		{
-			"name": "utc_check",
+			"name": "time_zone",
 			"program": "../../../../target/gro_snapshot/release/fgro",
 			"args": [
 				"eval",
@@ -284,7 +284,7 @@
 			],
 			"env": {
 				"TZ": "UTC",
-				"GRO_PRICES_OFF": "utc_check"
+				"GRO_PRICES_OFF": "time_zone"
 			},
 			"stdin": {
 				"file": "../../../../../zap/crates/zap_core/src/config/driver.js"
@@ -364,10 +364,10 @@
 		"jitless",
 		"codegen",
 		"locale",
+		"time_zone",
 		"heap_cap",
 		"heap_watch",
 		"watchdog",
-		"utc_check",
 		"recording",
 		"envelope_cap"
 	],

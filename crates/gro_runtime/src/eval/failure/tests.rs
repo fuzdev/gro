@@ -179,7 +179,6 @@ fn every_other_step_has_its_kind() {
         (Step::Export, ErrorKind::ExportMissing),
         (Step::Serialize, ErrorKind::Serialize),
         (Step::Drain, ErrorKind::LateRejection),
-        (Step::Environment, ErrorKind::Environment),
     ] {
         assert_eq!(
             Failed::new(step, "x").into_error(&graph, Jit::Off).kind,

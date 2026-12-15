@@ -181,9 +181,6 @@ pub(super) enum Step {
     Serialize,
     /// Draining the event loop, and calling the driver's `after_drain`.
     Drain,
-    /// Checking the process's environment, the time zone, before any code
-    /// runs.
-    Environment,
     /// The host broke an invariant of its own.
     Internal,
 }
@@ -251,7 +248,6 @@ impl Failed {
             Step::DriverExports | Step::Export => ErrorKind::ExportMissing,
             Step::Serialize => ErrorKind::Serialize,
             Step::Drain => ErrorKind::LateRejection,
-            Step::Environment => ErrorKind::Environment,
         };
         let mut error = EvalError::new(kind, self.message);
         error.at = self.at;

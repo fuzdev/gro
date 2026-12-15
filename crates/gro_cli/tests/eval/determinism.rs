@@ -1,9 +1,8 @@
 //! `determinism: deny`: the refused operations, the absent timers, and the time
-//! zone check.
+//! zone.
 
 use std::process::Command;
 
-use gro_runtime::BINARY_NAME;
 use serde_json::json;
 
 use crate::support::{Scratch, deny_refusal};
@@ -204,124 +203,39 @@ fn no_timer_is_reachable() {
     }));
 }
 
-/// A time zone other than UTC fails the eval before any code runs, naming
-/// the fix; `Etc/UTC`, which ICU resolves to `UTC`, is accepted.
+/// The time zone is UTC whatever the host's: `Date`, `Intl`, and
+/// `Temporal` read UTC under any `TZ`, an unknown or empty one among them,
+/// and with `TZ` unset, where ICU would take the zone `/etc/localtime`
+/// links to (here one laid over it in a private mount namespace, so a host
+/// whose zone is UTC, as CI's is, still tells). The `TZ` rows pin the
+/// cleared environment, which drops `TZ` before ICU reads it; the unset
+/// row alone pins the zone eval sets itself.
 #[test]
 #[cfg_attr(
     not(feature = "snapshot"),
     ignore = "a confined eval needs a snapshot build"
 )]
-fn a_time_zone_other_than_utc_is_refused() {
-    let run = eval_with(&["value.js"], None, &[("TZ", "America/New_York")]);
-    run.assert_failed("environment", 1);
-    assert_eq!(
-        run.message(),
-        format!(
-            "eval runs only in the time zone UTC, so dates read and format the same everywhere, \
-             and this process's is America/New_York: run {BINARY_NAME} with TZ=UTC in its \
-             environment"
-        )
-    );
-    assert_eq!(run.envelope["access"], json!({"dynamic": []}));
-    // before the driver runs, too
-    let run = eval_with(
-        &["value.js", "--driver", "-"],
-        Some("throws.js"),
-        &[("TZ", "America/New_York")],
-    );
-    run.assert_failed("environment", 1);
-    eval_with(&["typed.ts"], None, &[("TZ", "Etc/UTC")]).assert_value(&json!({"x": 1, "y": 2}));
-}
-
-/// The zone must display as UTC too: an alias `Intl` resolves to `UTC` but
-/// dates name `Greenwich Mean Time` is refused, naming that, while the
-/// aliases that print exactly as `UTC` are accepted. A zone ICU doesn't know
-/// (which `Intl` reports as no zone, or `Etc/Unknown` for an empty `TZ`) is
-/// refused as unknown.
-#[test]
-#[cfg_attr(
-    not(feature = "snapshot"),
-    ignore = "a confined eval needs a snapshot build"
-)]
-fn a_utc_alias_with_another_display_name_is_refused() {
-    let refused = |found: &str| {
-        format!(
-            "eval runs only in the time zone UTC, so dates read and format the same everywhere, \
-             and {found}: run {BINARY_NAME} with TZ=UTC in its environment"
-        )
-    };
-    for zone in [
-        "Etc/GMT",
-        "GMT0",
-        "Etc/GMT0",
-        "Etc/GMT+0",
-        "Etc/GMT-0",
-        "Greenwich",
-    ] {
-        let run = eval_with(&["value.js"], None, &[("TZ", zone)]);
-        run.assert_failed("environment", 1);
-        assert_eq!(
-            run.message(),
-            refused("this process's is an alias of UTC that dates name Greenwich Mean Time"),
-            "{zone}"
-        );
-    }
-    for zone in ["UTC0", "XYZ", "/nonexistent/zone", ""] {
-        let run = eval_with(&["value.js"], None, &[("TZ", zone)]);
-        run.assert_failed("environment", 1);
-        assert_eq!(
-            run.message(),
-            refused("this process's time zone isn't one ICU knows"),
-            "{zone:?}"
-        );
-    }
+fn the_time_zone_is_utc_whatever_the_host_s() {
+    let utc = json!({
+        "date": "Thu Jan 01 1970 00:00:00 GMT+0000 (Coordinated Universal Time)",
+        "offset": 0,
+        "intl": "UTC",
+        "local": "1/1/1970, 12:00:00 AM",
+        "instant_local": "1/1/1970, 12:00:00 AM",
+    });
     for zone in [
         "UTC",
-        "Etc/UTC",
-        "Universal",
-        "Zulu",
-        "UCT",
-        "Etc/UCT",
-        "Etc/Universal",
-        "Etc/Zulu",
-        ":UTC",
-        ":Etc/UTC",
+        "America/New_York",
+        "Asia/Tokyo",
+        "Etc/GMT",
+        "Africa/Abidjan",
+        "XYZ",
+        "/nonexistent/zone",
+        "",
     ] {
-        eval_with(&["typed.ts"], None, &[("TZ", zone)]).assert_value(&json!({"x": 1, "y": 2}));
+        let run = eval_with(&["time_zone.js"], None, &[("TZ", zone)]);
+        assert_eq!(run.envelope["value"], utc, "{zone:?}: {}", run.stdout);
     }
-}
-
-/// A zone that isn't UTC is refused even where its offset is zero, and so
-/// is an unset `TZ`, which leaves ICU the host's zone (here one laid over
-/// `/etc/localtime` in a private mount namespace): dates name it otherwise.
-#[test]
-#[cfg_attr(
-    not(feature = "snapshot"),
-    ignore = "a confined eval needs a snapshot build"
-)]
-fn a_zone_at_utcs_offset_or_an_unset_tz_is_refused() {
-    let refused = |found: &str| {
-        format!(
-            "eval runs only in the time zone UTC, so dates read and format the same everywhere, \
-             and this process's is {found}: run {BINARY_NAME} with TZ=UTC in its environment"
-        )
-    };
-    for (zone, found) in [
-        ("Africa/Abidjan", "Africa/Abidjan"),
-        ("Iceland", "Atlantic/Reykjavik"),
-        ("Factory", "Factory"),
-        // ICU's id for `GMT` names its offset
-        ("GMT", "+00:00"),
-    ] {
-        let run = eval_with(&["value.js"], None, &[("TZ", zone)]);
-        run.assert_failed("environment", 1);
-        assert_eq!(run.message(), refused(found), "{zone}");
-    }
-    // with `TZ` unset, ICU takes the zone `/etc/localtime` links to, the
-    // host's; a private mount namespace lays a link to `Asia/Tokyo` over it,
-    // so a host whose zone is UTC, as CI's is, still sees the refusal (which
-    // needs unprivileged user and mount namespaces, as `cargo xtask build
-    // --verify` does)
     let scratch = Scratch::new("unset_tz", &[("etc/localtime", "")]);
     let etc = scratch.0.join("etc");
     std::fs::remove_file(etc.join("localtime")).unwrap();
@@ -336,12 +250,12 @@ fn a_zone_at_utcs_offset_or_an_unset_tz_is_refused() {
             "sh",
         ])
         .arg(&etc);
-    let mut command = wrapped_command(unshare, &["value.js"]);
+    let mut command = wrapped_command(unshare, &["time_zone.js"]);
     command.env_remove("TZ");
     let output = spawn(command, None);
     // the namespaces are the case's setup, which a host may refuse (a
     // sysctl, AppArmor, a container's seccomp filter) before gro starts:
-    // the case fails naming that, not as an eval that wasn't refused
+    // the case fails naming that, not as an eval in another zone
     assert!(
         !(output.stdout.is_empty()
             && (output.stderr.starts_with("unshare: ") || output.stderr.starts_with("mount: "))),
@@ -350,6 +264,5 @@ fn a_zone_at_utcs_offset_or_an_unset_tz_is_refused() {
         output.stderr
     );
     let run = parse(output);
-    run.assert_failed("environment", 1);
-    assert_eq!(run.message(), refused("Asia/Tokyo"));
+    assert_eq!(run.envelope["value"], utc, "{}", run.stdout);
 }

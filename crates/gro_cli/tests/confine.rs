@@ -155,8 +155,6 @@ mod confined {
             command
                 .args(["child", case])
                 .arg(&scratch.0)
-                // eval refuses any other time zone, and ICU reads the host's
-                .env("TZ", "UTC")
                 // a priced build's switches, read only with its feature
                 .env_remove(PRICES_OFF_ENV);
             if case == "landlock_sockets" {

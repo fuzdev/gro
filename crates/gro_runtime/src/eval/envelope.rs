@@ -178,8 +178,7 @@ pub enum ErrorKind {
     Memory,
     /// The run passed its timeout and was stopped.
     Timeout,
-    /// The process's environment can't give the same result everywhere, or
-    /// can't hold the eval: its time zone isn't UTC, the descriptors it
+    /// The process's environment can't hold the eval: the descriptors it
     /// inherited can't be closed, its environment can't be cleared or its
     /// memory capped, or the host can't hold the box.
     Environment,

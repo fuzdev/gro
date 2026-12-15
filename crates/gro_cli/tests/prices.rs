@@ -126,17 +126,25 @@ fn a_priced_build_turns_off_what_it_names() {
             "async_function": "generated"
         })
     );
-    // the time zone: refused unless the check is off
+    // the time zone: UTC whatever the host's, unless the pin is off and
+    // the environment kept, so ICU reads `TZ`; the pin off alone, the
+    // cleared environment still keeps `TZ` from ICU
     let tokyo = [("TZ", "Asia/Tokyo")];
-    let output = eval_in(&["value.js"], None, &tokyo);
-    assert_eq!(output.status.code(), Some(1), "{output:?}");
-    assert!(
-        String::from_utf8_lossy(&output.stdout).contains("\"environment\""),
-        "{output:?}"
+    assert_eq!(
+        value(&eval_in(&["time_zone.js"], None, &tokyo))["intl"],
+        "UTC"
+    );
+    assert_ne!(
+        value(&eval_in(&["time_zone.js"], Some("time_zone"), &tokyo))["intl"],
+        "Asia/Tokyo"
     );
     assert_eq!(
-        value(&eval_in(&["value.js"], Some("utc_check"), &tokyo))["b"],
-        1
+        value(&eval_in(
+            &["time_zone.js"],
+            Some("time_zone,clear_env"),
+            &tokyo
+        ))["intl"],
+        "Asia/Tokyo"
     );
     // the timeout: a millisecond stops the work, unless no watchdog keeps it
     let output = fgro(&["eval", "--timeout", "1", "busy.js"], None);
@@ -165,9 +173,7 @@ fn a_priced_build_turns_off_what_it_names() {
         2_147_483_648_u64
     );
     // the locale: en-US whatever the host's, unless the pin is off and the
-    // environment kept, so ICU reads the host's; then the time zone check,
-    // which reads the epoch's date string, sees the zone named in German,
-    // so it's off too
+    // environment kept, so ICU reads the host's
     let german = [("LC_ALL", "de_DE.UTF-8")];
     assert_eq!(
         value(&eval_in(&["intl.js"], None, &german))["number_locale"],
@@ -176,15 +182,11 @@ fn a_priced_build_turns_off_what_it_names() {
     // the pin off alone, the cleared environment still keeps the host's
     // locale from ICU
     assert_eq!(
-        value(&eval_in(&["intl.js"], Some("locale,utc_check"), &german))["number_locale"],
+        value(&eval_in(&["intl.js"], Some("locale"), &german))["number_locale"],
         "en-US"
     );
     assert_eq!(
-        value(&eval_in(
-            &["intl.js"],
-            Some("locale,utc_check,clear_env"),
-            &german
-        ))["number_locale"],
+        value(&eval_in(&["intl.js"], Some("locale,clear_env"), &german))["number_locale"],
         "de-DE"
     );
     // the box: a package linked from a subdirectory's `node_modules`, which

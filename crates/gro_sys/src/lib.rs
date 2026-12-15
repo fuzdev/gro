@@ -10,10 +10,9 @@
 //! - [`close_inherited_fds`] closes every file descriptor above stderr, the
 //!   ones a process inherits from its parent, which a kernel box that gates
 //!   only new opens doesn't reach.
-//! - [`clear_env_except`] clears the process's environment but the
-//!   variables it names, so no library the process runs later reads one;
-//!   [`set_env`] sets one variable and [`remove_env`] removes one, each
-//!   while the process has one thread.
+//! - [`clear_env`] clears the process's environment, so no library the
+//!   process runs later reads a variable; [`set_env`] sets one variable and
+//!   [`remove_env`] removes one, each while the process has one thread.
 //! - [`limit_data`] caps the process's data segment (`RLIMIT_DATA`), its
 //!   soft and hard limits alike, so it can't be raised again.
 //! - [`set_default_thread_stack`] lowers the stack size of a thread started
@@ -111,7 +110,7 @@ pub mod namespace;
 pub mod private_dir;
 pub mod signal;
 
-pub use env::{clear_env_except, remove_env, set_env};
+pub use env::{clear_env, remove_env, set_env};
 pub use fds::{
     UnboxedDescriptors, WritableFile, cloexec_inherited_fds, close_inherited_fds,
     socket_is_connected_unix_stream, unboxed_descriptors, unboxed_stdio,

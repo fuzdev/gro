@@ -1,20 +1,17 @@
 //! Changing the process's environment while it has one thread.
 
-use std::ffi::OsString;
 use std::io;
 
 #[cfg(doc)]
 use crate::close_inherited_fds;
 use crate::thread::{settled_thread_count, thread_count};
 
-/// Clears the process's environment but the variables named in `kept`.
+/// Clears the process's environment.
 ///
-/// Each kept variable is set again to the value it had, so nothing the
-/// process runs after reads any other: not its own code, and not a
-/// library's (`getenv` from C, or `std::env` from Rust). It clears by
+/// Nothing the process runs after reads a variable: not its own code, and
+/// not a library's (`getenv` from C, or `std::env` from Rust). It clears by
 /// `clearenv`, so every entry goes, malformed ones included (a name with no
-/// `=`, or one std can't remove), then sets each kept variable that was
-/// set, its value read first.
+/// `=`, or one std can't remove).
 ///
 /// # Precondition
 ///
@@ -37,47 +34,25 @@ use crate::thread::{settled_thread_count, thread_count};
 /// # Errors
 ///
 /// Returns an error, with nothing changed, when the thread count can't be
-/// read or isn't 1, or when a name in `kept` is empty or holds a `=` or a
-/// NUL; when `clearenv` fails, or a kept variable can't be set again, the
-/// environment may be left cleared.
+/// read or isn't 1; when `clearenv` fails, the environment may be left
+/// partly cleared.
 #[expect(
     unsafe_code,
     reason = "changing the environment is `unsafe`: another thread may read it"
 )]
-pub fn clear_env_except(kept: &[&str]) -> io::Result<()> {
+pub fn clear_env() -> io::Result<()> {
     let threads = thread_count()?;
     if threads != 1 {
         return Err(io::Error::other(format!(
             "the process has {threads} threads, not 1, so another may read the environment"
         )));
     }
-    if let Some(name) = kept
-        .iter()
-        .find(|name| name.is_empty() || name.contains(['=', '\0']))
-    {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            format!("{name:?} can't name an environment variable"),
-        ));
-    }
-    // read before the clear, each value a copy; a value from the environment
-    // holds no NUL, so setting it again can't panic
-    let values: Vec<(&str, OsString)> = kept
-        .iter()
-        .filter_map(|&name| std::env::var_os(name).map(|value| (name, value)))
-        .collect();
     // SAFETY: `clearenv` reads and writes only the environment, which no
     // other thread exists to touch (the count above is 1, and only this
     // thread could start one); that nothing holds a pointer into it is this
     // function's precondition
     if unsafe { libc::clearenv() } != 0 {
         return Err(io::Error::other("clearenv failed"));
-    }
-    for (name, value) in values {
-        // SAFETY: as above, the process's one thread is this call's; the name
-        // was checked to hold no `=` or NUL and isn't empty, and the value,
-        // from the environment, holds no NUL, so std's checks pass
-        unsafe { std::env::set_var(name, value) };
     }
     Ok(())
 }
@@ -96,7 +71,7 @@ pub fn clear_env_except(kept: &[&str]) -> io::Result<()> {
 /// what it reads.
 ///
 /// The function is safe, not `unsafe`, with the precondition documented
-/// rather than typed, as [`clear_env_except`]'s: its caller, the run's
+/// rather than typed, as [`clear_env`]'s: its caller, the run's
 /// start, is in a crate that forbids `unsafe`. Changing the environment
 /// races with any other thread that reads or writes it, so before changing
 /// anything it reads the process's thread count, once a thread just joined
