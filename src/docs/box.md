@@ -475,7 +475,8 @@ an exploit of the engine under an entry in no project reads the modules of the i
 
 A bare `gro` and `gro -v`, which gro answers natively, running no JS ([runtime](runtime.md#gros-workflow-on-the-runtime)),
 take step 1, which reads the policy file, then of step 3 the kernel's probe, refused where it's below the floor, or under `GRO_FALLBACK=all` sent to the Node gro, as any command is, and the finding of the policy file's packages, refused as any command's is,
-and print their answer in no box: a build with no snapshot answers them, their standard streams aren't held to the box's, their project root may be the home directory, and no other step runs, so none of its refusals or notes applies.
+and print their answer in no box: a build with no snapshot answers them, their standard streams aren't held to the box's, and their project root may be or hold the home directory, which a command run on gro refuses.
+No other step runs, so none of its refusals or notes applies.
 
 From the first change on, a path planted where the box opens a rule or makes a tool directory refuses the run, exit 2, as the plan's refusals do,
 and a step that fails ends the run, exit 1.
