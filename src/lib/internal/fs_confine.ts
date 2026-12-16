@@ -271,6 +271,22 @@ const to_root_failure = (root: Root, requested: string, error: unknown): FsError
 	return to_fs_error(error, root.path);
 };
 
+/**
+ * Checks that `root`'s directory is still the one the handle was opened on, as the runtime's
+ * builtin opens it before every op, for an op refused by its path's shape before the path is
+ * resolved. A guardrail, as all of the module's confinement is.
+ * @throws `FsError` - as `to_root_failure` sorts a failure, or `outside_root` for a moved root
+ */
+export const check_root = async (root: Root, requested: string): Promise<void> => {
+	let real: string;
+	try {
+		real = await realpath_text(to_dir_path(root.path));
+	} catch (error) {
+		throw to_root_failure(root, requested, error);
+	}
+	if (real !== root.path) throw to_moved_root_error(root, requested, real);
+};
+
 const to_absolute_link_error = (requested: string, link: string, target: string): FsError =>
 	to_outside_error(
 		requested,

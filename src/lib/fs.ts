@@ -22,10 +22,11 @@
  * so `link/..` is the handle's own directory whatever `link` points at; the runtime's
  * native op resolves them the same way before calling the kernel. A trailing `/`
  * means a directory, as in the kernel: `stat('a.txt/')` and `read('a.txt/')` fail with
- * `not_a_directory`, an op that makes a file, `write('new.txt/')` or `open_write`'s but with
- * `create: false`, fails `is_a_directory` whatever the name holds, a symlink never followed, and
- * `remove` and `rename` refuse a symlink named with a trailing `/` (`not_a_directory`), never
- * acting on its target.
+ * `not_a_directory`, an op that makes a file, `write('new.txt/')`, `open_write`'s but with
+ * `create: false`, or `copy`'s without `recursive`, fails `is_a_directory` whatever the name
+ * holds, once the way to it resolves, a final symlink never followed, a recursive `copy` to
+ * `link/` follows the link, its source's kind whatever it is, and `remove` and `rename` refuse a
+ * symlink named with a trailing `/` (`not_a_directory`), never acting on its target.
  * `remove` and `rename` refuse the handle's own directory with `io_error`.
  * Through a handle whose directory is gone, an op meets `not_found`, as `stat` returning `null`
  * does; with a file in its place, `not_a_directory`, never acting on the file; and with a symlink
@@ -84,6 +85,7 @@ import { FsError } from './fs_error.ts';
 import { to_checked_cwd } from './internal/cwd.ts';
 import {
 	assert_path_string,
+	check_root,
 	code_of,
 	confine,
 	confine_sync,
@@ -567,11 +569,12 @@ export interface FsDir extends FsReadDir {
 	 * be either end's, names `to` when the source is there, a dangling symlink included, else `from`.
 	 * @throws `TypeError` - for a path that isn't a well-formed string or holds a NUL byte
 	 * @throws `FsError` - `not_found`, `not_a_directory`, `is_a_directory` for a directory without
-	 * `recursive` and a directory at `to`, `already_exists` with `recursive` for a symlink over a
-	 * file and a directory onto a dangling symlink, `permission_denied`, `no_space`,
-	 * `outside_root`, `io_error` for any other failure, a FIFO, a socket, or a device at either
-	 * end, and with `recursive` a tree copied into itself, an entry onto itself, or an entry over
-	 * one it can't replace, `not_granted` on the runtime
+	 * `recursive`, a directory at `to`, and without `recursive` a `to` a `/` follows, whatever it
+	 * names, `already_exists` with `recursive` for a symlink over a file and a directory onto a
+	 * dangling symlink, `permission_denied`, `no_space`, `outside_root`, with `recursive` for a
+	 * `to` a `/` follows through a symlink out, `io_error` for any other failure, a FIFO, a
+	 * socket, or a device at either end, and with `recursive` a tree copied into itself, an entry
+	 * onto itself, or an entry over one it can't replace, `not_granted` on the runtime
 	 */
 	copy(from: string, to: string, options?: FsCopyOptions): Promise<void>;
 	/**
@@ -950,7 +953,8 @@ const to_beside_stem = (name: string): string => {
  * umask. A step that fails removes the fresh file, best effort, and is the failure. The
  * directory is opened for its flush first, so only the flush's own I/O error can follow the
  * rename. The fresh file is made with the bits it ends with, or narrower by the umask, never
- * wider than those.
+ * wider than those. A name a `/` follows is `is_a_directory` once the handle's directory is
+ * found, as the builtin refuses it, before the way to the name is taken.
  */
 const write_atomic = async (
 	root: Root,
@@ -959,7 +963,12 @@ const write_atomic = async (
 	bytes: string | Uint8Array,
 	mode: number | undefined
 ): Promise<void> => {
-	if (lexical.dir) throw new FsError('is_a_directory', lexical.path);
+	if (lexical.dir) {
+		// refused once the handle's directory is found, as the runtime opens it first, before
+		// the way to the name, which the refusal never takes
+		await check_root(root, path);
+		throw new FsError('is_a_directory', lexical.path);
+	}
 	const target = await confine(root, path, lexical, false);
 	const s = await lstat(target).catch((error: unknown) => {
 		if (code_of(error) === 'ENOENT') return null;
@@ -1559,8 +1568,12 @@ class NodeFsDir extends NodeFsReadDir implements FsDir {
 		}
 		let target: string;
 		try {
-			// a dangling link is copied as the link, over a symlink at `to`, never through it
-			target = await confine(this.#root, to, to_lexical, found !== null);
+			// a dangling link is copied as the link, over a symlink at `to`, never through it, but
+			// a `/` after `to` follows a final symlink, as for any path a `/` follows; without
+			// `recursive`, the creating open of a name a `/` follows is `EISDIR` once the way to it
+			// resolves, before a final symlink is followed, as the kernel orders it
+			const follow = recursive ? found !== null || to_lexical.dir : !to_lexical.dir;
+			target = await confine(this.#root, to, to_lexical, follow);
 		} catch (error) {
 			throw await to_destination_error(error, source, from_lexical, to_lexical);
 		}
@@ -1570,8 +1583,9 @@ class NodeFsDir extends NodeFsReadDir implements FsDir {
 				await copy_tree(source, found, target, target_path);
 			} else if (found !== null) {
 				// what's there, or `null` for nothing the `stat` finds, its failure left to `copyFile`,
-				// which fails as the runtime's open does, `EISDIR` for a file's name a `/` follows
-				const there = await stat(target_path).catch(() => null);
+				// which fails as the runtime's open does, and nothing read for a name a `/` follows,
+				// whose creating open is `EISDIR` before a final symlink there is followed
+				const there = to_lexical.dir ? null : await stat(target_path).catch(() => null);
 				if (there?.isDirectory()) {
 					throw to_refusal('EISDIR', `${target_path} is a directory, which a file can't replace`);
 				}

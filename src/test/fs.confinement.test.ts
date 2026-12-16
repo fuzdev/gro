@@ -513,6 +513,38 @@ describe('trailing slash', () => {
 		assert.deepEqual(readdirSync(join(sandbox.root, 'real')), ['f.txt']);
 	});
 
+	test('a copy without `recursive` refuses a trailing `/` before it follows a final symlink', async () => {
+		symlinkSync(sandbox.outside, join(sandbox.root, 'out'));
+		symlinkSync(join(sandbox.outside, 'secret.txt'), join(sandbox.root, 'out_file'));
+		symlinkSync(join(sandbox.outside, 'none'), join(sandbox.root, 'out_none'));
+		symlinkSync('loop', join(sandbox.root, 'loop'));
+		for (const name of ['out/', 'out_file/', 'out_none/', 'loop/', 'dir_link/', 'a.txt/', 'x/']) {
+			await assert_fs_error_rejects(dir.copy('a.txt', name), 'is_a_directory');
+		}
+		// the way to the name is taken first
+		await assert_fs_error_rejects(dir.copy('a.txt', 'out/x/'), 'outside_root');
+		await assert_fs_error_rejects(dir.copy('a.txt', 'loop/x/'), 'io_error');
+		await assert_fs_error_rejects(dir.copy('a.txt', 'missing/x/'), 'not_found');
+		await assert_fs_error_rejects(dir.copy('a.txt', 'a.txt/x/'), 'not_a_directory');
+		assert.deepEqual(readdirSync(sandbox.outside), ['secret.txt']);
+		assert.deepEqual(readdirSync(join(sandbox.root, 'real')), ['f.txt']);
+	});
+
+	test('a recursive copy of a dangling symlink follows a final symlink a `/` follows', async () => {
+		symlinkSync('nowhere', join(sandbox.root, 'dangling'));
+		symlinkSync(sandbox.outside, join(sandbox.root, 'out'));
+		symlinkSync(join(sandbox.outside, 'secret.txt'), join(sandbox.root, 'out_file'));
+		symlinkSync(join(sandbox.outside, 'none'), join(sandbox.root, 'out_none'));
+		// whatever is outside, a directory, a file, or nothing, so the kind tells nothing of it
+		for (const name of ['out/', 'out_file/', 'out_none/']) {
+			await assert_fs_error_rejects(
+				dir.copy('dangling', name, { recursive: true }),
+				'outside_root'
+			);
+		}
+		assert.deepEqual(readdirSync(sandbox.outside), ['secret.txt']);
+	});
+
 	test('stat follows a final symlink with a trailing `/`, even without `follow`', async () => {
 		assert.strictEqual((await dir.stat('dir_link', { follow: false }))!.kind, 'symlink');
 		assert.strictEqual((await dir.stat('dir_link/', { follow: false }))!.kind, 'directory');

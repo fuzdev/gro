@@ -96,6 +96,8 @@ describe('error kinds', () => {
 		await dir.remove('gone');
 		assert.isNull(await gone.stat('x'));
 		await assert_fs_error_rejects(gone.write('x', 'x'), 'not_found');
+		// the handle's directory is found before a path's shape is refused
+		await assert_fs_error_rejects(gone.write('x/', 'x', { atomic: true }), 'not_found');
 	});
 
 	test("a file in a handle directory's place is `not_a_directory`, never acted on", async () => {
@@ -118,6 +120,7 @@ describe('error kinds', () => {
 			assert_fs_error_throws(() => gone.read_text_sync(path), 'not_a_directory');
 		}
 		await assert_fs_error_rejects(gone.sync(), 'not_a_directory');
+		await assert_fs_error_rejects(gone.write('x/', 'x', { atomic: true }), 'not_a_directory');
 		const kept = statSync(join(sandbox.root, 'gone'));
 		assert.strictEqual(kept.mode & 0o777, 0o644);
 		assert.notStrictEqual(kept.mtimeMs, 0);
@@ -153,6 +156,7 @@ describe('error kinds', () => {
 				assert_fs_error_throws(() => handle.stat_sync(at), 'outside_root');
 			}
 			await assert_fs_error_rejects(handle.sync(), 'outside_root');
+			await assert_fs_error_rejects(handle.write('x/', 'x', { atomic: true }), 'outside_root');
 			assert_fs_error_throws(() => handle.dir('.'), 'outside_root');
 			rmSync(join(sandbox.root, path));
 		}

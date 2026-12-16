@@ -85,8 +85,10 @@ await out.write('notes.json', JSON.stringify({text}));
   The runtime's native op is to normalize them the same way before calling the kernel, a requirement on its wrapper,
   since the kernel would resolve them physically.
 - A trailing `/` means a directory, as in the kernel: `stat('a.txt/')` is `not_a_directory`,
-  an op that makes a file, `write('new.txt/')` or `open_write`'s but with `create: false`, is `is_a_directory`
-  whatever the name holds, before a final symlink is followed, as the kernel's creating `open` is,
+  an op that makes a file, `write('new.txt/')`, `open_write`'s but with `create: false`, or `copy`'s without `recursive`,
+  is `is_a_directory` whatever the name holds, once the way to it resolves and before a final symlink is followed,
+  as the kernel's creating `open` is, an atomic `write` once the handle's directory is found,
+  a recursive `copy` to `link/` follows the link whatever its source, a dangling symlink included,
   and `remove('link/')` and `rename('link/', …)` refuse a symlink
   with `not_a_directory` rather than act on what it points at.
   A symlink whose target passes through a file (`a.txt/`, `a.txt/..`) is `not_a_directory` too.

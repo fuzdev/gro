@@ -70,7 +70,8 @@ const UNCHANGING = new Set();
 /**
  * The names the walk's paths come from, so ops collide: entries that are there or can be, files,
  * directories, and links, most of the time, and the rest of the time a path that climbs, is
- * absolute (`{side}`, `scratch/side.txt`'s), names a file as a directory, or ends in `/`.
+ * absolute (`{side}`, `scratch/side.txt`'s), names a file as a directory, or ends in `/`, after
+ * a directory or a symlink of each kind the walk makes.
  */
 const PATHS = [
 	'a',
@@ -96,6 +97,12 @@ const ODD_PATHS = [
 	'd/../b',
 	'a/x',
 	'd/',
+	'ln_d/',
+	'ln_f/',
+	'dangle/',
+	'up/',
+	'abs/',
+	'loop/',
 	'',
 	'..',
 	'../side.txt',
