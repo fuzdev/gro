@@ -41,6 +41,52 @@ pub fn has_fields(value: &Value, fields: &[&str]) -> bool {
     keys == fields.iter().copied().collect()
 }
 
+/// Walks every command line an enumerating fixture holds (its genfile's
+/// `enumerated_fixture_helpers.ts`): each start of one in each space,
+/// followed by each token, its args split by the spaces none of them holds,
+/// each held by `hold` to its outcome. Every outcome is reached, and the
+/// fixture enumerates something. Returns the starts walked.
+pub fn walk_enumerated(
+    fixture: &Value,
+    mut hold: impl FnMut(&[String], &Value),
+) -> Vec<Vec<String>> {
+    let outcomes: BTreeMap<char, &Value> = fixture["outcomes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|outcome| {
+            let mut key = outcome["key"].as_str().unwrap().chars();
+            let first = key.next().unwrap();
+            assert_eq!(key.next(), None);
+            (first, outcome)
+        })
+        .collect();
+    assert!(!outcomes.is_empty());
+    let words = |text: &str| {
+        text.split_whitespace()
+            .map(str::to_owned)
+            .collect::<Vec<_>>()
+    };
+    let mut reached = BTreeSet::new();
+    let mut starts = Vec::new();
+    for space in fixture["enumerated"].as_array().unwrap() {
+        assert!(has_fields(space, &["tokens", "after"]));
+        let tokens = strings(&space["tokens"]);
+        for (start, keys) in space["after"].as_object().unwrap() {
+            let keys: Vec<char> = keys.as_str().unwrap().chars().collect();
+            assert_eq!(keys.len(), tokens.len(), "{start}");
+            let start = words(start);
+            for (token, key) in tokens.iter().zip(keys) {
+                hold(&[start.clone(), words(token)].concat(), outcomes[&key]);
+                reached.insert(key);
+            }
+            starts.push(start);
+        }
+    }
+    assert!(outcomes.keys().eq(&reached));
+    starts
+}
+
 /// A fixture's program, its role and its grant's fields as the table holds
 /// them.
 fn program(value: &Value) -> ClosureProgram {
@@ -235,40 +281,10 @@ fn the_closure_is_node_s() {
 fn the_closure_of_each_enumerated_line_is_node_s() {
     let table = BuiltinGrantsTable::carried().unwrap();
     let fixture = read_fixture("command_closure.json");
-    let outcomes: BTreeMap<char, &Value> = fixture["outcomes"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|outcome| {
-            let mut key = outcome["key"].as_str().unwrap().chars();
-            let first = key.next().unwrap();
-            assert_eq!(key.next(), None);
-            (first, outcome)
-        })
-        .collect();
-    let words = |text: &str| {
-        text.split_whitespace()
-            .map(str::to_owned)
-            .collect::<Vec<_>>()
-    };
-    let mut reached = BTreeSet::new();
-    let mut commands = BTreeSet::new();
-    for space in fixture["enumerated"].as_array().unwrap() {
-        assert!(has_fields(space, &["tokens", "after"]));
-        let tokens = strings(&space["tokens"]);
-        for (start, keys) in space["after"].as_object().unwrap() {
-            let keys: Vec<char> = keys.as_str().unwrap().chars().collect();
-            assert_eq!(keys.len(), tokens.len(), "{start}");
-            let start = words(start);
-            commands.extend(start.first().cloned());
-            for (token, key) in tokens.iter().zip(keys) {
-                let argv = [start.clone(), words(token)].concat();
-                hold_closure(&table, &argv, outcomes[&key], &["key", "argv"]);
-                reached.insert(key);
-            }
-        }
-    }
-    assert!(outcomes.keys().eq(&reached));
+    let starts = walk_enumerated(&fixture, |argv, outcome| {
+        hold_closure(&table, argv, outcome, &["key", "argv"]);
+    });
+    let commands: BTreeSet<&String> = starts.iter().filter_map(|start| start.first()).collect();
     for name in table.builtins.keys() {
         assert!(commands.contains(name), "{name}");
     }

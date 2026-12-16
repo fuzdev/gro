@@ -282,14 +282,14 @@ mod tests {
     use gro_runtime::BINARY_NAME;
     use serde_json::Value;
 
-    use std::collections::{BTreeMap, BTreeSet};
+    use std::collections::BTreeSet;
 
     use gro_runtime::EnvPattern;
 
     use super::{GrantFlagsError, split_grant_flags, to_run_grant};
     use crate::cli::run_flags::{DirFlagFault, GrantListError, RunFlagFault};
     use crate::cli::{FlagDirs, ListFlag, NamedGrant, RunGrant};
-    use crate::verb::tests::{has_fields, read_fixture, strings};
+    use crate::verb::tests::{has_fields, read_fixture, strings, walk_enumerated};
 
     /// The refusal's kind as the fixture names it, the flag it names, and
     /// for `before_command` the hint's command.
@@ -406,36 +406,14 @@ mod tests {
     #[test]
     fn each_enumerated_line_splits_as_to_grant_flags_does() {
         let fixture = read_fixture("grant_flags.json");
-        let outcomes: BTreeMap<char, &Value> = fixture["outcomes"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|outcome| {
-                let mut key = outcome["key"].as_str().unwrap().chars();
-                let first = key.next().unwrap();
-                assert_eq!(key.next(), None);
-                (first, outcome)
-            })
-            .collect();
-        let enumerated = &fixture["enumerated"];
-        assert!(has_fields(enumerated, &["tokens", "after"]));
-        let tokens = strings(&enumerated["tokens"]);
-        // the lines start after none, then after each token
-        let after = enumerated["after"].as_object().unwrap();
-        assert!(after.contains_key(""));
-        assert!(tokens.iter().all(|token| after.contains_key(token)));
-        let mut reached = BTreeSet::new();
-        for (start, keys) in enumerated["after"].as_object().unwrap() {
-            let keys: Vec<char> = keys.as_str().unwrap().chars().collect();
-            assert_eq!(keys.len(), tokens.len(), "{start}");
-            let start: Vec<String> = start.split_whitespace().map(str::to_owned).collect();
-            for (token, key) in tokens.iter().zip(keys) {
-                let argv = [start.clone(), vec![token.clone()]].concat();
-                hold_split(&argv, outcomes[&key]);
-                reached.insert(key);
-            }
+        let starts = walk_enumerated(&fixture, hold_split);
+        // the lines start after none, then after each token, so they're
+        // two tokens long at least
+        let tokens = strings(&fixture["enumerated"][0]["tokens"]);
+        assert!(starts.iter().any(Vec::is_empty));
+        for token in tokens {
+            assert!(starts.contains(&vec![token.clone()]), "{token}");
         }
-        assert!(outcomes.keys().eq(&reached));
     }
 
     #[test]

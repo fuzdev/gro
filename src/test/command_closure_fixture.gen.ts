@@ -18,6 +18,13 @@ import {
 import { is_task_path, TASK_VERB, to_task_command } from '#lib/task.ts';
 import { is_task_error } from '#lib/task_error.ts';
 
+import {
+	enumerate,
+	refuse_enumerated_cases,
+	to_argv,
+	type EnumeratedSpace
+} from './enumerated_fixture_helpers.ts';
+
 /*
 
 Writes the fixture gro's closure of a command is held to: for each case's CLI args,
@@ -136,16 +143,6 @@ const CASES: Array<ClosureCase> = [
 ];
 
 /**
- * The command lines made of `prefix` and up to `length` of `tokens`, in every order, repeats included.
- * A token is one or more args, space-separated, so a forwarded section's start is one.
- */
-interface ClosureSpace {
-	prefix: string;
-	tokens: Array<string>;
-	length: number;
-}
-
-/**
  * The tokens every command reads alike: a positional, which is also the value of a flag before it,
  * an arg no builtin holds, help, a lone `--`, and a section forwarded to a tool and with none named.
  * Beside them go `--no-check` and a section forwarded to each check-capable builtin (`to_spaces`).
@@ -166,7 +163,7 @@ const COMMON_TOKENS: Array<string> = [
  * a flag before the name, which takes it as its value, and a flag keyed `_`, which reaches
  * the positionals, in a short group at either end.
  */
-const NAMING: ClosureSpace = {
+const NAMING: EnumeratedSpace = {
 	prefix: '',
 	tokens: [
 		'check',
@@ -222,7 +219,7 @@ const to_conditional_args = (
  * and where it has any, every three over the first of each kind, since args of one kind
  * change the closure by the same code. One with no grants runs on the Node gro whatever its args.
  */
-const to_spaces = (name: string, table: ClosureTable): Array<ClosureSpace> => {
+const to_spaces = (name: string, table: ClosureTable): Array<EnumeratedSpace> => {
 	const grants = table.builtins.get(name)?.grants;
 	const kinds = grants ? to_conditional_args(name, grants, table) : new Map<string, string>();
 	const check_capable = [...table.builtins.keys()].filter((n) => is_check_capable(n, table));
@@ -244,41 +241,6 @@ const to_spaces = (name: string, table: ClosureTable): Array<ClosureSpace> => {
 		spaces.push({ prefix: name, tokens: to_tokens(firsts), length: 3 });
 	}
 	return spaces;
-};
-
-/**
- * Each line of `space` shorter than its full length, by its args, space-separated:
- * with each token after each, they're every line but the prefix alone.
- */
-const to_stems = ({ prefix, tokens, length }: ClosureSpace): Array<string> => {
-	const stems = [prefix];
-	let last = stems.slice();
-	for (let i = 1; i < length; i++) {
-		last = last.flatMap((stem) => tokens.map((token) => to_line(stem, token)));
-		stems.push(...last);
-	}
-	return stems;
-};
-
-const to_line = (stem: string, token: string): string => (stem ? `${stem} ${token}` : token);
-
-const to_argv = (line: string): Array<string> => (line ? line.split(' ') : []);
-
-/**
- * The characters that name the first outcomes: printable ASCII that JSON doesn't escape.
- */
-const OUTCOME_KEYS =
-	'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!#$%&()*+,-./:;<=>?@[]^_{|}~';
-
-/**
- * The character that names the outcome at `index`, in the order lines reach them:
- * one from U+00C0 to U+024F, mostly accented letters, once `OUTCOME_KEYS` runs out.
- * An outcome gained or lost renames those after it, so a diff is read from `outcomes`.
- */
-const to_outcome_key = (index: number): string => {
-	const code = 0xc0 + index - OUTCOME_KEYS.length;
-	if (code > 0x24f) throw Error('more distinct closures than characters to name them');
-	return OUTCOME_KEYS[index] ?? String.fromCharCode(code);
 };
 
 /**
@@ -564,46 +526,18 @@ export const gen: Gen = async ({ origin_id, origin_path }) => {
 	const fs_paths = create_fs_paths(fs);
 	// Gro's `src/lib/`, beside this genfile's `src/test/`
 	const table = await load_table(fs_paths, posix_join(posix_dirname(origin_id), '../lib'));
-	const outcomes: Map<string, { key: string; line: string; outcome: Outcome }> = new Map();
-	const lines: Map<string, string> = new Map();
-	// the character naming what Node does with `line`
-	const to_key = async (line: string): Promise<string> => {
-		const outcome = await to_closure(to_argv(line), table, fs_paths);
-		const json = JSON.stringify(outcome);
-		let found = outcomes.get(json);
-		if (!found) {
-			const key = to_outcome_key(outcomes.size);
-			outcomes.set(json, (found = { key, line, outcome }));
-		}
-		lines.set(line, found.key);
-		return found.key;
-	};
 	const builtin_names = [...table.builtins.keys()];
-	const spaces: Array<ClosureSpace> = [
+	const spaces: Array<EnumeratedSpace> = [
 		{ prefix: '', tokens: builtin_names, length: 1 },
 		NAMING,
 		...builtin_names.flatMap((name) => to_spaces(name, table))
 	];
-	const enumerated = [];
-	for (const space of spaces) {
-		const after: Record<string, string> = {};
-		for (const stem of to_stems(space)) {
-			let keys = '';
-			for (const token of space.tokens) {
-				const line = to_line(stem, token);
-				keys += lines.get(line) ?? (await to_key(line));
-			}
-			after[stem] = keys;
-		}
-		enumerated.push({ tokens: space.tokens, after });
-	}
-
-	const names: Set<string> = new Set();
+	const { outcomes, enumerated, lines } = await enumerate(spaces, (line) =>
+		to_closure(to_argv(line), table, fs_paths)
+	);
+	refuse_enumerated_cases(CASES, lines, 'closure');
 	const cases = [];
 	for (const { name, argv } of CASES) {
-		if (names.has(name)) throw Error(`two closure cases are named ${name}`);
-		names.add(name);
-		if (lines.has(argv.join(' '))) throw Error(`the closure case ${name} is enumerated`);
 		cases.push({ name, argv, ...(await to_closure(argv, table, fs_paths)) });
 	}
 	const fixture = {
@@ -618,11 +552,7 @@ export const gen: Gen = async ({ origin_id, origin_path }) => {
 			'Each of `enumerated` holds, by the start of a line, what Node does with it followed by each of `tokens`, ' +
 			"a character each, an outcome's `key`. " +
 			`Generated by ${origin_path}, never edited by hand.`,
-		outcomes: [...outcomes.values()].map(({ key, line, outcome }) => ({
-			key,
-			argv: to_argv(line),
-			...outcome
-		})),
+		outcomes,
 		enumerated,
 		cases
 	};
