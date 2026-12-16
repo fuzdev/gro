@@ -244,6 +244,60 @@
 			"new": "        if false && plan.private_temp {"
 		},
 		{
+			"name": "plan_drops_git_s_home_config",
+			"promise": null,
+			"what": "a run whose tools may start git reads none of git's home config",
+			"test": "crates/gro_runtime/src/confine/tests/properties.rs::the_plan_holds_its_promises_over_every_instance",
+			"file": "crates/gro_runtime/src/confine/plan.rs",
+			"old": "for git in &facts.git_home {",
+			"new": "for git in facts.git_home.iter().filter(|_| false) {"
+		},
+		{
+			"name": "plan_drops_cargo_s_config",
+			"promise": null,
+			"what": "a run granted cargo reads none of cargo's config files",
+			"test": "crates/gro_runtime/src/confine/tests/properties.rs::the_plan_holds_its_promises_over_every_instance",
+			"file": "crates/gro_runtime/src/confine/plan.rs",
+			"old": "for (path, source) in &facts.need_reads {",
+			"new": "for (path, source) in facts.need_reads.iter().filter(|(_, source)| *source != RuleSource::CargoConfig) {"
+		},
+		{
+			"name": "plan_node_modules_not_executed",
+			"promise": null,
+			"what": "the project's `node_modules` is read but not executed",
+			"test": "crates/gro_runtime/src/confine/tests/properties.rs::the_plan_holds_its_promises_over_every_instance",
+			"file": "crates/gro_runtime/src/confine/plan.rs",
+			"old": "rights: Rights::READ | Rights::EXECUTE,",
+			"new": "rights: Rights::READ,"
+		},
+		{
+			"name": "plan_pinned_node_not_executed",
+			"promise": null,
+			"what": "the pinned `node` is read but not executed",
+			"test": "crates/gro_runtime/src/confine/tests/properties.rs::the_plan_holds_its_promises_over_every_instance",
+			"file": "crates/gro_runtime/src/confine/plan.rs",
+			"old": "self.real(path, RealRights::ReadExecute, Need::Required, source);",
+			"new": "self.real(path, if source == RuleSource::Node { RealRights::Read } else { RealRights::ReadExecute }, Need::Required, source);"
+		},
+		{
+			"name": "plan_linked_node_modules_not_executed",
+			"promise": null,
+			"what": "where a linked `node_modules` leads is read but not executed",
+			"test": "crates/gro_runtime/src/confine/tests/properties.rs::the_plan_holds_its_promises_over_every_instance",
+			"file": "crates/gro_runtime/src/confine/plan.rs",
+			"old": "if let Some(real) = plan.node_modules_link.clone() {\n            plan.real(\n                &real,\n                read_maybe_execute,",
+			"new": "if let Some(real) = plan.node_modules_link.clone() {\n            plan.real(\n                &real,\n                RealRights::Read,"
+		},
+		{
+			"name": "plan_toolchains_not_executed_by_a_proxy",
+			"promise": null,
+			"what": "a rustup proxy's box reads rustup's toolchains but executes none",
+			"test": "crates/gro_runtime/src/confine/tests/properties.rs::the_plan_holds_its_promises_over_every_instance",
+			"file": "crates/gro_runtime/src/confine/program.rs",
+			"old": "RuleSource::RustupToolchains if !writes.toolchains => {",
+			"new": "RuleSource::RustupToolchains => {"
+		},
+		{
 			"name": "suite_model_prefix_reversed",
 			"promise": null,
 			"what": "the model takes a rule to reach the directories above it, not those beneath",

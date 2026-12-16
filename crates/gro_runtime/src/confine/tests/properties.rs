@@ -6,6 +6,16 @@
 //! flag, the closure, or a tool asks for, which a plan granting nothing
 //! would otherwise pass.
 //!
+//! P9 and P10 are held both ways, each subject's reads under the home
+//! directory and its execute rights to the exact list of reasons
+//! `box.md`, the plan's module doc, and `needs.rs` state (but a `TMPDIR`
+//! under the home directory, which no instance has), kept for a program as
+//! `program.rs` keeps them: a right no reason lists
+//! fails as `P9 <subject>`, and a reason with no right, a rule the plan
+//! dropped, as `P9 missing <subject>`. The run's box is held the same way
+//! to `box.md`'s execute list (`run executes`), which P10 bounds for the
+//! programs nested in it.
+//!
 //! The answers are `confine::model`'s, which `gro_cli`'s `run_box` holds
 //! to the kernel for a sample of instances. Gro's own code is no subject
 //! here: its rights are the run's box met with its `fs` roots, which the
@@ -348,10 +358,15 @@ fn facts(instance: &Instance) -> BoxFacts {
             ("/bin".into(), EntryKind::Symlink),
             ("/lib64".into(), EntryKind::Directory),
         ],
-        linked: vec![LinkedRoot {
-            real: "/h/dev/pkg".into(),
-            entry: "/h/dev/p/node_modules/pkg".into(),
-        }],
+        // a package is linked into `node_modules`, so an absent one links none
+        linked: if instance.layout == Layout::Absent {
+            Vec::new()
+        } else {
+            vec![LinkedRoot {
+                real: "/h/dev/pkg".into(),
+                entry: "/h/dev/p/node_modules/pkg".into(),
+            }]
+        },
         git_home: vec!["/h/.gitconfig".into()],
         git_dirs: vec!["/h/m/.git".into()],
         git_fault: None,
@@ -609,24 +624,47 @@ impl Found {
     }
 }
 
-/// Whether a program may read `path`, under the home directory and outside
-/// the project, for one of P9's reasons: what a flag names, what
-/// `--allow-run-write=` names (for the run's box, any program's), git's home
-/// config and git directories, the pinned `node`, the project's linked
-/// package, where a linked `node_modules` leads, and cargo's and rustup's
-/// reads where cargo is granted.
-fn readable_under_home(instance: &Instance, subject: &str, path: &str) -> bool {
-    let named = |dir: Option<usize>| dir.is_some_and(|dir| under(path, DIRS[dir]));
-    let run_write = if subject == RUN {
-        [VITEST, "cargo"]
-            .into_iter()
-            .filter_map(|program| instance.run_write_of(program))
-            .any(|dir| under(path, dir))
+/// The probed paths a write flag or `--allow-run-write=` naming `dir`
+/// reaches: the project's entries where it's the root, whose per-entry rules
+/// leave the rest out, and all of `dir` otherwise.
+fn reaches(instance: &Instance, dir: &str, path: &str) -> bool {
+    if dir == ROOT {
+        entries(instance).contains(&path)
     } else {
-        instance
-            .run_write_of(subject)
-            .is_some_and(|dir| under(path, dir))
-    };
+        under(path, dir)
+    }
+}
+
+/// The probed entries a write of the whole project reaches: [`ENTRIES`],
+/// and, for an entry in no project, which has no `package.json`, its
+/// `gro.policy.json`, an ordinary file there.
+fn entries(instance: &Instance) -> Vec<&'static str> {
+    if instance.unbounded {
+        vec![ENTRIES[0], ENTRIES[1], POLICY_FILE]
+    } else {
+        ENTRIES.to_vec()
+    }
+}
+
+/// Whether `subject` reads `path`, under the home directory and outside the
+/// project, for one of P9's reasons, as `box.md`'s reads list them and
+/// `program.rs` keeps them for a program: what a grant flag names
+/// (`--allow-read=` and `--allow-run-in=` for every subject,
+/// `--allow-write=` for the run alone, and what `--allow-run-write=` names
+/// for the program it names and for the run), the pinned `node`, and,
+/// bounded, the project's linked package where `node_modules` is there and
+/// where a linked `node_modules` leads, git's home config and git directories where the run's tools may
+/// start a program, and cargo's config and rustup's toolchains where cargo
+/// is granted. Nothing else under the home directory is read, so a reason
+/// the box drops fails as a right it adds does.
+fn readable_under_home(instance: &Instance, subject: &str, path: &str) -> bool {
+    let run = subject == RUN;
+    let named = |dir: Option<usize>| dir.is_some_and(|dir| under(path, DIRS[dir]));
+    let run_write = [VITEST, "cargo"]
+        .into_iter()
+        .filter(|&program| run || program == subject)
+        .filter_map(|program| instance.run_write_of(program))
+        .any(|dir| reaches(instance, dir, path));
     let bounded = !instance.unbounded;
     let cargo = instance.cargo != Cargo::No;
     let git = tools_start(instance);
@@ -634,43 +672,97 @@ fn readable_under_home(instance: &Instance, subject: &str, path: &str) -> bool {
         (git, "/h/.gitconfig"),
         (git, "/h/m/.git"),
         (instance.tools != 0, "/h/node/bin/node"),
-        (bounded, "/h/dev/pkg"),
+        (bounded && instance.layout != Layout::Absent, "/h/dev/pkg"),
         (bounded && instance.layout == Layout::Linked, LINKED_NM),
         (cargo, "/h/.cargo/config.toml"),
         (cargo, "/h/.rustup/toolchains"),
     ];
-    named(instance.write)
+    (run && named(instance.write))
         || named(instance.read)
         || named(instance.run_in)
         || run_write
         || reasons.iter().any(|&(on, dir)| on && under(path, dir))
 }
 
-/// Whether a program may execute `path`, by P10's list: the system's
-/// programs, the pinned `node`, `node_modules` and the packages linked into
-/// it, what `--allow-run-in=` names, what `--allow-run-write=` names for a
-/// program that executes what it writes (cargo), and rustup's toolchains
-/// for cargo, a rustup proxy here. A program's own temporary directory is in
-/// no plan.
+/// Whether `subject` executes `path`, by `box.md`'s execute list: the
+/// system's programs; where the run may start a program, the pinned `node`,
+/// and, bounded, the project's `node_modules` where it's a directory, the
+/// linked package where `node_modules` is there, and where a linked
+/// `node_modules` leads; what
+/// `--allow-run-in=` names; for cargo, a rustup proxy here, rustup's
+/// toolchains and what `--allow-run-write=` names for it; and, for the run's
+/// box alone, its private directory where it has one. The run's box executes
+/// cargo's two besides, as the plan's module doc says, since a program's box
+/// nests in it. A program's own
+/// temporary directory is in no plan.
 fn executable(instance: &Instance, subject: &str, path: &str) -> bool {
+    let run = subject == RUN;
     let bounded = !instance.unbounded;
-    let cargo = subject == "cargo";
+    let starts = may_start(instance);
+    let cargo = if run {
+        instance.cargo != Cargo::No
+    } else {
+        subject == "cargo"
+    };
     let node_modules = format!("{ROOT}/node_modules");
     let allowed = [
         (true, "/usr"),
         (true, "/lib64"),
-        (true, "/h/node/bin/node"),
-        (true, node_modules.as_str()),
-        (bounded, "/h/dev/pkg"),
-        (bounded && instance.layout == Layout::Linked, LINKED_NM),
+        (starts && instance.tools != 0, "/h/node/bin/node"),
+        (
+            starts && bounded && instance.layout == Layout::Directory,
+            node_modules.as_str(),
+        ),
+        (
+            starts && bounded && instance.layout != Layout::Absent,
+            "/h/dev/pkg",
+        ),
+        (
+            starts && bounded && instance.layout == Layout::Linked,
+            LINKED_NM,
+        ),
         (cargo, "/h/.rustup/toolchains"),
+        (run && (instance.temp || starts), PRIVATE_TEMP),
     ];
     allowed.iter().any(|&(on, dir)| on && under(path, dir))
         || instance.run_in.is_some_and(|dir| under(path, DIRS[dir]))
         || (cargo
             && instance
                 .run_write_of("cargo")
-                .is_some_and(|dir| under(path, dir)))
+                .is_some_and(|dir| reaches(instance, dir, path)))
+}
+
+/// Holds `granted` to `listed` at `path`, both ways: a right with no
+/// reason fails as `<property> <subject>`, and a reason with no right as
+/// `<property> missing <subject>`. Each way's hypothesis is met apart,
+/// `<property>` by a right and `<property> listed` by a reason.
+fn exactly(
+    property: &'static str,
+    subject: &str,
+    granted: bool,
+    listed: bool,
+    instance: &Instance,
+    path: &str,
+    found: &mut Found,
+) {
+    if granted {
+        found.met(property);
+        if !listed {
+            found.fail(format!("{property} {subject}"), instance, || path.into());
+        }
+    }
+    if listed {
+        found.met(match property {
+            "P9" => "P9 listed",
+            "P10" => "P10 listed",
+            _ => "run executes listed",
+        });
+        if !granted {
+            found.fail(format!("{property} missing {subject}"), instance, || {
+                path.into()
+            });
+        }
+    }
 }
 
 /// Holds the properties of one instance's answers, `fewer` each planned
@@ -709,20 +801,29 @@ fn hold(
         for (path, &rights) in PROBED.iter().zip(rights) {
             let path = path.as_str();
             // P9: what's readable under the home directory is there for a
-            // listed reason
-            if rights.reads() && under(path, "/h") && !under(path, ROOT) {
-                found.met("P9");
-                if !readable_under_home(instance, subject, path) {
-                    found.fail(format!("P9 {subject}"), instance, || path.into());
-                }
+            // listed reason, and each listed reason is readable
+            if under(path, "/h") && !under(path, ROOT) {
+                exactly(
+                    "P9",
+                    subject,
+                    rights.reads(),
+                    readable_under_home(instance, subject, path),
+                    instance,
+                    path,
+                    found,
+                );
             }
-            // P10: a program executes only what its list names
-            if program && rights.executes() {
-                found.met("P10");
-                if !executable(instance, subject, path) {
-                    found.fail(format!("P10 {subject}"), instance, || path.into());
-                }
-            }
+            // P10: a program executes exactly what its list names, and the
+            // run's box what `box.md`'s execute list names
+            exactly(
+                if program { "P10" } else { "run executes" },
+                subject,
+                rights.executes(),
+                executable(instance, subject, path),
+                instance,
+                path,
+                found,
+            );
             if !rights.writes() {
                 continue;
             }
@@ -828,7 +929,7 @@ fn hold(
 }
 
 /// The entries a write of the whole project reaches: a directory, a file in
-/// one, and a file at the root.
+/// one, and a file at the root, which an entry in no project lacks.
 const ENTRIES: [&str; 3] = [
     "/h/dev/p/src/a.ts",
     "/h/dev/p/dist/a.js",
@@ -860,11 +961,7 @@ fn hold_grants(
     // root, whose per-entry rules leave the rest out
     let written = |dir: &str| -> Vec<&'static str> {
         if dir == ROOT {
-            let package_json = |path: &&str| path.ends_with("/package.json");
-            ENTRIES
-                .into_iter()
-                .filter(|path| !(instance.unbounded && package_json(path)))
-                .collect()
+            entries(instance)
         } else {
             named(dir)
         }
@@ -1102,7 +1199,11 @@ fn the_plan_holds_its_promises_over_every_instance() {
         "P7",
         "P8",
         "P9",
+        "P9 listed",
         "P10",
+        "P10 listed",
+        "run executes",
+        "run executes listed",
         "--allow-write=",
         "--allow-read=",
         "--allow-run-in=",

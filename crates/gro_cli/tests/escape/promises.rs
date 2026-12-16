@@ -354,10 +354,12 @@ const PROMISES: &[Promise] = &[
              whether a path exists) readable everywhere, which are stated limits.",
         ),
         gap: Some(
-            "The reasons are held at the plan, from inputs and facts written by hand: what \
+            "The reasons are held at the plan, both ways (a read no reason lists, and a listed \
+             reason the box doesn't read), from inputs and facts written by hand: what \
              cargo, rustup, and git find under the home directory isn't read from a disk, so a \
-             new file they read there passes; no project or `TMPDIR` sits under it there; and the \
-             kernel is tried at a few secrets, not every path.",
+             new file they read there passes; the project's own directory is left out of the \
+             check and no `TMPDIR` sits under it there; and the kernel is tried at a few \
+             secrets, not every path.",
         ),
     },
     Promise {
@@ -390,10 +392,12 @@ const PROMISES: &[Promise] = &[
              in the project or under the home directory unpinned.",
         ),
         gap: Some(
-            "The plan's properties hold each program's execute rights to the list over their \
-             product, but in the kernel, from a program's box, a read flag's directory and an \
-             unpinned program under the home directory are never tried. The run-write row holds for a program that doesn't \
-             execute what it writes: cargo's box executes its run-write directories by design.",
+            "The plan's properties hold each program's execute rights to exactly the list over \
+             their product, a right it doesn't name and one it names that's missing alike, but \
+             its own temporary directory, which no plan holds; in the kernel, from a program's \
+             box, a read flag's directory and an unpinned program under the home directory are \
+             never tried. The run-write row holds for a program that doesn't execute what it \
+             writes: cargo's box executes its run-write directories by design.",
         ),
     },
     Promise {
