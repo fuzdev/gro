@@ -25,11 +25,13 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
+import { finish_oracle, read_oracle_mode } from '../../../../oracle_runner.js';
+
 // an `"imports"` target's empty segment resolves with a deprecation warning, which isn't output
 process.noDeprecation = true;
 
+const mode = read_oracle_mode();
 const dir = realpathSync(import.meta.dirname);
-const expected_path = join(dir, 'expected.json');
 
 /** @typedef {{importer: string, specifier: string, fgro?: string, fgro_url?: string, departure?: string}} Case */
 /** @typedef {{files: Record<string, string>, links: Record<string, string>, node_builtins: Array<string>, node_only_builtins: Array<string>, node_internal_builtins: Array<string>, cases: Array<Case>}} Cases */
@@ -124,22 +126,4 @@ try {
 	rmSync(root, { recursive: true, force: true });
 }
 
-const actual = `${JSON.stringify(results, null, '\t')}\n`;
-
-const mode = process.argv[2];
-if (mode === '--write' && process.argv.length === 3) {
-	writeFileSync(expected_path, actual);
-} else if (mode === '--check' && process.argv.length === 3) {
-	const expected = readFileSync(expected_path, 'utf8');
-	if (expected !== actual) {
-		console.error(
-			`${expected_path} isn't what Node resolves under ${process.version}. ` +
-				`If the change is meant, regenerate it with \`node ${join(dir, 'oracle.js')} --write\` ` +
-				`and review the diff. Node resolves:\n${actual}`
-		);
-		process.exitCode = 1;
-	}
-} else {
-	console.error('usage: node oracle.js --write | --check');
-	process.exitCode = 2;
-}
+finish_oracle(mode, dir, results, { subject: 'Node', verb: 'resolves' });

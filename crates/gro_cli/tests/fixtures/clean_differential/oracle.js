@@ -2,8 +2,8 @@
 // Node gro in `src/lib`, launched as `spawn_with_loader_args` launches it, and writes what each
 // did to `expected.json` (`node oracle.js --write`) or checks the file against it
 // (`node oracle.js --check`, exit 1 naming what differs). `expected.json` is never edited by hand:
-// `src/test/clean_differential.test.ts` checks it under Node, and it's what a clean of gro's own
-// must do, case for case.
+// `src/test/clean_differential.test.ts` checks it under Node, a golden test, since `clean` runs on
+// Node alone.
 //
 // A case runs in a fresh scratch directory under the OS temp directory, its `tree` made there
 // (`cases.json`'s description has the form) and the project's files written into `p`, which holds
@@ -31,12 +31,16 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { pathToFileURL } from 'node:url';
 
+import {
+	CHECKOUT,
+	finish_oracle,
+	node_gro_launch,
+	read_oracle_mode
+} from '../../../../oracle_runner.js';
+
+const mode = read_oracle_mode();
 const dir = realpathSync(import.meta.dirname);
-const expected_path = join(dir, 'expected.json');
-const checkout = join(dir, '../../../../..');
-const lib = join(checkout, 'src/lib');
 
 /** @typedef {{dir: string} | {file: string, content: string} | {link: string, target: string}} TreeEntry */
 /** @typedef {{name: string, args: Array<string>, tree: Array<TreeEntry>}} Case */
@@ -47,24 +51,11 @@ const lib = join(checkout, 'src/lib');
 const { project, cases } = JSON.parse(readFileSync(join(dir, 'cases.json'), 'utf8'));
 
 /** @type {string} */
-const version = JSON.parse(readFileSync(join(checkout, 'package.json'), 'utf8')).version;
+const version = JSON.parse(readFileSync(join(CHECKOUT, 'package.json'), 'utf8')).version;
 
 const SCRATCH = '{scratch}';
 
-// `spawn_with_loader_args`'s launch, the loader's hooks registered by its file URL
-const register = `data:text/javascript,${encodeURIComponent(
-	`import {registerHooks} from "node:module"; import {resolve, load} from ${JSON.stringify(
-		pathToFileURL(join(lib, 'loader.ts')).href
-	)}; registerHooks({resolve, load});`
-)}`;
-const launch = [
-	'--import',
-	register,
-	'--experimental-import-meta-resolve',
-	'-C',
-	'development',
-	join(lib, 'invoke.ts')
-];
+const launch = node_gro_launch();
 
 /**
  * `text` without the frames of an error's stack, `at` lines and the console's note of the
@@ -184,22 +175,4 @@ const run = (test_case) => {
 const results = {};
 for (const test_case of cases) results[test_case.name] = run(test_case);
 
-const actual = `${JSON.stringify(results, null, '\t')}\n`;
-
-const mode = process.argv[2];
-if (mode === '--write' && process.argv.length === 3) {
-	writeFileSync(expected_path, actual);
-} else if (mode === '--check' && process.argv.length === 3) {
-	const expected = readFileSync(expected_path, 'utf8');
-	if (expected !== actual) {
-		console.error(
-			`${expected_path} isn't what the Node gro does under ${process.version}. ` +
-				`If the change is meant, regenerate it with \`node ${join(dir, 'oracle.js')} --write\` ` +
-				`and review the diff. The Node gro does:\n${actual}`
-		);
-		process.exitCode = 1;
-	}
-} else {
-	console.error('usage: node oracle.js --write | --check');
-	process.exitCode = 2;
-}
+finish_oracle(mode, dir, results, { subject: 'the Node gro', verb: 'does' });

@@ -38,7 +38,8 @@ use gro_runtime::confine::seccomp::denylist::{
 };
 
 use crate::support::{
-    KillOnDrop, Scratch, fgro_command, run_takes_a_network_namespace, wrapped_fgro_command,
+    FILTER_EPERM, KillOnDrop, SYS_UNSHARE, Scratch, fgro_command, run_takes_a_network_namespace,
+    seccomp_refusing_args, wrapped_fgro_command,
 };
 use crate::{
     Said, Under, assert_outcomes, assert_unchanged, contents, in_tree, outcomes, planted_tree, run,
@@ -1286,27 +1287,10 @@ fn a_run_s_programs_reach_only_what_the_docs_state() {
     ignore = "fgro run runs in its box only from a snapshot build"
 )]
 fn a_run_s_programs_reach_no_network_where_the_namespace_is_refused() {
-    const FILTER: &str = r#"
-import ctypes, os, struct, sys
-# unshare's number on x86_64, answered EPERM
-code = struct.pack("HBBI", 0x20, 0, 0, 0)
-code += struct.pack("HBBI", 0x15, 0, 1, 272)
-code += struct.pack("HBBI", 0x06, 0, 0, 0x00050000 | 1)
-code += struct.pack("HBBI", 0x06, 0, 0, 0x7fff0000)
-buffer = ctypes.create_string_buffer(code)
-class Program(ctypes.Structure):
-    _fields_ = [("len", ctypes.c_ushort), ("filter", ctypes.c_void_p)]
-program = Program(4, ctypes.cast(buffer, ctypes.c_void_p))
-libc = ctypes.CDLL(None, use_errno=True)
-ulong = ctypes.c_ulong
-assert libc.prctl(38, ulong(1), ulong(0), ulong(0), ulong(0)) == 0
-assert libc.prctl(22, ulong(2), ctypes.byref(program), ulong(0), ulong(0)) == 0
-os.execv(sys.argv[1], sys.argv[1:])
-"#;
     let vantages = vec![python("run", &[RUN_WRITE])];
     let scratch = run_tree("escape_run_inet_refused", &vantages);
     let mut wrapper = holder();
-    wrapper.args(["python3", "-I", "-c", FILTER]);
+    wrapper.args(seccomp_refusing_args(SYS_UNSHARE, FILTER_EPERM));
     attack(
         "gro run, no namespace",
         &scratch,

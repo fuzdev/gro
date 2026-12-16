@@ -774,26 +774,8 @@ os.execv(sys.argv[1], sys.argv[1:])
 /// refusing `unshare` with `EPERM` and allowing every other call, as a
 /// container runtime's profile does.
 fn filtered() -> Command {
-    // `struct sock_filter`s: load the call number, `unshare`'s returns the
-    // error, any other is allowed
-    const SCRIPT: &str = r#"
-import ctypes, os, struct, sys
-code = struct.pack("HBBI", 0x20, 0, 0, 0)
-code += struct.pack("HBBI", 0x15, 0, 1, 272)
-code += struct.pack("HBBI", 0x06, 0, 0, 0x00050000 | 1)
-code += struct.pack("HBBI", 0x06, 0, 0, 0x7fff0000)
-buffer = ctypes.create_string_buffer(code)
-class Program(ctypes.Structure):
-    _fields_ = [("len", ctypes.c_ushort), ("filter", ctypes.c_void_p)]
-program = Program(4, ctypes.cast(buffer, ctypes.c_void_p))
-libc = ctypes.CDLL(None, use_errno=True)
-ulong = ctypes.c_ulong
-assert libc.prctl(38, ulong(1), ulong(0), ulong(0), ulong(0)) == 0
-assert libc.prctl(22, ulong(2), ctypes.byref(program), ulong(0), ulong(0)) == 0
-os.execv("/bin/sh", ["/bin/sh"] + sys.argv[1:])
-"#;
-    let mut command = Command::new("python3");
-    command.args(["-I", "-c", SCRIPT]);
+    let mut command = support::seccomp_refusing(support::SYS_UNSHARE, support::FILTER_EPERM);
+    command.arg("/bin/sh");
     command
 }
 

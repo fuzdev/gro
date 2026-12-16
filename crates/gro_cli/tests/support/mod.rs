@@ -1056,6 +1056,64 @@ pub fn python3() -> PathBuf {
         .unwrap()
 }
 
+/// `unshare`'s and `landlock_create_ruleset`'s call numbers on `x86_64`,
+/// the calls a host's own seccomp filter refuses in these tests.
+pub const SYS_UNSHARE: u32 = 272;
+pub const SYS_LANDLOCK_CREATE_RULESET: u32 = 444;
+
+/// `EPERM` and `ENOSYS`, what such a filter answers.
+pub const FILTER_EPERM: u32 = 1;
+pub const FILTER_ENOSYS: u32 = 38;
+
+/// The script `python3 -I -c` runs for [`seccomp_refusing_args`]: installs
+/// a seccomp filter answering the call `argv[1]` numbers with the error
+/// `argv[2]` numbers and allowing every other call, then execs the rest.
+/// The filter is `struct sock_filter`s: load the call number, the refused
+/// one's returns the error, any other is allowed.
+const SECCOMP_REFUSING: &str = r#"
+import ctypes, os, struct, sys
+number, error = int(sys.argv[1]), int(sys.argv[2])
+code = struct.pack("HBBI", 0x20, 0, 0, 0)
+code += struct.pack("HBBI", 0x15, 0, 1, number)
+code += struct.pack("HBBI", 0x06, 0, 0, 0x00050000 | error)
+code += struct.pack("HBBI", 0x06, 0, 0, 0x7fff0000)
+buffer = ctypes.create_string_buffer(code)
+class Program(ctypes.Structure):
+    _fields_ = [("len", ctypes.c_ushort), ("filter", ctypes.c_void_p)]
+program = Program(4, ctypes.cast(buffer, ctypes.c_void_p))
+libc = ctypes.CDLL(None, use_errno=True)
+ulong = ctypes.c_ulong
+assert libc.prctl(38, ulong(1), ulong(0), ulong(0), ulong(0)) == 0
+assert libc.prctl(22, ulong(2), ctypes.byref(program), ulong(0), ulong(0)) == 0
+os.execv(sys.argv[3], sys.argv[3:])
+"#;
+
+/// The command line of `python3` installing a seccomp filter that answers
+/// the call numbered `call` with the error `error` and allows every other,
+/// as a container runtime's profile does, then executing the program and
+/// arguments that follow. For a wrapper that takes a command line; the
+/// filter is one call only, so a test that filters on a call's arguments
+/// writes its own.
+pub fn seccomp_refusing_args(call: u32, error: u32) -> Vec<std::ffi::OsString> {
+    vec![
+        python3().into_os_string(),
+        "-I".into(),
+        "-c".into(),
+        SECCOMP_REFUSING.into(),
+        call.to_string().into(),
+        error.to_string().into(),
+    ]
+}
+
+/// [`seccomp_refusing_args`] as a command, its program and arguments to
+/// add.
+pub fn seccomp_refusing(call: u32, error: u32) -> Command {
+    let args = seccomp_refusing_args(call, error);
+    let mut command = Command::new(&args[0]);
+    command.args(&args[1..]);
+    command
+}
+
 /// The `gro-` private directories in `scratch`'s temporary directory, sorted.
 pub fn private_dirs(scratch: &Scratch) -> Vec<String> {
     let mut made: Vec<String> = std::fs::read_dir(scratch.0.join("tmp"))

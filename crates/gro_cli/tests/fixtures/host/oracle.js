@@ -31,13 +31,15 @@ import {
 	readFileSync,
 	realpathSync,
 	rmSync,
-	symlinkSync,
-	writeFileSync
+	symlinkSync
 } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { finish_oracle, read_oracle_mode } from '../../../../oracle_runner.js';
+
+const mode = read_oracle_mode();
 const dir = realpathSync(import.meta.dirname);
 const expected_path = join(dir, 'expected.json');
 
@@ -50,8 +52,6 @@ const cases = JSON.parse(readFileSync(join(dir, 'cases.json'), 'utf8'));
 // where every case runs, a copy of this directory made below, removed in the `finally` that runs the cases
 const temp = mkdtempSync(join(tmpdir(), 'gro_host_'));
 const work = join(realpathSync(temp), 'host');
-
-const mode = process.argv[2];
 
 /** The cases `--check` skipped because their sockets couldn't be made, each with why. */
 const skipped = new Map();
@@ -148,30 +148,17 @@ try {
 	rmSync(temp, { recursive: true, force: true });
 }
 
-const actual = `${JSON.stringify(results, null, '\t')}\n`;
-
-if (mode === '--write' && process.argv.length === 3) {
-	writeFileSync(expected_path, actual);
-} else if (mode === '--check' && process.argv.length === 3) {
-	let expected = readFileSync(expected_path, 'utf8');
-	if (skipped.size > 0) {
-		const parsed = JSON.parse(expected);
+finish_oracle(mode, dir, results, {
+	subject: 'the Node implementation',
+	verb: 'prints',
+	expected: (text) => {
+		if (skipped.size === 0) return text;
+		const parsed = JSON.parse(text);
 		for (const [name, why] of skipped) {
 			if (!(name in parsed)) throw new Error(`the skipped case ${name} isn't in ${expected_path}`);
 			delete parsed[name];
 			console.error(`skipped the case ${name}, whose socket couldn't be made here: ${why}`);
 		}
-		expected = `${JSON.stringify(parsed, null, '\t')}\n`;
+		return `${JSON.stringify(parsed, null, '\t')}\n`;
 	}
-	if (expected !== actual) {
-		console.error(
-			`${expected_path} isn't what the Node implementation prints under ${process.version}. ` +
-				`If the change is meant, regenerate it with \`node ${join(dir, 'oracle.js')} --write\` ` +
-				`and review the diff. Node prints:\n${actual}`
-		);
-		process.exitCode = 1;
-	}
-} else {
-	console.error('usage: node oracle.js --write | --check');
-	process.exitCode = 2;
-}
+});

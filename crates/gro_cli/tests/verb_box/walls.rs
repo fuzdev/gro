@@ -8,54 +8,27 @@ use std::process::{Command, Stdio};
 
 use gro_runtime::BINARY_NAME;
 
-use crate::support::{self, KillOnDrop, Scratch, fgro_command, own_filters, version};
-use crate::{
-    CLEARED, checkout_node_modules, in_tree, probe_args, probe_tree, probed, python3, run,
+use crate::support::{
+    self, FILTER_ENOSYS, FILTER_EPERM, KillOnDrop, SYS_LANDLOCK_CREATE_RULESET, SYS_UNSHARE,
+    Scratch, fgro_command, own_filters, version,
 };
+use crate::{CLEARED, checkout_node_modules, in_tree, probe_args, probe_tree, probed, run};
 
-/// `unshare`'s and `landlock_create_ruleset`'s call numbers on `x86_64`.
-const UNSHARE: u32 = 272;
-const LANDLOCK_CREATE_RULESET: u32 = 444;
-
-/// `EPERM` and `ENOSYS`, what a filter answers.
-const EPERM: u32 = 1;
-const ENOSYS: u32 = 38;
-
-/// A script `python3 -I -c` runs: installs a seccomp filter answering the
-/// call numbered by its first argument with the error its second numbers,
-/// allowing every other call; with a file named by the third (`-` for
-/// none), opens it as descriptor 5, inherited; then execs the rest.
-const FILTER: &str = r#"
-import ctypes, os, struct, sys
-number, error, held = int(sys.argv[1]), int(sys.argv[2]), sys.argv[3]
-code = struct.pack("HBBI", 0x20, 0, 0, 0)
-code += struct.pack("HBBI", 0x15, 0, 1, number)
-code += struct.pack("HBBI", 0x06, 0, 0, 0x00050000 | error)
-code += struct.pack("HBBI", 0x06, 0, 0, 0x7fff0000)
-buffer = ctypes.create_string_buffer(code)
-class Program(ctypes.Structure):
-    _fields_ = [("len", ctypes.c_ushort), ("filter", ctypes.c_void_p)]
-program = Program(4, ctypes.cast(buffer, ctypes.c_void_p))
-libc = ctypes.CDLL(None, use_errno=True)
-ulong = ctypes.c_ulong
-assert libc.prctl(38, ulong(1), ulong(0), ulong(0), ulong(0)) == 0
-assert libc.prctl(22, ulong(2), ctypes.byref(program), ulong(0), ulong(0)) == 0
-if held != "-":
-    fd = os.open(held, os.O_RDONLY)
-    os.dup2(fd, 5)
-    os.set_inheritable(5, True)
-os.execv(sys.argv[4], sys.argv[4:])
-"#;
-
-/// `command` wrapped by `python3`, which installs [`FILTER`] answering the
-/// call `number` with `error`, holding `held` as descriptor 5 when given.
+/// `command` under a seccomp filter answering the call `number` with
+/// `error` ([`support::seccomp_refusing_args`]), holding `held` as
+/// descriptor 5 when given, opened by `sh` before the filter goes on.
 fn filtered(number: u32, error: u32, held: Option<&Path>, args: &[String]) -> Command {
-    let mut command = Command::new(python3());
-    command.args(["-I", "-c", FILTER]).args([
-        number.to_string(),
-        error.to_string(),
-        held.map_or_else(|| "-".to_owned(), |held| held.display().to_string()),
-    ]);
+    let command = held.map_or_else(
+        || support::seccomp_refusing(number, error),
+        |held| {
+            let mut command = Command::new("sh");
+            command
+                .args(["-c", "held=$1; shift; exec \"$@\" 5< \"$held\"", "sh"])
+                .arg(held)
+                .args(support::seccomp_refusing_args(number, error));
+            command
+        },
+    );
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     support::wrapped_fgro_command(command, &args)
 }
@@ -277,7 +250,7 @@ fn each_wall_holds_from_inside_the_box() {
 )]
 fn the_box_refuses_internet_sockets_where_the_namespace_is_refused() {
     let (code, output, probed, scratch) = probe("verb_box_inet", |_, args| {
-        filtered(UNSHARE, EPERM, None, args)
+        filtered(SYS_UNSHARE, FILTER_EPERM, None, args)
     });
     assert_eq!(code, Some(0), "{output}");
     // where AppArmor restricts user namespaces, the box tells it before
@@ -352,8 +325,8 @@ fn below_the_floor_the_host_decides_the_fallback() {
     let below = |policy: Option<&str>| {
         let args = ["check".to_owned()];
         let mut command = filtered(
-            LANDLOCK_CREATE_RULESET,
-            ENOSYS,
+            SYS_LANDLOCK_CREATE_RULESET,
+            FILTER_ENOSYS,
             Some(&project.0.join("held.txt")),
             &args,
         );
@@ -436,7 +409,7 @@ fn below_the_floor_the_native_answers_fall_back() {
     for args in [vec![], vec!["-v".to_owned()]] {
         std::fs::write(&policy, "nope").unwrap();
         for fallback in POLICIES {
-            let mut command = filtered(LANDLOCK_CREATE_RULESET, ENOSYS, None, &args);
+            let mut command = filtered(SYS_LANDLOCK_CREATE_RULESET, FILTER_ENOSYS, None, &args);
             for name in CLEARED {
                 command.env_remove(name);
             }
@@ -464,7 +437,7 @@ fn below_the_floor_the_native_answers_fall_back() {
         }
         std::fs::remove_file(&policy).unwrap();
         for fallback in POLICIES {
-            let mut command = filtered(LANDLOCK_CREATE_RULESET, ENOSYS, None, &args);
+            let mut command = filtered(SYS_LANDLOCK_CREATE_RULESET, FILTER_ENOSYS, None, &args);
             for name in CLEARED {
                 command.env_remove(name);
             }

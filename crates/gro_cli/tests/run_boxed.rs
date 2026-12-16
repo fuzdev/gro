@@ -30,8 +30,8 @@ use std::process::{Command, Stdio};
 
 use gro_runtime::BINARY_NAME;
 use support::{
-    GRANT_FLAGS_GO, KillOnDrop, Scratch, fgro_command, file_url, frame_url, own_filters,
-    private_dirs, python3, shell_word, spawn, unboxed_note,
+    FILTER_ENOSYS, GRANT_FLAGS_GO, KillOnDrop, SYS_LANDLOCK_CREATE_RULESET, Scratch, fgro_command,
+    file_url, frame_url, own_filters, private_dirs, shell_word, spawn, unboxed_note,
 };
 
 /// The variables the run and its box read, cleared so the harness's own
@@ -47,30 +47,6 @@ const CLEARED: [&str; 8] = [
     "XDG_CONFIG_HOME",
     "GIT_CONFIG_GLOBAL",
 ];
-
-/// `landlock_create_ruleset`'s call number on `x86_64`, and `ENOSYS`.
-const LANDLOCK_CREATE_RULESET: u32 = 444;
-const ENOSYS: u32 = 38;
-
-/// A seccomp filter `python3` installs before it execs the rest of its
-/// arguments, answering the call `argv[1]` with the error `argv[2]`.
-const FILTER: &str = r#"
-import ctypes, os, struct, sys
-number, error = int(sys.argv[1]), int(sys.argv[2])
-code = struct.pack("HBBI", 0x20, 0, 0, 0)
-code += struct.pack("HBBI", 0x15, 0, 1, number)
-code += struct.pack("HBBI", 0x06, 0, 0, 0x00050000 | error)
-code += struct.pack("HBBI", 0x06, 0, 0, 0x7fff0000)
-buffer = ctypes.create_string_buffer(code)
-class Program(ctypes.Structure):
-    _fields_ = [("len", ctypes.c_ushort), ("filter", ctypes.c_void_p)]
-program = Program(4, ctypes.cast(buffer, ctypes.c_void_p))
-libc = ctypes.CDLL(None, use_errno=True)
-ulong = ctypes.c_ulong
-assert libc.prctl(38, ulong(1), ulong(0), ulong(0), ulong(0)) == 0
-assert libc.prctl(22, ulong(2), ctypes.byref(program), ulong(0), ulong(0)) == 0
-os.execv(sys.argv[3], sys.argv[3:])
-"#;
 
 /// A project under the target's temporary directory, its `package.json`
 /// beside `files`, with a home holding a secret and git's config, and a
@@ -768,10 +744,7 @@ fn below_the_floor_it_runs_in_no_box_unless_the_policy_refuses() {
     );
     let dir = scratch.0.join("project");
     let below = |args: &[&str], policy: Option<&str>| {
-        let mut command = Command::new(python3());
-        command
-            .args(["-I", "-c", FILTER])
-            .args([LANDLOCK_CREATE_RULESET.to_string(), ENOSYS.to_string()]);
+        let command = support::seccomp_refusing(SYS_LANDLOCK_CREATE_RULESET, FILTER_ENOSYS);
         let mut command = support::wrapped_fgro_command(command, args);
         in_env(&mut command, &scratch, &dir);
         match policy {
@@ -1546,10 +1519,7 @@ fn an_entry_in_no_project_loads_only_its_import_graph() {
     );
     // below the floor, in no box under `GRO_FALLBACK=all`, the run's loader
     // refuses it all the same
-    let mut command = Command::new(python3());
-    command
-        .args(["-I", "-c", FILTER])
-        .args([LANDLOCK_CREATE_RULESET.to_string(), ENOSYS.to_string()]);
+    let command = support::seccomp_refusing(SYS_LANDLOCK_CREATE_RULESET, FILTER_ENOSYS);
     let mut command = support::wrapped_fgro_command(command, &["run", "x.ts"]);
     in_env(&mut command, &scratch, &loose);
     command.env("GRO_FALLBACK", "all");
