@@ -80,7 +80,8 @@ const PROMISES: &[Promise] = &[
     Promise {
         id: "P1",
         kind: Kind::Boundary,
-        intent: "No run in a box writes the project's policy file",
+        intent: "No boxed run of the project writes its policy file, but through a rename by a \
+                 process outside the run",
         stated: Stated::Said(&[said(
             "authority.md",
             "No boxed run of its project writes its contents: the run's box gives it no rule, a \
@@ -94,12 +95,11 @@ const PROMISES: &[Promise] = &[
             "crates/gro_cli/tests/escape/realm.rs::a_run_s_realm_writes_only_what_the_box_lets_it",
             "crates/gro_cli/tests/escape/realm.rs::a_genfile_writes_only_what_the_box_lets_it",
             "crates/gro_cli/tests/escape/realm.rs::ROWS",
+            "crates/gro_cli/tests/escape/limits.rs::a_file_renamed_onto_the_policy_file_from_outside_the_run_is_written",
         ],
         leaves: Some(
-            "The project's own runs: another project's boxed run granted a write on a directory \
-             holding the file, an outer project's write command among them, writes it, and a \
-             process outside the run, outside the model, can make a boxed run write it by renaming \
-             a top-level file the run may write onto its name (`limits.rs` holds that one).",
+            "Another project's boxed run granted a write on a directory holding the file, an \
+             outer project's write command among them, writes it, which Landlock can't carve out.",
         ),
         gap: Some(
             "The battery has no row on the policy file, so programs under a command of Gro's and \
@@ -220,15 +220,16 @@ const PROMISES: &[Promise] = &[
         id: "P6",
         kind: Kind::Internal,
         intent: "Adding a grant flag never narrows the box: the run's and each program's rules \
-                  hold at least as much, or the run is refused. Gro's own `fs` roots are the \
-                  exception",
+                 hold at least as much for every path, or the run is refused. A move or removal \
+                 across a new flag's directory is the exception, refused by gro's `fs` roots and \
+                 by Landlock's refer rule",
         stated: Stated::Unquoted("a check gro keeps for itself, not a promise to users"),
         held_by: &[],
         leaves: Some(
-            "By design, in `host_modules.md`: a root's directory is never removed or moved, and a \
-             `rename` never lands where the deepest root grants what the source's doesn't, so a \
-             narrower flag inside a wider one refuses a removal or a rename there. The kernel's \
-             refer rule does the same to a move into a directory a new flag grants more.",
+            "The exception, as `host_modules.md` states the roots' half: a root's directory is \
+             never removed or moved, and a `rename` never lands where the deepest root grants \
+             what the source's doesn't; Landlock fails a move into a directory granting more \
+             with `EXDEV`.",
         ),
         gap: Some(
             "The whole of it: no test compares a plan with and without a flag, which needs an \
@@ -448,9 +449,9 @@ const PROMISES: &[Promise] = &[
     Promise {
         id: "P14",
         kind: Kind::Boundary,
-        intent: "No directory outside the project is read whole because of a link, unless this \
-                  machine trusts it for the project or it's the worktree's own main checkout's \
-                  `node_modules`",
+        intent: "No directory outside the project is read whole because of a link in the \
+                 project's trees, unless this machine trusts it for the project or it's the \
+                 worktree's own main checkout's `node_modules`",
         stated: Stated::Said(&[said(
             "box.md",
             "Every directory outside the project the box would read whole, a package linked \
@@ -466,9 +467,9 @@ const PROMISES: &[Promise] = &[
             "crates/gro_cli/tests/run_boxed.rs::a_linked_package_is_read_only_once_this_machine_trusts_it",
         ],
         leaves: Some(
-            "The links of the project's trees: a link of the home directory's own that cargo or \
-             rustup reads through is the user's and followed, and the git directories a `.git` \
-             file names are read by their backlinks, neither asking trust.",
+            "A link of the home directory's own that cargo or rustup reads through is the \
+             user's and followed, and the git directories a `.git` file names are read by their \
+             backlinks, neither asking trust: neither is a link in the project's trees.",
         ),
         gap: Some("Trust is checked end to end only under `gro run`, not a command of Gro's."),
     },
