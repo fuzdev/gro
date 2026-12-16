@@ -470,15 +470,14 @@ const NO_SOCKET_TYPE: i64 = 15;
 #[cfg(target_arch = "x86_64")]
 const X32_BIT: i64 = 0x4000_0000;
 
-/// `getpid` (39) through the x32 entry, which a kernel that refuses x32
-/// calls answers `ENOSYS` outside every box, as the box does.
-#[cfg(target_arch = "x86_64")]
-pub const X32_GETPID: i64 = X32_BIT | 0x27;
-
 /// The sweep's kind ([`Swept::group`]) of the numbers past the highest the
-/// table classifies, and the x32 ones.
+/// table classifies, which a kernel newer than the table may give a call.
 #[cfg(target_arch = "x86_64")]
-pub const PAST_THE_TABLE: &str = "numbers past the table's, and x32's";
+pub const PAST_THE_TABLE: &str = "numbers past the table's";
+
+/// The sweep's kind of the x32 numbers, which a kernel may refuse whole.
+#[cfg(target_arch = "x86_64")]
+pub const X32_NUMBERS: &str = "x32 numbers";
 
 /// A call of the sweep ([`sweep`]).
 #[derive(Debug, Clone)]
@@ -552,20 +551,20 @@ fn sweep() -> Vec<Swept> {
         .chain(UNASSIGNED)
         .max()
         .map_or(0, i64::from);
-    // past the highest, up to the bit that marks an x32 call, and the x32
-    // numbers of getpid and execve (520), each with that bit
-    for nr in [
-        highest + 1,
-        highest + 100,
-        0x3fff_ffff,
-        X32_GETPID,
-        X32_BIT | 0x208,
+    // past the highest, up to the bit that marks an x32 call, then the x32
+    // numbers of getpid (39) and execve (520), each with that bit
+    for (nr, group) in [
+        (highest + 1, PAST_THE_TABLE),
+        (highest + 100, PAST_THE_TABLE),
+        (0x3fff_ffff, PAST_THE_TABLE),
+        (X32_BIT | 0x27, X32_NUMBERS),
+        (X32_BIT | 0x208, X32_NUMBERS),
     ] {
         calls.push(Swept::new(
             format!("sweep_above_{nr:#x}"),
             vec![nr],
             absent,
-            PAST_THE_TABLE,
+            group,
         ));
     }
     let refused = refusal_name(Refusal::NotPermitted);

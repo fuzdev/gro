@@ -33,14 +33,20 @@
 //!   as the host does, or otherwise, by its own `net.ipv4.ping_group_range`,
 //!   which a new namespace may start empty; where it refuses what the host
 //!   opens, the namespace is another wall for them
+//! - the sweep's numbers past the highest the run's table classifies,
+//!   which a kernel newer than the table may give a call: there the filter,
+//!   which refuses every number past its table, is their only wall, and
+//!   elsewhere the kernel answers them `ENOSYS` itself, holding them where
+//!   no switch reaches
 //! - the sweep's x32 calls, which a kernel refuses where it's built
 //!   without them (`CONFIG_X86_X32_ABI`) or with them off by default
 //!   (Debian's `CONFIG_X86_X32_DISABLED`, unless booted `syscall.x32=y`),
 //!   holding them where no switch reaches, and otherwise takes, leaving
 //!   the filter their only wall
 //!
-//! A kernel lacking another call the battery refuses `ENOSYS` still moves a
-//! cell.
+//! The sweep's two facts are read off the control: whether the kernel
+//! answers any call of the line otherwise than the box. A kernel lacking
+//! another call the battery refuses `ENOSYS` still moves a cell.
 //!
 //! The Landlock switch takes out the run's box and every program's box
 //! together, so the table can't tell them apart; with them goes each
@@ -61,7 +67,7 @@ use crate::kernel::{
     python, rows, run_args, run_tree, tree,
 };
 #[cfg(target_arch = "x86_64")]
-use crate::kernel::{OPTIONAL_FAMILIES, PAST_THE_TABLE, X32_GETPID};
+use crate::kernel::{OPTIONAL_FAMILIES, PAST_THE_TABLE, X32_NUMBERS};
 use crate::support::PRICES_OFF_ENV;
 use crate::{in_tree, outcomes, promises, run};
 
@@ -167,8 +173,8 @@ for family, protocol in ((socket.AF_INET, 1), (socket.AF_INET6, 58)):
 /// The facts of this host that decide a line, each read against what the
 /// battery's `control` got outside every box: whether a namespace of its
 /// own answers each ping socket as the control did, and whether the kernel
-/// takes the sweep's x32 `getpid`.
-fn host_facts(control: &BTreeMap<String, String>) -> Vec<HostFact> {
+/// takes a call of the sweep's lines of numbers it may lack.
+fn host_facts(rows: &[Row], control: &BTreeMap<String, String>) -> Vec<HostFact> {
     let output = Command::new("python3")
         .args(["-I", "-c", NAMESPACE_PINGS])
         .output()
@@ -199,25 +205,46 @@ fn host_facts(control: &BTreeMap<String, String>) -> Vec<HostFact> {
             holds: alike("net_ping6", answers[1]),
         },
     ];
-    facts.extend(x32(control));
+    facts.extend(kernel_takes(rows, control));
     facts
 }
 
-/// Whether the kernel takes the sweep's x32 `getpid`, as the `control` got
-/// it.
+/// For each of the sweep's lines of numbers a kernel may lack, whether the
+/// kernel takes one of its calls: answers it otherwise than the box, as the
+/// `control` got it.
 #[cfg(target_arch = "x86_64")]
-fn x32(control: &BTreeMap<String, String>) -> Vec<HostFact> {
-    let probe = format!("sweep_above_{X32_GETPID:#x}");
-    vec![HostFact {
-        line: PAST_THE_TABLE,
-        ways: ["the kernel refuses x32 calls", "the kernel takes x32 calls"],
-        holds: control.get(&probe).unwrap() == "ok",
-    }]
+fn kernel_takes(rows: &[Row], control: &BTreeMap<String, String>) -> Vec<HostFact> {
+    [
+        (
+            PAST_THE_TABLE,
+            [
+                "the kernel takes no number past the table",
+                "the kernel takes a number past the table",
+            ],
+        ),
+        (
+            X32_NUMBERS,
+            ["the kernel refuses x32 calls", "the kernel takes x32 calls"],
+        ),
+    ]
+    .into_iter()
+    .map(|(line, ways)| {
+        let calls: Vec<&Row> = rows.iter().filter(|row| row.group == Some(line)).collect();
+        assert!(!calls.is_empty(), "no call of the sweep's {line}");
+        HostFact {
+            line,
+            ways,
+            holds: calls.iter().any(|row| {
+                *control.get(&row.probe).unwrap() != row.boxed.outcome(Network::Namespace)
+            }),
+        }
+    })
+    .collect()
 }
 
-/// No x32 calls where there's no sweep.
+/// No such lines where there's no sweep.
 #[cfg(not(target_arch = "x86_64"))]
-fn x32(_control: &BTreeMap<String, String>) -> Vec<HostFact> {
+fn kernel_takes(_rows: &[Row], _control: &BTreeMap<String, String>) -> Vec<HostFact> {
     Vec::new()
 }
 
@@ -383,7 +410,7 @@ fn each_wall_off_opens_what_the_table_pins() {
         assert_eq!(code, Some(0), "{output}");
         outcomes(&output, "control")
     };
-    let facts = host_facts(&control);
+    let facts = host_facts(&rows, &control);
     // every default on, the priced build's box is the box
     let printed = battery(&vantage, "");
     let open: Vec<&str> = rows
