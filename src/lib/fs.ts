@@ -22,9 +22,15 @@
  * so `link/..` is the handle's own directory whatever `link` points at; the runtime's
  * native op resolves them the same way before calling the kernel. A trailing `/`
  * means a directory, as in the kernel: `stat('a.txt/')` and `read('a.txt/')` fail with
- * `not_a_directory`, `write('new.txt/')` fails, and `remove` and `rename` refuse a
- * symlink named with a trailing `/` (`not_a_directory`), never acting on its target.
+ * `not_a_directory`, an op that makes a file, `write('new.txt/')` or `open_write`'s but with
+ * `create: false`, fails `is_a_directory` whatever the name holds, a symlink never followed, and
+ * `remove` and `rename` refuse a symlink named with a trailing `/` (`not_a_directory`), never
+ * acting on its target.
  * `remove` and `rename` refuse the handle's own directory with `io_error`.
+ * Through a handle whose directory is gone, an op meets `not_found`, as `stat` returning `null`
+ * does; with a file in its place, `not_a_directory`, never acting on the file; and with a symlink
+ * in its place, or in the place of a directory on the way to it, `outside_root`, as through a
+ * handle whose directory moved.
  * Symlink targets, real paths, and listed names are read as bytes, and one that isn't UTF-8 fails
  * with `io_error`, since no string names what the kernel would reach.
  * A symlink's target is data: `symlink` stores any target verbatim and `read_link` returns it,
@@ -216,7 +222,8 @@ export interface FsTimes {
 
 export interface FsWriteOptions {
 	/**
-	 * Fail with `'exists'` rather than replace an existing entry.
+	 * Fail with `'exists'` rather than replace an existing entry, any entry, a symlink never
+	 * followed, so one that dangles, loops, or leaves the handle is `'exists'` too.
 	 */
 	create_new?: boolean;
 	/**
@@ -530,10 +537,30 @@ export interface FsDir extends FsReadDir {
 	/**
 	 * Renames an entry, replacing what's at `to` as the OS does. Symlinks are moved, not followed.
 	 * The handle's own directory at either end is refused with `io_error`.
+	 * The ends are taken in the OS's order: the way to `from`, then the way to `to`, then the
+	 * entries, so a source whose directory is missing or isn't one is the failure whatever `to`
+	 * is, and a missing source is found after the way to `to`. A missing entry or a
+	 * non-directory, which could be either end's, names `to` when the source is there, else `from`.
+	 * @throws `TypeError` - for a path that isn't a well-formed string or holds a NUL byte
+	 * @throws `FsError` - `not_found`, `not_a_directory`, `is_a_directory` for a file renamed over
+	 * a directory, `not_empty` for a directory renamed over one that holds entries (`already_exists`
+	 * where the filesystem says so), `permission_denied`, `no_space`, `outside_root`, `io_error`
+	 * for the handle's own directory and any other failure (a directory into itself, another
+	 * filesystem), `not_granted` on the runtime, which also refuses with `io_error` moving a
+	 * directory that is or holds a root of the run
 	 */
 	rename(from: string, to: string): Promise<void>;
 	/**
 	 * Copies a file, replacing what's at `to`, or with `recursive` a directory tree.
+	 * `from` is read before the way to `to` is taken, so a source that's refused, missing or,
+	 * without `recursive`, a directory, is the failure whatever `to` is, and a directory is
+	 * refused before anything at `to` is touched. A missing entry or a non-directory, which could
+	 * be either end's, names `to` when the source is there, a dangling symlink included, else `from`.
+	 * @throws `TypeError` - for a path that isn't a well-formed string or holds a NUL byte
+	 * @throws `FsError` - `not_found`, `not_a_directory`, `is_a_directory` for a directory without
+	 * `recursive` and a directory at `to`, `permission_denied`, `no_space`, `outside_root`,
+	 * `io_error` for any other failure, a tree copied into itself among them, `not_granted` on the
+	 * runtime
 	 */
 	copy(from: string, to: string, options?: FsCopyOptions): Promise<void>;
 	/**
@@ -1373,7 +1400,11 @@ class NodeFsDir extends NodeFsReadDir implements FsDir {
 			return;
 		}
 		try {
-			const target = await confine(this.#root, path, lexical, true);
+			// a final symlink isn't followed where the kernel's `open` won't follow it: with
+			// `create_new`, so any entry there is `'exists'`, and before a trailing `/`, which makes
+			// a creating open `EISDIR` whatever the name holds
+			const follow = !create_new && !lexical.dir;
+			const target = await confine(this.#root, path, lexical, follow);
 			await writeFile(to_op_path(target, lexical), bytes, {
 				flag: create_new ? 'wx' : 'w',
 				mode
@@ -1392,8 +1423,12 @@ class NodeFsDir extends NodeFsReadDir implements FsDir {
 		const requested_mode = options?.mode;
 		const mode =
 			requested_mode === undefined ? 0o666 : to_create_mode(requested_mode, 'open_write');
-		// `'new'` never follows a final symlink, as `O_EXCL` doesn't
-		const follow = (options?.follow ?? true) && (created & O_EXCL) === 0;
+		// `'new'` never follows a final symlink, as `O_EXCL` doesn't, and neither does a creating
+		// open of a name a `/` follows, which the kernel refuses with `EISDIR` before following it
+		const follow =
+			(options?.follow ?? true) &&
+			(created & O_EXCL) === 0 &&
+			!(lexical.dir && (created & O_CREAT) !== 0);
 		try {
 			const target = to_op_path(await confine(this.#root, path, lexical, follow), lexical);
 			const flags = O_WRONLY | created | kept | (follow ? 0 : O_NOFOLLOW);
@@ -1457,7 +1492,17 @@ class NodeFsDir extends NodeFsReadDir implements FsDir {
 		if (from_lexical.path === this.#root.path) throw to_root_error(from_lexical, 'renamed');
 		if (to_lexical.path === this.#root.path) throw to_root_error(to_lexical, 'replaced');
 		const source = await confine_end(this.#root, from, from_lexical, false);
-		const target = await confine_end(this.#root, to, to_lexical, false);
+		let target: string;
+		try {
+			target = await confine(this.#root, to, to_lexical, false);
+		} catch (error) {
+			// the source's way is taken first, as the runtime's builtin and `rename` take it, so a
+			// source whose parent is refused is the failure, whatever the destination's
+			throw (
+				(await to_parent_error(source, from_lexical, to_lexical)) ??
+				(await to_destination_error(error, source, from_lexical, to_lexical))
+			);
+		}
 		try {
 			// a trailing `/` on either end makes the kernel require a directory, never a symlink
 			await rename(to_op_path(source, from_lexical), to_op_path(target, to_lexical));
@@ -1469,15 +1514,49 @@ class NodeFsDir extends NodeFsReadDir implements FsDir {
 	async copy(from: string, to: string, options?: FsCopyOptions): Promise<void> {
 		const from_lexical = to_lexical_path(this.#root, from);
 		const to_lexical = to_lexical_path(this.#root, to);
+		const recursive = !!options?.recursive;
 		const source = await confine_end(this.#root, from, from_lexical, true);
-		const target = await confine_end(this.#root, to, to_lexical, true);
+		const source_path = to_op_path(source, from_lexical);
+		// the source is read before the destination is confined, so a source that's refused is the
+		// failure, whatever the destination's, the order of the runtime's builtin and the syscalls
+		let found: Stats | null;
 		try {
-			const source_path = to_op_path(source, from_lexical);
+			found = await stat(source_path).catch(async (error: unknown) => {
+				// a dangling symlink, which a recursive copy copies as the link
+				if (
+					recursive &&
+					code_of(error) === 'ENOENT' &&
+					(await lstat(source_path)).isSymbolicLink()
+				) {
+					return null;
+				}
+				throw error;
+			});
+			// refused before anything touches `to`: `copyFile` opens it, made or emptied, before it
+			// reads the source, and removes it when the read fails, which for a directory took the
+			// file at `to`, or the one a symlink there leads to, and made a dangling link's target;
+			// and a FIFO it would wait on, as a device it would copy
+			if (!recursive && found?.isDirectory()) {
+				throw to_refusal('EISDIR', `${source_path} is a directory, copied only with recursive`);
+			}
+			if (!recursive && found?.isFile() === false) {
+				throw to_refusal(undefined, `${source_path} isn't a regular file`);
+			}
+		} catch (error) {
+			throw await to_two_path_error(error, source, from_lexical, to_lexical);
+		}
+		let target: string;
+		try {
+			target = await confine(this.#root, to, to_lexical, true);
+		} catch (error) {
+			throw await to_destination_error(error, source, from_lexical, to_lexical);
+		}
+		try {
 			const target_path = to_op_path(target, to_lexical);
-			if (options?.recursive) {
+			if (recursive) {
 				await cp(source_path, target_path, { recursive: true, verbatimSymlinks: true });
-			} else {
-				await copy_file(source_path, target_path);
+			} else if (found !== null) {
+				await copy_file(source_path, found, target_path);
 			}
 		} catch (error) {
 			throw await to_two_path_error(error, source, from_lexical, to_lexical);
@@ -1554,19 +1633,15 @@ class NodeFsDir extends NodeFsReadDir implements FsDir {
  * or emptied, only for a copy it can make: it reads `source` after, and removes `target` when the
  * read fails, which for a directory took the file at `target`, or the one a symlink there leads to,
  * and made a dangling symlink's target. A directory at either end is `EISDIR`, and a FIFO, a
- * socket, or a device, which `copyfile` would wait on or copy, is refused with no OS code; the same
- * file is opened for writing and left as it is. `copyfile` gives the file the source's whole mode,
- * and the kernel clears setuid and setgid only where it writes bytes and the process lacks
- * `CAP_FSETID`, so a mode with any of those bits, sticky included, is set again without them. Each
- * end is a `stat`, then the copy, so an entry swapped in between is copied from or onto, as Node
- * has no `openat2`: a guardrail against mistakes, as the module's confinement is.
+ * socket, or a device, which `copyfile` would wait on or copy, is refused with no OS code, the
+ * source's kind by the caller, from `found`, before the way to `target` is taken; the same file is
+ * opened for writing and left as it is. `copyfile` gives the file the source's whole mode, and the
+ * kernel clears setuid and setgid only where it writes bytes and the process lacks `CAP_FSETID`, so
+ * a mode with any of those bits, sticky included, is set again without them. Each end is a `stat`,
+ * then the copy, so an entry swapped in between is copied from or onto, as Node has no `openat2`: a
+ * guardrail against mistakes, as the module's confinement is.
  */
-const copy_file = async (source: string, target: string): Promise<void> => {
-	const found = await stat(source);
-	if (found.isDirectory()) {
-		throw to_refusal('EISDIR', `${source} is a directory, which a copy copies only with recursive`);
-	}
-	if (!found.isFile()) throw to_refusal(undefined, `${source} isn't a regular file`);
+const copy_file = async (source: string, found: Stats, target: string): Promise<void> => {
 	// what's there, or `null` for nothing the `stat` finds, its failure left to `copyfile`, which
 	// fails as the runtime's open does, `EISDIR` for a file's name a `/` follows
 	const there = await stat(target).catch(() => null);
@@ -1619,6 +1694,49 @@ const to_two_path_error = async (
 	return new FsError(to_kind(code), path, {
 		cause: new Error(`${from_lexical.path} -> ${to_lexical.path}`, { cause: error })
 	});
+};
+
+/**
+ * Classifies the failure of a two-path op's destination's confinement as `to_two_path_error`
+ * classifies the op's: a missing entry or a non-directory names the source when it isn't there,
+ * as either end's could be; every other kind, `outside_root` among them, the destination.
+ */
+const to_destination_error = async (
+	error: unknown,
+	source: string,
+	from_lexical: LexicalPath,
+	to_lexical: LexicalPath
+): Promise<FsError> => {
+	const failure = to_fs_error(error, to_lexical.path);
+	if (failure.kind !== 'not_found' && failure.kind !== 'not_a_directory') return failure;
+	const source_exists = await lstat(to_op_path(source, from_lexical)).then(
+		() => true,
+		() => false
+	);
+	if (source_exists) return failure;
+	return new FsError(failure.kind, from_lexical.path, {
+		cause: new Error(`${from_lexical.path} -> ${to_lexical.path}`, { cause: failure })
+	});
+};
+
+/**
+ * The failure of the directory `source`, a confined path that may be missing, lies in, when
+ * it isn't one: what `rename` meets before it looks at the destination.
+ * @returns the failure naming the source, or `null` when its directory is there
+ */
+const to_parent_error = async (
+	source: string,
+	from_lexical: LexicalPath,
+	to_lexical: LexicalPath
+): Promise<FsError | null> => {
+	try {
+		if ((await stat(dirname(source))).isDirectory()) return null;
+		throw to_refusal('ENOTDIR', `${dirname(source)} isn't a directory`);
+	} catch (error) {
+		return new FsError(to_kind(code_of(error)), from_lexical.path, {
+			cause: new Error(`${from_lexical.path} -> ${to_lexical.path}`, { cause: error })
+		});
+	}
 };
 
 class NodeFsTempDir extends NodeFsDir implements AsyncDisposable {

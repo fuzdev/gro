@@ -3,7 +3,10 @@ import {
 	chmodSync,
 	existsSync,
 	mkdirSync,
+	readdirSync,
 	readFileSync,
+	rmSync,
+	statSync,
 	symlinkSync,
 	truncateSync,
 	writeFileSync
@@ -93,6 +96,67 @@ describe('error kinds', () => {
 		await dir.remove('gone');
 		assert.isNull(await gone.stat('x'));
 		await assert_fs_error_rejects(gone.write('x', 'x'), 'not_found');
+	});
+
+	test("a file in a handle directory's place is `not_a_directory`, never acted on", async () => {
+		mkdirSync(join(sandbox.root, 'gone'));
+		const gone = dir.dir('gone');
+		await dir.remove('gone');
+		writeFileSync(join(sandbox.root, 'gone'), 'kept');
+		chmodSync(join(sandbox.root, 'gone'), 0o644);
+		for (const path of ['', '.', 'x']) {
+			await assert_fs_error_rejects(gone.stat(path), 'not_a_directory');
+			await assert_fs_error_rejects(gone.exists(path), 'not_a_directory');
+			await assert_fs_error_rejects(gone.read_text(path), 'not_a_directory');
+			await assert_fs_error_rejects(gone.write(path, 'x'), 'not_a_directory');
+			await assert_fs_error_rejects(gone.open_write(path), 'not_a_directory');
+			await assert_fs_error_rejects(gone.mkdir(path, { exists_ok: true }), 'not_a_directory');
+			await assert_fs_error_rejects(gone.set_mode(path, 0o600), 'not_a_directory');
+			await assert_fs_error_rejects(gone.set_times(path, { mtime_ms: 0 }), 'not_a_directory');
+			await assert_fs_error_rejects(gone.symlink(path, 'target'), 'not_a_directory');
+			assert_fs_error_throws(() => gone.stat_sync(path), 'not_a_directory');
+			assert_fs_error_throws(() => gone.read_text_sync(path), 'not_a_directory');
+		}
+		await assert_fs_error_rejects(gone.sync(), 'not_a_directory');
+		const kept = statSync(join(sandbox.root, 'gone'));
+		assert.strictEqual(kept.mode & 0o777, 0o644);
+		assert.notStrictEqual(kept.mtimeMs, 0);
+		assert.strictEqual(readFileSync(join(sandbox.root, 'gone'), 'utf8'), 'kept');
+	});
+
+	test("a symlink in a handle directory's place, or on the way to it, is `outside_root`", async () => {
+		mkdirSync(join(sandbox.root, 'a/b'), { recursive: true });
+		mkdirSync(join(sandbox.root, 'elsewhere/b'), { recursive: true });
+		const handle = dir.dir('a/b');
+		const replace = (path: string, target: string): void => {
+			rmSync(join(sandbox.root, path), { recursive: true, force: true });
+			symlinkSync(target, join(sandbox.root, path));
+		};
+		const places: Array<[string, string]> = [
+			['a/b', 'b'],
+			['a/b', 'nowhere'],
+			['a/b', sandbox.outside],
+			['a/b', '../elsewhere/b'],
+			['a', 'a'],
+			['a', 'nowhere'],
+			['a', 'elsewhere']
+		];
+		for (const [path, target] of places) {
+			mkdirSync(join(sandbox.root, 'a/b'), { recursive: true });
+			replace(path, target);
+			for (const at of ['', 'x']) {
+				await assert_fs_error_rejects(handle.stat(at), 'outside_root');
+				await assert_fs_error_rejects(handle.exists(at), 'outside_root');
+				await assert_fs_error_rejects(handle.read(at), 'outside_root');
+				await assert_fs_error_rejects(handle.write(at, 'x'), 'outside_root');
+				await assert_fs_error_rejects(handle.mkdir(at, { recursive: true }), 'outside_root');
+				assert_fs_error_throws(() => handle.stat_sync(at), 'outside_root');
+			}
+			await assert_fs_error_rejects(handle.sync(), 'outside_root');
+			assert_fs_error_throws(() => handle.dir('.'), 'outside_root');
+			rmSync(join(sandbox.root, path));
+		}
+		assert.deepEqual(readdirSync(sandbox.outside), ['secret.txt']);
 	});
 });
 

@@ -162,6 +162,18 @@ describe('read and write', () => {
 		assert.strictEqual(await dir.read_text('a.txt'), 'one');
 	});
 
+	test('write with `create_new` onto any symlink is `exists`, the link never followed', async () => {
+		symlinkSync(sandbox.outside, join(sandbox.root, 'out'));
+		symlinkSync('../outside/secret.txt', join(sandbox.root, 'climbs'));
+		symlinkSync('loop', join(sandbox.root, 'loop'));
+		symlinkSync('nowhere', join(sandbox.root, 'dangling'));
+		for (const name of ['out', 'climbs', 'loop', 'dangling']) {
+			assert.strictEqual(await dir.write(name, 'x', { create_new: true }), 'exists');
+		}
+		assert.isFalse(existsSync(join(sandbox.root, 'nowhere')));
+		assert.strictEqual(readFileSync(join(sandbox.outside, 'secret.txt'), 'utf8'), 'secret');
+	});
+
 	// root reads a directory whatever its mode
 	test.skipIf(process.getuid?.() === 0)(
 		'an atomic write in a directory it can write but not read fails before the replace',
@@ -622,6 +634,44 @@ describe('rename and copy', () => {
 		if (process.getuid?.() !== 0) {
 			await assert_fs_error_rejects(dir.copy('suid', 'suid'), 'permission_denied');
 		}
+	});
+
+	test("a copy or rename refused at both ends fails with the source's failure", async () => {
+		await dir.write('a.txt', 'a');
+		await dir.mkdir('tree');
+		symlinkSync(sandbox.outside, join(sandbox.root, 'out'));
+		symlinkSync('loop', join(sandbox.root, 'loop'));
+		symlinkSync('nowhere', join(sandbox.root, 'dangling'));
+		for (const to of ['out', 'out/x', 'loop', 'loop/x', 'a.txt/x']) {
+			for (const recursive of [false, true]) {
+				const missing = await assert_fs_error_rejects(
+					dir.copy('missing', to, { recursive }),
+					'not_found'
+				);
+				assert.strictEqual(missing.path, join(sandbox.root, 'missing'));
+			}
+			const tree = await assert_fs_error_rejects(dir.copy('tree', to), 'is_a_directory');
+			assert.strictEqual(tree.path, join(sandbox.root, 'tree'));
+			// a dangling source is there, so its failure names the destination, as either end's could
+			await assert_fs_error_rejects(dir.copy('dangling', to), 'not_found');
+			// the source's way, then the destination's: a source in no directory comes first
+			const through_file = await assert_fs_error_rejects(
+				dir.rename('a.txt/x', to),
+				'not_a_directory'
+			);
+			assert.strictEqual(through_file.path, join(sandbox.root, 'a.txt/x'));
+			await assert_fs_error_rejects(dir.rename('dangling/x', to), 'not_found');
+		}
+		// the source entry itself is found after the destination's way, as by `rename`
+		await assert_fs_error_rejects(dir.rename('missing', 'out/x'), 'outside_root');
+		await assert_fs_error_rejects(dir.rename('missing', 'loop/x'), 'io_error');
+		// a non-directory on the way, which could be either end's, names the missing source
+		symlinkSync('a.txt', join(sandbox.root, 'file_link'));
+		for (const to of ['a.txt/x', 'file_link/x']) {
+			const both = await assert_fs_error_rejects(dir.rename('missing', to), 'not_a_directory');
+			assert.strictEqual(both.path, join(sandbox.root, 'missing'));
+		}
+		assert.deepEqual(readdirSync(sandbox.outside), ['secret.txt']);
 	});
 
 	test("rename refuses the handle's own directory at either end", async () => {

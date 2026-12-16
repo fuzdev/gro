@@ -492,6 +492,27 @@ describe('trailing slash', () => {
 		assert.strictEqual(await dir.read_text('a.txt'), 'a');
 	});
 
+	test('an op that makes a file refuses a trailing `/` before it follows a final symlink', async () => {
+		symlinkSync(sandbox.outside, join(sandbox.root, 'out'));
+		symlinkSync('loop', join(sandbox.root, 'loop'));
+		for (const name of ['out/', 'loop/', 'dir_link/']) {
+			await assert_fs_error_rejects(dir.write(name, 'x'), 'is_a_directory');
+			await assert_fs_error_rejects(dir.write(name, 'x', { create_new: true }), 'is_a_directory');
+			await assert_fs_error_rejects(dir.open_write(name), 'is_a_directory');
+			await assert_fs_error_rejects(dir.open_write(name, { create: 'new' }), 'is_a_directory');
+		}
+		// an open that makes nothing follows the link first, as the kernel's does
+		await assert_fs_error_rejects(dir.open_write('out/', { create: false }), 'outside_root');
+		await assert_fs_error_rejects(dir.open_write('loop/', { create: false }), 'io_error');
+		await assert_fs_error_rejects(dir.open_write('dir_link/', { create: false }), 'is_a_directory');
+		// the way to the name is taken first
+		await assert_fs_error_rejects(dir.write('out/x/', 'x'), 'outside_root');
+		await assert_fs_error_rejects(dir.write('missing/x/', 'x'), 'not_found');
+		await assert_fs_error_rejects(dir.write('a.txt/x/', 'x'), 'not_a_directory');
+		assert.deepEqual(readdirSync(sandbox.outside), ['secret.txt']);
+		assert.deepEqual(readdirSync(join(sandbox.root, 'real')), ['f.txt']);
+	});
+
 	test('stat follows a final symlink with a trailing `/`, even without `follow`', async () => {
 		assert.strictEqual((await dir.stat('dir_link', { follow: false }))!.kind, 'symlink');
 		assert.strictEqual((await dir.stat('dir_link/', { follow: false }))!.kind, 'directory');
@@ -556,7 +577,8 @@ describe('names that are not UTF-8', () => {
 		await assert_fs_error_rejects(dir.stat('L'), 'io_error');
 		await assert_fs_error_rejects(dir.write('L', 'overwritten'), 'io_error');
 		await assert_fs_error_rejects(dir.write('W', 'planted'), 'io_error');
-		await assert_fs_error_rejects(dir.write('W', 'planted', { create_new: true }), 'io_error');
+		// `create_new` never follows a final symlink, so the link is an entry there, its target unread
+		assert.strictEqual(await dir.write('W', 'planted', { create_new: true }), 'exists');
 		await assert_fs_error_rejects(dir.mkdir('L/x', { recursive: true }), 'io_error');
 		assert_fs_error_throws(() => dir.read_text_sync('L'), 'io_error');
 		assert_fs_error_throws(() => dir.stat_sync('W'), 'io_error');

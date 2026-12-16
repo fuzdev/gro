@@ -85,7 +85,9 @@ await out.write('notes.json', JSON.stringify({text}));
   The runtime's native op is to normalize them the same way before calling the kernel, a requirement on its wrapper,
   since the kernel would resolve them physically.
 - A trailing `/` means a directory, as in the kernel: `stat('a.txt/')` is `not_a_directory`,
-  `write('new.txt/')` fails, and `remove('link/')` and `rename('link/', …)` refuse a symlink
+  an op that makes a file, `write('new.txt/')` or `open_write`'s but with `create: false`, is `is_a_directory`
+  whatever the name holds, before a final symlink is followed, as the kernel's creating `open` is,
+  and `remove('link/')` and `rename('link/', …)` refuse a symlink
   with `not_a_directory` rather than act on what it points at.
   A symlink whose target passes through a file (`a.txt/`, `a.txt/..`) is `not_a_directory` too.
 - `remove` and `rename` refuse the handle's own directory (`''`, `'.'`) with `io_error`;
@@ -100,7 +102,9 @@ await out.write('notes.json', JSON.stringify({text}));
   It carries no authority.
 - A handle is bound to its directory's path, not its inode, on both runtimes.
   When the directory is moved or replaced, the handle follows the path,
-  refused when the path now resolves elsewhere (`outside_root`) or nowhere (`not_found`).
+  refused when the path now resolves elsewhere (`outside_root`) or nowhere (`not_found`):
+  a symlink in its place, or in a directory's place on the way to it, is `outside_root` whether it loops, dangles, or leads out,
+  and a file in its place is `not_a_directory`, an op on `''` never acting on the file.
 - Errors are `FsError`, typed by `kind` (`not_found`, `already_exists`, `permission_denied`,
   `not_a_directory`, `is_a_directory`, `not_empty`, `outside_root`, `not_granted`, `no_space`, `io_error`).
   `no_space` is a filesystem with no space left (`ENOSPC`), so a caller can tell a full disk from another failure;
@@ -124,7 +128,7 @@ await out.write('notes.json', JSON.stringify({text}));
 - Each op's one expected failure returns a value instead of throwing:
   `stat` returns `null`, `exists` returns `false`, `read_if_exists` and `read_text_if_exists`
   return `null`, `remove({missing_ok})` and `mkdir({exists_ok})` return,
-  and `write({create_new: true})` and `symlink` return `'exists'`.
+  and `write({create_new: true})` and `symlink` return `'exists'`, `create_new` for any entry, a symlink that dangles, loops, or leads out included, never followed.
   Any other failure still throws, so a permission error is never read as a missing file,
   and a path through a file (`f.txt/x`) is `not_a_directory`, not missing, sync and async alike.
 - `stat_sync`, `exists_sync`, and `read_text_sync` are the sync ops, for hot build paths.
@@ -292,6 +296,8 @@ How each part is built is in the module docs of `crates/gro_runtime/src/host/fs.
 - A `rename` that would move an entry where the deepest root holding the destination grants what the source's doesn't is `io_error` too, where Node moves it:
   with `--allow-write=/o --allow-read=/o/r`, a handle on `/o` writes but doesn't read, and moving `secret.txt` to `r/secret.txt` would let the run read it.
   A move to where the grants allow less, or the same, is a move, and such a `rename` of nothing is `io_error` too, where Node's is `not_found`.
+- A `rename` takes the way to `from`, then the way to `to`, then the entries, and a `copy` opens `from` before the way to `to`, the kernel's order,
+  so where both ends are refused the error is the source's, a missing source of a `rename` found after the way to `to`, as on Node.
 - A `rename` the kernel refuses between two directories (`EXDEV`, which two mounts make, and so can a sandbox the process inherited) is `io_error`, its cause the kernel's words, where Node's is the same kind.
   Of a missing entry or a non-directory, which could be either end's, the error names the destination when the source is there and the source when it isn't, as on Node;
   any other failure names the source, the kernel's refusal of the move at the destination included, but one opening the destination's directory, or reading its real path where the rule for a root's directory judges it, which names the destination.

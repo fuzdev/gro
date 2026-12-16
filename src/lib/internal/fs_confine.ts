@@ -233,6 +233,44 @@ const to_moved_root_error = (root: Root, requested: string, root_real: string): 
 		`${requested} resolves through the moved ${root.path} to ${root_real}`
 	);
 
+/**
+ * `path` with a trailing `/`, so a real path of it requires a directory, as the runtime's builtin
+ * opens a handle's directory before every op: a file in a handle's directory's place is then
+ * `ENOTDIR`, never the entry an op on `''` acts on.
+ */
+const to_dir_path = (path: string): string => (path === '/' ? path : path + '/');
+
+/**
+ * Why the real path of `root`'s directory failed: a symlink in its place, or in the place of a
+ * directory on the way to it, is `outside_root`, as a root that moved is, whether the link loops,
+ * dangles, or leaves; else the failure's own kind, `not_found` for a directory that's gone and
+ * `not_a_directory` for a file in its place, and a real path that isn't UTF-8 `io_error`, as
+ * anywhere. Read only once the real path has failed, so it costs an op on a sound handle nothing.
+ */
+const to_root_failure = (root: Root, requested: string, error: unknown): FsError => {
+	// a real path that isn't UTF-8, refused as such
+	if (is_own_fs_error(error)) return error;
+	const names = root.path.split('/');
+	for (let i = 2; i <= names.length; i++) {
+		const path = names.slice(0, i).join('/');
+		let s: Stats | undefined;
+		try {
+			s = lstatSync(path, { throwIfNoEntry: false });
+		} catch {
+			break;
+		}
+		if (s === undefined) break;
+		if (s.isSymbolicLink()) {
+			return to_outside_error(
+				requested,
+				`${requested} resolves through the symlink ${path}, in the place of a directory on the way to ${root.path}`
+			);
+		}
+		if (!s.isDirectory()) break;
+	}
+	return to_fs_error(error, root.path);
+};
+
 const to_absolute_link_error = (requested: string, link: string, target: string): FsError =>
 	to_outside_error(
 		requested,
@@ -400,7 +438,12 @@ const confine_walk = (
 ): string => {
 	// a real path beneath the prefix holds no symlink, so the root's own path has none
 	if (real === null || !real.startsWith(root.prefix)) {
-		const root_real = realpath_text_sync(root.path);
+		let root_real: string;
+		try {
+			root_real = realpath_text_sync(to_dir_path(root.path));
+		} catch (error) {
+			throw to_root_failure(root, requested, error);
+		}
 		if (root_real !== root.path) throw to_moved_root_error(root, requested, root_real);
 	}
 	const walk = create_walk(root, lexical.segments);
@@ -449,7 +492,8 @@ export const confine = async (
 	const head = follow || path === root.path ? path : dirname(path);
 	let real: string | null = null;
 	try {
-		real = await realpath_text(head);
+		// the root's own directory must be one, as the walk's check of it requires
+		real = await realpath_text(head === root.path ? to_dir_path(head) : head);
 		if (real === head) return path;
 	} catch (error) {
 		// missing, or not a directory, which the walk sorts out, but for the common miss
