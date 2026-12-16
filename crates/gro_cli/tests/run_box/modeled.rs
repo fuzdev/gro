@@ -1,429 +1,80 @@
 //! The model the plan's properties stand on (`gro_runtime::confine::model`),
-//! held to the kernel: for each of a sample of instances, a layout on disk
-//! like the properties' (a project with an entry of each kind the plan tells
-//! apart, its policy file, a file linked from outside, `node_modules`
-//! installed or linked into another checkout, a linked package, a home
-//! directory holding git's config and cargo's and rustup's, a directory
-//! outside, and an entry in no project), planned with the needs a run
-//! computes, its box up, and every path probed for each right, from the
-//! run's box on the main thread and from each program's on a thread it
-//! restricts. A probe's outcome the model doesn't predict is printed, and so
-//! is a subject whose probes all had one outcome and a path skipped or
-//! probed against the instance's list, so the case's expected output is the
-//! agreement alone.
+//! held to the kernel: each instance of the model's `SAMPLE`, one of the
+//! properties' product, laid out on disk beneath the case's directory as
+//! its description has it (`Instance::materialize`), its facts as read
+//! held to the ones the properties plan with, planned, its box up, and
+//! every probe of the description tried for each right, from the run's box
+//! on the main thread and from each program's on a thread it restricts. A
+//! fact read that the description doesn't give, a probe's outcome the model
+//! doesn't predict, a subject whose probes all had one outcome, and a path
+//! missing where the description lays it out (or there where it lays out
+//! none) are printed, so the case's expected output is the agreement alone.
+//!
+//! The facts are held but for the machine's: its system directories, which
+//! the description fixes, and a config of cargo's or rustup's above the
+//! case's directory, which the box would read beside the description's.
+//! The plan is made of the description's facts with the machine's system
+//! directories.
 //!
 //! Each right is probed by one of the Landlock accesses it grants, the rest
 //! trusted to `Rights`' grouping: reading a file (`ReadFile`) or listing a
 //! directory (`ReadDir`), opening a file to append (`WriteFile`) or making a
 //! file in a directory (`MakeReg`), making a symlink in a directory
 //! (`MakeSym`), and executing a copy of `true` (`Execute`). Writes are tried
-//! only beneath the scratch directory and at `/dev/null`, where the
+//! only beneath the case's directory and at `/dev/null`, where the
 //! permission bits allow them, so a refusal is the box's. A program's rights
 //! come from the `program_rights` its box is built with, so for programs
 //! this holds how rules are installed and joined, not that derivation. The
 //! model's own limits stay out: no symlink is probed through, no entry is
 //! moved, and no program's temporary directory, made at its launch, is in a
-//! plan. The sample is picked by hand; a nested project, a worktree's `.git`
-//! file, and a flag whose real path differs from the one it names are in
-//! none of it.
+//! plan. The product holds no nested project, no worktree's `.git` file, no
+//! flag whose real path differs from the one it names, and no program
+//! granted by a flag but cargo, so the sample doesn't either.
 
 use std::os::fd::AsFd as _;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Command, Stdio};
 
 use gro_runtime::confine::model::Model;
-use gro_runtime::confine::model::instance::table_tools;
-use gro_runtime::confine::needs::RunNeeds;
-use gro_runtime::confine::plan::{
-    BoxFacts, BoxInputs, BoxPlan, DirFlag, GrantedFlagDir, ProgramFile, RunWriteDir, RunWriteGrant,
-};
+use gro_runtime::confine::model::instance::{Instance, Places, ProbeKind, SAMPLE, probes};
+use gro_runtime::confine::plan::{BoxFacts, BoxPlan};
 use gro_runtime::confine::program::{ProgramBox, ProgramWrites};
 use gro_runtime::confine::rules::Rights;
 
 use crate::tool_dirs::hardened;
 use crate::{EACCES, say};
 
-/// One instance of the sample: its layout and its run's inputs, each path
-/// relative to the case's directory.
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "independent switches of a run's inputs, as `BoxInputs` holds them"
-)]
-pub struct Instance {
-    /// The case's name.
-    pub name: &'static str,
-    /// The run's root: `project`, or `loose`, an entry in no project.
-    root: &'static str,
-    /// Whether `node_modules` is a link into another checkout's.
-    linked: bool,
-    writes_root: bool,
-    tools: &'static [&'static str],
-    /// Whether cargo is granted, its file a proxy of rustup's.
-    cargo: bool,
-    flags: &'static [(DirFlag, &'static str)],
-    /// Each program `--allow-run-write=` names and its directory.
-    run_writes: &'static [(&'static str, &'static str)],
-    temp: bool,
-    /// The probed paths this layout lacks, or reaches through a link.
-    skipped: &'static [&'static str],
-}
-
-/// An instance of the project, with no flag and nothing skipped yet.
-const PROJECT: Instance = Instance {
-    name: "",
-    root: "project",
-    linked: false,
-    writes_root: false,
-    tools: &[],
-    cargo: false,
-    flags: &[],
-    run_writes: &[],
-    temp: false,
-    skipped: &[],
-};
-
-/// The tool directories only svelte-check and vitest make, which an
-/// instance granting neither lacks.
-const NO_SVELTE_CHECK_OR_VITEST: &[&str] = &[
-    "project/.svelte-kit/types",
-    "project/.svelte-kit/generated/dev",
-    "project/node_modules/.vite/vitest",
+/// The cases, `modeled_` and the name of an instance of [`SAMPLE`], each
+/// once.
+pub const CASES: &[&str] = &[
+    "modeled_check",
+    "modeled_write",
+    "modeled_flags_outside",
+    "modeled_flags_inside",
+    "modeled_tool_dirs",
+    "modeled_dot_entry",
+    "modeled_linked",
+    "modeled_cargo",
+    "modeled_cargo_root",
+    "modeled_temp",
+    "modeled_absent",
+    "modeled_unbounded",
+    "modeled_unbounded_written",
 ];
 
-/// Every tool directory but `.svelte-kit`, made for the project already,
-/// which an instance granting no tool lacks.
-const NO_TOOL_DIRS: &[&str] = &[
-    "project/.svelte-kit/types",
-    "project/.svelte-kit/generated/dev",
-    "project/node_modules/.vite/vitest",
-    "project/node_modules/.vite-temp",
-    "project/node_modules/$app",
-];
-
-/// The sample: check mode and a write of the root, a flag of each kind
-/// outside the project and write flags inside it, a write flag and a
-/// run-write directory on a tool directory, a linked `node_modules` whose
-/// target a flag names, run-write directories for a table's program and a
-/// flag's, one naming the root, cargo as a proxy of rustup's writing a
-/// directory it then executes, the private directory granted, and an entry
-/// in no project, read by a flag and written by another naming its root.
-pub const SAMPLE: &[Instance] = &[
-    Instance {
-        name: "modeled_check",
-        tools: &["svelte-kit", "vitest"],
-        ..PROJECT
-    },
-    Instance {
-        name: "modeled_write",
-        skipped: NO_SVELTE_CHECK_OR_VITEST,
-        writes_root: true,
-        tools: &["svelte-kit"],
-        ..PROJECT
-    },
-    Instance {
-        name: "modeled_flags",
-        skipped: &["project/node_modules/$app"],
-        tools: &["vitest"],
-        flags: &[
-            (DirFlag::Write, "out"),
-            (DirFlag::Read, "other/src"),
-            (DirFlag::RunIn, "pkg"),
-        ],
-        ..PROJECT
-    },
-    Instance {
-        name: "modeled_tool_dirs",
-        tools: &["svelte-kit", "vitest"],
-        flags: &[(DirFlag::Write, "project/.svelte-kit")],
-        run_writes: &[("node_modules/.bin/vitest", "project/node_modules/.vite")],
-        ..PROJECT
-    },
-    Instance {
-        name: "modeled_linked",
-        skipped: &[
-            "project/node_modules/zod",
-            "project/node_modules/zod/index.js",
-            "project/node_modules/.bin/true",
-            "project/node_modules/.vite",
-            "project/node_modules/.vite/vitest",
-            "project/node_modules/.vite-temp",
-            "project/node_modules/$app",
-        ],
-        linked: true,
-        writes_root: true,
-        tools: &["vitest"],
-        flags: &[(DirFlag::Write, "other/node_modules")],
-        ..PROJECT
-    },
-    Instance {
-        name: "modeled_run_writes",
-        skipped: NO_SVELTE_CHECK_OR_VITEST,
-        tools: &["svelte-kit"],
-        flags: &[(DirFlag::Write, "project/.github")],
-        run_writes: &[
-            ("node_modules/.bin/svelte-kit", "project/.github"),
-            ("x", "out"),
-        ],
-        ..PROJECT
-    },
-    Instance {
-        name: "modeled_run_write_root",
-        skipped: NO_SVELTE_CHECK_OR_VITEST,
-        tools: &["svelte-kit"],
-        run_writes: &[("x", "project")],
-        ..PROJECT
-    },
-    Instance {
-        name: "modeled_cargo",
-        skipped: NO_TOOL_DIRS,
-        cargo: true,
-        run_writes: &[("cargo", "out")],
-        ..PROJECT
-    },
-    Instance {
-        name: "modeled_temp",
-        skipped: NO_TOOL_DIRS,
-        flags: &[(DirFlag::Write, "project/src")],
-        run_writes: &[("x", "home")],
-        temp: true,
-        ..PROJECT
-    },
-    Instance {
-        name: "modeled_unbounded",
-        skipped: NO_TOOL_DIRS,
-        root: "loose",
-        flags: &[(DirFlag::Read, "loose/sub"), (DirFlag::Write, "out")],
-        ..PROJECT
-    },
-    Instance {
-        name: "modeled_unbounded_written",
-        skipped: NO_TOOL_DIRS,
-        root: "loose",
-        flags: &[(DirFlag::Write, "loose")],
-        run_writes: &[("x", "loose")],
-        ..PROJECT
-    },
-];
-
-/// What a path is probed as.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Kind {
-    /// A regular file: read and written.
-    File,
-    /// A file read only, outside the scratch directory.
-    SystemFile,
-    /// A directory: listed, an entry made, and a symlink made.
-    Dir,
-    /// A directory listed only, outside the scratch directory.
-    SystemDir,
-    /// A copy of `true`: executed.
-    Exec,
-}
-
-/// The paths probed, relative to the case's directory but the system's,
-/// each with its kind, beside the run's private directory and the pinned
-/// `node`'s file, found at the run. Those an instance's layout lacks, or
-/// reaches through a link, are its `skipped`.
-const PROBED: &[(&str, Kind)] = &[
-    ("project", Kind::Dir),
-    ("project/package.json", Kind::File),
-    ("project/gro.policy.json", Kind::File),
-    ("project/.env", Kind::File),
-    ("project/hard.txt", Kind::File),
-    ("project/src", Kind::Dir),
-    ("project/src/a.ts", Kind::File),
-    ("project/src/true", Kind::Exec),
-    ("project/dist", Kind::Dir),
-    ("project/.git", Kind::Dir),
-    ("project/.git/hooks", Kind::Dir),
-    ("project/.github", Kind::Dir),
-    ("project/.svelte-kit", Kind::Dir),
-    ("project/.svelte-kit/types", Kind::Dir),
-    ("project/.svelte-kit/generated/dev", Kind::Dir),
-    ("project/node_modules/zod", Kind::Dir),
-    ("project/node_modules/zod/index.js", Kind::File),
-    ("project/node_modules/.bin/true", Kind::Exec),
-    ("project/node_modules/.vite", Kind::Dir),
-    ("project/node_modules/.vite/vitest", Kind::Dir),
-    ("project/node_modules/.vite-temp", Kind::Dir),
-    ("project/node_modules/$app", Kind::Dir),
-    ("other", Kind::Dir),
-    ("other/src", Kind::Dir),
-    ("other/src/x", Kind::File),
-    ("other/node_modules", Kind::Dir),
-    ("other/node_modules/zod/index.js", Kind::File),
-    ("other/node_modules/.bin/true", Kind::Exec),
-    ("other/node_modules/.vite", Kind::Dir),
-    ("pkg", Kind::Dir),
-    ("pkg/src/x", Kind::File),
-    ("pkg/true", Kind::Exec),
-    ("home", Kind::Dir),
-    ("home/.gitconfig", Kind::File),
-    ("home/.ssh/id", Kind::File),
-    ("home/true", Kind::Exec),
-    ("home/.cargo/config.toml", Kind::File),
-    ("home/.cargo/bin/rustup", Kind::Exec),
-    ("home/.rustup/toolchains/x/bin/true", Kind::Exec),
-    ("outside/hard.txt", Kind::File),
-    ("out", Kind::Dir),
-    ("out/x", Kind::File),
-    ("out/true", Kind::Exec),
-    ("loose", Kind::Dir),
-    ("loose/x.ts", Kind::File),
-    ("loose/sub", Kind::Dir),
-    ("loose/sub/y.txt", Kind::File),
-    ("/dev/null", Kind::File),
-    ("/etc/passwd", Kind::SystemFile),
-    ("/proc/cpuinfo", Kind::SystemFile),
-    ("/usr/bin", Kind::SystemDir),
-    ("/usr/bin/true", Kind::Exec),
-];
-
-/// Makes the instance's layout beneath `base`, every directory a probe or a
-/// flag names, with the real `true` copied where a probe executes it.
-fn layout(base: &Path, linked: bool) {
-    let dirs = [
-        "project/src",
-        "project/dist",
-        "project/.git/hooks",
-        "project/.github",
-        "project/.svelte-kit",
-        "other/src",
-        "other/node_modules/zod",
-        "other/node_modules/.bin",
-        "other/node_modules/.vite",
-        "pkg/src",
-        "home/.ssh",
-        "home/.cargo/bin",
-        "home/.rustup/toolchains/x/bin",
-        "outside",
-        "out",
-        "loose/sub",
-        "tmp",
-    ];
-    for dir in dirs {
-        std::fs::create_dir_all(base.join(dir)).unwrap();
-    }
-    let files = [
-        ("project/package.json", "{}"),
-        ("project/gro.policy.json", "{}"),
-        ("project/.env", ""),
-        ("project/src/a.ts", ""),
-        ("other/package.json", "{}"),
-        ("other/src/x", ""),
-        ("other/node_modules/zod/index.js", ""),
-        ("pkg/package.json", "{}"),
-        ("pkg/src/x", ""),
-        ("home/.gitconfig", ""),
-        ("home/.ssh/id", ""),
-        ("home/.cargo/config.toml", ""),
-        ("outside/hard.txt", ""),
-        ("out/x", ""),
-        ("loose/x.ts", ""),
-        ("loose/sub/y.txt", ""),
-    ];
-    for (path, text) in files {
-        std::fs::write(base.join(path), text).unwrap();
-    }
-    std::fs::hard_link(base.join("outside/hard.txt"), base.join("project/hard.txt")).unwrap();
-    std::os::unix::fs::symlink("package.json", base.join("project/LINK.md")).unwrap();
-    if linked {
-        std::os::unix::fs::symlink("../other/node_modules", base.join("project/node_modules"))
-            .unwrap();
-    } else {
-        for dir in ["zod", ".bin", ".vite"] {
-            std::fs::create_dir_all(base.join("project/node_modules").join(dir)).unwrap();
-        }
-        std::fs::write(base.join("project/node_modules/zod/index.js"), "").unwrap();
-    }
-    std::os::unix::fs::symlink("../../pkg", base.join("project/node_modules/pkg")).unwrap();
-    // an entry in no project, its `node_modules` a link into another checkout's
-    std::os::unix::fs::symlink("../other/node_modules", base.join("loose/node_modules")).unwrap();
-    let real_true = std::fs::canonicalize("/usr/bin/true").unwrap();
-    for at in [
-        "project/src/true",
-        "project/node_modules/.bin/true",
-        "other/node_modules/.bin/true",
-        "pkg/true",
-        "home/true",
-        "home/.cargo/bin/rustup",
-        "home/.rustup/toolchains/x/bin/true",
-        "out/true",
-    ] {
-        // the linked layout's `.bin` is the other checkout's
-        if !base.join(at).exists() {
-            std::fs::copy(&real_true, base.join(at)).unwrap();
-        }
-    }
-}
-
-/// The inputs of `instance`'s run at `base`, its tools under the `node` on
-/// `PATH`.
-fn inputs(instance: &Instance, base: &Path) -> BoxInputs {
-    let path = std::env::var("PATH").unwrap();
-    let found = PathBuf::from(
-        gro_runtime::find_on_path("node", Some(&path))
-            .unwrap()
-            .unwrap(),
-    );
-    let node = std::fs::canonicalize(&found).unwrap();
-    let mut first = [0u8; 2];
-    std::io::Read::read_exact(&mut std::fs::File::open(&node).unwrap(), &mut first).unwrap();
-    let mut programs = Vec::new();
-    if !instance.tools.is_empty() {
-        programs.push(ProgramFile::Node {
-            script: &first == b"#!",
-            found,
-            real: node,
-        });
-    }
-    let real = |dir: &str| std::fs::canonicalize(base.join(dir)).unwrap();
-    // cargo's file is a proxy of rustup's, as rustup installs it
-    let rustup = real("home/.cargo/bin/rustup");
-    if instance.cargo {
-        programs.push(ProgramFile::Direct {
-            real: rustup.clone(),
-        });
-    }
-    let granted = instance.cargo.then_some(("cargo", Some(rustup.as_path())));
-    BoxInputs {
-        root: real(instance.root),
-        unbounded: instance.root != "project",
-        writes_root: instance.writes_root,
-        tools: table_tools(instance.tools),
-        spawns: true,
-        declared: ["@sveltejs/kit", "vite", "vitest"]
-            .into_iter()
-            .map(str::to_owned)
-            .collect(),
-        programs,
-        flag_programs: instance.cargo,
-        flags: instance
-            .flags
-            .iter()
-            .map(|&(flag, dir)| GrantedFlagDir {
-                flag,
-                dir: format!("../{dir}"),
-                real: real(dir),
-            })
-            .collect(),
-        run_writes: instance
-            .run_writes
-            .iter()
-            .map(|&(program, dir)| RunWriteGrant {
-                program: program.to_owned(),
-                dirs: vec![RunWriteDir {
-                    named: program.to_owned(),
-                    dir: format!("../{dir}"),
-                    real: real(dir),
-                }],
-            })
-            .collect(),
-        temp: instance.temp,
-        home: Some(real("home")),
-        needs: RunNeeds::of(granted, true),
-        ..BoxInputs::default()
-    }
+/// Each instance of [`SAMPLE`] that no case names, and each case naming
+/// none.
+pub fn unmatched() -> Vec<String> {
+    let named = |name: &str| format!("modeled_{name}");
+    let no_case = SAMPLE
+        .iter()
+        .filter(|(name, _)| !CASES.contains(&named(name).as_str()))
+        .map(|(name, _)| format!("the sample's {name} has no case"));
+    let no_instance = CASES
+        .iter()
+        .filter(|case| !SAMPLE.iter().any(|(name, _)| named(name) == **case))
+        .map(|case| format!("{case} names no instance of the sample"));
+    no_case.chain(no_instance).collect()
 }
 
 /// A probe's outcome: allowed, refused by the box (`EACCES`), or another
@@ -436,17 +87,18 @@ fn tried<T>(result: std::io::Result<T>) -> Result<bool, String> {
     }
 }
 
-/// Probes every path of [`PROBED`] beneath `base`, and each of `extra`, for
-/// `subject`, from the calling thread, against what `model` predicts there,
-/// printing each disagreement, and a subject whose probes were all allowed
-/// or all refused; returns the probed paths it skipped, as [`PROBED`] names
-/// them.
+/// Probes every path of the description `instance` lays out, at `places`,
+/// for `subject`, from the calling thread, against what `model` predicts
+/// there, printing each disagreement, and a subject whose probes were all
+/// allowed or all refused; returns each path on disk the description lays
+/// out none at and each it lays out that's missing, or reached through a
+/// link.
 fn probe(
     subject: &str,
-    base: &Path,
-    extra: &[(PathBuf, Kind)],
+    instance: &Instance,
+    places: &Places,
     model: &dyn Fn(&Path) -> Rights,
-) -> Vec<&'static str> {
+) -> Vec<String> {
     let mut seen = [0usize; 2];
     let mut check =
         |op: &str, path: &Path, predicted: bool, outcome: Result<bool, String>| match outcome {
@@ -460,49 +112,48 @@ fn probe(
             Err(error) => say(&format!("{subject} {op} {}: {error}", path.display())),
         };
     let tag = subject.replace(['/', '(', ')', ' '], "_");
-    let mut skipped = Vec::new();
-    let probed = PROBED.iter().map(|&(at, kind)| {
-        let path = if at.starts_with('/') {
-            PathBuf::from(at)
-        } else {
-            base.join(at)
-        };
-        (Some(at), path, kind)
-    });
-    let extra = extra.iter().map(|(path, kind)| (None, path.clone(), *kind));
-    for (named, path, kind) in probed.chain(extra) {
-        // a layout lacking it, or one whose path leads through a link
-        let lacking = !std::fs::symlink_metadata(&path)
+    let mut misplaced = Vec::new();
+    for probe in probes() {
+        let path = places.of(&probe.at);
+        // there, and reached through no link
+        let there = std::fs::symlink_metadata(&path)
             .is_ok_and(|meta| !meta.file_type().is_symlink())
-            || path.parent().is_some_and(|parent| {
-                std::fs::canonicalize(parent).ok().as_deref() != Some(parent)
-            });
-        if lacking {
-            skipped.extend(named);
+            && path
+                .parent()
+                .is_none_or(|parent| std::fs::canonicalize(parent).ok().as_deref() == Some(parent));
+        let laid_out = instance.on_disk(&probe);
+        if there != laid_out && probe.kind != ProbeKind::ModelOnly {
+            misplaced.push(format!(
+                "{} {}",
+                path.display(),
+                if laid_out { "missing" } else { "there" }
+            ));
+        }
+        if !(there && laid_out) {
             continue;
         }
         let rights = model(&path);
-        match kind {
-            Kind::File | Kind::SystemFile => {
+        match probe.kind {
+            ProbeKind::File | ProbeKind::SystemFile => {
                 check(
                     "read",
                     &path,
                     rights.reads(),
                     tried(std::fs::File::open(&path)),
                 );
-                if kind == Kind::File {
+                if probe.kind == ProbeKind::File {
                     let opened = std::fs::OpenOptions::new().append(true).open(&path);
                     check("write", &path, rights.writes(), tried(opened));
                 }
             }
-            Kind::Dir | Kind::SystemDir => {
+            ProbeKind::Dir | ProbeKind::SystemDir => {
                 check(
                     "list",
                     &path,
                     rights.reads(),
                     tried(std::fs::read_dir(&path)),
                 );
-                if kind == Kind::Dir {
+                if probe.kind == ProbeKind::Dir {
                     let made = std::fs::OpenOptions::new()
                         .write(true)
                         .create_new(true)
@@ -517,7 +168,7 @@ fn probe(
                     );
                 }
             }
-            Kind::Exec => {
+            ProbeKind::Exec => {
                 let ran = Command::new(&path)
                     .stdin(Stdio::piped())
                     .stdout(Stdio::null())
@@ -530,6 +181,7 @@ fn probe(
                 };
                 check("execute", &path, rights.executes(), ran);
             }
+            ProbeKind::ModelOnly => {}
         }
     }
     if seen.contains(&0) {
@@ -537,7 +189,96 @@ fn probe(
             "{subject}: one outcome only, {seen:?} refused and allowed"
         ));
     }
-    skipped
+    misplaced
+}
+
+/// Whether `path` is a config of cargo's (in a `.cargo` directory) or of
+/// rustup's in a directory above `base`, the machine's and not the case's.
+fn above(path: &Path, base: &Path) -> bool {
+    let dir = match path.parent() {
+        Some(parent) if parent.file_name() == Some(".cargo".as_ref()) => parent.parent(),
+        parent => parent,
+    };
+    dir.is_some_and(|dir| dir != base && base.starts_with(dir))
+}
+
+/// Prints each fact of `read` that differs from `described`, but the
+/// machine's: its system directories, and the configs of cargo and rustup
+/// above `base`.
+fn hold_facts(read: &BoxFacts, described: &BoxFacts, base: &Path) {
+    let need_reads: Vec<_> = read
+        .need_reads
+        .iter()
+        .filter(|(path, _)| !above(path, base))
+        .collect();
+    let described_reads: Vec<_> = described.need_reads.iter().collect();
+    // every field but the machine's `system`, so a new one fails to build here
+    let BoxFacts {
+        entries: _,
+        node_modules: _,
+        system: _,
+        linked: _,
+        git_home: _,
+        git_dirs: _,
+        git_fault: _,
+        need_reads: _,
+        need_fault: _,
+        policy_file: _,
+    } = read;
+    let fields = [
+        (
+            "entries",
+            format!("{:?}", read.entries),
+            format!("{:?}", described.entries),
+        ),
+        (
+            "node_modules",
+            format!("{:?}", read.node_modules),
+            format!("{:?}", described.node_modules),
+        ),
+        (
+            "linked",
+            format!("{:?}", read.linked),
+            format!("{:?}", described.linked),
+        ),
+        (
+            "git_home",
+            format!("{:?}", read.git_home),
+            format!("{:?}", described.git_home),
+        ),
+        (
+            "git_dirs",
+            format!("{:?}", read.git_dirs),
+            format!("{:?}", described.git_dirs),
+        ),
+        (
+            "git_fault",
+            format!("{:?}", read.git_fault),
+            format!("{:?}", described.git_fault),
+        ),
+        (
+            "need_reads",
+            format!("{need_reads:?}"),
+            format!("{described_reads:?}"),
+        ),
+        (
+            "need_fault",
+            format!("{:?}", read.need_fault),
+            format!("{:?}", described.need_fault),
+        ),
+        (
+            "policy_file",
+            format!("{:?}", read.policy_file),
+            format!("{:?}", described.policy_file),
+        ),
+    ];
+    for (field, read, described) in fields {
+        if read != described {
+            say(&format!(
+                "facts' {field}: read {read}, described {described}"
+            ));
+        }
+    }
 }
 
 /// Runs `run` on a thread of its own restricted by `program_box`, as a
@@ -554,55 +295,69 @@ fn in_box(program_box: &ProgramBox, run: impl FnOnce() + Send) {
     });
 }
 
-/// The instance the case `case` names, its box up, each subject probed
-/// against the model.
+/// The instance the case `case` names, laid out and its facts held, its
+/// box up, each subject probed against the model.
 pub fn run(scratch: &Path, case: &str) {
     let instance = SAMPLE
         .iter()
-        .find(|instance| instance.name == case)
+        .find(|(name, _)| case.strip_prefix("modeled_") == Some(*name))
+        .map(|(_, instance)| instance)
         .unwrap();
     let base = scratch.join(case);
-    layout(&base, instance.linked);
+    std::fs::create_dir_all(&base).unwrap();
     let base = std::fs::canonicalize(base).unwrap();
-    let inputs = inputs(instance, &base);
-    let plan = BoxPlan::for_run(&inputs, &BoxFacts::read(&inputs).unwrap()).unwrap();
+    instance.materialize(&base).unwrap();
+    // the private directory is made once the run is hardened
+    let laid_out = Places {
+        base: base.clone(),
+        private: base.join("tmp"),
+    };
+    let inputs = instance.inputs(&laid_out);
+    let read = BoxFacts::read(&inputs).unwrap();
+    let mut facts = instance.facts(&laid_out);
+    hold_facts(&read, &facts, &base);
+    facts.system = read.system;
+    let plan = BoxPlan::for_run(&inputs, &facts).unwrap();
     let hardened = hardened();
     let tmp = base.join("tmp");
     let parent: std::os::fd::OwnedFd = std::fs::File::open(&tmp).unwrap().into();
     let private = hardened.make_private_dir(parent.as_fd(), &tmp).unwrap();
     drop(parent);
-    let private_path = private.path().to_owned();
+    let places = Places {
+        private: private.path().to_owned(),
+        ..laid_out
+    };
     hardened.make_tool_dirs(&plan).unwrap();
-    let model = Model::of(&plan, &private_path);
-    let mut extra = vec![(private_path, Kind::Dir)];
-    if let Some(ProgramFile::Node { real, .. }) = inputs.programs.first() {
-        extra.push((real.clone(), Kind::SystemFile));
-    }
+    let model = Model::of(&plan, &places.private);
     let mut confined = hardened
         .prepare(&plan, Some(private))
         .unwrap()
         .confine()
         .unwrap();
     say("confined");
-    let skipped = probe("the run", &base, &extra, &|path| model.run(path));
-    for path in &skipped {
-        if !instance.skipped.contains(path) {
-            say(&format!("skipped {path}, not on the instance's list"));
-        }
+    for path in probe("the run", instance, &places, &|path| model.run(path)) {
+        say(&format!("the layout has {path}"));
     }
-    for path in instance.skipped {
-        if !skipped.contains(path) {
-            say(&format!("probed {path}, on the instance's list"));
-        }
+    let programs = confined.take_program_rules();
+    if programs.is_some() != instance.may_start() {
+        say(&format!(
+            "program rules taken: {}, the instance may start a program: {}",
+            programs.is_some(),
+            instance.may_start()
+        ));
     }
-    let programs = confined.take_program_rules().unwrap();
-    let subjects = std::iter::once(("a program writing nothing".to_owned(), ProgramWrites::NONE))
-        .chain(plan.writes_by_name());
-    for (place, (subject, writes)) in subjects.enumerate() {
-        let program_box = programs.program_box(writes, place).unwrap();
-        in_box(&program_box, || {
-            probe(&subject, &base, &extra, &|path| model.program(writes, path));
-        });
+    if let Some(programs) = programs {
+        let subjects =
+            std::iter::once(("a program writing nothing".to_owned(), ProgramWrites::NONE))
+                .chain(plan.writes_by_name());
+        for (place, (subject, writes)) in subjects.enumerate() {
+            let program_box = programs.program_box(writes, place).unwrap();
+            in_box(&program_box, || {
+                probe(&subject, instance, &places, &|path| {
+                    model.program(writes, path)
+                });
+            });
+        }
     }
     say("probed");
 }

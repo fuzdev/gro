@@ -17,12 +17,13 @@
 //! programs nested in it.
 //!
 //! The answers are `confine::model`'s, which `gro_cli`'s `run_box` holds
-//! to the kernel for a sample of instances. Gro's own code is no subject
+//! to the kernel for the model's `SAMPLE`, each of which the test asserts
+//! is an instance of the product it plans. Gro's own code is no subject
 //! here: its rights are the run's box met with its `fs` roots, which the
 //! plan doesn't hold.
 //!
-//! The instances are `confine::model::instance`'s: a layout of
-//! `node_modules`, whether the
+//! The instances are `confine::model::instance`'s, the description
+//! `run_box` lays out on disk too: a layout of `node_modules`, whether the
 //! run is unbounded and writes the root, the tools of the grants table it
 //! grants that write, and up to `MAX_FLAGS` grant flags, the write flags
 //! (`--allow-write=`, and `--allow-run-write=` for vitest and for cargo)
@@ -39,7 +40,11 @@
 //! entries, the declared packages, the system's facts, and the environment
 //! fixed, and P11 to P15 out of a plan's reach. The root's `.git` is a
 //! directory, so git reads no directory outside it, and P9's reason for
-//! one is held by the plan's cases (`tests/plan.rs`'s `SPAWNING`). The model
+//! one is held by the plan's cases (`tests/plan.rs`'s `SPAWNING`). The
+//! facts a disk gives also leave two of the plan's gates to its cases alone:
+//! git's reads only for a run whose tools may start a program
+//! (`git_s_files_hang_on_git`) and no linked package read beside an entry in
+//! no project (`an_unbounded_root_s_node_modules_gets_no_rule`). The model
 //! holds nothing of Landlock's refer rule, so a move across rules (P6's
 //! stated exception) is out of its reach.
 
@@ -50,7 +55,7 @@ use std::sync::LazyLock;
 use crate::confine::model::Model;
 use crate::confine::model::instance::{
     Cargo, HOME, Instance, LINKED_NM, Layout, NODE, PACKAGE, POLICY_FILE, Place, Places, ROOT,
-    RUSTUP, ToolSet, VITEST, instances, probes,
+    RUSTUP, SAMPLE, ToolSet, VITEST, instances, probes,
 };
 use crate::confine::plan::{BoxPlan, PlanRefusal};
 use crate::confine::program::ProgramWrites;
@@ -744,6 +749,13 @@ fn the_plan_holds_its_promises_over_every_instance() {
             .flat_map(|chunk| chunk.join().unwrap())
             .collect()
     });
+    // each instance `run_box` holds to the kernel is one planned here
+    for (name, instance) in SAMPLE {
+        assert!(
+            answers.get(instance).is_some_and(Result::is_ok),
+            "the sample's {name} is no planned instance of the product"
+        );
+    }
     let mut found = Found::default();
     let mut planned = 0;
     for instance in &instances {

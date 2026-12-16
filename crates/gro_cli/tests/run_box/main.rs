@@ -52,9 +52,11 @@
 //! what `--allow-read=` names.
 //!
 //! The model the plan's properties stand on, held to the kernel
-//! (`modeled.rs`): a sample of instances, each planned on a layout of its
-//! own and probed for every right at every path, from the run's box and
-//! each program's, any outcome the model doesn't predict printed.
+//! (`modeled.rs`): a sample of the properties' instances, each laid out on
+//! disk as their description has it, its facts as read held to the
+//! description's, planned, and probed for every right at every path, from
+//! the run's box and each program's, any outcome the model doesn't predict
+//! printed.
 //!
 //! A program's own box, nested in the run's (`gro_runtime::confine::program`):
 //! the run's box up for a run that may start a program, writing its root
@@ -311,8 +313,8 @@ fn parent() {
             "the cases expect {network}, and an unshare with no check first did: {probe}"
         ));
     }
-    let modeled = modeled::SAMPLE.iter().map(|instance| instance.name);
-    for case in CASES.iter().copied().chain(modeled) {
+    failures.extend(modeled::unmatched());
+    for case in CASES.iter().chain(modeled::CASES).copied() {
         let (status, stdout, stderr, outside) = run_case(case, &scratch.0, port);
         let expected = expected(case);
         let report = format!("{stdout}{}", outside.concat());

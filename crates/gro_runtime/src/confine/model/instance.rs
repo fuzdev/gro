@@ -3,7 +3,9 @@
 //!
 //! The description is an instance's layout, its run's inputs, the facts its
 //! disk gives, and the paths probed. The plan's properties
-//! (`confine/tests/properties.rs`) read it at the base `/`.
+//! (`confine/tests/properties.rs`) read it at the base `/`, and `gro_cli`'s
+//! `run_box` at a scratch directory, so the instances the kernel checks are
+//! ones the properties assert over.
 //!
 //! An instance is a layout of `node_modules` (a directory, absent, or linked
 //! to another checkout's), whether the run is unbounded (`gro run` of an
@@ -13,6 +15,10 @@
 //! grants table its closure grants that write ([`ToolSet`]), and up to
 //! [`MAX_FLAGS`] grant flags, each naming a [`Place`]. Its paths are written
 //! as under `/`; [`Places`] puts them under a base.
+//!
+//! [`SAMPLE`] names the instances `run_box` lays out on disk
+//! ([`Instance::materialize`]) and holds to the kernel, its facts read there
+//! held to these.
 //!
 //! The facts are what a disk laid out so gives `BoxFacts::read`: the root's
 //! `.git` a directory, so git reads no directory outside it; a package
@@ -544,6 +550,237 @@ pub fn instances() -> Vec<Instance> {
         }
     }
     all
+}
+
+/// An instance naming no flag: a project's, `node_modules` installed, its
+/// closure writing nothing and granting no tool.
+const PLAIN: Instance = Instance {
+    layout: Layout::Directory,
+    unbounded: false,
+    writes_root: false,
+    tools: ToolSet::None,
+    write: None,
+    read: None,
+    run_in: None,
+    vitest: None,
+    cargo: Cargo::No,
+    temp: false,
+};
+
+/// The instances `gro_cli`'s `run_box` holds to the kernel, each by its
+/// name, and each one of [`instances`], which the properties hold.
+///
+/// They are check mode and a write of the root, a flag of each kind outside
+/// the project and inside it, a write flag and a run-write directory on a
+/// tool directory and on a dot-entry, a linked `node_modules` whose target a
+/// flag names, cargo writing a directory it then executes and writing the
+/// root, the private directory granted, an absent `node_modules`, and an
+/// entry in no project, read by a flag and written by flags naming its root.
+pub const SAMPLE: &[(&str, Instance)] = &[
+    (
+        "check",
+        Instance {
+            tools: ToolSet::Check,
+            ..PLAIN
+        },
+    ),
+    (
+        "write",
+        Instance {
+            writes_root: true,
+            tools: ToolSet::SvelteKit,
+            ..PLAIN
+        },
+    ),
+    (
+        "flags_outside",
+        Instance {
+            tools: ToolSet::Test,
+            write: Some(Place::Other),
+            read: Some(Place::Out),
+            run_in: Some(Place::Out),
+            ..PLAIN
+        },
+    ),
+    (
+        "flags_inside",
+        Instance {
+            tools: ToolSet::Test,
+            write: Some(Place::Src),
+            read: Some(Place::Root),
+            run_in: Some(Place::Src),
+            ..PLAIN
+        },
+    ),
+    (
+        "tool_dirs",
+        Instance {
+            tools: ToolSet::Test,
+            write: Some(Place::SvelteKit),
+            vitest: Some(Place::Vite),
+            ..PLAIN
+        },
+    ),
+    (
+        "dot_entry",
+        Instance {
+            tools: ToolSet::Test,
+            write: Some(Place::Git),
+            vitest: Some(Place::Git),
+            ..PLAIN
+        },
+    ),
+    (
+        "linked",
+        Instance {
+            layout: Layout::Linked,
+            writes_root: true,
+            tools: ToolSet::Test,
+            write: Some(Place::LinkedNodeModules),
+            ..PLAIN
+        },
+    ),
+    (
+        "cargo",
+        Instance {
+            cargo: Cargo::RunWrite(Place::Out),
+            ..PLAIN
+        },
+    ),
+    (
+        "cargo_root",
+        Instance {
+            tools: ToolSet::SvelteKit,
+            cargo: Cargo::RunWrite(Place::Root),
+            ..PLAIN
+        },
+    ),
+    (
+        "temp",
+        Instance {
+            write: Some(Place::Src),
+            temp: true,
+            ..PLAIN
+        },
+    ),
+    (
+        "absent",
+        Instance {
+            layout: Layout::Absent,
+            writes_root: true,
+            tools: ToolSet::Check,
+            ..PLAIN
+        },
+    ),
+    (
+        "unbounded",
+        Instance {
+            layout: Layout::Linked,
+            unbounded: true,
+            read: Some(Place::Src),
+            write: Some(Place::Out),
+            ..PLAIN
+        },
+    ),
+    (
+        "unbounded_written",
+        Instance {
+            layout: Layout::Linked,
+            unbounded: true,
+            write: Some(Place::Root),
+            cargo: Cargo::RunWrite(Place::Root),
+            ..PLAIN
+        },
+    ),
+];
+
+impl Instance {
+    /// Lays out its disk under `base`: a directory of each place, a file
+    /// or a copy of `true` at each probe of the layout, the root's entries as
+    /// its facts have them (`hard.txt`'s other name in `/out`), and
+    /// `node_modules` as `layout` has it, the package linked into it and into
+    /// the other checkout's. Every tool directory is made already, as a run
+    /// that ran its tools before leaves them.
+    ///
+    /// # Errors
+    ///
+    /// Returns the first error making it, or reading `/usr/bin/true`.
+    pub fn materialize(&self, base: &Path) -> std::io::Result<()> {
+        let at = |path: &str| base.join(path.trim_start_matches('/'));
+        let made = |path: &str| {
+            self.layout == Layout::Directory
+                || !Path::new(path).starts_with(Place::NodeModules.path())
+        };
+        let dirs = Place::ALL.iter().map(|place| place.path()).chain(["/tmp"]);
+        for dir in dirs.filter(|dir| made(dir)) {
+            std::fs::create_dir_all(at(dir))?;
+        }
+        let real_true = std::fs::canonicalize("/usr/bin/true")?;
+        for probe in probes() {
+            let At::Layout(path) = &probe.at else {
+                continue;
+            };
+            if !self.on_disk(&probe) || path == "/h/dev/p/hard.txt" {
+                continue;
+            }
+            let file = at(path);
+            match probe.kind {
+                ProbeKind::Dir => std::fs::create_dir_all(&file)?,
+                ProbeKind::File => {
+                    std::fs::create_dir_all(parent_of(&file))?;
+                    let json = file
+                        .extension()
+                        .is_some_and(|extension| extension == "json");
+                    std::fs::write(&file, if json { "{}" } else { "" })?;
+                }
+                ProbeKind::Exec => {
+                    std::fs::create_dir_all(parent_of(&file))?;
+                    std::fs::copy(&real_true, &file)?;
+                }
+                ProbeKind::SystemFile | ProbeKind::SystemDir | ProbeKind::ModelOnly => {}
+            }
+        }
+        for package in ["/h/dev/other", PACKAGE] {
+            std::fs::write(at(package).join("package.json"), "{}")?;
+        }
+        std::fs::write(at("/out/hard.txt"), "")?;
+        std::fs::hard_link(at("/out/hard.txt"), at("/h/dev/p/hard.txt"))?;
+        std::os::unix::fs::symlink("package.json", at("/h/dev/p/LINK.md"))?;
+        std::os::unix::fs::symlink("../../pkg", at("/h/dev/other/node_modules/pkg"))?;
+        match self.layout {
+            Layout::Directory => {
+                std::os::unix::fs::symlink("../../pkg", at("/h/dev/p/node_modules/pkg"))?;
+            }
+            Layout::Absent => {}
+            Layout::Linked => {
+                std::os::unix::fs::symlink("../other/node_modules", at(Place::NodeModules.path()))?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether the kernel can be asked about `probe` on its laid out disk
+    /// ([`Instance::materialize`]): there, and not through a symlink, for a
+    /// probe not asked of the model alone.
+    pub fn on_disk(&self, probe: &Probe) -> bool {
+        match (&probe.at, probe.kind) {
+            (_, ProbeKind::ModelOnly) => false,
+            (At::Layout(path), _) => {
+                let in_node_modules = Path::new(path).starts_with(Place::NodeModules.path());
+                (self.layout == Layout::Directory || !in_node_modules)
+                    && !(self.unbounded && path == PACKAGE_JSON)
+            }
+            (At::System(_) | At::Private, _) => true,
+        }
+    }
+}
+
+/// The project's `package.json`, which an entry in no project lacks.
+const PACKAGE_JSON: &str = "/h/dev/p/package.json";
+
+/// The directory holding `path`.
+fn parent_of(path: &Path) -> &Path {
+    path.parent().unwrap_or(path)
 }
 
 /// Where an instance's paths are: its layout under `base`, and the run's

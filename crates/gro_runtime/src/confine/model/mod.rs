@@ -2,8 +2,8 @@
 //!
 //! The plan's properties (`tests/properties.rs`) assert the box's promises of
 //! it over a product of instances ([`instance`]), and `gro_cli`'s `run_box`
-//! holds it to the kernel for a sample of them, so the properties stand on
-//! a model the kernel agrees with.
+//! holds it to the kernel for a sample of the same instances, laid out on
+//! disk, so the properties stand on a model the kernel agrees with.
 //!
 //! The rights at a path are the union of the rights of every rule on it or
 //! a directory above it, as Landlock grants: over the run's rules for the

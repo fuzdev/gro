@@ -310,9 +310,9 @@
 		{
 			"name": "suite_model_prefix_on_bytes",
 			"promise": null,
-			"what": "the model reads a rule's path as a string prefix, so `out` reaches `outside`",
+			"what": "the model reads a rule's path as a string prefix, so the project `p` reaches the package `pkg` beside it",
 			"test": "crates/gro_cli/tests/run_box/modeled.rs::run",
-			"case": "modeled_flags",
+			"case": "modeled_absent",
 			"file": "crates/gro_runtime/src/confine/model/mod.rs",
 			"old": "        .filter(|(rule, _, _)| path.starts_with(rule))",
 			"new": "        .filter(|(rule, _, _)| path.as_os_str().as_encoded_bytes().starts_with(rule.as_os_str().as_encoded_bytes()))"
@@ -332,7 +332,7 @@
 			"promise": null,
 			"what": "the model gives a program the run's rights, ignoring what its box keeps of each rule",
 			"test": "crates/gro_cli/tests/run_box/modeled.rs::run",
-			"case": "modeled_run_writes",
+			"case": "modeled_write",
 			"file": "crates/gro_runtime/src/confine/model/mod.rs",
 			"old": "            program_rights(source, rights, writes)\n",
 			"new": "            let _ = program_rights(source, rights, writes);\n            Some(rights)\n"

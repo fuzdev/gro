@@ -211,13 +211,15 @@ Most suites' module docs have what they hold and what they need. What a plain
   where that's meant.
 - The plan's properties (`gro_runtime`'s `confine/tests/properties.rs`)
   hold that the plan refuses exactly what its module doc owes, and assert, of
-  a model of the box (`confine/model/`), over the instances its `instance.rs`
-  describes, the promises and what each flag,
-  the closure, and each tool asks for, which
-  `run_box`'s `modeled_*` cases hold to the kernel for a hand-picked sample
-  of instances, each listing the probed paths its layout skips. A
-  disagreement printed there is a bug in the model or the plan, and a change
-  to how a rule grants moves both. The model leaves out
+  a model of the box (`confine/model/`), the promises and what each flag,
+  the closure, and each tool asks for, over the product of instances
+  `confine/model/instance.rs` describes once: layout, inputs, the facts its
+  disk gives, and the paths probed. `run_box`'s `modeled_*` cases lay out
+  that description's `SAMPLE`, which the properties hold to be planned
+  instances of the product, and hold the facts read and the model to the
+  kernel there. A disagreement printed there is a bug in the description,
+  the model, or the plan, and a change to how a rule grants moves both. A
+  tool set is one some closure grants. The model leaves out
   Landlock's refer rule, symlinks, a program's own temporary directory, and
   gro's own code, whose rights need its `fs` roots.
 - A row of the escape suite (`tests/escape/`) that stops holding is a bug in

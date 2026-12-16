@@ -117,7 +117,9 @@
 //!   `ToolSet`, `Cargo`, and the `Place` a flag names, every one of the
 //!   plan's properties' product (`instances`), its inputs and facts under a
 //!   base (`Places`), the paths probed (`probes`, each a `Probe` of an `At`
-//!   and a `ProbeKind`), and the grants table's tools (`table_tools`))
+//!   and a `ProbeKind`), the grants table's tools (`table_tools`), and the
+//!   instances `run_box` lays out on disk (`SAMPLE`,
+//!   `Instance::materialize`, `Instance::on_disk`))
 //! - [`error_chain`]: an error's message with its causes, for a message
 //!   that carries an error no print site walks
 //! - [`prose`]: a list joined for prose, the one form the runtime's
