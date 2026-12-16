@@ -76,8 +76,6 @@ export const FINDINGS = {
 		'a recursive copy to a path whose parent beneath the handle is there: gro fails already_exists, since making the parents fails on the whole path existing, where the Node module copies into a directory, and fails not_a_directory for a file, which gro checks before making parents for any source but a dangling symlink',
 	create_new_on_a_link_that_fails:
 		"a write with create_new onto a symlink that loops or leaves the handle: the Node module follows it and fails (io_error, outside_root), where gro returns 'exists', as both do for open_write's create: 'new' (already_exists)",
-	copy_a_directory_onto_an_entry:
-		"a copy of a directory, without recursive, onto an entry: both fail is_a_directory, and the Node module removes what was there: a file, or the file a symlink leads to, leaving the link, and for a dangling link it makes the link's target, an empty file with the directory's mode, and may remove the link, where gro leaves all of it",
 	two_ends_refused:
 		"a copy or a rename whose source is refused (missing, or a non-recursive copy's directory or dangling symlink) to a path through something not a directory, or a copy's to a symlink: the Node module fails with the destination's kind (outside_root, not_a_directory, not_found), where gro fails with the source's (not_found, is_a_directory)",
 	copy_recursive_onto_a_dangling_link:
@@ -731,20 +729,6 @@ const skip_of = async (dir, op, label, from, to, keeps) => {
 	const source = await stat(from);
 	const source_link = (await lstat(from))?.kind === 'symlink';
 	const parents = to.startsWith('/') ? [] : prefixes(to).slice(0, -1);
-	// only where the destination resolves beneath the handle, dangling or not, so a copy onto a
-	// symlink that loops or leaves runs as `two_ends_refused`, its tree held
-	if (
-		op === 'copy' &&
-		!recursive &&
-		source?.kind === 'directory' &&
-		(await lstat(to)) !== null &&
-		(await dir.stat(to).then(
-			() => true,
-			() => false
-		))
-	) {
-		return 'copy_a_directory_onto_an_entry';
-	}
 	// both ends refused, each found by what's there: the source missing (or, for a copy without
 	// recursive, a directory or a dangling symlink), and the destination's way through something
 	// not a directory or, for a copy, its final name a symlink

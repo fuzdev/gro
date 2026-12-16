@@ -88,6 +88,7 @@ import {
 	to_kind,
 	to_lexical_path,
 	to_op_path,
+	to_refusal,
 	to_root,
 	utf8_decoder,
 	type LexicalPath,
@@ -1476,7 +1477,7 @@ class NodeFsDir extends NodeFsReadDir implements FsDir {
 			if (options?.recursive) {
 				await cp(source_path, target_path, { recursive: true, verbatimSymlinks: true });
 			} else {
-				await copyFile(source_path, target_path);
+				await copy_file(source_path, target_path);
 			}
 		} catch (error) {
 			throw await to_two_path_error(error, source, from_lexical, to_lexical);
@@ -1546,6 +1547,40 @@ class NodeFsDir extends NodeFsReadDir implements FsDir {
 		return 'created';
 	}
 }
+
+/**
+ * Copies the regular file at `source` over what's at `target`, each a final symlink followed, by
+ * libuv's `copyfile`, refusing first what the runtime refuses, so `copyfile` opens `target`, made
+ * or emptied, only for a copy it can make: it reads `source` after, and removes `target` when the
+ * read fails, which for a directory took the file at `target`, or the one a symlink there leads to,
+ * and made a dangling symlink's target. A directory at either end is `EISDIR`, and a FIFO, a
+ * socket, or a device, which `copyfile` would wait on or copy, is refused with no OS code; the same
+ * file is opened for writing and left as it is. `copyfile` gives the file the source's whole mode,
+ * and the kernel clears setuid and setgid only where it writes bytes and the process lacks
+ * `CAP_FSETID`, so a mode with any of those bits, sticky included, is set again without them. Each
+ * end is a `stat`, then the copy, so an entry swapped in between is copied from or onto, as Node
+ * has no `openat2`: a guardrail against mistakes, as the module's confinement is.
+ */
+const copy_file = async (source: string, target: string): Promise<void> => {
+	const found = await stat(source);
+	if (found.isDirectory()) {
+		throw to_refusal('EISDIR', `${source} is a directory, which a copy copies only with recursive`);
+	}
+	if (!found.isFile()) throw to_refusal(undefined, `${source} isn't a regular file`);
+	// what's there, or `null` for nothing the `stat` finds, its failure left to `copyfile`, which
+	// fails as the runtime's open does, `EISDIR` for a file's name a `/` follows
+	const there = await stat(target).catch(() => null);
+	if (there?.isDirectory()) {
+		throw to_refusal('EISDIR', `${target} is a directory, which a file can't replace`);
+	}
+	if (there !== null && !there.isFile()) {
+		throw to_refusal(undefined, 'a copy writes over a regular file only');
+	}
+	await copyFile(source, target);
+	// the same file, which `copyfile` opens for writing and leaves as it is, keeps its bits
+	if (there !== null && there.dev === found.dev && there.ino === found.ino) return;
+	if ((found.mode & 0o7000) !== 0) await chmod(target, found.mode & 0o777);
+};
 
 // confines one end of a two-path op, its errors naming that end
 const confine_end = async (

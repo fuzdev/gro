@@ -81,6 +81,13 @@ export const to_fs_error = (error: unknown, path: string): FsError => {
 };
 
 /**
+ * A failure an op decides itself, not the OS, as a Node error with the code the OS would give it,
+ * so it's classified as the OS's are, or with none for one no OS error names, `io_error`.
+ */
+export const to_refusal = (code: string | undefined, explanation: string): Error =>
+	Object.assign(new Error(explanation), { code });
+
+/**
  * A directory's real path and what a path must start with to be inside it.
  */
 export interface Root {
