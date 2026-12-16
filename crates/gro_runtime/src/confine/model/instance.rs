@@ -12,9 +12,10 @@
 //! entry in no project, whose root holds no `package.json` and whose
 //! `gro.policy.json` is an ordinary file, writing nothing of the root but by
 //! a flag and granting no tool) and writes the root, the tools of the
-//! grants table its closure grants that write ([`ToolSet`]), and up to
-//! [`MAX_FLAGS`] grant flags, each naming a [`Place`]. Its paths are written
-//! as under `/`; [`Places`] puts them under a base.
+//! grants table its closure grants that write ([`ToolSet`]), whether it
+//! grants git beside them, and up to [`MAX_FLAGS`] grant flags, each naming
+//! a [`Place`]. Its paths are written as under `/`; [`Places`] puts them
+//! under a base.
 //!
 //! [`SAMPLE`] names the instances `run_box` lays out on disk
 //! ([`Instance::materialize`]) and holds to the kernel, its facts read there
@@ -53,6 +54,8 @@ pub const PACKAGE: &str = "/h/dev/pkg";
 pub const NODE: &str = "/h/node/bin/node";
 /// Cargo's file, a proxy of rustup's, as rustup installs it.
 pub const RUSTUP: &str = "/h/.cargo/bin/rustup";
+/// Git's file, the system's.
+pub const GIT: &str = "/usr/bin/git";
 /// The program `--allow-run-write=vitest=` names.
 pub const VITEST: &str = "node_modules/.bin/vitest";
 
@@ -248,6 +251,10 @@ pub fn table_tools(names: &[&str]) -> BTreeMap<String, ToolWrites> {
 
 /// One instance: the run's shape and its grant flags.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each is a dimension of the product, crossed with the others"
+)]
 pub struct Instance {
     /// How `node_modules` is laid out.
     pub layout: Layout,
@@ -257,6 +264,9 @@ pub struct Instance {
     pub writes_root: bool,
     /// The tools the closure grants that write.
     pub tools: ToolSet,
+    /// Whether the closure grants git by name, as `check`'s does beside its
+    /// tools, which adds git's needs and its pinned file, the system's.
+    pub git: bool,
     /// What `--allow-write=` names.
     pub write: Option<Place>,
     /// What `--allow-read=` names.
@@ -317,10 +327,10 @@ impl Instance {
     }
 
     /// Whether the run may start a program: it grants one by name (a tool of
-    /// the table, cargo) or names an exec root with `--allow-run-in=`, as
+    /// the table, git, cargo) or names an exec root with `--allow-run-in=`, as
     /// `gro_cli`'s `NamedGrant::grants_programs` has it.
     pub fn may_start(&self) -> bool {
-        self.tools != ToolSet::None || self.cargo != Cargo::No || self.run_in.is_some()
+        self.tools != ToolSet::None || self.git || self.cargo != Cargo::No || self.run_in.is_some()
     }
 
     /// Whether the run's tools may start a program, so it takes the reads of
@@ -332,8 +342,8 @@ impl Instance {
     }
 
     /// The run's inputs at `places`: the tools of its set under the pinned
-    /// `node`, cargo by its flag as a proxy of rustup's, and each flag's
-    /// directory, real where it's named.
+    /// `node`, git as the system's, cargo by its flag as a proxy of
+    /// rustup's, and each flag's directory, real where it's named.
     pub fn inputs(&self, places: &Places) -> BoxInputs {
         let cargo = self.cargo != Cargo::No;
         let rustup = places.layout(RUSTUP);
@@ -343,6 +353,11 @@ impl Instance {
                 found: places.layout(NODE),
                 real: places.layout(NODE),
                 script: false,
+            });
+        }
+        if self.git {
+            programs.push(ProgramFile::Direct {
+                real: PathBuf::from(GIT),
             });
         }
         if cargo {
@@ -377,10 +392,11 @@ impl Instance {
                 })
             })
             .collect();
-        let needs = RunNeeds::of(
+        let granted = [
+            self.git.then_some(("git", Some(Path::new(GIT)))),
             cargo.then_some(("cargo", Some(rustup.as_path()))),
-            self.tools_start(),
-        );
+        ];
+        let needs = RunNeeds::of(granted.into_iter().flatten(), self.tools_start());
         BoxInputs {
             root: places.layout(ROOT),
             unbounded: self.unbounded,
@@ -496,6 +512,9 @@ impl Instance {
 
 /// Every instance naming at most [`MAX_FLAGS`] flags, but those naming a
 /// directory through a linked `node_modules` ([`Instance::through_the_link`]).
+///
+/// One granting git names no flag: git's needs pass it variables and its
+/// file is the system's, so it adds no rule a flag meets.
 pub fn instances() -> Vec<Instance> {
     let any = || std::iter::once(None).chain(Place::ALL.map(Some));
     let some = || std::iter::once(None).chain(Place::READ.map(Some));
@@ -503,7 +522,11 @@ pub fn instances() -> Vec<Instance> {
     for layout in [Layout::Directory, Layout::Absent, Layout::Linked] {
         for unbounded in [false, true] {
             for writes_root in [false, true] {
-                for tools in ToolSet::ALL {
+                for (tools, git) in ToolSet::ALL.into_iter().flat_map(|tools| {
+                    // a closure grants git only beside its tools
+                    std::iter::once((tools, false))
+                        .chain((tools != ToolSet::None).then_some((tools, true)))
+                }) {
                     // an entry in no project is `gro run`'s, whose code
                     // writes nothing it isn't granted and which grants no
                     // program of the table
@@ -527,6 +550,7 @@ pub fn instances() -> Vec<Instance> {
                                                 unbounded,
                                                 writes_root,
                                                 tools,
+                                                git,
                                                 write,
                                                 read,
                                                 run_in,
@@ -534,7 +558,12 @@ pub fn instances() -> Vec<Instance> {
                                                 cargo,
                                                 temp,
                                             };
-                                            if instance.flags() <= MAX_FLAGS
+                                            // git adds no rule a flag meets,
+                                            // so it's crossed with the
+                                            // closure's dimensions alone
+                                            let flags = instance.flags();
+                                            if flags <= MAX_FLAGS
+                                                && !(git && flags > 0)
                                                 && !instance.through_the_link()
                                             {
                                                 all.push(instance);
@@ -559,6 +588,7 @@ const PLAIN: Instance = Instance {
     unbounded: false,
     writes_root: false,
     tools: ToolSet::None,
+    git: false,
     write: None,
     read: None,
     run_in: None,
@@ -570,17 +600,19 @@ const PLAIN: Instance = Instance {
 /// The instances `gro_cli`'s `run_box` holds to the kernel, each by its
 /// name, and each one of [`instances`], which the properties hold.
 ///
-/// They are check mode and a write of the root, a flag of each kind outside
-/// the project and inside it, a write flag and a run-write directory on a
-/// tool directory and on a dot-entry, a linked `node_modules` whose target a
-/// flag names, cargo writing a directory it then executes and writing the
-/// root, the private directory granted, an absent `node_modules`, and an
-/// entry in no project, read by a flag and written by flags naming its root.
+/// They are check mode granting git, and a write of the root, a flag of
+/// each kind outside the project and inside it, a write flag and a run-write
+/// directory on a tool directory and on a dot-entry, a linked
+/// `node_modules` whose target a flag names, cargo writing a directory it
+/// then executes and writing the root, the private directory granted, an
+/// absent `node_modules`, and an entry in no project, read by a flag and
+/// written by flags naming its root.
 pub const SAMPLE: &[(&str, Instance)] = &[
     (
         "check",
         Instance {
             tools: ToolSet::Check,
+            git: true,
             ..PLAIN
         },
     ),

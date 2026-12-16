@@ -135,9 +135,10 @@ const PROMISES: &[Promise] = &[
             ),
         ]),
         held_by: &[
-            "crates/gro_runtime/src/confine/tests/plan.rs::each_command_plans_its_box",
+            "crates/gro_runtime/src/confine/tests/plan.rs::each_closure_shape_plans_its_box",
             "crates/gro_runtime/src/confine/tests/plan.rs::grant_flags_widen_the_box",
             PLAN_PROPERTIES,
+            "crates/gro_cli/src/start/closures.rs::each_boxed_closure_is_an_instance_the_properties_hold",
             "crates/gro_cli/tests/escape/realm.rs::ROWS",
             "crates/gro_cli/tests/escape/limits.rs::a_flag_naming_git_lets_its_subject_write_there",
             "crates/gro_cli/tests/verb_box/flag_dirs.rs::a_command_s_directory_leading_out_of_the_project_is_refused",
@@ -164,7 +165,8 @@ const PROMISES: &[Promise] = &[
             "crates/gro_cli/tests/escape/grant_sets.rs::the_plans_are_what_the_docs_state",
             "crates/gro_runtime/src/confine/tests/plan.rs::a_check_mode_plan_writes_only_tool_directories_temp_and_dev_null",
             PLAN_PROPERTIES,
-            "crates/gro_runtime/src/confine/tests/plan.rs::each_command_plans_its_box",
+            "crates/gro_cli/src/start/closures.rs::each_boxed_closure_is_an_instance_the_properties_hold",
+            "crates/gro_runtime/src/confine/tests/plan.rs::each_closure_shape_plans_its_box",
             GEN_CHECK_BATTERY,
             "crates/gro_cli/tests/escape/in_process.rs::an_exploit_s_child_under_gen_check_reaches_only_what_the_docs_state",
             "crates/gro_cli/tests/escape/in_process.rs::an_exploit_s_child_under_check_reaches_only_what_the_docs_state",
@@ -172,11 +174,10 @@ const PROMISES: &[Promise] = &[
         ],
         leaves: None,
         gap: Some(
-            "Nothing joins the enumerated closures to the plan: `gro_cli`'s `start.rs` builds the \
-             plan's inputs and has no library to test it from, so the plan test and the plan's \
-             properties hold sets of tools a closure could grant, not each closure. The run's own box is attacked only \
-             under `gen --check` and `check`; outside the home directory, the project, and temp \
-             nothing is tried.",
+            "The join holds each closure's inputs with no program pinned, the pinned files \
+             being the disk's, which the properties' instances describe. The run's own box is \
+             attacked only under `gen --check` and `check`; outside the home directory, the \
+             project, and temp nothing is tried.",
         ),
     },
     Promise {
@@ -303,7 +304,7 @@ const PROMISES: &[Promise] = &[
             ),
         ]),
         held_by: &[
-            "crates/gro_runtime/src/confine/tests/plan.rs::each_command_plans_its_box",
+            "crates/gro_runtime/src/confine/tests/plan.rs::each_closure_shape_plans_its_box",
             "crates/gro_runtime/src/confine/tests/plan.rs::a_run_write_flag_in_a_tool_directory_writes_plain",
             "crates/gro_runtime/src/confine/tests/plan.rs::both_write_flags_write_a_tool_directory_plain",
             "crates/gro_runtime/src/confine/tests/plan.rs::a_symlinked_node_modules_is_followed",
@@ -343,7 +344,7 @@ const PROMISES: &[Promise] = &[
         held_by: &[
             "crates/gro_runtime/src/confine/tests/needs.rs::what_is_readable_under_home_is_there_for_a_listed_reason",
             PLAN_PROPERTIES,
-            "crates/gro_runtime/src/confine/tests/plan.rs::each_command_plans_its_box",
+            "crates/gro_runtime/src/confine/tests/plan.rs::each_closure_shape_plans_its_box",
             RUN_BATTERY,
             "crates/gro_cli/tests/escape/kernel.rs::REFUSED_OUTSIDE_PROJECT",
             "crates/gro_cli/tests/run_box/tool_dirs.rs::planned",

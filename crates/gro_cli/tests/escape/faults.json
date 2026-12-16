@@ -22,7 +22,7 @@
 			"name": "P2_node_modules_written",
 			"promise": "P2",
 			"what": "a run writing the root writes `node_modules` too",
-			"test": "crates/gro_runtime/src/confine/tests/plan.rs::each_command_plans_its_box",
+			"test": "crates/gro_runtime/src/confine/tests/plan.rs::each_closure_shape_plans_its_box",
 			"file": "crates/gro_runtime/src/confine/plan.rs",
 			"old": "if entry.name.as_encoded_bytes().starts_with(b\".\") || entry.name == \"node_modules\" {",
 			"new": "if entry.name.as_encoded_bytes().starts_with(b\".\") {"
@@ -85,7 +85,7 @@
 			"name": "P8_tool_dirs_written_whole",
 			"promise": "P8",
 			"what": "tool directories are written with symlinks, FIFOs, and entries moved in",
-			"test": "crates/gro_runtime/src/confine/tests/plan.rs::each_command_plans_its_box",
+			"test": "crates/gro_runtime/src/confine/tests/plan.rs::each_closure_shape_plans_its_box",
 			"file": "crates/gro_runtime/src/confine/plan.rs",
 			"old": "                Rights::WRITE_PLAIN,\n                RuleSource::ToolDir(dir),",
 			"new": "                Rights::WRITE,\n                RuleSource::ToolDir(dir),"
@@ -298,6 +298,15 @@
 			"new": "RuleSource::RustupToolchains => {"
 		},
 		{
+			"name": "plan_listed_task_first_invoke_alone",
+			"promise": null,
+			"what": "the pre-pass plans a task the policy file lists under its first invoke alone, so its box lacks the tools and writes of the rest",
+			"test": "crates/gro_cli/src/start/closures.rs::each_boxed_closure_is_an_instance_the_properties_hold",
+			"file": "crates/gro_cli/src/verb/prepass.rs",
+			"old": "closure = task_closure(table, &task.invokes);",
+			"new": "closure = task_closure(table, &task.invokes[..task.invokes.len().min(1)]);"
+		},
+		{
 			"name": "suite_model_prefix_reversed",
 			"promise": null,
 			"what": "the model takes a rule to reach the directories above it, not those beneath",
@@ -336,6 +345,15 @@
 			"file": "crates/gro_runtime/src/confine/model/mod.rs",
 			"old": "            program_rights(source, rights, writes)\n",
 			"new": "            let _ = program_rights(source, rights, writes);\n            Some(rights)\n"
+		},
+		{
+			"name": "suite_model_tool_set_no_closure_grants",
+			"promise": null,
+			"what": "the model's tool set for `test` grants vitest alone, which no closure does, so `test`'s closure is no instance the properties hold",
+			"test": "crates/gro_cli/src/start/closures.rs::each_boxed_closure_is_an_instance_the_properties_hold",
+			"file": "crates/gro_runtime/src/confine/model/instance.rs",
+			"old": "Self::Test => &[\"svelte-kit\", \"vitest\"],",
+			"new": "Self::Test => &[\"vitest\"],"
 		},
 		{
 			"name": "suite_seccomp_wrapper_allows",

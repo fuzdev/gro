@@ -219,7 +219,10 @@ Most suites' module docs have what they hold and what they need. What a plain
   instances of the product, and hold the facts read and the model to the
   kernel there. A disagreement printed there is a bug in the description,
   the model, or the plan, and a change to how a rule grants moves both. A
-  tool set is one some closure grants. The model leaves out
+  tool set is one some closure grants, and `gro_cli`'s
+  `src/start/closures.rs` holds the box's inputs of every closure the
+  pre-pass plans to be an instance's of the product, so a closure the
+  product lacks fails there. The model leaves out
   Landlock's refer rule, symlinks, a program's own temporary directory, and
   gro's own code, whose rights need its `fs` roots.
 - A row of the escape suite (`tests/escape/`) that stops holding is a bug in

@@ -3,62 +3,23 @@ use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
 use gro_runtime::confine::tool_dirs::ToolDir;
-use gro_runtime::resolver::{InstalledPackage, ProjectPackage, ResolveErrorKind};
+use gro_runtime::resolver::{ProjectPackage, ResolveErrorKind};
 use gro_runtime::verb::table::BuiltinGrantsTable;
 use gro_runtime::{BINARY_NAME, EnvPattern, PassEnvGrant, ProgramGrant};
 
-use gro_runtime::policy::parse::parse_policy;
-use gro_runtime::policy::{Policy, PolicyError, PolicyFault};
-
 use super::{
-    CommandStart, FallbackGro, ListedTask, NodeGro, PolicyStep, ProjectReads, TableFault,
-    VerbError, VerbFallback, VerbInputs, VerbPlan, binary_command_with, plan,
+    CommandStart, FallbackGro, ListedTask, NodeGro, PolicyStep, TableFault, VerbError,
+    VerbFallback, VerbInputs, VerbPlan, binary_command_with, plan,
 };
 use crate::cli::run_flags::GrantListError;
 use crate::cli::{FlagDirs, NamedGrant, RunGrant};
 use crate::start::RunStart;
 use crate::verb::fallback::{FallbackReason, UnlistedTask};
 use crate::verb::grant_flags::GrantFlagsError;
-
-/// `gro`'s version in these tests, which no installed Gro's is unless
-/// a test plants it.
-const VERSION: &str = "1.2.3";
+use crate::verb::tests::{Project, VERSION, gro_at, parse_test_policy};
 
 /// The project root the tests read, which nothing reads from disk.
 const ROOT: &str = "/p";
-
-/// A project's files as a test gives them.
-struct Project {
-    /// The root's `package.json`.
-    package: Result<Option<ProjectPackage>, ResolveErrorKind>,
-    /// The installed Gro.
-    installed: Result<Option<InstalledPackage>, ResolveErrorKind>,
-    /// The policy file's text, none where there's no file.
-    policy: Option<&'static str>,
-}
-
-impl ProjectReads for Project {
-    fn package(&self) -> Result<Option<ProjectPackage>, ResolveErrorKind> {
-        self.package.clone()
-    }
-
-    fn installed_gro(&self) -> Result<Option<InstalledPackage>, ResolveErrorKind> {
-        self.installed.clone()
-    }
-
-    fn policy(&self) -> Result<Policy, PolicyError> {
-        self.policy
-            .map_or_else(|| Ok(Policy::default()), parse_test_policy)
-    }
-}
-
-/// The policy `text` holds, or its refusal, as a run reads one at the root.
-fn parse_test_policy(text: &str) -> Result<Policy, PolicyError> {
-    parse_policy(text.as_bytes()).map_err(|fault: PolicyFault| PolicyError {
-        path: PathBuf::from("/p/gro.policy.json"),
-        fault,
-    })
-}
 
 /// The reason an unlisted task at `path` falls back.
 fn unlisted(path: &str) -> FallbackReason {
@@ -82,14 +43,6 @@ fn project(gro: Option<&str>) -> Project {
         package: Ok(Some(package(false))),
         installed: Ok(gro.map(gro_at)),
         policy: None,
-    }
-}
-
-/// Gro installed in the project at `version`.
-fn gro_at(version: &str) -> InstalledPackage {
-    InstalledPackage {
-        root: PathBuf::from("/p/node_modules/@fuzdev/gro"),
-        version: Some(version.to_owned()),
     }
 }
 
@@ -1241,7 +1194,7 @@ fn a_name_that_is_no_builtin_is_refused_with_no_gro_installed() {
     );
     // ahead of the policy file, and after `-A` before the word
     let broken_policy = Project {
-        policy: Some("nope"),
+        policy: Some("nope".to_owned()),
         ..project(None)
     };
     assert!(matches!(
@@ -1345,7 +1298,7 @@ const TASKS_POLICY: &str = r#"{"tasks": {
 /// version.
 fn with_policy(policy: &'static str, gro: &str) -> Project {
     Project {
-        policy: Some(policy),
+        policy: Some(policy.to_owned()),
         ..project(Some(gro))
     }
 }
@@ -1575,7 +1528,7 @@ fn a_refused_policy_file_refuses_a_task_and_every_run() {
     }
     // another installed Gro: a task's file is read first, deciding where it runs
     let older = Project {
-        policy: Some("nope"),
+        policy: Some("nope".to_owned()),
         ..project_with_gro("0.0.1-older")
     };
     assert!(matches!(

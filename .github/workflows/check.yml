@@ -167,7 +167,8 @@ jobs:
   # per fault, one fault at a time in one checkout, longer than the rest of
   # the Rust gates. Its tests need what the rust job's plain tests do and
   # no more: run_box's Landlock and unprivileged user namespaces, `python3`
-  # (the image's), and a `node` on `PATH` for run_box's tool layouts. No
+  # (the image's), a `node` on `PATH` for run_box's tool layouts, and git
+  # at `/usr/bin/git`, which a modeled case pins. No
   # `npm ci`, since no faulted test reads the checkout's `node_modules`, and
   # no strace, since the tests that need it run only from a snapshot build,
   # which the faults don't plant in.

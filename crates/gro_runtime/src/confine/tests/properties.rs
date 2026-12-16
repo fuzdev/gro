@@ -25,15 +25,19 @@
 //! The instances are `confine::model::instance`'s, the description
 //! `run_box` lays out on disk too: a layout of `node_modules`, whether the
 //! run is unbounded and writes the root, the tools of the grants table it
-//! grants that write, and up to `MAX_FLAGS` grant flags, the write flags
-//! (`--allow-write=`, and `--allow-run-write=` for vitest and for cargo)
-//! each naming any `Place`, `--allow-read=` and `--allow-run-in=` the root,
+//! grants that write, whether it grants git beside them (naming no flag,
+//! since git adds no rule a flag meets), and up to `MAX_FLAGS` grant flags,
+//! the write flags (`--allow-write=`, and `--allow-run-write=` for vitest
+//! and for cargo) each naming any `Place`, `--allow-read=` and `--allow-run-in=` the root,
 //! an entry, or outside it, and `--allow-temp`; the facts are what its disk
 //! gives, and the paths probed are its own. Each property counts the
 //! answers that met its hypothesis, and fails when none did, so a property
 //! over nothing fails. The plan refuses an instance exactly where the
 //! plan's module doc owes a refusal, so no instance drops out of the product
-//! unnoticed.
+//! unnoticed. `gro_cli`'s `start/closures.rs` holds the box's inputs of each
+//! closure the pre-pass plans, from every command line the closure fixture
+//! enumerates and each listed task, to be those of an instance here naming
+//! no flag.
 //!
 //! Its bounds, beside the model's (`confine::model`): one directory per
 //! flag, each flag's real path the one it names, one fixed set of root

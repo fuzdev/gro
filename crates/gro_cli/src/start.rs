@@ -1542,4 +1542,6 @@ fn node_builtin_hint(node_gro: NodeGro, cli_args: &[String]) -> String {
 }
 
 #[cfg(test)]
+mod closures;
+#[cfg(test)]
 mod tests;

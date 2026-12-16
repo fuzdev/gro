@@ -27,7 +27,7 @@ use crate::verb::prepass::{
 use crate::{EXIT_FAILURE, EXIT_USAGE};
 
 /// An environment of the test's own.
-struct TestEnvironment(Vec<(&'static str, &'static str)>);
+pub(super) struct TestEnvironment(pub(super) Vec<(&'static str, &'static str)>);
 
 impl Environment for TestEnvironment {
     fn var(&self, name: &str) -> Option<OsString> {

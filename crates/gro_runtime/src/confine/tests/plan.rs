@@ -1,10 +1,10 @@
-//! Tests for the box's plan: each command's rules, whole, and each flag's,
+//! Tests for the box's plan: a few closures' rules, whole, and each flag's,
 //! from inputs and facts written here, every rule rendered as one line.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
-use crate::confine::model::instance::table_tools;
+use crate::confine::model::instance::{ToolSet, table_tools};
 use crate::confine::needs::{NeededProgram, RunNeeds};
 use crate::confine::plan::{
     Anchor, BoxFacts, BoxInputs, BoxPlan, DirFlag, EntryKind, GRO_CODE, GrantedFlagDir, LinkedRoot,
@@ -238,72 +238,27 @@ fn expected(spawns: bool, parts: &[&[&str]]) -> Vec<String> {
     lines
 }
 
-/// Each command's plan, whole: what it reads, writes, and executes, and
-/// what it skips.
+/// The plans of a few shapes of closure, whole: what each reads, writes,
+/// and executes, and what it skips. Which shapes the closures have, and the
+/// promises of each over every flag, are `gro_cli`'s join and the plan's
+/// properties' (`properties.rs`); these are the rules themselves, the
+/// facts' worktree `.git` among them, and the tool directories a project's
+/// declared packages leave out.
 #[test]
-fn each_command_plans_its_box() {
-    let kit_vite = ["@sveltejs/kit", "vite"];
+fn each_closure_shape_plans_its_box() {
     let every = ["@sveltejs/kit", "vite", "vitest"];
     let git = ProgramFile::Direct {
         real: "/usr/bin/git".into(),
     };
-    for (command, inputs, lines) in [
+    for (shape, inputs, lines) in [
         (
-            "--version",
-            inputs(false, &[], &every, Vec::new()),
-            expected(false, &[]),
-        ),
-        (
-            "format",
-            inputs(true, &[], &every, Vec::new()),
+            "writing the root, granting no tool",
+            inputs(true, ToolSet::None.names(), &every, Vec::new()),
             expected(false, &[ENTRIES]),
         ),
         (
-            "format --check",
-            inputs(false, &[], &every, Vec::new()),
-            expected(false, &[]),
-        ),
-        (
-            "gen",
-            inputs(true, &["svelte-kit"], &kit_vite, vec![node()]),
-            expected(
-                true,
-                &[
-                    ENTRIES,
-                    &["real /h/node/bin/node rx req Node"],
-                    SPAWNING,
-                    &[
-                        "project .svelte-kit p req ToolDir(SvelteKit)",
-                        "project node_modules/$app p req ToolDir(App)",
-                        "project node_modules/.vite-temp p req ToolDir(ViteTemp)",
-                    ],
-                ],
-            ),
-        ),
-        (
-            "gen --check",
-            inputs(false, &["svelte-kit"], &kit_vite, vec![node()]),
-            expected(
-                true,
-                &[
-                    &["real /h/node/bin/node rx req Node"],
-                    SPAWNING,
-                    &[
-                        "project .svelte-kit p req ToolDir(SvelteKit)",
-                        "project node_modules/$app p req ToolDir(App)",
-                        "project node_modules/.vite-temp p req ToolDir(ViteTemp)",
-                    ],
-                ],
-            ),
-        ),
-        (
-            "check",
-            inputs(
-                false,
-                &["eslint", "svelte-check", "svelte-kit", "tsc", "vitest"],
-                &every,
-                vec![node(), git],
-            ),
+            "check mode, granting every tool and git",
+            inputs(false, ToolSet::Check.names(), &every, vec![node(), git]),
             expected(
                 true,
                 &[
@@ -325,13 +280,8 @@ fn each_command_plans_its_box() {
         ),
         // svelte-check's and svelte-kit's own, never vitest's
         (
-            "typecheck",
-            inputs(
-                false,
-                &["svelte-check", "svelte-kit", "tsc"],
-                &every,
-                vec![node()],
-            ),
+            "granting svelte-check and svelte-kit",
+            inputs(false, ToolSet::Typecheck.names(), &every, vec![node()]),
             expected(
                 true,
                 &[
@@ -346,31 +296,13 @@ fn each_command_plans_its_box() {
                 ],
             ),
         ),
-        // vitest's own alone: none of `.svelte-kit` whole, nor `$app`
+        // of svelte-kit's own the project declares only what `.vite-temp`
+        // takes
         (
-            "test",
-            inputs(false, &["vitest"], &every, vec![node()]),
-            expected(
-                true,
-                &[
-                    &["real /h/node/bin/node rx req Node"],
-                    SPAWNING,
-                    &[
-                        "project .svelte-kit/generated/dev p req ToolDir(SvelteKitDev)",
-                        "project .svelte-kit/types p req ToolDir(SvelteKitTypes)",
-                        "project node_modules/.vite-temp p req ToolDir(ViteTemp)",
-                        "project node_modules/.vite/vitest p req ToolDir(Vitest)",
-                    ],
-                ],
-            ),
-        ),
-        // eslint writes none, and of svelte-kit's own the project declares
-        // only what `.vite-temp` takes
-        (
-            "lint",
+            "granting svelte-kit, declaring vitest",
             inputs(
                 false,
-                &["eslint", "svelte-kit"],
+                ToolSet::SvelteKit.names(),
                 &["vitest", "@fuzdev/fuz_css"],
                 vec![node()],
             ),
@@ -383,21 +315,20 @@ fn each_command_plans_its_box() {
                 ],
             ),
         ),
-        // a project declaring none of the tools' packages
         (
-            "test",
-            inputs(false, &["vitest"], &["zod"], vec![node()]),
+            "granting svelte-kit and vitest, declaring none of their packages",
+            inputs(false, ToolSet::Test.names(), &["zod"], vec![node()]),
             expected(true, &[&["real /h/node/bin/node rx req Node"], SPAWNING]),
         ),
     ] {
         let plan = BoxPlan::for_run(&inputs, &facts()).unwrap();
-        assert_eq!(render(&plan), lines, "{command}");
-        assert_eq!(plan.private_temp(), inputs.spawns, "{command}");
-        assert_eq!(plan.note(check_command), None, "{command}");
+        assert_eq!(render(&plan), lines, "{shape}");
+        assert_eq!(plan.private_temp(), inputs.spawns, "{shape}");
+        assert_eq!(plan.note(check_command), None, "{shape}");
         assert_eq!(
             plan.tool_dirs().count(),
             lines.iter().filter(|line| line.contains("ToolDir")).count(),
-            "{command}"
+            "{shape}"
         );
     }
 }

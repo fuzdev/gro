@@ -1,9 +1,15 @@
 //! The verb's twins held to the fixtures Gro's TS writes
 //! (`tests/fixtures/verb/`): the grant flags' split here, and the closure
-//! of each command line it leaves, read from the carried table.
+//! of each command line it leaves, read from the carried table; and the
+//! fake project the pre-pass's tests plan in (`Project`), shared with the
+//! box's start's.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::PathBuf;
 
+use gro_runtime::policy::parse::parse_policy;
+use gro_runtime::policy::{Policy, PolicyError, PolicyFault};
+use gro_runtime::resolver::{InstalledPackage, ProjectPackage, ResolveErrorKind};
 use gro_runtime::verb::closure::{
     ClosureBuiltin, ClosureFallback, ClosureGrants, ClosureProgram, CommandClosure, TASK_VERB,
     command_closure,
@@ -12,6 +18,53 @@ use gro_runtime::verb::table::{AllKeyword, BuiltinGrantsTable, BuiltinProgramGra
 use serde_json::Value;
 
 use crate::verb::grant_flags::split_grant_flags;
+use crate::verb::prepass::ProjectReads;
+
+/// `gro`'s version in these tests, which no installed Gro's is unless
+/// a test plants it.
+pub const VERSION: &str = "1.2.3";
+
+/// A project's files as a test gives them, which nothing reads from disk.
+pub struct Project {
+    /// The root's `package.json`.
+    pub package: Result<Option<ProjectPackage>, ResolveErrorKind>,
+    /// The installed Gro.
+    pub installed: Result<Option<InstalledPackage>, ResolveErrorKind>,
+    /// The policy file's text, none where there's no file.
+    pub policy: Option<String>,
+}
+
+impl ProjectReads for Project {
+    fn package(&self) -> Result<Option<ProjectPackage>, ResolveErrorKind> {
+        self.package.clone()
+    }
+
+    fn installed_gro(&self) -> Result<Option<InstalledPackage>, ResolveErrorKind> {
+        self.installed.clone()
+    }
+
+    fn policy(&self) -> Result<Policy, PolicyError> {
+        self.policy
+            .as_deref()
+            .map_or_else(|| Ok(Policy::default()), parse_test_policy)
+    }
+}
+
+/// The policy `text` holds, or its refusal, as a run reads one at the root.
+pub fn parse_test_policy(text: &str) -> Result<Policy, PolicyError> {
+    parse_policy(text.as_bytes()).map_err(|fault: PolicyFault| PolicyError {
+        path: PathBuf::from("/p/gro.policy.json"),
+        fault,
+    })
+}
+
+/// Gro installed in the project at `version`.
+pub fn gro_at(version: &str) -> InstalledPackage {
+    InstalledPackage {
+        root: PathBuf::from("/p/node_modules/@fuzdev/gro"),
+        version: Some(version.to_owned()),
+    }
+}
 
 /// The fixture `name` of `tests/fixtures/verb/`.
 pub fn read_fixture(name: &str) -> Value {
