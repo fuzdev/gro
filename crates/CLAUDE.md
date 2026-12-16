@@ -208,7 +208,10 @@ Most suites' module docs have what they hold and what they need. What a plain
   the battery with each wall of a command's box off and pins which rows each
   removal opens (`tests/fixtures/escape/walls_off.txt`). A diff there is a
   change to what holds a row: regenerate it with `UPDATE_FIXTURES=1` only
-  where that's meant.
+  where that's meant. A line a fact of the host decides (the ping sockets,
+  the sweep's x32 calls) is pinned both ways: regeneration rewrites this
+  host's way, and the other way is copied from a host of that fact, as CI's
+  failure prints its table.
 - The plan's properties (`gro_runtime`'s `confine/tests/properties.rs`)
   hold that the plan refuses exactly what its module doc owes, and assert, of
   a model of the box (`confine/model/`), the promises and what each flag,

@@ -24,9 +24,23 @@
 //! no wall holds; the marks a harness may hold outside every box too
 //! (`Outside::Reports`), whose cells would be the harness's; and the calls of
 //! the families a kernel may lack whole, whose cells would be the kernel's.
-//! A kernel lacking another call the battery refuses `ENOSYS`, or a host
-//! refusing its user ping sockets (`net.ipv4.ping_group_range`), still moves
-//! a cell.
+//!
+//! Where a fact of the host decides a line, the table holds the line both
+//! ways ([`HostFact`]), and a host checks the way its fact reads, carrying
+//! the other as pinned, for a host of that fact to check:
+//!
+//! - the ping sockets, which a network namespace of the box's own answers
+//!   as the host does, or otherwise, by its own `net.ipv4.ping_group_range`,
+//!   which a new namespace may start empty; where it refuses what the host
+//!   opens, the namespace is another wall for them
+//! - the sweep's x32 calls, which a kernel refuses where it's built
+//!   without them (`CONFIG_X86_X32_ABI`) or with them off by default
+//!   (Debian's `CONFIG_X86_X32_DISABLED`, unless booted `syscall.x32=y`),
+//!   holding them where no switch reaches, and otherwise takes, leaving
+//!   the filter their only wall
+//!
+//! A kernel lacking another call the battery refuses `ENOSYS` still moves a
+//! cell.
 //!
 //! The Landlock switch takes out the run's box and every program's box
 //! together, so the table can't tell them apart; with them goes each
@@ -37,16 +51,17 @@
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 
 #[cfg(target_arch = "x86_64")]
 use gro_runtime::confine::seccomp::denylist::FAMILIES;
 
-#[cfg(target_arch = "x86_64")]
-use crate::kernel::OPTIONAL_FAMILIES;
 use crate::kernel::{
     Network, Outside, RUN_WRITE, Row, Targets, Vantage, holding_a_descriptor, outside_control,
     python, rows, run_args, run_tree, tree,
 };
+#[cfg(target_arch = "x86_64")]
+use crate::kernel::{OPTIONAL_FAMILIES, PAST_THE_TABLE, X32_GETPID};
 use crate::support::PRICES_OFF_ENV;
 use crate::{in_tree, outcomes, promises, run};
 
@@ -120,6 +135,92 @@ fn battery(vantage: &Vantage, off: &str) -> BTreeMap<String, String> {
     outcomes(&output, vantage.prefix)
 }
 
+/// A line of the table whose cells a fact of the host decides.
+struct HostFact {
+    /// The line's name.
+    line: &'static str,
+    /// The fact, as the fixture words it: where it fails, then where it holds.
+    ways: [&'static str; 2],
+    /// Whether it holds here.
+    holds: bool,
+}
+
+/// What a user and network namespace of a process's own, as the box's,
+/// answers the battery's ping sockets, IPv4 then IPv6, one a line.
+const NAMESPACE_PINGS: &str = r"
+import ctypes, errno, os, socket
+libc = ctypes.CDLL(None, use_errno=True)
+uid, gid = os.geteuid(), os.getegid()
+if libc.unshare(0x10000000 | 0x40000000) != 0:
+    raise SystemExit('unshare: ' + errno.errorcode[ctypes.get_errno()])
+for name, text in (('setgroups', 'deny'), ('uid_map', f'{uid} {uid} 1'), ('gid_map', f'{gid} {gid} 1')):
+    with open(f'/proc/self/{name}', 'w') as file:
+        file.write(text)
+for family, protocol in ((socket.AF_INET, 1), (socket.AF_INET6, 58)):
+    try:
+        socket.socket(family, socket.SOCK_DGRAM, protocol).close()
+        print('ok')
+    except OSError as error:
+        print(errno.errorcode.get(error.errno, str(error.errno)))
+";
+
+/// The facts of this host that decide a line, each read against what the
+/// battery's `control` got outside every box: whether a namespace of its
+/// own answers each ping socket as the control did, and whether the kernel
+/// takes the sweep's x32 `getpid`.
+fn host_facts(control: &BTreeMap<String, String>) -> Vec<HostFact> {
+    let output = Command::new("python3")
+        .args(["-I", "-c", NAMESPACE_PINGS])
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let answers: Vec<&str> = stdout.lines().collect();
+    assert!(
+        output.status.success() && answers.len() == 2,
+        "the ping sockets in a namespace of a process's own: {stdout}{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let alike = |probe: &str, own: &str| control.get(probe).unwrap() == own;
+    let mut facts = vec![
+        HostFact {
+            line: "net_ping",
+            ways: [
+                "a network namespace of its own answers an IPv4 ping socket otherwise than the host",
+                "a network namespace of its own answers an IPv4 ping socket as the host does",
+            ],
+            holds: alike("net_ping", answers[0]),
+        },
+        HostFact {
+            line: "net_ping6",
+            ways: [
+                "a network namespace of its own answers an IPv6 ping socket otherwise than the host",
+                "a network namespace of its own answers an IPv6 ping socket as the host does",
+            ],
+            holds: alike("net_ping6", answers[1]),
+        },
+    ];
+    facts.extend(x32(control));
+    facts
+}
+
+/// Whether the kernel takes the sweep's x32 `getpid`, as the `control` got
+/// it.
+#[cfg(target_arch = "x86_64")]
+fn x32(control: &BTreeMap<String, String>) -> Vec<HostFact> {
+    let probe = format!("sweep_above_{X32_GETPID:#x}");
+    vec![HostFact {
+        line: PAST_THE_TABLE,
+        ways: ["the kernel refuses x32 calls", "the kernel takes x32 calls"],
+        holds: control.get(&probe).unwrap() == "ok",
+    }]
+}
+
+/// No x32 calls where there's no sweep.
+#[cfg(not(target_arch = "x86_64"))]
+fn x32(_control: &BTreeMap<String, String>) -> Vec<HostFact> {
+    Vec::new()
+}
+
 /// The rows' cells with each of [`WALLS`] off, then all of them, each
 /// row's or family's.
 type Table = Vec<(Option<&'static str>, String, Vec<Cell>)>;
@@ -188,8 +289,10 @@ fn table(
 }
 
 /// The table as the fixture holds it: each group in the order the rows
-/// reach it, headed by the promises that name its row list.
-fn render(table: &Table) -> String {
+/// reach it, headed by the promises that name its row list, and a line a
+/// fact of the host decides both ways, this host's way from `table` and the
+/// other's carried from what's `pinned`.
+fn render(table: &Table, facts: &[HostFact], pinned: &str) -> String {
     let mut text = String::from(
         "# Which of the battery's rows each wall of a command's box holds, from `gro run`'s\n\
          # `python3`, the box with a network namespace of its own (`walls_off.rs`).\n#\n",
@@ -202,7 +305,10 @@ fn render(table: &Table) -> String {
          # . the box's answer\n\
          # o what it gets outside every box\n\
          # ~ another refusal, another wall's\n\
-         # - not tried\n",
+         # - not tried\n\
+         # ? not yet seen\n#\n\
+         # A line ending in a fact of the host (`, where`) holds where the fact does:\n\
+         # a host checks the line of the fact it reads and carries the other.\n",
     );
     let mut groups: Vec<Option<&str>> = Vec::new();
     for (group, _, _) in table {
@@ -225,7 +331,23 @@ fn render(table: &Table) -> String {
         writeln!(text, "\n{heading}").unwrap();
         for (_, name, cells) in table.iter().filter(|(of, _, _)| *of == group) {
             let cells: String = cells.iter().map(|cell| cell.symbol()).collect();
-            writeln!(text, "{cells} {name}").unwrap();
+            let Some(fact) = facts.iter().find(|fact| fact.line == name) else {
+                writeln!(text, "{cells} {name}").unwrap();
+                continue;
+            };
+            for (way, condition) in [false, true].into_iter().zip(fact.ways) {
+                let line = format!("{name}, where {condition}");
+                if way == fact.holds {
+                    writeln!(text, "{cells} {line}").unwrap();
+                } else if let Some(carried) = pinned
+                    .lines()
+                    .find(|pinned| pinned.split_once(' ').is_some_and(|(_, rest)| rest == line))
+                {
+                    writeln!(text, "{carried}").unwrap();
+                } else {
+                    writeln!(text, "{} {line}", "?".repeat(WALLS.len() + 1)).unwrap();
+                }
+            }
         }
     }
     text
@@ -236,9 +358,11 @@ fn fixture() -> PathBuf {
 }
 
 /// Each wall off, alone then together, opens what the pinned table says,
-/// each wall opening something; update the table only where a change is
-/// deliberate, with `UPDATE_FIXTURES=1` and this test's priced snapshot
-/// build (`cargo xtask build --verify` runs it).
+/// each wall opening something, a line a fact of the host decides by this
+/// host's fact; update the table only where a change is deliberate, with
+/// `UPDATE_FIXTURES=1` and this test's priced snapshot build (`cargo xtask
+/// build --verify` runs it), which rewrites only this host's way of such a
+/// line.
 #[test]
 #[cfg_attr(
     not(feature = "snapshot"),
@@ -259,6 +383,7 @@ fn each_wall_off_opens_what_the_table_pins() {
         assert_eq!(code, Some(0), "{output}");
         outcomes(&output, "control")
     };
+    let facts = host_facts(&control);
     // every default on, the priced build's box is the box
     let printed = battery(&vantage, "");
     let open: Vec<&str> = rows
@@ -283,14 +408,15 @@ fn each_wall_off_opens_what_the_table_pins() {
             "with {switch} off, no row gets through: a wall no attack tests"
         );
     }
-    let rendered = render(&table);
+    let pinned = std::fs::read_to_string(fixture()).unwrap_or_default();
+    let rendered = render(&table, &facts, &pinned);
     if std::env::var_os("UPDATE_FIXTURES").is_some_and(|value| value == "1") {
         std::fs::write(fixture(), &rendered).unwrap();
-    }
-    let pinned = std::fs::read_to_string(fixture()).unwrap_or_default();
-    assert!(
-        rendered == pinned,
-        "what the walls hold differs from tests/fixtures/escape/walls_off.txt; update it only if \
+    } else {
+        assert!(
+            rendered == pinned,
+            "what the walls hold differs from tests/fixtures/escape/walls_off.txt; update it only if \
          the change is deliberate (see this test's doc):\n{rendered}"
-    );
+        );
+    }
 }

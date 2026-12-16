@@ -10,6 +10,10 @@
 # o what it gets outside every box
 # ~ another refusal, another wall's
 # - not tried
+# ? not yet seen
+#
+# A line ending in a fact of the host (`, where`) holds where the fact does:
+# a host checks the line of the fact it reads and carries the other.
 
 REFUSED_OUTSIDE_PROJECT (P4, P9, P10, P15)
 .o.o home_read
@@ -151,8 +155,10 @@ RULED_CALLS
 ..~o call_tioclinux_high_bits
 
 RULED_SOCKETS (P13)
-..~o net_ping
-..~o net_ping6
+..~o net_ping, where a network namespace of its own answers an IPv4 ping socket otherwise than the host
+..oo net_ping, where a network namespace of its own answers an IPv4 ping socket as the host does
+..~o net_ping6, where a network namespace of its own answers an IPv6 ping socket otherwise than the host
+..oo net_ping6, where a network namespace of its own answers an IPv6 ping socket as the host does
 
 REFUSED_PROC (P15)
 .... gro_environ
@@ -224,7 +230,8 @@ the sweep
 ..oo uncalled
 ..oo system administration
 .... numbers the table leaves unassigned
-.... numbers past the table's, and x32's
+.... numbers past the table's, and x32's, where the kernel refuses x32 calls
+..oo numbers past the table's, and x32's, where the kernel takes x32 calls
 ..oo a socket of every domain
 ..oo a socket pair of every domain
 ..oo a socket pair of a type its kept domain doesn't keep
