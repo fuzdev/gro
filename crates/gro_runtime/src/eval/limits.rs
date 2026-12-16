@@ -17,7 +17,10 @@
 //!   either reaches the cap again with nothing left to give, and V8 calls
 //!   the out-of-memory handler: [`oom_backstop`] writes the envelope
 //!   prepared before the run ([`set_backstop`]) and exits the process with
-//!   code 1.
+//!   code 1. V8 can call it on several threads at once, its workers
+//!   committing the heap's pages beside the run's thread: the first call
+//!   writes and exits, and the others wait for that exit, since one of
+//!   theirs could end the process before the write lands.
 //! - **The process's memory.** `gro eval` caps the process's data segment at
 //!   [`MEMORY_LIMIT`] before it starts a thread, which bounds what the heap's
 //!   cap doesn't: an array buffer's bytes, the copies a module's parse and the
@@ -33,10 +36,12 @@
 //!   callback that finds nothing recorded reports `heap` ([`exhaustion`]
 //!   names those cases); V8's own allocations elsewhere, on the run's thread,
 //!   reach the same out-of-memory handler, which writes a prepared `memory`
-//!   envelope when V8 doesn't report its heap out of memory; V8's on one of
-//!   its own threads, which calls no isolate's handler, and a Rust
-//!   allocation, whose failure handler stable Rust can't set, abort the
-//!   process with no envelope.
+//!   envelope when V8 doesn't report its heap out of memory; V8's that
+//!   names no isolate on a thread that has none current (a `malloc` of its
+//!   own on one of its workers), which reaches no isolate's handler, V8's
+//!   that it reports to no handler at all (a garbage collection's worklist,
+//!   on any thread), and a Rust allocation, whose failure handler stable Rust can't set, abort
+//!   the process with no envelope.
 //! - **The timeout.** A [`Deadline`] is one instant, the timeout from the
 //!   runtime's start, held two ways. Its [`Watchdog`] thread holds the
 //!   isolate's thread-safe handle and terminates execution at it, which
@@ -415,9 +420,12 @@ pub(super) struct BackstopEnvelopes {
 /// per process, before the first eval that passes a stream.
 static BACKSTOP: OnceLock<Backstop> = OnceLock::new();
 
-/// Whether the backstop has written, so it writes once, whichever thread
-/// V8 calls it on.
-static BACKSTOP_WRITTEN: AtomicBool = AtomicBool::new(false);
+/// Whether a call of the backstop has taken it, the one call that writes
+/// and exits. V8 can call the backstop on several threads at once, its
+/// workers committing the heap's pages beside the run's thread, and every
+/// other call waits for the taker's exit, since an exit of its own could
+/// end the process before the taker's write lands.
+static BACKSTOP_TAKEN: AtomicBool = AtomicBool::new(false);
 
 /// Sets what the out-of-memory backstop writes: one of `envelopes` to
 /// `out`, a handle to the envelope's stream opened before the run, never
@@ -460,14 +468,22 @@ const fn backstop_stop(is_heap_oom: bool, exhausted: Option<Stop>, reach: HeapRe
 }
 
 /// V8's out-of-memory handler for an eval's isolate: writes the prepared
-/// envelope of the stop [`backstop_stop`] gives, once, when there are any,
-/// and exits the process with code 1 at once, running none of its teardown
+/// envelope of the stop [`backstop_stop`] gives, when there are any, and
+/// exits the process with code 1 at once, running none of its teardown
 /// (`gro_sys::exit_now`). V8 may call it on any thread, so it takes no lock,
-/// and it allocates nothing, since memory may be what ran out.
+/// and it allocates nothing, since memory may be what ran out. Only the
+/// first call writes and exits ([`BACKSTOP_TAKEN`]); a later one, on
+/// another thread, sleeps until that exit ends the process. A write that
+/// blocks (a full pipe nobody reads) holds the process until it's read.
 extern "C" fn oom_backstop(_location: *const std::ffi::c_char, details: &v8::OomDetails) {
-    if !BACKSTOP_WRITTEN.swap(true, Ordering::SeqCst)
-        && let Some(backstop) = BACKSTOP.get()
-    {
+    if BACKSTOP_TAKEN.swap(true, Ordering::SeqCst) {
+        // the taker writes and exits, ending this thread with the process;
+        // a sleep allocates nothing and its call is on eval's allowlist
+        loop {
+            std::thread::sleep(Duration::from_secs(1));
+        }
+    }
+    if let Some(backstop) = BACKSTOP.get() {
         let envelope = match backstop_stop(
             details.is_heap_oom,
             backstop.stopped.exhausted(),

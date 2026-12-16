@@ -413,12 +413,24 @@ pub fn spawn(command: Command, stdin: &[u8]) -> Output {
 
 /// Runs `command` as [`spawn`] does, returning the child's process id with
 /// its output.
-pub fn spawn_with_pid(mut command: Command, stdin: &[u8]) -> (u32, Output) {
+pub fn spawn_with_pid(command: Command, stdin: &[u8]) -> (u32, Output) {
+    spawn_bounded(command, stdin, Stdio::piped())
+}
+
+/// Runs `command` as [`spawn`] does, its stdout written to `stdout`, a
+/// file the caller reads after, so the output's stdout is empty.
+pub fn spawn_to_file(command: Command, stdin: &[u8], stdout: File) -> Output {
+    spawn_bounded(command, stdin, stdout.into()).1
+}
+
+/// Runs `command` as [`spawn`] does, its stdout to `stdout`, read to the
+/// output's when piped.
+fn spawn_bounded(mut command: Command, stdin: &[u8], stdout: Stdio) -> (u32, Output) {
     take_build_fallback(&mut command);
     take_trusted(&mut command);
     let mut child = command
         .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
+        .stdout(stdout)
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
@@ -428,8 +440,10 @@ pub fn spawn_with_pid(mut command: Command, stdin: &[u8]) -> (u32, Output) {
         let mut pipe = child.stdin.take().unwrap();
         pipe.write_all(stdin).unwrap();
     }
-    let stdout = drain(child.stdout.take().unwrap());
+    let stdout = child.stdout.take().map(drain);
     let stderr = drain(child.stderr.take().unwrap());
+    let read_stdout =
+        |stdout: Option<JoinHandle<Vec<u8>>>| stdout.map_or_default(|pipe| pipe.join().unwrap());
     let start = Instant::now();
     let status = loop {
         if let Some(status) = child.try_wait().unwrap() {
@@ -439,7 +453,7 @@ pub fn spawn_with_pid(mut command: Command, stdin: &[u8]) -> (u32, Output) {
         if start.elapsed() > DEADLINE || rss > MAX_RSS_KIB {
             child.kill().unwrap();
             child.wait().unwrap();
-            let (stdout, stderr) = (stdout.join().unwrap(), stderr.join().unwrap());
+            let (stdout, stderr) = (read_stdout(stdout), stderr.join().unwrap());
             panic!(
                 "killed after {:?} at {rss} KiB resident: {command:?}\n{}\n{}",
                 start.elapsed(),
@@ -451,7 +465,7 @@ pub fn spawn_with_pid(mut command: Command, stdin: &[u8]) -> (u32, Output) {
     };
     let output = Output {
         status,
-        stdout: stdout.join().unwrap(),
+        stdout: read_stdout(stdout),
         stderr: without_unboxed_note(stderr.join().unwrap()),
     };
     (child.id(), output)

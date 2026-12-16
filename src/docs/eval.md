@@ -67,8 +67,10 @@ It runs only on Linux, with Landlock ABI 6 or later (Linux 6.12), from a build w
   - an array buffer's: the run is stopped and fails as `memory`, whatever the heap holds
   - the heap's own pages: as a heap at its cap, the run is stopped, or the process writes a prepared envelope and exits 1,
     with the kind the process's limit and the stop give (below)
-  - V8's own elsewhere, on the run's thread: the process writes a prepared `memory` envelope, whose `access` is `null`, and exits 1
-  - V8's on one of its own threads (a garbage collection's or a compile's),
+  - V8's own elsewhere, on the run's thread, except one V8 reports to no handler:
+    the process writes a prepared `memory` envelope, whose `access` is `null`, and exits 1
+  - V8's that names no isolate on one of its own threads (a compile's),
+    one V8 reports to no handler on any thread (a garbage collection's worklist),
     or a Rust allocation (the serializer's output, an error's report):
     the process aborts with no envelope, a message on stderr, and a signal's exit
   - growing a resizable `ArrayBuffer` (`resize`): a `RangeError` the run can catch, and the run goes on

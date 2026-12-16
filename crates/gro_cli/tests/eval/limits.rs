@@ -1,15 +1,16 @@
 //! The caps: a module's bytes, the envelope's bytes, V8's heap, the process's
 //! memory, the inherited stack limit, and the timeout.
 
+use std::fs::File;
 use std::process::Command;
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
-use crate::support::Scratch;
+use crate::support::{self, Scratch};
 use crate::{
-    Eval, eval, eval_long, eval_with, fixtures, long_timeout, memory_heavy_turn, parse, spawn,
-    wrapped_command,
+    Eval, Output, eval, eval_long, eval_with, fixtures, long_timeout, memory_heavy_turn, parse,
+    spawn, wrapped_command,
 };
 
 /// `size` bytes of a module whose first line is `first`, padded with a
@@ -392,11 +393,54 @@ fn the_room_beside_the_heap_s_cap_holds_the_engine() {
 /// `--timeout` [`long_timeout`], as [`eval_long`] passes it: each fills the
 /// heap or the memory the limit leaves.
 fn eval_under_data_limit(bytes: u64, args: &[&str]) -> Eval {
+    parse(spawn(under_data_limit(bytes, args), None))
+}
+
+/// The command [`eval_under_data_limit`] runs.
+fn under_data_limit(bytes: u64, args: &[&str]) -> Command {
     let mut prlimit = Command::new("prlimit");
     prlimit.arg(format!("--data={bytes}:{bytes}"));
     let timeout = long_timeout();
     let args = [args, &["--timeout", &timeout]].concat();
-    parse(spawn(wrapped_command(prlimit, &args), None))
+    wrapped_command(prlimit, &args)
+}
+
+/// How many times [`the_backstop_s_envelope_lands_when_threads_run_out_together`]
+/// runs its eval.
+const BACKSTOP_RUNS: usize = 16;
+
+/// The out-of-memory backstop's envelope lands when V8 runs out of memory
+/// on several threads at once: under a data limit of 256 MiB, jitless, V8's
+/// workers committing the heap's pages fail beside the run's thread, each
+/// calling the backstop, and only the first writes and exits, so no other's
+/// exit ends the process before the write lands. Stdout is a regular file,
+/// where an exit cuts a write in progress (one to a pipe is cut only before
+/// it starts), and the eval runs [`BACKSTOP_RUNS`] times, since how many
+/// threads run out together, and when, varies from run to run.
+#[test]
+#[cfg_attr(
+    not(feature = "snapshot"),
+    ignore = "a confined eval needs a snapshot build"
+)]
+fn the_backstop_s_envelope_lands_when_threads_run_out_together() {
+    let _turn = memory_heavy_turn();
+    let scratch = Scratch::new("backstop_to_file", &[]);
+    for run in 0..BACKSTOP_RUNS {
+        let path = scratch.0.join(format!("{run}.json"));
+        let output = support::spawn_to_file(
+            under_data_limit(256 << 20, &["heap_grow.js"]),
+            &[],
+            File::create(&path).unwrap(),
+        );
+        let eval = parse(Output {
+            code: output.status.code().expect("the eval exits, not killed"),
+            stdout: std::fs::read_to_string(&path).unwrap(),
+            stderr: String::from_utf8(output.stderr).unwrap(),
+        });
+        eval.assert_failed("memory", 1);
+        assert_eq!(eval.message(), OUT_OF_REACH_BACKSTOP, "run {run}");
+        assert_eq!(eval.envelope["access"], Value::Null, "run {run}");
+    }
 }
 
 /// A caller's large stack limit doesn't size the engine's threads: glibc
