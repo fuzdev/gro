@@ -236,7 +236,7 @@ const POLICY_MODE: Said = said(
     "Its mode stays writable, as every file's is, which makes the next run refuse a file it \
      can't read.",
 );
-const OWN_WRITES: Said = said(
+pub const OWN_WRITES: Said = said(
     "box.md",
     "Each tool writes only its own tool directories, its own temporary directory, and what \
      `--allow-run-write=` names for it.",

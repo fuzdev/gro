@@ -427,6 +427,71 @@ fn each_command_plans_its_box() {
     }
 }
 
+/// A command that writes no root, a check-mode one, plans writes to its
+/// tools' directories, its private temporary directory, and `/dev/null`,
+/// and nothing else, whichever of the grants table's tools that write it
+/// grants, and whether it may start a program. The closures the docs state
+/// are `escape/grant_sets.rs`'s; this holds every set of tools a closure
+/// could grant. A tool whose row writes nothing gets no tool directory at
+/// all (`table_tools`), so only the writing ones vary the plan.
+#[test]
+fn a_check_mode_plan_writes_only_tool_directories_temp_and_dev_null() {
+    let table = BuiltinGrantsTable::carried().unwrap();
+    let writers: BTreeSet<&str> = table
+        .builtins
+        .values()
+        .flatten()
+        .flat_map(|grants| grants.programs.values())
+        .filter(|grant| !grant.write.is_empty())
+        .map(|grant| grant.name.as_str())
+        .collect();
+    let writers: Vec<&str> = writers.into_iter().collect();
+    assert!(writers.len() >= 2, "{writers:?}");
+    let declared: Vec<&str> = ["@sveltejs/kit", "vite", "vitest"].into();
+    let mut planned_tool_dirs = 0;
+    for mask in 0..1_u32 << writers.len() {
+        let tools: Vec<&str> = (0..writers.len())
+            .filter(|bit| mask & (1 << bit) != 0)
+            .map(|bit| writers[bit])
+            .collect();
+        for programs in [Vec::new(), vec![node()]] {
+            let plan =
+                BoxPlan::for_run(&inputs(false, &tools, &declared, programs), &facts()).unwrap();
+            for rule in plan.rules() {
+                if !rule.rights().writes() {
+                    continue;
+                }
+                let allowed = match rule.source {
+                    RuleSource::ToolDir(dir) => {
+                        planned_tool_dirs += 1;
+                        matches!(
+                            &rule.opening,
+                            Opening::Beneath { anchor: Anchor::Project, path, .. }
+                                if path == dir.path()
+                        )
+                    }
+                    RuleSource::PrivateTemp => matches!(
+                        &rule.opening,
+                        Opening::Beneath {
+                            anchor: Anchor::PrivateTemp,
+                            ..
+                        }
+                    ),
+                    RuleSource::Device => matches!(
+                        &rule.opening,
+                        Opening::Beneath { anchor: Anchor::Slash, path, .. }
+                            if path == std::path::Path::new("dev/null")
+                    ),
+                    _ => false,
+                };
+                assert!(allowed, "{tools:?}: {}", line(rule));
+            }
+        }
+    }
+    // the control: some set of tools planned a tool directory to write
+    assert!(planned_tool_dirs > 0);
+}
+
 /// Each program of the grants table writes the tool directories its
 /// `write` names and no other's, beside what `--allow-run-write=` names for
 /// it; a program of the table that names none writes nothing of its own;

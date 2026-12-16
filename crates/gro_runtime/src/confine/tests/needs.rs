@@ -8,11 +8,12 @@ use super::{Scratch, set_mode};
 use crate::EnvPattern;
 use crate::confine::needs::{NeededProgram, RunNeeds};
 use crate::confine::plan::{
-    BoxFacts, BoxInputs, BoxPlan, EntryKind, Opening, RuleSource, RunWriteDir, RunWriteGrant,
-    TopEntry,
+    Anchor, BoxFacts, BoxInputs, BoxPlan, DirFlag, EntryKind, GrantedFlagDir, LinkedRoot,
+    NodeModules, Opening, ProgramFile, RuleSource, RunWriteDir, RunWriteGrant, TopEntry,
 };
 use crate::confine::program::{ProgramWrites, program_rights};
 use crate::confine::rules::Rights;
+use crate::confine::tool_dirs::ToolDirs;
 
 /// The rows that apply to programs granted as `granted`.
 fn needs(granted: &[(&str, Option<&Path>)], tools_start: bool) -> RunNeeds {
@@ -716,4 +717,194 @@ fn cargo_alone_executes_what_it_writes() {
             executes
         );
     }
+}
+
+/// Why a rule from `source` may read under the home directory, as
+/// `box.md`'s list of what's readable there gives the reasons, or `None`
+/// for a source that never may. No arm is a wildcard, so a new source
+/// fails to build here until it's given its reason or none.
+const fn home_reason(source: RuleSource) -> Option<&'static str> {
+    match source {
+        RuleSource::Node | RuleSource::Program => Some("a program the run pins"),
+        RuleSource::Flag(_) | RuleSource::RunWrite(_) => Some("what a grant flag names"),
+        RuleSource::Project
+        | RuleSource::UnboundedRoot
+        | RuleSource::Entry
+        | RuleSource::ToolDir(_)
+        | RuleSource::NodeModules
+        | RuleSource::Linked => Some("the project's own trees"),
+        RuleSource::PrivateTemp => Some("the run's temporary directory"),
+        RuleSource::GitHome | RuleSource::GitDir => Some("what git reads"),
+        RuleSource::CargoConfig
+        | RuleSource::CargoCache
+        | RuleSource::RustupConfig
+        | RuleSource::RustupToolchains => Some("what cargo and rustup read"),
+        RuleSource::System | RuleSource::Device | RuleSource::Proc => None,
+    }
+}
+
+/// Everything a run reads under the home directory is there for one of the
+/// reasons `box.md` lists, by the input that names it: a run at `/p` whose
+/// pinned programs, grant flags, run-write directory, linked package,
+/// linked `node_modules`, and git's, cargo's, and rustup's files, as facts
+/// written here, all lie under `/h`, each rule under `/h` traced to its
+/// source's reason and to the path an input gave that source. The private
+/// temporary directory's rules are anchored where `TMPDIR` puts it, which
+/// these inputs don't name.
+#[test]
+fn what_is_readable_under_home_is_there_for_a_listed_reason() {
+    let home = Path::new("/h");
+    let flag = |flag, real: &str| GrantedFlagDir {
+        flag,
+        dir: real.to_owned(),
+        real: real.into(),
+    };
+    let inputs = BoxInputs {
+        root: "/p".into(),
+        spawns: true,
+        programs: vec![
+            ProgramFile::Node {
+                found: "/h/bin/node".into(),
+                real: "/h/node/bin/node".into(),
+                script: false,
+            },
+            ProgramFile::Direct {
+                real: "/h/bin/tool".into(),
+            },
+        ],
+        flags: vec![
+            flag(DirFlag::Read, "/h/read"),
+            flag(DirFlag::RunIn, "/h/run_in"),
+            flag(DirFlag::Write, "/h/write"),
+        ],
+        run_writes: vec![RunWriteGrant {
+            program: "cargo".to_owned(),
+            dirs: vec![RunWriteDir {
+                named: "cargo".to_owned(),
+                dir: "/h/run_write".to_owned(),
+                real: "/h/run_write".into(),
+            }],
+        }],
+        home: Some(home.to_owned()),
+        needs: needs(
+            &[
+                ("cargo", Some(Path::new("/h/.cargo/bin/rustup"))),
+                ("git", None),
+            ],
+            true,
+        ),
+        ..BoxInputs::default()
+    };
+    let facts = BoxFacts {
+        entries: vec![TopEntry {
+            name: "src".into(),
+            kind: EntryKind::Directory,
+        }],
+        node_modules: NodeModules::Link {
+            real: "/h/other/node_modules".into(),
+            present: ToolDirs::default(),
+            checkout: true,
+            main_checkout: false,
+        },
+        linked: vec![LinkedRoot {
+            real: "/h/pkg".into(),
+            entry: "/p/node_modules/pkg".into(),
+        }],
+        git_home: vec!["/h/.gitconfig".into()],
+        git_dirs: vec!["/h/main/.git".into()],
+        need_reads: vec![
+            ("/h/.cargo/config.toml".into(), RuleSource::CargoConfig),
+            ("/h/.cargo/registry".into(), RuleSource::CargoCache),
+            ("/h/.rustup/settings.toml".into(), RuleSource::RustupConfig),
+            ("/h/.rustup/toolchains".into(), RuleSource::RustupToolchains),
+        ],
+        ..BoxFacts::default()
+    };
+    let plan = BoxPlan::for_run(&inputs, &facts).unwrap();
+    // the paths an input gave each source
+    let named = |source: RuleSource| -> Vec<PathBuf> {
+        match source {
+            RuleSource::Node | RuleSource::Program => inputs
+                .programs
+                .iter()
+                .map(|program| match program {
+                    ProgramFile::Direct { real } | ProgramFile::Node { real, .. } => real.clone(),
+                })
+                .collect(),
+            RuleSource::Flag(kind) => inputs
+                .flags
+                .iter()
+                .filter(|flag| flag.flag == kind)
+                .map(|flag| flag.real.clone())
+                .collect(),
+            RuleSource::RunWrite(index) => inputs.run_writes[index]
+                .dirs
+                .iter()
+                .map(|dir| dir.real.clone())
+                .collect(),
+            RuleSource::NodeModules => vec!["/h/other/node_modules".into()],
+            RuleSource::Linked => facts
+                .linked
+                .iter()
+                .map(|linked| linked.real.clone())
+                .collect(),
+            RuleSource::GitHome => facts.git_home.clone(),
+            RuleSource::GitDir => facts.git_dirs.clone(),
+            _ => facts
+                .need_reads
+                .iter()
+                .filter(|(_, need)| *need == source)
+                .map(|(path, _)| path.clone())
+                .collect(),
+        }
+    };
+    let mut reasons = BTreeSet::new();
+    for rule in plan.rules() {
+        let path = match &rule.opening {
+            Opening::Real { path, .. } => path.clone(),
+            Opening::Beneath {
+                anchor: Anchor::Slash,
+                path,
+                ..
+            } => Path::new("/").join(path),
+            Opening::Beneath {
+                anchor: Anchor::Project,
+                path,
+                ..
+            } => inputs.root.join(path),
+            // where `TMPDIR` puts it, the run's temporary directory's reason
+            Opening::Beneath {
+                anchor: Anchor::PrivateTemp,
+                ..
+            } => continue,
+        };
+        if !path.starts_with(home) {
+            continue;
+        }
+        let reason = home_reason(rule.source);
+        assert!(
+            reason.is_some(),
+            "{} from {:?} under the home directory",
+            path.display(),
+            rule.source
+        );
+        assert!(
+            named(rule.source).contains(&path),
+            "{} from {:?}, which no input named",
+            path.display(),
+            rule.source
+        );
+        reasons.extend(reason);
+    }
+    // the control: every reason an input here gives was met
+    assert_eq!(
+        reasons,
+        BTreeSet::from([
+            "a program the run pins",
+            "what a grant flag names",
+            "the project's own trees",
+            "what git reads",
+            "what cargo and rustup read",
+        ])
+    );
 }

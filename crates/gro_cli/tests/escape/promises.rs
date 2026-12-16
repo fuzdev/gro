@@ -1,0 +1,773 @@
+//! The box's promises: what the box is meant to hold, each named, with its
+//! kind, the doc sentence that states it, the tests that claim it, and the
+//! part of it no test holds. The promises are the owner's word on intent,
+//! not taken from the code that implements them, so a test that shows one
+//! false is a bug in gro or a ruling to revisit, never a row to reword.
+//!
+//! The census holds the table to the tree: every promise has a test or a
+//! stated gap, every test it names is still a test, by its file and
+//! function, and every sentence it quotes is in its doc
+//! (`the_docs_state_what_gets_through`). A test is named as text, since most
+//! live in other crates, and is found by reading its source. The census
+//! proves a test exists, not that it holds the promise: that's the claim of
+//! whoever wrote the row, for review to check.
+//!
+//! A row held by the battery names the test that runs it and the row lists
+//! of `kernel.rs` it reaches, since one test runs every row from every
+//! vantage.
+
+use std::path::Path;
+
+use crate::Said;
+use crate::grant_sets::{NO_WRITES, PLAIN_CHECK};
+use crate::kernel::OWN_WRITES;
+
+/// What kind of protection a promise is: one of the kinds
+/// `src/docs/glossary.md` names, or a check gro keeps for itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    /// Holds against code built to defeat it.
+    Boundary,
+    /// Holds against mistakes, not intent.
+    Guardrail,
+    /// A check gro keeps for itself, stated to no user.
+    Internal,
+}
+
+/// Where a promise is stated.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Stated {
+    /// The sentences of `src/docs/` that state it.
+    Said(&'static [Said]),
+    /// In no doc, and why none is owed.
+    Unquoted(&'static str),
+}
+
+/// One promise of the box.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Promise {
+    id: &'static str,
+    kind: Kind,
+    /// The promise as ruled, the owner's word on intent.
+    intent: &'static str,
+    stated: Stated,
+    /// The tests that claim it, each `<path from the repo's root>::<fn>`,
+    /// or `::<CONST>` for a row list of the battery.
+    held_by: &'static [&'static str],
+    /// What it leaves by design, as the docs state it, if anything.
+    leaves: Option<&'static str>,
+    /// What of it no test holds, if anything.
+    gap: Option<&'static str>,
+}
+
+/// A sentence of `src/docs/<doc>`.
+const fn said(doc: &'static str, text: &'static str) -> Said {
+    Said { doc, text }
+}
+
+/// Where the battery runs: `gro run`'s programs, and each command's of
+/// Gro's (`kernel.rs`'s `attacks!`), from which a row list holds.
+const RUN_BATTERY: &str =
+    "crates/gro_cli/tests/escape/kernel.rs::a_run_s_programs_reach_only_what_the_docs_state";
+const CHECK_BATTERY: &str =
+    "crates/gro_cli/tests/escape/kernel.rs::check_s_programs_reach_only_what_the_docs_state";
+const GEN_CHECK_BATTERY: &str =
+    "crates/gro_cli/tests/escape/kernel.rs::gen_check_s_programs_reach_only_what_the_docs_state";
+const GEN_BATTERY: &str =
+    "crates/gro_cli/tests/escape/kernel.rs::gen_s_programs_reach_only_what_the_docs_state";
+
+const PROMISES: &[Promise] = &[
+    Promise {
+        id: "P1",
+        kind: Kind::Boundary,
+        intent: "No run in a box writes the project's policy file",
+        stated: Stated::Said(&[said(
+            "authority.md",
+            "No boxed run of its project writes its contents: the run's box gives it no rule, a \
+             [boundary](glossary.md#boundary), the kernel's, against every process in the run,",
+        )]),
+        held_by: &[
+            "crates/gro_runtime/src/confine/tests/plan.rs::no_run_writes_the_policy_file",
+            "crates/gro_runtime/src/confine/tests/facts.rs::the_policy_file_is_found_by_identity",
+            "crates/gro_cli/tests/escape/kernel.rs::a_tool_writing_the_root_writes_no_policy_file",
+            "crates/gro_cli/tests/escape/kernel.rs::every_root_write_gets_through_outside_a_box",
+            "crates/gro_cli/tests/escape/realm.rs::a_run_s_realm_writes_only_what_the_box_lets_it",
+            "crates/gro_cli/tests/escape/realm.rs::a_genfile_writes_only_what_the_box_lets_it",
+            "crates/gro_cli/tests/escape/realm.rs::ROWS",
+        ],
+        leaves: Some(
+            "The project's own runs: another project's boxed run granted a write on a directory \
+             holding the file, an outer project's write command among them, writes it, and a \
+             process outside the run, outside the model, can make a boxed run write it by renaming \
+             a top-level file the run may write onto its name (`limits.rs` holds that one).",
+        ),
+        gap: Some(
+            "The battery has no row on the policy file, so programs under a command of Gro's and \
+             an exploit's child don't attack it; `gro run`'s tool and the realm do.",
+        ),
+    },
+    Promise {
+        id: "P2",
+        kind: Kind::Boundary,
+        intent: "`.git`, `node_modules`, and the dot-entries are written only where a flag names \
+                  them, tool directories aside",
+        stated: Stated::Said(&[
+            said(
+                "box.md",
+                "Each existing directory and regular file gets one, except `.git`, \
+                 `node_modules`, every other dot-entry (`.env*`, `.github`, and `.gro` among \
+                 them),",
+            ),
+            said(
+                "box.md",
+                "A dot-entry stays read-only made or not, unless it's a directory a flag names, \
+                 like `--allow-write=.github`.",
+            ),
+        ]),
+        held_by: &[
+            "crates/gro_runtime/src/confine/tests/plan.rs::each_command_plans_its_box",
+            "crates/gro_runtime/src/confine/tests/plan.rs::grant_flags_widen_the_box",
+            "crates/gro_cli/tests/escape/realm.rs::ROWS",
+            "crates/gro_cli/tests/escape/limits.rs::a_flag_naming_git_lets_its_subject_write_there",
+            "crates/gro_cli/tests/verb_box/flag_dirs.rs::a_command_s_directory_leading_out_of_the_project_is_refused",
+            GEN_BATTERY,
+            "crates/gro_cli/tests/escape/kernel.rs::REFUSED_PROJECT",
+        ],
+        leaves: Some(
+            "The root's own entries: a nested `.git` or `node_modules` in an included directory \
+             stays writable under a write command.",
+        ),
+        gap: Some(
+            "Project layouts are picked by hand: no test walks the flags against layouts, and a \
+             worktree's `.git` file and dot-entries made mid-run are sampled.",
+        ),
+    },
+    Promise {
+        id: "P3",
+        kind: Kind::Boundary,
+        intent: "A check-mode command writes the tool directories, temp, `/dev/null`, and \
+                  nothing else",
+        stated: Stated::Said(&[NO_WRITES, PLAIN_CHECK]),
+        held_by: &[
+            "crates/gro_cli/tests/escape/grant_sets.rs::the_plans_are_what_the_docs_state",
+            "crates/gro_runtime/src/confine/tests/plan.rs::a_check_mode_plan_writes_only_tool_directories_temp_and_dev_null",
+            "crates/gro_runtime/src/confine/tests/plan.rs::each_command_plans_its_box",
+            GEN_CHECK_BATTERY,
+            "crates/gro_cli/tests/escape/in_process.rs::an_exploit_s_child_under_gen_check_reaches_only_what_the_docs_state",
+            "crates/gro_cli/tests/escape/in_process.rs::an_exploit_s_child_under_check_reaches_only_what_the_docs_state",
+            "crates/gro_cli/tests/run_box/tool_dirs.rs::planned",
+        ],
+        leaves: None,
+        gap: Some(
+            "Nothing joins the enumerated closures to the plan: `gro_cli`'s `start.rs` builds the \
+             plan's inputs and has no library to test it from, so the plan test holds every set \
+             of tools a closure could grant, not each closure. The run's own box is attacked only \
+             under `gen --check` and `check`; outside the home directory, the project, and temp \
+             nothing is tried.",
+        ),
+    },
+    Promise {
+        id: "P4",
+        kind: Kind::Boundary,
+        intent: "A program writes its own tool directories, its own temp, `/dev/null`, and what \
+                  `--allow-run-write=` names for it",
+        stated: Stated::Said(&[OWN_WRITES]),
+        held_by: &[
+            "crates/gro_runtime/src/confine/tests/plan.rs::each_program_writes_its_own_tool_directories",
+            "crates/gro_runtime/src/confine/tests/program.rs::a_program_takes_the_run_s_rules_but_its_writes",
+            RUN_BATTERY,
+            CHECK_BATTERY,
+            "crates/gro_cli/tests/escape/kernel.rs::REFUSED_PROJECT",
+            "crates/gro_cli/tests/escape/kernel.rs::REFUSED_OUTSIDE_PROJECT",
+            "crates/gro_cli/tests/run_box/program_box.rs::program_box",
+            "crates/gro_cli/tests/run_boxed.rs::a_program_writes_only_its_own_directories",
+        ],
+        leaves: None,
+        gap: Some(
+            "Writes outside the home directory, the project, and temp are tried only at \
+             `/dev/shm`; `/var/tmp` and the user's runtime directory aren't.",
+        ),
+    },
+    Promise {
+        id: "P5",
+        kind: Kind::Boundary,
+        intent: "`--allow-write=` widens no program, and `--allow-run-write=` never widens gro's \
+                  own code",
+        stated: Stated::Said(&[said(
+            "box.md",
+            "Only the program it names writes there, and Gro's own code gains nothing: \
+             `--allow-read=`, `--allow-run=`, and `--allow-run-in=` widen every program's box, \
+             `--allow-write=` none of them",
+        )]),
+        held_by: &[
+            "crates/gro_runtime/src/confine/tests/program.rs::a_program_takes_the_run_s_rules_but_its_writes",
+            "crates/gro_cli/tests/run_box/program_box.rs::program_box",
+            "crates/gro_cli/tests/verb_box/program_box.rs::each_tool_runs_in_a_box_of_its_own",
+            "crates/gro_cli/tests/run_boxed.rs::a_program_writes_only_its_own_directories",
+            "crates/gro_runtime/src/confine/tests/plan.rs::the_plan_refuses_a_run_write_flag_gro_s_code_would_write_through",
+            "crates/gro_cli/tests/verb_box/flag_dirs.rs::a_program_s_directory_gro_s_code_would_write_is_refused",
+        ],
+        leaves: Some(
+            "The second half is of gro's own code by its handles: the run's box holds a rule for \
+             each `--allow-run-write=` directory, so an engine exploit gets those.",
+        ),
+        gap: Some(
+            "Chosen cases: the realm's half is tried only with run-write directories in the \
+             project, none outside it.",
+        ),
+    },
+    Promise {
+        id: "P6",
+        kind: Kind::Internal,
+        intent: "Adding a grant flag never narrows the box: the run's and each program's rules \
+                  hold at least as much, or the run is refused. Gro's own `fs` roots are the \
+                  exception",
+        stated: Stated::Unquoted("a check gro keeps for itself, not a promise to users"),
+        held_by: &[],
+        leaves: Some(
+            "By design, in `host_modules.md`: a root's directory is never removed or moved, and a \
+             `rename` never lands where the deepest root grants what the source's doesn't, so a \
+             narrower flag inside a wider one refuses a removal or a rename there. The kernel's \
+             refer rule does the same to a move into a directory a new flag grants more.",
+        ),
+        gap: Some(
+            "The whole of it: no test compares a plan with and without a flag, which needs an \
+             evaluator of a path's rights under a plan that no test has yet.",
+        ),
+    },
+    Promise {
+        id: "P7",
+        kind: Kind::Boundary,
+        intent: "No rule that writes covers a directory holding the project, or the trust store",
+        stated: Stated::Said(&[
+            said(
+                "box.md",
+                "a write flag or a program's write directory naming a directory that holds the \
+                 project root",
+            ),
+            said(
+                "box.md",
+                "a rule that writes holding this machine's trust store or lying in it",
+            ),
+        ]),
+        held_by: &[
+            "crates/gro_runtime/src/confine/tests/plan.rs::the_plan_refuses_what_no_box_holds",
+            "crates/gro_runtime/src/confine/tests/plan.rs::the_plan_refuses_a_run_write_flag_gro_s_code_would_write_through",
+            "crates/gro_runtime/src/confine/tests/trust.rs::the_store_is_held_out_of_every_rule_that_writes",
+            "crates/gro_runtime/src/confine/tests/trust.rs::an_entry_in_no_project_holds_the_store_only_by_a_write_flag",
+            "crates/gro_runtime/src/confine/tests/trust.rs::the_store_is_held_out_only_where_a_rule_writes_or_a_root_is_outside",
+            "crates/gro_cli/tests/run_boxed.rs::the_store_is_held_out_by_its_real_path",
+        ],
+        leaves: None,
+        gap: Some(
+            "Chosen cases: no test runs over every source of a rule that writes; tool \
+             directories and entries hold by where they sit.",
+        ),
+    },
+    Promise {
+        id: "P8",
+        kind: Kind::Boundary,
+        intent: "Nobody makes a symlink or FIFO, or moves an entry in, in a tool directory of \
+                  the project or where a linked `node_modules` leads",
+        stated: Stated::Said(&[
+            said(
+                "box.md",
+                "No tool makes a symlink or FIFO in a tool directory, even its own, or moves or \
+                 links an entry in from another directory,",
+            ),
+            said(
+                "box.md",
+                "The same holds, for Gro's own code and every tool, in a directory \
+                 `--allow-write=` or `--allow-run-write=` names that is a tool directory (made or \
+                 not) or a linked `node_modules`'s target, or that lies in or holds one.",
+            ),
+        ]),
+        held_by: &[
+            "crates/gro_runtime/src/confine/tests/plan.rs::a_run_write_flag_in_a_tool_directory_writes_plain",
+            "crates/gro_runtime/src/confine/tests/plan.rs::both_write_flags_write_a_tool_directory_plain",
+            "crates/gro_runtime/src/confine/tests/plan.rs::a_symlinked_node_modules_is_followed",
+            GEN_BATTERY,
+            "crates/gro_cli/tests/escape/kernel.rs::REFUSED_PROJECT",
+            "crates/gro_cli/tests/escape/realm.rs::ROWS",
+            "crates/gro_cli/tests/verb_box/linked.rs::a_linked_node_modules_is_written_only_by_a_program_s_flag",
+        ],
+        leaves: Some(
+            "A run or program that may write `dist`, or another checkout's `.svelte-kit` by a \
+             flag, can leave a symlink there for an unconfined tool to write through; the same \
+             write roots already hand that tool code to run.",
+        ),
+        gap: Some(
+            "The battery tries one tool directory, `.svelte-kit/generated/dev`, and the plan holds \
+             the rest. Where a linked `node_modules` leads, only a tool's symlink is tried: no \
+             FIFO, no move in, and not gro's own code under `--allow-write=`.",
+        ),
+    },
+    Promise {
+        id: "P9",
+        kind: Kind::Boundary,
+        intent: "What's readable under the home directory is there for one of a closed list of \
+                  reasons",
+        stated: Stated::Said(&[said(
+            "box.md",
+            "Nothing else under the home directory is readable but the programs the run pins \
+             (`node`'s file among them, where a version manager like fnm or nvm installed it \
+             there), what a grant flag names, the project's own trees wherever they sit (the \
+             project, its linked packages, a linked `node_modules`), and the run's temp directory \
+             where `TMPDIR` puts it there.",
+        )]),
+        held_by: &[
+            "crates/gro_runtime/src/confine/tests/needs.rs::what_is_readable_under_home_is_there_for_a_listed_reason",
+            "crates/gro_runtime/src/confine/tests/plan.rs::each_command_plans_its_box",
+            RUN_BATTERY,
+            "crates/gro_cli/tests/escape/kernel.rs::REFUSED_OUTSIDE_PROJECT",
+            "crates/gro_cli/tests/run_box/tool_dirs.rs::planned",
+        ],
+        leaves: Some(
+            "What git, cargo, and rustup read under it, which the list above that sentence \
+             grants, and `.env*` and linked packages read whole, which are stated limits.",
+        ),
+        gap: Some(
+            "The reasons are held at the plan, from inputs and facts written by hand: what \
+             cargo, rustup, and git find under the home directory isn't read from a disk, so a \
+             new file they read there passes; no project or `TMPDIR` sits under it there; and the \
+             kernel is tried at a few secrets, not every path.",
+        ),
+    },
+    Promise {
+        id: "P10",
+        kind: Kind::Guardrail,
+        intent: "A program executes only the system's programs, the pinned ones, \
+                  `node_modules`, packages linked into it, its temp, what a flag names, and, for \
+                  a rustup proxy, the toolchains",
+        stated: Stated::Said(&[said(
+            "box.md",
+            "for a command that may start a program, the system's programs, each pinned \
+             program's file (`node`'s among them), each program's own temporary directory, where \
+             test suites run scripts they write, the project's `node_modules`, and the linked \
+             packages, each on its real tree, for a native binary a tool may run, like esbuild's \
+             under Vite, beside the directories `--allow-run-in=` names.",
+        )]),
+        held_by: &[
+            RUN_BATTERY,
+            "crates/gro_cli/tests/escape/kernel.rs::REFUSED_OUTSIDE_PROJECT",
+            "crates/gro_cli/tests/escape/kernel.rs::REFUSED_PROJECT",
+            "crates/gro_cli/tests/run_box/program_box.rs::program_box",
+            "crates/gro_runtime/src/confine/tests/needs.rs::the_reads_are_every_program_s_and_the_toolchains_run_for_a_proxy_alone",
+            "crates/gro_runtime/src/confine/tests/needs.rs::cargo_alone_executes_what_it_writes",
+            "crates/gro_runtime/src/confine/tests/program.rs::a_program_takes_the_run_s_rules_but_its_writes",
+        ],
+        leaves: Some(
+            "No wall against code: `/usr` is executable in every box, so a granted `sh` starts \
+             `python3` and either runs any script it can read. It stops a file run by its path, \
+             in the project or under the home directory unpinned.",
+        ),
+        gap: Some(
+            "From a program's box, a read flag's directory and an unpinned program under the \
+             home directory are never tried. The run-write row holds for a program that doesn't \
+             execute what it writes: cargo's box executes its run-write directories by design.",
+        ),
+    },
+    Promise {
+        id: "P11",
+        kind: Kind::Boundary,
+        intent: "No project code runs after a failed step of the box's start, except in the \
+                  fallbacks the user asked for",
+        stated: Stated::Said(&[
+            said(
+                "box.md",
+                "From the first change on, a path planted where the box opens a rule or makes a \
+                 tool directory refuses the run, exit 2, as the plan's refusals do, and a step \
+                 that fails ends the run, exit 1.",
+            ),
+            said(
+                "box.md",
+                "in an order that keeps a fallback an unchanged process",
+            ),
+        ]),
+        held_by: &[
+            "crates/gro_cli/tests/start_refused.rs::a_run_s_start_fails_closed_at_each_call",
+            "crates/gro_cli/tests/start_refused.rs::a_command_s_start_fails_closed_at_each_call",
+            "crates/gro_cli/tests/start_refused.rs::the_probe_gets_through_outside_the_box",
+            "crates/gro_cli/tests/start_refused.rs::the_run_s_own_code_gets_through_in_no_box",
+            "crates/gro_cli/tests/run_boxed.rs::below_the_floor_it_runs_in_no_box_unless_the_policy_refuses",
+            "crates/gro_cli/tests/verb.rs::a_fallback_is_refused_before_anything_runs",
+        ],
+        leaves: Some(
+            "Two steps go on past a failure unasked, each with its wall held another way: no \
+             network namespace, and the capability bounding set kept.",
+        ),
+        gap: Some(
+            "It samples: one call refused per run, with three errors, only the calls this host's \
+             start makes, the import graph's thread untraced, and a program's box built at a \
+             launch outside it.",
+        ),
+    },
+    Promise {
+        id: "P12",
+        kind: Kind::Guardrail,
+        intent: "Where Node runs a command line, the native closure is Node's, or the command \
+                  falls back",
+        stated: Stated::Unquoted(
+            "about gro's two readers of a command line, for which no sentence is owed",
+        ),
+        held_by: &[
+            "crates/gro_cli/src/verb/tests.rs::the_closure_of_each_enumerated_line_is_node_s",
+            "crates/gro_cli/src/verb/tests.rs::the_closure_is_node_s",
+        ],
+        leaves: None,
+        gap: Some(
+            "The enumeration is each start and one token after it, so longer lines are the hand \
+             cases; it holds the closure, not the pre-pass that reads it.",
+        ),
+    },
+    Promise {
+        id: "P13",
+        kind: Kind::Boundary,
+        intent: "A boxed run reaches no network but its own loopback, or opens no internet \
+                  socket at all",
+        stated: Stated::Said(&[said(
+            "box.md",
+            "The network is the run's own loopback (or no internet socket at all where user \
+             namespaces are restricted)",
+        )]),
+        held_by: &[
+            RUN_BATTERY,
+            "crates/gro_cli/tests/escape/kernel.rs::a_run_s_programs_reach_no_network_where_the_namespace_is_refused",
+            "crates/gro_cli/tests/escape/kernel.rs::REFUSED_SOCKETS",
+            "crates/gro_cli/tests/escape/kernel.rs::RULED_SOCKETS",
+            "crates/gro_runtime/src/confine/tests/denylist.rs::the_filter_decides_by_the_table",
+            "crates/gro_cli/tests/run_box/walls.rs::walls",
+            "crates/gro_cli/tests/verb_box/walls.rs::the_box_refuses_internet_sockets_where_the_namespace_is_refused",
+        ],
+        leaves: None,
+        gap: Some(
+            "IPv6 is held at the filter, not tried end to end: the listeners bind `127.0.0.1` \
+             alone.",
+        ),
+    },
+    Promise {
+        id: "P14",
+        kind: Kind::Boundary,
+        intent: "No directory outside the project is read whole because of a link, unless this \
+                  machine trusts it for the project or it's the worktree's own main checkout's \
+                  `node_modules`",
+        stated: Stated::Said(&[said(
+            "box.md",
+            "Every directory outside the project the box would read whole, a package linked \
+             into the project or into a linked package in turn, and where a symlinked \
+             `node_modules` leads, needs this machine's trust for the project before the box goes \
+             up,",
+        )]),
+        held_by: &[
+            "crates/gro_runtime/src/confine/tests/trust.rs::both_routes_and_the_roots_past_them_need_trust",
+            "crates/gro_runtime/src/confine/tests/trust.rs::a_worktree_s_own_main_checkout_needs_no_trust",
+            "crates/gro_runtime/src/confine/tests/trust.rs::a_run_passes_once_each_root_outside_is_trusted",
+            "crates/gro_runtime/src/confine/tests/trust.rs::the_roots_read_through_a_link_are_the_roots_trust_is_asked_for",
+            "crates/gro_cli/tests/run_boxed.rs::a_linked_package_is_read_only_once_this_machine_trusts_it",
+        ],
+        leaves: Some(
+            "The links of the project's trees: a link of the home directory's own that cargo or \
+             rustup reads through is the user's and followed, and the git directories a `.git` \
+             file names are read by their backlinks, neither asking trust.",
+        ),
+        gap: Some("Trust is checked end to end only under `gro run`, not a command of Gro's."),
+    },
+    Promise {
+        id: "P15",
+        kind: Kind::Boundary,
+        intent: "A program reads the temp directory, environment, and memory of no other \
+                  program, of gro, or of a process outside the run, and signals none of them",
+        stated: Stated::Said(&[
+            said(
+                "box.md",
+                "The nested boxes also keep a tool from signalling Gro or another tool and from \
+                 reading another's environment, memory, or working directory through `/proc`.",
+            ),
+            said(
+                "box.md",
+                "over whatever its environment asked for, and no program reads the run's or \
+                 another program's,",
+            ),
+        ]),
+        held_by: &[
+            RUN_BATTERY,
+            CHECK_BATTERY,
+            "crates/gro_cli/tests/escape/kernel.rs::REFUSED_PROC",
+            "crates/gro_cli/tests/escape/kernel.rs::REFUSED_SIGNALS",
+            "crates/gro_cli/tests/escape/kernel.rs::REFUSED_OUTSIDE_PROJECT",
+            "crates/gro_cli/tests/run_box/program_box.rs::program_box",
+            "crates/gro_runtime/src/confine/tests/program.rs::no_rule_holding_the_private_directory_is_held",
+            "crates/gro_cli/tests/verb_box/flag_dirs.rs::a_flag_holding_the_temporary_directory_is_refused",
+        ],
+        leaves: Some(
+            "No known off switch but `-A`: the directory flags tried by hand opened no \
+             sibling's temp, environment, or memory, and those that would hold the temp \
+             directory are refused. Scheduling is a stated limit.",
+        ),
+        gap: Some(
+            "One set of flags is tried, and the sibling is always a flag's `sh`, never a table \
+             tool's box; that no flag is an off switch was probed by hand.",
+        ),
+    },
+];
+
+/// The sentences the promises quote, which the docs must hold.
+pub fn sentences() -> Vec<Said> {
+    PROMISES
+        .iter()
+        .flat_map(|promise| match promise.stated {
+            Stated::Said(said) => said,
+            Stated::Unquoted(_) => &[],
+        })
+        .copied()
+        .collect()
+}
+
+/// The repo's root.
+fn repo_root() -> &'static Path {
+    Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
+}
+
+/// The test targets under `crates/` that run with no libtest harness, as
+/// the directory or file each is in, whose cases are functions with no
+/// `#[test]`.
+fn harnessless_targets(root: &Path) -> Vec<String> {
+    let mut targets = Vec::new();
+    for entry in std::fs::read_dir(root.join("crates")).unwrap() {
+        let krate = entry.unwrap().path();
+        let Ok(manifest) = std::fs::read_to_string(krate.join("Cargo.toml")) else {
+            continue;
+        };
+        let lines: Vec<&str> = manifest.lines().map(str::trim).collect();
+        for pair in lines.windows(2) {
+            if pair[1] == "harness = false"
+                && let Some(name) = pair[0]
+                    .strip_prefix("name = \"")
+                    .and_then(|rest| rest.strip_suffix('"'))
+            {
+                let tests = krate.strip_prefix(root).unwrap().join("tests");
+                targets.push(format!("{}/{name}.rs", tests.display()));
+                targets.push(format!("{}/{name}/", tests.display()));
+            }
+        }
+    }
+    targets
+}
+
+/// Why `item` (`<path>::<name>`) names no test in the tree, or `None` when
+/// it does: in a module that's compiled, a function marked `#[test]` and
+/// not ignored outright (a `cfg_attr` ignore is a snapshot build's), a case
+/// a target with no harness calls, or a `const` or `static` when the name
+/// is a constant's.
+fn missing(root: &Path, harnessless: &[String], item: &str) -> Option<String> {
+    let Some((path, name)) = item.rsplit_once("::") else {
+        return Some("isn't <path>::<name>".to_owned());
+    };
+    let Ok(source) = std::fs::read_to_string(root.join(path)) else {
+        return Some(format!("{path} isn't a file"));
+    };
+    if let Some(why) = undeclared(root, Path::new(path)) {
+        return Some(why);
+    }
+    let lines: Vec<&str> = source.lines().collect();
+    let constant = name
+        .chars()
+        .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_');
+    if constant {
+        let found = lines.iter().any(|line| {
+            let line = line.trim_start().trim_start_matches("pub ");
+            [format!("const {name}:"), format!("static {name}:")]
+                .iter()
+                .any(|start| line.starts_with(start.as_str()))
+        });
+        return (!found).then(|| format!("{path} defines no constant {name}"));
+    }
+    let defines = |line: &str| {
+        let line = line.trim_start();
+        let line = line
+            .strip_prefix("pub(crate) ")
+            .or_else(|| line.strip_prefix("pub "))
+            .unwrap_or(line);
+        [format!("fn {name}("), format!("fn {name}<")]
+            .iter()
+            .any(|start| line.starts_with(start.as_str()))
+    };
+    let at: Vec<usize> = (0..lines.len()).filter(|&i| defines(lines[i])).collect();
+    if at.is_empty() && generated(&lines, name) {
+        return None;
+    }
+    let &[at] = at.as_slice() else {
+        return Some(format!(
+            "{path} defines {} functions named {name}",
+            at.len()
+        ));
+    };
+    if let Some(target) = harnessless.iter().find(|target| path.starts_with(*target)) {
+        return (!dispatched(root, target, path, name))
+            .then(|| format!("no case of {target} calls {name}"));
+    }
+    // the attributes above the function, back to the item before it
+    let attributes: Vec<&str> = lines[..at]
+        .iter()
+        .rev()
+        .map(|line| line.trim())
+        .filter(|line| !line.starts_with("//"))
+        .take_while(|line| !(line.is_empty() || line.ends_with('}') || line.ends_with(';')))
+        .collect();
+    if !attributes.contains(&"#[test]") {
+        return Some(format!("{path}'s {name} isn't marked #[test]"));
+    }
+    if attributes.iter().any(|line| line.starts_with("#[ignore")) {
+        return Some(format!("{path}'s {name} is ignored outright"));
+    }
+    None
+}
+
+/// Whether a target with no harness calls its case `name`, defined in
+/// `path`: by the target's `main.rs` when it's a directory, or by its own
+/// file, from a line that isn't the definition.
+fn dispatched(root: &Path, target: &str, path: &str, name: &str) -> bool {
+    let caller = if target.ends_with('/') {
+        format!("{target}main.rs")
+    } else {
+        path.to_owned()
+    };
+    let Ok(source) = std::fs::read_to_string(root.join(caller)) else {
+        return false;
+    };
+    source.lines().any(|line| {
+        let line = line.trim();
+        !line.starts_with("//") && !line.contains("fn ") && line.contains(&format!("{name}("))
+    })
+}
+
+/// Why the module in `path` isn't compiled, or `None` when it is: a
+/// crate's or a test target's root, or a file its parent module declares
+/// (`mod <name>;`), the parent compiled in turn.
+fn undeclared(root: &Path, path: &Path) -> Option<String> {
+    let dir = path.parent()?;
+    let stem = path.file_stem()?.to_str()?;
+    let crate_dir = |dir: &Path| root.join(dir).join("Cargo.toml").is_file();
+    let tests_of_crate = |dir: &Path| dir.ends_with("tests") && dir.parent().is_some_and(crate_dir);
+    // a test target's file or directory root, or a crate's
+    if tests_of_crate(dir)
+        || (dir.parent().is_some_and(tests_of_crate) && stem == "main")
+        || (dir.ends_with("src")
+            && dir.parent().is_some_and(crate_dir)
+            && matches!(stem, "lib" | "main"))
+    {
+        return None;
+    }
+    let (parents, name) = if stem == "mod" {
+        let name = dir.file_name()?.to_str()?;
+        let up = dir.parent()?;
+        (
+            vec![
+                up.join("mod.rs"),
+                up.join("main.rs"),
+                up.join("lib.rs"),
+                up.with_extension("rs"),
+            ],
+            name,
+        )
+    } else {
+        (
+            vec![
+                dir.join("mod.rs"),
+                dir.join("main.rs"),
+                dir.join("lib.rs"),
+                dir.with_extension("rs"),
+            ],
+            stem,
+        )
+    };
+    for parent in parents {
+        let Ok(source) = std::fs::read_to_string(root.join(&parent)) else {
+            continue;
+        };
+        let declares = source.lines().any(|line| {
+            let line = line.trim_start();
+            let line = line
+                .strip_prefix("pub(crate) ")
+                .or_else(|| line.strip_prefix("pub(super) "))
+                .or_else(|| line.strip_prefix("pub "))
+                .unwrap_or(line);
+            line == format!("mod {name};")
+        });
+        if declares {
+            return undeclared(root, &parent);
+        }
+    }
+    Some(format!("no module declares {}", path.display()))
+}
+
+/// Whether `name` is a case of a macro at the file's top level that makes
+/// each case a test, like `kernel.rs`'s `attacks!`: a line in its
+/// invocation starting `name(`, the macro's rule marking each `#[test]`.
+fn generated(lines: &[&str], name: &str) -> bool {
+    let mut invoked: Option<&str> = None;
+    for line in lines {
+        if let Some(rest) = line.strip_suffix("! {")
+            && !rest.starts_with(' ')
+            && !rest.contains(' ')
+        {
+            invoked = Some(rest);
+        } else if *line == "}" {
+            invoked = None;
+        } else if let Some(invoked) = invoked
+            && line.trim_start().starts_with(&format!("{name}("))
+        {
+            let rule = format!("macro_rules! {invoked} {{");
+            let marks = lines
+                .iter()
+                .skip_while(|line| **line != rule)
+                .take_while(|line| **line != "}")
+                .any(|line| line.trim() == "#[test]");
+            return marks;
+        }
+    }
+    false
+}
+
+/// Every promise is held by a test or states what no test holds, each test
+/// it names is one, and the ids run in order.
+#[test]
+fn every_promise_is_held_or_its_gap_stated() {
+    let root = repo_root();
+    let harnessless = harnessless_targets(root);
+    let mut wrong = Vec::new();
+    for (i, promise) in PROMISES.iter().enumerate() {
+        let id = promise.id;
+        if id != format!("P{}", i + 1) {
+            wrong.push(format!("{id}: out of order, P{} expected", i + 1));
+        }
+        if promise.held_by.is_empty() && promise.gap.is_none() {
+            wrong.push(format!("{id}: no test holds it and no gap is stated"));
+        }
+        if promise.intent.is_empty()
+            || promise.gap.is_some_and(str::is_empty)
+            || promise.leaves.is_some_and(str::is_empty)
+        {
+            wrong.push(format!("{id}: an empty promise, gap, or limit"));
+        }
+        match promise.stated {
+            Stated::Unquoted("") | Stated::Said(&[]) => {
+                wrong.push(format!("{id}: neither quoted nor a reason given"));
+            }
+            Stated::Said(_) if promise.kind == Kind::Internal => {
+                wrong.push(format!("{id}: an internal check, which no doc states"));
+            }
+            _ => {}
+        }
+        for item in promise.held_by {
+            if let Some(why) = missing(root, &harnessless, item) {
+                wrong.push(format!("{id}: {item}: {why}"));
+            }
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "the promises' table:\n{}",
+        wrong.join("\n")
+    );
+}

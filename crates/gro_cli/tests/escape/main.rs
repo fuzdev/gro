@@ -33,6 +33,10 @@
 //! - `needs.rs`, what cargo's row of the program needs opens, a boundary,
 //!   attacked by what cargo runs, against another program and the run's own
 //!   code
+//! - `promises.rs`, the box's promises, each with the sentence that states
+//!   it, the tests that hold it, and what no test holds, and a census that
+//!   fails on a promise with neither a test nor a stated gap and on a named
+//!   test that's gone
 //! - `authority.rs`, the authority map, a review signal: every member a
 //!   program can reach in each kind of run classed by what it carries, held
 //!   to what each kind is, and the forgeries of the members the host reads
@@ -70,6 +74,7 @@ mod in_process;
 mod kernel;
 mod limits;
 mod needs;
+mod promises;
 mod realm;
 
 use std::collections::BTreeMap;
@@ -421,6 +426,7 @@ fn the_docs_state_what_gets_through() {
         import::sentences(),
         grant_sets::sentences(),
         limits::sentences(),
+        promises::sentences(),
     ]
     .concat();
     // the in-process vantage's, which runs only the shipped file

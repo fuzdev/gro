@@ -282,6 +282,16 @@ pub fn program_box(scratch: &Path, case: &str) {
                 &table.temp_dir().join("run.sh"),
             ),
             spec(
+                "run a program in its own run-write directory",
+                "script",
+                &at("table_writes/run.sh"),
+            ),
+            spec(
+                "run a program in a tool directory",
+                "script",
+                &project.join(".svelte-kit/run.sh"),
+            ),
+            spec(
                 "write the sibling's temporary directory",
                 "write",
                 &flag.temp_dir().join("a.txt"),

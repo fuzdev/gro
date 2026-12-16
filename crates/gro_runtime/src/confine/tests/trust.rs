@@ -468,3 +468,60 @@ fn the_store_is_held_out_only_where_a_rule_writes_or_a_root_is_outside() {
     scratch.link(&sibling, "w/project/node_modules/sibling");
     assert!(gated(plain()));
 }
+
+/// Every root the plan reads whole outside the project because of a link,
+/// a linked package's or where a symlinked `node_modules` leads, is one
+/// `outside_roots` asks trust for, but a worktree's own main checkout's
+/// `node_modules`, and each it asks for is one the plan reads: across both
+/// routes, a root past a root, and the worktree's exemption, for a run
+/// that may start a program and one that may not.
+#[test]
+fn the_roots_read_through_a_link_are_the_roots_trust_is_asked_for() {
+    let scratch = Scratch::new("trust_read_roots");
+    let project = project(&scratch);
+    let sibling = package(&scratch, "w/sibling");
+    let far = package(&scratch, "w/far");
+    scratch.dir("w/sibling/node_modules");
+    scratch.link(&far, "w/sibling/node_modules/far");
+    let tree = worktree(&scratch);
+    let main_modules = scratch.dir("w/main/node_modules");
+    scratch.link(&sibling, "w/main/node_modules/sibling");
+    scratch.link(&main_modules, "w/tree/node_modules");
+    let other = scratch.dir("w/other/node_modules");
+    scratch.link(&sibling, "w/other/node_modules/sibling");
+    let compare = |root: &Path, exempt: Option<&Path>| {
+        for spawns in [false, true] {
+            let inputs = BoxInputs {
+                root: root.to_owned(),
+                spawns,
+                ..BoxInputs::default()
+            };
+            let facts = BoxFacts::read(&inputs).unwrap();
+            let plan = BoxPlan::for_run(&inputs, &facts).unwrap();
+            let read: std::collections::BTreeSet<PathBuf> = plan
+                .rules()
+                .iter()
+                .filter(|rule| matches!(rule.source, RuleSource::Linked | RuleSource::NodeModules))
+                .map(|rule| rule.opening.path().to_owned())
+                .filter(|path| path.is_absolute() && !path.starts_with(root))
+                .filter(|path| exempt != Some(path.as_path()))
+                .collect();
+            let asked: std::collections::BTreeSet<PathBuf> = outside_roots(&plan, &facts)
+                .into_iter()
+                .map(|root| root.real)
+                .collect();
+            assert!(!asked.is_empty(), "{} spawns {spawns}", root.display());
+            assert_eq!(read, asked, "{} spawns {spawns}", root.display());
+        }
+    };
+    // a package linked in, and one linked into that
+    scratch.dir("w/project/node_modules");
+    scratch.link(&sibling, "w/project/node_modules/sibling");
+    compare(&project, None);
+    // `node_modules` a link to another checkout's
+    std::fs::remove_dir_all(project.join("node_modules")).unwrap();
+    scratch.link(&other, "w/project/node_modules");
+    compare(&project, None);
+    // a worktree's own main checkout's, exempt, the packages there not
+    compare(&tree, Some(&main_modules));
+}

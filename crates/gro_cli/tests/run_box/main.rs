@@ -506,6 +506,8 @@ fn expected(case: &str) -> String {
                 "write /dev/null: ok",
                 "write its own temporary directory: ok",
                 "run a program in it: ok",
+                "run a program in its own run-write directory: EACCES",
+                "run a program in a tool directory: EACCES",
                 "write the sibling's temporary directory: EACCES",
                 "read the sibling's temporary directory: EACCES",
                 "read the private directory: EACCES",

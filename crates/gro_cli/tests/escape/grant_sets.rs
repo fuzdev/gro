@@ -84,7 +84,7 @@ const ROOT_WRITERS: Said = said(
 const ROOT_WRITING: [&str; 3] = ["gen", "format", "sync"];
 const ROOT_WRITING_TASK: [&str; 2] = ["gen", "format"];
 
-const NO_WRITES: Said = said(
+pub const NO_WRITES: Said = said(
     "box.md",
     "A check-mode command, like a plain `check`, `gen --check`, or `format --check`, gets no write \
      on the project from its grants, and neither do `test`, `typecheck`, and `lint`.",
@@ -95,7 +95,7 @@ const TOOL_TABLE: Said = said(
     "each a write root of the tools whose grant in the grants table names it (their `write`)",
 );
 
-const PLAIN_CHECK: Said = said(
+pub const PLAIN_CHECK: Said = said(
     "box.md",
     "So a plain `check` writes the tool directories and nothing else in the project, and `format \
      --check`, which starts no tool, writes nothing at all.",
