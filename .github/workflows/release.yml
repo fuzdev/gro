@@ -224,6 +224,13 @@ jobs:
         working-directory: ${{ env.BUILD_ROOT }}/gro
         run: cargo xtask fetch-v8
 
+      # `gro_cli`'s `start_refused` test, which `--verify` runs, refuses each
+      # system call of the box's start with it. The build reads nothing of it.
+      - name: Install strace
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -qy --no-install-recommends strace
+
       # The release build with its startup snapshot, then its checks: the size
       # budgets, the snapshot remade byte for byte, clippy over the snapshot
       # feature, the integration tests against the snapshot build, and a run

@@ -114,6 +114,13 @@ jobs:
           cargo xtask fetch-v8
           cargo test --locked --workspace --test run_box
 
+      # `gro_cli`'s `start_refused` test, which the next step runs, refuses each
+      # system call of the box's start with it.
+      - name: Install strace
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -qy --no-install-recommends strace
+
       # The Rust gates as `cargo xtask check` runs them, in one command: the
       # text the binary carries scanned for the roots the release workflow's
       # builder-path check refuses, so one fails here rather than at a tag,

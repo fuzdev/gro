@@ -178,15 +178,16 @@ Most suites' module docs have what they hold and what they need. What a plain
   `gro run` in its box run only from one, so those tests are ignored in a plain
   `cargo test`, or print that they skipped (`tests/confine.rs`), and run from
   `cargo xtask build --verify`: most of `gro_cli`'s `eval/`, `verb*`, and
-  `run_boxed.rs`, the escape suite's rows in the box, and single cases
-  elsewhere, each naming the reason in its `ignore`. Under a plain build
-  `gro run` is refused but under `GRO_FALLBACK=all`, so a case that runs in both
-  takes the fallback (`support::take_build_fallback`).
+  `run_boxed.rs`, `start_refused.rs`, the escape suite's rows in the box, and
+  single cases elsewhere, each naming the reason in its `ignore`. Under a plain
+  build `gro run` is refused but under `GRO_FALLBACK=all`, so a case that runs in
+  both takes the fallback (`support::take_build_fallback`).
 - **Needs of the host**, by suite: Landlock ABI 6, unprivileged user and mount
   namespaces, `python3`, the checkout's `node_modules`, and a `node` on `PATH`
   that is no version manager's shim. A plain `cargo test` needs the first and
   `python3` too (`tests/run_box/`, `tests/boxed_launch.rs`,
-  `gro_runtime/tests/denylist.rs`).
+  `gro_runtime/tests/denylist.rs`). `tests/start_refused.rs` alone needs
+  `strace`, 6.6 or later, with tracing a child allowed.
 - `--verify` names each of `gro_cli`'s integration tests (`INTEGRATION_TESTS`
   in `crates/xtask/src/snapshot.rs`), and an xtask test fails on a file of
   `gro_cli/tests/` no run names.

@@ -444,6 +444,7 @@ const INTEGRATION_TESTS: [(Measurement, &[&str]); 3] = [
         &[
             "run",
             "run_boxed",
+            "start_refused",
             "host",
             "eval",
             "confine",
