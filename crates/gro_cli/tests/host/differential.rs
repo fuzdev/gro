@@ -345,3 +345,99 @@ fn each_case_matches_the_node_implementation_but_for_its_named_differences() {
         );
     }
 }
+
+/// The variable naming the seeds [`explore_fs_walks`] walks, `<from>..<to>`.
+const FS_WALKS: &str = "GRO_FS_WALKS";
+
+/// How many steps each of [`explore_fs_walks`]'s walks takes, fewer than
+/// the committed walks of `cases.json` take, so a range of seeds goes
+/// further for its time.
+const FS_WALK_STEPS: u32 = 40;
+
+/// How many walks one run takes, so a run stays well inside the spawn's
+/// deadline.
+const FS_WALKS_PER_RUN: u32 = 100;
+
+/// The explorer of `cases/fs_walk.js`, which no gate runs: walks each seed
+/// `GRO_FS_WALKS` names on Node and under `gro run`, a run of each for each
+/// [`FS_WALKS_PER_RUN`] seeds, and fails on the first seed whose walk
+/// differs, naming it and its first step that differs, or that breaks an
+/// invariant on either, printing what the walk threw, which names its seed
+/// and step. A seed it finds becomes a case of `cases.json`. It writes in
+/// the fixtures' own `scratch`, as the cases do, so nothing else may change
+/// the fixtures while it runs, which the walk's invariant would see.
+#[test]
+#[ignore = "walks fresh seeds on Node and gro: GRO_FS_WALKS=<from>..<to> cargo test -p gro_cli \
+            --test host -- --ignored explore_fs_walks"]
+fn explore_fs_walks() {
+    let range = std::env::var(FS_WALKS).unwrap_or_else(|_| panic!("{FS_WALKS}=<from>..<to>"));
+    let (from, to) = range
+        .split_once("..")
+        .and_then(|(from, to)| Some((from.parse::<u32>().ok()?, to.parse::<u32>().ok()?)))
+        .unwrap_or_else(|| panic!("{FS_WALKS}=<from>..<to>, not {range}"));
+    let dir = fixtures().canonicalize().unwrap();
+    let scratch = ScratchDir {
+        dir: "scratch".to_owned(),
+        links: Vec::new(),
+    };
+    let steps = FS_WALK_STEPS.to_string();
+    // found before the walks' environment is cleared
+    let node = gro_runtime::find_on_path("node", std::env::var("PATH").ok().as_deref())
+        .unwrap()
+        .expect("a node on PATH");
+    let run = |mut command: std::process::Command, side: &str| {
+        command.env_clear().current_dir(&dir);
+        scratch.make(&dir);
+        let output = spawn(command, b"");
+        scratch.remove(&dir);
+        let stderr = String::from_utf8(output.stderr).unwrap();
+        let lines: Vec<String> = String::from_utf8(output.stdout)
+            .unwrap()
+            .lines()
+            .map(str::to_owned)
+            .collect();
+        (
+            output.status.success() && stderr.is_empty(),
+            lines,
+            format!("{side}: {stderr}"),
+        )
+    };
+    let mut seed = from;
+    while seed < to {
+        let count = FS_WALKS_PER_RUN.min(to - seed);
+        let walks = ["fs", "walks", &seed.to_string(), &count.to_string(), &steps];
+        let mut on_node = std::process::Command::new(&node);
+        on_node.arg("on_node.js").args(walks);
+        let mut gro = vec!["run", "--allow-write=scratch", "on_fgro.js"];
+        gro.extend(walks);
+        let (node_ok, node_lines, node_stderr) = run(on_node, "node");
+        let (gro_ok, gro_lines, gro_stderr) = run(fgro_command(&gro), BINARY_NAME);
+        for (node_line, gro_line) in node_lines.iter().zip(&gro_lines) {
+            if node_line == gro_line {
+                continue;
+            }
+            let node_walk: Value = serde_json::from_str(node_line).unwrap();
+            let gro_walk: Value = serde_json::from_str(gro_line).unwrap();
+            let step = |walk: &Value, at: usize| walk["steps"].get(at).cloned();
+            // none when the steps agree and only the trees at the end differ
+            let at = (0..=FS_WALK_STEPS as usize)
+                .find(|at| step(&node_walk, *at) != step(&gro_walk, *at));
+            panic!(
+                "seed {} differs at {}:\nnode: {}\n{BINARY_NAME}: {}\nnode's tree: {}\n\
+                 {BINARY_NAME}'s tree: {}",
+                node_walk["seed"],
+                at.map_or_else(|| "the end".to_owned(), |at| format!("step {at}")),
+                at.and_then(|at| step(&node_walk, at)).unwrap_or_default(),
+                at.and_then(|at| step(&gro_walk, at)).unwrap_or_default(),
+                node_walk["tree"],
+                gro_walk["tree"]
+            );
+        }
+        assert!(
+            node_ok && gro_ok && node_lines.len() == gro_lines.len(),
+            "a walk of seeds {seed}..{} broke:\n{node_stderr}\n{gro_stderr}",
+            seed + count
+        );
+        seed += count;
+    }
+}

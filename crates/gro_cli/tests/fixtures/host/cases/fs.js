@@ -1,4 +1,5 @@
 import { describe, thrown } from '../describe.js';
+import { walk } from './fs_walk.js';
 
 // The fs host module over the tree under `fs/`, a directory of the project: files (an empty
 // one, a large one, one whose bytes aren't all UTF-8), a subdirectory, a directory of names
@@ -236,7 +237,7 @@ const steps = async (dir, calls) => {
 /**
  * The scenarios of the fs module, by name, each run in the project the fixtures are, whose
  * `fs/` directory holds the tree.
- * @type {Record<string, (ns: typeof import('../../../../../../src/lib/fs.ts'), rest: Array<string>) => Promise<unknown> | unknown>}
+ * @type {Record<string, (ns: typeof import('../../../../../../src/lib/fs.ts'), rest: Array<string>, print: (value: unknown) => void) => Promise<unknown> | unknown>}
  */
 const SCENARIOS = {
 	// the namespace, the root, its functions, a handle, and the handles' prototypes
@@ -1462,6 +1463,18 @@ const SCENARIOS = {
 		ended.tree = await tree(dir);
 		return ended;
 	},
+	// seeded walks of ops (`fs_walk.js`): their number of steps, then each seed
+	walk: async (ns, [steps, ...seeds]) => {
+		const walks = [];
+		for (const seed of seeds) walks.push(await walk(ns, Number(seed), Number(steps)));
+		return walks;
+	},
+	// the explorer's walks, each printed as its own line: the first seed, how many, and the steps
+	walks: async (ns, [from, count, steps], print) => {
+		for (let seed = Number(from); seed < Number(from) + Number(count); seed++) {
+			print(await walk(ns, seed, Number(steps)));
+		}
+	},
 	// what an op runs no code of: options given through a getter or a proxy
 	options: async (ns) => {
 		const tree = ns.fs.project.dir('fs');
@@ -1486,11 +1499,12 @@ const SCENARIOS = {
 
 /**
  * @param {typeof import('../../../../../../src/lib/fs.ts')} ns
- * @param {Array<string>} rest - the scenario's name
+ * @param {Array<string>} rest - the scenario's name, then its arguments
+ * @param {(value: unknown) => void} print - prints a line, for a scenario that prints more than one
  */
-export default (ns, [name]) => {
+export default (ns, [name, ...rest], print) => {
 	const scenario = SCENARIOS[/** @type {string} */ (name)];
 	if (scenario === undefined) throw new Error(`no scenario ${name}`);
 	project = ns.fs.project.path;
-	return scenario(ns, []);
+	return scenario(ns, rest, print);
 };
