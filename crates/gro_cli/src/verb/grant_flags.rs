@@ -282,7 +282,7 @@ mod tests {
     use gro_runtime::BINARY_NAME;
     use serde_json::Value;
 
-    use std::collections::BTreeSet;
+    use std::collections::{BTreeMap, BTreeSet};
 
     use gro_runtime::EnvPattern;
 
@@ -347,6 +347,97 @@ mod tests {
         }
     }
 
+    /// Holds the split of `argv` to `outcome`, which names its args by
+    /// position: the grant flags, or the refusal's flag and its hint's
+    /// command.
+    fn hold_split(argv: &[String], outcome: &Value) {
+        let line = argv.join(" ");
+        let at = |field: &str| {
+            outcome
+                .get(field)
+                .and_then(Value::as_u64)
+                .map(|index| argv[usize::try_from(index).unwrap()].as_str())
+        };
+        let result = split_grant_flags(argv);
+        match outcome["outcome"].as_str().unwrap() {
+            "split" => {
+                assert!(
+                    has_fields(outcome, &["key", "argv", "outcome", "grant_flags"]),
+                    "{line}"
+                );
+                let positions: BTreeSet<usize> = outcome["grant_flags"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|index| usize::try_from(index.as_u64().unwrap()).unwrap())
+                    .collect();
+                let split = result.unwrap_or_else(|error| panic!("{line}: {error}"));
+                let (grant_flags, cli_args): (Vec<_>, Vec<_>) = argv
+                    .iter()
+                    .enumerate()
+                    .partition(|(index, _)| positions.contains(index));
+                let args = |pairs: Vec<(usize, &String)>| -> Vec<String> {
+                    pairs.into_iter().map(|(_, arg)| arg.clone()).collect()
+                };
+                assert_eq!(split.grant_flags, args(grant_flags), "{line}");
+                assert_eq!(split.cli_args, args(cli_args), "{line}");
+            }
+            "refused" => {
+                assert!(
+                    has_fields(
+                        outcome,
+                        &["key", "argv", "outcome", "kind", "flag", "command"]
+                    ),
+                    "{line}"
+                );
+                let error = result.expect_err(&line);
+                let (kind, flag, command) = kind(&error);
+                assert_eq!(kind, outcome["kind"], "{line}");
+                assert_eq!(flag, at("flag"), "{line}");
+                assert_eq!(command, at("command"), "{line}");
+            }
+            other => panic!("{line}: an unknown outcome: {other}"),
+        }
+    }
+
+    /// Every command line the fixture enumerates: each start of one
+    /// followed by each token, split as `to_grant_flags` splits it, every
+    /// outcome reached.
+    #[test]
+    fn each_enumerated_line_splits_as_to_grant_flags_does() {
+        let fixture = read_fixture("grant_flags.json");
+        let outcomes: BTreeMap<char, &Value> = fixture["outcomes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|outcome| {
+                let mut key = outcome["key"].as_str().unwrap().chars();
+                let first = key.next().unwrap();
+                assert_eq!(key.next(), None);
+                (first, outcome)
+            })
+            .collect();
+        let enumerated = &fixture["enumerated"];
+        assert!(has_fields(enumerated, &["tokens", "after"]));
+        let tokens = strings(&enumerated["tokens"]);
+        // the lines start after none, then after each token
+        let after = enumerated["after"].as_object().unwrap();
+        assert!(after.contains_key(""));
+        assert!(tokens.iter().all(|token| after.contains_key(token)));
+        let mut reached = BTreeSet::new();
+        for (start, keys) in enumerated["after"].as_object().unwrap() {
+            let keys: Vec<char> = keys.as_str().unwrap().chars().collect();
+            assert_eq!(keys.len(), tokens.len(), "{start}");
+            let start: Vec<String> = start.split_whitespace().map(str::to_owned).collect();
+            for (token, key) in tokens.iter().zip(keys) {
+                let argv = [start.clone(), vec![token.clone()]].concat();
+                hold_split(&argv, outcomes[&key]);
+                reached.insert(key);
+            }
+        }
+        assert!(outcomes.keys().eq(&reached));
+    }
+
     #[test]
     fn a_refusal_names_the_flag_up_to_its_value() {
         let refused = |argv: &[&str]| {
@@ -383,6 +474,11 @@ mod tests {
                     .map(str::to_owned)
                     .to_vec()
             )
+        );
+        // a grant flag after the command word is the command's, kept
+        assert_eq!(
+            all(&["-A", "format", "-A"]),
+            Some(["format", "-A"].map(str::to_owned).to_vec())
         );
         assert_eq!(all(&["-A"]), Some(Vec::new()));
         assert_eq!(all(&["-A", "run", "x.ts"]), None);
