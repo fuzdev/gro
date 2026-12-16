@@ -197,11 +197,13 @@ Most suites' module docs have what they hold and what they need. What a plain
 - The escape suite's promises (`tests/escape/promises.rs`) each have a kept
   fault (`tests/escape/faults.json`) or a stated reason for none: an
   anchored edit that breaks the promise, and a test on its row that must
-  fail with it planted. The census, in the gate, holds each fault to the
+  fail with it planted. A fault with no promise is named `plan_`, breaking
+  the plan's grants or refusals, or `suite_`, breaking a part of the suite. The census, in the gate, holds each fault to the
   tree; `cargo xtask faults [NAME...]` plants each in this checkout and
-  runs its test, too slow for the gate, so run it after changing a fault's
-  file or test. A fault whose text moved is redone or deleted, never
-  skipped.
+  runs its test. It rebuilds for each fault, too slow for `cargo xtask
+  check`, so its gate is CI's `faults` job; locally, run it after changing
+  a fault's file or test. A fault whose text moved is redone or deleted,
+  never skipped.
 - The escape suite runs again on the priced build, where `walls_off.rs` reruns
   the battery with each wall of a command's box off and pins which rows each
   removal opens (`tests/fixtures/escape/walls_off.txt`). A diff there is a

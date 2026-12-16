@@ -3,8 +3,10 @@
 //! unless that test fails, so a test that claims a promise is shown to hold
 //! it, not just to exist. The census (`escape/promises.rs`) holds the table
 //! to the tree in the gate: each fault still applies, and names a test on
-//! its promise's row. This command is the slow half, run by hand, since
-//! each fault rebuilds what its file is part of.
+//! its promise's row. This command is the slow half, since each fault
+//! rebuilds what its file is part of, so its gate is CI's `faults` job
+//! (`.github/workflows/check.yml`), not `cargo xtask check`; locally, run
+//! it after changing a fault's file or test.
 //!
 //! A fault is an anchored edit: text that occurs exactly once in its file,
 //! and what replaces it. One whose text no longer occurs once is redone or
@@ -45,9 +47,10 @@ const FAULTS_FILE: &str = "crates/gro_cli/tests/escape/faults.json";
 /// One kept fault: the edit that plants it, and the test it must fail.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Fault {
-    /// Its name, `<promise>_<what>` or `<suite part>_<what>`.
+    /// Its name, `<promise>_<what>`, `plan_<what>`, or `suite_<what>`.
     name: String,
-    /// The promise it breaks, or `None` for a part of the suite itself.
+    /// The promise it breaks, or `None` for the plan's grants and refusals
+    /// beside the promises, or a part of the suite itself.
     promise: Option<String>,
     /// The test that must fail, `<path from the root>::<fn>`.
     test: String,

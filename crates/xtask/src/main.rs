@@ -20,8 +20,8 @@
 //!   vendored tree ([`vendor`])
 //! - `faults [NAME...]` plants each of the escape suite's kept faults, or
 //!   those named by fault or promise, and fails unless each one's test
-//!   fails ([`faults`]); slow, so run by hand, while the census holds the
-//!   table to the tree in the gate
+//!   fails ([`faults`]); too slow for `check`, so CI's `faults` job runs
+//!   it, while the census holds the table to the tree in the gate
 //! - `bench <suite.json>` and `bench report`: the measurement harness
 //!   ([`bench`](mod@bench))
 //!

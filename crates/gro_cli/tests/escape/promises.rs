@@ -15,7 +15,7 @@
 //! each fault to the tree (its text still occurs once, its test is on its
 //! promise's row) and every promise to having one or a stated reason;
 //! `cargo xtask faults` plants each and runs its test, too slow for the
-//! gate.
+//! local gate, so CI's `faults` job runs it.
 //!
 //! A row held by the battery names the test that runs it and the row lists
 //! of `kernel.rs` it reaches, since one test runs every row from every
@@ -883,7 +883,7 @@ const FAULT_KEYS: [&str; 7] = ["name", "promise", "what", "test", "file", "old",
 /// promise, the plan's grants and refusals or a part of the suite, by a
 /// test that exists), and every promise has a fault or states why it has
 /// none. Whether each test fails with its fault planted is `cargo xtask
-/// faults`'s to show, too slow for the gate.
+/// faults`'s to show, in CI's `faults` job.
 #[test]
 fn every_promise_has_a_kept_fault_that_still_applies() {
     let root = repo_root();
