@@ -18,6 +18,10 @@
 //!   its own, and `check` doesn't
 //! - `vendor-patch <name>` regenerates `vendor/<name>.patch` from the
 //!   vendored tree ([`vendor`])
+//! - `faults [NAME...]` plants each of the escape suite's kept faults, or
+//!   those named by fault or promise, and fails unless each one's test
+//!   fails ([`faults`]); slow, so run by hand, while the census holds the
+//!   table to the tree in the gate
 //! - `bench <suite.json>` and `bench report`: the measurement harness
 //!   ([`bench`](mod@bench))
 //!
@@ -29,10 +33,13 @@
 //! vendored crate
 //! that isn't its published crate plus its patch, or that `vendor/README.md`
 //! doesn't describe, a checkout or environment `check-reproducible` can't
-//! hold to its claim, and a builder path in the text the binary carries);
+//! hold to its claim, a builder path in the text the binary carries, and
+//! a kept fault that no longer applies or doesn't build, or whose test
+//! doesn't pass on the clean tree);
 //! `1` anything else
 //! (an artifact or linked checkout changing mid-run, a failed read or write,
-//! a failed fetch, two builds that differ). A program a step ran exits with
+//! a failed fetch, two builds that differ, a kept fault its test didn't
+//! catch). A program a step ran exits with
 //! its own code. Each failure ([`error::XtaskError`], whose `exit_code` is the full mapping)
 //! prints once, to stderr; `--help` prints to stdout and exits `0`. A failed
 //! bench run records nothing.
@@ -42,6 +49,7 @@ mod builder_paths;
 mod check;
 mod cmd;
 mod error;
+mod faults;
 #[cfg(test)]
 mod lints;
 mod owned_dir;
@@ -113,6 +121,17 @@ enum Subcommand {
     VendorPatch(VendorPatch),
     Build(Build),
     Bench(Bench),
+    Faults(Faults),
+}
+
+/// plant each kept fault of the escape suite in turn, run the test it
+/// names, and fail unless that test fails
+#[derive(FromArgs)]
+#[argh(subcommand, name = "faults")]
+struct Faults {
+    /// faults to plant, by name or by the promise they break (default: all)
+    #[argh(positional)]
+    names: Vec<String>,
 }
 
 /// scan for builder paths, fetch V8, run the Rust gates, and build and verify
@@ -308,6 +327,7 @@ fn main() -> ExitCode {
             Ok(())
         }),
         Subcommand::Bench(bench_args) => bench::bench(&root, bench_args),
+        Subcommand::Faults(Faults { names }) => faults::faults(&root, &names),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
@@ -376,6 +396,8 @@ mod tests {
         assert!(parse_args(&args(&["check-rust"])).is_ok());
         assert!(parse_args(&args(&["check-reproducible"])).is_ok());
         assert!(parse_args(&args(&["check-reproducible", "--dir", "d"])).is_ok());
+        assert!(parse_args(&args(&["faults"])).is_ok());
+        assert!(parse_args(&args(&["faults", "P3", "P9_git_home_unlisted"])).is_ok());
         for bad in [
             &["nope"][..],
             &["bench"],

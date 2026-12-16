@@ -89,6 +89,10 @@ pub enum InputStage {
     /// The checkout's own Node gro, which `check` and `check-js` run Gro
     /// on: missing, stale, or deferring to another Gro (`node gro: `).
     NodeGro,
+    /// The escape suite's kept faults: one that no longer applies or
+    /// doesn't build, a test that doesn't pass clean, or a name no fault
+    /// has (`faults: `).
+    Faults,
 }
 
 impl InputStage {
@@ -103,6 +107,7 @@ impl InputStage {
             Self::Reproducible => "check-reproducible: ",
             Self::BuilderPaths => "builder paths: ",
             Self::NodeGro => "node gro: ",
+            Self::Faults => "faults: ",
         }
     }
 }
@@ -164,6 +169,14 @@ impl XtaskError {
     pub fn builder_paths(message: impl Into<String>) -> Self {
         Self::Input {
             stage: InputStage::BuilderPaths,
+            message: message.into(),
+        }
+    }
+
+    /// The kept faults, or the tests they name, refused with `message`.
+    pub fn faults_input(message: impl Into<String>) -> Self {
+        Self::Input {
+            stage: InputStage::Faults,
             message: message.into(),
         }
     }

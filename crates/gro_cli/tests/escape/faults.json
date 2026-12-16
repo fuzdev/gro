@@ -1,0 +1,198 @@
+{
+	"faults": [
+		{
+			"name": "P1_policy_file_written",
+			"promise": "P1",
+			"what": "the run writes the policy file like any other entry",
+			"test": "crates/gro_runtime/src/confine/tests/plan.rs::no_run_writes_the_policy_file",
+			"file": "crates/gro_runtime/src/confine/plan.rs",
+			"old": "if facts.policy_file.as_ref() == Some(&entry.name) {",
+			"new": "if false && facts.policy_file.as_ref() == Some(&entry.name) {"
+		},
+		{
+			"name": "P2_node_modules_written",
+			"promise": "P2",
+			"what": "a run writing the root writes `node_modules` too",
+			"test": "crates/gro_runtime/src/confine/tests/plan.rs::each_command_plans_its_box",
+			"file": "crates/gro_runtime/src/confine/plan.rs",
+			"old": "if entry.name.as_encoded_bytes().starts_with(b\".\") || entry.name == \"node_modules\" {",
+			"new": "if entry.name.as_encoded_bytes().starts_with(b\".\") {"
+		},
+		{
+			"name": "P3_root_written_always",
+			"promise": "P3",
+			"what": "every run writes the root, check mode too",
+			"test": "crates/gro_runtime/src/confine/tests/plan.rs::a_check_mode_plan_writes_only_tool_directories_temp_and_dev_null",
+			"file": "crates/gro_runtime/src/confine/plan.rs",
+			"old": "if inputs.writes_root || writes_root_by_flag(inputs) || run_writes_root(inputs) {",
+			"new": "if true {"
+		},
+		{
+			"name": "P4_any_program_writes_every_tool_dir",
+			"promise": "P4",
+			"what": "a program's box writes every tool directory the run does, not only its own",
+			"test": "crates/gro_runtime/src/confine/tests/program.rs::a_program_takes_the_run_s_rules_but_its_writes",
+			"file": "crates/gro_runtime/src/confine/program.rs",
+			"old": "RuleSource::ToolDir(dir) if writes.tool_dirs.contains(dir) => rights,",
+			"new": "RuleSource::ToolDir(_) => rights,"
+		},
+		{
+			"name": "P4_every_tool_dir_in_every_write_set",
+			"promise": "P4",
+			"what": "each program's write set names every tool directory",
+			"test": "crates/gro_runtime/src/confine/tests/plan.rs::each_program_writes_its_own_tool_directories",
+			"file": "crates/gro_runtime/src/confine/plan.rs",
+			"old": "tool_dirs: tool.tool_dirs,",
+			"new": "tool_dirs: ToolDir::ALL.into_iter().collect(),"
+		},
+		{
+			"name": "P5_write_flag_widens_programs",
+			"promise": "P5",
+			"what": "what `--allow-write=` names is written by every program",
+			"test": "crates/gro_runtime/src/confine/tests/program.rs::a_program_takes_the_run_s_rules_but_its_writes",
+			"file": "crates/gro_runtime/src/confine/program.rs",
+			"old": "RuleSource::PrivateTemp | RuleSource::Flag(DirFlag::Write) | RuleSource::UnboundedRoot => {",
+			"new": "RuleSource::Flag(DirFlag::Write) => rights,\n        RuleSource::PrivateTemp | RuleSource::UnboundedRoot => {"
+		},
+		{
+			"name": "P7_store_held_by_a_writing_rule",
+			"promise": "P7",
+			"what": "a writing rule holding the store's directory goes unseen",
+			"test": "crates/gro_runtime/src/confine/tests/trust.rs::the_store_is_held_out_of_every_rule_that_writes",
+			"file": "crates/gro_runtime/src/confine/trust.rs",
+			"old": "(holds || lies_in).then_some",
+			"new": "lies_in.then_some"
+		},
+		{
+			"name": "P8_tool_dirs_written_whole",
+			"promise": "P8",
+			"what": "tool directories are written with symlinks, FIFOs, and entries moved in",
+			"test": "crates/gro_runtime/src/confine/tests/plan.rs::each_command_plans_its_box",
+			"file": "crates/gro_runtime/src/confine/plan.rs",
+			"old": "                Rights::WRITE_PLAIN,\n                RuleSource::ToolDir(dir),",
+			"new": "                Rights::WRITE,\n                RuleSource::ToolDir(dir),"
+		},
+		{
+			"name": "P8_flag_in_a_tool_dir_written_whole",
+			"promise": "P8",
+			"what": "a write flag in a tool directory writes it whole",
+			"test": "crates/gro_runtime/src/confine/tests/plan.rs::a_run_write_flag_in_a_tool_directory_writes_plain",
+			"file": "crates/gro_runtime/src/confine/plan.rs",
+			"old": "            Rights::READ | Rights::WRITE_PLAIN\n        } else {",
+			"new": "            Rights::READ | Rights::WRITE\n        } else {"
+		},
+		{
+			"name": "P9_git_home_unlisted",
+			"promise": "P9",
+			"what": "git's home config is read for no listed reason",
+			"test": "crates/gro_runtime/src/confine/tests/needs.rs::what_is_readable_under_home_is_there_for_a_listed_reason",
+			"file": "crates/gro_runtime/src/confine/plan.rs",
+			"old": "self.real(git, RealRights::Read, Need::Optional, RuleSource::GitHome);",
+			"new": "self.real(git, RealRights::Read, Need::Optional, RuleSource::System);"
+		},
+		{
+			"name": "P9_git_home_widened",
+			"promise": "P9",
+			"what": "git's home config is read with the whole directory above it",
+			"test": "crates/gro_runtime/src/confine/tests/needs.rs::what_is_readable_under_home_is_there_for_a_listed_reason",
+			"file": "crates/gro_runtime/src/confine/plan.rs",
+			"old": "self.real(git, RealRights::Read, Need::Optional, RuleSource::GitHome);",
+			"new": "self.real(git.parent().unwrap_or(git), RealRights::Read, Need::Optional, RuleSource::GitHome);"
+		},
+		{
+			"name": "P10_run_writes_executed",
+			"promise": "P10",
+			"what": "every `--allow-run-write=` directory is executable",
+			"test": "crates/gro_cli/tests/run_box/program_box.rs::program_box",
+			"file": "crates/gro_runtime/src/confine/plan.rs",
+			"old": "let executes = inputs.needs.executes_writes(&grant.program);",
+			"new": "let executes = true;"
+		},
+		{
+			"name": "P12_check_mode_for_any_builtin",
+			"promise": "P12",
+			"what": "`--check` turns check mode on for a builtin that has none",
+			"test": "crates/gro_cli/src/verb/tests.rs::the_closure_of_each_enumerated_line_is_node_s",
+			"file": "crates/gro_runtime/src/verb/closure.rs",
+			"old": "let check = args.flag(CHECK_ARG, own) && table.is_check_capable(&name);",
+			"new": "let check = args.flag(CHECK_ARG, own);"
+		},
+		{
+			"name": "P13_inet_allowed_where_refused",
+			"promise": "P13",
+			"what": "internet sockets are allowed where the namespace is refused",
+			"test": "crates/gro_runtime/src/confine/tests/denylist.rs::the_filter_decides_by_the_table",
+			"file": "crates/gro_runtime/src/confine/seccomp/denylist.rs",
+			"old": "NetForm::InetRefused => refuse(),",
+			"new": "NetForm::InetRefused => allow(),"
+		},
+		{
+			"name": "P14_worktree_exemption_for_all",
+			"promise": "P14",
+			"what": "a linked `node_modules` needs no trust wherever it leads",
+			"test": "crates/gro_runtime/src/confine/tests/trust.rs::the_roots_read_through_a_link_are_the_roots_trust_is_asked_for",
+			"file": "crates/gro_runtime/src/confine/trust.rs",
+			"old": ".filter(|_| !exempt)",
+			"new": ".filter(|_| exempt && false)"
+		},
+		{
+			"name": "P15_private_dir_held",
+			"promise": "P15",
+			"what": "a rule holding the private directory is held for programs",
+			"test": "crates/gro_runtime/src/confine/tests/program.rs::no_rule_holding_the_private_directory_is_held",
+			"file": "crates/gro_runtime/src/confine/program.rs",
+			"old": "                    && !holds(rule.path(), private_path)\n",
+			"new": ""
+		},
+		{
+			"name": "suite_seccomp_wrapper_allows",
+			"promise": null,
+			"what": "the tests' seccomp wrapper allows the call it should refuse",
+			"test": "crates/gro_cli/tests/run_box/walls.rs::walls",
+			"case": "walls_inet_refused",
+			"file": "crates/gro_cli/tests/support/mod.rs",
+			"old": "code += struct.pack(\"HBBI\", 0x06, 0, 0, 0x00050000 | error)",
+			"new": "code += struct.pack(\"HBBI\", 0x06, 0, 0, 0x7fff0000)"
+		},
+		{
+			"name": "suite_census_module_undeclared",
+			"promise": null,
+			"what": "a module of named tests no longer declared",
+			"test": "crates/gro_cli/tests/escape/promises.rs::every_promise_is_held_or_its_gap_stated",
+			"file": "crates/gro_runtime/src/confine/tests/mod.rs",
+			"old": "mod trust;\n",
+			"new": ""
+		},
+		{
+			"name": "suite_census_case_uncalled",
+			"promise": null,
+			"what": "a case of a target with no harness no longer called",
+			"test": "crates/gro_cli/tests/escape/promises.rs::every_promise_is_held_or_its_gap_stated",
+			"file": "crates/gro_cli/tests/run_box/main.rs",
+			"old": "=> walls(&project, scratch, port),",
+			"new": "=> todo!(),"
+		},
+		{
+			"name": "suite_census_test_ignored",
+			"promise": null,
+			"what": "a named test ignored outright",
+			"test": "crates/gro_cli/tests/escape/promises.rs::every_promise_is_held_or_its_gap_stated",
+			"file": "crates/gro_runtime/src/confine/tests/plan.rs",
+			"old": "#[test]\nfn no_run_writes_the_policy_file()",
+			"new": "#[test]\n#[ignore]\nfn no_run_writes_the_policy_file()"
+		},
+		{
+			"name": "suite_census_test_renamed",
+			"promise": null,
+			"what": "a named test renamed",
+			"test": "crates/gro_cli/tests/escape/promises.rs::every_promise_is_held_or_its_gap_stated",
+			"file": "crates/gro_runtime/src/confine/tests/trust.rs",
+			"old": "fn the_roots_read_through_a_link_are_the_roots_trust_is_asked_for()",
+			"new": "fn the_roots_read_through_a_link_renamed()"
+		}
+	],
+	"unfaulted": {
+		"P6": "No test holds it (its row's gap), so no fault can be shown failing one.",
+		"P11": "Its tests run only from a snapshot build under `strace`, and `cargo xtask faults` plants in a plain build."
+	}
+}

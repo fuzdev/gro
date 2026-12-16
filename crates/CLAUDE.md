@@ -194,6 +194,14 @@ Most suites' module docs have what they hold and what they need. What a plain
 - The tests run the `fgro` that `cargo test` builds, with `testing` features on.
   Only `--verify`'s off-build-tree run and `tests/escape/in_process.rs`, which
   needs `cc`, check the shipped file.
+- The escape suite's promises (`tests/escape/promises.rs`) each have a kept
+  fault (`tests/escape/faults.json`) or a stated reason for none: an
+  anchored edit that breaks the promise, and a test on its row that must
+  fail with it planted. The census, in the gate, holds each fault to the
+  tree; `cargo xtask faults [NAME...]` plants each in this checkout and
+  runs its test, too slow for the gate, so run it after changing a fault's
+  file or test. A fault whose text moved is redone or deleted, never
+  skipped.
 - A row of the escape suite (`tests/escape/`) that stops holding is a bug in
   gro until it's shown to be one in the suite. A row that gets through quotes
   the sentence of `src/docs/` that states it, so an edit to that sentence

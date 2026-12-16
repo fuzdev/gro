@@ -9,8 +9,13 @@
 //! function, and every sentence it quotes is in its doc
 //! (`the_docs_state_what_gets_through`). A test is named as text, since most
 //! live in other crates, and is found by reading its source. The census
-//! proves a test exists, not that it holds the promise: that's the claim of
-//! whoever wrote the row, for review to check.
+//! proves a test exists, not that it holds the promise. The kept faults
+//! (`faults.json`) show that it does: each an edit that breaks a promise,
+//! and a test on its row that must fail with it planted. The census holds
+//! each fault to the tree (its text still occurs once, its test is on its
+//! promise's row) and every promise to having one or a stated reason;
+//! `cargo xtask faults` plants each and runs its test, too slow for the
+//! gate.
 //!
 //! A row held by the battery names the test that runs it and the row lists
 //! of `kernel.rs` it reaches, since one test runs every row from every
@@ -284,6 +289,7 @@ const PROMISES: &[Promise] = &[
             ),
         ]),
         held_by: &[
+            "crates/gro_runtime/src/confine/tests/plan.rs::each_command_plans_its_box",
             "crates/gro_runtime/src/confine/tests/plan.rs::a_run_write_flag_in_a_tool_directory_writes_plain",
             "crates/gro_runtime/src/confine/tests/plan.rs::both_write_flags_write_a_tool_directory_plain",
             "crates/gro_runtime/src/confine/tests/plan.rs::a_symlinked_node_modules_is_followed",
@@ -291,6 +297,7 @@ const PROMISES: &[Promise] = &[
             "crates/gro_cli/tests/escape/kernel.rs::REFUSED_PROJECT",
             "crates/gro_cli/tests/escape/realm.rs::ROWS",
             "crates/gro_cli/tests/verb_box/linked.rs::a_linked_node_modules_is_written_only_by_a_program_s_flag",
+            "crates/gro_cli/tests/verb_box/linked.rs::a_write_flag_on_a_linked_node_modules_writes_through_the_link",
         ],
         leaves: Some(
             "A run or program that may write `dist`, or another checkout's `.svelte-kit` by a \
@@ -299,8 +306,8 @@ const PROMISES: &[Promise] = &[
         ),
         gap: Some(
             "The battery tries one tool directory, `.svelte-kit/generated/dev`, and the plan holds \
-             the rest. Where a linked `node_modules` leads, only a tool's symlink is tried: no \
-             FIFO, no move in, and not gro's own code under `--allow-write=`.",
+             the rest. Where a linked `node_modules` leads, a symlink is tried, a tool's and \
+             gro's own code's under `--allow-write=`, but no FIFO and no move in.",
         ),
     },
     Promise {
@@ -771,4 +778,147 @@ fn every_promise_is_held_or_its_gap_stated() {
         "the promises' table:\n{}",
         wrong.join("\n")
     );
+}
+
+/// The kept faults, each planted by `cargo xtask faults`, which fails
+/// unless the test it names fails.
+const FAULTS: &str = "crates/gro_cli/tests/escape/faults.json";
+
+/// The keys of a fault in [`FAULTS`], and `case` beside them for a case
+/// of a target with no harness that its function runs under another name.
+const FAULT_KEYS: [&str; 7] = ["name", "promise", "what", "test", "file", "old", "new"];
+
+/// Every kept fault still applies, its text occurring exactly once in its
+/// file, and breaks a promise by a test on that promise's row (or, with no
+/// promise, a part of the suite by a test that exists), and every promise
+/// has a fault or states why it has none. Whether each test fails with its
+/// fault planted is `cargo xtask faults`'s to show, too slow for the gate.
+#[test]
+fn every_promise_has_a_kept_fault_that_still_applies() {
+    let root = repo_root();
+    let harnessless = harnessless_targets(root);
+    let text = std::fs::read_to_string(root.join(FAULTS)).unwrap();
+    let json: serde_json::Value = serde_json::from_str(&text).unwrap();
+    let table = json.as_object().unwrap();
+    let mut wrong = Vec::new();
+    let mut keys: Vec<&str> = table.keys().map(String::as_str).collect();
+    keys.sort_unstable();
+    if keys != ["faults", "unfaulted"] {
+        wrong.push(format!(
+            "{FAULTS} holds {keys:?}, not `faults` and `unfaulted`"
+        ));
+    }
+    let unfaulted = table["unfaulted"].as_object().unwrap();
+    let mut names = std::collections::BTreeSet::new();
+    let mut faulted = std::collections::BTreeSet::new();
+    for fault in table["faults"].as_array().unwrap() {
+        let fault = fault.as_object().unwrap();
+        let mut keys: Vec<&str> = fault
+            .keys()
+            .map(String::as_str)
+            .filter(|key| *key != "case")
+            .collect();
+        keys.sort_unstable();
+        let mut expected = FAULT_KEYS;
+        expected.sort_unstable();
+        if keys != expected {
+            wrong.push(format!("a fault's keys are {keys:?}, not {expected:?}"));
+            continue;
+        }
+        let field = |key: &str| fault[key].as_str().unwrap_or_default();
+        let name = field("name");
+        if !names.insert(name) {
+            wrong.push(format!("{name}: named twice"));
+        }
+        if field("what").is_empty() || field("old") == field("new") {
+            wrong.push(format!("{name}: says nothing, or changes nothing"));
+        }
+        let test = field("test");
+        match fault["promise"].as_str() {
+            Some(id) => {
+                faulted.insert(id);
+                if !name.starts_with(&format!("{id}_")) {
+                    wrong.push(format!("{name}: not named for its promise, {id}"));
+                }
+                match PROMISES.iter().find(|promise| promise.id == id) {
+                    Some(promise) if !promise.held_by.contains(&test) => wrong.push(format!(
+                        "{name}: {test} isn't on {id}'s row, so its failing shows nothing of {id}"
+                    )),
+                    Some(_) => {}
+                    None => wrong.push(format!("{name}: no promise {id}")),
+                }
+            }
+            None if !name.starts_with("suite_") => {
+                wrong.push(format!("{name}: no promise, and not named `suite_`"));
+            }
+            None => {}
+        }
+        let constant = test
+            .rsplit_once("::")
+            .is_some_and(|(_, item)| !item.chars().any(|c| c.is_ascii_lowercase()));
+        if constant {
+            wrong.push(format!(
+                "{name}: {test} is a row list, which runs as no test"
+            ));
+        } else if let Some(why) = missing(root, &harnessless, test) {
+            wrong.push(format!("{name}: {test}: {why}"));
+        }
+        if let Some(case) = fault.get("case") {
+            let target = harnessless
+                .iter()
+                .find(|target| test.starts_with(target.as_str()));
+            let caller = target.map(|target| {
+                if target.ends_with('/') {
+                    format!("{target}main.rs")
+                } else {
+                    target.clone()
+                }
+            });
+            let named = case
+                .as_str()
+                .filter(|case| !case.is_empty())
+                .is_some_and(|case| {
+                    caller.is_some_and(|caller| {
+                        std::fs::read_to_string(root.join(caller))
+                            .is_ok_and(|source| source.contains(&format!("\"{case}\"")))
+                    })
+                });
+            if !named {
+                wrong.push(format!(
+                    "{name}: its case {case} isn't one {test}'s target with no harness names"
+                ));
+            }
+        }
+        let file = field("file");
+        match std::fs::read_to_string(root.join(file)) {
+            Ok(source) => {
+                let count = source.matches(field("old")).count();
+                if count != 1 {
+                    wrong.push(format!(
+                        "{name}: its text occurs {count} times in {file}, so redo or delete it"
+                    ));
+                }
+            }
+            Err(error) => wrong.push(format!("{name}: {file}: {error}")),
+        }
+    }
+    for promise in PROMISES {
+        let id = promise.id;
+        match (faulted.contains(id), unfaulted.get(id)) {
+            (false, None) => wrong.push(format!("{id}: no kept fault, and no reason given")),
+            (true, Some(_)) => wrong.push(format!("{id}: a kept fault, and a reason for none")),
+            (false, Some(why)) if why.as_str().is_none_or(str::is_empty) => {
+                wrong.push(format!("{id}: an empty reason for no kept fault"));
+            }
+            _ => {}
+        }
+    }
+    for id in unfaulted.keys() {
+        if !PROMISES.iter().any(|promise| promise.id == id) {
+            wrong.push(format!(
+                "{id}: a reason for no kept fault, but no such promise"
+            ));
+        }
+    }
+    assert!(wrong.is_empty(), "the kept faults:\n{}", wrong.join("\n"));
 }

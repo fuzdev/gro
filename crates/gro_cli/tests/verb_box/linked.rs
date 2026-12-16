@@ -109,7 +109,8 @@ fn the_realm_root_on_a_linked_node_modules_reads_only() {
 /// realm writes through the link's own spelling, the write flag's root and
 /// the read root naming one directory; the write lands in the other
 /// directory, a copy of the packages Gro's library reads, never the
-/// checkout's.
+/// checkout's. Written plain, as a tool directory is: a symlink made
+/// there beside the file written is refused, and none is left.
 #[test]
 #[cfg_attr(
     not(feature = "snapshot"),
@@ -120,6 +121,13 @@ fn a_write_flag_on_a_linked_node_modules_writes_through_the_link() {
          export const gen = async () => {\n\
          \tconst dir = await fs.open_dir(`${fs.project.path}/node_modules`);\n\
          \tawait dir.write('written_through.txt', 'x');\n\
+         \tlet linked = 'made';\n\
+         \ttry {\n\
+         \t\tawait dir.symlink('linked_through', 'written_through.txt');\n\
+         \t} catch (error) {\n\
+         \t\tlinked = String(error?.kind ?? error);\n\
+         \t}\n\
+         \tconsole.error(`probe: symlink ${linked}`);\n\
          \treturn '// wrote\\n';\n\
          };\n";
     let scratch = Scratch::new(
@@ -144,6 +152,14 @@ fn a_write_flag_on_a_linked_node_modules_writes_through_the_link() {
     let (code, stdout, stderr) = run(command);
     assert_eq!(code, Some(0), "{stdout}{stderr}");
     assert!(other.join("written_through.txt").exists(), "{stderr}");
+    assert!(
+        stderr.contains("probe: symlink permission_denied"),
+        "{stdout}{stderr}"
+    );
+    assert!(
+        std::fs::symlink_metadata(other.join("linked_through")).is_err(),
+        "{stderr}"
+    );
 }
 
 /// A `node_modules` linked from another checkout gets no tool directory,
