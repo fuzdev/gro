@@ -15867,6 +15867,499 @@
 			}
 		}
 	},
+	"fs_write_atomic": {
+		"code": 0,
+		"output": {
+			"new": {
+				"tree": [
+					"a.txt: a",
+					"dangling (symlink)",
+					"escape (symlink)",
+					"new.txt: new",
+					"sub/",
+					"sub/b.txt: b",
+					"to_file (symlink)",
+					"to_sub (symlink)"
+				]
+			},
+			"replaces": {
+				"tree": [
+					"a.txt: replaced",
+					"dangling (symlink)",
+					"escape (symlink)",
+					"new.txt: new",
+					"sub/",
+					"sub/b.txt: b",
+					"to_file (symlink)",
+					"to_sub (symlink)"
+				]
+			},
+			"keeps_the_mode": {
+				"resolved": 384,
+				"tree": [
+					"a.txt: kept",
+					"dangling (symlink)",
+					"escape (symlink)",
+					"new.txt: new",
+					"sub/",
+					"sub/b.txt: b",
+					"to_file (symlink)",
+					"to_sub (symlink)"
+				]
+			},
+			"keeps_the_mode_as_it_is": {
+				"resolved": 511,
+				"tree": [
+					"a.txt: kept wide",
+					"dangling (symlink)",
+					"escape (symlink)",
+					"new.txt: new",
+					"sub/",
+					"sub/b.txt: b",
+					"to_file (symlink)",
+					"to_sub (symlink)"
+				]
+			},
+			"a_given_mode": {
+				"resolved": 416,
+				"tree": [
+					"a.txt: given",
+					"dangling (symlink)",
+					"escape (symlink)",
+					"new.txt: new",
+					"sub/",
+					"sub/b.txt: b",
+					"to_file (symlink)",
+					"to_sub (symlink)"
+				]
+			},
+			"a_new_file_s_mode": {
+				"resolved": 416,
+				"tree": [
+					"a.txt: given",
+					"dangling (symlink)",
+					"escape (symlink)",
+					"mode.txt: x",
+					"new.txt: new",
+					"sub/",
+					"sub/b.txt: b",
+					"to_file (symlink)",
+					"to_sub (symlink)"
+				]
+			},
+			"in_a_subdirectory": {
+				"tree": [
+					"a.txt: given",
+					"dangling (symlink)",
+					"escape (symlink)",
+					"mode.txt: x",
+					"new.txt: new",
+					"sub/",
+					"sub/b.txt: sub",
+					"to_file (symlink)",
+					"to_sub (symlink)"
+				]
+			},
+			"through_a_link_to_a_directory": {
+				"tree": [
+					"a.txt: given",
+					"dangling (symlink)",
+					"escape (symlink)",
+					"mode.txt: x",
+					"new.txt: new",
+					"sub/",
+					"sub/b.txt: sub",
+					"sub/c.txt: c",
+					"to_file (symlink)",
+					"to_sub (symlink)"
+				]
+			},
+			"bytes": {
+				"tree": [
+					"a.txt: given",
+					"bytes.bin: hi",
+					"dangling (symlink)",
+					"escape (symlink)",
+					"mode.txt: x",
+					"new.txt: new",
+					"sub/",
+					"sub/b.txt: sub",
+					"sub/c.txt: c",
+					"to_file (symlink)",
+					"to_sub (symlink)"
+				]
+			},
+			"empty": {
+				"tree": [
+					"a.txt: ",
+					"bytes.bin: hi",
+					"dangling (symlink)",
+					"escape (symlink)",
+					"mode.txt: x",
+					"new.txt: new",
+					"sub/",
+					"sub/b.txt: sub",
+					"sub/c.txt: c",
+					"to_file (symlink)",
+					"to_sub (symlink)"
+				]
+			},
+			"truthy": {
+				"tree": [
+					"a.txt: truthy",
+					"bytes.bin: hi",
+					"dangling (symlink)",
+					"escape (symlink)",
+					"mode.txt: x",
+					"new.txt: new",
+					"sub/",
+					"sub/b.txt: sub",
+					"sub/c.txt: c",
+					"to_file (symlink)",
+					"to_sub (symlink)"
+				]
+			},
+			"a_long_name": {
+				"resolved": "longer",
+				"tree": [
+					"a.txt: truthy",
+					"bytes.bin: hi",
+					"dangling (symlink)",
+					"escape (symlink)",
+					"lllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllléééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé: longer",
+					"mode.txt: x",
+					"new.txt: new",
+					"sub/",
+					"sub/b.txt: sub",
+					"sub/c.txt: c",
+					"to_file (symlink)",
+					"to_sub (symlink)"
+				]
+			},
+			"a_link_to_a_file": {
+				"rejected": {
+					"class": "FsError",
+					"message": "io_error: {project}/scratch/to_file",
+					"kind": "io_error",
+					"path": "{project}/scratch/to_file"
+				},
+				"tree": [
+					"a.txt: truthy",
+					"bytes.bin: hi",
+					"dangling (symlink)",
+					"escape (symlink)",
+					"lllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllléééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé: longer",
+					"mode.txt: x",
+					"new.txt: new",
+					"sub/",
+					"sub/b.txt: sub",
+					"sub/c.txt: c",
+					"to_file (symlink)",
+					"to_sub (symlink)"
+				]
+			},
+			"a_dangling_link": {
+				"rejected": {
+					"class": "FsError",
+					"message": "io_error: {project}/scratch/dangling",
+					"kind": "io_error",
+					"path": "{project}/scratch/dangling"
+				},
+				"tree": [
+					"a.txt: truthy",
+					"bytes.bin: hi",
+					"dangling (symlink)",
+					"escape (symlink)",
+					"lllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllléééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé: longer",
+					"mode.txt: x",
+					"new.txt: new",
+					"sub/",
+					"sub/b.txt: sub",
+					"sub/c.txt: c",
+					"to_file (symlink)",
+					"to_sub (symlink)"
+				]
+			},
+			"a_link_out": {
+				"rejected": {
+					"class": "FsError",
+					"message": "io_error: {project}/scratch/escape",
+					"kind": "io_error",
+					"path": "{project}/scratch/escape"
+				},
+				"tree": [
+					"a.txt: truthy",
+					"bytes.bin: hi",
+					"dangling (symlink)",
+					"escape (symlink)",
+					"lllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllléééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé: longer",
+					"mode.txt: x",
+					"new.txt: new",
+					"sub/",
+					"sub/b.txt: sub",
+					"sub/c.txt: c",
+					"to_file (symlink)",
+					"to_sub (symlink)"
+				]
+			},
+			"a_directory": {
+				"rejected": {
+					"class": "FsError",
+					"message": "is_a_directory: {project}/scratch/sub",
+					"kind": "is_a_directory",
+					"path": "{project}/scratch/sub"
+				},
+				"tree": [
+					"a.txt: truthy",
+					"bytes.bin: hi",
+					"dangling (symlink)",
+					"escape (symlink)",
+					"lllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllléééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé: longer",
+					"mode.txt: x",
+					"new.txt: new",
+					"sub/",
+					"sub/b.txt: sub",
+					"sub/c.txt: c",
+					"to_file (symlink)",
+					"to_sub (symlink)"
+				]
+			},
+			"a_directory_slashed": {
+				"rejected": {
+					"class": "FsError",
+					"message": "is_a_directory: {project}/scratch/sub",
+					"kind": "is_a_directory",
+					"path": "{project}/scratch/sub"
+				},
+				"tree": [
+					"a.txt: truthy",
+					"bytes.bin: hi",
+					"dangling (symlink)",
+					"escape (symlink)",
+					"lllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllléééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé: longer",
+					"mode.txt: x",
+					"new.txt: new",
+					"sub/",
+					"sub/b.txt: sub",
+					"sub/c.txt: c",
+					"to_file (symlink)",
+					"to_sub (symlink)"
+				]
+			},
+			"its_own_directory": {
+				"rejected": {
+					"class": "FsError",
+					"message": "is_a_directory: {project}/scratch",
+					"kind": "is_a_directory",
+					"path": "{project}/scratch"
+				},
+				"tree": [
+					"a.txt: truthy",
+					"bytes.bin: hi",
+					"dangling (symlink)",
+					"escape (symlink)",
+					"lllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllléééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé: longer",
+					"mode.txt: x",
+					"new.txt: new",
+					"sub/",
+					"sub/b.txt: sub",
+					"sub/c.txt: c",
+					"to_file (symlink)",
+					"to_sub (symlink)"
+				]
+			},
+			"dot": {
+				"rejected": {
+					"class": "FsError",
+					"message": "is_a_directory: {project}/scratch",
+					"kind": "is_a_directory",
+					"path": "{project}/scratch"
+				},
+				"tree": [
+					"a.txt: truthy",
+					"bytes.bin: hi",
+					"dangling (symlink)",
+					"escape (symlink)",
+					"lllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllléééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé: longer",
+					"mode.txt: x",
+					"new.txt: new",
+					"sub/",
+					"sub/b.txt: sub",
+					"sub/c.txt: c",
+					"to_file (symlink)",
+					"to_sub (symlink)"
+				]
+			},
+			"a_trailing_slash": {
+				"rejected": {
+					"class": "FsError",
+					"message": "is_a_directory: {project}/scratch/slashed.txt",
+					"kind": "is_a_directory",
+					"path": "{project}/scratch/slashed.txt"
+				},
+				"tree": [
+					"a.txt: truthy",
+					"bytes.bin: hi",
+					"dangling (symlink)",
+					"escape (symlink)",
+					"lllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllléééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé: longer",
+					"mode.txt: x",
+					"new.txt: new",
+					"sub/",
+					"sub/b.txt: sub",
+					"sub/c.txt: c",
+					"to_file (symlink)",
+					"to_sub (symlink)"
+				]
+			},
+			"a_missing_parent": {
+				"rejected": {
+					"class": "FsError",
+					"message": "not_found: {project}/scratch/missing/x.txt",
+					"kind": "not_found",
+					"path": "{project}/scratch/missing/x.txt"
+				},
+				"tree": [
+					"a.txt: truthy",
+					"bytes.bin: hi",
+					"dangling (symlink)",
+					"escape (symlink)",
+					"lllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllléééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé: longer",
+					"mode.txt: x",
+					"new.txt: new",
+					"sub/",
+					"sub/b.txt: sub",
+					"sub/c.txt: c",
+					"to_file (symlink)",
+					"to_sub (symlink)"
+				]
+			},
+			"through_a_file": {
+				"rejected": {
+					"class": "FsError",
+					"message": "not_a_directory: {project}/scratch/a.txt/x",
+					"kind": "not_a_directory",
+					"path": "{project}/scratch/a.txt/x"
+				},
+				"tree": [
+					"a.txt: truthy",
+					"bytes.bin: hi",
+					"dangling (symlink)",
+					"escape (symlink)",
+					"lllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllléééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé: longer",
+					"mode.txt: x",
+					"new.txt: new",
+					"sub/",
+					"sub/b.txt: sub",
+					"sub/c.txt: c",
+					"to_file (symlink)",
+					"to_sub (symlink)"
+				]
+			},
+			"above": {
+				"rejected": {
+					"class": "FsError",
+					"message": "outside_root: ../x.txt",
+					"kind": "outside_root",
+					"path": "../x.txt"
+				},
+				"tree": [
+					"a.txt: truthy",
+					"bytes.bin: hi",
+					"dangling (symlink)",
+					"escape (symlink)",
+					"lllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllléééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé: longer",
+					"mode.txt: x",
+					"new.txt: new",
+					"sub/",
+					"sub/b.txt: sub",
+					"sub/c.txt: c",
+					"to_file (symlink)",
+					"to_sub (symlink)"
+				]
+			},
+			"with_create_new": {
+				"rejected": {
+					"class": "TypeError",
+					"message": "fs write takes create_new or atomic, not both"
+				},
+				"tree": [
+					"a.txt: truthy",
+					"bytes.bin: hi",
+					"dangling (symlink)",
+					"escape (symlink)",
+					"lllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllléééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé: longer",
+					"mode.txt: x",
+					"new.txt: new",
+					"sub/",
+					"sub/b.txt: sub",
+					"sub/c.txt: c",
+					"to_file (symlink)",
+					"to_sub (symlink)"
+				]
+			},
+			"with_create_new_and_a_bad_mode": {
+				"rejected": {
+					"class": "TypeError",
+					"message": "fs write takes create_new or atomic, not both"
+				},
+				"tree": [
+					"a.txt: truthy",
+					"bytes.bin: hi",
+					"dangling (symlink)",
+					"escape (symlink)",
+					"lllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllléééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé: longer",
+					"mode.txt: x",
+					"new.txt: new",
+					"sub/",
+					"sub/b.txt: sub",
+					"sub/c.txt: c",
+					"to_file (symlink)",
+					"to_sub (symlink)"
+				]
+			},
+			"with_a_bad_mode": {
+				"rejected": {
+					"class": "TypeError",
+					"message": "fs write modes are integers from 0 to 0o7777"
+				},
+				"tree": [
+					"a.txt: truthy",
+					"bytes.bin: hi",
+					"dangling (symlink)",
+					"escape (symlink)",
+					"lllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllléééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé: longer",
+					"mode.txt: x",
+					"new.txt: new",
+					"sub/",
+					"sub/b.txt: sub",
+					"sub/c.txt: c",
+					"to_file (symlink)",
+					"to_sub (symlink)"
+				]
+			},
+			"bad_data": {
+				"rejected": {
+					"class": "TypeError",
+					"message": "fs write data is a string or a Uint8Array"
+				},
+				"tree": [
+					"a.txt: truthy",
+					"bytes.bin: hi",
+					"dangling (symlink)",
+					"escape (symlink)",
+					"lllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllléééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé: longer",
+					"mode.txt: x",
+					"new.txt: new",
+					"sub/",
+					"sub/b.txt: sub",
+					"sub/c.txt: c",
+					"to_file (symlink)",
+					"to_sub (symlink)"
+				]
+			}
+		}
+	},
 	"fs_mkdir": {
 		"code": 0,
 		"output": {

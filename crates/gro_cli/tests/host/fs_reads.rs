@@ -1,8 +1,10 @@
 //! What no committed tree or Node run can show: a FIFO's read refused at
 //! once, reads held within a data cap and in memory once, a name that
-//! isn't UTF-8, a hard link's count, listings holding no descriptor, and a
-//! write of a view of a detached buffer refused before its target is opened.
+//! isn't UTF-8, a hard link's count, listings holding no descriptor, a
+//! write of a view of a detached buffer refused before its target is opened,
+//! and an atomic write's FIFO and hard link.
 
+use std::os::unix::fs::PermissionsExt as _;
 use std::time::Duration;
 
 use serde_json::Value;
@@ -599,5 +601,106 @@ fn fs_stat_counts_hard_links() {
     assert_eq!(
         ended,
         serde_json::json!({"a": 2, "b": 2, "sync": 2, "kept": 1, "followed": 2, "lone": 1})
+    );
+}
+
+/// The script [`fs_atomic_write_replaces_only_the_name`] runs: an atomic
+/// write over a FIFO and over a file with a second name, then each file's
+/// text, its count of names, and the directory's entries, as a JSON line.
+const FS_ATOMIC: &str = "import { fs } from '@fuzdev/gro/fs.ts';
+const how = async (call) => {
+\ttry {
+\t\treturn ['fulfilled', await call()];
+\t} catch (error) {
+\t\treturn ['rejected', error.kind ?? null, String(error.cause?.message)];
+\t}
+};
+const fifo = await how(() => fs.project.write('out/fifo', 'x', { atomic: true }));
+const linked = await how(() => fs.project.write('out/a.txt', 'new', { atomic: true }));
+const unread = await how(() => fs.project.write('wx/f', 'new', { atomic: true }));
+const listed = [];
+for await (const entry of fs.project.list('out')) listed.push(`${entry.name} ${entry.kind}`);
+console.log(JSON.stringify({
+\tfifo,
+\tlinked,
+\ta: await fs.project.read_text('out/a.txt'),
+\tb: await fs.project.read_text('out/b.txt'),
+\tunread,
+\ta_nlink: (await fs.project.stat('out/a.txt')).nlink,
+\tlisted,
+}));
+";
+
+/// An atomic write refuses a FIFO before it makes anything, never opening
+/// it, so it neither waits nor leaves a fresh file; over a file with a
+/// second name it replaces only the name it's given, so the other keeps the
+/// old contents and the new file has one name; and in a directory it can
+/// write but not read, whose flush it can't open, it fails before the
+/// replace, leaving the file as it was.
+#[test]
+fn fs_atomic_write_replaces_only_the_name() {
+    let project = Scratch::new(
+        "fs_atomic",
+        &[
+            (
+                "package.json",
+                "{\"name\": \"fs_atomic\", \"type\": \"module\"}\n",
+            ),
+            ("main.js", FS_ATOMIC),
+            ("out/a.txt", "old"),
+            ("wx/f", "old"),
+        ],
+    );
+    let wx = project.0.join("wx");
+    let out = project.0.join("out");
+    std::fs::hard_link(out.join("a.txt"), out.join("b.txt")).unwrap();
+    let made = std::process::Command::new("mkfifo")
+        .arg(out.join("fifo"))
+        .status()
+        .unwrap();
+    assert!(made.success());
+    std::fs::set_permissions(&wx, std::fs::Permissions::from_mode(0o300)).unwrap();
+    if std::fs::read_dir(&wx).is_ok() {
+        std::fs::set_permissions(&wx, std::fs::Permissions::from_mode(0o755)).unwrap();
+        eprintln!(
+            "skipped: {} is read with mode 0o300 (running as root?)",
+            wx.display()
+        );
+        return;
+    }
+    let root = project.0.display().to_string();
+    let mut command = fgro_command(&["run", &format!("--allow-write={root}"), "main.js"]);
+    command.env_clear().current_dir(&project.0);
+    let started = std::time::Instant::now();
+    let output = spawn(command, b"");
+    assert!(started.elapsed() < Duration::from_secs(20));
+    std::fs::set_permissions(&wx, std::fs::Permissions::from_mode(0o755)).unwrap();
+    assert_eq!(std::fs::read_to_string(wx.join("f")).unwrap(), "old");
+    assert_eq!(std::fs::read_dir(&wx).unwrap().count(), 1);
+    assert_eq!(
+        String::from_utf8(without_unboxed_note(output.stderr)).unwrap(),
+        ""
+    );
+    assert_eq!(output.status.code(), Some(0));
+    let ended: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(
+        ended,
+        serde_json::json!({
+            "fifo": [
+                "rejected",
+                "io_error",
+                "not a regular file (a FIFO, a socket, or a device), which an atomic write doesn't replace"
+            ],
+            "linked": ["fulfilled", null],
+            "a": "new",
+            "b": "old",
+            "unread": [
+                "rejected",
+                "permission_denied",
+                "Permission denied (os error 13)"
+            ],
+            "a_nlink": 1,
+            "listed": ["a.txt file", "b.txt file", "fifo other"],
+        })
     );
 }

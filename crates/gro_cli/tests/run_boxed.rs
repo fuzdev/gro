@@ -223,6 +223,71 @@ for (const [name, call] of [['copy', () => fs.project.copy('src/a.txt', 'new.txt
     assert!(!stderr.contains("hint:"), "{stderr}");
 }
 
+/// An atomic write, granted the root's writes, replaces a file beneath a
+/// top-level directory, but not a top-level file: its fresh file beside it
+/// would be a new top-level entry, which the box refuses, so it fails
+/// `permission_denied`, its cause the box's rule, and leaves the file as it
+/// was and nothing beside it.
+#[test]
+#[cfg_attr(
+    not(feature = "snapshot"),
+    ignore = "fgro run runs in its box only from a snapshot build"
+)]
+fn an_atomic_write_replaces_no_top_level_file_in_the_box() {
+    let scratch = project(
+        "run_boxed_atomic",
+        &[
+            ("project/src/a.txt", "a"),
+            ("project/README.md", "r"),
+            (
+                "project/main.mjs",
+                "import {fs} from '@fuzdev/gro/fs.ts';
+for (const [name, path] of [['entry', 'src/a.txt'], ['top', 'README.md']]) {
+\ttry {
+\t\tawait fs.project.write(path, 'x', {atomic: true});
+\t\tconsole.log(name, 'ok');
+\t} catch (error) {
+\t\tconsole.log(name, error.kind, error.cause?.message ?? '');
+\t}
+}
+",
+            ),
+        ],
+    );
+    let (code, stdout, stderr) = run(in_scratch(
+        &scratch,
+        &scratch.0.join("project"),
+        &["run", "--allow-write=.", "main.mjs"],
+    ));
+    assert_eq!(code, Some(0), "{stdout}{stderr}");
+    let lines: Vec<&str> = stdout.lines().collect();
+    assert_eq!(lines[0], "entry ok", "{stdout}");
+    // the run starts no program, so its box has no private directory to name
+    assert!(
+        lines[1].starts_with(&format!(
+            "top permission_denied Permission denied (os error 13): the run's kernel box lets \
+             {BINARY_NAME} run "
+        )) && lines[1].ends_with("a new top-level entry stay read-only"),
+        "{stdout}"
+    );
+    let project = scratch.0.join("project");
+    assert_eq!(
+        std::fs::read_to_string(project.join("src/a.txt")).unwrap(),
+        "x"
+    );
+    assert_eq!(
+        std::fs::read_to_string(project.join("README.md")).unwrap(),
+        "r"
+    );
+    let mut names: Vec<String> = std::fs::read_dir(&project)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .collect();
+    names.sort();
+    assert_eq!(names, ["README.md", "main.mjs", "package.json", "src"]);
+    assert!(!stderr.contains("hint:"), "{stderr}");
+}
+
 /// A write of a new top-level entry with no write grant is refused
 /// `not_granted`, hinting the box's rule, which `--allow-write=.` wouldn't
 /// get past, not the flag; a top-level dot-name, new or a file already

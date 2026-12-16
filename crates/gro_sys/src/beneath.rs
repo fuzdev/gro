@@ -35,7 +35,8 @@
 //! - [`read_dir`] lists a directory's entries ([`DirEntry`]), names as the
 //!   kernel's bytes, `.` and `..` left out, in the kernel's order.
 //! - [`sync_dir`] flushes a directory beneath to storage, opened to read
-//!   with every symlink refused.
+//!   with every symlink refused; [`open_dir_to_sync`] opens one so for a
+//!   caller that flushes it later.
 //! - [`stat_file`] reports what an open file is, by its descriptor, and
 //!   [`Reading::from_here`] reads an open file's rest within a limit.
 //! - [`set_mode`] sets an entry's permission bits and [`set_times`] its
@@ -867,14 +868,27 @@ pub fn read_dir(dir: BorrowedFd<'_>, path: &Path) -> io::Result<Vec<DirEntry>> {
 /// `ENOTDIR` for anything but a directory and `ELOOP` for a symlink, else
 /// the sync's.
 pub fn sync_dir(dir: BorrowedFd<'_>, path: &Path) -> io::Result<()> {
-    let fd = openat2(
+    open_dir_to_sync(dir, path)?.sync_all()
+}
+
+/// The directory at `path` beneath `dir`, opened as [`sync_dir`] opens it.
+///
+/// It's `O_RDONLY | O_DIRECTORY`, every symlink refused, for a caller that
+/// flushes it later, after changing its entries, so the open's failure
+/// comes before the change.
+///
+/// # Errors
+///
+/// Returns [`sync_dir`]'s errors for the open.
+pub fn open_dir_to_sync(dir: BorrowedFd<'_>, path: &Path) -> io::Result<File> {
+    openat2(
         dir,
         &to_c_path(path.as_os_str())?,
         libc::O_RDONLY | libc::O_DIRECTORY,
         0,
         BENEATH | libc::RESOLVE_NO_SYMLINKS,
-    )?;
-    File::from(fd).sync_all()
+    )
+    .map(File::from)
 }
 
 /// Sets the permission bits of the entry at `path` beneath `dir`, a final

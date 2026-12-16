@@ -22,7 +22,9 @@
 //! is `is_a_directory`, and a FIFO or a device `io_error`, where the Node
 //! module's write would wait on a FIFO or write to a device. The file is
 //! emptied as it opens, before the write, so a write that fails can leave
-//! it empty or short, as Node's `writeFile` can.
+//! it empty or short, as Node's `writeFile` can. With `atomic` it neither
+//! follows a final symlink, refusing one, nor empties the file: a fresh
+//! file beside it is renamed over it ([`sys::write_atomic`]).
 //!
 //! `copy` opens both ends the same way, each a final symlink followed
 //! beneath, and copies a regular file only, a FIFO or a device refused
@@ -118,7 +120,9 @@ impl Op<'_> {
 /// string or a `Uint8Array`, to the file at `path`, replacing what it held,
 /// or made with `options.mode` masked to `0o777`, `0o666` by default;
 /// with `create_new`, only made, `'created'`, or `'exists'` when an entry
-/// was already there.
+/// was already there; with `atomic`, which `create_new` refuses as a
+/// `TypeError`, replaced whole by a fresh file renamed over it
+/// ([`sys::write_atomic`]).
 pub fn write<'s>(
     state: &OpState,
     scope: &v8::PinScope<'s, '_>,
@@ -132,12 +136,31 @@ pub fn write<'s>(
     let result = (|| {
         let op = Op::new(state, scope, &FS_DIR, receiver)?;
         let end = op.path(scope, path, Access::Write)?;
-        written.push((end.target.clone(), Resolve::Whole));
         let bytes = data_bytes(scope, data)?;
         let create_new = read_flag(scope, options, "create_new")?;
-        let mode = create_mode(scope, options, FILE_MODE, "write")?;
+        let atomic = read_flag(scope, options, "atomic")?;
+        // an atomic write makes its fresh file in the entry's directory,
+        // which the kernel checks, where a write opens the entry
+        let how = if atomic {
+            Resolve::Parent
+        } else {
+            Resolve::Whole
+        };
+        written.push((end.target.clone(), how));
+        if create_new && atomic {
+            return Err(Failure::Type(
+                "fs write takes create_new or atomic, not both".to_owned(),
+            ));
+        }
+        let given = given_mode(scope, options, "write")?;
         op.check_creating(Access::Write, &[&end], false, Some(&end))?;
         let (fd, dir, rel) = op.call(&end)?;
+        if atomic {
+            sys::write_atomic(fd, dir, rel, bytes, given)
+                .map_err(|error| op.failure(&end, error))?;
+            return Ok(v8::undefined(scope).into());
+        }
+        let mode = given.unwrap_or(FILE_MODE);
         let create = if create_new {
             Create::New
         } else {
@@ -199,10 +222,20 @@ pub(super) fn create_mode(
     default: u32,
     op: &str,
 ) -> Result<u32, Failure> {
+    Ok(given_mode(scope, options, op)?.unwrap_or(default))
+}
+
+/// `options.mode` as [`create_mode`] reads it, `None` where it's missing or
+/// `undefined`, for an op that tells a mode given from its default.
+fn given_mode(
+    scope: &v8::PinScope<'_, '_>,
+    options: v8::Local<'_, v8::Value>,
+    op: &str,
+) -> Result<Option<u32>, Failure> {
     let mode = read_integer(scope, options, "mode", 0o7777, || {
         format!("fs {op} modes are integers from 0 to 0o7777")
     })?;
-    Ok(mode.map_or(default, |mode| mode & 0o777))
+    Ok(mode.map(|mode| mode & 0o777))
 }
 
 /// `mkdir(path, options?)` called on `receiver`: makes the directory at

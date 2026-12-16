@@ -751,6 +751,26 @@
 		"differs": []
 	},
 	{
+		"name": "fs_write_atomic",
+		"module": "fs",
+		"args": [
+			"write_atomic"
+		],
+		"flags": [
+			"--allow-write=scratch"
+		],
+		"scratch": {
+			"dir": "scratch",
+			"links": {
+				"dangling": "missing.txt",
+				"to_sub": "sub",
+				"to_file": "a.txt",
+				"escape": "../outside.txt"
+			}
+		},
+		"differs": []
+	},
+	{
 		"name": "fs_mkdir",
 		"module": "fs",
 		"args": [

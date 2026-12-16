@@ -134,8 +134,9 @@ const {
 	O_WRONLY
 } = node_fs.constants;
 const { tmpdir } = node_os;
+const get_random_values = globalThis.crypto.getRandomValues.bind(globalThis.crypto);
 const { versions } = globalThis.process;
-const { dirname, isAbsolute } = node_path;
+const { basename, dirname, isAbsolute } = node_path;
 const { compare: compare_bytes } = node_buffer.Buffer;
 const { isSharedArrayBuffer: is_shared_array_buffer, isUint8Array: is_uint8_array } =
 	node_util.types;
@@ -218,8 +219,23 @@ export interface FsWriteOptions {
 	 */
 	create_new?: boolean;
 	/**
+	 * Replace the file whole or not at all: a fresh file beside it, named `.`, the name, `.`,
+	 * six random letters, and `.tmp`, is written, flushed to storage, and renamed over it,
+	 * then the directory is flushed, so a reader, and the file after a crash, sees the old
+	 * contents or the new, never part of either. Without `mode` the new file keeps the bits of
+	 * the one it replaces. The path's entry is a regular file or nothing: a final symlink is
+	 * refused with `io_error`, never followed nor replaced, a directory is `is_a_directory`, and a
+	 * FIFO, a socket, or a device is `io_error`. A hard link's other names keep the old contents,
+	 * and the new file is the process's, its owner and group, with none of the old one's ACLs
+	 * or extended attributes.
+	 * With `create_new`, a `TypeError`. On gro, in the run's box, a file at the project's top
+	 * level fails `permission_denied`, since the box makes no entry there.
+	 */
+	atomic?: boolean;
+	/**
 	 * The permission bits of a newly created file, before the umask, masked to `0o777`,
-	 * so no setuid, setgid, or sticky bit. An integer from `0` to `0o7777`, else a `TypeError`.
+	 * so no setuid, setgid, or sticky bit, and with `atomic`, of the file that replaces one.
+	 * An integer from `0` to `0o7777`, else a `TypeError`.
 	 */
 	mode?: number;
 }
@@ -469,7 +485,8 @@ export interface FsDir extends FsReadDir {
 	 */
 	readonly(): FsReadDir;
 	/**
-	 * Writes a file, replacing one that exists, or with `create_new` only creating one.
+	 * Writes a file, replacing one that exists, or with `create_new` only creating one,
+	 * or with `atomic` replacing it whole by a rename.
 	 * `data` is a string, written as UTF-8, or a `Uint8Array`, else a `TypeError`,
 	 * as is a view of a detached buffer, refused before the file is opened.
 	 * @returns with `create_new`, `'created'`, or `'exists'` when an entry was already there
@@ -477,7 +494,7 @@ export interface FsDir extends FsReadDir {
 	write(
 		path: string,
 		data: Uint8Array | string,
-		options: FsWriteOptions & { create_new: true }
+		options: FsWriteOptions & { create_new: true; atomic?: false }
 	): Promise<'created' | 'exists'>;
 	write(
 		path: string,
@@ -853,6 +870,117 @@ const open_regular = async (
 	}
 };
 
+// how long the part of an atomic write's fresh file's name taken from the name beside it may be,
+// in UTF-8 bytes, so the whole stays under Linux's `NAME_MAX`, as on the runtime
+const BESIDE_NAME_MAX = 200;
+
+// the letters a fresh file's name ends in six of, as `mkdtemp`'s
+const BESIDE_LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+
+// how many names an atomic write tries for its fresh file, each taken
+const BESIDE_TRIES = 100;
+
+const ATOMIC_SYMLINK =
+	"a symlink, which an atomic write neither follows nor replaces: write its target's path";
+const ATOMIC_NOT_REGULAR =
+	"not a regular file (a FIFO, a socket, or a device), which an atomic write doesn't replace";
+
+/**
+ * `name` cut to at most `BESIDE_NAME_MAX` UTF-8 bytes at a character's end.
+ */
+const to_beside_stem = (name: string): string => {
+	let bytes = 0;
+	let stem = '';
+	for (const char of name) {
+		const code_point = char.codePointAt(0) ?? 0;
+		bytes += code_point < 0x80 ? 1 : code_point < 0x800 ? 2 : code_point < 0x10000 ? 3 : 4;
+		if (bytes > BESIDE_NAME_MAX) break;
+		stem += char;
+	}
+	return stem;
+};
+
+/**
+ * `write` with `atomic`, as the runtime's builtin does it: the entry at the path, its final
+ * symlink kept, is a regular file or nothing, a symlink refused, never followed nor replaced;
+ * a fresh file beside it, made exclusively with no symlink followed, under `.`, the name cut
+ * by `to_beside_stem`, `.`, six random letters, and `.tmp`, is written, flushed to storage, and
+ * renamed over it, then the directory is flushed. The new file has `mode` (less the umask) where
+ * it's given, else the bits of the file it replaces, set as they are, else `0o666` less the
+ * umask. A step that fails removes the fresh file, best effort, and is the failure. The
+ * directory is opened for its flush first, so only the flush's own I/O error can follow the
+ * rename. The fresh file is made with the bits it ends with, or narrower by the umask, never
+ * wider than those.
+ */
+const write_atomic = async (
+	root: Root,
+	path: string,
+	lexical: LexicalPath,
+	bytes: string | Uint8Array,
+	mode: number | undefined
+): Promise<void> => {
+	if (lexical.dir) throw new FsError('is_a_directory', lexical.path);
+	const target = await confine(root, path, lexical, false);
+	const s = await lstat(target).catch((error: unknown) => {
+		if (code_of(error) === 'ENOENT') return null;
+		throw error;
+	});
+	if (s?.isSymbolicLink()) {
+		throw new FsError('io_error', lexical.path, { cause: new Error(ATOMIC_SYMLINK) });
+	}
+	if (s?.isDirectory()) throw new FsError('is_a_directory', lexical.path);
+	if (s && !s.isFile()) {
+		throw new FsError('io_error', lexical.path, { cause: new Error(ATOMIC_NOT_REGULAR) });
+	}
+	const kept = s ? s.mode & 0o777 : undefined;
+	const parent = dirname(target);
+	// opened before anything is made, so a directory that can't be read fails before the
+	// replace, never after it
+	const dir = await open(parent, O_RDONLY | O_DIRECTORY);
+	try {
+		const stem = to_beside_stem(basename(target));
+		const flags = O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_NONBLOCK | O_NOCTTY;
+		// made with the bits it ends with, or narrower by the umask, so it's never wider than
+		// those, even for a moment
+		const made_mode = mode ?? kept ?? 0o666;
+		let beside: string | null = null;
+		let handle: FileHandle | null = null;
+		for (let i = 0; i < BESIDE_TRIES && handle === null; i++) {
+			const random = get_random_values(new Uint8Array(6));
+			let letters = '';
+			for (const byte of random) letters += BESIDE_LETTERS[byte % BESIDE_LETTERS.length];
+			beside = `${parent}/.${stem}.${letters}.tmp`;
+			try {
+				handle = await open(beside, flags, made_mode);
+			} catch (error) {
+				if (code_of(error) !== 'EEXIST') throw error;
+			}
+		}
+		if (handle === null || beside === null) {
+			throw new FsError('already_exists', lexical.path, {
+				cause: new Error(`no fresh name beside ${lexical.path} in ${BESIDE_TRIES} tries`)
+			});
+		}
+		try {
+			try {
+				if (mode === undefined && kept !== undefined) await handle.chmod(kept);
+				await handle.writeFile(bytes);
+				await handle.sync();
+			} finally {
+				await handle.close();
+			}
+			await rename(beside, target);
+		} catch (error) {
+			// best effort: the write's error is the one reported
+			await unlink(beside).catch(() => {});
+			throw error;
+		}
+		await dir.sync();
+	} finally {
+		await dir.close();
+	}
+};
+
 // closes a file whose handle was collected open, quietly: the registry holds the Node handle,
 // so Node never closes one itself on collection, which it warns of
 const open_files = new FinalizationRegistry<FileHandle>((handle) => {
@@ -1210,7 +1338,7 @@ class NodeFsDir extends NodeFsReadDir implements FsDir {
 	write(
 		path: string,
 		data: Uint8Array | string,
-		options: FsWriteOptions & { create_new: true }
+		options: FsWriteOptions & { create_new: true; atomic?: false }
 	): Promise<'created' | 'exists'>;
 	write(
 		path: string,
@@ -1230,8 +1358,19 @@ class NodeFsDir extends NodeFsReadDir implements FsDir {
 		const lexical = to_lexical_path(this.#root, path);
 		const bytes = to_write_data(data);
 		const create_new = options?.create_new ?? false;
+		if (create_new && options?.atomic) {
+			throw new TypeError('fs write takes create_new or atomic, not both');
+		}
 		const requested_mode = options?.mode;
 		const mode = requested_mode === undefined ? undefined : to_create_mode(requested_mode, 'write');
+		if (options?.atomic) {
+			try {
+				await write_atomic(this.#root, path, lexical, bytes, mode);
+			} catch (error) {
+				throw to_fs_error(error, lexical.path);
+			}
+			return;
+		}
 		try {
 			const target = await confine(this.#root, path, lexical, true);
 			await writeFile(to_op_path(target, lexical), bytes, {

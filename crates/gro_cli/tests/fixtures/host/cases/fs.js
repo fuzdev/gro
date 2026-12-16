@@ -696,6 +696,64 @@ const SCENARIOS = {
 			)
 		});
 	},
+	// `write` with `atomic` of each kind of path and option, through a handle on `scratch/`, the
+	// tree after each showing no fresh file left beside what it replaced
+	write_atomic: async (ns) => {
+		const dir = await open_scratch(ns);
+		const atomic = { atomic: true };
+		const long = 'l'.repeat(120) + '\u00e9'.repeat(60);
+		return steps(dir, {
+			new: () => dir.write('new.txt', 'new', atomic),
+			replaces: () => dir.write('a.txt', 'replaced', atomic),
+			keeps_the_mode: async () => {
+				await dir.set_mode('a.txt', 0o600);
+				await dir.write('a.txt', 'kept', atomic);
+				return (await dir.stat('a.txt'))?.mode;
+			},
+			// as they are, where a mode given or the default is less the umask
+			keeps_the_mode_as_it_is: async () => {
+				await dir.set_mode('a.txt', 0o777);
+				await dir.write('a.txt', 'kept wide', atomic);
+				return (await dir.stat('a.txt'))?.mode;
+			},
+			a_given_mode: async () => {
+				await dir.write('a.txt', 'given', { atomic: true, mode: 0o640 });
+				return (await dir.stat('a.txt'))?.mode;
+			},
+			a_new_file_s_mode: async () => {
+				await dir.write('mode.txt', 'x', { atomic: true, mode: 0o640 });
+				return (await dir.stat('mode.txt'))?.mode;
+			},
+			in_a_subdirectory: () => dir.write('sub/b.txt', 'sub', atomic),
+			through_a_link_to_a_directory: () => dir.write('to_sub/c.txt', 'c', atomic),
+			bytes: () => dir.write('bytes.bin', new Uint8Array([104, 105]), atomic),
+			empty: () => dir.write('a.txt', '', atomic),
+			truthy: () => dir.write('a.txt', 'truthy', /** @type {any} */ ({ atomic: 1 })),
+			// the fresh file's name is cut to fit beside a long name
+			a_long_name: async () => {
+				await dir.write(long, 'long', atomic);
+				await dir.write(long, 'longer', atomic);
+				return dir.read_text(long);
+			},
+			a_link_to_a_file: () => dir.write('to_file', 'x', atomic),
+			a_dangling_link: () => dir.write('dangling', 'x', atomic),
+			a_link_out: () => dir.write('escape', 'x', atomic),
+			a_directory: () => dir.write('sub', 'x', atomic),
+			a_directory_slashed: () => dir.write('sub/', 'x', atomic),
+			its_own_directory: () => dir.write('', 'x', atomic),
+			dot: () => dir.write('.', 'x', atomic),
+			a_trailing_slash: () => dir.write('slashed.txt/', 'x', atomic),
+			a_missing_parent: () => dir.write('missing/x.txt', 'x', atomic),
+			through_a_file: () => dir.write('a.txt/x', 'x', atomic),
+			above: () => dir.write('../x.txt', 'x', atomic),
+			with_create_new: () => dir.write('a.txt', 'x', { atomic: true, create_new: true }),
+			with_create_new_and_a_bad_mode: () =>
+				dir.write('a.txt', 'x', /** @type {any} */ ({ atomic: true, create_new: true, mode: '7' })),
+			with_a_bad_mode: () =>
+				dir.write('a.txt', 'x', /** @type {any} */ ({ atomic: true, mode: '7' })),
+			bad_data: () => dir.write('a.txt', /** @type {any} */ (1), atomic)
+		});
+	},
 	// `mkdir` of each kind of path and option, through a handle on `scratch/`
 	mkdir: async (ns) => {
 		const dir = await open_scratch(ns);

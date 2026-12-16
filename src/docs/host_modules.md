@@ -269,7 +269,17 @@ How each part is built is in the module docs of `crates/gro_runtime/src/host/fs.
   It follows a final symlink beneath the handle, as on Node, a dangling one making its target,
   and never waits on its target, refusing anything but a regular file:
   a directory is `is_a_directory`, as on Node, and a FIFO or a device is `io_error`, where the Node module waits on a FIFO's reader and writes to a device.
-  The file is emptied as it opens, before the write, so a write that fails can leave it empty or short, as Node's `writeFile` can: no write replaces a file atomically.
+  The file is emptied as it opens, before the write, so a write that fails can leave it empty or short, as Node's `writeFile` can, but for one with `atomic`.
+- `write` with `atomic` replaces a file whole or not at all, the same on Node and on gro:
+  a fresh file beside it, named `.`, the name cut to 200 bytes, `.`, six random letters, and `.tmp`, made exclusively with no symlink followed, is written, flushed to storage, and renamed over it,
+  then the directory is flushed, so a reader, and the file after a crash, sees the old contents or the new. A step that fails removes the fresh file, best effort.
+  The new file has `mode` (less the umask) where it's given, else the bits of the file it replaces, set as they are, so a `0o600` file stays one.
+  The fresh file is made with those bits, or narrower by the umask, so it's never wider than the bits it ends with, even for a moment.
+  The directory is opened for its flush first, so a directory that can't be read fails before anything is made, and only the flush's own I/O error can follow the rename.
+  The path's entry is a regular file or nothing: a final symlink is `io_error`, never followed nor replaced, a directory `is_a_directory`, and a FIFO, a socket, or a device `io_error`, never opened.
+  The rename replaces the name alone, so a hard link's other names keep the old contents, and the new file is the process's, its owner and group, with none of the old one's ACLs or extended attributes. With `create_new`, it's a `TypeError`.
+  The fresh file is a new entry in the file's directory, so in the run's box a file at the project's top level can't be replaced so:
+  it fails `permission_denied`, as a new top-level entry does ([box](box.md)), and a file in a directory beneath it, or in one a flag names, can.
 - `mkdir` with `recursive` makes each missing directory by its name, passing only a directory, a symlink to one followed,
   so a dangling symlink on the way is `not_a_directory`, where the Node module's confinement makes the path the link names.
 - A recursive `remove` removes a symlink inside the tree, never following it, and its error names the path removed, never an entry inside it; a tree deeper than the process may hold descriptors open fails with `io_error`, where Node's removes it.

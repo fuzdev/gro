@@ -160,6 +160,37 @@ describe('read and write', () => {
 		assert.strictEqual(await dir.read_text('a.txt'), 'one');
 	});
 
+	// root reads a directory whatever its mode
+	test.skipIf(process.getuid?.() === 0)(
+		'an atomic write in a directory it can write but not read fails before the replace',
+		async () => {
+			await dir.mkdir('wx');
+			await dir.write('wx/f', 'old');
+			await dir.set_mode('wx', 0o300);
+			try {
+				const error = await dir.write('wx/f', 'new', { atomic: true }).then(
+					() => null,
+					(error: unknown) => error
+				);
+				assert.ok(error instanceof FsError);
+				assert.strictEqual(error.kind, 'permission_denied');
+			} finally {
+				await dir.set_mode('wx', 0o755);
+			}
+			assert.strictEqual(await dir.read_text('wx/f'), 'old');
+			assert.deepEqual(readdirSync(join(sandbox.root, 'wx')), ['f']);
+		}
+	);
+
+	test('an atomic write keeps a second name on the old contents', async () => {
+		await dir.write('a.txt', 'old');
+		linkSync(join(sandbox.root, 'a.txt'), join(sandbox.root, 'b.txt'));
+		await dir.write('a.txt', 'new', { atomic: true });
+		assert.strictEqual(await dir.read_text('a.txt'), 'new');
+		assert.strictEqual(await dir.read_text('b.txt'), 'old');
+		assert.strictEqual((await dir.stat('a.txt'))!.nlink, 1);
+	});
+
 	test('write sets the mode of a new file', async () => {
 		await dir.write('a.txt', 'x', { mode: 0o600 });
 		assert.strictEqual((await dir.stat('a.txt'))!.mode, 0o600);

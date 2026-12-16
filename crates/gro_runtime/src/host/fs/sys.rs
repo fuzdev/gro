@@ -312,6 +312,135 @@ pub fn write(
         .map_err(OpError::Target)
 }
 
+/// Replaces the file at `rel` beneath the handle's directory, at
+/// `beneath` the root, with one holding `bytes`, whole or not at all: a
+/// fresh file beside it, under a name of its own and a random tail, made
+/// exclusively with no symlink followed, is written, flushed to storage,
+/// and renamed over it, then the directory is flushed, so a reader, and the
+/// file after a crash, holds the old contents or the new, never part of
+/// either. The new file has `mode` (less the process's umask) where it's
+/// given, else the bits of the file it replaces (`& 0o777`), set as they
+/// are, else [`super::writes::FILE_MODE`] less the umask.
+///
+/// The entry at `rel`, its final symlink kept, is a regular file or nothing:
+/// a symlink is refused, never followed nor replaced, a directory is
+/// `EISDIR`, as is a name a `/` follows, and a FIFO, a socket, or a device
+/// is refused, each before anything is
+/// made, with an error of no OS code but the directory's. What's renamed
+/// over is the entry the name holds at the rename, so a hard link's other
+/// names keep the old contents. A step that fails removes the fresh file,
+/// best effort, and is the failure. The directory is opened for its flush
+/// before anything is made, so only the flush's own I/O error can follow
+/// the rename, a failure with the file already replaced. The new file is
+/// the process's, its owner and group, and none of the old file's ACLs or
+/// extended attributes.
+pub fn write_atomic(
+    root: Arc<OwnedFd>,
+    beneath: String,
+    rel: String,
+    bytes: Vec<u8>,
+    mode: Option<u32>,
+) -> Result<(), OpError> {
+    use std::io::Write as _;
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let handle = HandleDir::open(&root, &beneath).map_err(OpError::Handle)?;
+    if rel.ends_with('/') || rel == "." {
+        // a name a `/` follows, or the handle's own, is a directory's, as
+        // the kernel's open of one to write answers
+        return Err(OpError::Target(io::Error::from_raw_os_error(libc::EISDIR)));
+    }
+    let target = Last::open(handle.fd(), Path::new(&rel)).map_err(OpError::Target)?;
+    let kept = match target.stat() {
+        Ok(stat) => match stat.kind {
+            FileKind::File => Some(stat.mode & 0o777),
+            FileKind::Directory => {
+                return Err(OpError::Target(io::Error::from_raw_os_error(libc::EISDIR)));
+            }
+            FileKind::Symlink => return Err(OpError::Target(io::Error::other(ATOMIC_SYMLINK))),
+            FileKind::Other => return Err(OpError::Target(io::Error::other(ATOMIC_NOT_REGULAR))),
+        },
+        Err(error) if error.kind() == io::ErrorKind::NotFound => None,
+        Err(error) => return Err(OpError::Target(error)),
+    };
+    let parent = target.parent().unwrap_or_else(|| handle.fd());
+    // opened before anything is made, so a directory that can't be read
+    // fails before the replace, never after it
+    let flushed = beneath::open_dir_to_sync(parent, Path::new(".")).map_err(OpError::Target)?;
+    // the last component of `rel`, UTF-8 as `rel` is, which `target` names
+    let name = rel.rsplit('/').next().unwrap_or(&rel);
+    // made with the bits it ends with, or narrower by the umask, so it's
+    // never wider than those, even for a moment
+    let made_mode = mode.or(kept).unwrap_or(super::writes::FILE_MODE);
+    let (beside, file) = make_beside(parent, name, made_mode).map_err(OpError::Target)?;
+    let temp = Last::open(parent, Path::new(&beside)).map_err(OpError::Target)?;
+    let written = (|| {
+        let mut file = file;
+        if let (None, Some(kept)) = (mode, kept) {
+            file.set_permissions(std::fs::Permissions::from_mode(kept))?;
+        }
+        file.write_all(&bytes)?;
+        file.sync_all()?;
+        temp.rename_to(&target)
+    })();
+    if let Err(error) = written {
+        // best effort: the write's error is the one reported
+        let _ = temp.remove_file();
+        return Err(OpError::Target(error));
+    }
+    flushed.sync_all().map_err(OpError::Target)
+}
+
+/// The cause of an atomic write refused for a final symlink.
+const ATOMIC_SYMLINK: &str =
+    "a symlink, which an atomic write neither follows nor replaces: write its target's path";
+
+/// The cause of an atomic write refused for a FIFO, a socket, or a device.
+const ATOMIC_NOT_REGULAR: &str =
+    "not a regular file (a FIFO, a socket, or a device), which an atomic write doesn't replace";
+
+/// How long the part of a fresh file's name taken from the name it's
+/// beside may be, in bytes, so the whole stays under Linux's `NAME_MAX`.
+const BESIDE_NAME_MAX: usize = 200;
+
+/// A fresh file in `dir` beside the entry `name`, made exclusively with
+/// `mode` (less the process's umask) and no symlink followed, and its name:
+/// `.`, `name` cut to at most [`BESIDE_NAME_MAX`] bytes at a character's
+/// end, `.`, six letters from the OS's random source, then `.tmp`, another
+/// six tried while a name is taken, as [`make_temp`] tries them.
+fn make_beside(
+    dir: BorrowedFd<'_>,
+    name: &str,
+    mode: u32,
+) -> io::Result<(OsString, std::fs::File)> {
+    use std::os::unix::ffi::OsStringExt as _;
+
+    let end = (0..=name.len().min(BESIDE_NAME_MAX))
+        .rev()
+        .find(|end| name.is_char_boundary(*end))
+        .unwrap_or(0);
+    let stem = &name.as_bytes()[..end];
+    for _ in 0..TEMP_TRIES {
+        let mut beside = Vec::with_capacity(stem.len() + 12);
+        beside.push(b'.');
+        beside.extend_from_slice(stem);
+        beside.push(b'.');
+        beside.extend_from_slice(&random_letters()?);
+        beside.extend_from_slice(b".tmp");
+        let beside = OsString::from_vec(beside);
+        let how = OpenAs::Write {
+            create: Create::New,
+            append: false,
+            mode,
+        };
+        match beneath::open(dir, Path::new(&beside), how, Links::Refused) {
+            Err(error) if error.raw_os_error() == Some(libc::EEXIST) => {}
+            opened => return Ok((beside, std::fs::File::from(opened?))),
+        }
+    }
+    Err(io::Error::from_raw_os_error(libc::EEXIST))
+}
+
 /// Makes the directory at `rel` beneath the handle's directory, at
 /// `beneath` the root, `rel` as the lexical path spells it (`.` for the
 /// handle's own, which is there, and a trailing `/` kept): with
@@ -1009,12 +1138,21 @@ fn planned_real(
     real_of(root, root_path, dir)
 }
 
-/// How many names [`make_temp`] tries before it gives up, each taken.
+/// How many names [`make_temp`] and [`make_beside`] try before each gives
+/// up, each taken.
 const TEMP_TRIES: u32 = 100;
 
-/// The letters a temporary directory's name ends in six of, as
-/// `mkdtemp`'s.
+/// The letters a temporary directory's name, and an atomic write's fresh
+/// file's, takes six of ([`random_letters`]), as `mkdtemp`'s.
 const TEMP_LETTERS: &[u8; 62] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+
+/// Six of [`TEMP_LETTERS`], each by a byte from the OS's random source
+/// (`getrandom`).
+fn random_letters() -> io::Result<[u8; 6]> {
+    let mut random = [0u8; 6];
+    getrandom::fill(&mut random).map_err(|error| io::Error::other(error.to_string()))?;
+    Ok(random.map(|byte| TEMP_LETTERS[usize::from(byte) % TEMP_LETTERS.len()]))
+}
 
 /// A directory [`make_temp`] made.
 pub struct MadeTemp {
@@ -1054,14 +1192,8 @@ pub fn make_temp(temp: PathBuf, prefix: String) -> io::Result<MadeTemp> {
         .into_string()
         .map_err(|temp| io::Error::other(format!("{} isn't UTF-8", temp.display())))?;
     for _ in 0..TEMP_TRIES {
-        let mut random = [0u8; 6];
-        getrandom::fill(&mut random).map_err(|error| io::Error::other(error.to_string()))?;
         let mut name = prefix.clone();
-        name.extend(
-            random
-                .iter()
-                .map(|byte| char::from(TEMP_LETTERS[usize::from(*byte) % TEMP_LETTERS.len()])),
-        );
+        name.extend(random_letters()?.map(char::from));
         match Last::open(parent.as_fd(), Path::new(&name)).and_then(|last| last.mkdir(TEMP_MODE)) {
             Err(error) if error.raw_os_error() == Some(libc::EEXIST) => continue,
             made => made?,
