@@ -116,6 +116,22 @@ const CASES: Array<ClosureCase> = [
 		name: 'check_forwarded_positional_forwarded_gen_write',
 		argv: ['check', '--', 'gro', 'check', 'extra', '--', 'gro', 'gen', '--no-check']
 	},
+	// a section whose `_` a boolean replaced and a value then made a list, led by the boolean,
+	// names `true`, which Node accepts, so the later section runs gen writing
+	{
+		name: 'check_relisted_section_forwarded_gen_write',
+		argv: ['check', '--', 'gro', '--_', '--_=x', '--', 'gro', 'gen', '--no-check']
+	},
+	// an empty name, which Node refuses before any builtin runs
+	{
+		name: 'check_empty_named_section_forwarded_gen_write',
+		argv: ['check', '--', 'gro', '--_=', 'b', '--', 'gro', 'gen', '--no-check']
+	},
+	// an invoked builtin's section asking for help, which Node refuses only after gen ran writing
+	{
+		name: 'check_forwarded_format_help_forwarded_gen_write',
+		argv: ['check', '--', 'gro', 'format', '--help', '--', 'gro', 'gen', '--no-check']
+	},
 	{ name: 'check_test_false', argv: ['check', '--test=false'] },
 	// a dual given beside its base key, the later of the two deciding
 	{ name: 'check_test_then_no_no_test', argv: ['check', '--test', '--no-no-test'] },

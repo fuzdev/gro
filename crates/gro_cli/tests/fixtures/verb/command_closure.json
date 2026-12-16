@@ -9056,6 +9056,240 @@
 			"refused": "invalid_args"
 		},
 		{
+			"name": "check_relisted_section_forwarded_gen_write",
+			"argv": [
+				"check",
+				"--",
+				"gro",
+				"--_",
+				"--_=x",
+				"--",
+				"gro",
+				"gen",
+				"--no-check"
+			],
+			"outcome": "runs",
+			"builtins": [
+				{
+					"name": "check",
+					"check": false
+				},
+				{
+					"name": "format",
+					"check": true
+				},
+				{
+					"name": "gen",
+					"check": true
+				},
+				{
+					"name": "test",
+					"check": false
+				},
+				{
+					"name": "typecheck",
+					"check": false
+				}
+			],
+			"grants": {
+				"fs": {
+					"read": [
+						"."
+					],
+					"write": []
+				},
+				"env": [
+					"CI",
+					"HOME"
+				],
+				"programs": [
+					{
+						"role": "git_cli",
+						"name": "git",
+						"pass_env": [
+							"GIT_*",
+							"XDG_CONFIG_HOME",
+							"SUDO_UID"
+						]
+					},
+					{
+						"role": "svelte_check_cli",
+						"name": "svelte-check",
+						"local": true,
+						"pass_env": "all",
+						"env": {
+							"FORCE_COLOR": "1"
+						},
+						"write": [
+							".svelte-kit/generated/dev",
+							"node_modules/.vite-temp"
+						]
+					},
+					{
+						"role": "sveltekit_cli",
+						"name": "svelte-kit",
+						"local": true,
+						"pass_env": "all",
+						"write": [
+							".svelte-kit",
+							"node_modules/$app",
+							"node_modules/.vite-temp"
+						]
+					},
+					{
+						"role": "typescript_cli",
+						"name": "tsc",
+						"local": true,
+						"pass_env": "all"
+					},
+					{
+						"role": "vitest_cli",
+						"name": "vitest",
+						"local": true,
+						"pass_env": "all",
+						"write": [
+							".svelte-kit/generated/dev",
+							".svelte-kit/types",
+							"node_modules/.vite-temp",
+							"node_modules/.vite/vitest"
+						]
+					}
+				],
+				"project_modules": true,
+				"stdout": true,
+				"stderr": true
+			},
+			"fallback": [],
+			"check_turned_off": [
+				"gen"
+			]
+		},
+		{
+			"name": "check_empty_named_section_forwarded_gen_write",
+			"argv": [
+				"check",
+				"--",
+				"gro",
+				"--_=",
+				"b",
+				"--",
+				"gro",
+				"gen",
+				"--no-check"
+			],
+			"outcome": "refused",
+			"refused": "forwarded_args"
+		},
+		{
+			"name": "check_forwarded_format_help_forwarded_gen_write",
+			"argv": [
+				"check",
+				"--",
+				"gro",
+				"format",
+				"--help",
+				"--",
+				"gro",
+				"gen",
+				"--no-check"
+			],
+			"outcome": "runs",
+			"builtins": [
+				{
+					"name": "check",
+					"check": false
+				},
+				{
+					"name": "format",
+					"check": true
+				},
+				{
+					"name": "gen",
+					"check": true
+				},
+				{
+					"name": "test",
+					"check": false
+				},
+				{
+					"name": "typecheck",
+					"check": false
+				}
+			],
+			"grants": {
+				"fs": {
+					"read": [
+						"."
+					],
+					"write": []
+				},
+				"env": [
+					"CI",
+					"HOME"
+				],
+				"programs": [
+					{
+						"role": "git_cli",
+						"name": "git",
+						"pass_env": [
+							"GIT_*",
+							"XDG_CONFIG_HOME",
+							"SUDO_UID"
+						]
+					},
+					{
+						"role": "svelte_check_cli",
+						"name": "svelte-check",
+						"local": true,
+						"pass_env": "all",
+						"env": {
+							"FORCE_COLOR": "1"
+						},
+						"write": [
+							".svelte-kit/generated/dev",
+							"node_modules/.vite-temp"
+						]
+					},
+					{
+						"role": "sveltekit_cli",
+						"name": "svelte-kit",
+						"local": true,
+						"pass_env": "all",
+						"write": [
+							".svelte-kit",
+							"node_modules/$app",
+							"node_modules/.vite-temp"
+						]
+					},
+					{
+						"role": "typescript_cli",
+						"name": "tsc",
+						"local": true,
+						"pass_env": "all"
+					},
+					{
+						"role": "vitest_cli",
+						"name": "vitest",
+						"local": true,
+						"pass_env": "all",
+						"write": [
+							".svelte-kit/generated/dev",
+							".svelte-kit/types",
+							"node_modules/.vite-temp",
+							"node_modules/.vite/vitest"
+						]
+					}
+				],
+				"project_modules": true,
+				"stdout": true,
+				"stderr": true
+			},
+			"fallback": [],
+			"check_turned_off": [
+				"gen"
+			]
+		},
+		{
 			"name": "check_test_false",
 			"argv": [
 				"check",

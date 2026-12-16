@@ -225,14 +225,8 @@ fn hold_closure(table: &BuiltinGrantsTable, argv: &[String], case: &Value, label
         outcome => panic!("{argv:?}: an unknown outcome: {outcome}"),
     }
     // Node runs nothing, so no forwarded section writes and nothing is
-    // refused for one, but where Node refuses another section: gro may
-    // refuse the line first, for the check turned off
-    let sections = argv.iter().filter(|arg| *arg == "--").count();
-    assert!(
-        actual.check_turned_off.is_empty()
-            || (sections > 1 && matches!(refused, Some("forwarded_args" | "forwarded_help"))),
-        "{argv:?}"
-    );
+    // refused for one
+    assert!(actual.check_turned_off.is_empty(), "{argv:?}");
     let command = gro_runtime::verb::closure::command_word(&split.cli_args);
     let holds_command = actual
         .builtins

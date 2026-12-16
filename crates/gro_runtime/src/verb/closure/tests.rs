@@ -158,6 +158,71 @@ fn a_forwarded_section_turning_an_invoke_s_check_off_is_named() {
         turned_off(&["a", "--", "gro", "b", "--no-check", "--", "gro", "b"]),
         set(&[])
     );
+    // a malformed `gro` section anywhere: Node refuses the command line, running nothing
+    for malformed in [
+        &["gro"][..],
+        &["gro", "--no-check"],
+        &["gro", ""],
+        &["gro", "task"],
+        &["gro", "task", ""],
+        &["gro", "src/x.task.ts"],
+        &["gro", "--no-_", "b"],
+    ] {
+        let before = [
+            &["a", "--"][..],
+            malformed,
+            &["--", "gro", "b", "--no-check"],
+        ]
+        .concat();
+        let after = [&["a", "--", "gro", "b", "--no-check", "--"][..], malformed].concat();
+        assert_eq!(turned_off(&before), set(&[]), "{before:?}");
+        assert_eq!(turned_off(&after), set(&[]), "{after:?}");
+    }
+    // well formed: a list a boolean given `_` leads names `true` or `false`,
+    // which Node accepts
+    for relisted in [
+        &["gro", "--_", "--_=x"][..],
+        &["gro", "--no-_", "--_", "x"],
+        &["gro", "task", "--_", "--_=x"],
+    ] {
+        let line = [
+            &["a", "--"][..],
+            relisted,
+            &["--", "gro", "b", "--no-check"],
+        ]
+        .concat();
+        assert_eq!(turned_off(&line), set(&["b"]), "{line:?}");
+    }
+    // a value given `_` that's empty names nothing
+    assert_eq!(
+        turned_off(&[
+            "a",
+            "--",
+            "gro",
+            "--_=",
+            "b",
+            "--",
+            "gro",
+            "b",
+            "--no-check"
+        ]),
+        set(&[])
+    );
+    // well formed: a project task's section, and a tool's, leave the builtin's in force
+    assert_eq!(
+        turned_off(&[
+            "a",
+            "--",
+            "gro",
+            "task",
+            "src/x.task.ts",
+            "--",
+            "gro",
+            "b",
+            "--no-check"
+        ]),
+        set(&["b"])
+    );
     // a builtin no `check` invoke runs, the command itself, and a tool's section
     assert_eq!(turned_off(&["a", "--", "gro", "c", "--no-check"]), set(&[]));
     assert_eq!(turned_off(&["b", "--", "gro", "b", "--no-check"]), set(&[]));

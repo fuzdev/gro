@@ -131,6 +131,11 @@ pub struct ParsedArgv {
     /// Whether a boolean given `_` replaced the positionals, so Node names
     /// no builtin from them; those after it aren't kept.
     pub replaced: bool,
+    /// Whether, once replaced, a value given `_` made it a list again, led
+    /// by the boolean, as `set_arg` makes one of a key's earlier value, so a
+    /// forwarded section names `true` or `false` where it would otherwise be
+    /// refused for naming nothing; a later boolean replaces the list.
+    pub relisted: bool,
 }
 
 impl ParsedArgv {
@@ -138,6 +143,7 @@ impl ParsedArgv {
     /// given `_` joins the positionals.
     fn set_arg(&mut self, key: &str, value: &str) {
         if key == POSITIONALS_KEY {
+            self.relisted |= self.replaced;
             self.push_positional(value);
         } else {
             self.keys.set_arg(key);
@@ -149,6 +155,7 @@ impl ParsedArgv {
     fn set_last(&mut self, key: &str, value: ArgValue) {
         if key == POSITIONALS_KEY {
             self.replaced = true;
+            self.relisted = false;
         } else {
             self.keys.set_last(key, value);
         }
@@ -331,6 +338,14 @@ mod tests {
         assert_eq!(positionals(&["-_x", "check"]), replaced(&[]));
         assert_eq!(positionals(&["check", "-_"]), replaced(&["check"]));
         assert_eq!(positionals(&["--_", "--_=check"]), replaced(&[]));
+        // a value given `_` once it's replaced makes it a list again, led by
+        // the boolean, and a later boolean replaces that
+        let relisted = |items: &[&str]| parse(items).relisted;
+        assert!(relisted(&["--_", "--_=check"]));
+        assert!(relisted(&["--no-_", "--_", "check"]));
+        assert!(!relisted(&["--_", "--_=check", "--no-_"]));
+        assert!(!relisted(&["--_=check"]));
+        assert!(!relisted(&["--_", "check"]));
     }
 
     #[test]

@@ -222,8 +222,9 @@ pub fn command_closure(table: &BuiltinGrantsTable, cli_args: &[String]) -> Comma
                 let check = args.flag(CHECK_ARG, own) && table.is_check_capable(&name);
                 let rest = split_direct(cli_args).1;
                 visit(table, &mut closure, &name, Some(&args), rest, check);
-                // args its `Args` refuse run no builtin on Node, so no section's check turns off
-                if !args.fits(own) {
+                // args its `Args` refuse, or a malformed `gro` section, run no builtin on
+                // Node, so no section's check turns off
+                if !args.fits(own) || has_malformed_section(rest) {
                     closure.check_turned_off.clear();
                 }
                 if args.flag(INSTALL_ARG, own) && grants_install(table, &closure) {
@@ -478,6 +479,28 @@ fn to_forwarded_args(rest: &[String], name: &str) -> Option<ArgvKeys> {
             let parsed = parse_argv(&section[1..]);
             (!parsed.replaced && parsed.positionals.first().map(String::as_str) == Some(name))
                 .then(|| parsed.command_keys())
+        })
+}
+
+/// Whether a `gro` section of `rest`, the args from the first `--`, is one
+/// `to_forwarded_args_by_command` refuses, so Node runs no builtin: a flag
+/// left its positionals a boolean, it names no task, `gro task` names no path, or
+/// it names a path without `gro task`.
+fn has_malformed_section(rest: &[String]) -> bool {
+    rest.split(|arg| arg == "--")
+        .filter(|section| section.first().is_some_and(|first| first == GRO_COMMAND))
+        .any(|section| {
+            let parsed = parse_argv(&section[1..]);
+            // a boolean given `_` and kept names nothing; a list it leads names
+            // `true` or `false`
+            if parsed.replaced {
+                return !parsed.relisted;
+            }
+            match parsed.positionals.first().map(String::as_str) {
+                None | Some("") => true,
+                Some(TASK_VERB) => parsed.positionals.get(1).is_none_or(String::is_empty),
+                Some(name) => is_task_path_input(name),
+            }
         })
 }
 
