@@ -880,9 +880,10 @@ const FAULT_KEYS: [&str; 7] = ["name", "promise", "what", "test", "file", "old",
 
 /// Every kept fault still applies, its text occurring exactly once in its
 /// file, and breaks a promise by a test on that promise's row (or, with no
-/// promise, a part of the suite by a test that exists), and every promise
-/// has a fault or states why it has none. Whether each test fails with its
-/// fault planted is `cargo xtask faults`'s to show, too slow for the gate.
+/// promise, the plan's grants and refusals or a part of the suite, by a
+/// test that exists), and every promise has a fault or states why it has
+/// none. Whether each test fails with its fault planted is `cargo xtask
+/// faults`'s to show, too slow for the gate.
 #[test]
 fn every_promise_has_a_kept_fault_that_still_applies() {
     let root = repo_root();
@@ -938,8 +939,10 @@ fn every_promise_has_a_kept_fault_that_still_applies() {
                     None => wrong.push(format!("{name}: no promise {id}")),
                 }
             }
-            None if !name.starts_with("suite_") => {
-                wrong.push(format!("{name}: no promise, and not named `suite_`"));
+            None if !(name.starts_with("plan_") || name.starts_with("suite_")) => {
+                wrong.push(format!(
+                    "{name}: no promise, and named neither `plan_` nor `suite_`"
+                ));
             }
             None => {}
         }
@@ -957,14 +960,22 @@ fn every_promise_has_a_kept_fault_that_still_applies() {
             let target = harnessless
                 .iter()
                 .find(|target| test.starts_with(target.as_str()));
-            let caller = target.map(|target| caller_of(target, target));
+            // named where the target's cases are called, or in the file of
+            // the function that runs it, like `run_box`'s sample of the
+            // model
+            let files = target.map(|target| {
+                let defined = test.rsplit_once("::").map_or(test, |(path, _)| path);
+                [caller_of(target, target), defined.to_owned()]
+            });
             let named = case
                 .as_str()
                 .filter(|case| !case.is_empty())
                 .is_some_and(|case| {
-                    caller.is_some_and(|caller| {
-                        std::fs::read_to_string(root.join(caller))
-                            .is_ok_and(|source| source.contains(&format!("\"{case}\"")))
+                    files.is_some_and(|files| {
+                        files.iter().any(|file| {
+                            std::fs::read_to_string(root.join(file))
+                                .is_ok_and(|source| source.contains(&format!("\"{case}\"")))
+                        })
                     })
                 });
             if !named {

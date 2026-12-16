@@ -10,6 +10,15 @@
 			"new": "if false && facts.policy_file.as_ref() == Some(&entry.name) {"
 		},
 		{
+			"name": "P1_a_write_flag_above_the_root_planned",
+			"promise": "P1",
+			"what": "a write flag or an `--allow-run-write=` directory above the root is planned, not refused, so the run writes the policy file",
+			"test": "crates/gro_runtime/src/confine/tests/properties.rs::the_plan_holds_its_promises_over_every_instance",
+			"file": "crates/gro_runtime/src/confine/plan.rs",
+			"old": "real != root && root.starts_with(real)",
+			"new": "false && real != root && root.starts_with(real)"
+		},
+		{
 			"name": "P2_node_modules_written",
 			"promise": "P2",
 			"what": "a run writing the root writes `node_modules` too",
@@ -118,6 +127,15 @@
 			"new": "let executes = true;"
 		},
 		{
+			"name": "plan_run_writes_not_executed",
+			"promise": null,
+			"what": "no `--allow-run-write=` directory is executable, cargo's included",
+			"test": "crates/gro_runtime/src/confine/tests/properties.rs::the_plan_holds_its_promises_over_every_instance",
+			"file": "crates/gro_runtime/src/confine/plan.rs",
+			"old": "let executes = inputs.needs.executes_writes(&grant.program);",
+			"new": "let executes = false && inputs.needs.executes_writes(&grant.program);"
+		},
+		{
 			"name": "P12_check_mode_for_any_builtin",
 			"promise": "P12",
 			"what": "`--check` turns check mode on for a builtin that has none",
@@ -152,6 +170,118 @@
 			"file": "crates/gro_runtime/src/confine/program.rs",
 			"old": "                    && !holds(rule.path(), private_path)\n",
 			"new": ""
+		},
+		{
+			"name": "plan_refuses_a_write_flag_naming_the_root",
+			"promise": null,
+			"what": "the plan takes a write flag or an `--allow-run-write=` directory naming the root for one holding it, and refuses it",
+			"test": "crates/gro_runtime/src/confine/tests/properties.rs::the_plan_holds_its_promises_over_every_instance",
+			"file": "crates/gro_runtime/src/confine/plan.rs",
+			"old": "real != root && root.starts_with(real)",
+			"new": "root.starts_with(real)"
+		},
+		{
+			"name": "plan_drops_the_write_flag",
+			"promise": null,
+			"what": "the plan grants nothing for what `--allow-write=` names",
+			"test": "crates/gro_runtime/src/confine/tests/properties.rs::the_plan_holds_its_promises_over_every_instance",
+			"file": "crates/gro_runtime/src/confine/plan.rs",
+			"old": "                DirFlag::Write => {\n                    let rights = self.flag_write_rights(&flag.real);\n                    self.beneath(Anchor::Slash, beneath_root(&flag.real), rights, source);\n                }",
+			"new": "                DirFlag::Write => {}"
+		},
+		{
+			"name": "plan_drops_the_read_flag",
+			"promise": null,
+			"what": "the plan grants nothing for what `--allow-read=` names",
+			"test": "crates/gro_runtime/src/confine/tests/properties.rs::the_plan_holds_its_promises_over_every_instance",
+			"file": "crates/gro_runtime/src/confine/plan.rs",
+			"old": "                DirFlag::Read => {\n                    self.real(&flag.real, RealRights::Read, Need::Required, source);\n                }",
+			"new": "                DirFlag::Read => {}"
+		},
+		{
+			"name": "plan_program_loses_its_run_write",
+			"promise": null,
+			"what": "a program reads but can't write the directory `--allow-run-write=` names for it",
+			"test": "crates/gro_runtime/src/confine/tests/properties.rs::the_plan_holds_its_promises_over_every_instance",
+			"file": "crates/gro_runtime/src/confine/program.rs",
+			"old": "Some(named) if named == index => rights,",
+			"new": "Some(named) if named == index => rights.without_write(),"
+		},
+		{
+			"name": "plan_program_loses_its_tool_dirs",
+			"promise": null,
+			"what": "a program reads but can't write its own tool directories",
+			"test": "crates/gro_runtime/src/confine/tests/properties.rs::the_plan_holds_its_promises_over_every_instance",
+			"file": "crates/gro_runtime/src/confine/program.rs",
+			"old": "RuleSource::ToolDir(dir) if writes.tool_dirs.contains(dir) => rights,",
+			"new": "RuleSource::ToolDir(dir) if writes.tool_dirs.contains(dir) => rights.without_write(),"
+		},
+		{
+			"name": "plan_realm_writes_a_program_s_directory_planned",
+			"promise": null,
+			"what": "a run whose own code writes the root is planned with a program's `--allow-run-write=` directory under an entry its write set leaves out, not refused",
+			"test": "crates/gro_runtime/src/confine/tests/properties.rs::the_plan_holds_its_promises_over_every_instance",
+			"file": "crates/gro_runtime/src/confine/plan.rs",
+			"old": "    if let Some(cause) = root_writer(inputs)\n",
+			"new": "    if let Some(cause) = root_writer(inputs).filter(|_| false)\n"
+		},
+		{
+			"name": "plan_drops_the_run_in_flag",
+			"promise": null,
+			"what": "the plan grants nothing for what `--allow-run-in=` names",
+			"test": "crates/gro_runtime/src/confine/tests/properties.rs::the_plan_holds_its_promises_over_every_instance",
+			"file": "crates/gro_runtime/src/confine/plan.rs",
+			"old": "                DirFlag::RunIn => {\n                    self.real(&flag.real, RealRights::ReadExecute, Need::Required, source);\n                }",
+			"new": "                DirFlag::RunIn => {}"
+		},
+		{
+			"name": "plan_drops_the_private_directory",
+			"promise": null,
+			"what": "the plan grants no rule for the run's private directory",
+			"test": "crates/gro_runtime/src/confine/tests/properties.rs::the_plan_holds_its_promises_over_every_instance",
+			"file": "crates/gro_runtime/src/confine/plan.rs",
+			"old": "        if plan.private_temp {",
+			"new": "        if false && plan.private_temp {"
+		},
+		{
+			"name": "suite_model_prefix_reversed",
+			"promise": null,
+			"what": "the model takes a rule to reach the directories above it, not those beneath",
+			"test": "crates/gro_cli/tests/run_box/modeled.rs::run",
+			"case": "modeled_check",
+			"file": "crates/gro_runtime/src/confine/model.rs",
+			"old": "        .filter(|(rule, _, _)| path.starts_with(rule))",
+			"new": "        .filter(|(rule, _, _)| rule.starts_with(path))"
+		},
+		{
+			"name": "suite_model_prefix_on_bytes",
+			"promise": null,
+			"what": "the model reads a rule's path as a string prefix, so `out` reaches `outside`",
+			"test": "crates/gro_cli/tests/run_box/modeled.rs::run",
+			"case": "modeled_flags",
+			"file": "crates/gro_runtime/src/confine/model.rs",
+			"old": "        .filter(|(rule, _, _)| path.starts_with(rule))",
+			"new": "        .filter(|(rule, _, _)| path.as_os_str().as_encoded_bytes().starts_with(rule.as_os_str().as_encoded_bytes()))"
+		},
+		{
+			"name": "suite_model_union_keeps_last",
+			"promise": null,
+			"what": "the model keeps the last rule on a path instead of joining every rule's rights",
+			"test": "crates/gro_cli/tests/run_box/modeled.rs::run",
+			"case": "modeled_tool_dirs",
+			"file": "crates/gro_runtime/src/confine/model.rs",
+			"old": ".fold(Rights::NONE, |all, rights| all | rights)",
+			"new": ".fold(Rights::NONE, |_, rights| rights)"
+		},
+		{
+			"name": "suite_model_program_takes_the_run_s_rights",
+			"promise": null,
+			"what": "the model gives a program the run's rights, ignoring what its box keeps of each rule",
+			"test": "crates/gro_cli/tests/run_box/modeled.rs::run",
+			"case": "modeled_run_writes",
+			"file": "crates/gro_runtime/src/confine/model.rs",
+			"old": "            program_rights(source, rights, writes)\n",
+			"new": "            let _ = program_rights(source, rights, writes);\n            Some(rights)\n"
 		},
 		{
 			"name": "suite_seccomp_wrapper_allows",
@@ -216,6 +346,15 @@
 			"file": "crates/gro_runtime/src/confine/tests/trust.rs",
 			"old": "fn the_roots_read_through_a_link_are_the_roots_trust_is_asked_for()",
 			"new": "fn the_roots_read_through_a_link_renamed()"
+		},
+		{
+			"name": "suite_census_fault_named_for_no_family",
+			"promise": null,
+			"what": "a fault with no promise named for neither the plan nor the suite",
+			"test": "crates/gro_cli/tests/escape/promises.rs::every_promise_has_a_kept_fault_that_still_applies",
+			"file": "crates/gro_cli/tests/escape/faults.json",
+			"old": "plan_drops_the_read_flag\"",
+			"new": "not_plan_drops_the_read_flag\""
 		}
 	],
 	"unfaulted": {
