@@ -146,31 +146,43 @@ pub enum Cargo {
     RunWrite(Place),
 }
 
-/// The tools of the grants table a closure grants that write tool
-/// directories.
+/// The tools of the grants table that write tool directories, as a
+/// command's closure grants them: each set some closure of
+/// `src/builtin_grants.json` grants, and no other.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ToolSet {
-    /// None.
+    /// None: `format`.
     None,
-    /// `svelte-kit`.
+    /// `svelte-kit`: `gen`, `sync`, `lint`, and `check` with neither its
+    /// typecheck nor its tests.
     SvelteKit,
-    /// `vitest`.
-    Vitest,
-    /// Every tool that writes.
-    All,
+    /// `svelte-check` and `svelte-kit`: `typecheck`, and `check` with no
+    /// tests.
+    Typecheck,
+    /// `svelte-kit` and `vitest`: `test`, and `check` with no typecheck.
+    Test,
+    /// All three: `check`, with its typecheck and its tests.
+    Check,
 }
 
 impl ToolSet {
     /// Every set.
-    pub const ALL: [Self; 4] = [Self::None, Self::SvelteKit, Self::Vitest, Self::All];
+    pub const ALL: [Self; 5] = [
+        Self::None,
+        Self::SvelteKit,
+        Self::Typecheck,
+        Self::Test,
+        Self::Check,
+    ];
 
     /// The tools' names in the grants table.
     pub const fn names(self) -> &'static [&'static str] {
         match self {
             Self::None => &[],
             Self::SvelteKit => &["svelte-kit"],
-            Self::Vitest => &["vitest"],
-            Self::All => &["svelte-check", "svelte-kit", "vitest"],
+            Self::Typecheck => &["svelte-check", "svelte-kit"],
+            Self::Test => &["svelte-kit", "vitest"],
+            Self::Check => &["svelte-check", "svelte-kit", "vitest"],
         }
     }
 
