@@ -603,39 +603,6 @@ describe('rename and copy', () => {
 		assert.isFalse(existsSync(join(sandbox.root, 'missing')));
 	});
 
-	test('copy without recursive refuses a FIFO at either end, never waiting on it', async () => {
-		await dir.write('f.txt', 'f');
-		execFileSync('mkfifo', [join(sandbox.root, 'fifo')]);
-		symlinkSync('fifo', join(sandbox.root, 'to_fifo'));
-		for (const fifo of ['fifo', 'to_fifo']) {
-			await assert_fs_error_rejects(dir.copy('f.txt', fifo), 'io_error');
-			await assert_fs_error_rejects(dir.copy(fifo, 'x'), 'io_error');
-		}
-		assert.isTrue(lstatSync(join(sandbox.root, 'fifo')).isFIFO());
-		assert.isFalse(existsSync(join(sandbox.root, 'x')));
-	});
-
-	test("copy without recursive gives the source's bits less setuid, setgid, and sticky", async () => {
-		// empty, so the kernel clears no bit by a write, whoever runs the test
-		writeFileSync(join(sandbox.root, 'suid'), '');
-		chmodSync(join(sandbox.root, 'suid'), 0o4755);
-		writeFileSync(join(sandbox.root, 'sticky'), 's');
-		chmodSync(join(sandbox.root, 'sticky'), 0o1644);
-		await dir.write('over', 'old');
-		const mode = (path: string): number => lstatSync(join(sandbox.root, path)).mode & 0o7777;
-		await dir.copy('suid', 'made');
-		assert.strictEqual(mode('made'), 0o755);
-		await dir.copy('sticky', 'over');
-		assert.strictEqual(mode('over'), 0o644);
-		// a copy onto itself leaves the file as it is, bits included, but opens it for writing
-		await dir.copy('suid', 'suid');
-		assert.strictEqual(mode('suid'), 0o4755);
-		chmodSync(join(sandbox.root, 'suid'), 0o4555);
-		if (process.getuid?.() !== 0) {
-			await assert_fs_error_rejects(dir.copy('suid', 'suid'), 'permission_denied');
-		}
-	});
-
 	test("a copy or rename refused at both ends fails with the source's failure", async () => {
 		await dir.write('a.txt', 'a');
 		await dir.mkdir('tree');
@@ -672,6 +639,39 @@ describe('rename and copy', () => {
 			assert.strictEqual(both.path, join(sandbox.root, 'missing'));
 		}
 		assert.deepEqual(readdirSync(sandbox.outside), ['secret.txt']);
+	});
+
+	test('copy without recursive refuses a FIFO at either end, never waiting on it', async () => {
+		await dir.write('f.txt', 'f');
+		execFileSync('mkfifo', [join(sandbox.root, 'fifo')]);
+		symlinkSync('fifo', join(sandbox.root, 'to_fifo'));
+		for (const fifo of ['fifo', 'to_fifo']) {
+			await assert_fs_error_rejects(dir.copy('f.txt', fifo), 'io_error');
+			await assert_fs_error_rejects(dir.copy(fifo, 'x'), 'io_error');
+		}
+		assert.isTrue(lstatSync(join(sandbox.root, 'fifo')).isFIFO());
+		assert.isFalse(existsSync(join(sandbox.root, 'x')));
+	});
+
+	test("copy without recursive gives the source's bits less setuid, setgid, and sticky", async () => {
+		// empty, so the kernel clears no bit by a write, whoever runs the test
+		writeFileSync(join(sandbox.root, 'suid'), '');
+		chmodSync(join(sandbox.root, 'suid'), 0o4755);
+		writeFileSync(join(sandbox.root, 'sticky'), 's');
+		chmodSync(join(sandbox.root, 'sticky'), 0o1644);
+		await dir.write('over', 'old');
+		const mode = (path: string): number => lstatSync(join(sandbox.root, path)).mode & 0o7777;
+		await dir.copy('suid', 'made');
+		assert.strictEqual(mode('made'), 0o755);
+		await dir.copy('sticky', 'over');
+		assert.strictEqual(mode('over'), 0o644);
+		// a copy onto itself leaves the file as it is, bits included, but opens it for writing
+		await dir.copy('suid', 'suid');
+		assert.strictEqual(mode('suid'), 0o4755);
+		chmodSync(join(sandbox.root, 'suid'), 0o4555);
+		if (process.getuid?.() !== 0) {
+			await assert_fs_error_rejects(dir.copy('suid', 'suid'), 'permission_denied');
+		}
 	});
 
 	test("rename refuses the handle's own directory at either end", async () => {

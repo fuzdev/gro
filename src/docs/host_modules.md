@@ -304,14 +304,14 @@ How each part is built is in the module docs of `crates/gro_runtime/src/host/fs.
   The cause of a failure the OS reports, `EXDEV`'s included, names both ends before the OS's words, `<from> -> <to>: …`, where Node's cause is `<from> -> <to>` with the OS's error as its own cause;
   a path leaving the handle is `outside_root` with its own cause, as on Node.
 - `copy` opens both ends beneath the handle, each a final symlink followed, and copies a regular file only, never waiting:
-  a FIFO, a socket, or a device at either end, or inside a tree, is `io_error`, where the Node module's recursive copy copies a device and replaces one at `to`.
-  A file it makes or writes over takes its source's permission bits less the setuid, setgid, and sticky bits, as `write`'s mode does:
-  a plain copy drops them on Node too, and a recursive one keeps them on Node.
+  a FIFO, a socket, or a device at either end, or inside a tree, is `io_error`, on Node too, refused by its kind before it's opened.
+  A file it makes or writes over takes its source's permission bits less the setuid, setgid, and sticky bits, as `write`'s mode does, on Node too, and a directory it makes takes them once its entries are in.
   On Node, a copy that fails after it opens `to`, a full disk or an I/O error, can remove the file there, where gro leaves it emptied or part written.
-  With `recursive`, a tree is copied as Node's `cp` copies one with `verbatimSymlinks`: a missing parent of `to` made, a directory merged into one there,
+  With `recursive`, a tree is copied entry by entry, on Node too: a missing parent of `to` made, a directory merged into one there,
   a symlink copied as the link, an entry over a directory or a directory over a file refused `io_error`, and a tree into itself refused, by real paths.
-  A symlink copied over a symlink replaces it, where Node's `cp` follows the source link, outside the handle too, and fails when it dangles;
-  and a file copied with `recursive` to a dangling symlink makes the link's target, or is `not_found` when the target's parent is missing, where Node's `cp` replaces the link.
+  A file at `from` is copied as without `recursive`, written in place over a file, so a file held open sees it, while a file inside the tree is made anew over what's there;
+  a dangling symlink at `from` is copied as the link, over a symlink at `to` too;
+  and a file copied with `recursive` to a dangling symlink makes the link's target, or is `not_found` when the target's parent is missing.
   Its error names `from` or `to`, never an entry inside, as on Node: `to` for a path leaving the handle there, or a missing entry or a non-directory on the way when `from` is there, else `from`, a refusal at `to` included;
   its cause names both ends as a `rename`'s does.
 - A `copy` takes neither half of the rule `remove` and `rename` keep.

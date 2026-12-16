@@ -51,8 +51,6 @@
  * each with why.
  */
 export const RULES = {
-	copy_a_dangling_link_onto_a_link:
-		"a recursive copy of a dangling symlink onto a symlink: gro copies the link over the link, where Node's cp follows the source link and fails",
 	mkdir_through_a_dangling_link:
 		"a recursive mkdir, or the parents a recursive copy makes, through a dangling symlink: gro passes only a directory, so it fails, where the Node module makes the link's target"
 };
@@ -66,12 +64,8 @@ export const FINDINGS = {
 		"a recursive copy of a dangling symlink to a file's name with a trailing `/`: gro fails already_exists, where the Node module fails not_a_directory, as both do for any other source",
 	the_own_directory_of_a_gone_handle:
 		"a symlink naming a handle's own directory ('', '.') once it's gone, a file is in its place, or a symlink is: gro returns 'exists', where the Node module fails as every other op on it does, not_found, not_a_directory, or outside_root",
-	copy_recursive_over_a_file_held_open:
-		"a recursive copy over a file, which a file held open shows: the Node module's cp removes the file and makes a new one, so the held file writes one no name reaches, where gro writes the file in place, as both do without recursive",
 	copy_recursive_making_parents_that_are_there:
-		'a recursive copy to a path whose parent beneath the handle is there: gro fails already_exists, since making the parents fails on the whole path existing, where the Node module copies into a directory, and fails not_a_directory for a file, which gro checks before making parents for any source but a dangling symlink',
-	copy_recursive_onto_a_dangling_link:
-		"a recursive copy onto a dangling symlink: the Node module replaces the link with a file, or fails io_error for a directory, where gro writes the link's target, as both do without recursive, or fails already_exists"
+		'a recursive copy to a path whose parent beneath the handle is there: gro fails already_exists, since making the parents fails on the whole path existing, where the Node module copies into a directory, and fails not_a_directory for a file, which gro checks before making parents for any source but a dangling symlink'
 };
 
 /**
@@ -534,7 +528,7 @@ const walk_from = async (ns, seed, steps, at) => {
 		const skip =
 			through_kept === undefined
 				? ((await gone_handle_of(root, held, handles[0], op, value_of(from))) ??
-					(await skip_of(dir, op, label, value_of(from), value_of(to), kept.length > 0)))
+					(await skip_of(dir, op, label, value_of(from), value_of(to))))
 				: undefined;
 		if (skip !== undefined) {
 			if (UNCHANGING.has(skip)) {
@@ -661,10 +655,9 @@ const narrowed_scope = (/** @type {string} */ path, /** @type {string} */ root) 
  * @param {string} label
  * @param {string} from - the step's first path
  * @param {string} to - the step's second path
- * @param {boolean} keeps - whether the walk keeps a file open
  * @returns {Promise<keyof typeof RULES | keyof typeof FINDINGS | undefined>}
  */
-const skip_of = async (dir, op, label, from, to, keeps) => {
+const skip_of = async (dir, op, label, from, to) => {
 	const recursive = label.endsWith(' recursive');
 	const stat = (/** @type {string} */ at) => dir.stat(at).catch(() => null);
 	const lstat = (/** @type {string} */ at) => dir.stat(at, { follow: false }).catch(() => null);
@@ -687,9 +680,6 @@ const skip_of = async (dir, op, label, from, to, keeps) => {
 	const source_link = (await lstat(from))?.kind === 'symlink';
 	const parents = to.startsWith('/') ? [] : prefixes(to).slice(0, -1);
 	const source_dangles = await dangles(from);
-	if (recursive && source_dangles && (await lstat(to))?.kind === 'symlink') {
-		return 'copy_a_dangling_link_onto_a_link';
-	}
 	if (
 		recursive &&
 		source_dangles &&
@@ -711,7 +701,5 @@ const skip_of = async (dir, op, label, from, to, keeps) => {
 	if (copied && (parent?.kind === 'directory' || (parent?.kind === 'file' && source === null))) {
 		return 'copy_recursive_making_parents_that_are_there';
 	}
-	if (await dangles(to)) return 'copy_recursive_onto_a_dangling_link';
-	if (keeps && (await stat(to))?.kind === 'file') return 'copy_recursive_over_a_file_held_open';
 	return undefined;
 };

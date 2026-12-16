@@ -50,13 +50,14 @@
  * - Confinement is a check, then an open: the path is walked beneath the handle's
  *   directory one component at a time, reading each symlink, then the op runs on the
  *   path the walk found, `read_link`, `set_times`, `set_mode`, and `symlink` included.
- *   A symlink swapped in between escapes, since Node has no `openat2`.
+ *   A symlink swapped in between escapes, since Node has no `openat2`, and so does one swapped
+ *   for an entry of a tree a recursive copy has read the kind of but not yet copied.
  *   The twin's confinement is a guardrail against mistakes, not a boundary.
  * - Intrinsics stay pollutable: code that patches `String.prototype`, `Array.prototype`,
  *   or `Promise` after this module loads runs inside its ops. The walk refuses a segment
- *   holding a `/`, so a forged segment can't climb out, and the Node functions it and its
- *   walk (`internal/fs_confine.ts`) call are copied at load, so `syncBuiltinESMExports`
- *   can't rebind them.
+ *   holding a `/`, so a forged segment can't climb out, and the Node functions it, its
+ *   walk (`internal/fs_confine.ts`), and its recursive copy (`internal/fs_copy.ts`) call are
+ *   copied at load, so `syncBuiltinESMExports` can't rebind them.
  * - A handle opened on `/proc` follows its magic links, which the kernel resolves
  *   without a path the walk can check.
  * - `fs.open_dir` and `fs.real_path` take any absolute path, checked against no grant.
@@ -100,6 +101,7 @@ import {
 	type LexicalPath,
 	type Root
 } from './internal/fs_confine.ts';
+import { copy_file, copy_tree } from './internal/fs_copy.ts';
 import { register_fs_handle } from './internal/fs_handles.ts';
 import { compare_code_points } from './internal/code_points.ts';
 import { create_record, freeze_methods } from './internal/records.ts';
@@ -108,8 +110,6 @@ import { create_record, freeze_methods } from './internal/records.ts';
 // binding that `syncBuiltinESMExports` rebinds to whatever a caller assigned to the export
 const {
 	chmod,
-	copyFile,
-	cp,
 	lstat,
 	lutimes,
 	mkdir,
@@ -280,7 +280,13 @@ export interface FsRemoveOptions {
 
 export interface FsCopyOptions {
 	/**
-	 * Copy a directory and everything in it, symlinks copied as links.
+	 * Copy a directory and everything in it, the missing parents of `to` made first: into `to`,
+	 * made, or merged into a directory there, each entry by its name, never following a symlink,
+	 * a symlink copied as the link, its target as stored, over nothing or a symlink, a file made
+	 * anew over nothing, a file, or a symlink, and an entry over a directory, or a directory over
+	 * anything else, refused. A file at `from` is copied as without `recursive`, and a dangling
+	 * symlink as the link, over a symlink at `to`, never through it. What the copy makes gets its
+	 * source's permission bits less setuid, setgid, and sticky, a directory once its entries are in.
 	 */
 	recursive?: boolean;
 }
@@ -551,16 +557,21 @@ export interface FsDir extends FsReadDir {
 	 */
 	rename(from: string, to: string): Promise<void>;
 	/**
-	 * Copies a file, replacing what's at `to`, or with `recursive` a directory tree.
+	 * Copies a file over what's at `to`, written in place over a file, or a symlink's file, and
+	 * made where a dangling symlink leads, with the source's permission bits less setuid, setgid,
+	 * and sticky; or with `recursive` a directory tree. A FIFO, a socket, or a device at either
+	 * end is refused by its kind before it's opened, so a copy never waits on a FIFO.
 	 * `from` is read before the way to `to` is taken, so a source that's refused, missing or,
 	 * without `recursive`, a directory, is the failure whatever `to` is, and a directory is
 	 * refused before anything at `to` is touched. A missing entry or a non-directory, which could
 	 * be either end's, names `to` when the source is there, a dangling symlink included, else `from`.
 	 * @throws `TypeError` - for a path that isn't a well-formed string or holds a NUL byte
 	 * @throws `FsError` - `not_found`, `not_a_directory`, `is_a_directory` for a directory without
-	 * `recursive` and a directory at `to`, `permission_denied`, `no_space`, `outside_root`,
-	 * `io_error` for any other failure, a tree copied into itself among them, `not_granted` on the
-	 * runtime
+	 * `recursive` and a directory at `to`, `already_exists` with `recursive` for a symlink over a
+	 * file and a directory onto a dangling symlink, `permission_denied`, `no_space`,
+	 * `outside_root`, `io_error` for any other failure, a FIFO, a socket, or a device at either
+	 * end, and with `recursive` a tree copied into itself, an entry onto itself, or an entry over
+	 * one it can't replace, `not_granted` on the runtime
 	 */
 	copy(from: string, to: string, options?: FsCopyOptions): Promise<void>;
 	/**
@@ -1547,16 +1558,23 @@ class NodeFsDir extends NodeFsReadDir implements FsDir {
 		}
 		let target: string;
 		try {
-			target = await confine(this.#root, to, to_lexical, true);
+			// a dangling link is copied as the link, over a symlink at `to`, never through it
+			target = await confine(this.#root, to, to_lexical, found !== null);
 		} catch (error) {
 			throw await to_destination_error(error, source, from_lexical, to_lexical);
 		}
 		try {
 			const target_path = to_op_path(target, to_lexical);
 			if (recursive) {
-				await cp(source_path, target_path, { recursive: true, verbatimSymlinks: true });
+				await copy_tree(source, found, target, target_path);
 			} else if (found !== null) {
-				await copy_file(source_path, found, target_path);
+				// what's there, or `null` for nothing the `stat` finds, its failure left to `copyFile`,
+				// which fails as the runtime's open does, `EISDIR` for a file's name a `/` follows
+				const there = await stat(target_path).catch(() => null);
+				if (there?.isDirectory()) {
+					throw to_refusal('EISDIR', `${target_path} is a directory, which a file can't replace`);
+				}
+				await copy_file(source_path, found, target_path, there);
 			}
 		} catch (error) {
 			throw await to_two_path_error(error, source, from_lexical, to_lexical);
@@ -1626,36 +1644,6 @@ class NodeFsDir extends NodeFsReadDir implements FsDir {
 		return 'created';
 	}
 }
-
-/**
- * Copies the regular file at `source` over what's at `target`, each a final symlink followed, by
- * libuv's `copyfile`, refusing first what the runtime refuses, so `copyfile` opens `target`, made
- * or emptied, only for a copy it can make: it reads `source` after, and removes `target` when the
- * read fails, which for a directory took the file at `target`, or the one a symlink there leads to,
- * and made a dangling symlink's target. A directory at either end is `EISDIR`, and a FIFO, a
- * socket, or a device, which `copyfile` would wait on or copy, is refused with no OS code, the
- * source's kind by the caller, from `found`, before the way to `target` is taken; the same file is
- * opened for writing and left as it is. `copyfile` gives the file the source's whole mode, and the
- * kernel clears setuid and setgid only where it writes bytes and the process lacks `CAP_FSETID`, so
- * a mode with any of those bits, sticky included, is set again without them. Each end is a `stat`,
- * then the copy, so an entry swapped in between is copied from or onto, as Node has no `openat2`: a
- * guardrail against mistakes, as the module's confinement is.
- */
-const copy_file = async (source: string, found: Stats, target: string): Promise<void> => {
-	// what's there, or `null` for nothing the `stat` finds, its failure left to `copyfile`, which
-	// fails as the runtime's open does, `EISDIR` for a file's name a `/` follows
-	const there = await stat(target).catch(() => null);
-	if (there?.isDirectory()) {
-		throw to_refusal('EISDIR', `${target} is a directory, which a file can't replace`);
-	}
-	if (there !== null && !there.isFile()) {
-		throw to_refusal(undefined, 'a copy writes over a regular file only');
-	}
-	await copyFile(source, target);
-	// the same file, which `copyfile` opens for writing and leaves as it is, keeps its bits
-	if (there !== null && there.dev === found.dev && there.ino === found.ino) return;
-	if ((found.mode & 0o7000) !== 0) await chmod(target, found.mode & 0o777);
-};
 
 // confines one end of a two-path op, its errors naming that end
 const confine_end = async (

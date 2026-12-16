@@ -145,6 +145,7 @@
 				"internal/disknode.ts",
 				"internal/filer.ts",
 				"internal/fs_confine.ts",
+				"internal/fs_copy.ts",
 				"internal/node_cli_process.ts",
 				"internal/node_exec.ts",
 				"internal/node_gro_module_path.ts",
