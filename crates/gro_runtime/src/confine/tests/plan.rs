@@ -4,11 +4,12 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
+use crate::confine::model::instance::table_tools;
 use crate::confine::needs::{NeededProgram, RunNeeds};
 use crate::confine::plan::{
     Anchor, BoxFacts, BoxInputs, BoxPlan, DirFlag, EntryKind, GRO_CODE, GrantedFlagDir, LinkedRoot,
     NodeModules, Opening, PlanRefusal, PlannedRule, ProgramFile, RootWriter, RuleSource,
-    RunWriteDir, RunWriteGrant, Skip, ToolWrites, TopEntry,
+    RunWriteDir, RunWriteGrant, Skip, TopEntry,
 };
 use crate::confine::program::ProgramWrites;
 use crate::confine::rules::{Need, RealRights, Rights};
@@ -26,32 +27,6 @@ fn git_needs() -> RunNeeds {
 /// `names` as a set.
 fn set(names: &[&str]) -> BTreeSet<String> {
     names.iter().map(|&name| name.to_owned()).collect()
-}
-
-/// The programs of the grants table named `names`, as the closure grants
-/// each that writes tool directories, by its name in the run, with the
-/// `write` the carried table names for it.
-pub(super) fn table_tools(names: &[&str]) -> BTreeMap<String, ToolWrites> {
-    let table = BuiltinGrantsTable::carried().unwrap();
-    names
-        .iter()
-        .filter_map(|&name| {
-            let grant = table
-                .builtins
-                .values()
-                .flatten()
-                .flat_map(|grants| grants.programs.values())
-                .find(|grant| grant.name == name)
-                .unwrap();
-            (!grant.write.is_empty()).then(|| {
-                let tool = ToolWrites {
-                    name: name.to_owned(),
-                    tool_dirs: grant.write.iter().copied().collect(),
-                };
-                (format!("node_modules/.bin/{name}"), tool)
-            })
-        })
-        .collect()
 }
 
 /// A project at `/p` with a top-level entry of each kind the plan tells

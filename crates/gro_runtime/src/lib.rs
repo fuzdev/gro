@@ -112,7 +112,12 @@
 //!   of its steps; the loader's report of each embedded module's code
 //!   cache (`code_cache::testing`); and the box's model (`confine::model`)
 //!   with the readers of `Rights` it needs, which `gro_cli`'s `run_box`
-//!   holds to the kernel
+//!   holds to the kernel, and the instances it's asked about
+//!   (`confine::model::instance`: an `Instance` of its dimensions, `Layout`,
+//!   `ToolSet`, `Cargo`, and the `Place` a flag names, every one of the
+//!   plan's properties' product (`instances`), its inputs and facts under a
+//!   base (`Places`), the paths probed (`probes`, each a `Probe` of an `At`
+//!   and a `ProbeKind`), and the grants table's tools (`table_tools`))
 //! - [`error_chain`]: an error's message with its causes, for a message
 //!   that carries an error no print site walks
 //! - [`prose`]: a list joined for prose, the one form the runtime's

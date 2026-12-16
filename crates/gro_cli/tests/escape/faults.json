@@ -303,7 +303,7 @@
 			"what": "the model takes a rule to reach the directories above it, not those beneath",
 			"test": "crates/gro_cli/tests/run_box/modeled.rs::run",
 			"case": "modeled_check",
-			"file": "crates/gro_runtime/src/confine/model.rs",
+			"file": "crates/gro_runtime/src/confine/model/mod.rs",
 			"old": "        .filter(|(rule, _, _)| path.starts_with(rule))",
 			"new": "        .filter(|(rule, _, _)| rule.starts_with(path))"
 		},
@@ -313,7 +313,7 @@
 			"what": "the model reads a rule's path as a string prefix, so `out` reaches `outside`",
 			"test": "crates/gro_cli/tests/run_box/modeled.rs::run",
 			"case": "modeled_flags",
-			"file": "crates/gro_runtime/src/confine/model.rs",
+			"file": "crates/gro_runtime/src/confine/model/mod.rs",
 			"old": "        .filter(|(rule, _, _)| path.starts_with(rule))",
 			"new": "        .filter(|(rule, _, _)| path.as_os_str().as_encoded_bytes().starts_with(rule.as_os_str().as_encoded_bytes()))"
 		},
@@ -323,7 +323,7 @@
 			"what": "the model keeps the last rule on a path instead of joining every rule's rights",
 			"test": "crates/gro_cli/tests/run_box/modeled.rs::run",
 			"case": "modeled_tool_dirs",
-			"file": "crates/gro_runtime/src/confine/model.rs",
+			"file": "crates/gro_runtime/src/confine/model/mod.rs",
 			"old": ".fold(Rights::NONE, |all, rights| all | rights)",
 			"new": ".fold(Rights::NONE, |_, rights| rights)"
 		},
@@ -333,7 +333,7 @@
 			"what": "the model gives a program the run's rights, ignoring what its box keeps of each rule",
 			"test": "crates/gro_cli/tests/run_box/modeled.rs::run",
 			"case": "modeled_run_writes",
-			"file": "crates/gro_runtime/src/confine/model.rs",
+			"file": "crates/gro_runtime/src/confine/model/mod.rs",
 			"old": "            program_rights(source, rights, writes)\n",
 			"new": "            let _ = program_rights(source, rights, writes);\n            Some(rights)\n"
 		},

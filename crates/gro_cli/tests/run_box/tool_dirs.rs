@@ -3,19 +3,18 @@
 //! project of its own; a run of an entry in no project; and a private
 //! directory whose descriptor numbers a second chain reused.
 
-use std::collections::BTreeMap;
 use std::os::fd::AsFd as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
+use gro_runtime::confine::model::instance::table_tools;
 use gro_runtime::confine::needs::{NeededProgram, RunNeeds};
 use gro_runtime::confine::plan::{
-    BoxFacts, BoxInputs, BoxPlan, DirFlag, GrantedFlagDir, ProgramFile, ToolWrites,
+    BoxFacts, BoxInputs, BoxPlan, DirFlag, GrantedFlagDir, ProgramFile,
 };
 use gro_runtime::confine::rules::InstalledRule;
 use gro_runtime::confine::run::{RunClosed, RunHardened, probe_floor};
 use gro_runtime::confine::tool_dirs::ToolDirError;
-use gro_runtime::verb::table::BuiltinGrantsTable;
 
 use crate::{network_line, outcome, program, say};
 
@@ -35,32 +34,6 @@ fn tools_project(scratch: &Path, name: &str) -> PathBuf {
     std::fs::create_dir_all(project.join(".git")).unwrap();
     std::fs::write(project.join("package.json"), "{}").unwrap();
     std::fs::canonicalize(project).unwrap()
-}
-
-/// The programs of the grants table named `names`, each that writes tool
-/// directories by its name in the run, with the `write` the carried table
-/// names for it.
-pub fn table_tools(names: &[&str]) -> BTreeMap<String, ToolWrites> {
-    let table = BuiltinGrantsTable::carried().unwrap();
-    names
-        .iter()
-        .filter_map(|&name| {
-            let grant = table
-                .builtins
-                .values()
-                .flatten()
-                .flat_map(|grants| grants.programs.values())
-                .find(|grant| grant.name == name)
-                .unwrap();
-            (!grant.write.is_empty()).then(|| {
-                let tool = ToolWrites {
-                    name: name.to_owned(),
-                    tool_dirs: grant.write.iter().copied().collect(),
-                };
-                (format!("node_modules/.bin/{name}"), tool)
-            })
-        })
-        .collect()
 }
 
 /// The plan of a run of `project` granting the grants table's `tools`, the

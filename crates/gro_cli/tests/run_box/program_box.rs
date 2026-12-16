@@ -6,13 +6,14 @@ use std::os::fd::AsFd as _;
 use std::path::Path;
 use std::process::{Command, Stdio};
 
+use gro_runtime::confine::model::instance::table_tools;
 use gro_runtime::confine::plan::{
     BoxFacts, BoxInputs, BoxPlan, DirFlag, GrantedFlagDir, RunWriteDir, RunWriteGrant,
 };
 use gro_runtime::confine::program::{ProgramBox, ProgramBoxError, ProgramWrites};
 
 use crate::support::KillOnDrop;
-use crate::tool_dirs::{git_needs, hardened, table_tools};
+use crate::tool_dirs::{git_needs, hardened};
 use crate::{EEXIST, outcome, say, status_field};
 
 /// What a program's probes print, each line `label: result`: a spec

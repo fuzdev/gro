@@ -32,6 +32,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use gro_runtime::confine::model::Model;
+use gro_runtime::confine::model::instance::table_tools;
 use gro_runtime::confine::needs::RunNeeds;
 use gro_runtime::confine::plan::{
     BoxFacts, BoxInputs, BoxPlan, DirFlag, GrantedFlagDir, ProgramFile, RunWriteDir, RunWriteGrant,
@@ -39,7 +40,7 @@ use gro_runtime::confine::plan::{
 use gro_runtime::confine::program::{ProgramBox, ProgramWrites};
 use gro_runtime::confine::rules::Rights;
 
-use crate::tool_dirs::{hardened, table_tools};
+use crate::tool_dirs::hardened;
 use crate::{EACCES, say};
 
 /// One instance of the sample: its layout and its run's inputs, each path
