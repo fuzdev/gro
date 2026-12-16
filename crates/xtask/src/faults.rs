@@ -23,9 +23,10 @@
 //!
 //! A run plants in the checkout itself, one file at a time, so it shares
 //! the checkout with whatever else builds there. Under cargo's target
-//! directory it holds a lock with its pid for the whole run, so a second
-//! run refuses while the first lives, and while a fault is planted a record
-//! of the file with its original and planted bytes. A run after one that
+//! directory it holds a lock for the whole run (`gro_bench::lock`, which the
+//! kernel releases on any exit), so a second run refuses while the first
+//! lives, and while a fault is planted a record of the file with its
+//! original and planted bytes. A run after one that
 //! was killed restores the file, but only while it still holds the planted
 //! bytes, so an edit made since is never undone.
 
@@ -33,45 +34,47 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use gro_bench::lock::{DirLock, LockError, LockIoError, try_lock_dir};
+
 use crate::cmd::cargo_target_dir;
 use crate::error::XtaskError;
 
 /// The kept faults, from the workspace root.
-pub const FAULTS_FILE: &str = "crates/gro_cli/tests/escape/faults.json";
+const FAULTS_FILE: &str = "crates/gro_cli/tests/escape/faults.json";
 
 /// One kept fault: the edit that plants it, and the test it must fail.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Fault {
+struct Fault {
     /// Its name, `<promise>_<what>` or `<suite part>_<what>`.
-    pub name: String,
+    name: String,
     /// The promise it breaks, or `None` for a part of the suite itself.
-    pub promise: Option<String>,
+    promise: Option<String>,
     /// The test that must fail, `<path from the root>::<fn>`.
-    pub test: String,
+    test: String,
     /// For a test that's a case of a target with no harness, the name its
     /// line carries where that isn't the function's: a case the function
     /// runs under another name, like `walls_inet_refused` for `walls`.
-    pub case: Option<String>,
+    case: Option<String>,
     /// The file it edits, from the root.
-    pub file: String,
+    file: String,
     /// The text it replaces, which occurs exactly once in `file`.
-    pub old: String,
+    old: String,
     /// What replaces it.
-    pub new: String,
+    new: String,
 }
 
 /// How a test named `<path>::<fn>` runs under cargo.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct TestRun {
+struct TestRun {
     /// The arguments to `cargo test` that build its target: the package and
     /// the target.
-    pub target: Vec<String>,
+    target: Vec<String>,
     /// The name its line of output carries: its libtest path, or a case's
     /// name in a target with no harness.
-    pub name: String,
+    name: String,
     /// Whether the name filters the run: libtest's `--exact`, where a
     /// target with no harness runs every case.
-    pub filtered: bool,
+    filtered: bool,
 }
 
 impl TestRun {
@@ -96,7 +99,7 @@ impl TestRun {
 
 /// What a test did in one run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Outcome {
+enum Outcome {
     Passed,
     Failed,
     /// Ignored, which a test run from a snapshot build alone is in a plain
@@ -108,7 +111,7 @@ pub enum Outcome {
 }
 
 /// Reads the kept faults from `text`, the JSON of [`FAULTS_FILE`].
-pub fn parse_faults(text: &str) -> Result<Vec<Fault>, String> {
+fn parse_faults(text: &str) -> Result<Vec<Fault>, String> {
     let json: serde_json::Value =
         serde_json::from_str(text).map_err(|error| format!("{FAULTS_FILE}: {error}"))?;
     let faults = json["faults"]
@@ -159,7 +162,7 @@ fn harnessless(manifest: &str) -> Vec<String> {
 /// crate's manifest and layout from `root`: a module of `src/` by its
 /// module path in the crate's library, or its binaries where it has none,
 /// and a file of `tests/` in its target, by its path within it.
-pub fn locate(root: &Path, test: &str) -> Result<TestRun, String> {
+fn locate(root: &Path, test: &str) -> Result<TestRun, String> {
     let bad = |why: &str| format!("{test}: {why}");
     let (path, name) = test
         .rsplit_once("::")
@@ -227,7 +230,7 @@ pub fn locate(root: &Path, test: &str) -> Result<TestRun, String> {
 
 /// What the test `name` did, from its run's stdout: the line libtest
 /// prints for it, as each target with no harness does for each case.
-pub fn outcome(name: &str, stdout: &str) -> Outcome {
+fn outcome(name: &str, stdout: &str) -> Outcome {
     let prefix = format!("test {name} ... ");
     match stdout.lines().find_map(|line| line.strip_prefix(&prefix)) {
         Some("ok") => Outcome::Passed,
@@ -268,22 +271,12 @@ struct State {
     dir: PathBuf,
 }
 
-/// The file the run's lock is, holding its pid.
-const LOCK: &str = "lock";
 /// The planted file's path from the root.
 const PLANTED: &str = "planted";
 /// The planted file's original bytes.
 const ORIGINAL: &str = "original";
 /// The planted file's bytes with the fault in place.
 const FAULTED: &str = "faulted";
-
-/// Whether the run holding a lock that reads `pid` may live: an empty one
-/// is a lock still being taken, and a pid reused since is taken as living,
-/// each refusing where it may not need to, naming the lock to remove.
-fn lives(pid: &str) -> bool {
-    pid.is_empty()
-        || (pid.bytes().all(|b| b.is_ascii_digit()) && Path::new("/proc").join(pid).exists())
-}
 
 impl State {
     fn path(&self, name: &str) -> PathBuf {
@@ -300,45 +293,19 @@ impl State {
         fs::write(&path, bytes).map_err(|error| XtaskError::io("write", &path, error))
     }
 
-    /// Takes the lock for this run, refusing while another run that holds
-    /// it lives, then restores a file a killed run left planted.
-    fn lock(&self, root: &Path) -> Result<Lock<'_>, XtaskError> {
-        fs::create_dir_all(&self.dir).map_err(|error| XtaskError::io("make", &self.dir, error))?;
-        let lock = self.path(LOCK);
-        let pid = std::process::id().to_string();
-        loop {
-            match fs::OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(&lock)
-            {
-                Ok(mut file) => {
-                    use std::io::Write as _;
-                    file.write_all(pid.as_bytes())
-                        .map_err(|error| XtaskError::io("write", &lock, error))?;
-                    break;
-                }
-                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
-                    let holder = fs::read_to_string(&lock).unwrap_or_default();
-                    let holder = holder.trim();
-                    if lives(holder) {
-                        let who = if holder.is_empty() {
-                            "another run, still taking it,".to_owned()
-                        } else {
-                            format!("another run, pid {holder},")
-                        };
-                        return Err(XtaskError::faults_input(format!(
-                            "{who} holds {}: wait for it, or remove the lock once it's gone",
-                            lock.display()
-                        )));
-                    }
-                    fs::remove_file(&lock)
-                        .map_err(|error| XtaskError::io("remove the stale lock", &lock, error))?;
-                }
-                Err(error) => return Err(XtaskError::io("take the lock", &lock, error)),
+    /// Takes the lock for this run, refusing while another run holds it,
+    /// then restores a file a killed run left planted.
+    fn lock(&self, root: &Path) -> Result<DirLock, XtaskError> {
+        let held = try_lock_dir(&self.dir).map_err(|error| match error {
+            LockError::Held { path, holder } => XtaskError::faults_input(format!(
+                "another run, process {}, holds {}: wait for it",
+                holder.as_deref().unwrap_or("unknown"),
+                path.display()
+            )),
+            LockError::Io(LockIoError { path, source }) => {
+                XtaskError::io("take the lock", &path, source)
             }
-        }
-        let held = Lock { state: self };
+        })?;
         self.recover(root)?;
         Ok(held)
     }
@@ -404,17 +371,6 @@ impl State {
             return Err(XtaskError::io("plant a fault in", &planted.path, error));
         }
         Ok(planted)
-    }
-}
-
-/// The run's lock, released when dropped.
-struct Lock<'a> {
-    state: &'a State,
-}
-
-impl Drop for Lock<'_> {
-    fn drop(&mut self) {
-        let _ = fs::remove_file(self.state.path(LOCK));
     }
 }
 

@@ -421,11 +421,14 @@ const PROMISES: &[Promise] = &[
         held_by: &[
             "crates/gro_cli/src/verb/tests.rs::the_closure_of_each_enumerated_line_is_node_s",
             "crates/gro_cli/src/verb/tests.rs::the_closure_is_node_s",
+            "crates/gro_cli/src/verb/grant_flags.rs::each_enumerated_line_splits_as_to_grant_flags_does",
+            "crates/gro_cli/src/verb/grant_flags.rs::the_split_is_to_grant_flags_s",
         ],
         leaves: None,
         gap: Some(
-            "The enumeration is each start and one token after it, so longer lines are the hand \
-             cases; it holds the closure, not the pre-pass that reads it.",
+            "The enumerations are bounded, every pair of tokens and threes of one of each kind \
+             for the closure, every three for the grant flags' split, so longer lines are the \
+             hand cases; they hold the closure and the split, not the pre-pass that reads them.",
         ),
     },
     Promise {
@@ -558,12 +561,15 @@ fn harnessless_targets(root: &Path) -> Vec<String> {
         let Ok(manifest) = std::fs::read_to_string(krate.join("Cargo.toml")) else {
             continue;
         };
-        let lines: Vec<&str> = manifest.lines().map(str::trim).collect();
-        for pair in lines.windows(2) {
-            if pair[1] == "harness = false"
-                && let Some(name) = pair[0]
-                    .strip_prefix("name = \"")
-                    .and_then(|rest| rest.strip_suffix('"'))
+        // a target's keys run from its table's header to the next one
+        let mut name = None;
+        for line in manifest.lines().map(str::trim) {
+            if line.starts_with('[') {
+                name = None;
+            } else if let Some(value) = line.strip_prefix("name = ") {
+                name = Some(value.trim_matches('"').to_owned());
+            } else if line == "harness = false"
+                && let Some(name) = name.take()
             {
                 let tests = krate.strip_prefix(root).unwrap().join("tests");
                 targets.push(format!("{}/{name}.rs", tests.display()));
@@ -572,6 +578,35 @@ fn harnessless_targets(root: &Path) -> Vec<String> {
         }
     }
     targets
+}
+
+/// The file that calls the cases of the target with no harness `target`
+/// (a file, or a directory ending `/`), whose case is defined in `path`.
+fn caller_of(target: &str, path: &str) -> String {
+    if target.ends_with('/') {
+        format!("{target}main.rs")
+    } else {
+        path.to_owned()
+    }
+}
+
+/// Whether `line` calls `name`, the name whole: no identifier character
+/// before it.
+fn calls(line: &str, name: &str) -> bool {
+    let call = format!("{name}(");
+    line.match_indices(&call).any(|(at, _)| {
+        line[..at]
+            .chars()
+            .next_back()
+            .is_none_or(|before| !(before.is_alphanumeric() || before == '_'))
+    })
+}
+
+/// Whether `name` is a constant's, a row list of the battery's, which runs
+/// as no test.
+fn is_row_list(name: &str) -> bool {
+    name.chars()
+        .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
 }
 
 /// Why `item` (`<path>::<name>`) names no test in the tree, or `None` when
@@ -590,10 +625,7 @@ fn missing(root: &Path, harnessless: &[String], item: &str) -> Option<String> {
         return Some(why);
     }
     let lines: Vec<&str> = source.lines().collect();
-    let constant = name
-        .chars()
-        .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_');
-    if constant {
+    if is_row_list(name) {
         let found = lines.iter().any(|line| {
             let line = line.trim_start().trim_start_matches("pub ");
             [format!("const {name}:"), format!("static {name}:")]
@@ -647,23 +679,35 @@ fn missing(root: &Path, harnessless: &[String], item: &str) -> Option<String> {
 /// `path`: by the target's `main.rs` when it's a directory, or by its own
 /// file, from a line that isn't the definition.
 fn dispatched(root: &Path, target: &str, path: &str, name: &str) -> bool {
-    let caller = if target.ends_with('/') {
-        format!("{target}main.rs")
-    } else {
-        path.to_owned()
-    };
-    let Ok(source) = std::fs::read_to_string(root.join(caller)) else {
+    let Ok(source) = std::fs::read_to_string(root.join(caller_of(target, path))) else {
         return false;
     };
     source.lines().any(|line| {
         let line = line.trim();
-        !line.starts_with("//") && !line.contains("fn ") && line.contains(&format!("{name}("))
+        !line.starts_with("//") && !line.contains("fn ") && calls(line, name)
     })
 }
 
+/// The `cfg`s a build of the gate turns on, so a module declared under one
+/// is compiled there: a test build on the gate's Linux `x86_64`, the
+/// `testing` and `child` features `gro_sys` takes from `gro_cli`'s
+/// dev-dependencies, and the snapshot and priced builds of `cargo xtask
+/// build --verify`.
+const GATE_CFGS: [&str; 8] = [
+    "#[cfg(test)]",
+    "#[cfg(unix)]",
+    "#[cfg(target_os = \"linux\")]",
+    "#[cfg(target_arch = \"x86_64\")]",
+    "#[cfg(feature = \"testing\")]",
+    "#[cfg(feature = \"child\")]",
+    "#[cfg(feature = \"snapshot\")]",
+    "#[cfg(feature = \"prices\")]",
+];
+
 /// Why the module in `path` isn't compiled, or `None` when it is: a
 /// crate's or a test target's root, or a file its parent module declares
-/// (`mod <name>;`), the parent compiled in turn.
+/// (`mod <name>;`), with no `cfg` above it but one of [`GATE_CFGS`],
+/// the parent compiled in turn.
 fn undeclared(root: &Path, path: &Path) -> Option<String> {
     let dir = path.parent()?;
     let stem = path.file_stem()?.to_str()?;
@@ -705,16 +749,29 @@ fn undeclared(root: &Path, path: &Path) -> Option<String> {
         let Ok(source) = std::fs::read_to_string(root.join(&parent)) else {
             continue;
         };
-        let declares = source.lines().any(|line| {
-            let line = line.trim_start();
+        let lines: Vec<&str> = source.lines().map(str::trim).collect();
+        let declared = lines.iter().position(|line| {
             let line = line
                 .strip_prefix("pub(crate) ")
                 .or_else(|| line.strip_prefix("pub(super) "))
                 .or_else(|| line.strip_prefix("pub "))
                 .unwrap_or(line);
-            line == format!("mod {name};")
+            *line == format!("mod {name};")
         });
-        if declares {
+        if let Some(at) = declared {
+            // the attributes right above the declaration, its doc among them,
+            // each `cfg` one the gate turns on
+            let gated = lines[..at]
+                .iter()
+                .rev()
+                .take_while(|line| line.starts_with("#[") || line.starts_with("//"))
+                .find(|line| line.starts_with("#[cfg(") && !GATE_CFGS.contains(line));
+            if let Some(cfg) = gated {
+                return Some(format!(
+                    "{} declares {name} under {cfg}, which no build of the gate turns on",
+                    parent.display()
+                ));
+            }
             return undeclared(root, &parent);
         }
     }
@@ -865,10 +922,10 @@ fn every_promise_has_a_kept_fault_that_still_applies() {
             }
             None => {}
         }
-        let constant = test
+        if test
             .rsplit_once("::")
-            .is_some_and(|(_, item)| !item.chars().any(|c| c.is_ascii_lowercase()));
-        if constant {
+            .is_some_and(|(_, item)| is_row_list(item))
+        {
             wrong.push(format!(
                 "{name}: {test} is a row list, which runs as no test"
             ));
@@ -879,13 +936,7 @@ fn every_promise_has_a_kept_fault_that_still_applies() {
             let target = harnessless
                 .iter()
                 .find(|target| test.starts_with(target.as_str()));
-            let caller = target.map(|target| {
-                if target.ends_with('/') {
-                    format!("{target}main.rs")
-                } else {
-                    target.clone()
-                }
-            });
+            let caller = target.map(|target| caller_of(target, target));
             let named = case
                 .as_str()
                 .filter(|case| !case.is_empty())

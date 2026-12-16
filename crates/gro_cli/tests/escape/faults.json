@@ -173,6 +173,24 @@
 			"new": "=> todo!(),"
 		},
 		{
+			"name": "suite_census_module_gated",
+			"promise": null,
+			"what": "a module of named tests declared under a cfg no build of the gate turns on",
+			"test": "crates/gro_cli/tests/escape/promises.rs::every_promise_is_held_or_its_gap_stated",
+			"file": "crates/gro_runtime/src/confine/tests/mod.rs",
+			"old": "mod trust;\n",
+			"new": "#[cfg(any())]\nmod trust;\n"
+		},
+		{
+			"name": "suite_census_case_by_suffix",
+			"promise": null,
+			"what": "a case of a target with no harness called only as the end of another name",
+			"test": "crates/gro_cli/tests/escape/promises.rs::every_promise_is_held_or_its_gap_stated",
+			"file": "crates/gro_cli/tests/run_box/main.rs",
+			"old": "=> walls(&project, scratch, port),",
+			"new": "=> no_walls(&project, scratch, port),"
+		},
+		{
 			"name": "suite_census_test_ignored",
 			"promise": null,
 			"what": "a named test ignored outright",

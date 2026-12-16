@@ -4,7 +4,7 @@
 # N: run_namespace off
 # L: run_landlock off
 # F: run_filter off
-# A: all three off
+# A: all of them off
 #
 # . the box's answer
 # o what it gets outside every box

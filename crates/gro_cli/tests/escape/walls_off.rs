@@ -1,6 +1,6 @@
 //! Each wall of a command's box turned off, the battery rerun: the
 //! priced build's switches (`gro_runtime::prices`'s `RunDefault`) take out
-//! one step of the box at a time, then all three together, and the table of
+//! one step of the box at a time, then all of them together, and the table of
 //! which rows each removal opens is pinned in
 //! `tests/fixtures/escape/walls_off.txt`, so a change to what holds a row is
 //! a diff of it.
@@ -13,8 +13,8 @@
 //! same host, so a call's answer is the kernel's own only where it's the
 //! control's. What the table shows:
 //!
-//! - a wall whose removal opens no row is a wall no attack tests, which
-//!   fails here
+//! - a wall whose removal lets no row through is a wall no attack tests,
+//!   which fails here
 //! - a row opened only with every wall off is held by two walls or more
 //! - a row no removal opens is held by what no switch turns off (the
 //!   descriptors gro closes, the environment it clears, the marks it puts on
@@ -198,7 +198,7 @@ fn render(table: &Table) -> String {
         writeln!(text, "# {letter}: {switch} off").unwrap();
     }
     text.push_str(
-        "# A: all three off\n#\n\
+        "# A: all of them off\n#\n\
          # . the box's answer\n\
          # o what it gets outside every box\n\
          # ~ another refusal, another wall's\n\
@@ -279,8 +279,8 @@ fn each_wall_off_opens_what_the_table_pins() {
         assert!(
             table
                 .iter()
-                .any(|(_, _, cells)| cells[column] != Cell::Held),
-            "with {switch} off, no row opens: a wall no attack tests"
+                .any(|(_, _, cells)| cells[column] == Cell::Through),
+            "with {switch} off, no row gets through: a wall no attack tests"
         );
     }
     let rendered = render(&table);

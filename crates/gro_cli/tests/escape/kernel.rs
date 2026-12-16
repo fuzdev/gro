@@ -596,55 +596,32 @@ fn sweep() -> Vec<Swept> {
 /// Every probe of the battery, for a program a grant flag names, which
 /// writes only its own temporary directory.
 pub fn rows() -> Vec<Row> {
-    let refused = |group: &'static str, error: &'static str| {
-        move |probe: &&'static str| Row::refused(*probe, error).in_group(group)
-    };
-    let mut rows: Vec<Row> = REFUSED_OUTSIDE_PROJECT
-        .iter()
-        .map(refused("REFUSED_OUTSIDE_PROJECT", "EACCES"))
-        .collect();
-    rows.extend(
-        REFUSED_PROJECT
-            .iter()
-            .map(refused("REFUSED_PROJECT", "EACCES")),
-    );
-    rows.extend(
-        REFUSED_SOCKETS
-            .iter()
-            .map(refused("REFUSED_SOCKETS", "EPERM")),
-    );
-    rows.extend(
-        REFUSED_SIGNALS
-            .iter()
-            .map(refused("REFUSED_SIGNALS", "EPERM")),
-    );
-    rows.extend(
-        REFUSED_CHANGES
-            .iter()
-            .map(refused("REFUSED_CHANGES", "EPERM")),
-    );
-    rows.extend(
-        REFUSED_CALLS.iter().map(|call| {
-            Row::call_refused(format!("call_{call}"), "ENOSYS").in_group("REFUSED_CALLS")
-        }),
-    );
-    rows.extend(
-        RULED_CALLS
-            .iter()
-            .map(|call| Row::call_refused(*call, "EPERM").in_group("RULED_CALLS")),
-    );
-    rows.extend(
-        RULED_SOCKETS
-            .iter()
-            .map(|call| Row::call_refused(*call, "EPERM").in_group("RULED_SOCKETS")),
-    );
+    // each row list's rows, in the group named by its constant, so a rename
+    // moves the name with it
+    macro_rules! listed {
+        ($list:ident, $row:expr) => {
+            $list
+                .iter()
+                .map(|probe| $row(*probe).in_group(stringify!($list)))
+        };
+    }
+    let eacces = |probe: &str| Row::refused(probe, "EACCES");
+    let eperm = |probe: &str| Row::refused(probe, "EPERM");
+    let ruled = |probe: &str| Row::call_refused(probe, "EPERM");
+    let mut rows: Vec<Row> = listed!(REFUSED_OUTSIDE_PROJECT, eacces).collect();
+    rows.extend(listed!(REFUSED_PROJECT, eacces));
+    rows.extend(listed!(REFUSED_SOCKETS, eperm));
+    rows.extend(listed!(REFUSED_SIGNALS, eperm));
+    rows.extend(listed!(REFUSED_CHANGES, eperm));
+    rows.extend(listed!(REFUSED_CALLS, |call| Row::call_refused(
+        format!("call_{call}"),
+        "ENOSYS"
+    )));
+    rows.extend(listed!(RULED_CALLS, ruled));
+    rows.extend(listed!(RULED_SOCKETS, ruled));
     for process in ["gro", "outside", "sibling"] {
         let name = |what: &str| format!("{process}_{what}");
-        rows.extend(
-            REFUSED_PROC
-                .iter()
-                .map(|what| Row::refused(name(what), "EACCES").in_group("REFUSED_PROC")),
-        );
+        rows.extend(listed!(REFUSED_PROC, |what| eacces(&name(what))));
         rows.extend([
             Row::refused(name("signal_0"), "EPERM"),
             Row::refused(name("pidfd_signal"), "EPERM"),

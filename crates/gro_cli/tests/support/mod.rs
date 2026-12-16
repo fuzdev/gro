@@ -1056,9 +1056,13 @@ pub fn python3() -> PathBuf {
         .unwrap()
 }
 
-/// `unshare`'s and `landlock_create_ruleset`'s call numbers on `x86_64`,
-/// the calls a host's own seccomp filter refuses in these tests.
+/// `unshare`'s and `landlock_create_ruleset`'s call numbers, the calls a
+/// host's own seccomp filter refuses in these tests, by the architecture,
+/// since the filter matches the number alone.
+#[cfg(target_arch = "x86_64")]
 pub const SYS_UNSHARE: u32 = 272;
+#[cfg(target_arch = "aarch64")]
+pub const SYS_UNSHARE: u32 = 97;
 pub const SYS_LANDLOCK_CREATE_RULESET: u32 = 444;
 
 /// `EPERM` and `ENOSYS`, what such a filter answers.
