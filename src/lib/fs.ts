@@ -602,7 +602,8 @@ export interface FsDir extends FsReadDir {
 	 * symlink included, which is left untouched
 	 * @throws `TypeError` - for a `path` ending in `/`, `/.`, or `/..`, which names a directory,
 	 * unless it resolves to the handle's own directory (`''`, `'.'`, `'d/..'`), an existing entry
-	 * and so `'exists'`; or a `target` that is empty, holds a NUL byte, or isn't well-formed Unicode
+	 * and so `'exists'` while that directory is there (once it's gone or replaced, `symlink` fails
+	 * as the handle's other ops do); or a `target` that is empty, holds a NUL byte, or isn't well-formed Unicode
 	 * @throws `FsError` - `not_found` for a missing parent, `not_a_directory`, `permission_denied`,
 	 * `outside_root`
 	 */

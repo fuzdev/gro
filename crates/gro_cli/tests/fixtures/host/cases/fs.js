@@ -1195,6 +1195,18 @@ const SCENARIOS = {
 	// shown by the target `read_link` reads back
 	symlink: async (ns) => {
 		const dir = await open_scratch(ns);
+		/** @type {(make: (name: string) => Promise<unknown>) => () => Promise<unknown>} */
+		const own_replaced = (make) => async () => {
+			await dir.mkdir('replaced');
+			const handle = dir.dir('replaced');
+			await dir.remove('replaced');
+			await make('replaced');
+			try {
+				return await handle.symlink('', 'x');
+			} finally {
+				await dir.remove('replaced', { missing_ok: true });
+			}
+		};
 		/** @type {(path: any, target: any, read?: string) => () => Promise<unknown>} */
 		const link =
 			(path, target, read = path) =>
@@ -1227,6 +1239,12 @@ const SCENARIOS = {
 			its_own_directory: link('', 'x'),
 			its_own_directory_dotted: link('.', 'x'),
 			its_own_directory_climbed: link('sub/..', 'x'),
+			// a handle's own directory once it's gone, or replaced by a file or by a link
+			its_own_directory_gone: own_replaced(async () => {}),
+			its_own_directory_by_a_file: own_replaced((name) => dir.write(name, '')),
+			its_own_directory_by_a_link_inside: own_replaced((name) => dir.symlink(name, 'sub')),
+			its_own_directory_by_a_link_out: own_replaced((name) => dir.symlink(name, '..')),
+			its_own_directory_by_a_dangling_link: own_replaced((name) => dir.symlink(name, 'none')),
 			an_empty_target: link('t', ''),
 			a_target_that_is_none: link('t', 1),
 			a_boxed_target: link('t', new String('x')),
@@ -1312,6 +1330,21 @@ const SCENARIOS = {
 			a_link_to_nothing_s_copy: link_of('dang2'),
 			a_file_recursive_into_a_missing_parent: () =>
 				dir.copy('a.txt', 'new/r.txt', { recursive: true }),
+			// a destination whose parents are there: a directory, two deep, through a link to one,
+			// or a file, which is no directory to make, for a file, a tree, and a link to nothing
+			a_file_recursive_into_a_directory: () => dir.copy('a.txt', 'sub/r.txt', { recursive: true }),
+			a_file_recursive_two_deep: () => dir.copy('a.txt', 't/u/r.txt', { recursive: true }),
+			a_file_recursive_through_a_link: () =>
+				dir.copy('a.txt', 'to_sub/r2.txt', { recursive: true }),
+			a_tree_recursive_into_a_directory: () => dir.copy('t/u', 'sub/u', { recursive: true }),
+			a_dangling_link_recursive_into_a_directory: () =>
+				dir.copy('dang', 'sub/dl', { recursive: true }),
+			a_dangling_link_recursive_through_a_file: () =>
+				dir.copy('dang', 'a.txt/dl', { recursive: true }),
+			a_dangling_link_recursive_to_a_file_slashed: () =>
+				dir.copy('dang', 'a.txt/', { recursive: true }),
+			a_dangling_link_recursive_through_a_link_out: () =>
+				dir.copy('dang', 'escape/dl', { recursive: true }),
 			// one entry in each tree below, so what a failure leaves is in no listing's order
 			a_link_over_a_link: async () => {
 				await dir.mkdir('ll/w', { recursive: true });

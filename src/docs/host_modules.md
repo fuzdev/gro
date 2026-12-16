@@ -145,7 +145,7 @@ await out.write('notes.json', JSON.stringify({text}));
   or `'exists'` for any entry already at the path, a dangling link included, left untouched.
   The kernel's `EEXIST` decides, so of two racing calls one creates and the other gets `'exists'`.
   A path ending in `/`, `/.`, or `/..` and a target that's empty, holds a NUL byte, or isn't well-formed Unicode are a `TypeError`,
-  but a path that resolves to the handle's own directory (`''`, `'.'`, `'d/..'`) is an existing entry, so `'exists'`.
+  but a path that resolves to the handle's own directory (`''`, `'.'`, `'d/..'`) is an existing entry, so `'exists'`, while that directory is there; once it's gone or replaced, `symlink` fails as the handle's other ops do.
   `read_link` of an entry that isn't a link is `io_error`, as is a target that isn't UTF-8.
 - `dir.set_times(path, {mtime_ms, atime_ms?}, {follow?})` sets the times in milliseconds, as `stat`'s `mtime_ms`,
   `atime_ms` defaulting to `mtime_ms`, and "now" is the caller's `Date.now()`.

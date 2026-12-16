@@ -621,7 +621,8 @@ pub fn set_times(
 /// Makes a symlink at `rel` beneath the handle's directory, at `beneath`
 /// the root, pointing at `target`, stored as it is and never resolved; the
 /// last component is never followed, so any entry there fails with
-/// `EEXIST` ([`Last::symlink`]).
+/// `EEXIST` ([`Last::symlink`]), the handle's own directory (`.`) among
+/// them once it has opened.
 pub fn symlink(
     root: Arc<OwnedFd>,
     beneath: String,
@@ -629,6 +630,9 @@ pub fn symlink(
     target: String,
 ) -> Result<(), OpError> {
     let handle = HandleDir::open(&root, &beneath).map_err(OpError::Handle)?;
+    if rel == "." {
+        return Err(OpError::Target(io::Error::from_raw_os_error(libc::EEXIST)));
+    }
     Last::open(handle.fd(), Path::new(&rel))
         .and_then(|last| last.symlink(target.as_ref()))
         .map_err(OpError::Target)
@@ -1073,7 +1077,9 @@ fn copy_entries(source: OwnedFd, destination: OwnedFd, mode: Option<u32>) -> Res
 
 /// Makes a symlink of `target`, as stored, at `name` beneath `dir`: over
 /// nothing, or over a symlink, which is removed first; a directory there is
-/// refused, and anything else fails with `EEXIST`.
+/// refused, a `stat` of the name that fails for anything but nothing there
+/// is the failure (`ENOTDIR` for a file named with a trailing `/`), and
+/// anything else fails with `EEXIST`.
 fn copy_link(dir: BorrowedFd<'_>, name: &OsStr, target: &OsStr) -> Result<(), Failed> {
     let last = Last::open(dir, Path::new(name)).map_err(at_destination)?;
     match last.stat() {
@@ -1081,21 +1087,38 @@ fn copy_link(dir: BorrowedFd<'_>, name: &OsStr, target: &OsStr) -> Result<(), Fa
         Ok(stat) if stat.kind == FileKind::Directory => {
             return Err(refused("a copy can't replace a directory"));
         }
+        Err(error) if error.raw_os_error() != Some(libc::ENOENT) => {
+            return Err(at_destination(error));
+        }
         _ => {}
     }
     last.symlink(target).map_err(at_destination)
 }
 
-/// Makes each missing directory on the way to `to` beneath `dir`, as `cp`
-/// makes a destination's parents.
+/// Makes each missing directory on the way to `to` beneath `dir`, as the
+/// Node module's recursive copy makes a destination's parents: a parent
+/// there passes when it's a directory, a final symlink followed beneath,
+/// and is `ENOTDIR` when it's anything else.
 fn make_parents(dir: BorrowedFd<'_>, to: &Path) -> Result<(), Failed> {
     let text = to.to_string_lossy();
-    match text.trim_end_matches('/').rsplit_once('/') {
-        Some((parent, _)) if !parent.is_empty() => {
-            mkdir_all(dir, parent, DIR_MODE).map_err(at_destination)
-        }
-        _ => Ok(()),
+    let Some((parent, _)) = text.trim_end_matches('/').rsplit_once('/') else {
+        return Ok(());
+    };
+    if parent.is_empty() {
+        return Ok(());
     }
+    match mkdir_all(dir, parent, DIR_MODE) {
+        // the whole parent there, which `mkdir_all` leaves to its caller
+        Err(error) if error.raw_os_error() == Some(libc::EEXIST) => {
+            match beneath::stat(dir, Path::new(parent), FinalLink::Follow) {
+                Ok(stat) if stat.kind == FileKind::Directory => Ok(()),
+                Ok(_) => Err(io::Error::from_raw_os_error(libc::ENOTDIR)),
+                Err(found) => Err(found),
+            }
+        }
+        made => made,
+    }
+    .map_err(at_destination)
 }
 
 /// The real path, as text, of what `fd` holds open beneath the root `root`,
@@ -1290,3 +1313,6 @@ pub fn open_in_root(
     beneath::path_beneath(root.as_fd(), Path::new(&root_path), fd.as_fd())
         .map_err(InRootError::Target)
 }
+
+#[cfg(test)]
+mod tests;

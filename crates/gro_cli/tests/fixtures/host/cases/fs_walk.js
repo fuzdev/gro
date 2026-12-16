@@ -59,23 +59,13 @@ export const RULES = {
  * The places the two modules disagree where no design says they should, each skipped as a rule
  * is so a walk goes on past it, until the modules agree and the entry goes.
  */
-export const FINDINGS = {
-	copy_a_dangling_link_to_a_file_slashed:
-		"a recursive copy of a dangling symlink to a file's name with a trailing `/`: gro fails already_exists, where the Node module fails not_a_directory, as both do for any other source",
-	the_own_directory_of_a_gone_handle:
-		"a symlink naming a handle's own directory ('', '.') once it's gone, a file is in its place, or a symlink is: gro returns 'exists', where the Node module fails as every other op on it does, not_found, not_a_directory, or outside_root",
-	copy_recursive_making_parents_that_are_there:
-		'a recursive copy to a path whose parent beneath the handle is there: gro fails already_exists, since making the parents fails on the whole path existing, where the Node module copies into a directory, and fails not_a_directory for a file, which gro checks before making parents for any source but a dangling symlink'
-};
+export const FINDINGS = {};
 
 /**
  * The findings where neither module changes the tree, so the walk still runs a step one matches
  * and holds the tree and what's outside the root to what they were, skipping only its outcome.
  */
-const UNCHANGING = new Set([
-	'copy_a_dangling_link_to_a_file_slashed',
-	'the_own_directory_of_a_gone_handle'
-]);
+const UNCHANGING = new Set();
 
 /**
  * The names the walk's paths come from, so ops collide: entries that are there or can be, files,
@@ -527,8 +517,7 @@ const walk_from = async (ns, seed, steps, at) => {
 		}
 		const skip =
 			through_kept === undefined
-				? ((await gone_handle_of(root, held, handles[0], op, value_of(from))) ??
-					(await skip_of(dir, op, label, value_of(from), value_of(to))))
+				? await skip_of(dir, op, label, value_of(from), value_of(to))
 				: undefined;
 		if (skip !== undefined) {
 			if (UNCHANGING.has(skip)) {
@@ -600,32 +589,6 @@ const walk_from = async (ns, seed, steps, at) => {
 	return { seed, steps: printed, tree: final };
 };
 
-/**
- * The finding a step through `held` matches when it makes a symlink naming the handle's own
- * directory and that directory, read through `root`, the root's handle, is no longer one: it's
- * gone, or a file or a symlink is in its place or in the place of one on the way to it.
- * @param {any} root
- * @param {Held} held
- * @param {Held} rooted - the root's own
- * @param {string} op
- * @param {string} path - the step's first path
- * @returns {Promise<keyof typeof FINDINGS | undefined>}
- */
-const gone_handle_of = async (root, held, rooted, op, path) => {
-	const beneath = narrowed_scope(held.real, rooted.real);
-	if (beneath === '' || beneath === '\0' || op !== 'symlink' || lexical(path) !== '') {
-		return undefined;
-	}
-	const names = beneath.split('/');
-	for (let i = 1; i <= names.length; i++) {
-		const at = names.slice(0, i).join('/');
-		if ((await root.stat(at, { follow: false }).catch(() => null))?.kind !== 'directory') {
-			return 'the_own_directory_of_a_gone_handle';
-		}
-	}
-	return undefined;
-};
-
 /** `path` with its `.` and `..` names resolved by its text, as a handle resolves them first. */
 const lexical = (/** @type {string} */ path) => {
 	/** @type {Array<string>} */
@@ -659,7 +622,6 @@ const narrowed_scope = (/** @type {string} */ path, /** @type {string} */ root) 
  */
 const skip_of = async (dir, op, label, from, to) => {
 	const recursive = label.endsWith(' recursive');
-	const stat = (/** @type {string} */ at) => dir.stat(at).catch(() => null);
 	const lstat = (/** @type {string} */ at) => dir.stat(at, { follow: false }).catch(() => null);
 	const dangles = async (/** @type {string} */ at) =>
 		(await lstat(at))?.kind === 'symlink' && (await dir.exists(at).catch(() => true)) === false;
@@ -675,31 +637,9 @@ const skip_of = async (dir, op, label, from, to) => {
 		}
 		return undefined;
 	}
-	if (op !== 'copy') return undefined;
-	const source = await stat(from);
-	const source_link = (await lstat(from))?.kind === 'symlink';
-	const parents = to.startsWith('/') ? [] : prefixes(to).slice(0, -1);
-	const source_dangles = await dangles(from);
-	if (
-		recursive &&
-		source_dangles &&
-		to.endsWith('/') &&
-		(await lstat(to.replace(/\/+$/, '')))?.kind === 'file'
-	) {
-		return 'copy_a_dangling_link_to_a_file_slashed';
-	}
-	if (recursive) {
-		for (const at of parents) {
-			if (await dangles(at)) return 'mkdir_through_a_dangling_link';
-		}
-	}
-	if (!recursive || (source === null && !source_link)) return undefined;
-	const parent = parents.length > 0 ? await stat(/** @type {string} */ (parents.at(-1))) : null;
-	// a source that's there, or a dangling symlink, which gro copies as the link, unlike one that
-	// loops or leaves the handle, which both refuse first
-	const copied = source !== null || source_dangles;
-	if (copied && (parent?.kind === 'directory' || (parent?.kind === 'file' && source === null))) {
-		return 'copy_recursive_making_parents_that_are_there';
+	if (op !== 'copy' || !recursive || to.startsWith('/')) return undefined;
+	for (const at of prefixes(to).slice(0, -1)) {
+		if (await dangles(at)) return 'mkdir_through_a_dangling_link';
 	}
 	return undefined;
 };

@@ -526,7 +526,8 @@ pub fn sync<'s>(
 /// pointing at `target`, which is data, stored as it is and never
 /// resolved, checked as the Node module checks it ([`link_target`]);
 /// `'created'`, or `'exists'` when any entry was already there, a dangling
-/// symlink and the handle's own directory among them, left as they are. A
+/// symlink and the handle's own directory among them, left as they are; a
+/// handle whose directory is gone or replaced fails as its other ops do. A
 /// path naming a directory, by a trailing `/`, `/.`, or `/..`, is a
 /// `TypeError`, as the kernel would follow it, never make it.
 pub fn symlink<'s>(
@@ -550,17 +551,13 @@ pub fn symlink<'s>(
             )));
         }
         op.check_creating(Access::Write, &[&end], false, Some(&end))?;
-        let answer = if end.is_own() {
-            "exists"
-        } else {
-            let (fd, dir, rel) = op.call(&end)?;
-            match sys::symlink(fd, dir, rel, target) {
-                Ok(()) => "created",
-                Err(sys::OpError::Target(error)) if error.raw_os_error() == Some(libc::EEXIST) => {
-                    "exists"
-                }
-                Err(error) => return Err(op.failure(&end, error)),
+        let (fd, dir, rel) = op.call(&end)?;
+        let answer = match sys::symlink(fd, dir, rel, target) {
+            Ok(()) => "created",
+            Err(sys::OpError::Target(error)) if error.raw_os_error() == Some(libc::EEXIST) => {
+                "exists"
             }
+            Err(error) => return Err(op.failure(&end, error)),
         };
         string(scope, answer).map(Into::into).ok_or(Failure::Thrown)
     })();
