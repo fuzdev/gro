@@ -531,6 +531,18 @@ pub fn sentences() -> Vec<Said> {
         .collect()
 }
 
+/// The promises that name the battery's row list `list` (a constant of
+/// `kernel.rs`) among what holds them, by id.
+#[cfg(feature = "prices")]
+pub fn holding_list(list: &str) -> Vec<&'static str> {
+    let item = format!("crates/gro_cli/tests/escape/kernel.rs::{list}");
+    PROMISES
+        .iter()
+        .filter(|promise| promise.held_by.contains(&item.as_str()))
+        .map(|promise| promise.id)
+        .collect()
+}
+
 /// The repo's root.
 fn repo_root() -> &'static Path {
     Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))

@@ -37,6 +37,9 @@
 //!   it, the tests that hold it, and what no test holds, and a census that
 //!   fails on a promise with neither a test nor a stated gap and on a named
 //!   test that's gone
+//! - `walls_off.rs`, with the priced build alone, the battery rerun with
+//!   each wall of a command's box turned off, and the rows each removal
+//!   opens pinned as a table
 //! - `authority.rs`, the authority map, a review signal: every member a
 //!   program can reach in each kind of run classed by what it carries, held
 //!   to what each kind is, and the forgeries of the members the host reads
@@ -76,6 +79,8 @@ mod limits;
 mod needs;
 mod promises;
 mod realm;
+#[cfg(feature = "prices")]
+mod walls_off;
 
 use std::collections::BTreeMap;
 use std::os::unix::fs::symlink;

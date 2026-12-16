@@ -85,7 +85,8 @@
 //! feature, the dev-dependencies' `testing` features on, which the binary
 //! that ships never has (only `off_build_tree` and the escape suite's
 //! `in_process.rs` run the shipped file), its phases and prices tests with
-//! each feature too ([`INTEGRATION_TESTS`]), and a fixture run
+//! each feature too, and the escape suite again with `prices`, which turns
+//! each wall off for it ([`INTEGRATION_TESTS`]), and a fixture run
 //! with the cargo registry's sources (`$CARGO_HOME/registry/src`), the
 //! vendored `deno_core` and `deno_web`, gro's own extension sources, and
 //! `src/lib` hidden
@@ -460,8 +461,9 @@ const INTEGRATION_TESTS: [(Measurement, &[&str]); 3] = [
     ),
     // the phases build's marks, eval's written from inside its box
     (Measurement::Phases, &["phases"]),
-    // the priced build's switches, eval's box and a command's among them
-    (Measurement::Prices, &["prices", "confine"]),
+    // the priced build's switches, eval's box and a command's among them,
+    // and the escape suite's battery with each wall of a command's box off
+    (Measurement::Prices, &["prices", "confine", "escape"]),
 ];
 
 /// The filter [`verify`] runs `gro_runtime`'s unit tests by: the tests of

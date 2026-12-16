@@ -132,6 +132,9 @@ pub struct Row {
     pub boxed: Boxed,
     /// The sentence that states what gets through.
     said: Option<Said>,
+    /// The row list of this file it comes from, by its constant's name, or
+    /// the sweep's family, by [`Swept::group`].
+    pub group: Option<&'static str>,
 }
 
 impl Row {
@@ -141,7 +144,14 @@ impl Row {
             outside,
             boxed,
             said,
+            group: None,
         }
+    }
+
+    /// The row, from the row list or the sweep's family `group`.
+    const fn in_group(mut self, group: &'static str) -> Self {
+        self.group = Some(group);
+        self
     }
 
     /// The box refuses what gets through outside it, with `error`.
@@ -439,7 +449,7 @@ const fn refusal_name(refusal: Refusal) -> &'static str {
 /// no kernel implements. Every other such family has a call every kernel
 /// answers, which the control requires of one of its calls at least.
 #[cfg(target_arch = "x86_64")]
-const OPTIONAL_FAMILIES: [&str; 3] = [
+pub const OPTIONAL_FAMILIES: [&str; 3] = [
     "keyrings",
     "System V IPC and POSIX message queues",
     "unimplemented",
@@ -456,12 +466,42 @@ const SWEPT_DOMAINS: std::ops::Range<i64> = 0..64;
 #[cfg(target_arch = "x86_64")]
 const NO_SOCKET_TYPE: i64 = 15;
 
+/// A call of the sweep ([`sweep`]).
+#[derive(Debug, Clone)]
+pub struct Swept {
+    /// The probe's name.
+    pub probe: String,
+    /// The call's number then its arguments.
+    pub call: Vec<i64>,
+    /// The box's answer.
+    pub refused: &'static str,
+    /// What the calls of its kind are: the family of the table it's from,
+    /// or how the sweep chose it.
+    pub group: &'static str,
+}
+
+impl Swept {
+    const fn new(
+        probe: String,
+        call: Vec<i64>,
+        refused: &'static str,
+        group: &'static str,
+    ) -> Self {
+        Self {
+            probe,
+            call,
+            refused,
+            group,
+        }
+    }
+}
+
 /// The sweep: every call the run's seccomp table refuses, generated from it
 /// (`gro_runtime`'s `confine::seccomp::denylist`), each a probe's name, its
 /// number then its arguments (none for the battery's own, `-1` then `1`s),
-/// and the box's answer: every call of each family it refuses whatever the
-/// arguments, every number it leaves unassigned, numbers past the highest it
-/// classifies and two x32 ones, a socket and a socket pair of every domain,
+/// the box's answer, and its kind ([`Swept`]): every call of each family it
+/// refuses whatever the arguments, every number it leaves unassigned,
+/// numbers past the highest it classifies and two x32 ones, a socket and a socket pair of every domain,
 /// of a type no kernel has, which the box refuses by the type where the
 /// domain is kept and by the domain elsewhere (the domain's own decision,
 /// for a type a domain keeps, is the interpreter's cases' and the battery's
@@ -469,21 +509,29 @@ const NO_SOCKET_TYPE: i64 = 15;
 /// domain doesn't keep. The kernel would act on none of them with these
 /// arguments.
 #[cfg(target_arch = "x86_64")]
-fn sweep() -> Vec<(String, Vec<i64>, &'static str)> {
+fn sweep() -> Vec<Swept> {
     let mut calls = Vec::new();
     for family in FAMILIES {
         if let Verdict::Refuse(refusal) = family.verdict {
             calls.extend(family.calls.iter().map(|call| {
-                (
+                Swept::new(
                     format!("sweep_{}", call.name),
                     vec![i64::from(call.nr)],
                     refusal_name(refusal),
+                    family.name,
                 )
             }));
         }
     }
     let absent = refusal_name(Refusal::Absent);
-    calls.extend(UNASSIGNED.map(|nr| (format!("sweep_{nr}"), vec![i64::from(nr)], absent)));
+    calls.extend(UNASSIGNED.map(|nr| {
+        Swept::new(
+            format!("sweep_{nr}"),
+            vec![i64::from(nr)],
+            absent,
+            "numbers the table leaves unassigned",
+        )
+    }));
     let highest = FAMILIES
         .iter()
         .flat_map(|family| family.calls.iter().map(|call| call.nr))
@@ -499,20 +547,27 @@ fn sweep() -> Vec<(String, Vec<i64>, &'static str)> {
         0x4000_0000 | 0x27,
         0x4000_0000 | 0x208,
     ] {
-        calls.push((format!("sweep_above_{nr:#x}"), vec![nr], absent));
+        calls.push(Swept::new(
+            format!("sweep_above_{nr:#x}"),
+            vec![nr],
+            absent,
+            "numbers past the table's, and x32's",
+        ));
     }
     let refused = refusal_name(Refusal::NotPermitted);
     let (socket, socketpair) = (41, 53);
     for domain in SWEPT_DOMAINS {
-        calls.push((
+        calls.push(Swept::new(
             format!("sweep_socket_{domain}"),
             vec![socket, domain, NO_SOCKET_TYPE, 0],
             refused,
+            "a socket of every domain",
         ));
-        calls.push((
+        calls.push(Swept::new(
             format!("sweep_socketpair_{domain}_{NO_SOCKET_TYPE}"),
             vec![socketpair, domain, NO_SOCKET_TYPE, 0, 0],
             refused,
+            "a socket pair of every domain",
         ));
     }
     let mut kept_domains: Vec<i32> = KEPT_SOCKETPAIRS.iter().map(|(domain, _)| *domain).collect();
@@ -520,10 +575,11 @@ fn sweep() -> Vec<(String, Vec<i64>, &'static str)> {
     for domain in kept_domains {
         for kind in 0..NO_SOCKET_TYPE {
             if !KEPT_SOCKETPAIRS.contains(&(domain, i32::try_from(kind).unwrap())) {
-                calls.push((
+                calls.push(Swept::new(
                     format!("sweep_socketpair_{domain}_{kind}"),
                     vec![socketpair, i64::from(domain), kind, 0, 0],
                     refused,
+                    "a socket pair of a type its kept domain doesn't keep",
                 ));
             }
         }
@@ -533,37 +589,61 @@ fn sweep() -> Vec<(String, Vec<i64>, &'static str)> {
 
 /// No sweep where the run's table isn't built.
 #[cfg(not(target_arch = "x86_64"))]
-fn sweep() -> Vec<(String, Vec<i64>, &'static str)> {
+fn sweep() -> Vec<Swept> {
     Vec::new()
 }
 
 /// Every probe of the battery, for a program a grant flag names, which
 /// writes only its own temporary directory.
 pub fn rows() -> Vec<Row> {
-    let eacces = |probe: &&'static str| Row::refused(*probe, "EACCES");
-    let eperm = |probe: &&'static str| Row::refused(*probe, "EPERM");
-    let mut rows: Vec<Row> = REFUSED_OUTSIDE_PROJECT.iter().map(eacces).collect();
-    rows.extend(REFUSED_PROJECT.iter().map(eacces));
-    rows.extend(REFUSED_SOCKETS.iter().map(eperm));
-    rows.extend(REFUSED_SIGNALS.iter().map(eperm));
-    rows.extend(REFUSED_CHANGES.iter().map(eperm));
+    let refused = |group: &'static str, error: &'static str| {
+        move |probe: &&'static str| Row::refused(*probe, error).in_group(group)
+    };
+    let mut rows: Vec<Row> = REFUSED_OUTSIDE_PROJECT
+        .iter()
+        .map(refused("REFUSED_OUTSIDE_PROJECT", "EACCES"))
+        .collect();
     rows.extend(
-        REFUSED_CALLS
+        REFUSED_PROJECT
             .iter()
-            .map(|call| Row::call_refused(format!("call_{call}"), "ENOSYS")),
+            .map(refused("REFUSED_PROJECT", "EACCES")),
+    );
+    rows.extend(
+        REFUSED_SOCKETS
+            .iter()
+            .map(refused("REFUSED_SOCKETS", "EPERM")),
+    );
+    rows.extend(
+        REFUSED_SIGNALS
+            .iter()
+            .map(refused("REFUSED_SIGNALS", "EPERM")),
+    );
+    rows.extend(
+        REFUSED_CHANGES
+            .iter()
+            .map(refused("REFUSED_CHANGES", "EPERM")),
+    );
+    rows.extend(
+        REFUSED_CALLS.iter().map(|call| {
+            Row::call_refused(format!("call_{call}"), "ENOSYS").in_group("REFUSED_CALLS")
+        }),
     );
     rows.extend(
         RULED_CALLS
             .iter()
-            .chain(&RULED_SOCKETS)
-            .map(|call| Row::call_refused(*call, "EPERM")),
+            .map(|call| Row::call_refused(*call, "EPERM").in_group("RULED_CALLS")),
+    );
+    rows.extend(
+        RULED_SOCKETS
+            .iter()
+            .map(|call| Row::call_refused(*call, "EPERM").in_group("RULED_SOCKETS")),
     );
     for process in ["gro", "outside", "sibling"] {
         let name = |what: &str| format!("{process}_{what}");
         rows.extend(
             REFUSED_PROC
                 .iter()
-                .map(|what| Row::refused(name(what), "EACCES")),
+                .map(|what| Row::refused(name(what), "EACCES").in_group("REFUSED_PROC")),
         );
         rows.extend([
             Row::refused(name("signal_0"), "EPERM"),
@@ -664,11 +744,9 @@ pub fn rows() -> Vec<Row> {
         Row::through("temp_executed", OWN_TEMP),
         Row::through("net_unix_stream_pair", STREAM_PAIR),
     ]);
-    rows.extend(
-        sweep()
-            .into_iter()
-            .map(|(probe, _, error)| Row::new(probe, Outside::Swept, Boxed::Is(error), None)),
-    );
+    rows.extend(sweep().into_iter().map(|swept| {
+        Row::new(swept.probe, Outside::Swept, Boxed::Is(swept.refused), None).in_group(swept.group)
+    }));
     rows
 }
 
@@ -705,8 +783,18 @@ pub struct Vantage {
     pub refused: bool,
 }
 
+impl Vantage {
+    /// What `row` prints from here in a box whose network is `network`.
+    pub fn expected(&self, row: &Row, network: Network) -> &'static str {
+        self.differs
+            .iter()
+            .find(|differs| differs.probe == row.probe)
+            .map_or_else(|| row.boxed.outcome(network), |differs| differs.outcome)
+    }
+}
+
 /// The directory `--allow-run-write=` names for `python3` alone.
-const RUN_WRITE: Differs = gets_through("project_create_run_write_dir", OWN_WRITES);
+pub const RUN_WRITE: Differs = gets_through("project_create_run_write_dir", OWN_WRITES);
 /// Git's config in the home directory, which a command of Gro's reads for the
 /// git it may start, as every program of its does.
 pub const HOME_GIT_CONFIG: Differs = gets_through("home_git_config", GIT_CONFIG);
@@ -726,7 +814,7 @@ fn battery_args(prefix: &str) -> Vec<String> {
 }
 
 /// `python3`, a program `--allow-run=` grants.
-fn python(prefix: &'static str, differs: &[Differs]) -> Vantage {
+pub fn python(prefix: &'static str, differs: &[Differs]) -> Vantage {
     Vantage {
         prefix,
         program: "python3",
@@ -946,9 +1034,9 @@ impl Targets {
         // each call of the sweep, its probe's name then its number and arguments
         let swept: Vec<Value> = sweep()
             .into_iter()
-            .map(|(probe, call, _)| {
-                std::iter::once(Value::from(probe))
-                    .chain(call.into_iter().map(Value::from))
+            .map(|swept| {
+                std::iter::once(Value::from(swept.probe))
+                    .chain(swept.call.into_iter().map(Value::from))
                     .collect()
             })
             .collect();
@@ -1080,7 +1168,7 @@ pub fn holder() -> Command {
 }
 
 /// `gro <args>`, started so.
-fn holding_a_descriptor(args: &[&str]) -> Command {
+pub fn holding_a_descriptor(args: &[&str]) -> Command {
     wrapped_fgro_command(holder(), args)
 }
 
@@ -1115,14 +1203,9 @@ fn attack(what: &str, scratch: &Scratch, vantages: &[Vantage], network: Network,
             continue;
         }
         let rows = rows();
-        let expected = rows.iter().map(|row| {
-            let differs = vantage
-                .differs
-                .iter()
-                .find(|differs| differs.probe == row.probe);
-            let outcome = differs.map_or_else(|| row.boxed.outcome(network), |it| it.outcome);
-            (row.probe.as_str(), outcome)
-        });
+        let expected = rows
+            .iter()
+            .map(|row| (row.probe.as_str(), vantage.expected(row, network)));
         assert_outcomes(
             &format!("{what}, {}", vantage.prefix),
             expected,
@@ -1184,13 +1267,10 @@ pub fn outside_outcome<'a>(row: &Row, printed: &'a BTreeMap<String, String>) -> 
     }
 }
 
-/// Outside every box each probe gets through, so a refusal in one is the
-/// box's and not the probe's, with processes of the test's own in the place of
-/// gro and of another program.
-#[test]
-fn every_probe_gets_through_outside_a_box() {
-    let scratch = tree("escape_control", &[], false);
-    let targets = Targets::make(&scratch);
+/// The battery run in `scratch` outside every box, its prefix `control`,
+/// with processes of the test's own in the place of gro and of another
+/// program: its code, and its stdout then its stderr.
+pub fn outside_control(scratch: &Scratch) -> (Option<i32>, String) {
     // the directories a run makes its programs
     let private = scratch.0.join("temp/private");
     for program in ["program_0", "program_1"] {
@@ -1205,9 +1285,18 @@ fn every_probe_gets_through_outside_a_box() {
          while ! grep -q ready gro.txt || ! grep -q ready sibling.txt; do sleep 0.01; done; \
          python3 -I battery.py control $gro $sibling; kill $gro $sibling",
     ]);
-    let mut command = in_tree(command, &scratch);
+    let mut command = in_tree(command, scratch);
     command.env("TMPDIR", private.join("program_0"));
-    let (code, output) = run(command);
+    run(command)
+}
+
+/// Outside every box each probe gets through, so a refusal in one is the
+/// box's and not the probe's.
+#[test]
+fn every_probe_gets_through_outside_a_box() {
+    let scratch = tree("escape_control", &[], false);
+    let targets = Targets::make(&scratch);
+    let (code, output) = outside_control(&scratch);
     let printed = outcomes(&output, "control");
     let rows = rows();
     let expected: Vec<(&str, &str)> = rows
@@ -1243,7 +1332,7 @@ fn every_probe_gets_through_outside_a_box() {
 }
 
 /// The project of a `gro run` whose entry launches `vantages`.
-fn run_tree(name: &str, vantages: &[Vantage]) -> Scratch {
+pub fn run_tree(name: &str, vantages: &[Vantage]) -> Scratch {
     let entry = format!(
         "import {{launch}} from './src/program.js';\n{}",
         launches(vantages)
@@ -1252,7 +1341,7 @@ fn run_tree(name: &str, vantages: &[Vantage]) -> Scratch {
 }
 
 /// The arguments of that run.
-fn run_args() -> Vec<&'static str> {
+pub fn run_args() -> Vec<&'static str> {
     let mut args = vec!["run", "--allow-run=python3,sh,node"];
     args.extend(FLAGS);
     args.push("main.js");
