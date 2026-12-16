@@ -112,6 +112,8 @@ mod closure;
 mod facts;
 pub mod git;
 mod landlock;
+#[cfg(any(test, feature = "testing"))]
+pub mod model;
 pub mod needs;
 pub mod plan;
 pub mod program;

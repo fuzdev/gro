@@ -1,8 +1,9 @@
 //! Tests for confinement: shared scratch directories here, then the link
 //! closure, the BPF interpreter and the seccomp tables and filters read by
 //! it (eval's, the tree assembler's, and the run's denylist), eval's filters
-//! in the kernel, the Landlock
-//! floor, the program-needs rows and what they read, the rules, the run's steps, and a program's own box, by topic.
+//! in the kernel, the Landlock floor, the program-needs rows and what they
+//! read, the rules, the run's steps, a program's own box, and the plan's
+//! properties over a product of instances, by topic.
 
 use std::path::{Path, PathBuf};
 
@@ -21,6 +22,7 @@ mod landlock;
 mod needs;
 mod plan;
 mod program;
+mod properties;
 mod rules;
 mod run;
 mod seccomp;

@@ -55,6 +55,15 @@
 			"new": "RuleSource::Flag(DirFlag::Write) => rights,\n        RuleSource::PrivateTemp | RuleSource::UnboundedRoot => {"
 		},
 		{
+			"name": "P6_a_flag_drops_the_tool_dirs",
+			"promise": "P6",
+			"what": "any grant flag drops the tool directories' rules, so adding one narrows the box",
+			"test": "crates/gro_runtime/src/confine/tests/properties.rs::the_plan_holds_its_promises_over_every_instance",
+			"file": "crates/gro_runtime/src/confine/plan.rs",
+			"old": "if dir.in_node_modules() && facts.node_modules != NodeModules::Directory {",
+			"new": "if !inputs.flags.is_empty() || dir.in_node_modules() && facts.node_modules != NodeModules::Directory {"
+		},
+		{
 			"name": "P7_store_held_by_a_writing_rule",
 			"promise": "P7",
 			"what": "a writing rule holding the store's directory goes unseen",
@@ -210,7 +219,6 @@
 		}
 	],
 	"unfaulted": {
-		"P6": "No test holds it (its row's gap), so no fault can be shown failing one.",
 		"P11": "Its tests run only from a snapshot build under `strace`, and `cargo xtask faults` plants in a plain build."
 	}
 }

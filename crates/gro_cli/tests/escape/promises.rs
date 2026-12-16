@@ -81,6 +81,10 @@ const GEN_CHECK_BATTERY: &str =
 const GEN_BATTERY: &str =
     "crates/gro_cli/tests/escape/kernel.rs::gen_s_programs_reach_only_what_the_docs_state";
 
+/// The plan's properties: what each subject can do at each path, over a
+/// product of layouts and grant flags.
+const PLAN_PROPERTIES: &str = "crates/gro_runtime/src/confine/tests/properties.rs::the_plan_holds_its_promises_over_every_instance";
+
 const PROMISES: &[Promise] = &[
     Promise {
         id: "P1",
@@ -94,6 +98,7 @@ const PROMISES: &[Promise] = &[
         )]),
         held_by: &[
             "crates/gro_runtime/src/confine/tests/plan.rs::no_run_writes_the_policy_file",
+            PLAN_PROPERTIES,
             "crates/gro_runtime/src/confine/tests/facts.rs::the_policy_file_is_found_by_identity",
             "crates/gro_cli/tests/escape/kernel.rs::a_tool_writing_the_root_writes_no_policy_file",
             "crates/gro_cli/tests/escape/kernel.rs::every_root_write_gets_through_outside_a_box",
@@ -132,6 +137,7 @@ const PROMISES: &[Promise] = &[
         held_by: &[
             "crates/gro_runtime/src/confine/tests/plan.rs::each_command_plans_its_box",
             "crates/gro_runtime/src/confine/tests/plan.rs::grant_flags_widen_the_box",
+            PLAN_PROPERTIES,
             "crates/gro_cli/tests/escape/realm.rs::ROWS",
             "crates/gro_cli/tests/escape/limits.rs::a_flag_naming_git_lets_its_subject_write_there",
             "crates/gro_cli/tests/verb_box/flag_dirs.rs::a_command_s_directory_leading_out_of_the_project_is_refused",
@@ -143,8 +149,9 @@ const PROMISES: &[Promise] = &[
              stays writable under a write command.",
         ),
         gap: Some(
-            "Project layouts are picked by hand: no test walks the flags against layouts, and a \
-             worktree's `.git` file and dot-entries made mid-run are sampled.",
+            "The plan's properties walk the flags against each layout of `node_modules` over one \
+             fixed set of root entries, so a worktree's `.git` file and dot-entries made mid-run \
+             are still sampled.",
         ),
     },
     Promise {
@@ -156,6 +163,7 @@ const PROMISES: &[Promise] = &[
         held_by: &[
             "crates/gro_cli/tests/escape/grant_sets.rs::the_plans_are_what_the_docs_state",
             "crates/gro_runtime/src/confine/tests/plan.rs::a_check_mode_plan_writes_only_tool_directories_temp_and_dev_null",
+            PLAN_PROPERTIES,
             "crates/gro_runtime/src/confine/tests/plan.rs::each_command_plans_its_box",
             GEN_CHECK_BATTERY,
             "crates/gro_cli/tests/escape/in_process.rs::an_exploit_s_child_under_gen_check_reaches_only_what_the_docs_state",
@@ -165,8 +173,8 @@ const PROMISES: &[Promise] = &[
         leaves: None,
         gap: Some(
             "Nothing joins the enumerated closures to the plan: `gro_cli`'s `start.rs` builds the \
-             plan's inputs and has no library to test it from, so the plan test holds every set \
-             of tools a closure could grant, not each closure. The run's own box is attacked only \
+             plan's inputs and has no library to test it from, so the plan test and the plan's \
+             properties hold sets of tools a closure could grant, not each closure. The run's own box is attacked only \
              under `gen --check` and `check`; outside the home directory, the project, and temp \
              nothing is tried.",
         ),
@@ -180,6 +188,7 @@ const PROMISES: &[Promise] = &[
         held_by: &[
             "crates/gro_runtime/src/confine/tests/plan.rs::each_program_writes_its_own_tool_directories",
             "crates/gro_runtime/src/confine/tests/program.rs::a_program_takes_the_run_s_rules_but_its_writes",
+            PLAN_PROPERTIES,
             RUN_BATTERY,
             CHECK_BATTERY,
             "crates/gro_cli/tests/escape/kernel.rs::REFUSED_PROJECT",
@@ -206,6 +215,7 @@ const PROMISES: &[Promise] = &[
         )]),
         held_by: &[
             "crates/gro_runtime/src/confine/tests/program.rs::a_program_takes_the_run_s_rules_but_its_writes",
+            PLAN_PROPERTIES,
             "crates/gro_cli/tests/run_box/program_box.rs::program_box",
             "crates/gro_cli/tests/verb_box/program_box.rs::each_tool_runs_in_a_box_of_its_own",
             "crates/gro_cli/tests/run_boxed.rs::a_program_writes_only_its_own_directories",
@@ -218,7 +228,8 @@ const PROMISES: &[Promise] = &[
         ),
         gap: Some(
             "Chosen cases: the realm's half is tried only with run-write directories in the \
-             project, none outside it.",
+             project, none outside it, and the plan's properties hold only the first half, since \
+             gro's own code's rights need its `fs` roots, which the plan doesn't hold.",
         ),
     },
     Promise {
@@ -229,7 +240,7 @@ const PROMISES: &[Promise] = &[
                  across a new flag's directory is the exception, refused by gro's `fs` roots and \
                  by Landlock's refer rule",
         stated: Stated::Unquoted("a check gro keeps for itself, not a promise to users"),
-        held_by: &[],
+        held_by: &[PLAN_PROPERTIES],
         leaves: Some(
             "The exception, as `host_modules.md` states the roots' half: a root's directory is \
              never removed or moved, and a `rename` never lands where the deepest root grants \
@@ -237,8 +248,10 @@ const PROMISES: &[Promise] = &[
              with `EXDEV`.",
         ),
         gap: Some(
-            "The whole of it: no test compares a plan with and without a flag, which needs an \
-             evaluator of a path's rights under a plan that no test has yet.",
+            "The plan's properties compare each instance with each of its flags dropped, over \
+             instances of up to three flags, by a model of Landlock's union that `run_box` holds \
+             to the kernel for a sample of them; gro's own code, whose rights need its `fs` \
+             roots, is no subject.",
         ),
     },
     Promise {
@@ -259,6 +272,7 @@ const PROMISES: &[Promise] = &[
         held_by: &[
             "crates/gro_runtime/src/confine/tests/plan.rs::the_plan_refuses_what_no_box_holds",
             "crates/gro_runtime/src/confine/tests/plan.rs::the_plan_refuses_a_run_write_flag_gro_s_code_would_write_through",
+            PLAN_PROPERTIES,
             "crates/gro_runtime/src/confine/tests/trust.rs::the_store_is_held_out_of_every_rule_that_writes",
             "crates/gro_runtime/src/confine/tests/trust.rs::an_entry_in_no_project_holds_the_store_only_by_a_write_flag",
             "crates/gro_runtime/src/confine/tests/trust.rs::the_store_is_held_out_only_where_a_rule_writes_or_a_root_is_outside",
@@ -266,8 +280,8 @@ const PROMISES: &[Promise] = &[
         ],
         leaves: None,
         gap: Some(
-            "Chosen cases: no test runs over every source of a rule that writes; tool \
-             directories and entries hold by where they sit.",
+            "The plan's properties hold, over their product, that no rule that writes covers the \
+             root or a directory above it; the trust store's half is chosen cases.",
         ),
     },
     Promise {
@@ -293,6 +307,7 @@ const PROMISES: &[Promise] = &[
             "crates/gro_runtime/src/confine/tests/plan.rs::a_run_write_flag_in_a_tool_directory_writes_plain",
             "crates/gro_runtime/src/confine/tests/plan.rs::both_write_flags_write_a_tool_directory_plain",
             "crates/gro_runtime/src/confine/tests/plan.rs::a_symlinked_node_modules_is_followed",
+            PLAN_PROPERTIES,
             GEN_BATTERY,
             "crates/gro_cli/tests/escape/kernel.rs::REFUSED_PROJECT",
             "crates/gro_cli/tests/escape/realm.rs::ROWS",
@@ -302,7 +317,9 @@ const PROMISES: &[Promise] = &[
         leaves: Some(
             "A run or program that may write `dist`, or another checkout's `.svelte-kit` by a \
              flag, can leave a symlink there for an unconfined tool to write through; the same \
-             write roots already hand that tool code to run.",
+             write roots already hand that tool code to run. An entry in no project's box grants \
+             nothing through a `node_modules` link beside it, so where that leads is another \
+             checkout to it, written whole where a flag names it.",
         ),
         gap: Some(
             "The battery tries one tool directory, `.svelte-kit/generated/dev`, and the plan holds \
@@ -325,6 +342,7 @@ const PROMISES: &[Promise] = &[
         )]),
         held_by: &[
             "crates/gro_runtime/src/confine/tests/needs.rs::what_is_readable_under_home_is_there_for_a_listed_reason",
+            PLAN_PROPERTIES,
             "crates/gro_runtime/src/confine/tests/plan.rs::each_command_plans_its_box",
             RUN_BATTERY,
             "crates/gro_cli/tests/escape/kernel.rs::REFUSED_OUTSIDE_PROJECT",
@@ -332,7 +350,8 @@ const PROMISES: &[Promise] = &[
         ],
         leaves: Some(
             "What git, cargo, and rustup read under it, which the list above that sentence \
-             grants, and `.env*` and linked packages read whole, which are stated limits.",
+             grants, and `.env*` and linked packages read whole, and metadata (`stat`, and so \
+             whether a path exists) readable everywhere, which are stated limits.",
         ),
         gap: Some(
             "The reasons are held at the plan, from inputs and facts written by hand: what \
@@ -363,6 +382,7 @@ const PROMISES: &[Promise] = &[
             "crates/gro_runtime/src/confine/tests/needs.rs::the_reads_are_every_program_s_and_the_toolchains_run_for_a_proxy_alone",
             "crates/gro_runtime/src/confine/tests/needs.rs::cargo_alone_executes_what_it_writes",
             "crates/gro_runtime/src/confine/tests/program.rs::a_program_takes_the_run_s_rules_but_its_writes",
+            PLAN_PROPERTIES,
         ],
         leaves: Some(
             "No wall against code: `/usr` is executable in every box, so a granted `sh` starts \
@@ -370,8 +390,9 @@ const PROMISES: &[Promise] = &[
              in the project or under the home directory unpinned.",
         ),
         gap: Some(
-            "From a program's box, a read flag's directory and an unpinned program under the \
-             home directory are never tried. The run-write row holds for a program that doesn't \
+            "The plan's properties hold each program's execute rights to the list over their \
+             product, but in the kernel, from a program's box, a read flag's directory and an \
+             unpinned program under the home directory are never tried. The run-write row holds for a program that doesn't \
              execute what it writes: cargo's box executes its run-write directories by design.",
         ),
     },

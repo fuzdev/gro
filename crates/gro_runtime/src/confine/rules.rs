@@ -82,6 +82,15 @@ pub struct Rights {
 }
 
 impl Rights {
+    /// No right: what a path no rule reaches gets.
+    #[cfg(any(test, feature = "testing"))]
+    pub const NONE: Self = Self {
+        read: false,
+        write: false,
+        special: false,
+        execute: false,
+    };
+
     /// Reading files and listing directories: Landlock's `ReadFile` and
     /// `ReadDir`.
     pub const READ: Self = Self {
@@ -133,9 +142,21 @@ impl Rights {
 
     /// Whether these grant writing beyond plain entries: making a symlink
     /// or a FIFO, or moving an entry in from another directory.
-    #[cfg(test)]
-    pub(super) const fn writes_special(self) -> bool {
+    #[cfg(any(test, feature = "testing"))]
+    pub const fn writes_special(self) -> bool {
         self.write && self.special
+    }
+
+    /// Whether these grant reading.
+    #[cfg(any(test, feature = "testing"))]
+    pub const fn reads(self) -> bool {
+        self.read
+    }
+
+    /// Whether these grant executing.
+    #[cfg(any(test, feature = "testing"))]
+    pub const fn executes(self) -> bool {
+        self.execute
     }
 
     /// These without writing: what a program's box keeps of a rule it only

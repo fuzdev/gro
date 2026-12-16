@@ -109,8 +109,10 @@
 //!   `Unspawned`, `Guard`) and an observer of its steps
 //!   (`observe_launch_steps`, `LaunchStep`), so a test outside the crate
 //!   launches in a program's box and signals a launch's threads between two
-//!   of its steps; and the loader's report of each embedded module's code
-//!   cache (`code_cache::testing`)
+//!   of its steps; the loader's report of each embedded module's code
+//!   cache (`code_cache::testing`); and the box's model (`confine::model`)
+//!   with the readers of `Rights` it needs, which `gro_cli`'s `run_box`
+//!   holds to the kernel
 //! - [`error_chain`]: an error's message with its causes, for a message
 //!   that carries an error no print site walks
 //! - [`prose`]: a list joined for prose, the one form the runtime's

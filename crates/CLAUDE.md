@@ -207,6 +207,14 @@ Most suites' module docs have what they hold and what they need. What a plain
   removal opens (`tests/fixtures/escape/walls_off.txt`). A diff there is a
   change to what holds a row: regenerate it with `UPDATE_FIXTURES=1` only
   where that's meant.
+- The plan's properties (`gro_runtime`'s `confine/tests/properties.rs`)
+  assert the promises of a model of the box (`confine/model.rs`), which
+  `run_box`'s `modeled_*` cases hold to the kernel for a hand-picked sample
+  of instances, each listing the probed paths its layout skips. A
+  disagreement printed there is a bug in the model or the plan, and a change
+  to how a rule grants moves both. The model leaves out
+  Landlock's refer rule, symlinks, a program's own temporary directory, and
+  gro's own code, whose rights need its `fs` roots.
 - A row of the escape suite (`tests/escape/`) that stops holding is a bug in
   gro until it's shown to be one in the suite. A row that gets through quotes
   the sentence of `src/docs/` that states it, so an edit to that sentence

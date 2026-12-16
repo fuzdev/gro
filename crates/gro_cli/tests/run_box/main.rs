@@ -51,6 +51,11 @@
 //! no rule on the root, refused a file there but its metadata, and reading
 //! what `--allow-read=` names.
 //!
+//! The model the plan's properties stand on, held to the kernel
+//! (`modeled.rs`): a sample of instances, each planned on a layout of its
+//! own and probed for every right at every path, from the run's box and
+//! each program's, any outcome the model doesn't predict printed.
+//!
 //! A program's own box, nested in the run's (`gro_runtime::confine::program`):
 //! the run's box up for a run that may start a program, writing its root
 //! and naming a write flag, its rules for programs' boxes taken, and two
@@ -85,6 +90,7 @@
 #[path = "../support/mod.rs"]
 mod support;
 
+mod modeled;
 mod program_box;
 mod tool_dirs;
 #[cfg(feature = "snapshot")]
@@ -305,7 +311,8 @@ fn parent() {
             "the cases expect {network}, and an unshare with no check first did: {probe}"
         ));
     }
-    for &case in CASES {
+    let modeled = modeled::SAMPLE.iter().map(|instance| instance.name);
+    for case in CASES.iter().copied().chain(modeled) {
         let (status, stdout, stderr, outside) = run_case(case, &scratch.0, port);
         let expected = expected(case);
         let report = format!("{stdout}{}", outside.concat());
@@ -570,6 +577,11 @@ fn expected(case: &str) -> String {
         "linked_named" | "linked_marker" | "linked_absent" => {
             line("confined");
             line("ran: ok");
+        }
+        case if case.starts_with("modeled_") => {
+            line(&format!("network: {network}"));
+            line("confined");
+            line("probed");
         }
         "unbounded" => {
             line(&format!("network: {network}"));
@@ -1169,6 +1181,7 @@ fn child(case: &str, scratch: &Path, port: u16) {
         "program_box_umask" => program_box_umask(scratch),
         "planned_check" => planned(scratch, false),
         "unbounded" => unbounded(scratch),
+        case if case.starts_with("modeled_") => modeled::run(scratch, case),
         #[cfg(feature = "snapshot")]
         "v8" => v8::run(&project, &outside),
         #[cfg(feature = "snapshot")]
