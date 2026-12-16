@@ -5,7 +5,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use gro_runtime::verb::closure::{
-    ClosureBuiltin, ClosureFallback, ClosureGrants, ClosureProgram, CommandClosure, command_closure,
+    ClosureBuiltin, ClosureFallback, ClosureGrants, ClosureProgram, CommandClosure, TASK_VERB,
+    command_closure,
 };
 use gro_runtime::verb::table::{AllKeyword, BuiltinGrantsTable, BuiltinProgramGrant, PassEnv};
 use serde_json::Value;
@@ -154,6 +155,68 @@ fn closure(case: &Value) -> CommandClosure {
     }
 }
 
+/// The closure of `argv` held to what Node does with it, `case`, which holds
+/// `labels` beside its outcome.
+fn hold_closure(table: &BuiltinGrantsTable, argv: &[String], case: &Value, labels: &[&str]) {
+    let fields = |fields: &[&str]| has_fields(case, &[labels, &["outcome"], fields].concat());
+    let split = split_grant_flags(argv).unwrap();
+    let actual = command_closure(table, &split.cli_args);
+    let outcome = case["outcome"].as_str().unwrap();
+    if outcome == "runs" {
+        assert!(
+            fields(&["builtins", "grants", "fallback", "check_turned_off"]),
+            "{argv:?}"
+        );
+        assert_eq!(actual, closure(case), "{argv:?}");
+        return;
+    }
+    // Node runs no builtin, and the closure is the command's as though its
+    // args were valid
+    let refused = case.get("refused").and_then(Value::as_str);
+    match outcome {
+        "help" => assert!(fields(&[]), "{argv:?}"),
+        "refused" => assert!(fields(&["refused"]), "{argv:?}"),
+        outcome => panic!("{argv:?}: an unknown outcome: {outcome}"),
+    }
+    // Node runs nothing, so no forwarded section writes and nothing is
+    // refused for one, but where Node refuses another section: gro may
+    // refuse the line first, for the check turned off
+    let sections = argv.iter().filter(|arg| *arg == "--").count();
+    assert!(
+        actual.check_turned_off.is_empty()
+            || (sections > 1 && matches!(refused, Some("forwarded_args" | "forwarded_help"))),
+        "{argv:?}"
+    );
+    let command = gro_runtime::verb::closure::command_word(&split.cli_args);
+    let holds_command = actual
+        .builtins
+        .iter()
+        .any(|builtin| Some(&builtin.name) == command.as_ref());
+    match refused {
+        None | Some("forwarded_args" | "forwarded_help" | "invalid_args") => {
+            assert!(holds_command, "{argv:?}");
+        }
+        // a flag before a project task's path is refused by the Node gro the
+        // task falls back to
+        Some("task_args") if command.as_deref() == Some(TASK_VERB) => {
+            assert!(actual.builtins.is_empty(), "{argv:?}");
+            assert!(
+                actual.fallback.is_empty()
+                    || actual.fallback == [ClosureFallback::ProjectTask].into(),
+                "{argv:?}"
+            );
+        }
+        // the args the CLI refuses here replace the positionals, naming none
+        Some("not_a_builtin" | "task_args") => {
+            assert!(
+                actual.builtins.is_empty() && actual.fallback.is_empty(),
+                "{argv:?}"
+            );
+        }
+        Some(refused) => panic!("{argv:?}: an unknown refusal: {refused}"),
+    }
+}
+
 #[test]
 fn the_closure_is_node_s() {
     let table = BuiltinGrantsTable::carried().unwrap();
@@ -161,62 +224,52 @@ fn the_closure_is_node_s() {
     let cases = fixture["cases"].as_array().unwrap();
     assert!(cases.len() > 1);
     for case in cases {
-        let name = case["name"].as_str().unwrap();
-        let split = split_grant_flags(&strings(&case["argv"])).unwrap();
-        let actual = command_closure(&table, &split.cli_args);
-        match case["outcome"].as_str().unwrap() {
-            "runs" => {
-                assert!(
-                    has_fields(
-                        case,
-                        &[
-                            "name",
-                            "argv",
-                            "outcome",
-                            "builtins",
-                            "grants",
-                            "fallback",
-                            "check_turned_off"
-                        ]
-                    ),
-                    "{name}"
-                );
-                assert_eq!(actual, closure(case), "{name}");
+        hold_closure(&table, &strings(&case["argv"]), case, &["name", "argv"]);
+    }
+}
+
+/// Every command line the fixture enumerates: each start of one followed by
+/// each token, its args split by the spaces none of them holds. Every
+/// outcome is reached, and every builtin of the table starts a line.
+#[test]
+fn the_closure_of_each_enumerated_line_is_node_s() {
+    let table = BuiltinGrantsTable::carried().unwrap();
+    let fixture = read_fixture("command_closure.json");
+    let outcomes: BTreeMap<char, &Value> = fixture["outcomes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|outcome| {
+            let mut key = outcome["key"].as_str().unwrap().chars();
+            let first = key.next().unwrap();
+            assert_eq!(key.next(), None);
+            (first, outcome)
+        })
+        .collect();
+    let words = |text: &str| {
+        text.split_whitespace()
+            .map(str::to_owned)
+            .collect::<Vec<_>>()
+    };
+    let mut reached = BTreeSet::new();
+    let mut commands = BTreeSet::new();
+    for space in fixture["enumerated"].as_array().unwrap() {
+        assert!(has_fields(space, &["tokens", "after"]));
+        let tokens = strings(&space["tokens"]);
+        for (start, keys) in space["after"].as_object().unwrap() {
+            let keys: Vec<char> = keys.as_str().unwrap().chars().collect();
+            assert_eq!(keys.len(), tokens.len(), "{start}");
+            let start = words(start);
+            commands.extend(start.first().cloned());
+            for (token, key) in tokens.iter().zip(keys) {
+                let argv = [start.clone(), words(token)].concat();
+                hold_closure(&table, &argv, outcomes[&key], &["key", "argv"]);
+                reached.insert(key);
             }
-            // Node runs no builtin, and the closure is the command's as
-            // though its args were valid
-            outcome @ ("help" | "refused") => {
-                let refused = case.get("refused").and_then(Value::as_str);
-                if outcome == "help" {
-                    assert!(has_fields(case, &["name", "argv", "outcome"]), "{name}");
-                } else {
-                    assert!(
-                        has_fields(case, &["name", "argv", "outcome", "refused"]),
-                        "{name}"
-                    );
-                }
-                // Node runs nothing, so no forwarded section writes and nothing is refused for one
-                assert!(actual.check_turned_off.is_empty(), "{name}");
-                let command = gro_runtime::verb::closure::command_word(&split.cli_args);
-                let holds_command = actual
-                    .builtins
-                    .iter()
-                    .any(|builtin| Some(&builtin.name) == command.as_ref());
-                match refused {
-                    None | Some("forwarded_args" | "forwarded_help" | "invalid_args") => {
-                        assert!(holds_command, "{name}");
-                    }
-                    // the args the CLI refuses here replace the positionals, naming none
-                    Some("not_a_builtin" | "task_args") => {
-                        assert!(
-                            actual.builtins.is_empty() && actual.fallback.is_empty(),
-                            "{name}"
-                        );
-                    }
-                    Some(refused) => panic!("{name}: an unknown refusal: {refused}"),
-                }
-            }
-            outcome => panic!("{name}: an unknown outcome: {outcome}"),
         }
+    }
+    assert!(outcomes.keys().eq(&reached));
+    for name in table.builtins.keys() {
+        assert!(commands.contains(name), "{name}");
     }
 }

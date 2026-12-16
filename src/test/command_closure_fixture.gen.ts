@@ -65,6 +65,13 @@ The rules, and where each comes from:
   help (`invoke_task`), args the builtin's `Args` refuse (`run_task`), and a command that names
   no builtin (`invoke_cli`).
 
+The command lines are enumerated, not picked: for each builtin, every line of its own conditional args
+and the tokens every command reads alike, up to a length (`to_spaces`), and every short line
+that names the command oddly (`NAMING`). Each distinct outcome is written once, with the first line
+that reaches it, and each line as one character naming its outcome, so a change to a rule shows
+as the lines it moves. A case in `CASES` is a line the enumeration is too short to reach,
+or has no token for, and one it does reach is refused here.
+
 `fallback` is the closure's verdict alone. Whether a command runs on the Node gro by policy,
 like `clean`, or because the project's installed Gro is another version, is gro's table,
 not a rule here.
@@ -76,37 +83,11 @@ interface ClosureCase {
 	argv: Array<string>;
 }
 
+/**
+ * Lines the enumeration doesn't reach.
+ */
 const CASES: Array<ClosureCase> = [
 	{ name: 'listing', argv: [] },
-	{ name: 'version', argv: ['--version'] },
-	{ name: 'format_check', argv: ['format', '--check'] },
-	{ name: 'gen_check', argv: ['gen', '--check'] },
-	// a check-capable command's own `--check`, in each form Node reads it
-	{ name: 'gen', argv: ['gen'] },
-	{ name: 'format', argv: ['format'] },
-	{ name: 'format_no_check', argv: ['format', '--no-check'] },
-	{ name: 'gen_check_then_no_check', argv: ['gen', '--check', '--no-check'] },
-	{ name: 'gen_no_check_then_check', argv: ['gen', '--no-check', '--check'] },
-	{ name: 'gen_forwarded_check', argv: ['gen', '--', 'gro', 'gen', '--check'] },
-	{
-		name: 'gen_check_forwarded_no_check',
-		argv: ['gen', '--check', '--', 'gro', 'gen', '--no-check']
-	},
-	{ name: 'format_check_valued', argv: ['format', '--check=true'] },
-	{ name: 'gen_no_no_check', argv: ['gen', '--no-no-check'] },
-	{ name: 'check', argv: ['check'] },
-	{ name: 'check_build', argv: ['check', '--build'] },
-	{ name: 'check_no_build', argv: ['check', '--no-build'] },
-	{ name: 'check_build_then_no_build', argv: ['check', '--build', '--no-build'] },
-	{ name: 'check_no_build_then_build', argv: ['check', '--no-build', '--build'] },
-	{ name: 'check_install', argv: ['check', '--install'] },
-	{ name: 'check_install_build', argv: ['check', '--install', '--build'] },
-	{ name: 'check_forwarded_build', argv: ['check', '--', 'gro', 'check', '--build'] },
-	{
-		name: 'check_forwarded_no_build',
-		argv: ['check', '--build', '--', 'gro', 'check', '--no-build']
-	},
-	{ name: 'check_no_no_build', argv: ['check', '--no-no-build'] },
 	{
 		name: 'check_forwarded_last_section_no_build',
 		argv: ['check', '--', 'gro', 'check', '--build', '--', 'gro', 'check', '--no-build']
@@ -115,18 +96,7 @@ const CASES: Array<ClosureCase> = [
 		name: 'check_forwarded_last_section_build',
 		argv: ['check', '--', 'gro', 'check', '--no-build', '--', 'gro', 'check', '--build']
 	},
-	{ name: 'check_forwarded_other_section', argv: ['check', '--', 'vitest', '--build'] },
-	{ name: 'check_forwarded_gen_write', argv: ['check', '--', 'gro', 'gen', '--no-check'] },
-	{ name: 'check_forwarded_format_write', argv: ['check', '--', 'gro', 'format', '--no-check'] },
-	{
-		name: 'check_forwarded_gen_write_then_check',
-		argv: ['check', '--', 'gro', 'gen', '--no-check', '--', 'gro', 'gen']
-	},
 	{ name: 'check_forwarded_gen_valued', argv: ['check', '--', 'gro', 'gen', '--check=1'] },
-	{
-		name: 'check_forwarded_gen_write_unknown_arg',
-		argv: ['check', '--', 'gro', 'gen', '--no-check', '--x']
-	},
 	{
 		name: 'check_no_gen_forwarded_gen_write',
 		argv: ['check', '--no-gen', '--', 'gro', 'gen', '--no-check']
@@ -135,24 +105,10 @@ const CASES: Array<ClosureCase> = [
 		name: 'check_invalid_forwarded_gen_write',
 		argv: ['check', '--no-no-gen=x', '--', 'gro', 'gen', '--no-check']
 	},
-	// positionals after the name are the command's `_` arg, which `gen` holds and `check` doesn't
-	{ name: 'gen_positional', argv: ['gen', 'src/lib'] },
-	{ name: 'gen_forwarded_positional', argv: ['gen', '--', 'gro', 'gen', 'src/lib', '--check'] },
-	{ name: 'check_positional', argv: ['check', 'extra'] },
-	{
-		name: 'check_positional_forwarded_gen_write',
-		argv: ['check', 'extra', '--', 'gro', 'gen', '--no-check']
-	},
 	{
 		name: 'check_forwarded_positional_forwarded_gen_write',
 		argv: ['check', '--', 'gro', 'check', 'extra', '--', 'gro', 'gen', '--no-check']
 	},
-	{
-		name: 'check_forwarded_gen_positional_write',
-		argv: ['check', '--', 'gro', 'gen', 'src/lib', '--no-check']
-	},
-	{ name: 'check_no_test', argv: ['check', '--no-test'] },
-	{ name: 'check_no_test_then_test', argv: ['check', '--no-test', '--test'] },
 	{ name: 'check_test_false', argv: ['check', '--test=false'] },
 	// a dual given beside its base key, the later of the two deciding
 	{ name: 'check_test_then_no_no_test', argv: ['check', '--test', '--no-no-test'] },
@@ -162,9 +118,6 @@ const CASES: Array<ClosureCase> = [
 		name: 'check_no_test_no_no_test_forwarded_no_test',
 		argv: ['check', '--no-test', '--no-no-test', '--', 'gro', 'check', '--no-test']
 	},
-	{ name: 'check_lint', argv: ['check', '--lint'] },
-	{ name: 'check_forwarded_lint', argv: ['check', '--', 'gro', 'check', '--lint'] },
-	{ name: 'check_lint_then_no_lint', argv: ['check', '--lint', '--no-lint'] },
 	{
 		name: 'check_steps_off',
 		argv: ['check', '--no-typecheck', '--no-test', '--no-gen', '--no-format']
@@ -172,41 +125,161 @@ const CASES: Array<ClosureCase> = [
 	{ name: 'check_forwarded_sync_install', argv: ['check', '--', 'gro', 'sync', '--install'] },
 	{ name: 'check_grant_flags', argv: ['check', '--allow-read=.', '-A', '--build'] },
 	{ name: 'check_workspace', argv: ['check', '--workspace'] },
-	{ name: 'sync', argv: ['sync'] },
-	{ name: 'sync_install', argv: ['sync', '--install'] },
-	{ name: 'sync_forwarded_install', argv: ['sync', '--', 'gro', 'sync', '--install'] },
-	{ name: 'test', argv: ['test'] },
-	{ name: 'typecheck', argv: ['typecheck'] },
-	{ name: 'lint', argv: ['lint'] },
-	{ name: 'clean', argv: ['clean'] },
-	{ name: 'release', argv: ['release'] },
-	{ name: 'build', argv: ['build'] },
-	{ name: 'task_listing', argv: ['task'] },
-	{ name: 'task_path', argv: ['task', 'src/lib/x.task.ts'] },
 	{ name: 'run', argv: ['run', 'x.ts'] },
-	// Node runs no builtin for these
-	{ name: 'check_help', argv: ['check', '--help'] },
-	{ name: 'check_forwarded_help', argv: ['check', '--', 'gro', 'check', '--help'] },
-	{
-		name: 'check_help_forwarded_gen_write',
-		argv: ['check', '--help', '--', 'gro', 'gen', '--no-check']
-	},
-	{ name: 'check_forwarded_malformed', argv: ['check', '--', 'gro'] },
-	{ name: 'check_build_valued', argv: ['check', '--build=true'] },
-	{ name: 'check_build_spaced_value', argv: ['check', '--build', 'false'] },
-	{ name: 'check_short_flag', argv: ['check', '-h'] },
-	{ name: 'unknown_command', argv: ['nope'] },
 	// a flag keyed `_` reaches the positionals that name the command
-	{ name: 'underscore_value_command', argv: ['--_=check', '--build'] },
 	{ name: 'underscore_spaced_command', argv: ['--_', 'check', '--install'] },
 	{ name: 'underscore_forwarded_command', argv: ['check', '--', 'gro', '--_=check', '--build'] },
-	{ name: 'underscore_replaced', argv: ['check', '-_'] },
 	{
 		name: 'underscore_replaced_section',
 		argv: ['check', '--', 'gro', '--no-_', 'check', '--build']
-	},
-	{ name: 'path_without_task', argv: ['src/lib/x.task.ts'] }
+	}
 ];
+
+/**
+ * The command lines made of `prefix` and up to `length` of `tokens`, in every order, repeats included.
+ * A token is one or more args, space-separated, so a forwarded section's start is one.
+ */
+interface ClosureSpace {
+	prefix: string;
+	tokens: Array<string>;
+	length: number;
+}
+
+/**
+ * The tokens every command reads alike: a positional, which is also the value of a flag before it,
+ * an arg no builtin holds, help, a lone `--`, and a section forwarded to a tool and with none named.
+ * Beside them go `--no-check` and a section forwarded to each check-capable builtin (`to_spaces`).
+ */
+const COMMON_TOKENS: Array<string> = [
+	'x',
+	'--nope',
+	'--help',
+	'-h',
+	'--_',
+	'--',
+	'-- gro',
+	'-- vitest'
+];
+
+/**
+ * Lines that name the command other than by their first arg alone:
+ * a flag before the name, which takes it as its value, and a flag keyed `_`, which reaches
+ * the positionals, in a short group at either end.
+ */
+const NAMING: ClosureSpace = {
+	prefix: '',
+	tokens: [
+		'check',
+		'task',
+		'nope',
+		'src/lib/x.task.ts',
+		'--build',
+		'--no-build',
+		'--version',
+		'--help',
+		'--_',
+		'--no-_',
+		'--_=check',
+		'-_',
+		'-_=check',
+		'-x_',
+		'-_x',
+		'-',
+		'--',
+		'-- gro check'
+	],
+	length: 3
+};
+
+/**
+ * The args of the builtin `name` that change its closure: each a `when` of its invokes reads,
+ * `check` where it's check-capable, and `install`. Each is given with its kind:
+ * `check` and `install` are each their own, and the rest are told apart by their default,
+ * and by whether what they invoke is marked `check` and has grants.
+ */
+const to_conditional_args = (
+	name: string,
+	grants: BuiltinTaskGrants,
+	table: ClosureTable
+): Map<string, string> => {
+	const Args = table.builtins.get(name)?.Args;
+	// the parse gives each arg that has a default its default
+	const parsed = Args && args_parse({}, Args);
+	const defaults = parsed?.ok ? parsed.value : {};
+	const kinds: Map<string, string> = new Map();
+	if (is_check_capable(name, table)) kinds.set('check', 'check');
+	if (Object.hasOwn(defaults, 'install')) kinds.set('install', 'install');
+	for (const [invoked, { when, check }] of Object.entries(grants.invokes ?? {})) {
+		if (when === undefined || kinds.has(when)) continue;
+		const granted = table.builtins.get(invoked)?.grants !== null;
+		kinds.set(when, `${defaults[when] === true}:${check === true}:${granted}`);
+	}
+	return new Map([...kinds].sort(([a], [b]) => compare(a, b)));
+};
+
+/**
+ * The enumerated lines of the builtin `name`: every pair of tokens, over all its conditional args,
+ * and where it has any, every three over the first of each kind, since args of one kind
+ * change the closure by the same code. One with no grants runs on the Node gro whatever its args.
+ */
+const to_spaces = (name: string, table: ClosureTable): Array<ClosureSpace> => {
+	const grants = table.builtins.get(name)?.grants;
+	const kinds = grants ? to_conditional_args(name, grants, table) : new Map<string, string>();
+	const check_capable = [...table.builtins.keys()].filter((n) => is_check_capable(n, table));
+	const to_tokens = (args: Array<string>): Array<string> => [
+		...new Set([
+			...args.flatMap((arg) => [`--${arg}`, `--no-${arg}`]),
+			// a dual's own negation and a boolean given a value, which read alike for every arg
+			...args.slice(0, 1).flatMap((arg) => [`--no-no-${arg}`, `--${arg}=x`]),
+			...COMMON_TOKENS,
+			'--no-check',
+			...check_capable.map((capable) => `-- gro ${capable}`),
+			`-- gro ${name}`
+		])
+	];
+	const all = [...kinds.keys()];
+	const spaces = [{ prefix: name, tokens: to_tokens(all), length: grants ? 2 : 1 }];
+	if (all.length > 0) {
+		const firsts = all.filter((arg) => all.find((a) => kinds.get(a) === kinds.get(arg)) === arg);
+		spaces.push({ prefix: name, tokens: to_tokens(firsts), length: 3 });
+	}
+	return spaces;
+};
+
+/**
+ * Each line of `space` shorter than its full length, by its args, space-separated:
+ * with each token after each, they're every line but the prefix alone.
+ */
+const to_stems = ({ prefix, tokens, length }: ClosureSpace): Array<string> => {
+	const stems = [prefix];
+	let last = stems.slice();
+	for (let i = 1; i < length; i++) {
+		last = last.flatMap((stem) => tokens.map((token) => to_line(stem, token)));
+		stems.push(...last);
+	}
+	return stems;
+};
+
+const to_line = (stem: string, token: string): string => (stem ? `${stem} ${token}` : token);
+
+const to_argv = (line: string): Array<string> => (line ? line.split(' ') : []);
+
+/**
+ * The characters that name the first outcomes: printable ASCII that JSON doesn't escape.
+ */
+const OUTCOME_KEYS =
+	'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!#$%&()*+,-./:;<=>?@[]^_{|}~';
+
+/**
+ * The character that names the outcome at `index`, in the order lines reach them:
+ * one from U+00C0 to U+024F, mostly accented letters, once `OUTCOME_KEYS` runs out.
+ * An outcome gained or lost renames those after it, so a diff is read from `outcomes`.
+ */
+const to_outcome_key = (index: number): string => {
+	const code = 0xc0 + index - OUTCOME_KEYS.length;
+	if (code > 0x24f) throw Error('more distinct closures than characters to name them');
+	return OUTCOME_KEYS[index] ?? String.fromCharCode(code);
+};
 
 /**
  * Why Node runs no builtin for a command line, refusing it before any runs.
@@ -310,6 +383,14 @@ const to_command_args = async (
 	if (!parsed.ok) return { outcome: 'refused', refused: 'invalid_args' };
 	return { outcome: 'runs', args: parsed.value };
 };
+
+/**
+ * Whether the builtin `name` is check-capable: some builtin's invoke of it is marked `check`.
+ */
+const is_check_capable = (name: string, table: ClosureTable): boolean =>
+	[...table.builtins.values()].some(
+		({ grants }) => grants?.invokes?.[name as keyof typeof grants.invokes]?.check === true
+	);
 
 // the program's fields in one order, so two builtins granting it alike with their keys
 // in different orders are held once
@@ -423,12 +504,10 @@ const to_closure = async (
 		if (command.outcome !== 'runs') return command;
 		const command_args = command.args;
 		forwarded_by_command = await to_forwarded_args_by_command(to_raw_rest_args(cli_args), fs_paths);
-		// check-capable: some builtin's invoke of it is marked `check`
-		const check_capable = [...table.builtins.values()].some(
-			({ grants }) => grants?.invokes?.[task_name as keyof typeof grants.invokes]?.check === true
-		);
 		const check_mode =
-			check_capable && Object.hasOwn(command_args, 'check') && command_args.check === true;
+			is_check_capable(task_name, table) &&
+			Object.hasOwn(command_args, 'check') &&
+			command_args.check === true;
 		visit(task_name, command_args, check_mode);
 		if (
 			Object.hasOwn(command_args, 'install') &&
@@ -485,11 +564,46 @@ export const gen: Gen = async ({ origin_id, origin_path }) => {
 	const fs_paths = create_fs_paths(fs);
 	// Gro's `src/lib/`, beside this genfile's `src/test/`
 	const table = await load_table(fs_paths, posix_join(posix_dirname(origin_id), '../lib'));
+	const outcomes: Map<string, { key: string; line: string; outcome: Outcome }> = new Map();
+	const lines: Map<string, string> = new Map();
+	// the character naming what Node does with `line`
+	const to_key = async (line: string): Promise<string> => {
+		const outcome = await to_closure(to_argv(line), table, fs_paths);
+		const json = JSON.stringify(outcome);
+		let found = outcomes.get(json);
+		if (!found) {
+			const key = to_outcome_key(outcomes.size);
+			outcomes.set(json, (found = { key, line, outcome }));
+		}
+		lines.set(line, found.key);
+		return found.key;
+	};
+	const builtin_names = [...table.builtins.keys()];
+	const spaces: Array<ClosureSpace> = [
+		{ prefix: '', tokens: builtin_names, length: 1 },
+		NAMING,
+		...builtin_names.flatMap((name) => to_spaces(name, table))
+	];
+	const enumerated = [];
+	for (const space of spaces) {
+		const after: Record<string, string> = {};
+		for (const stem of to_stems(space)) {
+			let keys = '';
+			for (const token of space.tokens) {
+				const line = to_line(stem, token);
+				keys += lines.get(line) ?? (await to_key(line));
+			}
+			after[stem] = keys;
+		}
+		enumerated.push({ tokens: space.tokens, after });
+	}
+
 	const names: Set<string> = new Set();
 	const cases = [];
 	for (const { name, argv } of CASES) {
 		if (names.has(name)) throw Error(`two closure cases are named ${name}`);
 		names.add(name);
+		if (lines.has(argv.join(' '))) throw Error(`the closure case ${name} is enumerated`);
 		cases.push({ name, argv, ...(await to_closure(argv, table, fs_paths)) });
 	}
 	const fixture = {
@@ -500,7 +614,16 @@ export const gen: Gen = async ({ origin_id, origin_path }) => {
 			"on the Node gro, its `fallback`, apart from any policy of gro's; " +
 			'`help` for a builtin printing its help; or `refused`, naming why Node refuses the command line ' +
 			'before any builtin runs. ' +
+			'Each of `outcomes` is one an enumerated line reaches, with the first that does. ' +
+			'Each of `enumerated` holds, by the start of a line, what Node does with it followed by each of `tokens`, ' +
+			"a character each, an outcome's `key`. " +
 			`Generated by ${origin_path}, never edited by hand.`,
+		outcomes: [...outcomes.values()].map(({ key, line, outcome }) => ({
+			key,
+			argv: to_argv(line),
+			...outcome
+		})),
+		enumerated,
 		cases
 	};
 	return {
