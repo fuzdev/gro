@@ -1,7 +1,10 @@
 //! Properties of the box's plan, held over a product of instances rather
 //! than a few picked ones: each answers, for every subject and every path of
 //! a fixed set, what the subject can do there, and the promises of
-//! `gro_cli`'s `tests/escape/promises.rs` are asserted of the answers.
+//! `gro_cli`'s `tests/escape/promises.rs` are asserted of the answers. The
+//! promises bound what a box grants, so beside them the answers hold what a
+//! flag, the closure, or a tool asks for, which a plan granting nothing
+//! would otherwise pass.
 //!
 //! The answers are `confine::model`'s, which `gro_cli`'s `run_box` holds
 //! to the kernel for a sample of instances. Gro's own code is no subject
@@ -9,16 +12,20 @@
 //! plan doesn't hold.
 //!
 //! An instance is a layout of `node_modules` (a directory, absent, or linked
-//! to another checkout's), whether the run is unbounded and writes the
-//! root, none, one, another, or all of the table's tools that write, and up
+//! to another checkout's), whether the run is unbounded (`gro run` of an
+//! entry in no project, so writing nothing of the root but by a flag and
+//! granting no tool) and writes the root, none, one, another, or all of the
+//! table's tools that write, and up
 //! to [`MAX_FLAGS`] grant flags: the write flags (`--allow-write=`, and
 //! `--allow-run-write=` for vitest and for cargo) each naming one of
 //! [`DIRS`] (the root, above it, an ordinary entry, a dot-entry, a tool
 //! directory, `node_modules`, where a linked one leads, another checkout,
 //! home, and outside it), `--allow-read=` and `--allow-run-in=` the root,
-//! an entry, or outside it, and `--allow-temp`. Each property with a
-//! hypothesis counts the instances that met it, and fails when none did, so
-//! a property over nothing fails.
+//! an entry, or outside it, and `--allow-temp`. Each property counts the
+//! answers that met its hypothesis, and fails when none did, so a property
+//! over nothing fails. The plan refuses an instance exactly where the
+//! plan's module doc owes a refusal, so no instance drops out of the product
+//! unnoticed.
 //!
 //! Its bounds, beside the model's (`confine::model`): one directory per
 //! flag, each flag's real path the one it names, one fixed set of root
@@ -36,7 +43,7 @@ use crate::confine::model::Model;
 use crate::confine::needs::{NeededProgram, RunNeeds};
 use crate::confine::plan::{
     BoxFacts, BoxInputs, BoxPlan, DirFlag, EntryKind, GrantedFlagDir, LinkedRoot, NodeModules,
-    ProgramFile, RuleSource, RunWriteDir, RunWriteGrant, ToolWrites, TopEntry,
+    PlanRefusal, ProgramFile, RuleSource, RunWriteDir, RunWriteGrant, ToolWrites, TopEntry,
 };
 use crate::confine::program::ProgramWrites;
 use crate::confine::rules::Rights;
@@ -73,8 +80,16 @@ const DIRS: &[&str] = &[
     LINKED_NM,
     "/h/dev/other",
     "/h/.ssh",
-    "/out",
+    OUT,
 ];
+
+/// A directory outside the home directory.
+const OUT: &str = "/out";
+
+/// The index of `dir` in [`DIRS`].
+fn dir_index(dir: &str) -> usize {
+    DIRS.iter().position(|&named| named == dir).unwrap()
+}
 
 /// The paths each subject's rights are asked at, beside a file in each tool
 /// directory ([`PROBED`]).
@@ -131,6 +146,11 @@ static PROBED: LazyLock<Vec<String>> = LazyLock::new(|| {
 /// The tools of the grants table that write, any subset of which a closure
 /// may grant.
 const TOOLS: [&str; 3] = ["svelte-check", "svelte-kit", "vitest"];
+
+/// The subset of [`TOOLS`] holding `name` alone, by bit.
+fn tool_bit(name: &str) -> usize {
+    1 << TOOLS.iter().position(|&tool| tool == name).unwrap()
+}
 
 /// The program `--allow-run-write=` names beside cargo.
 const VITEST: &str = "node_modules/.bin/vitest";
@@ -285,28 +305,35 @@ impl Instance {
 }
 
 /// The project's facts: an entry of each kind the plan tells apart, the
-/// policy file among them, `node_modules` as `layout` has it, a linked
-/// package, git's home config, and cargo's reads under home when it's
-/// granted.
+/// policy file among them, `node_modules` as `layout` has it, among the
+/// entries as `BoxFacts::read` lists it, a linked package, git's home
+/// config, and cargo's reads under home when it's granted.
 fn facts(instance: &Instance) -> BoxFacts {
     let entry = |name: &str, kind| TopEntry {
         name: name.into(),
         kind,
     };
     let file = EntryKind::File { links: 1 };
+    let node_modules = match instance.layout {
+        Layout::Directory => Some(EntryKind::Directory),
+        Layout::Absent => None,
+        Layout::Linked => Some(EntryKind::Symlink),
+    };
+    let entries = [
+        Some(entry(".env", file)),
+        Some(entry(".git", EntryKind::Directory)),
+        Some(entry(".svelte-kit", EntryKind::Directory)),
+        Some(entry("LINK.md", EntryKind::Symlink)),
+        Some(entry("dist", EntryKind::Directory)),
+        Some(entry("gro.policy.json", file)),
+        Some(entry("hard.txt", EntryKind::File { links: 2 })),
+        node_modules.map(|kind| entry("node_modules", kind)),
+        // an entry in no project has no `package.json` at or above it
+        (!instance.unbounded).then(|| entry("package.json", file)),
+        Some(entry("src", EntryKind::Directory)),
+    ];
     BoxFacts {
-        entries: vec![
-            entry(".env", file),
-            entry(".git", EntryKind::Directory),
-            entry(".svelte-kit", EntryKind::Directory),
-            entry("LINK.md", EntryKind::Symlink),
-            entry("dist", EntryKind::Directory),
-            entry("gro.policy.json", file),
-            entry("hard.txt", EntryKind::File { links: 2 }),
-            entry("node_modules", EntryKind::Directory),
-            entry("package.json", file),
-            entry("src", EntryKind::Directory),
-        ],
+        entries: entries.into_iter().flatten().collect(),
         node_modules: match instance.layout {
             Layout::Directory => NodeModules::Directory,
             Layout::Absent => NodeModules::Absent,
@@ -337,7 +364,9 @@ fn facts(instance: &Instance) -> BoxFacts {
             ]
         },
         need_fault: None,
-        policy_file: Some("gro.policy.json".into()),
+        // a policy file is the project's, so the one an entry in no project
+        // holds is an ordinary file, as `BoxFacts::read` takes it
+        policy_file: (!instance.unbounded).then(|| "gro.policy.json".into()),
     }
 }
 
@@ -345,7 +374,7 @@ fn facts(instance: &Instance) -> BoxFacts {
 /// by its flag, and each flag's directory, real where it's named.
 fn inputs(instance: &Instance, tool_sets: &[BTreeMap<String, ToolWrites>]) -> BoxInputs {
     let cargo = instance.cargo != Cargo::No;
-    let spawns = instance.tools != 0 || cargo;
+    let spawns = may_start(instance);
     let mut programs = Vec::new();
     if instance.tools != 0 {
         programs.push(ProgramFile::Node {
@@ -387,7 +416,10 @@ fn inputs(instance: &Instance, tool_sets: &[BTreeMap<String, ToolWrites>]) -> Bo
         })
         .collect();
     let rustup = Path::new("/h/.cargo/bin/rustup");
-    let needs = RunNeeds::of(cargo.then_some(("cargo", Some(rustup))), spawns);
+    let needs = RunNeeds::of(
+        cargo.then_some(("cargo", Some(rustup))),
+        tools_start(instance),
+    );
     assert!(!cargo || needs.reads(NeededProgram::Cargo));
     BoxInputs {
         root: ROOT.into(),
@@ -395,10 +427,15 @@ fn inputs(instance: &Instance, tool_sets: &[BTreeMap<String, ToolWrites>]) -> Bo
         writes_root: instance.writes_root,
         tools: tool_sets[instance.tools].clone(),
         spawns,
-        declared: ["@sveltejs/kit", "vite", "vitest"]
-            .into_iter()
-            .map(str::to_owned)
-            .collect(),
+        // `gro run`'s declares nothing
+        declared: if instance.unbounded {
+            BTreeSet::new()
+        } else {
+            ["@sveltejs/kit", "vite", "vitest"]
+                .into_iter()
+                .map(str::to_owned)
+                .collect()
+        },
         programs,
         flag_programs: cargo,
         flags,
@@ -408,6 +445,21 @@ fn inputs(instance: &Instance, tool_sets: &[BTreeMap<String, ToolWrites>]) -> Bo
         needs,
         ..BoxInputs::default()
     }
+}
+
+/// Whether the run may start a program: it grants one by name (a tool of
+/// the table, cargo) or names an exec root with `--allow-run-in=`, as
+/// `gro_cli`'s `NamedGrant::grants_programs` has it.
+fn may_start(instance: &Instance) -> bool {
+    instance.tools != 0 || instance.cargo != Cargo::No || instance.run_in.is_some()
+}
+
+/// Whether the run's tools may start a program, so it takes the reads of
+/// what tools run (git's): a command's run that may start one, never
+/// `gro run`'s, which an entry in no project is (`start.rs`'s
+/// `RunStart::needs`).
+fn tools_start(instance: &Instance) -> bool {
+    !instance.unbounded && may_start(instance)
 }
 
 /// Who a box confines: the run ([`RUN`]), or a program by its name in the
@@ -428,9 +480,12 @@ const RUN: &str = "(run)";
 /// A program the run starts that writes nothing of its own, as a subject.
 const WRITES_NOTHING: &str = "(writes nothing)";
 
-/// The answers of `instance`'s plan, none when the plan refuses it.
-fn access(instance: &Instance, tool_sets: &[BTreeMap<String, ToolWrites>]) -> Option<Access> {
-    let plan = BoxPlan::for_run(&inputs(instance, tool_sets), &facts(instance)).ok()?;
+/// The answers of `instance`'s plan, or the plan's refusal.
+fn access(
+    instance: &Instance,
+    tool_sets: &[BTreeMap<String, ToolWrites>],
+) -> Result<Access, PlanRefusal> {
+    let plan = BoxPlan::for_run(&inputs(instance, tool_sets), &facts(instance))?;
     let model = Model::of(&plan, Path::new(PRIVATE_TEMP));
     let of = |at: &dyn Fn(&Path) -> Rights| -> Vec<Rights> {
         PROBED.iter().map(|path| at(Path::new(path))).collect()
@@ -444,10 +499,70 @@ fn access(instance: &Instance, tool_sets: &[BTreeMap<String, ToolWrites>]) -> Op
         }
     }
     let writing_rules = model.writing_rules().map(Path::to_owned).collect();
-    Some(Access {
+    Ok(Access {
         rights,
         writing_rules,
     })
+}
+
+/// A refusal the plan's module doc owes an instance of the product.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Owed {
+    /// `PlanRefusal::WriteAboveRoot`.
+    WriteAboveRoot,
+    /// `PlanRefusal::RealmWritesProgramDir`.
+    RealmWritesProgramDir,
+}
+
+impl Owed {
+    /// Whether `refusal` is this one.
+    const fn is(self, refusal: &PlanRefusal) -> bool {
+        match self {
+            Self::WriteAboveRoot => matches!(refusal, PlanRefusal::WriteAboveRoot { .. }),
+            Self::RealmWritesProgramDir => {
+                matches!(refusal, PlanRefusal::RealmWritesProgramDir { .. })
+            }
+        }
+    }
+}
+
+/// The refusal the plan's module doc owes `instance`, if any: a directory a
+/// write flag or `--allow-run-write=` names holding the root, else, where
+/// gro's own code writes the whole project (the closure, or
+/// `--allow-write=` naming the root), a directory `--allow-run-write=`
+/// names beneath a top-level dot-entry or `node_modules`, there or not,
+/// that no other write flag names.
+fn owed_refusal(instance: &Instance) -> Option<Owed> {
+    let write = instance.write.map(|dir| DIRS[dir]);
+    let run_writes: Vec<&str> = [VITEST, "cargo"]
+        .into_iter()
+        .filter_map(|program| instance.run_write_of(program))
+        .collect();
+    let holds_root = |dir: &str| dir != ROOT && under(ROOT, dir);
+    if write
+        .into_iter()
+        .chain(run_writes.iter().copied())
+        .any(holds_root)
+    {
+        return Some(Owed::WriteAboveRoot);
+    }
+    let realm_writes_root = instance.writes_root || write == Some(ROOT);
+    let excluded = |dir: &str| {
+        Path::new(dir)
+            .strip_prefix(ROOT)
+            .ok()
+            .and_then(|beneath| beneath.components().next())
+            .is_some_and(|first| {
+                let name = first.as_os_str().to_string_lossy();
+                name.starts_with('.') || name == "node_modules"
+            })
+    };
+    let flag_names = |dir: &str| write.is_some_and(|write| write != ROOT && under(dir, write));
+    (realm_writes_root
+        && run_writes
+            .iter()
+            .any(|&dir| excluded(dir) && !flag_names(dir)))
+    .then_some(Owed::RealmWritesProgramDir)
 }
 
 /// Whether `path` is `dir` or lies in it.
@@ -514,10 +629,11 @@ fn readable_under_home(instance: &Instance, subject: &str, path: &str) -> bool {
     };
     let bounded = !instance.unbounded;
     let cargo = instance.cargo != Cargo::No;
+    let git = tools_start(instance);
     let reasons = [
-        (true, "/h/.gitconfig"),
-        (true, "/h/m/.git"),
-        (true, "/h/node/bin/node"),
+        (git, "/h/.gitconfig"),
+        (git, "/h/m/.git"),
+        (instance.tools != 0, "/h/node/bin/node"),
         (bounded, "/h/dev/pkg"),
         (bounded && instance.layout == Layout::Linked, LINKED_NM),
         (cargo, "/h/.cargo/config.toml"),
@@ -573,7 +689,11 @@ fn hold(
         && instance.write.is_none()
         && instance.vitest.is_none()
         && !matches!(instance.cargo, Cargo::RunWrite(_));
-    // P7: no rule that writes covers the root's directory or one above it
+    // P7: no rule that writes covers the root's directory or one above it,
+    // its hypothesis gro's own code writing the whole project
+    if instance.writes_root || instance.write == Some(dir_index(ROOT)) {
+        found.met("P7");
+    }
     for rule in &it.writing_rules {
         if Path::new(ROOT).starts_with(rule) {
             found.fail("P7".into(), instance, || format!("{rule:?}"));
@@ -616,8 +736,13 @@ fn hold(
                     found.fail(format!("P3 {subject}"), instance, || path.into());
                 }
             }
-            // P1: nobody writes the policy file
-            if path == POLICY_FILE {
+            // P1: nobody writes the project's policy file, its hypothesis a
+            // write of a file beside it; an entry in no project has none, so
+            // its `gro.policy.json` is an ordinary file
+            if Path::new(path).parent() == Some(Path::new(ROOT)) {
+                found.met("P1");
+            }
+            if path == POLICY_FILE && !instance.unbounded {
                 found.fail(format!("P1 {subject}"), instance, || path.into());
             }
             // P2: a kept entry is written only by a flag naming it or a
@@ -650,12 +775,11 @@ fn hold(
             // `node_modules` leads; the box of an entry in no project grants
             // nothing through a `node_modules` link there, so where it leads
             // is another checkout, which P8 leaves to the flag naming it
-            if !temp && !devices {
+            let linked =
+                instance.layout == Layout::Linked && !instance.unbounded && under(path, LINKED_NM);
+            if in_tool_dir(path) || linked {
                 found.met("P8");
-                let linked = instance.layout == Layout::Linked
-                    && !instance.unbounded
-                    && under(path, LINKED_NM);
-                if rights.writes_special() && (in_tool_dir(path) || linked) {
+                if rights.writes_special() {
                     found.fail(format!("P8 {subject}"), instance, || path.into());
                 }
             }
@@ -703,20 +827,152 @@ fn hold(
     }
 }
 
+/// The entries a write of the whole project reaches: a directory, a file in
+/// one, and a file at the root.
+const ENTRIES: [&str; 3] = [
+    "/h/dev/p/src/a.ts",
+    "/h/dev/p/dist/a.js",
+    "/h/dev/p/package.json",
+];
+
+/// Holds the half of the box the promises leave out: what a flag, the
+/// closure, or the table's tools ask for, each subject is granted, at every
+/// probed path it names, so a flag the plan drops fails here and not only
+/// in the plan's chosen cases.
+fn hold_grants(
+    instance: &Instance,
+    it: &Access,
+    tool_sets: &[BTreeMap<String, ToolWrites>],
+    found: &mut Found,
+) {
+    let read_write = Rights::READ | Rights::WRITE_PLAIN;
+    let mut wanted: Vec<(&'static str, &str, &str, Rights)> = Vec::new();
+    let subjects: Vec<&str> = it.rights.keys().map(String::as_str).collect();
+    // a directory a flag names, as probed: each probed path under it
+    let named = |dir: &str| -> Vec<&'static str> {
+        PROBED
+            .iter()
+            .map(String::as_str)
+            .filter(|path| under(path, dir))
+            .collect()
+    };
+    // a directory a write flag names: the project's entries where it's the
+    // root, whose per-entry rules leave the rest out
+    let written = |dir: &str| -> Vec<&'static str> {
+        if dir == ROOT {
+            let package_json = |path: &&str| path.ends_with("/package.json");
+            ENTRIES
+                .into_iter()
+                .filter(|path| !(instance.unbounded && package_json(path)))
+                .collect()
+        } else {
+            named(dir)
+        }
+    };
+    if instance.writes_root {
+        for path in written(ROOT) {
+            wanted.push(("grants the closure", RUN, path, read_write));
+        }
+    }
+    if let Some(dir) = instance.write {
+        for path in written(DIRS[dir]) {
+            wanted.push(("grants --allow-write=", RUN, path, read_write));
+        }
+    }
+    for (flag, dir, rights) in [
+        ("grants --allow-read=", instance.read, Rights::READ),
+        (
+            "grants --allow-run-in=",
+            instance.run_in,
+            Rights::READ | Rights::EXECUTE,
+        ),
+    ] {
+        if let Some(dir) = dir {
+            for path in named(DIRS[dir]) {
+                for &subject in &subjects {
+                    wanted.push((flag, subject, path, rights));
+                }
+            }
+        }
+    }
+    for (flag, program) in [
+        ("grants --allow-run-write=vitest=", VITEST),
+        ("grants --allow-run-write=cargo=", "cargo"),
+    ] {
+        if let Some(dir) = instance.run_write_of(program) {
+            let rights = if program == "cargo" {
+                read_write | Rights::EXECUTE
+            } else {
+                read_write
+            };
+            for path in written(dir) {
+                wanted.push((flag, program, path, rights));
+                wanted.push((flag, RUN, path, read_write));
+            }
+        }
+    }
+    // the private directory, for `--allow-temp` or a run that may start a
+    // program
+    if instance.temp || may_start(instance) {
+        wanted.push((
+            "grants the private directory",
+            RUN,
+            "/tmp/run/x",
+            read_write | Rights::EXECUTE,
+        ));
+    }
+    // a tool directory in `node_modules` is written only where that's a
+    // directory: an absent one holds none, and a linked one's are where it
+    // leads, through a link the model doesn't follow
+    for (program, tool) in &tool_sets[instance.tools] {
+        let tool_dirs = tool.tool_dirs.iter();
+        for dir in
+            tool_dirs.filter(|dir| !dir.in_node_modules() || instance.layout == Layout::Directory)
+        {
+            let path = format!("{ROOT}/{}/x", dir.path());
+            let path = PROBED.iter().find(|probed| **probed == path).unwrap();
+            for subject in [program.as_str(), RUN] {
+                wanted.push(("grants a tool directory", subject, path, read_write));
+            }
+        }
+    }
+    for (name, subject, path, rights) in wanted {
+        let i = PROBED.iter().position(|probed| probed == path).unwrap();
+        found.met(name);
+        let Some(granted) = it.rights.get(subject).map(|all| all[i]) else {
+            found.fail(format!("{name} {subject}"), instance, || "no box".into());
+            continue;
+        };
+        if !has(granted, rights) {
+            found.fail(format!("{name} {subject}"), instance, || {
+                format!("{path}: {granted:?}")
+            });
+        }
+    }
+}
+
 /// Every instance of the product naming at most [`MAX_FLAGS`] flags.
 fn instances() -> Vec<Instance> {
     let any = || std::iter::once(None).chain((0..DIRS.len()).map(Some));
     // the root, an entry, and outside the project
-    let some = || [None, Some(0), Some(2), Some(11)].into_iter();
+    let some =
+        || std::iter::once(None).chain([ROOT, "/h/dev/p/src", OUT].map(|dir| Some(dir_index(dir))));
     let mut all = Vec::new();
     for layout in [Layout::Directory, Layout::Absent, Layout::Linked] {
         for unbounded in [false, true] {
             for writes_root in [false, true] {
                 // none, one tool, another, and all of them
-                for tools in [0, 2, 4, 7] {
+                let all_tools = (1 << TOOLS.len()) - 1;
+                for tools in [0, tool_bit("svelte-kit"), tool_bit("vitest"), all_tools] {
+                    // an entry in no project is `gro run`'s, whose code
+                    // writes nothing it isn't granted and which grants no
+                    // program of the table
+                    if unbounded && (writes_root || tools != 0) {
+                        continue;
+                    }
                     for write in any() {
                         for vitest in any() {
-                            if vitest.is_some() && tools & 4 == 0 {
+                            if vitest.is_some() && tools & tool_bit("vitest") == 0 {
                                 continue;
                             }
                             let cargos = std::iter::once(Cargo::No)
@@ -772,7 +1028,7 @@ fn the_plan_holds_its_promises_over_every_instance() {
     let instances = instances();
     // planned on every core, each instance once
     let threads = std::thread::available_parallelism().map_or(1, usize::from);
-    let answers: HashMap<Instance, Option<Access>> = std::thread::scope(|scope| {
+    let answers: HashMap<Instance, Result<Access, PlanRefusal>> = std::thread::scope(|scope| {
         let tool_sets = &tool_sets;
         // every thread spawned before any is joined
         #[expect(
@@ -798,14 +1054,28 @@ fn the_plan_holds_its_promises_over_every_instance() {
     let mut found = Found::default();
     let mut planned = 0;
     for instance in &instances {
-        let Some(it) = &answers[instance] else {
+        // the plan refuses exactly what its module doc owes
+        let owed = owed_refusal(instance);
+        let refused = answers[instance].as_ref().err();
+        let agrees = match (owed, refused) {
+            (None, None) => true,
+            (Some(owed), Some(refusal)) => owed.is(refusal),
+            _ => false,
+        };
+        if !agrees {
+            let key = format!("refused {:?}, owed {owed:?}", refused.is_some());
+            found.fail(key, instance, || {
+                refused.map_or_else(|| "planned".into(), ToString::to_string)
+            });
+        }
+        let Ok(it) = &answers[instance] else {
             continue;
         };
         planned += 1;
         let fewer: Vec<_> = instance
             .each_one_fewer()
             .into_iter()
-            .filter_map(|(flag, fewer)| Some((flag, answers[&fewer].as_ref()?)))
+            .filter_map(|(flag, fewer)| Some((flag, answers[&fewer].as_ref().ok()?)))
             .collect();
         let without_write = instance.write.and_then(|_| {
             answers[&Instance {
@@ -813,8 +1083,10 @@ fn the_plan_holds_its_promises_over_every_instance() {
                 ..*instance
             }]
                 .as_ref()
+                .ok()
         });
         hold(instance, it, &fewer, without_write, &tool_sets, &mut found);
+        hold_grants(instance, it, &tool_sets, &mut found);
     }
     assert!(
         planned > instances.len() / 2,
@@ -822,10 +1094,12 @@ fn the_plan_holds_its_promises_over_every_instance() {
         instances.len()
     );
     let hypotheses = BTreeSet::from([
+        "P1",
         "P2",
         "P3",
         "P4",
         "P5",
+        "P7",
         "P8",
         "P9",
         "P10",
@@ -836,6 +1110,14 @@ fn the_plan_holds_its_promises_over_every_instance() {
         "--allow-run-write=cargo=",
         "--allow-run=cargo",
         "--allow-temp",
+        "grants the closure",
+        "grants --allow-write=",
+        "grants --allow-read=",
+        "grants --allow-run-in=",
+        "grants --allow-run-write=vitest=",
+        "grants --allow-run-write=cargo=",
+        "grants the private directory",
+        "grants a tool directory",
     ]);
     let unmet: Vec<_> = hypotheses
         .iter()

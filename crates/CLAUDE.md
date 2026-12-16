@@ -208,7 +208,9 @@ Most suites' module docs have what they hold and what they need. What a plain
   change to what holds a row: regenerate it with `UPDATE_FIXTURES=1` only
   where that's meant.
 - The plan's properties (`gro_runtime`'s `confine/tests/properties.rs`)
-  assert the promises of a model of the box (`confine/model.rs`), which
+  hold that the plan refuses exactly what its module doc owes, and assert, of
+  a model of the box (`confine/model.rs`), the promises and what each flag,
+  the closure, and each tool asks for, which
   `run_box`'s `modeled_*` cases hold to the kernel for a hand-picked sample
   of instances, each listing the probed paths its layout skips. A
   disagreement printed there is a bug in the model or the plan, and a change

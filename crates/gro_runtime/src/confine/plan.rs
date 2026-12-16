@@ -777,8 +777,14 @@ impl BoxPlan {
     ///
     /// # Errors
     ///
-    /// Returns the first [`PlanRefusal`]: a write flag above the root, a script `node` no run-in
-    /// flag admits, a `node_modules` symlink above the root.
+    /// Returns the first [`PlanRefusal`], in this order: a write flag or a
+    /// directory `--allow-run-write=` lists holding the root; one that
+    /// `--allow-run-write=` lists under a dot-entry or `node_modules`, and no
+    /// write flag short of the root names, where gro's own code writes the
+    /// whole project; for a run in a project, a `node_modules` symlink to
+    /// anything but a `node_modules` neither in the project nor holding it;
+    /// git's files or cargo's and rustup's reads unreadable for a run that
+    /// may start them; a script `node` no run-in flag admits.
     pub fn for_run(inputs: &BoxInputs, facts: &BoxFacts) -> Result<Self, PlanRefusal> {
         refuse(inputs, facts)?;
         let mut plan = Self {
