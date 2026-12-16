@@ -1521,14 +1521,14 @@ class NodeFsDir extends NodeFsReadDir implements FsDir {
 			// source whose parent is refused is the failure, whatever the destination's
 			throw (
 				(await to_parent_error(source, from_lexical, to_lexical)) ??
-				(await to_destination_error(error, source, from_lexical, to_lexical))
+				(await to_destination_error(error, this.#root, from, source, from_lexical, to_lexical))
 			);
 		}
 		try {
 			// a trailing `/` on either end makes the kernel require a directory, never a symlink
 			await rename(to_op_path(source, from_lexical), to_op_path(target, to_lexical));
 		} catch (error) {
-			throw await to_two_path_error(error, source, from_lexical, to_lexical);
+			throw await to_two_path_error(error, this.#root, from, source, from_lexical, to_lexical);
 		}
 	}
 
@@ -1564,7 +1564,7 @@ class NodeFsDir extends NodeFsReadDir implements FsDir {
 				throw to_refusal(undefined, `${source_path} isn't a regular file`);
 			}
 		} catch (error) {
-			throw await to_two_path_error(error, source, from_lexical, to_lexical);
+			throw await to_two_path_error(error, this.#root, from, source, from_lexical, to_lexical);
 		}
 		let target: string;
 		try {
@@ -1575,7 +1575,7 @@ class NodeFsDir extends NodeFsReadDir implements FsDir {
 			const follow = recursive ? found !== null || to_lexical.dir : !to_lexical.dir;
 			target = await confine(this.#root, to, to_lexical, follow);
 		} catch (error) {
-			throw await to_destination_error(error, source, from_lexical, to_lexical);
+			throw await to_destination_error(error, this.#root, from, source, from_lexical, to_lexical);
 		}
 		try {
 			const target_path = to_op_path(target, to_lexical);
@@ -1592,7 +1592,7 @@ class NodeFsDir extends NodeFsReadDir implements FsDir {
 				await copy_file(source_path, found, target_path, there);
 			}
 		} catch (error) {
-			throw await to_two_path_error(error, source, from_lexical, to_lexical);
+			throw await to_two_path_error(error, this.#root, from, source, from_lexical, to_lexical);
 		}
 	}
 
@@ -1675,12 +1675,37 @@ const confine_end = async (
 };
 
 /**
+ * Whether a two-path op's source is there, read beneath the handle as the runtime's builtin reads
+ * it: `source`, its confined path, as it is, but a path a `/` follows confined again with its
+ * final symlink followed, since the `/` follows it, so a link out of the handle, or one that
+ * loops, is not there, and nothing outside the handle is read to tell.
+ */
+const is_source_there = async (
+	root: Root,
+	from: string,
+	source: string,
+	from_lexical: LexicalPath
+): Promise<boolean> => {
+	try {
+		const path = from_lexical.dir
+			? to_op_path(await confine(root, from, from_lexical, true), from_lexical)
+			: source;
+		await lstat(path);
+		return true;
+	} catch {
+		return false;
+	}
+};
+
+/**
  * Classifies a two-path op's failure. A missing entry or a non-directory could be
  * either end's, so on those alone this checks whether the source is there,
  * and names the source when it isn't, else the destination.
  */
 const to_two_path_error = async (
 	error: unknown,
+	root: Root,
+	from: string,
 	source: string,
 	from_lexical: LexicalPath,
 	to_lexical: LexicalPath
@@ -1688,11 +1713,7 @@ const to_two_path_error = async (
 	const code = code_of(error);
 	let path = from_lexical.path;
 	if (code === 'ENOENT' || code === 'ENOTDIR') {
-		const source_exists = await lstat(to_op_path(source, from_lexical)).then(
-			() => true,
-			() => false
-		);
-		if (source_exists) path = to_lexical.path;
+		if (await is_source_there(root, from, source, from_lexical)) path = to_lexical.path;
 	}
 	return new FsError(to_kind(code), path, {
 		cause: new Error(`${from_lexical.path} -> ${to_lexical.path}`, { cause: error })
@@ -1706,17 +1727,15 @@ const to_two_path_error = async (
  */
 const to_destination_error = async (
 	error: unknown,
+	root: Root,
+	from: string,
 	source: string,
 	from_lexical: LexicalPath,
 	to_lexical: LexicalPath
 ): Promise<FsError> => {
 	const failure = to_fs_error(error, to_lexical.path);
 	if (failure.kind !== 'not_found' && failure.kind !== 'not_a_directory') return failure;
-	const source_exists = await lstat(to_op_path(source, from_lexical)).then(
-		() => true,
-		() => false
-	);
-	if (source_exists) return failure;
+	if (await is_source_there(root, from, source, from_lexical)) return failure;
 	return new FsError(failure.kind, from_lexical.path, {
 		cause: new Error(`${from_lexical.path} -> ${to_lexical.path}`, { cause: failure })
 	});

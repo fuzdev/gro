@@ -16,7 +16,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
 import { fs, type DirEntry, type FsDir } from '#lib/fs.ts';
-import { FsError } from '#lib/fs_error.ts';
+import { FsError, type FsErrorKind } from '#lib/fs_error.ts';
 import { format_error_detail } from '#lib/error_detail.ts';
 import {
 	assert_fs_error_rejects,
@@ -672,6 +672,24 @@ describe('rename and copy', () => {
 		if (process.getuid?.() !== 0) {
 			await assert_fs_error_rejects(dir.copy('suid', 'suid'), 'permission_denied');
 		}
+	});
+
+	test('a source a `/` follows through a symlink out is no source, never read outside', async () => {
+		await dir.write('a.txt', 'a');
+		await dir.mkdir('tree');
+		// to a directory outside, which a read through the link would find there
+		symlinkSync(sandbox.outside, join(sandbox.root, 'out'));
+		symlinkSync('tree', join(sandbox.root, 'tree_link'));
+		const named = async (promise: Promise<unknown>, kind: FsErrorKind): Promise<string> =>
+			(await assert_fs_error_rejects(promise, kind)).path;
+		const out = join(sandbox.root, 'out');
+		assert.strictEqual(await named(dir.rename('out/', 'moved'), 'not_a_directory'), out);
+		assert.strictEqual(await named(dir.rename('out/', 'missing/x'), 'not_found'), out);
+		assert.strictEqual(await named(dir.rename('out/', 'a.txt/x'), 'not_a_directory'), out);
+		// one beneath the handle is there, so the destination is named
+		const moved = join(sandbox.root, 'moved');
+		assert.strictEqual(await named(dir.rename('tree_link/', 'moved'), 'not_a_directory'), moved);
+		assert.deepEqual(readdirSync(sandbox.outside), ['secret.txt']);
 	});
 
 	test("rename refuses the handle's own directory at either end", async () => {
