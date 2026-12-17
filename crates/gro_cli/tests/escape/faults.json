@@ -14,6 +14,7 @@
 			"promise": "P1",
 			"what": "a write flag or an `--allow-run-write=` directory above the root is planned, not refused, so the run writes the policy file",
 			"test": "crates/gro_runtime/src/confine/tests/properties.rs::the_plan_holds_its_promises_over_every_instance",
+			"expect": "P1 ",
 			"file": "crates/gro_runtime/src/confine/plan.rs",
 			"old": "real != root && root.starts_with(real)",
 			"new": "false && real != root && root.starts_with(real)"
@@ -68,6 +69,7 @@
 			"promise": "P6",
 			"what": "any grant flag drops the tool directories' rules, so adding one narrows the box",
 			"test": "crates/gro_runtime/src/confine/tests/properties.rs::the_plan_holds_its_promises_over_every_instance",
+			"expect": "P6 ",
 			"file": "crates/gro_runtime/src/confine/plan.rs",
 			"old": "if dir.in_node_modules() && facts.node_modules != NodeModules::Directory {",
 			"new": "if !inputs.flags.is_empty() || dir.in_node_modules() && facts.node_modules != NodeModules::Directory {"
@@ -100,6 +102,16 @@
 			"new": "            Rights::READ | Rights::WRITE\n        } else {"
 		},
 		{
+			"name": "P8_plain_writes_make_symlinks",
+			"promise": "P8",
+			"what": "the rights a plain write grants keep making symlinks and FIFOs and moving entries in, so a tool directory takes a symlink",
+			"test": "crates/gro_cli/tests/run_box/modeled.rs::run",
+			"case": "modeled_tool_dirs",
+			"file": "crates/gro_runtime/src/confine/rules.rs",
+			"old": "            if !self.special {",
+			"new": "            if false && !self.special {"
+		},
+		{
 			"name": "P9_git_home_unlisted",
 			"promise": "P9",
 			"what": "git's home config is read for no listed reason",
@@ -127,10 +139,21 @@
 			"new": "let executes = true;"
 		},
 		{
+			"name": "P10_reading_executes",
+			"promise": "P10",
+			"what": "the Landlock rights of reading grant executing too, so a program executes whatever it may read",
+			"test": "crates/gro_cli/tests/run_box/modeled.rs::run",
+			"case": "modeled_check",
+			"file": "crates/gro_runtime/src/confine/rules.rs",
+			"old": "make_bitflags!(AccessFs::{ReadFile | ReadDir})",
+			"new": "make_bitflags!(AccessFs::{ReadFile | ReadDir | Execute})"
+		},
+		{
 			"name": "plan_run_writes_not_executed",
 			"promise": null,
 			"what": "no `--allow-run-write=` directory is executable, cargo's included",
 			"test": "crates/gro_runtime/src/confine/tests/properties.rs::the_plan_holds_its_promises_over_every_instance",
+			"expect": "run executes missing ",
 			"file": "crates/gro_runtime/src/confine/plan.rs",
 			"old": "let executes = inputs.needs.executes_writes(&grant.program);",
 			"new": "let executes = false && inputs.needs.executes_writes(&grant.program);"
@@ -176,6 +199,7 @@
 			"promise": null,
 			"what": "the plan takes a write flag or an `--allow-run-write=` directory naming the root for one holding it, and refuses it",
 			"test": "crates/gro_runtime/src/confine/tests/properties.rs::the_plan_holds_its_promises_over_every_instance",
+			"expect": "refused true, owed None",
 			"file": "crates/gro_runtime/src/confine/plan.rs",
 			"old": "real != root && root.starts_with(real)",
 			"new": "root.starts_with(real)"
@@ -185,6 +209,7 @@
 			"promise": null,
 			"what": "the plan grants nothing for what `--allow-write=` names",
 			"test": "crates/gro_runtime/src/confine/tests/properties.rs::the_plan_holds_its_promises_over_every_instance",
+			"expect": "grants --allow-write= ",
 			"file": "crates/gro_runtime/src/confine/plan.rs",
 			"old": "                DirFlag::Write => {\n                    let rights = self.flag_write_rights(&flag.real);\n                    self.beneath(Anchor::Slash, beneath_root(&flag.real), rights, source);\n                }",
 			"new": "                DirFlag::Write => {}"
@@ -194,6 +219,7 @@
 			"promise": null,
 			"what": "the plan grants nothing for what `--allow-read=` names",
 			"test": "crates/gro_runtime/src/confine/tests/properties.rs::the_plan_holds_its_promises_over_every_instance",
+			"expect": "grants --allow-read= ",
 			"file": "crates/gro_runtime/src/confine/plan.rs",
 			"old": "                DirFlag::Read => {\n                    self.real(&flag.real, RealRights::Read, Need::Required, source);\n                }",
 			"new": "                DirFlag::Read => {}"
@@ -203,6 +229,7 @@
 			"promise": null,
 			"what": "a program reads but can't write the directory `--allow-run-write=` names for it",
 			"test": "crates/gro_runtime/src/confine/tests/properties.rs::the_plan_holds_its_promises_over_every_instance",
+			"expect": "grants --allow-run-write=",
 			"file": "crates/gro_runtime/src/confine/program.rs",
 			"old": "Some(named) if named == index => rights,",
 			"new": "Some(named) if named == index => rights.without_write(),"
@@ -212,6 +239,7 @@
 			"promise": null,
 			"what": "a program reads but can't write its own tool directories",
 			"test": "crates/gro_runtime/src/confine/tests/properties.rs::the_plan_holds_its_promises_over_every_instance",
+			"expect": "grants a tool directory ",
 			"file": "crates/gro_runtime/src/confine/program.rs",
 			"old": "RuleSource::ToolDir(dir) if writes.tool_dirs.contains(dir) => rights,",
 			"new": "RuleSource::ToolDir(dir) if writes.tool_dirs.contains(dir) => rights.without_write(),"
@@ -221,6 +249,7 @@
 			"promise": null,
 			"what": "a run whose own code writes the root is planned with a program's `--allow-run-write=` directory under an entry its write set leaves out, not refused",
 			"test": "crates/gro_runtime/src/confine/tests/properties.rs::the_plan_holds_its_promises_over_every_instance",
+			"expect": "refused false, owed Some",
 			"file": "crates/gro_runtime/src/confine/plan.rs",
 			"old": "    if let Some(cause) = root_writer(inputs)\n",
 			"new": "    if let Some(cause) = root_writer(inputs).filter(|_| false)\n"
@@ -230,6 +259,7 @@
 			"promise": null,
 			"what": "the plan grants nothing for what `--allow-run-in=` names",
 			"test": "crates/gro_runtime/src/confine/tests/properties.rs::the_plan_holds_its_promises_over_every_instance",
+			"expect": "grants --allow-run-in= ",
 			"file": "crates/gro_runtime/src/confine/plan.rs",
 			"old": "                DirFlag::RunIn => {\n                    self.real(&flag.real, RealRights::ReadExecute, Need::Required, source);\n                }",
 			"new": "                DirFlag::RunIn => {}"
@@ -239,6 +269,7 @@
 			"promise": null,
 			"what": "the plan grants no rule for the run's private directory",
 			"test": "crates/gro_runtime/src/confine/tests/properties.rs::the_plan_holds_its_promises_over_every_instance",
+			"expect": "grants the private directory ",
 			"file": "crates/gro_runtime/src/confine/plan.rs",
 			"old": "        if plan.private_temp {",
 			"new": "        if false && plan.private_temp {"
@@ -248,6 +279,7 @@
 			"promise": null,
 			"what": "a run whose tools may start git reads none of git's home config",
 			"test": "crates/gro_runtime/src/confine/tests/properties.rs::the_plan_holds_its_promises_over_every_instance",
+			"expect": "P9 missing ",
 			"file": "crates/gro_runtime/src/confine/plan.rs",
 			"old": "for git in &facts.git_home {",
 			"new": "for git in facts.git_home.iter().filter(|_| false) {"
@@ -257,6 +289,7 @@
 			"promise": null,
 			"what": "a run granted cargo reads none of cargo's config files",
 			"test": "crates/gro_runtime/src/confine/tests/properties.rs::the_plan_holds_its_promises_over_every_instance",
+			"expect": "P9 missing ",
 			"file": "crates/gro_runtime/src/confine/plan.rs",
 			"old": "for (path, source) in &facts.need_reads {",
 			"new": "for (path, source) in facts.need_reads.iter().filter(|(_, source)| *source != RuleSource::CargoConfig) {"
@@ -266,6 +299,7 @@
 			"promise": null,
 			"what": "the project's `node_modules` is read but not executed",
 			"test": "crates/gro_runtime/src/confine/tests/properties.rs::the_plan_holds_its_promises_over_every_instance",
+			"expect": "run executes missing ",
 			"file": "crates/gro_runtime/src/confine/plan.rs",
 			"old": "rights: Rights::READ | Rights::EXECUTE,",
 			"new": "rights: Rights::READ,"
@@ -275,6 +309,7 @@
 			"promise": null,
 			"what": "the pinned `node` is read but not executed",
 			"test": "crates/gro_runtime/src/confine/tests/properties.rs::the_plan_holds_its_promises_over_every_instance",
+			"expect": "run executes missing ",
 			"file": "crates/gro_runtime/src/confine/plan.rs",
 			"old": "self.real(path, RealRights::ReadExecute, Need::Required, source);",
 			"new": "self.real(path, if source == RuleSource::Node { RealRights::Read } else { RealRights::ReadExecute }, Need::Required, source);"
@@ -284,6 +319,7 @@
 			"promise": null,
 			"what": "where a linked `node_modules` leads is read but not executed",
 			"test": "crates/gro_runtime/src/confine/tests/properties.rs::the_plan_holds_its_promises_over_every_instance",
+			"expect": "run executes missing ",
 			"file": "crates/gro_runtime/src/confine/plan.rs",
 			"old": "if let Some(real) = plan.node_modules_link.clone() {\n            plan.real(\n                &real,\n                read_maybe_execute,",
 			"new": "if let Some(real) = plan.node_modules_link.clone() {\n            plan.real(\n                &real,\n                RealRights::Read,"
@@ -293,6 +329,7 @@
 			"promise": null,
 			"what": "a rustup proxy's box reads rustup's toolchains but executes none",
 			"test": "crates/gro_runtime/src/confine/tests/properties.rs::the_plan_holds_its_promises_over_every_instance",
+			"expect": "P10 missing ",
 			"file": "crates/gro_runtime/src/confine/program.rs",
 			"old": "RuleSource::RustupToolchains if !writes.toolchains => {",
 			"new": "RuleSource::RustupToolchains => {"

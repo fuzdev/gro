@@ -21,7 +21,10 @@
 //! `FAILED`, which libtest prints and so does each target with no harness,
 //! for each case it runs whole: a run that ends before the test reports is
 //! a miss, never a catch, so another case failing or the checkout changing
-//! mid-run can't stand in for the fault's.
+//! mid-run can't stand in for the fault's. A fault with an `expect` is
+//! caught only when a line of the run's output also begins with it: a test
+//! that holds many properties, like the plan's, fails for a fault of any of
+//! them, so its faults name the property whose failure shows theirs.
 //!
 //! A run plants in the checkout itself, one file at a time, so it shares
 //! the checkout with whatever else builds there. Under cargo's target
@@ -64,6 +67,9 @@ struct Fault {
     old: String,
     /// What replaces it.
     new: String,
+    /// For a test that holds many properties, what a line of its failure
+    /// begins with when the fault's own property fails.
+    expect: Option<String>,
 }
 
 /// How a test named `<path>::<fn>` runs under cargo.
@@ -137,6 +143,7 @@ fn parse_faults(text: &str) -> Result<Vec<Fault>, String> {
                 file: field("file")?,
                 old: field("old")?,
                 new: field("new")?,
+                expect: fault["expect"].as_str().map(str::to_owned),
             })
         })
         .collect()
@@ -260,6 +267,11 @@ fn cargo(root: &Path, args: &[String]) -> Result<(bool, String, String), XtaskEr
         String::from_utf8_lossy(&output.stdout).into_owned(),
         String::from_utf8_lossy(&output.stderr).into_owned(),
     ))
+}
+
+/// Whether a line of `output` begins with `expect`.
+fn shows(expect: &str, output: &str) -> bool {
+    output.lines().any(|line| line.starts_with(expect))
 }
 
 /// The last lines of `text`, for a failure's message.
@@ -488,7 +500,7 @@ pub fn faults(root: &Path, names: &[String]) -> Result<(), XtaskError> {
                 tail(&stderr)
             )));
         }
-        let (_, stdout, _) = cargo(root, &run.run_args())?;
+        let (_, stdout, stderr) = cargo(root, &run.run_args())?;
         planted.restore()?;
         let caught = outcome(&run.name, &stdout);
         println!("[xtask] {}: {} {caught:?}", fault.name, run.name);
@@ -496,6 +508,16 @@ pub fn faults(root: &Path, names: &[String]) -> Result<(), XtaskError> {
             survived.push(format!(
                 "{} ({} {caught:?}, in {})",
                 fault.name, run.name, fault.test
+            ));
+        } else if let Some(expect) = &fault.expect
+            && !shows(expect, &format!("{stdout}\n{stderr}"))
+        {
+            // the test failed, but for another property than the fault's
+            survived.push(format!(
+                "{} ({} failed, but no line begins `{expect}`; its failure:\n{})",
+                fault.name,
+                run.name,
+                tail(&stdout)
             ));
         }
     }
@@ -609,6 +631,16 @@ mod tests {
     }
 
     #[test]
+    fn a_fault_s_expect_is_the_start_of_a_line() {
+        let out = "thread 'x' panicked at a.rs:1:2:\nP1 run: /p in I\nP10 missing run: /q in J\n";
+        assert!(shows("P1 ", out));
+        assert!(shows("P10 missing", out));
+        // within a line is not the start of one
+        assert!(!shows("run: /p", out));
+        assert!(!shows("P2 ", out));
+    }
+
+    #[test]
     fn the_kept_faults_parse() {
         let text = fs::read_to_string(crate::root().join(FAULTS_FILE)).unwrap();
         let faults = parse_faults(&text).unwrap();
@@ -628,6 +660,7 @@ mod tests {
             file: String::new(),
             old: String::new(),
             new: String::new(),
+            expect: None,
         };
         let all = vec![
             fault("P3_a", Some("P3")),

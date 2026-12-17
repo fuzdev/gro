@@ -201,7 +201,10 @@ Most suites' module docs have what they hold and what they need. What a plain
 - The escape suite's promises (`tests/escape/promises.rs`) each have a kept
   fault (`tests/escape/faults.json`) or a stated reason for none: an
   anchored edit that breaks the promise, and a test on its row that must
-  fail with it planted. A fault with no promise is named `plan_`, breaking
+  fail with it planted. A fault of the plan's properties, one test holding
+  every property, also names its `expect`, what a line of the failure
+  begins with when the fault's own property fails, so another check
+  failing first isn't a catch. A fault with no promise is named `plan_`, breaking
   the plan's grants or refusals, or `suite_`, breaking a part of the suite. The census, in the gate, holds each fault to the
   tree; `cargo xtask faults [NAME...]` plants each in this checkout and
   runs its test. It rebuilds for each fault, too slow for `cargo xtask

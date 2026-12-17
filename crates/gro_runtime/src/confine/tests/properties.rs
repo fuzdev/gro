@@ -753,14 +753,16 @@ fn the_plan_holds_its_promises_over_every_instance() {
             .flat_map(|chunk| chunk.join().unwrap())
             .collect()
     });
-    // each instance `run_box` holds to the kernel is one planned here
-    for (name, instance) in SAMPLE {
-        assert!(
-            answers.get(instance).is_some_and(Result::is_ok),
-            "the sample's {name} is no planned instance of the product"
-        );
-    }
     let mut found = Found::default();
+    // each instance `run_box` holds to the kernel is one planned here,
+    // reported beside the properties, so a fault's own check still runs
+    for (name, instance) in SAMPLE {
+        if !answers.get(instance).is_some_and(Result::is_ok) {
+            found.fail(format!("sample {name}"), instance, || {
+                "no planned instance of the product".into()
+            });
+        }
+    }
     let mut planned = 0;
     for instance in &instances {
         // the plan refuses exactly what its module doc owes

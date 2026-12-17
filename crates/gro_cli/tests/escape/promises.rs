@@ -314,6 +314,7 @@ const PROMISES: &[Promise] = &[
             "crates/gro_cli/tests/escape/realm.rs::ROWS",
             "crates/gro_cli/tests/verb_box/linked.rs::a_linked_node_modules_is_written_only_by_a_program_s_flag",
             "crates/gro_cli/tests/verb_box/linked.rs::a_write_flag_on_a_linked_node_modules_writes_through_the_link",
+            "crates/gro_cli/tests/run_box/modeled.rs::run",
         ],
         leaves: Some(
             "A run or program that may write `dist`, or another checkout's `.svelte-kit` by a \
@@ -386,6 +387,7 @@ const PROMISES: &[Promise] = &[
             "crates/gro_runtime/src/confine/tests/needs.rs::cargo_alone_executes_what_it_writes",
             "crates/gro_runtime/src/confine/tests/program.rs::a_program_takes_the_run_s_rules_but_its_writes",
             PLAN_PROPERTIES,
+            "crates/gro_cli/tests/run_box/modeled.rs::run",
         ],
         leaves: Some(
             "No wall against code: `/usr` is executable in every box, so a granted `sh` starts \
@@ -879,8 +881,11 @@ fn every_promise_is_held_or_its_gap_stated() {
 /// unless the test it names fails.
 const FAULTS: &str = "crates/gro_cli/tests/escape/faults.json";
 
-/// The keys of a fault in [`FAULTS`], and `case` beside them for a case
-/// of a target with no harness that its function runs under another name.
+/// The keys of a fault in [`FAULTS`], and beside them `case`, for a case
+/// of a target with no harness that its function runs under another name,
+/// and `expect`, what a line of the test's failure begins with when the
+/// fault's own property fails, which a fault of [`PLAN_PROPERTIES`] needs:
+/// it holds every property in one test, so failing shows nothing alone.
 const FAULT_KEYS: [&str; 7] = ["name", "promise", "what", "test", "file", "old", "new"];
 
 /// Every kept fault still applies, its text occurring exactly once in its
@@ -912,7 +917,7 @@ fn every_promise_has_a_kept_fault_that_still_applies() {
         let mut keys: Vec<&str> = fault
             .keys()
             .map(String::as_str)
-            .filter(|key| *key != "case")
+            .filter(|key| !["case", "expect"].contains(key))
             .collect();
         keys.sort_unstable();
         let mut expected = FAULT_KEYS;
@@ -930,6 +935,13 @@ fn every_promise_has_a_kept_fault_that_still_applies() {
             wrong.push(format!("{name}: says nothing, or changes nothing"));
         }
         let test = field("test");
+        match fault.get("expect").map(serde_json::Value::as_str) {
+            None if test == PLAN_PROPERTIES => wrong.push(format!(
+                "{name}: {test} holds every property, so it needs an `expect`"
+            )),
+            Some(None | Some("")) => wrong.push(format!("{name}: an empty or non-string `expect`")),
+            _ => {}
+        }
         match fault["promise"].as_str() {
             Some(id) => {
                 faulted.insert(id);
