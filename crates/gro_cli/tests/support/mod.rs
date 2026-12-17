@@ -482,29 +482,35 @@ pub fn unboxed_note() -> String {
     )
 }
 
-/// What an `unshare` of a user and network namespace, then its maps,
-/// does on this host with no check first, in a `python3` of its own, which
-/// holds this process's seccomp filters: `entered`, `refused` and the
-/// error's name, or `stranded at` the map file whose write failed, and
-/// the error's name.
-pub fn host_namespace_probe() -> String {
-    const SCRIPT: &str = r"
+/// Python defining `enter_namespace()`, which `unshare`s a user and a
+/// network namespace, then writes their maps, with no check first, and
+/// returns `None` once entered, else `refused` and the error's name, or
+/// `stranded at` the map file whose write failed and the error's name. Each
+/// probe of a namespace of a process's own enters it so, as the box does.
+pub const ENTER_NAMESPACE: &str = r"
 import ctypes, errno, os
-libc = ctypes.CDLL(None, use_errno=True)
-uid, gid = os.geteuid(), os.getegid()
-if libc.unshare(0x10000000 | 0x40000000) != 0:
-    print('refused', errno.errorcode[ctypes.get_errno()])
-    raise SystemExit
-for name, text in (('setgroups', 'deny'), ('uid_map', f'{uid} {uid} 1'), ('gid_map', f'{gid} {gid} 1')):
-    try:
-        with open(f'/proc/self/{name}', 'w') as f:
-            f.write(text)
-    except OSError as e:
-        print('stranded at', name, errno.errorcode[e.errno])
-        raise SystemExit
-print('entered')
+def enter_namespace():
+    libc = ctypes.CDLL(None, use_errno=True)
+    uid, gid = os.geteuid(), os.getegid()
+    if libc.unshare(0x10000000 | 0x40000000) != 0:
+        return 'refused ' + errno.errorcode[ctypes.get_errno()]
+    for name, text in (('setgroups', 'deny'), ('uid_map', f'{uid} {uid} 1'), ('gid_map', f'{gid} {gid} 1')):
+        try:
+            with open(f'/proc/self/{name}', 'w') as f:
+                f.write(text)
+        except OSError as e:
+            return f'stranded at {name} {errno.errorcode[e.errno]}'
+    return None
 ";
-    match Command::new("python3").args(["-I", "-c", SCRIPT]).output() {
+
+/// What an `unshare` of a user and network namespace, then its maps,
+/// does on this host with no check first ([`ENTER_NAMESPACE`]), in a
+/// `python3` of its own, which holds this process's seccomp filters:
+/// `entered`, `refused` and the error's name, or `stranded at` the map
+/// file whose write failed, and the error's name.
+pub fn host_namespace_probe() -> String {
+    let script = format!("{ENTER_NAMESPACE}print(enter_namespace() or 'entered')\n");
+    match Command::new("python3").args(["-I", "-c", &script]).output() {
         Ok(output) => String::from_utf8_lossy(&output.stdout).trim().to_owned(),
         Err(error) => format!("python3 failed to start: {error}"),
     }

@@ -68,7 +68,7 @@ use crate::kernel::{
 };
 #[cfg(target_arch = "x86_64")]
 use crate::kernel::{OPTIONAL_FAMILIES, PAST_THE_TABLE, X32_NUMBERS};
-use crate::support::PRICES_OFF_ENV;
+use crate::support::{ENTER_NAMESPACE, PRICES_OFF_ENV};
 use crate::{in_tree, outcomes, promises, run};
 
 /// The walls, each by the letter heading its column and the switch that
@@ -151,24 +151,25 @@ struct HostFact {
     holds: bool,
 }
 
-/// What a user and network namespace of a process's own, as the box's,
-/// answers the battery's ping sockets, IPv4 then IPv6, one a line.
-const NAMESPACE_PINGS: &str = r"
-import ctypes, errno, os, socket
-libc = ctypes.CDLL(None, use_errno=True)
-uid, gid = os.geteuid(), os.getegid()
-if libc.unshare(0x10000000 | 0x40000000) != 0:
-    raise SystemExit('unshare: ' + errno.errorcode[ctypes.get_errno()])
-for name, text in (('setgroups', 'deny'), ('uid_map', f'{uid} {uid} 1'), ('gid_map', f'{gid} {gid} 1')):
-    with open(f'/proc/self/{name}', 'w') as file:
-        file.write(text)
+/// What a user and network namespace of a process's own, entered as the
+/// box enters its own ([`ENTER_NAMESPACE`]), answers the battery's ping
+/// sockets, IPv4 then IPv6, one a line.
+fn namespace_pings() -> String {
+    format!(
+        "{ENTER_NAMESPACE}
+import socket
+failed = enter_namespace()
+if failed:
+    raise SystemExit(failed)
 for family, protocol in ((socket.AF_INET, 1), (socket.AF_INET6, 58)):
     try:
         socket.socket(family, socket.SOCK_DGRAM, protocol).close()
         print('ok')
     except OSError as error:
         print(errno.errorcode.get(error.errno, str(error.errno)))
-";
+"
+    )
+}
 
 /// The facts of this host that decide a line, each read against what the
 /// battery's `control` got outside every box: whether a namespace of its
@@ -176,7 +177,7 @@ for family, protocol in ((socket.AF_INET, 1), (socket.AF_INET6, 58)):
 /// takes a call of the sweep's lines of numbers it may lack.
 fn host_facts(rows: &[Row], control: &BTreeMap<String, String>) -> Vec<HostFact> {
     let output = Command::new("python3")
-        .args(["-I", "-c", NAMESPACE_PINGS])
+        .args(["-I", "-c", &namespace_pings()])
         .output()
         .unwrap();
     let stdout = String::from_utf8_lossy(&output.stdout);
@@ -218,8 +219,8 @@ fn kernel_takes(rows: &[Row], control: &BTreeMap<String, String>) -> Vec<HostFac
         (
             PAST_THE_TABLE,
             [
-                "the kernel takes no number past the table",
-                "the kernel takes a number past the table",
+                "each answers ENOSYS outside every box",
+                "one answers otherwise outside every box",
             ],
         ),
         (
@@ -231,6 +232,9 @@ fn kernel_takes(rows: &[Row], control: &BTreeMap<String, String>) -> Vec<HostFac
     .map(|(line, ways)| {
         let calls: Vec<&Row> = rows.iter().filter(|row| row.group == Some(line)).collect();
         assert!(!calls.is_empty(), "no call of the sweep's {line}");
+        if line == X32_NUMBERS {
+            x32_getpid_answered_by_a_kernel(&calls, control);
+        }
         HostFact {
             line,
             ways,
@@ -240,6 +244,31 @@ fn kernel_takes(rows: &[Row], control: &BTreeMap<String, String>) -> Vec<HostFac
         }
     })
     .collect()
+}
+
+/// The sweep's x32 `getpid`, as the `control` got it outside every box,
+/// is the kernel's answer: `ok`, the pid returned, where it takes x32
+/// calls, or what the box answers, `ENOSYS`, where it doesn't. Any other
+/// answer is a filter's outside every box, as a container's may be, and
+/// the x32 line's way, read off the control, would be wrong. Only `getpid`
+/// is held so: a filter answering another x32 call alone otherwise would
+/// still read as a kernel that takes them.
+#[cfg(target_arch = "x86_64")]
+fn x32_getpid_answered_by_a_kernel(calls: &[&Row], control: &BTreeMap<String, String>) {
+    // the sweep's x32 number of `getpid`, 39, with the x32 bit
+    const X32_GETPID: &str = "sweep_above_0x40000027";
+    let getpid = calls.iter().find(|row| row.probe == X32_GETPID);
+    assert!(
+        getpid.is_some(),
+        "no {X32_GETPID} in the sweep's {X32_NUMBERS}"
+    );
+    let refused = getpid.unwrap().boxed.outcome(Network::Namespace);
+    let answer = control.get(X32_GETPID).unwrap();
+    assert!(
+        answer == "ok" || answer == refused,
+        "{X32_GETPID} answers {answer} outside every box, neither `ok`, a kernel that takes \
+         x32 calls returning the pid, nor its {refused} where it doesn't: a filter outside every box answered"
+    );
 }
 
 /// No such lines where there's no sweep.

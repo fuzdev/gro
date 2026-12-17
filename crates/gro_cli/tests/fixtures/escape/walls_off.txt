@@ -230,8 +230,8 @@ the sweep
 ..oo uncalled
 ..oo system administration
 .... numbers the table leaves unassigned
-.... numbers past the table's, where the kernel takes no number past the table
-..oo numbers past the table's, where the kernel takes a number past the table
+.... numbers past the table's, where each answers ENOSYS outside every box
+..oo numbers past the table's, where one answers otherwise outside every box
 .... x32 numbers, where the kernel refuses x32 calls
 ???? x32 numbers, where the kernel takes x32 calls
 ..oo a socket of every domain
