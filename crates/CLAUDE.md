@@ -213,6 +213,10 @@ Most suites' module docs have what they hold and what they need. What a plain
   [NAME...]` plants each in this checkout and runs its test. It rebuilds
   for each fault, too slow for `cargo xtask check`, so its gate is CI's
   `faults` job; locally, run it after changing a fault's file or test. A
+  fault whose test runs from a snapshot build alone is run with the
+  `snapshot` feature, against the snapshot's directory made again with the
+  fault planted, so it needs what `cargo xtask build` and that test need
+  (the checkout's `node_modules`, and `strace` for `start_refused.rs`). A
   fault whose text moved is redone or deleted, never skipped.
 - The escape suite runs again on the priced build, where `walls_off.rs` reruns
   the battery with each wall of a command's box off and pins which rows each

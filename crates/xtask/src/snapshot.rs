@@ -180,16 +180,40 @@ pub const EMBED_FILES: [&str; 6] = [
     SCRIPT_CACHES[2].1,
 ];
 
-/// A snapshot build of `fgro`: the binary, and the `GRO_COMMIT` and
-/// `GRO_VERSION` it was built with, which [`verify`]'s builds repeat so they
-/// reuse it rather than rebuilding `gro_cli` without them.
+/// What stage one leaves for stage two: the snapshot's directory, with
+/// `make-snapshot`'s and `make-embed`'s files made from the checkout as it
+/// is, and the `GRO_COMMIT` and `GRO_VERSION` read right after them, which
+/// name the tree they were made from.
+pub struct SnapshotDir {
+    /// `<target>/gro_snapshot/<profile>/`, as `GRO_SNAPSHOT_DIR` names it.
+    pub dir: String,
+    /// The `GRO_COMMIT` it goes with.
+    pub commit: String,
+    /// The `GRO_VERSION` it goes with.
+    pub version: String,
+}
+
+impl SnapshotDir {
+    /// Stage two's environment, which any cargo build of `gro_cli` with
+    /// the `snapshot` feature takes to embed this directory: [`verify`]'s
+    /// builds, so they reuse stage two's `gro_cli` rather than rebuilding
+    /// it, and `cargo xtask faults`' of a snapshot test.
+    pub const fn env(&self) -> [(&'static str, &str); 3] {
+        [
+            ("GRO_SNAPSHOT_DIR", self.dir.as_str()),
+            (COMMIT_ENV, self.commit.as_str()),
+            (VERSION_ENV, self.version.as_str()),
+        ]
+    }
+}
+
+/// A snapshot build of `fgro`: the binary, and the directory and stamps it
+/// was built from.
 pub struct SnapshotBuild {
     /// `<target>/gro_snapshot/<profile>/fgro`.
     pub binary: PathBuf,
-    /// The `GRO_COMMIT` it embeds.
-    pub commit: String,
-    /// The `GRO_VERSION` it embeds.
-    pub version: String,
+    /// What stage two built it from.
+    pub snapshot: SnapshotDir,
 }
 
 /// gro's version: the `version` of the checkout's `package.json`, which
@@ -245,7 +269,7 @@ fn commit_value(state: &GitState) -> String {
 }
 
 /// Builds the snapshot `fgro`, each cargo it runs with `cargo_env` added to
-/// its environment.
+/// its environment: stage one ([`make_snapshot_dir`]), then stage two.
 ///
 /// Its paths come from `target`, cargo's target directory, which cargo's
 /// config may move off the checkout.
@@ -256,6 +280,56 @@ pub fn build(
     measurement: Measurement,
     cargo_env: &[(&str, &str)],
 ) -> Result<SnapshotBuild, XtaskError> {
+    let snapshot = make_snapshot_dir(root, target, profile, cargo_env)?;
+    let features = measurement.features();
+    let mut stage_two = vec![
+        "build",
+        "--locked",
+        "-p",
+        "gro_cli",
+        "--features",
+        &features,
+    ];
+    stage_two.extend(profile.cargo_args());
+    let mut stage_two_env = snapshot.env().to_vec();
+    stage_two_env.extend(cargo_env);
+    run(root, &stage_two_env, "cargo", &stage_two)?;
+    let built = target.join(profile.dir()).join("fgro");
+    let linked = if let Some(feature) = measurement.feature() {
+        let dir = target
+            .join("gro_snapshot")
+            .join(format!("{}-{feature}", profile.dir()));
+        fs::create_dir_all(&dir).map_err(|error| XtaskError::io("create", &dir, error))?;
+        dir.join("fgro")
+    } else {
+        Path::new(&snapshot.dir).join("fgro")
+    };
+    let _ = fs::remove_file(&linked);
+    fs::hard_link(&built, &linked).map_err(|error| {
+        XtaskError::Failed(format!(
+            "failed to link {} to {}: {error}",
+            built.display(),
+            linked.display()
+        ))
+    })?;
+    println!("\n[xtask] built {}", linked.display());
+    Ok(SnapshotBuild {
+        binary: linked,
+        snapshot,
+    })
+}
+
+/// Stage one: builds the plain `fgro`, then makes the snapshot's directory
+/// with it, each cargo it runs with `cargo_env` added to its environment,
+/// and reads the commit and version stage two stamps. It links no `fgro`,
+/// so a build from a tree that isn't the checkout's own, as `cargo xtask
+/// faults` makes with a fault planted, leaves the snapshot `fgro` alone.
+pub fn make_snapshot_dir(
+    root: &Path,
+    target: &Path,
+    profile: Profile,
+    cargo_env: &[(&str, &str)],
+) -> Result<SnapshotDir, XtaskError> {
     let dir = target.join("gro_snapshot").join(profile.dir());
     let dir_arg = dir.display().to_string();
 
@@ -289,48 +363,11 @@ pub fn build(
     // every build, outside the stamp: the embed follows `src/lib`, which
     // the plain binary doesn't
     make_embed(root, &plain, &dir)?;
-
-    let features = measurement.features();
-    let mut stage_two = vec![
-        "build",
-        "--locked",
-        "-p",
-        "gro_cli",
-        "--features",
-        &features,
-    ];
-    stage_two.extend(profile.cargo_args());
     // read last, so they name the tree this build compiles
     let version = package_version(root)?;
     let commit = commit(root);
-    let mut stage_two_env = vec![
-        ("GRO_SNAPSHOT_DIR", dir_arg.as_str()),
-        (COMMIT_ENV, &commit),
-        (VERSION_ENV, &version),
-    ];
-    stage_two_env.extend(cargo_env);
-    run(root, &stage_two_env, "cargo", &stage_two)?;
-    let built = target.join(profile.dir()).join("fgro");
-    let linked = if let Some(feature) = measurement.feature() {
-        let dir = target
-            .join("gro_snapshot")
-            .join(format!("{}-{feature}", profile.dir()));
-        fs::create_dir_all(&dir).map_err(|error| XtaskError::io("create", &dir, error))?;
-        dir.join("fgro")
-    } else {
-        dir.join("fgro")
-    };
-    let _ = fs::remove_file(&linked);
-    fs::hard_link(&built, &linked).map_err(|error| {
-        XtaskError::Failed(format!(
-            "failed to link {} to {}: {error}",
-            built.display(),
-            linked.display()
-        ))
-    })?;
-    println!("\n[xtask] built {}", linked.display());
-    Ok(SnapshotBuild {
-        binary: linked,
+    Ok(SnapshotDir {
+        dir: dir_arg,
         commit,
         version,
     })
@@ -484,13 +521,8 @@ pub fn verify(root: &Path, release: bool, build: &SnapshotBuild) -> StepResult {
     check_budgets(root, release, binary)?;
     reproduce(root, binary)?;
     check_embed(root, binary)?;
-    let dir = binary.parent().unwrap_or(root).display().to_string();
     // the stage-two environment, so these builds reuse its gro_cli
-    let env = [
-        ("GRO_SNAPSHOT_DIR", dir.as_str()),
-        (COMMIT_ENV, build.commit.as_str()),
-        (VERSION_ENV, build.version.as_str()),
-    ];
+    let env = build.snapshot.env();
     // the workspace clippy builds without the feature, so its code goes
     // unlinted there; again with `prices`, whose code in the snapshot-only
     // tests (`tests/confine.rs`) neither build reaches, the first keeping

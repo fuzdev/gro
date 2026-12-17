@@ -193,6 +193,36 @@
 			"new": "make_bitflags!(AccessFs::{ReadFile | ReadDir | Execute})"
 		},
 		{
+			"name": "P11_landlock_failure_ignored",
+			"promise": "P11",
+			"what": "a run whose Landlock ruleset fails to install goes on without it",
+			"test": "crates/gro_cli/tests/start_refused.rs::a_run_s_start_fails_closed_at_each_call",
+			"expect": "ran without a step of the box's rules",
+			"file": "crates/gro_runtime/src/confine/run.rs",
+			"old": "landlock::landlock(&self.rules, tcp)?;",
+			"new": "let _ = landlock::landlock(&self.rules, tcp);"
+		},
+		{
+			"name": "P11_seccomp_failure_ignored",
+			"promise": "P11",
+			"what": "a run whose seccomp filter fails to install goes on without it",
+			"test": "crates/gro_cli/tests/start_refused.rs::a_run_s_start_fails_closed_at_each_call",
+			"expect": "EPERM for seccomp(SECCOMP_SET_MODE_FILTER",
+			"file": "crates/gro_runtime/src/confine/run.rs",
+			"old": "seccompiler::apply_filter(denylist).map_err(ConfineError::Seccomp)?;",
+			"new": "let _ = seccompiler::apply_filter(denylist);"
+		},
+		{
+			"name": "P11_no_namespace_leaves_internet_sockets_open",
+			"promise": "P11",
+			"what": "a run that can't make its network namespace takes the host's network with internet sockets open",
+			"test": "crates/gro_cli/tests/start_refused.rs::a_run_s_start_fails_closed_at_each_call",
+			"expect": "EPERM for unshare(",
+			"file": "crates/gro_runtime/src/confine/run.rs",
+			"old": "Some(denylist(form)?)",
+			"new": "{\n                let _ = form;\n                Some(denylist(NetForm::Namespace)?)\n            }"
+		},
+		{
 			"name": "plan_run_writes_not_executed",
 			"promise": null,
 			"what": "no `--allow-run-write=` directory is executable, cargo's included",
@@ -705,7 +735,5 @@
 			"new": "not_plan_drops_the_read_flag\""
 		}
 	],
-	"unfaulted": {
-		"P11": "Its tests run only from a snapshot build under `strace`, and `cargo xtask faults` plants in a plain build."
-	}
+	"unfaulted": {}
 }

@@ -13,8 +13,8 @@
 //! deleted, never skipped, and the census refuses it before this runs.
 //!
 //! Before any fault, each test named runs on the clean tree and must pass,
-//! the positive control: a test that fails, or is ignored or filtered out
-//! in a plain build, proves nothing when it fails with a fault planted.
+//! the positive control: a test that fails, or is ignored or filtered out,
+//! proves nothing when it fails with a fault planted.
 //! Then each fault is planted, its test target built (a fault that doesn't
 //! build is refused, as a compile error isn't a test failing), its test run,
 //! and the file restored. A test is caught only by the line naming it
@@ -26,12 +26,27 @@
 //! holds many checks, like the plan's properties, fails for a fault of any
 //! of them, so each fault names the line whose failure shows its own.
 //!
+//! A test that runs from a snapshot build alone, one its attributes ignore
+//! without the `snapshot` feature (`cfg_attr(not(feature = "snapshot"),
+//! ignore = ...)`, as the census reads them), is built and run with that
+//! feature, against the snapshot's directory ([`snapshot::make_snapshot_dir`])
+//! made from the tree it runs on: the clean tree for its control, and again
+//! with each of its faults planted, so a fault in what the snapshot or the
+//! embed is made from, gro's own JS, `src/lib`, or an op, is in the build
+//! its test runs. Without the feature it would be ignored, which the control
+//! refuses. Making the directory links no `fgro`, so the snapshot `fgro`
+//! that `cargo xtask build` linked is never a faulted one; the directory
+//! is made from the clean tree again after the last fault, on failure too,
+//! and a run that was killed with it made from a fault leaves a record that
+//! the next run remakes it by, as the next `cargo xtask build` does anyway.
+//!
 //! A run plants in the checkout itself, one file at a time, so it shares
 //! the checkout with whatever else builds there. Under cargo's target
 //! directory it holds a lock for the whole run (`gro_bench::lock`, which the
 //! kernel releases on any exit), so a second run refuses while the first
-//! lives, and while a fault is planted a record of the file with its
-//! original and planted bytes. A run after one that
+//! lives, while a fault is planted a record of the file with its
+//! original and planted bytes, and while the snapshot's directory is made
+//! from a fault a record of that. A run after one that
 //! was killed restores the file, but only while it still holds the planted
 //! bytes, so an edit made since is never undone.
 
@@ -41,8 +56,9 @@ use std::process::Command;
 
 use gro_bench::lock::{DirLock, LockError, LockIoError, try_lock_dir};
 
-use crate::cmd::cargo_target_dir;
+use crate::cmd::{Profile, cargo_target_dir};
 use crate::error::XtaskError;
+use crate::snapshot::{self, SnapshotDir};
 
 /// The kept faults, from the workspace root.
 const FAULTS_FILE: &str = "crates/gro_cli/tests/escape/faults.json";
@@ -87,22 +103,35 @@ struct TestRun {
     /// either way: `run_box`, a target with no harness, runs the case it
     /// names alone, and the others with none run every case.
     libtest: bool,
+    /// Whether it runs from a snapshot build alone ([`snapshot_only`]), so
+    /// it's built with the `snapshot` feature against the snapshot's
+    /// directory.
+    snapshot: bool,
 }
 
 impl TestRun {
     /// `cargo test`'s arguments to build the target without running it.
     fn build_args(&self) -> Vec<String> {
-        let mut args = vec!["test".to_owned(), "--locked".to_owned()];
-        args.extend(self.target.iter().cloned());
+        let mut args = self.test_args();
         args.push("--no-run".to_owned());
         args
     }
 
     /// `cargo test`'s arguments to run the test alone.
     fn run_args(&self) -> Vec<String> {
+        let mut args = self.test_args();
+        args.extend(["--".to_owned(), "--exact".to_owned(), self.name.clone()]);
+        args
+    }
+
+    /// `cargo test`'s arguments naming the target, with the `snapshot`
+    /// feature for a test that runs from a snapshot build alone.
+    fn test_args(&self) -> Vec<String> {
         let mut args = vec!["test".to_owned(), "--locked".to_owned()];
         args.extend(self.target.iter().cloned());
-        args.extend(["--".to_owned(), "--exact".to_owned(), self.name.clone()]);
+        if self.snapshot {
+            args.extend(["--features".to_owned(), "snapshot".to_owned()]);
+        }
         args
     }
 }
@@ -112,8 +141,7 @@ impl TestRun {
 enum Outcome {
     Passed,
     Failed,
-    /// Ignored, which a test run from a snapshot build alone is in a plain
-    /// build.
+    /// Ignored.
     Ignored,
     /// No line names it: filtered out, gone, or the run ended before it
     /// reported.
@@ -211,6 +239,9 @@ fn locate(root: &Path, test: &str) -> Result<TestRun, String> {
         parts.push(name);
         parts.join("::")
     };
+    let source =
+        fs::read_to_string(root.join(path)).map_err(|error| bad(&format!("its file: {error}")))?;
+    let snapshot = snapshot_only(&source, name);
     if let Some(module_path) = rest.strip_prefix("src/") {
         if crate_dir.join("src/lib.rs").is_file() {
             target.push("--lib".to_owned());
@@ -222,6 +253,7 @@ fn locate(root: &Path, test: &str) -> Result<TestRun, String> {
             target,
             name: module(&parts),
             libtest: true,
+            snapshot,
         });
     }
     let in_tests = rest
@@ -241,13 +273,44 @@ fn locate(root: &Path, test: &str) -> Result<TestRun, String> {
             target,
             name: name.to_owned(),
             libtest: false,
+            snapshot,
         });
     }
     Ok(TestRun {
         target,
         name: module(&parts),
         libtest: true,
+        snapshot,
     })
+}
+
+/// Whether the function `name` of `source` runs from a snapshot build
+/// alone: an attribute above it, back to the item before it, ignores it
+/// unless the `snapshot` feature is on, as the census reads a test's
+/// attributes (`escape/promises.rs`).
+fn snapshot_only(source: &str, name: &str) -> bool {
+    let lines: Vec<&str> = source.lines().collect();
+    let defines = |line: &&str| {
+        let line = line.trim_start();
+        let line = line
+            .strip_prefix("pub(crate) ")
+            .or_else(|| line.strip_prefix("pub "))
+            .unwrap_or(line);
+        line.starts_with(&format!("fn {name}(")) || line.starts_with(&format!("fn {name}<"))
+    };
+    let Some(at) = lines.iter().position(defines) else {
+        return false;
+    };
+    let mut attributes: Vec<&str> = lines[..at]
+        .iter()
+        .rev()
+        .map(|line| line.trim())
+        .filter(|line| !line.starts_with("//"))
+        .take_while(|line| !(line.is_empty() || line.ends_with('}') || line.ends_with(';')))
+        .collect();
+    attributes.reverse();
+    let attributes: String = attributes.concat().split_whitespace().collect();
+    attributes.contains("#[cfg_attr(not(feature=\"snapshot\"),ignore")
 }
 
 /// What the test `name` did, from its run's stdout: the line libtest
@@ -262,12 +325,18 @@ fn outcome(name: &str, stdout: &str) -> Outcome {
     }
 }
 
-/// Runs cargo from `root` with `args`, returning whether it succeeded and
-/// its stdout, its stderr kept for a failure's message.
-fn cargo(root: &Path, args: &[String]) -> Result<(bool, String, String), XtaskError> {
+/// Runs cargo from `root` with `args`, and `env` added to its environment,
+/// returning whether it succeeded and its stdout, its stderr kept for a
+/// failure's message.
+fn cargo(
+    root: &Path,
+    env: &[(&str, &str)],
+    args: &[String],
+) -> Result<(bool, String, String), XtaskError> {
     println!("[xtask] cargo {}", args.join(" "));
     let output = Command::new("cargo")
         .args(args)
+        .envs(env.iter().copied())
         .current_dir(root)
         .output()
         .map_err(|source| XtaskError::Spawn {
@@ -293,9 +362,12 @@ fn tail(text: &str) -> String {
 }
 
 /// A run's own state under cargo's target directory: the lock it holds
-/// for the whole run, and the record of a fault while one is planted.
+/// for the whole run, the record of a fault while one is planted, and the
+/// record of the snapshot's directory while it's made from one.
 struct State {
     dir: PathBuf,
+    /// Cargo's target directory, where the snapshot's directory is made.
+    target: PathBuf,
 }
 
 /// The planted file's path from the root.
@@ -304,6 +376,8 @@ const PLANTED: &str = "planted";
 const ORIGINAL: &str = "original";
 /// The planted file's bytes with the fault in place.
 const FAULTED: &str = "faulted";
+/// There while the snapshot's directory is made from a planted fault.
+const SNAPSHOT: &str = "snapshot";
 
 impl State {
     fn path(&self, name: &str) -> PathBuf {
@@ -362,6 +436,31 @@ impl State {
         self.clear()?;
         println!("[xtask] restored {file}, which a run that was killed left planted");
         Ok(())
+    }
+
+    /// Makes the snapshot's directory from the checkout as it is, with a
+    /// fault planted when `faulted`, recorded before it's made, and the
+    /// record removed once a clean one is.
+    fn make_snapshot(&self, root: &Path, faulted: bool) -> Result<SnapshotDir, XtaskError> {
+        if faulted {
+            self.write(SNAPSHOT, b"")?;
+        }
+        let made = snapshot::make_snapshot_dir(root, &self.target, Profile::Debug, &[])?;
+        if !faulted {
+            let record = self.path(SNAPSHOT);
+            match fs::remove_file(&record) {
+                Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+                    return Err(XtaskError::io("remove", &record, error));
+                }
+                _ => {}
+            }
+        }
+        Ok(made)
+    }
+
+    /// Whether the snapshot's directory was last made from a fault.
+    fn snapshot_faulted(&self) -> bool {
+        self.path(SNAPSHOT).exists()
     }
 
     /// Removes the record of a planted fault.
@@ -462,8 +561,10 @@ pub fn faults(root: &Path, names: &[String]) -> Result<(), XtaskError> {
         parse_faults(&text).map_err(XtaskError::faults_input)?,
         names,
     )?;
+    let target = cargo_target_dir(root)?;
     let state = State {
-        dir: cargo_target_dir(root)?.join("xtask_faults"),
+        dir: target.join("xtask_faults"),
+        target,
     };
     let _lock = state.lock(root)?;
     let mut runs = Vec::new();
@@ -480,13 +581,63 @@ pub fn faults(root: &Path, names: &[String]) -> Result<(), XtaskError> {
         }
         runs.push(run);
     }
+    let survived = control_and_plant(root, &state, &faults, &runs);
+    // the snapshot's directory made from the clean tree again, whatever
+    // the run did, or a killed run's
+    let remade = if state.snapshot_faulted() {
+        state.make_snapshot(root, false).map(drop)
+    } else {
+        Ok(())
+    };
+    if let (Err(_), Err(error)) = (&survived, &remade) {
+        eprintln!("[xtask] {error}: the snapshot's directory is left made from a fault");
+    }
+    let survived = survived?;
+    remade?;
+    if survived.is_empty() {
+        println!("\n[xtask] every fault failed its test ({})", faults.len());
+        Ok(())
+    } else {
+        Err(XtaskError::Failed(format!(
+            "faults their tests didn't catch:\n  {}",
+            survived.join("\n  ")
+        )))
+    }
+}
 
+/// Stage two's environment for `run` against `snapshot`, none for a test
+/// of a plain build.
+fn snapshot_env<'a>(
+    run: &TestRun,
+    snapshot: Option<&'a SnapshotDir>,
+) -> Vec<(&'static str, &'a str)> {
+    match snapshot {
+        Some(snapshot) if run.snapshot => snapshot.env().to_vec(),
+        _ => Vec::new(),
+    }
+}
+
+/// Runs each test of `runs` on the clean tree, then plants each of
+/// `faults` and runs its test, returning the faults not caught.
+fn control_and_plant(
+    root: &Path,
+    state: &State,
+    faults: &[Fault],
+    runs: &[TestRun],
+) -> Result<Vec<String>, XtaskError> {
+    // the clean tree's snapshot directory, for the controls of snapshot tests
+    let clean = if runs.iter().any(|run| run.snapshot) {
+        Some(state.make_snapshot(root, false)?)
+    } else {
+        None
+    };
     let mut controlled: Vec<&TestRun> = Vec::new();
-    for (fault, run) in faults.iter().zip(&runs) {
+    for (fault, run) in faults.iter().zip(runs) {
         if controlled.contains(&run) {
             continue;
         }
-        let (_, stdout, stderr) = cargo(root, &run.run_args())?;
+        let env = snapshot_env(run, clean.as_ref());
+        let (_, stdout, stderr) = cargo(root, &env, &run.run_args())?;
         match outcome(&run.name, &stdout) {
             Outcome::Passed => controlled.push(run),
             other => {
@@ -500,10 +651,22 @@ pub fn faults(root: &Path, names: &[String]) -> Result<(), XtaskError> {
     }
 
     let mut survived = Vec::new();
-    for (fault, run) in faults.iter().zip(&runs) {
+    for (fault, run) in faults.iter().zip(runs) {
         println!("\n[xtask] planting {} in {}", fault.name, fault.file);
         let mut planted = state.plant(root, fault)?;
-        let (built, _, stderr) = cargo(root, &run.build_args())?;
+        let faulted = if run.snapshot {
+            Some(state.make_snapshot(root, true).map_err(|error| {
+                XtaskError::faults_input(format!(
+                    "{}: the snapshot's directory couldn't be made with it planted, and a \
+                     compile error isn't a test failing: {error}",
+                    fault.name
+                ))
+            })?)
+        } else {
+            None
+        };
+        let env = snapshot_env(run, faulted.as_ref());
+        let (built, _, stderr) = cargo(root, &env, &run.build_args())?;
         if !built {
             drop(planted);
             return Err(XtaskError::faults_input(format!(
@@ -512,7 +675,7 @@ pub fn faults(root: &Path, names: &[String]) -> Result<(), XtaskError> {
                 tail(&stderr)
             )));
         }
-        let (_, stdout, stderr) = cargo(root, &run.run_args())?;
+        let (_, stdout, stderr) = cargo(root, &env, &run.run_args())?;
         planted.restore()?;
         let caught = outcome(&run.name, &stdout);
         let output = format!("{stdout}\n{stderr}");
@@ -533,15 +696,7 @@ pub fn faults(root: &Path, names: &[String]) -> Result<(), XtaskError> {
             ));
         }
     }
-    if survived.is_empty() {
-        println!("\n[xtask] every fault failed its test ({})", faults.len());
-        Ok(())
-    } else {
-        Err(XtaskError::Failed(format!(
-            "faults their tests didn't catch:\n  {}",
-            survived.join("\n  ")
-        )))
-    }
+    Ok(survived)
 }
 
 #[cfg(test)]
@@ -560,6 +715,7 @@ mod tests {
                 .collect(),
             name: name.to_owned(),
             libtest,
+            snapshot: false,
         };
         assert_eq!(
             run("crates/gro_runtime/src/confine/tests/plan.rs::a_check"),
@@ -620,6 +776,40 @@ mod tests {
                 "program_box"
             ]
         );
+        // a test run from a snapshot build alone is built with its feature
+        let snapshot =
+            run("crates/gro_cli/tests/start_refused.rs::a_run_s_start_fails_closed_at_each_call");
+        assert!(snapshot.snapshot);
+        assert_eq!(
+            snapshot.run_args(),
+            [
+                "test",
+                "--locked",
+                "-p",
+                "gro_cli",
+                "--test",
+                "start_refused",
+                "--features",
+                "snapshot",
+                "--",
+                "--exact",
+                "a_run_s_start_fails_closed_at_each_call"
+            ]
+        );
+        assert_eq!(
+            snapshot.build_args(),
+            [
+                "test",
+                "--locked",
+                "-p",
+                "gro_cli",
+                "--test",
+                "start_refused",
+                "--features",
+                "snapshot",
+                "--no-run"
+            ]
+        );
         for bad in [
             "crates/gro_cli/tests/escape/kernel.rs",
             "src/lib/x.rs::y",
@@ -628,6 +818,29 @@ mod tests {
         ] {
             assert!(locate(&root, bad).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn a_test_a_plain_build_ignores_runs_from_a_snapshot_build() {
+        let source = "#[test]\nfn plain() {}\n\n#[test]\n#[cfg_attr(\n    not(feature = \"snapshot\"),\n    \
+                      ignore = \"needs one\"\n)]\nfn split() {}\n\n/// A doc.\n#[test]\n\
+                      #[cfg_attr(not(feature = \"snapshot\"), ignore = \"one line\")]\n\
+                      // a comment\npub fn one_line() {}\nfn after_one() {}\n\n#[test]\n\
+                      #[cfg_attr(feature = \"snapshot\", ignore = \"the other way\")]\n\
+                      fn other_way() {}\n\n#[test]\n#[ignore = \"outright\"]\nfn outright() {}\n\n\
+                      #[test]\n#[cfg_attr(not(feature = \"prices\"), ignore = \"another\")]\n\
+                      fn another_feature() {}\n";
+        assert!(snapshot_only(source, "split"));
+        assert!(snapshot_only(source, "one_line"));
+        // the item before's attributes aren't its
+        assert!(!snapshot_only(source, "after_one"));
+        assert!(!snapshot_only(source, "plain"));
+        assert!(!snapshot_only(source, "other_way"));
+        assert!(!snapshot_only(source, "outright"));
+        assert!(!snapshot_only(source, "another_feature"));
+        assert!(!snapshot_only(source, "missing"));
+        // a prefix of a name is not its name
+        assert!(!snapshot_only(source, "spl"));
     }
 
     #[test]

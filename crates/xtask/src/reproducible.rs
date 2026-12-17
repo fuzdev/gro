@@ -127,10 +127,10 @@ pub fn check_reproducible(
         Measurement::None,
         &BUILD_ENV,
     )?;
-    if first.commit != state.sha {
+    if first.snapshot.commit != state.sha {
         return Err(XtaskError::Failed(format!(
             "the checkout moved during its build: it embeds `{}`, not `{}`",
-            first.commit, state.sha
+            first.snapshot.commit, state.sha
         )));
     }
 
