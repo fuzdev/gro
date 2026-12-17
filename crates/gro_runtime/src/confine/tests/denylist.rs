@@ -11,8 +11,8 @@ use crate::confine::seccomp::denylist::{
     REFUSED_IOCTLS, Refusal, UNASSIGNED, UNFILTERED, Verdict, denylist_filter,
 };
 
-/// The highest call number the table classifies: `file_setattr`.
-const HIGHEST: u32 = 469;
+/// The highest call number the table classifies: `rseq_slice_yield`.
+const HIGHEST: u32 = 471;
 
 const ARCH: u32 = 0xc000_003e;
 const ALLOW: u32 = libc::SECCOMP_RET_ALLOW;
@@ -147,9 +147,9 @@ fn absent_calls() -> Vec<u32> {
         libc::SYS_vserver,
     ];
     let mut calls: Vec<u32> = named.into_iter().map(nr).collect();
-    // `statmount`, `listmount`, `open_tree_attr`, `io_pgetevents`, and
-    // `create_module`, `get_kernel_syms`, `query_module`
-    calls.extend([457, 458, 467, 333, 174, 177, 178]);
+    // `statmount`, `listmount`, `open_tree_attr`, `listns`,
+    // `io_pgetevents`, and `create_module`, `get_kernel_syms`, `query_module`
+    calls.extend([457, 458, 467, 470, 333, 174, 177, 178]);
     calls.extend(UNASSIGNED_NUMBERS);
     calls
 }

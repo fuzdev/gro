@@ -244,8 +244,9 @@ pub static FAMILIES: &[Family] = &[
         reason: "the only layer for nested user namespaces, which would hand code capabilities \
                  over its own network stack (netfilter, traffic control, routing), and Landlock \
                  refuses mounts but not `unshare`: a new namespace or mount, and reading the \
-                 mount table; `clone3` whole, since its flags sit in memory out of a filter's \
-                 reach, so glibc falls back to `clone`, whose flags the `clone` rule reads",
+                 mount table or the namespace list; `clone3` whole, since its flags sit in \
+                 memory out of a filter's reach, so glibc falls back to `clone`, whose flags \
+                 the `clone` rule reads",
         verdict: Verdict::Refuse(Refusal::Absent),
         calls: &[
             call(155, "pivot_root"),
@@ -265,6 +266,7 @@ pub static FAMILIES: &[Family] = &[
             call(457, "statmount"),
             call(458, "listmount"),
             call(467, "open_tree_attr"),
+            call(470, "listns"),
         ],
     },
     Family {
@@ -749,6 +751,9 @@ pub static FAMILIES: &[Family] = &[
             call(454, "futex_wake"),
             call(455, "futex_wait"),
             call(456, "futex_requeue"),
+            // ends a time-slice extension, which `prctl` and `rseq` set up,
+            // giving up only the caller's own time slice
+            call(471, "rseq_slice_yield"),
         ],
     },
     Family {

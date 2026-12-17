@@ -102,6 +102,10 @@ fn unlisted_calls() -> Vec<libc::c_long> {
         463,
         466,
         469,
+        // `listns` and `rseq_slice_yield`, which nothing in the runtime
+        // makes, by their numbers in the same table
+        470,
+        471,
         libc::SYS_fchown,
         libc::SYS_fchownat,
         libc::SYS_utimensat,
