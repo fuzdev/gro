@@ -21,10 +21,10 @@
 //! `FAILED`, which libtest prints and so does each target with no harness,
 //! for each case it runs whole: a run that ends before the test reports is
 //! a miss, never a catch, so another case failing or the checkout changing
-//! mid-run can't stand in for the fault's. A fault with an `expect` is
-//! caught only when a line of the run's output also begins with it: a test
-//! that holds many properties, like the plan's, fails for a fault of any of
-//! them, so its faults name the property whose failure shows theirs.
+//! mid-run can't stand in for the fault's. A fault is caught only when a
+//! line of the run's output also begins with its `expect`: a test that
+//! holds many checks, like the plan's properties, fails for a fault of any
+//! of them, so each fault names the line whose failure shows its own.
 //!
 //! A run plants in the checkout itself, one file at a time, so it shares
 //! the checkout with whatever else builds there. Under cargo's target
@@ -69,9 +69,9 @@ struct Fault {
     old: String,
     /// What replaces it.
     new: String,
-    /// For a test that holds many properties, what a line of its failure
-    /// begins with when the fault's own property fails.
-    expect: Option<String>,
+    /// What a line of the test's failure begins with when the fault's own
+    /// check fails.
+    expect: String,
 }
 
 /// How a test named `<path>::<fn>` runs under cargo.
@@ -144,7 +144,14 @@ fn parse_faults(text: &str) -> Result<Vec<Fault>, String> {
                 file: field("file")?,
                 old: field("old")?,
                 new: field("new")?,
-                expect: fault["expect"].as_str().map(str::to_owned),
+                expect: field("expect").and_then(|expect| {
+                    // an empty prefix begins every line, so any failure would catch it
+                    if expect.is_empty() {
+                        Err(format!("a fault in {FAULTS_FILE} has an empty `expect`"))
+                    } else {
+                        Ok(expect)
+                    }
+                })?,
             })
         })
         .collect()
@@ -510,15 +517,14 @@ pub fn faults(root: &Path, names: &[String]) -> Result<(), XtaskError> {
                 "{} ({} {caught:?}, in {})",
                 fault.name, run.name, fault.test
             ));
-        } else if let Some(expect) = &fault.expect
-            && !shows(expect, &format!("{stdout}\n{stderr}"))
-        {
+        } else if !shows(&fault.expect, &format!("{stdout}\n{stderr}")) {
             // the test failed, but for another property than the fault's
             survived.push(format!(
-                "{} ({} failed, but no line begins `{expect}`; its failure:\n{})",
+                "{} ({} failed, but no line begins `{}`; its failure:\n{})",
                 fault.name,
                 run.name,
-                tail(&stdout)
+                fault.expect,
+                tail(&format!("{stdout}\n{stderr}"))
             ));
         }
     }
@@ -652,6 +658,20 @@ mod tests {
     }
 
     #[test]
+    fn a_fault_without_an_expect_is_refused() {
+        let fault = |expect: &str| {
+            format!(
+                r#"{{"faults": [{{"name": "a", "promise": null, "what": "w", "test": "t", "file": "f", "old": "o", "new": "n"{expect}}}]}}"#
+            )
+        };
+        assert!(parse_faults(&fault(r#", "expect": "x""#)).is_ok());
+        let missing = parse_faults(&fault("")).unwrap_err();
+        assert!(missing.contains("no string `expect`"), "{missing}");
+        let empty = parse_faults(&fault(r#", "expect": """#)).unwrap_err();
+        assert!(empty.contains("an empty `expect`"), "{empty}");
+    }
+
+    #[test]
     fn the_kept_faults_parse() {
         let text = fs::read_to_string(crate::root().join(FAULTS_FILE)).unwrap();
         let faults = parse_faults(&text).unwrap();
@@ -671,7 +691,7 @@ mod tests {
             file: String::new(),
             old: String::new(),
             new: String::new(),
-            expect: None,
+            expect: String::new(),
         };
         let all = vec![
             fault("P3_a", Some("P3")),

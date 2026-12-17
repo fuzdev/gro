@@ -201,20 +201,19 @@ Most suites' module docs have what they hold and what they need. What a plain
 - The escape suite's promises (`tests/escape/promises.rs`) each have a kept
   fault (`tests/escape/faults.json`) or a stated reason for none: an
   anchored edit that breaks the promise, and a test on its row that must
-  fail with it planted. A fault of the plan's properties, one test holding
-  every property, also names its `expect`, what a line of the failure
-  begins with when the fault's own property fails, so another check
-  failing first isn't a catch. A fault with no promise is named `plan_`, breaking
-  the plan's grants or refusals, `suite_`, breaking a part of the suite,
-  `box_`, breaking the box's start or a wall of it as installed that no
-  promise names, or `fs_`, breaking the builtin `fs` or its Node twin where
-  a walk's invariant sees it (`gro_cli`'s `tests/host/differential.rs`, the
-  walks alone on each runtime). The census, in the gate, holds each fault to the
-  tree; `cargo xtask faults [NAME...]` plants each in this checkout and
-  runs its test. It rebuilds for each fault, too slow for `cargo xtask
-  check`, so its gate is CI's `faults` job; locally, run it after changing
-  a fault's file or test. A fault whose text moved is redone or deleted,
-  never skipped.
+  fail with it planted. Each fault also names its `expect`, what a line of
+  the failure begins with when the fault's own check fails, so another
+  check failing first isn't a catch. A fault with no promise is named
+  `plan_`, breaking the plan's grants or refusals, `suite_`, breaking a
+  part of the suite, `box_`, breaking the box's start or a wall of it as
+  installed that no promise names, or `fs_`, breaking the builtin `fs` or
+  its Node twin where a walk's invariant sees it (`gro_cli`'s
+  `tests/host/differential.rs`, the walks alone on each runtime). The
+  census, in the gate, holds each fault to the tree; `cargo xtask faults
+  [NAME...]` plants each in this checkout and runs its test. It rebuilds
+  for each fault, too slow for `cargo xtask check`, so its gate is CI's
+  `faults` job; locally, run it after changing a fault's file or test. A
+  fault whose text moved is redone or deleted, never skipped.
 - The escape suite runs again on the priced build, where `walls_off.rs` reruns
   the battery with each wall of a command's box off and pins which rows each
   removal opens (`tests/fixtures/escape/walls_off.txt`). A diff there is a

@@ -889,12 +889,14 @@ fn every_promise_is_held_or_its_gap_stated() {
 /// unless the test it names fails.
 const FAULTS: &str = "crates/gro_cli/tests/escape/faults.json";
 
-/// The keys of a fault in [`FAULTS`], and beside them `case`, for a case
-/// of a target with no harness that its function runs under another name,
-/// and `expect`, what a line of the test's failure begins with when the
-/// fault's own property fails, which a fault of [`PLAN_PROPERTIES`] needs:
-/// it holds every property in one test, so failing shows nothing alone.
-const FAULT_KEYS: [&str; 7] = ["name", "promise", "what", "test", "file", "old", "new"];
+/// The keys of a fault in [`FAULTS`], `expect` among them, what a line of
+/// the test's failure begins with when the fault's own check fails, so
+/// another check failing first is no catch; and beside them `case`, for a
+/// case of a target with no harness that its function runs under another
+/// name.
+const FAULT_KEYS: [&str; 8] = [
+    "name", "promise", "what", "test", "expect", "file", "old", "new",
+];
 
 /// Every kept fault still applies, its text occurring exactly once in its
 /// file, and breaks a promise by a test on that promise's row (or, with no
@@ -926,7 +928,7 @@ fn every_promise_has_a_kept_fault_that_still_applies() {
         let mut keys: Vec<&str> = fault
             .keys()
             .map(String::as_str)
-            .filter(|key| !["case", "expect"].contains(key))
+            .filter(|key| *key != "case")
             .collect();
         keys.sort_unstable();
         let mut expected = FAULT_KEYS;
@@ -944,12 +946,8 @@ fn every_promise_has_a_kept_fault_that_still_applies() {
             wrong.push(format!("{name}: says nothing, or changes nothing"));
         }
         let test = field("test");
-        match fault.get("expect").map(serde_json::Value::as_str) {
-            None if test == PLAN_PROPERTIES => wrong.push(format!(
-                "{name}: {test} holds every property, so it needs an `expect`"
-            )),
-            Some(None | Some("")) => wrong.push(format!("{name}: an empty or non-string `expect`")),
-            _ => {}
+        if field("expect").is_empty() {
+            wrong.push(format!("{name}: an empty or non-string `expect`"));
         }
         match fault["promise"].as_str() {
             Some(id) => {

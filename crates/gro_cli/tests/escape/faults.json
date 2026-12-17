@@ -5,6 +5,7 @@
 			"promise": "P1",
 			"what": "the run writes the policy file like any other entry",
 			"test": "crates/gro_runtime/src/confine/tests/plan.rs::no_run_writes_the_policy_file",
+			"expect": "  left: [\"project CLAUDE.md w req Entry\", \"project gro.policy.json w req Entry\"]",
 			"file": "crates/gro_runtime/src/confine/plan.rs",
 			"old": "if facts.policy_file.as_ref() == Some(&entry.name) {",
 			"new": "if false && facts.policy_file.as_ref() == Some(&entry.name) {"
@@ -24,6 +25,7 @@
 			"promise": "P2",
 			"what": "a run writing the root writes `node_modules` too",
 			"test": "crates/gro_runtime/src/confine/tests/plan.rs::each_closure_shape_plans_its_box",
+			"expect": "assertion `left == right` failed: writing the root, granting no tool",
 			"file": "crates/gro_runtime/src/confine/plan.rs",
 			"old": "if entry.name.as_encoded_bytes().starts_with(b\".\") || entry.name == \"node_modules\" {",
 			"new": "if entry.name.as_encoded_bytes().starts_with(b\".\") {"
@@ -33,6 +35,7 @@
 			"promise": "P3",
 			"what": "every run writes the root, check mode too",
 			"test": "crates/gro_runtime/src/confine/tests/plan.rs::a_check_mode_plan_writes_only_tool_directories_temp_and_dev_null",
+			"expect": "[]: project CLAUDE.md w req Entry",
 			"file": "crates/gro_runtime/src/confine/plan.rs",
 			"old": "if inputs.writes_root || writes_root_by_flag(inputs) || run_writes_root(inputs) {",
 			"new": "if true {"
@@ -42,6 +45,7 @@
 			"promise": "P4",
 			"what": "a program's box writes every tool directory the run does, not only its own",
 			"test": "crates/gro_runtime/src/confine/tests/program.rs::a_program_takes_the_run_s_rules_but_its_writes",
+			"expect": "assertion `left == right` failed: ToolDir(SvelteKit) ",
 			"file": "crates/gro_runtime/src/confine/program.rs",
 			"old": "RuleSource::ToolDir(dir) if writes.tool_dirs.contains(dir) => rights,",
 			"new": "RuleSource::ToolDir(_) => rights,"
@@ -51,6 +55,7 @@
 			"promise": "P4",
 			"what": "each program's write set names every tool directory",
 			"test": "crates/gro_runtime/src/confine/tests/plan.rs::each_program_writes_its_own_tool_directories",
+			"expect": "  left: {\"node_modules/.bin/svelte-check\": ProgramWrites { tool_dirs: ToolDirs(63)",
 			"file": "crates/gro_runtime/src/confine/plan.rs",
 			"old": "tool_dirs: tool.tool_dirs,",
 			"new": "tool_dirs: ToolDir::ALL.into_iter().collect(),"
@@ -60,6 +65,7 @@
 			"promise": "P5",
 			"what": "what `--allow-write=` names is written by every program",
 			"test": "crates/gro_runtime/src/confine/tests/program.rs::a_program_takes_the_run_s_rules_but_its_writes",
+			"expect": "assertion `left == right` failed: Flag(Write) ",
 			"file": "crates/gro_runtime/src/confine/program.rs",
 			"old": "RuleSource::PrivateTemp | RuleSource::Flag(DirFlag::Write) | RuleSource::UnboundedRoot => {",
 			"new": "RuleSource::Flag(DirFlag::Write) => rights,\n        RuleSource::PrivateTemp | RuleSource::UnboundedRoot => {"
@@ -99,6 +105,7 @@
 			"promise": "P7",
 			"what": "a writing rule holding the store's directory goes unseen",
 			"test": "crates/gro_runtime/src/confine/tests/trust.rs::the_store_is_held_out_of_every_rule_that_writes",
+			"expect": "  left: None",
 			"file": "crates/gro_runtime/src/confine/trust.rs",
 			"old": "(holds || lies_in).then_some",
 			"new": "lies_in.then_some"
@@ -108,6 +115,7 @@
 			"promise": "P8",
 			"what": "tool directories are written with symlinks, FIFOs, and entries moved in",
 			"test": "crates/gro_runtime/src/confine/tests/plan.rs::each_closure_shape_plans_its_box",
+			"expect": "assertion `left == right` failed: check mode, granting every tool and git",
 			"file": "crates/gro_runtime/src/confine/plan.rs",
 			"old": "                Rights::WRITE_PLAIN,\n                RuleSource::ToolDir(dir),",
 			"new": "                Rights::WRITE,\n                RuleSource::ToolDir(dir),"
@@ -117,6 +125,7 @@
 			"promise": "P8",
 			"what": "a write flag in a tool directory writes it whole",
 			"test": "crates/gro_runtime/src/confine/tests/plan.rs::a_run_write_flag_in_a_tool_directory_writes_plain",
+			"expect": "  left: [\"/ p/.svelte-kit/generated/dev rw req RunWrite(0)\"",
 			"file": "crates/gro_runtime/src/confine/plan.rs",
 			"old": "            Rights::READ | Rights::WRITE_PLAIN\n        } else {",
 			"new": "            Rights::READ | Rights::WRITE\n        } else {"
@@ -127,6 +136,7 @@
 			"what": "the rights a plain write grants keep making symlinks and FIFOs and moving entries in, so a tool directory takes a symlink",
 			"test": "crates/gro_cli/tests/run_box/modeled.rs::run",
 			"case": "modeled_tool_dirs",
+			"expect": "the run make a symlink in ",
 			"file": "crates/gro_runtime/src/confine/rules.rs",
 			"old": "            if !self.special {",
 			"new": "            if false && !self.special {"
@@ -136,6 +146,7 @@
 			"promise": "P9",
 			"what": "git's home config is read for no listed reason",
 			"test": "crates/gro_runtime/src/confine/tests/needs.rs::what_is_readable_under_home_is_there_for_a_listed_reason",
+			"expect": "/h/.gitconfig from System under the home directory",
 			"file": "crates/gro_runtime/src/confine/plan.rs",
 			"old": "self.real(git, RealRights::Read, Need::Optional, RuleSource::GitHome);",
 			"new": "self.real(git, RealRights::Read, Need::Optional, RuleSource::System);"
@@ -145,6 +156,7 @@
 			"promise": "P9",
 			"what": "git's home config is read with the whole directory above it",
 			"test": "crates/gro_runtime/src/confine/tests/needs.rs::what_is_readable_under_home_is_there_for_a_listed_reason",
+			"expect": "/h from GitHome, which no input named",
 			"file": "crates/gro_runtime/src/confine/plan.rs",
 			"old": "self.real(git, RealRights::Read, Need::Optional, RuleSource::GitHome);",
 			"new": "self.real(git.parent().unwrap_or(git), RealRights::Read, Need::Optional, RuleSource::GitHome);"
@@ -154,6 +166,7 @@
 			"promise": "P10",
 			"what": "every `--allow-run-write=` directory is executable",
 			"test": "crates/gro_cli/tests/run_box/program_box.rs::program_box",
+			"expect": "table: run a program in its own run-write directory: ok",
 			"file": "crates/gro_runtime/src/confine/plan.rs",
 			"old": "let executes = inputs.needs.executes_writes(&grant.program);",
 			"new": "let executes = true;"
@@ -164,6 +177,7 @@
 			"what": "the Landlock rights of reading grant executing too, so a program executes whatever it may read",
 			"test": "crates/gro_cli/tests/run_box/modeled.rs::run",
 			"case": "modeled_check",
+			"expect": "the run execute ",
 			"file": "crates/gro_runtime/src/confine/rules.rs",
 			"old": "make_bitflags!(AccessFs::{ReadFile | ReadDir})",
 			"new": "make_bitflags!(AccessFs::{ReadFile | ReadDir | Execute})"
@@ -183,6 +197,7 @@
 			"promise": "P12",
 			"what": "`--check` turns check mode on for a builtin that has none",
 			"test": "crates/gro_cli/src/verb/tests.rs::the_closure_of_each_enumerated_line_is_node_s",
+			"expect": "  left: CommandClosure { builtins: {ClosureBuiltin { name: \"publish\", check: true }}",
 			"file": "crates/gro_runtime/src/verb/closure.rs",
 			"old": "let check = args.flag(CHECK_ARG, own) && table.is_check_capable(&name);",
 			"new": "let check = args.flag(CHECK_ARG, own);"
@@ -192,6 +207,7 @@
 			"promise": "P13",
 			"what": "internet sockets are allowed where the namespace is refused",
 			"test": "crates/gro_runtime/src/confine/tests/denylist.rs::the_filter_decides_by_the_table",
+			"expect": "assertion `left == right` failed: InetRefused ",
 			"file": "crates/gro_runtime/src/confine/seccomp/denylist.rs",
 			"old": "NetForm::InetRefused => refuse(),",
 			"new": "NetForm::InetRefused => allow(),"
@@ -201,6 +217,7 @@
 			"promise": "P14",
 			"what": "a linked `node_modules` needs no trust wherever it leads",
 			"test": "crates/gro_runtime/src/confine/tests/trust.rs::the_roots_read_through_a_link_are_the_roots_trust_is_asked_for",
+			"expect": "assertion `left == right` failed: /",
 			"file": "crates/gro_runtime/src/confine/trust.rs",
 			"old": ".filter(|_| !exempt)",
 			"new": ".filter(|_| exempt && false)"
@@ -210,6 +227,7 @@
 			"promise": "P15",
 			"what": "a rule holding the private directory is held for programs",
 			"test": "crates/gro_runtime/src/confine/tests/program.rs::no_rule_holding_the_private_directory_is_held",
+			"expect": "ProgramWrites { tool_dirs: ToolDirs(1), ",
 			"file": "crates/gro_runtime/src/confine/program.rs",
 			"old": "                    && !holds(rule.path(), private_path)\n",
 			"new": ""
@@ -399,6 +417,7 @@
 			"promise": null,
 			"what": "the pre-pass plans a task the policy file lists under its first invoke alone, so its box lacks the tools and writes of the rest",
 			"test": "crates/gro_cli/src/start/closures.rs::each_boxed_closure_is_an_instance_the_properties_hold",
+			"expect": "assertion `left == right` failed: [\"format\", \"gen\"]: a listed task's box is not its builtins'",
 			"file": "crates/gro_cli/src/verb/prepass.rs",
 			"old": "closure = task_closure(table, &task.invokes);",
 			"new": "closure = task_closure(table, &task.invokes[..task.invokes.len().min(1)]);"
@@ -539,6 +558,7 @@
 			"promise": null,
 			"what": "the model's tool set for `test` grants vitest alone, which no closure does, so `test`'s closure is no instance the properties hold",
 			"test": "crates/gro_cli/src/start/closures.rs::each_boxed_closure_is_an_instance_the_properties_hold",
+			"expect": "[\"test\"]: its box's inputs are no instance of the product the properties hold",
 			"file": "crates/gro_runtime/src/confine/model/instance.rs",
 			"old": "Self::Test => &[\"svelte-kit\", \"vitest\"],",
 			"new": "Self::Test => &[\"vitest\"],"
@@ -549,6 +569,7 @@
 			"what": "the tests' seccomp wrapper allows the call it should refuse",
 			"test": "crates/gro_cli/tests/run_box/walls.rs::walls",
 			"case": "walls_inet_refused",
+			"expect": "connect outside: ECONNREFUSED",
 			"file": "crates/gro_cli/tests/support/mod.rs",
 			"old": "code += struct.pack(\"HBBI\", 0x06, 0, 0, 0x00050000 | error)",
 			"new": "code += struct.pack(\"HBBI\", 0x06, 0, 0, 0x7fff0000)"
@@ -558,6 +579,7 @@
 			"promise": null,
 			"what": "a module of named tests no longer declared",
 			"test": "crates/gro_cli/tests/escape/promises.rs::every_promise_is_held_or_its_gap_stated",
+			"expect": "P7: crates/gro_runtime/src/confine/tests/trust.rs::the_store_is_held_out_of_every_rule_that_writes: no module declares ",
 			"file": "crates/gro_runtime/src/confine/tests/mod.rs",
 			"old": "mod trust;\n",
 			"new": ""
@@ -567,6 +589,7 @@
 			"promise": null,
 			"what": "a case of a target with no harness no longer called",
 			"test": "crates/gro_cli/tests/escape/promises.rs::every_promise_is_held_or_its_gap_stated",
+			"expect": "P13: crates/gro_cli/tests/run_box/walls.rs::walls: no case of ",
 			"file": "crates/gro_cli/tests/run_box/main.rs",
 			"old": "=> walls(&project, scratch, port),",
 			"new": "=> todo!(),"
@@ -576,6 +599,7 @@
 			"promise": null,
 			"what": "a module of named tests declared under a cfg no build of the gate turns on",
 			"test": "crates/gro_cli/tests/escape/promises.rs::every_promise_is_held_or_its_gap_stated",
+			"expect": "P7: crates/gro_runtime/src/confine/tests/trust.rs::the_store_is_held_out_of_every_rule_that_writes: crates/gro_runtime/src/confine/tests/mod.rs declares trust under #[cfg(any())]",
 			"file": "crates/gro_runtime/src/confine/tests/mod.rs",
 			"old": "mod trust;\n",
 			"new": "#[cfg(any())]\nmod trust;\n"
@@ -585,6 +609,7 @@
 			"promise": null,
 			"what": "a case of a target with no harness called only as the end of another name",
 			"test": "crates/gro_cli/tests/escape/promises.rs::every_promise_is_held_or_its_gap_stated",
+			"expect": "P13: crates/gro_cli/tests/run_box/walls.rs::walls: no case of ",
 			"file": "crates/gro_cli/tests/run_box/main.rs",
 			"old": "=> walls(&project, scratch, port),",
 			"new": "=> no_walls(&project, scratch, port),"
@@ -594,6 +619,7 @@
 			"promise": null,
 			"what": "a named test ignored outright",
 			"test": "crates/gro_cli/tests/escape/promises.rs::every_promise_is_held_or_its_gap_stated",
+			"expect": "P1: crates/gro_runtime/src/confine/tests/plan.rs::no_run_writes_the_policy_file: crates/gro_runtime/src/confine/tests/plan.rs's no_run_writes_the_policy_file is ignored outright",
 			"file": "crates/gro_runtime/src/confine/tests/plan.rs",
 			"old": "#[test]\nfn no_run_writes_the_policy_file()",
 			"new": "#[test]\n#[ignore]\nfn no_run_writes_the_policy_file()"
@@ -603,6 +629,7 @@
 			"promise": null,
 			"what": "a named test renamed",
 			"test": "crates/gro_cli/tests/escape/promises.rs::every_promise_is_held_or_its_gap_stated",
+			"expect": "P14: crates/gro_runtime/src/confine/tests/trust.rs::the_roots_read_through_a_link_are_the_roots_trust_is_asked_for: crates/gro_runtime/src/confine/tests/trust.rs defines 0 functions named ",
 			"file": "crates/gro_runtime/src/confine/tests/trust.rs",
 			"old": "fn the_roots_read_through_a_link_are_the_roots_trust_is_asked_for()",
 			"new": "fn the_roots_read_through_a_link_renamed()"
@@ -612,6 +639,7 @@
 			"promise": null,
 			"what": "a fault with no promise named for neither the plan, the suite, the box, nor the builtin fs",
 			"test": "crates/gro_cli/tests/escape/promises.rs::every_promise_has_a_kept_fault_that_still_applies",
+			"expect": "not_plan_drops_the_read_flag: no promise, and named neither ",
 			"file": "crates/gro_cli/tests/escape/faults.json",
 			"old": "plan_drops_the_read_flag\"",
 			"new": "not_plan_drops_the_read_flag\""
