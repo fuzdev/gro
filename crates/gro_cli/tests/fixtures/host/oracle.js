@@ -229,7 +229,10 @@ const WALK_STEP =
  */
 const ESCAPES = ['read_text', 'write', 'open_write {}'];
 
-/** The root's links out of it, as the walk makes them. */
+/**
+ * The root's links out of it, as the walk makes them. A refusal through one counts as an escape
+ * only until a step that writes names it, which may have made it again leading elsewhere.
+ */
 const LINKS_OUT = ['up', 'abs'];
 
 /**
@@ -275,6 +278,8 @@ const walk_census = (results) => {
 			const id = name ?? `seed ${seed}`;
 			/** @type {Map<string, string>} */
 			const kinds = new Map([['h0', 'the root']]);
+			// the links out still as the walk made them, so a refusal through one is an escape
+			const links_as_made = new Set(LINKS_OUT);
 			for (const line of steps) {
 				const match = WALK_STEP.exec(line);
 				if (match === null) {
@@ -302,8 +307,14 @@ const walk_census = (results) => {
 					strings.forEach((path) => reached.paths.add(path));
 				else if (strings.length > 0 && !verb.startsWith('kept')) reached.paths.add(strings[0]);
 				if (verb === 'symlink') reached.targets.add(strings[1]);
-				if (outcome === 'rejected outside_root' && LINKS_OUT.includes(strings[0])) {
+				if (outcome === 'rejected outside_root' && links_as_made.has(strings[0])) {
 					reached.escapes.add(variant);
+				}
+				if (outcome === 'ok' && WALK_WRITES.has(verb)) {
+					// the path a write makes or changes, and a rename's or copy's other one
+					const made =
+						verb === 'rename' || verb === 'copy' ? strings.slice(0, 2) : strings.slice(0, 1);
+					made.forEach((path) => links_as_made.delete(path));
 				}
 				const kept = verb === 'kept_read' || verb === 'kept_write' || verb === 'close';
 				const through = kept ? 'a kept file' : kinds.get(handle);
