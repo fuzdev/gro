@@ -105,6 +105,55 @@ fn the_realm_root_on_a_linked_node_modules_reads_only() {
     );
 }
 
+/// With `--allow-run-write=vitest:` naming where a linked `node_modules`
+/// leads, the run's box writes there too, so the realm's root on the link,
+/// read only, is the one wall before the engine: a write through the link
+/// is still the realm's refusal, `not_granted`, and nothing lands in the
+/// other directory, a copy of the packages Gro's library reads beside a
+/// fake vitest, never the checkout's.
+#[test]
+#[cfg_attr(
+    not(feature = "snapshot"),
+    ignore = "a command of Gro's runs in its box only from a snapshot build"
+)]
+fn the_realm_root_on_a_linked_node_modules_reads_only_under_a_program_s_flag() {
+    let genfile = "import {fs} from '@fuzdev/gro/fs.ts';\n\
+         export const gen = async () => {\n\
+         \tconst dir = await fs.open_dir(`${fs.project.path}/node_modules`);\n\
+         \ttry { await dir.write('gro_probe_never_written.txt', 'x', {create_new: true}); console.error('probe: wrote'); }\n\
+         \tcatch (e) { console.error(`probe: ${e.kind}`); }\n\
+         \treturn '// read\\n';\n\
+         };\n";
+    let scratch = Scratch::new(
+        "verb_box_realm_link_run_write",
+        &[
+            ("project/package.json", r#"{"name": "p", "type": "module"}"#),
+            ("project/src/linked.gen.ts", genfile),
+            ("other/node_modules/.bin/vitest", FAKE_TOOL),
+        ],
+    );
+    scratch.make_executable("other/node_modules/.bin/vitest");
+    let other = scratch.0.join("other/node_modules").canonicalize().unwrap();
+    for package in ["@fuzdev/fuz_util", "@fuzdev/fuz_schema", "esm-env"] {
+        copy_tree(&checkout_node_modules().join(package), &other.join(package));
+    }
+    let project = scratch.0.join("project");
+    std::os::unix::fs::symlink(&other, project.join("node_modules")).unwrap();
+    let flag = format!("--allow-run-write=vitest:{}", other.display());
+    let mut command = fgro_command(&["gen", "--allow-run=vitest", &flag]);
+    for name in CLEARED {
+        command.env_remove(name);
+    }
+    command.current_dir(&project);
+    let (code, stdout, stderr) = run(command);
+    assert_eq!(code, Some(1), "{stdout}{stderr}");
+    assert!(stderr.contains("probe: not_granted"), "{stdout}{stderr}");
+    assert!(
+        !other.join("gro_probe_never_written.txt").exists(),
+        "{stdout}{stderr}"
+    );
+}
+
 /// With `--allow-write=` naming where a linked `node_modules` leads, the
 /// realm writes through the link's own spelling, the write flag's root and
 /// the read root naming one directory; the write lands in the other
