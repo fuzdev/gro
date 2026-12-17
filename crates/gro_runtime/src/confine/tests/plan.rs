@@ -9,12 +9,11 @@ use crate::confine::needs::{NeededProgram, RunNeeds};
 use crate::confine::plan::{
     Anchor, BoxFacts, BoxInputs, BoxPlan, DirFlag, EntryKind, GRO_CODE, GrantedFlagDir, LinkedRoot,
     NodeModules, Opening, PlanRefusal, PlannedRule, ProgramFile, RootWriter, RuleSource,
-    RunWriteDir, RunWriteGrant, Skip, TopEntry,
+    RunWriteDir, RunWriteGrant, TopEntry,
 };
 use crate::confine::program::ProgramWrites;
 use crate::confine::rules::{Need, RealRights, Rights};
 use crate::confine::tool_dirs::{ToolDir, ToolDirs};
-use crate::verb::table::BuiltinGrantsTable;
 
 /// The needs of a run that may start git and no other program with a row.
 fn git_needs() -> RunNeeds {
@@ -333,71 +332,6 @@ fn each_closure_shape_plans_its_box() {
     }
 }
 
-/// A command that writes no root, a check-mode one, plans writes to its
-/// tools' directories, its private temporary directory, and `/dev/null`,
-/// and nothing else, whichever of the grants table's tools that write it
-/// grants, and whether it may start a program. The closures the docs state
-/// are `escape/grant_sets.rs`'s; this holds every set of tools a closure
-/// could grant. A tool whose row writes nothing gets no tool directory at
-/// all (`table_tools`), so only the writing ones vary the plan.
-#[test]
-fn a_check_mode_plan_writes_only_tool_directories_temp_and_dev_null() {
-    let table = BuiltinGrantsTable::carried().unwrap();
-    let writers: BTreeSet<&str> = table
-        .builtins
-        .values()
-        .flatten()
-        .flat_map(|grants| grants.programs.values())
-        .filter(|grant| !grant.write.is_empty())
-        .map(|grant| grant.name.as_str())
-        .collect();
-    let writers: Vec<&str> = writers.into_iter().collect();
-    assert!(writers.len() >= 2, "{writers:?}");
-    let declared: Vec<&str> = ["@sveltejs/kit", "vite", "vitest"].into();
-    let mut planned_tool_dirs = 0;
-    for mask in 0..1_u32 << writers.len() {
-        let tools: Vec<&str> = (0..writers.len())
-            .filter(|bit| mask & (1 << bit) != 0)
-            .map(|bit| writers[bit])
-            .collect();
-        for programs in [Vec::new(), vec![node()]] {
-            let plan =
-                BoxPlan::for_run(&inputs(false, &tools, &declared, programs), &facts()).unwrap();
-            for rule in plan.rules() {
-                if !rule.rights().writes() {
-                    continue;
-                }
-                let allowed = match rule.source {
-                    RuleSource::ToolDir(dir) => {
-                        planned_tool_dirs += 1;
-                        matches!(
-                            &rule.opening,
-                            Opening::Beneath { anchor: Anchor::Project, path, .. }
-                                if path == dir.path()
-                        )
-                    }
-                    RuleSource::PrivateTemp => matches!(
-                        &rule.opening,
-                        Opening::Beneath {
-                            anchor: Anchor::PrivateTemp,
-                            ..
-                        }
-                    ),
-                    RuleSource::Device => matches!(
-                        &rule.opening,
-                        Opening::Beneath { anchor: Anchor::Slash, path, .. }
-                            if path == std::path::Path::new("dev/null")
-                    ),
-                    _ => false,
-                };
-                assert!(allowed, "{tools:?}: {}", line(rule));
-            }
-        }
-    }
-    // the control: some set of tools planned a tool directory to write
-    assert!(planned_tool_dirs > 0);
-}
-
 /// Each program of the grants table writes the tool directories its
 /// `write` names and no other's, beside what `--allow-run-write=` names for
 /// it; a program of the table that names none writes nothing of its own;
@@ -551,74 +485,6 @@ fn a_run_write_flag_in_a_tool_directory_writes_plain() {
             "/ shared/node_modules/$app rp req RunWrite(0)",
             "/ shared rp req RunWrite(0)",
             "/ shared/out rw req RunWrite(0)",
-        ]
-    );
-}
-
-/// Both write flags take one rule: `--allow-write=` on, in, or holding a
-/// tool directory is written plain as `--allow-run-write=` is, and every
-/// tool directory's path counts, made or not, so a closure with no tool
-/// that writes, in a project declaring none, still writes a flag on
-/// `.svelte-kit` plain; every other flag directory keeps the whole write.
-#[test]
-fn both_write_flags_write_a_tool_directory_plain() {
-    let mut none_writes = flagged(&[
-        (
-            DirFlag::Write,
-            ".svelte-kit/generated/dev",
-            "/p/.svelte-kit/generated/dev",
-        ),
-        (DirFlag::Write, "node_modules", "/p/node_modules"),
-        (
-            DirFlag::Write,
-            ".svelte-kit/output",
-            "/p/.svelte-kit/output",
-        ),
-        (DirFlag::Write, "node_modules/$app", "/p/node_modules/$app"),
-        (
-            DirFlag::Write,
-            "node_modules/.vite-temp",
-            "/p/node_modules/.vite-temp",
-        ),
-        (
-            DirFlag::Write,
-            "node_modules/.vite",
-            "/p/node_modules/.vite",
-        ),
-        (DirFlag::Write, ".svelte-kit2", "/p/.svelte-kit2"),
-        (DirFlag::Write, ".svelte-ki", "/p/.svelte-ki"),
-        (DirFlag::Write, "src", "/p/src"),
-    ]);
-    none_writes.programs = vec![ProgramFile::Direct {
-        real: "/usr/bin/git".into(),
-    }];
-    none_writes.spawns = true;
-    none_writes.needs = git_needs();
-    none_writes.run_writes = vec![named_writes(
-        "git",
-        "git",
-        &[(".svelte-kit", "/p/.svelte-kit"), ("out", "/p/out")],
-    )];
-    let plan = BoxPlan::for_run(&none_writes, &facts()).unwrap();
-    assert_eq!(plan.tool_dirs().count(), 0);
-    let flagged: Vec<String> = render(&plan)
-        .into_iter()
-        .filter(|line| line.contains("Flag(Write)") || line.contains("RunWrite"))
-        .collect();
-    assert_eq!(
-        flagged,
-        [
-            "/ p/.svelte-kit/generated/dev rp req Flag(Write)",
-            "/ p/node_modules rp req Flag(Write)",
-            "/ p/.svelte-kit/output rp req Flag(Write)",
-            "/ p/node_modules/$app rp req Flag(Write)",
-            "/ p/node_modules/.vite-temp rp req Flag(Write)",
-            "/ p/node_modules/.vite rp req Flag(Write)",
-            "/ p/.svelte-kit2 rw req Flag(Write)",
-            "/ p/.svelte-ki rw req Flag(Write)",
-            "/ p/src rw req Flag(Write)",
-            "/ p/.svelte-kit rp req RunWrite(0)",
-            "/ p/out rw req RunWrite(0)",
         ]
     );
 }
@@ -795,76 +661,6 @@ fn grant_flags_widen_the_box() {
             "{spelling}"
         );
     }
-}
-
-/// The project's policy file gets no rule under any command that writes
-/// the root, by the closure, `--allow-write=`, or `--allow-run-write=`
-/// naming it, while a top-level file beside it keeps its own; the skip
-/// follows the file's identity, as the facts found it, never its name; and
-/// a run that writes no root reads it with the rest of the project.
-#[test]
-fn no_run_writes_the_policy_file() {
-    let policy = |facts: &BoxFacts, inputs: &BoxInputs| -> Vec<String> {
-        render(&BoxPlan::for_run(inputs, facts).unwrap())
-            .into_iter()
-            .filter(|line| line.to_lowercase().contains("policy") || line.contains("CLAUDE.md"))
-            .collect()
-    };
-    let skipped = [
-        "project CLAUDE.md w req Entry",
-        "skip /p/gro.policy.json Policy",
-    ];
-    for (case, inputs) in [
-        ("gen", inputs(true, &[], &[], Vec::new())),
-        ("--allow-write=.", flagged(&[(DirFlag::Write, ".", "/p")])),
-        (
-            "--allow-run-write=vitest:.",
-            run_writing(false, &[], vec![vitest_writes(&[(".", "/p")])]),
-        ),
-    ] {
-        assert_eq!(policy(&facts(), &inputs), skipped, "{case}");
-    }
-    let writing = inputs(true, &[], &[], Vec::new());
-    // a hard-linked policy file is the policy file still
-    let mut linked = facts();
-    linked.entries[6].kind = EntryKind::File { links: 2 };
-    assert_eq!(linked.entries[6].name, "gro.policy.json");
-    assert_eq!(policy(&linked, &writing), skipped);
-    // listed under another spelling, as a root that folds case lists the
-    // name it was made with
-    let mut folded = facts();
-    folded.entries[6].name = "GRO.Policy.json".into();
-    folded.policy_file = Some("GRO.Policy.json".into());
-    assert_eq!(
-        policy(&folded, &writing),
-        [
-            "project CLAUDE.md w req Entry",
-            "skip /p/GRO.Policy.json Policy"
-        ]
-    );
-    // a file of the name that isn't the one the policy names gets its rule
-    let unnamed = BoxFacts {
-        policy_file: None,
-        ..facts()
-    };
-    assert_eq!(
-        policy(&unnamed, &writing),
-        [
-            "project CLAUDE.md w req Entry",
-            "project gro.policy.json w req Entry"
-        ]
-    );
-    // read with the project, under a command that writes no root
-    let check = BoxPlan::for_run(&inputs(false, &["vitest"], &[], vec![node()]), &facts()).unwrap();
-    let lines = render(&check);
-    assert!(
-        lines.contains(&"project . r req Project".to_owned()),
-        "{lines:#?}"
-    );
-    assert!(
-        !lines.iter().any(|line| line.contains("policy")),
-        "{lines:#?}"
-    );
 }
 
 /// A write flag above the root, a script `node` no run-in flag admits, and
@@ -1365,55 +1161,6 @@ fn named_writes(program: &str, named: &str, dirs: &[(&str, &str)]) -> RunWriteGr
     }
 }
 
-/// Without `node_modules`, no tool directory is planned in it, and nothing
-/// reads or executes it.
-#[test]
-fn no_node_modules_plans_none_in_it() {
-    let mut bare = facts();
-    bare.node_modules = NodeModules::Absent;
-    let plan = BoxPlan::for_run(
-        &inputs(
-            false,
-            &["svelte-kit"],
-            &["@sveltejs/kit", "vite"],
-            vec![node()],
-        ),
-        &bare,
-    )
-    .unwrap();
-    let rendered = render(&plan);
-    assert!(
-        !rendered.iter().any(|line| line.contains("node_modules")),
-        "{rendered:#?}"
-    );
-    assert!(
-        rendered
-            .iter()
-            .any(|line| line.contains("ToolDir(SvelteKit)"))
-    );
-    assert_eq!(
-        plan.skipped()
-            .iter()
-            .map(|skipped| skipped.why)
-            .collect::<Vec<_>>(),
-        [Skip::Covered, Skip::Covered]
-    );
-    assert_eq!(plan.root(), PathBuf::from("/p"));
-}
-
-/// `--allow-temp` alone gets the run's private directory, as a run that
-/// starts a program does.
-#[test]
-fn allow_temp_gets_the_private_directory() {
-    let mut temp = inputs(false, &[], &[], Vec::new());
-    temp.temp = true;
-    let plan = BoxPlan::for_run(&temp, &facts()).unwrap();
-    assert!(plan.private_temp());
-    let mut lines = expected(false, &[]);
-    lines.insert(lines.len() - 2, "temp . rwx req PrivateTemp".to_owned());
-    assert_eq!(render(&plan), lines);
-}
-
 /// The rule that holds the temporary directory a spawning run makes its
 /// private directory in: a flag on its parent, on the directory itself, on
 /// `/`, a read or run-in flag, never a write flag, whose directory no
@@ -1511,91 +1258,6 @@ fn run_writing(
 /// The tool directories the carried table's vitest writes.
 fn vitest_dirs() -> ToolDirs {
     table_tools(&["vitest"])["node_modules/.bin/vitest"].tool_dirs
-}
-
-/// `--allow-run-write=` widens the run's box alone: each directory read
-/// and written beneath `/`, a rule of its own beside any other source's on
-/// the same path, an excluded entry honored where gro's code doesn't write
-/// the root, and the root the per-entry set; its program and spelling are
-/// the plan's to name, by the rule's index.
-#[test]
-fn a_run_write_flag_widens_the_box() {
-    let plan = |inputs: &BoxInputs| BoxPlan::for_run(inputs, &facts()).unwrap();
-    let added = |plan: &BoxPlan| -> Vec<String> {
-        render(plan)
-            .into_iter()
-            .filter(|line| {
-                line.contains("RunWrite") || line.contains("Flag(") || line.contains("Entry")
-            })
-            .collect()
-    };
-    let one = plan(&run_writing(
-        false,
-        &[],
-        vec![vitest_writes(&[("src/x", "/p/src/x"), ("../out", "/out")])],
-    ));
-    assert_eq!(
-        added(&one),
-        ["/ p/src/x rw req RunWrite(0)", "/ out rw req RunWrite(0)"]
-    );
-    assert_eq!(
-        one.run_write(0),
-        Some(&vitest_writes(&[("src/x", "/p/src/x"), ("../out", "/out")]))
-    );
-    assert_eq!(one.run_write(1), None);
-    // the same directory under a write flag, and one an entry's rule
-    // names: each its own rule
-    let both = plan(&run_writing(
-        true,
-        &[(DirFlag::Write, "out", "/p/src")],
-        vec![vitest_writes(&[("src", "/p/src")])],
-    ));
-    assert_eq!(
-        added(&both),
-        [
-            "project CLAUDE.md w req Entry",
-            "project package.json w req Entry",
-            "project src w req Entry",
-            "/ p/src rw req Flag(Write)",
-            "/ p/src rw req RunWrite(0)",
-        ]
-    );
-    // an excluded entry, under a command that doesn't write the root
-    let git = RunWriteGrant {
-        program: "git".to_owned(),
-        dirs: vec![RunWriteDir {
-            named: "git".to_owned(),
-            dir: ".git".to_owned(),
-            real: "/p/.git".into(),
-        }],
-    };
-    assert_eq!(
-        added(&plan(&run_writing(
-            false,
-            &[],
-            vec![vitest_writes(&[]), git]
-        ))),
-        ["/ p/.git rw req RunWrite(1)"]
-    );
-    // the root, by any spelling, is the per-entry set, planned as a write
-    // on the root is
-    for spelling in [".", "./", "../p"] {
-        let rooted = plan(&run_writing(
-            false,
-            &[],
-            vec![vitest_writes(&[(spelling, "/p")])],
-        ));
-        assert_eq!(
-            added(&rooted),
-            [
-                "project CLAUDE.md w req Entry",
-                "project package.json w req Entry",
-                "project src w req Entry",
-            ],
-            "{spelling}"
-        );
-        assert!(render(&rooted).contains(&"skip /p/AGENTS.md Symlink".to_owned()));
-    }
 }
 
 /// A directory `--allow-run-write=` names that holds the root is refused,

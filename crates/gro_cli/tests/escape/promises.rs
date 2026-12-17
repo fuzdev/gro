@@ -97,7 +97,6 @@ const PROMISES: &[Promise] = &[
              [boundary](glossary.md#boundary), the kernel's, against every process in the run,",
         )]),
         held_by: &[
-            "crates/gro_runtime/src/confine/tests/plan.rs::no_run_writes_the_policy_file",
             PLAN_PROPERTIES,
             "crates/gro_runtime/src/confine/tests/facts.rs::the_policy_file_is_found_by_identity",
             "crates/gro_cli/tests/escape/kernel.rs::a_tool_writing_the_root_writes_no_policy_file",
@@ -163,7 +162,6 @@ const PROMISES: &[Promise] = &[
         stated: Stated::Said(&[NO_WRITES, PLAIN_CHECK]),
         held_by: &[
             "crates/gro_cli/tests/escape/grant_sets.rs::the_plans_are_what_the_docs_state",
-            "crates/gro_runtime/src/confine/tests/plan.rs::a_check_mode_plan_writes_only_tool_directories_temp_and_dev_null",
             PLAN_PROPERTIES,
             "crates/gro_cli/src/start/closures.rs::each_boxed_closure_is_an_instance_the_properties_hold",
             "crates/gro_runtime/src/confine/tests/plan.rs::each_closure_shape_plans_its_box",
@@ -311,7 +309,6 @@ const PROMISES: &[Promise] = &[
         held_by: &[
             "crates/gro_runtime/src/confine/tests/plan.rs::each_closure_shape_plans_its_box",
             "crates/gro_runtime/src/confine/tests/plan.rs::a_run_write_flag_in_a_tool_directory_writes_plain",
-            "crates/gro_runtime/src/confine/tests/plan.rs::both_write_flags_write_a_tool_directory_plain",
             "crates/gro_runtime/src/confine/tests/plan.rs::a_symlinked_node_modules_is_followed",
             PLAN_PROPERTIES,
             GEN_BATTERY,

@@ -4,8 +4,8 @@
 			"name": "P1_policy_file_written",
 			"promise": "P1",
 			"what": "the run writes the policy file like any other entry",
-			"test": "crates/gro_runtime/src/confine/tests/plan.rs::no_run_writes_the_policy_file",
-			"expect": "  left: [\"project CLAUDE.md w req Entry\", \"project gro.policy.json w req Entry\"]",
+			"test": "crates/gro_runtime/src/confine/tests/properties.rs::the_plan_holds_its_promises_over_every_instance",
+			"expect": "P1 (run): /h/dev/p/gro.policy.json in ",
 			"file": "crates/gro_runtime/src/confine/plan.rs",
 			"old": "if facts.policy_file.as_ref() == Some(&entry.name) {",
 			"new": "if false && facts.policy_file.as_ref() == Some(&entry.name) {"
@@ -34,8 +34,8 @@
 			"name": "P3_root_written_always",
 			"promise": "P3",
 			"what": "every run writes the root, check mode too",
-			"test": "crates/gro_runtime/src/confine/tests/plan.rs::a_check_mode_plan_writes_only_tool_directories_temp_and_dev_null",
-			"expect": "[]: project CLAUDE.md w req Entry",
+			"test": "crates/gro_runtime/src/confine/tests/properties.rs::the_plan_holds_its_promises_over_every_instance",
+			"expect": "P3 (run): /h/dev/p/package.json in ",
 			"file": "crates/gro_runtime/src/confine/plan.rs",
 			"old": "if inputs.writes_root || writes_root_by_flag(inputs) || run_writes_root(inputs) {",
 			"new": "if true {"
@@ -433,6 +433,56 @@
 			"new": "closure = task_closure(table, &task.invokes[..task.invokes.len().min(1)]);"
 		},
 		{
+			"name": "plan_git_s_files_without_git",
+			"promise": null,
+			"what": "a spawning run that may not start git reads git's files outside the project anyway",
+			"test": "crates/gro_runtime/src/confine/tests/plan.rs::git_s_files_hang_on_git",
+			"expect": "    \"real /h/.gitconfig r opt GitHome\",",
+			"file": "crates/gro_runtime/src/confine/plan.rs",
+			"old": "if inputs.needs.reads(NeededProgram::Git) {",
+			"new": "if true {"
+		},
+		{
+			"name": "plan_unbounded_root_reads_linked_packages",
+			"promise": null,
+			"what": "a run of an unbounded root reads the packages its project links from outside it",
+			"test": "crates/gro_runtime/src/confine/tests/plan.rs::an_unbounded_root_s_node_modules_gets_no_rule",
+			"expect": "    \"real /elsewhere/pkg rx opt Linked\",",
+			"file": "crates/gro_runtime/src/confine/plan.rs",
+			"old": "if !inputs.unbounded {\n            for linked in &facts.linked {",
+			"new": "if true {\n            for linked in &facts.linked {"
+		},
+		{
+			"name": "plan_unbounded_root_refuses_a_node_modules_link",
+			"promise": null,
+			"what": "a run of an unbounded root is refused for a `node_modules` symlink it gives no rule",
+			"test": "crates/gro_runtime/src/confine/tests/plan.rs::an_unbounded_root_s_node_modules_gets_no_rule",
+			"expect": "called `Result::unwrap()` on an `Err` value: NodeModulesLink",
+			"file": "crates/gro_runtime/src/confine/plan.rs",
+			"old": "&& !inputs.unbounded\n        && !(real.file_name()",
+			"new": "&& !(real.file_name()"
+		},
+		{
+			"name": "plan_git_dirs_dropped",
+			"promise": null,
+			"what": "the project's git directories outside its root get no read",
+			"test": "crates/gro_runtime/src/confine/tests/plan.rs::each_closure_shape_plans_its_box",
+			"expect": "  left: [\"project . r req Project\", \"real /elsewhere/pkg rx opt Linked\", \"real /usr rx req System\", \"real /etc r req System\", \"real /lib64 rx opt System\", \"real /dev/zero r opt Device\", \"real /dev/urandom r opt Device\", \"real /dev/random r opt Device\", \"/ dev/null rw req Device\", \"real /proc r req Proc\", \"real /h/node/bin/node rx req Node\", \"real /usr/bin/git rx req Program\", \"project node_modules rx opt NodeModules\", \"real /h/.gitconfig r opt GitHome\", \"temp . rwx req PrivateTemp\"",
+			"file": "crates/gro_runtime/src/confine/plan.rs",
+			"old": "for dir in &facts.git_dirs {",
+			"new": "for dir in facts.git_dirs.iter().filter(|_| false) {"
+		},
+		{
+			"name": "plan_dev_written_whole",
+			"promise": null,
+			"what": "every boxed run writes all of `/dev`, not `/dev/null` alone",
+			"test": "crates/gro_runtime/src/confine/tests/plan.rs::each_closure_shape_plans_its_box",
+			"expect": "  left: [\"project . r req Project\", \"real /elsewhere/pkg r opt Linked\", \"real /usr rx req System\", \"real /etc r req System\", \"real /lib64 rx opt System\", \"real /dev/zero r opt Device\", \"real /dev/urandom r opt Device\", \"real /dev/random r opt Device\", \"/ dev rw req Device\"",
+			"file": "crates/gro_runtime/src/confine/plan.rs",
+			"old": "\"dev/null\",",
+			"new": "\"dev\","
+		},
+		{
 			"name": "box_device_ioctl_unhandled",
 			"promise": null,
 			"what": "every box leaves Landlock's `IoctlDev` right unhandled, so code in it issues any ioctl the filter allows on a device it opens",
@@ -629,10 +679,10 @@
 			"promise": null,
 			"what": "a named test ignored outright",
 			"test": "crates/gro_cli/tests/escape/promises.rs::every_promise_is_held_or_its_gap_stated",
-			"expect": "P1: crates/gro_runtime/src/confine/tests/plan.rs::no_run_writes_the_policy_file: crates/gro_runtime/src/confine/tests/plan.rs's no_run_writes_the_policy_file is ignored outright",
+			"expect": "P7: crates/gro_runtime/src/confine/tests/plan.rs::the_plan_refuses_what_no_box_holds: crates/gro_runtime/src/confine/tests/plan.rs's the_plan_refuses_what_no_box_holds is ignored outright",
 			"file": "crates/gro_runtime/src/confine/tests/plan.rs",
-			"old": "#[test]\nfn no_run_writes_the_policy_file()",
-			"new": "#[test]\n#[ignore]\nfn no_run_writes_the_policy_file()"
+			"old": "#[test]\nfn the_plan_refuses_what_no_box_holds()",
+			"new": "#[test]\n#[ignore]\nfn the_plan_refuses_what_no_box_holds()"
 		},
 		{
 			"name": "suite_census_test_renamed",
