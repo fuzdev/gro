@@ -801,34 +801,7 @@
 						"kind": "not_a_directory",
 						"path": "{project}/scratch/dangling/x"
 					},
-					"tree": [
-						"a.txt: a",
-						"absolute (symlink)",
-						"d/",
-						"dangling (symlink)",
-						"escape (symlink)",
-						"loop (symlink)",
-						"mode_d/",
-						"mode_masked/",
-						"mode_r/",
-						"mode_r/s/",
-						"mode_undefined/",
-						"mode_z/",
-						"n/",
-						"n/o/",
-						"r/",
-						"r/s/",
-						"r/s/t/",
-						"slashed/",
-						"sub/",
-						"sub/b.txt: b",
-						"sub/new/",
-						"sub/x/",
-						"sub/x/y/",
-						"thru (symlink)",
-						"to_file (symlink)",
-						"to_sub (symlink)"
-					]
+					"tree": "unchanged"
 				},
 				"why": "a recursive mkdir on gro makes each directory by its name and passes only a directory, a symlink followed, so a dangling link on the way is not_a_directory, where the Node module's confinement resolves the link to the path it names and makes that"
 			}

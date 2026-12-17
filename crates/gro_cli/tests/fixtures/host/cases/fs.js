@@ -220,16 +220,30 @@ const tree = async (dir, at = '') => {
 	return shown;
 };
 
+/** What a step prints as its tree when it's the tree before the step. */
+const UNCHANGED = 'unchanged';
+
 /**
- * Each of `calls` through `dir`, by its label, in order, as it ended, and the tree after it.
+ * The tree beneath `dir` before `calls`, as `before`, then each of `calls` through `dir`, by its
+ * label, in order, as it ended, and the tree after it, or `UNCHANGED` when it's the tree before
+ * the call, so a row spells out only a change. A difference `cases.json` names at a row whose
+ * tree isn't Node's carries into each later `UNCHANGED`, so it sits on its scenario's last row.
  * @param {import('../../../../../../src/lib/fs.ts').FsDir} dir
  * @param {Record<string, () => unknown>} calls
  */
 const steps = async (dir, calls) => {
+	if (Object.hasOwn(calls, 'before'))
+		throw new Error('`before` is the tree before the steps, not a label');
+	let before = await tree(dir);
 	/** @type {Record<string, unknown>} */
-	const ended = {};
+	const ended = { before };
 	for (const [label, call] of Object.entries(calls)) {
-		ended[label] = { ...(await outcome(call)), tree: await tree(dir) };
+		const ending = await outcome(call);
+		const after = await tree(dir);
+		const unchanged =
+			after.length === before.length && after.every((line, i) => line === before[i]);
+		ended[label] = { ...ending, tree: unchanged ? UNCHANGED : after };
+		before = after;
 	}
 	return ended;
 };
@@ -719,7 +733,7 @@ const SCENARIOS = {
 		});
 	},
 	// `write` with `atomic` of each kind of path and option, through a handle on `scratch/`, the
-	// tree after each showing no fresh file left beside what it replaced
+	// tree after each, where it changed, showing no fresh file left beside what it replaced
 	write_atomic: async (ns) => {
 		const dir = await open_scratch(ns);
 		const atomic = { atomic: true };

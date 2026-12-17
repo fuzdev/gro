@@ -14931,6 +14931,16 @@
 	"fs_write": {
 		"code": 0,
 		"output": {
+			"before": [
+				"a.txt: a",
+				"absolute (symlink)",
+				"dangling (symlink)",
+				"escape (symlink)",
+				"sub/",
+				"sub/b.txt: b",
+				"to_file (symlink)",
+				"to_sub (symlink)"
+			],
 			"new": {
 				"tree": [
 					"a.txt: a",
@@ -14974,33 +14984,11 @@
 			},
 			"create_new_again": {
 				"resolved": "exists",
-				"tree": [
-					"a.txt: replaced",
-					"absolute (symlink)",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"made.txt: made",
-					"new.txt: new",
-					"sub/",
-					"sub/b.txt: b",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"create_new_truthy": {
 				"resolved": "exists",
-				"tree": [
-					"a.txt: replaced",
-					"absolute (symlink)",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"made.txt: made",
-					"new.txt: new",
-					"sub/",
-					"sub/b.txt: b",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"create_new_falsy": {
 				"tree": [
@@ -15018,48 +15006,15 @@
 			},
 			"create_new_on_a_directory": {
 				"resolved": "exists",
-				"tree": [
-					"a.txt: replaced",
-					"absolute (symlink)",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"made.txt: falsy",
-					"new.txt: new",
-					"sub/",
-					"sub/b.txt: b",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"create_new_on_its_own_directory": {
 				"resolved": "exists",
-				"tree": [
-					"a.txt: replaced",
-					"absolute (symlink)",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"made.txt: falsy",
-					"new.txt: new",
-					"sub/",
-					"sub/b.txt: b",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"create_new_on_a_dangling_link": {
 				"resolved": "exists",
-				"tree": [
-					"a.txt: replaced",
-					"absolute (symlink)",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"made.txt: falsy",
-					"new.txt: new",
-					"sub/",
-					"sub/b.txt: b",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"a_directory": {
 				"rejected": {
@@ -15068,18 +15023,7 @@
 					"kind": "is_a_directory",
 					"path": "{project}/scratch/sub"
 				},
-				"tree": [
-					"a.txt: replaced",
-					"absolute (symlink)",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"made.txt: falsy",
-					"new.txt: new",
-					"sub/",
-					"sub/b.txt: b",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"a_directory_slashed": {
 				"rejected": {
@@ -15088,18 +15032,7 @@
 					"kind": "is_a_directory",
 					"path": "{project}/scratch/sub"
 				},
-				"tree": [
-					"a.txt: replaced",
-					"absolute (symlink)",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"made.txt: falsy",
-					"new.txt: new",
-					"sub/",
-					"sub/b.txt: b",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"its_own_directory": {
 				"rejected": {
@@ -15108,18 +15041,7 @@
 					"kind": "is_a_directory",
 					"path": "{project}/scratch"
 				},
-				"tree": [
-					"a.txt: replaced",
-					"absolute (symlink)",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"made.txt: falsy",
-					"new.txt: new",
-					"sub/",
-					"sub/b.txt: b",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"dot": {
 				"rejected": {
@@ -15128,18 +15050,7 @@
 					"kind": "is_a_directory",
 					"path": "{project}/scratch"
 				},
-				"tree": [
-					"a.txt: replaced",
-					"absolute (symlink)",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"made.txt: falsy",
-					"new.txt: new",
-					"sub/",
-					"sub/b.txt: b",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"a_trailing_slash": {
 				"rejected": {
@@ -15148,18 +15059,7 @@
 					"kind": "is_a_directory",
 					"path": "{project}/scratch/slashed.txt"
 				},
-				"tree": [
-					"a.txt: replaced",
-					"absolute (symlink)",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"made.txt: falsy",
-					"new.txt: new",
-					"sub/",
-					"sub/b.txt: b",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"a_missing_parent": {
 				"rejected": {
@@ -15168,18 +15068,7 @@
 					"kind": "not_found",
 					"path": "{project}/scratch/missing/x.txt"
 				},
-				"tree": [
-					"a.txt: replaced",
-					"absolute (symlink)",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"made.txt: falsy",
-					"new.txt: new",
-					"sub/",
-					"sub/b.txt: b",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"through_a_file": {
 				"rejected": {
@@ -15188,18 +15077,7 @@
 					"kind": "not_a_directory",
 					"path": "{project}/scratch/a.txt/x"
 				},
-				"tree": [
-					"a.txt: replaced",
-					"absolute (symlink)",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"made.txt: falsy",
-					"new.txt: new",
-					"sub/",
-					"sub/b.txt: b",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"through_a_link_to_a_file": {
 				"tree": [
@@ -15253,20 +15131,7 @@
 					"kind": "outside_root",
 					"path": "escape"
 				},
-				"tree": [
-					"a.txt: linked",
-					"absolute (symlink)",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"made.txt: falsy",
-					"new.txt: new",
-					"sub/",
-					"sub/b.txt: b",
-					"sub/c.txt: c",
-					"to_file (symlink)",
-					"to_sub (symlink)",
-					"up.txt: up"
-				]
+				"tree": "unchanged"
 			},
 			"an_absolute_link": {
 				"rejected": {
@@ -15275,20 +15140,7 @@
 					"kind": "outside_root",
 					"path": "absolute"
 				},
-				"tree": [
-					"a.txt: linked",
-					"absolute (symlink)",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"made.txt: falsy",
-					"new.txt: new",
-					"sub/",
-					"sub/b.txt: b",
-					"sub/c.txt: c",
-					"to_file (symlink)",
-					"to_sub (symlink)",
-					"up.txt: up"
-				]
+				"tree": "unchanged"
 			},
 			"above": {
 				"rejected": {
@@ -15297,20 +15149,7 @@
 					"kind": "outside_root",
 					"path": "../x.txt"
 				},
-				"tree": [
-					"a.txt: linked",
-					"absolute (symlink)",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"made.txt: falsy",
-					"new.txt: new",
-					"sub/",
-					"sub/b.txt: b",
-					"sub/c.txt: c",
-					"to_file (symlink)",
-					"to_sub (symlink)",
-					"up.txt: up"
-				]
+				"tree": "unchanged"
 			},
 			"absolute": {
 				"rejected": {
@@ -15319,20 +15158,7 @@
 					"kind": "outside_root",
 					"path": "/x.txt"
 				},
-				"tree": [
-					"a.txt: linked",
-					"absolute (symlink)",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"made.txt: falsy",
-					"new.txt: new",
-					"sub/",
-					"sub/b.txt: b",
-					"sub/c.txt: c",
-					"to_file (symlink)",
-					"to_sub (symlink)",
-					"up.txt: up"
-				]
+				"tree": "unchanged"
 			},
 			"bytes": {
 				"tree": [
@@ -15506,370 +15332,106 @@
 					"class": "TypeError",
 					"message": "fs write data is a string or a Uint8Array"
 				},
-				"tree": [
-					"a.txt: linked",
-					"absolute (symlink)",
-					"bytes.bin: hi",
-					"dangling (symlink)",
-					"empty.txt: ",
-					"escape (symlink)",
-					"made.txt: falsy",
-					"masked.txt: x",
-					"missing.txt: through the link",
-					"mode.txt: x",
-					"new.txt: new",
-					"part.bin: hi",
-					"sub/",
-					"sub/b.txt: b",
-					"sub/c.txt: c",
-					"surrogate.txt: a�b",
-					"to_file (symlink)",
-					"to_sub (symlink)",
-					"undefined_mode.txt: x",
-					"up.txt: up"
-				]
+				"tree": "unchanged"
 			},
 			"data null": {
 				"rejected": {
 					"class": "TypeError",
 					"message": "fs write data is a string or a Uint8Array"
 				},
-				"tree": [
-					"a.txt: linked",
-					"absolute (symlink)",
-					"bytes.bin: hi",
-					"dangling (symlink)",
-					"empty.txt: ",
-					"escape (symlink)",
-					"made.txt: falsy",
-					"masked.txt: x",
-					"missing.txt: through the link",
-					"mode.txt: x",
-					"new.txt: new",
-					"part.bin: hi",
-					"sub/",
-					"sub/b.txt: b",
-					"sub/c.txt: c",
-					"surrogate.txt: a�b",
-					"to_file (symlink)",
-					"to_sub (symlink)",
-					"undefined_mode.txt: x",
-					"up.txt: up"
-				]
+				"tree": "unchanged"
 			},
 			"data an array": {
 				"rejected": {
 					"class": "TypeError",
 					"message": "fs write data is a string or a Uint8Array"
 				},
-				"tree": [
-					"a.txt: linked",
-					"absolute (symlink)",
-					"bytes.bin: hi",
-					"dangling (symlink)",
-					"empty.txt: ",
-					"escape (symlink)",
-					"made.txt: falsy",
-					"masked.txt: x",
-					"missing.txt: through the link",
-					"mode.txt: x",
-					"new.txt: new",
-					"part.bin: hi",
-					"sub/",
-					"sub/b.txt: b",
-					"sub/c.txt: c",
-					"surrogate.txt: a�b",
-					"to_file (symlink)",
-					"to_sub (symlink)",
-					"undefined_mode.txt: x",
-					"up.txt: up"
-				]
+				"tree": "unchanged"
 			},
 			"data a Uint16Array": {
 				"rejected": {
 					"class": "TypeError",
 					"message": "fs write data is a string or a Uint8Array"
 				},
-				"tree": [
-					"a.txt: linked",
-					"absolute (symlink)",
-					"bytes.bin: hi",
-					"dangling (symlink)",
-					"empty.txt: ",
-					"escape (symlink)",
-					"made.txt: falsy",
-					"masked.txt: x",
-					"missing.txt: through the link",
-					"mode.txt: x",
-					"new.txt: new",
-					"part.bin: hi",
-					"sub/",
-					"sub/b.txt: b",
-					"sub/c.txt: c",
-					"surrogate.txt: a�b",
-					"to_file (symlink)",
-					"to_sub (symlink)",
-					"undefined_mode.txt: x",
-					"up.txt: up"
-				]
+				"tree": "unchanged"
 			},
 			"data a DataView": {
 				"rejected": {
 					"class": "TypeError",
 					"message": "fs write data is a string or a Uint8Array"
 				},
-				"tree": [
-					"a.txt: linked",
-					"absolute (symlink)",
-					"bytes.bin: hi",
-					"dangling (symlink)",
-					"empty.txt: ",
-					"escape (symlink)",
-					"made.txt: falsy",
-					"masked.txt: x",
-					"missing.txt: through the link",
-					"mode.txt: x",
-					"new.txt: new",
-					"part.bin: hi",
-					"sub/",
-					"sub/b.txt: b",
-					"sub/c.txt: c",
-					"surrogate.txt: a�b",
-					"to_file (symlink)",
-					"to_sub (symlink)",
-					"undefined_mode.txt: x",
-					"up.txt: up"
-				]
+				"tree": "unchanged"
 			},
 			"data an ArrayBuffer": {
 				"rejected": {
 					"class": "TypeError",
 					"message": "fs write data is a string or a Uint8Array"
 				},
-				"tree": [
-					"a.txt: linked",
-					"absolute (symlink)",
-					"bytes.bin: hi",
-					"dangling (symlink)",
-					"empty.txt: ",
-					"escape (symlink)",
-					"made.txt: falsy",
-					"masked.txt: x",
-					"missing.txt: through the link",
-					"mode.txt: x",
-					"new.txt: new",
-					"part.bin: hi",
-					"sub/",
-					"sub/b.txt: b",
-					"sub/c.txt: c",
-					"surrogate.txt: a�b",
-					"to_file (symlink)",
-					"to_sub (symlink)",
-					"undefined_mode.txt: x",
-					"up.txt: up"
-				]
+				"tree": "unchanged"
 			},
 			"data a boxed string": {
 				"rejected": {
 					"class": "TypeError",
 					"message": "fs write data is a string or a Uint8Array"
 				},
-				"tree": [
-					"a.txt: linked",
-					"absolute (symlink)",
-					"bytes.bin: hi",
-					"dangling (symlink)",
-					"empty.txt: ",
-					"escape (symlink)",
-					"made.txt: falsy",
-					"masked.txt: x",
-					"missing.txt: through the link",
-					"mode.txt: x",
-					"new.txt: new",
-					"part.bin: hi",
-					"sub/",
-					"sub/b.txt: b",
-					"sub/c.txt: c",
-					"surrogate.txt: a�b",
-					"to_file (symlink)",
-					"to_sub (symlink)",
-					"undefined_mode.txt: x",
-					"up.txt: up"
-				]
+				"tree": "unchanged"
 			},
 			"mode a string": {
 				"rejected": {
 					"class": "TypeError",
 					"message": "fs write modes are integers from 0 to 0o7777"
 				},
-				"tree": [
-					"a.txt: linked",
-					"absolute (symlink)",
-					"bytes.bin: hi",
-					"dangling (symlink)",
-					"empty.txt: ",
-					"escape (symlink)",
-					"made.txt: falsy",
-					"masked.txt: x",
-					"missing.txt: through the link",
-					"mode.txt: x",
-					"new.txt: new",
-					"part.bin: hi",
-					"sub/",
-					"sub/b.txt: b",
-					"sub/c.txt: c",
-					"surrogate.txt: a�b",
-					"to_file (symlink)",
-					"to_sub (symlink)",
-					"undefined_mode.txt: x",
-					"up.txt: up"
-				]
+				"tree": "unchanged"
 			},
 			"mode a fraction": {
 				"rejected": {
 					"class": "TypeError",
 					"message": "fs write modes are integers from 0 to 0o7777"
 				},
-				"tree": [
-					"a.txt: linked",
-					"absolute (symlink)",
-					"bytes.bin: hi",
-					"dangling (symlink)",
-					"empty.txt: ",
-					"escape (symlink)",
-					"made.txt: falsy",
-					"masked.txt: x",
-					"missing.txt: through the link",
-					"mode.txt: x",
-					"new.txt: new",
-					"part.bin: hi",
-					"sub/",
-					"sub/b.txt: b",
-					"sub/c.txt: c",
-					"surrogate.txt: a�b",
-					"to_file (symlink)",
-					"to_sub (symlink)",
-					"undefined_mode.txt: x",
-					"up.txt: up"
-				]
+				"tree": "unchanged"
 			},
 			"mode negative": {
 				"rejected": {
 					"class": "TypeError",
 					"message": "fs write modes are integers from 0 to 0o7777"
 				},
-				"tree": [
-					"a.txt: linked",
-					"absolute (symlink)",
-					"bytes.bin: hi",
-					"dangling (symlink)",
-					"empty.txt: ",
-					"escape (symlink)",
-					"made.txt: falsy",
-					"masked.txt: x",
-					"missing.txt: through the link",
-					"mode.txt: x",
-					"new.txt: new",
-					"part.bin: hi",
-					"sub/",
-					"sub/b.txt: b",
-					"sub/c.txt: c",
-					"surrogate.txt: a�b",
-					"to_file (symlink)",
-					"to_sub (symlink)",
-					"undefined_mode.txt: x",
-					"up.txt: up"
-				]
+				"tree": "unchanged"
 			},
 			"mode too large": {
 				"rejected": {
 					"class": "TypeError",
 					"message": "fs write modes are integers from 0 to 0o7777"
 				},
-				"tree": [
-					"a.txt: linked",
-					"absolute (symlink)",
-					"bytes.bin: hi",
-					"dangling (symlink)",
-					"empty.txt: ",
-					"escape (symlink)",
-					"made.txt: falsy",
-					"masked.txt: x",
-					"missing.txt: through the link",
-					"mode.txt: x",
-					"new.txt: new",
-					"part.bin: hi",
-					"sub/",
-					"sub/b.txt: b",
-					"sub/c.txt: c",
-					"surrogate.txt: a�b",
-					"to_file (symlink)",
-					"to_sub (symlink)",
-					"undefined_mode.txt: x",
-					"up.txt: up"
-				]
+				"tree": "unchanged"
 			},
 			"mode NaN": {
 				"rejected": {
 					"class": "TypeError",
 					"message": "fs write modes are integers from 0 to 0o7777"
 				},
-				"tree": [
-					"a.txt: linked",
-					"absolute (symlink)",
-					"bytes.bin: hi",
-					"dangling (symlink)",
-					"empty.txt: ",
-					"escape (symlink)",
-					"made.txt: falsy",
-					"masked.txt: x",
-					"missing.txt: through the link",
-					"mode.txt: x",
-					"new.txt: new",
-					"part.bin: hi",
-					"sub/",
-					"sub/b.txt: b",
-					"sub/c.txt: c",
-					"surrogate.txt: a�b",
-					"to_file (symlink)",
-					"to_sub (symlink)",
-					"undefined_mode.txt: x",
-					"up.txt: up"
-				]
+				"tree": "unchanged"
 			},
 			"mode null": {
 				"rejected": {
 					"class": "TypeError",
 					"message": "fs write modes are integers from 0 to 0o7777"
 				},
-				"tree": [
-					"a.txt: linked",
-					"absolute (symlink)",
-					"bytes.bin: hi",
-					"dangling (symlink)",
-					"empty.txt: ",
-					"escape (symlink)",
-					"made.txt: falsy",
-					"masked.txt: x",
-					"missing.txt: through the link",
-					"mode.txt: x",
-					"new.txt: new",
-					"part.bin: hi",
-					"sub/",
-					"sub/b.txt: b",
-					"sub/c.txt: c",
-					"surrogate.txt: a�b",
-					"to_file (symlink)",
-					"to_sub (symlink)",
-					"undefined_mode.txt: x",
-					"up.txt: up"
-				]
+				"tree": "unchanged"
 			}
 		}
 	},
 	"fs_write_atomic": {
 		"code": 0,
 		"output": {
+			"before": [
+				"a.txt: a",
+				"dangling (symlink)",
+				"escape (symlink)",
+				"sub/",
+				"sub/b.txt: b",
+				"to_file (symlink)",
+				"to_sub (symlink)"
+			],
 			"new": {
 				"tree": [
 					"a.txt: a",
@@ -16043,20 +15605,7 @@
 					"kind": "io_error",
 					"path": "{project}/scratch/to_file"
 				},
-				"tree": [
-					"a.txt: truthy",
-					"bytes.bin: hi",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"lllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllléééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé: longer",
-					"mode.txt: x",
-					"new.txt: new",
-					"sub/",
-					"sub/b.txt: sub",
-					"sub/c.txt: c",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"a_dangling_link": {
 				"rejected": {
@@ -16065,20 +15614,7 @@
 					"kind": "io_error",
 					"path": "{project}/scratch/dangling"
 				},
-				"tree": [
-					"a.txt: truthy",
-					"bytes.bin: hi",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"lllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllléééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé: longer",
-					"mode.txt: x",
-					"new.txt: new",
-					"sub/",
-					"sub/b.txt: sub",
-					"sub/c.txt: c",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"a_link_out": {
 				"rejected": {
@@ -16087,20 +15623,7 @@
 					"kind": "io_error",
 					"path": "{project}/scratch/escape"
 				},
-				"tree": [
-					"a.txt: truthy",
-					"bytes.bin: hi",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"lllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllléééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé: longer",
-					"mode.txt: x",
-					"new.txt: new",
-					"sub/",
-					"sub/b.txt: sub",
-					"sub/c.txt: c",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"a_directory": {
 				"rejected": {
@@ -16109,20 +15632,7 @@
 					"kind": "is_a_directory",
 					"path": "{project}/scratch/sub"
 				},
-				"tree": [
-					"a.txt: truthy",
-					"bytes.bin: hi",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"lllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllléééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé: longer",
-					"mode.txt: x",
-					"new.txt: new",
-					"sub/",
-					"sub/b.txt: sub",
-					"sub/c.txt: c",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"a_directory_slashed": {
 				"rejected": {
@@ -16131,20 +15641,7 @@
 					"kind": "is_a_directory",
 					"path": "{project}/scratch/sub"
 				},
-				"tree": [
-					"a.txt: truthy",
-					"bytes.bin: hi",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"lllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllléééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé: longer",
-					"mode.txt: x",
-					"new.txt: new",
-					"sub/",
-					"sub/b.txt: sub",
-					"sub/c.txt: c",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"its_own_directory": {
 				"rejected": {
@@ -16153,20 +15650,7 @@
 					"kind": "is_a_directory",
 					"path": "{project}/scratch"
 				},
-				"tree": [
-					"a.txt: truthy",
-					"bytes.bin: hi",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"lllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllléééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé: longer",
-					"mode.txt: x",
-					"new.txt: new",
-					"sub/",
-					"sub/b.txt: sub",
-					"sub/c.txt: c",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"dot": {
 				"rejected": {
@@ -16175,20 +15659,7 @@
 					"kind": "is_a_directory",
 					"path": "{project}/scratch"
 				},
-				"tree": [
-					"a.txt: truthy",
-					"bytes.bin: hi",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"lllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllléééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé: longer",
-					"mode.txt: x",
-					"new.txt: new",
-					"sub/",
-					"sub/b.txt: sub",
-					"sub/c.txt: c",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"a_trailing_slash": {
 				"rejected": {
@@ -16197,20 +15668,7 @@
 					"kind": "is_a_directory",
 					"path": "{project}/scratch/slashed.txt"
 				},
-				"tree": [
-					"a.txt: truthy",
-					"bytes.bin: hi",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"lllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllléééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé: longer",
-					"mode.txt: x",
-					"new.txt: new",
-					"sub/",
-					"sub/b.txt: sub",
-					"sub/c.txt: c",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"a_missing_parent": {
 				"rejected": {
@@ -16219,20 +15677,7 @@
 					"kind": "not_found",
 					"path": "{project}/scratch/missing/x.txt"
 				},
-				"tree": [
-					"a.txt: truthy",
-					"bytes.bin: hi",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"lllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllléééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé: longer",
-					"mode.txt: x",
-					"new.txt: new",
-					"sub/",
-					"sub/b.txt: sub",
-					"sub/c.txt: c",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"through_a_file": {
 				"rejected": {
@@ -16241,20 +15686,7 @@
 					"kind": "not_a_directory",
 					"path": "{project}/scratch/a.txt/x"
 				},
-				"tree": [
-					"a.txt: truthy",
-					"bytes.bin: hi",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"lllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllléééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé: longer",
-					"mode.txt: x",
-					"new.txt: new",
-					"sub/",
-					"sub/b.txt: sub",
-					"sub/c.txt: c",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"above": {
 				"rejected": {
@@ -16263,106 +15695,53 @@
 					"kind": "outside_root",
 					"path": "../x.txt"
 				},
-				"tree": [
-					"a.txt: truthy",
-					"bytes.bin: hi",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"lllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllléééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé: longer",
-					"mode.txt: x",
-					"new.txt: new",
-					"sub/",
-					"sub/b.txt: sub",
-					"sub/c.txt: c",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"with_create_new": {
 				"rejected": {
 					"class": "TypeError",
 					"message": "fs write takes create_new or atomic, not both"
 				},
-				"tree": [
-					"a.txt: truthy",
-					"bytes.bin: hi",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"lllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllléééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé: longer",
-					"mode.txt: x",
-					"new.txt: new",
-					"sub/",
-					"sub/b.txt: sub",
-					"sub/c.txt: c",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"with_create_new_and_a_bad_mode": {
 				"rejected": {
 					"class": "TypeError",
 					"message": "fs write takes create_new or atomic, not both"
 				},
-				"tree": [
-					"a.txt: truthy",
-					"bytes.bin: hi",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"lllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllléééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé: longer",
-					"mode.txt: x",
-					"new.txt: new",
-					"sub/",
-					"sub/b.txt: sub",
-					"sub/c.txt: c",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"with_a_bad_mode": {
 				"rejected": {
 					"class": "TypeError",
 					"message": "fs write modes are integers from 0 to 0o7777"
 				},
-				"tree": [
-					"a.txt: truthy",
-					"bytes.bin: hi",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"lllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllléééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé: longer",
-					"mode.txt: x",
-					"new.txt: new",
-					"sub/",
-					"sub/b.txt: sub",
-					"sub/c.txt: c",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"bad_data": {
 				"rejected": {
 					"class": "TypeError",
 					"message": "fs write data is a string or a Uint8Array"
 				},
-				"tree": [
-					"a.txt: truthy",
-					"bytes.bin: hi",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"lllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllléééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé: longer",
-					"mode.txt: x",
-					"new.txt: new",
-					"sub/",
-					"sub/b.txt: sub",
-					"sub/c.txt: c",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			}
 		}
 	},
 	"fs_mkdir": {
 		"code": 0,
 		"output": {
+			"before": [
+				"a.txt: a",
+				"absolute (symlink)",
+				"dangling (symlink)",
+				"escape (symlink)",
+				"loop (symlink)",
+				"sub/",
+				"sub/b.txt: b",
+				"thru (symlink)",
+				"to_file (symlink)",
+				"to_sub (symlink)"
+			],
 			"new": {
 				"tree": [
 					"a.txt: a",
@@ -16385,49 +15764,13 @@
 					"kind": "already_exists",
 					"path": "{project}/scratch/d"
 				},
-				"tree": [
-					"a.txt: a",
-					"absolute (symlink)",
-					"d/",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"loop (symlink)",
-					"sub/",
-					"sub/b.txt: b",
-					"thru (symlink)",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"exists_ok": {
-				"tree": [
-					"a.txt: a",
-					"absolute (symlink)",
-					"d/",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"loop (symlink)",
-					"sub/",
-					"sub/b.txt: b",
-					"thru (symlink)",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"recursive_existing": {
-				"tree": [
-					"a.txt: a",
-					"absolute (symlink)",
-					"d/",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"loop (symlink)",
-					"sub/",
-					"sub/b.txt: b",
-					"thru (symlink)",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"recursive": {
 				"tree": [
@@ -16448,22 +15791,7 @@
 				]
 			},
 			"recursive_again": {
-				"tree": [
-					"a.txt: a",
-					"absolute (symlink)",
-					"d/",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"loop (symlink)",
-					"r/",
-					"r/s/",
-					"r/s/t/",
-					"sub/",
-					"sub/b.txt: b",
-					"thru (symlink)",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"recursive_truthy": {
 				"tree": [
@@ -16492,24 +15820,7 @@
 					"kind": "not_found",
 					"path": "{project}/scratch/m/o"
 				},
-				"tree": [
-					"a.txt: a",
-					"absolute (symlink)",
-					"d/",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"loop (symlink)",
-					"n/",
-					"n/o/",
-					"r/",
-					"r/s/",
-					"r/s/t/",
-					"sub/",
-					"sub/b.txt: b",
-					"thru (symlink)",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"mode": {
 				"resolved": 488,
@@ -16559,27 +15870,7 @@
 			},
 			"mode_exists_ok": {
 				"resolved": 488,
-				"tree": [
-					"a.txt: a",
-					"absolute (symlink)",
-					"d/",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"loop (symlink)",
-					"mode_d/",
-					"mode_r/",
-					"mode_r/s/",
-					"n/",
-					"n/o/",
-					"r/",
-					"r/s/",
-					"r/s/t/",
-					"sub/",
-					"sub/b.txt: b",
-					"thru (symlink)",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"mode_masked": {
 				"resolved": 488,
@@ -16636,29 +15927,7 @@
 					"class": "TypeError",
 					"message": "fs mkdir modes are integers from 0 to 0o7777"
 				},
-				"tree": [
-					"a.txt: a",
-					"absolute (symlink)",
-					"d/",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"loop (symlink)",
-					"mode_d/",
-					"mode_masked/",
-					"mode_r/",
-					"mode_r/s/",
-					"mode_undefined/",
-					"n/",
-					"n/o/",
-					"r/",
-					"r/s/",
-					"r/s/t/",
-					"sub/",
-					"sub/b.txt: b",
-					"thru (symlink)",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"mode_negative_zero": {
 				"resolved": 0,
@@ -16692,210 +15961,49 @@
 					"class": "TypeError",
 					"message": "fs mkdir modes are integers from 0 to 0o7777"
 				},
-				"tree": [
-					"a.txt: a",
-					"absolute (symlink)",
-					"d/",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"loop (symlink)",
-					"mode_d/",
-					"mode_masked/",
-					"mode_r/",
-					"mode_r/s/",
-					"mode_undefined/",
-					"mode_z/",
-					"n/",
-					"n/o/",
-					"r/",
-					"r/s/",
-					"r/s/t/",
-					"sub/",
-					"sub/b.txt: b",
-					"thru (symlink)",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"mode a fraction": {
 				"rejected": {
 					"class": "TypeError",
 					"message": "fs mkdir modes are integers from 0 to 0o7777"
 				},
-				"tree": [
-					"a.txt: a",
-					"absolute (symlink)",
-					"d/",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"loop (symlink)",
-					"mode_d/",
-					"mode_masked/",
-					"mode_r/",
-					"mode_r/s/",
-					"mode_undefined/",
-					"mode_z/",
-					"n/",
-					"n/o/",
-					"r/",
-					"r/s/",
-					"r/s/t/",
-					"sub/",
-					"sub/b.txt: b",
-					"thru (symlink)",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"mode negative": {
 				"rejected": {
 					"class": "TypeError",
 					"message": "fs mkdir modes are integers from 0 to 0o7777"
 				},
-				"tree": [
-					"a.txt: a",
-					"absolute (symlink)",
-					"d/",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"loop (symlink)",
-					"mode_d/",
-					"mode_masked/",
-					"mode_r/",
-					"mode_r/s/",
-					"mode_undefined/",
-					"mode_z/",
-					"n/",
-					"n/o/",
-					"r/",
-					"r/s/",
-					"r/s/t/",
-					"sub/",
-					"sub/b.txt: b",
-					"thru (symlink)",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"mode too large": {
 				"rejected": {
 					"class": "TypeError",
 					"message": "fs mkdir modes are integers from 0 to 0o7777"
 				},
-				"tree": [
-					"a.txt: a",
-					"absolute (symlink)",
-					"d/",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"loop (symlink)",
-					"mode_d/",
-					"mode_masked/",
-					"mode_r/",
-					"mode_r/s/",
-					"mode_undefined/",
-					"mode_z/",
-					"n/",
-					"n/o/",
-					"r/",
-					"r/s/",
-					"r/s/t/",
-					"sub/",
-					"sub/b.txt: b",
-					"thru (symlink)",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"mode NaN": {
 				"rejected": {
 					"class": "TypeError",
 					"message": "fs mkdir modes are integers from 0 to 0o7777"
 				},
-				"tree": [
-					"a.txt: a",
-					"absolute (symlink)",
-					"d/",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"loop (symlink)",
-					"mode_d/",
-					"mode_masked/",
-					"mode_r/",
-					"mode_r/s/",
-					"mode_undefined/",
-					"mode_z/",
-					"n/",
-					"n/o/",
-					"r/",
-					"r/s/",
-					"r/s/t/",
-					"sub/",
-					"sub/b.txt: b",
-					"thru (symlink)",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"mode null": {
 				"rejected": {
 					"class": "TypeError",
 					"message": "fs mkdir modes are integers from 0 to 0o7777"
 				},
-				"tree": [
-					"a.txt: a",
-					"absolute (symlink)",
-					"d/",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"loop (symlink)",
-					"mode_d/",
-					"mode_masked/",
-					"mode_r/",
-					"mode_r/s/",
-					"mode_undefined/",
-					"mode_z/",
-					"n/",
-					"n/o/",
-					"r/",
-					"r/s/",
-					"r/s/t/",
-					"sub/",
-					"sub/b.txt: b",
-					"thru (symlink)",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"mode a boxed number": {
 				"rejected": {
 					"class": "TypeError",
 					"message": "fs mkdir modes are integers from 0 to 0o7777"
 				},
-				"tree": [
-					"a.txt: a",
-					"absolute (symlink)",
-					"d/",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"loop (symlink)",
-					"mode_d/",
-					"mode_masked/",
-					"mode_r/",
-					"mode_r/s/",
-					"mode_undefined/",
-					"mode_z/",
-					"n/",
-					"n/o/",
-					"r/",
-					"r/s/",
-					"r/s/t/",
-					"sub/",
-					"sub/b.txt: b",
-					"thru (symlink)",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"slashed": {
 				"tree": [
@@ -16931,31 +16039,7 @@
 					"kind": "not_found",
 					"path": "{project}/scratch/missing/x"
 				},
-				"tree": [
-					"a.txt: a",
-					"absolute (symlink)",
-					"d/",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"loop (symlink)",
-					"mode_d/",
-					"mode_masked/",
-					"mode_r/",
-					"mode_r/s/",
-					"mode_undefined/",
-					"mode_z/",
-					"n/",
-					"n/o/",
-					"r/",
-					"r/s/",
-					"r/s/t/",
-					"slashed/",
-					"sub/",
-					"sub/b.txt: b",
-					"thru (symlink)",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"a_file": {
 				"rejected": {
@@ -16964,31 +16048,7 @@
 					"kind": "already_exists",
 					"path": "{project}/scratch/a.txt"
 				},
-				"tree": [
-					"a.txt: a",
-					"absolute (symlink)",
-					"d/",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"loop (symlink)",
-					"mode_d/",
-					"mode_masked/",
-					"mode_r/",
-					"mode_r/s/",
-					"mode_undefined/",
-					"mode_z/",
-					"n/",
-					"n/o/",
-					"r/",
-					"r/s/",
-					"r/s/t/",
-					"slashed/",
-					"sub/",
-					"sub/b.txt: b",
-					"thru (symlink)",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"a_file_exists_ok": {
 				"rejected": {
@@ -16997,31 +16057,7 @@
 					"kind": "already_exists",
 					"path": "{project}/scratch/a.txt"
 				},
-				"tree": [
-					"a.txt: a",
-					"absolute (symlink)",
-					"d/",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"loop (symlink)",
-					"mode_d/",
-					"mode_masked/",
-					"mode_r/",
-					"mode_r/s/",
-					"mode_undefined/",
-					"mode_z/",
-					"n/",
-					"n/o/",
-					"r/",
-					"r/s/",
-					"r/s/t/",
-					"slashed/",
-					"sub/",
-					"sub/b.txt: b",
-					"thru (symlink)",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"a_file_recursive": {
 				"rejected": {
@@ -17030,31 +16066,7 @@
 					"kind": "already_exists",
 					"path": "{project}/scratch/a.txt"
 				},
-				"tree": [
-					"a.txt: a",
-					"absolute (symlink)",
-					"d/",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"loop (symlink)",
-					"mode_d/",
-					"mode_masked/",
-					"mode_r/",
-					"mode_r/s/",
-					"mode_undefined/",
-					"mode_z/",
-					"n/",
-					"n/o/",
-					"r/",
-					"r/s/",
-					"r/s/t/",
-					"slashed/",
-					"sub/",
-					"sub/b.txt: b",
-					"thru (symlink)",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"through_a_file": {
 				"rejected": {
@@ -17063,31 +16075,7 @@
 					"kind": "not_a_directory",
 					"path": "{project}/scratch/a.txt/x"
 				},
-				"tree": [
-					"a.txt: a",
-					"absolute (symlink)",
-					"d/",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"loop (symlink)",
-					"mode_d/",
-					"mode_masked/",
-					"mode_r/",
-					"mode_r/s/",
-					"mode_undefined/",
-					"mode_z/",
-					"n/",
-					"n/o/",
-					"r/",
-					"r/s/",
-					"r/s/t/",
-					"slashed/",
-					"sub/",
-					"sub/b.txt: b",
-					"thru (symlink)",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"through_a_file_recursive": {
 				"rejected": {
@@ -17096,31 +16084,7 @@
 					"kind": "not_a_directory",
 					"path": "{project}/scratch/a.txt/x/y"
 				},
-				"tree": [
-					"a.txt: a",
-					"absolute (symlink)",
-					"d/",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"loop (symlink)",
-					"mode_d/",
-					"mode_masked/",
-					"mode_r/",
-					"mode_r/s/",
-					"mode_undefined/",
-					"mode_z/",
-					"n/",
-					"n/o/",
-					"r/",
-					"r/s/",
-					"r/s/t/",
-					"slashed/",
-					"sub/",
-					"sub/b.txt: b",
-					"thru (symlink)",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"its_own_directory": {
 				"rejected": {
@@ -17129,85 +16093,13 @@
 					"kind": "already_exists",
 					"path": "{project}/scratch"
 				},
-				"tree": [
-					"a.txt: a",
-					"absolute (symlink)",
-					"d/",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"loop (symlink)",
-					"mode_d/",
-					"mode_masked/",
-					"mode_r/",
-					"mode_r/s/",
-					"mode_undefined/",
-					"mode_z/",
-					"n/",
-					"n/o/",
-					"r/",
-					"r/s/",
-					"r/s/t/",
-					"slashed/",
-					"sub/",
-					"sub/b.txt: b",
-					"thru (symlink)",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"its_own_directory_exists_ok": {
-				"tree": [
-					"a.txt: a",
-					"absolute (symlink)",
-					"d/",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"loop (symlink)",
-					"mode_d/",
-					"mode_masked/",
-					"mode_r/",
-					"mode_r/s/",
-					"mode_undefined/",
-					"mode_z/",
-					"n/",
-					"n/o/",
-					"r/",
-					"r/s/",
-					"r/s/t/",
-					"slashed/",
-					"sub/",
-					"sub/b.txt: b",
-					"thru (symlink)",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"its_own_directory_recursive": {
-				"tree": [
-					"a.txt: a",
-					"absolute (symlink)",
-					"d/",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"loop (symlink)",
-					"mode_d/",
-					"mode_masked/",
-					"mode_r/",
-					"mode_r/s/",
-					"mode_undefined/",
-					"mode_z/",
-					"n/",
-					"n/o/",
-					"r/",
-					"r/s/",
-					"r/s/t/",
-					"slashed/",
-					"sub/",
-					"sub/b.txt: b",
-					"thru (symlink)",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"a_dangling_link": {
 				"rejected": {
@@ -17216,31 +16108,7 @@
 					"kind": "already_exists",
 					"path": "{project}/scratch/dangling"
 				},
-				"tree": [
-					"a.txt: a",
-					"absolute (symlink)",
-					"d/",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"loop (symlink)",
-					"mode_d/",
-					"mode_masked/",
-					"mode_r/",
-					"mode_r/s/",
-					"mode_undefined/",
-					"mode_z/",
-					"n/",
-					"n/o/",
-					"r/",
-					"r/s/",
-					"r/s/t/",
-					"slashed/",
-					"sub/",
-					"sub/b.txt: b",
-					"thru (symlink)",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"a_dangling_link_exists_ok": {
 				"rejected": {
@@ -17249,31 +16117,7 @@
 					"kind": "already_exists",
 					"path": "{project}/scratch/dangling"
 				},
-				"tree": [
-					"a.txt: a",
-					"absolute (symlink)",
-					"d/",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"loop (symlink)",
-					"mode_d/",
-					"mode_masked/",
-					"mode_r/",
-					"mode_r/s/",
-					"mode_undefined/",
-					"mode_z/",
-					"n/",
-					"n/o/",
-					"r/",
-					"r/s/",
-					"r/s/t/",
-					"slashed/",
-					"sub/",
-					"sub/b.txt: b",
-					"thru (symlink)",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"a_link_to_a_directory": {
 				"rejected": {
@@ -17282,85 +16126,13 @@
 					"kind": "already_exists",
 					"path": "{project}/scratch/to_sub"
 				},
-				"tree": [
-					"a.txt: a",
-					"absolute (symlink)",
-					"d/",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"loop (symlink)",
-					"mode_d/",
-					"mode_masked/",
-					"mode_r/",
-					"mode_r/s/",
-					"mode_undefined/",
-					"mode_z/",
-					"n/",
-					"n/o/",
-					"r/",
-					"r/s/",
-					"r/s/t/",
-					"slashed/",
-					"sub/",
-					"sub/b.txt: b",
-					"thru (symlink)",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"a_link_to_a_directory_exists_ok": {
-				"tree": [
-					"a.txt: a",
-					"absolute (symlink)",
-					"d/",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"loop (symlink)",
-					"mode_d/",
-					"mode_masked/",
-					"mode_r/",
-					"mode_r/s/",
-					"mode_undefined/",
-					"mode_z/",
-					"n/",
-					"n/o/",
-					"r/",
-					"r/s/",
-					"r/s/t/",
-					"slashed/",
-					"sub/",
-					"sub/b.txt: b",
-					"thru (symlink)",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"a_link_to_a_directory_recursive": {
-				"tree": [
-					"a.txt: a",
-					"absolute (symlink)",
-					"d/",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"loop (symlink)",
-					"mode_d/",
-					"mode_masked/",
-					"mode_r/",
-					"mode_r/s/",
-					"mode_undefined/",
-					"mode_z/",
-					"n/",
-					"n/o/",
-					"r/",
-					"r/s/",
-					"r/s/t/",
-					"slashed/",
-					"sub/",
-					"sub/b.txt: b",
-					"thru (symlink)",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"a_link_to_a_file_exists_ok": {
 				"rejected": {
@@ -17369,31 +16141,7 @@
 					"kind": "already_exists",
 					"path": "{project}/scratch/to_file"
 				},
-				"tree": [
-					"a.txt: a",
-					"absolute (symlink)",
-					"d/",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"loop (symlink)",
-					"mode_d/",
-					"mode_masked/",
-					"mode_r/",
-					"mode_r/s/",
-					"mode_undefined/",
-					"mode_z/",
-					"n/",
-					"n/o/",
-					"r/",
-					"r/s/",
-					"r/s/t/",
-					"slashed/",
-					"sub/",
-					"sub/b.txt: b",
-					"thru (symlink)",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"a_dangling_link_recursive": {
 				"rejected": {
@@ -17402,31 +16150,7 @@
 					"kind": "not_found",
 					"path": "{project}/scratch/dangling"
 				},
-				"tree": [
-					"a.txt: a",
-					"absolute (symlink)",
-					"d/",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"loop (symlink)",
-					"mode_d/",
-					"mode_masked/",
-					"mode_r/",
-					"mode_r/s/",
-					"mode_undefined/",
-					"mode_z/",
-					"n/",
-					"n/o/",
-					"r/",
-					"r/s/",
-					"r/s/t/",
-					"slashed/",
-					"sub/",
-					"sub/b.txt: b",
-					"thru (symlink)",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"a_file_slashed_exists_ok": {
 				"rejected": {
@@ -17435,31 +16159,7 @@
 					"kind": "not_a_directory",
 					"path": "{project}/scratch/a.txt"
 				},
-				"tree": [
-					"a.txt: a",
-					"absolute (symlink)",
-					"d/",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"loop (symlink)",
-					"mode_d/",
-					"mode_masked/",
-					"mode_r/",
-					"mode_r/s/",
-					"mode_undefined/",
-					"mode_z/",
-					"n/",
-					"n/o/",
-					"r/",
-					"r/s/",
-					"r/s/t/",
-					"slashed/",
-					"sub/",
-					"sub/b.txt: b",
-					"thru (symlink)",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"a_file_slashed_dot_exists_ok": {
 				"rejected": {
@@ -17468,31 +16168,7 @@
 					"kind": "not_a_directory",
 					"path": "{project}/scratch/a.txt"
 				},
-				"tree": [
-					"a.txt: a",
-					"absolute (symlink)",
-					"d/",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"loop (symlink)",
-					"mode_d/",
-					"mode_masked/",
-					"mode_r/",
-					"mode_r/s/",
-					"mode_undefined/",
-					"mode_z/",
-					"n/",
-					"n/o/",
-					"r/",
-					"r/s/",
-					"r/s/t/",
-					"slashed/",
-					"sub/",
-					"sub/b.txt: b",
-					"thru (symlink)",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"a_link_to_a_file_slashed_exists_ok": {
 				"rejected": {
@@ -17501,31 +16177,7 @@
 					"kind": "not_a_directory",
 					"path": "{project}/scratch/to_file"
 				},
-				"tree": [
-					"a.txt: a",
-					"absolute (symlink)",
-					"d/",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"loop (symlink)",
-					"mode_d/",
-					"mode_masked/",
-					"mode_r/",
-					"mode_r/s/",
-					"mode_undefined/",
-					"mode_z/",
-					"n/",
-					"n/o/",
-					"r/",
-					"r/s/",
-					"r/s/t/",
-					"slashed/",
-					"sub/",
-					"sub/b.txt: b",
-					"thru (symlink)",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"a_dangling_link_slashed_exists_ok": {
 				"rejected": {
@@ -17534,31 +16186,7 @@
 					"kind": "already_exists",
 					"path": "{project}/scratch/dangling"
 				},
-				"tree": [
-					"a.txt: a",
-					"absolute (symlink)",
-					"d/",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"loop (symlink)",
-					"mode_d/",
-					"mode_masked/",
-					"mode_r/",
-					"mode_r/s/",
-					"mode_undefined/",
-					"mode_z/",
-					"n/",
-					"n/o/",
-					"r/",
-					"r/s/",
-					"r/s/t/",
-					"slashed/",
-					"sub/",
-					"sub/b.txt: b",
-					"thru (symlink)",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"a_file_slashed_recursive_exists_ok": {
 				"rejected": {
@@ -17567,31 +16195,7 @@
 					"kind": "not_a_directory",
 					"path": "{project}/scratch/a.txt"
 				},
-				"tree": [
-					"a.txt: a",
-					"absolute (symlink)",
-					"d/",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"loop (symlink)",
-					"mode_d/",
-					"mode_masked/",
-					"mode_r/",
-					"mode_r/s/",
-					"mode_undefined/",
-					"mode_z/",
-					"n/",
-					"n/o/",
-					"r/",
-					"r/s/",
-					"r/s/t/",
-					"slashed/",
-					"sub/",
-					"sub/b.txt: b",
-					"thru (symlink)",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"a_file_slashed_recursive": {
 				"rejected": {
@@ -17600,31 +16204,7 @@
 					"kind": "already_exists",
 					"path": "{project}/scratch/a.txt"
 				},
-				"tree": [
-					"a.txt: a",
-					"absolute (symlink)",
-					"d/",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"loop (symlink)",
-					"mode_d/",
-					"mode_masked/",
-					"mode_r/",
-					"mode_r/s/",
-					"mode_undefined/",
-					"mode_z/",
-					"n/",
-					"n/o/",
-					"r/",
-					"r/s/",
-					"r/s/t/",
-					"slashed/",
-					"sub/",
-					"sub/b.txt: b",
-					"thru (symlink)",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"a_looping_link": {
 				"rejected": {
@@ -17633,31 +16213,7 @@
 					"kind": "io_error",
 					"path": "{project}/scratch/loop"
 				},
-				"tree": [
-					"a.txt: a",
-					"absolute (symlink)",
-					"d/",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"loop (symlink)",
-					"mode_d/",
-					"mode_masked/",
-					"mode_r/",
-					"mode_r/s/",
-					"mode_undefined/",
-					"mode_z/",
-					"n/",
-					"n/o/",
-					"r/",
-					"r/s/",
-					"r/s/t/",
-					"slashed/",
-					"sub/",
-					"sub/b.txt: b",
-					"thru (symlink)",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"a_link_through_a_file": {
 				"rejected": {
@@ -17666,31 +16222,7 @@
 					"kind": "not_a_directory",
 					"path": "{project}/scratch/thru"
 				},
-				"tree": [
-					"a.txt: a",
-					"absolute (symlink)",
-					"d/",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"loop (symlink)",
-					"mode_d/",
-					"mode_masked/",
-					"mode_r/",
-					"mode_r/s/",
-					"mode_undefined/",
-					"mode_z/",
-					"n/",
-					"n/o/",
-					"r/",
-					"r/s/",
-					"r/s/t/",
-					"slashed/",
-					"sub/",
-					"sub/b.txt: b",
-					"thru (symlink)",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"through_a_link": {
 				"tree": [
@@ -17757,34 +16289,7 @@
 					"kind": "outside_root",
 					"path": "escape"
 				},
-				"tree": [
-					"a.txt: a",
-					"absolute (symlink)",
-					"d/",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"loop (symlink)",
-					"mode_d/",
-					"mode_masked/",
-					"mode_r/",
-					"mode_r/s/",
-					"mode_undefined/",
-					"mode_z/",
-					"n/",
-					"n/o/",
-					"r/",
-					"r/s/",
-					"r/s/t/",
-					"slashed/",
-					"sub/",
-					"sub/b.txt: b",
-					"sub/new/",
-					"sub/x/",
-					"sub/x/y/",
-					"thru (symlink)",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"a_link_out_exists_ok": {
 				"rejected": {
@@ -17793,34 +16298,7 @@
 					"kind": "outside_root",
 					"path": "escape"
 				},
-				"tree": [
-					"a.txt: a",
-					"absolute (symlink)",
-					"d/",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"loop (symlink)",
-					"mode_d/",
-					"mode_masked/",
-					"mode_r/",
-					"mode_r/s/",
-					"mode_undefined/",
-					"mode_z/",
-					"n/",
-					"n/o/",
-					"r/",
-					"r/s/",
-					"r/s/t/",
-					"slashed/",
-					"sub/",
-					"sub/b.txt: b",
-					"sub/new/",
-					"sub/x/",
-					"sub/x/y/",
-					"thru (symlink)",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"an_absolute_link_exists_ok": {
 				"rejected": {
@@ -17829,34 +16307,7 @@
 					"kind": "outside_root",
 					"path": "absolute"
 				},
-				"tree": [
-					"a.txt: a",
-					"absolute (symlink)",
-					"d/",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"loop (symlink)",
-					"mode_d/",
-					"mode_masked/",
-					"mode_r/",
-					"mode_r/s/",
-					"mode_undefined/",
-					"mode_z/",
-					"n/",
-					"n/o/",
-					"r/",
-					"r/s/",
-					"r/s/t/",
-					"slashed/",
-					"sub/",
-					"sub/b.txt: b",
-					"sub/new/",
-					"sub/x/",
-					"sub/x/y/",
-					"thru (symlink)",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"through_a_link_out": {
 				"rejected": {
@@ -17865,34 +16316,7 @@
 					"kind": "outside_root",
 					"path": "escape/x"
 				},
-				"tree": [
-					"a.txt: a",
-					"absolute (symlink)",
-					"d/",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"loop (symlink)",
-					"mode_d/",
-					"mode_masked/",
-					"mode_r/",
-					"mode_r/s/",
-					"mode_undefined/",
-					"mode_z/",
-					"n/",
-					"n/o/",
-					"r/",
-					"r/s/",
-					"r/s/t/",
-					"slashed/",
-					"sub/",
-					"sub/b.txt: b",
-					"sub/new/",
-					"sub/x/",
-					"sub/x/y/",
-					"thru (symlink)",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"above": {
 				"rejected": {
@@ -17901,34 +16325,7 @@
 					"kind": "outside_root",
 					"path": "../x"
 				},
-				"tree": [
-					"a.txt: a",
-					"absolute (symlink)",
-					"d/",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"loop (symlink)",
-					"mode_d/",
-					"mode_masked/",
-					"mode_r/",
-					"mode_r/s/",
-					"mode_undefined/",
-					"mode_z/",
-					"n/",
-					"n/o/",
-					"r/",
-					"r/s/",
-					"r/s/t/",
-					"slashed/",
-					"sub/",
-					"sub/b.txt: b",
-					"sub/new/",
-					"sub/x/",
-					"sub/x/y/",
-					"thru (symlink)",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"above_recursive": {
 				"rejected": {
@@ -17937,34 +16334,7 @@
 					"kind": "outside_root",
 					"path": "sub/../../x"
 				},
-				"tree": [
-					"a.txt: a",
-					"absolute (symlink)",
-					"d/",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"loop (symlink)",
-					"mode_d/",
-					"mode_masked/",
-					"mode_r/",
-					"mode_r/s/",
-					"mode_undefined/",
-					"mode_z/",
-					"n/",
-					"n/o/",
-					"r/",
-					"r/s/",
-					"r/s/t/",
-					"slashed/",
-					"sub/",
-					"sub/b.txt: b",
-					"sub/new/",
-					"sub/x/",
-					"sub/x/y/",
-					"thru (symlink)",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"through_a_dangling_link": {
 				"rejected": {
@@ -17973,34 +16343,7 @@
 					"kind": "not_found",
 					"path": "{project}/scratch/dangling/x"
 				},
-				"tree": [
-					"a.txt: a",
-					"absolute (symlink)",
-					"d/",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"loop (symlink)",
-					"mode_d/",
-					"mode_masked/",
-					"mode_r/",
-					"mode_r/s/",
-					"mode_undefined/",
-					"mode_z/",
-					"n/",
-					"n/o/",
-					"r/",
-					"r/s/",
-					"r/s/t/",
-					"slashed/",
-					"sub/",
-					"sub/b.txt: b",
-					"sub/new/",
-					"sub/x/",
-					"sub/x/y/",
-					"thru (symlink)",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"through_a_dangling_link_recursive": {
 				"tree": [
@@ -18039,6 +16382,16 @@
 	"fs_remove": {
 		"code": 0,
 		"output": {
+			"before": [
+				"a.txt: a",
+				"absolute (symlink)",
+				"dangling (symlink)",
+				"escape (symlink)",
+				"sub/",
+				"sub/b.txt: b",
+				"to_file (symlink)",
+				"to_sub (symlink)"
+			],
 			"a_file": {
 				"tree": [
 					"absolute (symlink)",
@@ -18057,48 +16410,16 @@
 					"kind": "not_found",
 					"path": "{project}/scratch/a.txt"
 				},
-				"tree": [
-					"absolute (symlink)",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"sub/",
-					"sub/b.txt: b",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"missing_ok": {
-				"tree": [
-					"absolute (symlink)",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"sub/",
-					"sub/b.txt: b",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"missing_ok_truthy": {
-				"tree": [
-					"absolute (symlink)",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"sub/",
-					"sub/b.txt: b",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"a_missing_parent_missing_ok": {
-				"tree": [
-					"absolute (symlink)",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"sub/",
-					"sub/b.txt: b",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"a_full_directory": {
 				"rejected": {
@@ -18107,15 +16428,7 @@
 					"kind": "not_empty",
 					"path": "{project}/scratch/sub"
 				},
-				"tree": [
-					"absolute (symlink)",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"sub/",
-					"sub/b.txt: b",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"through_a_file": {
 				"rejected": {
@@ -18142,16 +16455,7 @@
 					"kind": "not_a_directory",
 					"path": "{project}/scratch/f/x"
 				},
-				"tree": [
-					"absolute (symlink)",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"f: f",
-					"sub/",
-					"sub/b.txt: b",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"a_file_slashed": {
 				"rejected": {
@@ -18160,16 +16464,7 @@
 					"kind": "not_a_directory",
 					"path": "{project}/scratch/f"
 				},
-				"tree": [
-					"absolute (symlink)",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"f: f",
-					"sub/",
-					"sub/b.txt: b",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"a_file_slashed_missing_ok": {
 				"rejected": {
@@ -18178,16 +16473,7 @@
 					"kind": "not_a_directory",
 					"path": "{project}/scratch/f"
 				},
-				"tree": [
-					"absolute (symlink)",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"f: f",
-					"sub/",
-					"sub/b.txt: b",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"a_file_recursive": {
 				"tree": [
@@ -18201,26 +16487,10 @@
 				]
 			},
 			"an_empty_directory": {
-				"tree": [
-					"absolute (symlink)",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"sub/",
-					"sub/b.txt: b",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"an_empty_directory_slashed": {
-				"tree": [
-					"absolute (symlink)",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"sub/",
-					"sub/b.txt: b",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"its_own_directory": {
 				"rejected": {
@@ -18229,15 +16499,7 @@
 					"kind": "io_error",
 					"path": "{project}/scratch"
 				},
-				"tree": [
-					"absolute (symlink)",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"sub/",
-					"sub/b.txt: b",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"its_own_directory_dotted": {
 				"rejected": {
@@ -18246,15 +16508,7 @@
 					"kind": "io_error",
 					"path": "{project}/scratch"
 				},
-				"tree": [
-					"absolute (symlink)",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"sub/",
-					"sub/b.txt: b",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"its_own_directory_missing_ok": {
 				"rejected": {
@@ -18263,15 +16517,7 @@
 					"kind": "io_error",
 					"path": "{project}/scratch"
 				},
-				"tree": [
-					"absolute (symlink)",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"sub/",
-					"sub/b.txt: b",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"above": {
 				"rejected": {
@@ -18280,15 +16526,7 @@
 					"kind": "outside_root",
 					"path": "../x"
 				},
-				"tree": [
-					"absolute (symlink)",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"sub/",
-					"sub/b.txt: b",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"absolute": {
 				"rejected": {
@@ -18297,15 +16535,7 @@
 					"kind": "outside_root",
 					"path": "/x"
 				},
-				"tree": [
-					"absolute (symlink)",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"sub/",
-					"sub/b.txt: b",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"missing_recursive": {
 				"rejected": {
@@ -18314,26 +16544,10 @@
 					"kind": "not_found",
 					"path": "{project}/scratch/nothing"
 				},
-				"tree": [
-					"absolute (symlink)",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"sub/",
-					"sub/b.txt: b",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"missing_recursive_missing_ok": {
-				"tree": [
-					"absolute (symlink)",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"sub/",
-					"sub/b.txt: b",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"a_link_to_a_directory_slashed": {
 				"rejected": {
@@ -18342,15 +16556,7 @@
 					"kind": "not_a_directory",
 					"path": "{project}/scratch/to_sub"
 				},
-				"tree": [
-					"absolute (symlink)",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"sub/",
-					"sub/b.txt: b",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"a_link_to_a_directory_slashed_recursive": {
 				"rejected": {
@@ -18359,15 +16565,7 @@
 					"kind": "not_a_directory",
 					"path": "{project}/scratch/to_sub"
 				},
-				"tree": [
-					"absolute (symlink)",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"sub/",
-					"sub/b.txt: b",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"through_a_link": {
 				"tree": [
@@ -18380,24 +16578,10 @@
 				]
 			},
 			"a_tree": {
-				"tree": [
-					"absolute (symlink)",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"sub/",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"a_tree_truthy": {
-				"tree": [
-					"absolute (symlink)",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"sub/",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"a_link_to_a_directory": {
 				"tree": [
@@ -18439,6 +16623,16 @@
 	"fs_rename": {
 		"code": 0,
 		"output": {
+			"before": [
+				"a.txt: a",
+				"absolute (symlink)",
+				"dangling (symlink)",
+				"escape (symlink)",
+				"sub/",
+				"sub/b.txt: b",
+				"to_file (symlink)",
+				"to_sub (symlink)"
+			],
 			"a_file": {
 				"tree": [
 					"absolute (symlink)",
@@ -18494,16 +16688,7 @@
 					"kind": "not_found",
 					"path": "{project}/scratch/missing"
 				},
-				"tree": [
-					"absolute (symlink)",
-					"c.txt: a",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"sub/",
-					"sub/b.txt: b",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"a_missing_destination_parent": {
 				"rejected": {
@@ -18512,16 +16697,7 @@
 					"kind": "not_found",
 					"path": "{project}/scratch/missing/x"
 				},
-				"tree": [
-					"absolute (symlink)",
-					"c.txt: a",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"sub/",
-					"sub/b.txt: b",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"both_missing": {
 				"rejected": {
@@ -18530,16 +16706,7 @@
 					"kind": "not_found",
 					"path": "{project}/scratch/missing"
 				},
-				"tree": [
-					"absolute (symlink)",
-					"c.txt: a",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"sub/",
-					"sub/b.txt: b",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"through_a_file_from": {
 				"rejected": {
@@ -18548,16 +16715,7 @@
 					"kind": "not_a_directory",
 					"path": "{project}/scratch/c.txt/x"
 				},
-				"tree": [
-					"absolute (symlink)",
-					"c.txt: a",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"sub/",
-					"sub/b.txt: b",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"through_a_file_to": {
 				"rejected": {
@@ -18566,16 +16724,7 @@
 					"kind": "not_a_directory",
 					"path": "{project}/scratch/c.txt/x"
 				},
-				"tree": [
-					"absolute (symlink)",
-					"c.txt: a",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"sub/",
-					"sub/b.txt: b",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"missing_through_a_file_to": {
 				"rejected": {
@@ -18584,16 +16733,7 @@
 					"kind": "not_a_directory",
 					"path": "{project}/scratch/missing"
 				},
-				"tree": [
-					"absolute (symlink)",
-					"c.txt: a",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"sub/",
-					"sub/b.txt: b",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"a_file_slashed": {
 				"rejected": {
@@ -18602,16 +16742,7 @@
 					"kind": "not_a_directory",
 					"path": "{project}/scratch/c.txt"
 				},
-				"tree": [
-					"absolute (symlink)",
-					"c.txt: a",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"sub/",
-					"sub/b.txt: b",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"a_file_over_a_directory": {
 				"rejected": {
@@ -18639,17 +16770,7 @@
 					"kind": "not_a_directory",
 					"path": "{project}/scratch/c.txt"
 				},
-				"tree": [
-					"absolute (symlink)",
-					"c.txt: a",
-					"dangling (symlink)",
-					"e/",
-					"escape (symlink)",
-					"sub/",
-					"sub/b.txt: b",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"a_directory_over_a_full_one": {
 				"rejected": {
@@ -18658,17 +16779,7 @@
 					"kind": "not_empty",
 					"path": "{project}/scratch/e"
 				},
-				"tree": [
-					"absolute (symlink)",
-					"c.txt: a",
-					"dangling (symlink)",
-					"e/",
-					"escape (symlink)",
-					"sub/",
-					"sub/b.txt: b",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"a_directory_over_an_empty_one": {
 				"tree": [
@@ -18690,17 +16801,7 @@
 					"kind": "io_error",
 					"path": "{project}/scratch/sub"
 				},
-				"tree": [
-					"absolute (symlink)",
-					"c.txt: a",
-					"dangling (symlink)",
-					"e2/",
-					"escape (symlink)",
-					"sub/",
-					"sub/b.txt: b",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"a_directory_slashed": {
 				"tree": [
@@ -18722,17 +16823,7 @@
 					"kind": "io_error",
 					"path": "{project}/scratch"
 				},
-				"tree": [
-					"absolute (symlink)",
-					"c.txt: a",
-					"dangling (symlink)",
-					"e3/",
-					"escape (symlink)",
-					"sub/",
-					"sub/b.txt: b",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"its_own_directory_to": {
 				"rejected": {
@@ -18741,17 +16832,7 @@
 					"kind": "io_error",
 					"path": "{project}/scratch"
 				},
-				"tree": [
-					"absolute (symlink)",
-					"c.txt: a",
-					"dangling (symlink)",
-					"e3/",
-					"escape (symlink)",
-					"sub/",
-					"sub/b.txt: b",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"its_own_directory_dotted": {
 				"rejected": {
@@ -18760,17 +16841,7 @@
 					"kind": "io_error",
 					"path": "{project}/scratch"
 				},
-				"tree": [
-					"absolute (symlink)",
-					"c.txt: a",
-					"dangling (symlink)",
-					"e3/",
-					"escape (symlink)",
-					"sub/",
-					"sub/b.txt: b",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"above_from": {
 				"rejected": {
@@ -18779,17 +16850,7 @@
 					"kind": "outside_root",
 					"path": "../x"
 				},
-				"tree": [
-					"absolute (symlink)",
-					"c.txt: a",
-					"dangling (symlink)",
-					"e3/",
-					"escape (symlink)",
-					"sub/",
-					"sub/b.txt: b",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"above_to": {
 				"rejected": {
@@ -18798,17 +16859,7 @@
 					"kind": "outside_root",
 					"path": "../y"
 				},
-				"tree": [
-					"absolute (symlink)",
-					"c.txt: a",
-					"dangling (symlink)",
-					"e3/",
-					"escape (symlink)",
-					"sub/",
-					"sub/b.txt: b",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"absolute_to": {
 				"rejected": {
@@ -18817,17 +16868,7 @@
 					"kind": "outside_root",
 					"path": "/y"
 				},
-				"tree": [
-					"absolute (symlink)",
-					"c.txt: a",
-					"dangling (symlink)",
-					"e3/",
-					"escape (symlink)",
-					"sub/",
-					"sub/b.txt: b",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"through_a_link_out_from": {
 				"rejected": {
@@ -18836,17 +16877,7 @@
 					"kind": "outside_root",
 					"path": "escape/x"
 				},
-				"tree": [
-					"absolute (symlink)",
-					"c.txt: a",
-					"dangling (symlink)",
-					"e3/",
-					"escape (symlink)",
-					"sub/",
-					"sub/b.txt: b",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"through_a_link_out_to": {
 				"rejected": {
@@ -18855,30 +16886,10 @@
 					"kind": "outside_root",
 					"path": "escape/x"
 				},
-				"tree": [
-					"absolute (symlink)",
-					"c.txt: a",
-					"dangling (symlink)",
-					"e3/",
-					"escape (symlink)",
-					"sub/",
-					"sub/b.txt: b",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"the_same": {
-				"tree": [
-					"absolute (symlink)",
-					"c.txt: a",
-					"dangling (symlink)",
-					"e3/",
-					"escape (symlink)",
-					"sub/",
-					"sub/b.txt: b",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"a_link_slashed": {
 				"rejected": {
@@ -18887,17 +16898,7 @@
 					"kind": "not_a_directory",
 					"path": "{project}/scratch/moved"
 				},
-				"tree": [
-					"absolute (symlink)",
-					"c.txt: a",
-					"dangling (symlink)",
-					"e3/",
-					"escape (symlink)",
-					"sub/",
-					"sub/b.txt: b",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"through_a_link": {
 				"tree": [
@@ -18990,22 +16991,7 @@
 					"kind": "permission_denied",
 					"path": "{project}/scratch/shut/x"
 				},
-				"tree": [
-					"b.txt: b",
-					"c.txt: a",
-					"e3/",
-					"loop (symlink)",
-					"moved_dangling (symlink)",
-					"moved_escape (symlink)",
-					"moved_to_sub (symlink)",
-					"plain: p",
-					"shut/",
-					"shut/x: x",
-					"sub/",
-					"sub/moved_absolute (symlink)",
-					"to_file (symlink)",
-					"to_plain (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"from_a_shut_directory_to_a_missing_parent": {
 				"rejected": {
@@ -19014,22 +17000,7 @@
 					"kind": "permission_denied",
 					"path": "{project}/scratch/shut/x"
 				},
-				"tree": [
-					"b.txt: b",
-					"c.txt: a",
-					"e3/",
-					"loop (symlink)",
-					"moved_dangling (symlink)",
-					"moved_escape (symlink)",
-					"moved_to_sub (symlink)",
-					"plain: p",
-					"shut/",
-					"shut/x: x",
-					"sub/",
-					"sub/moved_absolute (symlink)",
-					"to_file (symlink)",
-					"to_plain (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"from_a_shut_directory_to_a_file_s_child": {
 				"rejected": {
@@ -19038,22 +17009,7 @@
 					"kind": "permission_denied",
 					"path": "{project}/scratch/shut/x"
 				},
-				"tree": [
-					"b.txt: b",
-					"c.txt: a",
-					"e3/",
-					"loop (symlink)",
-					"moved_dangling (symlink)",
-					"moved_escape (symlink)",
-					"moved_to_sub (symlink)",
-					"plain: p",
-					"shut/",
-					"shut/x: x",
-					"sub/",
-					"sub/moved_absolute (symlink)",
-					"to_file (symlink)",
-					"to_plain (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"from_a_shut_directory_through_a_file_to": {
 				"rejected": {
@@ -19062,22 +17018,7 @@
 					"kind": "not_a_directory",
 					"path": "{project}/scratch/shut/x"
 				},
-				"tree": [
-					"b.txt: b",
-					"c.txt: a",
-					"e3/",
-					"loop (symlink)",
-					"moved_dangling (symlink)",
-					"moved_escape (symlink)",
-					"moved_to_sub (symlink)",
-					"plain: p",
-					"shut/",
-					"shut/x: x",
-					"sub/",
-					"sub/moved_absolute (symlink)",
-					"to_file (symlink)",
-					"to_plain (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"from_a_shut_directory_through_a_link_to_a_file_to": {
 				"rejected": {
@@ -19086,22 +17027,7 @@
 					"kind": "not_a_directory",
 					"path": "{project}/scratch/shut/x"
 				},
-				"tree": [
-					"b.txt: b",
-					"c.txt: a",
-					"e3/",
-					"loop (symlink)",
-					"moved_dangling (symlink)",
-					"moved_escape (symlink)",
-					"moved_to_sub (symlink)",
-					"plain: p",
-					"shut/",
-					"shut/x: x",
-					"sub/",
-					"sub/moved_absolute (symlink)",
-					"to_file (symlink)",
-					"to_plain (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"from_a_shut_directory_through_a_loop_to": {
 				"rejected": {
@@ -19110,22 +17036,7 @@
 					"kind": "io_error",
 					"path": "{project}/scratch/loop/x"
 				},
-				"tree": [
-					"b.txt: b",
-					"c.txt: a",
-					"e3/",
-					"loop (symlink)",
-					"moved_dangling (symlink)",
-					"moved_escape (symlink)",
-					"moved_to_sub (symlink)",
-					"plain: p",
-					"shut/",
-					"shut/x: x",
-					"sub/",
-					"sub/moved_absolute (symlink)",
-					"to_file (symlink)",
-					"to_plain (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"from_a_readable_shut_directory_to_a_missing_parent": {
 				"rejected": {
@@ -19134,22 +17045,7 @@
 					"kind": "permission_denied",
 					"path": "{project}/scratch/shut/x"
 				},
-				"tree": [
-					"b.txt: b",
-					"c.txt: a",
-					"e3/",
-					"loop (symlink)",
-					"moved_dangling (symlink)",
-					"moved_escape (symlink)",
-					"moved_to_sub (symlink)",
-					"plain: p",
-					"shut/",
-					"shut/x: x",
-					"sub/",
-					"sub/moved_absolute (symlink)",
-					"to_file (symlink)",
-					"to_plain (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"from_a_searchable_directory_to_a_missing_parent": {
 				"rejected": {
@@ -19158,22 +17054,7 @@
 					"kind": "not_found",
 					"path": "{project}/scratch/missing/x"
 				},
-				"tree": [
-					"b.txt: b",
-					"c.txt: a",
-					"e3/",
-					"loop (symlink)",
-					"moved_dangling (symlink)",
-					"moved_escape (symlink)",
-					"moved_to_sub (symlink)",
-					"plain: p",
-					"shut/",
-					"shut/x: x",
-					"sub/",
-					"sub/moved_absolute (symlink)",
-					"to_file (symlink)",
-					"to_plain (symlink)"
-				]
+				"tree": "unchanged"
 			}
 		}
 	},
@@ -19859,6 +17740,16 @@
 	"fs_symlink": {
 		"code": 0,
 		"output": {
+			"before": [
+				"a.txt: a",
+				"absolute (symlink)",
+				"dangling (symlink)",
+				"escape (symlink)",
+				"sub/",
+				"sub/b.txt: b",
+				"to_file (symlink)",
+				"to_sub (symlink)"
+			],
 			"new": {
 				"resolved": "created \"a.txt\"",
 				"tree": [
@@ -19875,17 +17766,7 @@
 			},
 			"again": {
 				"resolved": "exists \"a.txt\"",
-				"tree": [
-					"a.txt: a",
-					"absolute (symlink)",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"l (symlink)",
-					"sub/",
-					"sub/b.txt: b",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"over_a_file": {
 				"resolved": {
@@ -19893,17 +17774,7 @@
 					"sum": 696606,
 					"start": "exists {\"cl"
 				},
-				"tree": [
-					"a.txt: a",
-					"absolute (symlink)",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"l (symlink)",
-					"sub/",
-					"sub/b.txt: b",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"over_a_directory": {
 				"resolved": {
@@ -19911,31 +17782,11 @@
 					"sum": 655463,
 					"start": "exists {\"cl"
 				},
-				"tree": [
-					"a.txt: a",
-					"absolute (symlink)",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"l (symlink)",
-					"sub/",
-					"sub/b.txt: b",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"over_a_dangling_link": {
 				"resolved": "exists \"missing.txt\"",
-				"tree": [
-					"a.txt: a",
-					"absolute (symlink)",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"l (symlink)",
-					"sub/",
-					"sub/b.txt: b",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"an_absolute_target": {
 				"resolved": "created \"/etc/hostname\"",
@@ -20049,23 +17900,7 @@
 					"kind": "not_found",
 					"path": "{project}/scratch/missing/l"
 				},
-				"tree": [
-					"a.txt: a",
-					"abs (symlink)",
-					"absolute (symlink)",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"l (symlink)",
-					"nowhere (symlink)",
-					"sub/",
-					"sub/b.txt: b",
-					"sub/l (symlink)",
-					"sub/l2 (symlink)",
-					"to_file (symlink)",
-					"to_sub (symlink)",
-					"u (symlink)",
-					"up (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"through_a_file": {
 				"rejected": {
@@ -20074,23 +17909,7 @@
 					"kind": "not_a_directory",
 					"path": "{project}/scratch/a.txt/l"
 				},
-				"tree": [
-					"a.txt: a",
-					"abs (symlink)",
-					"absolute (symlink)",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"l (symlink)",
-					"nowhere (symlink)",
-					"sub/",
-					"sub/b.txt: b",
-					"sub/l (symlink)",
-					"sub/l2 (symlink)",
-					"to_file (symlink)",
-					"to_sub (symlink)",
-					"u (symlink)",
-					"up (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"through_a_link_out": {
 				"rejected": {
@@ -20099,23 +17918,7 @@
 					"kind": "outside_root",
 					"path": "escape/l"
 				},
-				"tree": [
-					"a.txt: a",
-					"abs (symlink)",
-					"absolute (symlink)",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"l (symlink)",
-					"nowhere (symlink)",
-					"sub/",
-					"sub/b.txt: b",
-					"sub/l (symlink)",
-					"sub/l2 (symlink)",
-					"to_file (symlink)",
-					"to_sub (symlink)",
-					"u (symlink)",
-					"up (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"through_an_absolute_link": {
 				"rejected": {
@@ -20124,23 +17927,7 @@
 					"kind": "outside_root",
 					"path": "absolute/l"
 				},
-				"tree": [
-					"a.txt: a",
-					"abs (symlink)",
-					"absolute (symlink)",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"l (symlink)",
-					"nowhere (symlink)",
-					"sub/",
-					"sub/b.txt: b",
-					"sub/l (symlink)",
-					"sub/l2 (symlink)",
-					"to_file (symlink)",
-					"to_sub (symlink)",
-					"u (symlink)",
-					"up (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"above": {
 				"rejected": {
@@ -20149,23 +17936,7 @@
 					"kind": "outside_root",
 					"path": "../l"
 				},
-				"tree": [
-					"a.txt: a",
-					"abs (symlink)",
-					"absolute (symlink)",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"l (symlink)",
-					"nowhere (symlink)",
-					"sub/",
-					"sub/b.txt: b",
-					"sub/l (symlink)",
-					"sub/l2 (symlink)",
-					"to_file (symlink)",
-					"to_sub (symlink)",
-					"u (symlink)",
-					"up (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"absolute": {
 				"rejected": {
@@ -20174,92 +17945,28 @@
 					"kind": "outside_root",
 					"path": "/l"
 				},
-				"tree": [
-					"a.txt: a",
-					"abs (symlink)",
-					"absolute (symlink)",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"l (symlink)",
-					"nowhere (symlink)",
-					"sub/",
-					"sub/b.txt: b",
-					"sub/l (symlink)",
-					"sub/l2 (symlink)",
-					"to_file (symlink)",
-					"to_sub (symlink)",
-					"u (symlink)",
-					"up (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"slashed": {
 				"rejected": {
 					"class": "TypeError",
 					"message": "fs.symlink takes a path with no trailing `/`: s/"
 				},
-				"tree": [
-					"a.txt: a",
-					"abs (symlink)",
-					"absolute (symlink)",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"l (symlink)",
-					"nowhere (symlink)",
-					"sub/",
-					"sub/b.txt: b",
-					"sub/l (symlink)",
-					"sub/l2 (symlink)",
-					"to_file (symlink)",
-					"to_sub (symlink)",
-					"u (symlink)",
-					"up (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"slashed_dot": {
 				"rejected": {
 					"class": "TypeError",
 					"message": "fs.symlink takes a path with no trailing `/`: s/."
 				},
-				"tree": [
-					"a.txt: a",
-					"abs (symlink)",
-					"absolute (symlink)",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"l (symlink)",
-					"nowhere (symlink)",
-					"sub/",
-					"sub/b.txt: b",
-					"sub/l (symlink)",
-					"sub/l2 (symlink)",
-					"to_file (symlink)",
-					"to_sub (symlink)",
-					"u (symlink)",
-					"up (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"slashed_dot_dot": {
 				"rejected": {
 					"class": "TypeError",
 					"message": "fs.symlink takes a path with no trailing `/`: sub/s/.."
 				},
-				"tree": [
-					"a.txt: a",
-					"abs (symlink)",
-					"absolute (symlink)",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"l (symlink)",
-					"nowhere (symlink)",
-					"sub/",
-					"sub/b.txt: b",
-					"sub/l (symlink)",
-					"sub/l2 (symlink)",
-					"to_file (symlink)",
-					"to_sub (symlink)",
-					"u (symlink)",
-					"up (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"its_own_directory": {
 				"resolved": {
@@ -20267,23 +17974,7 @@
 					"sum": 569462,
 					"start": "exists {\"cl"
 				},
-				"tree": [
-					"a.txt: a",
-					"abs (symlink)",
-					"absolute (symlink)",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"l (symlink)",
-					"nowhere (symlink)",
-					"sub/",
-					"sub/b.txt: b",
-					"sub/l (symlink)",
-					"sub/l2 (symlink)",
-					"to_file (symlink)",
-					"to_sub (symlink)",
-					"u (symlink)",
-					"up (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"its_own_directory_dotted": {
 				"resolved": {
@@ -20291,23 +17982,7 @@
 					"sum": 569462,
 					"start": "exists {\"cl"
 				},
-				"tree": [
-					"a.txt: a",
-					"abs (symlink)",
-					"absolute (symlink)",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"l (symlink)",
-					"nowhere (symlink)",
-					"sub/",
-					"sub/b.txt: b",
-					"sub/l (symlink)",
-					"sub/l2 (symlink)",
-					"to_file (symlink)",
-					"to_sub (symlink)",
-					"u (symlink)",
-					"up (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"its_own_directory_climbed": {
 				"resolved": {
@@ -20315,23 +17990,7 @@
 					"sum": 569462,
 					"start": "exists {\"cl"
 				},
-				"tree": [
-					"a.txt: a",
-					"abs (symlink)",
-					"absolute (symlink)",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"l (symlink)",
-					"nowhere (symlink)",
-					"sub/",
-					"sub/b.txt: b",
-					"sub/l (symlink)",
-					"sub/l2 (symlink)",
-					"to_file (symlink)",
-					"to_sub (symlink)",
-					"u (symlink)",
-					"up (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"its_own_directory_gone": {
 				"rejected": {
@@ -20340,23 +17999,7 @@
 					"kind": "not_found",
 					"path": "{project}/scratch/replaced"
 				},
-				"tree": [
-					"a.txt: a",
-					"abs (symlink)",
-					"absolute (symlink)",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"l (symlink)",
-					"nowhere (symlink)",
-					"sub/",
-					"sub/b.txt: b",
-					"sub/l (symlink)",
-					"sub/l2 (symlink)",
-					"to_file (symlink)",
-					"to_sub (symlink)",
-					"u (symlink)",
-					"up (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"its_own_directory_by_a_file": {
 				"rejected": {
@@ -20365,23 +18008,7 @@
 					"kind": "not_a_directory",
 					"path": "{project}/scratch/replaced"
 				},
-				"tree": [
-					"a.txt: a",
-					"abs (symlink)",
-					"absolute (symlink)",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"l (symlink)",
-					"nowhere (symlink)",
-					"sub/",
-					"sub/b.txt: b",
-					"sub/l (symlink)",
-					"sub/l2 (symlink)",
-					"to_file (symlink)",
-					"to_sub (symlink)",
-					"u (symlink)",
-					"up (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"its_own_directory_by_a_link_inside": {
 				"rejected": {
@@ -20390,23 +18017,7 @@
 					"kind": "outside_root",
 					"path": ""
 				},
-				"tree": [
-					"a.txt: a",
-					"abs (symlink)",
-					"absolute (symlink)",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"l (symlink)",
-					"nowhere (symlink)",
-					"sub/",
-					"sub/b.txt: b",
-					"sub/l (symlink)",
-					"sub/l2 (symlink)",
-					"to_file (symlink)",
-					"to_sub (symlink)",
-					"u (symlink)",
-					"up (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"its_own_directory_by_a_link_out": {
 				"rejected": {
@@ -20415,23 +18026,7 @@
 					"kind": "outside_root",
 					"path": ""
 				},
-				"tree": [
-					"a.txt: a",
-					"abs (symlink)",
-					"absolute (symlink)",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"l (symlink)",
-					"nowhere (symlink)",
-					"sub/",
-					"sub/b.txt: b",
-					"sub/l (symlink)",
-					"sub/l2 (symlink)",
-					"to_file (symlink)",
-					"to_sub (symlink)",
-					"u (symlink)",
-					"up (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"its_own_directory_by_a_dangling_link": {
 				"rejected": {
@@ -20440,138 +18035,42 @@
 					"kind": "outside_root",
 					"path": ""
 				},
-				"tree": [
-					"a.txt: a",
-					"abs (symlink)",
-					"absolute (symlink)",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"l (symlink)",
-					"nowhere (symlink)",
-					"sub/",
-					"sub/b.txt: b",
-					"sub/l (symlink)",
-					"sub/l2 (symlink)",
-					"to_file (symlink)",
-					"to_sub (symlink)",
-					"u (symlink)",
-					"up (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"an_empty_target": {
 				"rejected": {
 					"class": "TypeError",
 					"message": "fs symlink targets are not empty"
 				},
-				"tree": [
-					"a.txt: a",
-					"abs (symlink)",
-					"absolute (symlink)",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"l (symlink)",
-					"nowhere (symlink)",
-					"sub/",
-					"sub/b.txt: b",
-					"sub/l (symlink)",
-					"sub/l2 (symlink)",
-					"to_file (symlink)",
-					"to_sub (symlink)",
-					"u (symlink)",
-					"up (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"a_target_that_is_none": {
 				"rejected": {
 					"class": "TypeError",
 					"message": "fs symlink targets are strings"
 				},
-				"tree": [
-					"a.txt: a",
-					"abs (symlink)",
-					"absolute (symlink)",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"l (symlink)",
-					"nowhere (symlink)",
-					"sub/",
-					"sub/b.txt: b",
-					"sub/l (symlink)",
-					"sub/l2 (symlink)",
-					"to_file (symlink)",
-					"to_sub (symlink)",
-					"u (symlink)",
-					"up (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"a_boxed_target": {
 				"rejected": {
 					"class": "TypeError",
 					"message": "fs symlink targets are strings"
 				},
-				"tree": [
-					"a.txt: a",
-					"abs (symlink)",
-					"absolute (symlink)",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"l (symlink)",
-					"nowhere (symlink)",
-					"sub/",
-					"sub/b.txt: b",
-					"sub/l (symlink)",
-					"sub/l2 (symlink)",
-					"to_file (symlink)",
-					"to_sub (symlink)",
-					"u (symlink)",
-					"up (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"a_nul_target": {
 				"rejected": {
 					"class": "TypeError",
 					"message": "fs symlink targets hold no NUL byte"
 				},
-				"tree": [
-					"a.txt: a",
-					"abs (symlink)",
-					"absolute (symlink)",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"l (symlink)",
-					"nowhere (symlink)",
-					"sub/",
-					"sub/b.txt: b",
-					"sub/l (symlink)",
-					"sub/l2 (symlink)",
-					"to_file (symlink)",
-					"to_sub (symlink)",
-					"u (symlink)",
-					"up (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"a_lone_surrogate_target": {
 				"rejected": {
 					"class": "TypeError",
 					"message": "fs symlink targets are well-formed Unicode"
 				},
-				"tree": [
-					"a.txt: a",
-					"abs (symlink)",
-					"absolute (symlink)",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"l (symlink)",
-					"nowhere (symlink)",
-					"sub/",
-					"sub/b.txt: b",
-					"sub/l (symlink)",
-					"sub/l2 (symlink)",
-					"to_file (symlink)",
-					"to_sub (symlink)",
-					"u (symlink)",
-					"up (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"path_then_target": {
 				"rejected": {
@@ -20580,75 +18079,38 @@
 					"kind": "outside_root",
 					"path": "../t"
 				},
-				"tree": [
-					"a.txt: a",
-					"abs (symlink)",
-					"absolute (symlink)",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"l (symlink)",
-					"nowhere (symlink)",
-					"sub/",
-					"sub/b.txt: b",
-					"sub/l (symlink)",
-					"sub/l2 (symlink)",
-					"to_file (symlink)",
-					"to_sub (symlink)",
-					"u (symlink)",
-					"up (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"a_path_that_is_none": {
 				"rejected": {
 					"class": "TypeError",
 					"message": "fs paths are strings"
 				},
-				"tree": [
-					"a.txt: a",
-					"abs (symlink)",
-					"absolute (symlink)",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"l (symlink)",
-					"nowhere (symlink)",
-					"sub/",
-					"sub/b.txt: b",
-					"sub/l (symlink)",
-					"sub/l2 (symlink)",
-					"to_file (symlink)",
-					"to_sub (symlink)",
-					"u (symlink)",
-					"up (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"target_then_slash": {
 				"rejected": {
 					"class": "TypeError",
 					"message": "fs symlink targets are not empty"
 				},
-				"tree": [
-					"a.txt: a",
-					"abs (symlink)",
-					"absolute (symlink)",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"l (symlink)",
-					"nowhere (symlink)",
-					"sub/",
-					"sub/b.txt: b",
-					"sub/l (symlink)",
-					"sub/l2 (symlink)",
-					"to_file (symlink)",
-					"to_sub (symlink)",
-					"u (symlink)",
-					"up (symlink)"
-				]
+				"tree": "unchanged"
 			}
 		}
 	},
 	"fs_copy": {
 		"code": 0,
 		"output": {
+			"before": [
+				"a.txt: a",
+				"absolute (symlink)",
+				"dangling (symlink)",
+				"escape (symlink)",
+				"loop (symlink)",
+				"sub/",
+				"sub/b.txt: b",
+				"to_file (symlink)",
+				"to_sub (symlink)"
+			],
 			"a_file": {
 				"tree": [
 					"a.txt: a",
@@ -20678,18 +18140,7 @@
 				]
 			},
 			"the_same": {
-				"tree": [
-					"a.txt: a",
-					"absolute (symlink)",
-					"c.txt: b",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"loop (symlink)",
-					"sub/",
-					"sub/b.txt: b",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"its_mode": {
 				"tree": [
@@ -20708,19 +18159,7 @@
 			},
 			"its_mode_read": {
 				"resolved": 488,
-				"tree": [
-					"a.txt: a",
-					"absolute (symlink)",
-					"c.txt: b",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"loop (symlink)",
-					"m.txt: b",
-					"sub/",
-					"sub/b.txt: b",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"its_mode_over_a_file": {
 				"resolved": 488,
@@ -20745,19 +18184,7 @@
 					"kind": "is_a_directory",
 					"path": "{project}/scratch/a.txt"
 				},
-				"tree": [
-					"a.txt: b",
-					"absolute (symlink)",
-					"c.txt: b",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"loop (symlink)",
-					"m.txt: b",
-					"sub/",
-					"sub/b.txt: b",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"a_directory": {
 				"rejected": {
@@ -20766,19 +18193,7 @@
 					"kind": "is_a_directory",
 					"path": "{project}/scratch/sub"
 				},
-				"tree": [
-					"a.txt: b",
-					"absolute (symlink)",
-					"c.txt: b",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"loop (symlink)",
-					"m.txt: b",
-					"sub/",
-					"sub/b.txt: b",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"missing": {
 				"rejected": {
@@ -20787,19 +18202,7 @@
 					"kind": "not_found",
 					"path": "{project}/scratch/missing"
 				},
-				"tree": [
-					"a.txt: b",
-					"absolute (symlink)",
-					"c.txt: b",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"loop (symlink)",
-					"m.txt: b",
-					"sub/",
-					"sub/b.txt: b",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"a_missing_destination_parent": {
 				"rejected": {
@@ -20808,19 +18211,7 @@
 					"kind": "not_found",
 					"path": "{project}/scratch/missing/x"
 				},
-				"tree": [
-					"a.txt: b",
-					"absolute (symlink)",
-					"c.txt: b",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"loop (symlink)",
-					"m.txt: b",
-					"sub/",
-					"sub/b.txt: b",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"both_missing": {
 				"rejected": {
@@ -20829,19 +18220,7 @@
 					"kind": "not_found",
 					"path": "{project}/scratch/missing"
 				},
-				"tree": [
-					"a.txt: b",
-					"absolute (symlink)",
-					"c.txt: b",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"loop (symlink)",
-					"m.txt: b",
-					"sub/",
-					"sub/b.txt: b",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"through_a_file_from": {
 				"rejected": {
@@ -20850,19 +18229,7 @@
 					"kind": "not_a_directory",
 					"path": "{project}/scratch/a.txt/x"
 				},
-				"tree": [
-					"a.txt: b",
-					"absolute (symlink)",
-					"c.txt: b",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"loop (symlink)",
-					"m.txt: b",
-					"sub/",
-					"sub/b.txt: b",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"through_a_file_to": {
 				"rejected": {
@@ -20871,19 +18238,7 @@
 					"kind": "not_a_directory",
 					"path": "{project}/scratch/a.txt/x"
 				},
-				"tree": [
-					"a.txt: b",
-					"absolute (symlink)",
-					"c.txt: b",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"loop (symlink)",
-					"m.txt: b",
-					"sub/",
-					"sub/b.txt: b",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"a_file_slashed_from": {
 				"rejected": {
@@ -20892,19 +18247,7 @@
 					"kind": "not_a_directory",
 					"path": "{project}/scratch/a.txt"
 				},
-				"tree": [
-					"a.txt: b",
-					"absolute (symlink)",
-					"c.txt: b",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"loop (symlink)",
-					"m.txt: b",
-					"sub/",
-					"sub/b.txt: b",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"a_file_slashed_to": {
 				"rejected": {
@@ -20913,19 +18256,7 @@
 					"kind": "is_a_directory",
 					"path": "{project}/scratch/a.txt"
 				},
-				"tree": [
-					"a.txt: b",
-					"absolute (symlink)",
-					"c.txt: b",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"loop (symlink)",
-					"m.txt: b",
-					"sub/",
-					"sub/b.txt: b",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"its_own_directory_from": {
 				"rejected": {
@@ -20934,19 +18265,7 @@
 					"kind": "is_a_directory",
 					"path": "{project}/scratch"
 				},
-				"tree": [
-					"a.txt: b",
-					"absolute (symlink)",
-					"c.txt: b",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"loop (symlink)",
-					"m.txt: b",
-					"sub/",
-					"sub/b.txt: b",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"its_own_directory_to": {
 				"rejected": {
@@ -20955,19 +18274,7 @@
 					"kind": "is_a_directory",
 					"path": "{project}/scratch/a.txt"
 				},
-				"tree": [
-					"a.txt: b",
-					"absolute (symlink)",
-					"c.txt: b",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"loop (symlink)",
-					"m.txt: b",
-					"sub/",
-					"sub/b.txt: b",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"above_from": {
 				"rejected": {
@@ -20976,19 +18283,7 @@
 					"kind": "outside_root",
 					"path": "../x"
 				},
-				"tree": [
-					"a.txt: b",
-					"absolute (symlink)",
-					"c.txt: b",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"loop (symlink)",
-					"m.txt: b",
-					"sub/",
-					"sub/b.txt: b",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"above_to": {
 				"rejected": {
@@ -20997,19 +18292,7 @@
 					"kind": "outside_root",
 					"path": "../y"
 				},
-				"tree": [
-					"a.txt: b",
-					"absolute (symlink)",
-					"c.txt: b",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"loop (symlink)",
-					"m.txt: b",
-					"sub/",
-					"sub/b.txt: b",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"absolute_to": {
 				"rejected": {
@@ -21018,19 +18301,7 @@
 					"kind": "outside_root",
 					"path": "/y"
 				},
-				"tree": [
-					"a.txt: b",
-					"absolute (symlink)",
-					"c.txt: b",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"loop (symlink)",
-					"m.txt: b",
-					"sub/",
-					"sub/b.txt: b",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"a_link_from": {
 				"tree": [
@@ -21049,20 +18320,7 @@
 				]
 			},
 			"a_link_to": {
-				"tree": [
-					"a.txt: b",
-					"absolute (symlink)",
-					"c.txt: b",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"from_link.txt: b",
-					"loop (symlink)",
-					"m.txt: b",
-					"sub/",
-					"sub/b.txt: b",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"a_dangling_link_from": {
 				"rejected": {
@@ -21071,20 +18329,7 @@
 					"kind": "not_found",
 					"path": "{project}/scratch/x"
 				},
-				"tree": [
-					"a.txt: b",
-					"absolute (symlink)",
-					"c.txt: b",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"from_link.txt: b",
-					"loop (symlink)",
-					"m.txt: b",
-					"sub/",
-					"sub/b.txt: b",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"a_dangling_link_to": {
 				"tree": [
@@ -21110,21 +18355,7 @@
 					"kind": "outside_root",
 					"path": "escape"
 				},
-				"tree": [
-					"a.txt: b",
-					"absolute (symlink)",
-					"c.txt: b",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"from_link.txt: b",
-					"loop (symlink)",
-					"m.txt: b",
-					"missing.txt: b",
-					"sub/",
-					"sub/b.txt: b",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"a_link_out_to": {
 				"rejected": {
@@ -21133,21 +18364,7 @@
 					"kind": "outside_root",
 					"path": "escape"
 				},
-				"tree": [
-					"a.txt: b",
-					"absolute (symlink)",
-					"c.txt: b",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"from_link.txt: b",
-					"loop (symlink)",
-					"m.txt: b",
-					"missing.txt: b",
-					"sub/",
-					"sub/b.txt: b",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"an_absolute_link_from": {
 				"rejected": {
@@ -21156,21 +18373,7 @@
 					"kind": "outside_root",
 					"path": "absolute"
 				},
-				"tree": [
-					"a.txt: b",
-					"absolute (symlink)",
-					"c.txt: b",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"from_link.txt: b",
-					"loop (symlink)",
-					"m.txt: b",
-					"missing.txt: b",
-					"sub/",
-					"sub/b.txt: b",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"through_a_link_out_to": {
 				"rejected": {
@@ -21179,21 +18382,7 @@
 					"kind": "outside_root",
 					"path": "escape/x"
 				},
-				"tree": [
-					"a.txt: b",
-					"absolute (symlink)",
-					"c.txt: b",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"from_link.txt: b",
-					"loop (symlink)",
-					"m.txt: b",
-					"missing.txt: b",
-					"sub/",
-					"sub/b.txt: b",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"a_tree": {
 				"tree": [
@@ -21224,59 +18413,11 @@
 			},
 			"a_tree_s_mode": {
 				"resolved": 488,
-				"tree": [
-					"a.txt: b",
-					"absolute (symlink)",
-					"c.txt: b",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"from_link.txt: b",
-					"loop (symlink)",
-					"m.txt: b",
-					"missing.txt: b",
-					"sub/",
-					"sub/b.txt: b",
-					"t/",
-					"t/f: f",
-					"t/l (symlink)",
-					"t/u/",
-					"t/u/g: g",
-					"t2/",
-					"t2/f: f",
-					"t2/l (symlink)",
-					"t2/u/",
-					"t2/u/g: g",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"a_tree_s_link": {
 				"resolved": "../a.txt",
-				"tree": [
-					"a.txt: b",
-					"absolute (symlink)",
-					"c.txt: b",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"from_link.txt: b",
-					"loop (symlink)",
-					"m.txt: b",
-					"missing.txt: b",
-					"sub/",
-					"sub/b.txt: b",
-					"t/",
-					"t/f: f",
-					"t/l (symlink)",
-					"t/u/",
-					"t/u/g: g",
-					"t2/",
-					"t2/f: f",
-					"t2/l (symlink)",
-					"t2/u/",
-					"t2/u/g: g",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"a_link_out_in_a_tree": {
 				"tree": [
@@ -21311,66 +18452,10 @@
 			},
 			"a_link_out_in_a_tree_s_link": {
 				"resolved": "../../outside.txt",
-				"tree": [
-					"a.txt: b",
-					"absolute (symlink)",
-					"c.txt: b",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"from_link.txt: b",
-					"loop (symlink)",
-					"m.txt: b",
-					"missing.txt: b",
-					"o/",
-					"o/out (symlink)",
-					"o2/",
-					"o2/out (symlink)",
-					"sub/",
-					"sub/b.txt: b",
-					"t/",
-					"t/f: f",
-					"t/l (symlink)",
-					"t/u/",
-					"t/u/g: g",
-					"t2/",
-					"t2/f: f",
-					"t2/l (symlink)",
-					"t2/u/",
-					"t2/u/g: g",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"a_tree_again": {
-				"tree": [
-					"a.txt: b",
-					"absolute (symlink)",
-					"c.txt: b",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"from_link.txt: b",
-					"loop (symlink)",
-					"m.txt: b",
-					"missing.txt: b",
-					"o/",
-					"o/out (symlink)",
-					"o2/",
-					"o2/out (symlink)",
-					"sub/",
-					"sub/b.txt: b",
-					"t/",
-					"t/f: f",
-					"t/l (symlink)",
-					"t/u/",
-					"t/u/g: g",
-					"t2/",
-					"t2/f: f",
-					"t2/l (symlink)",
-					"t2/u/",
-					"t2/u/g: g",
-					"to_file (symlink)",
-					"to_sub (symlink)"
-				]
+				"tree": "unchanged"
 			},
 			"a_tree_into_a_directory": {
 				"tree": [
@@ -21451,41 +18536,7 @@
 					"kind": "is_a_directory",
 					"path": "{project}/scratch/t/u"
 				},
-				"tree": [
-					"a.txt: b",
-					"absolute (symlink)",
-					"c.txt: b",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"from_link.txt: b",
-					"loop (symlink)",
-					"m.txt: b",
-					"missing.txt: b",
-					"o/",
-					"o/out (symlink)",
-					"o2/",
-					"o2/out (symlink)",
-					"sub/",
-					"sub/b.txt: b",
-					"sub/f: f",
-					"sub/l (symlink)",
-					"sub/u/",
-					"sub/u/g: g",
-					"t/",
-					"t/f: f",
-					"t/l (symlink)",
-					"t/u/",
-					"t/u/g: g",
-					"t2/",
-					"t2/f: f",
-					"t2/l (symlink)",
-					"t2/u/",
-					"t2/u/g: g",
-					"to_file (symlink)",
-					"to_sub (symlink)",
-					"u2/",
-					"u2/g: g"
-				]
+				"tree": "unchanged"
 			},
 			"a_tree_over_a_file": {
 				"rejected": {
@@ -21494,41 +18545,7 @@
 					"kind": "io_error",
 					"path": "{project}/scratch/t"
 				},
-				"tree": [
-					"a.txt: b",
-					"absolute (symlink)",
-					"c.txt: b",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"from_link.txt: b",
-					"loop (symlink)",
-					"m.txt: b",
-					"missing.txt: b",
-					"o/",
-					"o/out (symlink)",
-					"o2/",
-					"o2/out (symlink)",
-					"sub/",
-					"sub/b.txt: b",
-					"sub/f: f",
-					"sub/l (symlink)",
-					"sub/u/",
-					"sub/u/g: g",
-					"t/",
-					"t/f: f",
-					"t/l (symlink)",
-					"t/u/",
-					"t/u/g: g",
-					"t2/",
-					"t2/f: f",
-					"t2/l (symlink)",
-					"t2/u/",
-					"t2/u/g: g",
-					"to_file (symlink)",
-					"to_sub (symlink)",
-					"u2/",
-					"u2/g: g"
-				]
+				"tree": "unchanged"
 			},
 			"a_tree_into_itself": {
 				"rejected": {
@@ -21537,41 +18554,7 @@
 					"kind": "io_error",
 					"path": "{project}/scratch/t"
 				},
-				"tree": [
-					"a.txt: b",
-					"absolute (symlink)",
-					"c.txt: b",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"from_link.txt: b",
-					"loop (symlink)",
-					"m.txt: b",
-					"missing.txt: b",
-					"o/",
-					"o/out (symlink)",
-					"o2/",
-					"o2/out (symlink)",
-					"sub/",
-					"sub/b.txt: b",
-					"sub/f: f",
-					"sub/l (symlink)",
-					"sub/u/",
-					"sub/u/g: g",
-					"t/",
-					"t/f: f",
-					"t/l (symlink)",
-					"t/u/",
-					"t/u/g: g",
-					"t2/",
-					"t2/f: f",
-					"t2/l (symlink)",
-					"t2/u/",
-					"t2/u/g: g",
-					"to_file (symlink)",
-					"to_sub (symlink)",
-					"u2/",
-					"u2/g: g"
-				]
+				"tree": "unchanged"
 			},
 			"a_tree_onto_itself": {
 				"rejected": {
@@ -21580,41 +18563,7 @@
 					"kind": "io_error",
 					"path": "{project}/scratch/t"
 				},
-				"tree": [
-					"a.txt: b",
-					"absolute (symlink)",
-					"c.txt: b",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"from_link.txt: b",
-					"loop (symlink)",
-					"m.txt: b",
-					"missing.txt: b",
-					"o/",
-					"o/out (symlink)",
-					"o2/",
-					"o2/out (symlink)",
-					"sub/",
-					"sub/b.txt: b",
-					"sub/f: f",
-					"sub/l (symlink)",
-					"sub/u/",
-					"sub/u/g: g",
-					"t/",
-					"t/f: f",
-					"t/l (symlink)",
-					"t/u/",
-					"t/u/g: g",
-					"t2/",
-					"t2/f: f",
-					"t2/l (symlink)",
-					"t2/u/",
-					"t2/u/g: g",
-					"to_file (symlink)",
-					"to_sub (symlink)",
-					"u2/",
-					"u2/g: g"
-				]
+				"tree": "unchanged"
 			},
 			"a_tree_missing": {
 				"rejected": {
@@ -21623,41 +18572,7 @@
 					"kind": "not_found",
 					"path": "{project}/scratch/nothing"
 				},
-				"tree": [
-					"a.txt: b",
-					"absolute (symlink)",
-					"c.txt: b",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"from_link.txt: b",
-					"loop (symlink)",
-					"m.txt: b",
-					"missing.txt: b",
-					"o/",
-					"o/out (symlink)",
-					"o2/",
-					"o2/out (symlink)",
-					"sub/",
-					"sub/b.txt: b",
-					"sub/f: f",
-					"sub/l (symlink)",
-					"sub/u/",
-					"sub/u/g: g",
-					"t/",
-					"t/f: f",
-					"t/l (symlink)",
-					"t/u/",
-					"t/u/g: g",
-					"t2/",
-					"t2/f: f",
-					"t2/l (symlink)",
-					"t2/u/",
-					"t2/u/g: g",
-					"to_file (symlink)",
-					"to_sub (symlink)",
-					"u2/",
-					"u2/g: g"
-				]
+				"tree": "unchanged"
 			},
 			"a_tree_missing_parent": {
 				"tree": [
@@ -21753,48 +18668,7 @@
 					"kind": "io_error",
 					"path": "{project}/scratch/a.txt"
 				},
-				"tree": [
-					"a.txt: b",
-					"absolute (symlink)",
-					"c.txt: b",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"from_link.txt: b",
-					"loop (symlink)",
-					"m.txt: b",
-					"missing/",
-					"missing/x/",
-					"missing/x/f: f",
-					"missing/x/l (symlink)",
-					"missing/x/u/",
-					"missing/x/u/g: g",
-					"missing.txt: b",
-					"o/",
-					"o/out (symlink)",
-					"o2/",
-					"o2/out (symlink)",
-					"r.txt: b",
-					"sub/",
-					"sub/b.txt: b",
-					"sub/f: f",
-					"sub/l (symlink)",
-					"sub/u/",
-					"sub/u/g: g",
-					"t/",
-					"t/f: f",
-					"t/l (symlink)",
-					"t/u/",
-					"t/u/g: g",
-					"t2/",
-					"t2/f: f",
-					"t2/l (symlink)",
-					"t2/u/",
-					"t2/u/g: g",
-					"to_file (symlink)",
-					"to_sub (symlink)",
-					"u2/",
-					"u2/g: g"
-				]
+				"tree": "unchanged"
 			},
 			"a_link_recursive": {
 				"tree": [
@@ -21853,54 +18727,7 @@
 					"kind": "outside_root",
 					"path": "escape"
 				},
-				"tree": [
-					"a.txt: b",
-					"absolute (symlink)",
-					"c.txt: b",
-					"dangling (symlink)",
-					"escape (symlink)",
-					"from_link/",
-					"from_link/b.txt: b",
-					"from_link/f: f",
-					"from_link/l (symlink)",
-					"from_link/u/",
-					"from_link/u/g: g",
-					"from_link.txt: b",
-					"loop (symlink)",
-					"m.txt: b",
-					"missing/",
-					"missing/x/",
-					"missing/x/f: f",
-					"missing/x/l (symlink)",
-					"missing/x/u/",
-					"missing/x/u/g: g",
-					"missing.txt: b",
-					"o/",
-					"o/out (symlink)",
-					"o2/",
-					"o2/out (symlink)",
-					"r.txt: b",
-					"sub/",
-					"sub/b.txt: b",
-					"sub/f: f",
-					"sub/l (symlink)",
-					"sub/u/",
-					"sub/u/g: g",
-					"t/",
-					"t/f: f",
-					"t/l (symlink)",
-					"t/u/",
-					"t/u/g: g",
-					"t2/",
-					"t2/f: f",
-					"t2/l (symlink)",
-					"t2/u/",
-					"t2/u/g: g",
-					"to_file (symlink)",
-					"to_sub (symlink)",
-					"u2/",
-					"u2/g: g"
-				]
+				"tree": "unchanged"
 			},
 			"a_dangling_link_recursive": {
 				"tree": [
@@ -22008,57 +18835,7 @@
 			},
 			"a_link_to_nothing_s_copy": {
 				"resolved": "none",
-				"tree": [
-					"a.txt: b",
-					"absolute (symlink)",
-					"c.txt: b",
-					"dang (symlink)",
-					"dang2 (symlink)",
-					"dangling (symlink)",
-					"dl: b",
-					"escape (symlink)",
-					"from_link/",
-					"from_link/b.txt: b",
-					"from_link/f: f",
-					"from_link/l (symlink)",
-					"from_link/u/",
-					"from_link/u/g: g",
-					"from_link.txt: b",
-					"loop (symlink)",
-					"m.txt: b",
-					"missing/",
-					"missing/x/",
-					"missing/x/f: f",
-					"missing/x/l (symlink)",
-					"missing/x/u/",
-					"missing/x/u/g: g",
-					"missing.txt: b",
-					"o/",
-					"o/out (symlink)",
-					"o2/",
-					"o2/out (symlink)",
-					"r.txt: b",
-					"sub/",
-					"sub/b.txt: b",
-					"sub/f: f",
-					"sub/l (symlink)",
-					"sub/u/",
-					"sub/u/g: g",
-					"t/",
-					"t/f: f",
-					"t/l (symlink)",
-					"t/u/",
-					"t/u/g: g",
-					"t2/",
-					"t2/f: f",
-					"t2/l (symlink)",
-					"t2/u/",
-					"t2/u/g: g",
-					"to_file (symlink)",
-					"to_sub (symlink)",
-					"u2/",
-					"u2/g: g"
-				]
+				"tree": "unchanged"
 			},
 			"a_file_recursive_into_a_missing_parent": {
 				"tree": [
@@ -22412,64 +19189,7 @@
 					"kind": "not_a_directory",
 					"path": "{project}/scratch/a.txt/dl"
 				},
-				"tree": [
-					"a.txt: b",
-					"absolute (symlink)",
-					"c.txt: b",
-					"dang (symlink)",
-					"dang2 (symlink)",
-					"dangling (symlink)",
-					"dl: b",
-					"escape (symlink)",
-					"from_link/",
-					"from_link/b.txt: b",
-					"from_link/f: f",
-					"from_link/l (symlink)",
-					"from_link/u/",
-					"from_link/u/g: g",
-					"from_link.txt: b",
-					"loop (symlink)",
-					"m.txt: b",
-					"missing/",
-					"missing/x/",
-					"missing/x/f: f",
-					"missing/x/l (symlink)",
-					"missing/x/u/",
-					"missing/x/u/g: g",
-					"missing.txt: b",
-					"new/",
-					"new/r.txt: b",
-					"o/",
-					"o/out (symlink)",
-					"o2/",
-					"o2/out (symlink)",
-					"r.txt: b",
-					"sub/",
-					"sub/b.txt: b",
-					"sub/dl (symlink)",
-					"sub/f: f",
-					"sub/l (symlink)",
-					"sub/r.txt: b",
-					"sub/r2.txt: b",
-					"sub/u/",
-					"sub/u/g: g",
-					"sub/u/r.txt: b",
-					"t/",
-					"t/f: f",
-					"t/l (symlink)",
-					"t/u/",
-					"t/u/g: g",
-					"t/u/r.txt: b",
-					"t2/",
-					"t2/f: f",
-					"t2/l (symlink)",
-					"t2/u/",
-					"t2/u/g: g",
-					"to_file (symlink)",
-					"to_sub (symlink)",
-					"u2/",
-					"u2/g: g"
-				]
+				"tree": "unchanged"
 			},
 			"a_dangling_link_recursive_to_a_file_slashed": {
 				"rejected": {
@@ -22478,64 +19198,7 @@
 					"kind": "not_a_directory",
 					"path": "{project}/scratch/a.txt"
 				},
-				"tree": [
-					"a.txt: b",
-					"absolute (symlink)",
-					"c.txt: b",
-					"dang (symlink)",
-					"dang2 (symlink)",
-					"dangling (symlink)",
-					"dl: b",
-					"escape (symlink)",
-					"from_link/",
-					"from_link/b.txt: b",
-					"from_link/f: f",
-					"from_link/l (symlink)",
-					"from_link/u/",
-					"from_link/u/g: g",
-					"from_link.txt: b",
-					"loop (symlink)",
-					"m.txt: b",
-					"missing/",
-					"missing/x/",
-					"missing/x/f: f",
-					"missing/x/l (symlink)",
-					"missing/x/u/",
-					"missing/x/u/g: g",
-					"missing.txt: b",
-					"new/",
-					"new/r.txt: b",
-					"o/",
-					"o/out (symlink)",
-					"o2/",
-					"o2/out (symlink)",
-					"r.txt: b",
-					"sub/",
-					"sub/b.txt: b",
-					"sub/dl (symlink)",
-					"sub/f: f",
-					"sub/l (symlink)",
-					"sub/r.txt: b",
-					"sub/r2.txt: b",
-					"sub/u/",
-					"sub/u/g: g",
-					"sub/u/r.txt: b",
-					"t/",
-					"t/f: f",
-					"t/l (symlink)",
-					"t/u/",
-					"t/u/g: g",
-					"t/u/r.txt: b",
-					"t2/",
-					"t2/f: f",
-					"t2/l (symlink)",
-					"t2/u/",
-					"t2/u/g: g",
-					"to_file (symlink)",
-					"to_sub (symlink)",
-					"u2/",
-					"u2/g: g"
-				]
+				"tree": "unchanged"
 			},
 			"a_dangling_link_recursive_through_a_link_out": {
 				"rejected": {
@@ -22544,64 +19207,7 @@
 					"kind": "outside_root",
 					"path": "escape/dl"
 				},
-				"tree": [
-					"a.txt: b",
-					"absolute (symlink)",
-					"c.txt: b",
-					"dang (symlink)",
-					"dang2 (symlink)",
-					"dangling (symlink)",
-					"dl: b",
-					"escape (symlink)",
-					"from_link/",
-					"from_link/b.txt: b",
-					"from_link/f: f",
-					"from_link/l (symlink)",
-					"from_link/u/",
-					"from_link/u/g: g",
-					"from_link.txt: b",
-					"loop (symlink)",
-					"m.txt: b",
-					"missing/",
-					"missing/x/",
-					"missing/x/f: f",
-					"missing/x/l (symlink)",
-					"missing/x/u/",
-					"missing/x/u/g: g",
-					"missing.txt: b",
-					"new/",
-					"new/r.txt: b",
-					"o/",
-					"o/out (symlink)",
-					"o2/",
-					"o2/out (symlink)",
-					"r.txt: b",
-					"sub/",
-					"sub/b.txt: b",
-					"sub/dl (symlink)",
-					"sub/f: f",
-					"sub/l (symlink)",
-					"sub/r.txt: b",
-					"sub/r2.txt: b",
-					"sub/u/",
-					"sub/u/g: g",
-					"sub/u/r.txt: b",
-					"t/",
-					"t/f: f",
-					"t/l (symlink)",
-					"t/u/",
-					"t/u/g: g",
-					"t/u/r.txt: b",
-					"t2/",
-					"t2/f: f",
-					"t2/l (symlink)",
-					"t2/u/",
-					"t2/u/g: g",
-					"to_file (symlink)",
-					"to_sub (symlink)",
-					"u2/",
-					"u2/g: g"
-				]
+				"tree": "unchanged"
 			},
 			"a_link_over_a_link": {
 				"tree": [
@@ -22671,70 +19277,7 @@
 			},
 			"a_link_over_a_link_s_target": {
 				"resolved": "b.txt",
-				"tree": [
-					"a.txt: b",
-					"absolute (symlink)",
-					"c.txt: b",
-					"dang (symlink)",
-					"dang2 (symlink)",
-					"dangling (symlink)",
-					"dl: b",
-					"escape (symlink)",
-					"from_link/",
-					"from_link/b.txt: b",
-					"from_link/f: f",
-					"from_link/l (symlink)",
-					"from_link/u/",
-					"from_link/u/g: g",
-					"from_link.txt: b",
-					"lk/",
-					"lk/w/",
-					"lk/w/l (symlink)",
-					"ll/",
-					"ll/w/",
-					"ll/w/l (symlink)",
-					"loop (symlink)",
-					"m.txt: b",
-					"missing/",
-					"missing/x/",
-					"missing/x/f: f",
-					"missing/x/l (symlink)",
-					"missing/x/u/",
-					"missing/x/u/g: g",
-					"missing.txt: b",
-					"new/",
-					"new/r.txt: b",
-					"o/",
-					"o/out (symlink)",
-					"o2/",
-					"o2/out (symlink)",
-					"r.txt: b",
-					"sub/",
-					"sub/b.txt: b",
-					"sub/dl (symlink)",
-					"sub/f: f",
-					"sub/l (symlink)",
-					"sub/r.txt: b",
-					"sub/r2.txt: b",
-					"sub/u/",
-					"sub/u/g: g",
-					"sub/u/r.txt: b",
-					"t/",
-					"t/f: f",
-					"t/l (symlink)",
-					"t/u/",
-					"t/u/g: g",
-					"t/u/r.txt: b",
-					"t2/",
-					"t2/f: f",
-					"t2/l (symlink)",
-					"t2/u/",
-					"t2/u/g: g",
-					"to_file (symlink)",
-					"to_sub (symlink)",
-					"u2/",
-					"u2/g: g"
-				]
+				"tree": "unchanged"
 			},
 			"a_link_over_a_file": {
 				"rejected": {
@@ -23215,86 +19758,7 @@
 					"kind": "io_error",
 					"path": "{project}/scratch/loop/x"
 				},
-				"tree": [
-					"a.txt: b",
-					"absolute (symlink)",
-					"c.txt: b",
-					"d1/",
-					"d1/u/",
-					"dang (symlink)",
-					"dang2 (symlink)",
-					"dangling (symlink)",
-					"dl: b",
-					"escape (symlink)",
-					"f1/",
-					"f1/f: f",
-					"from_link/",
-					"from_link/b.txt: b",
-					"from_link/f: f",
-					"from_link/l (symlink)",
-					"from_link/u/",
-					"from_link/u/g: g",
-					"from_link.txt: b",
-					"k/",
-					"k/f: f",
-					"k2/",
-					"k2/f: f",
-					"k3/",
-					"k3/f/",
-					"lk/",
-					"lk/w/",
-					"lk/w/l (symlink)",
-					"ll/",
-					"ll/w/",
-					"ll/w/l (symlink)",
-					"loop (symlink)",
-					"m.txt: b",
-					"missing/",
-					"missing/x/",
-					"missing/x/f: f",
-					"missing/x/l (symlink)",
-					"missing/x/u/",
-					"missing/x/u/g: g",
-					"missing.txt: b",
-					"new/",
-					"new/r.txt: b",
-					"o/",
-					"o/out (symlink)",
-					"o2/",
-					"o2/out (symlink)",
-					"r.txt: b",
-					"sub/",
-					"sub/b.txt: b",
-					"sub/dl (symlink)",
-					"sub/f: f",
-					"sub/l (symlink)",
-					"sub/r.txt: b",
-					"sub/r2.txt: b",
-					"sub/u/",
-					"sub/u/g: g",
-					"sub/u/r.txt: b",
-					"t/",
-					"t/f: f",
-					"t/l (symlink)",
-					"t/u/",
-					"t/u/g: g",
-					"t/u/r.txt: b",
-					"t2/",
-					"t2/f: f",
-					"t2/l (symlink)",
-					"t2/u/",
-					"t2/u/g: g",
-					"to_file (symlink)",
-					"to_sub (symlink)",
-					"u2/",
-					"u2/g: g",
-					"v/",
-					"v/l: a file where the tree has a link",
-					"y/",
-					"y/l/",
-					"z/",
-					"z/u: a file where the tree has a directory"
-				]
+				"tree": "unchanged"
 			},
 			"through_a_loop_to_recursive": {
 				"rejected": {
@@ -23303,86 +19767,7 @@
 					"kind": "io_error",
 					"path": "{project}/scratch/loop/x"
 				},
-				"tree": [
-					"a.txt: b",
-					"absolute (symlink)",
-					"c.txt: b",
-					"d1/",
-					"d1/u/",
-					"dang (symlink)",
-					"dang2 (symlink)",
-					"dangling (symlink)",
-					"dl: b",
-					"escape (symlink)",
-					"f1/",
-					"f1/f: f",
-					"from_link/",
-					"from_link/b.txt: b",
-					"from_link/f: f",
-					"from_link/l (symlink)",
-					"from_link/u/",
-					"from_link/u/g: g",
-					"from_link.txt: b",
-					"k/",
-					"k/f: f",
-					"k2/",
-					"k2/f: f",
-					"k3/",
-					"k3/f/",
-					"lk/",
-					"lk/w/",
-					"lk/w/l (symlink)",
-					"ll/",
-					"ll/w/",
-					"ll/w/l (symlink)",
-					"loop (symlink)",
-					"m.txt: b",
-					"missing/",
-					"missing/x/",
-					"missing/x/f: f",
-					"missing/x/l (symlink)",
-					"missing/x/u/",
-					"missing/x/u/g: g",
-					"missing.txt: b",
-					"new/",
-					"new/r.txt: b",
-					"o/",
-					"o/out (symlink)",
-					"o2/",
-					"o2/out (symlink)",
-					"r.txt: b",
-					"sub/",
-					"sub/b.txt: b",
-					"sub/dl (symlink)",
-					"sub/f: f",
-					"sub/l (symlink)",
-					"sub/r.txt: b",
-					"sub/r2.txt: b",
-					"sub/u/",
-					"sub/u/g: g",
-					"sub/u/r.txt: b",
-					"t/",
-					"t/f: f",
-					"t/l (symlink)",
-					"t/u/",
-					"t/u/g: g",
-					"t/u/r.txt: b",
-					"t2/",
-					"t2/f: f",
-					"t2/l (symlink)",
-					"t2/u/",
-					"t2/u/g: g",
-					"to_file (symlink)",
-					"to_sub (symlink)",
-					"u2/",
-					"u2/g: g",
-					"v/",
-					"v/l: a file where the tree has a link",
-					"y/",
-					"y/l/",
-					"z/",
-					"z/u: a file where the tree has a directory"
-				]
+				"tree": "unchanged"
 			},
 			"a_tree_through_a_loop_to": {
 				"rejected": {
@@ -23391,86 +19776,7 @@
 					"kind": "io_error",
 					"path": "{project}/scratch/loop/x"
 				},
-				"tree": [
-					"a.txt: b",
-					"absolute (symlink)",
-					"c.txt: b",
-					"d1/",
-					"d1/u/",
-					"dang (symlink)",
-					"dang2 (symlink)",
-					"dangling (symlink)",
-					"dl: b",
-					"escape (symlink)",
-					"f1/",
-					"f1/f: f",
-					"from_link/",
-					"from_link/b.txt: b",
-					"from_link/f: f",
-					"from_link/l (symlink)",
-					"from_link/u/",
-					"from_link/u/g: g",
-					"from_link.txt: b",
-					"k/",
-					"k/f: f",
-					"k2/",
-					"k2/f: f",
-					"k3/",
-					"k3/f/",
-					"lk/",
-					"lk/w/",
-					"lk/w/l (symlink)",
-					"ll/",
-					"ll/w/",
-					"ll/w/l (symlink)",
-					"loop (symlink)",
-					"m.txt: b",
-					"missing/",
-					"missing/x/",
-					"missing/x/f: f",
-					"missing/x/l (symlink)",
-					"missing/x/u/",
-					"missing/x/u/g: g",
-					"missing.txt: b",
-					"new/",
-					"new/r.txt: b",
-					"o/",
-					"o/out (symlink)",
-					"o2/",
-					"o2/out (symlink)",
-					"r.txt: b",
-					"sub/",
-					"sub/b.txt: b",
-					"sub/dl (symlink)",
-					"sub/f: f",
-					"sub/l (symlink)",
-					"sub/r.txt: b",
-					"sub/r2.txt: b",
-					"sub/u/",
-					"sub/u/g: g",
-					"sub/u/r.txt: b",
-					"t/",
-					"t/f: f",
-					"t/l (symlink)",
-					"t/u/",
-					"t/u/g: g",
-					"t/u/r.txt: b",
-					"t2/",
-					"t2/f: f",
-					"t2/l (symlink)",
-					"t2/u/",
-					"t2/u/g: g",
-					"to_file (symlink)",
-					"to_sub (symlink)",
-					"u2/",
-					"u2/g: g",
-					"v/",
-					"v/l: a file where the tree has a link",
-					"y/",
-					"y/l/",
-					"z/",
-					"z/u: a file where the tree has a directory"
-				]
+				"tree": "unchanged"
 			},
 			"a_dangling_link_through_a_loop_to": {
 				"rejected": {
@@ -23479,86 +19785,7 @@
 					"kind": "io_error",
 					"path": "{project}/scratch/loop/x"
 				},
-				"tree": [
-					"a.txt: b",
-					"absolute (symlink)",
-					"c.txt: b",
-					"d1/",
-					"d1/u/",
-					"dang (symlink)",
-					"dang2 (symlink)",
-					"dangling (symlink)",
-					"dl: b",
-					"escape (symlink)",
-					"f1/",
-					"f1/f: f",
-					"from_link/",
-					"from_link/b.txt: b",
-					"from_link/f: f",
-					"from_link/l (symlink)",
-					"from_link/u/",
-					"from_link/u/g: g",
-					"from_link.txt: b",
-					"k/",
-					"k/f: f",
-					"k2/",
-					"k2/f: f",
-					"k3/",
-					"k3/f/",
-					"lk/",
-					"lk/w/",
-					"lk/w/l (symlink)",
-					"ll/",
-					"ll/w/",
-					"ll/w/l (symlink)",
-					"loop (symlink)",
-					"m.txt: b",
-					"missing/",
-					"missing/x/",
-					"missing/x/f: f",
-					"missing/x/l (symlink)",
-					"missing/x/u/",
-					"missing/x/u/g: g",
-					"missing.txt: b",
-					"new/",
-					"new/r.txt: b",
-					"o/",
-					"o/out (symlink)",
-					"o2/",
-					"o2/out (symlink)",
-					"r.txt: b",
-					"sub/",
-					"sub/b.txt: b",
-					"sub/dl (symlink)",
-					"sub/f: f",
-					"sub/l (symlink)",
-					"sub/r.txt: b",
-					"sub/r2.txt: b",
-					"sub/u/",
-					"sub/u/g: g",
-					"sub/u/r.txt: b",
-					"t/",
-					"t/f: f",
-					"t/l (symlink)",
-					"t/u/",
-					"t/u/g: g",
-					"t/u/r.txt: b",
-					"t2/",
-					"t2/f: f",
-					"t2/l (symlink)",
-					"t2/u/",
-					"t2/u/g: g",
-					"to_file (symlink)",
-					"to_sub (symlink)",
-					"u2/",
-					"u2/g: g",
-					"v/",
-					"v/l: a file where the tree has a link",
-					"y/",
-					"y/l/",
-					"z/",
-					"z/u: a file where the tree has a directory"
-				]
+				"tree": "unchanged"
 			},
 			"a_loop_to": {
 				"rejected": {
@@ -23567,86 +19794,7 @@
 					"kind": "io_error",
 					"path": "{project}/scratch/loop"
 				},
-				"tree": [
-					"a.txt: b",
-					"absolute (symlink)",
-					"c.txt: b",
-					"d1/",
-					"d1/u/",
-					"dang (symlink)",
-					"dang2 (symlink)",
-					"dangling (symlink)",
-					"dl: b",
-					"escape (symlink)",
-					"f1/",
-					"f1/f: f",
-					"from_link/",
-					"from_link/b.txt: b",
-					"from_link/f: f",
-					"from_link/l (symlink)",
-					"from_link/u/",
-					"from_link/u/g: g",
-					"from_link.txt: b",
-					"k/",
-					"k/f: f",
-					"k2/",
-					"k2/f: f",
-					"k3/",
-					"k3/f/",
-					"lk/",
-					"lk/w/",
-					"lk/w/l (symlink)",
-					"ll/",
-					"ll/w/",
-					"ll/w/l (symlink)",
-					"loop (symlink)",
-					"m.txt: b",
-					"missing/",
-					"missing/x/",
-					"missing/x/f: f",
-					"missing/x/l (symlink)",
-					"missing/x/u/",
-					"missing/x/u/g: g",
-					"missing.txt: b",
-					"new/",
-					"new/r.txt: b",
-					"o/",
-					"o/out (symlink)",
-					"o2/",
-					"o2/out (symlink)",
-					"r.txt: b",
-					"sub/",
-					"sub/b.txt: b",
-					"sub/dl (symlink)",
-					"sub/f: f",
-					"sub/l (symlink)",
-					"sub/r.txt: b",
-					"sub/r2.txt: b",
-					"sub/u/",
-					"sub/u/g: g",
-					"sub/u/r.txt: b",
-					"t/",
-					"t/f: f",
-					"t/l (symlink)",
-					"t/u/",
-					"t/u/g: g",
-					"t/u/r.txt: b",
-					"t2/",
-					"t2/f: f",
-					"t2/l (symlink)",
-					"t2/u/",
-					"t2/u/g: g",
-					"to_file (symlink)",
-					"to_sub (symlink)",
-					"u2/",
-					"u2/g: g",
-					"v/",
-					"v/l: a file where the tree has a link",
-					"y/",
-					"y/l/",
-					"z/",
-					"z/u: a file where the tree has a directory"
-				]
+				"tree": "unchanged"
 			},
 			"a_loop_to_recursive": {
 				"rejected": {
@@ -23655,86 +19803,7 @@
 					"kind": "io_error",
 					"path": "{project}/scratch/loop"
 				},
-				"tree": [
-					"a.txt: b",
-					"absolute (symlink)",
-					"c.txt: b",
-					"d1/",
-					"d1/u/",
-					"dang (symlink)",
-					"dang2 (symlink)",
-					"dangling (symlink)",
-					"dl: b",
-					"escape (symlink)",
-					"f1/",
-					"f1/f: f",
-					"from_link/",
-					"from_link/b.txt: b",
-					"from_link/f: f",
-					"from_link/l (symlink)",
-					"from_link/u/",
-					"from_link/u/g: g",
-					"from_link.txt: b",
-					"k/",
-					"k/f: f",
-					"k2/",
-					"k2/f: f",
-					"k3/",
-					"k3/f/",
-					"lk/",
-					"lk/w/",
-					"lk/w/l (symlink)",
-					"ll/",
-					"ll/w/",
-					"ll/w/l (symlink)",
-					"loop (symlink)",
-					"m.txt: b",
-					"missing/",
-					"missing/x/",
-					"missing/x/f: f",
-					"missing/x/l (symlink)",
-					"missing/x/u/",
-					"missing/x/u/g: g",
-					"missing.txt: b",
-					"new/",
-					"new/r.txt: b",
-					"o/",
-					"o/out (symlink)",
-					"o2/",
-					"o2/out (symlink)",
-					"r.txt: b",
-					"sub/",
-					"sub/b.txt: b",
-					"sub/dl (symlink)",
-					"sub/f: f",
-					"sub/l (symlink)",
-					"sub/r.txt: b",
-					"sub/r2.txt: b",
-					"sub/u/",
-					"sub/u/g: g",
-					"sub/u/r.txt: b",
-					"t/",
-					"t/f: f",
-					"t/l (symlink)",
-					"t/u/",
-					"t/u/g: g",
-					"t/u/r.txt: b",
-					"t2/",
-					"t2/f: f",
-					"t2/l (symlink)",
-					"t2/u/",
-					"t2/u/g: g",
-					"to_file (symlink)",
-					"to_sub (symlink)",
-					"u2/",
-					"u2/g: g",
-					"v/",
-					"v/l: a file where the tree has a link",
-					"y/",
-					"y/l/",
-					"z/",
-					"z/u: a file where the tree has a directory"
-				]
+				"tree": "unchanged"
 			},
 			"through_a_long_name_to": {
 				"rejected": {
@@ -23743,86 +19812,7 @@
 					"kind": "io_error",
 					"path": "{project}/scratch/nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn/x"
 				},
-				"tree": [
-					"a.txt: b",
-					"absolute (symlink)",
-					"c.txt: b",
-					"d1/",
-					"d1/u/",
-					"dang (symlink)",
-					"dang2 (symlink)",
-					"dangling (symlink)",
-					"dl: b",
-					"escape (symlink)",
-					"f1/",
-					"f1/f: f",
-					"from_link/",
-					"from_link/b.txt: b",
-					"from_link/f: f",
-					"from_link/l (symlink)",
-					"from_link/u/",
-					"from_link/u/g: g",
-					"from_link.txt: b",
-					"k/",
-					"k/f: f",
-					"k2/",
-					"k2/f: f",
-					"k3/",
-					"k3/f/",
-					"lk/",
-					"lk/w/",
-					"lk/w/l (symlink)",
-					"ll/",
-					"ll/w/",
-					"ll/w/l (symlink)",
-					"loop (symlink)",
-					"m.txt: b",
-					"missing/",
-					"missing/x/",
-					"missing/x/f: f",
-					"missing/x/l (symlink)",
-					"missing/x/u/",
-					"missing/x/u/g: g",
-					"missing.txt: b",
-					"new/",
-					"new/r.txt: b",
-					"o/",
-					"o/out (symlink)",
-					"o2/",
-					"o2/out (symlink)",
-					"r.txt: b",
-					"sub/",
-					"sub/b.txt: b",
-					"sub/dl (symlink)",
-					"sub/f: f",
-					"sub/l (symlink)",
-					"sub/r.txt: b",
-					"sub/r2.txt: b",
-					"sub/u/",
-					"sub/u/g: g",
-					"sub/u/r.txt: b",
-					"t/",
-					"t/f: f",
-					"t/l (symlink)",
-					"t/u/",
-					"t/u/g: g",
-					"t/u/r.txt: b",
-					"t2/",
-					"t2/f: f",
-					"t2/l (symlink)",
-					"t2/u/",
-					"t2/u/g: g",
-					"to_file (symlink)",
-					"to_sub (symlink)",
-					"u2/",
-					"u2/g: g",
-					"v/",
-					"v/l: a file where the tree has a link",
-					"y/",
-					"y/l/",
-					"z/",
-					"z/u: a file where the tree has a directory"
-				]
+				"tree": "unchanged"
 			},
 			"through_a_long_name_to_recursive": {
 				"rejected": {
@@ -23831,86 +19821,7 @@
 					"kind": "io_error",
 					"path": "{project}/scratch/nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn/x"
 				},
-				"tree": [
-					"a.txt: b",
-					"absolute (symlink)",
-					"c.txt: b",
-					"d1/",
-					"d1/u/",
-					"dang (symlink)",
-					"dang2 (symlink)",
-					"dangling (symlink)",
-					"dl: b",
-					"escape (symlink)",
-					"f1/",
-					"f1/f: f",
-					"from_link/",
-					"from_link/b.txt: b",
-					"from_link/f: f",
-					"from_link/l (symlink)",
-					"from_link/u/",
-					"from_link/u/g: g",
-					"from_link.txt: b",
-					"k/",
-					"k/f: f",
-					"k2/",
-					"k2/f: f",
-					"k3/",
-					"k3/f/",
-					"lk/",
-					"lk/w/",
-					"lk/w/l (symlink)",
-					"ll/",
-					"ll/w/",
-					"ll/w/l (symlink)",
-					"loop (symlink)",
-					"m.txt: b",
-					"missing/",
-					"missing/x/",
-					"missing/x/f: f",
-					"missing/x/l (symlink)",
-					"missing/x/u/",
-					"missing/x/u/g: g",
-					"missing.txt: b",
-					"new/",
-					"new/r.txt: b",
-					"o/",
-					"o/out (symlink)",
-					"o2/",
-					"o2/out (symlink)",
-					"r.txt: b",
-					"sub/",
-					"sub/b.txt: b",
-					"sub/dl (symlink)",
-					"sub/f: f",
-					"sub/l (symlink)",
-					"sub/r.txt: b",
-					"sub/r2.txt: b",
-					"sub/u/",
-					"sub/u/g: g",
-					"sub/u/r.txt: b",
-					"t/",
-					"t/f: f",
-					"t/l (symlink)",
-					"t/u/",
-					"t/u/g: g",
-					"t/u/r.txt: b",
-					"t2/",
-					"t2/f: f",
-					"t2/l (symlink)",
-					"t2/u/",
-					"t2/u/g: g",
-					"to_file (symlink)",
-					"to_sub (symlink)",
-					"u2/",
-					"u2/g: g",
-					"v/",
-					"v/l: a file where the tree has a link",
-					"y/",
-					"y/l/",
-					"z/",
-					"z/u: a file where the tree has a directory"
-				]
+				"tree": "unchanged"
 			},
 			"a_long_name_to": {
 				"rejected": {
@@ -23919,86 +19830,7 @@
 					"kind": "io_error",
 					"path": "{project}/scratch/nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn"
 				},
-				"tree": [
-					"a.txt: b",
-					"absolute (symlink)",
-					"c.txt: b",
-					"d1/",
-					"d1/u/",
-					"dang (symlink)",
-					"dang2 (symlink)",
-					"dangling (symlink)",
-					"dl: b",
-					"escape (symlink)",
-					"f1/",
-					"f1/f: f",
-					"from_link/",
-					"from_link/b.txt: b",
-					"from_link/f: f",
-					"from_link/l (symlink)",
-					"from_link/u/",
-					"from_link/u/g: g",
-					"from_link.txt: b",
-					"k/",
-					"k/f: f",
-					"k2/",
-					"k2/f: f",
-					"k3/",
-					"k3/f/",
-					"lk/",
-					"lk/w/",
-					"lk/w/l (symlink)",
-					"ll/",
-					"ll/w/",
-					"ll/w/l (symlink)",
-					"loop (symlink)",
-					"m.txt: b",
-					"missing/",
-					"missing/x/",
-					"missing/x/f: f",
-					"missing/x/l (symlink)",
-					"missing/x/u/",
-					"missing/x/u/g: g",
-					"missing.txt: b",
-					"new/",
-					"new/r.txt: b",
-					"o/",
-					"o/out (symlink)",
-					"o2/",
-					"o2/out (symlink)",
-					"r.txt: b",
-					"sub/",
-					"sub/b.txt: b",
-					"sub/dl (symlink)",
-					"sub/f: f",
-					"sub/l (symlink)",
-					"sub/r.txt: b",
-					"sub/r2.txt: b",
-					"sub/u/",
-					"sub/u/g: g",
-					"sub/u/r.txt: b",
-					"t/",
-					"t/f: f",
-					"t/l (symlink)",
-					"t/u/",
-					"t/u/g: g",
-					"t/u/r.txt: b",
-					"t2/",
-					"t2/f: f",
-					"t2/l (symlink)",
-					"t2/u/",
-					"t2/u/g: g",
-					"to_file (symlink)",
-					"to_sub (symlink)",
-					"u2/",
-					"u2/g: g",
-					"v/",
-					"v/l: a file where the tree has a link",
-					"y/",
-					"y/l/",
-					"z/",
-					"z/u: a file where the tree has a directory"
-				]
+				"tree": "unchanged"
 			},
 			"a_dangling_link_to_a_long_name": {
 				"rejected": {
@@ -24007,86 +19839,7 @@
 					"kind": "io_error",
 					"path": "{project}/scratch/dang"
 				},
-				"tree": [
-					"a.txt: b",
-					"absolute (symlink)",
-					"c.txt: b",
-					"d1/",
-					"d1/u/",
-					"dang (symlink)",
-					"dang2 (symlink)",
-					"dangling (symlink)",
-					"dl: b",
-					"escape (symlink)",
-					"f1/",
-					"f1/f: f",
-					"from_link/",
-					"from_link/b.txt: b",
-					"from_link/f: f",
-					"from_link/l (symlink)",
-					"from_link/u/",
-					"from_link/u/g: g",
-					"from_link.txt: b",
-					"k/",
-					"k/f: f",
-					"k2/",
-					"k2/f: f",
-					"k3/",
-					"k3/f/",
-					"lk/",
-					"lk/w/",
-					"lk/w/l (symlink)",
-					"ll/",
-					"ll/w/",
-					"ll/w/l (symlink)",
-					"loop (symlink)",
-					"m.txt: b",
-					"missing/",
-					"missing/x/",
-					"missing/x/f: f",
-					"missing/x/l (symlink)",
-					"missing/x/u/",
-					"missing/x/u/g: g",
-					"missing.txt: b",
-					"new/",
-					"new/r.txt: b",
-					"o/",
-					"o/out (symlink)",
-					"o2/",
-					"o2/out (symlink)",
-					"r.txt: b",
-					"sub/",
-					"sub/b.txt: b",
-					"sub/dl (symlink)",
-					"sub/f: f",
-					"sub/l (symlink)",
-					"sub/r.txt: b",
-					"sub/r2.txt: b",
-					"sub/u/",
-					"sub/u/g: g",
-					"sub/u/r.txt: b",
-					"t/",
-					"t/f: f",
-					"t/l (symlink)",
-					"t/u/",
-					"t/u/g: g",
-					"t/u/r.txt: b",
-					"t2/",
-					"t2/f: f",
-					"t2/l (symlink)",
-					"t2/u/",
-					"t2/u/g: g",
-					"to_file (symlink)",
-					"to_sub (symlink)",
-					"u2/",
-					"u2/g: g",
-					"v/",
-					"v/l: a file where the tree has a link",
-					"y/",
-					"y/l/",
-					"z/",
-					"z/u: a file where the tree has a directory"
-				]
+				"tree": "unchanged"
 			},
 			"a_long_name_after_a_missing_parent_recursive": {
 				"rejected": {
@@ -24184,87 +19937,7 @@
 					"kind": "not_a_directory",
 					"path": "{project}/scratch/a.txt/x"
 				},
-				"tree": [
-					"a.txt: b",
-					"absolute (symlink)",
-					"c.txt: b",
-					"d1/",
-					"d1/u/",
-					"dang (symlink)",
-					"dang2 (symlink)",
-					"dangling (symlink)",
-					"dl: b",
-					"escape (symlink)",
-					"f1/",
-					"f1/f: f",
-					"from_link/",
-					"from_link/b.txt: b",
-					"from_link/f: f",
-					"from_link/l (symlink)",
-					"from_link/u/",
-					"from_link/u/g: g",
-					"from_link.txt: b",
-					"k/",
-					"k/f: f",
-					"k2/",
-					"k2/f: f",
-					"k3/",
-					"k3/f/",
-					"lk/",
-					"lk/w/",
-					"lk/w/l (symlink)",
-					"ll/",
-					"ll/w/",
-					"ll/w/l (symlink)",
-					"loop (symlink)",
-					"m.txt: b",
-					"made/",
-					"missing/",
-					"missing/x/",
-					"missing/x/f: f",
-					"missing/x/l (symlink)",
-					"missing/x/u/",
-					"missing/x/u/g: g",
-					"missing.txt: b",
-					"new/",
-					"new/r.txt: b",
-					"o/",
-					"o/out (symlink)",
-					"o2/",
-					"o2/out (symlink)",
-					"r.txt: b",
-					"sub/",
-					"sub/b.txt: b",
-					"sub/dl (symlink)",
-					"sub/f: f",
-					"sub/l (symlink)",
-					"sub/r.txt: b",
-					"sub/r2.txt: b",
-					"sub/u/",
-					"sub/u/g: g",
-					"sub/u/r.txt: b",
-					"t/",
-					"t/f: f",
-					"t/l (symlink)",
-					"t/u/",
-					"t/u/g: g",
-					"t/u/r.txt: b",
-					"t2/",
-					"t2/f: f",
-					"t2/l (symlink)",
-					"t2/u/",
-					"t2/u/g: g",
-					"to_file (symlink)",
-					"to_sub (symlink)",
-					"u2/",
-					"u2/g: g",
-					"v/",
-					"v/l: a file where the tree has a link",
-					"y/",
-					"y/l/",
-					"z/",
-					"z/u: a file where the tree has a directory"
-				]
+				"tree": "unchanged"
 			},
 			"both_missing_recursive": {
 				"rejected": {
@@ -24273,87 +19946,7 @@
 					"kind": "not_found",
 					"path": "{project}/scratch/nothing"
 				},
-				"tree": [
-					"a.txt: b",
-					"absolute (symlink)",
-					"c.txt: b",
-					"d1/",
-					"d1/u/",
-					"dang (symlink)",
-					"dang2 (symlink)",
-					"dangling (symlink)",
-					"dl: b",
-					"escape (symlink)",
-					"f1/",
-					"f1/f: f",
-					"from_link/",
-					"from_link/b.txt: b",
-					"from_link/f: f",
-					"from_link/l (symlink)",
-					"from_link/u/",
-					"from_link/u/g: g",
-					"from_link.txt: b",
-					"k/",
-					"k/f: f",
-					"k2/",
-					"k2/f: f",
-					"k3/",
-					"k3/f/",
-					"lk/",
-					"lk/w/",
-					"lk/w/l (symlink)",
-					"ll/",
-					"ll/w/",
-					"ll/w/l (symlink)",
-					"loop (symlink)",
-					"m.txt: b",
-					"made/",
-					"missing/",
-					"missing/x/",
-					"missing/x/f: f",
-					"missing/x/l (symlink)",
-					"missing/x/u/",
-					"missing/x/u/g: g",
-					"missing.txt: b",
-					"new/",
-					"new/r.txt: b",
-					"o/",
-					"o/out (symlink)",
-					"o2/",
-					"o2/out (symlink)",
-					"r.txt: b",
-					"sub/",
-					"sub/b.txt: b",
-					"sub/dl (symlink)",
-					"sub/f: f",
-					"sub/l (symlink)",
-					"sub/r.txt: b",
-					"sub/r2.txt: b",
-					"sub/u/",
-					"sub/u/g: g",
-					"sub/u/r.txt: b",
-					"t/",
-					"t/f: f",
-					"t/l (symlink)",
-					"t/u/",
-					"t/u/g: g",
-					"t/u/r.txt: b",
-					"t2/",
-					"t2/f: f",
-					"t2/l (symlink)",
-					"t2/u/",
-					"t2/u/g: g",
-					"to_file (symlink)",
-					"to_sub (symlink)",
-					"u2/",
-					"u2/g: g",
-					"v/",
-					"v/l: a file where the tree has a link",
-					"y/",
-					"y/l/",
-					"z/",
-					"z/u: a file where the tree has a directory"
-				]
+				"tree": "unchanged"
 			},
 			"a_shut_directory": {
 				"tree": [
@@ -24447,89 +20040,7 @@
 					"kind": "permission_denied",
 					"path": "{project}/scratch/shut/in/x"
 				},
-				"tree": [
-					"a.txt: b",
-					"absolute (symlink)",
-					"c.txt: b",
-					"d1/",
-					"d1/u/",
-					"dang (symlink)",
-					"dang2 (symlink)",
-					"dangling (symlink)",
-					"dl: b",
-					"escape (symlink)",
-					"f1/",
-					"f1/f: f",
-					"from_link/",
-					"from_link/b.txt: b",
-					"from_link/f: f",
-					"from_link/l (symlink)",
-					"from_link/u/",
-					"from_link/u/g: g",
-					"from_link.txt: b",
-					"k/",
-					"k/f: f",
-					"k2/",
-					"k2/f: f",
-					"k3/",
-					"k3/f/",
-					"lk/",
-					"lk/w/",
-					"lk/w/l (symlink)",
-					"ll/",
-					"ll/w/",
-					"ll/w/l (symlink)",
-					"loop (symlink)",
-					"m.txt: b",
-					"made/",
-					"missing/",
-					"missing/x/",
-					"missing/x/f: f",
-					"missing/x/l (symlink)",
-					"missing/x/u/",
-					"missing/x/u/g: g",
-					"missing.txt: b",
-					"new/",
-					"new/r.txt: b",
-					"o/",
-					"o/out (symlink)",
-					"o2/",
-					"o2/out (symlink)",
-					"r.txt: b",
-					"shut/",
-					"shut/in/",
-					"sub/",
-					"sub/b.txt: b",
-					"sub/dl (symlink)",
-					"sub/f: f",
-					"sub/l (symlink)",
-					"sub/r.txt: b",
-					"sub/r2.txt: b",
-					"sub/u/",
-					"sub/u/g: g",
-					"sub/u/r.txt: b",
-					"t/",
-					"t/f: f",
-					"t/l (symlink)",
-					"t/u/",
-					"t/u/g: g",
-					"t/u/r.txt: b",
-					"t2/",
-					"t2/f: f",
-					"t2/l (symlink)",
-					"t2/u/",
-					"t2/u/g: g",
-					"to_file (symlink)",
-					"to_sub (symlink)",
-					"u2/",
-					"u2/g: g",
-					"v/",
-					"v/l: a file where the tree has a link",
-					"y/",
-					"y/l/",
-					"z/",
-					"z/u: a file where the tree has a directory"
-				]
+				"tree": "unchanged"
 			},
 			"through_a_shut_directory_to_recursive": {
 				"rejected": {
@@ -24538,89 +20049,7 @@
 					"kind": "permission_denied",
 					"path": "{project}/scratch/shut/in/x"
 				},
-				"tree": [
-					"a.txt: b",
-					"absolute (symlink)",
-					"c.txt: b",
-					"d1/",
-					"d1/u/",
-					"dang (symlink)",
-					"dang2 (symlink)",
-					"dangling (symlink)",
-					"dl: b",
-					"escape (symlink)",
-					"f1/",
-					"f1/f: f",
-					"from_link/",
-					"from_link/b.txt: b",
-					"from_link/f: f",
-					"from_link/l (symlink)",
-					"from_link/u/",
-					"from_link/u/g: g",
-					"from_link.txt: b",
-					"k/",
-					"k/f: f",
-					"k2/",
-					"k2/f: f",
-					"k3/",
-					"k3/f/",
-					"lk/",
-					"lk/w/",
-					"lk/w/l (symlink)",
-					"ll/",
-					"ll/w/",
-					"ll/w/l (symlink)",
-					"loop (symlink)",
-					"m.txt: b",
-					"made/",
-					"missing/",
-					"missing/x/",
-					"missing/x/f: f",
-					"missing/x/l (symlink)",
-					"missing/x/u/",
-					"missing/x/u/g: g",
-					"missing.txt: b",
-					"new/",
-					"new/r.txt: b",
-					"o/",
-					"o/out (symlink)",
-					"o2/",
-					"o2/out (symlink)",
-					"r.txt: b",
-					"shut/",
-					"shut/in/",
-					"sub/",
-					"sub/b.txt: b",
-					"sub/dl (symlink)",
-					"sub/f: f",
-					"sub/l (symlink)",
-					"sub/r.txt: b",
-					"sub/r2.txt: b",
-					"sub/u/",
-					"sub/u/g: g",
-					"sub/u/r.txt: b",
-					"t/",
-					"t/f: f",
-					"t/l (symlink)",
-					"t/u/",
-					"t/u/g: g",
-					"t/u/r.txt: b",
-					"t2/",
-					"t2/f: f",
-					"t2/l (symlink)",
-					"t2/u/",
-					"t2/u/g: g",
-					"to_file (symlink)",
-					"to_sub (symlink)",
-					"u2/",
-					"u2/g: g",
-					"v/",
-					"v/l: a file where the tree has a link",
-					"y/",
-					"y/l/",
-					"z/",
-					"z/u: a file where the tree has a directory"
-				]
+				"tree": "unchanged"
 			},
 			"a_dangling_link_through_a_shut_directory_to": {
 				"rejected": {
@@ -24629,89 +20058,7 @@
 					"kind": "permission_denied",
 					"path": "{project}/scratch/shut/in/x"
 				},
-				"tree": [
-					"a.txt: b",
-					"absolute (symlink)",
-					"c.txt: b",
-					"d1/",
-					"d1/u/",
-					"dang (symlink)",
-					"dang2 (symlink)",
-					"dangling (symlink)",
-					"dl: b",
-					"escape (symlink)",
-					"f1/",
-					"f1/f: f",
-					"from_link/",
-					"from_link/b.txt: b",
-					"from_link/f: f",
-					"from_link/l (symlink)",
-					"from_link/u/",
-					"from_link/u/g: g",
-					"from_link.txt: b",
-					"k/",
-					"k/f: f",
-					"k2/",
-					"k2/f: f",
-					"k3/",
-					"k3/f/",
-					"lk/",
-					"lk/w/",
-					"lk/w/l (symlink)",
-					"ll/",
-					"ll/w/",
-					"ll/w/l (symlink)",
-					"loop (symlink)",
-					"m.txt: b",
-					"made/",
-					"missing/",
-					"missing/x/",
-					"missing/x/f: f",
-					"missing/x/l (symlink)",
-					"missing/x/u/",
-					"missing/x/u/g: g",
-					"missing.txt: b",
-					"new/",
-					"new/r.txt: b",
-					"o/",
-					"o/out (symlink)",
-					"o2/",
-					"o2/out (symlink)",
-					"r.txt: b",
-					"shut/",
-					"shut/in/",
-					"sub/",
-					"sub/b.txt: b",
-					"sub/dl (symlink)",
-					"sub/f: f",
-					"sub/l (symlink)",
-					"sub/r.txt: b",
-					"sub/r2.txt: b",
-					"sub/u/",
-					"sub/u/g: g",
-					"sub/u/r.txt: b",
-					"t/",
-					"t/f: f",
-					"t/l (symlink)",
-					"t/u/",
-					"t/u/g: g",
-					"t/u/r.txt: b",
-					"t2/",
-					"t2/f: f",
-					"t2/l (symlink)",
-					"t2/u/",
-					"t2/u/g: g",
-					"to_file (symlink)",
-					"to_sub (symlink)",
-					"u2/",
-					"u2/g: g",
-					"v/",
-					"v/l: a file where the tree has a link",
-					"y/",
-					"y/l/",
-					"z/",
-					"z/u: a file where the tree has a directory"
-				]
+				"tree": "unchanged"
 			},
 			"a_dangling_link_through_a_shut_directory_slashed": {
 				"rejected": {
@@ -24720,89 +20067,7 @@
 					"kind": "permission_denied",
 					"path": "{project}/scratch/shut/x"
 				},
-				"tree": [
-					"a.txt: b",
-					"absolute (symlink)",
-					"c.txt: b",
-					"d1/",
-					"d1/u/",
-					"dang (symlink)",
-					"dang2 (symlink)",
-					"dangling (symlink)",
-					"dl: b",
-					"escape (symlink)",
-					"f1/",
-					"f1/f: f",
-					"from_link/",
-					"from_link/b.txt: b",
-					"from_link/f: f",
-					"from_link/l (symlink)",
-					"from_link/u/",
-					"from_link/u/g: g",
-					"from_link.txt: b",
-					"k/",
-					"k/f: f",
-					"k2/",
-					"k2/f: f",
-					"k3/",
-					"k3/f/",
-					"lk/",
-					"lk/w/",
-					"lk/w/l (symlink)",
-					"ll/",
-					"ll/w/",
-					"ll/w/l (symlink)",
-					"loop (symlink)",
-					"m.txt: b",
-					"made/",
-					"missing/",
-					"missing/x/",
-					"missing/x/f: f",
-					"missing/x/l (symlink)",
-					"missing/x/u/",
-					"missing/x/u/g: g",
-					"missing.txt: b",
-					"new/",
-					"new/r.txt: b",
-					"o/",
-					"o/out (symlink)",
-					"o2/",
-					"o2/out (symlink)",
-					"r.txt: b",
-					"shut/",
-					"shut/in/",
-					"sub/",
-					"sub/b.txt: b",
-					"sub/dl (symlink)",
-					"sub/f: f",
-					"sub/l (symlink)",
-					"sub/r.txt: b",
-					"sub/r2.txt: b",
-					"sub/u/",
-					"sub/u/g: g",
-					"sub/u/r.txt: b",
-					"t/",
-					"t/f: f",
-					"t/l (symlink)",
-					"t/u/",
-					"t/u/g: g",
-					"t/u/r.txt: b",
-					"t2/",
-					"t2/f: f",
-					"t2/l (symlink)",
-					"t2/u/",
-					"t2/u/g: g",
-					"to_file (symlink)",
-					"to_sub (symlink)",
-					"u2/",
-					"u2/g: g",
-					"v/",
-					"v/l: a file where the tree has a link",
-					"y/",
-					"y/l/",
-					"z/",
-					"z/u: a file where the tree has a directory"
-				]
+				"tree": "unchanged"
 			},
 			"into_a_shut_directory_slashed": {
 				"rejected": {
@@ -24811,89 +20076,7 @@
 					"kind": "permission_denied",
 					"path": "{project}/scratch/a.txt"
 				},
-				"tree": [
-					"a.txt: b",
-					"absolute (symlink)",
-					"c.txt: b",
-					"d1/",
-					"d1/u/",
-					"dang (symlink)",
-					"dang2 (symlink)",
-					"dangling (symlink)",
-					"dl: b",
-					"escape (symlink)",
-					"f1/",
-					"f1/f: f",
-					"from_link/",
-					"from_link/b.txt: b",
-					"from_link/f: f",
-					"from_link/l (symlink)",
-					"from_link/u/",
-					"from_link/u/g: g",
-					"from_link.txt: b",
-					"k/",
-					"k/f: f",
-					"k2/",
-					"k2/f: f",
-					"k3/",
-					"k3/f/",
-					"lk/",
-					"lk/w/",
-					"lk/w/l (symlink)",
-					"ll/",
-					"ll/w/",
-					"ll/w/l (symlink)",
-					"loop (symlink)",
-					"m.txt: b",
-					"made/",
-					"missing/",
-					"missing/x/",
-					"missing/x/f: f",
-					"missing/x/l (symlink)",
-					"missing/x/u/",
-					"missing/x/u/g: g",
-					"missing.txt: b",
-					"new/",
-					"new/r.txt: b",
-					"o/",
-					"o/out (symlink)",
-					"o2/",
-					"o2/out (symlink)",
-					"r.txt: b",
-					"shut/",
-					"shut/in/",
-					"sub/",
-					"sub/b.txt: b",
-					"sub/dl (symlink)",
-					"sub/f: f",
-					"sub/l (symlink)",
-					"sub/r.txt: b",
-					"sub/r2.txt: b",
-					"sub/u/",
-					"sub/u/g: g",
-					"sub/u/r.txt: b",
-					"t/",
-					"t/f: f",
-					"t/l (symlink)",
-					"t/u/",
-					"t/u/g: g",
-					"t/u/r.txt: b",
-					"t2/",
-					"t2/f: f",
-					"t2/l (symlink)",
-					"t2/u/",
-					"t2/u/g: g",
-					"to_file (symlink)",
-					"to_sub (symlink)",
-					"u2/",
-					"u2/g: g",
-					"v/",
-					"v/l: a file where the tree has a link",
-					"y/",
-					"y/l/",
-					"z/",
-					"z/u: a file where the tree has a directory"
-				]
+				"tree": "unchanged"
 			},
 			"into_a_directory_it_cant_write": {
 				"rejected": {
@@ -24902,89 +20085,7 @@
 					"kind": "permission_denied",
 					"path": "{project}/scratch/a.txt"
 				},
-				"tree": [
-					"a.txt: b",
-					"absolute (symlink)",
-					"c.txt: b",
-					"d1/",
-					"d1/u/",
-					"dang (symlink)",
-					"dang2 (symlink)",
-					"dangling (symlink)",
-					"dl: b",
-					"escape (symlink)",
-					"f1/",
-					"f1/f: f",
-					"from_link/",
-					"from_link/b.txt: b",
-					"from_link/f: f",
-					"from_link/l (symlink)",
-					"from_link/u/",
-					"from_link/u/g: g",
-					"from_link.txt: b",
-					"k/",
-					"k/f: f",
-					"k2/",
-					"k2/f: f",
-					"k3/",
-					"k3/f/",
-					"lk/",
-					"lk/w/",
-					"lk/w/l (symlink)",
-					"ll/",
-					"ll/w/",
-					"ll/w/l (symlink)",
-					"loop (symlink)",
-					"m.txt: b",
-					"made/",
-					"missing/",
-					"missing/x/",
-					"missing/x/f: f",
-					"missing/x/l (symlink)",
-					"missing/x/u/",
-					"missing/x/u/g: g",
-					"missing.txt: b",
-					"new/",
-					"new/r.txt: b",
-					"o/",
-					"o/out (symlink)",
-					"o2/",
-					"o2/out (symlink)",
-					"r.txt: b",
-					"shut/",
-					"shut/in/",
-					"sub/",
-					"sub/b.txt: b",
-					"sub/dl (symlink)",
-					"sub/f: f",
-					"sub/l (symlink)",
-					"sub/r.txt: b",
-					"sub/r2.txt: b",
-					"sub/u/",
-					"sub/u/g: g",
-					"sub/u/r.txt: b",
-					"t/",
-					"t/f: f",
-					"t/l (symlink)",
-					"t/u/",
-					"t/u/g: g",
-					"t/u/r.txt: b",
-					"t2/",
-					"t2/f: f",
-					"t2/l (symlink)",
-					"t2/u/",
-					"t2/u/g: g",
-					"to_file (symlink)",
-					"to_sub (symlink)",
-					"u2/",
-					"u2/g: g",
-					"v/",
-					"v/l: a file where the tree has a link",
-					"y/",
-					"y/l/",
-					"z/",
-					"z/u: a file where the tree has a directory"
-				]
+				"tree": "unchanged"
 			},
 			"into_a_directory_it_cant_write_recursive": {
 				"rejected": {
@@ -24993,89 +20094,7 @@
 					"kind": "permission_denied",
 					"path": "{project}/scratch/a.txt"
 				},
-				"tree": [
-					"a.txt: b",
-					"absolute (symlink)",
-					"c.txt: b",
-					"d1/",
-					"d1/u/",
-					"dang (symlink)",
-					"dang2 (symlink)",
-					"dangling (symlink)",
-					"dl: b",
-					"escape (symlink)",
-					"f1/",
-					"f1/f: f",
-					"from_link/",
-					"from_link/b.txt: b",
-					"from_link/f: f",
-					"from_link/l (symlink)",
-					"from_link/u/",
-					"from_link/u/g: g",
-					"from_link.txt: b",
-					"k/",
-					"k/f: f",
-					"k2/",
-					"k2/f: f",
-					"k3/",
-					"k3/f/",
-					"lk/",
-					"lk/w/",
-					"lk/w/l (symlink)",
-					"ll/",
-					"ll/w/",
-					"ll/w/l (symlink)",
-					"loop (symlink)",
-					"m.txt: b",
-					"made/",
-					"missing/",
-					"missing/x/",
-					"missing/x/f: f",
-					"missing/x/l (symlink)",
-					"missing/x/u/",
-					"missing/x/u/g: g",
-					"missing.txt: b",
-					"new/",
-					"new/r.txt: b",
-					"o/",
-					"o/out (symlink)",
-					"o2/",
-					"o2/out (symlink)",
-					"r.txt: b",
-					"shut/",
-					"shut/in/",
-					"sub/",
-					"sub/b.txt: b",
-					"sub/dl (symlink)",
-					"sub/f: f",
-					"sub/l (symlink)",
-					"sub/r.txt: b",
-					"sub/r2.txt: b",
-					"sub/u/",
-					"sub/u/g: g",
-					"sub/u/r.txt: b",
-					"t/",
-					"t/f: f",
-					"t/l (symlink)",
-					"t/u/",
-					"t/u/g: g",
-					"t/u/r.txt: b",
-					"t2/",
-					"t2/f: f",
-					"t2/l (symlink)",
-					"t2/u/",
-					"t2/u/g: g",
-					"to_file (symlink)",
-					"to_sub (symlink)",
-					"u2/",
-					"u2/g: g",
-					"v/",
-					"v/l: a file where the tree has a link",
-					"y/",
-					"y/l/",
-					"z/",
-					"z/u: a file where the tree has a directory"
-				]
+				"tree": "unchanged"
 			},
 			"a_dangling_link_into_a_directory_it_cant_write": {
 				"rejected": {
@@ -25084,89 +20103,7 @@
 					"kind": "permission_denied",
 					"path": "{project}/scratch/dang"
 				},
-				"tree": [
-					"a.txt: b",
-					"absolute (symlink)",
-					"c.txt: b",
-					"d1/",
-					"d1/u/",
-					"dang (symlink)",
-					"dang2 (symlink)",
-					"dangling (symlink)",
-					"dl: b",
-					"escape (symlink)",
-					"f1/",
-					"f1/f: f",
-					"from_link/",
-					"from_link/b.txt: b",
-					"from_link/f: f",
-					"from_link/l (symlink)",
-					"from_link/u/",
-					"from_link/u/g: g",
-					"from_link.txt: b",
-					"k/",
-					"k/f: f",
-					"k2/",
-					"k2/f: f",
-					"k3/",
-					"k3/f/",
-					"lk/",
-					"lk/w/",
-					"lk/w/l (symlink)",
-					"ll/",
-					"ll/w/",
-					"ll/w/l (symlink)",
-					"loop (symlink)",
-					"m.txt: b",
-					"made/",
-					"missing/",
-					"missing/x/",
-					"missing/x/f: f",
-					"missing/x/l (symlink)",
-					"missing/x/u/",
-					"missing/x/u/g: g",
-					"missing.txt: b",
-					"new/",
-					"new/r.txt: b",
-					"o/",
-					"o/out (symlink)",
-					"o2/",
-					"o2/out (symlink)",
-					"r.txt: b",
-					"shut/",
-					"shut/in/",
-					"sub/",
-					"sub/b.txt: b",
-					"sub/dl (symlink)",
-					"sub/f: f",
-					"sub/l (symlink)",
-					"sub/r.txt: b",
-					"sub/r2.txt: b",
-					"sub/u/",
-					"sub/u/g: g",
-					"sub/u/r.txt: b",
-					"t/",
-					"t/f: f",
-					"t/l (symlink)",
-					"t/u/",
-					"t/u/g: g",
-					"t/u/r.txt: b",
-					"t2/",
-					"t2/f: f",
-					"t2/l (symlink)",
-					"t2/u/",
-					"t2/u/g: g",
-					"to_file (symlink)",
-					"to_sub (symlink)",
-					"u2/",
-					"u2/g: g",
-					"v/",
-					"v/l: a file where the tree has a link",
-					"y/",
-					"y/l/",
-					"z/",
-					"z/u: a file where the tree has a directory"
-				]
+				"tree": "unchanged"
 			}
 		}
 	},
