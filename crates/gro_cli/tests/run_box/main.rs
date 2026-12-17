@@ -8,7 +8,8 @@
 //! environment, and each of its threads), then reports both.
 //!
 //! The binary runs without libtest's harness, whose threads would refuse
-//! the box. The child starts through `/bin/sh`, which hands it a descriptor
+//! the box, and of libtest's flags takes `--exact <case>`, running that
+//! case alone. The child starts through `/bin/sh`, which hands it a descriptor
 //! on a file outside the box and a soft limit on descriptors below the hard
 //! one, so the first step's close and the open-files raise are seen.
 //!
@@ -179,8 +180,17 @@ fn main() {
             let port: u16 = args.next().unwrap().parse().unwrap();
             child(&case, &scratch, port);
         }
-        // libtest's own flags (`--test-threads`, a filter) are ignored
-        _ => parent(),
+        // of libtest's flags, `--exact <case>` runs that case alone, as
+        // `cargo xtask faults` passes it; the others, a bare filter among
+        // them, are ignored
+        first => {
+            let mut args = first.map(str::to_owned).into_iter().chain(args);
+            let exact = args
+                .by_ref()
+                .find(|arg| arg == "--exact")
+                .and_then(|_| args.next());
+            parent(exact.as_deref());
+        }
     }
 }
 
@@ -286,8 +296,9 @@ fn probe_agrees(expected: &str, probe: &str) -> bool {
     }
 }
 
-/// Runs every case in a child and checks what it and the parent report.
-fn parent() {
+/// Runs every case in a child, or the one `exact` names, failing when it
+/// names none, and checks what each and the parent report.
+fn parent(exact: Option<&str>) {
     let scratch = scratch();
     let probe = host_probe();
     println!(
@@ -314,7 +325,18 @@ fn parent() {
         ));
     }
     failures.extend(modeled::unmatched());
-    for case in CASES.iter().chain(modeled::CASES).copied() {
+    let cases: Vec<&str> = CASES
+        .iter()
+        .chain(modeled::CASES)
+        .copied()
+        .filter(|case| exact.is_none_or(|exact| exact == *case))
+        .collect();
+    if let Some(exact) = exact
+        && cases.is_empty()
+    {
+        failures.push(format!("--exact {exact} names no case"));
+    }
+    for case in cases {
         let (status, stdout, stderr, outside) = run_case(case, &scratch.0, port);
         let expected = expected(case);
         let report = format!("{stdout}{}", outside.concat());

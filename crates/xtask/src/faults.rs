@@ -81,9 +81,10 @@ struct TestRun {
     /// The name its line of output carries: its libtest path, or a case's
     /// name in a target with no harness.
     name: String,
-    /// Whether the name filters the run: libtest's `--exact`, where a
-    /// target with no harness runs every case.
-    filtered: bool,
+    /// Whether it's a libtest test. Its run passes `--exact` and the name
+    /// either way: `run_box`, a target with no harness, runs the case it
+    /// names alone, and the others with none run every case.
+    libtest: bool,
 }
 
 impl TestRun {
@@ -99,9 +100,7 @@ impl TestRun {
     fn run_args(&self) -> Vec<String> {
         let mut args = vec!["test".to_owned(), "--locked".to_owned()];
         args.extend(self.target.iter().cloned());
-        if self.filtered {
-            args.extend(["--".to_owned(), "--exact".to_owned(), self.name.clone()]);
-        }
+        args.extend(["--".to_owned(), "--exact".to_owned(), self.name.clone()]);
         args
     }
 }
@@ -209,7 +208,7 @@ fn locate(root: &Path, test: &str) -> Result<TestRun, String> {
         return Ok(TestRun {
             target,
             name: module(&parts),
-            filtered: true,
+            libtest: true,
         });
     }
     let in_tests = rest
@@ -228,13 +227,13 @@ fn locate(root: &Path, test: &str) -> Result<TestRun, String> {
         return Ok(TestRun {
             target,
             name: name.to_owned(),
-            filtered: false,
+            libtest: false,
         });
     }
     Ok(TestRun {
         target,
         name: module(&parts),
-        filtered: true,
+        libtest: true,
     })
 }
 
@@ -458,7 +457,7 @@ pub fn faults(root: &Path, names: &[String]) -> Result<(), XtaskError> {
     for fault in &faults {
         let mut run = locate(root, &fault.test).map_err(XtaskError::faults_input)?;
         if let Some(case) = &fault.case {
-            if run.filtered {
+            if run.libtest {
                 return Err(XtaskError::faults_input(format!(
                     "{}: names a case, but {} is a libtest test",
                     fault.name, fault.test
@@ -540,14 +539,14 @@ mod tests {
     fn a_test_is_located_by_its_crate_target_and_module() {
         let root = crate::root();
         let run = |test| locate(&root, test).unwrap();
-        let named = |krate: &str, target: &[&str], name: &str, filtered: bool| TestRun {
+        let named = |krate: &str, target: &[&str], name: &str, libtest: bool| TestRun {
             target: ["-p", krate]
                 .iter()
                 .chain(target)
                 .map(|arg| (*arg).to_owned())
                 .collect(),
             name: name.to_owned(),
-            filtered,
+            libtest,
         };
         assert_eq!(
             run("crates/gro_runtime/src/confine/tests/plan.rs::a_check"),
@@ -589,14 +588,24 @@ mod tests {
             run("crates/gro_cli/tests/verb.rs::a_fallback"),
             named("gro_cli", &["--test", "verb"], "a_fallback", true)
         );
-        // a target with no harness runs every case, each its own line
+        // a target with no harness runs as named, each case its own line
         assert_eq!(
             run("crates/gro_cli/tests/run_box/program_box.rs::program_box"),
             named("gro_cli", &["--test", "run_box"], "program_box", false)
         );
         assert_eq!(
             run("crates/gro_cli/tests/run_box/program_box.rs::program_box").run_args(),
-            ["test", "--locked", "-p", "gro_cli", "--test", "run_box"]
+            [
+                "test",
+                "--locked",
+                "-p",
+                "gro_cli",
+                "--test",
+                "run_box",
+                "--",
+                "--exact",
+                "program_box"
+            ]
         );
         for bad in [
             "crates/gro_cli/tests/escape/kernel.rs",

@@ -353,9 +353,12 @@ pub fn run(scratch: &Path, case: &str) {
         for (place, (subject, writes)) in subjects.enumerate() {
             let program_box = programs.program_box(writes, place).unwrap();
             in_box(&program_box, || {
-                probe(&subject, instance, &places, &|path| {
+                let misplaced = probe(&subject, instance, &places, &|path| {
                     model.program(writes, path)
                 });
+                for path in misplaced {
+                    say(&format!("{subject}: the layout has {path}"));
+                }
             });
         }
     }
