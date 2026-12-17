@@ -461,10 +461,14 @@ const PROMISES: &[Promise] = &[
             "The enumerations are bounded, every pair of tokens and threes of one of each kind \
              for the closure, every three for the grant flags' split, so longer lines are the \
              hand cases; they hold the closure and the split, not the pre-pass that reads them. \
-             The split is held to Node's own `to_grant_flags`, but the closure to a reference \
-             in TS of the rules the Node gro follows (`command_closure_fixture.gen.ts`), its \
-             parsing alone Node's own code, so a misreading both share passes. Node runs a \
-             line end to end only in `verb_differential`'s cases.",
+             The split is held to Node's own `to_grant_flags`, and the closure to a reference in \
+             TS (`command_closure_fixture.gen.ts`) that `command_closure_differential.test.ts` \
+             holds to the Node gro's own `gro_main` on each of its lines, the builtins' bodies \
+             replaced by recorders. Neither reads a body's own conditions for an invoke, which \
+             `run_task`'s guard bounds, the args a body passes but its `check` mark, what the \
+             project's files decide, or the functions the reference shares with Node, which \
+             the regenerated fixture holds. Node runs a line end to end only in \
+             `verb_differential`'s cases.",
         ),
     },
     Promise {

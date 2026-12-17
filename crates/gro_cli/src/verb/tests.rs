@@ -286,7 +286,8 @@ fn hold_closure(table: &BuiltinGrantsTable, argv: &[String], case: &Value, label
         .iter()
         .any(|builtin| Some(&builtin.name) == command.as_ref());
     match refused {
-        None | Some("forwarded_args" | "forwarded_help" | "invalid_args") => {
+        None
+        | Some("unread_flag_section" | "forwarded_args" | "forwarded_help" | "invalid_args") => {
             assert!(holds_command, "{argv:?}");
         }
         // a flag before a project task's path is refused by the Node gro the

@@ -9,11 +9,12 @@ import { cli_grants } from '#lib/gro_builtin_tasks.gen.ts';
 import { task_registry_find_builtins } from '#lib/task_registry.ts';
 import { import_module_node } from '#lib/internal/node_import_module.ts';
 import { posix_dirname, posix_join } from '@fuzdev/fuz_util/path.ts';
-import { to_grant_flags, to_raw_rest_args, to_task_args } from '#lib/task_args.ts';
+import { RUN_TASK_NAME, to_grant_flags, to_raw_rest_args, to_task_args } from '#lib/task_args.ts';
 import {
 	merge_forwarded_args,
 	to_forwarded_args,
-	to_forwarded_args_by_command
+	to_forwarded_args_by_command,
+	to_unread_flag_sections
 } from '#lib/forwarded_args.ts';
 import { is_task_path, TASK_VERB, to_task_command } from '#lib/task.ts';
 import { is_task_error } from '#lib/task_error.ts';
@@ -42,6 +43,9 @@ The rules, and where each comes from:
 - The command is the builtin `invoke_cli` invokes by name, after `to_grant_flags` and `to_task_args`;
   with none, the listing and `--version` hold only the CLI's row, as does `gro task`'s listing.
   `gro task <path>` runs a project task, whose grants no table holds.
+  What the project's files decide isn't read: Node refuses to list a path that names no directory,
+  and answers a project task's `--help` with the help of the task its file holds,
+  so each is held as the listing or the project task it names.
 - The command's args are what `run_task` validates: its direct args, the last `-- gro <name>`
   section's merged over them (`invoke_task`), parsed by the builtin's `Args` (`args_parse`),
   so `--no-build` after `--build` unsets it, as on Node.
@@ -68,9 +72,11 @@ The rules, and where each comes from:
   command that doesn't install starts no npm, and one that does runs on the Node gro.
 - A command line Node refuses or answers with help before any builtin runs has no closure:
   `help` for a `--help` in the command's args, which prints its help, and `refused` naming why,
-  for args the CLI refuses (`to_task_args`), a forwarded section that's malformed or asks for
-  help (`invoke_task`), args the builtin's `Args` refuse (`run_task`), and a command that names
-  no builtin (`invoke_cli`).
+  for args the CLI refuses (`to_task_args`), a command that names no builtin (`resolve_task`),
+  a flag-first section the builtin doesn't read (`invoke_cli`'s `to_unread_flag_sections`,
+  where `run`'s args are its script's and `test` reads its first), a forwarded section that's
+  malformed or asks for help (`invoke_task`), and args the builtin's `Args` refuse (`run_task`),
+  in that order.
 
 The command lines are enumerated, not picked: for each builtin, every line of its own conditional args
 and the tokens every command reads alike, up to a length (`to_spaces`), and every short line
@@ -149,6 +155,8 @@ const CASES: Array<ClosureCase> = [
 	{ name: 'check_grant_flags', argv: ['check', '--allow-read=.', '-A', '--build'] },
 	{ name: 'check_workspace', argv: ['check', '--workspace'] },
 	{ name: 'run', argv: ['run', 'x.ts'] },
+	// `run` named by `_` has no script path, so its flag-first section after `--` holds `run`'s exemption
+	{ name: 'run_underscore_flag_section', argv: ['--_=run', '--', '--flag'] },
 	// a flag keyed `_` reaches the positionals that name the command
 	{ name: 'underscore_spaced_command', argv: ['--_', 'check', '--install'] },
 	{ name: 'underscore_forwarded_command', argv: ['check', '--', 'gro', '--_=check', '--build'] },
@@ -262,7 +270,13 @@ const to_spaces = (name: string, table: ClosureTable): Array<EnumeratedSpace> =>
 /**
  * Why Node runs no builtin for a command line, refusing it before any runs.
  */
-type Refused = 'task_args' | 'forwarded_args' | 'forwarded_help' | 'invalid_args' | 'not_a_builtin';
+type Refused =
+	| 'task_args'
+	| 'not_a_builtin'
+	| 'unread_flag_section'
+	| 'forwarded_args'
+	| 'forwarded_help'
+	| 'invalid_args';
 
 /**
  * Why a command can't run on gro.
@@ -472,6 +486,12 @@ const to_closure = async (
 	} else if (task_name) {
 		const entry = table.builtins.get(task_name);
 		if (!entry) return { outcome: 'refused', refused: 'not_a_builtin' };
+		if (
+			task_name !== RUN_TASK_NAME &&
+			to_unread_flag_sections(to_raw_rest_args(cli_args), task_name === 'test').length > 0
+		) {
+			return { outcome: 'refused', refused: 'unread_flag_section' };
+		}
 		const command = await to_command_args(
 			task_name,
 			entry,
@@ -564,6 +584,8 @@ export const gen: Gen = async ({ origin_id, origin_path }) => {
 			"on the Node gro, its `fallback`, apart from any policy of gro's; " +
 			'`help` for a builtin printing its help; or `refused`, naming why Node refuses the command line ' +
 			'before any builtin runs. ' +
+			"What the project's files decide is read as though `gro task`'s path named a directory and its task ran, " +
+			"where Node refuses to list a path naming none and prints a project task's help for its `--help`. " +
 			'Each of `outcomes` is one an enumerated line reaches, with the first that does. ' +
 			'Each of `enumerated` holds, by the start of a line, what Node does with it followed by each of `tokens`, ' +
 			"a character each, an outcome's `key`. " +
