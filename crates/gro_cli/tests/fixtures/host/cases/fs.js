@@ -942,7 +942,18 @@ const SCENARIOS = {
 			a_link_to_a_file: () => dir.remove('to_file', { recursive: true }),
 			a_dangling_link: () => dir.remove('dangling'),
 			a_link_out: () => dir.remove('escape'),
-			an_absolute_link: () => dir.remove('absolute')
+			an_absolute_link: () => dir.remove('absolute'),
+			// a target that's there, so a remove following the link would change the tree
+			a_link_to_a_full_directory_recursive: async () => {
+				await dir.write('sub/c.txt', 'c');
+				await dir.symlink('to_full', 'sub');
+				return dir.remove('to_full', { recursive: true });
+			},
+			a_link_to_a_present_file: async () => {
+				await dir.write('a.txt', 'a');
+				await dir.symlink('to_a', 'a.txt');
+				return dir.remove('to_a');
+			}
 		});
 	},
 	// `rename` of each kind of path, through a handle on `scratch/`, the links last

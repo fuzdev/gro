@@ -16655,6 +16655,19 @@
 				"tree": [
 					"sub/"
 				]
+			},
+			"a_link_to_a_full_directory_recursive": {
+				"tree": [
+					"sub/",
+					"sub/c.txt: c"
+				]
+			},
+			"a_link_to_a_present_file": {
+				"tree": [
+					"a.txt: a",
+					"sub/",
+					"sub/c.txt: c"
+				]
 			}
 		}
 	},

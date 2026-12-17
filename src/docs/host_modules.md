@@ -92,6 +92,9 @@ await out.write('notes.json', JSON.stringify({text}));
   and `remove('link/')` and `rename('link/', …)` refuse a symlink
   with `not_a_directory` rather than act on what it points at.
   A symlink whose target passes through a file (`a.txt/`, `a.txt/..`) is `not_a_directory` too.
+- `remove` and `rename` act on a final symlink itself, never on what it points at,
+  so a recursive `remove` of a link to a directory takes away the link and leaves the directory whole,
+  and `rename` moves a link, or replaces one at its destination as it would a file, leaving each target as it was.
 - `remove` and `rename` refuse the handle's own directory (`''`, `'.'`) with `io_error`;
   its parent's handle removes it.
 - `dir.dir(path)` narrows to a subdirectory and `dir.readonly()` drops the write ops,
