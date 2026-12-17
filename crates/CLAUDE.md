@@ -184,8 +184,9 @@ Most suites' module docs have what they hold and what they need. What a plain
   both takes the fallback (`support::take_build_fallback`).
 - **Needs of the host**, by suite: Landlock ABI 6, unprivileged user and mount
   namespaces, `python3`, the checkout's `node_modules`, and a `node` on `PATH`
-  that is no version manager's shim. A plain `cargo test` needs the first and
-  `python3` too (`tests/run_box/`, `tests/boxed_launch.rs`,
+  that is no version manager's shim. A plain `cargo test` needs the first
+  too, with `python3`, a `node` on `PATH`, and git at `/usr/bin/git`, which a
+  modeled case pins (`tests/run_box/`, `tests/boxed_launch.rs`,
   `gro_runtime/tests/denylist.rs`). `tests/start_refused.rs` alone needs
   `strace`, 6.6 or later, with tracing a child allowed. A test of what a
   mode refuses needs a user the modes bind, neither root nor one holding
@@ -212,7 +213,7 @@ Most suites' module docs have what they hold and what they need. What a plain
   removal opens (`tests/fixtures/escape/walls_off.txt`). A diff there is a
   change to what holds a row: regenerate it with `UPDATE_FIXTURES=1` only
   where that's meant. A line a fact of the host decides (the ping sockets,
-  the sweep's x32 calls) is pinned both ways: regeneration rewrites this
+  the sweep's numbers past the table and its x32 calls) is pinned both ways: regeneration rewrites this
   host's way, and the other way is copied from a host of that fact, as CI's
   failure prints its table.
 - The plan's properties (`gro_runtime`'s `confine/tests/properties.rs`)
