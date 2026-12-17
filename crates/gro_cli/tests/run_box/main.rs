@@ -375,6 +375,7 @@ fn expected(case: &str) -> String {
             line(&format!("loopback inside: {loopback}"));
             line("unix socket by path: EPERM");
             line("truncate outside: EACCES");
+            line("a device's ioctl: EACCES");
             line("nested user namespace: ENOSYS");
             line("a program runs: exit 3");
             line("a program writing outside: refused");

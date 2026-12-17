@@ -241,7 +241,10 @@ const PROMISES: &[Promise] = &[
                  across a new flag's directory is the exception, refused by gro's `fs` roots and \
                  by Landlock's refer rule",
         stated: Stated::Unquoted("a check gro keeps for itself, not a promise to users"),
-        held_by: &[PLAN_PROPERTIES],
+        held_by: &[
+            PLAN_PROPERTIES,
+            "crates/gro_runtime/src/host/fs/roots/tests.rs::a_rename_or_a_remove_beneath_a_handle_is_held_to_the_roots",
+        ],
         leaves: Some(
             "The exception, as `host_modules.md` states the roots' half: a root's directory is \
              never removed or moved, and a `rename` never lands where the deepest root grants \
@@ -456,7 +459,11 @@ const PROMISES: &[Promise] = &[
         gap: Some(
             "The enumerations are bounded, every pair of tokens and threes of one of each kind \
              for the closure, every three for the grant flags' split, so longer lines are the \
-             hand cases; they hold the closure and the split, not the pre-pass that reads them.",
+             hand cases; they hold the closure and the split, not the pre-pass that reads them. \
+             The split is held to Node's own `to_grant_flags`, but the closure to a reference \
+             in TS of the rules the Node gro follows (`command_closure_fixture.gen.ts`), its \
+             parsing alone Node's own code, so a misreading both share passes. Node runs a \
+             line end to end only in `verb_differential`'s cases.",
         ),
     },
     Promise {
@@ -481,7 +488,9 @@ const PROMISES: &[Promise] = &[
         leaves: None,
         gap: Some(
             "IPv6 is held at the filter, not tried end to end: the listeners bind `127.0.0.1` \
-             alone.",
+             alone. Landlock's TCP wall, its abstract-socket scope, and its `MakeSock` right \
+             sit behind the filter's refusal of the sockets they'd gate, in every box, so no \
+             test sees them alone and they have no kept fault (`confine/landlock.rs`).",
         ),
     },
     Promise {
@@ -890,8 +899,8 @@ const FAULT_KEYS: [&str; 7] = ["name", "promise", "what", "test", "file", "old",
 
 /// Every kept fault still applies, its text occurring exactly once in its
 /// file, and breaks a promise by a test on that promise's row (or, with no
-/// promise, the plan's grants and refusals or a part of the suite, by a
-/// test that exists), and every promise has a fault or states why it has
+/// promise, the plan's grants and refusals, a part of the suite, or the
+/// box's start or a wall of it as installed, by a test that exists), and every promise has a fault or states why it has
 /// none. Whether each test fails with its fault planted is `cargo xtask
 /// faults`'s to show, in CI's `faults` job.
 #[test]
@@ -956,9 +965,12 @@ fn every_promise_has_a_kept_fault_that_still_applies() {
                     None => wrong.push(format!("{name}: no promise {id}")),
                 }
             }
-            None if !(name.starts_with("plan_") || name.starts_with("suite_")) => {
+            None if !["plan_", "suite_", "box_"]
+                .iter()
+                .any(|family| name.starts_with(family)) =>
+            {
                 wrong.push(format!(
-                    "{name}: no promise, and named neither `plan_` nor `suite_`"
+                    "{name}: no promise, and named neither `plan_`, `suite_`, nor `box_`"
                 ));
             }
             None => {}

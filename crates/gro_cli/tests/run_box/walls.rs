@@ -100,6 +100,18 @@ pub fn walls(project: &Path, scratch: &Path, port: u16) {
             outside.join("truncated.txt").display().to_string()
         ))
     ));
+    // a device opened in the box, its write rule granting no ioctl; a
+    // terminal's request that the filter allows, which `/dev/null` answers
+    // `ENOTTY` where Landlock doesn't handle the right
+    say(&format!(
+        "a device's ioctl: {}",
+        python(
+            "import errno, fcntl, termios\n\
+             try:\n    with open('/dev/null', 'rb') as f:\n        \
+             fcntl.ioctl(f, termios.TCGETS, bytes(64))\n    print('ok')\n\
+             except OSError as error:\n    print(errno.errorcode[error.errno])"
+        )
+    ));
     say(&format!(
         "nested user namespace: {}",
         python(

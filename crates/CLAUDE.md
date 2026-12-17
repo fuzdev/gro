@@ -205,7 +205,9 @@ Most suites' module docs have what they hold and what they need. What a plain
   every property, also names its `expect`, what a line of the failure
   begins with when the fault's own property fails, so another check
   failing first isn't a catch. A fault with no promise is named `plan_`, breaking
-  the plan's grants or refusals, or `suite_`, breaking a part of the suite. The census, in the gate, holds each fault to the
+  the plan's grants or refusals, `suite_`, breaking a part of the suite, or
+  `box_`, breaking the box's start or a wall of it as installed that no
+  promise names. The census, in the gate, holds each fault to the
   tree; `cargo xtask faults [NAME...]` plants each in this checkout and
   runs its test. It rebuilds for each fault, too slow for `cargo xtask
   check`, so its gate is CI's `faults` job; locally, run it after changing

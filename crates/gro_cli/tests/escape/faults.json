@@ -75,6 +75,26 @@
 			"new": "if !inputs.flags.is_empty() || dir.in_node_modules() && facts.node_modules != NodeModules::Directory {"
 		},
 		{
+			"name": "P6_a_root_s_directory_removed",
+			"promise": "P6",
+			"what": "gro's `fs` roots let a `remove` or `rename` take a root's directory, or one holding a root, so an op moves a flag's directory away",
+			"test": "crates/gro_runtime/src/host/fs/roots/tests.rs::a_rename_or_a_remove_beneath_a_handle_is_held_to_the_roots",
+			"expect": "  left: Ok(())",
+			"file": "crates/gro_runtime/src/host/fs/roots.rs",
+			"old": "if self.beneath.iter().any(|root| at_or_beneath(root, path)) {",
+			"new": "if false && self.beneath.iter().any(|root| at_or_beneath(root, path)) {"
+		},
+		{
+			"name": "P6_a_rename_gains_a_root_s_scope",
+			"promise": "P6",
+			"what": "gro's `fs` roots let a `rename` move an entry where the deepest root grants what the source's doesn't, so a write moves a file into a root that only reads",
+			"test": "crates/gro_runtime/src/host/fs/roots/tests.rs::a_rename_or_a_remove_beneath_a_handle_is_held_to_the_roots",
+			"expect": " right: Err(GainsScope)",
+			"file": "crates/gro_runtime/src/host/fs/roots.rs",
+			"old": "if (destination.read && !source.read) || (destination.write && !source.write) {",
+			"new": "if false && ((destination.read && !source.read) || (destination.write && !source.write)) {"
+		},
+		{
 			"name": "P7_store_held_by_a_writing_rule",
 			"promise": "P7",
 			"what": "a writing rule holding the store's directory goes unseen",
@@ -193,6 +213,16 @@
 			"file": "crates/gro_runtime/src/confine/program.rs",
 			"old": "                    && !holds(rule.path(), private_path)\n",
 			"new": ""
+		},
+		{
+			"name": "P15_signal_scope_unhandled",
+			"promise": "P15",
+			"what": "every box leaves Landlock's signal scope out, so a program signals the run and its sibling",
+			"test": "crates/gro_cli/tests/run_box/program_box.rs::program_box",
+			"expect": "table: signal the run: ok",
+			"file": "crates/gro_runtime/src/confine/landlock.rs",
+			"old": "ruleset.scope(Scope::from_all(LANDLOCK_ABI))",
+			"new": "ruleset.scope(Scope::from_all(LANDLOCK_ABI) & !Scope::Signal)"
 		},
 		{
 			"name": "plan_refuses_a_write_flag_naming_the_root",
@@ -344,6 +374,37 @@
 			"new": "closure = task_closure(table, &task.invokes[..task.invokes.len().min(1)]);"
 		},
 		{
+			"name": "box_device_ioctl_unhandled",
+			"promise": null,
+			"what": "every box leaves Landlock's `IoctlDev` right unhandled, so code in it issues any ioctl the filter allows on a device it opens",
+			"test": "crates/gro_cli/tests/run_box/walls.rs::walls",
+			"expect": "a device's ioctl: ENOTTY",
+			"file": "crates/gro_runtime/src/confine/landlock.rs",
+			"old": ".handle_access(AccessFs::from_all(LANDLOCK_ABI))",
+			"new": ".handle_access(AccessFs::from_all(LANDLOCK_ABI) & !AccessFs::IoctlDev)"
+		},
+		{
+			"name": "box_denylist_not_installed",
+			"promise": null,
+			"what": "the run's box goes up without its seccomp denylist, so code in it connects to a unix socket outside by its path",
+			"test": "crates/gro_cli/tests/run_box/walls.rs::walls",
+			"expect": "unix socket by path: ok",
+			"file": "crates/gro_runtime/src/confine/run.rs",
+			"old": "            seccompiler::apply_filter(denylist).map_err(ConfineError::Seccomp)?;",
+			"new": "            let _ = denylist;"
+		},
+		{
+			"name": "box_socket_held_across_the_box",
+			"promise": null,
+			"what": "the box goes up over a socket held above stderr, which keeps the network it was made in",
+			"test": "crates/gro_cli/tests/run_box/main.rs::child",
+			"case": "socket_held",
+			"expect": "not refused for the socket",
+			"file": "crates/gro_runtime/src/confine/run.rs",
+			"old": "        if !unboxed.sockets.is_empty() {",
+			"new": "        if false && !unboxed.sockets.is_empty() {"
+		},
+		{
 			"name": "suite_model_prefix_reversed",
 			"promise": null,
 			"what": "the model takes a rule to reach the directories above it, not those beneath",
@@ -459,7 +520,7 @@
 		{
 			"name": "suite_census_fault_named_for_no_family",
 			"promise": null,
-			"what": "a fault with no promise named for neither the plan nor the suite",
+			"what": "a fault with no promise named for neither the plan, the suite, nor the box",
 			"test": "crates/gro_cli/tests/escape/promises.rs::every_promise_has_a_kept_fault_that_still_applies",
 			"file": "crates/gro_cli/tests/escape/faults.json",
 			"old": "plan_drops_the_read_flag\"",

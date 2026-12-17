@@ -7,6 +7,15 @@
 //! grants only what its rules grant, and both scopes: no signal to a
 //! process outside its domain, and no connection to an abstract unix
 //! socket outside it. Its TCP wall is its caller's ([`TcpWall`]).
+//!
+//! Some of what it handles sits behind another layer in every box, so no
+//! test sees it alone and no kept fault can show it: the TCP wall, up only
+//! where the seccomp filter refuses every socket; the abstract-socket scope
+//! and `MakeSock`, since both filters refuse every unix socket but a pair
+//! (and the run's network namespace has its own abstract names); and
+//! `MakeChar` and `MakeBlock`, which the kernel refuses without
+//! `CAP_MKNOD` in the first user namespace. The signal scope and
+//! `IoctlDev` are each the only layer, and each has a kept fault.
 
 use std::os::fd::BorrowedFd;
 
