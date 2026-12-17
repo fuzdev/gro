@@ -177,6 +177,10 @@ const refusals = [
 	['array_buffer', () => crypto.getRandomValues(/** @type {any} */ (new ArrayBuffer(4)))],
 	['shared_view', () => crypto.getRandomValues(new Uint8Array(new SharedArrayBuffer(4)))],
 	[
+		'growable_shared',
+		() => crypto.getRandomValues(new Uint8Array(new SharedArrayBuffer(8, { maxByteLength: 16 })))
+	],
+	[
 		'resizable',
 		() => crypto.getRandomValues(new Uint8Array(new ArrayBuffer(8, { maxByteLength: 16 })))
 	],

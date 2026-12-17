@@ -688,6 +688,16 @@ fn rows() -> Vec<(&'static str, &'static str, Option<Said>)> {
             None,
         ),
         (
+            "brand_get_random_values",
+            "threw TypeError: Value of \"this\" must be of type Crypto",
+            None,
+        ),
+        (
+            "brand_random_uuid",
+            "threw TypeError: Value of \"this\" must be of type Crypto",
+            None,
+        ),
+        (
             "brand_get_reader",
             "threw AssertionError: Assertion failed.",
             None,

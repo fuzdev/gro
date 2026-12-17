@@ -151,6 +151,11 @@ const WEB_CRYPTO_NOT_A_BUFFER: &str = "rejected TypeError TypeError ERR_INVALID_
                                        execute 'digest' on 'SubtleCrypto': 2nd argument is not an \
                                        ArrayBuffer or a view on one";
 
+/// webidl's refusal of a view on a `SharedArrayBuffer`, growable or not.
+const WEB_RANDOM_SHARED: &str = "threw TypeError TypeError undefined: Failed to execute \
+                                 'getRandomValues' on 'Crypto': 1st argument is a view on a \
+                                 SharedArrayBuffer, which is not allowed";
+
 /// What `run/web_crypto.js` prints on gro, `gro run`'s stdout and the lines
 /// eval's value holds: Node's lines, `run/web_crypto.txt`, but for
 /// [`WEB_CRYPTO_DIFFERS`].
@@ -160,7 +165,7 @@ pub fn web_crypto_expected() -> Vec<String> {
 
 /// The lines of `run/web_random.txt`, what Node prints for
 /// `run/web_random.js`, that gro prints otherwise, by design, with gro's:
-/// an argument that is no view, or a view on a `SharedArrayBuffer`,
+/// an argument that is no view, or a view on a `SharedArrayBuffer`, growable or not,
 /// refused in webidl's words, where Node's are its own, and each member, a
 /// method, no constructor, where Node's are functions that check their
 /// receiver when called with `new`.
@@ -169,11 +174,8 @@ const WEB_RANDOM_DIFFERS: &[(&str, &str)] = &[
     ("number", WEB_RANDOM_NOT_A_VIEW),
     ("array", WEB_RANDOM_NOT_A_VIEW),
     ("array_buffer", WEB_RANDOM_NOT_A_VIEW),
-    (
-        "shared_view",
-        "threw TypeError TypeError undefined: Failed to execute 'getRandomValues' on 'Crypto': \
-         1st argument is a view on a SharedArrayBuffer, which is not allowed",
-    ),
+    ("shared_view", WEB_RANDOM_SHARED),
+    ("growable_shared", WEB_RANDOM_SHARED),
     (
         "new_get_random_values",
         "threw TypeError TypeError undefined: crypto.getRandomValues is not a constructor",

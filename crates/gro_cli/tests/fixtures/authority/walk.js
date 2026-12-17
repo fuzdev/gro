@@ -111,6 +111,16 @@ const seeds = async () => {
 			controllers.TransformStreamDefaultController = controller;
 		}
 	});
+	// the error a draw past the bound throws, of a web class no global names, so the walk sees
+	// its class only through it
+	const quota_error = attempt(() => {
+		try {
+			crypto.getRandomValues(new Uint8Array(65537));
+		} catch (error) {
+			if (/** @type {any} */ (error)?.name === 'QuotaExceededError') return error;
+		}
+		return undefined;
+	});
 	/** @type {Record<string, any>} */
 	const walked = {
 		'%AsyncFunction%': (async () => {}).constructor,
@@ -132,6 +142,7 @@ const seeds = async () => {
 		),
 		'%GlobalPrototype%': proto(globalThis),
 		'%Crypto.prototype%': proto(crypto),
+		'%QuotaExceededError.prototype%': quota_error && proto(quota_error),
 		'%Performance.prototype%': proto(performance),
 		'%ReadableStreamAsyncIteratorPrototype%': attempt(() => proto(new ReadableStream().values())),
 		'%SubtleCrypto.prototype%': attempt(() => proto(crypto.subtle)),
@@ -145,7 +156,8 @@ const seeds = async () => {
 	const own_keys_only = {
 		'%console.inspect_options%': handed.node?.[1],
 		'%console.private_inspect_options%': handed.private?.[1],
-		'%new PerformanceMark%': mark
+		'%new PerformanceMark%': mark,
+		'%new QuotaExceededError%': quota_error
 	};
 	/** @type {Record<string, () => any>} */
 	const instances = {

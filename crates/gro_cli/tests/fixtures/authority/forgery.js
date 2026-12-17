@@ -96,6 +96,22 @@ probe(
 		getter(Object.getPrototypeOf(crypto), 'subtle').call(branded(Object.getPrototypeOf(crypto)))
 	)
 );
+// `crypto`'s methods check their receiver is `crypto` itself, not its brand
+probe(
+	'brand_get_random_values',
+	outcome(() =>
+		Object.getPrototypeOf(crypto).getRandomValues.call(
+			branded(Object.getPrototypeOf(crypto)),
+			new Uint8Array(1)
+		)
+	)
+);
+probe(
+	'brand_random_uuid',
+	outcome(() =>
+		Object.getPrototypeOf(crypto).randomUUID.call(branded(Object.getPrototypeOf(crypto)))
+	)
+);
 probe(
 	'brand_get_reader',
 	outcome(() => ReadableStream.prototype.getReader.call(branded(ReadableStream.prototype)))
