@@ -16345,6 +16345,43 @@
 				},
 				"tree": "unchanged"
 			},
+			"mode_recursive_unsearchable": {
+				"rejected": {
+					"class": "FsError",
+					"message": "permission_denied: {project}/scratch/mode_u/s",
+					"kind": "permission_denied",
+					"path": "{project}/scratch/mode_u/s"
+				},
+				"tree": [
+					"a.txt: a",
+					"absolute (symlink)",
+					"d/",
+					"dangling (symlink)",
+					"escape (symlink)",
+					"loop (symlink)",
+					"mode_d/",
+					"mode_masked/",
+					"mode_r/",
+					"mode_r/s/",
+					"mode_u/",
+					"mode_undefined/",
+					"mode_z/",
+					"n/",
+					"n/o/",
+					"r/",
+					"r/s/",
+					"r/s/t/",
+					"slashed/",
+					"sub/",
+					"sub/b.txt: b",
+					"sub/new/",
+					"sub/x/",
+					"sub/x/y/",
+					"thru (symlink)",
+					"to_file (symlink)",
+					"to_sub (symlink)"
+				]
+			},
 			"through_a_dangling_link_recursive": {
 				"tree": [
 					"a.txt: a",
@@ -16359,6 +16396,7 @@
 					"mode_masked/",
 					"mode_r/",
 					"mode_r/s/",
+					"mode_u/",
 					"mode_undefined/",
 					"mode_z/",
 					"n/",

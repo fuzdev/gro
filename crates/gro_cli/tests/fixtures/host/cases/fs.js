@@ -885,6 +885,16 @@ const SCENARIOS = {
 			above: () => dir.mkdir('../x'),
 			above_recursive: () => dir.mkdir('sub/../../x', { recursive: true }),
 			through_a_dangling_link: () => dir.mkdir('dangling/x'),
+			// a mode without the owner's search bit: the first directory made shuts the second out,
+			// and its mode is restored after, so the tree can be listed; late, as `shut` rows go, since
+			// the user's permissions decide it, but before the row whose tree differs from Node's by design
+			mode_recursive_unsearchable: async () => {
+				try {
+					return await dir.mkdir('mode_u/s', { recursive: true, mode: 0o600 });
+				} finally {
+					await dir.set_mode('mode_u', 0o700);
+				}
+			},
 			// the Node module's confinement resolves the link to the path it names, and makes that
 			through_a_dangling_link_recursive: () => dir.mkdir('dangling/x', { recursive: true })
 		});
