@@ -71,6 +71,16 @@
 			"new": "RuleSource::Flag(DirFlag::Write) => rights,\n        RuleSource::PrivateTemp | RuleSource::UnboundedRoot => {"
 		},
 		{
+			"name": "P5_run_write_widens_gro_s_code",
+			"promise": "P5",
+			"what": "what `--allow-run-write=` names joins the realm's own fs writes",
+			"test": "crates/gro_cli/src/run/tests.rs::the_realm_s_fs_grant_is_the_read_and_write_flags_alone",
+			"expect": "assertion `left == right` failed: the realm writes",
+			"file": "crates/gro_cli/src/run.rs",
+			"old": "        write: granted(DirFlag::Write, &dirs.write)?,",
+			"new": "        write: granted(DirFlag::Write, &dirs.write.iter().chain(dirs.run_write.values().flatten()).cloned().collect::<BTreeSet<_>>())?,"
+		},
+		{
 			"name": "P6_a_flag_drops_the_tool_dirs",
 			"promise": "P6",
 			"what": "any grant flag drops the tool directories' rules, so adding one narrows the box",

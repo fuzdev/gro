@@ -429,6 +429,54 @@ fn the_fs_grant_reaches_a_confined_run_only() {
     assert_eq!(options.authority, gro_runtime::Authority::Unconfined);
 }
 
+/// The realm's `fs` grant of a run's flags, through [`granted_dirs`] and
+/// [`runtime_options`] as `gro run` takes them: the directories
+/// `--allow-read=` and `--allow-write=` list, each as its flag grants it,
+/// and none of those `--allow-run-in=` or `--allow-run-write=` list, in the
+/// project or out of it, which widen the programs' boxes, while Gro's own
+/// code gains nothing by them. Where the run's box holds a rule for one of
+/// those directories, the realm is the only wall between it and Gro's own
+/// code.
+///
+/// [`granted_dirs`]: super::granted_dirs
+#[test]
+fn the_realm_s_fs_grant_is_the_read_and_write_flags_alone() {
+    use super::{DirCheck, granted_dirs};
+
+    let base = RemovedOnDrop::new("gro_cli_realm_fs");
+    let base = &base.0;
+    let root = base.join("project");
+    for dir in ["r", "w", "in", "rw", "../in_out", "../rw_out"] {
+        std::fs::create_dir_all(root.join(dir)).unwrap();
+    }
+    let run = invocation(&[
+        "--allow-read=r",
+        "--allow-write=w",
+        "--allow-run-in=in,../in_out",
+        "--allow-run=vitest",
+        "--allow-run-write=vitest:rw,../rw_out",
+        "a.js",
+    ]);
+    let granted = granted_dirs(&run.dirs, &root, DirCheck::Noted).unwrap();
+    let options = runtime_options(
+        &spec(&run),
+        &TestEnvironment::default(),
+        granted.dirs,
+        &root,
+    );
+    let gro_runtime::Authority::Confined {
+        project: grants, ..
+    } = options.authority
+    else {
+        panic!("a run without -A is confined");
+    };
+    let fs = grants.fs.expect("an fs grant");
+    let keys = |dirs: &BTreeMap<PathBuf, GrantedDir>| dirs.keys().cloned().collect::<Vec<_>>();
+    assert_eq!(keys(&fs.read), [root.join("r")], "the realm reads");
+    assert_eq!(keys(&fs.write), [root.join("w")], "the realm writes");
+    assert!(!fs.temp);
+}
+
 /// The hints say what grants each need, in the order first needed for
 /// env, one line a flag: env's first, naming the variables a shell
 /// passes as printed, `some of what` when it can't show every one, a

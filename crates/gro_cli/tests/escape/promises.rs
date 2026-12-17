@@ -222,15 +222,17 @@ const PROMISES: &[Promise] = &[
             "crates/gro_cli/tests/run_boxed.rs::a_program_writes_only_its_own_directories",
             "crates/gro_runtime/src/confine/tests/plan.rs::the_plan_refuses_a_run_write_flag_gro_s_code_would_write_through",
             "crates/gro_cli/tests/verb_box/flag_dirs.rs::a_program_s_directory_gro_s_code_would_write_is_refused",
+            "crates/gro_cli/src/run/tests.rs::the_realm_s_fs_grant_is_the_read_and_write_flags_alone",
         ],
         leaves: Some(
             "The second half is of gro's own code by its handles: the run's box holds a rule for \
              each `--allow-run-write=` directory, so an engine exploit gets those.",
         ),
         gap: Some(
-            "Chosen cases: the realm's half is tried only with run-write directories in the \
-             project, none outside it, and the plan's properties hold only the first half, since \
-             gro's own code's rights need its `fs` roots, which the plan doesn't hold.",
+            "Chosen cases: the realm's half is tried end to end only with run-write directories in \
+             the project; one outside it is held where the flags become the realm's `fs` grant, \
+             not by a run. The plan's properties hold only the first half, since gro's own \
+             code's rights need its `fs` roots, which the plan doesn't hold.",
         ),
     },
     Promise {
