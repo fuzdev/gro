@@ -8,14 +8,15 @@
 //! for the reasons `box.md`, the plan's module doc, and `needs.rs` state
 //! (but a `TMPDIR` under the home directory, which no instance has), as
 //! `program.rs` keeps them for a program, written from the instance alone:
-//! a right no reason lists fails as `exact unlisted <right> <subject>`, and
-//! a listed right the box lacks, a rule the plan dropped or what a flag,
-//! the closure, or a tool asks for and doesn't get, as `exact missing
-//! <right> <subject>`. The subjects are the list's too, so a program the
-//! plan gives no box of its own, or one the list doesn't name, fails as
-//! `exact subjects`. So P9 and P10 are held both ways, and a plan granting
-//! nothing fails. The promises stay their own statements, so a reason the
-//! list gets wrong can still fail one.
+//! a right no reason lists fails as `exact unlisted <right> <subject>
+//! <path>`, and a listed right the box lacks, a rule the plan dropped or
+//! what a flag, the closure, or a tool asks for and doesn't get, as `exact
+//! missing <right> <subject> <path>`, naming the reasons that list it: each
+//! path once, with the instance naming the fewest flags. The subjects are
+//! the list's too, so a program the plan gives no box of its own, or one
+//! the list doesn't name, fails as `exact subjects`. So P9 and P10 are held
+//! both ways, and a plan granting nothing fails. The promises stay their
+//! own statements, so a reason the list gets wrong can still fail one.
 //!
 //! The answers are `confine::model`'s. `gro_cli`'s `run_box` holds the
 //! kernel to the same list for the model's `SAMPLE`, each of which the test
@@ -192,9 +193,11 @@ struct Exact {
     /// Whether a program's answers were held: the check's hypothesis for
     /// the programs' boxes.
     program: bool,
-    /// Each disagreement, `exact unlisted <right> <subject>` or `exact
-    /// missing <right> <subject>`, once, with the first path, and `exact
-    /// subjects` where the plan's subjects aren't the list's.
+    /// Each disagreement, `exact unlisted <right> <subject> <path>` or
+    /// `exact missing <right> <subject> <path>` with the reasons listing
+    /// the right there, and `exact subjects` where the plan's subjects
+    /// aren't the list's. Keyed by the path, so a failure names the same
+    /// path whatever order [`PROBED`] holds.
     failed: BTreeMap<String, String>,
 }
 
@@ -216,9 +219,15 @@ impl Exact {
                 self.listed[i] |= want;
                 if has != want {
                     let way = if has { "unlisted" } else { "missing" };
-                    self.failed
-                        .entry(format!("exact {way} {} {subject}", RIGHTS[i]))
-                        .or_insert_with(|| path.clone());
+                    let reasons: Vec<Reason> = grants
+                        .iter()
+                        .filter(|grant| under(path, &grant.dir) && grant.rights.each()[i])
+                        .map(|grant| grant.reason)
+                        .collect();
+                    self.failed.insert(
+                        format!("exact {way} {} {subject} {path}", RIGHTS[i]),
+                        format!("listed for {reasons:?}"),
+                    );
                 }
             }
         }
@@ -608,8 +617,8 @@ fn the_plan_holds_its_promises_over_every_instance() {
                 found.met(EXACT[i][1]);
             }
         }
-        for (key, path) in &it.exact.failed {
-            found.fail(key.clone(), instance, || path.clone());
+        for (key, detail) in &it.exact.failed {
+            found.fail(key.clone(), instance, || detail.clone());
         }
     }
     assert!(
