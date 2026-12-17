@@ -9,7 +9,11 @@
 //! (step 3 of `gro_cli`'s `start.rs`) to the last seccomp filter, then once
 //! for each of them and each of [`ERRORS`], with that call answered by the
 //! error and not made. A call is picked by its count, so a run whose calls
-//! shifted is judged by the call its own trace says was refused.
+//! shifted is judged by the call its own trace says was refused, and one
+//! whose calls fell short of the count refuses nothing: each such miss is
+//! named, each call's count must be refused with at least one of
+//! [`ERRORS`], since a call never refused is untested, and misses of one in
+//! a hundred or more fail.
 //!
 //! The run's code prints a line, then what each wall of its own box does,
 //! one write its grants allow and the box alone refuses among them, then
@@ -371,24 +375,24 @@ fn refuse_each(name: &str, args: &[&str]) {
         .iter()
         .flat_map(|call| ERRORS.map(|error| (call, error)))
         .collect();
-    let (next, stopped, missed) = (
-        AtomicUsize::new(0),
-        AtomicUsize::new(0),
-        AtomicUsize::new(0),
-    );
+    let (next, stopped) = (AtomicUsize::new(0), AtomicUsize::new(0));
     let workers = std::thread::available_parallelism().unwrap().get();
-    let faults: Vec<String> = std::thread::scope(|scope| {
+    // each refusal by its index in `refusals`: whether `strace` made it, and
+    // what's wrong with the run, if anything
+    let judged: Vec<(usize, bool, Option<String>)> = std::thread::scope(|scope| {
         let workers: Vec<_> = (0..workers)
             .map(|worker| {
-                let (next, stopped, missed) = (&next, &stopped, &missed);
+                let (next, stopped) = (&next, &stopped);
                 let (refusals, whole) = (&refusals, &whole);
                 scope.spawn(move || {
                     let scratch = project(&format!("{name}_{worker}"));
                     let trace = scratch.0.join("trace");
-                    let mut faults = Vec::new();
-                    while let Some((call, error)) =
-                        refusals.get(next.fetch_add(1, Ordering::Relaxed))
-                    {
+                    let mut judged = Vec::new();
+                    loop {
+                        let index = next.fetch_add(1, Ordering::Relaxed);
+                        let Some((call, error)) = refusals.get(index) else {
+                            break;
+                        };
                         let traced = format!("trace={}", call.name);
                         let inject =
                             format!("inject={}:error={error}:when={}", call.name, call.nth);
@@ -399,18 +403,17 @@ fn refuse_each(name: &str, args: &[&str]) {
                             stopped.fetch_add(1, Ordering::Relaxed);
                         }
                         let trace = std::fs::read_to_string(&trace).unwrap();
-                        let text = injected(&trace).unwrap_or_else(|| {
-                            missed.fetch_add(1, Ordering::Relaxed);
-                            &call.text
-                        });
-                        if let Some(fault) = fault(text, &refused, whole) {
-                            faults.push(format!(
+                        let made = injected(&trace);
+                        let text = made.unwrap_or(&call.text);
+                        let fault = fault(text, &refused, whole).map(|fault| {
+                            format!(
                                 "{error} for {text}\n{fault}, exit {:?}\n{}",
                                 refused.code, refused.text
-                            ));
-                        }
+                            )
+                        });
+                        judged.push((index, made.is_some(), fault));
                     }
-                    faults
+                    judged
                 })
             })
             .collect();
@@ -419,6 +422,46 @@ fn refuse_each(name: &str, args: &[&str]) {
             .flat_map(|worker| worker.join().unwrap())
             .collect()
     });
+    // a run whose calls fell short of the count refused nothing, and is
+    // judged by the planned call's text: each named, and each call refused
+    // at least once, since a call never refused is untested, before a fault
+    // judged of a run that may have refused nothing
+    let mut made = vec![false; calls.len()];
+    let mut missed = Vec::new();
+    for &(index, injected, _) in &judged {
+        let (call, error) = refusals[index];
+        if injected {
+            made[index / ERRORS.len()] = true;
+        } else {
+            missed.push(format!("{error} for {}", call.text));
+        }
+    }
+    missed.sort();
+    for missed in &missed {
+        eprintln!("refused nothing: {missed}");
+    }
+    let untested: Vec<&str> = calls
+        .iter()
+        .zip(&made)
+        .filter(|&(_, made)| !made)
+        .map(|(call, _)| call.text.as_str())
+        .collect();
+    assert!(
+        untested.is_empty(),
+        "no error of {ERRORS:?} was made for:\n{}",
+        untested.join("\n")
+    );
+    assert!(
+        missed.len() * 100 < refusals.len(),
+        "{} of {} refused nothing:\n{}",
+        missed.len(),
+        refusals.len(),
+        missed.join("\n")
+    );
+    let faults: Vec<&str> = judged
+        .iter()
+        .filter_map(|(_, _, fault)| fault.as_deref())
+        .collect();
     assert!(
         faults.is_empty(),
         "{} of {} refusals:\n{}",
@@ -429,13 +472,6 @@ fn refuse_each(name: &str, args: &[&str]) {
     // both ends were reached: steps that stop the run, and ones it goes on past
     let stopped = stopped.into_inner();
     assert!(0 < stopped && stopped < refusals.len(), "{stopped}");
-    // a run whose calls fell short of the count refused nothing
-    let missed = missed.into_inner();
-    assert!(
-        missed * 100 < refusals.len(),
-        "{missed} of {} refused nothing",
-        refusals.len()
-    );
 }
 
 #[test]
