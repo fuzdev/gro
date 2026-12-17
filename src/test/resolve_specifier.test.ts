@@ -10,6 +10,7 @@ import {
 	to_specifier_path_id
 } from '#lib/resolve_specifier.ts';
 import { paths } from './test_helpers.ts';
+import { require_modes_bind } from './fs_test_helpers.ts';
 
 const dir = paths.source + 'test/fixtures/';
 const importer = join(dir, 'importer.ts');
@@ -202,9 +203,9 @@ describe('resolve_specifier', () => {
 	});
 });
 
-// root reads through any permission, so this only runs unprivileged
-describe.skipIf(process.getuid?.() === 0)('resolve_specifier on an unreadable directory', () => {
+describe('resolve_specifier on an unreadable directory', () => {
 	test('rethrows the filesystem error naming the specifier and importer, the original as `cause`', () => {
+		require_modes_bind();
 		const root = mkdtempSync(join(tmpdir(), 'gro-resolve-specifier-'));
 		const locked = join(root, 'locked');
 		mkdirSync(locked);

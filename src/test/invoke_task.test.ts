@@ -7,7 +7,7 @@ import { run_task } from '#lib/run_task.ts';
 import { log_tasks } from '#lib/task_logging.ts';
 import { GRO_BUILTIN_TASK_GRANTS, GRO_BUILTIN_TASK_SUMMARIES } from '#lib/gro_builtin_tasks.ts';
 import type { ImportModule } from '#lib/modules.ts';
-import { create_project_fs_paths } from './fs_test_helpers.ts';
+import { create_project_fs_paths, require_modes_bind } from './fs_test_helpers.ts';
 import { create_test_deps } from './test_helpers.ts';
 import {
 	cli_task_args,
@@ -32,23 +32,21 @@ vi.mock('#lib/task_logging.ts', async (import_original) => ({
 setup_invoke_task_dir();
 
 describe('resolve_task', () => {
-	test.skipIf(process.getuid?.() === 0)(
-		'a task path that can not be read is a reason naming the error',
-		async () => {
-			mkdirSync(join(dir, 'locked'));
-			chmodSync(join(dir, 'locked'), 0o000);
-			try {
-				const resolved = await resolve('locked/x.task.ts');
-				assert.ok(!resolved.ok);
-				assert.match(
-					resolved.reasons.join('\n'),
-					/Can't read `locked\/x\.task\.ts`: permission_denied/
-				);
-			} finally {
-				chmodSync(join(dir, 'locked'), 0o700);
-			}
+	test('a task path that can not be read is a reason naming the error', async () => {
+		require_modes_bind();
+		mkdirSync(join(dir, 'locked'));
+		chmodSync(join(dir, 'locked'), 0o000);
+		try {
+			const resolved = await resolve('locked/x.task.ts');
+			assert.ok(!resolved.ok);
+			assert.match(
+				resolved.reasons.join('\n'),
+				/Can't read `locked\/x\.task\.ts`: permission_denied/
+			);
+		} finally {
+			chmodSync(join(dir, 'locked'), 0o700);
 		}
-	);
+	});
 
 	test('a bare name is a builtin', async () => {
 		const resolved = await resolve('check');
@@ -99,23 +97,21 @@ describe('resolve_task', () => {
 		assert.strictEqual(under_lib.reasons[2], missing);
 	});
 
-	test.skipIf(process.getuid?.() === 0)(
-		"an unknown name says when the hinted path can't be read",
-		async () => {
-			write_tasks(['src/lib/greet.task.ts']);
-			chmodSync(join(dir, 'src/lib'), 0o000);
-			try {
-				const resolved = await resolve('greet');
-				assert.ok(!resolved.ok);
-				assert.match(
-					resolved.reasons[2]!,
-					/^Can't read `src\/lib\/greet\.task\.ts`: permission_denied/
-				);
-			} finally {
-				chmodSync(join(dir, 'src/lib'), 0o700);
-			}
+	test("an unknown name says when the hinted path can't be read", async () => {
+		require_modes_bind();
+		write_tasks(['src/lib/greet.task.ts']);
+		chmodSync(join(dir, 'src/lib'), 0o000);
+		try {
+			const resolved = await resolve('greet');
+			assert.ok(!resolved.ok);
+			assert.match(
+				resolved.reasons[2]!,
+				/^Can't read `src\/lib\/greet\.task\.ts`: permission_denied/
+			);
+		} finally {
+			chmodSync(join(dir, 'src/lib'), 0o700);
 		}
-	);
+	});
 
 	test('a name that could not be a file stem gets no path hint', async () => {
 		const resolved = await resolve('task.ts');
@@ -239,25 +235,22 @@ describe('resolve_task', () => {
 		assert.strictEqual(unknown.reasons[0], 'No builtin `gr\\u{1b}eet`.');
 	});
 
-	// root reads through the mode, so nothing fails
-	test.skipIf(process.getuid?.() === 0)(
-		"a task path that can't be read prints its controls escaped",
-		async () => {
-			const locked = join(dir, 'src/lo\u001bcked');
-			mkdirSync(locked, { recursive: true });
-			chmodSync(locked, 0o000);
-			try {
-				const resolved = await resolve('src/lo\u001bcked/x.task.ts');
-				assert.ok(!resolved.ok);
-				assert.match(
-					resolved.reasons[0]!,
-					/^Can't read `src\/lo\\u\{1b\}cked\/x\.task\.ts`: permission_denied/
-				);
-			} finally {
-				chmodSync(locked, 0o700);
-			}
+	test("a task path that can't be read prints its controls escaped", async () => {
+		require_modes_bind();
+		const locked = join(dir, 'src/lo\u001bcked');
+		mkdirSync(locked, { recursive: true });
+		chmodSync(locked, 0o000);
+		try {
+			const resolved = await resolve('src/lo\u001bcked/x.task.ts');
+			assert.ok(!resolved.ok);
+			assert.match(
+				resolved.reasons[0]!,
+				/^Can't read `src\/lo\\u\{1b\}cked\/x\.task\.ts`: permission_denied/
+			);
+		} finally {
+			chmodSync(locked, 0o700);
 		}
-	);
+	});
 
 	test('a missing task file errors with its normalized path', async () => {
 		const resolved = await resolve('./src/lib/missing.task.ts');

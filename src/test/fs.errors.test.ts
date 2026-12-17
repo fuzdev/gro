@@ -21,6 +21,7 @@ import {
 	assert_fs_error_throws,
 	create_fs_sandbox,
 	remove_fs_sandbox,
+	require_modes_bind,
 	type FsSandbox
 } from './fs_test_helpers.ts';
 
@@ -343,8 +344,7 @@ describe('error paths', () => {
 	});
 });
 
-// root reads through any permission, so these only run unprivileged
-describe.skipIf(process.getuid?.() === 0)('permission denied', () => {
+describe('permission denied', () => {
 	const lock = (): void => {
 		mkdirSync(join(sandbox.root, 'locked'));
 		writeFileSync(join(sandbox.root, 'locked/f.txt'), 'f');
@@ -355,6 +355,7 @@ describe.skipIf(process.getuid?.() === 0)('permission denied', () => {
 	});
 
 	test('the expected-kind paths still throw a permission error', async () => {
+		require_modes_bind();
 		lock();
 		await assert_fs_error_rejects(dir.stat('locked/f.txt'), 'permission_denied');
 		await assert_fs_error_rejects(dir.exists('locked/f.txt'), 'permission_denied');
@@ -378,6 +379,7 @@ describe.skipIf(process.getuid?.() === 0)('permission denied', () => {
 	});
 
 	test('listing an unreadable directory is `permission_denied`', async () => {
+		require_modes_bind();
 		lock();
 		await assert_fs_error_rejects(
 			(async () => {

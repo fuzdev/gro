@@ -19,7 +19,12 @@ import { is_fs_error } from '#lib/fs_error.ts';
 import { register_fs_handle, to_fs_handle_resolve } from '#lib/internal/fs_handles.ts';
 import { spawn, type SpawnProgram } from '#lib/spawn.ts';
 import { is_spawn_error, type SpawnError, type SpawnErrorKind } from '#lib/spawn_error.ts';
-import { create_fs_sandbox, remove_fs_sandbox, type FsSandbox } from './fs_test_helpers.ts';
+import {
+	create_fs_sandbox,
+	remove_fs_sandbox,
+	require_modes_bind,
+	type FsSandbox
+} from './fs_test_helpers.ts';
 import { assert_spawn_error, write_script } from './spawn_test_helpers.ts';
 import { paths } from './test_helpers.ts';
 
@@ -32,8 +37,6 @@ beforeEach(async () => {
 afterEach(() => {
 	remove_fs_sandbox(sandbox);
 });
-
-const is_root = process.getuid?.() === 0;
 
 // a native binary that prints its own `argv[0]` with `-c 'printf %s "$0"'`
 const NATIVE_SH = realpathSync('/bin/sh');
@@ -215,25 +218,23 @@ describe('resolution beneath a handle', () => {
 		}
 	});
 
-	test.skipIf(is_root)(
-		"a directory this user can't search is `not_executable` with the permission error, never a miss",
-		() => {
-			write_native(join(sandbox.root, 'locked/tool'));
-			chmodSync(join(sandbox.root, 'locked'), 0o000);
-			try {
-				for (const name of ['locked/tool', 'locked/missing']) {
-					const error = assert_both_refuse(sandbox.dir, name, 'not_executable');
-					assert.ok(is_fs_error((error.cause as Error).cause, 'permission_denied'), name);
-					assert.strictEqual(
-						(error.cause as Error).message,
-						`${name} can't be resolved beneath its directory handle`
-					);
-				}
-			} finally {
-				chmodSync(join(sandbox.root, 'locked'), 0o755);
+	test("a directory this user can't search is `not_executable` with the permission error, never a miss", () => {
+		require_modes_bind();
+		write_native(join(sandbox.root, 'locked/tool'));
+		chmodSync(join(sandbox.root, 'locked'), 0o000);
+		try {
+			for (const name of ['locked/tool', 'locked/missing']) {
+				const error = assert_both_refuse(sandbox.dir, name, 'not_executable');
+				assert.ok(is_fs_error((error.cause as Error).cause, 'permission_denied'), name);
+				assert.strictEqual(
+					(error.cause as Error).message,
+					`${name} can't be resolved beneath its directory handle`
+				);
 			}
+		} finally {
+			chmodSync(join(sandbox.root, 'locked'), 0o755);
 		}
-	);
+	});
 
 	test('a script retargeted after the handle is made is refused at launch', async () => {
 		write_script(join(sandbox.root, 'a.sh'), 'exit 0');

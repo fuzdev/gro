@@ -9,6 +9,7 @@ import {
 	assert_fs_error_rejects,
 	create_project_fs_paths,
 	remove_fs_sandbox,
+	require_modes_bind,
 	type FsSandbox
 } from './fs_test_helpers.ts';
 
@@ -127,26 +128,24 @@ describe('find_test_files', () => {
 		);
 	});
 
-	test.skipIf(process.getuid?.() === 0)(
-		'a listing that fails throws rather than finding nothing',
-		async () => {
-			write_files(sandbox.root, ['src/locked/a.test.ts']);
-			const locked = join(sandbox.root, 'src/locked');
-			chmodSync(locked, 0o000);
+	test('a listing that fails throws rather than finding nothing', async () => {
+		require_modes_bind();
+		write_files(sandbox.root, ['src/locked/a.test.ts']);
+		const locked = join(sandbox.root, 'src/locked');
+		chmodSync(locked, 0o000);
+		try {
+			const fs_paths = await create_project_fs_paths(sandbox.root);
+			let error: unknown = null;
 			try {
-				const fs_paths = await create_project_fs_paths(sandbox.root);
-				let error: unknown = null;
-				try {
-					await find_test_files(fs_paths, join(sandbox.root, 'src/'));
-				} catch (e) {
-					error = e;
-				}
-				assert.isNotNull(error);
-			} finally {
-				chmodSync(locked, 0o755);
+				await find_test_files(fs_paths, join(sandbox.root, 'src/'));
+			} catch (e) {
+				error = e;
 			}
+			assert.isNotNull(error);
+		} finally {
+			chmodSync(locked, 0o755);
 		}
-	);
+	});
 
 	test('follows a symlinked directory, out of the project too', async () => {
 		write_files(sandbox.base, ['outside/o.test.ts', 'outside/plain.spec.ts']);

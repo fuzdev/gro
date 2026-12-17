@@ -17,6 +17,7 @@ import {
 	assert_fs_error_rejects,
 	create_fs_sandbox,
 	remove_fs_sandbox,
+	require_modes_bind,
 	type FsSandbox
 } from './fs_test_helpers.ts';
 import { assert_rejects_type } from './test_helpers.ts';
@@ -162,22 +163,20 @@ describe('fs.real_path', () => {
 		assert.strictEqual(error.path, join(sandbox.root, 'link'));
 	});
 
-	test.skipIf(process.getuid?.() === 0)(
-		'a path through an unsearchable directory is `permission_denied`',
-		async () => {
-			mkdirSync(join(sandbox.root, 'locked'));
-			writeFileSync(join(sandbox.root, 'locked/a.txt'), 'a');
-			chmodSync(join(sandbox.root, 'locked'), 0o000);
-			try {
-				await assert_fs_error_rejects(
-					fs.real_path(join(sandbox.root, 'locked/a.txt')),
-					'permission_denied'
-				);
-			} finally {
-				chmodSync(join(sandbox.root, 'locked'), 0o755);
-			}
+	test('a path through an unsearchable directory is `permission_denied`', async () => {
+		require_modes_bind();
+		mkdirSync(join(sandbox.root, 'locked'));
+		writeFileSync(join(sandbox.root, 'locked/a.txt'), 'a');
+		chmodSync(join(sandbox.root, 'locked'), 0o000);
+		try {
+			await assert_fs_error_rejects(
+				fs.real_path(join(sandbox.root, 'locked/a.txt')),
+				'permission_denied'
+			);
+		} finally {
+			chmodSync(join(sandbox.root, 'locked'), 0o755);
 		}
-	);
+	});
 
 	test('a relative path or one that is no string is a `TypeError`, before anything is read', async () => {
 		for (const path of [

@@ -23,6 +23,7 @@ import {
 	assert_fs_error_throws,
 	create_fs_sandbox,
 	remove_fs_sandbox,
+	require_modes_bind,
 	type FsSandbox
 } from './fs_test_helpers.ts';
 import { assert_awaits_as_itself } from './test_helpers.ts';
@@ -174,27 +175,24 @@ describe('read and write', () => {
 		assert.strictEqual(readFileSync(join(sandbox.outside, 'secret.txt'), 'utf8'), 'secret');
 	});
 
-	// root reads a directory whatever its mode
-	test.skipIf(process.getuid?.() === 0)(
-		'an atomic write in a directory it can write but not read fails before the replace',
-		async () => {
-			await dir.mkdir('wx');
-			await dir.write('wx/f', 'old');
-			await dir.set_mode('wx', 0o300);
-			try {
-				const error = await dir.write('wx/f', 'new', { atomic: true }).then(
-					() => null,
-					(error: unknown) => error
-				);
-				assert.ok(error instanceof FsError);
-				assert.strictEqual(error.kind, 'permission_denied');
-			} finally {
-				await dir.set_mode('wx', 0o755);
-			}
-			assert.strictEqual(await dir.read_text('wx/f'), 'old');
-			assert.deepEqual(readdirSync(join(sandbox.root, 'wx')), ['f']);
+	test('an atomic write in a directory it can write but not read fails before the replace', async () => {
+		require_modes_bind();
+		await dir.mkdir('wx');
+		await dir.write('wx/f', 'old');
+		await dir.set_mode('wx', 0o300);
+		try {
+			const error = await dir.write('wx/f', 'new', { atomic: true }).then(
+				() => null,
+				(error: unknown) => error
+			);
+			assert.ok(error instanceof FsError);
+			assert.strictEqual(error.kind, 'permission_denied');
+		} finally {
+			await dir.set_mode('wx', 0o755);
 		}
-	);
+		assert.strictEqual(await dir.read_text('wx/f'), 'old');
+		assert.deepEqual(readdirSync(join(sandbox.root, 'wx')), ['f']);
+	});
 
 	test('an atomic write keeps a second name on the old contents', async () => {
 		await dir.write('a.txt', 'old');
@@ -654,6 +652,7 @@ describe('rename and copy', () => {
 	});
 
 	test("copy without recursive gives the source's bits less setuid, setgid, and sticky", async () => {
+		require_modes_bind();
 		// empty, so the kernel clears no bit by a write, whoever runs the test
 		writeFileSync(join(sandbox.root, 'suid'), '');
 		chmodSync(join(sandbox.root, 'suid'), 0o4755);
@@ -669,9 +668,7 @@ describe('rename and copy', () => {
 		await dir.copy('suid', 'suid');
 		assert.strictEqual(mode('suid'), 0o4755);
 		chmodSync(join(sandbox.root, 'suid'), 0o4555);
-		if (process.getuid?.() !== 0) {
-			await assert_fs_error_rejects(dir.copy('suid', 'suid'), 'permission_denied');
-		}
+		await assert_fs_error_rejects(dir.copy('suid', 'suid'), 'permission_denied');
 	});
 
 	test('a source a `/` follows through a symlink out is no source, never read outside', async () => {

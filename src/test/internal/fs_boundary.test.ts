@@ -19,6 +19,7 @@ import {
 	assert_fs_error_rejects,
 	create_fs_sandbox,
 	remove_fs_sandbox,
+	require_modes_bind,
 	to_fs_paths_options,
 	type FsSandbox
 } from '../fs_test_helpers.ts';
@@ -362,21 +363,19 @@ describe('fs_open_path outside the project', () => {
 		assert.include(format_error_detail(lexical), 'ELOOP');
 	});
 
-	test.skipIf(process.getuid?.() === 0)(
-		'an unsearchable directory throws `permission_denied`',
-		async () => {
-			mkdirSync(join(sandbox.root, 'locked'));
-			chmodSync(join(sandbox.root, 'locked'), 0o000);
-			try {
-				await assert_fs_error_rejects(
-					fs_open_path(join(sandbox.root, 'locked/a.txt')),
-					'permission_denied'
-				);
-			} finally {
-				chmodSync(join(sandbox.root, 'locked'), 0o755);
-			}
+	test('an unsearchable directory throws `permission_denied`', async () => {
+		require_modes_bind();
+		mkdirSync(join(sandbox.root, 'locked'));
+		chmodSync(join(sandbox.root, 'locked'), 0o000);
+		try {
+			await assert_fs_error_rejects(
+				fs_open_path(join(sandbox.root, 'locked/a.txt')),
+				'permission_denied'
+			);
+		} finally {
+			chmodSync(join(sandbox.root, 'locked'), 0o755);
 		}
-	);
+	});
 
 	test('an ancestor that is a file throws `not_a_directory`', async () => {
 		writeFileSync(join(sandbox.root, 'a.txt'), 'a');

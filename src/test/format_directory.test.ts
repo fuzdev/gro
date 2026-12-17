@@ -17,7 +17,11 @@ import { create_empty_gro_config } from '#lib/gro_config.ts';
 import { fs, type FsDir } from '#lib/fs.ts';
 import { create_fs_paths } from '#lib/fs_paths.ts';
 import { TaskError } from '#lib/task_error.ts';
-import { create_project_fs_paths, to_fs_paths_options } from './fs_test_helpers.ts';
+import {
+	create_project_fs_paths,
+	require_modes_bind,
+	to_fs_paths_options
+} from './fs_test_helpers.ts';
 
 import { create_mock_logger } from './test_helpers.ts';
 
@@ -334,6 +338,7 @@ test('an existing file is never a glob, even with glob syntax in its name', asyn
 });
 
 test("format_directory logs a file it can't read with the OS's detail", async () => {
+	require_modes_bind();
 	// unreadable, so `permission_denied`, the OS's text only in the cause
 	writeFileSync(join(root, 'src/lib/locked.ts'), 'const  x=1\n');
 	chmodSync(join(root, 'src/lib/locked.ts'), 0);
@@ -709,45 +714,43 @@ describe('patterns that find no file to format', () => {
 		}
 	});
 
-	test.skipIf(process.getuid?.() === 0)(
-		'give no example when searching for one fails, still refusing the pattern',
-		async () => {
-			const hint = '; to format a directory, pass a quoted glob of its files';
-			mkdirSync(join(root, 'src/held/locked'), { recursive: true });
-			writeFileSync(join(root, 'src/held/locked/a.ts'), unformatted);
-			chmodSync(join(root, 'src/held/locked'), 0);
-			try {
-				const run = () =>
-					format_directory(fs_paths, {
-						log: create_mock_logger(),
-						dir: join(root, 'src'),
-						check: true,
-						patterns: [join(root, 'src/held')],
-						root
-					});
-				const error = await run().then(
-					() => expect.fail('expected a refusal'),
-					(e: unknown) => e
-				);
-				expect(error).toBeInstanceOf(TaskError);
-				expect((error as TaskError).message.endsWith("doesn't skip" + hint)).toBe(true);
-				// the glob it would echo fails the same search on the listing
-				await expect(
-					format_directory(fs_paths, {
-						log: create_mock_logger(),
-						dir: join(root, 'src'),
-						check: true,
-						patterns: [join(root, 'src/held/**')],
-						root
-					})
-				).rejects.toThrow(
-					'cannot read ./src/held/locked to find the files to format: permission_denied'
-				);
-			} finally {
-				chmodSync(join(root, 'src/held/locked'), 0o755);
-			}
+	test('give no example when searching for one fails, still refusing the pattern', async () => {
+		require_modes_bind();
+		const hint = '; to format a directory, pass a quoted glob of its files';
+		mkdirSync(join(root, 'src/held/locked'), { recursive: true });
+		writeFileSync(join(root, 'src/held/locked/a.ts'), unformatted);
+		chmodSync(join(root, 'src/held/locked'), 0);
+		try {
+			const run = () =>
+				format_directory(fs_paths, {
+					log: create_mock_logger(),
+					dir: join(root, 'src'),
+					check: true,
+					patterns: [join(root, 'src/held')],
+					root
+				});
+			const error = await run().then(
+				() => expect.fail('expected a refusal'),
+				(e: unknown) => e
+			);
+			expect(error).toBeInstanceOf(TaskError);
+			expect((error as TaskError).message.endsWith("doesn't skip" + hint)).toBe(true);
+			// the glob it would echo fails the same search on the listing
+			await expect(
+				format_directory(fs_paths, {
+					log: create_mock_logger(),
+					dir: join(root, 'src'),
+					check: true,
+					patterns: [join(root, 'src/held/**')],
+					root
+				})
+			).rejects.toThrow(
+				'cannot read ./src/held/locked to find the files to format: permission_denied'
+			);
+		} finally {
+			chmodSync(join(root, 'src/held/locked'), 0o755);
 		}
-	);
+	});
 
 	test("name a pattern's control characters escaped", async () => {
 		await expect(format([join(root, 'src/\x1b[2Jtypo.ts')])).rejects.toThrow(
@@ -784,7 +787,7 @@ describe('patterns that find no file to format', () => {
 	});
 });
 
-describe.skipIf(process.getuid?.() === 0)('a path format_directory cannot read', () => {
+describe('a path format_directory cannot read', () => {
 	const unformatted = 'const  x=1\n';
 	// the path printed relative to the root, as `print_path` prints it
 	const refusal = (path: string, syscall: string) =>
@@ -824,6 +827,7 @@ describe.skipIf(process.getuid?.() === 0)('a path format_directory cannot read',
 	});
 
 	test('refuses naming the directory, a default sweep or a glob reaching it, before formatting any', async () => {
+		require_modes_bind();
 		await with_mode_0('src/locked', async () => {
 			for (const patterns of [
 				undefined,
@@ -839,12 +843,14 @@ describe.skipIf(process.getuid?.() === 0)('a path format_directory cannot read',
 	});
 
 	test('refuses naming a file beneath it, which it cannot open', async () => {
+		require_modes_bind();
 		await with_mode_0('src/locked', async () => {
 			expect(await refused(['src/locked/a.ts'])).toBe(refusal('src/locked/a.ts', 'realpath'));
 		});
 	});
 
 	test('refuses naming a file a glob names through a symlink it cannot search', async () => {
+		require_modes_bind();
 		// the search skips the symlink, so a sibling the glob reads would match in its place
 		mkdirSync(join(root, 'held'));
 		writeFileSync(join(root, 'held/a.ts'), unformatted);
@@ -857,6 +863,7 @@ describe.skipIf(process.getuid?.() === 0)('a path format_directory cannot read',
 	});
 
 	test('refuses naming an ignore file it cannot read', async () => {
+		require_modes_bind();
 		writeFileSync(join(root, '.formatignore'), 'locked/\n');
 		await with_mode_0('.formatignore', async () => {
 			expect(await refused()).toBe(refusal('.formatignore', 'open'));
@@ -864,6 +871,7 @@ describe.skipIf(process.getuid?.() === 0)('a path format_directory cannot read',
 	});
 
 	test('formats around a directory the search filters skip, never listing it', async () => {
+		require_modes_bind();
 		mkdirSync(join(root, 'src/.held'));
 		await with_mode_0('src/.held', async () => {
 			const result = await format();

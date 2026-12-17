@@ -17,7 +17,12 @@ import { type FsReadDir } from '#lib/fs.ts';
 import { format_error_detail } from '#lib/error_detail.ts';
 import { spawn, type Spawn } from '#lib/spawn.ts';
 import { is_spawn_error } from '#lib/spawn_error.ts';
-import { create_fs_sandbox, remove_fs_sandbox, type FsSandbox } from './fs_test_helpers.ts';
+import {
+	create_fs_sandbox,
+	remove_fs_sandbox,
+	require_modes_bind,
+	type FsSandbox
+} from './fs_test_helpers.ts';
 import { SPAWN_SYNC_BOUNDS } from './test_helpers.ts';
 import { assert_spawn_error, assert_throws_type, write_script } from './spawn_test_helpers.ts';
 
@@ -547,10 +552,8 @@ describe('file formats at the pin', () => {
 		assert.strictEqual(spawn.program('real_elf').path, realpathSync(process.execPath));
 	});
 
-	// root reads any file, so it never sees an unreadable one
-	const is_root = process.getuid?.() === 0;
-
-	test.skipIf(is_root)('an unreadable native binary pins and runs at its real path', async () => {
+	test('an unreadable native binary pins and runs at its real path', async () => {
+		require_modes_bind();
 		writeFileSync(join(sandbox.root, 'true_copy'), readFileSync(realpathSync('/usr/bin/true')));
 		chmodSync(join(sandbox.root, 'true_copy'), 0o111);
 		symlinkSync(join(sandbox.root, 'true_copy'), join(bin, 'tool'));
@@ -567,20 +570,18 @@ describe('file formats at the pin', () => {
 		);
 	});
 
-	test.skipIf(is_root)(
-		'an unreadable script pins and fails when its interpreter cannot open it',
-		async () => {
-			write_script(join(bin, 'secret'), 'echo ran', 0o111);
-			process.env.PATH = bin;
-			const program = spawn.find('secret');
-			assert.ok(program);
-			const output = await program.out([]);
-			assert.strictEqual(output.kind, 'exited');
-			assert.notStrictEqual(output.kind === 'exited' ? output.code : 0, 0);
-			assert.strictEqual(output.stdout, '');
-			assert.include(output.stderr, 'Permission denied');
-		}
-	);
+	test('an unreadable script pins and fails when its interpreter cannot open it', async () => {
+		require_modes_bind();
+		write_script(join(bin, 'secret'), 'echo ran', 0o111);
+		process.env.PATH = bin;
+		const program = spawn.find('secret');
+		assert.ok(program);
+		const output = await program.out([]);
+		assert.strictEqual(output.kind, 'exited');
+		assert.notStrictEqual(output.kind === 'exited' ? output.code : 0, 0);
+		assert.strictEqual(output.stdout, '');
+		assert.include(output.stderr, 'Permission denied');
+	});
 
 	// the module reads the platform when it loads, so a fresh copy loads under a stubbed one
 	const load_spawn_on = async (platform: NodeJS.Platform): Promise<Spawn> => {
@@ -641,14 +642,12 @@ describe('file formats at the pin', () => {
 		});
 	});
 
-	test.skipIf(process.getuid?.() === 0)(
-		'an executable this user cannot read passes, as it cannot be inspected',
-		() => {
-			process.env.PATH = bin;
-			write_script(join(bin, 'unreadable'), 'exit 0', 0o111);
-			assert.ok(spawn.program('unreadable'));
-		}
-	);
+	test('an executable this user cannot read passes, as it cannot be inspected', () => {
+		require_modes_bind();
+		process.env.PATH = bin;
+		write_script(join(bin, 'unreadable'), 'exit 0', 0o111);
+		assert.ok(spawn.program('unreadable'));
+	});
 
 	test('a real path that is not UTF-8 is refused', () => {
 		process.env.PATH = bin;

@@ -15,7 +15,7 @@ import type { GroConfig } from '#lib/gro_config.ts';
 import { ReportedError } from '#lib/task_error.ts';
 import { GRO_BUILTIN_TASK_SUMMARIES } from '#lib/gro_builtin_tasks.ts';
 import { to_task_args, type CliTaskArgs } from '#lib/task_args.ts';
-import { create_project_fs_paths } from './fs_test_helpers.ts';
+import { create_project_fs_paths, require_modes_bind } from './fs_test_helpers.ts';
 import { create_test_deps, paths, create_test_platform } from './test_helpers.ts';
 import {
 	cli_task_args,
@@ -366,23 +366,20 @@ describe('invoke_cli', () => {
 		);
 	});
 
-	// root reads through the mode, so nothing fails
-	test.skipIf(process.getuid?.() === 0)(
-		'`gro task <dir>` with an unreadable subdirectory reports it, with no stack',
-		async () => {
-			write_tasks(['src/lib/greet.task.ts']);
-			const locked = join(dir, 'src/locked');
-			mkdirSync(locked);
-			chmodSync(locked, 0o000);
-			try {
-				await assert_reported(cli(cli_task_args('task', join(dir, 'src')), config));
-				assert.match(error_text(), /^Can't read `.*src`: permission_denied/);
-				assert.strictEqual(vi.mocked(log_tasks).mock.calls.length, 0);
-			} finally {
-				chmodSync(locked, 0o700);
-			}
+	test('`gro task <dir>` with an unreadable subdirectory reports it, with no stack', async () => {
+		require_modes_bind();
+		write_tasks(['src/lib/greet.task.ts']);
+		const locked = join(dir, 'src/locked');
+		mkdirSync(locked);
+		chmodSync(locked, 0o000);
+		try {
+			await assert_reported(cli(cli_task_args('task', join(dir, 'src')), config));
+			assert.match(error_text(), /^Can't read `.*src`: permission_denied/);
+			assert.strictEqual(vi.mocked(log_tasks).mock.calls.length, 0);
+		} finally {
+			chmodSync(locked, 0o700);
 		}
-	);
+	});
 
 	test('`gro task` with no path lists `src/`', async () => {
 		await cli(cli_task_args('task'), { ...config, search_filters: [() => false] });
@@ -419,30 +416,27 @@ describe('invoke_cli', () => {
 		);
 	});
 
-	// root reads through the mode, so nothing fails
-	test.skipIf(process.getuid?.() === 0)(
-		"`gro task <dir>` that can't be read or searched prints the path escaped",
-		async () => {
-			const parent = join(dir, 's r\u001bc');
-			const locked = join(parent, 'locked');
-			mkdirSync(locked, { recursive: true });
-			chmodSync(locked, 0o000);
-			try {
-				// the listing can't search beneath it
-				await assert_reported(cli(cli_task_args('task', parent), config));
-				assert.match(error_text(), /^Can't read `.*s r\\u\{1b\}c`: permission_denied/);
-				// nor stat a path through it
-				vi.clearAllMocks();
-				await assert_reported(cli(cli_task_args('task', join(locked, 'x\u001b')), config));
-				assert.match(
-					error_text(),
-					/^Can't read `.*s r\\u\{1b\}c\/locked\/x\\u\{1b\}`: permission_denied/
-				);
-			} finally {
-				chmodSync(locked, 0o700);
-			}
+	test("`gro task <dir>` that can't be read or searched prints the path escaped", async () => {
+		require_modes_bind();
+		const parent = join(dir, 's r\u001bc');
+		const locked = join(parent, 'locked');
+		mkdirSync(locked, { recursive: true });
+		chmodSync(locked, 0o000);
+		try {
+			// the listing can't search beneath it
+			await assert_reported(cli(cli_task_args('task', parent), config));
+			assert.match(error_text(), /^Can't read `.*s r\\u\{1b\}c`: permission_denied/);
+			// nor stat a path through it
+			vi.clearAllMocks();
+			await assert_reported(cli(cli_task_args('task', join(locked, 'x\u001b')), config));
+			assert.match(
+				error_text(),
+				/^Can't read `.*s r\\u\{1b\}c\/locked\/x\\u\{1b\}`: permission_denied/
+			);
+		} finally {
+			chmodSync(locked, 0o700);
 		}
-	);
+	});
 
 	test("a forwarded `--help` names the task's command with its path quoted", async () => {
 		write_tasks(['src/a b.task.ts']);

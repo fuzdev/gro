@@ -10,6 +10,7 @@ import { Filer, filter_dependents } from '#lib/internal/filer.ts';
 import type { Disknode } from '#lib/internal/disknode.ts';
 
 import { create_mock_logger, paths } from '../test_helpers.ts';
+import { require_modes_bind } from '../fs_test_helpers.ts';
 import { create_test_disknode, PROCESSED_WAIT } from './filer_test_helpers.ts';
 
 const fixtures_dir = resolve(import.meta.dirname, '../fixtures');
@@ -416,38 +417,35 @@ test('after init, a change queued behind a failing one processes with no further
 	}
 });
 
-// root reads a file with no permissions
-test.skipIf(process.getuid?.() === 0)(
-	'a file that fails to read after its stat has no contents and no times',
-	async () => {
-		const dir = await mkdtemp(join(tmpdir(), 'gro_filer_unreadable_'));
-		const file_path = join(dir, 'a.ts');
-		try {
-			await writeFile(file_path, 'export const a = 1;\n');
-			await chmod(file_path, 0o000); // the stat succeeds and the read fails with `EACCES`
-			const mock_watch_dir = vi.fn((options) => {
-				const mock_watcher: WatchNodeFs = {
-					init: vi.fn(async () => {
-						options.on_change({ type: 'add', path: file_path, is_directory: false });
-					}),
-					close: vi.fn(async () => {})
-				};
-				return mock_watcher;
-			});
-			const filer = new Filer({ watch_dir: mock_watch_dir, dir });
-			await filer.init();
+test('a file that fails to read after its stat has no contents and no times', async () => {
+	require_modes_bind();
+	const dir = await mkdtemp(join(tmpdir(), 'gro_filer_unreadable_'));
+	const file_path = join(dir, 'a.ts');
+	try {
+		await writeFile(file_path, 'export const a = 1;\n');
+		await chmod(file_path, 0o000); // the stat succeeds and the read fails with `EACCES`
+		const mock_watch_dir = vi.fn((options) => {
+			const mock_watcher: WatchNodeFs = {
+				init: vi.fn(async () => {
+					options.on_change({ type: 'add', path: file_path, is_directory: false });
+				}),
+				close: vi.fn(async () => {})
+			};
+			return mock_watcher;
+		});
+		const filer = new Filer({ watch_dir: mock_watch_dir, dir });
+		await filer.init();
 
-			const file = filer.get_by_id(file_path);
-			assert.ok(file);
-			assert.equal(file.contents, null);
+		const file = filer.get_by_id(file_path);
+		assert.ok(file);
+		assert.equal(file.contents, null);
 
-			await filer.close();
-		} finally {
-			await chmod(file_path, 0o644).catch(() => {}); // absent when the write failed
-			await rm(dir, { recursive: true, force: true });
-		}
+		await filer.close();
+	} finally {
+		await chmod(file_path, 0o644).catch(() => {}); // absent when the write failed
+		await rm(dir, { recursive: true, force: true });
 	}
-);
+});
 
 test('an unexpected error processing a change goes to `console` with no log', async () => {
 	const dir = await mkdtemp(join(tmpdir(), 'gro_filer_queue_error_console_'));

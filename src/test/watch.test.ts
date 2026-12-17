@@ -24,6 +24,7 @@ import {
 	assert_fs_error_rejects,
 	create_fs_sandbox,
 	remove_fs_sandbox,
+	require_modes_bind,
 	type FsSandbox
 } from './fs_test_helpers.ts';
 import { paths } from './test_helpers.ts';
@@ -396,8 +397,8 @@ describe('the handle', () => {
 		await assert_fs_error_rejects(watch.dir(gone), 'not_found');
 	});
 
-	test('an unreadable directory rejects with `permission_denied`', async ({ skip }) => {
-		if (process.getuid?.() === 0) skip('root reads every directory');
+	test('an unreadable directory rejects with `permission_denied`', async () => {
+		require_modes_bind();
 		mkdirSync(join(sandbox.root, 'locked'));
 		const locked = sandbox.dir.dir('locked');
 		chmodSync(join(sandbox.root, 'locked'), 0);
@@ -459,8 +460,8 @@ describe('the handle', () => {
 });
 
 describe('rescan', () => {
-	test('a subdirectory that can’t be read is a `rescan` of it', async ({ skip }) => {
-		if (process.getuid?.() === 0) skip('root reads every directory');
+	test('a subdirectory that can’t be read is a `rescan` of it', async () => {
+		require_modes_bind();
 		mkdirSync(join(sandbox.root, 'locked'));
 		chmodSync(join(sandbox.root, 'locked'), 0);
 		try {
@@ -472,8 +473,8 @@ describe('rescan', () => {
 		}
 	});
 
-	test('a subdirectory locked as it’s watched is a `rescan` of it', async ({ skip }) => {
-		if (process.getuid?.() === 0) skip('root reads every directory');
+	test('a subdirectory locked as it’s watched is a `rescan` of it', async () => {
+		require_modes_bind();
 		mkdirSync(join(sandbox.root, 'locked', 'inner'), { recursive: true });
 		const events = await start(sandbox.dir, { recursive: true });
 		chmodSync(join(sandbox.root, 'locked'), 0);

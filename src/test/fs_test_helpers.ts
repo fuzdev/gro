@@ -1,5 +1,14 @@
 import { assert } from 'vitest';
-import { mkdirSync, mkdtempSync, realpathSync, rmdirSync, rmSync, writeFileSync } from 'node:fs';
+import {
+	chmodSync,
+	mkdirSync,
+	mkdtempSync,
+	readdirSync,
+	realpathSync,
+	rmdirSync,
+	rmSync,
+	writeFileSync
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -55,6 +64,49 @@ export const create_removed_dir = (sandbox: FsSandbox): FsReadDir => {
 	const handle = sandbox.dir.dir('removed');
 	rmdirSync(path);
 	return handle;
+};
+
+/**
+ * Why this user's permissions aren't bound by the modes, or `null` when they are, probed once
+ * per module instance and kept, so a test file pays for one probe.
+ */
+let modes_unbound: string | null | undefined;
+
+/**
+ * Throws, naming why, unless this user's permissions are bound by the modes: a fresh directory
+ * given mode `0o000` must refuse a listing. A test of what a mode refuses calls it first, so for
+ * any other user it fails rather than skip, which would report it green, or fail on an assertion
+ * that names no cause. A probe rather than a uid check, so a capability that reads past modes, as
+ * root's or a container's `CAP_DAC_OVERRIDE` does, fails it too.
+ * @throws Error naming the probed directory when the listing isn't refused, or fails otherwise
+ */
+export const require_modes_bind = (): void => {
+	modes_unbound ??= probe_modes_unbound();
+	if (modes_unbound !== null) throw Error(modes_unbound);
+};
+
+const probe_modes_unbound = (): string | null => {
+	const probe = mkdtempSync(join(tmpdir(), 'gro-modes-'));
+	const shut = join(probe, 'shut');
+	try {
+		mkdirSync(shut);
+		chmodSync(shut, 0o000);
+		try {
+			readdirSync(shut);
+		} catch (error) {
+			if ((error as NodeJS.ErrnoException).code === 'EACCES') return null;
+			return `listing ${shut} with mode 0o000 failed otherwise than refused: ${error}`;
+		} finally {
+			chmodSync(shut, 0o755);
+		}
+		return (
+			`${shut} was listed with mode 0o000, so this user's permissions aren't bound by the ` +
+			'modes (root, or `CAP_DAC_OVERRIDE`), and the test checks what a mode refuses. ' +
+			'Run it as a user the modes bind'
+		);
+	} finally {
+		rmSync(probe, { recursive: true, force: true });
+	}
 };
 
 export const remove_fs_sandbox = (sandbox: FsSandbox): void => {
