@@ -567,6 +567,10 @@ export interface FsDir extends FsReadDir {
 	 * without `recursive`, a directory, is the failure whatever `to` is, and a directory is
 	 * refused before anything at `to` is touched. A missing entry or a non-directory, which could
 	 * be either end's, names `to` when the source is there, a dangling symlink included, else `from`.
+	 * Any other failure on the way to `to`, a loop, a name too long, a directory it can't search,
+	 * or a path leaving the handle, names `to`, the way ending at `to`'s directory without
+	 * `recursive` when a `/` follows `to`, and for a dangling symlink at `from` when none does;
+	 * any other, a refusal at `to` included, `from`.
 	 * @throws `TypeError` - for a path that isn't a well-formed string or holds a NUL byte
 	 * @throws `FsError` - `not_found`, `not_a_directory`, `is_a_directory` for a directory without
 	 * `recursive`, a directory at `to`, and without `recursive` a `to` a `/` follows, whatever it

@@ -969,7 +969,8 @@
 				"to_sub": "sub",
 				"to_file": "a.txt",
 				"escape": "../outside.txt",
-				"absolute": "/proc/self/status"
+				"absolute": "/proc/self/status",
+				"loop": "loop"
 			}
 		},
 		"differs": []

@@ -78,9 +78,21 @@ pub enum CopyError {
     At { end: RenameEnd, error: io::Error },
 }
 
-/// A copy's failed call, by the end whose call it was: the source's read,
-/// or the destination's write.
-type Failed = (RenameEnd, io::Error);
+/// Where a copy's failed call was, which decides the end its failure names
+/// ([`copy`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CopyCall {
+    /// The source's open or read.
+    Source,
+    /// The way to the destination: its names resolved, its final symlink
+    /// followed where the Node module follows it, before anything is made.
+    Way,
+    /// The destination's open, made, or written, its way resolved.
+    Destination,
+}
+
+/// A copy's failed call, by where it was.
+type Failed = (CopyCall, io::Error);
 
 /// What [`open_in_root`] opens a path as.
 #[derive(Clone, Copy)]
@@ -767,7 +779,11 @@ pub fn rename(
 /// handle at the end whose open left it; a missing entry or a
 /// non-directory on the way, which could be either end's, the destination
 /// when the source is there (`lstat`, a slash after it kept), else the
-/// source; any other failure, the source, a copy refused among them.
+/// source; any other failure on the way to the destination, its final
+/// symlink followed where [`way_failure`] says, a loop, a name too long,
+/// or a directory it can't search, but not the builtin's own descriptors
+/// running out, the destination; and any other, the source, a copy refused
+/// among them.
 pub fn copy(
     root: Arc<OwnedFd>,
     root_path: String,
@@ -782,13 +798,31 @@ pub fn copy(
     let copied = if recursive {
         copy_tree(&root, &root_path, dir, from, to)
     } else {
-        copy_file(dir, from, dir, to)
+        // nothing is made before the destination's open, so the way read
+        // after its failure is the way it took; a `/` after `to` leaves its
+        // final symlink to the open, as the Node module's confinement does
+        let follow = !is_slashed(to);
+        copy_file(dir, from, dir, to).map_err(|(call, error)| {
+            if call == CopyCall::Destination && way_failure(dir, to, follow).is_some() {
+                (CopyCall::Way, error)
+            } else {
+                (call, error)
+            }
+        })
     };
-    copied.map_err(|(side, error)| {
+    copied.map_err(|(call, error)| {
         let either = matches!(error.raw_os_error(), Some(libc::ENOENT | libc::ENOTDIR));
-        let end = if beneath::is_escape(&error) {
-            side
-        } else if either && beneath::stat(dir, from, FinalLink::Keep).is_ok() {
+        let names_to = if beneath::is_escape(&error) {
+            call != CopyCall::Source
+        } else if either {
+            beneath::stat(dir, from, FinalLink::Keep).is_ok()
+        } else {
+            // the builtin's own descriptors running out is no failure of the
+            // way, which the Node module walks holding none
+            call == CopyCall::Way
+                && !matches!(error.raw_os_error(), Some(libc::EMFILE | libc::ENFILE))
+        };
+        let end = if names_to {
             RenameEnd::To
         } else {
             RenameEnd::From
@@ -797,14 +831,40 @@ pub fn copy(
     })
 }
 
-/// The failure of a call at the source.
-const fn at_source(error: io::Error) -> Failed {
-    (RenameEnd::From, error)
+/// Whether `to` ends in `/`, naming a directory, as a lexical path holds
+/// a trailing `/`, `/.`, or `/..`.
+fn is_slashed(to: &Path) -> bool {
+    use std::os::unix::ffi::OsStrExt as _;
+
+    to.as_os_str().as_bytes().ends_with(b"/")
 }
 
-/// The failure of a call at the destination.
+/// What fails on the way to `to` beneath `dir`, as the Node module's
+/// confinement of a copy's destination meets it before anything is made:
+/// its names resolved, its final symlink followed when `follow`, else its
+/// parent's alone. Nothing there is no failure, since a copy makes it.
+fn way_failure(dir: BorrowedFd<'_>, to: &Path, follow: bool) -> Option<io::Error> {
+    let way = if follow {
+        to
+    } else {
+        to.parent()
+            .filter(|parent| !parent.as_os_str().is_empty())
+            .unwrap_or_else(|| Path::new("."))
+    };
+    match beneath::open(dir, way, OpenAs::Path, Links::Beneath) {
+        Err(error) if error.raw_os_error() != Some(libc::ENOENT) => Some(error),
+        _ => None,
+    }
+}
+
+/// The failure of a call at the source.
+const fn at_source(error: io::Error) -> Failed {
+    (CopyCall::Source, error)
+}
+
+/// The failure of a call at the destination, its way resolved.
 const fn at_destination(error: io::Error) -> Failed {
-    (RenameEnd::To, error)
+    (CopyCall::Destination, error)
 }
 
 /// A copy refused for `why`, a failure with no OS code, which no grant
@@ -891,6 +951,11 @@ fn copy_tree(
             // a dangling final symlink, which `cp` copies as the link
             return match beneath::stat(dir, from, FinalLink::Keep) {
                 Ok(stat) if stat.kind == FileKind::Symlink => {
+                    // the link is copied, never followed, so only a `/`
+                    // after `to` follows its final symlink on the way
+                    if let Some(error) = way_failure(dir, to, is_slashed(to)) {
+                        return Err((CopyCall::Way, error));
+                    }
                     make_parents(dir, to)?;
                     let target =
                         beneath::read_link(dir, from, FinalLink::Keep).map_err(at_source)?;
@@ -905,7 +970,8 @@ fn copy_tree(
     let destination = match beneath::open(dir, to, OpenAs::Path, Links::Beneath) {
         Ok(destination) => Some(std::fs::File::from(destination)),
         Err(error) if error.raw_os_error() == Some(libc::ENOENT) => None,
-        Err(error) => return Err(at_destination(error)),
+        // the first call to reach `to`, so its failure is the way's
+        Err(error) => return Err((CopyCall::Way, error)),
     };
     let found = destination
         .as_ref()

@@ -1,8 +1,7 @@
 use std::os::fd::AsFd as _;
 use std::path::Path;
 
-use super::{make_parents, open_root};
-use crate::host::fs::roots::RenameEnd;
+use super::{CopyCall, make_parents, open_root};
 
 /// `make_parents` beneath a fresh directory holding a file, a directory,
 /// and symlinks to each, to nothing, to themselves, and out of it: a
@@ -29,7 +28,7 @@ fn a_copy_s_parents_there_pass_only_as_a_directory() {
     let root = open_root(&dir).unwrap();
     let parents = |to: &str| make_parents(root.as_fd(), Path::new(to));
     let errno = |to: &str| match parents(to) {
-        Err((RenameEnd::To, error)) => error.raw_os_error(),
+        Err((CopyCall::Destination, error)) => error.raw_os_error(),
         other => panic!("{to}: {other:?}"),
     };
     for passing in ["x", "sub/x", "sub/x/", "to_sub/x", "made/deep/x"] {

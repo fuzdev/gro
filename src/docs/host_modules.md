@@ -314,7 +314,10 @@ How each part is built is in the module docs of `crates/gro_runtime/src/host/fs.
   A file at `from` is copied as without `recursive`, written in place over a file, so a file held open sees it, while a file inside the tree is made anew over what's there;
   a dangling symlink at `from` is copied as the link, over a symlink at `to` too;
   and a file copied with `recursive` to a dangling symlink makes the link's target, or is `not_found` when the target's parent is missing.
-  Its error names `from` or `to`, never an entry inside, as on Node: `to` for a path leaving the handle there, or a missing entry or a non-directory on the way when `from` is there, else `from`, a refusal at `to` included;
+  Its error names `from` or `to`, never an entry inside, as on Node: a missing entry or a non-directory, which could be either end's, names `to` when `from` is there, else `from`;
+  any other failure on the way to `to`, a path leaving the handle, a loop, a name too long, or a directory it can't search, names `to`,
+  the way ending at `to`'s directory where the copy doesn't follow its final symlink, without `recursive` when a `/` follows `to` and for a dangling symlink at `from` when none does;
+  any other failure names `from`, a refusal at `to` included;
   its cause names both ends as a `rename`'s does.
 - A `copy` takes neither half of the rule `remove` and `rename` keep.
   It never removes or replaces a directory, so a root's stays where it is.

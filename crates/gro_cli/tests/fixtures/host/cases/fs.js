@@ -234,6 +234,24 @@ const steps = async (dir, calls) => {
 	return ended;
 };
 
+/** A name longer than Linux's `NAME_MAX`, which no path may hold. */
+const LONG_NAME = 'n'.repeat(256);
+
+/**
+ * `call` with `dir`'s `shut/` given `mode`, then given back its bits, so the tree after it lists.
+ * @param {import('../../../../../../src/lib/fs.ts').FsDir} dir
+ * @param {number} mode
+ * @param {() => Promise<unknown>} call
+ */
+const shut = (dir, mode, call) => async () => {
+	await dir.set_mode('shut', mode);
+	try {
+		return await call();
+	} finally {
+		await dir.set_mode('shut', 0o755);
+	}
+};
+
 /**
  * The scenarios of the fs module, by name, each run in the project the fixtures are, whose
  * `fs/` directory holds the tree.
@@ -1384,7 +1402,47 @@ const SCENARIOS = {
 				await dir.mkdir('z');
 				await dir.write('z/u', 'a file where the tree has a directory');
 				return dir.copy('d1', 'z', { recursive: true });
-			}
+			},
+			// which end a failure names: `to` for one on the way to it, a loop, a name too long, or
+			// a directory it can't search, but `from` for a refusal once there, plain and recursive
+			through_a_loop_to: () => dir.copy('a.txt', 'loop/x'),
+			through_a_loop_to_recursive: () => dir.copy('a.txt', 'loop/x', { recursive: true }),
+			a_tree_through_a_loop_to: () => dir.copy('t', 'loop/x', { recursive: true }),
+			a_dangling_link_through_a_loop_to: () => dir.copy('dang', 'loop/x', { recursive: true }),
+			a_loop_to: () => dir.copy('a.txt', 'loop'),
+			a_loop_to_recursive: () => dir.copy('a.txt', 'loop', { recursive: true }),
+			through_a_long_name_to: () => dir.copy('a.txt', `${LONG_NAME}/x`),
+			through_a_long_name_to_recursive: () =>
+				dir.copy('a.txt', `${LONG_NAME}/x`, { recursive: true }),
+			a_long_name_to: () => dir.copy('a.txt', LONG_NAME),
+			// a link copied as the link, never followed, so its name is met making it
+			a_dangling_link_to_a_long_name: () => dir.copy('dang', LONG_NAME, { recursive: true }),
+			// the parent made first, so the name too long is met making it, as on Node
+			a_long_name_after_a_missing_parent_recursive: () =>
+				dir.copy('a.txt', `made/${LONG_NAME}`, { recursive: true }),
+			through_a_file_to_recursive: () => dir.copy('a.txt', 'a.txt/x', { recursive: true }),
+			both_missing_recursive: () => dir.copy('nothing', 'missing/x', { recursive: true }),
+			a_shut_directory: () => dir.mkdir('shut/in', { recursive: true }),
+			through_a_shut_directory_to: shut(dir, 0o000, () => dir.copy('a.txt', 'shut/in/x')),
+			through_a_shut_directory_to_recursive: shut(dir, 0o000, () =>
+				dir.copy('a.txt', 'shut/in/x', { recursive: true })
+			),
+			a_dangling_link_through_a_shut_directory_to: shut(dir, 0o000, () =>
+				dir.copy('dang', 'shut/in/x', { recursive: true })
+			),
+			a_dangling_link_through_a_shut_directory_slashed: shut(dir, 0o000, () =>
+				dir.copy('dang', 'shut/x/', { recursive: true })
+			),
+			// a `/` after `to` leaves its last name to the open, which the kernel refuses as a
+			// directory's to make, so only the way to `shut` is taken
+			into_a_shut_directory_slashed: shut(dir, 0o000, () => dir.copy('a.txt', 'shut/x/')),
+			into_a_directory_it_cant_write: shut(dir, 0o555, () => dir.copy('a.txt', 'shut/x')),
+			into_a_directory_it_cant_write_recursive: shut(dir, 0o555, () =>
+				dir.copy('a.txt', 'shut/x', { recursive: true })
+			),
+			a_dangling_link_into_a_directory_it_cant_write: shut(dir, 0o555, () =>
+				dir.copy('dang', 'shut/x', { recursive: true })
+			)
 		});
 	},
 	// `temp_dir` under the temporary directory the case names, `scratch/`: each directory's path
