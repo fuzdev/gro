@@ -55,7 +55,7 @@
 // The explorer, which no gate runs, walks a range of fresh seeds on both runtimes and prints the
 // first that differs or breaks an invariant: `GRO_FS_WALKS=<from>..<to>` before
 // `cargo test -p gro_cli --test host -- --ignored explore_fs_walks` (`tests/host/differential.rs`),
-// run alone, as printed, since it writes the `scratch/` the cases do. A walk it finds joins
+// in a copy of the fixtures of its own, as the cases run. A walk it finds joins
 // `fs_walks_found.js`, its ops through the step that mattered as it printed them, once its
 // difference is fixed or named in `FINDINGS` by what the tree holds.
 

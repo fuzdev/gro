@@ -21,7 +21,7 @@ use serde_json::Value;
 
 use crate::fixtures;
 use crate::support::{
-    fgro_command, past_network_note, require_modes_bind, run_may_start_a_program, spawn,
+    Scratch, fgro_command, past_network_note, require_modes_bind, run_may_start_a_program, spawn,
     without_unboxed_note,
 };
 
@@ -39,9 +39,9 @@ fn read_json(file: &str) -> Value {
 
 /// A case of the table: its name, its host module, the arguments it's run
 /// with, `gro run`'s flags before the entry, the environment it's run in,
-/// which holds nothing else, a `{cwd}` in a value the fixtures' directory,
-/// the unix sockets that listen while it runs, by path relative to the
-/// fixtures, which git can't hold, the directory it
+/// which holds nothing else, a `{cwd}` in a value the copy of the fixtures
+/// it runs in, the unix sockets that listen while it runs, by path
+/// relative to the fixtures, which git can't hold, the directory it
 /// writes in, the values that differ by design on gro, and the lines
 /// gro prints for what its rules refused, which fail the run there,
 /// where Node has no such rule.
@@ -86,17 +86,59 @@ impl ScratchDir {
     }
 }
 
-/// Held by each test that writes the fixtures' `scratch/`, for its whole
-/// run: the cases' scratch directories and the walks share it, and libtest
-/// runs this target's tests at once, so two of them would remove each
-/// other's.
-static FIXTURES_SCRATCH: std::sync::Mutex<()> = std::sync::Mutex::new(());
+/// A copy of the fixtures, for one test's runs, as the oracle runs its
+/// cases: what a case writes never lands in the checkout, and each test
+/// writes only its own copy, so libtest running this target's tests at
+/// once can't have one remove another's scratch directory. The copy is
+/// `host` in a fresh directory under the target's temporary directory,
+/// removed with the returned [`Scratch`], made by `cp -a`, which keeps each
+/// symlink as it is and every mode, and is the only writer of the
+/// executables the spawn cases start, so no descriptor of this process
+/// holds one open for writing as a sibling test's child execs.
+fn fixtures_copy(test: &str) -> (Scratch, PathBuf) {
+    let scratch = Scratch::new(test, &[]);
+    let copy = scratch.0.join("host");
+    let output = std::process::Command::new("cp")
+        .arg("-a")
+        .arg(fixtures())
+        .arg(&copy)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "cp -a {} {}: {}",
+        fixtures().display(),
+        copy.display(),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    (scratch, copy)
+}
 
-/// Holds [`FIXTURES_SCRATCH`], as well after a test that panicked holding it.
-fn hold_fixtures_scratch() -> std::sync::MutexGuard<'static, ()> {
-    FIXTURES_SCRATCH
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
+/// A side's value at a place where the sides differ: its value, or none
+/// where it has no key or index there.
+type Side = Option<Value>;
+
+/// The first place, a JSON pointer, where `left` and `right` differ, with
+/// the value each has there; none when they are equal.
+fn first_difference(left: &Value, right: &Value) -> Option<(String, Side, Side)> {
+    let child = |at: String, left: Option<&Value>, right: Option<&Value>| match (left, right) {
+        (Some(left), Some(right)) => first_difference(left, right)
+            .map(|(inner, left, right)| (format!("{at}{inner}"), left, right)),
+        (left, right) => Some((at, left.cloned(), right.cloned())),
+    };
+    match (left, right) {
+        _ if left == right => None,
+        (Value::Object(lefts), Value::Object(rights)) => {
+            let keys: BTreeSet<&String> = lefts.keys().chain(rights.keys()).collect();
+            keys.into_iter().find_map(|key| {
+                let at = format!("/{}", key.replace('~', "~0").replace('/', "~1"));
+                child(at, lefts.get(key), rights.get(key))
+            })
+        }
+        (Value::Array(lefts), Value::Array(rights)) => (0..lefts.len().max(rights.len()))
+            .find_map(|index| child(format!("/{index}"), lefts.get(index), rights.get(index))),
+        _ => Some((String::new(), Some(left.clone()), Some(right.clone()))),
+    }
 }
 
 /// A value of a case's output that differs by design.
@@ -110,7 +152,7 @@ struct Difference {
 }
 
 /// What a case's argument, or a part of an environment variable's value,
-/// is when it names the fixtures' directory.
+/// is when it names the copy of the fixtures it runs in.
 const CWD: &str = "{cwd}";
 
 /// What a difference's value is when it's the name gro prints.
@@ -239,7 +281,7 @@ impl Sockets {
     /// A socket listening at each of `paths`, relative to `dir`, a socket an
     /// earlier run left there removed first. Each binds through its
     /// directory's descriptor, `/proc/self/fd/<fd>/<name>`, so the address
-    /// fits `sun_path` however long the checkout's path is.
+    /// fits `sun_path` however long the copy's path is.
     fn listen(dir: &Path, paths: &[String]) -> Self {
         use std::os::fd::AsRawFd as _;
         use std::os::unix::fs::FileTypeExt as _;
@@ -282,13 +324,15 @@ impl Drop for Sockets {
 /// code Node's did, prints nothing on stderr, and prints what Node's did but
 /// for the case's named differences; a case whose calls gro's rules
 /// refuse prints the refusals it names on stderr instead, and turns Node's 0
-/// into 1.
+/// into 1. Every case runs, in a copy of the fixtures ([`fixtures_copy`]),
+/// and the failure names each that differs, with what: its stderr, its exit
+/// code, and the first place its output differs.
 #[test]
 fn each_case_matches_the_node_implementation_but_for_its_named_differences() {
     require_modes_bind("each_case_matches_the_node_implementation_but_for_its_named_differences");
-    let _scratch = hold_fixtures_scratch();
+    let (_copy, started_in) = fixtures_copy("host_differential");
     let expected = read_json("expected.json");
-    let started_in = fixtures().canonicalize().unwrap();
+    let mut differ = Vec::new();
     for case in cases() {
         let mut args = vec!["run"];
         args.extend(case.flags.iter().map(String::as_str));
@@ -327,22 +371,39 @@ fn each_case_matches_the_node_implementation_but_for_its_named_differences() {
             stderr
         };
         let stdout = String::from_utf8(output.stdout).unwrap();
+        let code = output.status.code().map(i64::from);
+        let mut held = |what: &str, printed: String, held_to: String| {
+            if printed != held_to {
+                differ.push(format!(
+                    "{}: {what}\n  {BINARY_NAME}: {printed}\n  held to: {held_to}",
+                    case.name
+                ));
+                // printed now too, so a later case's panic loses none
+                eprintln!("{}", differ.last().unwrap());
+            }
+        };
         // the run's box makes its private directory in the temporary
         // directory, which it refuses in the project, where this case has it
         if cfg!(feature = "snapshot")
             && let Some((_, temp)) = case.env.iter().find(|(name, _)| name == "TMPDIR")
         {
-            assert_eq!(output.status.code(), Some(2), "{}: {stderr}", case.name);
-            assert_eq!(
-                stderr,
+            held(
+                "the exit code",
+                format!("{code:?}"),
+                format!("{:?}", Some(2)),
+            );
+            held(
+                "stderr",
+                format!("{stderr:?}"),
                 format!(
-                    "error: the kernel box makes the run's private directory in the OS's \
-                     temporary directory, and {} is inside the project, where the run could \
-                     write what later commands read: point TMPDIR outside the project\n",
-                    started_in.join(temp).display()
+                    "{:?}",
+                    format!(
+                        "error: the kernel box makes the run's private directory in the OS's \
+                         temporary directory, and {} is inside the project, where the run could \
+                         write what later commands read: point TMPDIR outside the project\n",
+                        started_in.join(temp).display()
+                    )
                 ),
-                "{}",
-                case.name
             );
             continue;
         }
@@ -350,25 +411,47 @@ fn each_case_matches_the_node_implementation_but_for_its_named_differences() {
         for line in &case.refused {
             writeln!(refusals, "{line}").unwrap();
         }
-        assert_eq!(stderr, refusals, "{}: {stdout}", case.name);
+        held("stderr", format!("{stderr:?}"), format!("{refusals:?}"));
         let node = &expected[&case.name];
-        let code = match node["code"].as_i64() {
+        let node_code = match node["code"].as_i64() {
             Some(0) if !case.refused.is_empty() => Some(1),
             code => code,
         };
-        assert_eq!(output.status.code().map(i64::from), code, "{}", case.name);
-        let printed: Value = serde_json::from_str(&stdout)
-            .unwrap_or_else(|error| panic!("{}: {error}: {stdout}", case.name));
-        let mut held_to = node["output"].clone();
-        for difference in case.differs {
-            set_at(&mut held_to, &difference.at, difference.fgro);
-        }
-        assert_eq!(
-            printed, held_to,
-            "{}: fgro's output, then Node's with the case's differences",
-            case.name
+        held(
+            "the exit code",
+            format!("{code:?}"),
+            format!("{node_code:?}"),
         );
+        let printed: Value = match serde_json::from_str(&stdout) {
+            Ok(printed) => printed,
+            Err(error) => {
+                held("stdout, not JSON", format!("{stdout:?}"), error.to_string());
+                continue;
+            }
+        };
+        let mut held_to = node["output"].clone();
+        for difference in &case.differs {
+            set_at(&mut held_to, &difference.at, difference.fgro.clone());
+        }
+        if let Some((at, printed, held_to)) = first_difference(&printed, &held_to) {
+            // a JSON string prints quoted, so no value can read as this
+            let shown = |side: Side| side.map_or_else(|| "no value".to_owned(), |v| v.to_string());
+            let at = if at.is_empty() {
+                "the root".to_owned()
+            } else {
+                format!("`{at}`")
+            };
+            differ.push(format!(
+                "{}: the output, held to Node's with the case's differences, first differs at \
+                 {at}\n  {BINARY_NAME}: {}\n  held to: {}",
+                case.name,
+                shown(printed),
+                shown(held_to)
+            ));
+            eprintln!("{}", differ.last().unwrap());
+        }
     }
+    assert!(differ.is_empty(), "\n{}", differ.join("\n"));
 }
 
 /// The walks of `cases/fs_walk.js` (`cases.json`'s `fs_walks` cases), run
@@ -376,14 +459,14 @@ fn each_case_matches_the_node_implementation_but_for_its_named_differences() {
 /// other printed: under `gro run` and on Node, each case is run whatever an
 /// earlier one did, and each invariant a walk breaks is printed as
 /// `<runtime>: <what broke> (<walk and step>, <case>)`. The differential
-/// above stops at its first case that differs, before any walk, so a
-/// mistake in one runtime's `fs` that a walk's invariant sees shows here,
-/// named by the invariant, as it would on the other.
+/// above holds gro to what Node printed when `expected.json` was written,
+/// so a mistake in the Node twin's `fs`, or one both runtimes share, that a
+/// walk's invariant sees shows here, named by the invariant, and one in the
+/// builtin's shows here as it would on Node.
 #[test]
 fn the_walks_break_no_invariant_on_either_runtime() {
     require_modes_bind("the_walks_break_no_invariant_on_either_runtime");
-    let _scratch = hold_fixtures_scratch();
-    let started_in = fixtures().canonicalize().unwrap();
+    let (_copy, started_in) = fixtures_copy("host_walks");
     // found before the walks' environment is cleared
     let node = gro_runtime::find_on_path("node", std::env::var("PATH").ok().as_deref())
         .unwrap()
@@ -400,7 +483,8 @@ fn the_walks_break_no_invariant_on_either_runtime() {
         on_gro.extend(case.args.iter().map(String::as_str));
         let mut on_node = std::process::Command::new(&node);
         on_node
-            .args(["on_node.js", case.module.as_str()])
+            .arg(fixtures().join("on_node.js"))
+            .arg(&case.module)
             .args(&case.args);
         for (runtime, mut command) in [(BINARY_NAME, fgro_command(&on_gro)), ("node", on_node)] {
             command.env_clear().current_dir(&started_in);
@@ -448,21 +532,19 @@ const FS_WALKS_PER_RUN: u32 = 100;
 /// differs, naming it and its first step that differs, or that breaks an
 /// invariant on either, printing what the walk threw, which names its seed
 /// and step. A walk it finds joins `cases/fs_walks_found.js` as its ops,
-/// which a change to the draws leaves as they were. It writes in
-/// the fixtures' own `scratch`, as the cases do, so nothing else may change
-/// the fixtures while it runs, which the walk's invariant would see.
+/// which a change to the draws leaves as they were. It writes in its own
+/// copy of the fixtures ([`fixtures_copy`]), as the cases do.
 #[test]
 #[ignore = "walks fresh seeds on Node and gro: GRO_FS_WALKS=<from>..<to> cargo test -p gro_cli \
             --test host -- --ignored explore_fs_walks"]
 fn explore_fs_walks() {
     require_modes_bind("explore_fs_walks");
-    let _scratch = hold_fixtures_scratch();
     let range = std::env::var(FS_WALKS).unwrap_or_else(|_| panic!("{FS_WALKS}=<from>..<to>"));
     let (from, to) = range
         .split_once("..")
         .and_then(|(from, to)| Some((from.parse::<u32>().ok()?, to.parse::<u32>().ok()?)))
         .unwrap_or_else(|| panic!("{FS_WALKS}=<from>..<to>, not {range}"));
-    let dir = fixtures().canonicalize().unwrap();
+    let (_copy, dir) = fixtures_copy("host_explore_walks");
     let scratch = ScratchDir {
         dir: "scratch".to_owned(),
         links: Vec::new(),
@@ -494,7 +576,7 @@ fn explore_fs_walks() {
         let count = FS_WALKS_PER_RUN.min(to - seed);
         let walks = ["fs", "walks", &seed.to_string(), &count.to_string(), &steps];
         let mut on_node = std::process::Command::new(&node);
-        on_node.arg("on_node.js").args(walks);
+        on_node.arg(fixtures().join("on_node.js")).args(walks);
         let mut gro = vec!["run", "--allow-write=scratch", "on_fgro.js"];
         gro.extend(walks);
         let (node_ok, node_lines, node_stderr) = run(on_node, "node");

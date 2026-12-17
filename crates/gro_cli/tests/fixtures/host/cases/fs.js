@@ -7,7 +7,7 @@ import { FOUND } from './fs_walks_found.js';
 // whose UTF-8 order isn't their UTF-16 order, and symlinks that stay inside, climb out, are
 // absolute, and dangle; and a unix socket at `fs/socket` for the case that names it, which
 // the case's runner makes, since git holds none. Each path a value or an error names is shown
-// with the project's path as `{project}`, since the checkout's path is the machine's.
+// with the project's path as `{project}`, since the path the cases run in is the machine's.
 
 /** @type {string} */
 let project = '';

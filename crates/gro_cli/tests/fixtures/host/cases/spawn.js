@@ -9,7 +9,7 @@ import { describe, thrown } from '../describe.js';
 // a relative `PATH` entry names, which the walk skips too; `bin/emit` is a `#!` script whose
 // first argument says what it does when it's started. Each case's `PATH` names these by `{cwd}`,
 // the fixtures' directory, and each path a value or an error names is shown with the project's
-// path as `{project}`, since the checkout's path is the machine's. The cases that start a program
+// path as `{project}`, since the path the cases run in is the machine's. The cases that start a program
 // start `emit`, and `run`'s children, which share this process's stdout, print nothing.
 
 /** @type {string} */
