@@ -1,11 +1,12 @@
 // A seeded walk of the fs module's handle ops, for `cases/fs.js`'s `walk` and `walks`: a short
 // sequence of ops picked by a PRNG of the walk's own, each through one of the handles the walk
 // holds, on a tree it makes beneath `scratch/w`, printing each step's op, how it ended (a value's
-// shape or an error's `kind`, never a message), and a digest of the tree after it, then the tree
-// at the end. The Node module and gro's builtin run the same seed to the same ops, so a step where
-// they part shows as the first line that differs. The walk holds no model of what an op should
-// do: it compares the two modules with each other, and holds three invariants on each, any break
-// thrown naming the seed and the step, so it fails the run on either runtime:
+// shape or an error's `kind` and `path`, the project's path as `{project}`, never a message), and
+// a digest of the tree after it, then the tree at the end. The Node module and gro's builtin run
+// the same seed to the same ops, so a step where they part shows as the first line that differs.
+// The walk holds no model of what an op should do: it compares the two modules with each other,
+// and holds three invariants on each, any break thrown naming the seed and the step, so it fails
+// the run on either runtime:
 //
 // - nothing outside the walk's root changes: the names `scratch/` holds, what
 //   `scratch/side.txt` and `scratch/side/` hold, which the run may write, so only the module
@@ -163,26 +164,33 @@ const show_value = (/** @type {any} */ value, /** @type {string} */ project) => 
 	return `ok ${typeof value}`;
 };
 
-/** An op's error, shown by its kind, or its class when it has none. */
-const show_error = (/** @type {any} */ error) =>
-	typeof error?.kind === 'string' ? error.kind : (error?.constructor?.name ?? typeof error);
+/**
+ * An op's error, shown by its kind, or its class when it has none, then the path it names, if it
+ * names one, with the project's path as `{project}`.
+ */
+const show_error = (/** @type {any} */ error, /** @type {string} */ project) => {
+	const kind =
+		typeof error?.kind === 'string' ? error.kind : (error?.constructor?.name ?? typeof error);
+	const path = error?.path;
+	return typeof path === 'string' ? `${kind} ${path.split(project).join('{project}')}` : kind;
+};
 
 /**
  * How `call` ended: `ok` and its value's shape, or `threw` at the call or `rejected` after it,
- * with the error's kind.
+ * with the error's kind and path.
  */
 const ended = async (/** @type {() => unknown} */ call, /** @type {string} */ project) => {
 	let value;
 	try {
 		value = call();
 	} catch (error) {
-		return { ok: false, shown: `threw ${show_error(error)}`, value: undefined };
+		return { ok: false, shown: `threw ${show_error(error, project)}`, value: undefined };
 	}
 	try {
 		const settled = await value;
 		return { ok: true, shown: show_value(settled, project), value: settled };
 	} catch (error) {
-		return { ok: false, shown: `rejected ${show_error(error)}`, value: undefined };
+		return { ok: false, shown: `rejected ${show_error(error, project)}`, value: undefined };
 	}
 };
 
@@ -304,7 +312,12 @@ export const walk = async (ns, seed, steps) => {
 	} catch (error) {
 		if (error instanceof WalkBroke) throw error;
 		// what the walk itself calls failed, as when an op took the walk's root away
-		throw new WalkBroke(seed, at.step, `the walk's own call failed: ${show_error(error)}`, error);
+		throw new WalkBroke(
+			seed,
+			at.step,
+			`the walk's own call failed: ${show_error(error, ns.fs.project.path)}`,
+			error
+		);
 	}
 };
 
