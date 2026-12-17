@@ -28,6 +28,10 @@
 // a capability that reads past modes, as root's or a container's `CAP_DAC_OVERRIDE` does, fails
 // it too; where it doesn't, `--write` and `--check` both exit 2 naming why: `--write` would
 // record that user's answers, and `--check` would fail on them as a diff that names no cause.
+//
+// Both modes also hold the seeded fs walks to what `cases/fs_walk.js`'s header says they reach
+// (`walk_census`), and exit 1 naming each thing no walk reaches, `--write` once the file is
+// written.
 
 import { spawnSync } from 'node:child_process';
 import {
@@ -47,6 +51,18 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { finish_oracle, read_oracle_mode } from '../../../../oracle_runner.js';
+import {
+	FINDINGS,
+	label_tokens,
+	ODD_PATHS,
+	OUTCOMES,
+	PATHS,
+	RULES,
+	TARGETS,
+	VARIANTS,
+	variant_of
+} from './cases/fs_walk.js';
+import { FOUND } from './cases/fs_walks_found.js';
 
 const mode = read_oracle_mode();
 
@@ -185,6 +201,156 @@ try {
 	}
 } finally {
 	rmSync(temp, { recursive: true, force: true });
+}
+
+/** The ops of a walk's step that write, for the census of what each kind of handle did. */
+const WALK_WRITES = new Set([
+	'mkdir',
+	'write',
+	'open_write',
+	'rename',
+	'copy',
+	'remove',
+	'symlink',
+	'set_mode',
+	'set_times',
+	'sync',
+	'kept_write'
+]);
+
+/** A walk's step as it prints: its index, its handle's name, its label, and how it ended. */
+const WALK_STEP =
+	/^(\d+) (\S+) (.*?): (skipped, (?:by design|a finding): (\S+)|(ok|rejected|threw)\b ?(\S*).*)$/;
+
+/**
+ * What the seeded walks reach that their header says they do, each a line naming what's missing:
+ * the committed walks of `fs_walks` reach every variant of every op, every path a step names and
+ * every link target, every way a step ends, and a reading and a writing op through each kind of
+ * handle; no walk ends a way `OUTCOMES` doesn't list; every rule and finding is reached by some
+ * walk; and each walk the explorer found (`fs_walks_found.js`) keeps its ops through the last step
+ * it was found for, which its replay holds to what each step prints.
+ * @param {Record<string, any>} results
+ * @returns {Array<string>}
+ */
+const walk_census = (results) => {
+	/** @type {Array<string>} */
+	const missing = [];
+	/** @param {string} name */
+	const walks_of = (name) => {
+		const result = results[name];
+		if (result === undefined || result.code !== 0) {
+			missing.push(`${name} didn't run, or failed: ${JSON.stringify(result)}`);
+			return [];
+		}
+		return /** @type {Array<{steps: Array<string>}>} */ (result.output);
+	};
+	const committed = walks_of('fs_walks');
+	const found = walks_of('fs_walks_found');
+	const reached = {
+		variants: new Set(),
+		paths: new Set(),
+		targets: new Set(),
+		outcomes: new Set(),
+		handles: new Set(),
+		skips: new Set()
+	};
+	/**
+	 * @param {Array<{seed?: number, name?: string, steps: Array<string>}>} walks
+	 * @param {boolean} counted
+	 */
+	const scan = (walks, counted) => {
+		for (const { seed, name, steps } of walks) {
+			const id = name ?? `seed ${seed}`;
+			/** @type {Map<string, string>} */
+			const kinds = new Map([['h0', 'the root']]);
+			for (const line of steps) {
+				const match = WALK_STEP.exec(line);
+				if (match === null) {
+					missing.push(`${id} prints a step the census can't read: ${line}`);
+					continue;
+				}
+				const [, , handle, label, , skip, how, kind] = match;
+				if (skip !== undefined) {
+					reached.skips.add(skip);
+					continue;
+				}
+				const outcome = how === 'ok' ? 'ok' : `${how} ${kind}`;
+				if (!OUTCOMES.includes(outcome)) {
+					missing.push(`${id} ends a step a way OUTCOMES doesn't list: ${line}`);
+				}
+				if (!counted) continue;
+				const variant = variant_of(label);
+				const verb = variant.split(' ')[0];
+				const strings = label_tokens(label)
+					.filter((token) => token.startsWith('"'))
+					.map((token) => JSON.parse(token));
+				reached.variants.add(variant);
+				reached.outcomes.add(outcome);
+				if (verb === 'rename' || verb === 'copy')
+					strings.forEach((path) => reached.paths.add(path));
+				else if (strings.length > 0 && !verb.startsWith('kept')) reached.paths.add(strings[0]);
+				if (verb === 'symlink') reached.targets.add(strings[1]);
+				const kept = verb === 'kept_read' || verb === 'kept_write' || verb === 'close';
+				const through = kept ? 'a kept file' : kinds.get(handle);
+				reached.handles.add(`${WALK_WRITES.has(verb) ? 'a write' : 'a read'} through ${through}`);
+				const tokens = label_tokens(label);
+				if (how === 'ok' && tokens.at(-2) === 'as' && (verb === 'dir' || verb === 'readonly')) {
+					const parent = kinds.get(handle) ?? '';
+					const narrowed = verb === 'dir' || parent.includes('narrowed');
+					const readonly = verb === 'readonly' || parent.includes('read-only');
+					kinds.set(
+						/** @type {string} */ (tokens.at(-1)),
+						`a ${[narrowed && 'narrowed', readonly && 'read-only'].filter(Boolean).join(' ')} handle`
+					);
+				}
+			}
+		}
+	};
+	scan(committed, true);
+	scan(found, false);
+	const handles = [
+		'the root',
+		'a narrowed handle',
+		'a read-only handle',
+		'a narrowed read-only handle'
+	];
+	/** @type {Array<[string, Array<string>, Set<string>]>} */
+	const wanted = [
+		['op variant', VARIANTS, reached.variants],
+		['path', [...PATHS, ...ODD_PATHS], reached.paths],
+		['link target', TARGETS, reached.targets],
+		['outcome', OUTCOMES, reached.outcomes],
+		[
+			'kind of handle',
+			[...handles, 'a kept file'].flatMap((h) => [`a read through ${h}`, `a write through ${h}`]),
+			reached.handles
+		]
+	];
+	for (const [what, all, got] of wanted) {
+		for (const item of all) {
+			if (!got.has(item)) missing.push(`fs_walks reaches no ${what} ${JSON.stringify(item)}`);
+		}
+	}
+	for (const name of [...Object.keys(RULES), ...Object.keys(FINDINGS)]) {
+		if (!reached.skips.has(name)) missing.push(`no walk reaches the rule or finding ${name}`);
+	}
+	for (const { name, steps, ops } of FOUND) {
+		for (const { at } of steps) {
+			if (at >= ops.length) missing.push(`${name} keeps no op for its step ${at}`);
+		}
+		if (ops.length !== Math.max(...steps.map(({ at }) => at)) + 1) {
+			missing.push(`${name} keeps ops past the last step it was found for`);
+		}
+	}
+	return missing;
+};
+
+const census = walk_census(results);
+if (census.length > 0) {
+	console.error(
+		`the seeded walks don't reach what fs_walk.js's header says they do:\n${census.join('\n')}`
+	);
+	process.exitCode = 1;
 }
 
 finish_oracle(mode, dir, results, {

@@ -372,7 +372,8 @@ const FS_WALKS_PER_RUN: u32 = 100;
 /// [`FS_WALKS_PER_RUN`] seeds, and fails on the first seed whose walk
 /// differs, naming it and its first step that differs, or that breaks an
 /// invariant on either, printing what the walk threw, which names its seed
-/// and step. A seed it finds becomes a case of `cases.json`. It writes in
+/// and step. A walk it finds joins `cases/fs_walks_found.js` as its ops,
+/// which a change to the draws leaves as they were. It writes in
 /// the fixtures' own `scratch`, as the cases do, so nothing else may change
 /// the fixtures while it runs, which the walk's invariant would see.
 #[test]

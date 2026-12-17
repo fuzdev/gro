@@ -1,5 +1,6 @@
 import { describe, thrown } from '../describe.js';
-import { walk } from './fs_walk.js';
+import { replay, walk } from './fs_walk.js';
+import { FOUND } from './fs_walks_found.js';
 
 // The fs host module over the tree under `fs/`, a directory of the project: files (an empty
 // one, a large one, one whose bytes aren't all UTF-8), a subdirectory, a directory of names
@@ -1611,6 +1612,12 @@ const SCENARIOS = {
 	walk: async (ns, [steps, ...seeds]) => {
 		const walks = [];
 		for (const seed of seeds) walks.push(await walk(ns, Number(seed), Number(steps)));
+		return walks;
+	},
+	// the walks the explorer found, each replayed from the ops it kept (`fs_walks_found.js`)
+	found: async (ns) => {
+		const walks = [];
+		for (const found of FOUND) walks.push(await replay(ns, found));
 		return walks;
 	},
 	// the explorer's walks, each printed as its own line: the first seed, how many, and the steps

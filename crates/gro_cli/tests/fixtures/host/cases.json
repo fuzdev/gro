@@ -992,7 +992,7 @@
 	{
 		"name": "fs_walks",
 		"module": "fs",
-		"args": ["walk", "100", "1", "6", "16", "20", "36", "53", "85", "181"],
+		"args": ["walk", "100", "1", "6", "16", "20", "36", "53", "85", "181", "369"],
 		"flags": ["--allow-write=scratch"],
 		"scratch": {"dir": "scratch", "links": {}},
 		"differs": []
@@ -1000,7 +1000,7 @@
 	{
 		"name": "fs_walks_found",
 		"module": "fs",
-		"args": ["walk", "40", "7", "10", "15", "17", "40", "62", "72", "116", "353", "354", "781", "831", "2087", "11380", "12958", "16684", "16880"],
+		"args": ["found"],
 		"flags": ["--allow-write=scratch"],
 		"scratch": {"dir": "scratch", "links": {}},
 		"differs": []

@@ -38,14 +38,20 @@
 // the cases expect a user the modes bind, which the differential and the oracle check first.
 //
 // `cases.json` runs `fs_walks`, seeds picked so that together they reach every op and its
-// options, every outcome kind, each kind of handle, and every path, and `fs_walks_found`, the
-// seeds the explorer found, among them ones that reach each rule and ops that escape through a
-// link. The explorer, which no gate runs, walks a range
-// of fresh seeds on both runtimes and prints the first that differs or breaks an invariant:
-// `GRO_FS_WALKS=<from>..<to>` before
+// options (`VARIANTS`), every way a step ends (`OUTCOMES`), a read and a write through each kind of
+// handle, every path, and every link target, which `oracle.js`'s census holds under `--write` and
+// `--check`, so a change to the draws that loses one fails there. A seed's walk is its draws,
+// each an index into a list here, so a change to a list or to the order of the draws moves every
+// seed's walk. So `fs_walks_found`, the walks the explorer found, among them ones that reach each
+// rule and ops that escape through a link, keeps each walk as the ops it printed
+// (`fs_walks_found.js`), which `replay` runs again by their labels, whatever the draws.
+//
+// The explorer, which no gate runs, walks a range of fresh seeds on both runtimes and prints the
+// first that differs or breaks an invariant: `GRO_FS_WALKS=<from>..<to>` before
 // `cargo test -p gro_cli --test host -- --ignored explore_fs_walks` (`tests/host/differential.rs`),
-// run alone, as printed, since it writes the `scratch/` the cases do. A seed it finds joins
-// `fs_walks_found` once its difference is fixed or named in `FINDINGS` by what the tree holds.
+// run alone, as printed, since it writes the `scratch/` the cases do. A walk it finds joins
+// `fs_walks_found.js`, its ops through the step that mattered as it printed them, once its
+// difference is fixed or named in `FINDINGS` by what the tree holds.
 
 /**
  * The rules a step's ops are skipped by, since the two modules' outcomes differ by design there,
@@ -74,7 +80,7 @@ const UNCHANGING = new Set();
  * absolute (`{side}`, `scratch/side.txt`'s), names a file as a directory, or ends in `/`, after
  * a directory or a symlink of each kind the walk makes.
  */
-const PATHS = [
+export const PATHS = [
 	'a',
 	'b',
 	'd',
@@ -90,7 +96,7 @@ const PATHS = [
 ];
 
 /** The paths a step names a quarter of the time. */
-const ODD_PATHS = [
+export const ODD_PATHS = [
 	'up',
 	'abs',
 	'loop',
@@ -112,7 +118,7 @@ const ODD_PATHS = [
 ];
 
 /** The targets a symlink the walk makes points at. */
-const TARGETS = ['a', 'd', 'nowhere', '../side.txt', '{side}', 'd/f', '..', 'ln_d', '.'];
+export const TARGETS = ['a', 'd', 'nowhere', '../side.txt', '{side}', 'd/f', '..', 'ln_d', '.'];
 
 /** What a write writes. */
 const DATA = ['', 'x', 'hello', 'a longer text of the walk'];
@@ -283,6 +289,128 @@ const outside_scope = (/** @type {Array<string>} */ lines, /** @type {string} */
  * @typedef {{name: string, file: any, writes: boolean}} Kept
  */
 
+/**
+ * The ops a step picks from by one draw, each `[op, label, call]`: `op` what the invariants read,
+ * `label` what the step prints after its handle's name, `call` the op through `dir`, a write op
+ * borrowed by `method`. Their number and order are the draw's, so a change here moves every seed.
+ * @param {any} dir
+ * @param {(name: string) => (...args: Array<any>) => unknown} method
+ * @param {{p: string, q: string, a: string, b: string, data: string, target: string, target_value: string}} step
+ * @returns {Array<[string, string, any]>}
+ */
+const step_choices = (dir, method, { p, q, a, b, data, target, target_value }) => [
+	['stat', `stat ${a}`, () => dir.stat(p)],
+	['stat', `stat ${a} nofollow`, () => dir.stat(p, { follow: false })],
+	['exists', `exists ${a}`, () => dir.exists(p)],
+	['read', `read_text ${a}`, async () => (await dir.read_text(p)).length],
+	['read_link', `read_link ${a}`, () => dir.read_link(p)],
+	[
+		'list',
+		`list ${a}`,
+		async () => {
+			const names = [];
+			for await (const entry of dir.list(p)) names.push(`${entry.name}:${entry.kind}`);
+			return names;
+		}
+	],
+	['open_read', `open_read ${a}`, () => dir.open_read(p)],
+	['mkdir', `mkdir ${a}`, () => method('mkdir')(p)],
+	['mkdir', `mkdir ${a} recursive`, () => method('mkdir')(p, { recursive: true })],
+	['mkdir', `mkdir ${a} exists_ok`, () => method('mkdir')(p, { exists_ok: true })],
+	['write', `write ${a} ${JSON.stringify(data)}`, () => method('write')(p, data)],
+	[
+		'write',
+		`write ${a} ${JSON.stringify(data)} atomic`,
+		() => method('write')(p, data, { atomic: true })
+	],
+	[
+		'write',
+		`write ${a} ${JSON.stringify(data)} create_new`,
+		() => method('write')(p, data, { create_new: true })
+	],
+	...OPEN_WRITE.map((options) => [
+		'open_write',
+		`open_write ${a} ${JSON.stringify(options)}`,
+		() => method('open_write')(p, options)
+	]),
+	['rename', `rename ${a} ${b}`, () => method('rename')(p, q)],
+	['copy', `copy ${a} ${b}`, () => method('copy')(p, q)],
+	['copy', `copy ${a} ${b} recursive`, () => method('copy')(p, q, { recursive: true })],
+	['remove', `remove ${a}`, () => method('remove')(p)],
+	['remove', `remove ${a} recursive`, () => method('remove')(p, { recursive: true })],
+	['remove', `remove ${a} missing_ok`, () => method('remove')(p, { missing_ok: true })],
+	['symlink', `symlink ${a} ${JSON.stringify(target)}`, () => method('symlink')(p, target_value)],
+	['set_mode', `set_mode ${a}`, null],
+	['set_times', `set_times ${a}`, () => method('set_times')(p, { mtime_ms: 1e12 })],
+	['sync', 'sync', () => method('sync')()],
+	['dir', `dir ${a}`, () => dir.dir(p)],
+	['readonly', 'readonly', () => dir.readonly()]
+];
+
+/**
+ * The tokens of a step's label: each JSON string whole, an options object whole, and each other
+ * word.
+ */
+export const label_tokens = (/** @type {string} */ label) =>
+	label.match(/"(?:[^"\\]|\\.)*"|\{[^}]*\}|\S+/g) ?? [];
+
+/**
+ * An op's variant from its label, its handle's name taken off: the op's name and its options, the
+ * paths, data, link target, mode, and the name it's kept `as` dropped, as `write atomic`.
+ */
+export const variant_of = (/** @type {string} */ label) => {
+	const tokens = label_tokens(label);
+	if (tokens.at(-2) === 'as') tokens.splice(-2);
+	return tokens.filter((token) => !token.startsWith('"') && !/^[0-7]+$/.test(token)).join(' ');
+};
+
+/**
+ * Every variant a step can print, from the ops a draw picks from and those of a kept file, which
+ * the committed walks in `fs_walks` must each reach (`oracle.js`'s census).
+ */
+/**
+ * The ops a draw picks from, by an empty handle: their ops and labels, for the variants and the
+ * draws, which never call them.
+ */
+const CHOICES = step_choices({}, () => () => undefined, {
+	p: '',
+	q: '',
+	a: '"p"',
+	b: '"q"',
+	data: '',
+	target: '',
+	target_value: ''
+});
+
+/** Each op a draw picks from, in the draw's order, by its variant, for a replayed step's lookup. */
+const CHOICE_VARIANTS = CHOICES.map(([, label]) => variant_of(label));
+
+export const VARIANTS = [...new Set(CHOICE_VARIANTS), 'kept_read', 'kept_write', 'close'];
+
+/**
+ * Every way a step ends that the committed walks in `fs_walks` must each reach, and that no walk
+ * may end outside of (`oracle.js`'s census): an error's kind, or its class without one. Neither
+ * module reaches `not_granted` (only the builtin checks a grant, and the walk's handles are
+ * granted) or `no_space`.
+ */
+export const OUTCOMES = [
+	'ok',
+	'rejected TypeError',
+	'rejected already_exists',
+	'rejected io_error',
+	'rejected is_a_directory',
+	'rejected not_a_directory',
+	'rejected not_empty',
+	'rejected not_found',
+	'rejected outside_root',
+	'rejected permission_denied',
+	'threw TypeError',
+	'threw io_error',
+	'threw not_a_directory',
+	'threw not_found',
+	'threw outside_root'
+];
+
 /** The ops that write, which a read-only handle lacks. */
 const WRITES = new Set([
 	'mkdir',
@@ -305,15 +433,118 @@ const WRITES = new Set([
  * @param {number} steps
  */
 export const walk = async (ns, seed, steps) => {
+	const random = prng(seed);
+	const pick = (/** @type {ReadonlyArray<any>} */ items) =>
+		items[Math.floor(random() * items.length)];
+	/** @type {Next} */
+	const next = (handles, kept) => {
+		// the root's handle half the time, so the ops that only it reaches stay common
+		const held = random() < 0.5 ? handles[0] : pick(handles);
+		const from = pick(random() < 0.25 ? ODD_PATHS : PATHS);
+		const to = pick(random() < 0.25 ? ODD_PATHS : PATHS);
+		const data = pick(DATA);
+		const target = pick(TARGETS);
+		const roll = random();
+		const kept_at = kept.length === 0 ? undefined : pick(kept);
+		if (roll < 0.06 && kept_at !== undefined) {
+			return { held, from, to, data, target, kept_at, way: 'kept' };
+		}
+		if (roll < 0.09 && kept_at !== undefined) {
+			return { held, from, to, data, target, kept_at, way: 'close' };
+		}
+		const choice = Math.floor(random() * CHOICES.length);
+		const mode = CHOICES[choice][0] === 'set_mode' ? pick(MODES) : undefined;
+		return { held, from, to, data, target, way: 'choice', choice, mode };
+	};
+	const result = await walk_guarded(ns, `seed ${seed}`, steps, next, undefined);
+	return { seed, ...result };
+};
+
+/**
+ * A walk the explorer found, kept as the steps it printed (`fs_walks_found.js`), each replayed
+ * by its label rather than drawn, so a change to the draws or to what they pick from leaves it
+ * the walk it was; a replayed step that prints another label than the one kept fails the walk.
+ * @typedef {{name: string, seed: number, steps: Array<{at: number, why: string}>, ops: Array<string>}} Found
+ */
+
+/**
+ * Replays `found`'s ops beneath `scratch/w`, returning what each step printed and the tree at
+ * the end, as `walk` does, and leaving `scratch/` empty.
+ * @param {typeof import('../../../../../../src/lib/fs.ts')} ns
+ * @param {Found} found
+ */
+export const replay = async (ns, found) => {
+	/** @type {Next} */
+	const next = (handles, kept, step) => {
+		const tokens = label_tokens(found.ops[step]);
+		const name = /** @type {string} */ (tokens[0]);
+		const rest = tokens.slice(1);
+		if (rest.at(-2) === 'as') rest.splice(-2);
+		const verb = rest[0];
+		const strings = rest.filter((token) => token.startsWith('"')).map((token) => JSON.parse(token));
+		const none = { from: '', to: '', data: '', target: '' };
+		if (verb === 'kept_read' || verb === 'kept_write' || verb === 'close') {
+			const kept_at = kept.find((file) => file.name === name);
+			if (kept_at === undefined) throw new Error(`no kept file ${name}`);
+			return {
+				...none,
+				held: handles[0],
+				data: strings[0] ?? '',
+				kept_at,
+				way: verb === 'close' ? 'close' : 'kept'
+			};
+		}
+		const held = handles.find((handle) => handle.name === name);
+		if (held === undefined) throw new Error(`no handle ${name}`);
+		const choice = CHOICE_VARIANTS.indexOf(variant_of(rest.join(' ')));
+		if (choice === -1) throw new Error(`no op ${rest.join(' ')}`);
+		const second = strings[1] ?? '';
+		return {
+			held,
+			from: strings[0] ?? '',
+			to: verb === 'rename' || verb === 'copy' ? second : '',
+			data: verb === 'write' ? second : '',
+			target: verb === 'symlink' ? second : '',
+			way: 'choice',
+			choice,
+			mode: verb === 'set_mode' ? parseInt(/** @type {string} */ (rest.at(-1)), 8) : undefined
+		};
+	};
+	const result = await walk_guarded(ns, found.name, found.ops.length, next, found.ops);
+	return { name: found.name, ...result };
+};
+
+/**
+ * What a step does, drawn or replayed: the handle it runs through, its paths, data, and link
+ * target, the kept file it runs through and how, or the op of `CHOICES` it picks, with the mode
+ * of a `set_mode`.
+ * @typedef {{held: Held, from: string, to: string, data: string, target: string, kept_at?: Kept, way: 'kept' | 'close' | 'choice', choice?: number, mode?: number}} Step
+ */
+
+/**
+ * The step at `step`, of what the walk holds then.
+ * @typedef {(handles: Array<Held>, kept: Array<Kept>, step: number) => Step} Next
+ */
+
+/**
+ * `walk_from`, any failure of the walk's own calls thrown as the walk's, naming it as `id` and
+ * the step it was at.
+ * @param {typeof import('../../../../../../src/lib/fs.ts')} ns
+ * @param {string} id
+ * @param {number} steps
+ * @param {Next} next
+ * @param {Array<string> | undefined} kept_ops - a replayed walk's ops, each held to what its step printed
+ */
+const walk_guarded = async (ns, id, steps, next, kept_ops) => {
 	/** Where the walk is, a step's index, or `setup` or `end` around them. */
 	const at = { step: /** @type {number | string} */ ('setup') };
 	try {
-		return await walk_from(ns, seed, steps, at);
+		return await walk_from(ns, id, steps, next, kept_ops, at);
 	} catch (error) {
 		if (error instanceof WalkBroke) throw error;
 		// what the walk itself calls failed, as when an op took the walk's root away
 		throw new WalkBroke(
-			seed,
+			id,
 			at.step,
 			`the walk's own call failed: ${show_error(error, ns.fs.project.path)}`,
 			error
@@ -321,30 +552,41 @@ export const walk = async (ns, seed, steps) => {
 	}
 };
 
-/** A walk's invariant broken, or a call of the walk's own failed, naming the seed and the step. */
+/** A walk's invariant broken, or a call of the walk's own failed, naming the walk and the step. */
 class WalkBroke extends Error {
 	constructor(
-		/** @type {number} */ seed,
+		/** @type {string} */ id,
 		/** @type {number | string} */ step,
 		/** @type {string} */ what,
 		/** @type {unknown} */ cause = undefined
 	) {
-		super(`fs walk seed ${seed} step ${step}: ${what}`, { cause });
+		super(`fs walk ${id} step ${step}: ${what}`, { cause });
 	}
 }
 
 /**
- * `walk`'s body, keeping in `at` the step it's at.
+ * A walk's body, each step what `next` gives, keeping in `at` the step it's at.
  * @param {typeof import('../../../../../../src/lib/fs.ts')} ns
- * @param {number} seed
+ * @param {string} id
  * @param {number} steps
+ * @param {Next} next
+ * @param {Array<string> | undefined} kept_ops
  * @param {{step: number | string}} at
  */
-const walk_from = async (ns, seed, steps, at) => {
+const walk_from = async (ns, id, steps, next, kept_ops, at) => {
 	const { fs } = ns;
 	const project = fs.project.path;
 	const fail = (/** @type {number | string} */ step, /** @type {string} */ what) => {
-		throw new WalkBroke(seed, step, what);
+		throw new WalkBroke(id, step, what);
+	};
+	// a replayed step prints the label the walk kept, or the replay isn't the walk it was
+	const held_to_kept = (/** @type {number} */ step, /** @type {string} */ label) => {
+		if (kept_ops !== undefined && label !== kept_ops[step]) {
+			fail(
+				step,
+				`replayed as ${JSON.stringify(label)}, where the walk kept ${JSON.stringify(kept_ops[step])}`
+			);
+		}
 	};
 	const project_before = await outside(fs.project.readonly());
 	const scratch = await fs.open_dir(`${project}/scratch`);
@@ -384,9 +626,6 @@ const walk_from = async (ns, seed, steps, at) => {
 	};
 	const sides_before = await sides();
 
-	const random = prng(seed);
-	const pick = (/** @type {ReadonlyArray<any>} */ items) =>
-		items[Math.floor(random() * items.length)];
 	/** @type {Array<Held>} */
 	const handles = [
 		{ name: 'h0', dir: root, writes: true, narrowed: false, real: await fs.real_path(root.path) }
@@ -399,14 +638,17 @@ const walk_from = async (ns, seed, steps, at) => {
 
 	for (let step = 0; step < steps; step++) {
 		at.step = step;
-		// the root's handle half the time, so the ops that only it reaches stay common
-		const held = random() < 0.5 ? handles[0] : pick(handles);
-		const from = pick(random() < 0.25 ? ODD_PATHS : PATHS);
-		const to = pick(random() < 0.25 ? ODD_PATHS : PATHS);
-		const data = pick(DATA);
-		const target = pick(TARGETS);
-		const roll = random();
-		const kept_at = kept.length === 0 ? undefined : pick(kept);
+		const {
+			held,
+			from,
+			to,
+			data,
+			target,
+			kept_at,
+			way,
+			choice: chosen,
+			mode: drawn_mode
+		} = next(handles, kept, step);
 		/** @type {string} */
 		let label;
 		/** @type {string} */
@@ -423,14 +665,14 @@ const walk_from = async (ns, seed, steps, at) => {
 			const own = dir[name];
 			return typeof own === 'function' ? own.bind(dir) : root[name].bind(dir);
 		};
-		if (roll < 0.06 && kept_at !== undefined) {
+		if (way === 'kept' && kept_at !== undefined) {
 			through_kept = kept_at;
 			op = kept_at.writes ? 'kept_write' : 'kept_read';
 			label = `${kept_at.name} ${op}${kept_at.writes ? ` ${JSON.stringify(data)}` : ''}`;
 			call = kept_at.writes
 				? () => kept_at.file.write(data)
 				: () => kept_at.file.read_all({ max_bytes: 100 });
-		} else if (roll < 0.09 && kept_at !== undefined) {
+		} else if (way === 'close' && kept_at !== undefined) {
 			through_kept = kept_at;
 			op = 'kept_close';
 			label = `${kept_at.name} close`;
@@ -439,69 +681,25 @@ const walk_from = async (ns, seed, steps, at) => {
 				kept.splice(kept.indexOf(kept_at), 1);
 			};
 		} else {
-			const which = random();
 			const a = JSON.stringify(from);
 			const b = JSON.stringify(to);
 			const p = value_of(from);
 			const q = value_of(to);
-			const choices = [
-				['stat', `stat ${a}`, () => dir.stat(p)],
-				['stat', `stat ${a} nofollow`, () => dir.stat(p, { follow: false })],
-				['exists', `exists ${a}`, () => dir.exists(p)],
-				['read', `read_text ${a}`, async () => (await dir.read_text(p)).length],
-				['read_link', `read_link ${a}`, () => dir.read_link(p)],
-				[
-					'list',
-					`list ${a}`,
-					async () => {
-						const names = [];
-						for await (const entry of dir.list(p)) names.push(`${entry.name}:${entry.kind}`);
-						return names;
-					}
-				],
-				['open_read', `open_read ${a}`, () => dir.open_read(p)],
-				['mkdir', `mkdir ${a}`, () => method('mkdir')(p)],
-				['mkdir', `mkdir ${a} recursive`, () => method('mkdir')(p, { recursive: true })],
-				['mkdir', `mkdir ${a} exists_ok`, () => method('mkdir')(p, { exists_ok: true })],
-				['write', `write ${a} ${JSON.stringify(data)}`, () => method('write')(p, data)],
-				[
-					'write',
-					`write ${a} ${JSON.stringify(data)} atomic`,
-					() => method('write')(p, data, { atomic: true })
-				],
-				[
-					'write',
-					`write ${a} ${JSON.stringify(data)} create_new`,
-					() => method('write')(p, data, { create_new: true })
-				],
-				...OPEN_WRITE.map((options) => [
-					'open_write',
-					`open_write ${a} ${JSON.stringify(options)}`,
-					() => method('open_write')(p, options)
-				]),
-				['rename', `rename ${a} ${b}`, () => method('rename')(p, q)],
-				['copy', `copy ${a} ${b}`, () => method('copy')(p, q)],
-				['copy', `copy ${a} ${b} recursive`, () => method('copy')(p, q, { recursive: true })],
-				['remove', `remove ${a}`, () => method('remove')(p)],
-				['remove', `remove ${a} recursive`, () => method('remove')(p, { recursive: true })],
-				['remove', `remove ${a} missing_ok`, () => method('remove')(p, { missing_ok: true })],
-				[
-					'symlink',
-					`symlink ${a} ${JSON.stringify(target)}`,
-					() => method('symlink')(p, value_of(target))
-				],
-				['set_mode', `set_mode ${a}`, null],
-				['set_times', `set_times ${a}`, () => method('set_times')(p, { mtime_ms: 1e12 })],
-				['sync', 'sync', () => method('sync')()],
-				['dir', `dir ${a}`, () => dir.dir(p)],
-				['readonly', 'readonly', () => dir.readonly()]
-			];
-			const choice = choices[Math.floor(which * choices.length)];
+			const choices = step_choices(dir, method, {
+				p,
+				q,
+				a,
+				b,
+				data,
+				target,
+				target_value: value_of(target)
+			});
+			const choice = choices[/** @type {number} */ (chosen)];
 			op = choice[0];
 			label = `${held.name} ${choice[1]}`;
 			call = choice[2];
 			if (op === 'set_mode') {
-				let mode = pick(MODES);
+				let mode = /** @type {number} */ (drawn_mode);
 				label = `${held.name} set_mode ${a} ${mode.toString(8)}`;
 				call = async () => {
 					// a directory keeps its owner's search and write, so the walk can list and remove it
@@ -552,6 +750,7 @@ const walk_from = async (ns, seed, steps, at) => {
 					fail(step, `${skip}'s op changed the tree: ${changed(before, after)}`);
 				}
 			}
+			held_to_kept(step, label);
 			printed.push(
 				`${step} ${label}: skipped, ${skip in RULES ? 'by design' : 'a finding'}: ${skip}`
 			);
@@ -592,6 +791,7 @@ const walk_from = async (ns, seed, steps, at) => {
 				);
 			}
 		}
+		held_to_kept(step, label);
 		printed.push(`${step} ${label}: ${outcome.shown} #${digest(after.join('\n'))}`);
 		before = after;
 	}
@@ -606,7 +806,7 @@ const walk_from = async (ns, seed, steps, at) => {
 	if (project_after.join('\n') !== project_before.join('\n')) {
 		fail('end', `the project outside scratch changed: ${changed(project_before, project_after)}`);
 	}
-	return { seed, steps: printed, tree: final };
+	return { steps: printed, tree: final };
 };
 
 /** `path` with its `.` and `..` names resolved by its text, as a handle resolves them first. */
