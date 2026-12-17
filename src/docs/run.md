@@ -348,6 +348,8 @@ randomness reaches nothing outside the run, so it's on the determinism axis, whi
 `getRandomValues` fills an integer-type typed array of at most 65,536 bytes in place and returns it, with Node's checks in Node's order and Node's errors, a view on a resizable buffer's among them,
 but for an argument that isn't a view and a view on a `SharedArrayBuffer`, each refused in webidl's words, the latter with no `code`,
 and a detached view on a fixed-length buffer is returned as it is.
+A view past 65,536 bytes throws a `QuotaExceededError`, a `DOMException` whose `code` is 22, as Node 26's is,
+where Node 24 throws a plain `DOMException` of that name, but gro has no `QuotaExceededError` global, which Node 26 has.
 Each member is a method, so calling one with `new` throws that it isn't a constructor, where Node's checks its receiver.
 
 `crypto.subtle.digest` digests as Node does, and every failure rejects its promise with Node's error,
