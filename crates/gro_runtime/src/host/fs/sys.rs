@@ -719,9 +719,10 @@ pub fn remove(
 /// A failure names an end as the Node module's does: a missing
 /// entry or a non-directory on the way, which could be either end's,
 /// the destination when the source is there (`lstat`, a slash after
-/// it kept), else the source; any other failure of the destination's
-/// parent's open, or of reading its real path, the destination, and any
-/// other, the source.
+/// it kept), else the source, but a source in a directory the run
+/// can't search is that refusal ([`source_refused`]); any other failure
+/// of the destination's parent's open, or of reading its real path, the
+/// destination, and any other, the source.
 pub fn rename(
     root: Arc<OwnedFd>,
     root_path: String,
@@ -750,7 +751,13 @@ pub fn rename(
     // anything else is the destination's
     let destination = Last::open(dir, Path::new(&to)).map_err(|error| {
         if matches!(error.raw_os_error(), Some(libc::ENOENT | libc::ENOTDIR)) {
-            named(error)
+            source_refused(dir, &source, Path::new(&to), &error).map_or_else(
+                || named(error),
+                |refused| RenameError::At {
+                    end: RenameEnd::From,
+                    error: refused,
+                },
+            )
         } else {
             RenameError::At {
                 end: RenameEnd::To,
@@ -766,6 +773,35 @@ pub fn rename(
         held.movable(&from, &to).map_err(RenameError::Refused)?;
     }
     source.rename_to(&destination).map_err(named)
+}
+
+/// The refusal of a rename's `source`, in a directory the run can't
+/// search, where the destination `to` beneath `dir` failed its parent's
+/// open with `failed`, a missing entry or a non-directory: the kernel's
+/// rename walks the source's directory first, and the Node module, which
+/// confines the destination before the rename, reaches it unless that
+/// confinement refuses first, as it does a non-directory on the way to the
+/// destination's directory, or a symlink to one, but not that directory
+/// missing, nor a file there named with no symlink on the way.
+fn source_refused(
+    dir: BorrowedFd<'_>,
+    source: &Last<'_>,
+    to: &Path,
+    failed: &io::Error,
+) -> Option<io::Error> {
+    let refused = source
+        .stat()
+        .err()
+        .filter(|error| error.raw_os_error() == Some(libc::EACCES))?;
+    let reached = failed.raw_os_error() == Some(libc::ENOENT) || {
+        let text = to.as_os_str().to_string_lossy();
+        let parent = text
+            .trim_end_matches('/')
+            .rsplit_once('/')
+            .map_or(".", |(parent, _)| parent);
+        beneath::open(dir, Path::new(parent), OpenAs::Path, Links::Refused).is_ok()
+    };
+    reached.then_some(refused)
 }
 
 /// Copies the entry at `from` beneath the handle's directory, at `beneath`

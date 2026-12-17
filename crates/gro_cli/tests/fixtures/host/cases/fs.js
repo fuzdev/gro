@@ -955,7 +955,41 @@ const SCENARIOS = {
 			a_link_to_a_directory: () => dir.rename('to_sub', 'moved_to_sub'),
 			a_dangling_link: () => dir.rename('dangling', 'moved_dangling'),
 			a_link_out: () => dir.rename('escape', 'moved_escape'),
-			an_absolute_link: () => dir.rename('absolute', 'sub/moved_absolute')
+			an_absolute_link: () => dir.rename('absolute', 'sub/moved_absolute'),
+			// a source in a directory the run can't search: the kernel's rename walks it first, so
+			// it's refused `permission_denied` whatever the destination's directory is, but a
+			// non-directory on the way to that directory, or a symlink to one, is refused first, as
+			// is a loop, and listing it doesn't help; with search alone the source is there. Its
+			// modes need a runner that isn't root, as CI's rust job isn't.
+			a_shut_directory: async () => {
+				await dir.mkdir('shut');
+				await dir.write('shut/x', 'x');
+				await dir.write('plain', 'p');
+				await dir.symlink('to_plain', 'plain');
+				return dir.symlink('loop', 'loop');
+			},
+			from_a_shut_directory: shut(dir, 0o000, () => dir.rename('shut/x', 'moved_x')),
+			from_a_shut_directory_to_a_missing_parent: shut(dir, 0o000, () =>
+				dir.rename('shut/x', 'missing/x')
+			),
+			from_a_shut_directory_to_a_file_s_child: shut(dir, 0o000, () =>
+				dir.rename('shut/x', 'plain/x')
+			),
+			from_a_shut_directory_through_a_file_to: shut(dir, 0o000, () =>
+				dir.rename('shut/x', 'plain/a/x')
+			),
+			from_a_shut_directory_through_a_link_to_a_file_to: shut(dir, 0o000, () =>
+				dir.rename('shut/x', 'to_plain/x')
+			),
+			from_a_shut_directory_through_a_loop_to: shut(dir, 0o000, () =>
+				dir.rename('shut/x', 'loop/x')
+			),
+			from_a_readable_shut_directory_to_a_missing_parent: shut(dir, 0o600, () =>
+				dir.rename('shut/x', 'missing/x')
+			),
+			from_a_searchable_directory_to_a_missing_parent: shut(dir, 0o100, () =>
+				dir.rename('shut/x', 'missing/x')
+			)
 		});
 	},
 	// `set_times` of each kind of path, time, and option, through a handle on `scratch/`, each

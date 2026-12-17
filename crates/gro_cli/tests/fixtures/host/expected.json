@@ -18963,6 +18963,217 @@
 					"sub/moved_absolute (symlink)",
 					"to_file (symlink)"
 				]
+			},
+			"a_shut_directory": {
+				"resolved": "created",
+				"tree": [
+					"b.txt: b",
+					"c.txt: a",
+					"e3/",
+					"loop (symlink)",
+					"moved_dangling (symlink)",
+					"moved_escape (symlink)",
+					"moved_to_sub (symlink)",
+					"plain: p",
+					"shut/",
+					"shut/x: x",
+					"sub/",
+					"sub/moved_absolute (symlink)",
+					"to_file (symlink)",
+					"to_plain (symlink)"
+				]
+			},
+			"from_a_shut_directory": {
+				"rejected": {
+					"class": "FsError",
+					"message": "permission_denied: {project}/scratch/shut/x",
+					"kind": "permission_denied",
+					"path": "{project}/scratch/shut/x"
+				},
+				"tree": [
+					"b.txt: b",
+					"c.txt: a",
+					"e3/",
+					"loop (symlink)",
+					"moved_dangling (symlink)",
+					"moved_escape (symlink)",
+					"moved_to_sub (symlink)",
+					"plain: p",
+					"shut/",
+					"shut/x: x",
+					"sub/",
+					"sub/moved_absolute (symlink)",
+					"to_file (symlink)",
+					"to_plain (symlink)"
+				]
+			},
+			"from_a_shut_directory_to_a_missing_parent": {
+				"rejected": {
+					"class": "FsError",
+					"message": "permission_denied: {project}/scratch/shut/x",
+					"kind": "permission_denied",
+					"path": "{project}/scratch/shut/x"
+				},
+				"tree": [
+					"b.txt: b",
+					"c.txt: a",
+					"e3/",
+					"loop (symlink)",
+					"moved_dangling (symlink)",
+					"moved_escape (symlink)",
+					"moved_to_sub (symlink)",
+					"plain: p",
+					"shut/",
+					"shut/x: x",
+					"sub/",
+					"sub/moved_absolute (symlink)",
+					"to_file (symlink)",
+					"to_plain (symlink)"
+				]
+			},
+			"from_a_shut_directory_to_a_file_s_child": {
+				"rejected": {
+					"class": "FsError",
+					"message": "permission_denied: {project}/scratch/shut/x",
+					"kind": "permission_denied",
+					"path": "{project}/scratch/shut/x"
+				},
+				"tree": [
+					"b.txt: b",
+					"c.txt: a",
+					"e3/",
+					"loop (symlink)",
+					"moved_dangling (symlink)",
+					"moved_escape (symlink)",
+					"moved_to_sub (symlink)",
+					"plain: p",
+					"shut/",
+					"shut/x: x",
+					"sub/",
+					"sub/moved_absolute (symlink)",
+					"to_file (symlink)",
+					"to_plain (symlink)"
+				]
+			},
+			"from_a_shut_directory_through_a_file_to": {
+				"rejected": {
+					"class": "FsError",
+					"message": "not_a_directory: {project}/scratch/shut/x",
+					"kind": "not_a_directory",
+					"path": "{project}/scratch/shut/x"
+				},
+				"tree": [
+					"b.txt: b",
+					"c.txt: a",
+					"e3/",
+					"loop (symlink)",
+					"moved_dangling (symlink)",
+					"moved_escape (symlink)",
+					"moved_to_sub (symlink)",
+					"plain: p",
+					"shut/",
+					"shut/x: x",
+					"sub/",
+					"sub/moved_absolute (symlink)",
+					"to_file (symlink)",
+					"to_plain (symlink)"
+				]
+			},
+			"from_a_shut_directory_through_a_link_to_a_file_to": {
+				"rejected": {
+					"class": "FsError",
+					"message": "not_a_directory: {project}/scratch/shut/x",
+					"kind": "not_a_directory",
+					"path": "{project}/scratch/shut/x"
+				},
+				"tree": [
+					"b.txt: b",
+					"c.txt: a",
+					"e3/",
+					"loop (symlink)",
+					"moved_dangling (symlink)",
+					"moved_escape (symlink)",
+					"moved_to_sub (symlink)",
+					"plain: p",
+					"shut/",
+					"shut/x: x",
+					"sub/",
+					"sub/moved_absolute (symlink)",
+					"to_file (symlink)",
+					"to_plain (symlink)"
+				]
+			},
+			"from_a_shut_directory_through_a_loop_to": {
+				"rejected": {
+					"class": "FsError",
+					"message": "io_error: {project}/scratch/loop/x",
+					"kind": "io_error",
+					"path": "{project}/scratch/loop/x"
+				},
+				"tree": [
+					"b.txt: b",
+					"c.txt: a",
+					"e3/",
+					"loop (symlink)",
+					"moved_dangling (symlink)",
+					"moved_escape (symlink)",
+					"moved_to_sub (symlink)",
+					"plain: p",
+					"shut/",
+					"shut/x: x",
+					"sub/",
+					"sub/moved_absolute (symlink)",
+					"to_file (symlink)",
+					"to_plain (symlink)"
+				]
+			},
+			"from_a_readable_shut_directory_to_a_missing_parent": {
+				"rejected": {
+					"class": "FsError",
+					"message": "permission_denied: {project}/scratch/shut/x",
+					"kind": "permission_denied",
+					"path": "{project}/scratch/shut/x"
+				},
+				"tree": [
+					"b.txt: b",
+					"c.txt: a",
+					"e3/",
+					"loop (symlink)",
+					"moved_dangling (symlink)",
+					"moved_escape (symlink)",
+					"moved_to_sub (symlink)",
+					"plain: p",
+					"shut/",
+					"shut/x: x",
+					"sub/",
+					"sub/moved_absolute (symlink)",
+					"to_file (symlink)",
+					"to_plain (symlink)"
+				]
+			},
+			"from_a_searchable_directory_to_a_missing_parent": {
+				"rejected": {
+					"class": "FsError",
+					"message": "not_found: {project}/scratch/missing/x",
+					"kind": "not_found",
+					"path": "{project}/scratch/missing/x"
+				},
+				"tree": [
+					"b.txt: b",
+					"c.txt: a",
+					"e3/",
+					"loop (symlink)",
+					"moved_dangling (symlink)",
+					"moved_escape (symlink)",
+					"moved_to_sub (symlink)",
+					"plain: p",
+					"shut/",
+					"shut/x: x",
+					"sub/",
+					"sub/moved_absolute (symlink)",
+					"to_file (symlink)",
+					"to_plain (symlink)"
+				]
 			}
 		}
 	},

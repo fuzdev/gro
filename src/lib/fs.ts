@@ -549,6 +549,10 @@ export interface FsDir extends FsReadDir {
 	 * entries, so a source whose directory is missing or isn't one is the failure whatever `to`
 	 * is, and a missing source is found after the way to `to`. A missing entry or a
 	 * non-directory, which could be either end's, names `to` when the source is there, else `from`.
+	 * A source in a directory the run can't search is `permission_denied` naming `from` when
+	 * `to`'s directory is missing, a directory, or a file named with no symlink on the way; a file
+	 * reached through a symlink, or a non-directory before it, is `not_a_directory` naming `from`,
+	 * and any other failure on the way to it, a loop among them, names `to`.
 	 * @throws `TypeError` - for a path that isn't a well-formed string or holds a NUL byte
 	 * @throws `FsError` - `not_found`, `not_a_directory`, `is_a_directory` for a file renamed over
 	 * a directory, `not_empty` for a directory renamed over one that holds entries (`already_exists`
