@@ -739,6 +739,7 @@ fn trust_and_untrust_work_the_machine_s_store() {
 /// exit 1, where the store can't be written.
 #[test]
 fn trusting_refuses_what_it_can_t_keep() {
+    require_modes_bind("trusting_refuses_what_it_can_t_keep");
     let scratch = linked("trust_refusals");
     let project = scratch.0.join("w/project");
     let sibling = scratch.0.join("w/sibling");

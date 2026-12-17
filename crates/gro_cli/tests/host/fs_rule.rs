@@ -7,7 +7,9 @@ use std::path::Path;
 
 use serde_json::Value;
 
-use crate::support::{Scratch, fgro_command, spawn, take_build_fallback, without_unboxed_note};
+use crate::support::{
+    Scratch, fgro_command, require_modes_bind, spawn, take_build_fallback, without_unboxed_note,
+};
 use crate::{HINT_GO, HINT_READ, HINT_TOP_LEVEL, HINT_WRITE};
 
 /// The script [`fs_a_root_s_directory_is_neither_moved_nor_removed`] runs:
@@ -677,6 +679,7 @@ console.log(JSON.stringify({
 /// its own cause, as on Node.
 #[test]
 fn fs_a_failed_copy_or_rename_names_both_ends_in_its_cause() {
+    require_modes_bind("fs_a_failed_copy_or_rename_names_both_ends_in_its_cause");
     let project = Scratch::new(
         "fs_both_ends",
         &[

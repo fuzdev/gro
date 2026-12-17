@@ -196,6 +196,7 @@ console.log(JSON.stringify(kinds));
               (run_boxed.rs); the plain build holds the realm's own rule"
 )]
 fn fs_a_failed_disposal_keeps_the_temporary_root() {
+    support::require_modes_bind("fs_a_failed_disposal_keeps_the_temporary_root");
     let project = Scratch::new(
         "fs_temp_failed",
         &[

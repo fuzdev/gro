@@ -10,7 +10,7 @@ use gro_runtime::BINARY_NAME;
 
 use crate::support::{
     self, FILTER_ENOSYS, FILTER_EPERM, KillOnDrop, SYS_LANDLOCK_CREATE_RULESET, SYS_UNSHARE,
-    Scratch, fgro_command, own_filters, version,
+    Scratch, fgro_command, own_filters, require_modes_bind, version,
 };
 use crate::{CLEARED, checkout_node_modules, in_tree, probe_args, probe_tree, probed, run};
 
@@ -225,6 +225,7 @@ fn assert_walls(output: &str, probed: &BTreeMap<String, String>, scratch: &Scrat
     ignore = "a command of Gro's runs in its box only from a snapshot build"
 )]
 fn each_wall_holds_from_inside_the_box() {
+    require_modes_bind("each_wall_holds_from_inside_the_box");
     let (code, output, probed, scratch) = probe("verb_box_walls", |_, args| {
         let args: Vec<&str> = args.iter().map(String::as_str).collect();
         fgro_command(&args)
@@ -249,6 +250,7 @@ fn each_wall_holds_from_inside_the_box() {
     ignore = "a command of Gro's runs in its box only from a snapshot build"
 )]
 fn the_box_refuses_internet_sockets_where_the_namespace_is_refused() {
+    require_modes_bind("the_box_refuses_internet_sockets_where_the_namespace_is_refused");
     let (code, output, probed, scratch) = probe("verb_box_inet", |_, args| {
         filtered(SYS_UNSHARE, FILTER_EPERM, None, args)
     });

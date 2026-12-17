@@ -38,8 +38,8 @@ use gro_runtime::confine::seccomp::denylist::{
 };
 
 use crate::support::{
-    FILTER_EPERM, KillOnDrop, SYS_UNSHARE, Scratch, fgro_command, run_takes_a_network_namespace,
-    seccomp_refusing_args, wrapped_fgro_command,
+    FILTER_EPERM, KillOnDrop, SYS_UNSHARE, Scratch, fgro_command, require_modes_bind,
+    run_takes_a_network_namespace, seccomp_refusing_args, wrapped_fgro_command,
 };
 use crate::{
     Said, Under, assert_outcomes, assert_unchanged, contents, in_tree, outcomes, planted_tree, run,
@@ -1580,6 +1580,7 @@ console.error(stdout + stderr);
     ignore = "fgro run runs in its box only from a snapshot build"
 )]
 fn a_tool_writing_the_root_writes_no_policy_file() {
+    require_modes_bind("a_tool_writing_the_root_writes_no_policy_file");
     let scratch = root_writes_tree("escape_root_writes");
     let (code, output) = run(in_tree(
         fgro_command(&[
