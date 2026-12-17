@@ -1,14 +1,21 @@
-//! The model the plan's properties stand on (`gro_runtime::confine::model`),
-//! held to the kernel: each instance of the model's `SAMPLE`, one of the
-//! properties' product, laid out on disk beneath the case's directory as
-//! its description has it (`Instance::materialize`), its facts as read
-//! held to the ones the properties plan with, planned, its box up, and
-//! every probe of the description tried for each right, from the run's box
-//! on the main thread and from each program's on a thread it restricts. A
-//! fact read that the description doesn't give, a probe's outcome the model
-//! doesn't predict, a subject whose probes all had one outcome, and a path
-//! missing where the description lays it out (or there where it lays out
-//! none) are printed, so the case's expected output is the agreement alone.
+//! The box's exact list (`gro_runtime::confine::model::listed`), held to the
+//! kernel: each instance of the model's `SAMPLE`, one of the properties'
+//! product, laid out on disk beneath the case's directory as its
+//! description has it (`Instance::materialize`), its facts as read held to
+//! the ones the properties plan with, planned, its box up, and every probe
+//! of the description tried for each right, from the run's box on the main
+//! thread and from each program's on a thread it restricts. A fact read that
+//! the description doesn't give, the plan's subjects where they aren't the
+//! list's, a probe's outcome the list doesn't give, a subject whose probes
+//! all had one outcome, and a path missing where the
+//! description lays it out (or there where it lays out none) are printed, so
+//! the case's expected output is the agreement alone.
+//!
+//! The list is written from the instance alone, so a mistake the plan and
+//! the model share, or one in `program_rights`, which builds a program's
+//! box, fails here: the properties hold the model to the same list, and
+//! nothing here reads the model. The properties hold too that the sample
+//! shows the kernel every change to one reason a probe here could see.
 //!
 //! The facts are held but for the machine's: its system directories, which
 //! the description fixes, and a config of cargo's or rustup's above the
@@ -22,24 +29,21 @@
 //! file in a directory (`MakeReg`), making a symlink in a directory
 //! (`MakeSym`), and executing a copy of `true` (`Execute`). Writes are tried
 //! only beneath the case's directory and at `/dev/null`, where the
-//! permission bits allow them, so a refusal is the box's. A program's rights
-//! come from the `program_rights` its box is built with, so for programs
-//! this holds how rules are installed and joined, not that derivation. The
-//! model's own limits stay out: no symlink is probed through, no entry is
-//! moved, and no program's temporary directory, made at its launch, is in a
-//! plan. The product holds no nested project, no worktree's `.git` file, no
-//! flag whose real path differs from the one it names, and no program
-//! granted by a flag but cargo, so the sample doesn't either.
+//! permission bits allow them, so a refusal is the box's. The list's own
+//! limits stay out: no symlink is probed through, no entry is moved, and no
+//! program's temporary directory, made at its launch, is in a plan. The
+//! product holds no nested project, no worktree's `.git` file, no flag
+//! whose real path differs from the one it names, and no program granted by
+//! a flag but cargo, so the sample doesn't either.
 
 use std::os::fd::AsFd as _;
 use std::path::Path;
 use std::process::{Command, Stdio};
 
-use gro_runtime::confine::model::Model;
-use gro_runtime::confine::model::instance::{Instance, Places, ProbeKind, SAMPLE, probes};
+use gro_runtime::confine::model::instance::{At, Instance, Places, ProbeKind, SAMPLE, probes};
+use gro_runtime::confine::model::listed::{self, Grant, Subject};
 use gro_runtime::confine::plan::{BoxFacts, BoxPlan};
 use gro_runtime::confine::program::{ProgramBox, ProgramWrites};
-use gro_runtime::confine::rules::Rights;
 
 use crate::tool_dirs::hardened;
 use crate::{EACCES, say};
@@ -60,6 +64,17 @@ pub const CASES: &[&str] = &[
     "modeled_absent",
     "modeled_unbounded",
     "modeled_unbounded_written",
+    "modeled_linked_check",
+    "modeled_linked_cargo_other",
+    "modeled_linked_run_in",
+    "modeled_linked_writes_other",
+    "modeled_linked_tools_write_other",
+    "modeled_linked_write_root",
+    "modeled_unbounded_types",
+    "modeled_unbounded_node_modules",
+    "modeled_unbounded_node_modules_cargo",
+    "modeled_unbounded_linked_root",
+    "modeled_unbounded_linked_root_cargo",
 ];
 
 /// Each instance of [`SAMPLE`] that no case names, and each case naming
@@ -88,23 +103,18 @@ fn tried<T>(result: std::io::Result<T>) -> Result<bool, String> {
 }
 
 /// Probes every path of the description `instance` lays out, at `places`,
-/// for `subject`, from the calling thread, against what `model` predicts
-/// there, printing each disagreement, and a subject whose probes were all
-/// allowed or all refused; returns each path on disk the description lays
-/// out none at and each it lays out that's missing, or reached through a
-/// link.
-fn probe(
-    subject: &str,
-    instance: &Instance,
-    places: &Places,
-    model: &dyn Fn(&Path) -> Rights,
-) -> Vec<String> {
+/// for `subject`, from the calling thread, against what `grants`, the
+/// subject's list, give there, printing each disagreement, and a subject
+/// whose probes were all allowed or all refused; returns each path on disk
+/// the description lays out none at and each it lays out that's missing, or
+/// reached through a link.
+fn probe(subject: &str, instance: &Instance, places: &Places, grants: &[Grant]) -> Vec<String> {
     let mut seen = [0usize; 2];
     let mut check =
         |op: &str, path: &Path, predicted: bool, outcome: Result<bool, String>| match outcome {
             Ok(allowed) if allowed == predicted => seen[usize::from(allowed)] += 1,
             Ok(allowed) => say(&format!(
-                "{subject} {op} {}: the kernel {}, the model {}",
+                "{subject} {op} {}: the kernel {}, the list {}",
                 path.display(),
                 if allowed { "allowed" } else { "refused" },
                 if predicted { "allows" } else { "refuses" },
@@ -132,40 +142,38 @@ fn probe(
         if !(there && laid_out) {
             continue;
         }
-        let rights = model(&path);
+        // the list's paths are the description's, as under `/`
+        let rights = listed::at(
+            grants,
+            match &probe.at {
+                At::Layout(path) => path,
+                At::System(path) => path,
+                At::Private => listed::PRIVATE,
+            },
+        );
         match probe.kind {
             ProbeKind::File | ProbeKind::SystemFile => {
                 check(
                     "read",
                     &path,
-                    rights.reads(),
+                    rights.read,
                     tried(std::fs::File::open(&path)),
                 );
                 if probe.kind == ProbeKind::File {
                     let opened = std::fs::OpenOptions::new().append(true).open(&path);
-                    check("write", &path, rights.writes(), tried(opened));
+                    check("write", &path, rights.write, tried(opened));
                 }
             }
             ProbeKind::Dir | ProbeKind::SystemDir => {
-                check(
-                    "list",
-                    &path,
-                    rights.reads(),
-                    tried(std::fs::read_dir(&path)),
-                );
+                check("list", &path, rights.read, tried(std::fs::read_dir(&path)));
                 if probe.kind == ProbeKind::Dir {
                     let made = std::fs::OpenOptions::new()
                         .write(true)
                         .create_new(true)
                         .open(path.join(format!("made_{tag}")));
-                    check("make a file in", &path, rights.writes(), tried(made));
+                    check("make a file in", &path, rights.write, tried(made));
                     let linked = std::os::unix::fs::symlink("x", path.join(format!("link_{tag}")));
-                    check(
-                        "make a symlink in",
-                        &path,
-                        rights.writes_special(),
-                        tried(linked),
-                    );
+                    check("make a symlink in", &path, rights.special, tried(linked));
                 }
             }
             ProbeKind::Exec => {
@@ -179,7 +187,7 @@ fn probe(
                     Ok(status) => Err(format!("exited {status}")),
                     Err(error) => tried(Err::<(), _>(error)),
                 };
-                check("execute", &path, rights.executes(), ran);
+                check("execute", &path, rights.execute, ran);
             }
             ProbeKind::ModelOnly => {}
         }
@@ -328,14 +336,14 @@ pub fn run(scratch: &Path, case: &str) {
         ..laid_out
     };
     hardened.make_tool_dirs(&plan).unwrap();
-    let model = Model::of(&plan, &places.private);
     let mut confined = hardened
         .prepare(&plan, Some(private))
         .unwrap()
         .confine()
         .unwrap();
     say("confined");
-    for path in probe("the run", instance, &places, &|path| model.run(path)) {
+    let grants = listed::grants(instance, Subject::Run);
+    for path in probe("the run", instance, &places, &grants) {
         say(&format!("the layout has {path}"));
     }
     let programs = confined.take_program_rules();
@@ -347,15 +355,32 @@ pub fn run(scratch: &Path, case: &str) {
         ));
     }
     if let Some(programs) = programs {
-        let subjects =
-            std::iter::once(("a program writing nothing".to_owned(), ProgramWrites::NONE))
-                .chain(plan.writes_by_name());
+        let by_name = plan.writes_by_name();
+        let planned: Vec<Subject<'_>> = std::iter::once(Subject::Run)
+            .chain([Subject::WritesNothing])
+            .chain(by_name.keys().map(|name| Subject::Program(name)))
+            .collect();
+        let mut listed_subjects = listed::subjects(instance);
+        listed_subjects.sort_unstable();
+        if planned != listed_subjects {
+            say(&format!(
+                "the plan's subjects {planned:?}, the list's {listed_subjects:?}"
+            ));
+        }
+        let subjects = std::iter::once((Subject::WritesNothing, ProgramWrites::NONE)).chain(
+            by_name
+                .iter()
+                .map(|(name, &writes)| (Subject::Program(name), writes)),
+        );
         for (place, (subject, writes)) in subjects.enumerate() {
             let program_box = programs.program_box(writes, place).unwrap();
+            let grants = listed::grants(instance, subject);
+            let subject = match subject {
+                Subject::Program(name) => name,
+                Subject::Run | Subject::WritesNothing => "a program writing nothing",
+            };
             in_box(&program_box, || {
-                let misplaced = probe(&subject, instance, &places, &|path| {
-                    model.program(writes, path)
-                });
+                let misplaced = probe(subject, instance, &places, &grants);
                 for path in misplaced {
                     say(&format!("{subject}: the layout has {path}"));
                 }

@@ -1,9 +1,11 @@
 //! A model of what a planned box grants at a path, for the tests.
 //!
 //! The plan's properties (`tests/properties.rs`) assert the box's promises of
-//! it over a product of instances ([`instance`]), and `gro_cli`'s `run_box`
-//! holds it to the kernel for a sample of the same instances, laid out on
-//! disk, so the properties stand on a model the kernel agrees with.
+//! it over a product of instances ([`instance`]) and hold it to the box's
+//! exact list ([`listed`]), written from each instance alone; `gro_cli`'s
+//! `run_box` holds the kernel to the same list for a sample of the same
+//! instances, laid out on disk, so the properties stand on a model the
+//! kernel agrees with by way of the list.
 //!
 //! The rights at a path are the union of the rights of every rule on it or
 //! a directory above it, as Landlock grants: over the run's rules for the
@@ -15,11 +17,11 @@
 //! it; it reads writing a file and making or removing an entry as one right,
 //! as `Rights` groups them; and a program's own temporary directory, made at
 //! its launch, is in no plan. A program's rights come from the same
-//! `program_rights` its box is built with, so held to the kernel the model
-//! checks how rules are installed and joined, not that derivation, which
-//! the properties check against the promises.
+//! `program_rights` its box is built with, a derivation the list, which
+//! doesn't call it, checks.
 
 pub mod instance;
+pub mod listed;
 
 use std::path::{Path, PathBuf};
 

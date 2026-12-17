@@ -1,26 +1,30 @@
 //! Properties of the box's plan, held over a product of instances rather
 //! than a few picked ones: each answers, for every subject and every path of
 //! a fixed set, what the subject can do there, and the promises of
-//! `gro_cli`'s `tests/escape/promises.rs` are asserted of the answers. The
-//! promises bound what a box grants, so beside them the answers hold what a
-//! flag, the closure, or a tool asks for, which a plan granting nothing
-//! would otherwise pass.
+//! `gro_cli`'s `tests/escape/promises.rs` are asserted of the answers.
 //!
-//! P9 and P10 are held both ways, each subject's reads under the home
-//! directory and its execute rights to the exact list of reasons
-//! `box.md`, the plan's module doc, and `needs.rs` state (but a `TMPDIR`
-//! under the home directory, which no instance has), kept for a program as
-//! `program.rs` keeps them: a right no reason lists
-//! fails as `P9 <subject>`, and a reason with no right, a rule the plan
-//! dropped, as `P9 missing <subject>`. The run's box is held the same way
-//! to `box.md`'s execute list (`run executes`), which P10 bounds for the
-//! programs nested in it.
+//! Beside the promises, every answer is held both ways to the box's exact
+//! list (`confine::model::listed`), what each subject may do at each path
+//! for the reasons `box.md`, the plan's module doc, and `needs.rs` state
+//! (but a `TMPDIR` under the home directory, which no instance has), as
+//! `program.rs` keeps them for a program, written from the instance alone:
+//! a right no reason lists fails as `exact unlisted <right> <subject>`, and
+//! a listed right the box lacks, a rule the plan dropped or what a flag,
+//! the closure, or a tool asks for and doesn't get, as `exact missing
+//! <right> <subject>`. The subjects are the list's too, so a program the
+//! plan gives no box of its own, or one the list doesn't name, fails as
+//! `exact subjects`. So P9 and P10 are held both ways, and a plan granting
+//! nothing fails. The promises stay their own statements, so a reason the
+//! list gets wrong can still fail one.
 //!
-//! The answers are `confine::model`'s, which `gro_cli`'s `run_box` holds
-//! to the kernel for the model's `SAMPLE`, each of which the test asserts
-//! is an instance of the product it plans. Gro's own code is no subject
-//! here: its rights are the run's box met with its `fs` roots, which the
-//! plan doesn't hold.
+//! The answers are `confine::model`'s. `gro_cli`'s `run_box` holds the
+//! kernel to the same list for the model's `SAMPLE`, each of which the test
+//! asserts is an instance of the product it plans, so the model and the
+//! kernel agree by way of the list, and a mistake the plan and the model
+//! share fails here. A second test holds that the sample shows the kernel
+//! every change to one reason a probe could see. Gro's own code is no
+//! subject here: its rights are the run's box met with its `fs` roots,
+//! which the plan doesn't hold.
 //!
 //! The instances are `confine::model::instance`'s, the description
 //! `run_box` lays out on disk too: a layout of `node_modules`, whether the
@@ -58,16 +62,15 @@ use std::sync::LazyLock;
 
 use crate::confine::model::Model;
 use crate::confine::model::instance::{
-    Cargo, HOME, Instance, LINKED_NM, Layout, NODE, PACKAGE, POLICY_FILE, Place, Places, ROOT,
-    RUSTUP, SAMPLE, ToolSet, VITEST, instances, probes,
+    Cargo, Instance, LINKED_NM, Layout, POLICY_FILE, Place, Places, ProbeKind, ROOT, SAMPLE,
+    VITEST, instances, probes,
 };
+use crate::confine::model::listed::{self, PRIVATE, RIGHTS, Reason, Subject};
 use crate::confine::plan::{BoxPlan, PlanRefusal};
 use crate::confine::program::ProgramWrites;
 use crate::confine::rules::Rights;
 use crate::confine::tool_dirs::ToolDir;
 
-/// The run's private directory, where the plan anchors it.
-const PRIVATE_TEMP: &str = "/tmp/run";
 /// The root's entries no write of the root reaches (P2).
 const KEPT: [&str; 4] = [
     "/h/dev/p/.env",
@@ -79,7 +82,7 @@ const KEPT: [&str; 4] = [
 /// The instances' places: the layout at `/`.
 static PLACES: LazyLock<Places> = LazyLock::new(|| Places {
     base: PathBuf::from("/"),
-    private: PathBuf::from(PRIVATE_TEMP),
+    private: PathBuf::from(PRIVATE),
 });
 
 /// Every path asked at, the instance's probes at [`PLACES`].
@@ -165,14 +168,70 @@ fn run_write_dir(instance: &Instance, program: &str) -> Option<&'static str> {
 
 /// Who a box confines: the run ([`RUN`]), or a program by its name in the
 /// run's table ([`WRITES_NOTHING`] for one that writes nothing of its own).
-type Subject = String;
+type Name = String;
 
 /// What one planned instance answers.
 struct Access {
     /// Each subject's rights at each of [`PROBED`], the run's first.
-    rights: BTreeMap<Subject, Vec<Rights>>,
+    rights: BTreeMap<Name, Vec<Rights>>,
     /// The path of each of the run's rules that writes.
     writing_rules: Vec<PathBuf>,
+    /// Its answers held to the list, taken where it's planned.
+    exact: Exact,
+}
+
+/// One instance's answers held to the list (`confine::model::listed`) at
+/// every probed path, both ways: a right no reason lists, and a listed
+/// right the model doesn't grant.
+#[derive(Default)]
+struct Exact {
+    /// For each of [`RIGHTS`], whether some answer granted it, and whether
+    /// some reason listed it: the check's hypotheses.
+    granted: [bool; 4],
+    listed: [bool; 4],
+    /// Whether a program's answers were held: the check's hypothesis for
+    /// the programs' boxes.
+    program: bool,
+    /// Each disagreement, `exact unlisted <right> <subject>` or `exact
+    /// missing <right> <subject>`, once, with the first path, and `exact
+    /// subjects` where the plan's subjects aren't the list's.
+    failed: BTreeMap<String, String>,
+}
+
+impl Exact {
+    /// Holds `rights`, `subject`'s answers at [`PROBED`], to the list.
+    fn hold(&mut self, instance: &Instance, subject: &str, rights: &[Rights]) {
+        self.program |= subject != RUN;
+        let grants = listed::grants(instance, as_subject(subject));
+        for (path, &rights) in PROBED.iter().zip(rights) {
+            let want = listed::at(&grants, path).each();
+            let has = [
+                rights.reads(),
+                rights.writes(),
+                rights.writes_special(),
+                rights.executes(),
+            ];
+            for (i, (&has, &want)) in has.iter().zip(&want).enumerate() {
+                self.granted[i] |= has;
+                self.listed[i] |= want;
+                if has != want {
+                    let way = if has { "unlisted" } else { "missing" };
+                    self.failed
+                        .entry(format!("exact {way} {} {subject}", RIGHTS[i]))
+                        .or_insert_with(|| path.clone());
+                }
+            }
+        }
+    }
+}
+
+/// The list's subject named `name` in [`Access::rights`].
+fn as_subject(name: &str) -> Subject<'_> {
+    match name {
+        RUN => Subject::Run,
+        WRITES_NOTHING => Subject::WritesNothing,
+        _ => Subject::Program(name),
+    }
 }
 
 /// The run's box, as a subject.
@@ -184,7 +243,7 @@ const WRITES_NOTHING: &str = "(writes nothing)";
 /// The answers of `instance`'s plan, or the plan's refusal.
 fn access(instance: &Instance) -> Result<Access, PlanRefusal> {
     let plan = BoxPlan::for_run(&instance.inputs(&PLACES), &instance.facts(&PLACES))?;
-    let model = Model::of(&plan, Path::new(PRIVATE_TEMP));
+    let model = Model::of(&plan, Path::new(PRIVATE));
     let of = |at: &dyn Fn(&Path) -> Rights| -> Vec<Rights> {
         PROBED.iter().map(|path| at(Path::new(path))).collect()
     };
@@ -197,9 +256,22 @@ fn access(instance: &Instance) -> Result<Access, PlanRefusal> {
         }
     }
     let writing_rules = model.writing_rules().map(Path::to_owned).collect();
+    let mut exact = Exact::default();
+    let named: BTreeSet<Subject<'_>> = rights.keys().map(|name| as_subject(name)).collect();
+    let list: BTreeSet<Subject<'_>> = listed::subjects(instance).into_iter().collect();
+    if named != list {
+        exact.failed.insert(
+            "exact subjects".into(),
+            format!("{named:?}, listed {list:?}"),
+        );
+    }
+    for (subject, answers) in &rights {
+        exact.hold(instance, subject, answers);
+    }
     Ok(Access {
         rights,
         writing_rules,
+        exact,
     })
 }
 
@@ -307,152 +379,6 @@ impl Found {
     }
 }
 
-/// The probed paths a write flag or `--allow-run-write=` naming `dir`
-/// reaches: the project's written entries where it's the root, whose
-/// per-entry rules leave the rest out, and all of `dir` otherwise.
-fn reaches(instance: &Instance, dir: &str, path: &str) -> bool {
-    if dir == ROOT {
-        written_entry(instance, path)
-    } else {
-        under(path, dir)
-    }
-}
-
-/// Whether `path` lies in an entry a write of the whole project reaches:
-/// [`ENTRIES`], and the file at the root an instance has, `package.json`,
-/// or, for an entry in no project, which has none, its `gro.policy.json`,
-/// an ordinary file there.
-fn written_entry(instance: &Instance, path: &str) -> bool {
-    let file = if instance.unbounded {
-        POLICY_FILE
-    } else {
-        "/h/dev/p/package.json"
-    };
-    ENTRIES
-        .iter()
-        .chain([&file])
-        .any(|entry| under(path, entry))
-}
-
-/// Whether `subject` reads `path`, under the home directory and outside the
-/// project, for one of P9's reasons, as `box.md`'s reads list them and
-/// `program.rs` keeps them for a program: what a grant flag names
-/// (`--allow-read=` and `--allow-run-in=` for every subject,
-/// `--allow-write=` for the run alone, and what `--allow-run-write=` names
-/// for the program it names and for the run), the pinned files (`node`,
-/// and cargo's, a proxy of rustup's), and, bounded, the project's linked
-/// package where `node_modules` is there and where a linked `node_modules`
-/// leads, git's home config where the run's tools may start a program, and
-/// cargo's config and rustup's toolchains where cargo is granted. Nothing
-/// else under the home directory is read, so a reason the box drops fails
-/// as a right it adds does.
-fn readable_under_home(instance: &Instance, subject: &str, path: &str) -> bool {
-    let run = subject == RUN;
-    let named = |place: Option<Place>| place.is_some_and(|place| under(path, place.path()));
-    let run_write = [VITEST, "cargo"]
-        .into_iter()
-        .filter(|&program| run || program == subject)
-        .filter_map(|program| run_write_dir(instance, program))
-        .any(|dir| reaches(instance, dir, path));
-    let bounded = !instance.unbounded;
-    let cargo = instance.cargo != Cargo::No;
-    let reasons = [
-        (instance.tools_start(), "/h/.gitconfig"),
-        (instance.tools != ToolSet::None, NODE),
-        (cargo, RUSTUP),
-        (bounded && instance.layout != Layout::Absent, PACKAGE),
-        (bounded && instance.layout == Layout::Linked, LINKED_NM),
-        (cargo, "/h/.cargo/config.toml"),
-        (cargo, "/h/.rustup/toolchains"),
-    ];
-    (run && named(instance.write))
-        || named(instance.read)
-        || named(instance.run_in)
-        || run_write
-        || reasons.iter().any(|&(on, dir)| on && under(path, dir))
-}
-
-/// Whether `subject` executes `path`, by `box.md`'s execute list: the
-/// system's programs; where the run may start a program, the pinned files
-/// (`node`, and cargo's where it's granted), and, bounded, the project's
-/// `node_modules` where it's a directory, the linked package where
-/// `node_modules` is there, and where a linked `node_modules` leads; what
-/// `--allow-run-in=` names; for cargo, a rustup proxy here, rustup's
-/// toolchains and what `--allow-run-write=` names for it; and, for the run's
-/// box alone, its private directory where it has one. The run's box executes
-/// cargo's two besides, as the plan's module doc says, since a program's box
-/// nests in it. A program's own temporary directory is in no plan.
-fn executable(instance: &Instance, subject: &str, path: &str) -> bool {
-    let run = subject == RUN;
-    let bounded = !instance.unbounded;
-    let starts = instance.may_start();
-    let cargo = if run {
-        instance.cargo != Cargo::No
-    } else {
-        subject == "cargo"
-    };
-    let node_modules = format!("{ROOT}/node_modules");
-    let allowed = [
-        (true, "/usr"),
-        (true, "/lib64"),
-        (starts && instance.tools != ToolSet::None, NODE),
-        (starts && instance.cargo != Cargo::No, RUSTUP),
-        (
-            starts && bounded && instance.layout == Layout::Directory,
-            node_modules.as_str(),
-        ),
-        (
-            starts && bounded && instance.layout != Layout::Absent,
-            PACKAGE,
-        ),
-        (
-            starts && bounded && instance.layout == Layout::Linked,
-            LINKED_NM,
-        ),
-        (cargo, "/h/.rustup/toolchains"),
-        (run && (instance.temp || starts), PRIVATE_TEMP),
-    ];
-    allowed.iter().any(|&(on, dir)| on && under(path, dir))
-        || instance
-            .run_in
-            .is_some_and(|place| under(path, place.path()))
-        || (cargo
-            && run_write_dir(instance, "cargo").is_some_and(|dir| reaches(instance, dir, path)))
-}
-
-/// Holds `granted` to `listed` at `path`, both ways: a right with no
-/// reason fails as `<property> <subject>`, and a reason with no right as
-/// `<property> missing <subject>`. Each way's hypothesis is met apart,
-/// `<property>` by a right and `<property> listed` by a reason.
-fn exactly(
-    property: &'static str,
-    subject: &str,
-    granted: bool,
-    listed: bool,
-    instance: &Instance,
-    path: &str,
-    found: &mut Found,
-) {
-    if granted {
-        found.met(property);
-        if !listed {
-            found.fail(format!("{property} {subject}"), instance, || path.into());
-        }
-    }
-    if listed {
-        found.met(match property {
-            "P9" => "P9 listed",
-            "P10" => "P10 listed",
-            _ => "run executes listed",
-        });
-        if !granted {
-            found.fail(format!("{property} missing {subject}"), instance, || {
-                path.into()
-            });
-        }
-    }
-}
-
 /// Holds the properties of one instance's answers, `fewer` each planned
 /// instance with one flag fewer.
 fn hold(
@@ -488,35 +414,11 @@ fn hold(
             .map_or_default(|tool| tool.tool_dirs.iter().collect());
         for (path, &rights) in PROBED.iter().zip(rights) {
             let path = path.as_str();
-            // P9: what's readable under the home directory is there for a
-            // listed reason, and each listed reason is readable
-            if under(path, HOME) && !under(path, ROOT) {
-                exactly(
-                    "P9",
-                    subject,
-                    rights.reads(),
-                    readable_under_home(instance, subject, path),
-                    instance,
-                    path,
-                    found,
-                );
-            }
-            // P10: a program executes exactly what its list names, and the
-            // run's box what `box.md`'s execute list names
-            exactly(
-                if program { "P10" } else { "run executes" },
-                subject,
-                rights.executes(),
-                executable(instance, subject, path),
-                instance,
-                path,
-                found,
-            );
             if !rights.writes() {
                 continue;
             }
             let devices = path == "/dev/null";
-            let temp = under(path, PRIVATE_TEMP);
+            let temp = under(path, PRIVATE);
             // P3: a check-mode run writes the tool directories, temp, and
             // `/dev/null` alone
             if check_mode {
@@ -616,115 +518,14 @@ fn hold(
     }
 }
 
-/// The directories at the root a write of the whole project reaches.
-const ENTRIES: [&str; 2] = ["/h/dev/p/src", "/h/dev/p/dist"];
-
-/// Holds the half of the box the promises leave out: what a flag, the
-/// closure, or the table's tools ask for, each subject is granted, at every
-/// probed path it names, so a flag the plan drops fails here and not only
-/// in the plan's chosen cases.
-fn hold_grants(instance: &Instance, it: &Access, found: &mut Found) {
-    let read_write = Rights::READ | Rights::WRITE_PLAIN;
-    let mut wanted: Vec<(&'static str, &str, &str, Rights)> = Vec::new();
-    let subjects: Vec<&str> = it.rights.keys().map(String::as_str).collect();
-    // a directory a flag names, as probed: each probed path under it
-    let named = |dir: &str| -> Vec<&'static str> {
-        PROBED
-            .iter()
-            .map(String::as_str)
-            .filter(|path| under(path, dir))
-            .collect()
-    };
-    // a directory a write flag names: the project's written entries where
-    // it's the root, whose per-entry rules leave the rest out
-    let written = |dir: &str| -> Vec<&'static str> {
-        PROBED
-            .iter()
-            .map(String::as_str)
-            .filter(|path| reaches(instance, dir, path))
-            .collect()
-    };
-    if instance.writes_root {
-        for path in written(ROOT) {
-            wanted.push(("grants the closure", RUN, path, read_write));
-        }
-    }
-    if let Some(place) = instance.write {
-        for path in written(place.path()) {
-            wanted.push(("grants --allow-write=", RUN, path, read_write));
-        }
-    }
-    for (flag, dir, rights) in [
-        ("grants --allow-read=", instance.read, Rights::READ),
-        (
-            "grants --allow-run-in=",
-            instance.run_in,
-            Rights::READ | Rights::EXECUTE,
-        ),
-    ] {
-        if let Some(place) = dir {
-            for path in named(place.path()) {
-                for &subject in &subjects {
-                    wanted.push((flag, subject, path, rights));
-                }
-            }
-        }
-    }
-    for (flag, program) in [
-        ("grants --allow-run-write=vitest=", VITEST),
-        ("grants --allow-run-write=cargo=", "cargo"),
-    ] {
-        if let Some(dir) = run_write_dir(instance, program) {
-            let rights = if program == "cargo" {
-                read_write | Rights::EXECUTE
-            } else {
-                read_write
-            };
-            for path in written(dir) {
-                wanted.push((flag, program, path, rights));
-                wanted.push((flag, RUN, path, read_write));
-            }
-        }
-    }
-    // the private directory, for `--allow-temp` or a run that may start a
-    // program
-    if instance.temp || instance.may_start() {
-        wanted.push((
-            "grants the private directory",
-            RUN,
-            PRIVATE_TEMP,
-            read_write | Rights::EXECUTE,
-        ));
-    }
-    // a tool directory in `node_modules` is written only where that's a
-    // directory: an absent one holds none, and a linked one's are where it
-    // leads, through a link the model doesn't follow
-    for (program, tool) in instance.tools.tools() {
-        let tool_dirs = tool.tool_dirs.iter();
-        for dir in
-            tool_dirs.filter(|dir| !dir.in_node_modules() || instance.layout == Layout::Directory)
-        {
-            let path = format!("{ROOT}/{}", dir.path());
-            let path = PROBED.iter().find(|probed| **probed == path).unwrap();
-            for subject in [program.as_str(), RUN] {
-                wanted.push(("grants a tool directory", subject, path, read_write));
-            }
-        }
-    }
-    for (name, subject, path, rights) in wanted {
-        let i = PROBED.iter().position(|probed| probed == path).unwrap();
-        found.met(name);
-        let Some(granted) = it.rights.get(subject).map(|all| all[i]) else {
-            found.fail(format!("{name} {subject}"), instance, || "no box".into());
-            continue;
-        };
-        if !has(granted, rights) {
-            found.fail(format!("{name} {subject}"), instance, || {
-                format!("{path}: {granted:?}")
-            });
-        }
-    }
-}
+/// The list's hypotheses, by [`RIGHTS`]: a right some answer granted, and
+/// one some reason listed.
+const EXACT: [[&str; 2]; 4] = [
+    ["exact reads", "exact reads listed"],
+    ["exact writes", "exact writes listed"],
+    ["exact makes links in", "exact makes links in listed"],
+    ["exact executes", "exact executes listed"],
+];
 
 #[test]
 fn the_plan_holds_its_promises_over_every_instance() {
@@ -796,7 +597,20 @@ fn the_plan_holds_its_promises_over_every_instance() {
                 .ok()
         });
         hold(instance, it, &fewer, without_write, &mut found);
-        hold_grants(instance, it, &mut found);
+        if it.exact.program {
+            found.met("exact a program");
+        }
+        for i in 0..RIGHTS.len() {
+            if it.exact.granted[i] {
+                found.met(EXACT[i][0]);
+            }
+            if it.exact.listed[i] {
+                found.met(EXACT[i][1]);
+            }
+        }
+        for (key, path) in &it.exact.failed {
+            found.fail(key.clone(), instance, || path.clone());
+        }
     }
     assert!(
         planned > instances.len() / 2,
@@ -811,12 +625,6 @@ fn the_plan_holds_its_promises_over_every_instance() {
         "P5",
         "P7",
         "P8",
-        "P9",
-        "P9 listed",
-        "P10",
-        "P10 listed",
-        "run executes",
-        "run executes listed",
         "--allow-write=",
         "--allow-read=",
         "--allow-run-in=",
@@ -824,15 +632,11 @@ fn the_plan_holds_its_promises_over_every_instance() {
         "--allow-run-write=cargo=",
         "--allow-run=cargo",
         "--allow-temp",
-        "grants the closure",
-        "grants --allow-write=",
-        "grants --allow-read=",
-        "grants --allow-run-in=",
-        "grants --allow-run-write=vitest=",
-        "grants --allow-run-write=cargo=",
-        "grants the private directory",
-        "grants a tool directory",
-    ]);
+        "exact a program",
+    ])
+    .into_iter()
+    .chain(EXACT.into_iter().flatten())
+    .collect::<BTreeSet<_>>();
     let unmet: Vec<_> = hypotheses
         .iter()
         .filter(|&&hypothesis| !found.met.contains_key(hypothesis))
@@ -844,4 +648,124 @@ fn the_plan_holds_its_promises_over_every_instance() {
         .map(|(key, (_, example))| format!("{key}: {example}"))
         .collect();
     assert!(failed.is_empty(), "{}", failed.join("\n"));
+}
+
+/// What a probe of `kind` asks the kernel, by [`RIGHTS`], as `run_box`
+/// tries it: a file read and written, a system's file or directory read, a
+/// directory listed, written, and a symlink made in it, a copy of `true`
+/// executed.
+const fn asked(kind: ProbeKind) -> [bool; 4] {
+    match kind {
+        ProbeKind::File => [true, true, false, false],
+        ProbeKind::SystemFile | ProbeKind::SystemDir => [true, false, false, false],
+        ProbeKind::Dir => [true, true, true, false],
+        ProbeKind::Exec => [false, false, false, true],
+        ProbeKind::ModelOnly => [false; 4],
+    }
+}
+
+/// A change to one reason of the list the kernel would show: the reason,
+/// whether a right is added to it (or dropped), the right by [`RIGHTS`],
+/// whether the subject is the run's box (or a program's), and whether the
+/// run may start a program.
+type Shown = (Reason, bool, usize, bool, bool);
+
+/// Each change to one reason of `instance`'s list a probe of its laid out
+/// disk would show: at a path the kernel is asked a right at, the reason
+/// alone deciding it, the right dropped where the reason gives it and added
+/// where it doesn't.
+fn shown(instance: &Instance, into: &mut BTreeSet<Shown>) {
+    let starts = instance.may_start();
+    let probes = probes();
+    for subject in listed::subjects(instance) {
+        let grants = listed::grants(instance, subject);
+        for probe in probes.iter().filter(|probe| instance.on_disk(probe)) {
+            let path = PLACES.of(&probe.at).display().to_string();
+            let on: Vec<_> = grants
+                .iter()
+                .filter(|grant| under(&path, &grant.dir))
+                .collect();
+            for (right, _) in asked(probe.kind)
+                .iter()
+                .enumerate()
+                .filter(|&(_, &asked)| asked)
+            {
+                for (k, grant) in on.iter().enumerate() {
+                    let alone = on
+                        .iter()
+                        .enumerate()
+                        .all(|(j, other)| j == k || !other.rights.each()[right]);
+                    if alone {
+                        let add = !grant.rights.each()[right];
+                        into.insert((grant.reason, add, right, subject == Subject::Run, starts));
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Every change to one reason of the list that some planned instance of the
+/// product would show the kernel, some instance of the sample shows, so a
+/// mistake in how the box installs a rule can't hide where `run_box` never
+/// looks. An instance is planned where the plan owes no refusal, which the
+/// properties hold. What no probe can show, like `/etc` made executable, is
+/// the properties' alone.
+#[test]
+fn the_sample_shows_the_kernel_each_reason() {
+    let planned: Vec<Instance> = instances()
+        .into_iter()
+        .filter(|instance| owed_refusal(instance).is_none())
+        .collect();
+    // on every core, as the properties plan
+    let threads = std::thread::available_parallelism().map_or(1, usize::from);
+    let product: BTreeSet<Shown> = std::thread::scope(|scope| {
+        #[expect(
+            clippy::needless_collect,
+            reason = "joining as they're spawned would run one thread at a time"
+        )]
+        let chunks: Vec<_> = planned
+            .chunks(planned.len().div_ceil(threads))
+            .map(|chunk| {
+                scope.spawn(move || {
+                    let mut shows = BTreeSet::new();
+                    for instance in chunk {
+                        shown(instance, &mut shows);
+                    }
+                    shows
+                })
+            })
+            .collect();
+        chunks
+            .into_iter()
+            .flat_map(|chunk| chunk.join().unwrap())
+            .collect()
+    });
+    let mut sample = BTreeSet::new();
+    for (_, instance) in SAMPLE {
+        shown(instance, &mut sample);
+    }
+    let unseen: Vec<_> = product
+        .difference(&sample)
+        .map(|&(reason, add, right, run, starts)| {
+            format!(
+                "{reason:?}: {} {} for {}, {}",
+                if add { "adding" } else { "dropping" },
+                RIGHTS[right],
+                if run { "the run" } else { "a program" },
+                if starts {
+                    "starting a program"
+                } else {
+                    "starting none"
+                },
+            )
+        })
+        .collect();
+    assert!(
+        unseen.is_empty(),
+        "no instance of the sample shows the kernel {} of {} changes:\n{}",
+        unseen.len(),
+        product.len(),
+        unseen.join("\n")
+    );
 }

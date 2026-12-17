@@ -253,9 +253,9 @@ const PROMISES: &[Promise] = &[
         ),
         gap: Some(
             "The plan's properties compare each instance with each of its flags dropped, over \
-             instances of up to three flags, by a model of Landlock's union that `run_box` holds \
-             to the kernel for a sample of them; gro's own code, whose rights need its `fs` \
-             roots, is no subject.",
+             instances of up to three flags, by a model of Landlock's union, held to the box's \
+             exact list, which `run_box` holds to the kernel for a sample of them; gro's own \
+             code, whose rights need its `fs` roots, is no subject.",
         ),
     },
     Promise {
@@ -362,9 +362,8 @@ const PROMISES: &[Promise] = &[
             "The reasons are held at the plan, both ways (a read no reason lists, and a listed \
              reason the box doesn't read), from inputs and facts written by hand: what \
              cargo, rustup, and git find under the home directory isn't read from a disk, so a \
-             new file they read there passes; the project's own directory is left out of the \
-             check and no `TMPDIR` sits under it there; and the kernel is tried at a few \
-             secrets, not every path.",
+             new file they read there passes, and no `TMPDIR` sits under it there; and the \
+             kernel is held to the same list at a sample's probed paths, not every path.",
         ),
     },
     Promise {
@@ -400,10 +399,10 @@ const PROMISES: &[Promise] = &[
         gap: Some(
             "The plan's properties hold each program's execute rights to exactly the list over \
              their product, a right it doesn't name and one it names that's missing alike, but \
-             its own temporary directory, which no plan holds; in the kernel, from a program's \
-             box, a read flag's directory and an unpinned program under the home directory are \
-             never tried. The run-write row holds for a program that doesn't execute what it \
-             writes: cargo's box executes its run-write directories by design.",
+             its own temporary directory, which no plan holds; the kernel is held to the same \
+             list from each program's box at a sample's probed paths. The run-write row holds \
+             for a program that doesn't execute what it writes: cargo's box executes its \
+             run-write directories by design.",
         ),
     },
     Promise {

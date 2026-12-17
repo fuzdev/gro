@@ -223,18 +223,24 @@ Most suites' module docs have what they hold and what they need. What a plain
   failure prints its table.
 - The plan's properties (`gro_runtime`'s `confine/tests/properties.rs`)
   hold that the plan refuses exactly what its module doc owes, and assert, of
-  a model of the box (`confine/model/`), the promises and what each flag,
-  the closure, and each tool asks for, over the product of instances
-  `confine/model/instance.rs` describes once: layout, inputs, the facts its
-  disk gives, and the paths probed. `run_box`'s `modeled_*` cases lay out
-  that description's `SAMPLE`, which the properties hold to be planned
-  instances of the product, and hold the facts read and the model to the
-  kernel there. A disagreement printed there is a bug in the description,
-  the model, or the plan, and a change to how a rule grants moves both. A
+  a model of the box (`confine/model/`), the promises over the product of
+  instances `confine/model/instance.rs` describes once: layout, inputs, the
+  facts its disk gives, and the paths probed. Beside the promises, the
+  model's answers are held, both ways, to the box's exact list
+  (`confine/model/listed.rs`), what each subject may do at each path written
+  from the instance alone, never the plan. `run_box`'s `modeled_*` cases lay
+  out that description's `SAMPLE`, which the properties hold to be planned
+  instances of the product, and hold the facts read and the kernel to the
+  same list there, so a mistake the plan and the model share still fails.
+  A disagreement printed there is a bug in the description, the list, or
+  the plan, and a change to how a rule grants moves the list. The
+  properties also hold that the sample shows the kernel every change to
+  one reason of the list a probe could see, so an instance the product
+  gains may need one in the sample. A
   tool set is one some closure grants, and `gro_cli`'s
   `src/start/closures.rs` holds the box's inputs of every closure the
   pre-pass plans to be an instance's of the product, so a closure the
-  product lacks fails there. The model leaves out
+  product lacks fails there. The model and the list leave out
   Landlock's refer rule, symlinks, a program's own temporary directory, and
   gro's own code, whose rights need its `fs` roots.
 - A row of the escape suite (`tests/escape/`) that stops holding is a bug in

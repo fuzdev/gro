@@ -606,7 +606,9 @@ const PLAIN: Instance = Instance {
 /// `node_modules` whose target a flag names, cargo writing a directory it
 /// then executes and writing the root, the private directory granted, an
 /// absent `node_modules`, and an entry in no project, read by a flag and
-/// written by flags naming its root.
+/// written by flags naming its root; then the instances, linked or
+/// unbounded, that show the kernel what no other does
+/// (`properties.rs`'s `the_sample_shows_the_kernel_each_reason`).
 pub const SAMPLE: &[(&str, Instance)] = &[
     (
         "check",
@@ -721,6 +723,110 @@ pub const SAMPLE: &[(&str, Instance)] = &[
             unbounded: true,
             write: Some(Place::Root),
             cargo: Cargo::RunWrite(Place::Root),
+            ..PLAIN
+        },
+    ),
+    (
+        "linked_check",
+        Instance {
+            layout: Layout::Linked,
+            tools: ToolSet::Check,
+            read: Some(Place::Out),
+            vitest: Some(Place::Root),
+            ..PLAIN
+        },
+    ),
+    (
+        "linked_cargo_other",
+        Instance {
+            layout: Layout::Linked,
+            writes_root: true,
+            tools: ToolSet::Check,
+            vitest: Some(Place::Out),
+            cargo: Cargo::RunWrite(Place::Other),
+            ..PLAIN
+        },
+    ),
+    (
+        "linked_run_in",
+        Instance {
+            layout: Layout::Linked,
+            tools: ToolSet::Check,
+            write: Some(Place::Root),
+            run_in: Some(Place::Out),
+            vitest: Some(Place::Other),
+            ..PLAIN
+        },
+    ),
+    (
+        "linked_writes_other",
+        Instance {
+            layout: Layout::Linked,
+            writes_root: true,
+            write: Some(Place::Other),
+            ..PLAIN
+        },
+    ),
+    (
+        "linked_tools_write_other",
+        Instance {
+            layout: Layout::Linked,
+            writes_root: true,
+            tools: ToolSet::Check,
+            write: Some(Place::Other),
+            ..PLAIN
+        },
+    ),
+    (
+        "linked_write_root",
+        Instance {
+            layout: Layout::Linked,
+            write: Some(Place::Root),
+            ..PLAIN
+        },
+    ),
+    (
+        "unbounded_types",
+        Instance {
+            unbounded: true,
+            write: Some(Place::SvelteKitTypes),
+            cargo: Cargo::RunWrite(Place::NodeModules),
+            ..PLAIN
+        },
+    ),
+    (
+        "unbounded_node_modules",
+        Instance {
+            unbounded: true,
+            write: Some(Place::NodeModules),
+            ..PLAIN
+        },
+    ),
+    (
+        "unbounded_node_modules_cargo",
+        Instance {
+            unbounded: true,
+            write: Some(Place::NodeModules),
+            cargo: Cargo::RunWrite(Place::Root),
+            ..PLAIN
+        },
+    ),
+    (
+        "unbounded_linked_root",
+        Instance {
+            layout: Layout::Linked,
+            unbounded: true,
+            write: Some(Place::Root),
+            ..PLAIN
+        },
+    ),
+    (
+        "unbounded_linked_root_cargo",
+        Instance {
+            layout: Layout::Linked,
+            unbounded: true,
+            write: Some(Place::Root),
+            cargo: Cargo::Granted,
             ..PLAIN
         },
     ),
