@@ -1,5 +1,6 @@
 //! The directories the crate's disk tests write in, the grants their runs
-//! hold, and the contents of the embeds they encode.
+//! hold, the contents of the embeds they encode, and the check that the
+//! modes bind the user the tests of a mode's refusal run as.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -168,5 +169,34 @@ impl TestDir {
 impl Drop for TestDir {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.removed);
+    }
+}
+
+/// Panics, naming why, unless this user's permissions are bound by the
+/// modes: a fresh directory given mode `0o000` must refuse a listing. The
+/// test `test` checks what a mode refuses, so it fails here rather than
+/// skip, since a skip would report it green. A probe rather than a uid
+/// check, so a capability that reads past modes, as root's or a
+/// container's `CAP_DAC_OVERRIDE` does, fails it too.
+pub fn require_modes_bind(test: &str) {
+    use std::os::unix::fs::PermissionsExt as _;
+    let probe = TestDir::on_disk(&format!("{test}_modes"));
+    let shut = probe.path().join("shut");
+    std::fs::create_dir(&shut).unwrap();
+    std::fs::set_permissions(&shut, std::fs::Permissions::from_mode(0o000)).unwrap();
+    let listed = std::fs::read_dir(&shut).map(drop);
+    std::fs::set_permissions(&shut, std::fs::Permissions::from_mode(0o755)).unwrap();
+    match listed {
+        Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => {}
+        Err(error) => panic!(
+            "{test}: listing {} with mode 0o000 failed otherwise than refused: {error}",
+            shut.display()
+        ),
+        Ok(()) => panic!(
+            "{test}: {} was listed with mode 0o000, so this user's permissions aren't bound by \
+             the modes (root, or `CAP_DAC_OVERRIDE`), and the test checks what a mode refuses. \
+             Run it as a user the modes bind",
+            shut.display()
+        ),
     }
 }

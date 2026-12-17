@@ -882,6 +882,34 @@ pub fn set_mode(path: &Path, mode: u32) {
     std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
 }
 
+/// Panics, naming why, unless this user's permissions are bound by the
+/// modes: a fresh directory given mode `0o000` must refuse a listing. The
+/// test `test` checks what a mode refuses, so it fails here rather than
+/// skip, since a skip would report it green. A probe rather than a uid
+/// check, so a capability that reads past modes, as root's or a
+/// container's `CAP_DAC_OVERRIDE` does, fails it too.
+pub fn require_modes_bind(test: &str) {
+    let probe = Scratch::new(&format!("{test}_modes"), &[]);
+    let shut = probe.0.join("shut");
+    std::fs::create_dir(&shut).unwrap();
+    set_mode(&shut, 0o000);
+    let listed = std::fs::read_dir(&shut).map(drop);
+    set_mode(&shut, 0o755);
+    match listed {
+        Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => {}
+        Err(error) => panic!(
+            "{test}: listing {} with mode 0o000 failed otherwise than refused: {error}",
+            shut.display()
+        ),
+        Ok(()) => panic!(
+            "{test}: {} was listed with mode 0o000, so this user's permissions aren't bound by \
+             the modes (root, or `CAP_DAC_OVERRIDE`), and the test checks what a mode refuses. \
+             Run it as a user the modes bind",
+            shut.display()
+        ),
+    }
+}
+
 /// Puts a copy of `source` at `target`, mode `0o755`, written by a child
 /// process: `cp` makes it beside `target`, and it's renamed over `target`.
 ///

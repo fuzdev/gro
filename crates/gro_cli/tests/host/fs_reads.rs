@@ -9,7 +9,9 @@ use std::time::Duration;
 
 use serde_json::Value;
 
-use crate::support::{self, Scratch, fgro_command, spawn, without_unboxed_note};
+use crate::support::{
+    self, Scratch, fgro_command, require_modes_bind, spawn, without_unboxed_note,
+};
 
 /// The script [`fs_reads_refuse_a_fifo_at_once`] runs: each whole-file read
 /// of a FIFO no one writes to and of one a writer holds with bytes in it,
@@ -639,6 +641,7 @@ console.log(JSON.stringify({
 /// replace, leaving the file as it was.
 #[test]
 fn fs_atomic_write_replaces_only_the_name() {
+    require_modes_bind("fs_atomic_write_replaces_only_the_name");
     let project = Scratch::new(
         "fs_atomic",
         &[
@@ -660,14 +663,6 @@ fn fs_atomic_write_replaces_only_the_name() {
         .unwrap();
     assert!(made.success());
     std::fs::set_permissions(&wx, std::fs::Permissions::from_mode(0o300)).unwrap();
-    if std::fs::read_dir(&wx).is_ok() {
-        std::fs::set_permissions(&wx, std::fs::Permissions::from_mode(0o755)).unwrap();
-        eprintln!(
-            "skipped: {} is read with mode 0o300 (running as root?)",
-            wx.display()
-        );
-        return;
-    }
     let root = project.0.display().to_string();
     let mut command = fgro_command(&["run", &format!("--allow-write={root}"), "main.js"]);
     command.env_clear().current_dir(&project.0);

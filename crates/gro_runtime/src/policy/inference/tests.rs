@@ -12,7 +12,7 @@ use crate::policy::listing::Unnamed;
 use crate::policy::parse::parse_policy;
 use crate::policy::{Unnameable, accepted_packages};
 use crate::resolver::DiskTree;
-use crate::test_support::{TestDir, embed_contents};
+use crate::test_support::{TestDir, embed_contents, require_modes_bind};
 
 /// A package `name` whose `index.js` is `source`.
 fn package(name: &str, source: &str) -> [(String, String); 2] {
@@ -1250,6 +1250,7 @@ fn build_tree(root: &Path, entries: &[serde_json::Value]) -> Vec<PathBuf> {
 #[test]
 fn the_genfile_search_finds_what_gro_gen_s_finds() {
     use std::os::unix::fs::PermissionsExt as _;
+    require_modes_bind("the_genfile_search_finds_what_gro_gen_s_finds");
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/genfile_search.json");
     let fixture: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
@@ -1260,7 +1261,6 @@ fn the_genfile_search_finds_what_gro_gen_s_finds() {
         let name = case["name"].as_str().unwrap();
         let dir = TestDir::in_system_temp(&format!("genfile_search_{name}"));
         let unreadable = build_tree(dir.path(), case["entries"].as_array().unwrap());
-        let listable = unreadable.iter().any(|dir| std::fs::read_dir(dir).is_ok());
         let found: Vec<String> = run_entries(dir.path(), None)
             .entries
             .into_iter()
@@ -1269,11 +1269,6 @@ fn the_genfile_search_finds_what_gro_gen_s_finds() {
             .collect();
         for dir in &unreadable {
             std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o755)).unwrap();
-        }
-        if listable {
-            // a process that reads past permissions, as root does, lists it
-            eprintln!("skipped {name}: an unreadable directory was listed");
-            continue;
         }
         // `gro gen` throws on a directory it can't list, which the diff
         // skips, listing the rest

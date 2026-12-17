@@ -13,7 +13,7 @@ use super::{RunError, file_main, resolve_file_entry, run_main, run_resolved};
 use crate::confine::Confinement;
 use crate::engine::{EngineOptions, init_engine};
 use crate::loader::graph::Recording;
-use crate::test_support::TestDir;
+use crate::test_support::{TestDir, require_modes_bind};
 use crate::{RunPins, STACK_SIZE, bootstrap};
 
 mod attributes;
@@ -269,19 +269,12 @@ if (failures.length > 0) throw new Error(failures.join('\\n'));
 fn a_dynamic_import_failing_to_read_rejects_with_a_type_error() {
     use std::os::unix::fs::PermissionsExt as _;
 
+    require_modes_bind("a_dynamic_import_failing_to_read_rejects_with_a_type_error");
     let engine = init_engine(Confinement::Unconfined, &EngineOptions::default()).unwrap();
     let dir = TestDir::in_system_temp("unreadable");
     let unreadable = dir.path().join("unreadable.mjs");
     std::fs::write(&unreadable, "export default 1;\n").unwrap();
     std::fs::set_permissions(&unreadable, std::fs::Permissions::from_mode(0o000)).unwrap();
-    // a user the mode doesn't bind, root, reads it anyway
-    if std::fs::read(&unreadable).is_ok() {
-        eprintln!(
-            "skipped: {} reads with mode 0o000 (running as root?), so no read can fail",
-            unreadable.display()
-        );
-        return;
-    }
     let entry = dir.path().join("main.mjs");
     std::fs::write(
         &entry,

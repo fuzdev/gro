@@ -7,7 +7,9 @@ use std::path::{Path, PathBuf};
 use gro_runtime::BINARY_NAME;
 use serde_json::Value;
 
-use crate::support::{Scratch, fgro_command, spawn, take_build_fallback, without_unboxed_note};
+use crate::support::{
+    Scratch, fgro_command, require_modes_bind, spawn, take_build_fallback, without_unboxed_note,
+};
 use crate::{HINT_GO, HINT_LINK, HINT_OPEN_DIR, HINT_READ, HINT_TOP_LEVEL, HINT_WRITE};
 
 /// The script [`fs_refuses_every_escape_and_forgery`] runs: each call's
@@ -484,6 +486,7 @@ impl Drop for Unlock {
 /// reason, under `-A` too, before anything runs.
 #[test]
 fn a_flag_directory_that_cant_be_looked_at_is_a_usage_error() {
+    require_modes_bind("a_flag_directory_that_cant_be_looked_at_is_a_usage_error");
     let project = Scratch::new(
         "fs_flag_unreadable",
         &[
@@ -498,28 +501,18 @@ fn a_flag_directory_that_cant_be_looked_at_is_a_usage_error() {
     let p = project.0.display().to_string();
     project.set_mode("locked", 0o000);
     let unlock = Unlock(project.0.join("locked"));
-    // a user the mode doesn't bind, root, looks anyway
-    let looked = std::fs::metadata(project.0.join("locked/inner")).is_ok();
-    let outputs = (!looked).then(|| {
-        [
-            &["--allow-read=locked/inner"][..],
-            &["-A", "--allow-write=locked/inner"],
-        ]
-        .map(|args| {
-            let args = [&["run"][..], args, &["main.js"]].concat();
-            let mut command = fgro_command(&args);
-            command.env_clear().current_dir(&project.0);
-            (args.join(" "), spawn(command, b""))
-        })
+    let outputs = [
+        &["--allow-read=locked/inner"][..],
+        &["-A", "--allow-write=locked/inner"],
+    ]
+    .map(|args| {
+        let args = [&["run"][..], args, &["main.js"]].concat();
+        let mut command = fgro_command(&args);
+        command.env_clear().current_dir(&project.0);
+        (args.join(" "), spawn(command, b""))
     });
     // restored before any assertion, so the directory is removed on drop
     drop(unlock);
-    let Some(outputs) = outputs else {
-        eprintln!(
-            "skipped: {p}/locked/inner is looked at with its parent's mode 0o000 (running as root?)"
-        );
-        return;
-    };
     let help = format!("Run {BINARY_NAME} run --help for more information.");
     for ((args, output), flag) in outputs.into_iter().zip(["--allow-read", "--allow-write"]) {
         assert_eq!(

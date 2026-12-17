@@ -19,36 +19,9 @@ use serde_json::Value;
 
 use crate::fixtures;
 use crate::support::{
-    Scratch, fgro_command, past_network_note, run_may_start_a_program, set_mode, spawn,
+    fgro_command, past_network_note, require_modes_bind, run_may_start_a_program, spawn,
     without_unboxed_note,
 };
-
-/// Panics, naming why, unless this user's permissions are bound by the
-/// modes: a fresh directory given mode `0o000` must refuse a listing. A
-/// probe rather than a uid check, so a capability that reads past modes,
-/// as root's or a container's `CAP_DAC_OVERRIDE` does, fails it too. It
-/// fails, never skips, since a skip would report the differential green.
-fn require_modes_bind(test: &str) {
-    let probe = Scratch::new(&format!("{test}_modes"), &[]);
-    let shut = probe.0.join("shut");
-    std::fs::create_dir(&shut).unwrap();
-    set_mode(&shut, 0o000);
-    let listed = std::fs::read_dir(&shut).map(drop);
-    set_mode(&shut, 0o755);
-    match listed {
-        Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => {}
-        Err(error) => panic!(
-            "{test}: listing {} with mode 0o000 failed otherwise than refused: {error}",
-            shut.display()
-        ),
-        Ok(()) => panic!(
-            "{test}: {} was listed with mode 0o000, so this user's permissions aren't bound by \
-             the modes (root, or `CAP_DAC_OVERRIDE`): the cases that shut a directory or set a \
-             mode expect what Node did for a user they bind. Run the differential as such a user",
-            shut.display()
-        ),
-    }
-}
 
 /// A fixture file, parsed as JSON.
 fn read_json(file: &str) -> Value {

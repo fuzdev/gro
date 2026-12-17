@@ -14,6 +14,7 @@ use crate::confine::plan::{
 use crate::confine::program::{ProgramWrites, program_rights};
 use crate::confine::rules::Rights;
 use crate::confine::tool_dirs::ToolDirs;
+use crate::test_support::require_modes_bind;
 
 /// The rows that apply to programs granted as `granted`.
 fn needs(granted: &[(&str, Option<&Path>)], tools_start: bool) -> RunNeeds {
@@ -251,6 +252,7 @@ fn cargo_and_rustup_read_their_homes_and_the_files_above_the_project() {
 #[test]
 fn a_file_the_box_can_t_grant_refuses_the_run_naming_it() {
     use NeededProgram::{Cargo, Rustup};
+    require_modes_bind("a_file_the_box_can_t_grant_refuses_the_run_naming_it");
     let scratch = Scratch::new("needs_faults");
     let project = scratch.dir("h/p");
     let home = scratch.path().join("h");
@@ -282,15 +284,12 @@ fn a_file_the_box_can_t_grant_refuses_the_run_naming_it() {
         std::fs::create_dir(at(path)).unwrap();
         assert_eq!(refusal(Cargo), cargo_says(path, NOT_REGULAR));
         clear(path);
-        // root opens any file, so its run has no such file
         std::fs::write(at(path), "").unwrap();
         set_mode(&at(path), 0o000);
-        if std::fs::File::open(at(path)).is_err() {
-            assert_eq!(
-                refusal(Cargo),
-                cargo_says(path, ("can't be opened", "make it readable, or remove it"))
-            );
-        }
+        assert_eq!(
+            refusal(Cargo),
+            cargo_says(path, ("can't be opened", "make it readable, or remove it"))
+        );
         clear(path);
         for harmless in ["/dev/null", "missing"] {
             scratch.link(Path::new(harmless), path);

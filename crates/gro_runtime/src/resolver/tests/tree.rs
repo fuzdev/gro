@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use crate::resolver::test_tree::MemoryTree;
 use crate::resolver::tree;
 use crate::resolver::{DiskTree, Entry, SourceTree};
-use crate::test_support::TestDir;
+use crate::test_support::{TestDir, require_modes_bind};
 
 /// What a lookup found, with no file identity, which differs by tree.
 #[derive(Debug, PartialEq, Eq)]
@@ -138,6 +138,7 @@ impl Drop for ModeRestored<'_> {
 #[test]
 fn a_link_through_an_unsearchable_directory_fails_as_an_open_does() {
     use std::os::unix::fs::PermissionsExt as _;
+    require_modes_bind("a_link_through_an_unsearchable_directory_fails_as_an_open_does");
     let test_dir = TestDir::on_disk("tree_unsearchable");
     let dir = test_dir.path();
     std::fs::create_dir(dir.join("denied")).unwrap();
@@ -146,10 +147,6 @@ fn a_link_through_an_unsearchable_directory_fails_as_an_open_does() {
     let denied = dir.join("denied");
     std::fs::set_permissions(&denied, std::fs::Permissions::from_mode(0o000)).unwrap();
     let _restored = ModeRestored(&denied);
-    // a process the mode doesn't hold (one with CAP_DAC_OVERRIDE) proves nothing here
-    if std::fs::metadata(denied.join("..")).is_ok() {
-        return;
-    }
     let error = DiskTree.lookup(&dir.join("link.js")).unwrap_err();
     assert_eq!(error.raw_os_error(), Some(libc::EACCES));
     assert_eq!(

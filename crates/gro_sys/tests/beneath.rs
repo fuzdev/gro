@@ -68,6 +68,34 @@ impl Drop for Scratch {
     }
 }
 
+/// Panics, naming why, unless this user's permissions are bound by the
+/// modes: a fresh directory given mode `0o000` must refuse a listing. The
+/// test `test` checks what a mode refuses, so it fails here rather than
+/// skip, since a skip would report it green. A probe rather than a uid
+/// check, so a capability that reads past modes, as root's or a
+/// container's `CAP_DAC_OVERRIDE` does, fails it too.
+fn require_modes_bind(test: &str) {
+    let probe = Scratch::new(&format!("{test}_modes"));
+    let shut = probe.root("shut");
+    fs::create_dir(&shut).unwrap();
+    fs::set_permissions(&shut, fs::Permissions::from_mode(0o000)).unwrap();
+    let listed = fs::read_dir(&shut).map(drop);
+    fs::set_permissions(&shut, fs::Permissions::from_mode(0o755)).unwrap();
+    match listed {
+        Err(error) if error.kind() == io::ErrorKind::PermissionDenied => {}
+        Err(error) => panic!(
+            "{test}: listing {} with mode 0o000 failed otherwise than refused: {error}",
+            shut.display()
+        ),
+        Ok(()) => panic!(
+            "{test}: {} was listed with mode 0o000, so this user's permissions aren't bound by \
+             the modes (root, or `CAP_DAC_OVERRIDE`), and the test checks what a mode refuses. \
+             Run it as a user the modes bind",
+            shut.display()
+        ),
+    }
+}
+
 /// An open to write a file, made with `mode` when missing and emptied when
 /// there.
 const fn write_as(mode: u32) -> OpenAs {
@@ -1070,19 +1098,18 @@ fn mkdir_beneath() {
     assert!(!scratch.outside("d").exists());
 }
 
-/// `mkdir` in a directory the process may not write fails with `EACCES`,
-/// unless the process is privileged past the mode.
+/// `mkdir` in a directory the process may not write fails with `EACCES`.
 #[test]
 fn mkdir_without_permission() {
+    require_modes_bind("mkdir_without_permission");
     let scratch = Scratch::new("mkdir_denied");
     fs::create_dir(scratch.root("locked")).unwrap();
     fs::set_permissions(scratch.root("locked"), fs::Permissions::from_mode(0o500)).unwrap();
     let root = scratch.root_fd();
-    match mkdir(root.as_fd(), p("locked/d"), 0o755) {
-        // a process with `CAP_DAC_OVERRIDE` writes past the mode
-        Ok(()) => eprintln!("mkdir_without_permission: privileged, nothing to check"),
-        Err(error) => assert_eq!(error.raw_os_error(), Some(libc::EACCES)),
-    }
+    assert_eq!(
+        code(mkdir(root.as_fd(), p("locked/d"), 0o755)),
+        libc::EACCES
+    );
 }
 
 /// `remove_file` removes a file or a symlink, never its target, and fails
@@ -1161,6 +1188,7 @@ fn remove_dir_beneath() {
 /// what it couldn't remove.
 #[test]
 fn remove_tree_beneath() {
+    require_modes_bind("remove_tree_beneath");
     let scratch = Scratch::new("remove_tree");
     for dir in ["t/sub/deep", "t/empty", "kept/locked/in"] {
         fs::create_dir_all(scratch.root(dir)).unwrap();
@@ -1205,16 +1233,10 @@ fn remove_tree_beneath() {
         fs::Permissions::from_mode(0o755),
     )
     .unwrap();
-    match result {
-        // a process with `CAP_DAC_OVERRIDE` removes past the mode
-        Ok(()) => eprintln!("remove_tree_beneath: privileged, nothing to check"),
-        Err(error) => {
-            assert_eq!(error.raw_os_error(), Some(libc::EACCES));
-            // `in` was emptied, but `locked` can't lose it
-            assert!(scratch.root("kept/locked/in").is_dir());
-            assert!(!scratch.root("kept/locked/in/x").exists());
-        }
-    }
+    assert_eq!(code(result), libc::EACCES);
+    // `in` was emptied, but `locked` can't lose it
+    assert!(scratch.root("kept/locked/in").is_dir());
+    assert!(!scratch.root("kept/locked/in/x").exists());
 }
 
 /// A `Last` names its component as given, slashes after it kept, and its

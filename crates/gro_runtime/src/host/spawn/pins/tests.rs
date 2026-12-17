@@ -5,7 +5,7 @@ use super::{
     Fault, Pin, PinKind, is_package_bin_entry, is_package_bin_name, is_refused_extension,
     node_flags, resolve, to_project_path,
 };
-use crate::test_support::TestDir;
+use crate::test_support::{TestDir, require_modes_bind};
 
 /// Writes `bytes` at `dir`/`name` with `mode`, whatever the umask.
 fn file(dir: &Path, name: &str, bytes: &[u8], mode: u32) {
@@ -137,6 +137,7 @@ fn a_bare_name_walks_the_path_to_the_first_it_may_run() {
 /// format, and a `.cmd`, are `not_executable`.
 #[test]
 fn a_file_is_pinned_by_its_first_bytes() {
+    require_modes_bind("a_file_is_pinned_by_its_first_bytes");
     let dir = TestDir::in_system_temp("spawn_pins_format");
     let root = dir.path();
     file(root, "bin/script", SCRIPT, 0o755);
@@ -170,12 +171,9 @@ fn a_file_is_pinned_by_its_first_bytes() {
             "{name}: {resolved:?}"
         );
     }
-    // root reads what it can't execute: only a user that can't read it sees one
-    if std::fs::read(root.join("bin/unreadable")).is_err() {
-        assert!(is_native(
-            &resolve("bin/unreadable", None, project).unwrap()
-        ));
-    }
+    assert!(is_native(
+        &resolve("bin/unreadable", None, project).unwrap()
+    ));
     for name in [
         "bin/missing",
         "bin/",

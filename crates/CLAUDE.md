@@ -187,7 +187,10 @@ Most suites' module docs have what they hold and what they need. What a plain
   that is no version manager's shim. A plain `cargo test` needs the first and
   `python3` too (`tests/run_box/`, `tests/boxed_launch.rs`,
   `gro_runtime/tests/denylist.rs`). `tests/start_refused.rs` alone needs
-  `strace`, 6.6 or later, with tracing a child allowed.
+  `strace`, 6.6 or later, with tracing a child allowed. A test of what a
+  mode refuses needs a user the modes bind, neither root nor one holding
+  `CAP_DAC_OVERRIDE` or `CAP_DAC_READ_SEARCH`; one that calls its crate's
+  `require_modes_bind` fails first for any other user, naming why.
 - `--verify` names each of `gro_cli`'s integration tests (`INTEGRATION_TESTS`
   in `crates/xtask/src/snapshot.rs`), and an xtask test fails on a file of
   `gro_cli/tests/` no run names.

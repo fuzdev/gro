@@ -7,7 +7,7 @@ use super::parse::parse_policy;
 use super::*;
 use crate::resolver::test_tree::MemoryTree;
 use crate::resolver::{BUILTINS, gro_module_path};
-use crate::test_support::TestDir;
+use crate::test_support::{TestDir, require_modes_bind};
 
 /// The message of the fault `text` is refused for.
 fn fault(text: &str) -> String {
@@ -358,6 +358,7 @@ fn refused(root: &Path) -> PolicyFault {
 /// which is never waited on, and a socket.
 #[test]
 fn a_file_that_s_there_is_read_or_refused() {
+    require_modes_bind("a_file_that_s_there_is_read_or_refused");
     let dir = TestDir::on_disk("policy_read");
     let root = dir.path();
     let path = root.join(POLICY_FILE);
@@ -401,11 +402,8 @@ fn a_file_that_s_there_is_read_or_refused() {
     assert!(matches!(refused(root), PolicyFault::Json(_)));
     std::fs::write(&path, r#"{"packages": 1}"#).unwrap();
     assert!(matches!(refused(root), PolicyFault::Shape(_)));
-    // root reads whatever the mode says
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o000)).unwrap();
-    if std::fs::File::open(&path).is_err() {
-        assert!(matches!(refused(root), PolicyFault::Unreadable(_)));
-    }
+    assert!(matches!(refused(root), PolicyFault::Unreadable(_)));
     std::fs::remove_file(&path).unwrap();
     assert_eq!(read_policy(root).unwrap(), None);
 }

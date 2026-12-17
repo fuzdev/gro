@@ -12,7 +12,7 @@ use std::path::Path;
 use std::process::Output;
 
 use gro_runtime::BINARY_NAME;
-use support::{Scratch, fgro_command, set_mode, spawn};
+use support::{Scratch, fgro_command, require_modes_bind, set_mode, spawn};
 
 /// `gro policy` with `args` after it, run in `dir`.
 fn policy(dir: &Path, args: &[&str]) -> Output {
@@ -514,6 +514,7 @@ fn policy_takes_no_flags_or_arguments() {
 /// listed exits 1, and a directory beneath it that can't be is counted.
 #[test]
 fn a_refusal_exits_2_and_an_unread_tree_1() {
+    require_modes_bind("a_refusal_exits_2_and_an_unread_tree_1");
     let none = Scratch::new("policy_no_project", &[]);
     assert_eq!(
         parts(&policy(&none.0, &[])),
@@ -577,14 +578,6 @@ fn a_refusal_exits_2_and_an_unread_tree_1() {
     set_mode(&modules, 0o000);
     let top = policy(&unlistable.0, &[]);
     set_mode(&modules, 0o755);
-    // root lists any directory, so the failure is only seen unprivileged
-    if std::fs::read_to_string("/proc/self/status")
-        .unwrap()
-        .lines()
-        .any(|line| line.starts_with("Uid:") && line.split_whitespace().nth(2) == Some("0"))
-    {
-        return;
-    }
     let (code, stdout, stderr) = parts(&inner);
     assert_eq!((code, stderr.as_str()), (0, ""));
     assert!(

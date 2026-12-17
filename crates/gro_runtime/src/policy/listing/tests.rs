@@ -8,7 +8,7 @@ use super::*;
 use crate::policy::parse::parse_policy;
 use crate::policy::{AcceptedGrants, accepted_packages};
 use crate::resolver::{Capability, DiskTree};
-use crate::test_support::TestDir;
+use crate::test_support::{TestDir, require_modes_bind};
 use crate::{ArgsGrant, StdoutGrant};
 
 /// Writes each of `files` at its path beneath `dir`, its directories made.
@@ -344,6 +344,7 @@ fn a_module_not_read_is_counted() {
 #[test]
 fn an_unlistable_directory_is_counted() {
     use std::os::unix::fs::PermissionsExt as _;
+    require_modes_bind("an_unlistable_directory_is_counted");
     let dir = TestDir::on_disk("listing_unlistable");
     let root = project(
         &dir,
@@ -387,18 +388,14 @@ fn an_unlistable_directory_is_counted() {
             .collect::<Vec<_>>(),
         [["args"]]
     );
-    // root lists a directory whatever its mode, but not a path past PATH_MAX
-    let unlistable = if effective_uid() == 0 { 1 } else { 3 };
-    assert_eq!(read.not_read.unlistable, unlistable, "{:?}", read.not_read);
+    assert_eq!(read.not_read.unlistable, 3, "{:?}", read.not_read);
     let modules = root.join("node_modules");
     std::fs::set_permissions(&modules, std::fs::Permissions::from_mode(0o000)).unwrap();
     let result = census(&root);
     std::fs::set_permissions(&modules, std::fs::Permissions::from_mode(0o755)).unwrap();
-    if effective_uid() != 0 {
-        let error = result.unwrap_err();
-        assert_eq!(error.dir, modules);
-        assert_eq!(error.source.kind(), std::io::ErrorKind::PermissionDenied);
-    }
+    let error = result.unwrap_err();
+    assert_eq!(error.dir, modules);
+    assert_eq!(error.source.kind(), std::io::ErrorKind::PermissionDenied);
 }
 
 /// A package manager's store, a directory at the top level whose name
@@ -515,16 +512,6 @@ fn a_package_manager_s_store_is_read() {
             .collect::<Vec<_>>(),
         ["@s/c", "b", "d", "e"]
     );
-}
-
-/// The process's effective user id, read from `/proc`.
-fn effective_uid() -> u32 {
-    let status = std::fs::read_to_string("/proc/self/status").unwrap();
-    let line = status
-        .lines()
-        .find(|line| line.starts_with("Uid:"))
-        .unwrap();
-    line.split_whitespace().nth(2).unwrap().parse().unwrap()
 }
 
 /// The packages the policy `text` accepts in the project at `root`.
