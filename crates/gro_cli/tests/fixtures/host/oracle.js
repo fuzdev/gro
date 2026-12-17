@@ -21,13 +21,22 @@
 // A kernel box that refuses unix sockets, like the one `gro test` runs its tools in, refuses
 // making a case's socket with `EPERM`; `--check` skips that case there, naming it, and checks the
 // rest, while `--write` never skips one.
+//
+// The cases need a user whose permissions the modes bind: the fs cases shut directories by mode
+// and the seeded walks set modes, and the expectations are such a user's. Before any case runs,
+// a fresh directory given mode `0o000` must refuse a listing, a probe rather than a uid check so
+// a capability that reads past modes, as root's or a container's `CAP_DAC_OVERRIDE` does, fails
+// it too; where it doesn't, `--write` and `--check` both exit 2 naming why: `--write` would
+// record that user's answers, and `--check` would fail on them as a diff that names no cause.
 
 import { spawnSync } from 'node:child_process';
 import {
+	chmodSync,
 	cpSync,
 	lstatSync,
 	mkdirSync,
 	mkdtempSync,
+	readdirSync,
 	readFileSync,
 	realpathSync,
 	rmSync,
@@ -40,6 +49,36 @@ import { join } from 'node:path';
 import { finish_oracle, read_oracle_mode } from '../../../../oracle_runner.js';
 
 const mode = read_oracle_mode();
+
+/** Whether the modes bind this user: a fresh directory of mode `0o000` refuses a listing. */
+const modes_bind = () => {
+	const probe = mkdtempSync(join(tmpdir(), 'gro_host_modes_'));
+	const shut = join(probe, 'shut');
+	try {
+		mkdirSync(shut, { mode: 0o755 });
+		chmodSync(shut, 0o000);
+		try {
+			readdirSync(shut);
+			return false;
+		} catch (error) {
+			if (/** @type {any} */ (error)?.code === 'EACCES') return true;
+			throw error;
+		} finally {
+			chmodSync(shut, 0o755);
+		}
+	} finally {
+		rmSync(probe, { recursive: true, force: true });
+	}
+};
+
+if (!modes_bind()) {
+	console.error(
+		`a directory of mode 0o000 was listed, so this user's permissions aren't bound by the modes ` +
+			`(root, or CAP_DAC_OVERRIDE): the cases that shut a directory or set a mode expect what ` +
+			`Node does for a user they bind, so run the oracle as such a user`
+	);
+	process.exit(2);
+}
 const dir = realpathSync(import.meta.dirname);
 const expected_path = join(dir, 'expected.json');
 

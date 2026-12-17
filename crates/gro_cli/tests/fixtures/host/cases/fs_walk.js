@@ -34,7 +34,7 @@
 // once the modules agree.
 //
 // A run as root prints `ok` where a mode the walk set refuses a write (`permission_denied`), so
-// the cases expect a runner that isn't root.
+// the cases expect a user the modes bind, which the differential and the oracle check first.
 //
 // `cases.json` runs `fs_walks`, seeds picked so that together they reach every op and its
 // options, every outcome kind, each kind of handle, and every path, and `fs_walks_found`, the

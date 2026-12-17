@@ -239,6 +239,9 @@ const LONG_NAME = 'n'.repeat(256);
 
 /**
  * `call` with `dir`'s `shut/` given `mode`, then given back its bits, so the tree after it lists.
+ * Its rows come last in their scenario, so an outcome the user's permissions decide can't move an
+ * earlier row's tree. The modes refuse only a user they bind, which the differential and the
+ * oracle check before any case runs.
  * @param {import('../../../../../../src/lib/fs.ts').FsDir} dir
  * @param {number} mode
  * @param {() => Promise<unknown>} call
@@ -957,10 +960,12 @@ const SCENARIOS = {
 			a_link_out: () => dir.rename('escape', 'moved_escape'),
 			an_absolute_link: () => dir.rename('absolute', 'sub/moved_absolute'),
 			// a source in a directory the run can't search: the kernel's rename walks it first, so
-			// it's refused `permission_denied` whatever the destination's directory is, but a
-			// non-directory on the way to that directory, or a symlink to one, is refused first, as
-			// is a loop, and listing it doesn't help; with search alone the source is there. Its
-			// modes need a runner that isn't root, as CI's rust job isn't.
+			// it's refused `permission_denied` naming `from` when the destination's directory is
+			// missing, a directory, or a file named with no symlink on the way; a file reached
+			// through a symlink, or a non-directory before it, is `not_a_directory` naming `from`,
+			// and any other failure on the way to it, a loop among them, names `to`, as Node's
+			// confinement of the destination refuses first. Listing the directory doesn't help;
+			// with search alone the source is there.
 			a_shut_directory: async () => {
 				await dir.mkdir('shut');
 				await dir.write('shut/x', 'x');
