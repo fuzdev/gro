@@ -37,6 +37,9 @@ test('every case that makes a unix socket ran', (ctx) => {
 		.split('\n')
 		.filter((line) => line.startsWith(SKIPPED_PREFIX));
 	// the default reporter counts the skip, and a verbose or one-file run shows its note,
-	// which names each case and why
-	if (skipped.length > 0) ctx.skip(skipped.join('; '));
+	// which names each case and why, and where they run: the Node gro's `gro check`, outside any
+	// box, as CI runs it
+	if (skipped.length > 0) {
+		ctx.skip(`${skipped.join('; ')}; a run outside a kernel box checks them, as CI's does`);
+	}
 });

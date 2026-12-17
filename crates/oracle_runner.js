@@ -2,8 +2,9 @@
 // writing or checking the `expected.json` beside each. An oracle (`oracle.js` in a fixture
 // directory under `crates/`) keeps its cases and its normalizing, and takes the rest from here.
 //
-// `node oracle.js --write` writes what Node did to `expected.json`; `node oracle.js --check`
-// compares the file with it and exits 1 naming what differs. Any other arguments print the usage
+// `node oracle.js --write` writes what Node did to `expected.json`, printing each case it added,
+// removed, or changed from the file it replaced; `node oracle.js --check` compares the file with it
+// and exits 1 naming each case that differs, with its first line that does. Any other arguments print the usage
 // and exit 2, before a case runs.
 
 import { readFileSync, realpathSync, writeFileSync } from 'node:fs';
@@ -49,8 +50,58 @@ export const node_gro_launch = () => {
 };
 
 /**
- * Writes `results` to `expected.json` in `dir`, or checks the file holds them, setting the exit
- * code to 1 with what Node did when it doesn't.
+ * The cases of a recorded file's JSON, each by its name: a map's keys, or an array's items, each by
+ * its `name` where it has one, else its index.
+ * @param {unknown} json
+ * @returns {Map<string, unknown>}
+ */
+const cases_of = (json) => {
+	if (Array.isArray(json)) {
+		return new Map(
+			json.map((item, i) => [typeof item?.name === 'string' ? item.name : `[${i}]`, item])
+		);
+	}
+	if (typeof json === 'object' && json !== null) return new Map(Object.entries(json));
+	return new Map([['', json]]);
+};
+
+/**
+ * What moved between two recordings, a line for each case added, removed, or changed, a changed one
+ * with its first line that differs, each as tab-indented JSON prints it.
+ * @param {string} before
+ * @param {string} after
+ * @returns {Array<string>}
+ */
+const cases_moved = (before, after) => {
+	const was = cases_of(JSON.parse(before));
+	const is = cases_of(JSON.parse(after));
+	/** @type {Array<string>} */
+	const moved = [];
+	for (const [name, value] of is) {
+		if (!was.has(name)) {
+			moved.push(`added ${name}`);
+			continue;
+		}
+		const old_lines = JSON.stringify(was.get(name), null, '\t').split('\n');
+		const new_lines = JSON.stringify(value, null, '\t').split('\n');
+		const at = new_lines.findIndex((line, i) => line !== old_lines[i]);
+		const first = at === -1 && old_lines.length !== new_lines.length ? new_lines.length : at;
+		if (first !== -1) {
+			moved.push(
+				`changed ${name}, first at its line ${first + 1}:\n` +
+					`  was ${old_lines[first]?.trim() ?? '(no line)'}\n` +
+					`  now ${new_lines[first]?.trim() ?? '(no line)'}`
+			);
+		}
+	}
+	for (const name of was.keys()) if (!is.has(name)) moved.push(`removed ${name}`);
+	return moved;
+};
+
+/**
+ * Writes `results` to `expected.json` in `dir`, printing what moved from the file it replaced, or
+ * checks the file holds them, setting the exit code to 1 with each case that differs when it
+ * doesn't.
  * @param {OracleMode} mode
  * @param {string} dir the oracle's directory
  * @param {unknown} results what Node did, written as tab-indented JSON
@@ -62,14 +113,27 @@ export const finish_oracle = (mode, dir, results, { subject, verb, expected = (t
 	const expected_path = join(dir, 'expected.json');
 	const actual = `${JSON.stringify(results, null, '\t')}\n`;
 	if (mode === '--write') {
+		/** @type {string | undefined} */
+		let before;
+		try {
+			before = readFileSync(expected_path, 'utf8');
+		} catch {
+			before = undefined;
+		}
 		writeFileSync(expected_path, actual);
+		const moved =
+			before === undefined ? ['every case: no file before'] : cases_moved(before, actual);
+		if (moved.length > 0) console.error(`${expected_path} moved:\n${moved.join('\n')}`);
 		return;
 	}
-	if (expected(readFileSync(expected_path, 'utf8')) !== actual) {
+	const recorded = expected(readFileSync(expected_path, 'utf8'));
+	if (recorded !== actual) {
+		const moved = cases_moved(recorded, actual);
 		console.error(
 			`${expected_path} isn't what ${subject} ${verb} under ${process.version}. ` +
 				`If the change is meant, regenerate it with \`node ${join(dir, 'oracle.js')} --write\` ` +
-				`and review the diff. ${subject[0].toUpperCase()}${subject.slice(1)} ${verb}:\n${actual}`
+				`and review the diff. What ${subject} ${verb} moved from the file:\n` +
+				(moved.length > 0 ? moved.join('\n') : "no case, only the file's text")
 		);
 		process.exitCode = 1;
 	}
