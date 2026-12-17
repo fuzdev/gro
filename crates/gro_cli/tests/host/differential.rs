@@ -1,6 +1,8 @@
 //! Each case of `tests/fixtures/host/cases.json` run under `gro run` and
 //! held to what the Node implementation printed for it, `expected.json`,
 //! but for the differences it names.
+//! The seeded fs walks also run alone on each runtime, held to their own
+//! invariants and nothing else, and an ignored explorer walks fresh seeds.
 //!
 //! It needs a user whose permissions the modes bind: the fs cases shut
 //! directories by mode and the seeded walks set modes, and Node's outcomes
@@ -82,6 +84,19 @@ impl ScratchDir {
             std::fs::remove_dir_all(&at).unwrap();
         }
     }
+}
+
+/// Held by each test that writes the fixtures' `scratch/`, for its whole
+/// run: the cases' scratch directories and the walks share it, and libtest
+/// runs this target's tests at once, so two of them would remove each
+/// other's.
+static FIXTURES_SCRATCH: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// Holds [`FIXTURES_SCRATCH`], as well after a test that panicked holding it.
+fn hold_fixtures_scratch() -> std::sync::MutexGuard<'static, ()> {
+    FIXTURES_SCRATCH
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 /// A value of a case's output that differs by design.
@@ -271,6 +286,7 @@ impl Drop for Sockets {
 #[test]
 fn each_case_matches_the_node_implementation_but_for_its_named_differences() {
     require_modes_bind("each_case_matches_the_node_implementation_but_for_its_named_differences");
+    let _scratch = hold_fixtures_scratch();
     let expected = read_json("expected.json");
     let started_in = fixtures().canonicalize().unwrap();
     for case in cases() {
@@ -355,6 +371,65 @@ fn each_case_matches_the_node_implementation_but_for_its_named_differences() {
     }
 }
 
+/// The walks of `cases/fs_walk.js` (`cases.json`'s `fs_walks` cases), run
+/// on each runtime alone, held to their own invariants and to nothing the
+/// other printed: under `gro run` and on Node, each case is run whatever an
+/// earlier one did, and each invariant a walk breaks is printed as
+/// `<runtime>: <what broke> (<walk and step>, <case>)`. The differential
+/// above stops at its first case that differs, before any walk, so a
+/// mistake in one runtime's `fs` that a walk's invariant sees shows here,
+/// named by the invariant, as it would on the other.
+#[test]
+fn the_walks_break_no_invariant_on_either_runtime() {
+    require_modes_bind("the_walks_break_no_invariant_on_either_runtime");
+    let _scratch = hold_fixtures_scratch();
+    let started_in = fixtures().canonicalize().unwrap();
+    // found before the walks' environment is cleared
+    let node = gro_runtime::find_on_path("node", std::env::var("PATH").ok().as_deref())
+        .unwrap()
+        .expect("a node on PATH");
+    let mut broke = Vec::new();
+    for case in cases()
+        .into_iter()
+        .filter(|case| case.name.starts_with("fs_walks"))
+    {
+        let scratch = case.scratch.as_ref().expect("a walk's scratch directory");
+        let mut on_gro = vec!["run"];
+        on_gro.extend(case.flags.iter().map(String::as_str));
+        on_gro.extend(["on_fgro.js", case.module.as_str()]);
+        on_gro.extend(case.args.iter().map(String::as_str));
+        let mut on_node = std::process::Command::new(&node);
+        on_node
+            .args(["on_node.js", case.module.as_str()])
+            .args(&case.args);
+        for (runtime, mut command) in [(BINARY_NAME, fgro_command(&on_gro)), ("node", on_node)] {
+            command.env_clear().current_dir(&started_in);
+            scratch.make(&started_in);
+            let output = spawn(command, b"");
+            scratch.remove(&started_in);
+            if output.status.success() {
+                continue;
+            }
+            let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+            // the walk's own throw, `fs walk <walk> step <step>: <what>`
+            let walks: Vec<String> = stderr
+                .lines()
+                .filter_map(|line| line.split_once("fs walk ").map(|(_, walk)| walk))
+                .filter_map(|walk| walk.split_once(": "))
+                .map(|(at, what)| format!("{runtime}: {what} (fs walk {at}, {})", case.name))
+                .collect();
+            if walks.is_empty() {
+                broke.push(format!(
+                    "{runtime}: {} exited {} with no walk broken: {stderr}",
+                    case.name, output.status
+                ));
+            }
+            broke.extend(walks);
+        }
+    }
+    assert!(broke.is_empty(), "\n{}", broke.join("\n"));
+}
+
 /// The variable naming the seeds [`explore_fs_walks`] walks, `<from>..<to>`.
 const FS_WALKS: &str = "GRO_FS_WALKS";
 
@@ -381,6 +456,7 @@ const FS_WALKS_PER_RUN: u32 = 100;
             --test host -- --ignored explore_fs_walks"]
 fn explore_fs_walks() {
     require_modes_bind("explore_fs_walks");
+    let _scratch = hold_fixtures_scratch();
     let range = std::env::var(FS_WALKS).unwrap_or_else(|_| panic!("{FS_WALKS}=<from>..<to>"));
     let (from, to) = range
         .split_once("..")

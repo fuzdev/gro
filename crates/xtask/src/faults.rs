@@ -50,10 +50,12 @@ const FAULTS_FILE: &str = "crates/gro_cli/tests/escape/faults.json";
 /// One kept fault: the edit that plants it, and the test it must fail.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Fault {
-    /// Its name, `<promise>_<what>`, `plan_<what>`, `suite_<what>`, or `box_<what>`.
+    /// Its name, `<promise>_<what>`, `plan_<what>`, `suite_<what>`,
+    /// `box_<what>`, or `fs_<what>`.
     name: String,
     /// The promise it breaks, or `None` for the plan's grants and refusals
-    /// beside the promises, or a part of the suite itself.
+    /// beside the promises, a part of the suite itself, the box's start or
+    /// a wall of it as installed, or the builtin `fs` or its Node twin.
     promise: Option<String>,
     /// The test that must fail, `<path from the root>::<fn>`.
     test: String,

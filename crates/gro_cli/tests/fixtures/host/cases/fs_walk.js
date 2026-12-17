@@ -5,7 +5,7 @@
 // a digest of the tree after it, then the tree at the end. The Node module and gro's builtin run
 // the same seed to the same ops, so a step where they part shows as the first line that differs.
 // The walk holds no model of what an op should do: it compares the two modules with each other,
-// and holds three invariants on each, any break thrown naming the seed and the step, so it fails
+// and holds these invariants on each, any break thrown naming the seed and the step, so it fails
 // the run on either runtime:
 //
 // - nothing outside the walk's root changes: the names `scratch/` holds, what
@@ -25,6 +25,11 @@
 //   changes only what files hold, making and removing no entry, since a file open keeps its file
 //   wherever the file's names go. It can't see an op that reaches a file outside the directory
 //   by a name inside it, which only a hard link would give, and no op makes one.
+// - nothing outside the root is read: no read, through a handle or a kept file, returns what
+//   `scratch/side.txt` holds, and no file of the tree holds it after a step, as a copy that read
+//   it would leave, its size and sum ones no data the walk writes reaches. It can't see a read of
+//   anything else outside the root, or one that returns no contents (a `stat`, an `exists`, a
+//   listing, which only the differential holds to `expected.json`).
 //
 // A step where the two modules' outcomes differ by design, or where they differ and the
 // difference is an open finding, is no step: before it runs, the walk checks `RULES` and
@@ -39,8 +44,9 @@
 //
 // `cases.json` runs `fs_walks`, seeds picked so that together they reach every op and its
 // options (`VARIANTS`), every way a step ends (`OUTCOMES`), a read and a write through each kind of
-// handle, every path, and every link target, which `oracle.js`'s census holds under `--write` and
-// `--check`, so a change to the draws that loses one fails there. A seed's walk is its draws,
+// handle, every path, every link target, and a read, a plain write, and a creating `open_write`
+// through a link out of the root, which `oracle.js`'s census holds under `--write` and `--check`,
+// so a change to the draws that loses one fails there. A seed's walk is its draws,
 // each an index into a list here, so a change to a list or to the order of the draws moves every
 // seed's walk. So `fs_walks_found`, the walks the explorer found, among them ones that reach each
 // rule and ops that escape through a link, keeps each walk as the ops it printed
@@ -154,6 +160,21 @@ const sum_of = (/** @type {Uint8Array} */ bytes) => {
 	for (let i = 0; i < bytes.length; i++) sum = (sum + (i + 1) * bytes[i]) % 1_000_000_007;
 	return sum;
 };
+
+/** What `scratch/side.txt` holds, outside the walk's root, which nothing the walk reads returns. */
+const SIDE = 'side';
+const SIDE_BYTES = new TextEncoder().encode(SIDE);
+
+/** The end of a tree's line for a file holding `SIDE`, its size and sum. */
+const SIDE_HELD = ` ${SIDE_BYTES.length}:${sum_of(SIDE_BYTES)}`;
+
+/** Whether `value`, a read's, is what `scratch/side.txt` holds. */
+const is_side = (/** @type {unknown} */ value) =>
+	typeof value === 'string'
+		? value === SIDE
+		: value instanceof Uint8Array &&
+			value.length === SIDE_BYTES.length &&
+			value.every((byte, i) => byte === SIDE_BYTES[i]);
 
 /** An op's value, shown by its shape. */
 const show_value = (/** @type {any} */ value, /** @type {string} */ project) => {
@@ -295,14 +316,23 @@ const outside_scope = (/** @type {Array<string>} */ lines, /** @type {string} */
  * borrowed by `method`. Their number and order are the draw's, so a change here moves every seed.
  * @param {any} dir
  * @param {(name: string) => (...args: Array<any>) => unknown} method
- * @param {{p: string, q: string, a: string, b: string, data: string, target: string, target_value: string}} step
+ * @param {{p: string, q: string, a: string, b: string, data: string, target: string, target_value: string, read: (text: string) => void}} step
+ * `read` is handed what `read_text` read, which the step prints by its length alone.
  * @returns {Array<[string, string, any]>}
  */
-const step_choices = (dir, method, { p, q, a, b, data, target, target_value }) => [
+const step_choices = (dir, method, { p, q, a, b, data, target, target_value, read }) => [
 	['stat', `stat ${a}`, () => dir.stat(p)],
 	['stat', `stat ${a} nofollow`, () => dir.stat(p, { follow: false })],
 	['exists', `exists ${a}`, () => dir.exists(p)],
-	['read', `read_text ${a}`, async () => (await dir.read_text(p)).length],
+	[
+		'read',
+		`read_text ${a}`,
+		async () => {
+			const text = await dir.read_text(p);
+			read(text);
+			return text.length;
+		}
+	],
 	['read_link', `read_link ${a}`, () => dir.read_link(p)],
 	[
 		'list',
@@ -379,7 +409,8 @@ const CHOICES = step_choices({}, () => () => undefined, {
 	b: '"q"',
 	data: '',
 	target: '',
-	target_value: ''
+	target_value: '',
+	read: () => {}
 });
 
 /** Each op a draw picks from, in the draw's order, by its variant, for a replayed step's lookup. */
@@ -590,7 +621,7 @@ const walk_from = async (ns, id, steps, next, kept_ops, at) => {
 	};
 	const project_before = await outside(fs.project.readonly());
 	const scratch = await fs.open_dir(`${project}/scratch`);
-	await scratch.write('side.txt', 'side');
+	await scratch.write('side.txt', SIDE);
 	await scratch.mkdir('side');
 	await scratch.write('side/f', 'f');
 	const side = `${scratch.path}/side.txt`;
@@ -659,6 +690,8 @@ const walk_from = async (ns, id, steps, next, kept_ops, at) => {
 		let through_kept;
 		/** @type {((value: any) => void | Promise<void>) | undefined} */
 		let then;
+		/** @type {string | undefined} */
+		let read_back;
 		const dir = held.dir;
 		// a write op through a read-only handle, which lacks it, is borrowed from the root's
 		const method = (/** @type {string} */ name) => {
@@ -692,7 +725,10 @@ const walk_from = async (ns, id, steps, next, kept_ops, at) => {
 				b,
 				data,
 				target,
-				target_value: value_of(target)
+				target_value: value_of(target),
+				read: (text) => {
+					read_back = text;
+				}
 			});
 			const choice = choices[/** @type {number} */ (chosen)];
 			op = choice[0];
@@ -763,6 +799,13 @@ const walk_from = async (ns, id, steps, next, kept_ops, at) => {
 		const sides_after = await sides();
 		if (sides_after.join('\n') !== sides_before.join('\n')) {
 			fail(step, `outside the root changed: ${changed(sides_before, sides_after)}`);
+		}
+		if (is_side(read_back) || (outcome.ok && is_side(outcome.value))) {
+			fail(step, 'read what scratch/side.txt holds, outside the root');
+		}
+		const holding = after.filter((line) => !line.includes(' -> ') && line.endsWith(SIDE_HELD));
+		if (holding.length > 0) {
+			fail(step, `the tree holds what scratch/side.txt holds: ${holding.join(', ')}`);
 		}
 		if (through_kept !== undefined) {
 			const paths_before = before.map(path_of);

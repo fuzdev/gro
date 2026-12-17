@@ -158,17 +158,17 @@ jobs:
 
   # The escape suite's kept faults (crates/gro_cli/tests/escape/faults.json):
   # `cargo xtask faults` plants each in turn, an anchored edit that breaks a
-  # promise, the plan's grants or refusals, or a part of the suite, and
-  # fails unless the test it names passes on the clean tree and fails with
-  # the fault planted, so each test is shown to hold what it claims, not
-  # only to exist. The census in the rust job holds each fault to the
-  # tree; this job shows each is caught.
+  # promise, the plan's grants or refusals, a part of the suite, the box, or
+  # the builtin `fs` or its Node twin, and fails unless the test it names
+  # passes on the clean tree and fails with the fault planted, so each test
+  # is shown to hold what it claims, not only to exist. The census in the
+  # rust job holds each fault to the tree; this job shows each is caught.
   # Its own job, beside rust, since it rebuilds a crate and a test target
   # per fault, one fault at a time in one checkout, longer than the rest of
   # the Rust gates. Its tests need what the rust job's plain tests do and
   # no more: run_box's Landlock and unprivileged user namespaces, `python3`
-  # (the image's), a `node` on `PATH` for run_box's tool layouts, and git
-  # at `/usr/bin/git`, which a modeled case pins. No
+  # (the image's), a `node` on `PATH` for run_box's tool layouts and the fs
+  # walks' Node twin, and git at `/usr/bin/git`, which a modeled case pins. No
   # `npm ci`, since no faulted test reads the checkout's `node_modules`, and
   # no strace, since the tests that need it run only from a snapshot build,
   # which the faults don't plant in.
@@ -196,7 +196,8 @@ jobs:
 
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
 
-      # The `node` run_box resolves on `PATH` for its tools, as the rust job's.
+      # The `node` run_box resolves on `PATH` for its tools, and the fs walks
+      # run the Node twin on, as the rust job's.
       - name: Use Node.js 24.14
         uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
         with:

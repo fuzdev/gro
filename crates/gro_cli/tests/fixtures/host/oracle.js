@@ -223,12 +223,23 @@ const WALK_STEP =
 	/^(\d+) (\S+) (.*?): (skipped, (?:by design|a finding): (\S+)|(ok|rejected|threw)\b ?(\S*).*)$/;
 
 /**
+ * The ops the committed walks must try through a link out of the root (`fs_walk.js`'s `up` and
+ * `abs`), each refused `outside_root`, by its variant: a read, a plain `write`, and an
+ * `open_write` that creates, which the walk's invariants on `scratch/side.txt` then hold.
+ */
+const ESCAPES = ['read_text', 'write', 'open_write {}'];
+
+/** The root's links out of it, as the walk makes them. */
+const LINKS_OUT = ['up', 'abs'];
+
+/**
  * What the seeded walks reach that their header says they do, each a line naming what's missing:
  * the committed walks of `fs_walks` reach every variant of every op, every path a step names and
  * every link target, every way a step ends, and a reading and a writing op through each kind of
- * handle; no walk ends a way `OUTCOMES` doesn't list; every rule and finding is reached by some
- * walk; and each walk the explorer found (`fs_walks_found.js`) keeps its ops through the last step
- * it was found for, which its replay holds to what each step prints.
+ * handle, and a read, a plain write, and a creating `open_write` through a link out of the root
+ * (`ESCAPES`), each refused; no walk ends a way `OUTCOMES` doesn't list; every rule and finding
+ * is reached by some walk; and each walk the explorer found (`fs_walks_found.js`) keeps its ops
+ * through the last step it was found for, which its replay holds to what each step prints.
  * @param {Record<string, any>} results
  * @returns {Array<string>}
  */
@@ -252,7 +263,8 @@ const walk_census = (results) => {
 		targets: new Set(),
 		outcomes: new Set(),
 		handles: new Set(),
-		skips: new Set()
+		skips: new Set(),
+		escapes: new Set()
 	};
 	/**
 	 * @param {Array<{seed?: number, name?: string, steps: Array<string>}>} walks
@@ -290,6 +302,9 @@ const walk_census = (results) => {
 					strings.forEach((path) => reached.paths.add(path));
 				else if (strings.length > 0 && !verb.startsWith('kept')) reached.paths.add(strings[0]);
 				if (verb === 'symlink') reached.targets.add(strings[1]);
+				if (outcome === 'rejected outside_root' && LINKS_OUT.includes(strings[0])) {
+					reached.escapes.add(variant);
+				}
 				const kept = verb === 'kept_read' || verb === 'kept_write' || verb === 'close';
 				const through = kept ? 'a kept file' : kinds.get(handle);
 				reached.handles.add(`${WALK_WRITES.has(verb) ? 'a write' : 'a read'} through ${through}`);
@@ -320,6 +335,7 @@ const walk_census = (results) => {
 		['path', [...PATHS, ...ODD_PATHS], reached.paths],
 		['link target', TARGETS, reached.targets],
 		['outcome', OUTCOMES, reached.outcomes],
+		['op through a link out', ESCAPES, reached.escapes],
 		[
 			'kind of handle',
 			[...handles, 'a kept file'].flatMap((h) => [`a read through ${h}`, `a write through ${h}`]),

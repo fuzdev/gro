@@ -898,9 +898,10 @@ const FAULT_KEYS: [&str; 7] = ["name", "promise", "what", "test", "file", "old",
 
 /// Every kept fault still applies, its text occurring exactly once in its
 /// file, and breaks a promise by a test on that promise's row (or, with no
-/// promise, the plan's grants and refusals, a part of the suite, or the
-/// box's start or a wall of it as installed, by a test that exists), and every promise has a fault or states why it has
-/// none. Whether each test fails with its fault planted is `cargo xtask
+/// promise, the plan's grants and refusals, a part of the suite, the box's
+/// start or a wall of it as installed, or the builtin `fs` or its Node twin,
+/// by a test that exists), and every promise has a fault or states why it
+/// has none. Whether each test fails with its fault planted is `cargo xtask
 /// faults`'s to show, in CI's `faults` job.
 #[test]
 fn every_promise_has_a_kept_fault_that_still_applies() {
@@ -964,12 +965,12 @@ fn every_promise_has_a_kept_fault_that_still_applies() {
                     None => wrong.push(format!("{name}: no promise {id}")),
                 }
             }
-            None if !["plan_", "suite_", "box_"]
+            None if !["plan_", "suite_", "box_", "fs_"]
                 .iter()
                 .any(|family| name.starts_with(family)) =>
             {
                 wrong.push(format!(
-                    "{name}: no promise, and named neither `plan_`, `suite_`, nor `box_`"
+                    "{name}: no promise, and named neither `plan_`, `suite_`, `box_`, nor `fs_`"
                 ));
             }
             None => {}

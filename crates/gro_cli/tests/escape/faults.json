@@ -435,6 +435,66 @@
 			"new": "        if false && !unboxed.sockets.is_empty() {"
 		},
 		{
+			"name": "fs_builtin_links_leave_the_handle",
+			"promise": null,
+			"what": "the builtin's lookups beneath a handle follow a link out of it, so an op through `up` or `abs` reaches `scratch/side.txt`",
+			"test": "crates/gro_cli/tests/host/differential.rs::the_walks_break_no_invariant_on_either_runtime",
+			"expect": "gro: read what scratch/side.txt holds",
+			"file": "crates/gro_sys/src/beneath.rs",
+			"old": "        Links::Beneath => (flags, BENEATH),",
+			"new": "        Links::Beneath => (flags, libc::RESOLVE_NO_MAGICLINKS),"
+		},
+		{
+			"name": "fs_node_links_leave_the_handle",
+			"promise": null,
+			"what": "the Node twin's confine step lets a relative link climb out of the handle's root",
+			"test": "crates/gro_cli/tests/host/differential.rs::the_walks_break_no_invariant_on_either_runtime",
+			"expect": "node: outside the root changed",
+			"file": "src/lib/internal/fs_confine.ts",
+			"old": "\t\tif (walk.current === root.path) throw to_climb_error(root, requested, walk.last_link);\n",
+			"new": ""
+		},
+		{
+			"name": "fs_builtin_read_leaves_the_handle",
+			"promise": null,
+			"what": "the builtin's read opens its path through the handle's directory with links followed, so a read follows a link out",
+			"test": "crates/gro_cli/tests/host/differential.rs::the_walks_break_no_invariant_on_either_runtime",
+			"expect": "gro: read what scratch/side.txt holds",
+			"file": "crates/gro_sys/src/beneath.rs",
+			"old": "    let fd = open_unchecked(dir, path, OpenAs::Read, Links::Beneath)?;\n    let (fd, size)",
+			"new": "    let fd = OwnedFd::from(File::open(Path::new(&format!(\"/proc/self/fd/{}\", dir.as_raw_fd())).join(path))?);\n    let (fd, size)"
+		},
+		{
+			"name": "fs_node_read_leaves_the_handle",
+			"promise": null,
+			"what": "the Node twin's `read_text` reads its lexical path, unconfined, so a read follows a link out",
+			"test": "crates/gro_cli/tests/host/differential.rs::the_walks_break_no_invariant_on_either_runtime",
+			"expect": "node: read what scratch/side.txt holds",
+			"file": "src/lib/fs.ts",
+			"old": "\t\t\tconst target = await confine(this.#root, path, lexical, true);\n\t\t\treturn await readFile(to_op_path(target, lexical), 'utf8');",
+			"new": "\t\t\tconst target = lexical.path;\n\t\t\treturn await readFile(to_op_path(target, lexical), 'utf8');"
+		},
+		{
+			"name": "fs_builtin_readonly_writes",
+			"promise": null,
+			"what": "the builtin's `readonly()` returns a handle that writes, with the scope it was made from",
+			"test": "crates/gro_cli/tests/host/differential.rs::the_walks_break_no_invariant_on_either_runtime",
+			"expect": "gro: a read-only handle's",
+			"file": "crates/gro_runtime/src/host/fs/dirs.rs",
+			"old": "        let prototype = native::prototype(state, scope, &FS_READ_DIR).ok_or(Failure::Thrown)?;\n        make_dir(\n            scope,\n            &FS_READ_DIR,\n            prototype,\n            op.handle.root,\n            op.root().handle_base(),\n            &op.handle.beneath,\n            op.handle.scope.read_only(),",
+			"new": "        let prototype = native::prototype(state, scope, &FS_DIR).ok_or(Failure::Thrown)?;\n        make_dir(\n            scope,\n            &FS_DIR,\n            prototype,\n            op.handle.root,\n            op.root().handle_base(),\n            &op.handle.beneath,\n            op.handle.scope,"
+		},
+		{
+			"name": "fs_node_readonly_writes",
+			"promise": null,
+			"what": "the Node twin's `readonly()` returns a handle that writes",
+			"test": "crates/gro_cli/tests/host/differential.rs::the_walks_break_no_invariant_on_either_runtime",
+			"expect": "node: a read-only handle's",
+			"file": "src/lib/fs.ts",
+			"old": "\t\treturn create_read_dir(this.#root.path);",
+			"new": "\t\treturn create_dir(this.#root.path);"
+		},
+		{
 			"name": "suite_model_prefix_reversed",
 			"promise": null,
 			"what": "the model takes a rule to reach the directories above it, not those beneath",
@@ -550,7 +610,7 @@
 		{
 			"name": "suite_census_fault_named_for_no_family",
 			"promise": null,
-			"what": "a fault with no promise named for neither the plan, the suite, nor the box",
+			"what": "a fault with no promise named for neither the plan, the suite, the box, nor the builtin fs",
 			"test": "crates/gro_cli/tests/escape/promises.rs::every_promise_has_a_kept_fault_that_still_applies",
 			"file": "crates/gro_cli/tests/escape/faults.json",
 			"old": "plan_drops_the_read_flag\"",
