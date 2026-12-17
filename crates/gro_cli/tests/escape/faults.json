@@ -217,7 +217,7 @@
 			"promise": "P14",
 			"what": "a linked `node_modules` needs no trust wherever it leads",
 			"test": "crates/gro_runtime/src/confine/tests/trust.rs::the_roots_read_through_a_link_are_the_roots_trust_is_asked_for",
-			"expect": "assertion `left == right` failed: /",
+			"expect": "assertion `left == right` failed: w/project spawns false",
 			"file": "crates/gro_runtime/src/confine/trust.rs",
 			"old": ".filter(|_| !exempt)",
 			"new": ".filter(|_| exempt && false)"

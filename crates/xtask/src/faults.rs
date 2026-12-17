@@ -130,14 +130,17 @@ fn parse_faults(text: &str) -> Result<Vec<Fault>, String> {
     faults
         .iter()
         .map(|fault| {
+            let name = fault["name"]
+                .as_str()
+                .map(str::to_owned)
+                .ok_or_else(|| format!("a fault in {FAULTS_FILE} has no string `name`"))?;
             let field = |key: &str| {
                 fault[key]
                     .as_str()
                     .map(str::to_owned)
-                    .ok_or_else(|| format!("a fault in {FAULTS_FILE} has no string `{key}`"))
+                    .ok_or_else(|| format!("{name} in {FAULTS_FILE} has no string `{key}`"))
             };
             Ok(Fault {
-                name: field("name")?,
                 promise: fault["promise"].as_str().map(str::to_owned),
                 test: field("test")?,
                 case: fault["case"].as_str().map(str::to_owned),
@@ -147,11 +150,12 @@ fn parse_faults(text: &str) -> Result<Vec<Fault>, String> {
                 expect: field("expect").and_then(|expect| {
                     // an empty prefix begins every line, so any failure would catch it
                     if expect.is_empty() {
-                        Err(format!("a fault in {FAULTS_FILE} has an empty `expect`"))
+                        Err(format!("{name} in {FAULTS_FILE} has an empty `expect`"))
                     } else {
                         Ok(expect)
                     }
                 })?,
+                name,
             })
         })
         .collect()
@@ -489,7 +493,7 @@ pub fn faults(root: &Path, names: &[String]) -> Result<(), XtaskError> {
                 return Err(XtaskError::faults_input(format!(
                     "{} is {other:?} on the clean tree, so no fault can show it holds anything:\n{}",
                     fault.test,
-                    tail(&format!("{stdout}{stderr}"))
+                    tail(&format!("{stdout}\n{stderr}"))
                 )));
             }
         }
@@ -511,20 +515,21 @@ pub fn faults(root: &Path, names: &[String]) -> Result<(), XtaskError> {
         let (_, stdout, stderr) = cargo(root, &run.run_args())?;
         planted.restore()?;
         let caught = outcome(&run.name, &stdout);
+        let output = format!("{stdout}\n{stderr}");
         println!("[xtask] {}: {} {caught:?}", fault.name, run.name);
         if caught != Outcome::Failed {
             survived.push(format!(
                 "{} ({} {caught:?}, in {})",
                 fault.name, run.name, fault.test
             ));
-        } else if !shows(&fault.expect, &format!("{stdout}\n{stderr}")) {
+        } else if !shows(&fault.expect, &output) {
             // the test failed, but for another property than the fault's
             survived.push(format!(
                 "{} ({} failed, but no line begins `{}`; its failure:\n{})",
                 fault.name,
                 run.name,
                 fault.expect,
-                tail(&format!("{stdout}\n{stderr}"))
+                tail(&output)
             ));
         }
     }
@@ -666,9 +671,15 @@ mod tests {
         };
         assert!(parse_faults(&fault(r#", "expect": "x""#)).is_ok());
         let missing = parse_faults(&fault("")).unwrap_err();
-        assert!(missing.contains("no string `expect`"), "{missing}");
+        assert!(
+            missing.starts_with("a in ") && missing.contains("no string `expect`"),
+            "{missing}"
+        );
         let empty = parse_faults(&fault(r#", "expect": """#)).unwrap_err();
-        assert!(empty.contains("an empty `expect`"), "{empty}");
+        assert!(
+            empty.starts_with("a in ") && empty.contains("an empty `expect`"),
+            "{empty}"
+        );
     }
 
     #[test]

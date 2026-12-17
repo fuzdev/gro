@@ -490,6 +490,9 @@ fn the_roots_read_through_a_link_are_the_roots_trust_is_asked_for() {
     let other = scratch.dir("w/other/node_modules");
     scratch.link(&sibling, "w/other/node_modules/sibling");
     let compare = |root: &Path, exempt: Option<&Path>| {
+        // relative to the scratch directory, so a failure's first line
+        // is the same in every run, as a kept fault's `expect` needs
+        let named = root.strip_prefix(scratch.path()).unwrap().display();
         for spawns in [false, true] {
             let inputs = BoxInputs {
                 root: root.to_owned(),
@@ -510,8 +513,8 @@ fn the_roots_read_through_a_link_are_the_roots_trust_is_asked_for() {
                 .into_iter()
                 .map(|root| root.real)
                 .collect();
-            assert!(!asked.is_empty(), "{} spawns {spawns}", root.display());
-            assert_eq!(read, asked, "{} spawns {spawns}", root.display());
+            assert!(!asked.is_empty(), "{named} spawns {spawns}");
+            assert_eq!(read, asked, "{named} spawns {spawns}");
         }
     };
     // a package linked in, and one linked into that
