@@ -15,7 +15,7 @@
 >   A command it leaves to Node runs on the project's Node gro and says why,
 >   and a [fallback](glossary.md#fallback) the project's files or the host decide is refused unless `GRO_FALLBACK=all`
 >
-> What gro runs itself runs in a kernel [box](box.md), but `gro run -A`, a `gro run` that `GRO_FALLBACK=all` lets run in none, and a bare `gro` and `gro -v`, which run no JS.
+> What gro runs itself runs in a kernel [box](box.md), but `gro run -A`, a `gro run` that `GRO_FALLBACK=all` lets run in none, and a bare `gro`, `gro -v`, `gro --version`, `gro policy`, `gro trust`, `gro untrust`, and the help of gro and of `run`, `eval`, and those three (`gro --help`, `gro help run`, `gro run --help`), which run no JS.
 > Eval's is read-only to its project. A run's or a command's holds every program or tool it starts,
 > each in a narrower box of its own inside it, so a program a run grants is bounded by those boxes' rules ([box](box.md#gro-run)), not by the grants.
 > Neither the run's box nor a program's caps CPU, memory, or descriptors ([box](box.md#resource-limits)),
@@ -113,7 +113,7 @@ any language compiled to it (see [polyglot confinement](#what-the-design-opens-u
   and the committed [policy file](authority.md#the-policy-file), `gro.policy.json`, records what a person accepted, by hand
   (built for the package grants that scope nothing and `fs`).
   `gro check` on gro infers what the packages it runs need and fails, before any JS, on a need the file could accept and doesn't (built),
-  the same cadence as a lockfile. The loader enforces every edge at link time, literal or computed,
+  the same cadence as a lockfile. The loader enforces every edge as it links, and an `import()`, literal or computed, at its call,
   so the policy holds where a static walk can't see.
 - **Nothing to declare for the common case.** A run's own modules read the project's tree and write to the terminal with no flag,
   and a command of Gro's writes its own write roots (built);
@@ -132,7 +132,7 @@ any language compiled to it (see [polyglot confinement](#what-the-design-opens-u
 - **A kernel box under it.** On Linux a coarsening of the grant set becomes Landlock and seccomp rules
   for the whole invocation and every child, so an op-check bug, an engine escape, or a spawned tool still lands in a box;
   children get the project read-only and only their own tool directories, their own temporary directory, and what `--allow-run-write=` names for them writable ([box](box.md#a-box-for-each-tool)).
-- **No prompts.** A grant denial fires at link time, before any confined code has written to your terminal,
+- **No prompts.** A grant denial in the entry's static graph fires at link time, before any confined code has written to your terminal, and one in a graph an `import()` loads, at that call,
   and the fix is a flag or a policy-file entry the hint names (as designed, a fixed command that recomputes the diff), never a question mid-run.
   A scoped check inside a grant fails at the call and is reported, failing the run, so a `try/catch` can't hide it
   (built for `env`, `fs`, and `spawn`, designed for the modules to come).

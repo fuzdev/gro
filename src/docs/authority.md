@@ -397,7 +397,7 @@ Gro is designed to have none of those (today `gro run` has no prompts and widens
 A run in a project that only reads its project's files has no flags, and as designed one that writes its declared write roots has nothing to declare either,
 and the one moment worth a human's attention, when the graph newly reaches the network,
 a process, or files outside the project, arrives as a diff with a copyable fix, never a prompt;
-a link-time denial fires before any confined code has written to your terminal, and the fix is designed to be a fixed command that recomputes the diff itself
+a denial in the entry's static graph fires at link time, before any confined code has written to your terminal, and the fix is designed to be a fixed command that recomputes the diff itself
 ([box](box.md#the-terminal) has why that matters).
 The costs are elsewhere, and stated plainly:
 no Node compat and no runtime namespace, so code written for Node or Deno needs porting;

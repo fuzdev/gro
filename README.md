@@ -20,13 +20,14 @@ It runs on Node and is a dev tool, not for production use.
 
 Gro is also becoming its own JS runtime,
 a Rust binary on V8 with granular control over what your dependencies and agents can reach.
-Code reaches only what its imports declare. A `gro run` reads its own project,
+Code reaches only what it imports or is handed. A `gro run` reads its own project,
 and starts programs or reaches files outside it only when you grant it, by a flag or, for a linked package, by trusting it on your machine.
 A command like `gro check` also starts the tools it's built to run.
 A package also needs an entry in a small [policy file](/src/docs/authority.md#the-policy-file) you review like a lockfile.
-On Linux a kernel box holds the run and every program it starts,
-and `-A` lifts it all for one `gro run` when you need that.
+On Linux a kernel box holds the run and every program it starts, and `-A` lifts it all for one `gro run` when you need that.
+Where the box can't go up, gro refuses to run, unless `GRO_FALLBACK=all` lets a `gro run` go on in no box and a command like `gro check` on the Node gro.
 It's in progress. `gro run`, `gro eval`, and commands like `gro check` run in the box today,
+while `dev`, `build`, and the other commands gro leaves to Node run on the Node gro, unconfined, after a line saying so;
 the network module isn't on gro yet, and the policy file covers some grants so far.
 To try it, start with the [quickstart](/src/docs/quickstart.md),
 and see [the runtime docs](/src/docs/runtime.md) for why it exists, the model in a page, the design, and the roadmap;
