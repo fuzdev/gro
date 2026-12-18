@@ -126,6 +126,9 @@ export interface FormatDirectoryOptions {
  * In both modes, files matched by the project root's `.formatignore`,
  * or with none, its `.prettierignore`, are skipped.
  *
+ * tsv's formatters drop a leading byte-order mark, as `tsv.ts` describes, so a file that
+ * begins with one is written back without it, or reported in `check` mode.
+ *
  * Files the formatter rejects (e.g. a syntax error), or that can't be read,
  * are reported and fail the run in both modes rather than being silently skipped.
  * A directory that can't be listed while finding the files, one a default sweep reaches

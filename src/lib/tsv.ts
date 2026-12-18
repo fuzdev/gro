@@ -9,8 +9,10 @@
  * source order, or the same `{ok: false, error}` for a source that doesn't parse. An error is a
  * plain object: its one-line `message`, the `frame` under it (`${message}\n${frame}` is what the
  * `tsv` CLI prints), and its span as UTF-16 offsets, `start` and `end`, and their `loc`, a
- * 1-based line and a 0-based column. Every offset indexes the caller's source, but a Svelte
- * document's, which index it with a leading byte-order mark removed.
+ * 1-based line and a 0-based column. Every offset indexes the caller's source, but a Svelte or
+ * CSS document's, which index it with a leading byte-order mark removed. A formatter's `code`
+ * drops a leading byte-order mark, kept only ahead of a U+FEFF that begins a Svelte or CSS
+ * document's content.
  *
  * What a function refuses it throws as a `TypeError`, its text tsv's own: a source that isn't a
  * string or isn't well-formed UTF-16, and options that aren't an object, name a key the

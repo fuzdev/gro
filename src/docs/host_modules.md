@@ -1109,7 +1109,9 @@ stack.is_ignored('dist/app.js', false);
   `typeOnly`, `phase`, and `attributes`, with `hasModuleSyntax`, or the same `{ok: false, error}`.
   The results, error texts, and offsets are tsv's binding's, `@fuzdev/tsv`: an error's `message` is one line
   and its `frame` the excerpt and caret under it, and every offset is a UTF-16 one, of the source with
-  a leading byte-order mark removed for a Svelte document.
+  a leading byte-order mark removed for a Svelte or CSS document.
+  A formatter's `code` drops a leading byte-order mark, kept only ahead of a U+FEFF that begins a Svelte or CSS document's content,
+  so `gro format` removes one from a file it formats and `gro format --check` reports the file.
   What a function concludes about the source is returned, never thrown.
 - A source is a well-formed string, and options are `undefined`, `null`, or an object.
   TypeScript's functions take `sourceType`, `'script'` or `'module'`, exact when set and otherwise a module retried as a script,
