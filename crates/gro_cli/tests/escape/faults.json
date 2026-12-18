@@ -81,6 +81,16 @@
 			"new": "        write: granted(DirFlag::Write, &dirs.write.iter().chain(dirs.run_write.values().flatten()).cloned().collect::<BTreeSet<_>>())?,"
 		},
 		{
+			"name": "P5_linked_root_written",
+			"promise": "P5",
+			"what": "the realm writes where a `node_modules` the box follows to another checkout's leads",
+			"test": "crates/gro_cli/src/start/tests.rs::a_linked_node_modules_is_read_through_its_link",
+			"expect": "assertion `left == right` failed: the realm writes through the link",
+			"file": "crates/gro_cli/src/start.rs",
+			"old": "fs.read.entry(root.join(\"node_modules\")).or_insert(read);",
+			"new": "fs.write.entry(root.join(\"node_modules\")).or_insert(read);"
+		},
+		{
 			"name": "P6_a_flag_drops_the_tool_dirs",
 			"promise": "P6",
 			"what": "any grant flag drops the tool directories' rules, so adding one narrows the box",

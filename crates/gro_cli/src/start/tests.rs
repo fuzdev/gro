@@ -1082,6 +1082,66 @@ fn a_temporary_directory_lies_in_the_project_by_text_or_identity() {
     assert_eq!(found, cases.map(|(_, expected)| expected));
 }
 
+/// A `node_modules` the box follows to another checkout's is read by the
+/// realm as the link's own path, `<root>/node_modules`, its directory the
+/// link's target, and never written; a read flag already granted as that
+/// path keeps its grant, and a target that can't be looked at grants
+/// nothing.
+#[test]
+fn a_linked_node_modules_is_read_through_its_link() {
+    use gro_runtime::file_id::FileId;
+    use gro_runtime::{FsGrant, GrantedDir};
+
+    let base = std::env::temp_dir()
+        .canonicalize()
+        .unwrap()
+        .join(format!("gro_cli_read_through_link_{}", std::process::id()));
+    let root = base.join("project");
+    let target = base.join("other").join("node_modules");
+    let flagged = base.join("flagged");
+    for dir in [&root, &target, &flagged] {
+        std::fs::create_dir_all(dir).unwrap();
+    }
+    let granted = |dir: &Path| GrantedDir {
+        real: dir.to_owned(),
+        id: FileId::of(&std::fs::metadata(dir).unwrap()),
+    };
+    let link = root.join("node_modules");
+    let written = BTreeMap::from([(base.join("out"), granted(&flagged))]);
+
+    let mut fs = FsGrant {
+        write: written.clone(),
+        ..FsGrant::default()
+    };
+    let linked = super::read_through_link(&mut fs, &root, &target).map(|()| fs);
+    let mut read_flag = FsGrant {
+        read: BTreeMap::from([(link.clone(), granted(&flagged))]),
+        ..FsGrant::default()
+    };
+    let kept = super::read_through_link(&mut read_flag, &root, &target).map(|()| read_flag);
+    let mut nothing = FsGrant::default();
+    let missing = super::read_through_link(&mut nothing, &root, &base.join("gone"));
+    let expected = granted(&target);
+    let flag = granted(&flagged);
+    std::fs::remove_dir_all(&base).unwrap();
+
+    let linked = linked.unwrap();
+    assert_eq!(linked.write, written, "the realm writes through the link");
+    assert_eq!(
+        linked.read,
+        BTreeMap::from([(link.clone(), expected)]),
+        "the realm reads the link as its own path, its directory the target"
+    );
+    assert!(!linked.temp);
+    assert_eq!(
+        kept.unwrap().read,
+        BTreeMap::from([(link, flag)]),
+        "a read flag on the link keeps its grant"
+    );
+    assert!(missing.is_err());
+    assert_eq!(nothing, FsGrant::default());
+}
+
 /// A rule holding the temporary directory is refused naming it: a flag by
 /// its spelling and the fix of narrowing it, any other rule by its path,
 /// and the variable to move, or `TMPDIR` for the default; each path

@@ -221,6 +221,7 @@ const PROMISES: &[Promise] = &[
             "crates/gro_runtime/src/confine/tests/plan.rs::the_plan_refuses_a_run_write_flag_gro_s_code_would_write_through",
             "crates/gro_cli/tests/verb_box/flag_dirs.rs::a_program_s_directory_gro_s_code_would_write_is_refused",
             "crates/gro_cli/src/run/tests.rs::the_realm_s_fs_grant_is_the_read_and_write_flags_alone",
+            "crates/gro_cli/src/start/tests.rs::a_linked_node_modules_is_read_through_its_link",
         ],
         leaves: Some(
             "The second half is of gro's own code by its handles: the run's box holds a rule for \

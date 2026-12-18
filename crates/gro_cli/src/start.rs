@@ -62,7 +62,7 @@
 //!    box reads; then one this machine doesn't trust for the project,
 //!    the store read only where there's one. Then the plan's note prints. A
 //!    `node_modules` the plan follows to another checkout's gets a read
-//!    root of the realm's there too ([`linked_read_root`]), so the realm
+//!    root of the realm's there too ([`read_through_link`]), so the realm
 //!    reads through it what the box reads.
 //! 10. What the box names made: the run's private directory, where it has
 //!     one, refused when the OS's temporary directory lies in a project,
@@ -202,7 +202,7 @@ use gro_runtime::resolver::{Conditions, DiskTree, ParsedPackages};
 use gro_runtime::trust_store::{real_store_dir, store_dir};
 use gro_runtime::verb::closure::CHECK_COMMAND;
 use gro_runtime::{
-    Authority, BINARY_NAME, FileEntry, GeneratedEntry, GrantedDir, PreparedEntry, RunPins,
+    Authority, BINARY_NAME, FileEntry, FsGrant, GeneratedEntry, GrantedDir, PreparedEntry, RunPins,
 };
 use gro_sys::private_dir::PrivateDirError;
 use thiserror::Error;
@@ -1046,18 +1046,12 @@ fn boxed<'a>(
         stderr_line(escape_controls(&note));
     }
     if let Some(linked) = plan.node_modules_link() {
-        let read = linked_read_root(linked).map_err(|source| BoxStartError::LinkedNodeModules {
-            path: linked.to_owned(),
-            source,
+        read_through_link(&mut granted.dirs.fs, &run.root, linked).map_err(|source| {
+            BoxStartError::LinkedNodeModules {
+                path: linked.to_owned(),
+                source,
+            }
         })?;
-        granted
-            .dirs
-            .fs
-            .read
-            // granted as the link's own path, which a path through it
-            // names, its directory the link's target
-            .entry(run.root.join("node_modules"))
-            .or_insert(read);
     }
     let private = if plan.private_temp() {
         if in_project {
@@ -1245,13 +1239,14 @@ fn prepared(
     }
 }
 
-/// The realm's read root on `linked`, the real path the box followed a
-/// symlinked `node_modules` to, from that one resolution: the directory
-/// there, by its identity now, granted as the project's `node_modules`, so
-/// reads through it that the box lets through (`fs.real_path`,
-/// `fs.open_dir`, Gro's own checks of what a sync made) aren't refused as a
-/// symlink leaving the project's root. Read only: a write there is a write
-/// flag's.
+/// Grants `fs` a read root on `linked`, the real path the box followed
+/// `root`'s symlinked `node_modules` to, from that one resolution: the
+/// directory there, by its identity now, granted as the link's own path,
+/// `<root>/node_modules`, which a path through it names, so reads through
+/// it that the box lets through (`fs.real_path`, `fs.open_dir`, Gro's own
+/// checks of what a sync made) aren't refused as a symlink leaving the
+/// project's root. Read only: a write there is a write flag's. A read flag
+/// already granted as that path keeps its grant.
 ///
 /// Kind: the realm's native fs boundary, widened to what the kernel box
 /// already lets the run read (adversary: a committed `node_modules ->
@@ -1260,13 +1255,15 @@ fn prepared(
 ///
 /// # Errors
 ///
-/// Returns why the directory can't be looked at.
-fn linked_read_root(linked: &Path) -> std::io::Result<GrantedDir> {
+/// Returns why the directory can't be looked at, granting nothing.
+fn read_through_link(fs: &mut FsGrant, root: &Path, linked: &Path) -> std::io::Result<()> {
     let metadata = std::fs::metadata(linked)?;
-    Ok(GrantedDir {
+    let read = GrantedDir {
         real: linked.to_owned(),
         id: FileId::of(&metadata),
-    })
+    };
+    fs.read.entry(root.join("node_modules")).or_insert(read);
+    Ok(())
 }
 
 /// Whether `path`, a real path, or the directory it names lies in `root`:
