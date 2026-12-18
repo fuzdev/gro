@@ -33,7 +33,9 @@
 //! made from the tree it runs on: the clean tree for its control, and again
 //! with each of its faults planted, so a fault in what the snapshot or the
 //! embed is made from, gro's own JS, `src/lib`, or an op, is in the build
-//! its test runs. Without the feature it would be ignored, which the control
+//! its test runs. A fault that the plain `fgro` doesn't build with, or that
+//! its snapshot or embed can't be made with, is refused as one that doesn't
+//! build is. Without the feature it would be ignored, which the control
 //! refuses. Making the directory links no `fgro`, so the snapshot `fgro`
 //! that `cargo xtask build` linked is never a faulted one; the directory
 //! is made from the clean tree again after the last fault, on failure too,
@@ -657,8 +659,9 @@ fn control_and_plant(
         let faulted = if run.snapshot {
             Some(state.make_snapshot(root, true).map_err(|error| {
                 XtaskError::faults_input(format!(
-                    "{}: the snapshot's directory couldn't be made with it planted, and a \
-                     compile error isn't a test failing: {error}",
+                    "{}: planted, it keeps the plain fgro from building or the snapshot's \
+                     directory from being made with it, and a fault that breaks what its \
+                     test runs on isn't a test failing: {error}",
                     fault.name
                 ))
             })?)

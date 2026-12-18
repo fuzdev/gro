@@ -47,15 +47,22 @@
 //! Its bounds, beside the model's (`confine::model`): one directory per
 //! flag, each flag's real path the one it names, one fixed set of root
 //! entries, the declared packages, the system's facts, and the environment
-//! fixed, and P11 to P15 out of a plan's reach. The root's `.git` is a
-//! directory, so git reads no directory outside it, and P9's reason for
-//! one is held by the plan's cases (`tests/plan.rs`'s `SPAWNING`). The
-//! facts a disk gives also leave two of the plan's gates to its cases alone:
-//! git's reads only for a run whose tools may start a program
-//! (`git_s_files_hang_on_git`) and no linked package read beside an entry in
-//! no project (`an_unbounded_root_s_node_modules_gets_no_rule`). The model
-//! holds nothing of Landlock's refer rule, so a move across rules (P6's
-//! stated exception) is out of its reach.
+//! fixed, and P11 to P15 out of a plan's reach. Those bounds, and a model
+//! that reads a rule's path, reason, and rights but not its need, leave
+//! some of the plan's gates to its cases (`tests/plan.rs`) alone: git's
+//! directories outside the root read (P9's reason for one; the root's
+//! `.git` is a directory), and `/dev/null` written without the rest
+//! of `/dev`, since no path beneath `/dev` but it is probed
+//! (`each_closure_shape_plans_its_box`); git's files read only for a run
+//! that may start git (`git_s_files_hang_on_git`); no linked package read
+//! beside an entry in no project, and no refusal there of a `node_modules`
+//! link it gives no rule (`an_unbounded_root_s_node_modules_gets_no_rule`);
+//! a read flag's rule required, not optional (`grant_flags_widen_the_box`);
+//! and the programs' write sets, the one that writes nothing first, and
+//! none for a run that starts no program
+//! (`each_program_writes_its_own_tool_directories`). The model holds
+//! nothing of Landlock's refer rule, so a move across rules (P6's stated
+//! exception) is out of its reach.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
