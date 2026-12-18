@@ -133,6 +133,7 @@ fn command_run(
         may_start: BTreeSet::new(),
         policy,
         policy_file: Policy::default(),
+        development: true,
         front: CommandStart {
             written: vec!["check".to_owned(), "--watch".to_owned()],
             grant_flags: Vec::new(),
@@ -140,7 +141,6 @@ fn command_run(
             tools: tools(&[("vitest", &[ToolDir::Vitest])]),
             declared: set(&["vitest"]),
             programs: BTreeMap::new(),
-            development: true,
             gro,
             gro_checkout: false,
             home: None,
@@ -1281,6 +1281,7 @@ fn a_file_s_run_names_fgro_run_and_reads_git_s_files_only_for_git() {
         may_start: set(run),
         policy: FallbackPolicy::All,
         policy_file: Policy::default(),
+        development: true,
         front: FrontEnd::File(Box::new(entry.clone())),
     };
     let inputs = |start: &RunStart| {

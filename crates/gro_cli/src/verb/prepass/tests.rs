@@ -738,7 +738,7 @@ fn the_run_s_condition_and_entry() {
             ..Env::default()
         };
         match plan_with(&["check"], env, &table, &current) {
-            Ok(VerbPlan::Run(run)) => run.front.development,
+            Ok(VerbPlan::Run(run)) => run.development,
             other => panic!("{other:?}"),
         }
     };

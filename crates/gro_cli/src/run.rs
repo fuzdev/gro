@@ -41,8 +41,8 @@
 //!   listed only when one of those is a glob, everything under `-A` and in
 //!   a verb's run that grants a program the whole environment), as
 //!   `RuntimeOptions::spawn_env`, which no member returns;
-//! - for a verb's run, the `development` condition unless `NODE_ENV` is
-//!   `production`, as `RuntimeOptions::conditions`;
+//! - the `development` condition unless `NODE_ENV` is `production`, as
+//!   `RuntimeOptions::conditions`;
 //! - the directories `--allow-read=`, `--allow-write=`, and `--allow-run-in=`
 //!   grant, each resolved against the working directory and checked to be a
 //!   directory ([`granted_dirs`]), as the `fs` grant's paths and the `spawn`
@@ -150,13 +150,12 @@ pub struct RunSpec<'a> {
 
 /// What `run`, a run started in the box or `gro run`'s in none, hands the
 /// run, with `packages` accepted: a command of Gro's when it starts from the
-/// entry one generates (`RunSpec::verb`); `gro run`'s no table program, the
-/// resolver's conditions alone, and the env and spawn host modules only when a
-/// flag names something for them.
+/// entry one generates (`RunSpec::verb`); `gro run`'s no table program, and
+/// the env and spawn host modules only when a flag names something for them.
 pub fn start_spec<'a>(run: &'a RunStart, packages: &'a [AcceptedPackage]) -> RunSpec<'a> {
-    let (programs, development, verb) = match &run.front {
-        FrontEnd::Command(command) => (&command.programs, command.development, true),
-        FrontEnd::File(_) => (NO_PROGRAMS, false, false),
+    let (programs, verb) = match &run.front {
+        FrontEnd::Command(command) => (&command.programs, true),
+        FrontEnd::File(_) => (NO_PROGRAMS, false),
     };
     RunSpec {
         grant: &run.grant,
@@ -165,7 +164,9 @@ pub fn start_spec<'a>(run: &'a RunStart, packages: &'a [AcceptedPackage]) -> Run
         needs: NO_NEEDS,
         args: &run.cli_args,
         packages,
-        conditions: Conditions { development },
+        conditions: Conditions {
+            development: run.development,
+        },
         verb,
     }
 }
@@ -261,7 +262,8 @@ pub fn verb(cli_args: &[String]) -> u8 {
 }
 
 /// The variable that turns off the `development` condition when it's
-/// `production`, for a verb's run and the Node gro alike.
+/// `production`, for a command of Gro's and `gro run` on gro, and the Node
+/// gro alike.
 pub const NODE_ENV: &str = "NODE_ENV";
 
 /// The variable that sets the level of Gro's CLI's logger, which gro reads
@@ -271,8 +273,8 @@ pub const NODE_ENV: &str = "NODE_ENV";
 pub const PUBLIC_LOG_LEVEL: &str = "PUBLIC_LOG_LEVEL";
 
 /// Whether `node_env`, [`NODE_ENV`]'s value if it's set, is `production`,
-/// under which neither a verb's run nor the Node gro's loader matches the
-/// `development` condition.
+/// under which neither a command of Gro's nor `gro run` on gro, nor the Node
+/// gro's loader, matches the `development` condition.
 pub fn is_production(node_env: Option<&OsStr>) -> bool {
     node_env == Some(OsStr::new("production"))
 }
@@ -348,6 +350,7 @@ pub fn run_file(run: RunInvocation) -> u8 {
         may_start,
         policy: FallbackPolicy::default(),
         policy_file: Policy::default(),
+        development: !is_production(environment.var(NODE_ENV).as_deref()),
         front: FrontEnd::File(Box::new(entry.clone())),
     };
     // unconfined, in no box, as the escape hatch is

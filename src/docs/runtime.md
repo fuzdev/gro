@@ -194,7 +194,7 @@ Each bullet marks what's built; anything unmarked past the omissions is designed
 - **Strict ESM resolution, no legacy algorithm** (built). Relative and absolute specifiers
   resolve as URLs with mandatory extensions, with no probing, no directory index, and no `main`.
   Bare specifiers resolve through a package's `exports` with a fixed condition set
-  (`gro`, `import`, `default`, and `development` in a run of `gro <command>` unless `NODE_ENV` is `production`), walking `node_modules`, and `#` specifiers through the nearest `package.json`'s `imports`,
+  (`gro`, `import`, `default`, and `development` unless `NODE_ENV` is `production`, but in `gro eval`), walking `node_modules`, and `#` specifiers through the nearest `package.json`'s `imports`,
   to files only.
   A package without `exports`, or one that's CommonJS, fails loudly with the reason and the fix.
   Code comes from files on disk only, never `https:`, `jsr:`, or `npm:` imports,

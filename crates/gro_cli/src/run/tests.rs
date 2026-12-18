@@ -1568,6 +1568,7 @@ fn a_verb_s_run_grants_its_closure_s_programs_by_their_policies() {
         may_start: BTreeSet::new(),
         policy: crate::verb::fallback::FallbackPolicy::All,
         policy_file: gro_runtime::policy::Policy::default(),
+        development,
         front: CommandStart {
             written: vec!["check".to_owned()],
             grant_flags: Vec::new(),
@@ -1578,7 +1579,6 @@ fn a_verb_s_run_grants_its_closure_s_programs_by_their_policies() {
                 .iter()
                 .map(|(name, program)| ((*name).to_owned(), (*program).clone()))
                 .collect(),
-            development,
             gro: None,
             gro_checkout: false,
             home: None,

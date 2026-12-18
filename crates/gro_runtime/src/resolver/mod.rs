@@ -159,8 +159,8 @@ pub const DEVELOPMENT_CONDITION: &str = "development";
 /// The conditions one run's resolutions match.
 ///
 /// They're [`CONDITIONS`], and [`DEVELOPMENT_CONDITION`] when it's set. The
-/// default adds none, as `gro run` and eval resolve; the embedder decides
-/// it per run ([`RuntimeOptions::conditions`](crate::RuntimeOptions::conditions)).
+/// default adds none, as eval resolves; the embedder decides it per run
+/// ([`RuntimeOptions::conditions`](crate::RuntimeOptions::conditions)).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Conditions {
     /// Whether [`DEVELOPMENT_CONDITION`] is matched.

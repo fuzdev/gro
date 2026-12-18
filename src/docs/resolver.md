@@ -42,10 +42,8 @@ A linked package's real path has no `node_modules` in it, so only its admission 
   no probing, no directory index, no `main`.
 - **Bare** specifiers resolve through a package's `"exports"` with a fixed condition set
   (`gro`, `import`, `default`, matched in the package's own key order, Node's algorithm),
-  and `development` too in a run of a command of Gro's (`gro <command>`) unless `NODE_ENV` is `production`,
-  as the Node gro adds it to every run, under the same rule.
-  A `gro run` on gro matches none, where the Node gro's `gro run` matches it,
-  so a package with a `development` target can load another file under each.
+  and `development` too unless `NODE_ENV` is `production`, in a run of a command of Gro's (`gro <command>`) and in `gro run`,
+  as the Node gro adds it to every run, under the same rule; `gro eval` matches none.
   The package is found by self-reference or in `node_modules`, walking up from the importer's real path
   to its project root.
   A run that records nothing (every run but `gro eval`'s) searches once per importer's directory and package:
@@ -331,7 +329,7 @@ the condition set can pick another target than Node's, and `.ts` inside `node_mo
   `.cts` is refused.
 - **A scoped name with an empty, `.`, or `..` segment is refused,** where Node accepts it.
 - **`import.meta.resolve` of a path that names no file throws,** where Node returns its URL.
-- **No other condition matches** but `development` in a run of `gro <command>` (above): not `node`, `module-sync`, or `require` (Node's), nor `browser` or `svelte`,
+- **No other condition matches** but `development` (above): not `node`, `module-sync`, or `require` (Node's), nor `browser` or `svelte`,
   so where a target lists `node` or `module-sync` ahead of `gro`, `import`, and `default`, or `gro` ahead of Node's,
   gro picks another file than Node does;
   the set grows only by a decision.

@@ -840,9 +840,8 @@ fn a_fallback_skips_a_node_the_project_plants() {
     assert_eq!(code, Some(7), "{stdout}{stderr}");
 }
 
-/// A command's run matches the `development` condition unless `NODE_ENV`
-/// is `production`, as the Node gro's loader does, and `gro run` never
-/// does.
+/// A command's run and `gro run`'s match the `development` condition unless
+/// `NODE_ENV` is `production`, as the Node gro's loader does.
 #[test]
 #[cfg_attr(
     not(feature = "snapshot"),
@@ -874,6 +873,11 @@ fn a_command_s_run_matches_the_development_condition() {
     assert_eq!(code, Some(0), "{stdout}{stderr}");
     assert!(stderr.contains("which: prod"), "{stderr}");
     let (code, stdout, stderr) = run(fgro_in(&project.0, &["run", "r.js"]));
+    assert_eq!(code, Some(0), "{stdout}{stderr}");
+    assert!(stderr.contains("which: dev"), "{stderr}");
+    let mut production = fgro_in(&project.0, &["run", "r.js"]);
+    production.env("NODE_ENV", "production");
+    let (code, stdout, stderr) = run(production);
     assert_eq!(code, Some(0), "{stdout}{stderr}");
     assert!(stderr.contains("which: prod"), "{stderr}");
 }

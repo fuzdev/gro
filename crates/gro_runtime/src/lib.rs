@@ -285,8 +285,8 @@ pub struct RuntimeOptions {
     pub embed: Option<embed::LoadEmbed>,
     /// The conditions the run's packages' `"exports"` and `"imports"`
     /// match: the resolver's, and `development` when the embedder adds it,
-    /// as `gro`'s verb does unless `NODE_ENV` is `production`. The default
-    /// adds none.
+    /// as `gro` does for a command and `gro run` unless `NODE_ENV` is
+    /// `production`. The default adds none.
     pub conditions: resolver::Conditions,
     /// The snapshot to start from, made by [`snapshot::make_snapshot`] from
     /// this same build. Without one, the runtime evaluates its extensions'

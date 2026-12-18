@@ -272,6 +272,10 @@ pub struct RunStart<F = FrontEnd> {
     /// The project's policy file, read once before the run started, none
     /// listed for an entry in no project or a run under `-A`.
     pub policy_file: Policy,
+    /// Whether the run's packages match the `development` condition:
+    /// unless `NODE_ENV` is `production`, read once as the run starts, for
+    /// a command of Gro's and `gro run` alike, as the Node gro matches it.
+    pub development: bool,
     /// What only its front end hands over: [`FrontEnd`] once handed over,
     /// a [`CommandStart`] as a command's pre-pass plans it.
     pub front: F,
@@ -291,6 +295,7 @@ impl From<RunStart<CommandStart>> for RunStart {
             may_start: run.may_start,
             policy: run.policy,
             policy_file: run.policy_file,
+            development: run.development,
             front: FrontEnd::Command(Box::new(run.front)),
         }
     }
@@ -1503,7 +1508,7 @@ fn policy_step(
         &run.policy_file,
         packages,
         command.gro_checkout,
-        command.development,
+        run.development,
         parsed,
     );
     if checked.text.is_empty() {

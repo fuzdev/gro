@@ -195,8 +195,6 @@ pub struct CommandStart {
     /// The policy of each program the closure grants, by the name it's
     /// granted as; a program only a flag grants is in none.
     pub programs: BTreeMap<String, ProgramGrant>,
-    /// Whether the run's packages match the `development` condition.
-    pub development: bool,
     /// The Gro the project installed, at gro's version, if it
     /// installed one: what runs in gro's place on a host that can't
     /// hold the box ([`floor_fallback`]).
@@ -912,6 +910,7 @@ pub fn plan(
         may_start,
         policy,
         policy_file,
+        development: !is_production(inputs.node_env),
         front: CommandStart {
             written: inputs.cli_args.to_vec(),
             grant_flags: split.grant_flags,
@@ -919,7 +918,6 @@ pub fn plan(
             tools,
             declared,
             programs,
-            development: !is_production(inputs.node_env),
             gro: installed,
             gro_checkout,
             home,

@@ -10,7 +10,7 @@ use gro_runtime::BINARY_NAME;
 use crate::support;
 use crate::support::{Scratch, fgro_command};
 
-use crate::{REFUSALS_FAIL, fixtures, fixtures_url, run, run_in, temp_fixtures};
+use crate::{REFUSALS_FAIL, fixtures, fixtures_url, run, run_in, run_with, temp_fixtures};
 
 /// The fixtures' own `package.json` isn't a type marker (it has a `"name"`),
 /// so it ends the search, and a package isn't looked up past it, in gro's
@@ -509,6 +509,46 @@ fn hash_imports_resolve_through_the_nearest_imports() {
              by a relative path\n"
         )
     );
+}
+
+/// A run's packages match the `development` condition unless `NODE_ENV` is
+/// exactly `production`, as a command of Gro's and the Node gro's `gro run`
+/// do, in the box and under `-A` alike: `NODE_ENV` read as the run starts,
+/// granted to no code.
+#[test]
+fn the_development_condition_follows_node_env() {
+    let fixtures = temp_fixtures(
+        "development_condition",
+        &[
+            (
+                "package.json",
+                r##"{"name": "development_condition", "type": "module", "imports": {"#c": {"development": "./dev.js", "default": "./prod.js"}}}"##,
+            ),
+            ("dev.js", "export const which = 'dev';\n"),
+            ("prod.js", "export const which = 'prod';\n"),
+            (
+                "main.js",
+                "import { which } from '#c';\nconsole.log(which);\n",
+            ),
+        ],
+    );
+    for flags in [&[][..], &["-A"]] {
+        for (node_env, which) in [
+            (None, "dev"),
+            (Some("development"), "dev"),
+            (Some(""), "dev"),
+            (Some("Production"), "dev"),
+            (Some("production"), "prod"),
+        ] {
+            let env: Vec<(&str, &str)> = node_env
+                .map(|value| ("NODE_ENV", value))
+                .into_iter()
+                .collect();
+            let run = run_with(&fixtures, flags, "main.js", &env);
+            assert_eq!(run.code, 0, "{flags:?} {node_env:?}: {}", run.stderr);
+            assert_eq!(run.stdout, format!("{which}\n"), "{flags:?} {node_env:?}");
+        }
+    }
 }
 
 #[test]

@@ -166,6 +166,8 @@ User code can't read stdin (there is no `process` global, `Deno`, or `Bun`) and 
 it reads the filesystem only through `@fuzdev/gro/fs.ts`, beneath the project's root, the directories `--allow-read=` names, and those `fs.temp_dir` makes under `--allow-temp` (everything under `-A`),
 and writes only beneath the directories `--allow-write=` names and those `fs.temp_dir` makes under `--allow-temp`;
 it starts only the programs `--allow-run=` names and those found beneath what `--allow-run-in=` names, through `@fuzdev/gro/spawn.ts` (any under `-A`), and no module gives it the network.
+Its packages match the `development` condition unless `NODE_ENV` is `production` ([resolver](resolver.md#specifiers)),
+which gro reads as the run starts and grants to no code, so the script learns only which file loaded.
 
 Those are the runtime's own checks. Under them the run is in a kernel box, where an exploit of the engine lands.
 It needs Linux with Landlock at ABI 6 (Linux 6.12) or later and a snapshot build.
