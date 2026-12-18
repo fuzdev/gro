@@ -10,10 +10,13 @@
 //! for each of them and each of [`ERRORS`], with that call answered by the
 //! error and not made. A call is picked by its count, so a run whose calls
 //! shifted is judged by the call its own trace says was refused, and one
-//! whose calls fell short of the count refuses nothing: each such miss is
-//! named, each call's count must be refused with at least one of
-//! [`ERRORS`], since a call never refused is untested, and misses of one in
-//! a hundred or more fail.
+//! whose calls fell short of the count refuses nothing. Each such miss is
+//! named, with its front, on the process's stderr, which libtest doesn't
+//! capture, so a passing run shows it too; its line begins with the call,
+//! never with the error, so no expect of `faults.json` can match it. Each
+//! call's count must be refused with at least one of [`ERRORS`], since a
+//! call never refused is untested, and misses of one in a hundred or more
+//! fail.
 //!
 //! The run's code prints a line, then what each wall of its own box does,
 //! one write its grants allow and the box alone refuses among them, then
@@ -40,6 +43,7 @@
 mod support;
 
 use std::collections::BTreeMap;
+use std::io::Write;
 use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -433,13 +437,15 @@ fn refuse_each(name: &str, args: &[&str]) {
         if injected {
             made[index / ERRORS.len()] = true;
         } else {
-            missed.push(format!("{error} for {}", call.text));
+            missed.push(format!("{} not reached to answer {error}", call.text));
         }
     }
     missed.sort();
+    let mut stderr = std::io::stderr().lock();
     for missed in &missed {
-        eprintln!("refused nothing: {missed}");
+        writeln!(stderr, "refused nothing in {name}: {missed}").unwrap();
     }
+    drop(stderr);
     let untested: Vec<&str> = calls
         .iter()
         .zip(&made)
