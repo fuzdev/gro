@@ -46,21 +46,30 @@ the first 16 arguments each printed by that rule and cut past 80 characters, the
 `eval` given no module, with nothing else wrong, prints `error: a module to evaluate is required` instead of that first line;
 a file whose name starts with `-` goes after `--`.
 
-`gro` keeps `run`, `eval`, `policy` (which lists the [policy file](authority.md#listing-it)), `trust` and `untrust` (this machine's trust of the directories outside a project its boxed runs read, [box](box.md#machine-trust)), `--version`, `--help` and `help`, and the internal `make-snapshot`, `make-embed`, and `make-script-cache` as its own first arguments;
-every other first argument, a flag, a path, or `--` among them, and none, runs a command of Gro's ([task](task.md#a-command-on-gro); `gro` alone and `gro -v` alone are answered natively, running no JS),
-but for grant flags (`-A`, or any argument starting `--allow-`) before one of gro's own words but `run`:
-none of those words takes one, so they're refused before anything reads the project, exit 2, printing as
-``error: -A comes before the command, and `gro eval` takes no grant flags``, the first flag printed by that rule.
-`gro policy`, `gro trust`, and `gro untrust` take no arguments and no flag but `--help`, each refused as argh's refusals are, `error: invalid arguments to gro <the word>: <the arguments>`.
-Before `run`, as in `gro -A run x.ts`, the command line is a command of Gro's, whose pre-pass refuses them, exit 2,
-saying grant flags go after the command word, like `gro run -A` ([box](box.md#how-it-goes-up)).
+`gro` keeps these first arguments as its own words:
 
-A run grants the project's own modules `args`, `exit`, `stdout`, `stderr`, and `fs`, whose root reads the project's tree and writes nothing,
-but for an entry in no project (no `package.json` at or above it, short of a world-writable directory, but [type markers](glossary.md#type-marker), which only mark a module type), whose own directory is its root and which reads and writes it only as a flag names it
-(`--allow-read=.` from that directory, which a refusal there hints);
-its modules load from the import graph the run reads before it starts, each module an import names by a string literal, static or `import()`,
-so an `import()` of a name built at run time, of a module no string literal names, and a JSON module, which that read never takes, load only from a directory `--allow-read=` names, and are refused otherwise, failing the run, with that hint;
-and these widen it, for that run only:
+- `run` and `eval`
+- `policy`, which lists the [policy file](authority.md#listing-it)
+- `trust` and `untrust`, this machine's trust of the directories outside a project its boxed runs read ([box](box.md#machine-trust))
+- `--version`, `--help`, and `help`
+- the internal `make-snapshot`, `make-embed`, and `make-script-cache`
+
+Every other command line runs a command of Gro's ([task](task.md#a-command-on-gro)), whether its first argument is a flag, a path, or `--`, or it has none (`gro` alone and `gro -v` alone are answered natively, running no JS).
+A grant flag (`-A`, or any argument starting `--allow-`) before one of gro's own words is refused, exit 2.
+Before any word except `run`, none of which takes one, it's refused before anything reads the project, printing as
+``error: -A comes before the command, and `gro eval` takes no grant flags``, the first flag printed by that rule.
+Before `run`, as in `gro -A run x.ts`, the command line is a command of Gro's, whose pre-pass refuses it, exit 2,
+saying grant flags go after the command word, like `gro run -A` ([box](box.md#how-it-goes-up)).
+`gro policy`, `gro trust`, and `gro untrust` take no arguments and no flag but `--help`, each refused as argh's refusals are, `error: invalid arguments to gro <the word>: <the arguments>`.
+
+A run grants the project's own modules `args`, `exit`, `stdout`, `stderr`, and `fs`, whose root reads the project's tree and writes nothing.
+
+An entry in no project is the exception: one with no `package.json` at or above it, short of a world-writable directory ([type markers](glossary.md#type-marker), which only mark a module type, don't count).
+Its own directory is its root, which it reads and writes only as a flag names it (`--allow-read=.` from that directory, which a refusal there hints).
+Its modules load from the import graph the run reads before it starts, each module an import names by a string literal, static or `import()`.
+So an `import()` of a name built at run time or of a module no string literal names, and a JSON module, which that read never takes, load only from a directory `--allow-read=` names, and are refused otherwise, failing the run, with that hint.
+
+These flags widen a run's grants, for that run only:
 
 - `--allow-env=A,B` grants `@fuzdev/gro/env.ts` to the project's modules, its root handle reading exactly those variables.
   It's repeatable, the names of every one joined, and each name is exact and case-sensitive,
@@ -452,7 +461,7 @@ A module that fails to resolve, load, or strip prints its reason without `Uncaug
 A dynamic `import()` of such a module rejects with an error the code can catch, a `TypeError` with the `code` `'ERR_MODULE_NOT_FOUND'`,
 an I/O failure reading the resolved file's included.
 
-When gro refused it by one of these rules (an ungranted builtin module, a builtin module with import attributes,
+When gro refused an `import()` by one of these rules (an ungranted builtin module, a builtin module with import attributes,
 a package's import of the project, a reserved specifier, a specifier of Gro's naming a module the run doesn't serve or a peer of Gro's the project lacks or installs out of its range, a path leaving its root or reaching into `node_modules`,
 an `"exports"` or `"imports"` target starting with `../` or `/` or a URL like `node:fs`, with a `.`, `..`, or `node_modules` segment, or leaving its package, or an `"imports"` one with an empty segment, a percent-encoded separator or NUL in a path,
 a refused scheme like `ext:` or `data:`, code compiled from a string, a Node built-in by a `node:` specifier, its bare name, or a `#` specifier the `"imports"` map to its bare name),
@@ -462,12 +471,20 @@ Failing the run for a caught refusal is a [review signal](glossary.md#review-sig
 and for a Node built-in a [guardrail](glossary.md#guardrail) against code that probes for Node and branches, which can detect Node unrecorded by reading a global instead.
 
 So does a call a builtin module refused for a grant its handle doesn't hold, caught or not:
-an environment variable outside the names an `env` handle may read, the root's being the ones `--allow-env=` granted,
-which throws `EnvError` `not_granted` and fails the run (an unset granted name, a `narrow` to a subset of the names, and an argument that is no name, a `TypeError`, don't);
-or a path `fs` refuses `not_granted`: one outside every root the call may use, or an op its handle's scope lacks;
-or a program `spawn` refuses `not_granted`: a name outside the set of the root it's asked of, the run's root's being the ones `--allow-run=` granted,
-the variables a program's `pass_env` names that `--allow-run-env=` doesn't forward (a name of the base set needs none), one refusal naming each of them, in `pass_env`'s order, each once (`tool isn't granted APP_*, DB_*, and TOKEN to be passed: --allow-run-env names what a program may be passed`), then, for a glob over a variable the program is passed with no flag, which those are (`…; CARGO_HOME and CARGO_TARGET_DIR pass with no flag`), `pass_env: 'all'` but under `-A`, an absolute name or one climbing above the project,
-what a narrowed root refuses, and a directory no exec root of the root's scope holds, the run's root's being the ones `--allow-run-in=` granted.
+
+- **`env`:** an environment variable outside the names an `env` handle may read, the root's being the ones `--allow-env=` granted,
+  which throws `EnvError` `not_granted` and fails the run (an unset granted name, a `narrow` to a subset of the names, and an argument that is no name, a `TypeError`, don't)
+- **`fs`:** a path `fs` refuses `not_granted`, one outside every root the call may use, or an op its handle's scope lacks
+- **`spawn`:** a program `spawn` refuses `not_granted`, which is any of:
+  - a name outside the set of the root it's asked of, the run's root's being the ones `--allow-run=` granted
+  - the variables a program's `pass_env` names that `--allow-run-env=` doesn't forward (a name of the base set needs none), one refusal naming each of them, in `pass_env`'s order, each once
+    (`tool isn't granted APP_*, DB_*, and TOKEN to be passed: --allow-run-env names what a program may be passed`), then, for a glob over a variable the program is passed with no flag, which those are
+    (`…; CARGO_HOME and CARGO_TARGET_DIR pass with no flag`)
+  - `pass_env: 'all'`, except under `-A`
+  - an absolute name or one climbing above the project
+  - what a narrowed root refuses
+  - a directory no exec root of the root's scope holds, the run's root's being the ones `--allow-run-in=` granted
+
 
 After the run's own error, if it has one, stderr lists the first 8 distinct refusals of either kind in the order they happened,
 `error: import() refused: <its message>` for an import and `error: env refused: not_granted: <name>`, `error: fs refused <need>: not_granted: <path>`, or `error: spawn refused: not_granted: <program>` for a call, never a value,
@@ -516,9 +533,9 @@ for a `remove` or `rename`, through a handle that doesn't write, of a path that 
 and two refusals of one path that needed different kinds are two lines.
 
 There's no hint for a name outside a narrowed handle's set, which no flag widens, for any refusal under `-A`, whose roots reach everything,
-for `pass_env: 'all'`, which no flag grants,
-or for a refused `import()` but the project's own of a builtin module the flags don't grant, which records the row it needed, and a package's of one the policy file could accept:
-a package is granted no host module by any flag, and most rules are grantable by nothing.
+or for `pass_env: 'all'`, which no flag grants.
+A refused `import()` of a builtin module gets one in two cases only: the project's own import of a builtin module the flags don't grant, which records the row it needed, and a package's import of one the policy file could accept.
+A package is granted no host module by any flag, and most rules are grantable by nothing.
 
 A refusal because nothing is there to load (no such file or package, no matching export or condition, an extension or format that doesn't load, a registry specifier,
 a `package.json` target that names nothing, like `"#x": ".x"` or an `"exports"` target without `./` like `"x.js"`, or isn't a target at all, like a number, which Node refuses too)

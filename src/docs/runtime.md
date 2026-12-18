@@ -4,35 +4,37 @@
 > why it exists, the model in a page, the design, and the roadmap
 
 > **status**: experimental, with the direction settled and the design in progress.
-> Built, for x86_64 Linux alone (its crates refuse to compile for another OS), as `gro`, beside the Node gro:
+> Built as `gro`, beside [the Node gro](glossary.md#the-node-gro), for x86_64 Linux alone (its crates refuse to compile for another OS):
 >
 > - `gro run <file>` runs a JS or TypeScript module from disk on V8, using Deno's libraries,
->   with strict resolution and origin containment, in a kernel box with every program it starts ([run](run.md))
-> - `gro eval <module>` evaluates one to JSON data, jitless, with the clock and randomness denied,
->   its heap, memory, and time limited, and its process in a kernel box read-only to its project
->   ([eval](eval.md))
+>   with strict resolution and [origin containment](glossary.md#origin-containment) ([run](run.md))
+> - `gro eval <module>` evaluates one to JSON data, [jitless](glossary.md#jitless), with the clock and randomness denied
+>   and its heap, memory, and time limited ([eval](eval.md))
 > - `gro <command>` runs a command of Gro's, like `gro check`, from Gro's own code embedded in the binary,
->   its grants read natively from the command's closure, in the run's kernel box with every tool it starts,
->   or, for a command it leaves to Node, runs the project's Node gro and says why
->   (a fallback the project's files or the host decide is refused unless `GRO_FALLBACK=all`)
->   ([Gro's workflow](#gros-workflow-on-the-runtime))
+>   its grants read natively from the [command's closure](glossary.md#commands-closure) ([Gro's workflow](#gros-workflow-on-the-runtime)).
+>   A command it leaves to Node runs on the project's Node gro and says why,
+>   and a [fallback](glossary.md#fallback) the project's files or the host decide is refused unless `GRO_FALLBACK=all`
 >
-> Designed, not built: the host modules not marked built in [host modules](host_modules.md#the-modules) (`net`, `watch`, and `stdin`;
-> every host module exists as its Node implementation), the grant flags beyond those listed in [run](run.md#usage),
-> the policy file past what [it accepts so far](authority.md#the-policy-file), and the seal on the global object.
-> Until they land, `gro run` gives code no API past its own module graph, the console, and the builtin modules [host modules](host_modules.md#the-modules) marks built.
-> `gro run` and a command of Gro's run in the run's box, and each program they start in a narrower box of its own inside it, so a program a run grants is bounded by those boxes' rules
-> ([box](box.md#gro-run)), not by the grants; neither box caps CPU, memory, or descriptors ([box](box.md#resource-limits)), and `gro run -A` runs in no box, an ordinary process with your user's authority.
-> The [roadmap](#roadmap) marks what's built, the design doesn't have every answer yet
-> ([open questions](#open-questions)), and feedback is welcome in [discussions](https://github.com/fuzdev/gro/discussions).
+> What gro runs itself runs in a kernel [box](box.md), but `gro run -A`, a `gro run` that `GRO_FALLBACK=all` lets run in none, and a bare `gro` and `gro -v`, which run no JS.
+> Eval's is read-only to its project. A run's or a command's holds every program or tool it starts,
+> each in a narrower box of its own inside it, so a program a run grants is bounded by those boxes' rules ([box](box.md#gro-run)), not by the grants.
+> Neither the run's box nor a program's caps CPU, memory, or descriptors ([box](box.md#resource-limits)),
+> and `gro run -A` is an ordinary process with your user's authority.
+>
+> Designed, not built: `net`, `watch`, and `stdin`, the host modules [host modules](host_modules.md#the-modules) doesn't mark built (every host module exists as its Node implementation),
+> the grant flags beyond those listed in [run](run.md#usage), the policy file past what [it accepts so far](authority.md#the-policy-file), and the [seal](glossary.md#seal) on the global object.
+> Until they land, `gro run` gives code no API past its own module graph, the console, and the builtin modules that table marks built.
+> The [roadmap](#roadmap) marks what's built, the design doesn't have every answer yet ([open questions](#open-questions)),
+> and feedback is welcome in [discussions](https://github.com/fuzdev/gro/discussions).
 
 The runtime's docs:
 
-- [quickstart](quickstart.md) - the short path in: what gro needs, building it, a confined run, a package's grant, and `gro check` in its box
+- [quickstart](quickstart.md) - the short path in: what gro needs, building it, a confined run, a package's grant, and `gro check` in its box, and what it doesn't hold
 - [runtime](runtime.md) (this doc) - why it exists, the model in a page, the design, and the roadmap
 - [authority](authority.md) - the security model: grants and the policy file, run kinds, what holds by construction, the threat model, imports or globals
-- [box](box.md) - the kernel layer under the runtime's checks: what Landlock and seccomp hold and can't, the one namespace the box takes, the box a command of Gro's runs in and the one each tool runs in inside it, the terminal, and limits
-- [run](run.md) - the reference for `gro run`: what loads, the globals, errors, and exit codes
+- [box](box.md) - the kernel layer under the runtime's checks: what Landlock and seccomp hold and can't, the one namespace the box takes, the box a command of Gro's and `gro run` start in and the one each tool runs in inside it, what git, cargo, and rustup read, this machine's trust of directories outside the project, the terminal, and limits
+- [run](run.md) - the reference for `gro run`: its grant flags, what loads, the globals, errors, and exit codes
+- [task](task.md#a-command-on-gro) - a command of Gro's on gro: its rules, what the project must install, its exit codes, the declared differences from the Node gro, and the commands left to it
 - [eval](eval.md) - the reference for `gro eval`: the engine and its limits, determinism, the protocol, the box, the driver, the serializer, the envelope, the graph, and exit codes
 - [host modules](host_modules.md) - the imports that reach the OS: `fs`, `spawn`, `net`, `watch`, and the process modules, how to hand them down, and the Node implementation's gaps
 - [resolver](resolver.md) - how module specifiers resolve, and the departures from Node
@@ -49,7 +51,7 @@ its code reaches only what it imports or is handed,
 so what a run can reach is a static fact about its import graph, its [policy file](glossary.md#policy-file), and any flags the run is given,
 reviewed like a lockfile.
 Runs can be [hermetic](glossary.md#hermetic) too, with clock and randomness fixed or denied,
-so what a run depends on is known and it's designed to replay and cache (`gro eval` does today, with the gaps [eval](eval.md#the-graph) lists).
+so what a run depends on is known and it can replay and cache, as `gro eval` does today, with the gaps [eval](eval.md#the-graph) lists.
 It's designed to make what your dependencies and your agents can reach visible, reviewable, and bounded.
 
 Its primary verb is `gro run <file>`,
@@ -130,10 +132,10 @@ any language compiled to it (see [polyglot confinement](#what-the-design-opens-u
 - **A kernel box under it.** On Linux a coarsening of the grant set becomes Landlock and seccomp rules
   for the whole invocation and every child, so an op-check bug, an engine escape, or a spawned tool still lands in a box;
   children get the project read-only and only their own tool directories, their own temporary directory, and what `--allow-run-write=` names for them writable ([box](box.md#a-box-for-each-tool)).
-- **No prompts.** A grant denial fires at link time, before any confined code has written to your terminal
-  (scoped checks inside a grant fail at the call and are reported, failing the run, so a `try/catch` can't hide them:
-  built for `env`, `fs`, and `spawn`, designed for the modules to come),
+- **No prompts.** A grant denial fires at link time, before any confined code has written to your terminal,
   and the fix is a flag or a policy-file entry the hint names (as designed, a fixed command that recomputes the diff), never a question mid-run.
+  A scoped check inside a grant fails at the call and is reported, failing the run, so a `try/catch` can't hide it
+  (built for `env`, `fs`, and `spawn`, designed for the modules to come).
 - **The bound against a hostile dependency** is the invocation's whole grant set and the kernel box, not the realm:
   one realm shares its prototypes, so attribution catches overreach and the box bounds the deliberate
   ([threat model](authority.md#threat-model)).
@@ -314,8 +316,8 @@ The design's open questions live with the layer they belong to:
 
 ## Gro's workflow on the runtime
 
-Gro's task runner, gen, and config move onto the runtime at Gro on Gro ([roadmap](#roadmap)),
-its first large consumer and the shape other tools built on it can take.
+Gro's task runner, gen, and config are moving onto the runtime, the milestone the [roadmap](#roadmap) calls Gro on Gro,
+as its first large consumer and the shape other tools built on it can take.
 Built, except where a bullet says designed:
 
 - `gro task <path>` is the workflow layer that carries the original TS Gro API forward,
@@ -327,10 +329,11 @@ Built, except where a bullet says designed:
   while the project's code in the same realm holds the whole union, which only the native checks and the run's box bound
   ([threat model](authority.md#threat-model)).
   A Node tool the invocation spawns is held by a box of its own inside the run's (built), by paths and the network, not by the grant set.
-- `gro check` on gro is the project's check (built): natively, in its box before any JS, it infers what the packages reached by what gro runs from the project need,
-  Gro's `binary_main`, which every command runs, the config, the genfiles, and the listed tasks,
-  diffs that against the committed policy file, and fails on a need an entry of the file could accept, printing what no edit to it accepts apart, without failing;
-  `--no-policy_diff` skips it, and the Node gro's `check` says in one line that it didn't diff the file ([authority](authority.md#in-gro-check)).
+- `gro check` on gro is the project's check (built), and diffs the committed policy file first, natively, in its box, before any JS.
+  It walks what gro runs from the project (Gro's `binary_main`, which every command runs, the config, the genfiles, and the listed tasks),
+  infers what the packages they reach need, and fails on a need an entry of the file could accept.
+  What no edit to the file accepts prints separately, without failing.
+  `--no-policy_diff` skips the diff, and the Node gro's `check` says in one line that it didn't diff the file ([authority](authority.md#in-gro-check)).
   `gro policy` prints the same diff on gro alone, by origin with each kind's chain of imports,
   then the file against the host modules installed packages' files import, a review signal that writes nothing ([authority](authority.md#listing-it));
   recording what the diff names is by hand until a command that accepts a package is built.

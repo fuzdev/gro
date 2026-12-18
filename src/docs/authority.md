@@ -122,10 +122,10 @@ A project's policy file, `gro.policy.json` beside its `package.json`, accepts pa
 }
 ```
 
-Built so far are the package grants that scope nothing, `args`, `exit`, `stdout`, and `stderr`, each `true`,
-and `fs`, an object of `read` and `write`, each a list of the project's directories, and `temp`, `true`.
+Built so far are the package grants that scope nothing (`args`, `exit`, `stdout`, and `stderr`, each `true`)
+and `fs`, an object whose `read` and `write` are each a list of the project's directories and whose `temp` is `true`.
 `env`, `spawn`, and the host modules not on gro yet can't be accepted for a package, and a module that needs no grant takes no entry.
-No package is known to use it yet: a package that takes its capabilities as parameters needs no entry.
+No package is known to need an entry yet: a package that takes its capabilities as parameters needs no entry.
 
 - **Its packages widen no run.** A package holds only what's both accepted and granted to the run, checked as its import links,
   so what `packages` accepts changes nothing else: not what the project's modules hold, not the box, not a program, and not which Gro a command runs on.
@@ -168,12 +168,12 @@ No package is known to use it yet: a package that takes its capabilities as para
   An entry whose directory's search for a project stops at a world-writable one is in no project, so its `gro run` reads no file there;
   a command of Gro's in a world-writable directory, and `gro run` of an entry in its `node_modules`, are refused by one.
 
-The link check is a [boundary](glossary.md#boundary) for what a package obtains by importing it, and for nothing else.
+The link check is a [boundary](glossary.md#boundary) for what a package obtains by importing a host module, and for nothing else.
 A package is never limited in what it's handed:
 a package that reexports a host module it's accepted hands it to every module that imports it, and a handle it passes along goes with it.
 Until the intrinsics are frozen a package accepted nothing can patch a shared prototype, or a global like `Promise`, and catch what an accepted package passes through it
 ([threat model](#threat-model)).
-A package's `fs` is a [guardrail](glossary.md#guardrail) until the intrinsics are frozen:
+A package's `fs` view, the directories its entry names, is a [guardrail](glossary.md#guardrail) until the intrinsics are frozen:
 its checks are native and the package a handle acts as is data no JS holds,
 but a package that patches an intrinsic a project handle passes through catches the handle and acts as the project with it, a few lines of code,
 and so does a package handed a project handle, or importing an accepted package's reexport of its namespace.
@@ -256,11 +256,13 @@ The project's own modules hold every kind under a command, scoped at each call, 
 
 With no file, a line says so first, and the diff reads it as one that accepts no package and lists no task.
 
-It prints, by package and kind of grant with each kind's chain, what needs acceptance, which an entry of the file could accept: a kind a package can be accepted, of a copy an entry can name;
-then apart, what needs what the file can't accept: `env`, `spawn`, and a host module not on gro yet, saying they can't be accepted for a package yet, and anything a copy no entry can name needs, saying why;
-what's accepted and needed by nothing gro runs (a package not installed, and a listed task with no file there, included),
-and each entry that fails on gro, with what refuses it: a Node built-in, a host module not on gro yet that the project imports, or an import that doesn't resolve or load on gro, each reached by static imports alone,
-with a short reason and no fix, each specifier quoted as JSON quotes it, so a module's own specifier can't end its quotes or start a line, and at most 20 fatal and 20 if-run refusals per entry with a count of the rest.
+It prints:
+
+- by package and kind of grant with each kind's chain, what needs acceptance, which an entry of the file could accept: a kind a package can be accepted, of a copy an entry can name
+- apart, what needs what the file can't accept: `env`, `spawn`, and a host module not on gro yet, saying they can't be accepted for a package yet, and anything a copy no entry can name needs, saying why
+- what's accepted and needed by nothing gro runs (a package not installed, and a listed task with no file there, included)
+- each entry that fails on gro, with what refuses it: a Node built-in, a host module not on gro yet that the project imports, or an import that doesn't resolve or load on gro, each reached by static imports alone, with a short reason and no fix.
+  Each specifier is quoted as JSON quotes it, so a module's own specifier can't end its quotes or start a line, and at most 20 fatal and 20 if-run refusals print per entry, with a count of the rest
 
 Beneath each entry, a peer of Gro's that isn't installed or is out of Gro's range is one row whatever the subpaths Gro imports, while one installed but refused another way (linked back to the project, or with no `"exports"`) is a row per specifier, and the modules on the way to what else is refused print as a tree in the order the walk reached them,
 each once and indented beneath the module importing it, with its refusals beneath it: its Node built-ins sharing one row, its host modules not on gro yet another, and any other refusal a row of its own.
@@ -274,7 +276,7 @@ It reads every package in the project's `node_modules`, a linked one at its real
 a top-level entry whose name starts with `.` is no package, but in such a directory, or where such a link leads, the `node_modules` in each directory is read, as a package manager's store keeps them (pnpm's `.pnpm`, Deno's `.deno`), each package once wherever the links to it are.
 No other link is followed (a store's link to a file, as `.bin` holds, isn't one of its entries), and one is counted unless it leads into a package it read.
 
-It parses each file a run loads as a JS or TypeScript module by its name (`.js`, `.mjs`, `.ts`, and `.mts`, but declaration files and Svelte modules; never a `.json`, which imports nothing) as a module, and counts the imports a run would load, as the diff does.
+It parses as a module each file a run would load as JS or TypeScript by its name (`.js`, `.mjs`, `.ts`, and `.mts`, except declaration files and Svelte modules; never a `.json`, which imports nothing), and counts the imports a run would load, as the diff does.
 
 It prints, by package and kind of grant, what's accepted and named, accepted and named by no file read (or not installed), named and not accepted, and named by a copy no entry can accept;
 then the packages with an `import()` of a computed name, and what it didn't read.

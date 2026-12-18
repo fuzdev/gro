@@ -64,7 +64,9 @@ export interface FsPaths {
 	 * @throws `FsError` - `not_a_directory` when, outside the project, an ancestor of the path
 	 * is a file (beneath the project, the op on the result throws it instead);
 	 * `io_error` for a symlink loop (ELOOP); `permission_denied` or `io_error` when reading
-	 * a directory or symlink on the way fails otherwise
+	 * a directory or symlink on the way fails otherwise; on gro, `not_granted` for a path no
+	 * root the run reads holds, or one through a symlink that leaves its root, which fails the
+	 * run even when caught
 	 */
 	open_path(path: string): Promise<FsOpenedPath>;
 	/**

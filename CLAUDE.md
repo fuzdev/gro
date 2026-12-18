@@ -122,8 +122,9 @@ library at the path `.cargo/config.toml` sets as `RUSTY_V8_ARCHIVE`, so the
 the SHA-256 `.cargo/config.toml` pins as `RUSTY_V8_ARCHIVE_SHA256` before it
 copies it, failing the build on a mismatch, and reruns only when either value
 changes. On a fresh checkout run `cargo xtask fetch-v8` (or any xtask that
-builds) before plain cargo, which fails on the missing file; it fetches the
-archive and verifies the same pin (`crates/xtask/src/v8_archive.rs`).
+builds) before plain cargo, which fails on the missing file; `fetch-v8` fetches
+the archive and verifies the same pin
+(`crates/xtask/src/v8_archive.rs`).
 `.cargo/config.toml` also links with `-z pack-relative-relocs` and
 `--icf=safe`; `RUSTFLAGS` or `CARGO_ENCODED_RUSTFLAGS` in the environment
 replaces its flags and drops both.
@@ -152,8 +153,8 @@ lists them).
 - `cargo xtask check-reproducible` - two release builds and a clone, so
   `check` leaves it to CI
 
-**The perf rule.** A change to anything the release `fgro` is built from but
-`src/lib` (`gro_runtime`, `gro_cli`, `gro_sys`, `gro_v8`, `vendor/`, the root
+**The perf rule.** A change to anything the release `fgro` is built from
+(`gro_runtime`, `gro_cli`, `gro_sys`, `gro_v8`, `vendor/`, the root
 `Cargo.toml`, `Cargo.lock`, `.cargo/config.toml`, `rust-toolchain.toml`,
 `src/peer_cache.json`, and the peers it names as `package-lock.json` locks
 them) runs

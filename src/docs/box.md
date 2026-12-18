@@ -162,7 +162,7 @@ anything else that keeps a rule from opening, like a symlink on its path, refuse
   Otherwise a later unconfined tool that rewrites its files there by name, as SvelteKit's `vite dev` rewrites its generated files,
   would follow a planted link out of the project or block reading a FIFO.
 
-  Each is made as a real directory where it's absent before the box, every directory on its path opened with symlinks refused,
+  Each tool directory is made as a real directory where it's absent before the box, every directory on its path opened with symlinks refused,
   and one already there as a symlink or anything but a directory refuses the run, exit 2, so a link planted by an earlier run can't send it elsewhere;
   one that can't be made fails the run, exit 1.
   So a plain `check` writes the tool directories and nothing else in the project, and `format --check`, which starts no tool, writes nothing at all.
@@ -175,7 +175,7 @@ anything else that keeps a rule from opening, like a symlink on its path, refuse
   so one listed with `gen` and `test` writes Vitest's too, `node_modules/.vite/vitest` among them.
   It writes them plain, as the tools do: no symlink, FIFO, or moved-in entry.
   `gen --check` and `check`, `test`, `typecheck`, and `lint` write none of them from Gro's own code without a write flag that covers one, and neither does `format`, whose closure starts no tool, nor a `gro run` in its box, which has no tool directories.
-  So the project's config or a genfile, or a package either hands `fs.project`, can plant a file in `node_modules/$app`, which survives every sync:
+  So the project's config or a genfile, or a package that either of them hands `fs.project`, can plant a file in `node_modules/$app`, which survives every sync:
   a `package.json` there that redirects `$app/tsconfig` to a file turning type checking off hides a type error from every later `typecheck` and `check`, though the genfile that wrote it is gone,
   and no diff shows it where git ignores `node_modules`.
   Removing `node_modules/$app` and syncing again clears it.
@@ -252,7 +252,7 @@ anything else that keeps a rule from opening, like a symlink on its path, refuse
   A `<target>` with no `package.json` beside it, so no checkout's, like a global npm prefix's `lib/node_modules`,
   and one a shell or the flag would read otherwise (a quote, a backslash, a comma, anything but printable ASCII) get the flag's shape alone.
   A link to any other directory, like `~/.ssh` or `.git`, is refused, exit 2.
-  Another checkout's `node_modules` is read only once this machine trusts it for the project, but a linked worktree's own main checkout's ([below](#machine-trust)).
+  Another checkout's `node_modules` is read only once this machine trusts it for the project, except a linked worktree's own main checkout's, which needs no trust ([below](#machine-trust)).
 - **Network:** the run's own namespace, whose only interface is its loopback,
   or where user namespaces are restricted the host's network with every internet socket refused ([namespaces](#namespaces)).
   So a test that connects to a service outside the run, like a database on the host, fails, its connection refused or its network unreachable.
@@ -493,8 +493,7 @@ or into one that grants more than where the entry is (a tool's temporary directo
 `EACCES` taking precedence where the box also refuses writing at either end of a move, or making the entry where it lands, like a symlink in a plain directory,
 `EPERM` for a signal to a process outside the run (like an editor, or a dev server it didn't start), a change of a file's owner, or a socket of a family the box refuses (netlink, which lists the network interfaces),
 and `ENOSYS` for a call family the box refuses.
-Gro's own code fails with a `permission_denied` `FsError`, whose cause names where the box lets the command write when the path lies outside it, and a `rename` the box refuses between two directories with `io_error`, its cause the kernel's words ([fs on gro](host_modules.md#fs-on-gro));
-and a run that fails after a tool did ends with a `note:` line naming the box's network, writes, and what each tool may run (below).
+Gro's own code fails with a `permission_denied` `FsError`, and a `rename` the box refuses between two directories with `io_error`, its cause the kernel's words ([fs on gro](host_modules.md#fs-on-gro)).
 
 The `FsError`'s cause gains what the box lets the command write and what stays read-only, as in
 

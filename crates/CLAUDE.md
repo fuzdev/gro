@@ -112,7 +112,7 @@ break without noticing, each with the file that owns it.
   Gro's embedded module, never a package (`resolver/embedded.rs`).
 - The loader checks each import of a builtin against the run's `Authority` at
   link time, for a static import and `import()` alike (`loader/grant.rs`).
-  Eval's imports nothing. A confined run's package needs both the run's grant
+  Eval imports no builtin. A confined run's package needs both the run's grant
   and the policy file's acceptance, by the package's real root. Under any
   authority, `-A` included, an embedded module imports only grant-free
   builtins. `-A` lifts no refusal but a grant's.
@@ -199,9 +199,9 @@ Most suites' module docs have what they hold and what they need. What a plain
   Only `--verify`'s off-build-tree run and `tests/escape/in_process.rs`, which
   needs `cc`, check the shipped file.
 - The escape suite's promises (`tests/escape/promises.rs`) each have a kept
-  fault (`tests/escape/faults.json`) or a stated reason for none: an
-  anchored edit that breaks the promise, and a test on its row that must
-  fail with it planted. Each fault also names its `expect`, what a line of
+  fault (`tests/escape/faults.json`), an anchored edit that breaks the
+  promise with a test on its row that must fail with it planted, or a
+  stated reason for none. Each fault also names its `expect`, what a line of
   the failure begins with when the fault's own check fails, so another
   check failing first isn't a catch. A fault with no promise is named
   `plan_`, breaking the plan's grants or refusals, `suite_`, breaking a
@@ -209,8 +209,9 @@ Most suites' module docs have what they hold and what they need. What a plain
   installed that no promise names, or `fs_`, breaking the builtin `fs` or
   its Node twin where a walk's invariant sees it (`gro_cli`'s
   `tests/host/differential.rs`, the walks alone on each runtime). The
-  census, in the gate, holds each fault to the tree; `cargo xtask faults
-  [NAME...]` plants each in this checkout and runs its test. It rebuilds
+  escape suite's census, in the gate, holds each fault to the tree;
+  `cargo xtask faults [NAME...]` plants each in this checkout and runs its
+  test. It rebuilds
   for each fault, too slow for `cargo xtask check`, so its gate is CI's
   `faults` job; locally, run it after changing a fault's file or test. A
   fault whose test runs from a snapshot build alone is run with the

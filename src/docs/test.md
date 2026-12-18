@@ -21,6 +21,10 @@ See [task args forwarding](./task.md#task-args-forwarding).
 > Where it's going: Vitest stays until the [runtime](runtime.md) ships its own test runner near the Node exit,
 > running meanwhile as a subprocess, on gro in a kernel box of its own ([box](box.md#a-box-for-each-tool)).
 
+On gro a test reaches no network but the run's own loopback, so one that connects to a service on the host, like a database, fails,
+and Vitest writes only its own directories, so a test that writes a file in the project, like a fixture it regenerates, takes `--allow-run-write=vitest:<dir>`
+or the project's Node gro ([box](box.md#what-a-commands-box-admits)).
+
 Like other tasks, use `--help` to see the args info:
 
 ```bash

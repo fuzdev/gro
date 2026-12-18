@@ -404,7 +404,7 @@ running no JS, loading no config, importing none of Gro's peers, and in no box,
 after the [pre-pass](glossary.md#pre-pass) and the kernel's probe ([box](box.md#how-it-goes-up) has which steps they take).
 Any other spelling, like `-vx`, `--v`, or `-v` with another argument, runs Gro's CLI.
 
-Its pre-pass, gro's native step before any thread starts, reads the command's closure,
+A command's pre-pass, gro's native step before any thread starts, reads the [command's closure](glossary.md#commands-closure),
 the grant flags after the command word, and the project at the working directory,
 which must hold a project's `package.json`.
 The command exits as a run does, its code Gro's, `2` when its pre-pass refuses it but `1` for a name that's no builtin, and the Node gro's when it falls back
@@ -412,14 +412,14 @@ The command exits as a run does, its code Gro's, `2` when its pre-pass refuses i
 The project must also install, in their ranges, the peer dependencies of Gro's that its embedded code imports,
 since those resolve from the project's `node_modules` ([resolver](resolver.md#gros-library)),
 so in a project that installed none every command that runs Gro's CLI fails, naming the fix.
-The pre-pass refuses a name that's no builtin itself in a project that installs no Gro, and Gro's CLI does where the project installed gro's version, and in Gro's own checkout.
+A name that's no builtin is refused by the pre-pass itself in a project that installs no Gro, and by Gro's CLI where the project installed gro's version and in Gro's own checkout.
 
-The command then runs Gro's CLI from an entry it generates at `gro:main`, the project's origin,
+The command then runs Gro's CLI from an entry it generates at `gro:main`, at the project's [origin](glossary.md#origin),
 with the closure's grants joined to the flags' and packages matching the `development` condition unless `NODE_ENV` is `production`.
 It runs in the run's kernel box, which its pre-pass and the steps before V8 put up ([box](box.md#how-it-goes-up)),
-so the tools those grants pass the whole environment (svelte-kit, vitest, eslint, svelte-check, and tsc; no closure holds npm, the installer, so a command that installs runs on the Node gro)
-run the project's code bounded by the box's rules rather than by the grants ([box](box.md#what-a-commands-box-admits)):
-a check-mode command (`check`, `gen --check`, `format --check`), `test`, `typecheck`, and `lint` leave the project read-only but for their tools' own tool directories, and a writing one (`gen`, `format`, `sync`) writes the project's top-level entries but `.git`, `node_modules`, the other dot-entries, and the policy file.
+so the tools that are passed the whole environment under those grants (svelte-kit, vitest, eslint, svelte-check, and tsc; no closure holds npm, the installer, so a command that installs runs on the Node gro)
+run the project's code bounded by the box's rules rather than by the grants ([box](box.md#what-a-commands-box-admits)).
+A check-mode command (`check`, `gen --check`, `format --check`), `test`, `typecheck`, and `lint` leave the project read-only but for their tools' own tool directories, and a writing one (`gen`, `format`, `sync`) writes the project's top-level entries but `.git`, `node_modules`, the other dot-entries, and the policy file.
 
 #### differences from the Node gro
 
@@ -464,7 +464,7 @@ is refused, exit 2, before anything runs, unless `GRO_FALLBACK=all` ([authority]
 
 A builtin's help with nothing forwarded, like `gro build --help`, runs on gro in the box, writing nothing, even for a builtin left to Node (built).
 
-So a project's policy file lists its own tasks (built: which run on gro and the builtins each invokes),
+A project's policy file lists its own tasks (built: which run on gro and the builtins each invokes),
 and `gro check`, which spawns Node tools through Gro's own tasks, leaves the project nothing to declare for them.
 
 ### run a task inside another task with `invoke_task`

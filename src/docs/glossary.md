@@ -74,6 +74,11 @@ while one that needs none (`cwd`, `pid`, `runtime_version`, `blake3`, `tsv`, and
 Not a builtin task, which Gro's CLI runs by name.
 [resolver](resolver.md#builtin-modules) has the rules.
 
+## command of Gro's
+
+A `gro` command line whose first argument isn't one of gro's own words, or that has none ([run](run.md#usage) lists them), which Gro's CLI runs: a builtin task by name, like `gro check` or `gro gen`.
+gro runs it from Gro's code embedded in the binary, in the run's [box](#box), or leaves it to [the Node gro](#the-node-gro), a [fallback](#fallback), and answers a bare `gro` and `gro -v` natively ([task](task.md#a-command-on-gro)).
+
 ## command's closure
 
 The builtins one of Gro's commands runs, directly or in turn, and the union of their grants with the CLI's own.

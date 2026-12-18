@@ -22,10 +22,13 @@ This page is the short path in. The [runtime](runtime.md) doc has the why and th
 ## Get the binary
 
 No release binary is attached yet, so build it from source.
-The build needs Rust through rustup, which installs the toolchain `rust-toolchain.toml` pins,
-a C toolchain for linking (`build-essential` on Debian),
-Node 24.14 or later with npm, since the binary embeds a code cache of Gro's peers from `node_modules`,
-`curl` and `sha256sum`, and the network on the first build, which downloads the crates and the pinned V8 archive, checking the archive's SHA-256.
+The build needs:
+
+- Rust through rustup, which installs the toolchain `rust-toolchain.toml` pins
+- a C toolchain for linking (`build-essential` on Debian)
+- Node 24.14 or later with npm, since the binary embeds a code cache of Gro's peer dependencies from `node_modules`
+- `curl` and `sha256sum`
+- the network on the first build, which downloads the crates and the pinned V8 archive, checking the archive's SHA-256
 
 ```bash
 git clone https://github.com/fuzdev/gro.git
@@ -97,9 +100,9 @@ The flags are listed in [run](run.md#usage), and `-A` runs with every grant and 
 
 ## A package's grant
 
-A dependency that imports a host module needs an entry in the project's policy file, `gro.policy.json`.
+A dependency that imports a [host module](glossary.md#host-modules) that needs a grant, like `fs` or `stdout`, needs an entry in the project's policy file, `gro.policy.json`.
 Here `reader` stands for an installed package whose module imports `fs` and reads a directory it's given.
-Install Gro and TypeScript first, since npm removes a package it didn't install
+Install Gro and TypeScript first, since a later `npm i` would remove the hand-written `reader`, a package npm didn't install
 (the next section uses them; `<version>` is what `gro --version` prints):
 
 ```bash
@@ -153,7 +156,7 @@ error: cannot import '@fuzdev/gro/fs.ts' from file:///home/you/demo/node_modules
 hint: add packages["reader"].fs, naming the directories each reads and writes, in the project's gro.policy.json to grant what packages imported
 ```
 
-Save this as `gro.policy.json`, accepting `reader` reads of `data/` and nothing else:
+Save this as `gro.policy.json`, which accepts `reader`'s reads of `data/` and nothing else:
 
 ```json
 {
@@ -262,7 +265,7 @@ A need the file can't accept yet, like a package's `env` or `spawn`, prints with
 Some commands run on the project's Node gro, which confines nothing, after a `note:` line that says why:
 `dev`, `build`, `clean`, `check --build`, a command that installs, `task`'s listing, and a project task the policy file doesn't list
 ([task](task.md#commands-left-to-the-node-gro)).
-Those are the command line's choice. gro refuses, exit 2, before anything runs, to leave the box for any other reason:
+Those are the command line's choice. For any other reason gro refuses to leave the box, exit 2, before anything runs:
 a project that installed another version of `@fuzdev/gro`, a kernel below Landlock's sixth ABI, or a `gro run` without `-A` whose box can't go up.
 `GRO_FALLBACK=all` allows each, after a `note:` line.
 Unset, the refusal reads:
