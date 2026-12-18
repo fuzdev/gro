@@ -1,7 +1,7 @@
 # box
 
 > The box, the kernel layer under the runtime's own checks: what Landlock and seccomp each hold and can't,
-> the one namespace the box takes, the box a command of Gro's and `gro run` run in on gro and the one each tool runs in inside it, the terminal as a channel, and resource limits
+> the one namespace the box takes, the box a command of Gro's and `gro run` run in on gro and the one each tool runs in inside it, this machine's trust of the directories outside a project a box reads, the terminal as a channel, and resource limits
 
 > **status**: built are `gro eval`'s box ([eval](eval.md#the-box)), the run's box every command of Gro's and every `gro run` but `-A` starts in
 > ([below](#what-a-commands-box-admits), [`gro run`](#gro-run)), and the narrower box of each tool it starts ([below](#a-box-for-each-tool)).
@@ -117,46 +117,7 @@ anything else that keeps a rule from opening, like a symlink on its path, refuse
   each only once this machine trusts it for the project ([below](#machine-trust)),
   the system files below, and `/proc`, as its own item below says.
   A command that may start a program also reads each program it pins, by its real file (for a `node_modules/.bin` script, the `node` it runs under),
-  and what git reads outside the project, each that exists, by its real path:
-  - git's global config, `~/.gitconfig` and `config` in git's directory, `~/.config/git`;
-    when `XDG_CONFIG_HOME` is set to an absolute path, `config` in `$XDG_CONFIG_HOME/git` too, and when `GIT_CONFIG_GLOBAL` is set, the file it names too,
-    since a program the run starts is given neither variable unless it's passed on, and git then reads its defaults,
-    so with either set a default config the box can't read refuses a run that may start git, as it does with neither set;
-    `ignore` and `attributes` in each of git's directories;
-    and the files those configs include (`include.path`, and `includeIf.<condition>.path` whatever its condition)
-    and name as `core.excludesFile` and `core.attributesFile`, read from the configs as git reads them.
-    A dotfile manager often links these, so each is read where it really is;
-    nothing inside the project's repository, or reached through it, is granted this way, so the project can't plant a path here.
-    Git's credential store (`~/.git-credentials`, or `credentials` in git's directories) stays unreadable unless your own git config names it as one of those files,
-    and any credential or token kept in the config files themselves is readable.
-  - git's own directories when they sit outside the project: a linked worktree's git directory and the common one it shares,
-    a submodule's git directory, or the `.git` of a repository the project sits inside, the worktree's and the submodule's each held to lead back to this checkout.
-    A `.git` at the home directory or above, like a dotfiles repository's, gets no rule, and git run inside the box fails there.
-
-  A git config the box can't read as git does, an include nested past git's limit, a config naming a directory or a path the box can't resolve (`~user/`),
-  or a `.git` file that isn't a linked worktree's or a submodule's leading back to this checkout refuses a command that may start a program before the box, exit 2,
-  since a git that couldn't read them would fail every command, or drop a global ignore unseen;
-  the refusal says whether the file is the project's `.git`'s, the home config's, or a default config a set variable overrides, which a program reads when the variable doesn't reach it.
-
-  A run granted `cargo` by that name, which only `--allow-run=cargo` does, reads what cargo reads outside the project too, each that exists, by its real path:
-  - its config files, `config.toml` and the legacy `config`, in the `.cargo` of every directory above the project and in cargo's home, with any registry token kept in them;
-  - the `registry` and `git` directories of cargo's home, whole, the crates and checkouts it builds from, which nothing in the box writes, so a crate must be unpacked there already.
-
-  Cargo's home is `~/.cargo`, and `$CARGO_HOME` too when it's an absolute path, since cargo falls back to the default where the variable isn't passed on.
-  The rest of it stays unreadable, its `credentials.toml` among it.
-  Where the file a program on `PATH` pins is rustup, as a rustup `cargo` or `rustc` is, the run also reads
-  rustup's `settings.toml` and its `toolchains` directory, in `~/.rustup` and an absolute `$RUSTUP_HOME`,
-  and the `rust-toolchain.toml` or `rust-toolchain` of every directory above the project.
-  One of these files that isn't a regular file (a FIFO, a directory) or can't be opened refuses the run before the box, exit 2, naming it,
-  since cargo drops a legacy `config` it can't read and rustup a toolchain file, each without a word;
-  so does a directory of theirs that is or holds the home directory.
-  A repository can hold the project in a directory of its own and so write the files above it too, so no link it commits picks what the box reads:
-  the run is refused, alike, when one of these files above the project links out of the directory there that holds it, itself or its `.cargo` a link,
-  and when any of these paths, the home's included, leads out of the project or a directory above it by a link in it, `/` and the directories that are or hold the home directory aside.
-  Those are taken as yours, so a `HOME` set inside a repository that holds the project lets that repository's links lead git's, cargo's, and rustup's home files anywhere.
-  A file a link leads to within that directory is read. A home's own link that stays clear of them is the user's, and followed.
-  An entry in no project's own directory, and the directories above a `cwd` outside the project, aren't read for these files, so rustup takes its default toolchain there unless `--allow-read=` names them.
-  The box doesn't follow a config's `include`: cargo fails on an included file it can't read, naming it.
+  and what git reads outside the project, and what cargo and rustup read there for a run granted `cargo` or a program rustup runs ([below](#what-git-cargo-and-rustup-read)).
 
   Nothing else under the home directory is readable but the programs the run pins (`node`'s file among them, where a version manager like fnm or nvm installed it there),
   what a grant flag names, the project's own trees wherever they sit (the project, its linked packages, a linked `node_modules`),
@@ -301,7 +262,7 @@ anything else that keeps a rule from opening, like a symlink on its path, refuse
   so listing the network interfaces, which the C library asks netlink for, fails with `EPERM` (Node's `os.networkInterfaces()` throws);
   new namespaces of any kind, and mounts; the keyrings, System V IPC, and POSIX message queues;
   changing a file's owner, group, or extended attributes, with mode and time changes and attribute flags set by `ioctl` or `file_setattr` left a stated gap;
-  injecting terminal input (`TIOCSTI`, `TIOCLINUX`); another process's memory (`ptrace`, `process_vm_*`) and resource limits, with its scheduling left a stated gap; as defense in depth, the kernel's wider surface (BPF, performance counters, `io_uring`, loading a kernel or module, opening a file by handle) and the machine's administration;
+  injecting terminal input (`TIOCSTI`, `TIOCLINUX`); another process's memory (`ptrace`, `process_vm_*`) and resource limits, with its scheduling left a stated gap; another process's descriptors (`pidfd_getfd`, `kcmp`); setting an execution-domain flag (`personality`); as defense in depth, the kernel's wider surface (BPF, performance counters, `io_uring`, loading a kernel or module, opening a file by handle), the calls no command in the box was seen to make (like Linux asynchronous I/O, NUMA memory placement, and fanotify), and the machine's administration;
   and every number above the table's, so a call a newer kernel adds is refused until it's classified.
   The table allows the uprobe trampoline's `uretprobe` and `uprobe`, which a kernel may run without consulting any filter, and each fails with an error or ends the process with `SIGILL` when code in the box makes it anywhere but where the kernel makes it itself.
 - **`/proc`:** readable, whole and read-only, so Node's process APIs (like `process.memoryUsage()`) behave as they do on Node.
@@ -324,37 +285,54 @@ The realm and the box are derived from the same run, and the box's plan feeds th
 The realm's roots are directories, and its write on the project is the project root;
 the box is narrower on the project and wider for the tools.
 So a write the realm admits and the box refuses, like a genfile's new top-level output or a write under `.git`, `node_modules`, or another dot-entry outside the tool directories, fails as an `FsError` of kind `permission_denied`,
-and a tool's own write fails with the kernel's `EACCES`, where the Node gro writes each.
-The `FsError`'s cause gains what the box lets the command write and what stays read-only, as in
+and a tool's own write fails with the kernel's `EACCES`, where the Node gro writes each
+([below](#when-a-command-hits-a-wall) has what each failure says).
 
-```
-Permission denied (os error 13): the run's kernel box lets gro gen write only to the top-level entries the project had as it started (but .git, node_modules, the dot-entries, symlinks, hard-linked files, gro.policy.json) and a temporary directory of the run's; .git, node_modules, the other dot-entries, gro.policy.json, and a new top-level entry stay read-only
-```
+### What git, cargo, and rustup read
 
-when the path the write reaches lies under none of the box's write rules, resolved within the run's roots as Landlock checks each op:
-for a `remove`, either end of a `rename`, a `symlink`, or a `mkdir`, the directory the entry sits in, which is what the kernel checks,
-so removing or renaming a top-level entry names the box, since the project's root itself isn't writable;
-and for a file written or a copy's destination, the whole path, a final symlink followed.
-A mode or time change never gains the cause, since Landlock checks neither,
-and a refusal of a path the box writes, like a file's own mode refusing it, gains nothing.
-These refusals print no cause: a write through a dangling symlink, resolved only to its own parent,
-and a recursive `mkdir` or copy through a symlink on the way.
-When a run exits nonzero and a tool it started ended other than by exiting 0 (not by the run's own signal), the run ends with a `note:` line naming the box's network, writes, and what each tool may run, as in
+A command that may start a program reads what git reads outside the project, each that exists, by its real path:
 
-```
-note: a tool the run started ended other than by exiting 0, which may be its own failure and not a wall; gro test's tools each ran in a kernel box of their own inside the run's, which lets them reach no network but the run's own loopback, write only to a temporary directory of their own and to their own directories (svelte-kit: .svelte-kit, node_modules/$app, node_modules/.vite-temp; vitest: .svelte-kit/generated/dev, .svelte-kit/types, node_modules/.vite-temp, node_modules/.vite/vitest, src), and run only the system's programs, the programs the run grants, and what node_modules and their temporary directory hold: a tool that hits a wall fails with EACCES, EXDEV, EPERM, or ENOSYS, or finds no network (ENETUNREACH, or EAI_AGAIN for a host name); --allow-run-write=<program>:<dirs> lets one of them (svelte-kit or vitest) write more, --allow-read=, --allow-run=, and --allow-run-in= widen every box, and --allow-write= widens only what Gro's own code writes
-```
+- git's global config, `~/.gitconfig` and `config` in git's directory, `~/.config/git`;
+  when `XDG_CONFIG_HOME` is set to an absolute path, `config` in `$XDG_CONFIG_HOME/git` too, and when `GIT_CONFIG_GLOBAL` is set, the file it names too,
+  since a program the run starts is given neither variable unless it's passed on, and git then reads its defaults,
+  so with either set a default config the box can't read refuses a run that may start git, as it does with neither set;
+  `ignore` and `attributes` in each of git's directories;
+  and the files those configs include (`include.path`, and `includeIf.<condition>.path` whatever its condition)
+  and name as `core.excludesFile` and `core.attributesFile`, read from the configs as git reads them.
+  A dotfile manager often links these, so each is read where it really is;
+  nothing inside the project's repository, or reached through it, is granted this way, so the project can't plant a path here.
+  Git's credential store (`~/.git-credentials`, or `credentials` in git's directories) stays unreadable unless your own git config names it as one of those files,
+  and any credential or token kept in the config files themselves is readable.
+- git's own directories when they sit outside the project: a linked worktree's git directory and the common one it shares,
+  a submodule's git directory, or the `.git` of a repository the project sits inside, the worktree's and the submodule's each held to lead back to this checkout.
+  A `.git` at the home directory or above, like a dotfiles repository's, gets no rule, and git run inside the box fails there.
 
-The note can't tell a wall from the tool's own failure, since a tool that exits nonzero by design (`git diff --quiet`, a `grep` that finds nothing) ends as one at a wall does, so it says the failure may be the tool's own.
-Both are built from the rules the box installed.
-The cause names tool and flag directories: it leaves out the directories `--allow-run-write=` gives a program, as gro's own code can't write there,
-and names the top-level entries only where gro's code writes the project, and the policy file as read-only only there, where the project has one.
-The note, here for `gro test --allow-run-write=vitest:src -- -u`, names each tool's own directories (the tool directories the box made for it and what `--allow-run-write=` gives it),
-and the programs the command may start; it never names what `--allow-write=` names.
-What it says the tools may run is the [Execute](#what-a-commands-box-admits) rules the box installed: `node_modules` (or a linked package), their temporary directories, and the directories `--allow-run-in=` names, each only where the box has one.
-In the host's network the note's clause reads "reach no network", and it names no `ENETUNREACH`, since the run's denylist refuses the socket itself, with `EPERM`;
-a lookup of a host name still fails with `EAI_AGAIN` there, which the note names.
-Both are review signals, which the run's code can print as well.
+A git config the box can't read as git does, an include nested past git's limit, a config naming a directory or a path the box can't resolve (`~user/`),
+or a `.git` file that isn't a linked worktree's or a submodule's leading back to this checkout refuses a command that may start a program before the box, exit 2,
+since a git that couldn't read them would fail every command, or drop a global ignore unseen;
+the refusal says whether the file is the project's `.git`'s, the home config's, or a default config a set variable overrides, which a program reads when the variable doesn't reach it.
+
+A run granted `cargo` by that name, which only `--allow-run=cargo` does, reads what cargo reads outside the project too, each that exists, by its real path:
+
+- its config files, `config.toml` and the legacy `config`, in the `.cargo` of every directory above the project and in cargo's home, with any registry token kept in them;
+- the `registry` and `git` directories of cargo's home, whole, the crates and checkouts it builds from, which nothing in the box writes, so a crate must be unpacked there already.
+
+Cargo's home is `~/.cargo`, and `$CARGO_HOME` too when it's an absolute path, since cargo falls back to the default where the variable isn't passed on.
+The rest of it stays unreadable, its `credentials.toml` among it.
+Where the file a program on `PATH` pins is rustup, as a rustup `cargo` or `rustc` is, the run also reads
+rustup's `settings.toml` and its `toolchains` directory, in `~/.rustup` and an absolute `$RUSTUP_HOME`,
+and the `rust-toolchain.toml` or `rust-toolchain` of every directory above the project.
+One of these files that isn't a regular file (a FIFO, a directory) or can't be opened refuses the run before the box, exit 2, naming it,
+since cargo drops a legacy `config` it can't read and rustup a toolchain file, each without a word;
+so does a directory of theirs that is or holds the home directory.
+
+A repository can hold the project in a directory of its own and so write the files above it too, so no link it commits picks what the box reads:
+the run is refused, alike, when one of these files above the project links out of the directory there that holds it, itself or its `.cargo` a link,
+and when any of these paths, the home's included, leads out of the project or a directory above it by a link in it, `/` and the directories that are or hold the home directory aside.
+Those are taken as yours, so a `HOME` set inside a repository that holds the project lets that repository's links lead git's, cargo's, and rustup's home files anywhere.
+A file a link leads to within that directory is read. A home's own link that stays clear of them is the user's, and followed.
+An entry in no project's own directory, and the directories above a `cwd` outside the project, aren't read for these files, so rustup takes its default toolchain there unless `--allow-read=` names them.
+The box doesn't follow a config's `include`: cargo fails on an included file it can't read, naming it.
 
 ### Machine trust
 
@@ -407,7 +385,7 @@ The flags widen it as a command's grant flags do: a write flag naming the root g
 so `--allow-write=.` writes neither `.git` nor a new top-level entry, and one holding the root is refused;
 a relative flag path through a symlink is noted, never refused, the command line being the person's ([run](run.md#usage)).
 Its linked packages, and where a symlinked `node_modules` leads, need this machine's trust as a command's do ([above](#machine-trust)).
-A run that may start a program gets the pinned files, `node_modules`, and its private directory, with git's home config and the project's git directories outside the root only when `--allow-run=` names `git`, and what cargo and rustup read outside the project only when it names them ([above](#what-a-commands-box-admits));
+A run that may start a program gets the pinned files, `node_modules`, and its private directory, with git's home config and the project's git directories outside the root only when `--allow-run=` names `git`, and what cargo and rustup read outside the project only when it names them ([above](#what-git-cargo-and-rustup-read));
 each program runs in a box of its own ([below](#a-box-for-each-tool)), writing what `--allow-run-write=` names for it.
 A program reads an entry in no project's directory, its working directory among it, only as `--allow-read=` or `--allow-run-in=` names it (`--allow-read=.` from there), or all of it as `--allow-run-write=` names it for that program;
 a `node_modules` there, or the one it links to, gets no rule of its own, since the run reads such an entry's modules, a project nested in its directory and that project's packages included, before the box goes up, and only beneath that directory or one `--allow-read=` names.
@@ -473,7 +451,7 @@ an exploit of the engine under an entry in no project reads the modules of the i
     refuses, exit 1, a process holding a socket above stderr, an `io_uring`, or a file above stderr open for writing, which would stay writable past the walls since Landlock checks a file only when it's opened (a correct run holds none of them),
     installs Landlock and the denylist, prints the network's `note:` line when there's no namespace, and starts V8 on a thread of its own.
 
-A bare `gro` and `gro -v`, which gro answers natively, running no JS ([runtime](runtime.md#gros-workflow-on-the-runtime)),
+A bare `gro` and `gro -v`, which gro answers natively, running no JS ([task](task.md#a-command-on-gro)),
 take step 1, which reads the policy file, then of step 3 the kernel's probe, refused where it's below the floor, or under `GRO_FALLBACK=all` sent to the Node gro, as any command is, and the finding of the policy file's packages, refused as any command's is,
 and print their answer in no box: a build with no snapshot answers them, their standard streams aren't held to the box's, and their project root may be or hold the home directory, which a command run on gro refuses.
 No other step runs, so none of its refusals or notes applies.
@@ -516,7 +494,39 @@ or into one that grants more than where the entry is (a tool's temporary directo
 `EPERM` for a signal to a process outside the run (like an editor, or a dev server it didn't start), a change of a file's owner, or a socket of a family the box refuses (netlink, which lists the network interfaces),
 and `ENOSYS` for a call family the box refuses.
 Gro's own code fails with a `permission_denied` `FsError`, whose cause names where the box lets the command write when the path lies outside it, and a `rename` the box refuses between two directories with `io_error`, its cause the kernel's words ([fs on gro](host_modules.md#fs-on-gro));
-and a run that fails after a tool did ends with a `note:` line naming the box's network, writes, and what each tool may run ([above](#what-a-commands-box-admits)).
+and a run that fails after a tool did ends with a `note:` line naming the box's network, writes, and what each tool may run (below).
+
+The `FsError`'s cause gains what the box lets the command write and what stays read-only, as in
+
+```
+Permission denied (os error 13): the run's kernel box lets gro gen write only to the top-level entries the project had as it started (but .git, node_modules, the dot-entries, symlinks, hard-linked files, gro.policy.json) and a temporary directory of the run's; .git, node_modules, the other dot-entries, gro.policy.json, and a new top-level entry stay read-only
+```
+
+when the path the write reaches lies under none of the box's write rules, resolved within the run's roots as Landlock checks each op:
+for a `remove`, either end of a `rename`, a `symlink`, or a `mkdir`, the directory the entry sits in, which is what the kernel checks,
+so removing or renaming a top-level entry names the box, since the project's root itself isn't writable;
+and for a file written or a copy's destination, the whole path, a final symlink followed.
+A mode or time change never gains the cause, since Landlock checks neither,
+and a refusal of a path the box writes, like a file's own mode refusing it, gains nothing.
+These refusals print no cause: a write through a dangling symlink, resolved only to its own parent,
+and a recursive `mkdir` or copy through a symlink on the way.
+When a run exits nonzero and a tool it started ended other than by exiting 0 (not by the run's own signal), the run ends with a `note:` line naming the box's network, writes, and what each tool may run, as in
+
+```
+note: a tool the run started ended other than by exiting 0, which may be its own failure and not a wall; gro test's tools each ran in a kernel box of their own inside the run's, which lets them reach no network but the run's own loopback, write only to a temporary directory of their own and to their own directories (svelte-kit: .svelte-kit, node_modules/$app, node_modules/.vite-temp; vitest: .svelte-kit/generated/dev, .svelte-kit/types, node_modules/.vite-temp, node_modules/.vite/vitest, src), and run only the system's programs, the programs the run grants, and what node_modules and their temporary directory hold: a tool that hits a wall fails with EACCES, EXDEV, EPERM, or ENOSYS, or finds no network (ENETUNREACH, or EAI_AGAIN for a host name); --allow-run-write=<program>:<dirs> lets one of them (svelte-kit or vitest) write more, --allow-read=, --allow-run=, and --allow-run-in= widen every box, and --allow-write= widens only what Gro's own code writes
+```
+
+The note can't tell a wall from the tool's own failure, since a tool that exits nonzero by design (`git diff --quiet`, a `grep` that finds nothing) ends as one at a wall does, so it says the failure may be the tool's own.
+Both are built from the rules the box installed.
+The cause names tool and flag directories: it leaves out the directories `--allow-run-write=` gives a program, as gro's own code can't write there,
+and names the top-level entries only where gro's code writes the project, and the policy file as read-only only there, where the project has one.
+The note, here for `gro test --allow-run-write=vitest:src -- -u`, names each tool's own directories (the tool directories the box made for it and what `--allow-run-write=` gives it),
+and the programs the command may start; it never names what `--allow-write=` names.
+What it says the tools may run is the [Execute](#what-a-commands-box-admits) rules the box installed: `node_modules` (or a linked package), their temporary directories, and the directories `--allow-run-in=` names, each only where the box has one.
+In the host's network the note's clause reads "reach no network", and it names no `ENETUNREACH`, since the run's denylist refuses the socket itself, with `EPERM`;
+a lookup of a host name still fails with `EAI_AGAIN` there, which the note names.
+Both are review signals, which the run's code can print as well.
+
 An interrupted run prints one `note:` line instead,
 saying a boxed tool that looked stuck may have been waiting on the network or an unreadable directory (`--allow-read=`).
 A tool that meets a wall can retry rather than fail, like `cargo` reaching for a registry the box doesn't reach, and a run that captured its output shows nothing until it's interrupted.
@@ -587,7 +597,7 @@ No command's closure grants npm: installing is never a grant inside a run, so a 
 and a boxed `gro sync` refuses npm to its config and genfiles unless a flag grants it, as a flag would any program.
 Each program also writes what `--allow-run-write=` names for it, and nothing another program's flag names.
 What a program needs from outside the project, whatever run starts it, is a row of gro's program needs, for git, cargo, and rustup:
-the variables it may be passed with no flag ([run](run.md#usage)), what the run's box then reads, which every program's box reads with it ([above](#what-a-commands-box-admits)), and what its own box alone executes.
+the variables it may be passed with no flag ([run](run.md#usage)), what the run's box then reads, which every program's box reads with it ([above](#what-git-cargo-and-rustup-read)), and what its own box alone executes.
 Cargo's box executes what cargo writes, so a `build.rs`, a proc macro, or a test reads what cargo's box reads, the project, the registry, and a token in a config file among it,
 and writes what cargo writes; no other program's box executes those directories, nor does Gro's own code find a program in them without `--allow-run-in=`.
 Rustup's toolchains are executed by the boxes of rustup's programs alone.

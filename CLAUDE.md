@@ -41,13 +41,15 @@ Host modules and authority:
   rest): `gro.ts`, `invoke.ts`, the bodies of builtins with no grants, project tasks,
   genfiles, and the rendered `$app/env/*` shims. Library code takes handles,
   strings, and records as parameters.
-- Library and task code uses no `node:child_process` but in `spawn.ts`, and no
+- Library and task code uses no `node:child_process` but in the spawn module
+  (`spawn.ts` and `internal/spawn_children.ts`), and no
   `node:fs` but in the modules
-  [host modules](src/docs/host_modules.md#where-to-import-them) lists. It imports
+  [host modules](src/docs/host_modules.md#in-gros-own-code) lists. It imports
   `./tsv.ts`, never `@fuzdev/tsv`, but for the loader's type strip.
 - A path from outside (a CLI arg, config, a well-known path) becomes a handle
   through `FsPaths` (`fs_paths.ts`), built at a root with `create_fs_paths`.
-  `is_protected_dir` guards every removal.
+  `is_protected_dir` guards every removal of such a path; a handle removes
+  only beneath its root.
 - A host module's emitted declarations name only ES types and the `WEB_TYPES` of
   `src/test/host_module_declarations.test.ts`.
 - Print a host module's error with `format_error_detail`; its `message` is only
@@ -135,7 +137,8 @@ lists them).
   on the checkout's own Node gro, `./dist/gro.js`, which `check` and
   `check-js` refuse when it's missing, unexecutable, stale, or would defer to a
   `node_modules/.bin/gro` (`crates/xtask/src/check.rs`'s module doc;
-  `npm run bootstrap` builds it); CI runs the first two as jobs of their own
+  `npm run bootstrap` builds it); CI runs `check-rust` as a job of its own and
+  `check-js` in its Node job
 - `cargo xtask build [--release | --profiling] [--verify]` - the snapshot
   `fgro`, at `<target>/gro_snapshot/<profile>/fgro`, with Gro's own code
   embedded and `package.json`'s version stamped, reading the files of Gro's
@@ -144,19 +147,21 @@ lists them).
   `profiling` profile, release with symbols and line tables, for profiling
   by hand, which `--verify` doesn't take; a plain `cargo build` makes an
   `fgro` with no snapshot that runs only from its build tree, can't
-  `eval` or run a command of Gro's in its box, and names Cargo's `0.0.0`
+  `eval`, run a command of Gro's, or run `gro run` in its box (`gro run` runs
+  in no box under `GRO_FALLBACK=all`), and names Cargo's `0.0.0`
 - `cargo xtask check-reproducible` - two release builds and a clone, so
   `check` leaves it to CI
 
-**The perf rule.** A change to anything the release `fgro` is built from
-(`gro_runtime`, `gro_cli`, `gro_sys`, `gro_v8`, `vendor/`, the root
+**The perf rule.** A change to anything the release `fgro` is built from but
+`src/lib` (`gro_runtime`, `gro_cli`, `gro_sys`, `gro_v8`, `vendor/`, the root
 `Cargo.toml`, `Cargo.lock`, `.cargo/config.toml`, `rust-toolchain.toml`,
 `src/peer_cache.json`, and the peers it names as `package-lock.json` locks
 them) runs
 `cargo xtask bench crates/gro_bench/suites/baseline/suite.json --counters --base <merge-base>`
 and the same for `crates/gro_bench/suites/eval/suite.json` and
 `crates/gro_bench/suites/verb/suite.json` before commit; a test-only or
-doc-only change is outside it. The A/B runs alone, with nothing else loading
+doc-only change is outside it, and so is a change to `src/lib` alone, whose
+embedded modules the next A/B prices. The A/B runs alone, with nothing else loading
 the machine, and records nothing. A user instruction move past 2% needs a
 written reason in review, and so does a large kernel move, which the table
 prints beside it unflagged (`n/a` where perf can't count the kernel for this

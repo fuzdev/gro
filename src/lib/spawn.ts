@@ -76,8 +76,9 @@
  * `start` is a long-lived `SpawnChild`, `timeout_ms` and `signal` end a call's child
  * (`SIGTERM`, then `SIGKILL` after a grace period), and a call ended that way resolves to a
  * result of kind `timed_out` or `aborted`, never a rejection. A child with no inherited stdio
- * is the leader of its own process group, in a new session, so a stop, the cap, and the drain
- * bound reach what it left behind. A child with an inherited stream stays in the terminal's
+ * is the leader of its own process group, in a new session on Node (on gro it stays in the
+ * terminal's session), so a stop, the cap, and the drain bound reach what it left behind.
+ * A child with an inherited stream stays in the terminal's
  * session and foreground group, since a new session would lose the terminal: `/dev/tty` prompts
  * and Ctrl-C reaching it. Such a child is stopped by pid alone. After the direct child exits,
  * a call waits a bounded time for its pipes to close, then kills the group and stops reading,
@@ -296,6 +297,7 @@ export interface SpawnCallOptions {
 	/**
 	 * Stops the child when it aborts, as `timeout_ms` does, its result of kind `aborted`.
 	 * A signal that had aborted before the call starts nothing: the call throws `SpawnError`.
+	 * Not built on gro yet, where a call given one rejects.
 	 */
 	signal?: AbortSignal;
 }
@@ -328,7 +330,7 @@ export interface SpawnOutOptions extends SpawnCallOptions {
 	max_bytes?: number;
 	/**
 	 * The child's stdin. `'ignore'`, the default, is `/dev/null`, and the child leads its own
-	 * process group, in a new session with no terminal, so a stop and the cap reach what it
+	 * process group, on Node in a new session with no terminal, so a stop and the cap reach what it
 	 * left behind. `'inherit'` shares the host's and keeps the child in the terminal's session,
 	 * as for any child with an inherited stream, so a command that may prompt (ssh, a credential
 	 * helper, a pinentry) still reaches `/dev/tty`. Such a child is stopped and capped by pid

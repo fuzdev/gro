@@ -261,7 +261,7 @@ A need the file can't accept yet, like a package's `env` or `spawn`, prints with
 
 Some commands run on the project's Node gro, which confines nothing, after a `note:` line that says why:
 `dev`, `build`, `clean`, `check --build`, a command that installs, `task`'s listing, and a project task the policy file doesn't list
-([Gro's workflow](runtime.md#gros-workflow-on-the-runtime)).
+([task](task.md#commands-left-to-the-node-gro)).
 Those are the command line's choice. gro refuses, exit 2, before anything runs, to leave the box for any other reason:
 a project that installed another version of `@fuzdev/gro`, a kernel below Landlock's sixth ABI, or a `gro run` without `-A` whose box can't go up.
 `GRO_FALLBACK=all` allows each, after a `note:` line.

@@ -280,7 +280,7 @@ How each part is built is in the module docs of `crates/gro_runtime/src/host/fs.
   a directory is `is_a_directory`, as on Node, and a FIFO or a device is `io_error`, where the Node module waits on a FIFO's reader and writes to a device.
   The file is emptied as it opens, before the write, so a write that fails can leave it empty or short, as Node's `writeFile` can, but for one with `atomic`.
 - `write` with `atomic` replaces a file whole or not at all, the same on Node and on gro:
-  a fresh file beside it, named `.`, the name cut to 200 bytes, `.`, six random letters, and `.tmp`, made exclusively with no symlink followed, is written, flushed to storage, and renamed over it,
+  a fresh file beside it, named `.`, the name cut to 200 bytes, `.`, six random letters or digits, and `.tmp`, made exclusively with no symlink followed, is written, flushed to storage, and renamed over it,
   then the directory is flushed, so a reader, and the file after a crash, sees the old contents or the new. A step that fails removes the fresh file, best effort.
   The new file has `mode` (less the umask) where it's given, else the bits of the file it replaces, set as they are, so a `0o600` file stays one.
   The fresh file is made with those bits, or narrower by the umask, so it's never wider than the bits it ends with, even for a moment.
@@ -340,7 +340,7 @@ How each part is built is in the module docs of `crates/gro_runtime/src/host/fs.
   a relative one resolved against the working directory, so an error names it absolute, by its real path, where Node's names it as given.
   It's held to its real path then (where it can't be resolved then, to its path with its `.` and `..` resolved by their text):
   a symlink on that path, at its last name or before it, as a run that writes there can make one since, is `io_error`, never followed, where Node follows it.
-  Its directory is made beneath a descriptor on the temporary directory, by a name of the prefix and six random letters from the OS's random source, mode `0o700`, as `mkdtemp`'s,
+  Its directory is made beneath a descriptor on the temporary directory, by a name of the prefix and six random letters or digits from the OS's random source, mode `0o700`, as `mkdtemp`'s,
   and is a root the run reads and writes, which the rule keeps where it is.
   Disposing of the handle (`await using`, or its `[Symbol.asyncDispose]()`) removes the directory and everything in it beneath the root's own descriptor, then retires the root:
   every op through a handle on it or beneath it is `io_error` after, where the Node module's finds nothing there (`exists` false, `stat` null, the rest `not_found`),
@@ -353,7 +353,7 @@ How each part is built is in the module docs of `crates/gro_runtime/src/host/fs.
   and write under `.git` and `node_modules` inside a directory it writes.
   In a run of `gro <command>` or a `gro run` in its box the run's box refuses such a write to the project's own `.git` and `node_modules` at the kernel, outside the command's [tool directories](glossary.md#tool-directory) and what a grant flag names,
   as an `FsError` of kind `permission_denied` whose cause names where the box lets the command write and what stays read-only
-  ([box](box.md#what-a-commands-box-admits)), and leaves the `.env` files readable.
+  ([box](box.md#when-a-command-hits-a-wall)), and leaves the `.env` files readable.
 
 `fs_search` (`@fuzdev/gro/fs_search.ts`) is library code over a handle,
 finding the files beneath a directory through `list`, recursively.
@@ -1158,8 +1158,6 @@ Its results are the Node module's, held to them by the differential cases on Gro
   so the host module still links and the library looks like it reaches fs.
 - Hand down the narrowest handle (`dir.dir('sub')`, `dir.readonly()`) rather than the module,
   so narrowing happens at the root, where review sees it.
-- Gro's own code imports its host modules relatively (`./fs.ts`), like the rest of its `src/lib`;
-  `@fuzdev/gro/fs.ts` is the specifier for every other package.
 - A path that arrives from outside, like a CLI arg, a config value, or one of Gro's well-known paths,
   becomes a handle at one boundary, an `FsPaths` (`@fuzdev/gro/fs_paths.ts`).
   A composition root builds one from the root and passes it down, `create_fs_paths(fs)`;
@@ -1179,57 +1177,6 @@ Its results are the Node module's, held to them by the differential cases on Gro
   and fail before they act when `$HOME`'s real path can't be read, unless it's missing.
   So on gro any removal or emptying through one given a `$HOME` takes `--allow-read` on `$HOME`, or on its nearest existing ancestor when it's missing,
   and on `gro run` reading `HOME` to give it takes `--allow-env=HOME` too (`gro <command>` reads `HOME` natively).
-  Gro's own code reaches every path it names through it, its well-known paths like `build/` and `.gro/` too,
-  and resolves beneath a handle only what it got from that handle, like a listing's entries,
-  so confinement applies to those.
-  Every library module that reaches the filesystem takes an `FsPaths` or a narrow handle as a parameter,
-  and only roots import `fs` and build one: the CLI's entry (`invoke.ts`),
-  the builtin tasks that declare no grants, in the bodies their task modules import when they run, and genfiles, while the [generated entry](glossary.md#generated-entry) of `gro <command>` imports `fs` and hands it to `binary_main`, which builds the run's. The default config and Gro's plugins take theirs from the plugin context's `host`,
-  which `gro dev` and `gro build` open ([plugin.md](plugin.md)), so loading the config imports none.
-  A builtin whose task declares `grants` is no root: it imports no host module, as Gro's tasks are exported
-  and a granted import would lend its grant to every importer,
-  and takes its handles from its `host`, cut from the CLI entry's ([task.md](task.md#a-builtins-host-and-grants)).
-  The process modules follow the same rule: those roots and the CLI's bootstrap (`gro.ts`)
-  import `env`, `args`, `exit`, the streams, and the observations, and library code takes what it needs as parameters,
-  a plain record, a `cwd` string, the CLI args, or a stream,
-  so `fs_paths.ts` reads nothing of the process and imports no host module.
-  The CLI's entry opens the run's handles, its `FsPaths` among them, as the `GroHandles` of the
-  `InvokeTaskDeps` that `invoke_task` takes first and carries to the tasks a task invokes.
-  They never go on a task's context whole; a builtin's `host` holds them cut by its grants,
-  `fs_paths` when they name `fs`, `env` narrowed to the names they grant, `programs` built by `spawn`
-  for the roles they list, `stdout` and `stderr` when granted, and the project loader when it loads
-  the project's modules ([task.md](task.md#a-builtins-host-and-grants)).
-  The config loads through a host cut the same way, by the CLI's own grants.
-  The rendered `$app/env/public` and `$app/env/private` modules are roots too,
-  importing `fs` and `create_fs_paths` to read the `.env` files, and `env`
-  for the ambient env, when they run, so a module importing `$app/env/*` shows those reads in its import graph,
-  while the loader that renders them, on its worker, never loads the host module.
-  Nothing imports Gro's `package.json`, and beside the Node-only bootstrap and loader
-  (`internal/node_gro_module_path.ts`, `loader.ts`, and its worker's `internal/loader_worker.ts` and `internal/loader_worker_client.ts`), only `internal/node_platform.ts` reads its own
-  module's URL, to find the running Gro ([task](task.md) has the `GroPlatform` that carries it, in the run's `InvokeTaskDeps`).
-  A function that reads files outside the directory it's named for takes an `FsPaths` rather than a handle,
-  like `library_load_from_repo({fs_paths, git}, repo_dir)`,
-  since a repo's `package.json`, `tsconfig.json`, or `.gro/` can be a symlink out of it,
-  which a handle on the repo would refuse.
-  Where a directory's files come from its own listing or search, Gro opens the directory once
-  and reads and writes them beneath its handle.
-- The boundary's machinery (`internal/fs_boundary.ts`) resolves symlinks through the `Fs` it's built from,
-  `fs.real_path` and a handle's `read_link`, so an `FsPaths` reaches nothing that `Fs` doesn't.
-- Gro's library and task code otherwise reaches the filesystem only through the fs host module,
-  and starts programs only through the spawn host module, so it can run unchanged where the modules are builtin modules.
-  The rest that stays on `node:fs` is Node-only machinery: the loader and the modules it and its worker run
-  (`resolve_specifier.ts`, `svelte_config.ts`, `sveltekit_shim_app_env_vars.ts`), the Filer family and the Node module graph,
-  the spawn module's `PATH` walk and pin (`internal/spawn_resolve.ts`), the watch host module (`watch.ts`, over chokidar),
-  the check of the working directory that `fs.project` and `paths` load from (`internal/cwd.ts`),
-  and the bootstrapping that finds the Gro install to spawn `node` with (`internal/node_gro_module_path.ts`).
-  The spawn module (`spawn.ts` and `internal/spawn_children.ts`) is the only code on `node:child_process`.
-  Gro's code formats, reads import requests, and matches ignore files through the tsv host module,
-  and the Node loader's type strip (`loader.ts`) is the one module importing `@fuzdev/tsv` itself.
-  Gro's code reads the process through the process modules.
-  Only the host modules' Node implementations and the Node-only machinery read the global:
-  the CLI's handlers and the spawn module's internals for `process.on`, `once`, and `kill`, which no module has,
-  and the loader for the cwd and the Node options its worker starts with, and that worker for the cwd, the env the Vite config reads, and its `process.on` handlers.
-  The runtime has no `process` global, so all of these stay on the Node side.
 
 - The runtime names the host module from this table when it refuses a Node built-in ([resolver](resolver.md#specifiers)):
 
@@ -1239,6 +1186,66 @@ Its results are the Node module's, held to them by the differential cases on Gro
   | `node:child_process`                                                       | spawn            |
   | `node:process`                                                             | the process modules |
   | `node:net`, `node:http`, `node:https`, `node:dns`, `node:tls`, `node:dgram` | net              |
+
+### In Gro's own code
+
+How Gro's own `src/lib` follows these rules, module by module.
+
+- Gro's own code imports its host modules relatively (`./fs.ts`), like the rest of its `src/lib`;
+  `@fuzdev/gro/fs.ts` is the specifier for every other package.
+- Gro's own code reaches every path it names through an `FsPaths`, its well-known paths like `build/` and `.gro/` too,
+  and resolves beneath a handle only what it got from that handle, like a listing's entries,
+  so confinement applies to those.
+- Every library module that reaches the filesystem takes an `FsPaths` or a narrow handle as a parameter,
+  and only roots import `fs` and build one: the CLI's entry (`invoke.ts`),
+  the builtin tasks that declare no grants, in the bodies their task modules import when they run, and genfiles, while the [generated entry](glossary.md#generated-entry) of `gro <command>` imports `fs` and hands it to `binary_main`, which builds the run's. The default config and Gro's plugins take theirs from the plugin context's `host`,
+  which `gro dev` and `gro build` open ([plugin.md](plugin.md)), so loading the config imports none.
+- A builtin whose task declares `grants` is no root: it imports no granted host module, as Gro's tasks are exported
+  and a granted import would lend its grant to every importer,
+  and takes its handles from its `host`, cut from the CLI entry's ([task.md](task.md#a-builtins-host-and-grants)).
+- The process modules follow the same rule: those roots and the CLI's bootstrap (`gro.ts`)
+  import `env`, `args`, `exit`, and the streams, and library code takes what it needs as parameters,
+  a plain record, a `cwd` string, the CLI args, or a stream,
+  so `fs_paths.ts` reads nothing of the process and imports no host module.
+  The observations (`cwd`, `pid`, `runtime_version`) need no grant and lend none, so a builtin that declares `grants` may import one, as `gen`'s task imports `cwd`.
+- The CLI's entry opens the run's handles, its `FsPaths` among them, as the `GroHandles` of the
+  `InvokeTaskDeps` that `invoke_task` takes first and carries to the tasks a task invokes.
+  They never go on a task's context whole; a builtin's `host` holds them cut by its grants,
+  `fs_paths` when they name `fs`, `env` narrowed to the names they grant, `programs` built by `spawn`
+  for the roles they list, `stdout` and `stderr` when granted, and the project loader when it loads
+  the project's modules ([task.md](task.md#a-builtins-host-and-grants)).
+  The config loads through a host cut the same way, by the CLI's own grants.
+- The rendered `$app/env/public` and `$app/env/private` modules are roots too,
+  importing `fs` and `create_fs_paths` to read the `.env` files, and `env`
+  for the ambient env, when they run, so a module importing `$app/env/*` shows those reads in its import graph,
+  while the loader that renders them, on its worker, never loads the host module.
+- Nothing imports Gro's `package.json`, and beside the Node-only bootstrap and loader
+  (`internal/node_gro_module_path.ts`, `loader.ts`, and its worker's `internal/loader_worker.ts` and `internal/loader_worker_client.ts`), only `internal/node_platform.ts` reads its own
+  module's URL, to find the running Gro ([task](task.md) has the `GroPlatform` that carries it, in the run's `InvokeTaskDeps`).
+- A function that reads files outside the directory it's named for takes an `FsPaths` rather than a handle,
+  like `library_load_from_repo({fs_paths, git}, repo_dir)`,
+  since a repo's `package.json`, `tsconfig.json`, or `.gro/` can be a symlink out of it,
+  which a handle on the repo would refuse.
+  Where a directory's files come from its own listing or search, Gro opens the directory once
+  and reads and writes them beneath its handle.
+- The boundary's machinery (`internal/fs_boundary.ts`) resolves symlinks through the `Fs` it's built from,
+  `fs.real_path` and a handle's `read_link`, so an `FsPaths` reaches nothing that `Fs` doesn't.
+- Gro's library and task code otherwise reaches the filesystem only through the fs host module,
+  and starts programs only through the spawn host module, so it can run unchanged where the modules are builtin modules.
+- The rest that stays on `node:fs` is Node-only machinery: the loader and the modules it and its worker run
+  (`resolve_specifier.ts`, `svelte_config.ts`, `sveltekit_shim_app_env_vars.ts`), the Filer family and the Node module graph,
+  the spawn module's `PATH` walk and pin (`internal/spawn_resolve.ts`), the watch host module (`watch.ts`, over chokidar),
+  the check of the working directory that `fs.project` and `paths` load from (`internal/cwd.ts`),
+  the Node CLI's exec of a `gro run` script (`internal/node_run_script.ts`),
+  and the bootstrapping that finds the Gro install to spawn `node` with (`internal/node_gro_module_path.ts`).
+- The spawn module (`spawn.ts` and `internal/spawn_children.ts`) is the only code on `node:child_process`.
+- Gro's code formats, reads import requests, and matches ignore files through the tsv host module,
+  and beside that host module (`tsv.ts`) the Node loader's type strip (`loader.ts`) is the one module importing `@fuzdev/tsv` itself.
+- Gro's code reads the process through the process modules.
+  Only the host modules' Node implementations and the Node-only machinery read the global:
+  the CLI's handlers and the spawn module's internals for `process.on`, `once`, and `kill`, which no module has,
+  and the loader for the cwd and the Node options its worker starts with, and that worker for the cwd, the env the Vite config reads, and its `process.on` handlers.
+  The runtime has no `process` global, so all of these stay on the Node side.
 
 ## Hardening
 
@@ -1262,7 +1269,7 @@ The fs module keeps these in the Node implementation, and the runtime's builtin 
 - An absolute symlink is `outside_root`, and so is a relative one that climbs above the handle,
   even when it would land back inside. A component a path passes through must be a directory.
 - `fs.temp_dir` takes only a string prefix, so no `toString` of the caller's names the directory.
-- `set_mode` refuses a mode outside `0..0o777`, and `write` masks its `mode` to `0o777`,
+- `set_mode` refuses a mode outside `0..0o777`, and `write`, `open_write`, and `mkdir` mask their `mode` to `0o777`,
   so no op sets a setuid, setgid, or sticky bit.
 - `set_times` reads each time once and refuses anything but a finite number from `0` to `8.64e15`,
   so no value becomes "now" or "unchanged" on the way to the kernel.
@@ -1403,8 +1410,8 @@ It documents each gap rather than weakening the API to match, and its checks are
 - The refusal of a file with no `#!` reads only its first bytes, so a file with a native magic the kernel won't load
   or a `#!` line naming no interpreter or one too long for the kernel's buffer, still reaches the Linux `/bin/sh` fallback of the `execvp` Node starts children with, and a Java class file passes on macOS, sharing the fat binary's magic.
 - A child killed by a real-time signal is reported as `{kind: 'exited', code: 0}`, since Node passes an empty signal name for one.
-- Intrinsics stay pollutable. The module copies at load the Node functions it calls,
-  `Array.isArray`, `Number.isSafeInteger`, the `process` functions, the timers, and `Object`'s `assign`, `create`, `freeze`, `keys`, and `hasOwn`,
+- Intrinsics stay pollutable. The module copies at load the Node functions it calls, like
+  `Array.isArray`, `Number.isSafeInteger`, the `process` functions, the timers, `Buffer.prototype.copy`, and `Object`'s `assign`, `create`, `freeze`, `keys`, and `hasOwn`,
   and its own objects are null-prototype, but code that patches `Array.prototype`, `Set.prototype`, `String.prototype`,
   `Promise`, `Uint8Array`, `TextDecoder`, `Error`, `EventEmitter.prototype.on`, or the stream classes after the module loads runs inside its ops,
   and a patched `on` or stream method holds the raw `ChildProcess` or stream.

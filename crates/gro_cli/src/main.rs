@@ -46,7 +46,7 @@
 //!   `gro -v` alone, planned to run on gro, take the same probe of the
 //!   kernel and are then answered natively, running no JS and in no box
 //!   (`listing`); the reference is
-//!   `src/docs/runtime.md` (§Gro's workflow on the runtime)
+//!   `src/docs/task.md` (§a command on gro)
 //!
 //! Every command but `eval` and the steps a command of Gro's or `gro run`
 //! takes before its runtime runs on one thread with

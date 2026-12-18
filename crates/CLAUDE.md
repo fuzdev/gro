@@ -306,9 +306,9 @@ reads the checkout's built `dist/`). The perf rule's
 A/Bs run each of them (gro's root `CLAUDE.md`), building the release `fgro` at
 the base revision in a clone, on that revision's own locked packages, so an A/B
 across a lock bump counts the bumped peers' code against the head
-(`crates/xtask/src/bench/base.rs`). Only the verb's suite runs a command of
-Gro's, so only it reaches the pre-pass, the closure, the box's start, and the
-embed's load. Its `workspace`, `genfiles`, and `genfiles_gen` rows start a
+(`crates/xtask/src/bench/base.rs`). Of those three, only the verb's suite runs
+a command of Gro's, so only it reaches the pre-pass, the closure, the box's
+start, and the embed's load. Its `workspace`, `genfiles`, and `genfiles_gen` rows start a
 program (`git`, for `--workspace`), pricing a program's box and its launch, and
 the two `genfiles` rows alone walk an unpinned package's JS (svelte's server
 entry) and load genfiles.

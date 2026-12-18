@@ -111,9 +111,10 @@
 //! allow: a write root a later command runs unboxed, a secret the rules let
 //! it read (`.env*` in a readable tree), mode and time changes to any file
 //! the user owns, whatever the rules, which the denylist leaves allowed,
-//! what the run prints, a program it started signalling it, since both
-//! share the domain, and a socket on stdin, stdout, or stderr that the
+//! what the run prints, and a socket on stdin, stdout, or stderr that the
 //! launcher chose, a connected unix stream, which reaches only its peer.
+//! A program the run starts can't signal it: each runs in a box of its own
+//! inside this one (`program.rs`), whose signal scope keeps the run out.
 //!
 //! Closing the inherited descriptors is part of that boundary: the walls gate
 //! only what's opened after them, and a descriptor without close-on-exec passes

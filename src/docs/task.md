@@ -88,7 +88,7 @@ colored only when both stdout and stderr are.
 every task's logger's included, `debug` by default, or `info` under `NODE_ENV=production`;
 any other value is an error before the config loads.
 gro reads it natively, as it reads `HOME`, and hands it to Gro's CLI, so no run is granted it,
-and with it set a bare `gro` and `gro -v` run Gro's CLI rather than answering natively.
+and with it set and not empty a bare `gro` and `gro -v` run Gro's CLI rather than answering natively.
 
 A name that's no builtin is an error listing the builtins,
 with the hint `gro task src/lib/foo.task.ts`, saying whether that file exists
@@ -293,7 +293,7 @@ so a module re-exporting the `task` carries them:
 
 The genfile that writes the builtin summaries writes these grants beside them, as `GRO_BUILTIN_TASK_GRANTS` in `gro_builtin_tasks.ts`,
 and as JSON in `src/builtin_grants.json`, which gro reads natively, before any JS runs,
-for a command's closure and for a bare `gro`'s listing ([runtime](runtime.md#gros-workflow-on-the-runtime)).
+for a command's closure and for a bare `gro`'s listing ([below](#a-command-on-gro)).
 Both also hold `GRO_CLI_GRANTS`, the grants of the CLI's own steps before any task:
 reading the project and loading its config (`project_modules`, as the config is the project's code).
 `gro_main` cuts the run's handles by that row as `run_task` cuts a builtin's, and every command's closure holds it
@@ -394,6 +394,78 @@ A builtin loads by name, not by path: `invoke_task` imports the generated
 `GRO_BUILTIN_TASK_IMPORTS` (`gro_builtin_task_imports.ts`), a literal import of each builtin's
 module, so a builtin loads by a specifier relative to Gro's own module wherever Gro is loaded from.
 A project task loads through the run's project loader.
+
+### a command on gro
+
+`gro <command>`, `<command>` being any first argument but gro's own words ([run](run.md#usage) lists them, and where grant flags are refused), runs a command of Gro's (built, in the run's box);
+a bare `gro` lists the commands, and `gro -v` prints Gro's version while `gro --version` keeps gro's own line.
+Those two, exactly `gro` alone and `gro -v` alone, with `PUBLIC_LOG_LEVEL` unset or empty ([above](#run-a-task)), gro answers natively, the listing from the summaries the binary carries, as Gro's CLI prints them,
+running no JS, loading no config, importing none of Gro's peers, and in no box,
+after the [pre-pass](glossary.md#pre-pass) and the kernel's probe ([box](box.md#how-it-goes-up) has which steps they take).
+Any other spelling, like `-vx`, `--v`, or `-v` with another argument, runs Gro's CLI.
+
+Its pre-pass, gro's native step before any thread starts, reads the command's closure,
+the grant flags after the command word, and the project at the working directory,
+which must hold a project's `package.json`.
+The command exits as a run does, its code Gro's, `2` when its pre-pass refuses it but `1` for a name that's no builtin, and the Node gro's when it falls back
+([box](box.md#how-it-goes-up) has every case).
+The project must also install, in their ranges, the peer dependencies of Gro's that its embedded code imports,
+since those resolve from the project's `node_modules` ([resolver](resolver.md#gros-library)),
+so in a project that installed none every command that runs Gro's CLI fails, naming the fix.
+The pre-pass refuses a name that's no builtin itself in a project that installs no Gro, and Gro's CLI does where the project installed gro's version, and in Gro's own checkout.
+
+The command then runs Gro's CLI from an entry it generates at `gro:main`, the project's origin,
+with the closure's grants joined to the flags' and packages matching the `development` condition unless `NODE_ENV` is `production`.
+It runs in the run's kernel box, which its pre-pass and the steps before V8 put up ([box](box.md#how-it-goes-up)),
+so the tools those grants pass the whole environment (svelte-kit, vitest, eslint, svelte-check, and tsc; no closure holds npm, the installer, so a command that installs runs on the Node gro)
+run the project's code bounded by the box's rules rather than by the grants ([box](box.md#what-a-commands-box-admits)):
+a check-mode command (`check`, `gen --check`, `format --check`), `test`, `typecheck`, and `lint` leave the project read-only but for their tools' own tool directories, and a writing one (`gen`, `format`, `sync`) writes the project's top-level entries but `.git`, `node_modules`, the other dot-entries, and the policy file.
+
+#### differences from the Node gro
+
+The declared differences from the Node gro follow, first those of gro itself, then those of the box;
+a differential test (`crates/gro_cli/tests/verb_differential.rs`) holds gro's output for a set of commands to what the Node gro prints,
+normalizing only the differences here that each case names.
+
+- `gro --help` and `gro help` print gro's own help, where the Node gro's list the builtins.
+- The console prints a string inside an array or object with double quotes, where Node's prints single ones,
+  so a list Gro logs, like `gen`'s files, reads differently.
+- A forwarded `-- gro <builtin>` section that turns off a `check`-marked step its command runs, like `gro check -- gro gen --no-check`,
+  is refused before anything runs, exit 2, where the Node gro writes ([above](#a-builtins-host-and-grants) has when a section counts).
+- Gro's `library_load.ts`, which reaches Node's builtins, isn't in the binary's embedded code, so a genfile that imports it, like a library's API docs genfile, fails to load, the error naming the Node gro;
+  and `sveltekit_tsconfig_is_unsynced` fails on gro, since it reads `tsconfig.json` through TypeScript, whose package has no `"exports"` and is CommonJS, both refused ([resolver](resolver.md#specifiers)).
+- A project's typecheck reads the types of the Gro it installed while the command runs the binary's embedded code.
+  A project that installed another version is refused, or under `GRO_FALLBACK=all` falls back, so the two can differ when the installed Gro has the binary's version but not its code,
+  like a build of a later commit before the version moves, or when the project installed no Gro, whose typecheck then finds no Gro types.
+- A run that fails after the resolver refused a Node built-in, by a `node:` specifier or a bare name Node resolves as one, caught or not, ends with a hint naming the cause
+  and the whole command on the project's Node gro, which confines nothing (`node_modules/.bin/gro`, or `./dist/gro.js` in Gro's own checkout, and the command line, its grant flags stripped),
+  or, where the project has neither, that it installs none,
+  a [review signal](glossary.md#review-signal) the run's code controls: project code can print it at will by resolving or importing a Node built-in and failing.
+  An `import()` of one fails the run itself even when caught, listed as a refusal ([run](run.md#errors-and-exit-codes)), so a command of Gro's that caught and reported it prints its reason twice, as its own error and as the listed refusal, before the hint.
+- A `node_modules` that's a symlink to another checkout's `node_modules` is followed, with a `note:` line naming where it leads ([box](box.md#what-a-commands-box-admits)).
+- The box adds its own differences, each a cost of holding the tools where it holds them.
+  A tool reaches no network but the run's own loopback (none at all where user namespaces are restricted), and reads, writes, and executes only where the box admits,
+  so a write outside the command's write roots fails at the kernel where the Node gro writes it, and some setups the box can't hold, like a `node` that's a version manager's script or a working directory that is or holds the home directory, are refused before it goes up, exit 2,
+  as is a project that links a directory outside it, like a sibling checkout's package, until this machine trusts it with `gro trust` ([box](box.md#machine-trust))
+  ([box](box.md#what-a-commands-box-admits) has each rule, and [how it goes up](box.md#how-it-goes-up) each refusal).
+
+#### commands left to the Node gro
+
+A command gro leaves to Node, like `dev`, `build`, `clean`, `check --build`, a project task the policy file doesn't list, or `task`'s listing,
+runs on the Node gro the project installed, after a `note:` line that says why (built).
+
+The program is `node`, found on `PATH` by its absolute entries with `node_modules/.bin` ones skipped, and it replaces the process,
+running the installed Gro's CLI with the command line as written and Gro's loader registered.
+In Gro's own checkout (its `package.json` names `@fuzdev/gro`) that's the checkout's own build, `./dist`,
+and with that build missing the command is refused, exit 2, naming `npm i` and `npm run bootstrap`, which build it.
+
+A [fallback](glossary.md#fallback) the project's files or the host decide, like another installed version of Gro or a kernel older than Linux 6.12,
+is refused, exit 2, before anything runs, unless `GRO_FALLBACK=all` ([authority](authority.md#what-the-first-release-is-for)).
+
+A builtin's help with nothing forwarded, like `gro build --help`, runs on gro in the box, writing nothing, even for a builtin left to Node (built).
+
+So a project's policy file lists its own tasks (built: which run on gro and the builtins each invokes),
+and `gro check`, which spawns Node tools through Gro's own tasks, leaves the project nothing to declare for them.
 
 ### run a task inside another task with `invoke_task`
 

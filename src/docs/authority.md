@@ -244,22 +244,28 @@ and each task the file lists, and before them Gro's own `binary_main`, which eve
 imported at the project's origin, its packages matching the `development` condition unless `NODE_ENV` is `production`,
 a specifier of Gro's package resolving to the binary's copy of Gro's library, whose modules are walked too, so the packages they reach, Gro's peers among them, count as their own,
 while of Gro's own modules only a package they name that gro refuses on a path of static imports is kept, because it fails every command and is the project's to fix: a peer not installed or out of Gro's range, once per peer whatever the subpaths, one linked back to the project, or one that doesn't resolve as a package. They hold no grant, and what else they refuse, like a peer Gro doesn't declare, or refuse only if an `import()` of theirs runs, is Gro's.
+
 It follows what a run loads: `import {type X}` loads its module, `import type` doesn't, and `export *` and an `import()` of a string literal do, even one in code that never runs.
 It walks the static imports first, breadth first, and then each `import()`, so a module that static imports reach is shown by a chain of static imports.
+
 For each origin, the project and each package by its real directory, it keeps the kinds of grant the host modules its modules import need,
 each with a chain of imports that reached it from the first entry that did, the first made of static imports alone where one reached it,
 so an `import()` an earlier entry's walk met doesn't hide a static reach.
 Every `import()` on a chain is marked: a module one imports shows `import() ` before its path, and an import that is one, of a host module or of what's refused, shows ` by import()` after it.
 The project's own modules hold every kind under a command, scoped at each call, so what they reach is told, never diffed.
+
 With no file, a line says so first, and the diff reads it as one that accepts no package and lists no task.
+
 It prints, by package and kind of grant with each kind's chain, what needs acceptance, which an entry of the file could accept: a kind a package can be accepted, of a copy an entry can name;
 then apart, what needs what the file can't accept: `env`, `spawn`, and a host module not on gro yet, saying they can't be accepted for a package yet, and anything a copy no entry can name needs, saying why;
 what's accepted and needed by nothing gro runs (a package not installed, and a listed task with no file there, included),
 and each entry that fails on gro, with what refuses it: a Node built-in, a host module not on gro yet that the project imports, or an import that doesn't resolve or load on gro, each reached by static imports alone,
 with a short reason and no fix, each specifier quoted as JSON quotes it, so a module's own specifier can't end its quotes or start a line, and at most 20 fatal and 20 if-run refusals per entry with a count of the rest.
+
 Beneath each entry, a peer of Gro's that isn't installed or is out of Gro's range is one row whatever the subpaths Gro imports, while one installed but refused another way (linked back to the project, or with no `"exports"`) is a row per specifier, and the modules on the way to what else is refused print as a tree in the order the walk reached them,
 each once and indented beneath the module importing it, with its refusals beneath it: its Node built-ins sharing one row, its host modules not on gro yet another, and any other refusal a row of its own.
 Past eight hops a module isn't indented further but shows its depth in brackets, so a deep chain prints a line per module, none wider than the last.
+
 When none of those holds and gro runs a module of the project's own, one line says the file matches what gro runs.
 Then it prints what gro refuses only if an `import()` on the way runs, and the entries that reach an `import()` of a computed name, by whose module it's in.
 
@@ -267,13 +273,16 @@ The listing follows, of every installed package, whether gro runs it or not.
 It reads every package in the project's `node_modules`, a linked one at its real directory unless that is or holds the project or its `node_modules`, and each copy nested in another package's `node_modules` as its own, skipping Gro's own package;
 a top-level entry whose name starts with `.` is no package, but in such a directory, or where such a link leads, the `node_modules` in each directory is read, as a package manager's store keeps them (pnpm's `.pnpm`, Deno's `.deno`), each package once wherever the links to it are.
 No other link is followed (a store's link to a file, as `.bin` holds, isn't one of its entries), and one is counted unless it leads into a package it read.
+
 It parses each file a run loads as a JS or TypeScript module by its name (`.js`, `.mjs`, `.ts`, and `.mts`, but declaration files and Svelte modules; never a `.json`, which imports nothing) as a module, and counts the imports a run would load, as the diff does.
+
 It prints, by package and kind of grant, what's accepted and named, accepted and named by no file read (or not installed), named and not accepted, and named by a copy no entry can accept;
 then the packages with an `import()` of a computed name, and what it didn't read.
 
 It runs no JS, starts no runtime, and writes nothing, so it runs in no box, and the Node gro has no such command.
 It exits 0 whatever it finds, 2 for no project at the working directory or a policy file a run refuses (with the run's text), and 1 when the project's own `node_modules` can't be listed; a directory beneath it that can't be is counted.
 It's a [review signal](glossary.md#review-signal) and enforces nothing; the link check refuses what an import isn't granted.
+
 It reports what files name by import, not what runs or what a package reaches.
 A computed `import()` is reported as unknown, not resolved, an `import()` in code that never runs counts as reached,
 and a host module or a handle a module is handed, by a call or another package's re-export, what a patched intrinsic reaches, an import's attributes (a JSON module imported without `with {type: 'json'}` fails its load in a run, not here), a task the file doesn't list, a `gro run` script (the diff walks none),
@@ -350,12 +359,14 @@ Existing globals and the shared prototypes stay mutable, as in browsers
 A reference parked on one is handing, which can widen what other modules reach but never what its holder could,
 and a module that patches a shared prototype can interpose on calls that pass through it,
 and so obtain capabilities it was never handed.
+
 A builtin module's own code passes through none of them: it runs when a run first imports the module, which can be after such a patch,
 and it takes every intrinsic it uses from references the runtime took before any user code ran, using none whose work reads a prototype such a patch can reach ([host modules](host_modules.md#native-requirements)).
 A web script that loads lazily, at its global's first use or the first call that needs it, isn't held so when that load comes after such a patch.
 As it loads, it reads the descriptor of each accessor its classes define under a string key through `Object.prototype`,
 so a getter planted there sees each such descriptor and its accessor, and can turn the accessor into a writable data property with no value, and one planted there as `get`, read or not, makes each of those classes' other data members enumerable.
 Each of those accessors is configurable and on a prototype any code can reach once the script has loaded, so the patch gains nothing its own module couldn't do to them, and a later use, which loads nothing, reads nothing.
+
 The web classes keep their internal state on symbol-keyed properties, which any holder can list and write,
 so code holding one of their objects can change it as only its class should:
 it can abort an `AbortSignal` it was handed without the `AbortController` that made it,
@@ -365,12 +376,14 @@ and error a stream through its own `Symbol.for('nodejs.webstream.controllerError
 The brand webidl checks an object for is one of those keys, readable on any object that carries it,
 so a plain object carrying it on a class's prototype passes that class's brand checks;
 a member that checks its receiver another way, as `crypto.subtle` does, or that reads state the object lacks, still fails.
+
 The console prints a `Proxy` as its target, and runs a value's inspection method (`Symbol.for('Deno.privateCustomInspect')` or `Symbol.for('Deno.customInspect')`)
 and its class's `Symbol.toStringTag` getter with the target as `this`, past a membrane's traps, in every kind of run,
 so code whose object is logged behind a membrane reaches what the membrane hides of it.
 The objects that enclose a value in what's printed, the method gets as an opaque token, which stands for them only while it runs and only to the console.
 The [authority map](#the-authority-map) classes each of these keys that's a member, as a `slot` or a `hook`;
 `Symbol.for('Deno.customInspect')` is a key the console reads and no object has.
+
 Against a dependency treated as hostile the realm isn't the boundary,
 and freezing the intrinsics, adopted for confined runs, isn't built ([open questions](#open-questions)).
 
@@ -515,7 +528,7 @@ Inside the box the per-builtin grants are guardrails.
 every `gro run` but `-A` runs in the run's kernel box (built), which reads the entry's project root
 (for an entry in no project, none of its directory but what a flag names, its import graph read before the box goes up),
 the directories its flags name, and the system's, and nothing else under the home directory but the packages linked into the root from outside and a `node_modules` the root links to in another checkout, each once this machine trusts it for the project (a linked worktree's own main checkout's `node_modules` needs none) ([box](box.md#machine-trust)), the programs it pins, and, when it grants git, cargo, or a program of rustup's, what each reads there;
-it writes only what `--allow-write=` and `--allow-run-write=` name and its private directory, opens no internet socket,
+it writes only what `--allow-write=` and `--allow-run-write=` name and its private directory, reaches no network but its own loopback when it may start a program, as a command does, and otherwise opens no internet socket at all,
 and each program it grants runs in a narrower box of its own (built), writing only its own temporary directory and what `--allow-run-write=` names for it.
 Inside the box the run's native checks are boundaries against the run's own code; `gro run` on the Node gro confines nothing.
 [box](box.md#gro-run) has its rules.

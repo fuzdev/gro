@@ -156,7 +156,7 @@ One the project's files or the host decide, like another installed version of Gr
 
 The module a run of `gro <command>` starts from, which gro generates and holds in memory at `gro:main`:
 it imports the host modules the run grants and Gro's `binary_main`, at the project's [origin](#origin) with the working directory as its [project root](#project-root),
-and hands Gro's CLI what it imported ([runtime](runtime.md#gros-workflow-on-the-runtime)).
+and hands Gro's CLI what it imported ([task](task.md#a-command-on-gro)).
 
 ## grant
 
@@ -171,7 +171,8 @@ The flags that widen one run, `-A` and the `--allow-*` family (`--allow-env=`, `
 `--allow-run=`, `--allow-run-in=`, `--allow-run-env=`, `--allow-run-write=`), in Deno's spelling and recorded nowhere.
 `gro run` reads them as its file's grants, and `gro <command>` joins them to the [command's closure](#commands-closure);
 before one of gro's own words but `run` they're refused, and `gro eval` takes none.
-The Node gro warns that they confine nothing there ([run](run.md#usage)).
+[run](run.md#usage) has what each grants.
+The Node gro takes them and warns that they confine nothing there ([task](task.md#run-a-task)).
 
 ## grants table
 
@@ -199,7 +200,7 @@ and a `gro` command they describe as boxed, granted, or refused runs on gro.
 ## Gro's library
 
 The modules of Gro's own `src/lib` that run on gro, which the binary carries, stripped of their types when it's built:
-a specifier of `@fuzdev/gro` that isn't a [builtin module](#builtin-module)'s resolves to one, never to a package,
+a specifier of `@fuzdev/gro` that isn't a [builtin module](#builtin-module)'s or reserved resolves to one, never to a package,
 at its `gro:lib/` URL, its [origin](#origin) holding no grant by its own imports,
 its packages taken from the project root's `node_modules` at the ranges of Gro's peer dependencies.
 [resolver](resolver.md#gros-library) has the rules.
@@ -230,7 +231,7 @@ The strictest [run kind](#run-kinds), with no network, spawn, storage, or by-nam
 clock and randomness fixed or denied, and every read recorded,
 so the run replays exactly and its output can be cached.
 Designed; `gro eval` is the closest built thing to it, with the gaps [eval](eval.md#the-graph) lists
-(it records reads only with `--graph`, and its `import.meta.url` is the real path).
+(its envelope carries the reads only with `--graph`, and its `import.meta.url` is the real path).
 
 ## host modules
 
@@ -272,6 +273,12 @@ each `node_modules` entry (and `@scope` entry) whose real path is a package's di
 then the same in each one's own `node_modules`, until nothing new is found.
 With the [project root](#project-root), it's what `gro eval`'s [box](#box) can read;
 the run's box reads each root outside the project only once the [trust store](#trust-store) trusts it for the project.
+
+## linked package
+
+A package whose real directory lies outside every `node_modules`, like a checkout a symlink in `node_modules` leads to.
+Nothing in its real path says it's a package, only its [admission](#admission) ([resolver](resolver.md#roots-and-origins)),
+and the run's box reads one outside the project only once the [trust store](#trust-store) trusts it for the project ([link closure](#link-closure)).
 
 ## narrowing
 
@@ -332,6 +339,8 @@ that isn't a [type marker](#type-marker), found below any world-writable directo
 The `node_modules` search ends there, and a module with none gets no bare imports
 but a [self-reference](#self-reference) ([resolver](resolver.md#departures-from-node)).
 The entry's project root is its graph's first [root](#root).
+An entry with none takes its own directory as that root, which bounds its relative imports,
+and an entry inside `node_modules` the directory holding the first `node_modules` on its path ([resolver](resolver.md#roots-and-origins)).
 
 ## pure globals
 

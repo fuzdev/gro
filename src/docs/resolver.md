@@ -43,7 +43,9 @@ A linked package's real path has no `node_modules` in it, so only its admission 
 - **Bare** specifiers resolve through a package's `"exports"` with a fixed condition set
   (`gro`, `import`, `default`, matched in the package's own key order, Node's algorithm),
   and `development` too in a run of a command of Gro's (`gro <command>`) unless `NODE_ENV` is `production`,
-  as the Node gro's loader adds it.
+  as the Node gro adds it to every run, under the same rule.
+  A `gro run` on gro matches none, where the Node gro's `gro run` matches it,
+  so a package with a `development` target can load another file under each.
   The package is found by self-reference or in `node_modules`, walking up from the importer's real path
   to its project root.
   A run that records nothing (every run but `gro eval`'s) searches once per importer's directory and package:
@@ -53,7 +55,7 @@ A linked package's real path has no `node_modules` in it, so only its admission 
   From that directory a package installed nearer, or a symlink to it pointed elsewhere while its old target remains, isn't found,
   and a package whose holder turns world-writable during the run isn't refused.
 - **`#`** specifiers resolve through the `"imports"` of the nearest `package.json` ([imports](#imports)).
-- **Files on disk only,** but for the builtin modules. No `https:`, `jsr:`, or `npm:` imports,
+- **Files on disk only,** but for the builtin modules and [Gro's library](#gros-library). No `https:`, `jsr:`, or `npm:` imports,
   and Gro never pre-bundles a project's dependencies.
 - **No Node built-ins:** a `node:` specifier is refused, and so is a bare specifier that is exactly a name Node resolves as its built-in
   (`fs`, `fs/promises`, `crypto`, …: `builtinModules` less the names only `node:` reaches and the internals starting with `_`),
@@ -175,7 +177,7 @@ so an `import()` refused so fails a `gro run` even when the program catches it (
 Gro's own checkout (the project's `package.json` names `@fuzdev/gro`) runs its source the same way:
 a module of the project's that names a host module's own file in the checkout's `src/lib`
 by a relative, absolute, `file:`, or `#` specifier (`./fs.ts`, `#lib/fs.ts`) gets that builtin module,
-or the refusal of one not on gro yet, so the Node implementation never loads there either.
+or the refusal of one not on gro yet, so the Node implementation doesn't load by those specifiers.
 It's decided by the path's text, reading nothing for it; a path with a query or fragment or ending in `/`, any other file,
 and a package's module resolve on disk as everywhere else.
 It's a resolution rule, not a protection: a project that claims the name gains only the builtin module
@@ -289,13 +291,13 @@ the condition set can pick another target than Node's, and `.ts` inside `node_mo
   With no `package.json` to bound the search, any other bare specifier is refused,
   naming the importer's directory and the fix:
   a `package.json` at the project root, with the package installed in the `node_modules` beside it.
-  Its relative imports still resolve.
+  Its relative imports still resolve, inside the entry's directory, the root of a graph with none ([roots](#roots-and-origins)).
 - **A world-writable directory ends every walk up, and no `package.json` or `node_modules` in it is read:**
   not its `package.json` (as a project root, a `"type"` scope, or the scope a self-reference or a `#` specifier reads),
   and not its `node_modules`.
   A package the search finds through one is refused, naming the directory and the fix (remove its other-write bit):
   the `node_modules` it is installed in, its scope's directory (`@scope`), or its own root,
-  and, for a linked package (as pnpm's and Deno's stores install them), the real directories holding it
+  and, for a package reached through a symlinked entry (as pnpm's and Deno's stores install them, or a linked checkout), the real directories holding it
   (each one up to the real `node_modules` it was found through or the importer's own directories,
   or, when its real path passes neither, only as many as its name has segments: the store directory holding it,
   and for a scoped name its `@scope` too, so a checkout linked from under `/tmp` isn't refused for `/tmp` itself),
@@ -328,6 +330,7 @@ the condition set can pick another target than Node's, and `.ts` inside `node_mo
 - **A `.ts` file is always an ES module,** where Node reads `"type"` and the code and may run it as CommonJS;
   `.cts` is refused.
 - **A scoped name with an empty, `.`, or `..` segment is refused,** where Node accepts it.
+- **`import.meta.resolve` of a path that names no file throws,** where Node returns its URL.
 - **No other condition matches** but `development` in a run of `gro <command>` (above): not `node`, `module-sync`, or `require` (Node's), nor `browser` or `svelte`,
   so where a target lists `node` or `module-sync` ahead of `gro`, `import`, and `default`, or `gro` ahead of Node's,
   gro picks another file than Node does;

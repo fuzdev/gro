@@ -6,7 +6,7 @@
 //! runtime. Both outputs are normalized alike, the project's root, gro's
 //! version, and each duration. Where gro differs by design, the
 //! case's `differs` names each declared difference, a line of
-//! `src/docs/runtime.md`'s list ([`Difference`]), and only those normalize
+//! `src/docs/task.md`'s list ([`Difference`]), and only those normalize
 //! gro's output, each required to change it, so a difference that's
 //! gone fails here until its declaration goes too; a difference that
 //! replaces Node's output holds gro's to the case's `binary`.
@@ -106,7 +106,7 @@ fn starts_programs(case: &Value) -> bool {
 }
 
 /// A declared difference of gro from the Node gro, each a line of
-/// `src/docs/runtime.md`'s list, by the name a case's `differs` gives it.
+/// `src/docs/task.md`'s list, by the name a case's `differs` gives it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Difference {
     /// "A `node_modules` that's a symlink to another checkout's

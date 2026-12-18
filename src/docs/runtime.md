@@ -129,7 +129,7 @@ any language compiled to it (see [polyglot confinement](#what-the-design-opens-u
   and library code takes it as a parameter rather than importing it ([host modules](host_modules.md#where-to-import-them)).
 - **A kernel box under it.** On Linux a coarsening of the grant set becomes Landlock and seccomp rules
   for the whole invocation and every child, so an op-check bug, an engine escape, or a spawned tool still lands in a box;
-  children get the project read-only and only their own tool directories and temporary directory writable ([box](box.md#a-box-for-each-tool)).
+  children get the project read-only and only their own tool directories, their own temporary directory, and what `--allow-run-write=` names for them writable ([box](box.md#a-box-for-each-tool)).
 - **No prompts.** A grant denial fires at link time, before any confined code has written to your terminal
   (scoped checks inside a grant fail at the call and are reported, failing the run, so a `try/catch` can't hide them:
   built for `env`, `fs`, and `spawn`, designed for the modules to come),
@@ -244,6 +244,7 @@ Each bullet marks what's built; anything unmarked past the omissions is designed
 - **Startup.** A snapshot of the host (built) and lazy host init,
   built for the builtin modules: a module's script is outside the snapshot, run when a run first imports its module,
   from V8's cache of it that a snapshot build makes, so a run pays for the ones it imports.
+  Some web globals load the same way, when a run first uses one ([run](run.md#the-global-scope)).
   A run or an eval that is over exits without tearing its runtime down (built), leaving the OS to reclaim it.
   V8's compiled code for Gro's own modules and the peer files they load is embedded when the binary is built (built), no run writes a cache,
   and `gro eval` and hermetic runs never read a module's.
@@ -301,7 +302,7 @@ Both hold for every run by omission, where Deno's equivalents are flags that hol
 Security is the north star, and neither it nor speed is finished.
 The design's open questions live with the layer they belong to:
 
-- the authority model's, in [authority](authority.md#open-questions): keeping an agent out of the policy file,
+- the authority model's, in [authority](authority.md#open-questions): holding a package to its own scope, keeping an agent out of the policy file,
   deterministic scheduling for replay, interposition within one realm and how freezing the intrinsics opts a package out,
   free names through the global's prototype, and which files under the project count as secrets
 - the kernel layer's, in [box](box.md#open): the network for a run granted it, a code cache for unconfined runs,
@@ -339,60 +340,16 @@ Built, except where a bullet says designed:
 - The builtins' grants live in Gro: each builtin's `task.grants`, generated into a table the binary carries
   and reads into a [command's closure](glossary.md#commands-closure) before any JS runs
   (built; [task](task.md#a-builtins-host-and-grants)).
-- `gro <command>`, `<command>` being any first argument but gro's own words ([run](run.md#usage) lists them, and where grant flags are refused), runs a command of Gro's (built, in the run's box);
-  a bare `gro` lists the commands, and `gro -v` prints Gro's version while `gro --version` keeps gro's own line.
-  Those two, exactly `gro` alone and `gro -v` alone, gro answers natively, the listing from the summaries the binary carries, as Gro's CLI prints them,
-  running no JS, loading no config, importing none of Gro's peers, and in no box,
-  after the [pre-pass](glossary.md#pre-pass) and the kernel's probe ([box](box.md#how-it-goes-up) has which steps they take).
-  Any other spelling, like `-vx`, `--v`, or `-v` with another argument, runs Gro's CLI.
-  Its pre-pass, gro's native step before any thread starts, reads the command's closure,
-  the grant flags after the command word, and the project at the working directory,
-  which must hold a project's `package.json`.
-  The command exits as a run does, its code Gro's, `2` when its pre-pass refuses it but `1` for a name that's no builtin, and the Node gro's when it falls back
-  ([box](box.md#how-it-goes-up) has every case).
-  The project must also install, in their ranges, the peer dependencies of Gro's that its embedded code imports,
-  since those resolve from the project's `node_modules` ([resolver](resolver.md#gros-library)),
-  so in a project that installed none every command that runs Gro's CLI fails, naming the fix.
-  The pre-pass refuses a name that's no builtin itself in a project that installs no Gro, and Gro's CLI does where the project installed gro's version, and in Gro's own checkout.
-  The command then runs Gro's CLI from an entry it generates at `gro:main`, the project's origin,
-  with the closure's grants joined to the flags' and packages matching the `development` condition unless `NODE_ENV` is `production`.
-  It runs in the run's kernel box, which its pre-pass and the steps before V8 put up ([box](box.md#how-it-goes-up)),
-  so the tools those grants pass the whole environment (svelte-kit, vitest, eslint, svelte-check, and tsc; no closure holds npm, the installer, so a command that installs runs on the Node gro)
-  run the project's code bounded by the box's rules rather than by the grants ([box](box.md#what-a-commands-box-admits)):
-  a check-mode command (`check`, `gen --check`, `format --check`), `test`, `typecheck`, and `lint` leave the project read-only but for their tools' own tool directories, and a writing one (`gen`, `format`, `sync`) writes the project's top-level entries but `.git`, `node_modules`, the other dot-entries, and the policy file.
-  The declared differences from the Node gro follow, first those of gro itself, then those of the box;
-  a differential test (`crates/gro_cli/tests/verb_differential.rs`) holds gro's output for a set of commands to what the Node gro prints,
-  normalizing only the differences here that each case names.
-  `gro --help` and `gro help` print gro's own help, where the Node gro's list the builtins.
-  The console prints a string inside an array or object with double quotes, where Node's prints single ones,
-  so a list Gro logs, like `gen`'s files, reads differently.
-  A forwarded `-- gro <builtin>` section that turns off a `check`-marked step its command runs, like `gro check -- gro gen --no-check`,
-  is refused before anything runs, exit 2, where the Node gro writes ([task](task.md#a-builtins-host-and-grants) has when a section counts).
-  Gro's `library_load.ts`, which reaches Node's builtins, isn't in the binary's embedded code, so a genfile that imports it, like a library's API docs genfile, fails to load, the error naming the Node gro;
-  and `sveltekit_tsconfig_is_unsynced` fails on gro, since it reads `tsconfig.json` through TypeScript, whose package has no `"exports"` and is CommonJS, both refused ([resolver](resolver.md#specifiers)).
-  A project's typecheck reads the types of the Gro it installed while the command runs the binary's embedded code.
-  A project that installed another version is refused, or under `GRO_FALLBACK=all` falls back, so the two can differ when the installed Gro has the binary's version but not its code,
-  like a build of a later commit before the version moves, or when the project installed no Gro, whose typecheck then finds no Gro types.
-  A run that fails after the resolver refused a Node built-in, by a `node:` specifier or a bare name Node resolves as one, caught or not, ends with a hint naming the cause
-  and the whole command on the project's Node gro, which confines nothing (`node_modules/.bin/gro`, or `./dist/gro.js` in Gro's own checkout, and the command line, its grant flags stripped),
-  or, where the project has neither, that it installs none,
-  a [review signal](glossary.md#review-signal) the run's code controls: project code can print it at will by resolving or importing a Node built-in and failing.
-  An `import()` of one fails the run itself even when caught, listed as a refusal ([run](run.md#errors-and-exit-codes)), so a command of Gro's that caught and reported it prints its reason twice, as its own error and as the listed refusal, before the hint.
-  The box adds its own differences, each a cost of holding the tools where it holds them.
-  A tool reaches no network but the run's own loopback (none at all where user namespaces are restricted), and reads, writes, and executes only where the box admits,
-  so a write outside the command's write roots fails at the kernel where the Node gro writes it, and some setups the box can't hold, like a `node` that's a version manager's script or a working directory that is or holds the home directory, are refused before it goes up, exit 2
-  ([box](box.md#what-a-commands-box-admits) has each rule, and [how it goes up](box.md#how-it-goes-up) each refusal).
+- `gro <command>`, `<command>` being any first argument but gro's own words ([run](run.md#usage) lists them), runs a command of Gro's (built, in the run's box).
+  Its [pre-pass](glossary.md#pre-pass) reads the command's closure, the grant flags after the command word, and the project natively, before any thread starts,
+  then it runs Gro's CLI from a [generated entry](glossary.md#generated-entry) in the run's kernel box ([box](box.md#how-it-goes-up)), each tool it starts in a box of its own inside it ([box](box.md#a-box-for-each-tool)),
+  while gro answers a bare `gro` and `gro -v` natively, running no JS.
+  [task](task.md#a-command-on-gro) has the rules, what the project must install, and the exit codes,
+  and the [declared differences from the Node gro](task.md#differences-from-the-node-gro), the only ones a differential test lets gro's output differ by.
 - A command gro leaves to Node, like `dev`, `build`, `clean`, `check --build`, a project task the policy file doesn't list, or `task`'s listing,
-  runs on the Node gro the project installed, after a `note:` line that says why (built).
-  The program is `node`, found on `PATH` by its absolute entries with `node_modules/.bin` ones skipped, and it replaces the process,
-  running the installed Gro's CLI with the command line as written and Gro's loader registered.
-  In Gro's own checkout (its `package.json` names `@fuzdev/gro`) that's the checkout's own build, `./dist`,
-  and with that build missing the command is refused, exit 2, naming `npm i` and `npm run bootstrap`, which build it.
-  A [fallback](glossary.md#fallback) the project's files or the host decide, like another installed version of Gro or a kernel older than Linux 6.12,
-  is refused, exit 2, before anything runs, unless `GRO_FALLBACK=all` ([authority](authority.md#what-the-first-release-is-for)).
-  A builtin's help with nothing forwarded, like `gro build --help`, runs on gro in the box, writing nothing, even for a builtin left to Node (built).
-  So a project's policy file lists its own tasks (built: which run on gro and the builtins each invokes),
-  and `gro check`, which spawns Node tools through Gro's own tasks, leaves the project nothing to declare for them.
+  runs on the Node gro the project installed, after a `note:` line that says why (built),
+  and a [fallback](glossary.md#fallback) the project's files or the host decide is refused, exit 2, unless `GRO_FALLBACK=all`
+  ([task](task.md#commands-left-to-the-node-gro), [authority](authority.md#what-the-first-release-is-for)).
 
 ## Roadmap
 
@@ -438,7 +395,7 @@ where the host modules and grants land with their first consumer.
       and the [authority map](authority.md#the-authority-map) of every member in each kind of run, with the forgeries of its hooks and slots)
 - [ ] startup: Gro's own code embedded in the binary, stripped at build time and loaded when a run first imports it,
       with V8's code cache of it and of the peer files it loads made at build time (built for `gro run` and `gro <command>`),
-      and lazy host init (built for the builtin modules, each run on its first import), with no code cache a run writes
+      and lazy host init (built for the builtin modules, each run on its first import, and for the web globals that load at their first use), with no code cache a run writes
 - [ ] the seal on the global object, with named exceptions (a free `fetch`'s uncaught error ending with a hint naming the import is built)
 - [ ] the host modules (fs, spawn, watch, net, and the process modules), the grants
       (built so far: the link-time check, the modules [host modules](host_modules.md#the-modules) marks built, and the flags [run](run.md#usage) lists),
@@ -450,7 +407,7 @@ where the host modules and grants land with their first consumer.
 - [ ] the first release, Gro running on this runtime, for Linux x86_64;
       the tool that installs it records the binary's hash as a pin,
       which the caller of `gro eval` verifies before every spawn
-      (no binary release is attached yet, and the binary isn't released apart from the npm package)
+      (no binary release is attached yet, and the binary has no version or tag of its own)
 - [ ] macOS and Windows builds, each with its own sandbox design
 - [ ] binary-only, where gro replaces the Node gro's CLI, the npm package carries types, and the crates publish
 - [ ] serving and types from gro, so fuz_app's server side runs on Gro
@@ -488,9 +445,9 @@ Maybe later or never:
 
 ## Install
 
-No binary release is attached yet, and the binary isn't released apart from the npm package:
+No binary release is attached yet, and the binary has no version or tag of its own:
 the first published version will be Gro running on this runtime ([roadmap](#roadmap)),
-the binary attached as `gro` to the GitHub Release of the npm package's own tag, `v<version>`, needing glibc 2.36 or later.
+the binary attached as `gro` to the GitHub Release of the npm package's own tag, `v<version>`, which the npm package doesn't carry, needing glibc 2.36 or later.
 Until then, build it from source, for Linux x86_64 ([the README](../../README.md#develop)),
 and see the pending [changesets](../../.changeset) for what gro built from `main` does;
 `gro eval` needs Linux 6.12 or later too ([eval](eval.md#usage)),

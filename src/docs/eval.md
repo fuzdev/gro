@@ -360,7 +360,8 @@ a module refused at resolution, or one that isn't a project's own, exits 2 with 
   `export` is null with a driver, and `driver_blake3` is the BLAKE3 of the driver's bytes, in hex, or null.
 - `value` is present when `ok` is true; `error` takes its place when it's false:
   `{kind, message, at?, specifier?, importer?, hint?}`.
-  `at` is the JS path the serializer refused, or the `url:line:column` of a load failure;
+  `at` is the JS path the serializer refused, or the `url:line:column` of a load failure:
+  a strip's position in the module, or a failed import's in its importer, whose line and column can be wrong after non-ASCII text there;
   `specifier` and `importer` name the import that failed to resolve or load.
   Where `at`, `specifier`, or `importer` names a module by its URL, the URL is percent-encoded, for a program to parse,
   while `message`, which a person reads, prints every position and module it names decoded, as a frame does ([run](run.md#errors-and-exit-codes)),
@@ -494,7 +495,7 @@ The same codes as [run](run.md#errors-and-exit-codes), but for a program's own, 
 | ---- | -------------------------------------------------------------------------------------------------------- |
 | 0    | the value serialized, or `--help`                                                                        |
 | 1    | any other failure, the kind in the envelope                                                              |
-| 2    | a usage error (an unknown flag, `--driver` other than `-`, `--driver` with `--export`, a `--timeout` below 1), or the module named doesn't resolve or isn't a project's own (an import in its graph that doesn't resolve exits 1) |
+| 2    | a usage error (an unknown flag, no module or an extra argument, `--driver` other than `-`, `--driver` with `--export`, a `--timeout` below 1), or the module named doesn't resolve or isn't a project's own (an import in its graph that doesn't resolve exits 1) |
 
 The module named that fails to resolve on an I/O error or a symlink loop exits 1, not 2, as in `run`.
 A panic exits 101 with no envelope in a debug build; a release build aborts.

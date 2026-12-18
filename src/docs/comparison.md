@@ -321,11 +321,11 @@ Node's column has its compile cache on in its warm rows and off in its cold one,
 | one small import, ms   | 3.8   | 6.9          | 17.1                | 11.6 |
 | module graph, warm, ms | 7.6   | 14.6         | 30.8                | 15.9 |
 | module graph, cold, ms | 8.5   | 14.7         | 79.9                | 20.8 |
-| binary, MB             | 107.3 | 59.7         | 150.3               | 96.1 |
+| binary, MB             | 107.3 | 59.8         | 150.3               | 96.1 |
 | binary, gzipped MB     | 51.8  | 23.5         | 49.6                | 42.0 |
 
 The times are from before `gro` ran in its kernel box and moved to a newer V8, which alone adds close to 3 ms to each start,
-so the warm module graph, the closest row, may no longer be faster than Deno's. The sizes are the current build's.
+so the warm module graph, the closest row, may no longer be faster than Deno's. Gro's sizes are the current build's, and the others' are the record's.
 
 Confined eval has its own suite, whose `eval` v1 (2026-11-07, the same machine) measured it beside Deno; later versions time gro alone.
 There, a zap config written for the bench, in a project with a couple hundred stub packages,

@@ -4,12 +4,14 @@
 > erasable syntax only, and what's refused
 
 > **status**: built; `gro run`, `gro eval`, and a command of Gro's load `.ts` and `.mts` this way.
+> The Node gro leaves a `.ts`, `.mts`, or `.cts` file that isn't a Svelte module to Node's own stripper, whose refused set is Node's, and strips only Svelte modules with tsv.
 
 The runtime runs TypeScript by type stripping only.
 [tsv](https://github.com/fuzdev/tsv) blanks the types in process,
 so every position in the output matches the source
 and stack traces point at the TS file with no source maps.
 There is no transpile step: the stripped text goes straight to V8.
+Nothing is type-checked as it loads; `gro typecheck` runs tsc or svelte-check.
 
 ## Erasable syntax only
 
@@ -38,9 +40,11 @@ so V8 fails it at link time with a `SyntaxError`; mark it `type`.
 
 Every file parses as a module, with no retry as a script,
 and a parse error reads `cannot parse the TypeScript: …` with its position.
-A module nested or chained past tsv's depth limits fails with
-`cannot strip the TypeScript: Nesting exceeds tsv's depth limit of 256 wire levels` and its position;
-the same JS may run under V8's deeper limit.
+A module nested past tsv's depth limit fails with
+`cannot strip the TypeScript: Nesting exceeds tsv's depth limit of 256 wire levels`,
+and one chained past its length limit, like a very long run of operators, member accesses, or calls, with
+`cannot strip the TypeScript: Chain of operators, member accesses, calls, assertions or type suffixes exceeds tsv's length limit`,
+each with its position; the same JS may run under V8's deeper limits.
 
 ## File types
 

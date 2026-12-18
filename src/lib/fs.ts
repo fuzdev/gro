@@ -230,7 +230,7 @@ export interface FsWriteOptions {
 	create_new?: boolean;
 	/**
 	 * Replace the file whole or not at all: a fresh file beside it, named `.`, the name, `.`,
-	 * six random letters, and `.tmp`, is written, flushed to storage, and renamed over it,
+	 * six random letters or digits, and `.tmp`, is written, flushed to storage, and renamed over it,
 	 * then the directory is flushed, so a reader, and the file after a crash, sees the old
 	 * contents or the new, never part of either. Without `mode` the new file keeps the bits of
 	 * the one it replaces. The path's entry is a regular file or nothing: a final symlink is
@@ -955,7 +955,7 @@ const to_beside_stem = (name: string): string => {
  * `write` with `atomic`, as the runtime's builtin does it: the entry at the path, its final
  * symlink kept, is a regular file or nothing, a symlink refused, never followed nor replaced;
  * a fresh file beside it, made exclusively with no symlink followed, under `.`, the name cut
- * by `to_beside_stem`, `.`, six random letters, and `.tmp`, is written, flushed to storage, and
+ * by `to_beside_stem`, `.`, six random letters or digits, and `.tmp`, is written, flushed to storage, and
  * renamed over it, then the directory is flushed. The new file has `mode` (less the umask) where
  * it's given, else the bits of the file it replaces, set as they are, else `0o666` less the
  * umask. A step that fails removes the fresh file, best effort, and is the failure. The
