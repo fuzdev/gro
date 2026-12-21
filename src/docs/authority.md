@@ -299,6 +299,40 @@ The terminal is a channel too: confined output can carry escape sequences, so th
 (a child's inherited terminal stays unescaped, and gro escapes none yet, [run](run.md#what-a-run-reaches)) and never to print a grant diff inside a run's output
 ([box](box.md#designed)).
 
+### What holds today, asset by asset
+
+What the release holds for each asset above, on Linux with Landlock's sixth ABI and, for `gro run`, a snapshot build.
+Under a command, a cell is what its code reaches, Gro's own and the project's config, genfiles, and listed tasks with the packages they import, and what its tools reach;
+under `gro run`, what the script and its packages reach, then what the box leaves to a program the run starts.
+The link check holds a package to what it obtains by import, and a package handed a handle, or one that patches the shared prototypes while those stay mutable, holds what that reaches ([the policy file](#the-policy-file)).
+
+| asset | `gro <command>`, boxed | `gro run`, boxed | rules |
+| --- | --- | --- | --- |
+| environment variables | svelte-kit, vitest, eslint, svelte-check, and tsc get the whole environment, the command's other programs the names their grant lists (git's `GIT_*` among them), and the project's config and genfiles what the command's grants hold | the project's modules read the names `--allow-env=` grants; a program gets the base set and what its `pass_env` names within the flags, and git, cargo, and rustup some of their own unasked | [box](box.md#what-a-commands-box-admits), [run](run.md#the-grant-flags) |
+| `.env*` and other secrets in the project, `.git/config` among them | every process reads the project whole | the project's modules read the project whole with no flag, a package what its entry accepts or what it's handed, and every process in the box reads it whole; for an entry in no project, only what a flag names of its directory | [run](run.md#what-a-run-reaches), [box](box.md#what-a-commands-box-admits) |
+| packages and checkouts linked into the project from outside | read whole, `.env*` included, once this machine trusts each (a linked worktree's main checkout's `node_modules` without asking) | the same (an entry in no project reads none) | [machine trust](box.md#machine-trust) |
+| credentials under the home directory (`~/.ssh`, `~/.npmrc`, cargo's `credentials.toml`) | unreadable but what a flag names, and git's credential store where your git config names it as an include, `core.excludesFile`, or `core.attributesFile`, for a command that may start a program | the same, the credential store for a run granted `git` | [box](box.md#what-git-cargo-and-rustup-read) |
+| tokens in git's and cargo's config files | git's global config read by a command that may start any program, cargo's config files by one granted `cargo` | git's read by a run granted `git`, cargo's by one granted `cargo` | [box](box.md#what-git-cargo-and-rustup-read) |
+| the project's files, as code a later command runs | a check-mode command, `test`, `typecheck`, and `lint` write only their tools' tool directories (`format --check` none); a writing command, a task listed with one, or `--allow-write=.` every top-level entry but `.git`, `node_modules`, the dot-entries, symlinks, hard-linked files, and the policy file, and what any `--allow-write=` names, an entry the box leaves out included when the flag names it; a tool also what `--allow-run-write=` names for it | the project's modules write only where `--allow-write=` names, the box keeping a write on the root off the same entries; a program writes only where `--allow-run-write=` names | [checks](checks.md#what-a-command-reads-and-writes), [the time-shifted write](#the-time-shifted-write), [box](box.md#gro-run) |
+| your other files | unreadable but what a flag names, the directories this machine trusts, the programs the run pins, and what git reads there, a linked worktree's main checkout's `.git` among it, for a command that may start a program, and what cargo and rustup read there for a command granted them; unwritable but what a write flag names and the run's temp directory | the same, git's reads only for a run granted `git`, cargo's and rustup's only for their programs | [box](box.md#what-a-commands-box-admits) |
+| the network | the run's own loopback for a command that may start a program, where unprivileged user namespaces are allowed, and otherwise no internet socket at all | the same for a run that may start a program; the script reaches none, `net` being unbuilt | [box](box.md#namespaces) |
+| other processes | every process's command line and status read through `/proc`; the environment, memory, and working directory of a process outside one's own box, and a signal to one, refused | the same, the script reading `/proc` only as `--allow-read=` names it | [box](box.md#what-a-commands-box-admits) |
+| the terminal | output written unescaped, to the terminal and to the logs that keep it, CI's public ones included; a child that inherits the terminal writes to it raw but can't inject input | the same | [box](box.md#the-terminal) |
+
+In either run's box a path's metadata stays readable everywhere, the mode and times of a file your user owns stay changeable, and its attribute flags where the box opens it,
+an inotify watch tells the names of entries made, changed, and removed in any directory your user can reach,
+and a hard link made outside the run, in a tree the box reads, reads as the file it links ([what the release leaves](#what-the-first-release-is-for)).
+Inside any directory a run writes, a `.git`, a `node_modules`, or a nested project's `gro.policy.json` stays writable, which Landlock can't carve out,
+and the project's config or a genfile under `gen`, `sync`, or `--allow-write=.`, or its Vite config wherever `svelte-kit` runs, a plain `check` included, can plant a file in `node_modules/$app` that later typechecks read.
+A tool directory two tools write is each one's, so one plants there what the other runs.
+An engine exploit in either run reaches what that run's box reads and writes, and its process's whole environment.
+
+`gro eval` reaches less than either: its box reads its project and each package linked into it whole, `.env*` included and no machine trust asked, though only module files load;
+it writes nothing, starts nothing, and opens no socket, and its environment, cleared before any of its code runs, stays in its memory for an engine exploit ([eval](eval.md#the-box)).
+In no box only the runtime's own checks hold:
+a `gro run` under `GRO_FALLBACK=all` where the box can't go up keeps them, so `--allow-write=.` writes `.git` and `--allow-read=/proc` reads every environment of your user's, its own included;
+`gro run -A` keeps none, and a command on the Node gro, a fallback's included, is confined by nothing.
+
 ### The time-shifted write
 
 What a command writes into the project is code the next unconfined command may run,
