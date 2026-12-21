@@ -708,23 +708,25 @@ Exit 2 is one of:
 
 ### Exit codes and signals
 
-An entry that fails to resolve on an I/O error or a symlink loop exits 1, not 2.
-`exit` ends the process inside the call: no `finally` block runs, no queued job, no timer, and an error then unwinding isn't reported.
-An `import()` or a call refused by rule turns a `0` into `1` however the run ended, `exit(0)` included, and leaves any other code as it is,
-and its lines are printed before the process ends.
-An `import()` whose graph is still loading when `exit` is called is abandoned where it is:
-a refusal the graph would meet later is never reached, so it neither fails the run nor prints.
-A top-level `await` nothing settles or waits on exits 1, where Node exits 13.
-A `SIGINT`, `SIGTERM`, or `SIGHUP` that ends a run that started a child ends it by that signal, as with none,
-once the groups its children lead are killed and, for a `SIGTERM` or a `SIGINT` or `SIGHUP` a process sent, the signal is passed on to its children in its own group,
+Each row below is held by the test it names, in the file of `gro_cli`'s `tests/` beside it, or by none.
+
+| case | how it ends | held by |
+| --- | --- | --- |
+| an entry that fails to resolve on an I/O error or a symlink loop | exit 1, not 2 | `an_entry_in_a_symlink_loop_exits_1` (`run/resolution.rs`); none for an I/O error |
+| `exit` | the process ends inside the call: no `finally` block runs, no queued job, no timer, and an error then unwinding isn't reported | the `exit_in_finally`, `exit_while_unwinding`, and `exit_in_a_timer` cases of `the_exit_code_is_the_program_s_or_the_failure_s_and_a_refusal_fails_a_0` (`run/refusals.rs`); none for a queued job |
+| an `import()` or a call refused by rule | a `0` turned into `1` however the run ended, `exit(0)` included, any other code left as it is, and its lines printed before the process ends | `the_exit_code_is_the_program_s_or_the_failure_s_and_a_refusal_fails_a_0` (`run/refusals.rs`) |
+| an `import()` whose graph is still loading when `exit` is called | abandoned where it is, so a refusal the graph would meet later is never reached, and neither fails the run nor prints | `an_import_still_loading_at_exit_is_abandoned_unrefused` (`run/refusals.rs`) |
+| a top-level `await` nothing settles or waits on | exit 1, where Node exits 13 | `an_unsettled_top_level_await_exits_1` (`run/basics.rs`) |
+| a `SIGINT`, `SIGTERM`, or `SIGHUP` that ends a run that started a child | by that signal, as a run with no child ends, once its children are dealt with as the paragraph below says | `a_signal_ending_the_run_kills_its_groups_and_is_passed_on`, `a_terminal_s_interrupt_ends_the_run_and_reaches_a_child_in_its_group`, `a_second_sigterm_during_the_handler_s_scan_kills_every_group`, and `a_failed_run_whose_program_was_interrupted_says_so_in_one_line` (`run/spawn.rs`) |
+| a panic | exit 101 in a debug build; a release build aborts | none |
+| `--version` or `--help` whose stdout can't be written (a pipe whose reader closed) | exit 1, naming the failure on stderr; a stderr that can't be written is ignored | `a_closed_stdout_fails_the_write_without_a_panic` (`run/usage.rs`); none for a stderr that can't be written |
+
+A `SIGINT`, `SIGTERM`, or `SIGHUP` that ends a run that started a child ends it once the groups its children lead are killed and, for a `SIGTERM` or a `SIGINT` or `SIGHUP` a process sent, the signal is passed on to its children in its own group,
 a child launching as the signal arrives among them, waited for up to a second;
 a terminal's Ctrl-C or hangup isn't passed on, as the terminal delivers it to those children itself,
 and a `SIGTERM` that arrives while a `SIGINT` or `SIGHUP` ends the run is passed on too, unless the run started with `SIGTERM` ignored or the `SIGTERM` comes once those children are reached
 ([spawn, call by call](host_modules.md#spawn-call-by-call)).
 Where a child was alive, a run in its box then prints `note: interrupted; a boxed program that looked stuck may have been waiting on the network or an unreadable directory (--allow-read=)` on stderr, once, before it dies, after a newline where stderr is a terminal.
-A panic exits 101 in a debug build; a release build aborts.
-`--version` or `--help` whose stdout can't be written (a pipe whose reader closed) exits 1,
-naming the failure on stderr; a stderr that can't be written is ignored.
 
 ## Designed
 
