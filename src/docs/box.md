@@ -138,7 +138,7 @@ A run that fails after a tool it started did ends with a `note:` line naming the
 
 The box is a [boundary](glossary.md#boundary), the kernel's, against the project's code and tests, the tools and their children, and an engine exploit,
 and opening each rule and tool directory with every symlink refused is part of it, against a link planted by an earlier run.
-What defeats it: a write into a write root that a later unconfined command runs, the mode and time gap the seccomp denylist states ([what a command's box admits](#what-a-commands-box-admits)), a hard link made outside the run,
+What defeats it: a write into a write root that a later unconfined command runs, the mode and time gap, which Landlock doesn't check and the seccomp denylist leaves open ([what a command's box admits](#what-a-commands-box-admits)), a hard link made outside the run,
 a secret the rules let it read, like `.env*` in the project or in a package linked into it,
 a `.git`, a `node_modules`, or a nested project's `gro.policy.json` inside an included directory, which Landlock can't carve out, what the run prints, and a kernel bug.
 Every `note:` line and refusal message it prints is a [review signal](glossary.md#review-signal) the run's code can also print.
@@ -375,9 +375,12 @@ anything else that keeps a rule from opening, like a symlink on its path, refuse
   which every program the run starts inherits, so a crash writes no memory or environment to disk,
   a guardrail against that accident and not a wall, since deliberate code writes what it holds into a write root;
   a process changes only its own limits, the denylist refusing a limit set on another.
-- **The environment:** the run's programs see the run's own, as on Node, but for the temp and XDG variables above
-  and the vendored `deno_core`'s diagnostic variables, `DENO_STARTUP_PHASES`, `DENO_LOG_LAZY_LOAD`, and `DENO_SNAPSHOT_IMPORT_GRAPH`,
-  which the run removes for itself and its tools ([run](run.md#the-process)).
+- **The environment:** the run changes the temp and XDG variables as above,
+  and removes the vendored `deno_core`'s diagnostic variables, `DENO_STARTUP_PHASES`, `DENO_LOG_LAZY_LOAD`, and `DENO_SNAPSHOT_IMPORT_GRAPH`,
+  for itself and its tools ([run](run.md#the-process)).
+  Each program it starts gets a cleared environment with the base set and what it's passed ([spawn](host_modules.md#spawn)),
+  which for svelte-kit, vitest, eslint, svelte-check, and tsc is all of the run's, for the rest of the builtins' programs the variables their grant names, like git's under `check`,
+  and for a program a flag grants what its `pass_env` names within what `--allow-run-env=` and the program's own defaults allow ([run](run.md#the-grant-flags)).
 
 The realm and the box are derived from the same run, and the box's plan feeds the realm one root back, the linked `node_modules` above.
 The realm's roots are directories, and its write on the project is the project root;
