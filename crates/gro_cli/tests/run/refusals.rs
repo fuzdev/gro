@@ -806,10 +806,6 @@ fn a_refusal_that_is_the_run_s_error_prints_once() {
         ),
     ] {
         let fixtures = temp_fixtures(&format!("refused_error_{name}"), &[("main.js", source)]);
-    refused(
-        "peer/out_of_range.js",
-        "and the project installs version 0.0.0 at",
-    );
         let run = run_in(&fixtures, "main.js");
         assert_eq!(run.code, 1, "{name}: {}", run.stderr);
         assert_eq!(run.stdout, "", "{name}");

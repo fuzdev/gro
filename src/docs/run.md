@@ -287,7 +287,7 @@ These flags widen a run's grants, for that run only:
   a script at a `node_modules/.bin` name with the `node` it runs under, read from its `#!` line, which must name `node` through `/usr/bin/env`;
   a name that finds nothing is no error, and `find` returns `null` for it.
   Each program runs in a kernel box of its own inside the run's ([box](box.md#gro-run)), writing only a temporary directory of its own and what `--allow-run-write=` names for it,
-  and reading what the run's box reads, git's home config among it only when `--allow-run=` names `git`, and cargo's and rustup's files only when it names `cargo` or a program rustup runs,
+  and reading what the run's box reads, git's home config among it only when `--allow-run=` names `git`, and cargo's files only when it names `cargo`, and rustup's only when a program it names is rustup's, like a rustup `cargo`,
   but an entry in no project's own directory, its working directory among it, which a program reads only as a flag names it (`--allow-read=.` from there).
   Any other program installed under the home directory reads its own files only as a flag names them.
   `cargo` needs only its writes named, `--allow-run=cargo --allow-run-write=cargo:target`, rustup's `cargo` too: the box reads its config files, its registry and git checkouts, and rustup's toolchains,
@@ -309,7 +309,7 @@ These flags widen a run's grants, for that run only:
 - `--allow-run-env=A,CARGO_*` lets the programs `--allow-run=` grants, and those found beneath what `--allow-run-in=` grants, be passed these variables, when a program's `pass_env` names them:
   each an exact name, or a `PREFIX_*` glob, which covers every name it starts and lets `pass_env` name a glob within it.
   It's repeatable, its names one set, and it's a usage error without `--allow-run=` or `--allow-run-in=`, bare, or naming what no variable can be named: an empty name, a NUL byte, a `=`, a `*` before a name's end, or `*` alone, which would pass every variable without saying so.
-  `gro` reads each exact name by name, and the whole environment only when a glob is granted, as `GIT_*` is to a run granted `git`, keeping what a glob covers, so the run holds no variable it could pass no child;
+  `gro` reads each exact name by name, and the whole environment only when a glob is granted, as `GIT_*` is to a run granted `git`, keeping what a glob covers, so the run hands its code no variable it could pass no child, though its process's environment keeps every variable it started with ([box](box.md#what-a-commands-box-admits));
   a script reads none of them: the spawn module gives a child what its program's options name, and no member returns a value.
   A variable of the base set needs no grant: `pass_env` may name one exactly, since every child is given it.
   Neither do these, for that program alone, granted by `--allow-run=`:

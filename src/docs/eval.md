@@ -409,6 +409,8 @@ a file, a socket, or a device its parent left open, which the box, gating only n
 If they can't be closed, the eval fails as `environment`.
 Then it clears its environment, from its one thread, so nothing it runs after,
 deno_core, V8, ICU, or glibc, reads a variable, and `RUST_BACKTRACE` has no effect on a panic; if it can't, the eval fails as `environment`.
+The cleared variables' strings stay in the process's memory, where the kernel put them as it started,
+so the clearing keeps a library from reading a variable and not an engine exploit from reading the memory.
 Then it caps its memory ([the engine](#the-engine)), before any thread starts, so the cap holds for every thread; if it can't, the eval fails as `environment`.
 The dynamic loader reads its own variables (`LD_PRELOAD`, `LD_LIBRARY_PATH`, glibc's tunables) before that, at exec.
 The process resolves the module and finds the roots on a thread it then ends,

@@ -379,6 +379,8 @@ anything else that keeps a rule from opening, like a symlink on its path, refuse
 - **The environment:** the run changes the temp and XDG variables as above,
   and removes the vendored `deno_core`'s diagnostic variables, `DENO_STARTUP_PHASES`, `DENO_LOG_LAZY_LOAD`, and `DENO_SNAPSHOT_IMPORT_GRAPH`,
   for itself and its tools ([run](run.md#the-process)).
+  Every other variable it started with stays in its own environment, a `gro run`'s too, where an engine exploit reads it ([above](#what-it-holds-and-what-it-leaves));
+  only `gro eval` clears its environment ([eval](eval.md#before-the-box-goes-up)).
   Each program it starts gets a cleared environment with the base set and what it's passed ([spawn](host_modules.md#spawn)),
   which for svelte-kit, vitest, eslint, svelte-check, and tsc is all of the run's, for the rest of the builtins' programs the variables their grant names, like git's under `check`,
   and for a program a flag grants what its `pass_env` names within what `--allow-run-env=` and the program's own defaults allow ([run](run.md#the-grant-flags)).
@@ -487,7 +489,7 @@ The flags widen it as a command's grant flags do: a write flag naming the root g
 so `--allow-write=.` writes neither `.git` nor a new top-level entry, and one holding the root is refused;
 a relative flag path through a symlink is noted, never refused, the command line being the person's ([run](run.md#the-grant-flags)).
 Its linked packages, and where a symlinked `node_modules` leads, need this machine's trust as a command's do ([above](#machine-trust)).
-A run that may start a program gets the pinned files, `node_modules`, and its private directory, with git's home config and the project's git directories outside the root only when `--allow-run=` names `git`, and what cargo and rustup read outside the project only when it names them ([above](#what-git-cargo-and-rustup-read));
+A run that may start a program gets the pinned files, `node_modules`, and its private directory, with git's home config and the project's git directories outside the root only when `--allow-run=` names `git`, what cargo reads outside the project only when it names `cargo`, and what rustup reads outside it only when a program it names is rustup's ([above](#what-git-cargo-and-rustup-read));
 each program runs in a box of its own ([below](#a-box-for-each-tool)), writing what `--allow-run-write=` names for it.
 A program reads an entry in no project's directory, its working directory among it, only as `--allow-read=` or `--allow-run-in=` names it (`--allow-read=.` from there), or all of it as `--allow-run-write=` names it for that program;
 a `node_modules` there, or the one it links to, gets no rule of its own, since the run reads such an entry's modules, a project nested in its directory and that project's packages included, before the box goes up, and only beneath that directory or one `--allow-read=` names.

@@ -153,8 +153,8 @@ A run that records nothing (every run but `gro eval`'s) searches once per import
 the package's next subpath from that directory is found where the first search ended,
 its `package.json` looked up again (and parsed again if it changed),
 but no walk, `node_modules` lookups, or world-writable checks are made again.
-After the first search from a directory, a package installed nearer it, or a symlink to it pointed elsewhere while its old target remains, isn't found from there,
-and a package whose holder turns world-writable isn't refused there.
+From that directory a package installed nearer, or a symlink to it pointed elsewhere while its old target remains, isn't found,
+and a package whose holder turns world-writable during the run isn't refused.
 
 ### A Node built-in's refusal
 
@@ -181,15 +181,6 @@ and as in Node, an array falls back past the first three but not past text that 
 A caught `import()` of an `"exports"` or `"imports"` target refused for starting with `../` or `/`, for a URL (`node:fs` included), for a `.`, `..`, or `node_modules` segment (or an `"imports"` one for an empty segment, where an `"exports"` one loads), or for leaving its directory fails the run,
 and one of a target that names nothing (`"x.js"` in `"exports"`, `".x"` in `"imports"`) or isn't a target at all (a number), which Node refuses too, doesn't ([run](run.md#a-refusal-fails-the-run)).
 Of an array's invalid targets, the last decides, as it decides the error: `["../x.js", 1]` doesn't fail the run, and `[1, "../x.js"]` does.
-
-### A refused grant
-
-A module of an installed or linked package refused a builtin module's grant gets a message naming the grant and the package, then why, with a fix where there is one.
-Where an entry of the [policy file](authority.md#the-policy-file) can accept the grant, it names what the file would have to accept.
-Where no entry can name the package, it says why and gives a fix, like handing the package what it needs from the project's code.
-Where what the project root's own `node_modules` holds under that name couldn't be looked for, it says so and gives no fix.
-Where the file can't accept that grant yet, it says so, and that the project's code can hand the package what it needs or the project can use a version of it that doesn't import it.
-Where the file accepts the package but it wasn't installed as the run started, the file accepts another copy of it, or the copy it accepts couldn't be looked for, the message says so and gives no fix.
 
 ### Reserved specifiers
 
