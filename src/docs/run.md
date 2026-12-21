@@ -337,8 +337,8 @@ These flags widen a run's grants, for that run only:
 The vendored `deno_core` reads three diagnostic variables of its own, which a run in the box removes and a run in no box leaves in place
 (`gro eval` clears its environment):
 `DENO_STARTUP_PHASES` and `DENO_LOG_LAZY_LOAD` print startup timings and lazy loads to stderr,
-and `DENO_SNAPSHOT_IMPORT_GRAPH` names a file every module's imports are appended to, a write outside every grant,
-the process stopping when the file can't be opened.
+and `DENO_SNAPSHOT_IMPORT_GRAPH` names a file every module's static imports and each lazy load are appended to, a write outside every grant,
+the process ending on a panic at the first one when the file can't be opened.
 
 A run that grants a program (`--allow-run=`, `--allow-run-in=`, or `-A`) raises its soft limit on open descriptors to the hard one as it starts, as Node does, so many children with their pipes fit,
 and each child inherits the raised limit; a raise the kernel refuses leaves the limit as it was and the run going, as on Node.
