@@ -485,8 +485,8 @@ and a package's module imports them as the project's does (built on gro, [host m
 - **Its packages widen no run.** A package holds only what's both accepted and granted to the run, checked as its import links,
   so what `packages` accepts changes nothing else: not what the project's modules hold, not the box, not a program, and not which Gro a command runs on.
   `tasks` decides two of those for one command, `gro task <path>` of a task it lists: that gro runs it rather than the Node gro, and that its run holds the grants of the builtins its entry lists ([its tasks](#its-tasks)).
-  No command gro runs in its box writes the file itself: the run's box leaves it out of the top-level entries it writes,
-  so a genfile under `gro gen` or a listed task can't change what the next run accepts or lists; the Node gro, a `gro run` in no box, an editor, or a shell still can.
+  No boxed run of its project writes the file itself: the run's box leaves it out of the top-level entries it writes,
+  so a genfile under `gro gen` or a listed task can't change what the next run accepts or lists; the Node gro, a `gro run` in no box, an editor, or a shell still can, and so can another project's boxed run granted a write on a directory holding it.
   It holds for every run in the project that reads it, whatever the entry.
 - **An entry is one package**, the one at that name in the project root's own `node_modules`, by its real directory as the run starts,
   and what the directory's `package.json` names it decides nothing.
