@@ -193,6 +193,7 @@ In the box the project is read-only but for the command's own [write roots](glos
 Under your home directory the run reads only the project's own trees, the directories outside it that this machine trusts for it, the programs the run pins,
 what git reads there, what cargo and rustup read there when a flag grants them, and what a grant flag names ([box](box.md#what-a-commands-box-admits)).
 A project whose `node_modules` links a directory outside it, like a sibling checkout, is refused until you trust that directory with `gro trust` ([box](box.md#machine-trust)).
+[checks](checks.md) has the walls a project's own checks meet first, and the flag for each.
 
 `tsconfig.json`:
 

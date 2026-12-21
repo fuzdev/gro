@@ -6,6 +6,7 @@
 > **status**: built are `gro eval`'s box ([eval](eval.md#the-box)), the run's box every command of Gro's and every `gro run` but `-A` starts in
 > ([below](#what-a-commands-box-admits), [`gro run`](#gro-run)), and the narrower box of each tool it starts ([below](#a-box-for-each-tool)).
 > The read-deny overlay and the rest here not marked built are designed.
+> [status](status.md) is the one table of what's built across the runtime's docs.
 
 The runtime checks authority twice.
 Its own checks are fine-grained: a file carved out of a tree, a hostname, an environment variable by name.

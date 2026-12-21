@@ -3,33 +3,31 @@
 > Gro's experimental JS runtime: a Rust binary on V8 with granular control over what code can reach;
 > why it exists, the model in a page, the design, and the roadmap
 
+Gro is becoming its own JS runtime, a Rust binary on V8, built on web standards instead of Node compat.
+What it runs sits in a Linux kernel [box](box.md), each program it starts in a narrower one,
+and its code reaches the OS only through imports,
+so what a dependency asks for shows in review, and the box bounds the rest.
+As designed, a run in a project needs no flags:
+which package may import what is a fact of the import graph and the [policy file](glossary.md#policy-file), reviewed like a lockfile.
+Runs can be [hermetic](glossary.md#hermetic) too, with clock and randomness fixed or denied,
+so what a run depends on is known and it can replay and cache, as `gro eval` does today, with the gaps [eval](eval.md#the-graph) lists.
+It's designed to make what your dependencies and your agents can reach visible, reviewable, and bounded.
+
 > **status**: experimental, with the direction settled and the design in progress.
-> Built as `gro`, beside [the Node gro](glossary.md#the-node-gro), for x86_64 Linux alone (its crates refuse to compile for another OS):
->
-> - `gro run <file>` runs a JS or TypeScript module from disk on V8, using Deno's libraries,
->   with strict resolution and [origin containment](glossary.md#origin-containment) ([run](run.md))
-> - `gro eval <module>` evaluates one to JSON data, [jitless](glossary.md#jitless), with the clock and randomness denied
->   and its heap, memory, and time limited ([eval](eval.md))
-> - `gro <command>` runs a command of Gro's, like `gro check`, from Gro's own code embedded in the binary,
->   its grants read natively from the [command's closure](glossary.md#commands-closure) ([Gro's workflow](#gros-workflow-on-the-runtime)).
->   A command it leaves to Node runs on the project's Node gro and says why,
->   and a [fallback](glossary.md#fallback) the project's files or the host decide is refused unless `GRO_FALLBACK=all`
->
-> What gro runs itself runs in a kernel [box](box.md), but `gro run -A`, a `gro run` that `GRO_FALLBACK=all` lets run in none, and a bare `gro`, `gro -v`, `gro --version`, `gro policy`, `gro trust`, `gro untrust`, and the help of gro and of `run`, `eval`, and those three (`gro --help`, `gro help run`, `gro run --help`), which run no JS.
-> Eval's is read-only to its project. A run's or a command's holds every program or tool it starts,
-> each in a narrower box of its own inside it, so a program a run grants is bounded by those boxes' rules ([box](box.md#gro-run)), not by the grants.
-> Neither the run's box nor a program's caps CPU, memory, or descriptors ([box](box.md#resource-limits)),
-> and `gro run -A` is an ordinary process with your user's authority.
->
-> Designed, not built: `net`, `watch`, and `stdin`, the host modules [host modules](host_modules.md#the-modules) doesn't mark built (every host module exists as its Node implementation),
-> the grant flags beyond those listed in [run](run.md#usage), the policy file past what [it accepts so far](authority.md#the-policy-file), and the [seal](glossary.md#seal) on the global object.
-> Until they land, `gro run` gives code no API past its own module graph, the console, and the builtin modules that table marks built.
-> The [roadmap](#roadmap) marks what's built, the design doesn't have every answer yet ([open questions](#open-questions)),
+> Built as `gro`, beside [the Node gro](glossary.md#the-node-gro), for x86_64 Linux alone (its crates refuse to compile for another OS).
+> [status](status.md) is the one table of what's built and what's designed.
+> In short, `gro run <file>` ([run](run.md)), `gro eval <module>` ([eval](eval.md)), and Gro's check commands ([checks](checks.md)) run today, each in a kernel [box](box.md) but `gro run -A`, where the box can go up,
+> while `net`, `watch`, and `stdin`, the policy file past what [it accepts so far](authority.md#the-policy-file), and the [seal](glossary.md#seal) on the global object aren't built.
+> `gro --version`, `gro policy`, `gro trust`, `gro untrust`, and the help of gro and of `run`, `eval`, and those three run no JS, in no box (a builtin's `--help` runs in the box),
+> and until the host modules land `gro run` gives code no API past its module graph, the console, and the builtin modules [host modules](host_modules.md#the-modules) marks built.
+> The design doesn't have every answer yet ([open questions](#open-questions)),
 > and feedback is welcome in [discussions](https://github.com/fuzdev/gro/discussions).
 
 The runtime's docs:
 
 - [quickstart](quickstart.md) - the short path in: what gro needs, building it, a confined run, a package's grant, and `gro check` in its box, and what it doesn't hold
+- [status](status.md) - what's built and what's designed, in one table
+- [checks](checks.md) - running a project's checks in the box: what to install, what each command writes, the walls met first, and the flag for each
 - [runtime](runtime.md) (this doc) - why it exists, the model in a page, the design, and the roadmap
 - [authority](authority.md) - the security model: grants and the policy file, run kinds, what holds by construction, the threat model, imports or globals
 - [box](box.md) - the kernel layer under the runtime's checks: what Landlock and seccomp hold and can't, the one namespace the box takes, the box a command of Gro's and `gro run` start in and the one each tool runs in inside it, what git, cargo, and rustup read, this machine's trust of directories outside the project, the terminal, and limits
@@ -42,17 +40,6 @@ The runtime's docs:
 - [comparison](comparison.md) - against Node, Deno, and Bun, with the measured startup and size
 - [glossary](glossary.md) - the terms these docs use, each defined once
 - building and installing it - [install](#install), below, and the README's [Develop](../../README.md#develop) section
-
-Gro is becoming its own JS runtime, a Rust binary that embeds V8,
-built on web standards instead of Node compat,
-with granular control over what code can reach.
-As designed, a run is confined by default:
-its code reaches only what it imports or is handed,
-so what a run can reach is a static fact about its import graph, its [policy file](glossary.md#policy-file), and any flags the run is given,
-reviewed like a lockfile.
-Runs can be [hermetic](glossary.md#hermetic) too, with clock and randomness fixed or denied,
-so what a run depends on is known and it can replay and cache, as `gro eval` does today, with the gaps [eval](eval.md#the-graph) lists.
-It's designed to make what your dependencies and your agents can reach visible, reviewable, and bounded.
 
 Its primary verb is `gro run <file>`,
 which runs one module graph with no ambient authority,
@@ -388,33 +375,21 @@ where the host modules and grants land with their first consumer.
       with probes for a symlink and a hard link out of the roots, each killed syscall, a same-realm `then` patch,
       an escape sequence in confined output, and a child reaching a unix socket,
       with the type strip fuzzed over real packages, since it runs on `node_modules`
-      (built so far: the escape suite's kernel and realm batteries, run from each place code runs under `gro run` and each command that runs on gro,
-      the grant sets enumerated from the grants table with a vantage for each plan, program box, and command,
-      every route to a host module from each origin, and the probes for a symlink and a hard link out of the roots,
-      the killed syscalls sampled by family, every call eval's filters refuse made under them,
-      a same-realm `then` patch, and a child reaching a unix socket,
-      every method of every kind of handle called on each other kind and on forgeries of its own,
-      the static imports Gro reads of a module compared with those V8 requests,
-      over Gro's own source in every test run and over real packages by hand,
-      and the [authority map](authority.md#the-authority-map) of every member in each kind of run, with the forgeries of its hooks and slots)
+      ([built so far](#the-security-gate-so-far))
 - [ ] startup: Gro's own code embedded in the binary, stripped at build time and loaded when a run first imports it,
-      with V8's code cache of it and of the peer files it loads made at build time (built for `gro run` and `gro <command>`),
-      and lazy host init (built for the builtin modules, each run on its first import, and for the web globals that load at their first use), with no code cache a run writes
-- [ ] the seal on the global object, with named exceptions (a free `fetch`'s uncaught error ending with a hint naming the import is built)
+      with V8's code cache of it and of the peer files it loads made at build time,
+      and lazy host init, with no code cache a run writes ([design](#design) marks what's built of its cache and host init)
+- [ ] the seal on the global object, with named exceptions
 - [ ] lockdown, freezing the intrinsics of every confined run, prototyped and built after the first release;
       until it lands a package's `fs` view is a guardrail, and a package accepted nothing can catch, by patching a shared prototype,
       what an accepted one passes through it ([authority](authority.md#open-questions))
-- [ ] the host modules (fs, spawn, watch, net, and the process modules), the grants
-      (built so far: the link-time check, the modules [host modules](host_modules.md#the-modules) marks built, and the flags [run](run.md#usage) lists),
-      and the policy file, enforced ([built so far](authority.md#the-policy-file) for the package grants that scope nothing and `fs`), with the box under every run and its children
-      (built for every command of Gro's and every `gro run` but `-A`, on gro where the box can go up, each program in a box of its own inside it,
-      [box](box.md#the-box-for-runs-and-children)), landing with Gro on Gro
+- [ ] the host modules (fs, spawn, watch, net, and the process modules), the grants, and the policy file, enforced,
+      with the box under every run and its children, landing with Gro on Gro ([status](status.md) has what's built of each)
 - [x] each tool in a box of its own inside the run's, writing only the directories the grants table names for it
       ([box](box.md#a-box-for-each-tool))
 - [ ] the first release, Gro running on this runtime, for Linux x86_64;
       the tool that installs it records the binary's hash as a pin,
-      which the caller of `gro eval` verifies before every spawn
-      (no binary release is attached yet, and the binary has no version or tag of its own)
+      which the caller of `gro eval` verifies before every spawn ([install](#install))
 - [ ] macOS and Windows builds, each with its own sandbox design
 - [ ] binary-only, where gro replaces the Node gro's CLI, the npm package carries types, and the crates publish
 - [ ] serving and types from gro, so fuz_app's server side runs on Gro
@@ -430,8 +405,7 @@ where the host modules and grants land with their first consumer.
 - [x] the Deno exit: config eval is on `gro eval`, and the stack's other Deno uses moved to Node,
       `deno task` becoming npm scripts or gro tasks
 - [ ] Gro on Gro, with tasks, gen, and check running on the runtime and enforcing the policy file
-      (built so far, `gro <command>` runs the builtins on the runtime, held to their closure's grants, in the run's box,
-      unless the command needs a fallback to Node, as a project task the policy file doesn't list does; the CLI passes every host module)
+      ([status](status.md#gros-commands) has the commands gro runs so far; the CLI passes every host module)
 - [ ] bundled dev and build on the same host, and Vite leaves the loop
 - [ ] a test runner on the runtime, and with serving, Node leaves the stack's toolchain
 
@@ -449,6 +423,18 @@ Future (unknown order):
 Maybe later or never:
 
 - a custom V8 build
+
+### The security gate so far
+
+Built so far of the security gate are the escape suite's kernel and realm batteries, run from each place code runs under `gro run` and each command that runs on gro,
+the grant sets enumerated from the grants table with a vantage for each plan, program box, and command,
+every route to a host module from each origin, and the probes for a symlink and a hard link out of the roots,
+the killed syscalls sampled by family, every call eval's filters refuse made under them,
+a same-realm `then` patch, and a child reaching a unix socket,
+every method of every kind of handle called on each other kind and on forgeries of its own,
+the static imports Gro reads of a module compared with those V8 requests,
+over Gro's own source in every test run and over real packages by hand,
+and the [authority map](authority.md#the-authority-map) of every member in each kind of run, with the forgeries of its hooks and slots.
 
 ## Install
 

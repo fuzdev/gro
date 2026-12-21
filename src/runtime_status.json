@@ -1,0 +1,385 @@
+{
+	"description": "What gro, the runtime, has built and what it hasn't, by area, kept by hand: `src/docs/status.gen.md.ts` renders it into `src/docs/status.md` beside the rows it derives, and `src/test/runtime_status.test.ts` holds it to the builtins and to the docs it links.",
+	"states": [
+		{
+			"state": "built",
+			"means": "in gro today"
+		},
+		{
+			"state": "in part",
+			"means": "built for what the row names, the rest designed"
+		},
+		{
+			"state": "designed",
+			"means": "in the public design, not built"
+		},
+		{
+			"state": "planned",
+			"means": "a roadmap milestone with no public design yet"
+		},
+		{
+			"state": "later",
+			"means": "wanted, not scheduled"
+		}
+	],
+	"areas": [
+		{
+			"title": "Verbs",
+			"rows": [
+				{
+					"what": "`gro run <file>`, a JS or TypeScript module from disk, in the run's kernel box",
+					"state": "built",
+					"docs": [
+						"run.md",
+						"box.md#gro-run"
+					]
+				},
+				{
+					"what": "`gro eval <module>`, one module to JSON, jitless, with the clock and randomness denied, in a box of its own",
+					"state": "built",
+					"docs": [
+						"eval.md"
+					]
+				},
+				{
+					"what": "`gro <command>` for the check commands, from Gro's code embedded in the binary, in the run's kernel box",
+					"state": "built",
+					"docs": [
+						"task.md#a-command-on-gro",
+						"status.md#gros-commands"
+					]
+				},
+				{
+					"what": "`publish`, `deploy`, `commit`, and `changeset` as named unconfined phases",
+					"state": "designed",
+					"docs": [
+						"runtime.md#gros-workflow-on-the-runtime"
+					]
+				},
+				{
+					"what": "`gro policy`, which diffs and lists the policy file",
+					"state": "built",
+					"docs": [
+						"authority.md#listing-it"
+					]
+				},
+				{
+					"what": "`gro trust` and `gro untrust`, this machine's trust of directories outside a project",
+					"state": "built",
+					"docs": [
+						"box.md#machine-trust"
+					]
+				},
+				{
+					"what": "hermetic runs past `gro eval`, like gen files that replay and cache",
+					"state": "designed",
+					"docs": [
+						"authority.md#run-kinds"
+					]
+				}
+			]
+		},
+		{
+			"title": "Grants",
+			"rows": [
+				{
+					"what": "the link-time grant check, by origin, over the builtin modules",
+					"state": "built",
+					"docs": [
+						"authority.md#how-grants-are-proposed-and-accepted"
+					]
+				},
+				{
+					"what": "the grant flags `--allow-env=`, `--allow-read=`, `--allow-write=`, `--allow-temp`, `--allow-run=`, `--allow-run-in=`, `--allow-run-env=`, `--allow-run-write=`, and `-A`",
+					"state": "built",
+					"docs": [
+						"run.md#usage"
+					]
+				},
+				{
+					"what": "`--allow-net=` and the grant flags of the host modules to come",
+					"state": "designed",
+					"docs": [
+						"authority.md#how-grants-are-proposed-and-accepted"
+					]
+				},
+				{
+					"what": "a refused `import()`, and a call `env`, `fs`, or `spawn` refuses `not_granted`, failing the run caught or not",
+					"state": "built",
+					"docs": [
+						"run.md#errors-and-exit-codes"
+					]
+				},
+				{
+					"what": "the policy file's `packages`, accepting a package `args`, `exit`, `stdout`, `stderr`, and `fs`",
+					"state": "built",
+					"docs": [
+						"authority.md#the-policy-file"
+					]
+				},
+				{
+					"what": "the policy file's `packages`, accepting a package `env` and `spawn`",
+					"state": "designed",
+					"docs": [
+						"authority.md#the-policy-file"
+					]
+				},
+				{
+					"what": "the policy file's `tasks`, the project tasks `gro task <path>` runs on gro, each with the builtins it may invoke",
+					"state": "built",
+					"docs": [
+						"authority.md#its-tasks"
+					]
+				},
+				{
+					"what": "the policy diff in `gro check`, failing on a need the file could accept",
+					"state": "built",
+					"docs": [
+						"authority.md#in-gro-check"
+					]
+				},
+				{
+					"what": "a command that writes a package's entry, and a task's grants inferred from its graph",
+					"state": "designed",
+					"docs": [
+						"authority.md#the-policy-file",
+						"runtime.md#gros-workflow-on-the-runtime"
+					]
+				},
+				{
+					"what": "the deny overlays, checks of the runtime's own `fs` over `.env*`, credential files, and writes under `.git` and `node_modules`",
+					"state": "designed",
+					"docs": [
+						"authority.md#secure-by-default"
+					]
+				},
+				{
+					"what": "the access manifest, a record of what a run reached",
+					"state": "designed",
+					"docs": [
+						"glossary.md#access-manifest"
+					]
+				}
+			]
+		},
+		{
+			"title": "The kernel box",
+			"rows": [
+				{
+					"what": "`gro eval`'s box, read-only to its project, with no network, writes, or new processes",
+					"state": "built",
+					"docs": [
+						"eval.md#the-box"
+					]
+				},
+				{
+					"what": "the run's box, for every command of Gro's that gro runs and every `gro run` but `-A`",
+					"state": "built",
+					"docs": [
+						"box.md#what-a-commands-box-admits",
+						"box.md#gro-run"
+					]
+				},
+				{
+					"what": "a narrower box for each program a run starts",
+					"state": "built",
+					"docs": [
+						"box.md#a-box-for-each-tool"
+					]
+				},
+				{
+					"what": "the run's own network, a namespace with only loopback, for a run that may start a program where user namespaces allow one, else no internet socket at all",
+					"state": "built",
+					"docs": [
+						"box.md#namespaces"
+					]
+				},
+				{
+					"what": "machine trust of the directories outside a project its box reads",
+					"state": "built",
+					"docs": [
+						"box.md#machine-trust"
+					]
+				},
+				{
+					"what": "caps on a run's heap, time, and output",
+					"state": "designed",
+					"docs": [
+						"box.md#resource-limits"
+					]
+				},
+				{
+					"what": "a run's console output escaped for the terminal",
+					"state": "designed",
+					"docs": [
+						"box.md#the-terminal"
+					]
+				},
+				{
+					"what": "the security gate, escape probes under every grant set, the authority map its oracle",
+					"state": "in part",
+					"docs": [
+						"runtime.md#the-runtime",
+						"authority.md#the-authority-map"
+					]
+				}
+			]
+		},
+		{
+			"title": "Loading and the realm",
+			"rows": [
+				{
+					"what": "strict ESM resolution through `exports`, with origin containment",
+					"state": "built",
+					"docs": [
+						"resolver.md"
+					]
+				},
+				{
+					"what": "TypeScript by type stripping, erasable syntax only",
+					"state": "built",
+					"docs": [
+						"typescript.md"
+					]
+				},
+				{
+					"what": "JSON modules",
+					"state": "built",
+					"docs": [
+						"run.md#what-loads"
+					]
+				},
+				{
+					"what": "`.wasm` imports",
+					"state": "designed",
+					"docs": [
+						"run.md#what-loads"
+					]
+				},
+				{
+					"what": "the web globals `gro run` has, with no authority global among them",
+					"state": "built",
+					"docs": [
+						"run.md#the-global-scope"
+					]
+				},
+				{
+					"what": "`Headers`, `Request`, and `Response` as pure globals",
+					"state": "designed",
+					"docs": [
+						"run.md#the-global-scope"
+					]
+				},
+				{
+					"what": "Web Crypto past `digest`",
+					"state": "later",
+					"docs": [
+						"run.md#the-global-scope"
+					]
+				},
+				{
+					"what": "the WinterTC minimum common API, less `fetch`, which is an import",
+					"state": "planned",
+					"docs": [
+						"runtime.md#design"
+					]
+				},
+				{
+					"what": "the seal on the global object",
+					"state": "designed",
+					"docs": [
+						"authority.md#by-construction-or-by-default"
+					]
+				},
+				{
+					"what": "lockdown, freezing the intrinsics of every confined run",
+					"state": "designed",
+					"docs": [
+						"authority.md#open-questions"
+					]
+				},
+				{
+					"what": "a startup snapshot, Gro's own code embedded with its code caches, and builtin modules loaded at first import",
+					"state": "built",
+					"docs": [
+						"runtime.md#design"
+					]
+				}
+			]
+		},
+		{
+			"title": "Platforms and what's ahead",
+			"rows": [
+				{
+					"what": "Linux on x86_64, with Landlock at its sixth ABI for the box",
+					"state": "built",
+					"docs": [
+						"quickstart.md#what-it-needs"
+					]
+				},
+				{
+					"what": "a release binary, attached to the npm package's GitHub Release",
+					"state": "planned",
+					"docs": [
+						"runtime.md#install"
+					]
+				},
+				{
+					"what": "macOS and Windows, each with a sandbox design of its own",
+					"state": "planned",
+					"docs": [
+						"runtime.md#roadmap"
+					]
+				},
+				{
+					"what": "`gro_runtime` as a library other Rust binaries embed, and `engines.gro` pinning a project's range",
+					"state": "designed",
+					"docs": [
+						"runtime.md#design"
+					]
+				},
+				{
+					"what": "serving, a test runner, bundled dev and build, and types from gro",
+					"state": "planned",
+					"docs": [
+						"runtime.md#roadmap"
+					]
+				},
+				{
+					"what": "FFI as a grant, in a confined process of its own",
+					"state": "later",
+					"docs": [
+						"runtime.md#design"
+					]
+				}
+			]
+		}
+	],
+	"commands": {
+		"on_gro": [
+			"check",
+			"format",
+			"gen",
+			"lint",
+			"sync",
+			"test",
+			"typecheck"
+		],
+		"left_to_node": [
+			"build",
+			"changeset",
+			"clean",
+			"commit",
+			"deploy",
+			"dev",
+			"publish",
+			"reinstall",
+			"release",
+			"upgrade"
+		],
+		"own_words": [
+			"run"
+		],
+		"also_left_to_node": "`check --build`, a command that installs, like `sync --install`, `task`'s listing, and a project task the policy file doesn't list"
+	}
+}

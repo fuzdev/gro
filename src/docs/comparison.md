@@ -217,7 +217,7 @@ Gro's cells for a feature start with one of these words:
 | steward           | OpenJS Foundation   | Cloudflare, maintenance only, end of life October 2027     | Anthropic, since December 2025 | fuz                            |
 | runtime namespace | `process`, `node:*` | `Deno`                                                     | `Bun`, `bun:*`    | none                           |
 | startup snapshot  | built in; user-land snapshots by flag | built in                                 | no heap snapshot  | built                          |
-| platforms         | Linux, macOS, Windows, and more | Linux, macOS, Windows                          | Linux, macOS, Windows | Linux x86_64; macOS and Windows designed |
+| platforms         | Linux, macOS, Windows, and more | Linux, macOS, Windows                          | Linux, macOS, Windows | Linux x86_64; macOS and Windows planned |
 
 ### Modules
 

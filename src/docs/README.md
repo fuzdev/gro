@@ -18,6 +18,8 @@
 - [test](test.md)
 - the experimental runtime
   - [quickstart](quickstart.md)
+  - [status](status.md)
+  - [checks](checks.md)
   - [runtime](runtime.md)
   - [authority](authority.md)
   - [box](box.md)

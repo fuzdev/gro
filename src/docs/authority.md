@@ -3,23 +3,12 @@
 > The runtime's security model: authority by import with nothing ambient, grants and the policy file,
 > the three run kinds, what holds by construction and what by default, the threat model, imports or globals, and its open questions
 
-> **status**: the model as designed, part of it built. Built today: `gro eval`'s box ([eval](eval.md#the-box)),
-> the omissions (no runtime namespace, no Node compat, no remote imports, no authority globals),
-> and for `gro run` the link-time grant check by origin over the builtin modules built so far:
-> the project's modules get `args`, `exit`, `stdout` and `stderr` (raw writes, beside the console, which no grant gates), and `fs`, reading the project's tree,
-> and the `env`, `fs`, and `spawn` scopes the grant flags name ([run](run.md#usage)), each scope carried by the handles made under it;
-> the grant-free modules link for every module; `-A` grants every module every one;
-> in the run's box, `spawn` starts each program in a kernel box of its own, reaching what that box holds ([spawn on gro](host_modules.md#spawn-on-gro));
-> and a refused `import()`, `env` name, `fs` reach, or `spawn` program fails the run, caught or not ([run](run.md#errors-and-exit-codes)).
-> `gro run` runs in the run's kernel box, derived from its flags and its entry ([box](box.md#gro-run)), and `gro run -A` in none.
-> `gro <command>` runs Gro's own commands under the same check, in the same box.
-> Its grants are the command's closure, read natively and joined to the grant flags, and each program the closure grants gets the grants table's environment policy.
-> The tools that pass the whole environment (svelte-kit, vitest, eslint, svelte-check, and tsc) run the project's code inside that box,
-> bounded by its rules rather than by the grants ([box](box.md#what-a-commands-box-admits)).
-> The policy file accepts a package `args`, `exit`, `stdout`, `stderr`, and `fs`, held to what the run grants ([the policy file](#the-policy-file)); no package is known to use it yet; it lists the project's tasks `gro task <path>` runs on gro, each with the builtins it may invoke ([its tasks](#its-tasks)).
-> `gro policy` diffs it against what the modules gro runs from the project reach, then lists it against the host modules installed packages' files import ([listing it](#listing-it)), and `gro check` on gro fails first on a need the file could accept ([in `gro check`](#in-gro-check)).
-> Not built: `net`, `watch`, `stdin`, the rest of the policy file (`env` and `spawn` for a package, and a command that accepts a package), the deny overlays, and the seal;
-> the [roadmap](runtime.md#roadmap) says when, and [box](box.md) has the kernel layer under all of it.
+> **status**: the model as designed, part of it built, and [status](status.md) is the one table of which part.
+> Built today are the omissions (no runtime namespace, no Node compat, no remote imports, no authority globals), the link-time grant check by origin,
+> the grant flags [run](run.md#usage) lists, the policy file for what [it accepts so far](#the-policy-file), with `gro policy` and `gro check`'s diff of it,
+> and the kernel [box](box.md) under `gro eval`, every `gro run` but `-A`, and every command of Gro's that gro runs, where the box can go up.
+> Not built are `net`, `watch`, and `stdin`, a package's `env` and `spawn`, the command that accepts a package, the deny overlays, the seal, and lockdown,
+> each marked where this doc states it.
 
 These terms carry this doc, and the [glossary](glossary.md) defines them and the others:
 
