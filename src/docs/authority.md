@@ -39,7 +39,8 @@ and [designed](#designed) the questions the design has no answer for.
 
 ## Secure by default
 
-Code starts with nothing and gets only what it's granted.
+Code starts with nothing and gets only what it's granted, by a flag, the policy file, or a run's defaults, which today give the project's own modules `args`, `exit`, `stdout`, `stderr`, and an `fs` reading the whole project ([run](run.md#what-a-run-reaches)), and as designed are the ones below;
+a program a run starts is bounded by its box, which grants only shape.
 Confinement is the default, with no flag to turn it on; `-A` (the [escape hatch](glossary.md#escape-hatch), Deno's `--allow-all`, which gro spells only `-A`) turns it off for `gro run`.
 A command of Gro's that gro runs itself refuses `-A`, so its run is always boxed, and the Node gro (`node_modules/.bin/gro`, or `./dist/gro.js` in Gro's own checkout) is the one unconfined way to run it
 (a command gro leaves to Node passes `-A` to the Node gro).
