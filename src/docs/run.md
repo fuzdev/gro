@@ -464,12 +464,20 @@ and holds gro to every line Node prints but the cases its `STRUCTURED_CLONE_DIFF
 | a `TypeError` the value's own code throws while it's cloned with no `transfer` list or an empty one, like a getter's | rethrown as a `DataCloneError` with its message, a subclass's class lost; with a list that holds an item, and for any other thrown value, it's thrown as itself | thrown as itself | none |
 | a `Proxy` passed as the value itself | runs its `get` and `getOwnPropertyDescriptor` traps, reading `deno_web`'s markers of what can't be cloned, before refusing it with Node's `DataCloneError` | runs none | none |
 
-`crypto.getRandomValues` fills an integer-type typed array of at most 65,536 bytes in place and returns it, with Node's checks in Node's order and Node's errors, a view on a resizable buffer's among them,
-but for an argument that isn't a view and a view on a `SharedArrayBuffer`, each refused in webidl's words, the latter with no `code`,
+`crypto.getRandomValues` and `crypto.randomUUID` are Node's but where this table says.
+`getRandomValues` fills an integer-type typed array of at most 65,536 bytes in place and returns it, with Node's checks in Node's order and Node's errors, a view on a resizable buffer's among them,
 and a detached view on a fixed-length buffer is returned as it is.
-A view past 65,536 bytes throws a `QuotaExceededError`, a `DOMException` whose `code` is 22, as Node 26's is,
-where Node 24 throws a plain `DOMException` of that name, but gro has no `QuotaExceededError` global, which Node 26 has.
-`getRandomValues` and `randomUUID` are each a method, so calling one with `new` throws that it isn't a constructor, where Node's checks its receiver.
+A view past 65,536 bytes throws a `QuotaExceededError`, a `DOMException` whose `code` is 22, as Node 26's is, where Node 24 throws a plain `DOMException` of that name.
+`randomUUID` returns a version 4 UUID.
+`crypto_random_is_nodes_but_where_it_says`, in `gro_cli`'s `tests/run/basics.rs`, runs one script on both runtimes
+and holds gro to every line Node 26 prints but the cases `WEB_RANDOM_DIFFERS` names (`tests/support/mod.rs`), which the last column cites.
+
+| where | gro | Node | held by |
+| --- | --- | --- | --- |
+| an argument to `getRandomValues` that isn't a view, like `undefined`, a number, an array, or an `ArrayBuffer` | a `TypeError` in webidl's words, with Node's `code` | a `TypeError` in Node's | `undefined`, `number`, `array`, `array_buffer` |
+| a view on a `SharedArrayBuffer`, growable or not | a `TypeError` in Node's words but for the closing period, with no `code` | a `TypeError` with `code` `ERR_INVALID_ARG_TYPE` | `shared_view`, `growable_shared` |
+| `getRandomValues` or `randomUUID` called with `new` | a `TypeError` saying it isn't a constructor, since each is a method | a `TypeError` from its receiver check | `new_get_random_values`, `new_random_uuid` |
+| the global `QuotaExceededError` | none, though the error `getRandomValues` throws has that class as its `constructor` | Node 26 has it | none |
 
 `crypto.subtle.digest` digests as Node does, and every failure rejects its promise with Node's error,
 checked in Node's order: the receiver, which must be `crypto.subtle` itself, the argument count, a symbol for the algorithm, the data,
