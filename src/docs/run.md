@@ -401,18 +401,21 @@ and each child inherits the raised limit; a raise the kernel refuses leaves the 
 
 ### Import attributes
 
-Import attributes follow the language's rule: `type` is the one key supported,
-and an attribute under any other key is refused before anything resolves, naming the key,
-for a static import and `import()`, a file and a builtin module alike, ahead of any refusal the specifier itself would get
-(an `import()` in code compiled from a string gets that code's refusal first, below).
-An import of a builtin module with any attribute is refused before its grant is checked,
-and a file's `type` is checked when it loads, against its name, before it's read:
-a `.json` file, exactly that extension, loads as a JSON module only imported `with {type: 'json'}`, its one export the `default` that V8's JSON parse makes,
-and is refused without one, naming the attribute; a `type` of `'json'` on any other file is refused, where Node loads a `.ts` file as a TypeScript module, ignoring the type,
-and any other value is refused on every file.
-A JSON module that fails to parse is a `SyntaxError` naming its path first, as Node's is.
-No value makes a file load another way: a file whose name doesn't load as a module, like `x.txt` or `.env`, is refused with `type: 'text'` as without it.
+Import attributes follow the language's rule: `type` is the one key supported.
+A file's `type` is checked when it loads, against its name, before it's read, and no value makes a file load another way.
 Each refusal is a `TypeError`, a static import's included, where the language specifies a `SyntaxError` (Node's is a `TypeError` too).
+Each row is held by the test it names, in `gro_runtime`'s `src/run/tests/attributes.rs`, `json.rs`, or `builtins.rs`, or by none.
+
+| where | what happens | held by |
+| --- | --- | --- |
+| an attribute under any key but `type`, for a static import or `import()`, of a file or a builtin module | refused before anything resolves, naming the key, ahead of any refusal the specifier itself would get, but after the refusal of an `import()` in code compiled from a string ([below](#code-compiled-from-a-string)) | `a_static_import_with_another_key_is_refused_before_it_resolves`, `an_import_call_with_attributes_follows_the_same_rules` |
+| an import of a builtin module with any attribute | refused before its grant is checked | `an_import_of_a_builtin_with_attributes_is_refused` |
+| a `.json` file, exactly that extension, imported `with {type: 'json'}` | loads as a JSON module, its one export the `default` that V8's JSON parse makes | `a_json_module_loads_with_type_json` |
+| a `.json` file imported without that attribute | refused, naming the attribute | `a_json_module_is_refused_without_type_json` |
+| a `type` of `'json'` on any other file | refused, where Node loads a `.ts` file as a TypeScript module, ignoring the type | `a_static_import_of_a_file_with_type_is_refused_when_it_loads`, for a JS file; none for a `.ts` one |
+| any other `type` value | refused on every file | `a_static_import_of_a_file_with_type_is_refused_when_it_loads`, `a_json_module_is_refused_without_type_json` |
+| a JSON module that fails to parse | a `SyntaxError` naming its path first, as Node's is | `a_json_module_that_fails_to_parse_names_its_path` |
+| a file whose name doesn't load as a module, like `x.txt` or `.env`, imported with `type: 'text'` | refused as without it | `an_import_call_with_attributes_follows_the_same_rules` |
 
 ### Code compiled from a string
 
