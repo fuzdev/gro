@@ -5,8 +5,11 @@
 
 > **status**: built; the reference for gro as built
 > ([install](runtime.md#install) says how to build and install the binary,
-> and the [roadmap](runtime.md#roadmap) what comes later, like determinism modes beyond `deny`).
+> and [designed](#designed) what comes later, like determinism modes beyond `deny`).
 > Eval loads modules as [run](run.md) does and sees the same globals, apart from what's below.
+
+The sections up to [case by case](#case-by-case) are the contract a caller relies on: the engine's settings and caps, what's denied, the protocol, the box, the driver, the serializer, the envelope, and the exit codes.
+That section holds each rule's cases and the graph `--graph` dumps, and [designed](#designed) what isn't built.
 
 ## Usage
 
@@ -40,54 +43,15 @@ It runs only on Linux, with Landlock ABI 6 or later (Linux 6.12), from a build w
   leaving stdout to the envelope.
 - **The time zone is UTC**, whatever the host's `TZ` or `/etc/localtime`, so dates read and format the same everywhere.
   `Temporal` reads the same zone, through `Temporal.Now` (denied, below) and `toLocaleString`.
-- **The heap's growth is capped at 512 MiB**, a provisional cap until it's measured against real configs.
+- **The heap's growth is capped at 512 MiB**, a provisional cap.
   Near it, the run is stopped and fails as `heap`
-  (as `memory` under a caller's data limit too low for the cap, next).
-  What a stop can't interrupt (one long builtin call, and at times allocation under the JIT,
-  which V8 can run on past the stop) runs out of memory instead: V8 prints its last garbage collections to stderr,
-  and the process writes a prepared `heap` envelope, whose `access` is `null`, and exits 1.
-  The cap counts V8's heap only, and bounds its growth, not each allocation:
-  V8 makes one large young object (a large array's elements) whatever the cap,
-  so a heap holding one can pass the cap by its size without the run being stopped,
-  and only the process's cap, next, bounds it.
-  The bytes behind array buffers and typed arrays fall under the process's cap, next;
-  a module's source and the envelope fall under the byte caps below;
-  and the host's copies of an uncaught error's report (up to 256 errors from causes and an `AggregateError`)
-  and of the loader's specifiers are each bounded by the heap's size.
+  (as `memory` under a caller's data limit too low for the cap).
+  [Out of memory](#out-of-memory) has what a stop can't interrupt, how one large object passes the cap, and what the cap doesn't count.
 - **The process's memory is capped at 2 GiB**, by its data segment's limit (`RLIMIT_DATA`),
   set soft and hard before any thread starts, so nothing it runs can raise it, and the box refuses the calls that would.
-  The cap counts what `malloc` and anonymous mappings take:
-  the heap's pages, every thread's stack, and with `--jit` the code range V8 reserves.
-  V8's worker threads get an 8 MiB stack, or a smaller default that stands,
-  so a large stack limit (`RLIMIT_STACK`) inherited from the caller doesn't spend the cap.
-  The cap sits well above what the largest runs it was measured against take (a module at the source cap, a run stopped at the heap's cap, or a value just under the envelope's cap, each with `--jit`),
-  but a legal run can still come close to it: one holding a large young object past the heap's cap beside a heap near it.
   A lower limit the caller set, soft or hard, stands.
-  Past the cap, what happens depends on which allocation fails:
-  - an array buffer's: the run is stopped and fails as `memory`, whatever the heap holds
-  - the heap's own pages: as a heap at its cap, the run is stopped, or the process writes a prepared envelope and exits 1,
-    with the kind the process's limit and the stop give (below)
-  - V8's own elsewhere, on the run's thread, except one V8 reports to no handler:
-    the process writes a prepared `memory` envelope, whose `access` is `null`, and exits 1
-  - V8's that names no isolate on one of its own threads (a compile's),
-    one V8 reports to no handler on any thread (a garbage collection's worklist),
-    or a Rust allocation (the serializer's output, an error's report):
-    the process aborts with no envelope, a message on stderr, and a signal's exit
-  - growing a resizable `ArrayBuffer` (`resize`): a `RangeError` the run can catch, and the run goes on
-
-  A caller's limit too low for the engine to start (with `--jit`, one under the code range V8 reserves)
-  aborts the process the same way, with no envelope.
-
-  When the heap can grow no more, the kind is `heap` or `memory`.
-  It comes from the run's configuration and recorded facts, never from how much the heap holds, which V8's collections change from one moment to the next.
-  It's `memory` when an array buffer's allocation had just failed,
-  when the process's data limit, read before the box, leaves no room for the heap at its cap and the engine beside it
-  (800 MiB jitless, 1312 MiB with `--jit`), and then the message names the limit and that room,
-  and when V8 runs out of memory for the heap's pages without first stopping the heap as near its cap.
-  The 2 GiB cap leaves that room. Under a caller's lower limit with no room, every stop of the heap is `memory`, even one that reached the heap's cap first.
-  Memory outside the heap can still be reported as `heap`,
-  like a resizable `ArrayBuffer` or a `WebAssembly.Memory` that can't get its pages.
-  A caller treats a missing envelope as a failure.
+  Some allocations that fail past the cap abort the process with no envelope, so a caller treats a missing envelope as a failure.
+  [Out of memory](#out-of-memory) has what the cap counts, what happens past it by the allocation that fails, and how the kind is chosen.
 - **A module's source is capped at 16 MiB**, as [run](run.md)'s is:
   a larger module is refused as it's read, before any of it is parsed or stripped, and fails as `link`,
   with a message naming the cap and the file.
@@ -102,16 +66,9 @@ It runs only on Linux, with Landlock ABI 6 or later (Linux 6.12), from a build w
   Neither cap has a flag.
 - **The timeout** stops the run after `--timeout` milliseconds, 10000 by default, and fails it as `timeout`.
   It counts from the runtime's start to the drain's end, and holds whether the run is running JS or waiting.
-  It stops running JS and the serializer's walk, and ends a wait with no JS running,
-  as on a promise only a background job of V8's would settle
-  (with `--jit`, a `WebAssembly.compileStreaming` whose source never settles keeps the event loop waiting on its compile).
-  JS that starts after the stop, until the eval ends, is stopped within about 10 ms,
-  like a getter of an uncaught error that the error's report reads.
-  The graph's load in progress finishes first, since the loader reads each module without waiting,
-  and so does a builtin call in progress (one long `JSON.stringify`, say),
-  bounded by the heap's cap, so a stop can come seconds late.
   Console output goes to stderr, and a write blocks while stderr's reader isn't reading,
   which the timeout can't interrupt: a caller drains stderr while the eval runs.
+  [The timeout](#the-timeout) has what it stops and what finishes first, which can make a stop come seconds late.
 
 ## Determinism
 
@@ -167,23 +124,9 @@ Kept: `crypto.subtle.digest`, whose result depends on its input alone.
 Every `import()` in the run is refused before anything is resolved, whatever it names (the loader can't tell a literal specifier from a computed one),
 with a `TypeError` the code can catch; each `import()` in the module's graph is listed in the envelope's `access.dynamic`,
 caught or not (the driver's are refused as imports from the driver, and not listed), one with import attributes included, refused before they're read.
-A static import with an attribute under any key but `type` is a `link` naming the key, refused before anything resolves ([run](run.md#import-attributes)).
-A `.json` file imported `with {type: 'json'}` loads as a JSON module, read under the box and recorded and hashed in the graph as any module is;
-one imported with no `type`, or `type: 'json'` on any other file, is a `link`, refused before it's read ([run](run.md#import-attributes)).
-`import.meta.resolve` works as in [run](run.md),
-and it's one way an eval learns a fact of the machine despite `deny`: an absolute specifier is looked up before containment refuses it,
-the kernel walking its path to the real path, and the refusal names that real path,
-so evaluated code can tell whether a path exists, whether it's a regular file, and where a link points, and a refusal can name a sibling: one with no extension names a sibling that has one, and a missing `.js` or `.mjs` file its `.ts` or `.mts` twin.
-
-Eval imports no builtin module, a grant-free one included, so a host module's import is refused when the graph links,
-a `resolve` naming the grant it needs when it has one, as `@fuzdev/gro/args.ts` does, and saying only that eval imports no builtin module
-when it has none, as for `@fuzdev/gro/cwd.ts`, `pid.ts`, and `runtime_version.ts`, which would each tell an eval a fact of the machine
-([resolver](resolver.md#builtin-modules)), or, with an import attribute, a `link`.
-The host functions behind a builtin module refuse in an eval too, whatever reached them.
-A specifier the builtin table reserves (`@fuzdev/gro/args.js`, a host module not built yet, `@fuzdev/gro/process.ts`, a respelling of any of these or of a builtin module's) is a `resolve` before that, as in [run](run.md).
-Any other specifier of `@fuzdev/gro` is a `resolve` too, since an eval holds no copy of [Gro's library](resolver.md#gros-library).
-
-Each `package.json` the run's resolutions read is read once, as [resolver](resolver.md#departures-from-node) describes.
+Eval imports no builtin module, a grant-free one included, and no module of Gro's library,
+and `import.meta.resolve` is one way an eval learns a fact of the machine despite `deny`
+([what an eval imports](#what-an-eval-imports) has each, with import attributes and JSON modules).
 
 ## The box
 
@@ -194,27 +137,7 @@ The evaluated project chooses them: a committed `node_modules/x` link to a sibli
 so a caller treats the roots as the project's choice, not its own (they're reported under `--graph` as `local.box`).
 The roots are read in full at the kernel, `.env*` and `.git/config` inside the project included;
 what keeps those out of the eval is that only module extensions load, so the box is the layer against an engine escape, not against a read.
-The closure:
-every entry of the project's `node_modules` (and of each `@scope` directory in it) whose real path is a directory outside the roots so far,
-with a `package.json` file of its own (not a symlink), becomes a root,
-and its own `node_modules` is read the same way, until nothing new is found.
-A package installed in the project's `node_modules` is under the project root already.
-A link to a file, to a directory with no `package.json` file, to a directory holding a root (an ancestor of the project, or `/`),
-or to one a world-writable directory holds, which the resolver refuses to read a package through, adds nothing.
-Each root is opened as it's found, and the box goes up on the directories opened,
-so one swapped in at a root's path afterward isn't what the box admits.
-
-Before anything else, the process closes every file descriptor above stderr it inherited:
-a file, a socket, or a device its parent left open, which the box, gating only new opens, wouldn't reach.
-If they can't be closed, the eval fails as `environment`.
-Then it clears its environment, from its one thread, so nothing it runs after,
-deno_core, V8, ICU, or glibc, reads a variable, and `RUST_BACKTRACE` has no effect on a panic; if it can't, the eval fails as `environment`.
-Then it caps its memory ([the engine](#the-engine)), before any thread starts, so the cap holds for every thread; if it can't, the eval fails as `environment`.
-The dynamic loader reads its own variables (`LD_PRELOAD`, `LD_LIBRARY_PATH`, glibc's tunables) before that, at exec.
-The process resolves the module and finds the roots on a thread it then ends,
-installs the box from its one remaining thread, and only then starts V8 on another,
-so every thread V8 and its event loop start is inside the box.
-The process refuses to install the box with any other thread alive, and fails as `internal`.
+[The box's roots](#the-boxs-roots) has the closure's rules, and [before the box goes up](#before-the-box-goes-up) the steps the process takes first, in order.
 The walls, in order:
 
 - **`no_new_privs`**: nothing the process could run gains privileges.
@@ -230,31 +153,11 @@ The walls, in order:
   since nothing in the runtime makes them: a tripwire for code that escaped the engine.
   The second is an allowlist: the calls the runtime makes once the box is up pass,
   and every other call fails with `ENOSYS`, but those a kernel may run past every filter, the uprobe trampoline's `uretprobe` and `uprobe`, each of which fails with an error or ends the process with `SIGILL` made anywhere but where the kernel makes it itself.
-  The allowed calls cover memory, threads and their futexes, the clock, signal handlers, reading what the box admits, writing to any descriptor already open, the event loop,
-  `getrandom`, and reading ids, scheduling, and CPU affinity (another process's included, which tells only whether it exists and how it's scheduled).
-  Some pass only with the arguments the runtime uses, like `socketpair` as a unix stream pair only
-  (a datagram pair could send to a socket file outside the box, which Landlock below ABI 9 doesn't gate)
-  and `clone` only to start a thread, so no process is forked and no namespace made.
-  The source lists them, with a reason for each the census didn't see.
-  When the JIT is off, no mapping can be made executable:
-  `mmap`, `mprotect`, and `pkey_mprotect` with `PROT_EXEC` fail with `ENOSYS`,
-  and with `--jit` they pass whatever they ask, since the JIT's compiled code needs executable memory.
-  What was mapped before the box went up, the binary's code and its libraries', stays executable,
-  and `mremap` can move, copy, or grow it, over the same files' bytes.
-  `clone3` isn't allowed, since its flags are in memory, out of a filter's reach;
-  glibc falls back to `clone` when it fails.
   So every `socket`, `connect`, `bind`, and `listen`, every call that changes a file's metadata
   (which Landlock at ABI 6 doesn't gate), `kill`, file watches, System V IPC and POSIX message queues,
   resource limits (`getrlimit`, `setrlimit`, and `prlimit64`, so the memory cap set before the box stays) and priorities,
   namespaces, keys, and further seccomp filters fail with `ENOSYS`.
-  `ENOSYS` is what a call the kernel lacks returns, so glibc and Rust's std fall back where they can,
-  and a host whose libc makes a call the list doesn't name degrades the same way or fails with `ENOSYS`.
-  An x32 call fails too, since the filter compares exact call numbers.
-  The list is written for x86_64 and aarch64, but the runtime builds only for x86_64, the one architecture it's checked on.
-
-The reads the runtime makes at startup outside the roots (the CPU and cgroup files, `/proc/self/maps`) fail and fall back quietly.
-V8's entropy comes from the `getrandom` call, and if that fails, the process stops with a message
-rather than let V8 seed itself from the clock.
+  No allowed call starts a process: `clone` passes only to start a thread ([the seccomp allowlist](#the-seccomp-allowlist) has what passes, and what the JIT changes).
 
 Eval refuses to run, as `environment`, on a kernel without Landlock, with it switched off,
 or with it below ABI 6, which the signal and abstract unix socket walls need, naming the kernel's ABI;
@@ -263,14 +166,8 @@ A build with no embedded startup snapshot is refused as `internal`:
 started from source, the runtime would read its extensions' JS from the build tree, outside the box.
 There's no flag to run with a weaker box or none.
 
-On top of the box, every module and `package.json` read is checked against the roots before it happens,
-a `package.json` served from the run's earlier read of it included.
-A module graph can reach past them: the resolver follows links the closure doesn't
-(one in a nested `node_modules`, or in a subdirectory's own `node_modules`)
-or drops (one to a directory holding the project or another package's directory, which `gro run` follows),
-and reads a `package.json` symlinked out of the roots at its real path.
-Such a read is refused, and the eval fails as `internal`, naming the path, whatever the code did with the error;
-the fix is to link the package's own directory directly into the project's `node_modules`, and to keep each `package.json` a file.
+A read of a module or a `package.json` past the roots is refused before it happens, and fails the eval as `internal`
+([a read past the roots](#a-read-past-the-roots) has how a graph reaches one, and the fix).
 
 ## The driver
 
@@ -379,6 +276,8 @@ a module refused at resolution, or one that isn't a project's own, exits 2 with 
   and in an envelope past its cap ([the engine](#the-engine)).
 - `graph`, last, is present only with `--graph` ([the graph](#the-graph)).
   Without the flag, the envelope is exactly as above.
+  Only an envelope with `ok: true` describes a run whose graph a caller may cache on, and even then `graph` can be `null` and some of a run's inputs aren't recorded
+  ([the graph](#the-graph) has what a cache keys on, and those inputs).
 
 The kinds, the contract a caller branches on, derived from the step that failed and the loader's record,
 never from a message;
@@ -398,7 +297,161 @@ a failure past the cap keeps its kind, its `access` and `graph` dropped and its 
 | `environment`    | the descriptors it inherited can't be closed, its environment cleared, or its memory capped, or the host can't hold the box: no Landlock, Landlock below ABI 6, or an architecture or kernel the seccomp filters don't hold on |
 | `internal`       | the host failed: a module replaced on disk between resolving and loading, a read failed, a symlink loop, a read outside the box's roots was refused, the build has no snapshot, the graph names a `package.json` with no read of it kept, or a host invariant broke |
 
-## The graph
+## Exit codes
+
+The same codes as [run](run.md#errors-and-exit-codes), but for a program's own, which an eval can't set, since it imports no builtin module:
+
+| exit | when                                                                                                     |
+| ---- | -------------------------------------------------------------------------------------------------------- |
+| 0    | the value serialized, or `--help`                                                                        |
+| 1    | any other failure, the kind in the envelope                                                              |
+| 2    | a usage error (an unknown flag, no module or an extra argument, `--driver` other than `-`, `--driver` with `--export`, a `--timeout` below 1), or the module named doesn't resolve or isn't a project's own (an import in its graph that doesn't resolve exits 1) |
+
+The module named that fails to resolve on an I/O error or a symlink loop exits 1, not 2, as in `run`.
+A panic exits 101 with no envelope in a debug build; a release build aborts.
+A failure writing the envelope (a closed pipe, a full disk) is reported on stderr and exits 1, whatever the eval's outcome.
+
+## Case by case
+
+### Out of memory
+
+Near the heap's cap the run is stopped and fails as `heap`, or as `memory` under a caller's data limit too low for the cap (below).
+What a stop can't interrupt (one long builtin call, and at times allocation under the JIT,
+which V8 can run on past the stop) runs out of memory instead: V8 prints its last garbage collections to stderr,
+and the process writes a prepared `heap` envelope, whose `access` is `null`, and exits 1.
+The heap's cap counts V8's heap only, and bounds its growth, not each allocation:
+V8 makes one large young object (a large array's elements) whatever the cap,
+so a heap holding one can pass the cap by its size without the run being stopped,
+and only the process's cap, next, bounds it.
+The bytes behind array buffers and typed arrays fall under the process's cap, next;
+a module's source and the envelope fall under the byte caps of [the engine](#the-engine);
+and the host's copies of an uncaught error's report (up to 256 errors from causes and an `AggregateError`)
+and of the loader's specifiers are each bounded by the heap's size.
+
+The process's cap counts what `malloc` and anonymous mappings take:
+the heap's pages, every thread's stack, and with `--jit` the code range V8 reserves.
+V8's worker threads get an 8 MiB stack, or a smaller default that stands,
+so a large stack limit (`RLIMIT_STACK`) inherited from the caller doesn't spend the cap.
+The cap sits well above what the largest runs it was measured against take (a module at the source cap, a run stopped at the heap's cap, or a value just under the envelope's cap, each with `--jit`),
+but a legal run can still come close to it: one holding a large young object past the heap's cap beside a heap near it.
+Past the process's cap, what happens depends on which allocation fails:
+- an array buffer's: the run is stopped and fails as `memory`, whatever the heap holds
+- the heap's own pages: as a heap at its cap, the run is stopped, or the process writes a prepared envelope and exits 1,
+  with the kind the process's limit and the stop give (below)
+- V8's own elsewhere, on the run's thread, except one V8 reports to no handler:
+  the process writes a prepared `memory` envelope, whose `access` is `null`, and exits 1
+- V8's that names no isolate on one of its own threads (a compile's),
+  one V8 reports to no handler on any thread (a garbage collection's worklist),
+  or a Rust allocation (the serializer's output, an error's report):
+  the process aborts with no envelope, a message on stderr, and a signal's exit
+- growing a resizable `ArrayBuffer` (`resize`): a `RangeError` the run can catch, and the run goes on
+
+A caller's limit too low for the engine to start (with `--jit`, one under the code range V8 reserves)
+aborts the process the same way, with no envelope.
+
+When the heap can grow no more, the kind is `heap` or `memory`.
+It comes from the run's configuration and recorded facts, never from how much the heap holds, which V8's collections change from one moment to the next.
+It's `memory` when an array buffer's allocation had just failed,
+when the process's data limit, read before the box, leaves no room for the heap at its cap and the engine beside it
+(800 MiB jitless, 1312 MiB with `--jit`), and then the message names the limit and that room,
+and when V8 runs out of memory for the heap's pages without first stopping the heap as near its cap.
+The 2 GiB cap leaves that room. Under a caller's lower limit with no room, every stop of the heap is `memory`, even one that reached the heap's cap first.
+Memory outside the heap can still be reported as `heap`,
+like a resizable `ArrayBuffer` or a `WebAssembly.Memory` that can't get its pages.
+
+### The timeout
+
+The timeout stops running JS and the serializer's walk, and ends a wait with no JS running,
+as on a promise only a background job of V8's would settle
+(with `--jit`, a `WebAssembly.compileStreaming` whose source never settles keeps the event loop waiting on its compile).
+JS that starts after the stop, until the eval ends, is stopped within about 10 ms,
+like a getter of an uncaught error that the error's report reads.
+The graph's load in progress finishes first, since the loader reads each module without waiting,
+and so does a builtin call in progress (one long `JSON.stringify`, say),
+bounded by the heap's cap, so a stop can come seconds late.
+
+### What an eval imports
+
+A static import with an attribute under any key but `type` is a `link` naming the key, refused before anything resolves ([run](run.md#import-attributes)).
+A `.json` file imported `with {type: 'json'}` loads as a JSON module, read under the box and recorded and hashed in the graph as any module is;
+one imported with no `type`, or `type: 'json'` on any other file, is a `link`, refused before it's read ([run](run.md#import-attributes)).
+`import.meta.resolve` works as in [run](run.md),
+and it's one way an eval learns a fact of the machine despite `deny`: an absolute specifier is looked up before containment refuses it,
+the kernel walking its path to the real path, and the refusal names that real path,
+so evaluated code can tell whether a path exists, whether it's a regular file, and where a link points, and a refusal can name a sibling: one with no extension names a sibling that has one, and a missing `.js` or `.mjs` file its `.ts` or `.mts` twin.
+
+Eval imports no builtin module, a grant-free one included, so a host module's import is refused when the graph links,
+a `resolve` naming the grant it needs when it has one, as `@fuzdev/gro/args.ts` does, and saying only that eval imports no builtin module
+when it has none, as for `@fuzdev/gro/cwd.ts`, `pid.ts`, and `runtime_version.ts`, which would each tell an eval a fact of the machine
+([resolver](resolver.md#builtin-modules)), or, with an import attribute, a `link`.
+The host functions behind a builtin module refuse in an eval too, whatever reached them.
+A specifier the builtin table reserves (`@fuzdev/gro/args.js`, a host module not built yet, `@fuzdev/gro/process.ts`, a respelling of any of these or of a builtin module's) is a `resolve` before that, as in [run](run.md).
+Any other specifier of `@fuzdev/gro` is a `resolve` too, since an eval holds no copy of [Gro's library](resolver.md#gros-library).
+
+Each `package.json` the run's resolutions read is read once, as [resolver](resolver.md#departures-from-node) describes.
+
+### The box's roots
+
+The closure of the packages linked into the project:
+every entry of the project's `node_modules` (and of each `@scope` directory in it) whose real path is a directory outside the roots so far,
+with a `package.json` file of its own (not a symlink), becomes a root,
+and its own `node_modules` is read the same way, until nothing new is found.
+A package installed in the project's `node_modules` is under the project root already.
+A link to a file, to a directory with no `package.json` file, to a directory holding a root (an ancestor of the project, or `/`),
+or to one a world-writable directory holds, which the resolver refuses to read a package through, adds nothing.
+Each root is opened as it's found, and the box goes up on the directories opened,
+so one swapped in at a root's path afterward isn't what the box admits.
+
+### Before the box goes up
+
+Before anything else, the process closes every file descriptor above stderr it inherited:
+a file, a socket, or a device its parent left open, which the box, gating only new opens, wouldn't reach.
+If they can't be closed, the eval fails as `environment`.
+Then it clears its environment, from its one thread, so nothing it runs after,
+deno_core, V8, ICU, or glibc, reads a variable, and `RUST_BACKTRACE` has no effect on a panic; if it can't, the eval fails as `environment`.
+Then it caps its memory ([the engine](#the-engine)), before any thread starts, so the cap holds for every thread; if it can't, the eval fails as `environment`.
+The dynamic loader reads its own variables (`LD_PRELOAD`, `LD_LIBRARY_PATH`, glibc's tunables) before that, at exec.
+The process resolves the module and finds the roots on a thread it then ends,
+installs the box from its one remaining thread, and only then starts V8 on another,
+so every thread V8 and its event loop start is inside the box.
+The process refuses to install the box with any other thread alive, and fails as `internal`.
+
+### The seccomp allowlist
+
+The allowed calls cover memory, threads and their futexes, the clock, signal handlers, reading what the box admits, writing to any descriptor already open, the event loop,
+`getrandom`, and reading ids, scheduling, and CPU affinity (another process's included, which tells only whether it exists and how it's scheduled).
+Some pass only with the arguments the runtime uses, like `socketpair` as a unix stream pair only
+(a datagram pair could send to a socket file outside the box, which Landlock below ABI 9 doesn't gate)
+and `clone` only to start a thread, so no process is forked and no namespace made.
+The source lists them, with a reason for each the census didn't see.
+When the JIT is off, no mapping can be made executable:
+`mmap`, `mprotect`, and `pkey_mprotect` with `PROT_EXEC` fail with `ENOSYS`,
+and with `--jit` they pass whatever they ask, since the JIT's compiled code needs executable memory.
+What was mapped before the box went up, the binary's code and its libraries', stays executable,
+and `mremap` can move, copy, or grow it, over the same files' bytes.
+`clone3` isn't allowed, since its flags are in memory, out of a filter's reach;
+glibc falls back to `clone` when it fails.
+`ENOSYS` is what a call the kernel lacks returns, so glibc and Rust's std fall back where they can,
+and a host whose libc makes a call the list doesn't name degrades the same way or fails with `ENOSYS`.
+An x32 call fails too, since the filter compares exact call numbers.
+The list is written for x86_64 and aarch64, but the runtime builds only for x86_64, the one architecture it's checked on.
+
+V8's entropy comes from the `getrandom` call, and if that fails, the process stops with a message
+rather than let V8 seed itself from the clock.
+
+### A read past the roots
+
+The runtime's own reads at startup outside the roots (the CPU and cgroup files, `/proc/self/maps`) fail at the kernel and fall back quietly, and the eval goes on.
+On top of the box, every module and `package.json` read is checked against the roots before it happens,
+a `package.json` served from the run's earlier read of it included.
+A module graph can reach past them: the resolver follows links the closure doesn't
+(one in a nested `node_modules`, or in a subdirectory's own `node_modules`)
+or drops (one to a directory holding the project or another package's directory, which `gro run` follows),
+and reads a `package.json` symlinked out of the roots at its real path.
+Such a read is refused, and the eval fails as `internal`, naming the path, whatever the code did with the error;
+the fix is to link the package's own directory directly into the project's `node_modules`, and to keep each `package.json` a file.
+
+### The graph
 
 With `--graph`, the envelope ends with the module graph the run loaded:
 each module it resolved, each `package.json` a resolution read, and each path a resolution went past finding nothing there.
@@ -487,16 +540,10 @@ and the `package.json` files a failed resolution read aren't in `consulted` (the
 So only an envelope with `ok: true` describes a run whose graph a caller may cache on.
 A reader refuses a `graph_version` it doesn't know.
 
-## Exit codes
+## Designed
 
-The same codes as [run](run.md#errors-and-exit-codes), but for a program's own, which an eval can't set, since it imports no builtin module:
+What `gro eval` doesn't have yet. [status](status.md) is the one table of what's built and what isn't, each row naming the doc that owns it.
 
-| exit | when                                                                                                     |
-| ---- | -------------------------------------------------------------------------------------------------------- |
-| 0    | the value serialized, or `--help`                                                                        |
-| 1    | any other failure, the kind in the envelope                                                              |
-| 2    | a usage error (an unknown flag, no module or an extra argument, `--driver` other than `-`, `--driver` with `--export`, a `--timeout` below 1), or the module named doesn't resolve or isn't a project's own (an import in its graph that doesn't resolve exits 1) |
-
-The module named that fails to resolve on an I/O error or a symlink loop exits 1, not 2, as in `run`.
-A panic exits 101 with no envelope in a debug build; a release build aborts.
-A failure writing the envelope (a closed pipe, a full disk) is reported on stderr and exits 1, whatever the eval's outcome.
+The `fixed` and `seeded` determinism modes beyond `deny` are on the [roadmap](runtime.md#roadmap),
+and a hard deadline behind the timeout's cooperative stop is designed ([box](box.md#designed)).
+The heap's cap is to be measured against real configs, and whether it bounds one large young object is open ([runtime](runtime.md#open-questions)).

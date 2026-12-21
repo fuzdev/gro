@@ -300,7 +300,7 @@ The design's open questions live with the layer they belong to:
 - **how a package's reach into the project is accepted**: a package's bare import that resolves into the project root
   is refused (built), so a workspace package that imports the app by name, and a tool package that imports the project's config by name,
   wait on workspace support ([resolver](resolver.md#departures-from-node))
-- **whether eval's heap cap bounds one large young object**, which today only its memory cap does ([eval](eval.md#the-engine))
+- **whether eval's heap cap bounds one large young object**, which today only its memory cap does ([eval](eval.md#out-of-memory))
 
 ## Gro's workflow on the runtime
 
