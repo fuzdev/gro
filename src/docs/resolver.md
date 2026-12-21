@@ -26,7 +26,7 @@ the resolver admits nothing.
 The sections up to [case by case](#case-by-case) are the contract, how a specifier of each kind resolves and what an importer may import.
 That section holds each rule's cases and the list of departures from Node, and [designed](#designed) what isn't built.
 Where the resolver departs from Node it departs on purpose, and most departures refuse what Node loads:
-every module stays inside its root, the file loaded is the file resolved, the `node_modules` search is bounded by the project root,
+every module stays inside its root, the file loaded is the file resolved (short of a file remade where its filesystem can't tell the two apart), the `node_modules` search is bounded by the project root,
 and a world-writable directory ends every walk up ([departures from Node](#departures-from-node) has each, and the rest).
 
 ## Roots and origins
@@ -153,8 +153,8 @@ A run that records nothing (every run but `gro eval`'s) searches once per import
 the package's next subpath from that directory is found where the first search ended,
 its `package.json` looked up again (and parsed again if it changed),
 but no walk, `node_modules` lookups, or world-writable checks are made again.
-From that directory a package installed nearer, or a symlink to it pointed elsewhere while its old target remains, isn't found,
-and a package whose holder turns world-writable during the run isn't refused.
+After the first search from a directory, a package installed nearer it, or a symlink to it pointed elsewhere while its old target remains, isn't found from there,
+and a package whose holder turns world-writable isn't refused there.
 
 ### A Node built-in's refusal
 
@@ -250,7 +250,7 @@ Any other specifier (absolute, a URL, a `#` specifier) is refused.
 
 ### Departures from Node
 
-Otherwise the resolver follows Node's algorithm, held to it by a differential:
+Where this doc says nothing else, the resolver follows Node's algorithm, held to it by a differential:
 Node resolves the cases in `crates/gro_runtime/tests/fixtures/resolution/cases.json` to `expected.json` there
 (`node oracle.js --write`, checked by Gro's own tests under Node), and the resolver's test resolves each the same,
 but a case where gro departs by design, which declares why and what gro does instead: the refusal, or the URL it resolves to.
