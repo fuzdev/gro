@@ -444,21 +444,25 @@ In the evaluation of a module an `import()` loads, it differs from Node: the thr
 where Node's can be off by an ulp, so a result can differ from Node's in its last bit,
 and output that rounds such a value near a boundary, a genfile's under `gen --check` included, can differ between gro and the Node gro.
 
-`structuredClone` transfers as Node does: each `ArrayBuffer` its `transfer` list names moves into the clone and is detached in the caller,
+`structuredClone` is Node's but where this table says.
+A transfer detaches each `ArrayBuffer` its `transfer` list names in the caller, moving those the value holds into the clone,
 and a `SharedArrayBuffer` in the value clones as one sharing its memory.
-A list Node refuses (an item that isn't an `ArrayBuffer`, a detached buffer, a duplicate) throws Node's `DataCloneError` before anything is serialized,
-and a value that fails to clone throws with every buffer still attached.
-A listed buffer that the value's own code moves elsewhere while it's serialized (a getter calling its `transfer()`) throws a `DataCloneError`,
-where Node clones an empty buffer in its place, or, for a buffer the value doesn't hold, returns as though it weren't listed.
-An object's property keyed `Symbol.for('Deno.core.hostObject')`, its own or inherited, is read as `deno_core`'s host-object hook (on a plain object, a class's instance, or an error), where Node clones the object without it:
-a method's result is rebuilt by its `type`, so the clone fails (a `RangeError`, or a `DataCloneError` with the method's message when it throws) or, for the type `'DOMException'`, holds a `DOMException`,
-and a buffer the list moved is lost with it; any other value there fails with a `DataCloneError`.
-An item only a `MessageChannel` could carry, such as a `ReadableStream`, is refused as not transferable, where Node transfers it.
-A buffer V8 can't detach (a `WebAssembly.Memory`'s) is refused as on Node, but only once the rest of the list has passed,
-so a list holding one and a later bad item throws the later item's error, where Node throws the buffer's.
-Options that aren't a dictionary, a `transfer` that isn't a list or holds a primitive, and a call with no value throw a `TypeError` as on Node, worded otherwise.
-A `Proxy` passed as the value itself has its `get` and `getOwnPropertyDescriptor` traps run, reading `deno_web`'s markers of what can't be cloned, before it's refused with Node's `DataCloneError`,
-where Node runs none; a `Proxy` nested in the value runs none either.
+A list Node refuses (an object that isn't an `ArrayBuffer`, a detached buffer, a duplicate) throws Node's `DataCloneError` before anything is serialized,
+and a value that fails to serialize throws with every buffer still attached.
+`structured_clone_is_nodes_but_where_it_says`, in `gro_cli`'s `tests/run/basics.rs`, runs one script on both runtimes
+and holds gro to every line Node prints but the cases its `STRUCTURED_CLONE_DIFFERS` names, which the last column cites.
+
+| where | gro | Node | held by |
+| --- | --- | --- | --- |
+| a listed buffer the value's own code moves elsewhere while it's serialized, like a getter calling its `transfer()` | throws a `DataCloneError` | clones an empty buffer in its place, or, for a buffer the value doesn't hold, returns as though it weren't listed | `detached_while_serializing`, `detached_by_a_nested_clone`, and each one's `_not_in_value`; none for what Node's clone holds |
+| a property keyed `Symbol.for('Deno.core.hostObject')`, an object's own or inherited | read as `deno_core`'s host-object hook, so a method's result is rebuilt by its `type`, the clone holding what it's rebuilt as or failing with a `RangeError` that loses a buffer the list moved, a method's throw is thrown, and any other value fails with a `DataCloneError` | clones the object without it | `forged_host_object` and `forged_host_object_with_transfer`, for a method on a plain object; none for the rest |
+| a `URL` or `URLSearchParams` nested in the value, or a `URLPattern` or `ErrorEvent` anywhere in it, the value itself included | clones as an empty plain object | throws a `DataCloneError` | none |
+| a `WebAssembly.Module` in the value | the clone fails with a `RangeError`, losing a buffer the list moved | clones it | none |
+| a listed item only a `MessageChannel` could carry, like a `ReadableStream` | refused as not transferable | transfers it | `bad_stream` |
+| a buffer V8 can't detach (a `WebAssembly.Memory`'s) listed before a bad item | the later item's error, the buffer refused only once the rest of the list has passed | the buffer's error | `bad_wasm_memory_then_object` |
+| options that aren't a dictionary, a `transfer` that isn't a list or holds a primitive, a call with no value | a `TypeError`, worded otherwise | a `TypeError` | `options_string`, `transfer_null`, `transfer_number`, `bad_not_an_object`, `no_value` |
+| a `TypeError` the value's own code throws while it's cloned with no `transfer` list or an empty one, like a getter's | rethrown as a `DataCloneError` with its message, a subclass's class lost; with a list that holds an item, and for any other thrown value, it's thrown as itself | thrown as itself | none |
+| a `Proxy` passed as the value itself | runs its `get` and `getOwnPropertyDescriptor` traps, reading `deno_web`'s markers of what can't be cloned, before refusing it with Node's `DataCloneError` | runs none | none |
 
 `crypto.getRandomValues` fills an integer-type typed array of at most 65,536 bytes in place and returns it, with Node's checks in Node's order and Node's errors, a view on a resizable buffer's among them,
 but for an argument that isn't a view and a view on a `SharedArrayBuffer`, each refused in webidl's words, the latter with no `code`,
