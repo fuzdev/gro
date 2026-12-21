@@ -594,7 +594,7 @@ or into one that grants more than where the entry is (a tool's temporary directo
 `EACCES` taking precedence where the box also refuses writing at either end of a move, or making the entry where it lands, like a symlink in a plain directory,
 `EPERM` for a signal to a process outside the run (like an editor, or a dev server it didn't start), a change of a file's owner, or a socket of a family the box refuses (netlink, which lists the network interfaces),
 and `ENOSYS` for a call family the box refuses.
-Gro's own code fails with a `permission_denied` `FsError`, and a `rename` the box refuses between two directories with `io_error`, its cause the kernel's words ([fs on gro](host_modules.md#fs-on-gro)).
+Gro's own code fails with a `permission_denied` `FsError`, and a `rename` the box refuses between two directories with `io_error`, its cause the kernel's words ([fs, op by op](host_modules.md#fs-op-by-op)).
 
 The `FsError`'s cause gains what the box lets the command write and what stays read-only, as in
 

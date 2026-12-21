@@ -6,7 +6,7 @@
 
 > **status**: every host module here exists as the Node implementation in Gro's npm package.
 > On gro each is designed as a [builtin module](glossary.md#builtin-module), resolved ahead of package lookup, and [the table below](#the-modules) marks the ones built.
-> The sections "on gro" and [native requirements](#native-requirements) are the runtime's, the rest the Node implementation's
+> The sections "on gro", [native requirements](#native-requirements), [case by case](#case-by-case), and [designed](#designed) are the runtime's, the rest the Node implementation's
 > ([runtime](runtime.md) is the hub of the runtime's docs).
 
 Host modules are Gro's own modules under `@fuzdev/gro/*`.
@@ -158,7 +158,7 @@ await out.write('notes.json', JSON.stringify({text}));
   On the Node implementation an integer can come back from `stat` a fraction of a microsecond off in some spans, and more past 2242 ([below](#the-node-implementations-gaps)).
   It follows a final symlink, confined, unless `follow` is `false`, which sets the link's own times.
   The run's box allows both, inside the mode and time gap it states ([box](box.md#what-a-commands-box-admits));
-  refusing `follow: false` there is designed ([native requirements](#native-requirements)).
+  refusing `follow: false` there is [designed](#designed).
 - `dir.set_mode(path, mode)` sets the permission bits, an integer from `0` to `0o777`, else a `TypeError`:
   absolute, never symbolic or a string, and never a setuid, setgid, or sticky bit.
   It follows a final symlink, confined, since Linux has no mode for a link.
@@ -241,58 +241,11 @@ How each part is built is in the module docs of `crates/gro_runtime/src/host/fs.
   the project's root is matched by its real path only, unless a flag names it too, so a path that reaches it through a symlink outside it is `not_granted` where Node opens it.
   A root at `/`, `-A`'s or a flag's naming `/`, resolves an absolute symlink and a `..` at `/` as the kernel does, so `fs.real_path` and `fs.open_dir` reach what Node's do.
   A `not_granted` is listed and fails the run, caught or not, as `env`'s does ([run](run.md#a-refusal-fails-the-run) has the hints it prints).
-- `fs.real_path` returns a path inside its root; an entry that left the root while it was opened is `io_error`.
-- `stat` works on any entry, a FIFO or a socket among them, and never waits.
-- A read never waits on its file, and refuses anything but a regular file before a byte is read:
-  a directory is `is_a_directory`, as on Node, and a FIFO, a socket, or a device is `io_error`,
-  where the Node module waits on a FIFO until a writer closes it, `process.exit` included, and reads a device like `/dev/zero` without end.
-  A regular file is read to its end, never trusting the size it reports to end it (a `/proc` file reports 0),
-  and one longer than `2 ** 31 - 1` bytes, the most Node's `readFile` reads, or that reports more, is `io_error`,
-  a size past it refused before a byte is read, as on Node.
-- `read` and `read_if_exists` resolve with a `Uint8Array` of a plain `ArrayBuffer` of its own, which the program owns.
-  A read whose bytes can't be allocated, V8's buffer after collecting all it can or the bytes `read_text` decodes, rejects with `io_error`,
-  and so does an open file's `read_all`,
-  its cause Node's message, as the Node module's cause is Node's `RangeError` (`ERR_MEMORY_ALLOCATION_FAILED`).
-  A decoded string past the heap's room ends the process as out of memory, as Node's does.
-  `read_text` decodes as Node's does: each malformed sequence a U+FFFD, a BOM kept.
-  As a promise fulfilled with any object does, the bytes' promise looks their `then` up through the realm's prototypes,
-  so a `then` a program put on `Object.prototype` runs there, as on Node.
-- `list` returns its listing at once and reads nothing, as the Node module's async generator does:
-  the first `next()` checks the receiver and the path, reads the whole directory, and sorts it,
-  so a missing directory, a path that's no string, or a borrowed receiver rejects that `next()`, never the call.
-  A listing holds no open directory, only its entries, so one abandoned, returned from, or thrown into leaves nothing to close.
-  A failure ends the listing, as `return` and `throw` do, and every later `next()` is done.
-- A listing is a frozen handle of the host's with `next`, `return`, `throw`, and `[Symbol.asyncIterator]`, TypeScript's `AsyncIterableIterator`,
-  not an async generator: its results have a null prototype, as `stat`'s record does, its `next` declares no argument,
-  and `return(value)` settles with `value` as given, never awaiting it, so a rejected promise given to it is left unhandled, which fails the run. Its entries are plain objects, as on Node.
 - An op's error has the Node module's `kind` and `path` and the message `kind: path`.
   Its `cause`, when the OS said something, is an `Error` with the OS's words, which differ from Node's.
 - An async op makes its calls inline and returns a promise already settled.
   So `Promise.all` over many ops gets no parallelism, a slow filesystem blocks timers and other work for the op's length,
   and a loop of awaited ops runs on microtasks alone, never returning to the event loop, so a timer waits for the whole loop.
-- `stat` resolves with a null-prototype record, where the Node module's is a plain object.
-- An option given through a getter or a proxy is a `TypeError`, since an op runs no code of a caller's,
-  and so is a time of `set_times`' given so; `times` that isn't an object reads no time, a `TypeError` naming `mtime_ms`, where the Node module's message is the engine's.
-- `write` takes a string, written as UTF-8 with each lone surrogate a U+FFFD, or a `Uint8Array`, else a `TypeError`, as on Node.
-  A view of a detached buffer is a `TypeError` too, and a view is copied when `write` is called, so a later change to its buffer doesn't reach the file.
-  It follows a final symlink beneath the handle, as on Node, a dangling one making its target,
-  and never waits on its target, refusing anything but a regular file:
-  a directory is `is_a_directory`, as on Node, and a FIFO or a device is `io_error`, where the Node module waits on a FIFO's reader and writes to a device.
-  The file is emptied as it opens, before the write, so a write that fails can leave it empty or short, as Node's `writeFile` can, but for one with `atomic`.
-- `write` with `atomic` replaces a file whole or not at all, the same on Node and on gro:
-  a fresh file beside it, named `.`, the name cut to 200 bytes, `.`, six random letters or digits, and `.tmp`, made exclusively with no symlink followed, is written, flushed to storage, and renamed over it,
-  then the directory is flushed, so a reader, and the file after a crash, sees the old contents or the new. A step that fails removes the fresh file, best effort.
-  The new file has `mode` (less the umask) where it's given, else the bits of the file it replaces, set as they are, so a `0o600` file stays one.
-  The fresh file is made with those bits, or narrower by the umask, so it's never wider than the bits it ends with, even for a moment.
-  The directory is opened for its flush first, so a directory that can't be read fails before anything is made, and only the flush's own I/O error can follow the rename.
-  The path's entry is a regular file or nothing: a final symlink is `io_error`, never followed nor replaced, a directory `is_a_directory`, and a FIFO, a socket, or a device `io_error`, never opened.
-  The rename replaces the name alone, so a hard link's other names keep the old contents, and the new file is the process's, its owner and group, with none of the old one's ACLs or extended attributes. With `create_new`, it's a `TypeError`.
-  The fresh file is a new entry in the file's directory, so in the run's box a file at the project's top level can't be replaced so:
-  it fails `permission_denied`, as a new top-level entry does ([box](box.md)), and a file in a directory beneath it, or in one a flag names, can.
-- `mkdir` with `recursive` makes each missing directory by its name, passing only a directory, a symlink to one followed,
-  so a dangling symlink on the way is `not_a_directory`, where the Node module's confinement makes the path the link names.
-- A recursive `remove` removes a symlink inside the tree, never following it, and its error names the path removed, never an entry inside it; a tree deeper than the process may hold descriptors open fails with `io_error`, where Node's removes it.
-  A mount inside the tree is emptied as any directory is.
 - A `remove` or a `rename` never removes or moves a root's directory, the project's included, or a directory holding one,
   whatever the run grants, `-A` included: it's `io_error`, its cause saying so, before anything is removed or moved, where Node does it.
   A rename's destination is held so too, since a rename over an empty directory replaces it.
@@ -301,59 +254,23 @@ How each part is built is in the module docs of `crates/gro_runtime/src/host/fs.
 - A `rename` that would move an entry where the deepest root holding the destination grants what the source's doesn't is `io_error` too, where Node moves it:
   with `--allow-write=/o --allow-read=/o/r`, a handle on `/o` writes but doesn't read, and moving `secret.txt` to `r/secret.txt` would let the run read it.
   A move to where the grants allow less, or the same, is a move, and such a `rename` of nothing is `io_error` too, where Node's is `not_found`.
-- A `rename` takes the way to `from`, then the way to `to`, then the entries, and a `copy` opens `from` before the way to `to`, the kernel's order,
-  so where both ends are refused the error is the source's, a missing source of a `rename` found after the way to `to`, as on Node.
-  A `rename` from a directory the run can't search is `permission_denied` naming `from`, as the kernel's walk of the source's directory meets it first, when the destination's directory is missing, a directory, or a file named with no symlink on the way;
-  a file reached through a symlink, or a non-directory before it, is `not_a_directory` naming `from`, and any other failure on the way to it, a loop among them, names `to`, as Node's confinement of the destination refuses first.
-- A `rename` the kernel refuses between two directories (`EXDEV`, which two mounts make, and so can a sandbox the process inherited) is `io_error`, its cause the kernel's words, where Node's is the same kind.
-  Of a missing entry or a non-directory, which could be either end's, the error names the destination when the source is there and the source when it isn't, as on Node;
-  any other failure names the source, the kernel's refusal of the move at the destination included, but one opening the destination's directory, or reading its real path where the rule for a root's directory judges it, which names the destination.
-  The cause of a failure the OS reports, `EXDEV`'s included, names both ends before the OS's words, `<from> -> <to>: …`, where Node's cause is `<from> -> <to>` with the OS's error as its own cause;
-  a path leaving the handle is `outside_root` with its own cause, as on Node.
-- `copy` opens both ends beneath the handle, each a final symlink followed, and copies a regular file only, never waiting:
-  a FIFO, a socket, or a device at either end, or inside a tree, is `io_error`, on Node too, refused by its kind before it's opened.
-  A file it makes or writes over takes its source's permission bits less the setuid, setgid, and sticky bits, as `write`'s mode does, on Node too, and a directory it makes takes them once its entries are in.
-  On Node, a copy that fails after it opens `to`, a full disk or an I/O error, can remove the file there, where gro leaves it emptied or part written.
-  With `recursive`, a tree is copied entry by entry, on Node too: a missing parent of `to` made, a directory merged into one there,
-  a symlink copied as the link, an entry over a directory or a directory over a file refused `io_error`, and a tree into itself refused, by real paths.
-  A file at `from` is copied as without `recursive`, written in place over a file, so a file held open sees it, while a file inside the tree is made anew over what's there;
-  a dangling symlink at `from` is copied as the link, over a symlink at `to` too;
-  and a file copied with `recursive` to a dangling symlink makes the link's target, or is `not_found` when the target's parent is missing.
-  Its error names `from` or `to`, never an entry inside, as on Node: a missing entry or a non-directory, which could be either end's, names `to` when `from` is there, else `from`;
-  any other failure on the way to `to`, a path leaving the handle, a loop, a name too long, or a directory it can't search, names `to`,
-  the way ending at `to`'s directory where the copy doesn't follow its final symlink, without `recursive` when a `/` follows `to` and for a dangling symlink at `from` when none does;
-  any other failure names `from`, a refusal at `to` included;
-  its cause names both ends as a `rename`'s does.
 - A `copy` takes neither half of the rule `remove` and `rename` keep.
   It never removes or replaces a directory, so a root's stays where it is.
   And it is a read and a write through one handle, which must do both:
   the case the scope-gain rule exists for, a handle on `/o` that writes but doesn't read copying `secret.txt` to `r/secret.txt`, is refused its read of `from`,
   and a handle that reads and writes can always copy by a `read` and a `write`.
-- `set_times` and `set_mode` act on the entry a final symlink leads to beneath the handle, opened as a path and changed through it, never by a path the kernel resolves again;
-  `set_times` with `follow: false` acts on the link itself, in the run's box too, which allows it ([native requirements](#native-requirements)).
-  `set_times` sets a time to the nearest nanosecond, where Node passes seconds as a double its libuv truncates ([`FsTimes`](#fs)).
-  `set_mode` on a root's own directory changes its bits and nothing of the roots, as on Node.
-- `symlink` makes its link by its name in the parent opened beneath the handle, never following it.
-- `fs.temp_dir` needs `--allow-temp` (or `-A`): without it it's `not_granted`, listed, naming the prefix, never the temporary directory, with a hint naming the flag.
-  In the run's kernel box `TMPDIR` names the run's private directory under the OS's temporary directory, so its directories are made there, and a later run sweeps one never disposed of once the run is gone.
-  The temporary directory is `TMPDIR`, `TMP`, or `TEMP`, the first set and not empty, else `/tmp`, as Node's `os.tmpdir()` names it, read as the run starts, and only when the run grants it,
-  a relative one resolved against the working directory, so an error names it absolute, by its real path, where Node's names it as given.
-  It's held to its real path then (where it can't be resolved then, to its path with its `.` and `..` resolved by their text):
-  a symlink on that path, at its last name or before it, as a run that writes there can make one since, is `io_error`, never followed, where Node follows it.
-  Its directory is made beneath a descriptor on the temporary directory, by a name of the prefix and six random letters or digits from the OS's random source, mode `0o700`, as `mkdtemp`'s,
-  and is a root the run reads and writes, which the rule keeps where it is.
-  Disposing of the handle (`await using`, or its `[Symbol.asyncDispose]()`) removes the directory and everything in it beneath the root's own descriptor, then retires the root:
-  every op through a handle on it or beneath it is `io_error` after, where the Node module's finds nothing there (`exists` false, `stat` null, the rest `not_found`),
-  its path is no root, and disposing again does nothing, as Node's forced `rm` does.
-  A disposal that fails rejects with an `FsError`, where the Node module rejects with Node's own error, and keeps the root, so a later one can try again.
-  A directory never disposed of stays after the run, as on Node.
-- A kernel below Linux 5.6, which lacks `openat2`, fails every op alike with a plain `Error`.
-- `fs` lands before the [deny overlays](glossary.md#deny-overlays),
+- `fs` keeps no [deny overlays](glossary.md#deny-overlays) ([designed](#designed)),
   so a program can read the project's `.env` files and any file inside a directory the run reads,
   and write under `.git` and `node_modules` inside a directory it writes.
   In a run of `gro <command>` or a `gro run` in its box the run's box refuses such a write to the project's own `.git` and `node_modules` at the kernel, outside the command's [tool directories](glossary.md#tool-directory) and what a grant flag names,
   as an `FsError` of kind `permission_denied` whose cause names where the box lets the command write and what stays read-only
   ([box](box.md#when-a-command-hits-a-wall)), and leaves the `.env` files readable.
+- A kernel below Linux 5.6, which lacks `openat2`, fails every op alike with a plain `Error`.
+
+[fs, op by op](#fs-op-by-op) has the rest of `fs` on gro, case by case:
+what `fs.real_path` returns, `stat`, the reads and what they resolve with, a listing, an option given through a getter or a proxy,
+`write` and `write` with `atomic`, a recursive `mkdir` and `remove`, the order and errors of `rename` and `copy`, and `copy`'s modes and `recursive`,
+`set_times`, `set_mode`, and `symlink`, and `fs.temp_dir`'s directory.
 
 `fs_search` (`@fuzdev/gro/fs_search.ts`) is library code over a handle,
 finding the files beneath a directory through `list`, recursively.
@@ -538,7 +455,7 @@ const result = await check.closed;
   and then takes its default action, unless something else listens for that signal, which then decides.
   Another copy of this module doesn't count as something else: each copy kills its own groups, and the signal then takes its default action.
   A `SIGTERM` of the host is also sent on to each child with an inherited stream, under the same rule, so a chain of hosts passes it all the way down.
-  A `SIGINT` or `SIGHUP` is sent on too on gro, only when a process sent it, like a supervisor's `kill -INT` of the host alone ([spawn on gro](#spawn-on-gro)),
+  A `SIGINT` or `SIGHUP` is sent on too on gro, only when a process sent it, like a supervisor's `kill -INT` of the host alone ([spawn, call by call](#spawn-call-by-call)),
   and never on Node, which can't tell one a process sent from the terminal's, which the terminal delivers to its foreground group, that child among it.
   The hooks are in place before a child is launched, so a signal that arrives while it starts reaches it,
   and a launch that fails keeps them, and the event loop, for two more turns, so a signal that came during it still ends the host.
@@ -603,11 +520,11 @@ The module's TSDoc has each op's contract.
 On gro, `@fuzdev/gro/spawn.ts` is a builtin module with the Node module's members, each of the same `length`, its handles frozen,
 and `@fuzdev/gro/spawn_error.ts` is a grant-free one, `SpawnError` and `is_spawn_error` the runtime's own ([error classes](#error-classes-on-gro)).
 `spawn` needs the `spawn` grant, which `gro run --allow-run=` gives the project's own modules for the programs it names, `--allow-run-in=` for the programs found beneath the directories it names,
-and `-A` gives every module for every program ([run](run.md#the-grant-flags)).
+and `-A` gives every module for every program ([run](run.md#the-grant-flags)); a package is refused it otherwise, and the policy file can't accept it for one ([designed](#designed)).
 Under `gro <command>` the project's own modules also get the programs its closure grants, each with the grants table's environment policy.
-Built: every member, the root and its narrowed roots, `program`, `find`, `program_in`, `find_in`, and `narrow`, program handles with their `name` and `path`,
+Every member is built, the root and its narrowed roots, `program`, `find`, `program_in`, `find_in`, and `narrow`, program handles with their `name` and `path`,
 a program's `run`, `out`, `out_bytes`, and `start`, and a started child's `SpawnChild`, its `stdin`, and its output streams.
-Not built: a call's `signal` option, which, given, rejects with a plain `Error`.
+A call's `signal` option, given, rejects with a plain `Error` ([designed](#designed)).
 How it's built is in the module docs of `crates/gro_runtime/src/host/spawn.rs` and its children, `spawn/env.rs`, `spawn/pins.rs`, `spawn/exec_roots.rs`, `spawn/launch.rs`, `spawn/watch.rs`, `spawn/start.rs`, and `spawn/child.rs`.
 
 - In `gro run` each program runs in a kernel box of its own inside the run's ([box](box.md#gro-run)), and reaches what that box holds:
@@ -663,35 +580,12 @@ How it's built is in the module docs of `crates/gro_runtime/src/host/spawn.rs` a
   This bounds what the run's code can hand a child against code built to defeat it, a native check; a granted tool's arguments and config are still code,
   and under `gro run` in no box (`-A`, or, under `GRO_FALLBACK=all`, where the box can't go up) it can read its parent's environment from `/proc`;
   in the run's box the run is not dumpable, so its tools can't, and each tool runs in a box of its own, so none reads another's ([box](box.md#a-box-for-each-tool)).
-- A child is started by `posix_spawn`, no code run between its fork and its exec: a native binary by its pin's descriptor, a script by its path,
-  so a native child's process name, which `ps` and `pkill` read, is that descriptor's number, where Node's is the binary's name;
-  its working directory by a descriptor too, the `cwd` handle's directory opened beneath its root, or the project's, opened as the run started,
-  and its environment exactly the program's. Every descriptor gro inherited above stderr is marked close-on-exec as a run that grants a program starts,
+- Every descriptor gro inherited above stderr is marked close-on-exec as a run that grants a program starts,
   so a child is handed only stdin, stdout, and stderr, and its pipes are pipes, so a child reads `/dev/stdin` as a file.
-  That run also raises its soft limit on open descriptors to the hard one, as Node does as it starts, and a child inherits the raised limit; a raise the kernel refuses leaves the limit as it was, as on Node.
-  A child inherits the signals gro was started ignoring, as `nohup` leaves `SIGHUP`, but `SIGPIPE`, which the launch resets to its default,
-  and the launching thread's signal mask, the one gro was started with;
-  in a box, signals 32 and 33, the two the C library keeps below `SIGRTMIN`, start ignored too, since the box refuses `clone3` and the C library's `clone` fallback ignores them in the child.
-  Node's child starts with every signal at its default and none blocked; a launch that resets both in the child is designed, not built.
-- A captured child whose stdin isn't `'inherit'` leads a process group of its own, as on Node, but stays in the terminal's session, where Node's starts a new one:
-  such a child that reads `/dev/tty` stops on `SIGTTIN` instead of failing the read, and an `out` with no `timeout_ms` waits for it.
 - A child is waited for by its pidfd, which never names another process, and its leader is held unreaped until the call is done with it,
   so a group is killed by an id still its own: at the drain bound, past `max_bytes`, after a timeout's grace, and when the run ends.
   The run ends every child it launched and hasn't reaped, each group a child leads with it, when it calls `exit`, before the process ends,
   and when its event loop returns, whether it drained or an error ended it.
-  A `SIGINT`, `SIGTERM`, or `SIGHUP` that ends the run kills the groups first, and a `SIGTERM` is passed on to its children in its own group, as on Node,
-  and so is a `SIGINT` or `SIGHUP` a process sent, by `kill`, `sigqueue`, or `tgkill`, where Node passes neither on;
-  the kernel's, a terminal's Ctrl-C or hangup, reaches those children from the terminal already, so passing it on would send it twice, which some programs take as a force quit.
-  A process that signals the run's whole group, as a shell's `kill -INT %1` does, reaches those children itself, and the run, which can't tell that from a signal of the run alone, passes it on too, so they may get it twice.
-  A `SIGTERM` that arrives while a `SIGINT` or `SIGHUP` ends the run is passed on too, unless the run started with `SIGTERM` ignored or it comes once those children are reached;
-  a `SIGINT` or `SIGHUP` that arrives then isn't, since what sent it can't be read without taking it.
-  The signal's handler waits, for up to a second, for a launch between its child's start and the slot that names the child, so a signal during a burst of launches misses none that arms in time,
-  and from the moment it begins every launch is `launch_failed`, its cause saying a signal is ending the run;
-  a second signal during the handler waits for it, or runs it again on another thread, rather than end the run mid-way.
-  At most `gro_sys`'s caps of children are held at once (1024 group leaders, and 1024 others): past them a launch is `launch_failed`, where Node has no cap.
-- A child a real-time signal killed is `signaled`, named by the signal's place after `SIGRTMIN` (`SIGRTMIN+1`), or `SIG32` or `SIG33` for the two the C library keeps below it, and with its own number, where Node reports it as `exited` with code 0,
-  or a stopped one as `timed_out` with code 0 and no signal.
-  `NODE_V8_COVERAGE` is never added to a child's environment.
 - `program_in` and `find_in` find a program beneath an exec root, a directory `--allow-run-in=` names, opened as the run starts, beside the pins, and held to the directory it named then,
   so one replaced since is refused, `not_executable`, its cause saying so, and refuses what it holds rather than yield to an exec root holding it, whose grant may be wider;
   under `-A` every directory is beneath one.
@@ -703,19 +597,14 @@ How it's built is in the module docs of `crates/gro_runtime/src/host/spawn.rs` a
   What's found is pinned through the descriptor that found it, as a granted program is: a native binary runs by that descriptor, a script by the path it was found at.
   A program found beneath an exec root may be passed what `--allow-run-env=` forwards.
   An exec root that is also a directory `--allow-write=` grants runs what the run writes there: a run granted both can write a program and run it, so it holds what that program can reach.
-- `start` resolves, in a later turn, to a `SpawnChild` once the child is running, each stream as `stdio` says, a child inheriting none leading a group of its own, as on Node.
-  Its `closed` never rejects and keeps the event loop running until the child has ended and its pipes closed, or the drain bound passed, as Node's child does;
-  a piped output is read from the start, buffering up to 1 MiB ahead of its reader before its pipe is left unread,
-  each chunk a `Uint8Array` of its own buffer; a second iteration is a `TypeError`, and leaving a `for await` early, or the iterator's `throw`, drops the rest, the pipe read on.
-  A pending `next()`, `stdin.write`, or `stdin.close` keeps the event loop running until it settles, as Node's ref'd streams do.
-  `kill` sends its signal by name once to the child or its group, `false` once it has exited; a disposal stops it, `SIGTERM` then `SIGKILL` after the grace, and settles once `closed` has.
-  The kill when the run ends, the signal handler's guards, the drain bound, and `timeout_ms` cover a started child as they do `run`'s.
 - A refusal by the run's root names its program in the listed refusal and, for a plain name or variable or a namespace's glob (`CARGO_*`), the flag that grants it in a hint ([run](run.md#a-refusal-fails-the-run));
   a narrowed root refuses what the Node module's does (a name outside its set, `env`, `pass_env: 'all'`, and a glob) with no hint, since no flag widens it,
   and a variable its program's grant doesn't forward with the `--allow-run-env=` hint, since the flag widens the program's grant.
-- A name, an argument, and an option are read as the values they are, converting nothing: an option given through a getter or a proxy is a `TypeError`,
-  and an array element given through one reads as none, where the Node module runs it.
-- A handle's prototype is the host's record of its methods, enumerable, with no `constructor`, where Node's is a class's.
+
+[spawn, call by call](#spawn-call-by-call) has the rest of `spawn` on gro, case by case:
+how a child is launched and what it inherits, its process group and session,
+the signals a run passes on as it ends and the cap on children held at once, how a child a real-time signal killed or stopped is reported, what `NODE_V8_COVERAGE` gets,
+`start` and a started child's streams, how a call reads its arguments, and a handle's prototype.
 
 ## The process modules
 
@@ -836,119 +725,24 @@ or, under `gro <command>`, the command line without its grant flags;
 `@fuzdev/gro/pid.ts`, whose `pid` is gro's process id;
 and `@fuzdev/gro/runtime_version.ts`, whose `runtime_version` is `gro/<version>+<commit>`, where Node's is `node/<version>`.
 `@fuzdev/gro/env_error.ts`, the env module's errors, and `@fuzdev/gro/stdio_error.ts`, the streams', are too ([below](#error-classes-on-gro)).
-A builtin module is no part of the startup snapshot: its exports are made natively, by a script that only asks the host for them,
-run when a run first imports the module, from V8's cache of it that a snapshot build carries,
-so a run that imports none pays for none, and `gro eval`, which imports none, never does.
-That first import can come after user code has patched the intrinsics, which change nothing the module holds and are never called by it ([native requirements](#native-requirements)).
-A builtin module declares no types of its own: its types are the Node module's, and a test holds each one's exports to that module's declarations, the same names, each the same kind of member (a function, data, a handle, a class), each kind of handle's methods those of the Node interface its handles implement, and each function of a `length` its declaration allows, for every builtin module.
-A set of cases run under both runtimes holds each builtin module's values to what the Node module's are,
-their shapes, property descriptors, and what throws, but where a case names a difference by design.
-
-`runtime_version` carries the commit the binary was built from, as `gro --version` prints it,
-so that builds of different commits never share what a cache keys by the string:
-the full SHA, never a prefix of it, since the string is only compared, where a collision costs more than length does.
-It's written as semver writes build metadata, and it's a constant of the build, read from nothing when a run starts.
-A build whose working tree differed from its commit ends in `-dirty`, like `gro/<version>+<commit>-dirty`,
-which names the commit, not the sources: two such builds of one commit read alike whatever each was built from,
-so a dirty build's `runtime_version` isn't an identity, and a cache it keys can be another build's.
-A build that embeds no commit, a plain `cargo build` or a `cargo xtask build` of a tree git can't read,
-is `gro/<version>` alone, which every such build of that version shares, so it isn't an identity either.
 
 `args` needs the `args` grant, `exit` the `exit` grant, and `stdout` and `stderr` their own, each of which `gro run` gives the project's own modules, and the import is checked when the graph links,
 for a static import and `import()` alike: a module of an installed or linked package is refused each,
 naming the package, unless the project's [policy file](authority.md#the-policy-file) accepts it for the package,
 or under `-A`, which grants every module of the run each builtin module ([run](run.md#the-grant-flags)).
 So a dependency accepted nothing can't end the run on its own, though one the project hands `exit` to can call it, as with any handle.
+`env` needs the `env` grant, which `--allow-env=` gives the project's own modules for the variables it names, `gro <command>` for its closure's too,
+and `-A` every module for every variable; a package is refused it otherwise, and the policy file can't accept it for one ([env on gro](#env-on-gro)).
+The `stdout` and `stderr` grants bound raw writes to the streams, not what reaches the terminal, since the console isn't gated ([stdout and stderr on gro](#stdout-and-stderr-on-gro)).
 `gro eval` imports no builtin module, the grant-free ones included ([eval](eval.md)),
 and an `import()` in code compiled from a string is refused, whatever it names ([run](run.md#code-compiled-from-a-string)).
-A builtin module's namespace has a `default` export of `undefined`, where a Node module has none.
 `stdin` isn't on gro yet, refused as [the modules](#the-modules) says.
 `@fuzdev/gro/process.ts` and `@fuzdev/gro/process_error.ts`, which Gro has none of, are refused in either spelling too,
 the message naming the modules to import instead ([resolver](resolver.md#reserved-specifiers)),
 so neither loads from an installed copy of the npm package.
 
-#### exit on gro
-
-`exit(code?)` ends the process inside the call, as Node's `process.exit` does: no `finally` block runs, no queued job, no timer,
-and an error that was unwinding is never reported. What the console wrote before it is whole, since the console writes when it's called.
-Its code is the one given, else the one `set_exit_code` set, else `0`, and it reaches the process's exit status as it is, 0 to 255.
-`set_exit_code(code)` sets the code of a run that then ends on its own; a run that fails exits 1 whatever was set
-([run](run.md#errors-and-exit-codes) has the table, with the rule for a refused `import()`).
-The host checks a code as the value it is, a number that is an integer from 0 to 255, converting nothing:
-a string, a boxed number, a thenable, and an object with a `Symbol.toPrimitive` are each a `TypeError` with the Node module's message,
-the realm's own `TypeError` whatever the global of that name has become, and no property of the value is read.
-The code set is the run's state, kept by the host, not the module's.
-Nothing is flushed, because nothing is buffered: on gro the console and the stream modules each write inline ([below](#stdout-and-stderr-on-gro)).
-On Node, `exit` also runs the spawn module's child cleanup; on gro it kills every child the run started and hasn't reaped,
-each group a child leads with it, before the embedder's step ends the process ([spawn on gro](#spawn-on-gro)).
-
-#### stdout and stderr on gro
-
-The `stdout` and `stderr` grants bound raw writes to the stream, not the stream: the console isn't gated, and writes to the same descriptors from every module of a run, a package's included,
-so the link-time check is a boundary on what imports the modules, not on what reaches the terminal.
-A write is inline and synchronous, through the one path the console writes by: the bytes reach the kernel before `write` returns its promise, already settled,
-so the run's output keeps program order across `console`, `stdout`, and `stderr`, which is one of the orders Node can produce,
-and nothing is buffered, so `exit` drops no write, where Node drops what it hadn't accepted, and a write that failed leaves nothing a later write could carry out.
-The cost is that a slow reader stalls the run, as it stalls the console.
-A descriptor something else made non-blocking (a process sharing the open file, as Node does its own stdio) is waited on with a short sleep that doubles to a millisecond, not a spinning core.
-`write` reads its data as the value it is, running no code of a caller's:
-a string as UTF-8, a lone surrogate a `TypeError`; a `Uint8Array`, a subclass's included, copied, one of a detached buffer a `TypeError`;
-anything else a `TypeError` with the Node module's message, a boxed string and a proxy of an array among them.
-A fixed-length view a resize left out of its buffer's bounds writes nothing and resolves `true`, as on Node.
-Empty data resolves `true` with no system call, whatever the descriptor is, where Node's is answered as the descriptor answers it ([above](#the-process-modules)).
-A reader gone (`EPIPE`, or `ECONNRESET` from a socket) resolves `false`, as the kernel says each time, so an empty write after it still resolves `true`;
-any other failure rejects with `StdioError` `io_error`, its `target` the stream and its `cause` an `Error` holding what the OS said, as on Node, whose `cause` is its own error.
-A call on anything but the module's own handle rejects with a `TypeError`, as on Node, and so does a call on the other stream's handle, which Node writes to that handle's stream.
-`is_terminal` is the handle's own frozen data, asked of the OS once, when the run first imports the module, where Node's is a getter on the prototype that asks each time.
-`colors` is the handle's own frozen data too, the console's own decision for the stream, fixed when the run starts.
-The runtime reads it from the console's options and never decides it again, so a run's code colors exactly as its console does.
-A closed descriptor 1 or 2 is open on `/dev/null` by the time a run starts, so writes to it succeed and go nowhere.
-
-#### env on gro
-
-`env` needs the `env` grant, which `gro run --allow-env=A,B` gives the project's own modules, for exactly those variables,
-and `gro <command>` its closure's variables joined to the flag's,
-and `-A` gives every module, for every variable ([run](run.md#the-grant-flags)); a package is refused it otherwise, and the policy file can't accept it for one yet ([authority](authority.md#the-policy-file)).
-The runtime reads the granted variables once, as the run starts, so `env` is the environment then, fixed.
-The root `env` reads only the granted names, where Node's reads every variable: an unset one is `undefined`,
-and any other name throws `EnvError` `not_granted`, as a name outside a narrowed handle's set does on both runtimes,
-the error's message `not_granted: NAME`, never a value.
-`get_all()` is the handle's frozen null-prototype record of the variables it may read that are set, the same object each call, in the order gro read them.
-`narrow(names)` checks each name in order, a name outside the receiver's set throwing `not_granted` at `narrow`, as on Node, before any `get`.
-
-A handle is the runtime's: an object it makes of the module's prototype, a frozen null-prototype record of one function per method,
-holding what the handle may read under a key no program can name, list, or read, then frozen.
-A method checks it was called on a handle the runtime made, so an object of the same prototype, a copy, a proxy of a handle,
-and any other receiver is a `TypeError`, and `narrow` makes a handle of the receiver's prototype.
-Each method reads its arguments as the values they are, converting nothing and running no code of a caller's:
-a name is a string, checked as on Node (non-empty, well-formed, no NUL, no `=`, no `*` for `narrow`), with Node's messages,
-and `narrow`'s names an array, each element read as its own data.
-So, by design, unlike Node: a name list that's a proxy, or an element given through a getter, is a `TypeError`;
-the prototype has no `constructor`, so nothing reached from a handle makes another;
-and its methods are enumerable, as an object literal makes them, where a class's aren't.
-Its methods are frozen, as the prototype is, on both runtimes, since every holder of a handle shares them, so writing a property on one is a `TypeError`.
-A name refused `not_granted` fails the run, though the program caught the error, and is listed after it by name ([run](run.md#a-refusal-fails-the-run)),
-so a probe for a variable the run wasn't given can't pass as an unset one;
-one the root refused is named in the hint after the list, the `--allow-env=` that would grant it, when it's ASCII letters, digits, and `_`, and one a narrowed handle refused isn't.
-
-#### Error classes on gro
-
-On gro an error module's class and guard are the runtime's own, made the first time a run needs them, never at a start that doesn't,
-and held by the runtime, so the module exports the class its host module's operations throw.
-An instance is what the Node class's is: an `Error` (`Error.isError`, a stack, `structuredClone` and JSON as an `Error`'s),
-with its own `name`, `kind`, and target, and `cause` when the options give one, whose class and prototype are frozen
-and inherit from the realm's own `Error`, whatever the global of that name has become, and which a class of the program's can extend.
-Its `message` is `kind: target`, as on Node, and the constructor takes no message ([the modules](#the-modules));
-the target is what its module's section says (for an `EnvError`, the variable's name, never its value), and the detail of a failure, when it has one, is its `cause`.
-The constructor converts its kind and target to strings, and reads its options' `cause`, as the Node class does,
-but a `new.target` that is a proxy (from `Reflect.construct`) has its `prototype` read once more, first, before the arguments are converted,
-and a subclass's constructor frames stay in the instance's stack, where Node leaves them out.
-The guard (`is_env_error`) recognizes an instance of the class, or of a class of the same name, by its prototype chain, as on Node,
-but it runs no code of a caller's: a proxy is no error of the family, nor is a value with a proxy on its prototype chain or on its constructor's,
-where Node runs their traps (and throws for a revoked one),
-and it reads `constructor`, the constructor's `name`, and `kind` only as data properties, so an accessor there is no match, where Node calls the getter.
-The class's and the guard's source text are native code's.
-The guard is frozen, as every function of a builtin is, its `length` and `name` not configurable, where Node's isn't.
+[The process modules, one by one](#the-process-modules-one-by-one) has how a builtin module is made, its types and `default` export, and how its values are held to the Node module's, what `runtime_version` names,
+and each module's cases on gro, under [exit](#exit-on-gro), [stdout and stderr](#stdout-and-stderr-on-gro), [env](#env-on-gro), and [the error classes](#error-classes-on-gro).
 
 ## net
 
@@ -1514,7 +1308,247 @@ taken before any user code ran, and hands on only what the host made natively.
 So code that patches an intrinsic changes nothing a builtin module holds.
 It shares no source with the Node implementation: the cases run under both runtimes hold the two to one behavior.
 
-What follows isn't built yet.
+## Case by case
+
+The runtime's cases for `fs`, `spawn`, and the process modules, each under its module.
+What the Node implementation can't hold is [its gaps](#the-node-implementations-gaps).
+
+### fs, op by op
+
+- `fs.real_path` returns a path inside its root; an entry that left the root while it was opened is `io_error`.
+- `stat` works on any entry, a FIFO or a socket among them, and never waits.
+- A read never waits on its file, and refuses anything but a regular file before a byte is read:
+  a directory is `is_a_directory`, as on Node, and a FIFO, a socket, or a device is `io_error`,
+  where the Node module waits on a FIFO until a writer closes it, `process.exit` included, and reads a device like `/dev/zero` without end.
+  A regular file is read to its end, never trusting the size it reports to end it (a `/proc` file reports 0),
+  and one longer than `2 ** 31 - 1` bytes, the most Node's `readFile` reads, or that reports more, is `io_error`,
+  a size past it refused before a byte is read, as on Node.
+- `read` and `read_if_exists` resolve with a `Uint8Array` of a plain `ArrayBuffer` of its own, which the program owns.
+  A read whose bytes can't be allocated, V8's buffer after collecting all it can or the bytes `read_text` decodes, rejects with `io_error`,
+  and so does an open file's `read_all`,
+  its cause Node's message, as the Node module's cause is Node's `RangeError` (`ERR_MEMORY_ALLOCATION_FAILED`).
+  A decoded string past the heap's room ends the process as out of memory, as Node's does.
+  `read_text` decodes as Node's does: each malformed sequence a U+FFFD, a BOM kept.
+  As a promise fulfilled with any object does, the bytes' promise looks their `then` up through the realm's prototypes,
+  so a `then` a program put on `Object.prototype` runs there, as on Node.
+- `list` returns its listing at once and reads nothing, as the Node module's async generator does:
+  the first `next()` checks the receiver and the path, reads the whole directory, and sorts it,
+  so a missing directory, a path that's no string, or a borrowed receiver rejects that `next()`, never the call.
+  A listing holds no open directory, only its entries, so one abandoned, returned from, or thrown into leaves nothing to close.
+  A failure ends the listing, as `return` and `throw` do, and every later `next()` is done.
+- A listing is a frozen handle of the host's with `next`, `return`, `throw`, and `[Symbol.asyncIterator]`, TypeScript's `AsyncIterableIterator`,
+  not an async generator: its results have a null prototype, as `stat`'s record does, its `next` declares no argument,
+  and `return(value)` settles with `value` as given, never awaiting it, so a rejected promise given to it is left unhandled, which fails the run. Its entries are plain objects, as on Node.
+- `stat` resolves with a null-prototype record, where the Node module's is a plain object.
+- An option given through a getter or a proxy is a `TypeError`, since an op runs no code of a caller's,
+  and so is a time of `set_times`' given so; `times` that isn't an object reads no time, a `TypeError` naming `mtime_ms`, where the Node module's message is the engine's.
+- `write` takes a string, written as UTF-8 with each lone surrogate a U+FFFD, or a `Uint8Array`, else a `TypeError`, as on Node.
+  A view of a detached buffer is a `TypeError` too, and a view is copied when `write` is called, so a later change to its buffer doesn't reach the file.
+  It follows a final symlink beneath the handle, as on Node, a dangling one making its target,
+  and never waits on its target, refusing anything but a regular file:
+  a directory is `is_a_directory`, as on Node, and a FIFO or a device is `io_error`, where the Node module waits on a FIFO's reader and writes to a device.
+  The file is emptied as it opens, before the write, so a write that fails can leave it empty or short, as Node's `writeFile` can, but for one with `atomic`.
+- `write` with `atomic` replaces a file whole or not at all, the same on Node and on gro:
+  a fresh file beside it, named `.`, the name cut to 200 bytes, `.`, six random letters or digits, and `.tmp`, made exclusively with no symlink followed, is written, flushed to storage, and renamed over it,
+  then the directory is flushed, so a reader, and the file after a crash, sees the old contents or the new. A step that fails removes the fresh file, best effort.
+  The new file has `mode` (less the umask) where it's given, else the bits of the file it replaces, set as they are, so a `0o600` file stays one.
+  The fresh file is made with those bits, or narrower by the umask, so it's never wider than the bits it ends with, even for a moment.
+  The directory is opened for its flush first, so a directory that can't be read fails before anything is made, and only the flush's own I/O error can follow the rename.
+  The path's entry is a regular file or nothing: a final symlink is `io_error`, never followed nor replaced, a directory `is_a_directory`, and a FIFO, a socket, or a device `io_error`, never opened.
+  The rename replaces the name alone, so a hard link's other names keep the old contents, and the new file is the process's, its owner and group, with none of the old one's ACLs or extended attributes. With `create_new`, it's a `TypeError`.
+  The fresh file is a new entry in the file's directory, so in the run's box a file at the project's top level can't be replaced so:
+  it fails `permission_denied`, as a new top-level entry does ([box](box.md)), and a file in a directory beneath it, or in one a flag names, can.
+- `mkdir` with `recursive` makes each missing directory by its name, passing only a directory, a symlink to one followed,
+  so a dangling symlink on the way is `not_a_directory`, where the Node module's confinement makes the path the link names.
+- A recursive `remove` removes a symlink inside the tree, never following it, and its error names the path removed, never an entry inside it; a tree deeper than the process may hold descriptors open fails with `io_error`, where Node's removes it.
+  A mount inside the tree is emptied as any directory is.
+- A `rename` takes the way to `from`, then the way to `to`, then the entries, and a `copy` opens `from` before the way to `to`, the kernel's order,
+  so where both ends are refused the error is the source's, a missing source of a `rename` found after the way to `to`, as on Node.
+  A `rename` from a directory the run can't search is `permission_denied` naming `from`, as the kernel's walk of the source's directory meets it first, when the destination's directory is missing, a directory, or a file named with no symlink on the way;
+  a file reached through a symlink, or a non-directory before it, is `not_a_directory` naming `from`, and any other failure on the way to it, a loop among them, names `to`, as Node's confinement of the destination refuses first.
+- A `rename` the kernel refuses between two directories (`EXDEV`, which two mounts make, and so can a sandbox the process inherited) is `io_error`, its cause the kernel's words, where Node's is the same kind.
+  Of a missing entry or a non-directory, which could be either end's, the error names the destination when the source is there and the source when it isn't, as on Node;
+  any other failure names the source, the kernel's refusal of the move at the destination included, but one opening the destination's directory, or reading its real path where the rule for a root's directory judges it, which names the destination.
+  The cause of a failure the OS reports, `EXDEV`'s included, names both ends before the OS's words, `<from> -> <to>: …`, where Node's cause is `<from> -> <to>` with the OS's error as its own cause;
+  a path leaving the handle is `outside_root` with its own cause, as on Node.
+- `copy` opens both ends beneath the handle, each a final symlink followed, and copies a regular file only, never waiting:
+  a FIFO, a socket, or a device at either end, or inside a tree, is `io_error`, on Node too, refused by its kind before it's opened.
+  A file it makes or writes over takes its source's permission bits less the setuid, setgid, and sticky bits, as `write`'s mode does, on Node too, and a directory it makes takes them once its entries are in.
+  On Node, a copy that fails after it opens `to`, a full disk or an I/O error, can remove the file there, where gro leaves it emptied or part written.
+  With `recursive`, a tree is copied entry by entry, on Node too: a missing parent of `to` made, a directory merged into one there,
+  a symlink copied as the link, an entry over a directory or a directory over a file refused `io_error`, and a tree into itself refused, by real paths.
+  A file at `from` is copied as without `recursive`, written in place over a file, so a file held open sees it, while a file inside the tree is made anew over what's there;
+  a dangling symlink at `from` is copied as the link, over a symlink at `to` too;
+  and a file copied with `recursive` to a dangling symlink makes the link's target, or is `not_found` when the target's parent is missing.
+  Its error names `from` or `to`, never an entry inside, as on Node: a missing entry or a non-directory, which could be either end's, names `to` when `from` is there, else `from`;
+  any other failure on the way to `to`, a path leaving the handle, a loop, a name too long, or a directory it can't search, names `to`,
+  the way ending at `to`'s directory where the copy doesn't follow its final symlink, without `recursive` when a `/` follows `to` and for a dangling symlink at `from` when none does;
+  any other failure names `from`, a refusal at `to` included;
+  its cause names both ends as a `rename`'s does.
+- `set_times` and `set_mode` act on the entry a final symlink leads to beneath the handle, opened as a path and changed through it, never by a path the kernel resolves again;
+  `set_times` with `follow: false` acts on the link itself, in the run's box too, which allows it ([designed](#designed) has its refusal).
+  `set_times` sets a time to the nearest nanosecond, where Node passes seconds as a double its libuv truncates ([`FsTimes`](#fs)).
+  `set_mode` on a root's own directory changes its bits and nothing of the roots, as on Node.
+- `symlink` makes its link by its name in the parent opened beneath the handle, never following it.
+- `fs.temp_dir` needs `--allow-temp` (or `-A`): without it it's `not_granted`, listed, naming the prefix, never the temporary directory, with a hint naming the flag.
+  In the run's kernel box `TMPDIR` names the run's private directory under the OS's temporary directory, so its directories are made there, and a later run sweeps one never disposed of once the run is gone.
+  The temporary directory is `TMPDIR`, `TMP`, or `TEMP`, the first set and not empty, else `/tmp`, as Node's `os.tmpdir()` names it, read as the run starts, and only when the run grants it,
+  a relative one resolved against the working directory, so an error names it absolute, by its real path, where Node's names it as given.
+  It's held to its real path then (where it can't be resolved then, to its path with its `.` and `..` resolved by their text):
+  a symlink on that path, at its last name or before it, as a run that writes there can make one since, is `io_error`, never followed, where Node follows it.
+  Its directory is made beneath a descriptor on the temporary directory, by a name of the prefix and six random letters or digits from the OS's random source, mode `0o700`, as `mkdtemp`'s,
+  and is a root the run reads and writes, which the rule keeping a root's directory in place keeps where it is.
+  Disposing of the handle (`await using`, or its `[Symbol.asyncDispose]()`) removes the directory and everything in it beneath the root's own descriptor, then retires the root:
+  every op through a handle on it or beneath it is `io_error` after, where the Node module's finds nothing there (`exists` false, `stat` null, the rest `not_found`),
+  its path is no root, and disposing again does nothing, as Node's forced `rm` does.
+  A disposal that fails rejects with an `FsError`, where the Node module rejects with Node's own error, and keeps the root, so a later one can try again.
+  A directory never disposed of stays after the run, as on Node.
+
+### spawn, call by call
+
+- A child is started by `posix_spawn`, no code run between its fork and its exec: a native binary by its pin's descriptor, a script by its path,
+  so a native child's process name, which `ps` and `pkill` read, is that descriptor's number, where Node's is the binary's name;
+  its working directory by a descriptor too, the `cwd` handle's directory opened beneath its root, or the project's, opened as the run started,
+  and its environment exactly the program's.
+  A run that grants a program also raises its soft limit on open descriptors to the hard one, as Node does as it starts, and a child inherits the raised limit; a raise the kernel refuses leaves the limit as it was, as on Node.
+  A child inherits the signals gro was started ignoring, as `nohup` leaves `SIGHUP`, but `SIGPIPE`, which the launch resets to its default,
+  and the launching thread's signal mask, the one gro was started with;
+  in a box, signals 32 and 33, the two the C library keeps below `SIGRTMIN`, start ignored too, since the box refuses `clone3` and the C library's `clone` fallback ignores them in the child.
+  Node's child starts with every signal at its default and none blocked ([designed](#designed) has gro's launch resetting both).
+- A captured child whose stdin isn't `'inherit'` leads a process group of its own, as on Node, but stays in the terminal's session, where Node's starts a new one:
+  such a child that reads `/dev/tty` stops on `SIGTTIN` instead of failing the read, and an `out` with no `timeout_ms` waits for it.
+- A `SIGINT`, `SIGTERM`, or `SIGHUP` that ends the run first kills the groups its children lead, and a `SIGTERM` is passed on to its children in its own group, as on Node,
+  and so is a `SIGINT` or `SIGHUP` a process sent, by `kill`, `sigqueue`, or `tgkill`, where Node passes neither on;
+  the kernel's, a terminal's Ctrl-C or hangup, reaches those children from the terminal already, so passing it on would send it twice, which some programs take as a force quit.
+  A process that signals the run's whole group, as a shell's `kill -INT %1` does, reaches those children itself, and the run, which can't tell that from a signal of the run alone, passes it on too, so they may get it twice.
+  A `SIGTERM` that arrives while a `SIGINT` or `SIGHUP` ends the run is passed on too, unless the run started with `SIGTERM` ignored or it comes once those children are reached;
+  a `SIGINT` or `SIGHUP` that arrives then isn't, since what sent it can't be read without taking it.
+  The signal's handler waits, for up to a second, for a launch between its child's start and the slot that names the child, so a signal during a burst of launches misses none that arms in time,
+  and from the moment it begins every launch is `launch_failed`, its cause saying a signal is ending the run;
+  a second signal during the handler waits for it, or runs it again on another thread, rather than end the run mid-way.
+  At most `gro_sys`'s caps of children are held at once (1024 group leaders, and 1024 others): past them a launch is `launch_failed`, where Node has no cap.
+- A child a real-time signal killed is `signaled`, named by the signal's place after `SIGRTMIN` (`SIGRTMIN+1`), or `SIG32` or `SIG33` for the two the C library keeps below it, and with its own number, where Node reports it as `exited` with code 0,
+  or a stopped one as `timed_out` with code 0 and no signal.
+  `NODE_V8_COVERAGE` is never added to a child's environment.
+- `start` resolves, in a later turn, to a `SpawnChild` once the child is running, each stream as `stdio` says, a child inheriting none leading a group of its own, as on Node.
+  Its `closed` never rejects and keeps the event loop running until the child has ended and its pipes closed, or the drain bound passed, as Node's child does;
+  a piped output is read from the start, buffering up to 1 MiB ahead of its reader before its pipe is left unread,
+  each chunk a `Uint8Array` of its own buffer; a second iteration is a `TypeError`, and leaving a `for await` early, or the iterator's `throw`, drops the rest, the pipe read on.
+  A pending `next()`, `stdin.write`, or `stdin.close` keeps the event loop running until it settles, as Node's ref'd streams do.
+  `kill` sends its signal by name once to the child or its group, `false` once it has exited; a disposal stops it, `SIGTERM` then `SIGKILL` after the grace, and settles once `closed` has.
+  The kill when the run ends, the signal handler's guards, the drain bound, and `timeout_ms` cover a started child as they do `run`'s.
+- A name, an argument, and an option are read as the values they are, converting nothing: an option given through a getter or a proxy is a `TypeError`,
+  and an array element given through one reads as none, where the Node module runs it.
+- A handle's prototype is the host's record of its methods, enumerable, with no `constructor`, where Node's is a class's.
+
+### The process modules, one by one
+
+A builtin module is no part of the startup snapshot: its exports are made natively, by a script that only asks the host for them,
+run when a run first imports the module, from V8's cache of it that a snapshot build carries,
+so a run that imports none pays for none, and `gro eval`, which imports none, never does.
+That first import can come after user code has patched the intrinsics, which change nothing the module holds and are never called by it ([native requirements](#native-requirements)).
+A builtin module declares no types of its own: its types are the Node module's, and a test holds each one's exports to that module's declarations, the same names, each the same kind of member (a function, data, a handle, a class), each kind of handle's methods those of the Node interface its handles implement, and each function of a `length` its declaration allows, for every builtin module.
+A set of cases run under both runtimes holds each builtin module's values to what the Node module's are,
+their shapes, property descriptors, and what throws, but where a case names a difference by design.
+A builtin module's namespace has a `default` export of `undefined`, where a Node module has none.
+
+`runtime_version` carries the commit the binary was built from, as `gro --version` prints it,
+so that builds of different commits never share what a cache keys by the string:
+the full SHA, never a prefix of it, since the string is only compared, where a collision costs more than length does.
+It's written as semver writes build metadata, and it's a constant of the build, read from nothing when a run starts.
+A build whose working tree differed from its commit ends in `-dirty`, like `gro/<version>+<commit>-dirty`,
+which names the commit, not the sources: two such builds of one commit read alike whatever each was built from,
+so a dirty build's `runtime_version` isn't an identity, and a cache it keys can be another build's.
+A build that embeds no commit, a plain `cargo build` or a `cargo xtask build` of a tree git can't read,
+is `gro/<version>` alone, which every such build of that version shares, so it isn't an identity either.
+
+#### exit on gro
+
+`exit(code?)` ends the process inside the call, as Node's `process.exit` does: no `finally` block runs, no queued job, no timer,
+and an error that was unwinding is never reported. What the console wrote before it is whole, since the console writes when it's called.
+Its code is the one given, else the one `set_exit_code` set, else `0`, and it reaches the process's exit status as it is, 0 to 255.
+`set_exit_code(code)` sets the code of a run that then ends on its own; a run that fails exits 1 whatever was set
+([run](run.md#errors-and-exit-codes) has the table, with the rule for a refused `import()`).
+The host checks a code as the value it is, a number that is an integer from 0 to 255, converting nothing:
+a string, a boxed number, a thenable, and an object with a `Symbol.toPrimitive` are each a `TypeError` with the Node module's message,
+the realm's own `TypeError` whatever the global of that name has become, and no property of the value is read.
+The code set is the run's state, kept by the host, not the module's.
+Nothing is flushed, because nothing is buffered: on gro the console and the stream modules each write inline ([below](#stdout-and-stderr-on-gro)).
+On Node, `exit` also runs the spawn module's child cleanup; on gro it kills every child the run started and hasn't reaped,
+each group a child leads with it, before the embedder's step ends the process ([spawn on gro](#spawn-on-gro)).
+
+#### stdout and stderr on gro
+
+The `stdout` and `stderr` grants bound raw writes to the stream, not the stream: the console isn't gated, and writes to the same descriptors from every module of a run, a package's included,
+so the link-time check is a boundary on what imports the modules, not on what reaches the terminal.
+A write is inline and synchronous, through the one path the console writes by: the bytes reach the kernel before `write` returns its promise, already settled,
+so the run's output keeps program order across `console`, `stdout`, and `stderr`, which is one of the orders Node can produce,
+and nothing is buffered, so `exit` drops no write, where Node drops what it hadn't accepted, and a write that failed leaves nothing a later write could carry out.
+The cost is that a slow reader stalls the run, as it stalls the console.
+A descriptor something else made non-blocking (a process sharing the open file, as Node does its own stdio) is waited on with a short sleep that doubles to a millisecond, not a spinning core.
+`write` reads its data as the value it is, running no code of a caller's:
+a string as UTF-8, a lone surrogate a `TypeError`; a `Uint8Array`, a subclass's included, copied, one of a detached buffer a `TypeError`;
+anything else a `TypeError` with the Node module's message, a boxed string and a proxy of an array among them.
+A fixed-length view a resize left out of its buffer's bounds writes nothing and resolves `true`, as on Node.
+Empty data resolves `true` with no system call, whatever the descriptor is, where Node's is answered as the descriptor answers it ([above](#the-process-modules)).
+A reader gone (`EPIPE`, or `ECONNRESET` from a socket) resolves `false`, as the kernel says each time, so an empty write after it still resolves `true`;
+any other failure rejects with `StdioError` `io_error`, its `target` the stream and its `cause` an `Error` holding what the OS said, as on Node, whose `cause` is its own error.
+A call on anything but the module's own handle rejects with a `TypeError`, as on Node, and so does a call on the other stream's handle, which Node writes to that handle's stream.
+`is_terminal` is the handle's own frozen data, asked of the OS once, when the run first imports the module, where Node's is a getter on the prototype that asks each time.
+`colors` is the handle's own frozen data too, the console's own decision for the stream, fixed when the run starts.
+The runtime reads it from the console's options and never decides it again, so a run's code colors exactly as its console does.
+A closed descriptor 1 or 2 is open on `/dev/null` by the time a run starts, so writes to it succeed and go nowhere.
+
+#### env on gro
+
+`env` needs the `env` grant, which `gro run --allow-env=A,B` gives the project's own modules, for exactly those variables,
+and `gro <command>` its closure's variables joined to the flag's,
+and `-A` gives every module, for every variable ([run](run.md#the-grant-flags)); a package is refused it otherwise, and the policy file can't accept it for one ([authority](authority.md#the-policy-file)).
+The runtime reads the granted variables once, as the run starts, so `env` is the environment then, fixed.
+The root `env` reads only the granted names, where Node's reads every variable: an unset one is `undefined`,
+and any other name throws `EnvError` `not_granted`, as a name outside a narrowed handle's set does on both runtimes,
+the error's message `not_granted: NAME`, never a value.
+`get_all()` is the handle's frozen null-prototype record of the variables it may read that are set, the same object each call, in the order gro read them.
+`narrow(names)` checks each name in order, a name outside the receiver's set throwing `not_granted` at `narrow`, as on Node, before any `get`.
+
+A handle is the runtime's: an object it makes of the module's prototype, a frozen null-prototype record of one function per method,
+holding what the handle may read under a key no program can name, list, or read, then frozen.
+A method checks it was called on a handle the runtime made, so an object of the same prototype, a copy, a proxy of a handle,
+and any other receiver is a `TypeError`, and `narrow` makes a handle of the receiver's prototype.
+Each method reads its arguments as the values they are, converting nothing and running no code of a caller's:
+a name is a string, checked as on Node (non-empty, well-formed, no NUL, no `=`, no `*` for `narrow`), with Node's messages,
+and `narrow`'s names an array, each element read as its own data.
+So, by design, unlike Node: a name list that's a proxy, or an element given through a getter, is a `TypeError`;
+the prototype has no `constructor`, so nothing reached from a handle makes another;
+and its methods are enumerable, as an object literal makes them, where a class's aren't.
+Its methods are frozen, as the prototype is, on both runtimes, since every holder of a handle shares them, so writing a property on one is a `TypeError`.
+A name refused `not_granted` fails the run, though the program caught the error, and is listed after it by name ([run](run.md#a-refusal-fails-the-run)),
+so a probe for a variable the run wasn't given can't pass as an unset one;
+one the root refused is named in the hint after the list, the `--allow-env=` that would grant it, when it's ASCII letters, digits, and `_`, and one a narrowed handle refused isn't.
+
+#### Error classes on gro
+
+On gro an error module's class and guard are the runtime's own, made the first time a run needs them, never at a start that doesn't,
+and held by the runtime, so the module exports the class its host module's operations throw.
+An instance is what the Node class's is: an `Error` (`Error.isError`, a stack, `structuredClone` and JSON as an `Error`'s),
+with its own `name`, `kind`, and target, and `cause` when the options give one, whose class and prototype are frozen
+and inherit from the realm's own `Error`, whatever the global of that name has become, and which a class of the program's can extend.
+Its `message` is `kind: target`, as on Node, and the constructor takes no message ([the modules](#the-modules));
+the target is what its module's section says (for an `EnvError`, the variable's name, never its value), and the detail of a failure, when it has one, is its `cause`.
+The constructor converts its kind and target to strings, and reads its options' `cause`, as the Node class does,
+but a `new.target` that is a proxy (from `Reflect.construct`) has its `prototype` read once more, first, before the arguments are converted,
+and a subclass's constructor frames stay in the instance's stack, where Node leaves them out.
+The guard (`is_env_error`) recognizes an instance of the class, or of a class of the same name, by its prototype chain, as on Node,
+but it runs no code of a caller's: a proxy is no error of the family, nor is a value with a proxy on its prototype chain or on its constructor's,
+where Node runs their traps (and throws for a revoked one),
+and it reads `constructor`, the constructor's `name`, and `kind` only as data properties, so an accessor there is no match, where Node calls the getter.
+The class's and the guard's source text are native code's.
+The guard is frozen, as every function of a builtin is, its `length` and `name` not configurable, where Node's isn't.
+
+## Designed
+
+What the runtime's host modules don't have yet. [status](status.md) is the one table of what's built and what isn't, each row naming the doc that owns it.
+The [policy file](authority.md#the-policy-file) accepting `env` and `spawn` for a package is designed too.
 
 ### fs
 

@@ -276,7 +276,7 @@ These flags widen a run's grants, for that run only:
   `gro` reads the temporary directory as Node's `os.tmpdir()` names it, the first of `TMPDIR`, `TMP`, and `TEMP` set and not empty, else `/tmp`,
   once as the run starts and only for a run that grants it, so a run that doesn't learns nothing of where it is,
   and holds it to its real path then, so a symlink a run makes on its way is refused, never followed
-  ([host modules](host_modules.md#fs-on-gro) has the directory's lifecycle).
+  ([host modules](host_modules.md#fs-op-by-op) has the directory's lifecycle).
 - `--allow-run=git,./bin/tool` grants `@fuzdev/gro/spawn.ts` to the project's modules, its root handle making programs of exactly those names.
   It's repeatable, the names of every one joined, and each is exact, as a program asks for it:
   a bare name is found on `PATH`, absolute entries only and never a `node_modules/.bin`, and a name holding `/` beneath the project's root.
@@ -365,7 +365,7 @@ and each child inherits the raised limit; a raise the kernel refuses leaves the 
 - `@fuzdev/gro/cwd.ts`, `@fuzdev/gro/pid.ts`, and `@fuzdev/gro/runtime_version.ts`, builtin modules that need no grant,
   so the project's modules and a package's import them alike:
   `cwd()` is the directory gro was started in, `pid` the process's id, and `runtime_version` the string `gro/<version>+<commit>`,
-  the commit as `--version` prints it, and `gro/<version>` alone in a build that embeds none ([host modules](host_modules.md#the-process-modules-on-gro)).
+  the commit as `--version` prints it, and `gro/<version>` alone in a build that embeds none ([host modules](host_modules.md#the-process-modules-one-by-one)).
   In a working directory whose path isn't UTF-8, `cwd()` throws when it's called.
 - `@fuzdev/gro/env.ts`, a builtin module granted to the project's own modules only by `--allow-env=` (and to every module by `-A`):
   `env`, the root handle, reading only the variables the run was granted, and `env.narrow(names)`, a handle of a subset of its receiver's names;
@@ -680,7 +680,7 @@ once the groups its children lead are killed and, for a `SIGTERM` or a `SIGINT` 
 a child launching as the signal arrives among them, waited for up to a second;
 a terminal's Ctrl-C or hangup isn't passed on, as the terminal delivers it to those children itself,
 and a `SIGTERM` that arrives while a `SIGINT` or `SIGHUP` ends the run is passed on too, unless the run started with `SIGTERM` ignored or the `SIGTERM` comes once those children are reached
-([spawn on gro](host_modules.md#spawn-on-gro)).
+([spawn, call by call](host_modules.md#spawn-call-by-call)).
 Where a child was alive, a run in its box then prints `note: interrupted; a boxed program that looked stuck may have been waiting on the network or an unreadable directory (--allow-read=)` on stderr, once, before it dies, after a newline where stderr is a terminal.
 A panic exits 101 in a debug build; a release build aborts.
 `--version` or `--help` whose stdout can't be written (a pipe whose reader closed) exits 1,
