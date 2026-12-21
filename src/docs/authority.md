@@ -33,6 +33,10 @@ These terms carry this doc, and the [glossary](glossary.md) defines them and the
   ([box](box.md) has that kernel layer),
   built as `gro eval`'s box and as the run's box, which every command of Gro's that gro runs starts in
 
+The sections up to [case by case](#case-by-case) are the model, with what's designed marked where it's stated.
+That section holds the policy file's rules, its tasks, what `gro policy` diffs and lists, what `gro check` diffs, what the shared realm leaves in reach, and the authority map,
+and [designed](#designed) the questions the design has no answer for.
+
 ## Secure by default
 
 Code starts with nothing and gets only what it's granted.
@@ -116,46 +120,14 @@ and `fs`, an object whose `read` and `write` are each a list of the project's di
 `env`, `spawn`, and the host modules not on gro yet can't be accepted for a package, and a module that needs no grant takes no entry.
 No package is known to need an entry yet: a package that takes its capabilities as parameters needs no entry.
 
-- **Its packages widen no run.** A package holds only what's both accepted and granted to the run, checked as its import links,
-  so what `packages` accepts changes nothing else: not what the project's modules hold, not the box, not a program, and not which Gro a command runs on.
-  `tasks` decides two of those for one command, `gro task <path>` of a task it lists: that gro runs it rather than the Node gro, and that its run holds the grants of the builtins its entry lists ([its tasks](#its-tasks)).
-  No command gro runs in its box writes the file itself: the run's box leaves it out of the top-level entries it writes,
-  so a genfile under `gro gen` or a listed task can't change what the next run accepts or lists; the Node gro, a `gro run` in no box, an editor, or a shell still can.
-  It holds for every run in the project that reads it, whatever the entry.
-- **An entry is one package**, the one at that name in the project root's own `node_modules`, by its real directory as the run starts,
-  and what the directory's `package.json` names it decides nothing.
-  A copy of the same name in another package's `node_modules` is another package, refused saying so,
-  so a transitive dependency installed only beneath another package can't be accepted;
-  one reached by a second name, through a link, is the same package, and one installed after the run started is accepted from the next run.
-  An entry accepts a directory, not its contents: a module written there before it's first imported, by code that can write it, holds what the package is accepted.
-  A key is a package's whole name in npm's ASCII form, of letters, digits, `.`, `_`, `~`, and `-`, uppercase included, each part, the scope's and the name's, starting with a letter or a digit,
-  so no key holds a subpath or a non-ASCII character that reads as another, and never `@fuzdev/gro`, whose library holds no grant.
-  A copy installed under a name outside that form is one no entry can name, which the link check, `gro check`'s diff, and `gro policy` say.
-  An entry whose package isn't installed, or that nothing imports, refuses nothing.
-- **A package's `fs` is its own.** A package accepted `fs` imports a namespace of its own,
-  and each handle it makes acts as the package wherever it goes, whoever calls it, while a project handle handed to it acts as the project's.
-  Its `fs.open_dir` and `fs.real_path` reach only the directories its entry names, where the run reaches them, at what both allow:
-  a write accepted where the run reads only writes nothing, and the run's `--allow-read=` and `--allow-write=` directories outside them it never reaches.
-  A directory is `.` or names joined by `/`, relative to the project's root, with no empty name, control character, `.`, `..`, `\`, glob character, or leading `~`,
-  and every `write` is at or beneath a `read` of the same entry, so no rename moves what the package can't read into what it can.
-  A directory is matched by its real path, so one a symlink stands at reaches nothing, and one missing as the run starts is reached once it's made.
-  Each walk starts at the accepted directory, opened with no symlink on the way, so a link the package plants there leading out tells it nothing of what it names, there or not.
-  `temp` makes temporary directories where the run grants them too (`--allow-temp`), each in the package's reach and the project's.
-  Its `fs.project` is the project's root at what both allow there, nothing unless the entry names `.`,
-  and `dir()` only narrows: on a handle above every accepted directory it reaches none outside them, and inside one keeps the handle's scope, so `fs.open_dir` is how the package reaches one.
-  A refused call names the package, and its hint the entry's JSON path, never a directory, beside the run's flag where the run lacks the grant too ([run](run.md#a-refusal-fails-the-run)).
-  Accepting a write to a directory the run loads modules from hands the package what the code there holds,
-  and one any later command runs hands it that command's reach ([the time-shifted write](#the-time-shifted-write)).
-- **It's read once**, before the box goes up and any JS runs, by `gro run` of an entry in a project (one inside `node_modules` included)
-  and by every command of Gro's that runs on gro, the listing and a command's `--help` included, and by `gro task <path>` to decide where it runs, in the pre-pass.
-  `gro run -A`, `gro eval`, an entry in no project, and the Node gro, whether run directly or as a fallback, read none.
-- **A file that's there is a policy, or the run is refused**, exit 2, before anything runs, naming the file and the JSON path of the fault:
-  a symlink, anything but a regular file, one with another name (a hard link) or a link count that reads 0, one over 1 MiB, one in a world-writable directory, JSON that isn't valid (a byte order mark before it included),
-  a key or a value it doesn't take, a key given twice, a file, a package's entry, an `fs`, or an `invokes` that accepts nothing, one whose package is the project or a directory holding it, two that name one package,
-  and an `fs` directory named twice or written where none of its entry's is read, a task key or `invokes` it doesn't take.
-  A command reading it is refused whatever the file lists, so a malformed file refuses `gro task <path>` of an unlisted task too, which the Node gro would otherwise run.
-  An entry whose directory's search for a project stops at a world-writable one is in no project, so its `gro run` reads no file there;
-  a command of Gro's in a world-writable directory, and `gro run` of an entry in its `node_modules`, are refused by one.
+A package holds only what's both accepted and granted to the run, so what `packages` accepts widens no run.
+An entry accepts a directory, not its contents, so a module written there before it's first imported holds what the package is accepted.
+The file is read once, before the box goes up and any JS runs, by `gro run` of an entry in a project, by every command of Gro's that runs on gro, and by `gro task <path>` to decide where it runs,
+while `gro run -A`, `gro eval`, an entry in no project, and the Node gro read none,
+and where it's read, a file that's there is a policy or gro refuses it, exit 2, before anything runs
+([the policy file's rules](#the-policy-files-rules) has each rule, which package an entry names and what a package's `fs` reaches among them).
+Its `tasks` decide where `gro task <path>` runs a listed task and with which builtins' grants, a boundary, while its refusal of an invoke the entry doesn't list is a guardrail ([its tasks](#its-tasks)),
+`gro policy` diffs and lists the file ([listing it](#listing-it)), and `gro check` on gro fails on a need an entry of the file could accept ([in `gro check`](#in-gro-check)).
 
 The link check is a [boundary](glossary.md#boundary) for what a package obtains by importing a host module, and for nothing else.
 A package is never limited in what it's handed:
@@ -175,124 +147,6 @@ Only a process outside the run, which is [outside the model](#outside-the-model)
 A command gro leaves to the Node gro or runs in no box (`gro run -A`, or under `GRO_FALLBACK=all` a `gro run` where Landlock can't hold one), an editor, or a shell still writes it, and decides what the next run accepts, as it does by writing `package.json` or the sources,
 and so does another project's boxed run granted a write on a directory holding it, an outer project's write command among them, which Landlock can't carve out.
 Its mode stays writable, as every file's is, which makes the next run refuse a file it can't read.
-
-#### Its tasks
-
-`tasks` lists the project tasks `gro task <path>` runs on gro, each with the builtins it may invoke:
-
-```json
-{
-	"tasks": {
-		"src/routes/post.task.ts": {"invokes": {"gen": {}}},
-		"src/routes/report.task.ts": {}
-	}
-}
-```
-
-- **A key is a task's path**, relative to the project's root, names joined by `/` ending in `.task.ts` or `.task.js`,
-  with no empty name, control character, `.`, `..`, `\`, glob character, or leading `~`, and none named `node_modules`: a package's task runs on the Node gro.
-  The command's path is read as the Node gro reads it, by its text against the working directory,
-  so `./src/routes/post.task.ts` and its absolute path run the listed task too;
-  one that leads out of the project, or through a symlink to a listed file by another name, matches no key and runs on the Node gro.
-- **`invokes` names the builtins the task may invoke**, each a key whose value is `{}`: `format`, `gen`, `lint`, `test`, and `typecheck`,
-  which invoke no other builtin and run on gro. An entry of `{}` invokes none.
-- **Its run holds those builtins' grants.** Its grants are the CLI's own row joined with each listed builtin's, writes included,
-  as `gro <builtin>` gets them ([task](task.md#a-builtins-host-and-grants)), and the grant flags.
-  The task shares the realm with them, so it holds that whole set, as a genfile holds `gen`'s.
-  With none listed the project is read-only to the run, and a task that writes needs `--allow-write=` and writes through a handle `fs.open_dir` makes on that directory ([run](run.md#the-grant-flags)).
-  `-A` is refused, as for every command gro runs in its box.
-- **A task it doesn't list runs on the Node gro**, after a `note:` line saying so, unless the project installed another version of Gro, which gro refuses unless `GRO_FALLBACK=all`; its fallback is decided before the kernel is probed, so a kernel below the box's floor doesn't refuse it.
-  A listed one falls back as every command does, for another installed version of Gro or a kernel below the box's floor, which gro refuses unless `GRO_FALLBACK=all`.
-- **Invoking a builtin the entry doesn't list fails** with a `TaskError` naming the entry, before the builtin runs,
-  from the listed task and from every project task it invokes by path, and it fails the run even when the task catches it.
-- **Asking for what only the Node gro has fails the run**, the Svelte config or the module graph, even when the task catches the refusal.
-  A refusal whose fix is the Node gro, of an import like a Node built-in or a host module not on gro yet, or of the Svelte config or the module graph, names the task's entry to drop instead of a command, since `gro task` then runs the task on the Node gro; in a project with no Node gro, whose fallback is refused, it reads as any run's fix does.
-- **A task written for Node can still run less on gro without failing:**
-  code that tests `typeof process` or `typeof fetch` takes its other branch, which Gro doesn't guard, so list a task once it runs green on gro.
-
-The grants a listed task's run gets are read natively from its entry and the grants table before any of its code runs,
-a [boundary](glossary.md#boundary) whose bound is their union, which the entry and the command line chose.
-The refusal of an invoke the entry doesn't list is a [guardrail](glossary.md#guardrail):
-it runs in the shared realm, and a task defeats it in a few lines, by calling `invoke_task` with deps of its own.
-The failed run after a caught refusal of the Svelte config or the module graph is one too, and a task defeats both in a few lines, by setting the exit code from a timer that outlasts the run.
-Only what falls outside the listed builtins' grants is refused natively, at its first op:
-with `gen` listed, an invoke of `format` runs whole, while one of `test` fails when it starts `vitest`.
-Listing `gen` or `format` hands the task their write on the project, so it can rewrite `package.json` and the sources a later command runs, never this file
-([the time-shifted write](#the-time-shifted-write)).
-The entry is a [review signal](glossary.md#review-signal), like the rest of the file.
-
-#### Listing it
-
-`gro policy`, run in a project's root, diffs the file against what gro runs from the project, then lists it against the host modules its installed packages' files import, and takes no flags or arguments.
-Between the two it lists each directory outside the project its boxed runs read whole, how the project links it, and whether this machine trusts it ([box](box.md#machine-trust)), or nothing where there's none,
-and where the box refuses the project's `node_modules` link, says so and lists on.
-
-The diff comes first. What gro runs from the project is `gro.config.ts`, each genfile under `src`
-(a module whose file name holds `.gen.`, in no directory named `node_modules`, `build`, or `dist`, or starting with `.`, as the default `search_filters` exclude them; a config's own filters aren't read),
-and each task the file lists, and before them Gro's own `binary_main`, which every command runs. Each one's graph is walked as a command resolves it:
-imported at the project's origin, its packages matching the `development` condition unless `NODE_ENV` is `production`,
-a specifier of Gro's package resolving to the binary's copy of Gro's library, whose modules are walked too, so the packages they reach, Gro's peers among them, count as their own,
-while of Gro's own modules only a package they name that gro refuses on a path of static imports is kept, because it fails every command and is the project's to fix: a peer not installed or out of Gro's range, once per peer whatever the subpaths, one linked back to the project, or one that doesn't resolve as a package. They hold no grant, and what else they refuse, like a peer Gro doesn't declare, or refuse only if an `import()` of theirs runs, is Gro's.
-
-It follows what a run loads: `import {type X}` loads its module, `import type` doesn't, and `export *` and an `import()` of a string literal do, even one in code that never runs.
-It walks the static imports first, breadth first, and then each `import()`, so a module that static imports reach is shown by a chain of static imports.
-
-For each origin, the project and each package by its real directory, it keeps the kinds of grant the host modules its modules import need,
-each with a chain of imports that reached it from the first entry that did, the first made of static imports alone where one reached it,
-so an `import()` an earlier entry's walk met doesn't hide a static reach.
-Every `import()` on a chain is marked: a module one imports shows `import() ` before its path, and an import that is one, of a host module or of what's refused, shows ` by import()` after it.
-The project's own modules hold every kind under a command, scoped at each call, so what they reach is told, never diffed.
-
-With no file, a line says so first, and the diff reads it as one that accepts no package and lists no task.
-
-It prints:
-
-- by package and kind of grant with each kind's chain, what needs acceptance, which an entry of the file could accept: a kind a package can be accepted, of a copy an entry can name
-- apart, what needs what the file can't accept: `env`, `spawn`, and a host module not on gro yet, saying they can't be accepted for a package yet, and anything a copy no entry can name needs, saying why
-- what's accepted and needed by nothing gro runs (a package not installed, and a listed task with no file there, included)
-- each entry that fails on gro, with what refuses it: a Node built-in, a host module not on gro yet that the project imports, or an import that doesn't resolve or load on gro, each reached by static imports alone, with a short reason and no fix.
-  Each specifier is quoted as JSON quotes it, so a module's own specifier can't end its quotes or start a line, and at most 20 fatal and 20 if-run refusals print per entry, with a count of the rest
-
-Beneath each entry, a peer of Gro's that isn't installed or is out of Gro's range is one row whatever the subpaths Gro imports, while one installed but refused another way (linked back to the project, or with no `"exports"`) is a row per specifier, and the modules on the way to what else is refused print as a tree in the order the walk reached them,
-each once and indented beneath the module importing it, with its refusals beneath it: its Node built-ins sharing one row, its host modules not on gro yet another, and any other refusal a row of its own.
-Past eight hops a module isn't indented further but shows its depth in brackets, so a deep chain prints a line per module, none wider than the last.
-
-When none of those holds and gro runs a module of the project's own, one line says the file matches what gro runs.
-Then it prints what gro refuses only if an `import()` on the way runs, and the entries that reach an `import()` of a computed name, by whose module it's in.
-
-The listing follows, of every installed package, whether gro runs it or not.
-It reads every package in the project's `node_modules`, a linked one at its real directory unless that is or holds the project or its `node_modules`, and each copy nested in another package's `node_modules` as its own, skipping Gro's own package;
-a top-level entry whose name starts with `.` is no package, but in such a directory, or where such a link leads, the `node_modules` in each directory is read, as a package manager's store keeps them (pnpm's `.pnpm`, Deno's `.deno`), each package once wherever the links to it are.
-No other link is followed (a store's link to a file, as `.bin` holds, isn't one of its entries), and one is counted unless it leads into a package it read.
-
-It parses as a module each file a run would load as JS or TypeScript by its name (`.js`, `.mjs`, `.ts`, and `.mts`, except declaration files and Svelte modules; never a `.json`, which imports nothing), and counts the imports a run would load, as the diff does.
-
-It prints, by package and kind of grant, what's accepted and named, accepted and named by no file read (or not installed), named and not accepted, and named by a copy no entry can accept;
-then the packages with an `import()` of a computed name, and what it didn't read.
-
-It runs no JS, starts no runtime, and writes nothing, so it runs in no box, and the Node gro has no such command.
-It exits 0 whatever it finds, 2 for no project at the working directory or a policy file a run refuses (with the run's text), and 1 when the project's own `node_modules` can't be listed; a directory beneath it that can't be is counted.
-It's a [review signal](glossary.md#review-signal) and enforces nothing; the link check refuses what an import isn't granted.
-
-It reports what files name by import, not what runs or what a package reaches.
-A computed `import()` is reported as unknown, not resolved, an `import()` in code that never runs counts as reached,
-and a host module or a handle a module is handed, by a call or another package's re-export, what a patched intrinsic reaches, an import's attributes (a JSON module imported without `with {type: 'json'}` fails its load in a run, not here), a task the file doesn't list, a `gro run` script (the diff walks none),
-a file it didn't read (behind a link it counts, in a directory it can't list, over 16 MiB, or one that doesn't parse as a module), and a file changed after it ran all get past it.
-It prints no entry or command to paste: what to accept is the reader's.
-
-#### In `gro check`
-
-`gro check` on gro diffs the file the same way before anything else of it runs, on its own thread in the run's box before the engine starts,
-so no JS has run, not the config's, and the strip reads the project's and its packages' files where every other read of them is boxed.
-It prints the file's sections of the diff to stderr, what needs acceptance, what needs what the file can't accept, and what's accepted and needed by nothing gro runs,
-and fails, exit 1, when a package needs what an entry of the file could accept, with no file as with one, ending on a line that says so and names `gro policy`.
-What needs what no edit to the file accepts, and what it accepts that nothing needs, print without failing it, ending on a `note:` that it goes on:
-`env` and `spawn` already fail a run that imports them statically, at link, and an acceptance needed by nothing gro runs is the reader's to prune, once no `gro run` script needs it, since the diff walks none.
-A need reached only by an `import()` fails it as a static one does, since a later run can take that `import()`.
-It prints nothing when the file matches, and nothing of the entries that fail on gro, which the commands that run them report themselves, or of the listing, or of the `import()`s of a computed name.
-`--no-policy_diff` skips it, given directly or in a forwarded `-- gro check` section, and `check` says so in one line where the project has a file;
-the Node gro's `check` diffs nothing and says that in one line where the project has a file.
-The step is a [review signal](glossary.md#review-signal), as `gro policy` is: it enforces nothing, and what gets past `gro policy` gets past it.
 
 ### Run kinds
 
@@ -351,29 +205,8 @@ A reference parked on one is handing, which can widen what other modules reach b
 and a module that patches a shared prototype can interpose on calls that pass through it,
 and so obtain capabilities it was never handed.
 
-A builtin module's own code passes through none of them: it runs when a run first imports the module, which can be after such a patch,
-and it takes every intrinsic it uses from references the runtime took before any user code ran, using none whose work reads a prototype such a patch can reach ([host modules](host_modules.md#native-requirements)).
-A web script that loads lazily, at its global's first use or the first call that needs it, isn't held so when that load comes after such a patch.
-As it loads, it reads the descriptor of each accessor its classes define under a string key through `Object.prototype`,
-so a getter planted there sees each such descriptor and its accessor, and can turn the accessor into a writable data property with no value, and one planted there as `get`, read or not, makes each of those classes' other data members enumerable.
-Each of those accessors is configurable and on a prototype any code can reach once the script has loaded, so the patch gains nothing its own module couldn't do to them, and a later use, which loads nothing, reads nothing.
-
-The web classes keep their internal state on symbol-keyed properties, which any holder can list and write,
-so code holding one of their objects can change it as only its class should:
-it can abort an `AbortSignal` it was handed without the `AbortController` that made it,
-make an `Event`'s `isTrusted` true,
-reach a `ReadableStream`'s controller through `Symbol.for('nodejs.webstreams.kState')` to enqueue into the stream, close it, or error it,
-and error a stream through its own `Symbol.for('nodejs.webstream.controllerErrorFunction')`.
-The brand webidl checks an object for is one of those keys, readable on any object that carries it,
-so a plain object carrying it on a class's prototype passes that class's brand checks;
-a member that checks its receiver another way, as `crypto.subtle` does, or that reads state the object lacks, still fails.
-
-The console prints a `Proxy` as its target, and runs a value's inspection method (`Symbol.for('Deno.privateCustomInspect')` or `Symbol.for('Deno.customInspect')`)
-and its class's `Symbol.toStringTag` getter with the target as `this`, past a membrane's traps, in every kind of run,
-so code whose object is logged behind a membrane reaches what the membrane hides of it.
-The objects that enclose a value in what's printed, the method gets as an opaque token, which stands for them only while it runs and only to the console.
-The [authority map](#the-authority-map) classes each of these keys that's a member, as a `slot` or a `hook`;
-`Symbol.for('Deno.customInspect')` is a key the console reads and no object has.
+[What the shared realm leaves in reach](#what-the-shared-realm-leaves-in-reach) has why a builtin module's own code passes through no patched prototype while a lazily loaded web script reads through one,
+what a holder of a web class's object can change, and what the console runs of a value it prints.
 
 Against a dependency treated as hostile the realm isn't the boundary,
 and freezing the intrinsics, adopted for confined runs, isn't built ([open questions](#open-questions)).
@@ -435,7 +268,7 @@ whoever accepts the policy file, and whoever trusts on the machine the directori
   and guardrails catch it too.
 - A dependency built to steal holds only what it's handed, since its origin is granted nothing unless accepted
   (built for `gro run` and `gro <command>`, where a package is granted nothing short of `-A` but what the [policy file](#the-policy-file) accepts),
-  and, when its object is logged behind a membrane, what the membrane hides of it ([the console prints the target](#by-construction-or-by-default)).
+  and, when its object is logged behind a membrane, what the membrane hides of it ([the console prints the target](#what-the-shared-realm-leaves-in-reach)).
   While the shared prototypes stay mutable it can patch one and catch a capability passing through project code,
   and then its bound is the invocation's whole grant set.
 - Deliberate code in the project holds the invocation's whole grant set.
@@ -645,6 +478,195 @@ The working directory, the process's id, and the runtime's version are on that a
 (`cwd`, `pid`, and `runtime_version`, [host modules](host_modules.md#the-process-modules)): none reaches anything, so none takes a grant,
 and a package's module imports them as the project's does (built on gro, [host modules](host_modules.md#the-modules)), while an import of one is a fact of the graph a run kind can act on (designed).
 
+## Case by case
+
+### The policy file's rules
+
+- **Its packages widen no run.** A package holds only what's both accepted and granted to the run, checked as its import links,
+  so what `packages` accepts changes nothing else: not what the project's modules hold, not the box, not a program, and not which Gro a command runs on.
+  `tasks` decides two of those for one command, `gro task <path>` of a task it lists: that gro runs it rather than the Node gro, and that its run holds the grants of the builtins its entry lists ([its tasks](#its-tasks)).
+  No command gro runs in its box writes the file itself: the run's box leaves it out of the top-level entries it writes,
+  so a genfile under `gro gen` or a listed task can't change what the next run accepts or lists; the Node gro, a `gro run` in no box, an editor, or a shell still can.
+  It holds for every run in the project that reads it, whatever the entry.
+- **An entry is one package**, the one at that name in the project root's own `node_modules`, by its real directory as the run starts,
+  and what the directory's `package.json` names it decides nothing.
+  A copy of the same name in another package's `node_modules` is another package, refused saying so,
+  so a transitive dependency installed only beneath another package can't be accepted;
+  one reached by a second name, through a link, is the same package, and one installed after the run started is accepted from the next run.
+  An entry accepts a directory, not its contents: a module written there before it's first imported, by code that can write it, holds what the package is accepted.
+  A key is a package's whole name in npm's ASCII form, of letters, digits, `.`, `_`, `~`, and `-`, uppercase included, each part, the scope's and the name's, starting with a letter or a digit,
+  so no key holds a subpath or a non-ASCII character that reads as another, and never `@fuzdev/gro`, whose library holds no grant.
+  A copy installed under a name outside that form is one no entry can name, which the link check, `gro check`'s diff, and `gro policy` say.
+  An entry whose package isn't installed, or that nothing imports, refuses nothing.
+- **A package's `fs` is its own.** A package accepted `fs` imports a namespace of its own,
+  and each handle it makes acts as the package wherever it goes, whoever calls it, while a project handle handed to it acts as the project's.
+  Its `fs.open_dir` and `fs.real_path` reach only the directories its entry names, where the run reaches them, at what both allow:
+  a write accepted where the run reads only writes nothing, and the run's `--allow-read=` and `--allow-write=` directories outside them it never reaches.
+  A directory is `.` or names joined by `/`, relative to the project's root, with no empty name, control character, `.`, `..`, `\`, glob character, or leading `~`,
+  and every `write` is at or beneath a `read` of the same entry, so no rename moves what the package can't read into what it can.
+  A directory is matched by its real path, so one a symlink stands at reaches nothing, and one missing as the run starts is reached once it's made.
+  Each walk starts at the accepted directory, opened with no symlink on the way, so a link the package plants there leading out tells it nothing of what it names, there or not.
+  `temp` makes temporary directories where the run grants them too (`--allow-temp`), each in the package's reach and the project's.
+  Its `fs.project` is the project's root at what both allow there, nothing unless the entry names `.`,
+  and `dir()` only narrows: on a handle above every accepted directory it reaches none outside them, and inside one keeps the handle's scope, so `fs.open_dir` is how the package reaches one.
+  A refused call names the package, and its hint the entry's JSON path, never a directory, beside the run's flag where the run lacks the grant too ([run](run.md#a-refusal-fails-the-run)).
+  Accepting a write to a directory the run loads modules from hands the package what the code there holds,
+  and one any later command runs hands it that command's reach ([the time-shifted write](#the-time-shifted-write)).
+- **It's read once**, before the box goes up and any JS runs, by `gro run` of an entry in a project (one inside `node_modules` included)
+  and by every command of Gro's that runs on gro, the listing and a command's `--help` included, and by `gro task <path>` to decide where it runs, in the pre-pass.
+  `gro run -A`, `gro eval`, an entry in no project, and the Node gro, whether run directly or as a fallback, read none.
+- **A file that's there is a policy, or the run is refused**, exit 2, before anything runs, naming the file and the JSON path of the fault:
+  a symlink, anything but a regular file, one with another name (a hard link) or a link count that reads 0, one over 1 MiB, one in a world-writable directory, JSON that isn't valid (a byte order mark before it included),
+  a key or a value it doesn't take, a key given twice, a file, a package's entry, an `fs`, or an `invokes` that accepts nothing, one whose package is the project or a directory holding it, two that name one package,
+  and an `fs` directory named twice or written where none of its entry's is read, a task key or `invokes` it doesn't take.
+  A command reading it is refused whatever the file lists, so a malformed file refuses `gro task <path>` of an unlisted task too, which the Node gro would otherwise run.
+  An entry whose directory's search for a project stops at a world-writable one is in no project, so its `gro run` reads no file there;
+  a command of Gro's in a world-writable directory, and `gro run` of an entry in its `node_modules`, are refused by one.
+
+### Its tasks
+
+`tasks` lists the project tasks `gro task <path>` runs on gro, each with the builtins it may invoke:
+
+```json
+{
+	"tasks": {
+		"src/routes/post.task.ts": {"invokes": {"gen": {}}},
+		"src/routes/report.task.ts": {}
+	}
+}
+```
+
+- **A key is a task's path**, relative to the project's root, names joined by `/` ending in `.task.ts` or `.task.js`,
+  with no empty name, control character, `.`, `..`, `\`, glob character, or leading `~`, and none named `node_modules`: a package's task runs on the Node gro.
+  The command's path is read as the Node gro reads it, by its text against the working directory,
+  so `./src/routes/post.task.ts` and its absolute path run the listed task too;
+  one that leads out of the project, or through a symlink to a listed file by another name, matches no key and runs on the Node gro.
+- **`invokes` names the builtins the task may invoke**, each a key whose value is `{}`: `format`, `gen`, `lint`, `test`, and `typecheck`,
+  which invoke no other builtin and run on gro. An entry of `{}` invokes none.
+- **Its run holds those builtins' grants.** Its grants are the CLI's own row joined with each listed builtin's, writes included,
+  as `gro <builtin>` gets them ([task](task.md#a-builtins-host-and-grants)), and the grant flags.
+  The task shares the realm with them, so it holds that whole set, as a genfile holds `gen`'s.
+  With none listed the project is read-only to the run, and a task that writes needs `--allow-write=` and writes through a handle `fs.open_dir` makes on that directory ([run](run.md#the-grant-flags)).
+  `-A` is refused, as for every command gro runs in its box.
+- **A task it doesn't list runs on the Node gro**, after a `note:` line saying so, unless the project installed another version of Gro, which gro refuses unless `GRO_FALLBACK=all`; its fallback is decided before the kernel is probed, so a kernel below the box's floor doesn't refuse it.
+  A listed one falls back as every command does, for another installed version of Gro or a kernel below the box's floor, which gro refuses unless `GRO_FALLBACK=all`.
+- **Invoking a builtin the entry doesn't list fails** with a `TaskError` naming the entry, before the builtin runs,
+  from the listed task and from every project task it invokes by path, and it fails the run even when the task catches it.
+- **Asking for what only the Node gro has fails the run**, the Svelte config or the module graph, even when the task catches the refusal.
+  A refusal whose fix is the Node gro, of an import like a Node built-in or a host module not on gro yet, or of the Svelte config or the module graph, names the task's entry to drop instead of a command, since `gro task` then runs the task on the Node gro; in a project with no Node gro, whose fallback is refused, it reads as any run's fix does.
+- **A task written for Node can still run less on gro without failing:**
+  code that tests `typeof process` or `typeof fetch` takes its other branch, which Gro doesn't guard, so list a task once it runs green on gro.
+
+The grants a listed task's run gets are read natively from its entry and the grants table before any of its code runs,
+a [boundary](glossary.md#boundary) whose bound is their union, which the entry and the command line chose.
+The refusal of an invoke the entry doesn't list is a [guardrail](glossary.md#guardrail):
+it runs in the shared realm, and a task defeats it in a few lines, by calling `invoke_task` with deps of its own.
+The failed run after a caught refusal of the Svelte config or the module graph is one too, and a task defeats both in a few lines, by setting the exit code from a timer that outlasts the run.
+Only what falls outside the listed builtins' grants is refused natively, at its first op:
+with `gen` listed, an invoke of `format` runs whole, while one of `test` fails when it starts `vitest`.
+Listing `gen` or `format` hands the task their write on the project, so it can rewrite `package.json` and the sources a later command runs, never this file
+([the time-shifted write](#the-time-shifted-write)).
+The entry is a [review signal](glossary.md#review-signal), like the rest of the file.
+
+### Listing it
+
+`gro policy`, run in a project's root, diffs the file against what gro runs from the project, then lists it against the host modules its installed packages' files import, and takes no flags or arguments.
+Between the two it lists each directory outside the project its boxed runs read whole, how the project links it, and whether this machine trusts it ([box](box.md#machine-trust)), or nothing where there's none,
+and where the box refuses the project's `node_modules` link, says so and lists on.
+
+The diff comes first. What gro runs from the project is `gro.config.ts`, each genfile under `src`
+(a module whose file name holds `.gen.`, in no directory named `node_modules`, `build`, or `dist`, or starting with `.`, as the default `search_filters` exclude them; a config's own filters aren't read),
+and each task the file lists, and before them Gro's own `binary_main`, which every command runs. Each one's graph is walked as a command resolves it:
+imported at the project's origin, its packages matching the `development` condition unless `NODE_ENV` is `production`,
+a specifier of Gro's package resolving to the binary's copy of Gro's library, whose modules are walked too, so the packages they reach, Gro's peers among them, count as their own,
+while of Gro's own modules only a package they name that gro refuses on a path of static imports is kept, because it fails every command and is the project's to fix: a peer not installed or out of Gro's range, once per peer whatever the subpaths, one linked back to the project, or one that doesn't resolve as a package. They hold no grant, and what else they refuse, like a peer Gro doesn't declare, or refuse only if an `import()` of theirs runs, is Gro's.
+
+It follows what a run loads: `import {type X}` loads its module, `import type` doesn't, and `export *` and an `import()` of a string literal do, even one in code that never runs.
+It walks the static imports first, breadth first, and then each `import()`, so a module that static imports reach is shown by a chain of static imports.
+
+For each origin, the project and each package by its real directory, it keeps the kinds of grant the host modules its modules import need,
+each with a chain of imports that reached it from the first entry that did, the first made of static imports alone where one reached it,
+so an `import()` an earlier entry's walk met doesn't hide a static reach.
+Every `import()` on a chain is marked: a module one imports shows `import() ` before its path, and an import that is one, of a host module or of what's refused, shows ` by import()` after it.
+The project's own modules hold every kind under a command, scoped at each call, so what they reach is told, never diffed.
+
+With no file, a line says so first, and the diff reads it as one that accepts no package and lists no task.
+
+It prints:
+
+- by package and kind of grant with each kind's chain, what needs acceptance, which an entry of the file could accept: a kind a package can be accepted, of a copy an entry can name
+- apart, what needs what the file can't accept: `env`, `spawn`, and a host module not on gro yet, saying they can't be accepted for a package yet, and anything a copy no entry can name needs, saying why
+- what's accepted and needed by nothing gro runs (a package not installed, and a listed task with no file there, included)
+- each entry that fails on gro, with what refuses it: a Node built-in, a host module not on gro yet that the project imports, or an import that doesn't resolve or load on gro, each reached by static imports alone, with a short reason and no fix.
+  Each specifier is quoted as JSON quotes it, so a module's own specifier can't end its quotes or start a line, and at most 20 fatal and 20 if-run refusals print per entry, with a count of the rest
+
+Beneath each entry, a peer of Gro's that isn't installed or is out of Gro's range is one row whatever the subpaths Gro imports, while one installed but refused another way (linked back to the project, or with no `"exports"`) is a row per specifier, and the modules on the way to what else is refused print as a tree in the order the walk reached them,
+each once and indented beneath the module importing it, with its refusals beneath it: its Node built-ins sharing one row, its host modules not on gro yet another, and any other refusal a row of its own.
+Past eight hops a module isn't indented further but shows its depth in brackets, so a deep chain prints a line per module, none wider than the last.
+
+When none of those holds and gro runs a module of the project's own, one line says the file matches what gro runs.
+Then it prints what gro refuses only if an `import()` on the way runs, and the entries that reach an `import()` of a computed name, by whose module it's in.
+
+The listing follows, of every installed package, whether gro runs it or not.
+It reads every package in the project's `node_modules`, a linked one at its real directory unless that is or holds the project or its `node_modules`, and each copy nested in another package's `node_modules` as its own, skipping Gro's own package;
+a top-level entry whose name starts with `.` is no package, but in such a directory, or where such a link leads, the `node_modules` in each directory is read, as a package manager's store keeps them (pnpm's `.pnpm`, Deno's `.deno`), each package once wherever the links to it are.
+No other link is followed (a store's link to a file, as `.bin` holds, isn't one of its entries), and one is counted unless it leads into a package it read.
+
+It parses as a module each file a run would load as JS or TypeScript by its name (`.js`, `.mjs`, `.ts`, and `.mts`, except declaration files and Svelte modules; never a `.json`, which imports nothing), and counts the imports a run would load, as the diff does.
+
+It prints, by package and kind of grant, what's accepted and named, accepted and named by no file read (or not installed), named and not accepted, and named by a copy no entry can accept;
+then the packages with an `import()` of a computed name, and what it didn't read.
+
+It runs no JS, starts no runtime, and writes nothing, so it runs in no box, and the Node gro has no such command.
+It exits 0 whatever it finds, 2 for no project at the working directory or a policy file a run refuses (with the run's text), and 1 when the project's own `node_modules` can't be listed; a directory beneath it that can't be is counted.
+It's a [review signal](glossary.md#review-signal) and enforces nothing; the link check refuses what an import isn't granted.
+
+It reports what files name by import, not what runs or what a package reaches.
+A computed `import()` is reported as unknown, not resolved, an `import()` in code that never runs counts as reached,
+and a host module or a handle a module is handed, by a call or another package's re-export, what a patched intrinsic reaches, an import's attributes (a JSON module imported without `with {type: 'json'}` fails its load in a run, not here), a task the file doesn't list, a `gro run` script (the diff walks none),
+a file it didn't read (behind a link it counts, in a directory it can't list, over 16 MiB, or one that doesn't parse as a module), and a file changed after it ran all get past it.
+It prints no entry or command to paste: what to accept is the reader's.
+
+### In `gro check`
+
+`gro check` on gro diffs the file the same way before anything else of it runs, on its own thread in the run's box before the engine starts,
+so no JS has run, not the config's, and the strip reads the project's and its packages' files where every other read of them is boxed.
+It prints the file's sections of the diff to stderr, what needs acceptance, what needs what the file can't accept, and what's accepted and needed by nothing gro runs,
+and fails, exit 1, when a package needs what an entry of the file could accept, with no file as with one, ending on a line that says so and names `gro policy`.
+What needs what no edit to the file accepts, and what it accepts that nothing needs, print without failing it, ending on a `note:` that it goes on:
+`env` and `spawn` already fail a run that imports them statically, at link, and an acceptance needed by nothing gro runs is the reader's to prune, once no `gro run` script needs it, since the diff walks none.
+A need reached only by an `import()` fails it as a static one does, since a later run can take that `import()`.
+It prints nothing when the file matches, and nothing of the entries that fail on gro, which the commands that run them report themselves, or of the listing, or of the `import()`s of a computed name.
+`--no-policy_diff` skips it, given directly or in a forwarded `-- gro check` section, and `check` says so in one line where the project has a file;
+the Node gro's `check` diffs nothing and says that in one line where the project has a file.
+The step is a [review signal](glossary.md#review-signal), as `gro policy` is: it enforces nothing, and what gets past `gro policy` gets past it.
+
+### What the shared realm leaves in reach
+
+A builtin module's own code passes through no global or shared prototype a module can patch: it runs when a run first imports the module, which can be after such a patch,
+and it takes every intrinsic it uses from references the runtime took before any user code ran, using none whose work reads a prototype such a patch can reach ([host modules](host_modules.md#native-requirements)).
+A web script that loads lazily, at its global's first use or the first call that needs it, isn't held so when that load comes after such a patch.
+As it loads, it reads the descriptor of each accessor its classes define under a string key through `Object.prototype`,
+so a getter planted there sees each such descriptor and its accessor, and can turn the accessor into a writable data property with no value, and one planted there as `get`, read or not, makes each of those classes' other data members enumerable.
+Each of those accessors is configurable and on a prototype any code can reach once the script has loaded, so the patch gains nothing its own module couldn't do to them, and a later use, which loads nothing, reads nothing.
+
+The web classes keep their internal state on symbol-keyed properties, which any holder can list and write,
+so code holding one of their objects can change it as only its class should:
+it can abort an `AbortSignal` it was handed without the `AbortController` that made it,
+make an `Event`'s `isTrusted` true,
+reach a `ReadableStream`'s controller through `Symbol.for('nodejs.webstreams.kState')` to enqueue into the stream, close it, or error it,
+and error a stream through its own `Symbol.for('nodejs.webstream.controllerErrorFunction')`.
+The brand webidl checks an object for is one of those keys, readable on any object that carries it,
+so a plain object carrying it on a class's prototype passes that class's brand checks;
+a member that checks its receiver another way, as `crypto.subtle` does, or that reads state the object lacks, still fails.
+
+The console prints a `Proxy` as its target, and runs a value's inspection method (`Symbol.for('Deno.privateCustomInspect')` or `Symbol.for('Deno.customInspect')`)
+and its class's `Symbol.toStringTag` getter with the target as `this`, past a membrane's traps, in every kind of run,
+so code whose object is logged behind a membrane reaches what the membrane hides of it.
+The objects that enclose a value in what's printed, the method gets as an opaque token, which stands for them only while it runs and only to the console.
+The [authority map](#the-authority-map) classes each of these keys that's a member, as a `slot` or a `hook`;
+`Symbol.for('Deno.customInspect')` is a key the console reads and no object has.
+
 ### The authority map
 
 `src/authority_map.json` classes every member a program can reach by naming it in each kind of run
@@ -667,7 +689,11 @@ and so does a key the host reads off a value that's a member nowhere, like `Symb
 The command kind samples one realm, a listed task's, after Gro's library has loaded,
 so a global a library adds only when a command uses it, like fuz_schema's registry of memoized unions, goes unseen too.
 
-## Open questions
+## Designed
+
+What's designed is marked where the model states it, and [status](status.md) is the one table of what's built and what isn't, each row naming the doc that owns it.
+
+### Open questions
 
 Security is the north star, and it isn't finished.
 The design doesn't have every answer, and these are the ones it knows it's missing
@@ -676,7 +702,7 @@ The design doesn't have every answer, and these are the ones it knows it's missi
 - **Holding a package to its own scope.** A scoped grant accepted for one package (its hosts, its roots)
   bounds that package only where its import yields a handle bound to that scope,
   an instance of the host module per origin, where one shared instance would hold the run's union.
-  Built for `fs` ([the policy file](#the-policy-file)), a guardrail until the intrinsics are frozen;
+  Built for `fs` ([the policy file's rules](#the-policy-files-rules)), a guardrail until the intrinsics are frozen;
   `env` and `spawn` wait, and how a host call is attributed more finely than its entry is open.
 - **Keeping an agent out of the policy file.** Review, harness rules, and a push gate cover the
   normal case, and a signed acceptance that needs a person's presence is designed, built only if

@@ -4,7 +4,8 @@
 //! An embedder reads and parses it ([`read_policy`]) once, before a run's box
 //! and any JS, finds each package ([`accepted_packages`]), and hands them to
 //! the run ([`Authority::Confined`](crate::Authority)).
-//! `src/docs/authority.md` §The policy file has the format and the rules;
+//! `src/docs/authority.md` §The policy file has the format, and §The policy
+//! file's rules the rules;
 //! this covers how the host holds them. Its parsing is [`parse`]'s; the rules
 //! a key is held to ([`task_key_fault`], `name_fault`) are here.
 //!
