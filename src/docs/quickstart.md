@@ -186,8 +186,9 @@ The refusal names the ways through: the project's code can hand the package what
 ## `gro check` in its box
 
 A command of Gro's, like `gro check`, `test`, `typecheck`, `gen`, or `format`, runs from Gro's code embedded in the binary,
-in a kernel box with every tool it starts, when the project installs `@fuzdev/gro` at the binary's exact version
-with the peers Gro's code imports, like `@fuzdev/fuz_util` and `@fuzdev/fuz_schema`, which npm installs beside it.
+in a kernel box with every tool it starts.
+The project installs the peers Gro's code imports, like `@fuzdev/fuz_util` and `@fuzdev/fuz_schema`, which npm installs beside `@fuzdev/gro`,
+and installs `@fuzdev/gro` at the binary's version or not at all; another version is refused, exit 2, unless `GRO_FALLBACK=all` ([task](task.md#commands-left-to-the-node-gro)).
 `gro check`'s typecheck runs `tsc`, so the project installs TypeScript, as above, and has a `tsconfig.json` too.
 In the box the project is read-only but for the command's own [write roots](glossary.md#write-root), and there's no network but the run's own loopback.
 Under your home directory the run reads only the project's own trees, the directories outside it that this machine trusts for it, the programs the run pins,
