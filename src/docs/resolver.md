@@ -108,7 +108,7 @@ That scheme is refused like every other but `file:`, so only the table's specifi
 Whether an importer may import one is the loader's, checked when the graph links,
 for a static import and `import()` alike:
 the run must hold the module's grant, when it needs one, and only the project's own modules are granted one, and a package the [policy file](authority.md#the-policy-file) accepts it for,
-so a module of any other installed or linked package is refused, the message naming the grant, the package, and what the file would have to accept, or why no entry can name the package and a fix (like handing the package what it needs from the project's code), or that it can't accept the grant yet and that the project's code can hand the package what it needs or the project can use a version of it that doesn't import it,
+so a module of any other installed or linked package is refused, the message naming the grant, the package, and why ([a refused grant](#a-refused-grant)),
 while a module that needs none (each one [the modules table](host_modules.md#the-modules) marks "no grant") is imported by the project's modules and a package's alike
 (an `import()` in code compiled from a string has no importer of its own and is refused, [run](run.md#code-compiled-from-a-string));
 `-A` lifts that for one run.
@@ -181,6 +181,15 @@ and as in Node, an array falls back past the first three but not past text that 
 A caught `import()` of an `"exports"` or `"imports"` target refused for starting with `../` or `/`, for a URL (`node:fs` included), for a `.`, `..`, or `node_modules` segment (or an `"imports"` one for an empty segment, where an `"exports"` one loads), or for leaving its directory fails the run,
 and one of a target that names nothing (`"x.js"` in `"exports"`, `".x"` in `"imports"`) or isn't a target at all (a number), which Node refuses too, doesn't ([run](run.md#a-refusal-fails-the-run)).
 Of an array's invalid targets, the last decides, as it decides the error: `["../x.js", 1]` doesn't fail the run, and `[1, "../x.js"]` does.
+
+### A refused grant
+
+A module of an installed or linked package refused a builtin module's grant gets a message naming the grant and the package, then why, with a fix where there is one.
+Where an entry of the [policy file](authority.md#the-policy-file) can accept the grant, it names what the file would have to accept.
+Where no entry can name the package, it says why and gives a fix, like handing the package what it needs from the project's code.
+Where what the project root's own `node_modules` holds under that name couldn't be looked for, it says so and gives no fix.
+Where the file can't accept that grant yet, it says so, and that the project's code can hand the package what it needs or the project can use a version of it that doesn't import it.
+Where the file accepts the package but it wasn't installed as the run started, the file accepts another copy of it, or the copy it accepts couldn't be looked for, the message says so and gives no fix.
 
 ### Reserved specifiers
 
