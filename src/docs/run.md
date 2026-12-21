@@ -429,22 +429,20 @@ The fix is to call `import()` in a module and hand what it returns to the compil
 
 ### The globals
 
-`URLPattern`, the streams, `Blob` and `File` (with `URL.createObjectURL` and `URL.revokeObjectURL`), and the compression streams are accessors until a run first gets or sets one of a group, which loads its code and makes each of the group a data property (one the program made non-configurable, freezing or sealing its owner, stays the accessor, and a static on `URL` the program deleted or redefined first stays as it left it).
-A use that first loads this code, a blob's first `stream()` and a transfer through `structuredClone` among them, runs it on the caller's stack: with too little stack left it throws a `RangeError`, as a call past the stack's limit does, and loads nothing.
+Each row is held by the test it names, in the file of `gro_cli`'s `tests/` or `gro_runtime`'s `src/` beside it, or by none.
 
-Without `Response`, `WebAssembly.compileStreaming` and `WebAssembly.instantiateStreaming` reject with a `TypeError` that names the fix,
-compiling the module's bytes with `WebAssembly.compile` or `WebAssembly.instantiate`;
-a source that rejects rejects them with its own reason, as on Node.
-
-An event listener's throw is reported as an uncaught error where Node reports it, from a next tick queued at the throw.
-The listeners after it run and `dispatchEvent` returns, and where the run stops depends on where the dispatch ran:
-in a microtask, as at the top level of a module in the entry's graph or after an `await`, once the microtask queue is empty, so the microtasks queued after the dispatch and the code after a later `await` run first;
-in a callback the event loop calls, such as a timer's, as the callback returns, before any microtask it queued runs.
-In the evaluation of a module an `import()` loads, it differs from Node: the throw is reported before the microtasks that evaluation queued, where Node runs them, and the importer's code after the `import()`, first.
-
-`Math`'s transcendental functions (`tan`, `log`, `exp`, `sin`, `cos`, `atan`, `cbrt`, and the like) are the engine's correctly rounded ones,
-where Node's can be off by an ulp, so a result can differ from Node's in its last bit,
-and output that rounds such a value near a boundary, a genfile's under `gen --check` included, can differ between gro and the Node gro.
+| where | what happens | held by |
+| --- | --- | --- |
+| `URLPattern`, the streams, `Blob` and `File` (with `URL.createObjectURL` and `URL.revokeObjectURL`), and the compression streams | accessors until a run first gets or sets one of a group, which loads its code and makes each of the group a data property (one the program made non-configurable, freezing or sealing its owner, stays the accessor, and a static on `URL` the program deleted or redefined first stays as it left it) | `a_lazy_global_is_an_accessor_until_its_first_use`, `a_lazy_script_s_load_leaves_what_the_program_changed`, `a_hardened_realm_keeps_the_lazy_globals_working` (`tests/run/basics.rs`) |
+| a use that first loads this code, a blob's first `stream()` and a transfer through `structuredClone` among them | runs it on the caller's stack: with too little stack left it throws a `RangeError`, as a call past the stack's limit does, and loads nothing | `a_web_script_s_first_load_short_of_stack_throws_and_a_later_one_works` (`tests/run/basics.rs`) |
+| `WebAssembly.compileStreaming` and `WebAssembly.instantiateStreaming`, with no `Response` | reject with a `TypeError` that names the fix, compiling the module's bytes with `WebAssembly.compile` or `WebAssembly.instantiate`; a source that rejects rejects them with its own reason, as on Node | `wasm_streaming_rejects_with_a_type_error_until_there_is_a_response` (`tests/run/basics.rs`) |
+| an event listener's throw in a dispatch in a microtask, as at the top level of a module in the entry's graph or after an `await` | reported as an uncaught error where Node reports it, from a next tick queued at the throw, the listeners after it running and `dispatchEvent` returning, and the run stops once the microtask queue is empty, so the microtasks queued after the dispatch and the code after a later `await` run first | `a_listener_s_throw_is_reported_after_its_dispatch`, `a_listener_s_throw_is_reported_where_node_reports_it` (`tests/run/reports.rs`) |
+| an event listener's throw in a callback the event loop calls, such as a timer's | the same, but the run stops as the callback returns, before any microtask it queued runs | `a_listener_s_throw_is_reported_where_node_reports_it` (`tests/run/reports.rs`) |
+| an event listener's throw in the evaluation of a module an `import()` loads | reported before the microtasks that evaluation queued, where Node runs them, and the importer's code after the `import()`, first | none |
+| `Math`'s transcendental functions (`tan`, `log`, `exp`, `sin`, `cos`, `atan`, `cbrt`, and the like) | the engine's correctly rounded ones, where Node's can be off by an ulp, so a result can differ from Node's in its last bit, and output that rounds such a value near a boundary, a genfile's under `gen --check` included, can differ between gro and the Node gro | none |
+| `import.meta.resolve` of an installed package | a URL that is only a path, since it admits no package and records nothing, so `import(import.meta.resolve('foo'))` is refused as a path into `node_modules`, with the fix to import `foo` by name, and that refusal fails the run even when caught ([below](#a-refusal-fails-the-run)) | `imports_stay_inside_their_root` (`tests/run/resolution.rs`) |
+| `import.meta.resolve` of a linked package | a path like any other, an in-tree one loading as the project's file, since its package was never admitted around it, and an out-of-tree one outside the project's root, refused | none for importing it; `imports_stay_inside_their_root` holds only the URL returned |
+| `import.meta.resolve` of a builtin module | its specifier in the `builtin:` scheme, returned to any importer, granted or not, and refused when imported as written: `import()` of `import.meta.resolve('@fuzdev/gro/args.ts')` fails | `import_meta_resolve_returns_the_url_to_anyone`, `the_builtin_url_is_refused_from_source` (`src/loader/tests/builtins.rs`) |
 
 `structuredClone` is Node's but where this table says.
 A transfer detaches each `ArrayBuffer` its `transfer` list names in the caller, moving those the value holds into the clone,
@@ -501,15 +499,6 @@ and holds gro to every line Node 26 prints but the cases `WEB_CRYPTO_DIFFERS` na
 | the `Crypto` and `SubtleCrypto` globals | none, though each object's `constructor` is its class | both | `constructor_globals` |
 
 A digest takes no grant and reads nothing outside the run, so `gro eval` keeps it.
-
-`import.meta.resolve` admits no package and records nothing, so the URL it returns for a package is only a path.
-For an installed package, `import(import.meta.resolve('foo'))` is refused as a path into `node_modules`,
-with the fix to import `foo` by name, and that refusal fails the run even when caught ([below](#a-refusal-fails-the-run)).
-A linked package's URL is a path like any other:
-an in-tree one loads as the project's file, since its package was never admitted around it,
-and an out-of-tree one is outside the project's root, refused.
-A builtin module's URL is its specifier in the `builtin:` scheme, returned to any importer, granted or not,
-and refused when imported as written: `import()` of `import.meta.resolve('@fuzdev/gro/args.ts')` fails.
 
 ### The report
 
