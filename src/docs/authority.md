@@ -400,7 +400,8 @@ a process, or files outside the project, arrives as a diff with a copyable fix, 
 a denial in the entry's static graph fires at link time, before any confined code has written to your terminal, and the fix is designed to be a fixed command that recomputes the diff itself
 ([box](box.md#the-terminal) has why that matters).
 The costs are elsewhere, and stated plainly:
-no Node compat and no runtime namespace, so code written for Node or Deno needs porting;
+no Node compat and no runtime namespace, so code written for Node or Deno needs porting,
+and a dependency that probes for Node by an `import()` of a built-in it catches still fails the run, with nothing to accept it ([run](run.md#errors-and-exit-codes));
 strict ESM, so an npm package without `exports`, or one that's CommonJS, is refused;
 TypeScript's erasable syntax only;
 and no global carries authority, so a package that reaches the network only through the global `fetch` isn't supported.
@@ -515,6 +516,8 @@ defeated only by setting `GRO_FALLBACK=all` or by running the project's Gro anot
 `GRO_FALLBACK=command` spells the default, and any other value is refused.
 Whatever it says, a fallback the command line decides, like `dev` or a project task the policy file doesn't list, runs the project's installed Gro from its `dist`, or in Gro's own checkout the checkout's own `dist`,
 which the project controls and which confines nothing, unless the project's files also decide one, another installed version, which is refused as above (the host never decides one for it: such a command falls back before the kernel is probed).
+Which tasks the policy file lists is the project's to say, so in a project that lists none `gro task <path>` runs each task on the Node gro, unconfined, the `note:` line its only sign,
+where it isn't refused for another installed version or for having no Node gro.
 The `note:` line a fallback prints is a [review signal](glossary.md#review-signal), which the project's author controls.
 
 What the release claims, on Linux with Landlock's sixth ABI:
@@ -540,13 +543,15 @@ the `note:` lines and refusals it prints are review signals, which the run's cod
 What the release leaves, most with their rule in [box](box.md):
 
 - a process in the box can still change the mode, times, and attribute flags of a file your user owns,
+  its mode and times even where the box can't read it, its attribute flags where it can open it,
   like making a secret readable to a group or a disabled hook executable,
-  each harm needing a later unboxed step that an unboxed `dev` or install already gives away;
+  each harm needing another account on the machine or a later unboxed step that an unboxed `dev` or install already gives away;
   changes of ownership and extended attributes are refused
 - a path's metadata, whether it exists, its size and times, and a link's target, stays readable everywhere, the home directory included,
   and an inotify watch tells the names of entries made, changed, and removed in any directory your user can reach
 - `.env*` files in the project stay readable to every process in the box, and so does any other secret kept in the tree,
-  since `dev` and `build` read them unconfined anyway; the read-deny overlay that would refuse them is designed, not part of the release
+  since `dev` and `build` read them unconfined anyway; the read-deny overlay is designed, not part of the release,
+  and as a check of the runtime's own `fs` it would refuse them to Gro's own code and the project's beside it, never to a tool, which opens a file itself
 - a package linked into the project from outside, or another checkout's `node_modules` it links, is readable whole, its `.env*` and `.git` included, once this machine trusts it ([machine trust](box.md#machine-trust));
   a linked worktree's own main checkout's `node_modules` needs none.
   Git keeps symlinks, so a cloned repo can commit a link to any package on your disk.

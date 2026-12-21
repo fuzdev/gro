@@ -162,7 +162,8 @@ Staying simple and small is overarching, since the security story depends on
 a surface small enough to audit, where every path out of the run is an import.
 Gro runs on V8, as Node and Deno do, so steady-state compute will be at parity, version for version,
 and the wins are everything around the engine (startup, loading, caching, work avoided).
-Gro trades some hardening for speed and compatibility by default: one realm, intrinsics left mutable, the JIT on for runs.
+Gro trades some hardening for speed and compatibility by default: one realm, the JIT on for runs,
+and intrinsics left mutable until lockdown freezes them for confined runs (designed, [authority](authority.md#open-questions)).
 The defaults are safe against overreach, and the user decides when to widen them.
 
 The runtime is a Rust binary embedding V8 through [rusty_v8](https://github.com/denoland/rusty_v8).
@@ -400,6 +401,9 @@ where the host modules and grants land with their first consumer.
       with V8's code cache of it and of the peer files it loads made at build time (built for `gro run` and `gro <command>`),
       and lazy host init (built for the builtin modules, each run on its first import, and for the web globals that load at their first use), with no code cache a run writes
 - [ ] the seal on the global object, with named exceptions (a free `fetch`'s uncaught error ending with a hint naming the import is built)
+- [ ] lockdown, freezing the intrinsics of every confined run, prototyped and built after the first release;
+      until it lands a package's `fs` view is a guardrail, and a package accepted nothing can catch, by patching a shared prototype,
+      what an accepted one passes through it ([authority](authority.md#open-questions))
 - [ ] the host modules (fs, spawn, watch, net, and the process modules), the grants
       (built so far: the link-time check, the modules [host modules](host_modules.md#the-modules) marks built, and the flags [run](run.md#usage) lists),
       and the policy file, enforced ([built so far](authority.md#the-policy-file) for the package grants that scope nothing and `fs`), with the box under every run and its children

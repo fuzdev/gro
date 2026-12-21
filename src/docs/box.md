@@ -670,7 +670,7 @@ Designed: a heap cap, a wall clock, and output caps per run kind, and a hard dea
   If a measurement shows one worth it for a project's code, the route is a writer outside the box compiling from source itself.
   Whether runs under `-A` get a cache is undecided, and none is built.
 - **Secrets in the project.** The run's box reads the whole project, so `.env*` and any credential kept in the tree stay readable to every process in it;
-  the read-deny overlay that would refuse them is designed, not scheduled ([authority](authority.md#what-the-first-release-is-for)).
+  the read-deny overlay is designed, not scheduled, and as a check of the runtime's own `fs` it would refuse them to Gro's own code and the project's beside it, never to a tool, which opens a file itself ([authority](authority.md#what-the-first-release-is-for)).
 - **Browser tests.** Chromium's sandboxes need a setuid helper or a user namespace, neither of which works inside the box,
   so how a browser-driven test runs under a task (a named grant that spawns it outside the box, or an unconfined phase) is open.
 - **Hard links** in the read-deny overlay: refusing a confined read of any file with more than one link closes the gap
