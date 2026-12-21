@@ -197,7 +197,7 @@ The module's TSDoc has each op's contract.
 On gro, `@fuzdev/gro/fs.ts` is a builtin module with the Node module's members, each of the same `length`, its records and functions frozen.
 It needs the `fs` grant, which `gro run` and `gro <command>` give the project's own modules, `-A` every module,
 a package the [policy file](authority.md#the-policy-file) accepts `fs` a namespace of its own reaching only the directories its entry names, where the run reaches them,
-and its roots are the directories the run's flags grant ([run](run.md#usage)), and under `gro <command>` its closure's too,
+and its roots are the directories the run's flags grant ([run](run.md#the-grant-flags)), and under `gro <command>` its closure's too,
 with, where the project's `node_modules` is a symlink the run's box follows to another checkout's, a read-only root there, under the link's own path,
 so a read through it isn't refused as a symlink leaving the project ([box](box.md#what-a-commands-box-admits)).
 Every member is built.
@@ -240,7 +240,7 @@ How each part is built is in the module docs of `crates/gro_runtime/src/host/fs.
   so `--allow-read=$HOME/.claude` holds the paths beneath it under a symlinked home directory;
   the project's root is matched by its real path only, unless a flag names it too, so a path that reaches it through a symlink outside it is `not_granted` where Node opens it.
   A root at `/`, `-A`'s or a flag's naming `/`, resolves an absolute symlink and a `..` at `/` as the kernel does, so `fs.real_path` and `fs.open_dir` reach what Node's do.
-  A `not_granted` is listed and fails the run, caught or not, as `env`'s does ([run](run.md#errors-and-exit-codes) has the hints it prints).
+  A `not_granted` is listed and fails the run, caught or not, as `env`'s does ([run](run.md#a-refusal-fails-the-run) has the hints it prints).
 - `fs.real_path` returns a path inside its root; an entry that left the root while it was opened is `io_error`.
 - `stat` works on any entry, a FIFO or a socket among them, and never waits.
 - A read never waits on its file, and refuses anything but a regular file before a byte is read:
@@ -603,7 +603,7 @@ The module's TSDoc has each op's contract.
 On gro, `@fuzdev/gro/spawn.ts` is a builtin module with the Node module's members, each of the same `length`, its handles frozen,
 and `@fuzdev/gro/spawn_error.ts` is a grant-free one, `SpawnError` and `is_spawn_error` the runtime's own ([error classes](#error-classes-on-gro)).
 `spawn` needs the `spawn` grant, which `gro run --allow-run=` gives the project's own modules for the programs it names, `--allow-run-in=` for the programs found beneath the directories it names,
-and `-A` gives every module for every program ([run](run.md#usage)).
+and `-A` gives every module for every program ([run](run.md#the-grant-flags)).
 Under `gro <command>` the project's own modules also get the programs its closure grants, each with the grants table's environment policy.
 Built: every member, the root and its narrowed roots, `program`, `find`, `program_in`, `find_in`, and `narrow`, program handles with their `name` and `path`,
 a program's `run`, `out`, `out_bytes`, and `start`, and a started child's `SpawnChild`, its `stdin`, and its output streams.
@@ -649,7 +649,7 @@ How it's built is in the module docs of `crates/gro_runtime/src/host/spawn.rs` a
 - A child's environment is built when its handle is made, from what gro read for children as the run started, never from the process:
   the base set, then what `pass_env` names, then `env`'s values, and every `PATH` a child gets keeps only its absolute entries,
   the base set's, one `pass_env: 'all'` passes, and one `env` sets alike, where Node passes `PATH` as it is.
-  A root lets `pass_env` name only what `--allow-run-env=` forwards, and what git, cargo, and rustup may each be passed with no flag ([run](run.md#usage)): an exact name a pattern covers, a glob only within a glob granted,
+  A root lets `pass_env` name only what `--allow-run-env=` forwards, and what git, cargo, and rustup may each be passed with no flag ([run](run.md#the-grant-flags)): an exact name a pattern covers, a glob only within a glob granted,
   and an exact name of the base set, which every child is given anyway.
   Anything else, `pass_env: 'all'` among it, is `not_granted`; under `-A` any variable passes, `'all'` included.
   `env`'s values are set at the run's root, as on Node, and a narrowed root refuses them.
@@ -710,7 +710,7 @@ How it's built is in the module docs of `crates/gro_runtime/src/host/spawn.rs` a
   A pending `next()`, `stdin.write`, or `stdin.close` keeps the event loop running until it settles, as Node's ref'd streams do.
   `kill` sends its signal by name once to the child or its group, `false` once it has exited; a disposal stops it, `SIGTERM` then `SIGKILL` after the grace, and settles once `closed` has.
   The kill when the run ends, the signal handler's guards, the drain bound, and `timeout_ms` cover a started child as they do `run`'s.
-- A refusal by the run's root names its program in the listed refusal and, for a plain name or variable or a namespace's glob (`CARGO_*`), the flag that grants it in a hint ([run](run.md#errors-and-exit-codes));
+- A refusal by the run's root names its program in the listed refusal and, for a plain name or variable or a namespace's glob (`CARGO_*`), the flag that grants it in a hint ([run](run.md#a-refusal-fails-the-run));
   a narrowed root refuses what the Node module's does (a name outside its set, `env`, `pass_env: 'all'`, and a glob) with no hint, since no flag widens it,
   and a variable its program's grant doesn't forward with the `--allow-run-env=` hint, since the flag widens the program's grant.
 - A name, an argument, and an option are read as the values they are, converting nothing: an option given through a getter or a proxy is a `TypeError`,
@@ -807,7 +807,7 @@ None of that is built: under `gro run` each is the real value.
   Any other write failure, like a full disk, rejects with `StdioError` of kind `io_error`.
   Their type is `ProcessOutput`, declared in `stdout.ts`; `stdin`'s is `ProcessInput`.
 - Each stream has `is_terminal`, read from its descriptor without creating the stream,
-  and `colors`, whether output to it is colored, by the rule gro's console decides by ([run](run.md#errors-and-exit-codes)).
+  and `colors`, whether output to it is colored, by the rule gro's console decides by ([run](run.md#the-console)).
   A root hands it to whatever colors its output, which then needs no grant of the color variables.
   On Node it's gro's rule, its variables read once, on the first read of `colors`, and the descriptor asked on each read,
   and Node's own console and `styleText` decide by rules of their own (`CI`, `TMUX`, `TERM`'s color depth, never `CLAUDECODE`),
@@ -857,10 +857,10 @@ is `gro/<version>` alone, which every such build of that version shares, so it i
 `args` needs the `args` grant, `exit` the `exit` grant, and `stdout` and `stderr` their own, each of which `gro run` gives the project's own modules, and the import is checked when the graph links,
 for a static import and `import()` alike: a module of an installed or linked package is refused each,
 naming the package, unless the project's [policy file](authority.md#the-policy-file) accepts it for the package,
-or under `-A`, which grants every module of the run each builtin module ([run](run.md#usage)).
+or under `-A`, which grants every module of the run each builtin module ([run](run.md#the-grant-flags)).
 So a dependency accepted nothing can't end the run on its own, though one the project hands `exit` to can call it, as with any handle.
 `gro eval` imports no builtin module, the grant-free ones included ([eval](eval.md)),
-and an `import()` in code compiled from a string is refused, whatever it names ([run](run.md#what-loads)).
+and an `import()` in code compiled from a string is refused, whatever it names ([run](run.md#code-compiled-from-a-string)).
 A builtin module's namespace has a `default` export of `undefined`, where a Node module has none.
 `stdin` isn't on gro yet, refused as [the modules](#the-modules) says.
 `@fuzdev/gro/process.ts` and `@fuzdev/gro/process_error.ts`, which Gro has none of, are refused in either spelling too,
@@ -908,7 +908,7 @@ A closed descriptor 1 or 2 is open on `/dev/null` by the time a run starts, so w
 
 `env` needs the `env` grant, which `gro run --allow-env=A,B` gives the project's own modules, for exactly those variables,
 and `gro <command>` its closure's variables joined to the flag's,
-and `-A` gives every module, for every variable ([run](run.md#usage)); a package is refused it otherwise, and the policy file can't accept it for one yet ([authority](authority.md#the-policy-file)).
+and `-A` gives every module, for every variable ([run](run.md#the-grant-flags)); a package is refused it otherwise, and the policy file can't accept it for one yet ([authority](authority.md#the-policy-file)).
 The runtime reads the granted variables once, as the run starts, so `env` is the environment then, fixed.
 The root `env` reads only the granted names, where Node's reads every variable: an unset one is `undefined`,
 and any other name throws `EnvError` `not_granted`, as a name outside a narrowed handle's set does on both runtimes,
@@ -927,7 +927,7 @@ So, by design, unlike Node: a name list that's a proxy, or an element given thro
 the prototype has no `constructor`, so nothing reached from a handle makes another;
 and its methods are enumerable, as an object literal makes them, where a class's aren't.
 Its methods are frozen, as the prototype is, on both runtimes, since every holder of a handle shares them, so writing a property on one is a `TypeError`.
-A name refused `not_granted` fails the run, though the program caught the error, and is listed after it by name ([run](run.md#errors-and-exit-codes)),
+A name refused `not_granted` fails the run, though the program caught the error, and is listed after it by name ([run](run.md#a-refusal-fails-the-run)),
 so a probe for a variable the run wasn't given can't pass as an unset one;
 one the root refused is named in the hint after the list, the `--allow-env=` that would grant it, when it's ASCII letters, digits, and `_`, and one a narrowed handle refused isn't.
 

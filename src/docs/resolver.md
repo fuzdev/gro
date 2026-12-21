@@ -66,7 +66,7 @@ A linked package's real path has no `node_modules` in it, so only its admission 
   and a package's to use a version of the package that doesn't import it.
   A `node:` specifier naming no built-in gro knows of, like `node:nonexistent`, is refused saying so, with a fix for its importer.
   A name only `node:` reaches, like `test`, and a subpath that names no built-in, like `punycode/`, resolve as packages, as in Node.
-  Unlike a missing package, its refusal of an `import()` fails the run even when caught, and is listed ([run](run.md#errors-and-exit-codes)),
+  Unlike a missing package, its refusal of an `import()` fails the run even when caught, and is listed ([run](run.md#a-refusal-fails-the-run)),
   so code that probes for Node and branches on the refusal fails rather than taking a path it wouldn't take on Node;
   its `import.meta.resolve`, which imports nothing, doesn't. That is a [guardrail](glossary.md#guardrail) against careless code: code that means to detect Node does so unrecorded, by `typeof process` or another global, or by `import.meta.resolve`.
   An internal starting with `_`, like `_http_agent`, resolves as a package, where Node resolves it as the internal; npm publishes no package of such a name.
@@ -97,7 +97,7 @@ That's the nearest one, as in Node, so a `package.json` in a subdirectory, a typ
   one starting with `../` or `/`, a URL, or text that names no package (`.x`, a `#` specifier) is refused, as in Node,
   and as in Node, an array falls back past the first three but not past text that names no package.
   A caught `import()` of an `"exports"` or `"imports"` target refused for starting with `../` or `/`, for a URL (`node:fs` included), for a `.`, `..`, or `node_modules` segment (or an `"imports"` one for an empty segment, where an `"exports"` one loads), or for leaving its directory fails the run,
-  and one of a target that names nothing (`"x.js"` in `"exports"`, `".x"` in `"imports"`) or isn't a target at all (a number), which Node refuses too, doesn't ([run](run.md#errors-and-exit-codes)).
+  and one of a target that names nothing (`"x.js"` in `"exports"`, `".x"` in `"imports"`) or isn't a target at all (a number), which Node refuses too, doesn't ([run](run.md#a-refusal-fails-the-run)).
   Of an array's invalid targets, the last decides, as it decides the error: `["../x.js", 1]` doesn't fail the run, and `[1, "../x.js"]` does.
 - **It stays inside** the directory of the `package.json` that maps it and the importer's root, on its real path,
   as a self-reference's target does ([departures](#departures-from-node)),
@@ -133,7 +133,7 @@ for a static import and `import()` alike:
 the run must hold the module's grant, when it needs one, and only the project's own modules are granted one, and a package the [policy file](authority.md#the-policy-file) accepts it for,
 so a module of any other installed or linked package is refused, the message naming the grant, the package, and what the file would have to accept, or why no entry can name the package and a fix (like handing the package what it needs from the project's code), or that it can't accept the grant yet and that the project's code can hand the package what it needs or the project can use a version of it that doesn't import it,
 while a module that needs none (each one [the modules table](host_modules.md#the-modules) marks "no grant") is imported by the project's modules and a package's alike
-(an `import()` in code compiled from a string has no importer of its own and is refused, [run](run.md#what-loads));
+(an `import()` in code compiled from a string has no importer of its own and is refused, [run](run.md#code-compiled-from-a-string));
 `-A` lifts that for one run.
 A module of an installed or linked package can't import the project's own modules by name either, so it can't borrow a grant through one
 (a bare specifier is the only way across, since relative and absolute ones stay in their root):
@@ -141,7 +141,7 @@ it's refused naming the package and the module, by a static import, `import()`, 
 The project importing itself, by self-reference or through a link to its own directory, is unaffected, as is a package's self-reference.
 This refuses a workspace sibling or a tool package that imports the app by name;
 workspace support is what will admit one.
-`gro run` grants the project's modules `args`, `exit`, `stdout`, `stderr`, and `fs`, `env` with the variables `--allow-env=` names, and `spawn` with the programs `--allow-run=` and `--allow-run-in=` name ([run](run.md#usage)),
+`gro run` grants the project's modules `args`, `exit`, `stdout`, `stderr`, and `fs`, `env` with the variables `--allow-env=` names, and `spawn` with the programs `--allow-run=` and `--allow-run-in=` name ([run](run.md#what-a-run-reaches)),
 and `gro eval` imports no builtin module, a grant-free one included,
 refused with a message that names no grant ([eval](eval.md)).
 `import.meta.resolve` returns a builtin module's URL to any importer, granted or not, since it imports nothing.
@@ -149,7 +149,7 @@ Attributes follow the language's rule: `type` is the one key supported, and an a
 is refused before anything resolves, for a static import and `import()`, a file and a builtin module alike.
 An import of a builtin module with a `type` (`with {type: 'json'}`) is refused before its grant is checked,
 where a file's `type` is checked when it loads, against the file's name: a `.json` file loads as a JSON module only `with {type: 'json'}`,
-and any other module only with no `type` ([run](run.md#what-loads)).
+and any other module only with no `type` ([run](run.md#import-attributes)).
 A `.json` file resolves as any module does, so `import.meta.resolve('./data.json')` returns its URL; no `"type"` is read for one.
 A source-phase import of a builtin module (`import source`, `import.source()`) is refused, since a builtin module has no source.
 
@@ -170,7 +170,7 @@ the `.js` spelling of a module's `.ts` path (`@fuzdev/gro/task_args.js`), naming
 and any other path, which names no module of Gro's (`@fuzdev/gro/task_args`).
 A run handed no copy of the library, as `gro eval`'s isn't, refuses every one but the builtin modules'.
 Each of these refusals, and a peer's below, is one of gro's rules, as a reserved specifier's is, never an optional dependency to probe for,
-so an `import()` refused so fails a `gro run` even when the program catches it ([run](run.md#errors-and-exit-codes)).
+so an `import()` refused so fails a `gro run` even when the program catches it ([run](run.md#a-refusal-fails-the-run)).
 
 Gro's own checkout (the project's `package.json` names `@fuzdev/gro`) runs its source the same way:
 a module of the project's that names a host module's own file in the checkout's `src/lib`
@@ -234,7 +234,7 @@ the condition set can pick another target than Node's, and `.ts` inside `node_mo
   when both are packages, one nested in the other holds the file, and the fix is to import it through only one.
   `import.meta.resolve` runs the same checks and admits nothing,
   so `import(import.meta.resolve('foo'))` for an installed `foo` is a path into `node_modules`, refused with the fix,
-  which fails a `gro run` even when the program catches it ([run](run.md#errors-and-exit-codes)).
+  which fails a `gro run` even when the program catches it ([run](run.md#a-refusal-fails-the-run)).
   Node allows every crossing, and each one bypasses the package's `"exports"`,
   the boundary a package declares and a grant decision reads its origin from.
   A package's bare import that resolves into the project root is refused too,

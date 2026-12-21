@@ -8,6 +8,9 @@
 > the README's [Develop](../../README.md#develop) section how to build it,
 > and [runtime](runtime.md) has the design it grows into.
 
+The sections up to [case by case](#case-by-case) are the contract, what a run reaches, loads, and reports.
+That section holds each rule's cases and where a run differs from Node, and [designed](#designed) what isn't built.
+
 ## Usage
 
 ```bash
@@ -22,6 +25,180 @@ gro run -A <file>          # unconfined: every grant at its widest
 gro --version              # the version, the git commit, the V8 version, and whether a startup snapshot is embedded
 ```
 
+`run` reads its own options up to the entry file, the first argument that is neither `help` nor starts with `-`,
+and every argument after the file is the script's, passed as written, `--` and `--help` included.
+Its options are `--help` (or `help`, as for every command) and the grant flags, in Deno's spelling,
+and any other before the file is a usage error, `--allow-all` among them (`-A` is the one spelling).
+
+`gro` keeps these first arguments as its own words:
+
+- `run` and `eval`
+- `policy`, which lists the [policy file](authority.md#listing-it)
+- `trust` and `untrust`, this machine's trust of the directories outside a project its boxed runs read ([box](box.md#machine-trust))
+- `--version`, `--help`, and `help`
+- the internal `make-snapshot`, `make-embed`, and `make-script-cache`
+
+Every other command line runs a command of Gro's ([task](task.md#a-command-on-gro)), whether its first argument is a flag, a path, or `--`, or it has none (`gro` alone and `gro -v` alone are answered natively, running no JS).
+[The command line](#the-command-line) has `--version`'s line, how a usage error prints, and where a grant flag is refused.
+
+## What a run reaches
+
+A run grants the project's own modules `args`, `exit`, `stdout`, `stderr`, and `fs`, whose root reads the project's tree and writes nothing.
+
+An entry in no project reads and writes its own directory only as a flag names it ([an entry in no project](#an-entry-in-no-project)).
+The grant flags widen a run's grants, for that run only, each as [usage](#usage) shows it, and [the grant flags](#the-grant-flags) has each one's rules.
+
+The script reads its arguments as `args`, from `import {args} from '@fuzdev/gro/args.ts'`,
+one of the [builtin modules](glossary.md#builtin-module) built so far ([host modules](host_modules.md#the-modules) lists them),
+and ends the run or sets its exit code with `exit` and `set_exit_code`, from `@fuzdev/gro/exit.ts` ([below](#errors-and-exit-codes)).
+User code can't read stdin (there is no `process` global, `Deno`, or `Bun`) and reads the environment only through `@fuzdev/gro/env.ts`, the variables `--allow-env=` or `-A` grants;
+it reads the filesystem only through `@fuzdev/gro/fs.ts`, beneath the project's root, the directories `--allow-read=` names, and those `fs.temp_dir` makes under `--allow-temp` (everything under `-A`),
+and writes only beneath the directories `--allow-write=` names and those `fs.temp_dir` makes under `--allow-temp`;
+it starts only the programs `--allow-run=` names and those found beneath what `--allow-run-in=` names, through `@fuzdev/gro/spawn.ts` (any under `-A`), and no module gives it the network.
+Its packages match the `development` condition unless `NODE_ENV` is `production` ([resolver](resolver.md#specifiers)),
+which gro reads as the run starts and grants to no code, so the script learns only which file loaded.
+
+Those are the runtime's own checks. Under them the run is in a kernel box, where an exploit of the engine lands.
+It needs Linux with Landlock at ABI 6 (Linux 6.12) or later and a snapshot build.
+[box](box.md#gro-run) says what it reads and writes, and what it leaves open, `.env*` in the project among it.
+When a run fails after a program it started did, it ends with a note naming the walls, since one may be why ([box](box.md#when-a-command-hits-a-wall)).
+`-A` runs in no box and says nothing.
+Each program a run in its box starts runs in a kernel box of its own inside the run's, and reaches what that box holds,
+since most programs can be made to run code by their arguments or environment, a shell, git, and cargo among them ([the grant flags](#the-grant-flags)).
+
+Where the box can't go up, the run is refused, exit 2, before anything runs:
+
+`error: gro run refuses to run in no kernel box, where only the runtime's own checks hold its grants, unless GRO_FALLBACK=all: <why>`
+
+Under `GRO_FALLBACK=all` it runs in no box after a `note:` that says why, and the programs it starts run in none either.
+A `GRO_FALLBACK` naming no policy is refused, as for a command of Gro's.
+
+There are no resource limits, the JIT is on,
+and console output reaches the terminal unescaped: it's the program's own, and can imitate gro's lines, an `error:` or a `hint:` among them.
+
+The event loop drains before the run ends, so timers and pending promises complete,
+and a top-level `await` on a promise nothing settles or waits on ends the run as an error, not a hang;
+a call's child is waited on until it ends, so a run awaiting a child that never ends waits for it, as on Node.
+When the run ends, by `exit`, an uncaught error, or its event loop's end, every child it started and hasn't reaped is killed, with the process group the child leads.
+
+Linux x86_64 only.
+[Before anything runs](#before-anything-runs) has what else is refused there, and [the process](#the-process) its descriptor limit and its diagnostic variables,
+one of which, in a run in no box, names a file the process writes outside every grant.
+
+## What loads
+
+- `.mjs`, `.ts`, and `.mts` modules, and `.js` modules under a `package.json` with `"type": "module"`.
+  A `.js` file without one is refused, never sniffed.
+  A module larger than 16 MiB is refused as it's read, before any of it is parsed or stripped.
+  A world-writable directory (other-write, like `/tmp`) ends the search for it, and for every `package.json`:
+  no `package.json` or `node_modules` in it is read,
+  and a package installed through one is refused ([resolver](resolver.md#departures-from-node) lists the reads it refuses).
+  TypeScript is stripped of its types in process ([typescript](typescript.md)).
+- Relative and absolute specifiers with their full extension,
+  and bare specifiers through a package's `"exports"` in `node_modules`,
+  searched from the importer up to its project root ([resolver](resolver.md)).
+  Every module stays inside its project's or package's root, checked on its real path,
+  and each refusal names the path, the root, and a fix
+  ([resolver](resolver.md#departures-from-node) has the rules,
+  and [roots and origins](resolver.md#roots-and-origins) an entry inside `node_modules`).
+  A module's `import.meta.url` is its real path, after symlinks.
+- The [builtin modules](glossary.md#builtin-module), `@fuzdev/gro/<name>.ts`, which gro resolves ahead of package lookup:
+  `args`, `exit`, `stdout`, `stderr`, and `fs`, granted to the project's own modules by every run, `env` and `spawn`, granted only by a flag,
+  and `cwd`, `pid`, `runtime_version`, `blake3`, `tsv`, and the error modules, which need no grant.
+  A package's import of one that needs a grant is refused when the graph links, unless the run is under `-A` or the [policy file](authority.md#the-policy-file) accepts it,
+  which it can for `args`, `exit`, `stdout`, `stderr`, and `fs` alone.
+  Another specifier of `@fuzdev/gro` loads a module of Gro's library from the binary's own copy, never from a package, or is refused naming why
+  ([the builtin modules and Gro's library](#the-builtin-modules-and-gros-library) has each).
+- A `./x.js` specifier whose file is missing while `./x.ts` exists is refused with a hint naming the sibling,
+  as is `.mjs` beside `.mts`, and an extensionless specifier gets a hint naming the file it likely meant.
+- A `.json` file, imported `with {type: 'json'}`, as a JSON module ([import attributes](#import-attributes)).
+- Refused with the reason are
+  any other extension (`.cjs`, which is CommonJS; `.wasm`, [not yet](#designed)), `.cts`, `.tsx`, declaration files, Svelte modules,
+  `node:`, `npm:`, `jsr:`, `https:`, every other scheme but `file:`, and a `#` import that maps to a package or builtin module rather than a file
+  ([resolver](resolver.md#imports)).
+  The host's own modules (`ext:`) and the builtin modules' URLs (`builtin:`) are among the refused schemes:
+  none loads into user code by a static `import`, `import()`, or `import.meta.resolve`.
+  A Node built-in's bare name, like `fs`, is refused as its `node:` specifier is, ahead of any package of that name, as Node resolves it ahead of `node_modules` ([resolver](resolver.md#specifiers)).
+- An `import()` inside code compiled from a string is refused, whatever it names ([code compiled from a string](#code-compiled-from-a-string)).
+
+## The global scope
+
+The ECMAScript globals, including `Intl`, `Temporal`, and `WebAssembly`, plus these web globals:
+
+- `console`, `queueMicrotask`, `structuredClone`, `performance`
+- `setTimeout`, `clearTimeout`, `setInterval`, `clearInterval`
+- `URL`, `URLSearchParams`, `URLPattern`
+- `TextEncoder`, `TextDecoder`, `TextEncoderStream`, `TextDecoderStream`, `atob`, `btoa`
+- `ReadableStream`, `WritableStream`, `TransformStream`, their readers, writers, controllers, and queuing strategies
+- `Blob`, `File`, `CompressionStream`, `DecompressionStream`
+- `AbortController`, `AbortSignal`, `Event`, `EventTarget`, `CustomEvent`, `ErrorEvent`, `PromiseRejectionEvent`, `DOMException`
+- `crypto`, with `crypto.getRandomValues`, `crypto.randomUUID`, and `crypto.subtle.digest` alone, for SHA-1, SHA-256, SHA-384, and SHA-512
+
+Absent by design are the [authority globals](glossary.md#authority-globals), `fetch`, `WebSocket`, and `EventSource` among them,
+which would reach outside the run ([designed](#designed) has where each goes).
+Absent until a consumer needs them, with no grant involved, are, among others, `Headers`, `Request`, `Response`,
+the rest of Web Crypto (`SubtleCrypto` past `digest`),
+`self`, `navigator`, `location`, `reportError`, `MessageChannel`,
+`MessagePort`, and `FileReader`.
+The global object isn't an `EventTarget`, so there's no `addEventListener('unhandledrejection')` or `addEventListener('error')`.
+The global object is extensible, so a program can install a global of its own, and a free `fetch` is a plain `ReferenceError`,
+which the run's report follows with a hint naming the import ([a hint for another runtime's global](#a-hint-for-another-runtimes-global)).
+
+`crypto.getRandomValues` and `crypto.randomUUID` draw from the operating system's random source, as V8's own seeds do, with no grant, as `Math.random` needs none:
+randomness reaches nothing outside the run, so it's on the determinism axis, which [eval](eval.md#determinism) denies, and not a grant.
+
+`import.meta` has `url`, `main`, `resolve` (one argument), `filename`, and `dirname`.
+`import.meta.resolve` runs the same strict resolver as an import,
+so unlike the web's it throws a `TypeError` for a file that's missing or refused.
+
+[The globals](#the-globals) has when a group's code loads, what `WebAssembly` lacks without `Response`, where events, `Math`, `structuredClone`, and `crypto` differ from Node, and what `import.meta.resolve` returns for a package.
+
+## Errors and exit codes
+
+Errors print to stderr prefixed `error:`.
+An uncaught error prints `Uncaught Error: message`, read `Uncaught (in promise)` for a module's top-level throw
+or an unhandled rejection, then V8's frames as `at file:///path:line:column`,
+then each `cause` as `Caused by:` with its frames.
+[The report](#the-report) has which error is reported when several are pending, how an `AggregateError` prints, and what's escaped.
+
+A module that fails to resolve, load, or strip prints its reason without `Uncaught`
+(`error: cannot resolve '…' from …`), and a refused TypeScript construct names itself, a fix, and its position.
+A dynamic `import()` of such a module rejects with an error the code can catch, a `TypeError` with the `code` `'ERR_MODULE_NOT_FOUND'`,
+an I/O failure reading the resolved file's included.
+
+A refusal fails the run: when gro refused an `import()` by one of its rules, or a builtin module refused a call for a grant its handle doesn't hold,
+the run exits 1 where it would have exited 0, whether or not the program caught the refusal.
+After the run's own error, stderr lists the first refusals and counts the rest, then hints at what would let one through, where a flag, a policy entry, or a change to the code would.
+A refusal because nothing is there to load, or because a feature isn't supported, fails nothing, so probing for an optional dependency still exits 0
+([a refusal fails the run](#a-refusal-fails-the-run) has which is which, the list, and the hints).
+
+`gro` applies no source maps, as Node doesn't by default, so a position always names the code that ran,
+in a stack, a report, and a failed import's position alike (its vendored `deno_core` is patched to apply none).
+TypeScript needs none, since the type strip blanks types to whitespace,
+so every line and UTF-16 column is the source's.
+
+`console.log` and `console.info` write to stdout, `console.warn` and `console.error` to stderr,
+inline, through the path `@fuzdev/gro/stdout.ts` and `stderr.ts` write by, so the run's output keeps program order across them ([the console](#the-console)).
+
+| exit           | when                                                                                                                                                         |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 0              | the module ran to completion with no code set, or called `exit()` with none set, or `--help` or `--version`                                                  |
+| the program's  | the code given to `exit(code)`, or the one `set_exit_code` set when the module then ran to completion or called `exit()` with none: an integer from 0 to 255 |
+| 1              | the module threw, rejected a promise no one handled, left a top-level `await` unsettled, an import failed to resolve, load, or strip, or the runtime failed to start, or a run that grants a program couldn't make ready to start one, whatever code `set_exit_code` set; or an `import()` was refused by one of gro's rules, or a call for a grant its handle lacks, caught or not, in a run that would have exited 0 |
+| 2              | a refusal before anything runs, a usage error, or an entry that doesn't resolve, each listed in [exit 2](#exit-2) |
+
+A command line that starts with none of gro's own words, but for the grant flags [the command line](#the-command-line) refuses before those words, runs a command of Gro's ([task](task.md#a-command-on-gro)),
+in the run's kernel box, and exits with Gro's code as a run does,
+`2` when it's refused before anything runs, `1` when it can't start or a step of its box fails,
+and the Node gro's code when it falls back ([box](box.md#how-it-goes-up) lists each case).
+
+A program's code passes as it is, so `1` and `2` are shared between the program and gro's own failures.
+[Exit codes and signals](#exit-codes-and-signals) has the rest.
+
+## Case by case
+
+### The command line
+
 `--version` prints one line, `gro <version> (commit <sha>, V8 <version>, snapshot)`.
 The version is Gro's, the `version` of its `package.json`, which `cargo xtask build` stamps,
 and a binary from a plain `cargo build` names Cargo's `0.0.0`, which never moves.
@@ -29,11 +206,6 @@ The commit is the full SHA the binary was built from, with `-dirty` appended whe
 untracked files included and the bench's history file excepted;
 `cargo xtask build` embeds it, and a binary from a plain `cargo build` embeds none (`commit unknown`).
 The last part is `no snapshot` for a build without a startup snapshot.
-
-`run` reads its own options up to the entry file, the first argument that is neither `help` nor starts with `-`,
-and every argument after the file is the script's, passed as written, `--` and `--help` included.
-Its options are `--help` (or `help`, as for every command) and the grant flags, in Deno's spelling,
-and any other before the file is a usage error, `--allow-all` among them (`-A` is the one spelling).
 
 A usage error that names an argument, an unknown option or one that isn't UTF-8, prints it only up to its first `=`, marked `=…`,
 with control characters, the line and paragraph separators, and format characters (Unicode's `Cf`: zero-width ones, the soft hyphen, the byte order mark, the bidirectional controls) escaped as `\u{…}`,
@@ -46,15 +218,6 @@ the first 16 arguments each printed by that rule and cut past 80 characters, the
 `eval` given no module, with nothing else wrong, prints `error: a module to evaluate is required` instead of that first line;
 a file whose name starts with `-` goes after `--`.
 
-`gro` keeps these first arguments as its own words:
-
-- `run` and `eval`
-- `policy`, which lists the [policy file](authority.md#listing-it)
-- `trust` and `untrust`, this machine's trust of the directories outside a project its boxed runs read ([box](box.md#machine-trust))
-- `--version`, `--help`, and `help`
-- the internal `make-snapshot`, `make-embed`, and `make-script-cache`
-
-Every other command line runs a command of Gro's ([task](task.md#a-command-on-gro)), whether its first argument is a flag, a path, or `--`, or it has none (`gro` alone and `gro -v` alone are answered natively, running no JS).
 A grant flag (`-A`, or any argument starting `--allow-`) before one of gro's own words is refused, exit 2.
 Before any word except `run`, none of which takes one, it's refused before anything reads the project, printing as
 ``error: -A comes before the command, and `gro eval` takes no grant flags``, the first flag printed by that rule.
@@ -62,12 +225,22 @@ Before `run`, as in `gro -A run x.ts`, the command line is a command of Gro's, w
 saying grant flags go after the command word, like `gro run -A` ([box](box.md#how-it-goes-up)).
 `gro policy`, `gro trust`, and `gro untrust` take no arguments and no flag but `--help`, each refused as argh's refusals are, `error: invalid arguments to gro <the word>: <the arguments>`.
 
-A run grants the project's own modules `args`, `exit`, `stdout`, `stderr`, and `fs`, whose root reads the project's tree and writes nothing.
+### Before anything runs
 
-An entry in no project is the exception: one with no `package.json` at or above it, short of a world-writable directory ([type markers](glossary.md#type-marker), which only mark a module type, don't count).
+A project root that is or holds the home directory, found by a `package.json` or a `node_modules` at or above the entry (a stray `~/package.json`),
+is refused before anything runs, short of `-A`, naming what made it the root;
+an entry in no project is never refused, its own directory read, by the run and by every program it starts, only as a flag names it.
+
+A binary from a plain `cargo build`, with no snapshot, runs only from its build tree, refuses every command of Gro's it would run in its box, and refuses `gro run` but under `GRO_FALLBACK=all`, which runs it in no box, saying so ([develop](/README.md#develop) has the build).
+
+### An entry in no project
+
+An entry in no project is one with no `package.json` at or above it, short of a world-writable directory ([type markers](glossary.md#type-marker), which only mark a module type, don't count).
 Its own directory is its root, which it reads and writes only as a flag names it (`--allow-read=.` from that directory, which a refusal there hints).
 Its modules load from the import graph the run reads before it starts, each module an import names by a string literal, static or `import()`.
 So an `import()` of a name built at run time or of a module no string literal names, and a JSON module, which that read never takes, load only from a directory `--allow-read=` names, and are refused otherwise, failing the run, with that hint.
+
+### The grant flags
 
 These flags widen a run's grants, for that run only:
 
@@ -159,64 +332,19 @@ These flags widen a run's grants, for that run only:
   and an `import()` in code compiled from a string stay refused, and it adds no global.
   `fs` reads and writes every directory under it, one root at `/` that resolves an absolute path as the kernel does.
 
-The script reads its arguments as `args`, from `import {args} from '@fuzdev/gro/args.ts'`,
-one of the [builtin modules](glossary.md#builtin-module) built so far ([host modules](host_modules.md#the-modules) lists them),
-and ends the run or sets its exit code with `exit` and `set_exit_code`, from `@fuzdev/gro/exit.ts` ([below](#errors-and-exit-codes)).
-User code can't read stdin (there is no `process` global, `Deno`, or `Bun`) and reads the environment only through `@fuzdev/gro/env.ts`, the variables `--allow-env=` or `-A` grants;
-it reads the filesystem only through `@fuzdev/gro/fs.ts`, beneath the project's root, the directories `--allow-read=` names, and those `fs.temp_dir` makes under `--allow-temp` (everything under `-A`),
-and writes only beneath the directories `--allow-write=` names and those `fs.temp_dir` makes under `--allow-temp`;
-it starts only the programs `--allow-run=` names and those found beneath what `--allow-run-in=` names, through `@fuzdev/gro/spawn.ts` (any under `-A`), and no module gives it the network.
-Its packages match the `development` condition unless `NODE_ENV` is `production` ([resolver](resolver.md#specifiers)),
-which gro reads as the run starts and grants to no code, so the script learns only which file loaded.
+### The process
 
-Those are the runtime's own checks. Under them the run is in a kernel box, where an exploit of the engine lands.
-It needs Linux with Landlock at ABI 6 (Linux 6.12) or later and a snapshot build.
-[box](box.md#gro-run) says what it reads and writes, and what it leaves open, `.env*` in the project among it.
-When a run fails after a program it started did, it ends with a note naming the walls, since one may be why ([box](box.md#when-a-command-hits-a-wall)).
-`-A` runs in no box and says nothing.
-
-Where the box can't go up, the run is refused, exit 2, before anything runs:
-
-`error: gro run refuses to run in no kernel box, where only the runtime's own checks hold its grants, unless GRO_FALLBACK=all: <why>`
-
-Under `GRO_FALLBACK=all` it runs in no box after a `note:` that says why, and the programs it starts run in none either.
-A `GRO_FALLBACK` naming no policy is refused, as for a command of Gro's.
-A project root that is or holds the home directory, found by a `package.json` or a `node_modules` at or above the entry (a stray `~/package.json`),
-is refused before anything runs, short of `-A`, naming what made it the root;
-an entry in no project is never refused, its own directory read, by the run and by every program it starts, only as a flag names it.
-There are no resource limits, the JIT is on,
-and console output reaches the terminal unescaped: it's the program's own, and can imitate gro's lines, an `error:` or a `hint:` among them.
 The vendored `deno_core` reads three diagnostic variables of its own, which a run in the box removes and a run in no box leaves in place
 (`gro eval` clears its environment):
 `DENO_STARTUP_PHASES` and `DENO_LOG_LAZY_LOAD` print startup timings and lazy loads to stderr,
 and `DENO_SNAPSHOT_IMPORT_GRAPH` names a file every module's imports are appended to, a write outside every grant,
 the process stopping when the file can't be opened.
-The event loop drains before the run ends, so timers and pending promises complete,
-and a top-level `await` on a promise nothing settles or waits on ends the run as an error, not a hang;
-a call's child is waited on until it ends, so a run awaiting a child that never ends waits for it, as on Node.
-When the run ends, by `exit`, an uncaught error, or its event loop's end, every child it started and hasn't reaped is killed, with the process group the child leads.
+
 A run that grants a program (`--allow-run=`, `--allow-run-in=`, or `-A`) raises its soft limit on open descriptors to the hard one as it starts, as Node does, so many children with their pipes fit,
 and each child inherits the raised limit; a raise the kernel refuses leaves the limit as it was and the run going, as on Node.
-Linux x86_64 only.
-A binary from a plain `cargo build`, with no snapshot, runs only from its build tree, refuses every command of Gro's it would run in its box, and refuses `gro run` but under `GRO_FALLBACK=all`, which runs it in no box, saying so ([develop](/README.md#develop) has the build).
 
-## What loads
+### The builtin modules and Gro's library
 
-- `.mjs`, `.ts`, and `.mts` modules, and `.js` modules under a `package.json` with `"type": "module"`.
-  A `.js` file without one is refused, never sniffed.
-  A module larger than 16 MiB is refused as it's read, before any of it is parsed or stripped.
-  A world-writable directory (other-write, like `/tmp`) ends the search for it, and for every `package.json`:
-  no `package.json` or `node_modules` in it is read,
-  and a package installed through one is refused ([resolver](resolver.md#departures-from-node) lists the reads it refuses).
-  TypeScript is stripped of its types in process ([typescript](typescript.md)).
-- Relative and absolute specifiers with their full extension,
-  and bare specifiers through a package's `"exports"` in `node_modules`,
-  searched from the importer up to its project root ([resolver](resolver.md)).
-  Every module stays inside its project's or package's root, checked on its real path,
-  and each refusal names the path, the root, and a fix
-  ([resolver](resolver.md#departures-from-node) has the rules,
-  and [roots and origins](resolver.md#roots-and-origins) an entry inside `node_modules`).
-  A module's `import.meta.url` is its real path, after symlinks.
 - A builtin module's script runs the first time a run imports it.
   A first `import()` made with less than 96 KiB of stack left runs the script from the event loop instead,
   so it settles after the current turn's microtasks and before a 0 ms timer.
@@ -271,71 +399,46 @@ A binary from a plain `cargo build`, with no snapshot, runs only from its build 
   at a version in the range Gro declares, or refused naming the install that fixes it;
   one under `internal/`, one of Gro's modules that run only on Node, and a path naming no module of Gro's are refused, naming it
   ([resolver](resolver.md#gros-library)).
-- A `./x.js` specifier whose file is missing while `./x.ts` exists is refused with a hint naming the sibling,
-  as is `.mjs` beside `.mts`, and an extensionless specifier gets a hint naming the file it likely meant.
-- Import attributes follow the language's rule: `type` is the one key supported,
-  and an attribute under any other key is refused before anything resolves, naming the key,
-  for a static import and `import()`, a file and a builtin module alike, ahead of any refusal the specifier itself would get
-  (an `import()` in code compiled from a string gets that code's refusal first, below).
-  An import of a builtin module with any attribute is refused before its grant is checked,
-  and a file's `type` is checked when it loads, against its name, before it's read:
-  a `.json` file, exactly that extension, loads as a JSON module only imported `with {type: 'json'}`, its one export the `default` that V8's JSON parse makes,
-  and is refused without one, naming the attribute; a `type` of `'json'` on any other file is refused, where Node loads a `.ts` file as a TypeScript module, ignoring the type,
-  and any other value is refused on every file.
-  A JSON module that fails to parse is a `SyntaxError` naming its path first, as Node's is.
-  No value makes a file load another way: a file whose name doesn't load as a module, like `x.txt` or `.env`, is refused with `type: 'text'` as without it.
-  Each refusal is a `TypeError`, a static import's included, where the language specifies a `SyntaxError` (Node's is a `TypeError` too).
-- Refused with the reason are
-  any other extension (`.cjs`, which is CommonJS; `.wasm`, not yet: WASM's ES module integration comes later), `.cts`, `.tsx`, declaration files, Svelte modules,
-  `node:`, `npm:`, `jsr:`, `https:`, every other scheme but `file:`, and a `#` import that maps to a package or builtin module rather than a file
-  ([resolver](resolver.md#imports)).
-  The host's own modules (`ext:`) and the builtin modules' URLs (`builtin:`) are among the refused schemes:
-  none loads into user code by a static `import`, `import()`, or `import.meta.resolve`.
-  A Node built-in's bare name, like `fs`, is refused as its `node:` specifier is, ahead of any package of that name, as Node resolves it ahead of `node_modules` ([resolver](resolver.md#specifiers)).
-- An `import()` inside code compiled from a string (an `eval`, direct or indirect, a `Function` constructor, its async and generator ones included,
-  or a string passed to `setTimeout` or `setInterval`) is refused with a `TypeError`, whatever it names, wherever the code is called from.
-  V8 names the function that compiled it as its importer, but for a string timer, which it names the runtime's own timer script,
-  so gro refuses them all alike rather than give string code its caller's imports.
-  This refusal comes before every other check of the `import()`, its attributes' included, so no message about it names a module.
-  A function defined in a module imports as that module, whatever code calls it.
-  The fix is to call `import()` in a module and hand what it returns to the compiled code.
 
-## The global scope
+### Import attributes
 
-The ECMAScript globals, including `Intl`, `Temporal`, and `WebAssembly`, plus these web globals:
+Import attributes follow the language's rule: `type` is the one key supported,
+and an attribute under any other key is refused before anything resolves, naming the key,
+for a static import and `import()`, a file and a builtin module alike, ahead of any refusal the specifier itself would get
+(an `import()` in code compiled from a string gets that code's refusal first, below).
+An import of a builtin module with any attribute is refused before its grant is checked,
+and a file's `type` is checked when it loads, against its name, before it's read:
+a `.json` file, exactly that extension, loads as a JSON module only imported `with {type: 'json'}`, its one export the `default` that V8's JSON parse makes,
+and is refused without one, naming the attribute; a `type` of `'json'` on any other file is refused, where Node loads a `.ts` file as a TypeScript module, ignoring the type,
+and any other value is refused on every file.
+A JSON module that fails to parse is a `SyntaxError` naming its path first, as Node's is.
+No value makes a file load another way: a file whose name doesn't load as a module, like `x.txt` or `.env`, is refused with `type: 'text'` as without it.
+Each refusal is a `TypeError`, a static import's included, where the language specifies a `SyntaxError` (Node's is a `TypeError` too).
 
-- `console`, `queueMicrotask`, `structuredClone`, `performance`
-- `setTimeout`, `clearTimeout`, `setInterval`, `clearInterval`
-- `URL`, `URLSearchParams`, `URLPattern`
-- `TextEncoder`, `TextDecoder`, `TextEncoderStream`, `TextDecoderStream`, `atob`, `btoa`
-- `ReadableStream`, `WritableStream`, `TransformStream`, their readers, writers, controllers, and queuing strategies
-- `Blob`, `File`, `CompressionStream`, `DecompressionStream`
-- `AbortController`, `AbortSignal`, `Event`, `EventTarget`, `CustomEvent`, `ErrorEvent`, `PromiseRejectionEvent`, `DOMException`
-- `crypto`, with `crypto.getRandomValues`, `crypto.randomUUID`, and `crypto.subtle.digest` alone, for SHA-1, SHA-256, SHA-384, and SHA-512
+### Code compiled from a string
+
+An `import()` inside code compiled from a string (an `eval`, direct or indirect, a `Function` constructor, its async and generator ones included,
+or a string passed to `setTimeout` or `setInterval`) is refused with a `TypeError`, whatever it names, wherever the code is called from.
+V8 names the function that compiled it as its importer, but for a string timer, which it names the runtime's own timer script,
+so gro refuses them all alike rather than give string code its caller's imports.
+This refusal comes before every other check of the `import()`, its attributes' included, so no message about it names a module.
+A function defined in a module imports as that module, whatever code calls it.
+The fix is to call `import()` in a module and hand what it returns to the compiled code.
+
+### The globals
 
 `URLPattern`, the streams, `Blob` and `File` (with `URL.createObjectURL` and `URL.revokeObjectURL`), and the compression streams are accessors until a run first gets or sets one of a group, which loads its code and makes each of the group a data property (one the program made non-configurable, freezing or sealing its owner, stays the accessor, and a static on `URL` the program deleted or redefined first stays as it left it).
 A use that first loads this code, a blob's first `stream()` and a transfer through `structuredClone` among them, runs it on the caller's stack: with too little stack left it throws a `RangeError`, as a call past the stack's limit does, and loads nothing.
 
-Absent by design are the [authority globals](glossary.md#authority-globals), which would reach outside the run:
-`fetch` is `net.fetch` on the `net` host module (built as its Node implementation, a builtin module on gro once `net` lands),
-`WebSocket` and `EventSource` would join it there when a consumer needs them,
-and any other web API that carries authority is an import too, if Gro implements it.
-Absent until a consumer needs them, with no grant involved, are, among others, `Headers`, `Request`, `Response`,
-the rest of Web Crypto (`SubtleCrypto` past `digest`),
-`self`, `navigator`, `location`, `reportError`, `MessageChannel`,
-`MessagePort`, and `FileReader`.
 Without `Response`, `WebAssembly.compileStreaming` and `WebAssembly.instantiateStreaming` reject with a `TypeError` that names the fix,
 compiling the module's bytes with `WebAssembly.compile` or `WebAssembly.instantiate`;
 a source that rejects rejects them with its own reason, as on Node.
-The global object isn't an `EventTarget`, so there's no `addEventListener('unhandledrejection')` or `addEventListener('error')`,
-and an event listener's throw is reported as an uncaught error where Node reports it, from a next tick queued at the throw.
+
+An event listener's throw is reported as an uncaught error where Node reports it, from a next tick queued at the throw.
 The listeners after it run and `dispatchEvent` returns, and where the run stops depends on where the dispatch ran:
 in a microtask, as at the top level of a module in the entry's graph or after an `await`, once the microtask queue is empty, so the microtasks queued after the dispatch and the code after a later `await` run first;
 in a callback the event loop calls, such as a timer's, as the callback returns, before any microtask it queued runs.
 In the evaluation of a module an `import()` loads, it differs from Node: the throw is reported before the microtasks that evaluation queued, where Node runs them, and the importer's code after the `import()`, first.
-The global object is still extensible, so a program can install a global of its own, and a free `fetch` is a plain `ReferenceError`,
-which the run's report follows with a hint naming the import ([below](#errors-and-exit-codes));
-the seal is designed ([authority](authority.md#by-construction-or-by-default)).
 
 `Math`'s transcendental functions (`tan`, `log`, `exp`, `sin`, `cos`, `atan`, `cbrt`, and the like) are the engine's correctly rounded ones,
 where Node's can be off by an ulp, so a result can differ from Node's in its last bit,
@@ -357,14 +460,12 @@ Options that aren't a dictionary, a `transfer` that isn't a list or holds a prim
 A `Proxy` passed as the value itself has its `get` and `getOwnPropertyDescriptor` traps run, reading `deno_web`'s markers of what can't be cloned, before it's refused with Node's `DataCloneError`,
 where Node runs none; a `Proxy` nested in the value runs none either.
 
-`crypto.getRandomValues` and `crypto.randomUUID` draw from the operating system's random source, as V8's own seeds do, with no grant, as `Math.random` needs none:
-randomness reaches nothing outside the run, so it's on the determinism axis, which [eval](eval.md#determinism) denies, and not a grant.
-`getRandomValues` fills an integer-type typed array of at most 65,536 bytes in place and returns it, with Node's checks in Node's order and Node's errors, a view on a resizable buffer's among them,
+`crypto.getRandomValues` fills an integer-type typed array of at most 65,536 bytes in place and returns it, with Node's checks in Node's order and Node's errors, a view on a resizable buffer's among them,
 but for an argument that isn't a view and a view on a `SharedArrayBuffer`, each refused in webidl's words, the latter with no `code`,
 and a detached view on a fixed-length buffer is returned as it is.
 A view past 65,536 bytes throws a `QuotaExceededError`, a `DOMException` whose `code` is 22, as Node 26's is,
 where Node 24 throws a plain `DOMException` of that name, but gro has no `QuotaExceededError` global, which Node 26 has.
-Each member is a method, so calling one with `new` throws that it isn't a constructor, where Node's checks its receiver.
+`getRandomValues` and `randomUUID` are each a method, so calling one with `new` throws that it isn't a constructor, where Node's checks its receiver.
 
 `crypto.subtle.digest` digests as Node does, and every failure rejects its promise with Node's error,
 checked in Node's order: the receiver, which must be `crypto.subtle` itself, the argument count, a symbol for the algorithm, the data,
@@ -380,24 +481,17 @@ and data of 2 GiB or more, which Node refuses with an `OperationError`, digests.
 and there's no `Crypto` or `SubtleCrypto` global, though each object's `constructor` is its class.
 A digest takes no grant and reads nothing outside the run, so `gro eval` keeps it.
 
-`import.meta` has `url`, `main`, `resolve` (one argument), `filename`, and `dirname`.
-`import.meta.resolve` runs the same strict resolver as an import,
-so unlike the web's it throws a `TypeError` for a file that's missing or refused.
-It admits no package and records nothing, so the URL it returns for a package is only a path.
+`import.meta.resolve` admits no package and records nothing, so the URL it returns for a package is only a path.
 For an installed package, `import(import.meta.resolve('foo'))` is refused as a path into `node_modules`,
-with the fix to import `foo` by name, and that refusal fails the run even when caught ([below](#errors-and-exit-codes)).
+with the fix to import `foo` by name, and that refusal fails the run even when caught ([below](#a-refusal-fails-the-run)).
 A linked package's URL is a path like any other:
 an in-tree one loads as the project's file, since its package was never admitted around it,
 and an out-of-tree one is outside the project's root, refused.
 A builtin module's URL is its specifier in the `builtin:` scheme, returned to any importer, granted or not,
 and refused when imported as written: `import()` of `import.meta.resolve('@fuzdev/gro/args.ts')` fails.
 
-## Errors and exit codes
+### The report
 
-Errors print to stderr prefixed `error:`.
-An uncaught error prints `Uncaught Error: message`, read `Uncaught (in promise)` for a module's top-level throw
-or an unhandled rejection, then V8's frames as `at file:///path:line:column`,
-then each `cause` as `Caused by:` with its frames.
 A rejection no one handled is reported once the jobs queued beside it have run, before the event loop's next turn runs a timer or settles a task, as Node reports one once the microtask queue drains, except for an `import()` started in that drain, whose module Node evaluates first (the table below).
 When several errors are pending at once, the run reports one of them, and this table is the one place that says which.
 The first rows are where gro reports what Node reports, each held by a test of `gro_cli`'s `tests/run/reports.rs`;
@@ -419,7 +513,7 @@ the last are where it differs, and only the first of those is pinned by a test.
 | a rejection no one handled, and an `import()` started in the same drain | the rejection, the module never evaluated | the module evaluates first, and a listener's throw in it is reported over the rejection | none |
 
 The timer case differs because `deno_core`'s timer loop runs the ticks between two callbacks due in one turn, before the module's rejection reaches the report,
-and the listener's throw is reported from a tick ([above](#the-global-scope)).
+and the listener's throw is reported from a tick ([above](#the-globals)).
 
 An `AggregateError`'s members follow its frames, and a cause's its own, in the form `console.error` prints them, Node's:
 `{`, then `[errors]: [` with each member four spaces deeper, its frames, its `cause` as `[cause]:`, and its own members beneath it, then `]` and `}`,
@@ -432,21 +526,19 @@ The console's other markers and details don't print: a repeated error prints onc
 an empty list prints no `[errors]: []`, an error's own properties (a `code`) print nowhere,
 and a thrown value that is no error prints as V8 prints it, so a string member is unquoted and an object is `#<Object>`.
 
-Each line is escaped as a usage error's argument is ([above](#usage)), line breaks included,
+Each line is escaped as a usage error's argument is ([above](#the-command-line)), line breaks included,
 and a message breaks into lines only before a frame's start, four spaces and `at ` (a module that failed to strip names its position so),
 so the program's text, a message, a thrown value, or a stack it set, starts no line but a frame's.
 A frame's path prints percent-decoded, as do the position a strip's refusal or a syntax error names and the module a failed import or load names, so a directory with a space reads as it does on disk,
 and a frame is one line up to the next, so a line break in a module's file name is escaped in it,
 unless what follows it reads as a frame's start, as in a stack V8 formats.
 
-`gro` applies no source maps, as Node doesn't by default, so a position always names the code that ran,
-in a stack, a report, and a failed import's position alike (its vendored `deno_core` is patched to apply none).
-TypeScript needs none, since the type strip blanks types to whitespace,
-so every line and UTF-16 column is the source's.
 A module's leading byte order mark is dropped before V8 parses it, as Node drops it,
 so a `#!` line after one is read as one, and line 1's columns count from after it, as Node's do.
 Bundled JS that carries a map (`//# sourceMappingURL=…`) shows positions in the bundle.
 A web API that fails with a `DOMException` throws one of its name, like `InvalidCharacterError` from `atob('!')`.
+
+### A hint for another runtime's global
 
 An uncaught `ReferenceError` whose message is V8's for a free name, `<name> is not defined`, exactly,
 for a global a script ported from Node, Deno, or Bun reaches for, ends the report with one line in one shape,
@@ -458,10 +550,7 @@ and `net.fetch` from `@fuzdev/gro/net.ts` for `fetch`, saying it isn't on `gro` 
 It reads only the uncaught error's class and message, so a caught one prints none, nor does a `TypeError` like `globalThis.process.env`'s,
 and a program can print it by throwing that `ReferenceError` itself: a [review signal](glossary.md#review-signal).
 
-A module that fails to resolve, load, or strip prints its reason without `Uncaught`
-(`error: cannot resolve '…' from …`), and a refused TypeScript construct names itself, a fix, and its position.
-A dynamic `import()` of such a module rejects with an error the code can catch, a `TypeError` with the `code` `'ERR_MODULE_NOT_FOUND'`,
-an I/O failure reading the resolved file's included.
+### A refusal fails the run
 
 When gro refused an `import()` by one of these rules (an ungranted builtin module, a builtin module with import attributes,
 a package's import of the project, a reserved specifier, a specifier of Gro's naming a module the run doesn't serve or a peer of Gro's the project lacks or installs out of its range, a path leaving its root or reaching into `node_modules`,
@@ -486,7 +575,6 @@ So does a call a builtin module refused for a grant its handle doesn't hold, cau
   - an absolute name or one climbing above the project
   - what a narrowed root refuses
   - a directory no exec root of the root's scope holds, the run's root's being the ones `--allow-run-in=` granted
-
 
 After the run's own error, if it has one, stderr lists the first 8 distinct refusals of either kind in the order they happened,
 `error: import() refused: <its message>` for an import and `error: env refused: not_granted: <name>`, `error: fs refused <need>: not_granted: <path>`, or `error: spawn refused: not_granted: <program>` for a call, never a value,
@@ -554,9 +642,9 @@ A module whose file was replaced between resolving and loading isn't loaded
 [resolver](resolver.md#departures-from-node) has what it catches and what it can't),
 the entry's included, which exits 1.
 
-`console.log` and `console.info` write to stdout, `console.warn` and `console.error` to stderr,
-inline, through the path `@fuzdev/gro/stdout.ts` and `stderr.ts` write by, so the run's output keeps program order across them.
-A write whose reader has left, a run piped to `head`, is dropped, and the run goes on to its own exit code, so a run that never ends on its own runs until signalled;
+### The console
+
+A console write whose reader has left, a run piped to `head`, is dropped, and the run goes on to its own exit code, so a run that never ends on its own runs until signalled;
 any other failed write, like one to a full disk, throws an `Error` naming the stream, where Node's console drops it.
 Whether a stream is colored is decided once per process, in order:
 
@@ -570,12 +658,7 @@ so it can color its own output as the console does with no grant of these variab
 Gro's CLI, its logger and its printed styles, follows this rule on both gros as one decision for both streams,
 colored only when both are, since a styled string can't know which stream it's written to.
 
-| exit           | when                                                                                                                                                         |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| 0              | the module ran to completion with no code set, or called `exit()` with none set, or `--help` or `--version`                                                  |
-| the program's  | the code given to `exit(code)`, or the one `set_exit_code` set when the module then ran to completion or called `exit()` with none: an integer from 0 to 255 |
-| 1              | the module threw, rejected a promise no one handled, left a top-level `await` unsettled, an import failed to resolve, load, or strip, or the runtime failed to start, or a run that grants a program couldn't make ready to start one, whatever code `set_exit_code` set; or an `import()` was refused by one of gro's rules, or a call for a grant its handle lacks, caught or not, in a run that would have exited 0 |
-| 2              | a refusal before anything runs, a usage error, or an entry that doesn't resolve, each listed below the table |
+### Exit 2
 
 Exit 2 is one of:
 
@@ -583,13 +666,9 @@ Exit 2 is one of:
 - **a usage error:** an unknown flag of `eval`, or one after `--version`, `--help`, or `help`, a flag before `run`'s file other than `--help`, `--allow-env=`, `--allow-read=`, `--allow-write=`, `--allow-temp`, `--allow-run=`, `--allow-run-in=`, `--allow-run-env=`, `--allow-run-write=`, or `-A`, a bare one of these or a name it can't grant, `--allow-temp` given a value, `--allow-run-env=` without `--allow-run=` or `--allow-run-in=`, `--allow-run-write=` naming no one program before its `:`, without `--allow-run=`, or naming a program no `--allow-run=` lists, a directory missing, no directory, or one that can't be looked at, no file, no module or an extra argument to `eval`, a non-UTF-8 argument, the script's included, `--version` with a subcommand, a grant flag before `eval`, `policy`, `trust`, `untrust`, `--version`, `--help`, `help`, or an internal subcommand, an argument to `policy`, `trust`, or `untrust`
 - **an entry that doesn't resolve:** missing, the wrong extension, a `.js` file not under `"type": "module"`
 
-A command line that starts with none of gro's own words, but for the grant flags [usage](#usage) refuses before those words, runs a command of Gro's ([task](task.md#a-command-on-gro)),
-in the run's kernel box, and exits with Gro's code as a run does,
-`2` when it's refused before anything runs, `1` when it can't start or a step of its box fails,
-and the Node gro's code when it falls back ([box](box.md#how-it-goes-up) lists each case).
+### Exit codes and signals
 
 An entry that fails to resolve on an I/O error or a symlink loop exits 1, not 2.
-A program's code passes as it is, so `1` and `2` are shared between the program and gro's own failures.
 `exit` ends the process inside the call: no `finally` block runs, no queued job, no timer, and an error then unwinding isn't reported.
 An `import()` or a call refused by rule turns a `0` into `1` however the run ended, `exit(0)` included, and leaves any other code as it is,
 and its lines are printed before the process ends.
@@ -606,3 +685,19 @@ Where a child was alive, a run in its box then prints `note: interrupted; a boxe
 A panic exits 101 in a debug build; a release build aborts.
 `--version` or `--help` whose stdout can't be written (a pipe whose reader closed) exits 1,
 naming the failure on stderr; a stderr that can't be written is ignored.
+
+## Designed
+
+What `gro run` doesn't have yet. [status](status.md) is the one table of what's built and what isn't, each row naming the doc that owns it.
+
+`fetch` is `net.fetch` on the `net` host module (built as its Node implementation, a builtin module on gro once `net` lands),
+`WebSocket` and `EventSource` would join it there when a consumer needs them,
+and any other web API that carries authority is an import too, if Gro implements it.
+
+The seal on the global object is designed ([authority](authority.md#by-construction-or-by-default)).
+
+`.wasm` imports wait on WASM's ES module integration, which comes later.
+`Headers`, `Request`, and `Response` are designed as pure globals, needing no grant, and the rest of Web Crypto is later.
+
+Caps on a run's heap, time, and output ([box](box.md#resource-limits)), its console output escaped for the terminal ([box](box.md#the-terminal)),
+and `--allow-net=` with the grant flags of the host modules to come ([authority](authority.md#how-grants-are-proposed-and-accepted)) are designed too.

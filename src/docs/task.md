@@ -82,7 +82,7 @@ $ NO_COLOR=1 gro check
 $ PUBLIC_LOG_LEVEL=error gro check
 ```
 
-The CLI colors its logger and printed styles by [run](run.md#errors-and-exit-codes)'s rule for the console,
+The CLI colors its logger and printed styles by [run](run.md#the-console)'s rule for the console,
 colored only when both stdout and stderr are.
 `PUBLIC_LOG_LEVEL` (`off`, `error`, `warn`, `info`, or `debug`) sets the CLI's log level,
 every task's logger's included, `debug` by default, or `info` under `NODE_ENV=production`;
@@ -106,7 +106,7 @@ Grant flags, gro's (`-A`, `--allow-temp`, and `--allow-env`, `--allow-read`,
 `--allow-write`, `--allow-run`, `--allow-run-in`, `--allow-run-env`, and `--allow-run-write` with `=` and a list),
 go in a run right after the command word, before the task's own args or path:
 `gro check --allow-run=node --allow-run-env='APP_*' --watch`, `gro task --allow-read=. src/lib/foo.task.ts`.
-[run](run.md#usage) has what each grants.
+[run](run.md#the-grant-flags) has what each grants.
 A `--help` may sit among them, as `gro run` takes it, and stays the command's:
 `gro run --help --allow-read=. x.ts` asks for `run`'s help and hands the script no grant flag.
 
@@ -397,7 +397,7 @@ A project task loads through the run's project loader.
 
 ### a command on gro
 
-`gro <command>`, `<command>` being any first argument but gro's own words ([run](run.md#usage) lists them, and where grant flags are refused), runs a command of Gro's (built, in the run's box);
+`gro <command>`, `<command>` being any first argument but gro's own words ([run](run.md#usage) lists them, and [the command line](run.md#the-command-line) where grant flags are refused), runs a command of Gro's (built, in the run's box);
 a bare `gro` lists the commands, and `gro -v` prints Gro's version while `gro --version` keeps gro's own line.
 Those two, exactly `gro` alone and `gro -v` alone, with `PUBLIC_LOG_LEVEL` unset or empty ([above](#run-a-task)), gro answers natively, the listing from the summaries the binary carries, as Gro's CLI prints them,
 running no JS, loading no config, importing none of Gro's peers, and in no box,
@@ -441,7 +441,7 @@ normalizing only the differences here that each case names.
   and the whole command on the project's Node gro, which confines nothing (`node_modules/.bin/gro`, or `./dist/gro.js` in Gro's own checkout, and the command line, its grant flags stripped),
   or, where the project has neither, that it installs none,
   a [review signal](glossary.md#review-signal) the run's code controls: project code can print it at will by resolving or importing a Node built-in and failing.
-  An `import()` of one fails the run itself even when caught, listed as a refusal ([run](run.md#errors-and-exit-codes)), so a command of Gro's that caught and reported it prints its reason twice, as its own error and as the listed refusal, before the hint.
+  An `import()` of one fails the run itself even when caught, listed as a refusal ([run](run.md#a-refusal-fails-the-run)), so a command of Gro's that caught and reported it prints its reason twice, as its own error and as the listed refusal, before the hint.
 - A `node_modules` that's a symlink to another checkout's `node_modules` is followed, with a `note:` line naming where it leads ([box](box.md#what-a-commands-box-admits)).
 - The box adds its own differences, each a cost of holding the tools where it holds them.
   A tool reaches no network but the run's own loopback (none at all where user namespaces are restricted), and reads, writes, and executes only where the box admits,

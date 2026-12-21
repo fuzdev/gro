@@ -55,7 +55,7 @@ pub(super) fn report_refused(refused: &Refusals, entry_dir: Option<&EntryDir>) {
 /// spawn refused: <message>`, or `error: fs refused <need>: <message>`,
 /// the need in its hint's words, `error: fs refused package '<name>'
 /// <need>: <message>` for a package's handle.
-/// `src/docs/run.md` §Errors and exit codes states the rules.
+/// `src/docs/run.md` §A refusal fails the run states the rules.
 pub(super) fn refusal_line(refusal: &Refusal) -> String {
     let message = escape_controls(&refusal.message);
     match refusal.by {
@@ -109,7 +109,7 @@ pub(super) fn refusal_line(refusal: &Refusal) -> String {
 /// in for; last, once, when any line names a grant flag to add,
 /// [`GRANT_FLAGS_GO`], saying where the flag goes, which the lines naming
 /// none, a symlink's, a handle's, and the policy file's, don't need.
-/// `src/docs/run.md` §Errors and exit codes states the rules.
+/// `src/docs/run.md` §A refusal fails the run states the rules.
 pub(super) fn grant_hints(refused: &Refusals, entry_dir: Option<&EntryDir>) -> Vec<String> {
     let mut names: Vec<&str> = Vec::new();
     let mut programs: Vec<&str> = Vec::new();
@@ -334,8 +334,8 @@ fn entry_dir_import_hint(dir: Option<&EntryDir>) -> String {
 
 /// The hint for `global`, which the run's uncaught error says was free:
 /// what of Gro's stands for it, from the builtin table, so it follows the
-/// table as host modules land. `src/docs/run.md` §Errors and exit codes
-/// states the set.
+/// table as host modules land. `src/docs/run.md` §A hint for another
+/// runtime's global states the set.
 pub(super) fn free_global_hint(global: FreeGlobal) -> String {
     let what = match global {
         FreeGlobal::Process => {

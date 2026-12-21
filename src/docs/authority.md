@@ -80,7 +80,7 @@ and only where what it runs from the project reaches the package (the config, th
 a package's new `env` or `spawn`, which no entry accepts yet, prints without failing it ([in `gro check`](#in-gro-check)).
 Inference proposes and the loader enforces: every edge, literal or computed, is checked against the importer's accepted grants when it links,
 so the policy holds even where a static walk can't see an `import()` whose specifier is computed,
-and an `import()` in code compiled from a string, which has no importer of its own, is refused ([run](run.md#what-loads)).
+and an `import()` in code compiled from a string, which has no importer of its own, is refused ([run](run.md#code-compiled-from-a-string)).
 A run outside any project, or one that needs a grant just once, takes it by flag instead,
 in Deno's spelling (`--allow-read=.`, `--allow-env=A,B`; `--allow-net=api.example.com` once `net` is built), for that run only and recorded nowhere,
 and `-A` is the same flag at its widest.
@@ -143,7 +143,7 @@ No package is known to need an entry yet: a package that takes its capabilities 
   `temp` makes temporary directories where the run grants them too (`--allow-temp`), each in the package's reach and the project's.
   Its `fs.project` is the project's root at what both allow there, nothing unless the entry names `.`,
   and `dir()` only narrows: on a handle above every accepted directory it reaches none outside them, and inside one keeps the handle's scope, so `fs.open_dir` is how the package reaches one.
-  A refused call names the package, and its hint the entry's JSON path, never a directory, beside the run's flag where the run lacks the grant too ([run](run.md#errors-and-exit-codes)).
+  A refused call names the package, and its hint the entry's JSON path, never a directory, beside the run's flag where the run lacks the grant too ([run](run.md#a-refusal-fails-the-run)).
   Accepting a write to a directory the run loads modules from hands the package what the code there holds,
   and one any later command runs hands it that command's reach ([the time-shifted write](#the-time-shifted-write)).
 - **It's read once**, before the box goes up and any JS runs, by `gro run` of an entry in a project (one inside `node_modules` included)
@@ -199,7 +199,7 @@ Its mode stays writable, as every file's is, which makes the next run refuse a f
 - **Its run holds those builtins' grants.** Its grants are the CLI's own row joined with each listed builtin's, writes included,
   as `gro <builtin>` gets them ([task](task.md#a-builtins-host-and-grants)), and the grant flags.
   The task shares the realm with them, so it holds that whole set, as a genfile holds `gen`'s.
-  With none listed the project is read-only to the run, and a task that writes needs `--allow-write=` and writes through a handle `fs.open_dir` makes on that directory ([run](run.md#usage)).
+  With none listed the project is read-only to the run, and a task that writes needs `--allow-write=` and writes through a handle `fs.open_dir` makes on that directory ([run](run.md#the-grant-flags)).
   `-A` is refused, as for every command gro runs in its box.
 - **A task it doesn't list runs on the Node gro**, after a `note:` line saying so, unless the project installed another version of Gro, which gro refuses unless `GRO_FALLBACK=all`; its fallback is decided before the kernel is probed, so a kernel below the box's floor doesn't refuse it.
   A listed one falls back as every command does, for another installed version of Gro or a kernel below the box's floor, which gro refuses unless `GRO_FALLBACK=all`.
@@ -390,7 +390,7 @@ a denial in the entry's static graph fires at link time, before any confined cod
 ([box](box.md#the-terminal) has why that matters).
 The costs are elsewhere, and stated plainly:
 no Node compat and no runtime namespace, so code written for Node or Deno needs porting,
-and a dependency that probes for Node by an `import()` of a built-in it catches still fails the run, with nothing to accept it ([run](run.md#errors-and-exit-codes));
+and a dependency that probes for Node by an `import()` of a built-in it catches still fails the run, with nothing to accept it ([run](run.md#a-refusal-fails-the-run));
 strict ESM, so an npm package without `exports`, or one that's CommonJS, is refused;
 TypeScript's erasable syntax only;
 and no global carries authority, so a package that reaches the network only through the global `fetch` isn't supported.
@@ -461,7 +461,7 @@ Code that must be treated as hostile belongs in WASM or a separate process, not 
 WASM runs with V8's JIT on, so against an engine exploit what's designed to hold it is the box, not the engine,
 and FFI is designed to load its library in a process of its own, as `gro eval` runs in one.
 The terminal is a channel too: confined output can carry escape sequences, so the host is designed to escape a run's own console output
-(a child's inherited terminal stays unescaped, and gro escapes none yet, [run](run.md#usage)) and never to print a grant diff inside a run's output
+(a child's inherited terminal stays unescaped, and gro escapes none yet, [run](run.md#what-a-run-reaches)) and never to print a grant diff inside a run's output
 ([box](box.md#the-terminal)).
 
 ### The time-shifted write
@@ -603,12 +603,12 @@ against a dependency that does, the [threat model](#threat-model) says where the
 The host's net module exports a `net` handle (`net.fetch`, with `net.WebSocket` and `net.EventSource` when a consumer brings them,
 bound to the accepted hosts) that's narrowed and passed down like any other capability,
 so authority is visible at every use site.
-There's no global `fetch` to fall back to: a free `fetch` is a `ReferenceError`, which, uncaught, ends the run's report with a hint naming the import (built, [run](run.md#errors-and-exit-codes)).
+There's no global `fetch` to fall back to: a free `fetch` is a `ReferenceError`, which, uncaught, ends the run's report with a hint naming the import (built, [run](run.md#a-hint-for-another-runtimes-global)).
 As designed, the net grant is inferred from the graph like a filesystem one, and the hosts it reaches are declared; `net` isn't on gro yet.
 Pure globals (`URL`, `TextEncoder`, streams, `console`) are always there,
 and the scoped checks inside a grant (a variable outside a handle's names, a path outside a root, a host not accepted) are the host's, at the call.
 An `import()` refused by rule, an ungranted host module's and a Node built-in's among them, fails a `gro run` even when caught, and is listed after it
-([run](run.md#errors-and-exit-codes)), and so does a host function's `not_granted`, built for `env`, `fs`, and `spawn`, listed beside it, so a `try/catch` can't hide either;
+([run](run.md#a-refusal-fails-the-run)), and so does a host function's `not_granted`, built for `env`, `fs`, and `spawn`, listed beside it, so a `try/catch` can't hide either;
 the other scoped checks are designed to do the same as their modules land.
 
 Where the import happens matters: at the [composition root](glossary.md#composition-root),

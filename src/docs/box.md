@@ -219,7 +219,7 @@ anything else that keeps a rule from opening, like a symlink on its path, refuse
   - A directory any of these flags lists that lies inside the project, by its text (relative or absolute) or through a link to the project,
     is refused, exit 2, when it leads out of the project through a symlink, like `--allow-read=src` with a committed `src -> ~`,
     naming the real path to type instead, so a flag typed as documented never grants what a link in the tree points at.
-    One through a symlink that stays inside is noted, as `gro run` notes every one ([run](run.md#usage)).
+    One through a symlink that stays inside is noted, as `gro run` notes every one ([run](run.md#the-grant-flags)).
     One that lands in a dot-entry or `node_modules` the path doesn't name, like `src/fixtures -> ../.git`, is refused, exit 2, naming that entry's path to type instead,
     as is a path typed outside the project through a link of your own into such an entry,
     so an entry the box leaves out is written only when a flag names it.
@@ -280,7 +280,7 @@ anything else that keeps a rule from opening, like a symlink on its path, refuse
   a process changes only its own limits, the denylist refusing a limit set on another.
 - **The environment:** the run's programs see the run's own, as on Node, but for the temp and XDG variables above
   and the vendored `deno_core`'s diagnostic variables, `DENO_STARTUP_PHASES`, `DENO_LOG_LAZY_LOAD`, and `DENO_SNAPSHOT_IMPORT_GRAPH`,
-  which the run removes for itself and its tools ([run](run.md#usage)).
+  which the run removes for itself and its tools ([run](run.md#the-process)).
 
 The realm and the box are derived from the same run, and the box's plan feeds the realm one root back, the linked `node_modules` above.
 The realm's roots are directories, and its write on the project is the project root;
@@ -384,7 +384,7 @@ and its loader serves those bytes by each file's identity, never reading the dir
 a module outside that graph, an `import()` of a name built at run time, a JSON module, or a file that appeared since, loads only from a directory `--allow-read=` names.
 The flags widen it as a command's grant flags do: a write flag naming the root gets the root's top-level entries as the run started, but `.git`, `node_modules`, the dot-entries, symlinks, hard-linked files, and the policy file,
 so `--allow-write=.` writes neither `.git` nor a new top-level entry, and one holding the root is refused;
-a relative flag path through a symlink is noted, never refused, the command line being the person's ([run](run.md#usage)).
+a relative flag path through a symlink is noted, never refused, the command line being the person's ([run](run.md#the-grant-flags)).
 Its linked packages, and where a symlinked `node_modules` leads, need this machine's trust as a command's do ([above](#machine-trust)).
 A run that may start a program gets the pinned files, `node_modules`, and its private directory, with git's home config and the project's git directories outside the root only when `--allow-run=` names `git`, and what cargo and rustup read outside the project only when it names them ([above](#what-git-cargo-and-rustup-read));
 each program runs in a box of its own ([below](#a-box-for-each-tool)), writing what `--allow-run-write=` names for it.
@@ -597,7 +597,7 @@ No command's closure grants npm: installing is never a grant inside a run, so a 
 and a boxed `gro sync` refuses npm to its config and genfiles unless a flag grants it, as a flag would any program.
 Each program also writes what `--allow-run-write=` names for it, and nothing another program's flag names.
 What a program needs from outside the project, whatever run starts it, is a row of gro's program needs, for git, cargo, and rustup:
-the variables it may be passed with no flag ([run](run.md#usage)), what the run's box then reads, which every program's box reads with it ([above](#what-git-cargo-and-rustup-read)), and what its own box alone executes.
+the variables it may be passed with no flag ([run](run.md#the-grant-flags)), what the run's box then reads, which every program's box reads with it ([above](#what-git-cargo-and-rustup-read)), and what its own box alone executes.
 Cargo's box executes what cargo writes, so a `build.rs`, a proc macro, or a test reads what cargo's box reads, the project, the registry, and a token in a config file among it,
 and writes what cargo writes; no other program's box executes those directories, nor does Gro's own code find a program in them without `--allow-run-in=`.
 Rustup's toolchains are executed by the boxes of rustup's programs alone.
@@ -631,11 +631,11 @@ A Deno-style permission prompt on the same terminal is the sharpest case of this
 but output is the remainder, and the design treats it as such:
 
 - confined console output to a terminal has its control characters escaped, apart from the colors the host itself emits,
-  and a run that needs raw terminal output (a TUI) takes a grant for it (designed; gro escapes none yet, [run](run.md#usage));
+  and a run that needs raw terminal output (a TUI) takes a grant for it (designed; gro escapes none yet, [run](run.md#what-a-run-reaches));
   a child that inherits the terminal writes to it raw, so its output is outside this escaping unless the host pipes it;
 - a run's hints of what would let a refusal through print as it ends, each made from what the host recorded of a refusal, never from a message's text:
   a hint names a flag, with a variable's or a program's name, or, for what the [policy file](authority.md#the-policy-file) could accept, a package's and the kind of grant.
-  Those names are the code's choice, or the installed directory's, so only one of plain characters is printed, which no shell and no terminal reads as more ([run](run.md#errors-and-exit-codes)),
+  Those names are the code's choice, or the installed directory's, so only one of plain characters is printed, which no shell and no terminal reads as more ([run](run.md#a-refusal-fails-the-run)),
   no hint names a path the code chose (an entry's own directory, which gro resolved, is named, quoted for a shell), and none names `-A`.
   Code in the run could have printed a line like one, or asked for what made one,
   so a hint says what a refusal needed, and whether to grant it is the reader's, by the flag they type or the file's diff (built);

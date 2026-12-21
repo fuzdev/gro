@@ -234,7 +234,7 @@ Each bullet marks what's built; anything unmarked past the omissions is designed
 - **Startup.** A snapshot of the host (built) and lazy host init,
   built for the builtin modules: a module's script is outside the snapshot, run when a run first imports its module,
   from V8's cache of it that a snapshot build makes, so a run pays for the ones it imports.
-  Some web globals load the same way, when a run first uses one ([run](run.md#the-global-scope)).
+  Some web globals load the same way, when a run first uses one ([run](run.md#the-globals)).
   A run or an eval that is over exits without tearing its runtime down (built), leaving the OS to reclaim it.
   V8's compiled code for Gro's own modules and the peer files they load is embedded when the binary is built (built), no run writes a cache,
   and `gro eval` and hermetic runs never read a module's.
@@ -445,7 +445,7 @@ Until then, build it from source, for Linux x86_64 ([the README](../../README.md
 and see the pending [changesets](../../.changeset) for what gro built from `main` does;
 `gro eval` needs Linux 6.12 or later too ([eval](eval.md#usage)),
 and below it a command of Gro's is refused, or under `GRO_FALLBACK=all` runs on the Node gro instead ([Gro's workflow](#gros-workflow-on-the-runtime)),
-while `gro run` is refused, or under `GRO_FALLBACK=all` runs in no box ([run](run.md#usage)).
+while `gro run` is refused, or under `GRO_FALLBACK=all` runs in no box ([run](run.md#what-a-run-reaches)).
 
 ```bash
 cargo xtask build --release   # makes target/gro_snapshot/release/fgro, its startup snapshot, Gro's own code, and its code caches embedded

@@ -168,7 +168,7 @@ and hands Gro's CLI what it imported ([task](task.md#a-command-on-gro)).
 One accepted reach, like a host module, named network hosts, or a read root.
 A grant is always of something specific, so even a wide one keeps a run [confined](#confined).
 A program a `spawn` grant names runs in a [box](#box) of its own inside the run's, under `gro run` and a command of Gro's alike, and reaches what that box holds,
-since its arguments are code ([run](run.md#usage)).
+since its arguments are code ([run](run.md#the-grant-flags)).
 
 ## grant flags
 
@@ -176,7 +176,7 @@ The flags that widen one run, `-A` and the `--allow-*` family (`--allow-env=`, `
 `--allow-run=`, `--allow-run-in=`, `--allow-run-env=`, `--allow-run-write=`), in Deno's spelling and recorded nowhere.
 `gro run` reads them as its file's grants, and `gro <command>` joins them to the [command's closure](#commands-closure);
 before one of gro's own words but `run` they're refused, and `gro eval` takes none.
-[run](run.md#usage) has what each grants.
+[run](run.md#the-grant-flags) has what each grants.
 The Node gro takes them and warns that they confine nothing there ([task](task.md#run-a-task)).
 
 ## grants table
@@ -251,7 +251,7 @@ each its own grant on gro but the observations (`cwd`, `pid`, `runtime_version`)
 Computing a run's grants from its import graph, before any code runs.
 As designed, every way to reach authority is an import, so the walk proposes the whole set,
 and the loader enforces it at every link (built), so an `import()` the walk couldn't see (a computed specifier) is still checked against its importer's grants,
-and one in code compiled from a string, which has no importer of its own, is refused ([run](run.md#what-loads)).
+and one in code compiled from a string, which has no importer of its own, is refused ([run](run.md#code-compiled-from-a-string)).
 Inference proposes; the loader enforces.
 What a grant reaches past the defaults, like named hosts or a read root outside the project, is [declared](#declared).
 A global would defeat it, since any expression can name one, which is why Gro has no [authority globals](#authority-globals).

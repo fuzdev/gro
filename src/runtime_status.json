@@ -253,7 +253,7 @@
 					"what": "`.wasm` imports",
 					"state": "designed",
 					"docs": [
-						"run.md#what-loads"
+						"run.md#designed"
 					]
 				},
 				{
@@ -267,14 +267,14 @@
 					"what": "`Headers`, `Request`, and `Response` as pure globals",
 					"state": "designed",
 					"docs": [
-						"run.md#the-global-scope"
+						"run.md#designed"
 					]
 				},
 				{
 					"what": "Web Crypto past `digest`",
 					"state": "later",
 					"docs": [
-						"run.md#the-global-scope"
+						"run.md#designed"
 					]
 				},
 				{

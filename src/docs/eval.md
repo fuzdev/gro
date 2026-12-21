@@ -167,9 +167,9 @@ Kept: `crypto.subtle.digest`, whose result depends on its input alone.
 Every `import()` in the run is refused before anything is resolved, whatever it names (the loader can't tell a literal specifier from a computed one),
 with a `TypeError` the code can catch; each `import()` in the module's graph is listed in the envelope's `access.dynamic`,
 caught or not (the driver's are refused as imports from the driver, and not listed), one with import attributes included, refused before they're read.
-A static import with an attribute under any key but `type` is a `link` naming the key, refused before anything resolves ([run](run.md#what-loads)).
+A static import with an attribute under any key but `type` is a `link` naming the key, refused before anything resolves ([run](run.md#import-attributes)).
 A `.json` file imported `with {type: 'json'}` loads as a JSON module, read under the box and recorded and hashed in the graph as any module is;
-one imported with no `type`, or `type: 'json'` on any other file, is a `link`, refused before it's read ([run](run.md#what-loads)).
+one imported with no `type`, or `type: 'json'` on any other file, is a `link`, refused before it's read ([run](run.md#import-attributes)).
 `import.meta.resolve` works as in [run](run.md),
 and it's one way an eval learns a fact of the machine despite `deny`: an absolute specifier is looked up before containment refuses it,
 the kernel walking its path to the real path, and the refusal names that real path,
@@ -364,7 +364,7 @@ a module refused at resolution, or one that isn't a project's own, exits 2 with 
   a strip's position in the module, or a failed import's in its importer, whose line and column can be wrong after non-ASCII text there;
   `specifier` and `importer` name the import that failed to resolve or load.
   Where `at`, `specifier`, or `importer` names a module by its URL, the URL is percent-encoded, for a program to parse,
-  while `message`, which a person reads, prints every position and module it names decoded, as a frame does ([run](run.md#errors-and-exit-codes)),
+  while `message`, which a person reads, prints every position and module it names decoded, as a frame does ([run](run.md#the-report)),
   so a caller escapes `message` before printing it, as it does stderr, since a file name's control characters reach it.
   `hint` is a fix, apart from the message, which stays the error's own report:
   `--jit` for `WebAssembly` not defined in a jitless eval and for a jitless `timeout`,
