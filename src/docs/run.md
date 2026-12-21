@@ -348,8 +348,7 @@ and each child inherits the raised limit; a raise the kernel refuses leaves the 
 - A builtin module's script runs the first time a run imports it.
   A first `import()` made with less than 96 KiB of stack left runs the script from the event loop instead,
   so it settles after the current turn's microtasks and before a 0 ms timer.
-  A first `import()` made in an event loop callback, such as a timer's, also empties the microtask queue before it returns,
-  where Node runs those microtasks after, so an uncaught error in one of them stops the run before the code after the call.
+  A first `import()` runs none of its caller's queued jobs inside the call, as Node orders an `import()` of one of its builtins.
   Near the stack's limit the `import()` can reject with the engine's `RangeError`, as any can.
 - `@fuzdev/gro/args.ts`, a builtin module: gro resolves it ahead of package lookup, reading no `package.json`,
   and grants it to the project's own modules, and to a package's where the project's [policy file](authority.md#the-policy-file) accepts it, while a module of any other installed or linked package is refused it
