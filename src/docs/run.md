@@ -479,18 +479,25 @@ and holds gro to every line Node 26 prints but the cases `WEB_RANDOM_DIFFERS` na
 | `getRandomValues` or `randomUUID` called with `new` | a `TypeError` saying it isn't a constructor, since each is a method | a `TypeError` from its receiver check | `new_get_random_values`, `new_random_uuid` |
 | the global `QuotaExceededError` | none, though the error `getRandomValues` throws has that class as its `constructor` | Node 26 has it | none |
 
-`crypto.subtle.digest` digests as Node does, and every failure rejects its promise with Node's error,
+`crypto.subtle.digest`, and the shape of `crypto` itself, are Node's but where this table says.
+It digests as Node does, and every failure rejects its promise, never throws, with Node's error but where the table says,
 checked in Node's order: the receiver, which must be `crypto.subtle` itself, the argument count, a symbol for the algorithm, the data,
 then the algorithm's name, matched ASCII case-insensitively, read once from an object's `name`.
 It reads the bytes when it's called, so a later change to the buffer changes nothing,
 and a detached buffer or any view on one, or a typed array a resize left out of its buffer's bounds, digests as no bytes, as on Node,
 while a `DataView` a resize left out of its buffer's bounds is refused by its length's getter, after the name, as on Node.
-Data that isn't an `ArrayBuffer` or a view on one is refused as on Node, in webidl's words, `2nd argument is not an ArrayBuffer or a view on one`,
-and a view on a `SharedArrayBuffer` with `2nd argument is a view on a SharedArrayBuffer, which is not allowed`, with no `code`.
-Node's SHA-3 and extendable-output names (`SHA3-256`, `SHA3-384`, `SHA3-512`, `cSHAKE128`, `cSHAKE256`, `TurboSHAKE128`, `TurboSHAKE256`, `KT128`, `KT256`) are refused as unrecognized,
-and data of 2 GiB or more, which Node refuses with an `OperationError`, digests.
-`crypto` is a data property of the global object, as `performance` is, where Node's is an accessor,
-and there's no `Crypto` or `SubtleCrypto` global, though each object's `constructor` is its class.
+`crypto_subtle_digest_is_nodes_but_where_it_says`, in `gro_cli`'s `tests/run/basics.rs`, runs one script on both runtimes
+and holds gro to every line Node 26 prints but the cases `WEB_CRYPTO_DIFFERS` names (`tests/support/mod.rs`), which the last column cites.
+
+| where | gro | Node | held by |
+| --- | --- | --- | --- |
+| data that isn't an `ArrayBuffer` or a view on one, like a string, a number, `null`, an array, or a `SharedArrayBuffer` | a `TypeError` in webidl's words, `2nd argument is not an ArrayBuffer or a view on one`, with Node's `code` | a `TypeError` in Node's | `string_data`, `number_data`, `null_data`, `array_data`, `shared_buffer`, and the `data_before_` cases |
+| a view on a `SharedArrayBuffer` | a `TypeError` in Node's words but for the closing period, `2nd argument is a view on a SharedArrayBuffer, which is not allowed`, with no `code` | a `TypeError` with `code` `ERR_INVALID_ARG_TYPE` | `shared_view` |
+| Node's SHA-3 and extendable-output names (`SHA3-256`, `SHA3-384`, `SHA3-512`, `cSHAKE128`, `cSHAKE256`, `TurboSHAKE128`, `TurboSHAKE256`, `KT128`, `KT256`) | refused as unrecognized | digested, the extendable-output ones given an `outputLength` | none |
+| data of 2 GiB or more | digested | rejected with an `OperationError` | none |
+| `crypto` on the global object | a writable data property, not enumerable, as `performance` is | an enumerable accessor with no setter, so assigning to it throws in strict code | `global` |
+| the `Crypto` and `SubtleCrypto` globals | none, though each object's `constructor` is its class | both | `constructor_globals` |
+
 A digest takes no grant and reads nothing outside the run, so `gro eval` keeps it.
 
 `import.meta.resolve` admits no package and records nothing, so the URL it returns for a package is only a path.
