@@ -107,7 +107,7 @@ A flag grants it for that run only, recorded nowhere.
 
 ## deny overlays
 
-Refusals that hold inside a directory a run may otherwise read or write:
+Refusals in the runtime's own `fs`, which no tool's file access passes through, inside a directory a run may otherwise read or write:
 reads of `.env*` and credential files, and writes under `.git` and `node_modules`, short of `-A`,
 and, `-A` included, reads of any process's environment, memory, and command line.
 Designed ([authority](authority.md#secure-by-default)); until they land, `fs` on gro reads every file beneath a [root](#root) that reads, `.env` included,

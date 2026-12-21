@@ -107,7 +107,7 @@ any language compiled to it (see [polyglot confinement](#what-the-design-opens-u
   on `gro run` a write, an env variable, a program, or a read outside the project takes a flag for that run ([run](run.md#usage)),
   and a host module a dependency imports takes an entry in the policy file.
   As designed, declared write roots and public env names need no acceptance, and the network, processes, reads outside the project, and private env names wait for it;
-  `.env*`, credential files, and writes under `.git` or `node_modules` are designed to stay denied short of `-A`
+  `.env*`, credential files, and writes under `.git` or `node_modules` are designed to stay denied short of `-A`, by the runtime's own `fs`, which no tool meets
   (the box a command of Gro's runs in refuses those writes at the kernel, and leaves `.env*` readable).
 - **Three run kinds.** Hermetic (no network or spawn, clock and randomness fixed or denied, every read recorded, replays),
   confined (bounded by grants, the default), and unconfined (`-A` and the named phases that push and use credentials).
