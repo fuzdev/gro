@@ -153,8 +153,8 @@ In a run of `gro <command>` or `gro run` the run's box reads and executes beneat
 
 A command of Gro's that runs on [the Node gro](#the-node-gro) instead of gro, which confines nothing,
 after one `note:` line saying why, a [review signal](#review-signal).
-The command line decides some, like `dev`, an install, or a project task the policy file doesn't list.
-One the project's files or the host decide, like another installed version of Gro or a kernel that can't hold the [box](#box), is refused unless `GRO_FALLBACK=all`
+The command line decides some, like `dev` or an install, and the project's policy file one for each project task it doesn't list.
+One the project's installed version of Gro or the host decides, like another installed version or a kernel that can't hold the [box](#box), is refused unless `GRO_FALLBACK=all`
 ([authority](authority.md#what-the-first-release-is-for)).
 
 ## generated entry

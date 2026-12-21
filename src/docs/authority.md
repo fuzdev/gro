@@ -338,7 +338,7 @@ and keeps a person or a sandbox from running unconfined because of the kernel it
 defeated only by setting `GRO_FALLBACK=all` or by running the project's Gro another way (`node_modules/.bin/gro`, `./dist/gro.js` in Gro's own checkout, or a package script), each the user's choice.
 `GRO_FALLBACK=all` takes every fallback, running the Node gro, or `gro run` in no box, after a `note:` line saying why (built);
 `GRO_FALLBACK=command` spells the default, and any other value is refused.
-Whatever it says, a fallback the command line decides, like `dev` or a project task the policy file doesn't list, runs the project's installed Gro from its `dist`, or in Gro's own checkout the checkout's own `dist`,
+Whatever it says, a fallback the command line or the policy file decides, like `dev` or a project task the file doesn't list, runs the project's installed Gro from its `dist`, or in Gro's own checkout the checkout's own `dist`,
 which the project controls and which confines nothing, unless the project's files also decide one, another installed version, which is refused as above (the host never decides one for it: such a command falls back before the kernel is probed).
 Which tasks the policy file lists is the project's to say, so in a project that lists none `gro task <path>` runs each task on the Node gro, unconfined, the `note:` line its only sign,
 where it isn't refused for another installed version or for having no Node gro.

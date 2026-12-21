@@ -429,7 +429,7 @@ running the installed Gro's CLI with the command line as written and Gro's loade
 In Gro's own checkout (its `package.json` names `@fuzdev/gro`) that's the checkout's own build, `./dist`,
 and with that build missing the command is refused, exit 2, naming `npm i` and `npm run bootstrap`, which build it.
 
-A [fallback](glossary.md#fallback) the project's files or the host decide, like another installed version of Gro or a kernel older than Linux 6.12,
+A [fallback](glossary.md#fallback) the project's installed version of Gro or the host decides, like another installed version or a kernel older than Linux 6.12,
 is refused, exit 2, before anything runs, unless `GRO_FALLBACK=all` ([authority](authority.md#what-the-first-release-is-for)).
 
 A builtin's help with nothing forwarded, like `gro build --help`, runs on gro in the box, writing nothing, even for a builtin left to Node.
