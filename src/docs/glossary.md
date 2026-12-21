@@ -61,7 +61,7 @@ The kernel rules (Landlock and seccomp, and for a run that may start a program a
 a coarsening of the grant set, installed from the process's one thread before V8 starts and inherited by every child process,
 which backs up the runtime's own checks rather than replacing them.
 Built for `gro eval` ([eval](eval.md#the-box)), for `gro run` ([box](box.md#gro-run)), and for every command of Gro's that gro runs, each program they start in a box of its own inside it
-([box](box.md#what-a-commands-box-admits)).
+([box](box.md#the-box-for-runs-and-children)).
 
 ## builtin module
 

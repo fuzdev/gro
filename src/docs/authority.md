@@ -462,7 +462,7 @@ WASM runs with V8's JIT on, so against an engine exploit what's designed to hold
 and FFI is designed to load its library in a process of its own, as `gro eval` runs in one.
 The terminal is a channel too: confined output can carry escape sequences, so the host is designed to escape a run's own console output
 (a child's inherited terminal stays unescaped, and gro escapes none yet, [run](run.md#what-a-run-reaches)) and never to print a grant diff inside a run's output
-([box](box.md#the-terminal)).
+([box](box.md#designed)).
 
 ### The time-shifted write
 

@@ -5,7 +5,7 @@
 
 > **status**: built are `gro eval`'s box ([eval](eval.md#the-box)), the run's box every command of Gro's and every `gro run` but `-A` starts in
 > ([below](#what-a-commands-box-admits), [`gro run`](#gro-run)), and the narrower box of each tool it starts ([below](#a-box-for-each-tool)).
-> The read-deny overlay and the rest here not marked built are designed.
+> What isn't built, the read-deny overlay among it, is under [designed](#designed).
 > [status](status.md) is the one table of what's built across the runtime's docs.
 
 The runtime checks authority twice.
@@ -15,6 +15,9 @@ So the kernel layer is a coarsening of the grant set, installed under the runtim
 and it's what an op-check bug, an engine escape, or a spawned tool lands in.
 It never replaces the runtime's checks, and it keeps the user's uid: there's no second account behind it,
 so a gap in its rules reaches whatever the user can, and reading one credential file is a full escape.
+
+The sections up to [case by case](#case-by-case) are the contract, what the kernel's layers hold and can't, what the run's box admits, what it holds and leaves, the terminal, and resource limits.
+That section holds each rule's cases, and [designed](#designed) what isn't built and what's undecided.
 
 ## What Landlock holds
 
@@ -34,7 +37,7 @@ What Landlock can't do shapes the rest of the design:
 - **Its network rules are TCP ports**, bind and connect, with no addresses, no hostnames, and no UDP.
 - **Pathname unix sockets** aren't gated until the ninth ABI (Linux 7.1); abstract ones are scoped from the sixth.
 - **It only tightens.** A thread's domain can gain layers but never lose one, and a child inherits it;
-  the box goes up from the one thread before V8 starts any, so an invocation with an unconfined phase is unboxed from start to finish.
+  the box goes up from the one thread before V8 starts any, so an invocation with an unconfined phase ([designed](#designed)) is unboxed from start to finish.
 
 The ABIs the design leans on, with the kernel each arrived in:
 filesystem rules (the first, Linux 5.13), linking and renaming across hierarchies (the second, 5.19), truncation (the third, 6.2),
@@ -84,27 +87,121 @@ Where unprivileged user namespaces are restricted (by a sysctl, by AppArmor's po
 the box keeps the host's network and refuses every internet socket instead, loopback's included, so such a test fails there.
 AppArmor's restriction is read before the namespace is made, since under it the namespace is made
 and then left unusable, stranding the process.
-Built for every command of Gro's and every `gro run` on gro that may start a program;
+Every command of Gro's and every `gro run` on gro that may start a program takes the namespace;
 one that starts none stays in the host's network with every internet socket refused, its realm having no socket of its own to bind, and says nothing.
 Without the namespace where one was sought, a `note:` line once the box is up says why and that a test binding `127.0.0.1` fails (`gro run`: a program binding it).
 
 ## The box for runs and children
 
-Every command of Gro's that gro runs, like `gro check` or `gro gen`, starts in the run's box (built):
+Every command of Gro's that gro runs, like `gro check` or `gro gen`, starts in the run's box:
 its rules are derived from the command's closure (the grants of the builtins it runs, [task](task.md#a-builtins-host-and-grants)) and the grant flags,
 installed from the process's one thread before V8 starts, and every program the run starts inherits them.
 A command gro leaves to Node runs on the Node gro, which confines nothing ([fallback](glossary.md#fallback)).
-`gro run` starts in the same box (built), derived from its grant flags and its entry ([below](#gro-run)).
+`gro run` starts in the same box, derived from its grant flags and its entry ([below](#gro-run)).
 Each program the run starts runs in a narrower box of its own inside the run's ([below](#a-box-for-each-tool)).
 
-### What a command's box admits
-
-In short: the project is read-only to every process in the run but for the write roots that follow,
-and outside it little under the home directory is readable (the reads below list what is).
+A command's box in short: the project is read-only to every process in the run but for the write roots that follow,
+and outside it little under the home directory is readable ([what a command's box admits](#what-a-commands-box-admits) lists what is).
 Gro's own code, which the project's config and genfiles run beside, writes the project's top-level entries only under `gen`, `format`, `sync`, and a task the policy file lists with `gen` or `format`, never `.git`, `node_modules`, another dot-entry, or the [policy file](authority.md#the-policy-file),
-but for the tool directories the command's tools write, which it writes too under `gen` and `sync` (below).
+but for the tool directories the command's tools write, which it writes too under `gen` and `sync` ([tool directories](#what-a-commands-box-admits)).
 Each tool writes only its own tool directories, its own temporary directory, and what `--allow-run-write=` names for it.
-The network is the run's own loopback (or no internet socket at all where user namespaces are restricted), and the grant flags widen the rest as the list below says.
+The network is the run's own loopback (or no internet socket at all where user namespaces are restricted), and the grant flags widen the rest.
+
+[What a command's box admits](#what-a-commands-box-admits) has the plan the rules come from and each rule in turn:
+the reads, the writes on the project, the tool directories, the run's temp directory, what executes, the system files, the grant flags, `--allow-run-write=`,
+a `node_modules` that's a symlink, the network, the seccomp denylist, `/proc`, the resource limits, and the environment.
+`/proc` is readable whole, so boxed code sees the command line and status of every process the user can see,
+while the environment, memory, and working directory of a process outside the box stay refused.
+A secret kept in an environment variable reaches the tools a command passes its whole environment, svelte-kit, vitest, eslint, svelte-check, and tsc ([task](task.md#a-command-on-gro)).
+
+Outside the project a run that may start a program reads more: a command of Gro's reads git's config files and its directories there,
+as a `gro run` does when `--allow-run=` names `git`, a run granted `cargo` by that name reads what cargo reads, and one whose program is rustup's, like a rustup `cargo` or `rustc`, reads what rustup reads.
+A credential or token kept in one of those config files is readable with it ([what git, cargo, and rustup read](#what-git-cargo-and-rustup-read)).
+
+A directory outside the project the box would read whole, a linked package or where a symlinked `node_modules` leads, needs this machine's trust for the project first,
+given by `gro trust`, but for a linked worktree's own main checkout's `node_modules`, and a run whose box would read one not trusted is refused, exit 2
+([machine trust](#machine-trust) has the store, the runs that skip it, and what defeats it).
+
+`gro run`'s root is the entry's project root, or for an entry in no project the entry's own directory, of which the box reads only what a flag names
+([`gro run`](#gro-run) has what the run reads before its box goes up, what each flag adds, and what it leaves beside a command's box).
+
+On a kernel below Landlock's sixth ABI, where the box can't go up, a command of Gro's and a `gro run` are each refused, exit 2.
+Under `GRO_FALLBACK=all` the command runs on the project's Node gro instead, where there's one to run, and the `gro run` in no box, each after a `note:` line saying so.
+`-A` is refused for a command of Gro's, and `gro run -A` runs in no box, unconfined, and says nothing
+([how it goes up](#how-it-goes-up) has the steps in order, each refusal, and the exit codes).
+
+A tool that meets the box fails with the kernel's own error, and Gro's own code with a `permission_denied` `FsError`, or with `io_error` for a `rename` the box refuses between two directories.
+A run that fails after a tool it started did ends with a `note:` line naming the walls, since one may be why, though the note can't tell a wall from the tool's own failure
+([when a command hits a wall](#when-a-command-hits-a-wall) has each error, what the `FsError`'s cause and the note say, and which flag widens the box, where one does).
+
+### What it holds, and what it leaves
+
+The box is a [boundary](glossary.md#boundary), the kernel's, against the project's code and tests, the tools and their children, and an engine exploit,
+and opening each rule and tool directory with every symlink refused is part of it, against a link planted by an earlier run.
+What defeats it: a write into a write root that a later unconfined command runs, the mode and time gap the seccomp denylist states ([what a command's box admits](#what-a-commands-box-admits)), a hard link made outside the run,
+a secret the rules let it read, like `.env*` in the project or in a package linked into it,
+a `.git`, a `node_modules`, or a nested project's `gro.policy.json` inside an included directory, which Landlock can't carve out, what the run prints, and a kernel bug.
+Every `note:` line and refusal message it prints is a [review signal](glossary.md#review-signal) the run's code can also print.
+Inside the box Gro's per-builtin grants stay [guardrails](glossary.md#guardrail).
+
+An engine exploit lands in the run's own box rather than a tool's, and so does every process it starts,
+so it writes whatever the run's box writes, which is the command's write set, every tool directory of each tool the command may start, and the run's temp directory with each tool's own directory in it.
+It also reads the run's whole environment, as the tools given all of it do, and signals the run itself, which a tool's own box refuses.
+
+What it stops is the time-shifted write: a dependency's test running under a Node tool
+planting code where the user's own tools execute it later, `.git/config`'s `fsmonitor`, a hook, a shim in `node_modules/.bin`, an editor task.
+With the project read-only but for the write roots, those paths are out of reach even for code that holds the invocation's whole grant set.
+What the project's own files already run, the box bounds as it bounds the tools:
+the config and genfiles, and the commands a repository's own config names, like `core.fsmonitor`, which git runs on `status`, `ls-files`, and `diff`.
+What it leaves: a write into a write root that another tool then executes, the tool directories included
+(`.svelte-kit/generated/dev` holds the modules a dev server loads),
+and under `gen`, `format`, or `sync` any included entry the next unconfined command runs, like `src`, `package.json`, or `vite.config.ts`,
+which is why a check-mode command writes none of them;
+and under `gen` or `sync` a tool directory Gro's own code writes, like `node_modules/$app` ([tool directories](#what-a-commands-box-admits)).
+An [exec root](glossary.md#exec-root) that is also a write root accepts the same case for the run's own programs, so each is declared and reviewed as narrowly.
+A directory cargo writes is one for cargo's box, and what it builds there is run again by the next `cargo run` or `cargo test` outside the box.
+Each tool runs in a box of its own and writes only its own tool directories, but a tool directory two tools write is each one's,
+so one can plant there what the other reads: svelte-check's and Vitest's `.svelte-kit/generated/dev`,
+and the `node_modules/.vite-temp` of `svelte-kit`, svelte-check, and Vitest; and `svelte-kit` writes all of `.svelte-kit`, Vitest's own directories in it among them.
+
+## The terminal
+
+A terminal is a channel in both directions, and code in a box can still write to it.
+Escape sequences can set the clipboard, change the title, disguise a link, or redraw lines the host printed,
+so a dependency's output could forge a denial, a diff, or a copyable fix in the host's own format.
+A Deno-style permission prompt on the same terminal is the sharpest case of this, and Gro has no prompts,
+but output is the remainder, and the design treats it as such:
+
+- a run's hints of what would let a refusal through print as it ends, each made from what the host recorded of a refusal, never from a message's text:
+  a hint names a flag, with a variable's or a program's name, or, for what the [policy file](authority.md#the-policy-file) could accept, a package's and the kind of grant.
+  Those names are the code's choice, or the installed directory's, so only one of plain characters is printed, which no shell and no terminal reads as more ([run](run.md#a-refusal-fails-the-run)),
+  no hint names a path the code chose (an entry's own directory, which gro resolved, is named, quoted for a shell), and none names `-A`.
+  Code in the run could have printed a line like one, or asked for what made one,
+  so a hint says what a refusal needed, and whether to grant it is the reader's, by the flag they type or the file's diff;
+- `gro policy` diffs and lists the [policy file](authority.md#listing-it) against what packages import, outside any run and any box, and `gro check` on gro prints the same diff in its box before any JS runs ([in `gro check`](authority.md#in-gro-check)), each escaping every name and path and printing no fix to copy;
+- a child that inherits the terminal can't inject input, by the seccomp rule above.
+
+Gro escapes none of a run's console output for the terminal yet ([run](run.md#what-a-run-reaches)), and a child that inherits the terminal writes to it raw.
+Escaping it, and a copyable fix under the host's grant diffs, are [designed](#designed).
+
+`gro eval` keeps its machine channel apart already: the envelope alone goes to stdout, as JSON, and console output to stderr.
+That separation is the runtime's, not the kernel's: seccomp allows `write` on every open descriptor,
+so after an engine escape the envelope is the attacker's, its graph included,
+and a cache over it trusts the run that wrote each entry, which no check of the files the graph names can replace
+([eval](eval.md#the-envelope)).
+
+## Resource limits
+
+`gro eval` caps its heap, its process memory, its module and envelope sizes, and its wall-clock time ([eval](eval.md#the-engine)), and can't fork ([eval](eval.md#the-box)).
+Its timeout is cooperative: V8 is asked to stop, and a long builtin call finishes first.
+A command of Gro's and `gro run` lower their `core` hard limit to 0 in the box ([what a command's box admits](#what-a-commands-box-admits)) and cap nothing else,
+and availability is outside the grant model:
+a confined run can spend CPU, memory, and file descriptors, and fill its writable roots.
+Caps on a run's heap, time, and output are [designed](#designed).
+
+## Case by case
+
+### What a command's box admits
 
 The rules come from one plan, derived from the command's closure, the grant flags, and what the run reads from the disk before the box:
 the project's top-level entries, its `node_modules`, which system directories are real ones, the packages linked into the project,
@@ -180,7 +277,7 @@ anything else that keeps a rule from opening, like a symlink on its path, refuse
   a `package.json` there that redirects `$app/tsconfig` to a file turning type checking off hides a type error from every later `typecheck` and `check`, though the genfile that wrote it is gone,
   and no diff shows it where git ignores `node_modules`.
   Removing `node_modules/$app` and syncing again clears it.
-  A write-deny overlay that would refuse Gro's own code that write is designed, not built; the project's Vite config, which `svelte-kit` runs, would still make it.
+  A write-deny overlay that would refuse Gro's own code that write is [designed](#designed).
 - **The run's temp directory:** a directory private to the run, made in the OS's temporary directory before the box
   for a command that may start a program or that `--allow-temp` grants, which it may read, write, and execute in.
   `TMPDIR` names it for the run, and so do `TMP` and `TEMP` where the process had them set,
@@ -401,7 +498,7 @@ An entry in no project in the OS's temporary directory itself has its private di
 and so does a run there that may start a program, whose programs read nothing of that directory;
 a flag that gives a program that directory is refused there, since the program would read the others' temporary directories through it.
 
-What it leaves, beside what a command's box leaves ([below](#what-it-holds-and-what-it-leaves)):
+What it leaves, beside what a command's box leaves ([above](#what-it-holds-and-what-it-leaves)):
 an exploit of the engine under an entry in no project reads the modules of the import graph the run read before the box, which the process holds in memory, and nothing else of that directory but what a flag names.
 
 ### How it goes up
@@ -550,37 +647,6 @@ An atomic `write` makes its fresh file beside the one it replaces, so it replace
 No flag gives the policy file one: a flag names a directory, and one naming the root leaves the file out.
 Nothing widens the network past the run's own loopback.
 What no flag reaches runs on the Node gro, `node_modules/.bin/gro <command>`, or `./dist/gro.js <command>` in Gro's own checkout, which confines nothing.
-
-### What it holds, and what it leaves
-
-The box is a [boundary](glossary.md#boundary), the kernel's, against the project's code and tests, the tools and their children, and an engine exploit,
-and opening each rule and tool directory with every symlink refused is part of it, against a link planted by an earlier run.
-What defeats it: a write into a write root that a later unconfined command runs, the mode and time gap, a hard link made outside the run,
-a secret the rules let it read, like `.env*` in the project or in a package linked into it,
-a `.git`, a `node_modules`, or a nested project's `gro.policy.json` inside an included directory, which Landlock can't carve out, what the run prints, and a kernel bug.
-Every `note:` line and refusal message it prints is a [review signal](glossary.md#review-signal) the run's code can also print.
-Inside the box Gro's per-builtin grants stay [guardrails](glossary.md#guardrail).
-
-An engine exploit lands in the run's own box rather than a tool's, and so does every process it starts,
-so it writes whatever the run's box writes, which is the command's write set, every tool directory of each tool the command may start, and the run's temp directory with each tool's own directory in it.
-It also reads the run's whole environment, as the tools given all of it do, and signals the run itself, which a tool's own box refuses.
-
-What it stops is the time-shifted write: a dependency's test running under a Node tool
-planting code where the user's own tools execute it later, `.git/config`'s `fsmonitor`, a hook, a shim in `node_modules/.bin`, an editor task.
-With the project read-only but for the write roots, those paths are out of reach even for code that holds the invocation's whole grant set.
-What the project's own files already run, the box bounds as it bounds the tools:
-the config and genfiles, and the commands a repository's own config names, like `core.fsmonitor`, which git runs on `status`, `ls-files`, and `diff`.
-What it leaves: a write into a write root that another tool then executes, the tool directories included
-(`.svelte-kit/generated/dev` holds the modules a dev server loads),
-and under `gen`, `format`, or `sync` any included entry the next unconfined command runs, like `src`, `package.json`, or `vite.config.ts`,
-which is why a check-mode command writes none of them;
-and under `gen` or `sync` a tool directory Gro's own code writes, like `node_modules/$app` ([above](#what-a-commands-box-admits)).
-An exec root that is also a write root accepts the same case for the run's own programs, so each is declared and reviewed as narrowly.
-A directory cargo writes is one for cargo's box, and what it builds there is run again by the next `cargo run` or `cargo test` outside the box.
-Each tool runs in a box of its own and writes only its own tool directories, but a tool directory two tools write is each one's,
-so one can plant there what the other reads: svelte-check's and Vitest's `.svelte-kit/generated/dev`,
-and the `node_modules/.vite-temp` of `svelte-kit`, svelte-check, and Vitest; and `svelte-kit` writes all of `.svelte-kit`, Vitest's own directories in it among them.
-
 ### A box for each tool
 
 Each program the run starts runs in a box of its own, nested in the run's (`gro_runtime`'s `confine/program.rs`),
@@ -616,51 +682,28 @@ A child that sets `PR_SET_PDEATHSIG` while the short-lived thread that started i
 and a signal sent to that thread alone as it ends is lost.
 What a flag names for a tool is written by everything that tool runs, its config, plugins, and tests, and code in the run can start it with arguments of its own.
 
-### What stays coarse
+## Designed
 
-An unconfined phase, like Gro's `publish` and `deploy`, unboxes the whole invocation, including the build it runs;
+What the box doesn't have yet, and what's undecided. [status](status.md) is the one table of what's built and what isn't, each row naming the doc that owns it.
+
+A write-deny overlay that would refuse Gro's own code a write into `node_modules/$app` ([tool directories](#what-a-commands-box-admits)) is designed, not built; the project's Vite config, which `svelte-kit` runs, would still make it.
+
+Designed for [the terminal](#the-terminal):
+
+- confined console output to a terminal has its control characters escaped, apart from the colors the host itself emits,
+  and a run that needs raw terminal output (a TUI) takes a grant for it (gro escapes none yet, [run](run.md#what-a-run-reaches));
+  a child that inherits the terminal writes to it raw, so its output is outside this escaping unless the host pipes it;
+- the host prints grant diffs only from its own commands (`gro check`, `gro policy`), never inside a run's output stream,
+  and their copyable fix is a fixed command with no arguments, which recomputes the diff itself,
+  so copying a forged one widens nothing beyond the real diff ([the terminal](#the-terminal) has what's built of it).
+
+Designed for [resource limits](#resource-limits): a heap cap, a wall clock, and output caps per run kind, and a hard deadline behind eval's cooperative stop.
+
+An unconfined phase ([runtime](runtime.md#gros-workflow-on-the-runtime)), like Gro's `publish` and `deploy`, unboxes the whole invocation, including the build it runs;
 confining the build and unboxing only the pinned git and npm commands is the lean.
 The network for a run granted hosts is [open](#open).
 
-## The terminal
-
-A terminal is a channel in both directions, and code in a box can still write to it.
-Escape sequences can set the clipboard, change the title, disguise a link, or redraw lines the host printed,
-so a dependency's output could forge a denial, a diff, or a copyable fix in the host's own format.
-A Deno-style permission prompt on the same terminal is the sharpest case of this, and Gro has no prompts,
-but output is the remainder, and the design treats it as such:
-
-- confined console output to a terminal has its control characters escaped, apart from the colors the host itself emits,
-  and a run that needs raw terminal output (a TUI) takes a grant for it (designed; gro escapes none yet, [run](run.md#what-a-run-reaches));
-  a child that inherits the terminal writes to it raw, so its output is outside this escaping unless the host pipes it;
-- a run's hints of what would let a refusal through print as it ends, each made from what the host recorded of a refusal, never from a message's text:
-  a hint names a flag, with a variable's or a program's name, or, for what the [policy file](authority.md#the-policy-file) could accept, a package's and the kind of grant.
-  Those names are the code's choice, or the installed directory's, so only one of plain characters is printed, which no shell and no terminal reads as more ([run](run.md#a-refusal-fails-the-run)),
-  no hint names a path the code chose (an entry's own directory, which gro resolved, is named, quoted for a shell), and none names `-A`.
-  Code in the run could have printed a line like one, or asked for what made one,
-  so a hint says what a refusal needed, and whether to grant it is the reader's, by the flag they type or the file's diff (built);
-- the host prints grant diffs only from its own commands (`gro check`, `gro policy`), never inside a run's output stream,
-  and their copyable fix is a fixed command with no arguments, which recomputes the diff itself,
-  so copying a forged one widens nothing beyond the real diff (designed;
-  built so far, `gro policy` diffs and lists the [policy file](authority.md#listing-it) against what packages import, outside any run and any box, and `gro check` on gro prints the same diff in its box before any JS runs ([in `gro check`](authority.md#in-gro-check)), each escaping every name and path and printing no fix to copy);
-- a child that inherits the terminal can't inject input, by the seccomp rule above.
-
-`gro eval` keeps its machine channel apart already: the envelope alone goes to stdout, as JSON, and console output to stderr.
-That separation is the runtime's, not the kernel's: seccomp allows `write` on every open descriptor,
-so after an engine escape the envelope is the attacker's, its graph included,
-and a cache over it trusts the run that wrote each entry, which no check of the files the graph names can replace
-([eval](eval.md#the-envelope)).
-
-## Resource limits
-
-`gro eval` caps its heap, its process memory, its module and envelope sizes, and its wall-clock time ([eval](eval.md#the-engine)), and can't fork ([eval](eval.md#the-box)).
-Its timeout is cooperative: V8 is asked to stop, and a long builtin call finishes first.
-A command of Gro's and `gro run` lower their `core` hard limit to 0 in the box ([above](#what-a-commands-box-admits)) and cap nothing else,
-and availability is outside the grant model:
-a confined run can spend CPU, memory, and file descriptors, and fill its writable roots.
-Designed: a heap cap, a wall clock, and output caps per run kind, and a hard deadline behind eval's cooperative stop.
-
-## Open
+### Open
 
 - **The network for a run granted it.** The run's box reaches only its own loopback,
   so how a run granted hosts, and its children resolving names, reach outside the box is undecided.

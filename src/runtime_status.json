@@ -205,14 +205,14 @@
 					"what": "caps on a run's heap, time, and output",
 					"state": "designed",
 					"docs": [
-						"box.md#resource-limits"
+						"box.md#designed"
 					]
 				},
 				{
 					"what": "a run's console output escaped for the terminal",
 					"state": "designed",
 					"docs": [
-						"box.md#the-terminal"
+						"box.md#designed"
 					]
 				},
 				{

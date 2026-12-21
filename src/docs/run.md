@@ -699,5 +699,5 @@ The seal on the global object is designed ([authority](authority.md#by-construct
 `.wasm` imports wait on WASM's ES module integration, which comes later.
 `Headers`, `Request`, and `Response` are designed as pure globals, needing no grant, and the rest of Web Crypto is later.
 
-Caps on a run's heap, time, and output ([box](box.md#resource-limits)), its console output escaped for the terminal ([box](box.md#the-terminal)),
+Caps on a run's heap, time, and output and its console output escaped for the terminal ([box](box.md#designed)),
 and `--allow-net=` with the grant flags of the host modules to come ([authority](authority.md#how-grants-are-proposed-and-accepted)) are designed too.
