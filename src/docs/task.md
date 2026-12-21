@@ -879,6 +879,9 @@ a differential test (`crates/gro_cli/tests/verb_differential.rs`) holds gro's ou
 normalizing only the differences here that each case names.
 
 - `gro --help` and `gro help` print gro's own help, where the Node gro's list the builtins.
+- `gro --version` prints gro's own line, where the Node gro prints Gro's version.
+- `-A` with a command is refused, exit 2, naming the Node gro as its unconfined spelling, since gro runs each command of Gro's in a kernel box `-A` can't lift,
+  where the Node gro runs the command when the flag follows its word, noting that grant flags have no effect there, and refuses one before it, exit 1.
 - The console prints a string inside an array or object with double quotes, where Node's prints single ones,
   so a list Gro logs, like `gen`'s files, reads differently.
 - A forwarded `-- gro <builtin>` section that turns off a `check`-marked step its command runs, like `gro check -- gro gen --no-check`,
