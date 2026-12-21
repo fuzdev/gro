@@ -570,12 +570,34 @@ and a program can print it by throwing that `ReferenceError` itself: a [review s
 
 ### A refusal fails the run
 
-When gro refused an `import()` by one of these rules (an ungranted builtin module, a builtin module with import attributes,
-a package's import of the project, a reserved specifier, a specifier of Gro's naming a module the run doesn't serve or a peer of Gro's the project lacks or installs out of its range, a path leaving its root or reaching into `node_modules`,
-an `"exports"` or `"imports"` target starting with `../` or `/` or a URL like `node:fs`, with a `.`, `..`, or `node_modules` segment, or leaving its package, or an `"imports"` one with an empty segment, a percent-encoded separator or NUL in a path,
-a refused scheme like `ext:` or `data:`, code compiled from a string, a Node built-in by a `node:` specifier, its bare name, or a `#` specifier the `"imports"` map to its bare name),
-the run fails, exiting 1 where it would have exited 0, whether or not the program caught the refusal, so a `try/catch` can't hide a probe for authority, an attempt to reach outside a package, or a departure from Node, where the program would take a path on gro it wouldn't take on Node,
+When gro refused an `import()` by one of the rules below, the run fails, exiting 1 where it would have exited 0, whether or not the program caught the refusal, so a `try/catch` can't hide a probe for authority, an attempt to reach outside a package, or a departure from Node, where the program would take a path on gro it wouldn't take on Node,
 and so does a refused import in a module the `import()` loads.
+`each_rule_s_refusal_of_a_caught_import_fails_the_run`, in `gro_cli`'s `tests/run/refusals.rs`, catches a refusal by each rule and holds the run to exit 1 with the refusal listed once, its cases cited by name in the held-by column;
+a test cited by its function is in the same file but where the column says,
+and where no case catches a rule's refusal, `the_refusals_by_rule_are_the_ones_that_guard_the_run`, in `gro_runtime`'s `src/loader/graph/tests.rs`, holds that it is a rule, which fails the run as every rule does.
+
+| rule | held by |
+| --- | --- |
+| a builtin module the importer isn't granted, by the flags for the project's own modules or by the [policy file](authority.md#the-policy-file) for a package's | `a_host_module_the_flags_dont_grant_names_its_flag`; `package_not_granted` |
+| a builtin module imported with import attributes | `builtin_attributes` |
+| a package's import of the project's own modules | `package_imports_project` |
+| a reserved specifier | `reserved` |
+| a specifier of Gro's naming a module the run doesn't serve, like one run only on Node, one under `internal/`, or one Gro lacks | `gro_node_only`, `gro_missing`; none for one under `internal/` |
+| a peer of Gro's the project lacks or installs out of its range, or one Gro doesn't declare | `gro_peer`; `the_refusals_by_rule_are_the_ones_that_guard_the_run` for one Gro doesn't declare; none for one out of its range |
+| a path leaving its root, the project's or a package's | `outside_root`, `package_outside` |
+| a path reaching into `node_modules`, or into the root of a package admitted by name | `into_node_modules`, `into_package_root` |
+| a package admitted by name around a module already resolved inside its root | `root_conflict` |
+| a package found through a world-writable directory | `world_writable` |
+| an `"exports"` or `"imports"` target starting with `../` or `/` or a URL like `node:fs`, or with a `.`, `..`, or `node_modules` segment | `invalid_target`, `node_target`; `the_refusals_by_rule_are_the_ones_that_guard_the_run` for a segment |
+| a pattern's match with a `.`, `..`, or `node_modules` segment, or one that substituted makes an empty segment or leaves the package | `invalid_subpath` |
+| an `"exports"` or `"imports"` target leaving its package by its text | `the_refusals_by_rule_are_the_ones_that_guard_the_run` |
+| an `"imports"` target with an empty segment | `the_refusals_by_rule_are_the_ones_that_guard_the_run` |
+| a module an entry in no project's run didn't read before it started, or one past what its box reads, each loading from a directory `--allow-read=` names | `an_entry_in_no_project_loads_only_its_import_graph` (`run_boxed.rs`) for the first; `the_refusals_by_rule_are_the_ones_that_guard_the_run` for the second |
+| a percent-encoded separator or NUL in a path | `encoded_separator`, `encoded_nul` |
+| a remote or inline specifier, or another refused scheme, like `https:`, `data:`, or `ext:` | `remote`, `inline`; `a_refusal_nothing_awaits_fails_the_run` for `ext:` in a module an `import()` loads |
+| code compiled from a string | `a_caught_refusal_by_rule_fails_the_run_and_is_listed_once` |
+| a Node built-in, by a `node:` specifier or its bare name, or by a `#` specifier the `"imports"` map to its bare name | `a_caught_node_builtin_import_fails_the_run`; `imports_node_builtin` |
+
 Failing the run for a caught refusal is a [review signal](glossary.md#review-signal), the refusal itself being what holds,
 and for a Node built-in a [guardrail](glossary.md#guardrail) against code that probes for Node and branches, which can detect Node unrecorded by reading a global instead.
 
