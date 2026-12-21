@@ -410,7 +410,7 @@ which must hold a project's `package.json`.
 The command exits as a run does, its code Gro's, `2` when its pre-pass refuses it but `1` for a name that's no builtin, and the Node gro's when it falls back
 ([box](box.md#how-it-goes-up) has every case).
 The project must also install, in their ranges, the peer dependencies of Gro's that its embedded code imports,
-since those resolve from the project's `node_modules` ([resolver](resolver.md#gros-library)),
+since those resolve from the project's `node_modules` ([resolver](resolver.md#what-gros-library-imports)),
 so in a project that installed none every command that runs Gro's CLI fails, naming the fix.
 A name that's no builtin is refused by the pre-pass itself in a project that installs no Gro, and by Gro's CLI where the project installed gro's version and in Gro's own checkout.
 

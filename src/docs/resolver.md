@@ -7,6 +7,7 @@
 > `#` specifiers through `"imports"` to files,
 > with every module contained in its project's or package's root, for the builtin modules,
 > and for Gro's own library, which the binary carries.
+> [Designed](#designed) has what isn't built.
 
 The runtime resolves modules with its own strict algorithm, not Node's.
 Bridging on the legacy algorithm would let code work on Gro by accident of legacy resolution
@@ -15,11 +16,18 @@ It's written once in `gro_runtime` as a pure module with no engine types:
 it reads only through a source-tree trait and returns a builtin module, a module of [Gro's library](#gros-library), or a module on disk:
 the resolved URL, the file's identity,
 the root the module is inside and its origin (project, package, or Gro's), and the `package.json` files it consulted,
-so a test can drive it without V8, and other tools could reuse it once its roots can be built outside the crate.
+so a test can drive it without V8.
+Its roots are built only inside `gro_runtime`, so no tool outside the crate drives the resolver.
 The module loader owns the roots a graph has admitted and passes them in,
 and hands it the run's copy of Gro's library as data when a specifier needs it;
 the resolver admits nothing.
 `import.meta.resolve` goes through it too, so it needs the file to exist.
+
+The sections up to [case by case](#case-by-case) are the contract, how a specifier of each kind resolves and what an importer may import.
+That section holds each rule's cases and the list of departures from Node, and [designed](#designed) what isn't built.
+Where the resolver departs from Node it departs on purpose, and most departures refuse what Node loads:
+every module stays inside its root, the file loaded is the file resolved, the `node_modules` search is bounded by the project root,
+and a world-writable directory ends every walk up ([departures from Node](#departures-from-node) has each, and the rest).
 
 ## Roots and origins
 
@@ -46,30 +54,16 @@ A linked package's real path has no `node_modules` in it, so only its admission 
   as the Node gro adds it to every run, under the same rule; `gro eval` matches none.
   The package is found by self-reference or in `node_modules`, walking up from the importer's real path
   to its project root.
-  A run that records nothing (every run but `gro eval`'s) searches once per importer's directory and package:
-  the package's next subpath from that directory is found where the first search ended,
-  its `package.json` looked up again (and parsed again if it changed),
-  but no walk, `node_modules` lookups, or world-writable checks are made again.
-  From that directory a package installed nearer, or a symlink to it pointed elsewhere while its old target remains, isn't found,
-  and a package whose holder turns world-writable during the run isn't refused.
+  A run that records nothing searches once per importer's directory and package, so from that directory a package installed nearer after that search isn't found,
+  and one whose holder turns world-writable after it isn't refused ([the package search](#the-package-search)).
 - **`#`** specifiers resolve through the `"imports"` of the nearest `package.json` ([imports](#imports)).
 - **Files on disk only,** but for the builtin modules and [Gro's library](#gros-library). No `https:`, `jsr:`, or `npm:` imports,
   and Gro never pre-bundles a project's dependencies.
 - **No Node built-ins:** a `node:` specifier is refused, and so is a bare specifier that is exactly a name Node resolves as its built-in
   (`fs`, `fs/promises`, `crypto`, …: `builtinModules` less the names only `node:` reaches and the internals starting with `_`),
   ahead of any package lookup, as Node resolves one ahead of `node_modules`, so a package installed under such a name never stands in for the built-in.
-  The refusal's fix is for its importer. The project's own module is told Gro's host module for it, by the table in [host modules](host_modules.md#where-to-import-them)
-  (`@fuzdev/gro/fs.ts` for `node:fs`, the process modules for `node:process`), that the module isn't on gro yet, or that Gro has none.
-  A package's module is told to use a version of the package that doesn't import it, or the Node gro (`node_modules/.bin/gro <args>`),
-  and a module of Gro's own checkout, whose source is written for Node, the checkout's Node gro (`./dist/gro.js <args>`).
-  In an [eval](eval.md), which imports no builtin module and has no Node gro to fall back on, the project's module is told to compute its value without it,
-  and a package's to use a version of the package that doesn't import it.
-  A `node:` specifier naming no built-in gro knows of, like `node:nonexistent`, is refused saying so, with a fix for its importer.
-  A name only `node:` reaches, like `test`, and a subpath that names no built-in, like `punycode/`, resolve as packages, as in Node.
-  Unlike a missing package, its refusal of an `import()` fails the run even when caught, and is listed ([run](run.md#a-refusal-fails-the-run)),
-  so code that probes for Node and branches on the refusal fails rather than taking a path it wouldn't take on Node;
-  its `import.meta.resolve`, which imports nothing, doesn't. That is a [guardrail](glossary.md#guardrail) against careless code: code that means to detect Node does so unrecorded, by `typeof process` or another global, or by `import.meta.resolve`.
-  An internal starting with `_`, like `_http_agent`, resolves as a package, where Node resolves it as the internal; npm publishes no package of such a name.
+  An `import()` of one fails the run even when the refusal is caught
+  ([a Node built-in's refusal](#a-node-built-ins-refusal) has the fix each importer is told, and the names that resolve as packages).
 - **Refused, with the reason and a fix where there is one:** a package without `"exports"` (no `main`),
   a CommonJS package or file, a `.js` file whose nearest `package.json` lacks `"type": "module"`,
   schemes other than `file:` (the host's own `ext:` modules and the builtin modules' `builtin:` URLs included), and the file types [typescript](typescript.md#file-types) lists
@@ -91,14 +85,7 @@ That's the nearest one, as in Node, so a `package.json` in a subdirectory, a typ
   with arrays as fallbacks past an invalid target and `null` as not mapped.
 - **A target is a file:** a path starting with `./`, with no `.`, `..`, or `node_modules` segment,
   percent-encoded or not, and no empty segment, which a pattern's match can't add either.
-  A target that names a package or builtin module (`"#dep": "dep"`) is refused with the fix,
-  to import it by its name, wherever an array reaches it, which Node resolves and never falls back past;
-  one naming a Node built-in (`"#fs": "fs"`) is refused as the built-in's own name is, with its fix, and fails the run when an `import()` of it is caught ([specifiers](#specifiers));
-  one starting with `../` or `/`, a URL, or text that names no package (`.x`, a `#` specifier) is refused, as in Node,
-  and as in Node, an array falls back past the first three but not past text that names no package.
-  A caught `import()` of an `"exports"` or `"imports"` target refused for starting with `../` or `/`, for a URL (`node:fs` included), for a `.`, `..`, or `node_modules` segment (or an `"imports"` one for an empty segment, where an `"exports"` one loads), or for leaving its directory fails the run,
-  and one of a target that names nothing (`"x.js"` in `"exports"`, `".x"` in `"imports"`) or isn't a target at all (a number), which Node refuses too, doesn't ([run](run.md#a-refusal-fails-the-run)).
-  Of an array's invalid targets, the last decides, as it decides the error: `["../x.js", 1]` doesn't fail the run, and `[1, "../x.js"]` does.
+  [A target that's refused](#a-target-thats-refused) has each refusal, and which fails the run when an `import()` of it is caught.
 - **It stays inside** the directory of the `package.json` that maps it and the importer's root, on its real path,
   as a self-reference's target does ([departures](#departures-from-node)),
   so the module keeps the importer's origin, and an installed package's own `#` imports resolve inside it.
@@ -111,19 +98,9 @@ That's the nearest one, as in Node, so a `package.json` in a subdirectory, a typ
 A bare specifier in the builtin table names a [builtin module](glossary.md#builtin-module), a host module gro implements:
 like `@fuzdev/gro/args.ts` ([host modules](host_modules.md#the-modules) lists the ones built).
 The table is checked before any package lookup, matching the specifier exactly,
-so a builtin module reads no `package.json` and wins over an installed package or a self-reference of that name;
-the `.js` spelling of a builtin module's specifier (`@fuzdev/gro/args.js`), and the specifier of a host module not built on gro yet
-(like `@fuzdev/gro/net.ts`, each one [host modules](host_modules.md#the-modules) marks not yet,
-with its `.js` spelling), are refused the same way, naming the one to import
-or that the module isn't on gro yet, never looked up as a package, so none of them changes meaning when its builtin module lands.
-`@fuzdev/gro/process.ts` and `@fuzdev/gro/process_error.ts`, each with its `.js` spelling, are refused the same way:
-Gro has neither, since their members are modules of their own, and the refusal names those modules
-(the process modules, or `env_error.ts` and `stdio_error.ts`), saying which of them gro has so far.
-So is a respelling of any of these or of a builtin module's specifier, one whose subpath a package's `"exports"` would turn into the same path
-(percent-encoding as in `@fuzdev/gro/arg%73.ts`, a query or fragment as in `@fuzdev/gro/fs.js?.ts`, a tab or line break):
-the resolver reads its subpath as URL parsing and the path's decoding do, whatever patterns the installed package has.
-Any other spelling, like `@fuzdev/gro/args`, resolves in [Gro's library](#gros-library), never to a package
-(that one is refused, since Gro has no module at that path).
+so a builtin module reads no `package.json` and wins over an installed package or a self-reference of that name.
+The table reserves more than it holds, a builtin module's `.js` spelling and a host module not built on gro yet among them,
+each refused and never looked up as a package ([reserved specifiers](#reserved-specifiers)).
 A builtin module resolves to its URL, the specifier in the `builtin:` scheme (`builtin:@fuzdev/gro/args.ts`),
 with no file, root, or origin, and it imports nothing.
 That scheme is refused like every other but `file:`, so only the table's specifier reaches a builtin module.
@@ -140,18 +117,12 @@ A module of an installed or linked package can't import the project's own module
 it's refused naming the package and the module, by a static import, `import()`, and `import.meta.resolve` alike.
 The project importing itself, by self-reference or through a link to its own directory, is unaffected, as is a package's self-reference.
 This refuses a workspace sibling or a tool package that imports the app by name;
-workspace support is what will admit one.
+admitting one waits on workspace support ([designed](#designed)).
 `gro run` grants the project's modules `args`, `exit`, `stdout`, `stderr`, and `fs`, `env` with the variables `--allow-env=` names, and `spawn` with the programs `--allow-run=` and `--allow-run-in=` name ([run](run.md#what-a-run-reaches)),
 and `gro eval` imports no builtin module, a grant-free one included,
 refused with a message that names no grant ([eval](eval.md)).
 `import.meta.resolve` returns a builtin module's URL to any importer, granted or not, since it imports nothing.
-Attributes follow the language's rule: `type` is the one key supported, and an attribute under any other key (`with {x: 'y'}`)
-is refused before anything resolves, for a static import and `import()`, a file and a builtin module alike.
-An import of a builtin module with a `type` (`with {type: 'json'}`) is refused before its grant is checked,
-where a file's `type` is checked when it loads, against the file's name: a `.json` file loads as a JSON module only `with {type: 'json'}`,
-and any other module only with no `type` ([run](run.md#import-attributes)).
-A `.json` file resolves as any module does, so `import.meta.resolve('./data.json')` returns its URL; no `"type"` is read for one.
-A source-phase import of a builtin module (`import source`, `import.source()`) is refused, since a builtin module has no source.
+[Import attributes](#import-attributes) has what an attribute does on a builtin module's import and on a file's.
 
 ## Gro's library
 
@@ -162,6 +133,82 @@ that isn't a [builtin module](#builtin-modules)'s or reserved resolves to its mo
 never to a package, whatever `node_modules` or the project's own `package.json` holds:
 `@fuzdev/gro/task_args.ts` is its `src/lib/task_args.ts`, and `@fuzdev/gro` alone its `index.ts`,
 so a planted or stale install of Gro never runs as Gro, and nothing is read for one.
+Where it names a module the library doesn't offer, one under `internal/` or one that runs only on Node among them, it's refused, never looked up as a package,
+and an `import()` refused so fails a `gro run` even when the program catches it ([what Gro's library refuses](#what-gros-library-refuses)).
+
+A module of Gro's library has no file: its URL is its path in the `gro:` scheme (`gro:lib/task_args.ts`),
+which `import.meta.url` and a stack trace show and `import.meta.resolve` returns,
+and which is refused from source like every scheme but `file:`, so only a specifier of Gro's reaches one.
+Its origin is Gro's own, which holds no grant by its own imports, whatever the run grants:
+Gro's code is handed what it uses, so it imports only the builtin modules that need none,
+and an import of one that does is refused when the graph links, naming the grant, `-A` or not.
+Under `-A` a package it imports is granted every builtin module as any package is, so it reaches them through that package.
+[What Gro's library imports](#what-gros-library-imports) has how a library module's own imports resolve, and the check of Gro's peers.
+
+## Case by case
+
+### The package search
+
+A run that records nothing (every run but `gro eval`'s) searches once per importer's directory and package:
+the package's next subpath from that directory is found where the first search ended,
+its `package.json` looked up again (and parsed again if it changed),
+but no walk, `node_modules` lookups, or world-writable checks are made again.
+From that directory a package installed nearer, or a symlink to it pointed elsewhere while its old target remains, isn't found,
+and a package whose holder turns world-writable during the run isn't refused.
+
+### A Node built-in's refusal
+
+The refusal's fix is for its importer. The project's own module is told Gro's host module for it, by the table in [host modules](host_modules.md#where-to-import-them)
+(`@fuzdev/gro/fs.ts` for `node:fs`, the process modules for `node:process`), that the module isn't on gro yet, or that Gro has none.
+A package's module is told to use a version of the package that doesn't import it, or the Node gro (`node_modules/.bin/gro <args>`),
+and a module of Gro's own checkout, whose source is written for Node, the checkout's Node gro (`./dist/gro.js <args>`).
+In an [eval](eval.md), which imports no builtin module and has no Node gro to fall back on, the project's module is told to compute its value without it,
+and a package's to use a version of the package that doesn't import it.
+A `node:` specifier naming no built-in gro knows of, like `node:nonexistent`, is refused saying so, with a fix for its importer.
+A name only `node:` reaches, like `test`, and a subpath that names no built-in, like `punycode/`, resolve as packages, as in Node.
+Unlike a missing package, a Node built-in's refusal of an `import()` fails the run even when caught, and is listed ([run](run.md#a-refusal-fails-the-run)),
+so code that probes for Node and branches on the refusal fails rather than taking a path it wouldn't take on Node;
+its `import.meta.resolve`, which imports nothing, doesn't. That is a [guardrail](glossary.md#guardrail) against careless code: code that means to detect Node does so unrecorded, by `typeof process` or another global, or by `import.meta.resolve`.
+An internal starting with `_`, like `_http_agent`, resolves as a package, where Node resolves it as the internal; npm publishes no package of such a name.
+
+### A target that's refused
+
+An `"imports"` target that names a package or builtin module (`"#dep": "dep"`) is refused with the fix,
+to import it by its name, wherever an array reaches it, which Node resolves and never falls back past;
+one naming a Node built-in (`"#fs": "fs"`) is refused as the built-in's own name is, with its fix, and fails the run when an `import()` of it is caught ([specifiers](#specifiers));
+one starting with `../` or `/`, a URL, or text that names no package (`.x`, a `#` specifier) is refused, as in Node,
+and as in Node, an array falls back past the first three but not past text that names no package.
+A caught `import()` of an `"exports"` or `"imports"` target refused for starting with `../` or `/`, for a URL (`node:fs` included), for a `.`, `..`, or `node_modules` segment (or an `"imports"` one for an empty segment, where an `"exports"` one loads), or for leaving its directory fails the run,
+and one of a target that names nothing (`"x.js"` in `"exports"`, `".x"` in `"imports"`) or isn't a target at all (a number), which Node refuses too, doesn't ([run](run.md#a-refusal-fails-the-run)).
+Of an array's invalid targets, the last decides, as it decides the error: `["../x.js", 1]` doesn't fail the run, and `[1, "../x.js"]` does.
+
+### Reserved specifiers
+
+The `.js` spelling of a builtin module's specifier (`@fuzdev/gro/args.js`), and the specifier of a host module not built on gro yet
+(like `@fuzdev/gro/net.ts`, each one [host modules](host_modules.md#the-modules) marks not yet,
+with its `.js` spelling), are refused by the builtin table, as a builtin module is found by it, naming the one to import
+or that the module isn't on gro yet, never looked up as a package, so none of them changes meaning when its builtin module lands.
+`@fuzdev/gro/process.ts` and `@fuzdev/gro/process_error.ts`, each with its `.js` spelling, are refused the same way:
+Gro has neither, since their members are modules of their own, and the refusal names those modules
+(the process modules, or `env_error.ts` and `stdio_error.ts`), saying which of them gro has so far.
+So is a respelling of any of these or of a builtin module's specifier, one whose subpath a package's `"exports"` would turn into the same path
+(percent-encoding as in `@fuzdev/gro/arg%73.ts`, a query or fragment as in `@fuzdev/gro/fs.js?.ts`, a tab or line break):
+the resolver reads its subpath as URL parsing and the path's decoding do, whatever patterns the installed package has.
+Any other spelling, like `@fuzdev/gro/args`, resolves in [Gro's library](#gros-library), never to a package
+(that one is refused, since Gro has no module at that path).
+
+### Import attributes
+
+Attributes follow the language's rule: `type` is the one key supported, and an attribute under any other key (`with {x: 'y'}`)
+is refused before anything resolves, for a static import and `import()`, a file and a builtin module alike.
+An import of a builtin module with a `type` (`with {type: 'json'}`) is refused before its grant is checked,
+where a file's `type` is checked when it loads, against the file's name: a `.json` file loads as a JSON module only `with {type: 'json'}`,
+and any other module only with no `type` ([run](run.md#import-attributes)).
+A `.json` file resolves as any module does, so `import.meta.resolve('./data.json')` returns its URL; no `"type"` is read for one.
+A source-phase import of a builtin module (`import source`, `import.source()`) is refused, since a builtin module has no source.
+
+### What Gro's library refuses
+
 Refused, each naming the module and never looked up as a package:
 a module under `internal/`, which the package's `"exports"` null on Node too;
 one of Gro's modules that run only on Node (like `@fuzdev/gro/invoke.ts`, or `library_load.ts`, which reaches Node),
@@ -172,7 +219,9 @@ A run handed no copy of the library, as `gro eval`'s isn't, refuses every one bu
 Each of these refusals, and a peer's below, is one of gro's rules, as a reserved specifier's is, never an optional dependency to probe for,
 so an `import()` refused so fails a `gro run` even when the program catches it ([run](run.md#a-refusal-fails-the-run)).
 
-Gro's own checkout (the project's `package.json` names `@fuzdev/gro`) runs its source the same way:
+### Gro's own checkout
+
+Gro's own checkout (the project's `package.json` names `@fuzdev/gro`) resolves a host module's own file as the library the binary carries does ([what Gro's library imports](#what-gros-library-imports)):
 a module of the project's that names a host module's own file in the checkout's `src/lib`
 by a relative, absolute, `file:`, or `#` specifier (`./fs.ts`, `#lib/fs.ts`) gets that builtin module,
 or the refusal of one not on gro yet, so the Node implementation doesn't load by those specifiers.
@@ -181,14 +230,9 @@ and a package's module resolve on disk as everywhere else.
 It's a resolution rule, not a protection: a project that claims the name gains only the builtin module
 that `@fuzdev/gro/fs.ts` names from any project, under the same grant check when the graph links.
 
-A module of Gro's library has no file: its URL is its path in the `gro:` scheme (`gro:lib/task_args.ts`),
-which `import.meta.url` and a stack trace show and `import.meta.resolve` returns,
-and which is refused from source like every scheme but `file:`, so only a specifier of Gro's reaches one.
-Its origin is Gro's own, which holds no grant by its own imports, whatever the run grants:
-Gro's code is handed what it uses, so it imports only the builtin modules that need none,
-and an import of one that does is refused when the graph links, naming the grant, `-A` or not.
-Under `-A` a package it imports is granted every builtin module as any package is, so it reaches them through that package.
-Its imports resolve inside the library:
+### What Gro's library imports
+
+A library module's imports resolve inside the library:
 a relative specifier by its text, inside `src/lib` and never above it,
 a host module's file there (`./fs.ts`) being that builtin module, so the Node implementation never loads,
 and a bare specifier to a builtin module, to Gro's library, or to a package in the project root's `node_modules`,
@@ -204,7 +248,7 @@ A package that resolves to the project's own modules, linked by name, is refused
 Another module of the library importing the same specifier later in the run is given the module the first import resolved to, without looking in `node_modules` again, so a package changed there during the run isn't seen by it.
 Any other specifier (absolute, a URL, a `#` specifier) is refused.
 
-## Departures from Node
+### Departures from Node
 
 Otherwise the resolver follows Node's algorithm, held to it by a differential:
 Node resolves the cases in `crates/gro_runtime/tests/fixtures/resolution/cases.json` to `expected.json` there
@@ -281,7 +325,7 @@ the condition set can pick another target than Node's, and `.ts` inside `node_mo
   so a `node_modules` planted above a project never resolves.
   Any other `package.json` ends the walk, named or not,
   so an uninstalled project fails instead of resolving a parent directory's packages.
-  npm and yarn workspaces, whose packages install at the workspace's root, aren't supported yet.
+  npm and yarn workspaces, whose packages install at the workspace's root, aren't supported ([designed](#designed)).
   Node searches every ancestor's `node_modules`.
 - **A file with no project root gets no bare imports except a self-reference,**
   which resolves through its own package's `"exports"` and stays inside its package's directory
@@ -350,3 +394,11 @@ the condition set can pick another target than Node's, and `.ts` inside `node_mo
   from the `package.json`'s directory: the fix is to import it by its name.
 - **An `"imports"` target stays inside its `package.json`'s directory and the importer's root on its real path,**
   where Node checks only the target's text.
+
+## Designed
+
+What the resolver doesn't have yet. [status](status.md) is the one table of what's built and what isn't, each row naming the doc that owns it.
+
+Workspace support isn't built: npm and yarn workspaces, whose packages install at the workspace's root, aren't supported,
+so a workspace sibling or a tool package that imports the app by name is refused ([builtin modules](#builtin-modules)).
+How a package's reach into the project is accepted is an [open question](runtime.md#open-questions).

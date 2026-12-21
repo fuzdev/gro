@@ -864,7 +864,7 @@ and an `import()` in code compiled from a string is refused, whatever it names (
 A builtin module's namespace has a `default` export of `undefined`, where a Node module has none.
 `stdin` isn't on gro yet, refused as [the modules](#the-modules) says.
 `@fuzdev/gro/process.ts` and `@fuzdev/gro/process_error.ts`, which Gro has none of, are refused in either spelling too,
-the message naming the modules to import instead ([resolver](resolver.md#builtin-modules)),
+the message naming the modules to import instead ([resolver](resolver.md#reserved-specifiers)),
 so neither loads from an installed copy of the npm package.
 
 #### exit on gro
@@ -1178,7 +1178,7 @@ Its results are the Node module's, held to them by the differential cases on Gro
   So on gro any removal or emptying through one given a `$HOME` takes `--allow-read` on `$HOME`, or on its nearest existing ancestor when it's missing,
   and on `gro run` reading `HOME` to give it takes `--allow-env=HOME` too (`gro <command>` reads `HOME` natively).
 
-- The runtime names the host module from this table when it refuses a Node built-in ([resolver](resolver.md#specifiers)):
+- The runtime names the host module from this table when it refuses a Node built-in ([resolver](resolver.md#a-node-built-ins-refusal)):
 
   | Node builtin                                                               | host module      |
   | -------------------------------------------------------------------------- | ---------------- |
