@@ -102,8 +102,9 @@ Each program the run starts runs in a narrower box of its own inside the run's (
 
 A command's box in short: the project is read-only to every process in the run but for the write roots that follow,
 and outside it little under the home directory is readable ([what a command's box admits](#what-a-commands-box-admits) lists what is).
-Gro's own code, which the project's config and genfiles run beside, writes the project's top-level entries only under `gen`, `format`, `sync`, and a task the policy file lists with `gen` or `format`, never `.git`, `node_modules`, another dot-entry, or the [policy file](authority.md#the-policy-file),
-but for the tool directories the command's tools write, which it writes too under `gen` and `sync` ([tool directories](#what-a-commands-box-admits)).
+Gro's own code, which the project's config and genfiles run beside, writes the project's top-level entries only under `gen`, `format`, `sync`, and a task the policy file lists with `gen` or `format`, or under any command given a write flag naming the project root, like `--allow-write=.`,
+never `.git`, `node_modules`, another dot-entry, or the [policy file](authority.md#the-policy-file) (though a write flag naming one of those directories itself is honored),
+but for the tool directories the command's tools write, which it writes too where its `fs` scope covers the project ([tool directories](#what-a-commands-box-admits)).
 Each tool writes only its own tool directories, its own temporary directory, and what `--allow-run-write=` names for it.
 The network is the run's own loopback (or no internet socket at all where user namespaces are restricted), and the grant flags widen the rest.
 
@@ -215,7 +216,7 @@ anything else that keeps a rule from opening, like a symlink on its path, refuse
   each only once this machine trusts it for the project ([below](#machine-trust)),
   the system files below, and `/proc`, as its own item below says.
   A command that may start a program also reads each program it pins, by its real file (for a `node_modules/.bin` script, the `node` it runs under),
-  and what git reads outside the project, and what cargo and rustup read there for a run granted `cargo` or a program rustup runs ([below](#what-git-cargo-and-rustup-read)).
+  and what git reads outside the project, and what cargo and rustup read there, cargo's for a run granted `cargo` by that name and rustup's for one with a program on `PATH` whose file is rustup's ([below](#what-git-cargo-and-rustup-read)).
 
   Nothing else under the home directory is readable but the programs the run pins (`node`'s file among them, where a version manager like fnm or nvm installed it there),
   what a grant flag names, the project's own trees wherever they sit (the project, its linked packages, a linked `node_modules`),

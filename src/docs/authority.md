@@ -82,6 +82,7 @@ the same shape as a lockfile change.
 `gro check` on gro fails on that bump before any JS runs, for a kind a package can be accepted (`args`, `exit`, `stdout`, `stderr`, and `fs`),
 and only where what it runs from the project reaches the package (the config, the genfiles, and the listed tasks, never a `gro run` script);
 a package's new `env` or `spawn`, which no entry accepts yet, prints without failing it ([in `gro check`](#in-gro-check)).
+An entry is written into the file by hand, since the command that accepts a package isn't built.
 Inference proposes and the loader enforces: every edge, literal or computed, is checked against the importer's accepted grants when it links,
 so the policy holds even where a static walk can't see an `import()` whose specifier is computed,
 and an `import()` in code compiled from a string, which has no importer of its own, is refused ([run](run.md#code-compiled-from-a-string)).
