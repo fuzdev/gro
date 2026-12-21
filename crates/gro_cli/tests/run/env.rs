@@ -1,5 +1,5 @@
-//! `--allow-env`, `args`, and the observations: `cwd`, `pid`, and
-//! `runtime_version`.
+//! `--allow-env`, `args`, the observations (`cwd`, `pid`, and
+//! `runtime_version`), and the vendored `deno_core`'s diagnostic variables.
 
 use crate::support;
 use crate::support::GRANT_FLAGS_GO;
@@ -462,4 +462,49 @@ fn cwd_throws_when_called_in_a_directory_that_is_not_utf8() {
         stderr.starts_with(&format!("error: Uncaught (in promise) Error: {message}\n")),
         "{stderr}"
     );
+}
+
+/// The vendored `deno_core`'s diagnostic variables, which print to stderr
+/// or name a file it appends each static import and lazy load to, are
+/// removed for a run in the box, so a boxed run prints and writes nothing
+/// for them, and left for a run in no box: under `-A`,
+/// `DENO_STARTUP_PHASES` prints its phases, `DENO_LOG_LAZY_LOAD` the
+/// builtin's lazy load, and the graph file is written.
+#[test]
+#[cfg_attr(
+    not(feature = "snapshot"),
+    ignore = "a build with no snapshot runs `gro run` in no box, which keeps them"
+)]
+fn deno_core_s_diagnostic_variables_are_removed_for_a_boxed_run() {
+    let fixtures = temp_fixtures(
+        "deno_core_diagnostics",
+        &[
+            (
+                "main.js",
+                "import { x } from './dep.js';\nimport { args } from '@fuzdev/gro/args.ts';\n\
+                 console.log('done', x, typeof args);\n",
+            ),
+            ("dep.js", "export const x = 1;\n"),
+        ],
+    );
+    let graph = fixtures.0.join("graph.jsonl");
+    let graph_path = graph.display().to_string();
+    let vars = [
+        ("DENO_STARTUP_PHASES", "1"),
+        ("DENO_LOG_LAZY_LOAD", "1"),
+        ("DENO_SNAPSHOT_IMPORT_GRAPH", graph_path.as_str()),
+    ];
+    let run = run_with(&fixtures, &[], "main.js", &vars);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert_eq!(run.stdout, "done 1 object\n");
+    assert_eq!(run.stderr, "");
+    assert!(!graph.exists());
+    // the control: in no box the variables reach `deno_core`
+    let run = run_with(&fixtures, &["-A"], "main.js", &vars);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert_eq!(run.stdout, "done 1 object\n");
+    assert!(run.stderr.contains("[startup]"), "{}", run.stderr);
+    // the builtin's backing script loads lazily
+    assert!(run.stderr.contains("[lazy] lazy_script "), "{}", run.stderr);
+    assert!(graph.exists());
 }

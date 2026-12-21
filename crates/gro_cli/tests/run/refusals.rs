@@ -188,8 +188,8 @@ impl Refused {
 /// and a refusal of either kind turns a 0 into 1 on every path, `exit(0)`
 /// included, leaving any other code as it is, its line printed last, before
 /// the process ends. `exit` ends the
-/// run inside the call: nothing after it prints, no `finally` runs, and no
-/// error then unwinding is reported.
+/// run inside the call: nothing after it prints, no `finally` or queued job
+/// runs, and no error then unwinding is reported.
 #[test]
 fn the_exit_code_is_the_program_s_or_the_failure_s_and_a_refusal_fails_a_0() {
     const IMPORT: &str = "import {exit, set_exit_code} from '@fuzdev/gro/exit.ts';\n";
@@ -281,6 +281,15 @@ fn the_exit_code_is_the_program_s_or_the_failure_s_and_a_refusal_fails_a_0() {
             "try {\n\tthrow new Error('x');\n} finally {\n\texit(0);\n}\n",
             0,
             1,
+            "",
+            "",
+        ),
+        (
+            "exit_drops_a_queued_job",
+            "queueMicrotask(() => console.log('job'));\n\
+             Promise.resolve().then(() => console.log('then'));\nexit(4);\n",
+            4,
+            4,
             "",
             "",
         ),
@@ -551,15 +560,16 @@ fn a_refusal_nothing_awaits_fails_the_run() {
 /// package's, or enters `node_modules` or an admitted package's root, an
 /// encoded separator or NUL, a remote or inline specifier, a host module's
 /// reserved name, a module of Gro's the run doesn't serve, run only on
-/// Node or missing, a peer of Gro's the project doesn't install, a builtin
-/// with attributes or that a package isn't granted, a package's import of
-/// the project, an `"exports"` target or a pattern's match that leaves its
-/// package, an `"imports"` target that is a URL (`node:fs`) or a Node
-/// built-in's bare name, a package admitted around a module already
-/// resolved, and a package found through a world-writable directory. A
-/// missing file beside them leaves the run's exit 0, and so does a target
-/// that isn't one or names nothing (`"x.js"` in `"exports"`, `".x"` in
-/// `"imports"`), which Node refuses too.
+/// Node, under `internal/`, or missing, a peer of Gro's the project doesn't
+/// install or installs out of its range, a builtin with attributes or that
+/// a package isn't granted, a package's import of the project, an
+/// `"exports"` target or a pattern's match that leaves its package, an
+/// `"imports"` target that is a URL (`node:fs`) or a Node built-in's bare
+/// name, a package admitted around a module already resolved, and a
+/// package found through a world-writable directory. A missing file beside
+/// them leaves the run's exit 0, and so does a target that isn't one or
+/// names nothing (`"x.js"` in `"exports"`, `".x"` in `"imports"`), which
+/// Node refuses too.
 #[test]
 fn each_rule_s_refusal_of_a_caught_import_fails_the_run() {
     let caught = |import: &str| {
@@ -569,7 +579,7 @@ fn each_rule_s_refusal_of_a_caught_import_fails_the_run() {
     let package_catches =
         |import: &str| format!("try {{\n\tawait import({import});\n}} catch {{}}\n");
     let through = |module: &str| format!("await import('{module}');\nconsole.log('done');\n");
-    let cases: [(&str, String, &str); 20] = [
+    let cases: [(&str, String, &str); 21] = [
         ("outside_root.js", caught("'../outside.mjs'"), ", outside "),
         (
             "into_node_modules.js",
@@ -610,6 +620,11 @@ fn each_rule_s_refusal_of_a_caught_import_fails_the_run() {
             "gro_missing.js",
             caught("'@fuzdev/gro/nothing.ts'"),
             "Gro has no module 'nothing.ts'",
+        ),
+        (
+            "gro_internal.js",
+            caught("'@fuzdev/gro/internal/glob.ts'"),
+            "it names Gro's internal module 'internal/glob.ts'",
         ),
         // the project installs none of Gro's peers
         (
@@ -687,6 +702,8 @@ fn each_rule_s_refusal_of_a_caught_import_fails_the_run() {
     let outside = package_catches("'../bar/i.mjs'");
     let args = package_catches("'@fuzdev/gro/args.ts'");
     let project = package_catches("'proj/ok.js'");
+    // `task_args.ts` imports `@fuzdev/fuz_util` first, the one peer `peer/` installs
+    let peer_out_of_range = caught("'@fuzdev/gro/task_args.ts'");
     let mut files = vec![
         ("outside.mjs", "console.log('outside');\n"),
         (
@@ -727,6 +744,18 @@ fn each_rule_s_refusal_of_a_caught_import_fails_the_run() {
             r#"{"name": "lnk", "exports": {"./x.mjs": "./x.mjs"}}"#,
         ),
         ("proj/packages/lnk/x.mjs", "console.log('x');\n"),
+        // a project that installs a peer of Gro's below any range Gro declares
+        ("peer/package.json", r#"{"name": "peer", "type": "module"}"#),
+        (
+            "peer/node_modules/@fuzdev/fuz_util/package.json",
+            r#"{"name": "@fuzdev/fuz_util", "version": "0.0.0", "type": "module",
+                "exports": {"./*": "./*"}}"#,
+        ),
+        (
+            "peer/node_modules/@fuzdev/fuz_util/args.ts",
+            "export const x = 1;\n",
+        ),
+        ("peer/out_of_range.js", peer_out_of_range.as_str()),
     ];
     let entries: Vec<String> = cases
         .iter()
@@ -777,6 +806,10 @@ fn each_rule_s_refusal_of_a_caught_import_fails_the_run() {
     for (entry, (_, _, reason)) in entries.iter().zip(&cases) {
         refused(entry, reason);
     }
+    refused(
+        "peer/out_of_range.js",
+        "and the project installs version 0.0.0 at",
+    );
     // last, since every package is found through it
     fixtures.set_mode("proj/node_modules", 0o777);
     refused("proj/world_writable.js", "which is world-writable");

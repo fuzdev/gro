@@ -574,8 +574,8 @@ and where no case catches a rule's refusal, `the_refusals_by_rule_are_the_ones_t
 | a builtin module imported with import attributes | `builtin_attributes` |
 | a package's import of the project's own modules | `package_imports_project` |
 | a reserved specifier | `reserved` |
-| a specifier of Gro's naming a module the run doesn't serve, like one run only on Node, one under `internal/`, or one Gro lacks | `gro_node_only`, `gro_missing`; none for one under `internal/` |
-| a peer of Gro's the project lacks or installs out of its range, or one Gro doesn't declare | `gro_peer`; `the_refusals_by_rule_are_the_ones_that_guard_the_run` for one Gro doesn't declare; none for one out of its range |
+| a specifier of Gro's naming a module the run doesn't serve, like one run only on Node, one under `internal/`, or one Gro lacks | `gro_node_only`, `gro_internal`, `gro_missing` |
+| a peer of Gro's the project lacks or installs out of its range, or one Gro doesn't declare | `gro_peer`, `out_of_range`; `the_refusals_by_rule_are_the_ones_that_guard_the_run` for one Gro doesn't declare |
 | a path leaving its root, the project's or a package's | `outside_root`, `package_outside` |
 | a path reaching into `node_modules`, or into the root of a package admitted by name | `into_node_modules`, `into_package_root` |
 | a package admitted by name around a module already resolved inside its root | `root_conflict` |
@@ -705,7 +705,7 @@ Each row below is held by the test it names, in the file of `gro_cli`'s `tests/`
 | case | how it ends | held by |
 | --- | --- | --- |
 | an entry that fails to resolve on an I/O error or a symlink loop | exit 1, not 2 | `an_entry_in_a_symlink_loop_exits_1` (`run/resolution.rs`); none for an I/O error |
-| `exit` | the process ends inside the call: no `finally` block runs, no queued job, no timer, and an error then unwinding isn't reported | the `exit_in_finally`, `exit_while_unwinding`, and `exit_in_a_timer` cases of `the_exit_code_is_the_program_s_or_the_failure_s_and_a_refusal_fails_a_0` (`run/refusals.rs`); none for a queued job |
+| `exit` | the process ends inside the call: no `finally` block runs, no queued job, no timer, and an error then unwinding isn't reported | the `exit_in_finally`, `exit_while_unwinding`, `exit_drops_a_queued_job`, and `exit_in_a_timer` cases of `the_exit_code_is_the_program_s_or_the_failure_s_and_a_refusal_fails_a_0` (`run/refusals.rs`) |
 | an `import()` or a call refused by rule | a `0` turned into `1` however the run ended, `exit(0)` included, any other code left as it is, and its lines printed before the process ends | `the_exit_code_is_the_program_s_or_the_failure_s_and_a_refusal_fails_a_0` (`run/refusals.rs`) |
 | an `import()` whose graph is still loading when `exit` is called | abandoned where it is, so a refusal the graph would meet later is never reached, and neither fails the run nor prints | `an_import_still_loading_at_exit_is_abandoned_unrefused` (`run/refusals.rs`) |
 | a top-level `await` nothing settles or waits on | exit 1, where Node exits 13 | `an_unsettled_top_level_await_exits_1` (`run/basics.rs`) |
