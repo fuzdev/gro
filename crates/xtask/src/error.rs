@@ -89,9 +89,9 @@ pub enum InputStage {
     /// The checkout's own Node gro, which `check` and `check-js` run Gro
     /// on: missing, stale, or deferring to another Gro (`node gro: `).
     NodeGro,
-    /// The escape suite's kept faults: one that no longer applies or
-    /// doesn't build, a test that doesn't pass clean, or a name no fault
-    /// has (`faults: `).
+    /// The escape suite's kept faults: one that no longer applies, a
+    /// test that doesn't pass clean, a name no fault has, or a copy another
+    /// run holds (`faults: `).
     Faults,
 }
 

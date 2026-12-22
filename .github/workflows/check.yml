@@ -176,11 +176,10 @@ jobs:
   faults:
     # As the rust job's image, whose run_box cases these faults' tests run.
     runs-on: ubuntu-24.04
-    # A cold build of the faulted tests' targets, then a rebuild and a run
-    # per fault, an estimated half a minute each here, most rebuilding
-    # gro_runtime with rust-cache's incremental off; a fault whose test runs
-    # from a snapshot build alone also rebuilds the plain fgro and remakes
-    # the snapshot's directory, an estimated two minutes each.
+    # A build of the faulted tests' targets in the copy the faults are
+    # planted in, then an incremental rebuild and a run per fault; a fault
+    # whose test runs from a snapshot build alone also rebuilds the plain fgro
+    # and remakes the snapshot's directory.
     timeout-minutes: 45
 
     steps:

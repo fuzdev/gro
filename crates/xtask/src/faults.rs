@@ -12,55 +12,48 @@
 //! and what replaces it. One whose text no longer occurs once is redone or
 //! deleted, never skipped, and the census refuses it before this runs.
 //!
-//! Before any fault, each test named runs on the clean tree and must pass,
+//! A run plants in a copy of the checkout ([`copy`]), one file at a time,
+//! and only reads the checkout itself.
+//!
+//! Before any fault, each test named runs on the clean copy and must pass,
 //! the positive control: a test that fails, or is ignored or filtered out,
 //! proves nothing when it fails with a fault planted.
 //! Then each fault is planted, its test target built (a fault that doesn't
-//! build is refused, as a compile error isn't a test failing), its test run,
-//! and the file restored. A test is caught only by the line naming it
+//! build shows nothing, as a compile error isn't a test failing), its test
+//! run, and the file restored. A test is caught only by the line naming it
 //! `FAILED`, which libtest prints and so does each target with no harness,
 //! for each case it runs whole: a run that ends before the test reports is
-//! a miss, never a catch, so another case failing or the checkout changing
-//! mid-run can't stand in for the fault's. A fault is caught only when a
+//! a miss, never a catch, so another case failing can't stand in for the
+//! fault's. A fault is caught only when a
 //! line of the run's output also begins with its `expect`: a test that
 //! holds many checks, like the plan's properties, fails for a fault of any
-//! of them, so each fault names the line whose failure shows its own.
+//! of them, so each fault names the line whose failure shows its own. Every
+//! fault is tried, and every miss is listed at the end with why.
 //!
 //! A test that runs from a snapshot build alone, one its attributes ignore
 //! without the `snapshot` feature (`cfg_attr(not(feature = "snapshot"),
 //! ignore = ...)`, as the census reads them), is built and run with that
-//! feature, against the snapshot's directory ([`snapshot::make_snapshot_dir`])
-//! made from the tree it runs on: the clean tree for its control, and again
-//! with each of its faults planted, so a fault in what the snapshot or the
-//! embed is made from, gro's own JS, `src/lib`, or an op, is in the build
-//! its test runs. A fault that the plain `fgro` doesn't build with, or that
-//! its snapshot or embed can't be made with, is refused as one that doesn't
-//! build is. Without the feature it would be ignored, which the control
-//! refuses. Making the directory links no `fgro`, so the snapshot `fgro`
-//! that `cargo xtask build` linked is never a faulted one; the directory
-//! is made from the clean tree again after the last fault, on failure too,
-//! and a run that was killed with it made from a fault leaves a record that
-//! the next run remakes it by, as the next `cargo xtask build` does anyway.
-//!
-//! A run plants in the checkout itself, one file at a time, so it shares
-//! the checkout with whatever else builds there. Under cargo's target
-//! directory it holds a lock for the whole run (`gro_bench::lock`, which the
-//! kernel releases on any exit), so a second run refuses while the first
-//! lives, while a fault is planted a record of the file with its
-//! original and planted bytes, and while the snapshot's directory is made
-//! from a fault a record of that. A run after one that
-//! was killed restores the file, but only while it still holds the planted
-//! bytes, so an edit made since is never undone.
+//! feature, against the copy's snapshot directory
+//! ([`snapshot::make_snapshot_dir`]) made from the tree it runs on: the
+//! clean tree for its control, and again with each of its faults planted, so
+//! a fault in what the snapshot or the embed is made from, gro's own JS,
+//! `src/lib`, or an op, is in the build its test runs. A fault that the
+//! plain `fgro` doesn't build with, or that its snapshot or embed can't be
+//! made with, is a miss as one that doesn't build is. Without the feature
+//! the test would be ignored, which the control refuses.
+
+mod copy;
 
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::time::{Duration, Instant};
 
-use gro_bench::lock::{DirLock, LockError, LockIoError, try_lock_dir};
-
-use crate::cmd::{Profile, cargo_target_dir};
+use crate::cmd::{Profile, cargo_dirs};
 use crate::error::XtaskError;
 use crate::snapshot::{self, SnapshotDir};
+
+use self::copy::Copy;
 
 /// The kept faults, from the workspace root.
 const FAULTS_FILE: &str = "crates/gro_cli/tests/escape/faults.json";
@@ -327,29 +320,41 @@ fn outcome(name: &str, stdout: &str) -> Outcome {
     }
 }
 
-/// Runs cargo from `root` with `args`, and `env` added to its environment,
-/// returning whether it succeeded and its stdout, its stderr kept for a
-/// failure's message.
-fn cargo(
-    root: &Path,
-    env: &[(&str, &str)],
-    args: &[String],
-) -> Result<(bool, String, String), XtaskError> {
-    println!("[xtask] cargo {}", args.join(" "));
+/// One cargo run: whether it succeeded, its output, and how long it took.
+struct Ran {
+    success: bool,
+    stdout: String,
+    stderr: String,
+    took: Duration,
+}
+
+impl Ran {
+    /// Its stdout, then its stderr.
+    fn output(&self) -> String {
+        format!("{}\n{}", self.stdout, self.stderr)
+    }
+}
+
+/// Runs cargo in `copy` with `args`, against `snapshot` for a test that runs
+/// from a snapshot build alone.
+fn cargo(copy: &Copy, snapshot: Option<&SnapshotDir>, args: &[String]) -> Result<Ran, XtaskError> {
+    let start = Instant::now();
     let output = Command::new("cargo")
         .args(args)
-        .envs(env.iter().copied())
-        .current_dir(root)
+        .envs(copy.cargo_env())
+        .envs(snapshot.map(SnapshotDir::env).into_iter().flatten())
+        .current_dir(&copy.root)
         .output()
         .map_err(|source| XtaskError::Spawn {
             display: "cargo".to_owned(),
             source,
         })?;
-    Ok((
-        output.status.success(),
-        String::from_utf8_lossy(&output.stdout).into_owned(),
-        String::from_utf8_lossy(&output.stderr).into_owned(),
-    ))
+    Ok(Ran {
+        success: output.status.success(),
+        stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
+        stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
+        took: start.elapsed(),
+    })
 }
 
 /// Whether a line of `output` begins with `expect`.
@@ -363,118 +368,27 @@ fn tail(text: &str) -> String {
     lines[lines.len().saturating_sub(30)..].join("\n")
 }
 
-/// A run's own state under cargo's target directory: the lock it holds
-/// for the whole run, the record of a fault while one is planted, and the
-/// record of the snapshot's directory while it's made from one.
-struct State {
-    dir: PathBuf,
-    /// Cargo's target directory, where the snapshot's directory is made.
-    target: PathBuf,
+/// Makes `copy`'s snapshot directory from the tree as it is.
+fn make_snapshot(copy: &Copy) -> Result<SnapshotDir, XtaskError> {
+    let env = copy.cargo_env();
+    let env: Vec<(&str, &str)> = env
+        .iter()
+        .map(|(key, value)| (*key, value.as_str()))
+        .collect();
+    snapshot::make_snapshot_dir(&copy.root, &copy.target, Profile::Debug, &env)
 }
 
-/// The planted file's path from the root.
-const PLANTED: &str = "planted";
-/// The planted file's original bytes.
-const ORIGINAL: &str = "original";
-/// The planted file's bytes with the fault in place.
-const FAULTED: &str = "faulted";
-/// There while the snapshot's directory is made from a planted fault.
-const SNAPSHOT: &str = "snapshot";
+/// A fault in place, taken out by [`Planted::restore`]. A run that ends
+/// first leaves it in the copy, which the next run's sync overwrites.
+struct Planted {
+    path: PathBuf,
+    original: String,
+}
 
-impl State {
-    fn path(&self, name: &str) -> PathBuf {
-        self.dir.join(name)
-    }
-
-    fn read(&self, name: &str) -> Result<Vec<u8>, XtaskError> {
-        let path = self.path(name);
-        fs::read(&path).map_err(|error| XtaskError::io("read", &path, error))
-    }
-
-    fn write(&self, name: &str, bytes: &[u8]) -> Result<(), XtaskError> {
-        let path = self.path(name);
-        fs::write(&path, bytes).map_err(|error| XtaskError::io("write", &path, error))
-    }
-
-    /// Takes the lock for this run, refusing while another run holds it,
-    /// then restores a file a killed run left planted.
-    fn lock(&self, root: &Path) -> Result<DirLock, XtaskError> {
-        let held = try_lock_dir(&self.dir).map_err(|error| match error {
-            LockError::Held { path, holder } => XtaskError::faults_input(format!(
-                "another run, process {}, holds {}: wait for it",
-                holder.as_deref().unwrap_or("unknown"),
-                path.display()
-            )),
-            LockError::Io(LockIoError { path, source }) => {
-                XtaskError::io("take the lock", &path, source)
-            }
-        })?;
-        self.recover(root)?;
-        Ok(held)
-    }
-
-    /// Restores a file a killed run left planted, if it still holds the
-    /// planted bytes, clears the record of one it never planted or already
-    /// restored, and refuses otherwise, since someone has edited it since.
-    fn recover(&self, root: &Path) -> Result<(), XtaskError> {
-        let Ok(file) = fs::read_to_string(self.path(PLANTED)) else {
-            return Ok(());
-        };
-        let path = root.join(&file);
-        let now = fs::read(&path).map_err(|error| XtaskError::io("read", &path, error))?;
-        if now == self.read(ORIGINAL)? {
-            return self.clear();
-        }
-        if now != self.read(FAULTED)? {
-            return Err(XtaskError::faults_input(format!(
-                "{file} was left planted by a run that was killed, and has changed since: check \
-                 it by hand against {}, then remove {}",
-                self.path(ORIGINAL).display(),
-                self.path(PLANTED).display()
-            )));
-        }
-        fs::write(&path, self.read(ORIGINAL)?)
-            .map_err(|error| XtaskError::io("restore", &path, error))?;
-        self.clear()?;
-        println!("[xtask] restored {file}, which a run that was killed left planted");
-        Ok(())
-    }
-
-    /// Makes the snapshot's directory from the checkout as it is, with a
-    /// fault planted when `faulted`, recorded before it's made, and the
-    /// record removed once a clean one is.
-    fn make_snapshot(&self, root: &Path, faulted: bool) -> Result<SnapshotDir, XtaskError> {
-        if faulted {
-            self.write(SNAPSHOT, b"")?;
-        }
-        let made = snapshot::make_snapshot_dir(root, &self.target, Profile::Debug, &[])?;
-        if !faulted {
-            let record = self.path(SNAPSHOT);
-            match fs::remove_file(&record) {
-                Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
-                    return Err(XtaskError::io("remove", &record, error));
-                }
-                _ => {}
-            }
-        }
-        Ok(made)
-    }
-
-    /// Whether the snapshot's directory was last made from a fault.
-    fn snapshot_faulted(&self) -> bool {
-        self.path(SNAPSHOT).exists()
-    }
-
-    /// Removes the record of a planted fault.
-    fn clear(&self) -> Result<(), XtaskError> {
-        let planted = self.path(PLANTED);
-        fs::remove_file(&planted).map_err(|error| XtaskError::io("remove", &planted, error))
-    }
-
-    /// Plants `fault` in `root`, recording the file first, so it's
-    /// restored even if this run is killed.
-    fn plant(&self, root: &Path, fault: &Fault) -> Result<Planted<'_>, XtaskError> {
-        let path = root.join(&fault.file);
+impl Planted {
+    /// Plants `fault` in `copy`.
+    fn plant(copy: &Copy, fault: &Fault) -> Result<Self, XtaskError> {
+        let path = copy.root.join(&fault.file);
         let original =
             fs::read_to_string(&path).map_err(|error| XtaskError::io("read", &path, error))?;
         if original.matches(&fault.old).count() != 1 {
@@ -483,94 +397,60 @@ impl State {
                 fault.name, fault.file
             )));
         }
-        let faulted = original.replacen(&fault.old, &fault.new, 1);
-        self.write(ORIGINAL, original.as_bytes())?;
-        self.write(FAULTED, faulted.as_bytes())?;
-        self.write(PLANTED, fault.file.as_bytes())?;
-        let mut planted = Planted {
-            state: self,
-            path,
-            original,
-            restored: false,
-        };
-        if let Err(error) = fs::write(&planted.path, faulted) {
-            planted.restored = true;
-            self.clear()?;
-            return Err(XtaskError::io("plant a fault in", &planted.path, error));
-        }
-        Ok(planted)
+        fs::write(&path, original.replacen(&fault.old, &fault.new, 1))
+            .map_err(|error| XtaskError::io("plant a fault in", &path, error))?;
+        Ok(Self { path, original })
+    }
+
+    /// Puts the original back.
+    fn restore(self) -> Result<(), XtaskError> {
+        fs::write(&self.path, self.original)
+            .map_err(|error| XtaskError::io("restore", &self.path, error))
     }
 }
 
-/// A fault in place, restored by [`Planted::restore`], or when dropped on
-/// an early return.
-struct Planted<'a> {
-    state: &'a State,
-    path: PathBuf,
-    original: String,
-    restored: bool,
+/// Whether `name` selects `fault`: its name, its promise, or the path from
+/// the root of the file it edits or its test is in.
+fn selects(name: &str, fault: &Fault) -> bool {
+    fault.name == name
+        || fault.promise.as_deref() == Some(name)
+        || fault.file == name
+        || fault
+            .test
+            .rsplit_once("::")
+            .is_some_and(|(path, _)| path == name)
 }
 
-impl Planted<'_> {
-    /// Puts the original back and removes the record.
-    fn restore(&mut self) -> Result<(), XtaskError> {
-        fs::write(&self.path, &self.original)
-            .map_err(|error| XtaskError::io("restore", &self.path, error))?;
-        self.restored = true;
-        self.state.clear()
-    }
-}
-
-impl Drop for Planted<'_> {
-    fn drop(&mut self) {
-        if !self.restored
-            && let Err(error) = self.restore()
-        {
-            eprintln!("[xtask] {error}: {} is left planted", self.path.display());
-        }
-    }
-}
-
-/// The faults `names` select, by a fault's name or its promise, all of
-/// them when `names` is empty.
+/// The faults `names` select ([`selects`]), all of them when `names` is
+/// empty.
 fn select(faults: Vec<Fault>, names: &[String]) -> Result<Vec<Fault>, XtaskError> {
-    if let Some(unknown) = names.iter().find(|name| {
-        !faults
-            .iter()
-            .any(|fault| &fault.name == *name || fault.promise.as_ref() == Some(*name))
-    }) {
+    if let Some(unknown) = names
+        .iter()
+        .find(|name| !faults.iter().any(|fault| selects(name, fault)))
+    {
         return Err(XtaskError::faults_input(format!(
-            "no fault is named {unknown} or breaks a promise of that name"
+            "no fault is named {unknown}, breaks a promise of that name, or has a file or a test \
+             there"
         )));
     }
     Ok(faults
         .into_iter()
-        .filter(|fault| {
-            names.is_empty()
-                || names
-                    .iter()
-                    .any(|name| &fault.name == name || fault.promise.as_ref() == Some(name))
-        })
+        .filter(|fault| names.is_empty() || names.iter().any(|name| selects(name, fault)))
         .collect())
 }
 
 /// Runs the controls, then plants each selected fault and runs its test,
 /// failing unless every control passed and every fault failed its test.
 pub fn faults(root: &Path, names: &[String]) -> Result<(), XtaskError> {
+    let start = Instant::now();
     let path = root.join(FAULTS_FILE);
     let text = fs::read_to_string(&path).map_err(|error| XtaskError::io("read", &path, error))?;
     let faults = select(
         parse_faults(&text).map_err(XtaskError::faults_input)?,
         names,
     )?;
-    let target = cargo_target_dir(root)?;
-    let state = State {
-        dir: target.join("xtask_faults"),
-        target,
-    };
-    let _lock = state.lock(root)?;
-    let mut runs = Vec::new();
-    for fault in &faults {
+    let mut located = Vec::new();
+    for fault in faults {
         let mut run = locate(root, &fault.test).map_err(XtaskError::faults_input)?;
         if let Some(case) = &fault.case {
             if run.libtest {
@@ -581,125 +461,121 @@ pub fn faults(root: &Path, names: &[String]) -> Result<(), XtaskError> {
             }
             run.name.clone_from(case);
         }
-        runs.push(run);
+        located.push((fault, run));
     }
-    let survived = control_and_plant(root, &state, &faults, &runs);
-    // the snapshot's directory made from the clean tree again, whatever
-    // the run did, or a killed run's
-    let remade = if state.snapshot_faulted() {
-        state.make_snapshot(root, false).map(drop)
-    } else {
-        Ok(())
-    };
-    if let (Err(_), Err(error)) = (&survived, &remade) {
-        eprintln!("[xtask] {error}: the snapshot's directory is left made from a fault");
+    // a target's faults together, so each target is relinked for its own
+    // alone; the sort is stable, so they keep the file's order otherwise
+    located.sort_by_cached_key(|(_, run)| run.test_args());
+
+    let copy = Copy::sync(root, &cargo_dirs(root)?)?;
+    println!("[xtask] planting in {}", copy.root.display());
+    control(&copy, &located)?;
+    let mut missed = Vec::new();
+    for (fault, run) in &located {
+        let planted = Planted::plant(&copy, fault)?;
+        let miss = try_fault(&copy, fault, run)?;
+        planted.restore()?;
+        if let Some(why) = miss {
+            println!("[xtask] MISSED {}", fault.name);
+            missed.push(format!("{} (by {}): {why}", fault.name, fault.test));
+        }
     }
-    let survived = survived?;
-    remade?;
-    if survived.is_empty() {
-        println!("\n[xtask] every fault failed its test ({})", faults.len());
+    println!(
+        "\n[xtask] {} of {} faults caught in {:.0}s",
+        located.len() - missed.len(),
+        located.len(),
+        start.elapsed().as_secs_f64()
+    );
+    if missed.is_empty() {
         Ok(())
     } else {
         Err(XtaskError::Failed(format!(
             "faults their tests didn't catch:\n  {}",
-            survived.join("\n  ")
+            missed.join("\n  ")
         )))
     }
 }
 
-/// Stage two's environment for `run` against `snapshot`, none for a test
-/// of a plain build.
-fn snapshot_env<'a>(
-    run: &TestRun,
-    snapshot: Option<&'a SnapshotDir>,
-) -> Vec<(&'static str, &'a str)> {
-    match snapshot {
-        Some(snapshot) if run.snapshot => snapshot.env().to_vec(),
-        _ => Vec::new(),
-    }
-}
-
-/// Runs each test of `runs` on the clean tree, then plants each of
-/// `faults` and runs its test, returning the faults not caught.
-fn control_and_plant(
-    root: &Path,
-    state: &State,
-    faults: &[Fault],
-    runs: &[TestRun],
-) -> Result<Vec<String>, XtaskError> {
-    // the clean tree's snapshot directory, for the controls of snapshot tests
-    let clean = if runs.iter().any(|run| run.snapshot) {
-        Some(state.make_snapshot(root, false)?)
+/// Runs each test of `located` once on the clean copy, failing on one that
+/// doesn't pass.
+fn control(copy: &Copy, located: &[(Fault, TestRun)]) -> Result<(), XtaskError> {
+    let clean = if located.iter().any(|(_, run)| run.snapshot) {
+        Some(make_snapshot(copy)?)
     } else {
         None
     };
     let mut controlled: Vec<&TestRun> = Vec::new();
-    for (fault, run) in faults.iter().zip(runs) {
+    for (fault, run) in located {
         if controlled.contains(&run) {
             continue;
         }
-        let env = snapshot_env(run, clean.as_ref());
-        let (_, stdout, stderr) = cargo(root, &env, &run.run_args())?;
-        match outcome(&run.name, &stdout) {
-            Outcome::Passed => controlled.push(run),
-            other => {
-                return Err(XtaskError::faults_input(format!(
-                    "{} is {other:?} on the clean tree, so no fault can show it holds anything:\n{}",
-                    fault.test,
-                    tail(&format!("{stdout}\n{stderr}"))
+        let ran = cargo(
+            copy,
+            clean.as_ref().filter(|_| run.snapshot),
+            &run.run_args(),
+        )?;
+        let outcome = outcome(&run.name, &ran.stdout);
+        println!(
+            "[xtask] clean: {} {outcome:?} in {:.1}s",
+            run.name,
+            ran.took.as_secs_f64()
+        );
+        if outcome != Outcome::Passed {
+            return Err(XtaskError::faults_input(format!(
+                "{} is {outcome:?} on the clean tree, so no fault can show it holds anything:\n{}",
+                fault.test,
+                tail(&ran.output())
+            )));
+        }
+        controlled.push(run);
+    }
+    Ok(())
+}
+
+/// Builds and runs `fault`'s test with it planted in `copy`, returning why
+/// it wasn't caught, or `None` when it was.
+fn try_fault(copy: &Copy, fault: &Fault, run: &TestRun) -> Result<Option<String>, XtaskError> {
+    let start = Instant::now();
+    let snapshot = if run.snapshot {
+        match make_snapshot(copy) {
+            Ok(snapshot) => Some(snapshot),
+            Err(error) => {
+                return Ok(Some(format!(
+                    "the plain fgro doesn't build with it, or the snapshot's directory can't be \
+                     made, and a fault that breaks what its test runs on isn't a test failing: \
+                     {error}"
                 )));
             }
         }
+    } else {
+        None
+    };
+    let built = cargo(copy, snapshot.as_ref(), &run.build_args())?;
+    let building = start.elapsed();
+    if !built.success {
+        return Ok(Some(format!(
+            "it doesn't build, and a compile error isn't a test failing:\n{}",
+            tail(&built.stderr)
+        )));
     }
-
-    let mut survived = Vec::new();
-    for (fault, run) in faults.iter().zip(runs) {
-        println!("\n[xtask] planting {} in {}", fault.name, fault.file);
-        let mut planted = state.plant(root, fault)?;
-        let faulted = if run.snapshot {
-            Some(state.make_snapshot(root, true).map_err(|error| {
-                XtaskError::faults_input(format!(
-                    "{}: planted, it keeps the plain fgro from building or the snapshot's \
-                     directory from being made with it, and a fault that breaks what its \
-                     test runs on isn't a test failing: {error}",
-                    fault.name
-                ))
-            })?)
-        } else {
-            None
-        };
-        let env = snapshot_env(run, faulted.as_ref());
-        let (built, _, stderr) = cargo(root, &env, &run.build_args())?;
-        if !built {
-            drop(planted);
-            return Err(XtaskError::faults_input(format!(
-                "{} doesn't build, and a compile error isn't a test failing:\n{}",
-                fault.name,
-                tail(&stderr)
-            )));
-        }
-        let (_, stdout, stderr) = cargo(root, &env, &run.run_args())?;
-        planted.restore()?;
-        let caught = outcome(&run.name, &stdout);
-        let output = format!("{stdout}\n{stderr}");
-        println!("[xtask] {}: {} {caught:?}", fault.name, run.name);
-        if caught != Outcome::Failed {
-            survived.push(format!(
-                "{} ({} {caught:?}, in {})",
-                fault.name, run.name, fault.test
-            ));
-        } else if !shows(&fault.expect, &output) {
-            // the test failed, but for another property than the fault's
-            survived.push(format!(
-                "{} ({} failed, but no line begins `{}`; its failure:\n{})",
-                fault.name,
-                run.name,
-                fault.expect,
-                tail(&output)
-            ));
-        }
-    }
-    Ok(survived)
+    let ran = cargo(copy, snapshot.as_ref(), &run.run_args())?;
+    println!(
+        "[xtask] {}: built in {:.1}s, run in {:.1}s",
+        fault.name,
+        building.as_secs_f64(),
+        ran.took.as_secs_f64()
+    );
+    let output = ran.output();
+    Ok(match outcome(&run.name, &ran.stdout) {
+        Outcome::Failed if shows(&fault.expect, &output) => None,
+        // the test failed, but for another property than the fault's
+        Outcome::Failed => Some(format!(
+            "it failed, but no line begins `{}`; its failure:\n{}",
+            fault.expect,
+            tail(&output)
+        )),
+        other => Some(format!("{other:?}")),
+    })
 }
 
 #[cfg(test)]
@@ -909,13 +785,13 @@ mod tests {
     }
 
     #[test]
-    fn faults_are_selected_by_name_or_promise() {
+    fn faults_are_selected_by_name_promise_or_file() {
         let fault = |name: &str, promise: Option<&str>| Fault {
             name: name.into(),
             promise: promise.map(Into::into),
-            test: String::new(),
+            test: format!("tests/{name}.rs::t"),
             case: None,
-            file: String::new(),
+            file: "src/a.rs".into(),
             old: String::new(),
             new: String::new(),
             expect: String::new(),
@@ -936,6 +812,14 @@ mod tests {
         assert_eq!(
             names(select(all.clone(), &["census_a".into()]).unwrap()),
             ["census_a"]
+        );
+        assert_eq!(
+            names(select(all.clone(), &["src/a.rs".into()]).unwrap()).len(),
+            3
+        );
+        assert_eq!(
+            names(select(all.clone(), &["tests/P3_b.rs".into()]).unwrap()),
+            ["P3_b"]
         );
         assert!(select(all, &["P9".into()]).is_err());
     }

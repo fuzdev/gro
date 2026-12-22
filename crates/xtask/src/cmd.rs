@@ -45,12 +45,22 @@ impl Profile {
     }
 }
 
-/// Cargo's target directory, where final artifacts land
-/// (`<target>/<profile>/fgro`), as `cargo metadata` in `root` reports it, so
-/// `CARGO_TARGET_DIR` or `build.target-dir` is honored. The V8 archive's path
-/// doesn't depend on it: `.cargo/config.toml` names it relative to the
+/// The directories cargo builds a workspace into, as `cargo metadata`
+/// reports them, so the environment and cargo's config are honored.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CargoDirs {
+    /// Where final artifacts land (`<target>/<profile>/fgro`):
+    /// `CARGO_TARGET_DIR` or `build.target-dir` moves it.
+    pub target: PathBuf,
+    /// Where everything else does, the target directory unless
+    /// `CARGO_BUILD_BUILD_DIR` or `build.build-dir` moves it.
+    pub build: PathBuf,
+}
+
+/// The [`CargoDirs`] of the workspace at `root`. The V8 archive's path
+/// doesn't depend on them: `.cargo/config.toml` names it relative to the
 /// checkout.
-pub fn cargo_target_dir(root: &Path) -> Result<PathBuf, XtaskError> {
+pub fn cargo_dirs(root: &Path) -> Result<CargoDirs, XtaskError> {
     let output = Command::new("cargo")
         .args(["metadata", "--locked", "--no-deps", "--format-version", "1"])
         .current_dir(root)
@@ -64,14 +74,25 @@ pub fn cargo_target_dir(root: &Path) -> Result<PathBuf, XtaskError> {
         .success()
         .then(|| serde_json::from_slice::<serde_json::Value>(&output.stdout).ok())
         .flatten()
-        .and_then(|metadata| metadata["target_directory"].as_str().map(PathBuf::from))
+        .and_then(|metadata| {
+            let dir = |key: &str| metadata[key].as_str().map(PathBuf::from);
+            Some(CargoDirs {
+                target: dir("target_directory")?,
+                build: dir("build_directory")?,
+            })
+        })
         .ok_or_else(|| {
             XtaskError::Failed(format!(
-                "cargo metadata reported no target_directory ({}): {}",
+                "cargo metadata reported no target_directory and build_directory ({}): {}",
                 output.status,
                 String::from_utf8_lossy(&output.stderr).trim()
             ))
         })
+}
+
+/// Cargo's target directory alone ([`CargoDirs::target`]).
+pub fn cargo_target_dir(root: &Path) -> Result<PathBuf, XtaskError> {
+    cargo_dirs(root).map(|dirs| dirs.target)
 }
 
 /// Runs `program` (found on `PATH`) from `root`.
@@ -158,8 +179,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn cargo_reports_the_target_directory() {
-        let target = cargo_target_dir(&crate::root()).unwrap();
-        assert!(target.is_absolute(), "{target:?}");
+    fn cargo_reports_its_directories() {
+        let dirs = cargo_dirs(&crate::root()).unwrap();
+        assert!(
+            dirs.target.is_absolute() && dirs.build.is_absolute(),
+            "{dirs:?}"
+        );
     }
 }

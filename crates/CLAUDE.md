@@ -203,19 +203,22 @@ Most suites' module docs have what they hold and what they need. What a plain
   promise with a test on its row that must fail with it planted, or a
   stated reason for none. Each fault also names its `expect`, what a line of
   the failure begins with when the fault's own check fails, so another
-  check failing first isn't a catch. A fault with no promise is named
+  check failing first isn't a catch; the census refuses one that many
+  failures print. A fault with no promise is named
   `plan_`, breaking the plan's grants or refusals, `suite_`, breaking a
   part of the suite, `box_`, breaking the box's start or a wall of it as
   installed that no promise names, or `fs_`, breaking the builtin `fs` or
   its Node twin where a walk's invariant sees it (`gro_cli`'s
   `tests/host/differential.rs`, the walks alone on each runtime). The
   escape suite's census, in the gate, holds each fault to the tree;
-  `cargo xtask faults [NAME...]` plants each in this checkout and runs its
-  test. It rebuilds
-  for each fault, too slow for `cargo xtask check`, so its gate is CI's
-  `faults` job; locally, run it after changing a fault's file or test. A
+  `cargo xtask faults [NAME...]` plants each in a copy of this checkout,
+  under the target directory, and runs its test, so the checkout can be
+  edited meanwhile. It rebuilds for each fault, too slow for
+  `cargo xtask check`, so its gate is CI's `faults` job; locally, after
+  changing a fault's file or test, run that file's: a name is a fault's, a
+  promise's, or the path of the file edited or tested. A
   fault whose test runs from a snapshot build alone is run with the
-  `snapshot` feature, against the snapshot's directory made again with the
+  `snapshot` feature, against the copy's snapshot directory made with the
   fault planted, so it needs what `cargo xtask build` and that test need
   (the checkout's `node_modules`, and `strace` for `start_refused.rs`). A
   fault whose text moved is redone or deleted, never skipped.

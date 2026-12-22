@@ -19,9 +19,10 @@
 //! - `vendor-patch <name>` regenerates `vendor/<name>.patch` from the
 //!   vendored tree ([`vendor`])
 //! - `faults [NAME...]` plants each of the escape suite's kept faults, or
-//!   those named by fault or promise, and fails unless each one's test
-//!   fails ([`faults`]); too slow for `check`, so CI's `faults` job runs
-//!   it, while the census holds the table to the tree in the gate
+//!   those named by fault, promise, or file, in a copy of the checkout, and
+//!   fails unless each one's test fails ([`faults`]); too slow for `check`,
+//!   so CI's `faults` job runs it, while the census holds the table to the
+//!   tree in the gate
 //! - `bench <suite.json>` and `bench report`: the measurement harness
 //!   ([`bench`](mod@bench))
 //!
@@ -34,12 +35,12 @@
 //! that isn't its published crate plus its patch, or that `vendor/README.md`
 //! doesn't describe, a checkout or environment `check-reproducible` can't
 //! hold to its claim, a builder path in the text the binary carries, and
-//! a kept fault that no longer applies or doesn't build, or whose test
-//! doesn't pass on the clean tree);
+//! a kept fault that no longer applies, or whose test doesn't pass on the
+//! clean tree);
 //! `1` anything else
 //! (an artifact or linked checkout changing mid-run, a failed read or write,
-//! a failed fetch, two builds that differ, a kept fault its test didn't
-//! catch). A program a step ran exits with
+//! a failed fetch, two builds that differ, a kept fault that doesn't build
+//! or that its test didn't catch). A program a step ran exits with
 //! its own code. Each failure ([`error::XtaskError`], whose `exit_code` is the full mapping)
 //! prints once, to stderr; `--help` prints to stdout and exits `0`. A failed
 //! bench run records nothing.
@@ -129,7 +130,8 @@ enum Subcommand {
 #[derive(FromArgs)]
 #[argh(subcommand, name = "faults")]
 struct Faults {
-    /// faults to plant, by name or by the promise they break (default: all)
+    /// faults to plant, by name, by the promise they break, or by the file
+    /// they edit or their test is in, from the root (default: all)
     #[argh(positional)]
     names: Vec<String>,
 }
