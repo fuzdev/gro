@@ -393,6 +393,37 @@ impl Found {
                 .insert(key, (flags, format!("{} in {instance:?}", detail())));
         }
     }
+
+    /// Adds what `later` found, of instances after this one's: on a tie of
+    /// flags the earlier instance stays, so the split decides nothing.
+    fn add(&mut self, later: Self) {
+        for (property, met) in later.met {
+            *self.met.entry(property).or_default() += met;
+        }
+        for (key, failure) in later.failed {
+            if self
+                .failed
+                .get(&key)
+                .is_none_or(|(fewest, _)| failure.0 < *fewest)
+            {
+                self.failed.insert(key, failure);
+            }
+        }
+    }
+}
+
+/// Splits `instances` among the cores and runs `of` on each part, the
+/// results in the parts' order.
+fn on_every_core<T: Send>(instances: &[Instance], of: impl Fn(&[Instance]) -> T + Sync) -> Vec<T> {
+    let threads = std::thread::available_parallelism().map_or(1, usize::from);
+    std::thread::scope(|scope| {
+        // collected first: joining as they're spawned would run one at a time
+        let parts: Vec<_> = instances
+            .chunks(instances.len().div_ceil(threads))
+            .map(|part| scope.spawn(|| of(part)))
+            .collect();
+        parts.into_iter().map(|part| part.join().unwrap()).collect()
+    })
 }
 
 /// Holds the properties of one instance's answers, `fewer` each planned
@@ -543,33 +574,69 @@ const EXACT: [[&str; 2]; 4] = [
     ["exact executes", "exact executes listed"],
 ];
 
+/// Each instance's answers, or its plan's refusal.
+type Answers = HashMap<Instance, Result<Access, PlanRefusal>>;
+
+/// Holds everything about `instance`'s answer: whether it's refused, its
+/// properties beside the instances with a flag fewer, and the exact list.
+fn hold_answer(instance: &Instance, answers: &Answers, found: &mut Found) {
+    // the plan refuses exactly what its module doc owes
+    let owed = owed_refusal(instance);
+    let refused = answers[instance].as_ref().err();
+    let agrees = match (owed, refused) {
+        (None, None) => true,
+        (Some(owed), Some(refusal)) => owed.is(refusal),
+        _ => false,
+    };
+    if !agrees {
+        let key = format!("refused {:?}, owed {owed:?}", refused.is_some());
+        found.fail(key, instance, || {
+            refused.map_or_else(|| "planned".into(), ToString::to_string)
+        });
+    }
+    let Ok(it) = &answers[instance] else {
+        return;
+    };
+    let fewer: Vec<_> = each_one_fewer(instance)
+        .into_iter()
+        .filter_map(|(flag, fewer)| Some((flag, answers[&fewer].as_ref().ok()?)))
+        .collect();
+    let without_write = instance.write.and_then(|_| {
+        answers[&Instance {
+            write: None,
+            ..*instance
+        }]
+            .as_ref()
+            .ok()
+    });
+    hold(instance, it, &fewer, without_write, found);
+    if it.exact.program {
+        found.met("exact a program");
+    }
+    for i in 0..RIGHTS.len() {
+        if it.exact.granted[i] {
+            found.met(EXACT[i][0]);
+        }
+        if it.exact.listed[i] {
+            found.met(EXACT[i][1]);
+        }
+    }
+    for (key, detail) in &it.exact.failed {
+        found.fail(key.clone(), instance, || detail.clone());
+    }
+}
+
 #[test]
 fn the_plan_holds_its_promises_over_every_instance() {
     let instances = instances();
-    // planned on every core, each instance once
-    let threads = std::thread::available_parallelism().map_or(1, usize::from);
-    let answers: HashMap<Instance, Result<Access, PlanRefusal>> = std::thread::scope(|scope| {
-        // every thread spawned before any is joined
-        #[expect(
-            clippy::needless_collect,
-            reason = "joining as they're spawned would run one thread at a time"
-        )]
-        let chunks: Vec<_> = instances
-            .chunks(instances.len().div_ceil(threads))
-            .map(|chunk| {
-                scope.spawn(move || {
-                    chunk
-                        .iter()
-                        .map(|instance| (*instance, access(instance)))
-                        .collect::<Vec<_>>()
-                })
-            })
-            .collect();
-        chunks
-            .into_iter()
-            .flat_map(|chunk| chunk.join().unwrap())
-            .collect()
-    });
+    let answers: Answers = on_every_core(&instances, |part| {
+        part.iter()
+            .map(|instance| (*instance, access(instance)))
+            .collect::<Vec<_>>()
+    })
+    .into_iter()
+    .flatten()
+    .collect();
     let mut found = Found::default();
     // each instance `run_box` holds to the kernel is one planned here,
     // reported beside the properties, so a fault's own check still runs
@@ -580,54 +647,16 @@ fn the_plan_holds_its_promises_over_every_instance() {
             });
         }
     }
-    let mut planned = 0;
-    for instance in &instances {
-        // the plan refuses exactly what its module doc owes
-        let owed = owed_refusal(instance);
-        let refused = answers[instance].as_ref().err();
-        let agrees = match (owed, refused) {
-            (None, None) => true,
-            (Some(owed), Some(refusal)) => owed.is(refusal),
-            _ => false,
-        };
-        if !agrees {
-            let key = format!("refused {:?}, owed {owed:?}", refused.is_some());
-            found.fail(key, instance, || {
-                refused.map_or_else(|| "planned".into(), ToString::to_string)
-            });
+    for part in on_every_core(&instances, |part| {
+        let mut found = Found::default();
+        for instance in part {
+            hold_answer(instance, &answers, &mut found);
         }
-        let Ok(it) = &answers[instance] else {
-            continue;
-        };
-        planned += 1;
-        let fewer: Vec<_> = each_one_fewer(instance)
-            .into_iter()
-            .filter_map(|(flag, fewer)| Some((flag, answers[&fewer].as_ref().ok()?)))
-            .collect();
-        let without_write = instance.write.and_then(|_| {
-            answers[&Instance {
-                write: None,
-                ..*instance
-            }]
-                .as_ref()
-                .ok()
-        });
-        hold(instance, it, &fewer, without_write, &mut found);
-        if it.exact.program {
-            found.met("exact a program");
-        }
-        for i in 0..RIGHTS.len() {
-            if it.exact.granted[i] {
-                found.met(EXACT[i][0]);
-            }
-            if it.exact.listed[i] {
-                found.met(EXACT[i][1]);
-            }
-        }
-        for (key, detail) in &it.exact.failed {
-            found.fail(key.clone(), instance, || detail.clone());
-        }
+        found
+    }) {
+        found.add(part);
     }
+    let planned = answers.values().filter(|answer| answer.is_ok()).count();
     assert!(
         planned > instances.len() / 2,
         "{planned} of {}",

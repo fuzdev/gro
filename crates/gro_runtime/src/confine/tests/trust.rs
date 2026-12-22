@@ -358,7 +358,8 @@ fn the_store_is_held_out_of_every_rule_that_writes() {
                 rule: dir,
                 source: RuleSource::Flag(DirFlag::Write),
                 holds,
-            })
+            }),
+            "a write flag's rule, holding the store: {holds}"
         );
     }
     let run_write = RunWriteGrant {

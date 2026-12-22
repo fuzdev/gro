@@ -889,8 +889,8 @@ fn every_promise_is_held_or_its_gap_stated() {
     );
 }
 
-/// The kept faults, each planted by `cargo xtask faults`, which fails
-/// unless the test it names fails.
+/// The kept faults, each planted by `cargo xtask faults` in a copy of the
+/// checkout, which fails unless the test it names fails.
 const FAULTS: &str = "crates/gro_cli/tests/escape/faults.json";
 
 /// The keys of a fault in [`FAULTS`], `expect` among them, what a line of
@@ -901,6 +901,55 @@ const FAULTS: &str = "crates/gro_cli/tests/escape/faults.json";
 const FAULT_KEYS: [&str; 8] = [
     "name", "promise", "what", "test", "expect", "file", "old", "new",
 ];
+
+/// Whether `expect` can tell the check it's for from the others its test
+/// makes: past what every assertion prints and a promise's bare name, it says
+/// something.
+fn names_a_check(expect: &str) -> bool {
+    const PRINTED_BY_ANY: [&str; 4] = [
+        "assertion `left == right` failed",
+        "assertion `left != right` failed",
+        "assertion failed",
+        "  left: ",
+    ];
+    let own = PRINTED_BY_ANY
+        .iter()
+        .find_map(|printed| expect.strip_prefix(printed))
+        .unwrap_or(expect)
+        .trim_matches([':', ' ']);
+    let bare = ["", "None", "true", "false", "Ok(())", "[]", "{}"].contains(&own)
+        || own.bytes().all(|byte| byte.is_ascii_digit());
+    !bare && !PROMISES.iter().any(|promise| promise.id == own)
+}
+
+#[test]
+fn an_expect_many_failures_print_names_no_check() {
+    for expect in [
+        "",
+        "P6 ",
+        "  left: None",
+        "  left: Ok(())",
+        "  left: 3",
+        "assertion `left == right` failed",
+        "assertion `left == right` failed: ",
+        "assertion failed: ",
+    ] {
+        assert!(!names_a_check(expect), "{expect:?}");
+    }
+    for expect in [
+        "P6 --allow-write= (run)",
+        "  left: [\"/ dev rw\"",
+        "assertion `left == right` failed: /o/r",
+    ] {
+        assert!(names_a_check(expect), "{expect:?}");
+    }
+}
+
+/// Whether the file at `path`, from the root, is a test's or the box's model,
+/// which only tests build.
+fn is_test_code(path: &str) -> bool {
+    path.contains("/tests/") || path.ends_with("/tests.rs") || path.contains("/confine/model/")
+}
 
 /// Every kept fault still applies, its text occurring exactly once in its
 /// file, and breaks a promise by a test on that promise's row (or, with no
@@ -950,8 +999,21 @@ fn every_promise_has_a_kept_fault_that_still_applies() {
             wrong.push(format!("{name}: says nothing, or changes nothing"));
         }
         let test = field("test");
-        if field("expect").is_empty() {
-            wrong.push(format!("{name}: an empty or non-string `expect`"));
+        if !names_a_check(field("expect")) {
+            wrong.push(format!(
+                "{name}: its `expect` {:?} is a line many failures print, so it tells no check \
+                 from another: have the check print a message of its own",
+                field("expect")
+            ));
+        }
+        // a fault of the suite's own, and no other, breaks no shipped code
+        let suite = name.starts_with("suite_");
+        if suite != is_test_code(field("file")) {
+            wrong.push(format!(
+                "{name}: a `suite_` fault edits the suite or its model, and any other what ships, \
+                 not {}",
+                field("file")
+            ));
         }
         match fault["promise"].as_str() {
             Some(id) => {

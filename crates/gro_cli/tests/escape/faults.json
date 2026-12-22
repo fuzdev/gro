@@ -15,7 +15,7 @@
 			"promise": "P1",
 			"what": "a write flag or an `--allow-run-write=` directory above the root is planned, not refused, so the run writes the policy file",
 			"test": "crates/gro_runtime/src/confine/tests/properties.rs::the_plan_holds_its_promises_over_every_instance",
-			"expect": "P1 ",
+			"expect": "P1 (run): ",
 			"file": "crates/gro_runtime/src/confine/plan.rs",
 			"old": "real != root && root.starts_with(real)",
 			"new": "false && real != root && root.starts_with(real)"
@@ -95,7 +95,7 @@
 			"promise": "P6",
 			"what": "any grant flag drops the tool directories' rules, so adding one narrows the box",
 			"test": "crates/gro_runtime/src/confine/tests/properties.rs::the_plan_holds_its_promises_over_every_instance",
-			"expect": "P6 ",
+			"expect": "P6 --allow-",
 			"file": "crates/gro_runtime/src/confine/plan.rs",
 			"old": "if dir.in_node_modules() && facts.node_modules != NodeModules::Directory {",
 			"new": "if !inputs.flags.is_empty() || dir.in_node_modules() && facts.node_modules != NodeModules::Directory {"
@@ -105,7 +105,7 @@
 			"promise": "P6",
 			"what": "gro's `fs` roots let a `remove` or `rename` take a root's directory, or one holding a root, so an op moves a flag's directory away",
 			"test": "crates/gro_runtime/src/host/fs/roots/tests.rs::a_rename_or_a_remove_beneath_a_handle_is_held_to_the_roots",
-			"expect": "  left: Ok(())",
+			"expect": "assertion `left == right` failed: /o/r",
 			"file": "crates/gro_runtime/src/host/fs/roots.rs",
 			"old": "if self.beneath.iter().any(|root| at_or_beneath(root, path)) {",
 			"new": "if false && self.beneath.iter().any(|root| at_or_beneath(root, path)) {"
@@ -125,7 +125,7 @@
 			"promise": "P7",
 			"what": "a writing rule holding the store's directory goes unseen",
 			"test": "crates/gro_runtime/src/confine/tests/trust.rs::the_store_is_held_out_of_every_rule_that_writes",
-			"expect": "  left: None",
+			"expect": "assertion `left == right` failed: a write flag's rule, holding the store: true",
 			"file": "crates/gro_runtime/src/confine/trust.rs",
 			"old": "(holds || lies_in).then_some",
 			"new": "lies_in.then_some"
