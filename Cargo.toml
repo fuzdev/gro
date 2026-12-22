@@ -125,6 +125,11 @@ panic = "warn"
 todo = "warn"
 unwrap_used = "warn"
 
+# Line tables keep a panic's file and line; the rest of the debug information is
+# most of what relinking the test binaries writes.
+[profile.dev]
+debug = "line-tables-only"
+
 [profile.release]
 lto = true
 codegen-units = 1
