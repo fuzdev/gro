@@ -180,7 +180,7 @@ jobs:
     # planted in, then an incremental rebuild and a run per fault; a fault
     # whose test runs from a snapshot build alone also rebuilds the plain fgro
     # and remakes the snapshot's directory.
-    timeout-minutes: 45
+    timeout-minutes: 30
 
     steps:
       # persist-credentials: false keeps the GITHUB_TOKEN out of .git/config (no
