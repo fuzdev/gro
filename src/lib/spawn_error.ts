@@ -17,7 +17,8 @@ import { is_error_class_named } from './internal/error_class.ts';
  * without execute permission, or one the module refuses (`.bat`, `.cmd`, a format that's neither
  * `#!` nor ELF); `not_granted` is a name outside what the handle allows, or an environment
  * a narrowed root can't give; `launch_failed` is a pinned program that couldn't start, its
- * `cause` saying which and why, and that cause's own `cause` what stopped it: Node's error, the
+ * `cause` saying which and why, and that cause's own `cause` what stopped it: Node's error, an
+ * explanation naming the call's `cwd` when no directory can be reached there now, the
  * call's `signal`'s reason when it had already aborted, or the stat's error when a `#!` script's
  * found path no longer resolves; a `#!` script whose found path now leads to another file has
  * the explanation alone.

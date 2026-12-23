@@ -19,6 +19,7 @@ import { SpawnError } from '../spawn_error.ts';
 import { dispose_abort_listener } from './abort_listener.ts';
 import { create_record, freeze_methods } from './records.ts';
 import type { OutputFeed } from './spawn_capture.ts';
+import { to_cwd_error } from './spawn_resolve.ts';
 
 // copied at load rather than imported by name, as `spawn.ts` copies the functions it calls,
 // the signals' numbers by name into a null-prototype record
@@ -44,9 +45,16 @@ export const EXIT_DRAIN_MS = 2000;
  */
 const STOP_GRACE_MS = 2000;
 
-export const to_launch_error = (name: string, path: string, error: unknown): SpawnError =>
+export const to_launch_error = (
+	name: string,
+	run_path: string,
+	cwd: string,
+	error: unknown
+): SpawnError =>
 	new SpawnError('launch_failed', name, {
-		cause: new Error(`${name} at ${path} didn't start`, { cause: error })
+		cause: new Error(`${name} at ${run_path} didn't start`, {
+			cause: to_cwd_error(cwd, error) ?? error
+		})
 	});
 
 const to_result = (
@@ -108,7 +116,7 @@ export class ChildWatch {
 	#abort_listener: Disposable | null = null;
 	#drain_cut = false;
 
-	constructor(name: string, pin: string, child: ChildProcess, group: boolean) {
+	constructor(name: string, run_path: string, cwd: string, child: ChildProcess, group: boolean) {
 		this.child = child;
 		this.group = group;
 		this.closed = new Promise((resolve) => {
@@ -119,7 +127,7 @@ export class ChildWatch {
 			child.on('spawn', resolve);
 			// also fires for a failed `kill` of a running child, which isn't a launch failure
 			child.on('error', (error) => {
-				if (child.pid === undefined) reject(to_launch_error(name, pin, error));
+				if (child.pid === undefined) reject(to_launch_error(name, run_path, cwd, error));
 			});
 		});
 		this.started.catch(ignore_error);

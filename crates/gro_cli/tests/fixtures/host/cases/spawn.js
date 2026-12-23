@@ -96,6 +96,17 @@ const called = async (/** @type {() => Promise<unknown>} */ call) => {
 	}
 };
 
+/** What a call that launched nothing rejected with, as `called` shows it, and what its cause's own
+ * cause says up to its first `:`, after which gro's holds the OS's words. */
+const unlaunched = async (/** @type {() => Promise<unknown>} */ call) => {
+	try {
+		return { fulfilled: show_result(await call()) };
+	} catch (/** @type {any} */ error) {
+		const why = relative(error?.cause?.cause?.message);
+		return { rejected: show_error(error), why: typeof why === 'string' ? why.split(':')[0] : why };
+	}
+};
+
 /** What a call settled to, as `called` shows it, its `stdout` with the project's path as
  * `{project}`. */
 const called_relative = async (/** @type {() => Promise<unknown>} */ call) => {
@@ -494,9 +505,25 @@ export default async (ns, [scenario, cwd], _print, /** @type {any} */ load) => {
 			await scratch.write('built', '#!/bin/sh\nprintf built\n');
 			await scratch.set_mode('built', 0o755);
 			const built = spawn.program_in(scratch, 'built');
+			// a directory removed since its handle was made, and one with a file in its place
+			await scratch.mkdir('gone');
+			const gone = scratch.dir('gone');
+			await scratch.remove('gone');
+			await scratch.mkdir('replaced');
+			const replaced = scratch.dir('replaced');
+			await scratch.remove('replaced');
+			await scratch.write('replaced', '');
+			// a script whose interpreter is missing, called through a link to it
+			await scratch.write('no_interpreter', `#!${project}/spawn_scratch/missing\n`);
+			await scratch.set_mode('no_interpreter', 0o755);
+			await scratch.symlink('to_no_interpreter', 'no_interpreter');
+			const linked = spawn.program_in(scratch, 'to_no_interpreter');
 			return {
 				built: show_program(built),
 				ran: await called(() => built.out([])),
+				cwd_gone: await unlaunched(() => built.out([], { cwd: gone })),
+				cwd_replaced: await unlaunched(() => built.out([], { cwd: replaced })),
+				linked: (await called(() => linked.out([]))).rejected,
 				links: Object.fromEntries(
 					['inside', 'absolute', 'escape', 'dangling', 'loop'].map((name) => [
 						name,

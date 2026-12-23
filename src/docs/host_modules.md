@@ -49,7 +49,8 @@ Its `message` is exactly `kind: target`, on both runtimes and every filesystem, 
 What the OS or the module said of a failure is its `cause`, by one rule:
 where the module has an explanation of its own, the `cause` is a plain `Error` holding it,
 like `../x climbs above /p` for an `outside_root` or `tool at /p/tool can't be read` for a `not_executable`,
-whose own `cause` is the error the failure came from, when there is one (Node's error, an abort's reason, the `FsError` a spawn lookup met);
+whose own `cause` is the error the failure came from, when there is one (Node's error, an abort's reason, the `FsError` a spawn lookup met,
+or, for a launch that failed because no directory can be reached at its `cwd`, an explanation naming it);
 where the module has nothing to add, the `cause` is that error, unchanged (an fs op's Node error, a stream's error);
 and an error with nothing to say beyond its kind and target has no `cause`, like `env`'s `not_granted`, a walk's `not_found` or `not_a_directory`, and `watch.dir` on a missing directory.
 So a program that prints `message` prints the same text wherever it runs, and one that shows a failure to a person prints the chain of causes too,
@@ -406,7 +407,10 @@ const result = await check.closed;
   A signal is named, like `SIGTERM`, and numbered, so a shell's exit code for it is `128 + signal_number` with nothing more imported,
   and a stopped call's result, below, carries both too.
   A program that can't start throws `SpawnError` of kind `launch_failed`, as does a script whose found path now leads to another file.
+  When a launch fails because no directory can be reached at the call's `cwd`, its cause's `cause` names that directory.
   A captured call that can't allocate memory for a stream rejects with `RangeError` once the child has ended, a child still running killed first.
+  So does an `out` whose stdout or stderr is longer than a string holds, about 512 MiB, which takes a `max_bytes` past the default;
+  on gro that's its length in bytes, whatever its characters. `out_bytes` returns it.
   `not_found`, `not_executable`, `not_granted`, and `launch_failed` are the kinds,
   matched with `is_spawn_error(error, kind?)` from `@fuzdev/gro/spawn_error.ts`.
 - `program.start(args, options?)` resolves to a `SpawnChild` once the child is running,

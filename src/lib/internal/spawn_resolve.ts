@@ -261,6 +261,23 @@ export const check_run_path = (
 	}
 };
 
+/**
+ * The explanation of a launch that failed with `error` because no directory can be reached at `cwd`
+ * now, or `null` when one can, even one this user can't enter, or the launch failed another way.
+ * Node's own error names the program, or no path, when it's the `cwd` that failed.
+ */
+export const to_cwd_error = (cwd: string, error: unknown): Error | null => {
+	try {
+		// the `/` refuses a file at `cwd`, as the child's change to it does
+		statSync(`${cwd}/`);
+	} catch (stat_error) {
+		// the launch failed another way, as with too many open files
+		if ((stat_error as { code?: unknown }).code !== (error as { code?: unknown }).code) return null;
+		return new Error(`its working directory ${cwd} can't be opened`, { cause: stat_error });
+	}
+	return null;
+};
+
 const to_refused_extension_error = (name: string, path: string): SpawnError =>
 	new SpawnError('not_executable', name, {
 		cause: new Error(`${name} at ${path} is a .bat or .cmd file, which only a shell runs`)

@@ -52,11 +52,25 @@ const pipe_mapped = async (
 };
 
 /**
+ * Matches where a path starts: not after a character that usually makes it the rest of a longer path, a
+ * glob, or a URL, reading past ANSI codes, which end in a letter, to the character before them.
+ * An `=` may come before a path, as in `--config=/a`.
+ */
+const PATH_START = '(?<=(?:^|[^\\p{L}\\p{M}\\p{N}_.\\-+@~%#*/)\\]}])(?:\\x1b\\[[0-9;]*[A-Za-z])*)';
+
+/**
+ * Matches where a path's last segment ends: not before a character that would continue
+ * its name, reading past ANSI codes as `PATH_START` does.
+ */
+const PATH_END = '(?!(?:\\x1b\\[[0-9;]*[A-Za-z])*[\\p{L}\\p{M}\\p{N}_.\\-+@~%=#])';
+
+/**
  * Maps a child's piped output to `targets` with `cwd` replaced, keeping its ANSI codes when
  * `colors` and stripping them when not, so a child forced to color writes plain output where the
  * caller's output isn't colored.
  * The output is mapped a whole line at a time, so a path split across two reads is replaced,
- * and `cwd` is replaced only where its last segment ends, so `/a/proj` leaves `/a/proj2` alone.
+ * and `cwd` is replaced only as a whole path or the start of one, so `/a/proj` leaves `/a/proj2`,
+ * `/b/a/proj`, and `file:///a/proj` alone.
  * @param replacement - what `cwd` becomes in the output, inserted as is
  * @param cwd - the absolute path to replace
  * @param targets - where the output goes
@@ -75,8 +89,7 @@ export const map_child_process_output_cwd = (
 	const cwd_escaped = strip_end(cwd, '/').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 	// a cwd of `/` names every path, so none is shortened
 	if (!cwd_escaped) return pipe_both(child, color, targets);
-	// not followed by a character that would continue its last segment's name
-	const cwd_reg_exp = new RegExp(cwd_escaped + '(?![\\p{L}\\p{N}_.\\-+@~%=#])', 'gu');
+	const cwd_reg_exp = new RegExp(PATH_START + cwd_escaped + PATH_END, 'gu');
 
 	// a function, so a `$` in the replacement is never read as a pattern
 	return pipe_both(child, (data) => color(data).replace(cwd_reg_exp, () => replacement), targets);

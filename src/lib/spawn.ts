@@ -432,7 +432,8 @@ export interface SpawnProgram {
 	 * @throws `SpawnError` - `launch_failed`, also for a `signal` already aborted or a script
 	 * whose found path now leads to another file
 	 * @throws `RangeError` - when memory for a stream can't be allocated, a child still running
-	 * killed first
+	 * killed first, or when a stream is longer than a string holds, about 512 MiB, which can count its
+	 * bytes rather than its characters
 	 */
 	out(args: ReadonlyArray<string>, options?: SpawnOutOptions): Promise<SpawnOutput>;
 	/**
@@ -648,7 +649,7 @@ const launch = (
 			})
 		);
 	} catch (error) {
-		throw to_launch_error(name, run_path, error);
+		throw to_launch_error(name, run_path, cwd, error);
 	}
 };
 
@@ -918,8 +919,7 @@ const launch_watched = (
 	stdio: SpawnOptions['stdio'],
 	group: boolean
 ): ChildWatch => {
-	const { pin } = program;
-	check_not_aborted(name, pin, call.signal);
+	check_not_aborted(name, program.pin, call.signal);
 	// listens before launch, so a forged signal that throws here leaves no child nobody holds
 	let watch: ChildWatch | null = null;
 	const abort_listener =
@@ -937,7 +937,7 @@ const launch_watched = (
 		dispose_abort_listener(abort_listener);
 		throw error;
 	}
-	watch = new ChildWatch(name, pin, child, group);
+	watch = new ChildWatch(name, program.run_path, call.cwd, child, group);
 	if (child.pid === undefined) {
 		release_hooks(group);
 		dispose_abort_listener(abort_listener);

@@ -27330,6 +27330,33 @@
 					"null_prototype": true
 				}
 			},
+			"cwd_gone": {
+				"rejected": {
+					"class": "SpawnError",
+					"message": "launch_failed: built",
+					"kind": "launch_failed",
+					"program": "built",
+					"cause": "built at {project}/spawn_scratch/built didn't start"
+				},
+				"why": "its working directory {project}/spawn_scratch/gone can't be opened"
+			},
+			"cwd_replaced": {
+				"rejected": {
+					"class": "SpawnError",
+					"message": "launch_failed: built",
+					"kind": "launch_failed",
+					"program": "built",
+					"cause": "built at {project}/spawn_scratch/built didn't start"
+				},
+				"why": "its working directory {project}/spawn_scratch/replaced can't be opened"
+			},
+			"linked": {
+				"class": "SpawnError",
+				"message": "launch_failed: to_no_interpreter",
+				"kind": "launch_failed",
+				"program": "to_no_interpreter",
+				"cause": "to_no_interpreter at {project}/spawn_scratch/to_no_interpreter didn't start"
+			},
 			"links": {
 				"inside": {
 					"value": {

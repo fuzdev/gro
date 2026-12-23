@@ -1,5 +1,13 @@
 import { describe, test, assert, beforeEach, afterEach } from 'vitest';
-import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync } from 'node:fs';
+import {
+	existsSync,
+	mkdirSync,
+	readFileSync,
+	realpathSync,
+	rmSync,
+	symlinkSync,
+	writeFileSync
+} from 'node:fs';
 import { join } from 'node:path';
 
 import { fs } from '#lib/fs.ts';
@@ -7,6 +15,7 @@ import { spawn, type SpawnProgram } from '#lib/spawn.ts';
 import { SpawnError, is_spawn_error } from '#lib/spawn_error.ts';
 import { OutputFeed } from '#lib/internal/spawn_capture.ts';
 import { ChildWatch } from '#lib/internal/spawn_children.ts';
+import { to_cwd_error } from '#lib/internal/spawn_resolve.ts';
 import {
 	create_fs_sandbox,
 	create_removed_dir,
@@ -36,6 +45,20 @@ afterEach(() => {
 	process.env.PATH = SYSTEM_PATH;
 	remove_fs_sandbox(sandbox);
 });
+
+/**
+ * Asserts that `call` rejects with `launch_failed`, and returns the explanation, its `cause`.
+ */
+const to_launch_failure = async (call: Promise<unknown>): Promise<Error> => {
+	try {
+		await call;
+	} catch (error) {
+		assert.ok(is_spawn_error(error, 'launch_failed'), String(error));
+		assert.instanceOf(error.cause, Error);
+		return error.cause;
+	}
+	throw new Error('expected a launch failure');
+};
 
 describe('SpawnError', () => {
 	test('is typed and frozen, and matches across copies of the class', () => {
@@ -361,6 +384,54 @@ describe('calls', () => {
 		} catch (error) {
 			assert.ok(is_spawn_error(error, 'launch_failed'), String(error));
 		}
+	});
+
+	test("a `cwd` that isn't a directory now is named as why the program didn't start", async () => {
+		process.env.PATH = bin;
+		write_script(join(bin, 'ok'), 'exit 0');
+		const program = spawn.program('ok');
+		const removed = create_removed_dir(sandbox);
+		mkdirSync(join(sandbox.root, 'replaced'));
+		const replaced = sandbox.dir.dir('replaced');
+		rmSync(join(sandbox.root, 'replaced'), { recursive: true });
+		writeFileSync(join(sandbox.root, 'replaced'), '');
+		for (const [cwd, code] of [
+			[removed, 'ENOENT'],
+			[replaced, 'ENOTDIR']
+		] as const) {
+			for (const call of [
+				() => program.run([], { cwd }),
+				() => program.out([], { cwd }),
+				() => program.out_bytes([], { cwd }),
+				() => program.start([], { cwd, stdio: 'ignore' })
+			]) {
+				const error = await to_launch_failure(call());
+				assert.strictEqual(error.message, `ok at ${join(bin, 'ok')} didn't start`);
+				assert.instanceOf(error.cause, Error);
+				assert.strictEqual(
+					error.cause.message,
+					`its working directory ${cwd.path} can't be opened`
+				);
+				assert.strictEqual((error.cause.cause as { code?: unknown }).code, code);
+			}
+		}
+	});
+
+	test('`to_cwd_error` blames the `cwd` only for a launch that failed as the `cwd` does', () => {
+		const { path } = create_removed_dir(sandbox);
+		assert.instanceOf(to_cwd_error(path, { code: 'ENOENT' }), Error);
+		assert.strictEqual(to_cwd_error(path, { code: 'EMFILE' }), null);
+		assert.strictEqual(to_cwd_error(sandbox.dir.path, { code: 'ENOENT' }), null);
+	});
+
+	test('a script whose interpreter is missing is named by the path it was run at, its `cwd` not blamed', async () => {
+		process.env.PATH = bin;
+		const target = join(sandbox.base, 'target');
+		writeFileSync(target, `#!${sandbox.base}/no_interpreter\n`, { mode: 0o755 });
+		symlinkSync(target, join(bin, 'linked'));
+		const error = await to_launch_failure(spawn.program('linked').out([], { cwd: sandbox.dir }));
+		assert.strictEqual(error.message, `linked at ${join(bin, 'linked')} didn't start`);
+		assert.strictEqual((error.cause as { code?: unknown }).code, 'ENOENT');
 	});
 
 	test("`out` options read each option once, so a getter can't switch", async () => {

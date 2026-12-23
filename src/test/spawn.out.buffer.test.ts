@@ -33,6 +33,7 @@ let sh: SpawnProgram;
 const allocations: Array<number> = [];
 let fail_allocation_of: number | null = null;
 let allocation_failures = 0;
+let decode_error: Error | null = null;
 
 beforeAll(async () => {
 	vi.doMock('node:child_process', () => ({ spawn: () => child }));
@@ -45,6 +46,15 @@ beforeAll(async () => {
 				return Reflect.construct(target, args);
 			}
 		})
+	);
+	vi.stubGlobal(
+		'TextDecoder',
+		class extends TextDecoder {
+			override decode(...args: Parameters<TextDecoder['decode']>): string {
+				if (decode_error !== null) throw decode_error;
+				return super.decode(...args);
+			}
+		}
 	);
 	try {
 		({ spawn } = await import('#lib/spawn.ts'));
@@ -59,6 +69,7 @@ beforeEach(() => {
 	allocations.length = 0;
 	fail_allocation_of = null;
 	allocation_failures = 0;
+	decode_error = null;
 });
 
 const to_ended = async <T>(call: Promise<T>): Promise<T> => {
@@ -227,6 +238,46 @@ describe('text capture', () => {
 		const output = await to_ended(call);
 		assert.strictEqual(output.stdout, 'a'.repeat(4095) + '�');
 		assert.strictEqual(output.truncated, true);
+	});
+});
+
+describe('text longer than a string holds', () => {
+	// what Node's decoder throws, which a real output of half a GiB would take to reach
+	const TOO_LONG = Object.assign(
+		new Error('Cannot create a string longer than 0x1fffffe8 characters'),
+		{
+			code: 'ERR_STRING_TOO_LONG'
+		}
+	);
+
+	test('rejects `out` with a `RangeError` and leaves `out_bytes` its bytes', async () => {
+		decode_error = TOO_LONG;
+		const call = sh.out([], { stdin: 'inherit' });
+		child.stdout.emit('data', pattern(5));
+		let error: unknown = null;
+		try {
+			await to_ended(call);
+		} catch (e) {
+			error = e;
+		}
+		assert.instanceOf(error, RangeError);
+		assert.strictEqual(error.message, 'Invalid string length');
+		assert.strictEqual(error.cause, TOO_LONG);
+		assert.deepEqual(child.kills, []);
+		child = new FakeChild();
+		assert_owned_bytes((await capture([pattern(5)])).stdout, pattern(5));
+	});
+
+	test('any other failure to decode rejects as it is', async () => {
+		decode_error = new Error('other');
+		const call = sh.out([], { stdin: 'inherit' });
+		let error: unknown = null;
+		try {
+			await to_ended(call);
+		} catch (e) {
+			error = e;
+		}
+		assert.strictEqual(error, decode_error);
 	});
 });
 

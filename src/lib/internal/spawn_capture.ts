@@ -203,9 +203,19 @@ export const to_captured_bytes = (capture: Capture): Uint8Array<ArrayBuffer> => 
 	return bytes;
 };
 
-// decoded whole, so a multi-byte character split across chunks stays one character
-export const to_captured_text = (capture: Capture): string =>
-	output_decoder.decode(new Uint8ArrayClass(capture.bytes.buffer, 0, capture.size));
+/**
+ * A capture's bytes as text, decoded whole, so a multi-byte character split across chunks stays one
+ * character.
+ * @throws `RangeError` - for text longer than a string holds
+ */
+export const to_captured_text = (capture: Capture): string => {
+	try {
+		return output_decoder.decode(new Uint8ArrayClass(capture.bytes.buffer, 0, capture.size));
+	} catch (error) {
+		if ((error as { code?: unknown }).code !== 'ERR_STRING_TOO_LONG') throw error;
+		throw new RangeError('Invalid string length', { cause: error });
+	}
+};
 
 /**
  * Moves `capture` to a larger array holding at least `needed` bytes, its capacity doubling

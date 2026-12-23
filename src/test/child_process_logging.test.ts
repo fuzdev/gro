@@ -1,5 +1,6 @@
 import { describe, test, assert, vi, afterEach } from 'vitest';
 import { wait } from '@fuzdev/fuz_util/async.ts';
+import { strip_ansi } from '@fuzdev/fuz_util/string.ts';
 
 import {
 	map_child_process_output_cwd,
@@ -174,6 +175,50 @@ describe('map_child_process_output_cwd', () => {
 			'/a/proj2/x.ts /a/proj-b/x.ts /a/proj.old/x.ts /a/proj_c ./x.ts .:1 "."\n'
 		);
 	});
+
+	const starts: Array<[label: string, cwd: string, input: string, expected: string]> = [
+		['a longer absolute path', '/app', '/usr/src/app/a.ts', '/usr/src/app/a.ts'],
+		[
+			'a longer path over several segments',
+			'/home/u/p',
+			'/mnt/home/u/p/a.ts',
+			'/mnt/home/u/p/a.ts'
+		],
+		[
+			'a relative path',
+			'/app',
+			'node_modules/app/a.ts ./app/a.ts',
+			'node_modules/app/a.ts ./app/a.ts'
+		],
+		['a route group', '/app', 'routes/(group)/app/a.ts', 'routes/(group)/app/a.ts'],
+		['a route parameter', '/app', 'routes/[slug]/app/a.ts', 'routes/[slug]/app/a.ts'],
+		['a glob', '/app', '**/app/**', '**/app/**'],
+		['a URL with a host', '/app', 'https://a.fuz.dev/app/b', 'https://a.fuz.dev/app/b'],
+		['a file URL', '/app', 'file:///app/a.ts', 'file:///app/a.ts'],
+		['a combining mark', '/app', '/usr/e\u0301/app/a.ts', '/usr/e\u0301/app/a.ts'],
+		['a name cut by a color', '/app', '/app\x1b[1m2/a.ts', '/app\x1b[1m2/a.ts'],
+		['a path cut by a color', '/app', '/usr/src\x1b[36m/app/a.ts', '/usr/src\x1b[36m/app/a.ts'],
+		['a colored path', '/app', '\x1b[36m/app/a.ts\x1b[39m', '\x1b[36m./a.ts\x1b[39m'],
+		['a path after two codes', '/app', 'at \x1b[1m\x1b[36m/app/a.ts', 'at \x1b[1m\x1b[36m./a.ts'],
+		['a flag value', '/app', '--config=/app/a.ts', '--config=./a.ts'],
+		[
+			'quotes and brackets',
+			'/app',
+			'"/app/a" \'/app/b\' (/app/c) [/app/d]',
+			'"./a" \'./b\' (./c) [./d]'
+		],
+		['a path after a colon or a comma', '/app', 'error:/app/a,/app/b', 'error:./a,./b'],
+		['each line', '/app', '/app/a\n/app/b\n', './a\n./b\n']
+	];
+	test.each(starts)(
+		'replaces the cwd only where a path starts: %s',
+		async (_label, cwd, input, expected) => {
+			assert.strictEqual((await replace(cwd, [input])).out, expected);
+			// colors decide nothing about which paths are shortened
+			const { out } = await replace(cwd, [input], '.', false);
+			assert.strictEqual(out, strip_ansi(expected));
+		}
+	);
 
 	test('inserts the replacement as is, a `$` in it never read as a pattern', async () => {
 		const { out } = await replace('/a/proj', ['/a/proj/x.ts\n'], "$&$'$1");
