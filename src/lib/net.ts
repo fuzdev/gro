@@ -135,8 +135,8 @@ export interface Net {
 	 * so a `manual` caller sees the response and decides.
 	 * @throws `NetError` - `not_granted`, a host outside this handle's set, or a scheme
 	 * other than `http:` and `https:`, on the first request or a redirect
-	 * @throws `TypeError` - a network failure, an invalid `Location`, more than 20 redirects,
-	 * or a redirect that can't replay a stream body
+	 * @throws `TypeError` - a network failure, a `Location` that's invalid or holds credentials,
+	 * more than 20 redirects, or a redirect that can't replay a stream body
 	 */
 	readonly fetch: (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
 	/**
@@ -344,6 +344,10 @@ const follow_redirects = async (
 			check_url(allowed, next);
 			if (hops === MAX_REDIRECTS) {
 				throw new TypeError(`too many redirects, more than ${MAX_REDIRECTS}`);
+			}
+			if (next.username !== '' || next.password !== '') {
+				// refused here, as `Request` refuses it with the URL in its message
+				throw new TypeError("a redirect's `Location` holds credentials");
 			}
 			if (first.mode === 'same-origin' && next.origin !== first_url.origin) {
 				throw new TypeError("a `same-origin` request can't redirect to another origin");

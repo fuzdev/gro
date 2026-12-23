@@ -4,6 +4,7 @@ import { getEventListeners } from 'node:events';
 
 import { fetch_value } from '@fuzdev/fuz_util/fetch.ts';
 
+import { format_error_detail } from '#lib/error_detail.ts';
 import { net, type Net } from '#lib/net.ts';
 import { is_net_error } from '#lib/net_error.ts';
 
@@ -191,6 +192,21 @@ describe('redirects refused', () => {
 		);
 		assert.strictEqual(hits_on('a').length, 1);
 		assert.strictEqual(hits_on('b').length, 0);
+	});
+
+	test('credentials in a `Location` are refused, in no error', async () => {
+		for (const origin of [A, B]) {
+			hits.length = 0;
+			const location = `${origin.replace('//', '//user:s3cret@')}/x`;
+			const error = await to_rejection(granted().fetch(redirect(302, location)));
+			assert.instanceOf(error, TypeError);
+			assert.strictEqual(
+				format_error_detail(error),
+				"a redirect's `Location` holds credentials",
+				origin
+			);
+			assert.strictEqual(hits.length, 1);
+		}
 	});
 
 	test('a later hop to a refused host sends nothing to it', async () => {
