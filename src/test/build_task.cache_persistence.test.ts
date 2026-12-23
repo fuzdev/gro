@@ -5,7 +5,7 @@ import { task as build_task } from '#lib/build.task.ts';
 import { create_mock_build_task_context, create_mock_plugins } from './build_task_test_helpers.ts';
 import { MOCK_BUILD_CACHE_DEPENDENCIES } from './build_cache_dependencies_mocks.ts';
 import { MOCK_BUILD_CACHE_CONFIG_HASH } from './test_helpers.ts';
-import { get_mock_project, to_mock_listing } from './fs_mocks.ts';
+import { get_mock_project, to_mock_file_info, to_mock_listing } from './fs_mocks.ts';
 import { git_ops } from './git_mocks.ts';
 
 // Mock dependencies
@@ -232,12 +232,12 @@ describe('build_task cache persistence', () => {
 
 	test('still deletes dist when force_build with dirty workspace', async () => {
 		const { git_check_clean_workspace } = git_ops;
-		const { exists } = await get_mock_project();
+		const { stat } = await get_mock_project();
 		const { list, remove } = await get_mock_project();
 
 		// Workspace is dirty, force_build is true
 		vi.mocked(git_check_clean_workspace).mockResolvedValue('Modified files:\n  src/foo.ts');
-		vi.mocked(exists).mockResolvedValue(true); // All files exist
+		vi.mocked(stat).mockResolvedValue({ ...to_mock_file_info(), kind: 'directory' }); // build/ and dist/ exist
 		vi.mocked(list).mockImplementation(() =>
 			to_mock_listing(['dist_artifacts'], ['dist_artifacts'])
 		);

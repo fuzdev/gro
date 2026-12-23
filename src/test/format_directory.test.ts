@@ -918,3 +918,57 @@ test("format_directory prints a file's control characters escaped, unformatted o
 	expect(printed.some((line) => line.includes('a\\u{1b}[2Jbroken.ts:'))).toBe(true);
 	expect(printed.some((line) => line.includes('\x1b[2J'))).toBe(false);
 });
+
+test('format_directory reports a file that is not UTF-8, writing nothing', async () => {
+	writeFileSync(join(root, '.formatignore'), 'fixtures/\n');
+	const path = join(root, 'src/lib/latin1.ts');
+	// `e9` is Latin-1's e with an acute accent, a malformed sequence in UTF-8
+	const contents = Buffer.concat([Buffer.from("const  a = 'caf"), Buffer.from([0xe9, 0x27, 0x0a])]);
+	writeFileSync(path, contents);
+	const log = create_mock_logger();
+	const result = await format_directory(fs_paths, { log, dir: join(root, 'src'), root });
+	expect(result.ok).toBe(false);
+	expect(result.formatted).toEqual([]);
+	expect(result.errored.map((e) => e.id)).toEqual([path]);
+	expect(vi.mocked(log.error).mock.calls.flat().join('\n')).toContain(`${path}: not valid UTF-8`);
+	expect(readFileSync(path).equals(contents)).toBe(true);
+});
+
+test('format_directory drops a leading byte-order mark', async () => {
+	writeFileSync(join(root, '.formatignore'), 'fixtures/\n');
+	const path = join(root, 'src/lib/bom.ts');
+	writeFileSync(path, '\ufeffconst b = 1;\n');
+	const result = await format_directory(fs_paths, {
+		log: create_mock_logger(),
+		dir: join(root, 'src'),
+		root
+	});
+	expect(result.formatted).toEqual([path]);
+	expect(readFileSync(path, 'utf8')).toBe('const b = 1;\n');
+});
+
+test("format_directory adds the root files for the root's `src/`, however it and the root are spelled", async () => {
+	writeFileSync(join(root, 'gro.config.ts'), 'const  c=1\n');
+	writeFileSync(join(root, 'vite.config.ts'), 'const  v=1\n');
+	writeFileSync(join(root, '.formatignore'), 'fixtures/\nvite.config.ts\n');
+	const project_fs_paths = await create_project_fs_paths(root);
+	for (const project_root of [undefined, root, root + '/', '.']) {
+		for (const dir of [join(root, 'src'), join(root, 'src/'), 'src', 'src/', './src']) {
+			const result = await format_directory(project_fs_paths, {
+				log: create_mock_logger(),
+				dir,
+				check: true,
+				root: project_root
+			});
+			expect(result.formatted, `${dir} from ${project_root}`).toEqual([
+				join(root, 'gro.config.ts')
+			]);
+		}
+	}
+	const lib = await format_directory(project_fs_paths, {
+		log: create_mock_logger(),
+		dir: 'src/lib',
+		check: true
+	});
+	expect(lib.formatted).toEqual([]);
+});

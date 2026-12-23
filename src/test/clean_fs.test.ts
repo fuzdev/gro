@@ -77,6 +77,23 @@ describe('clean_fs', () => {
 		assert.deepEqual(readdirSync(project), []);
 	});
 
+	test('leaves a file named `build` or `dist`, and removes a link there to a directory or to nothing', async () => {
+		writeFileSync(join(project, 'build'), 'a script');
+		writeFileSync(join(project, 'script'), 'another');
+		symlinkSync('script', join(project, 'dist'));
+		await clean_fs({ fs_paths }, { sveltekit: true });
+		assert.deepEqual(readdirSync(project).sort(), ['build', 'dist', 'script']);
+		assert.strictEqual(readFileSync(join(project, 'build'), 'utf8'), 'a script');
+
+		rmSync(join(project, 'build'));
+		rmSync(join(project, 'dist'));
+		symlinkSync(outside, join(project, 'build'));
+		symlinkSync('missing', join(project, 'dist'));
+		await clean_fs({ fs_paths }, { sveltekit: true });
+		assert.deepEqual(readdirSync(project), ['script']);
+		assert.ok(existsSync(join(outside, 'build.json')));
+	});
+
 	test('a `.gro/` linked to a marked directory outside the project keeps its link and has its target emptied', async () => {
 		writeFileSync(join(outside, GRO_DIR_MARKER_FILENAME), GRO_DIR_MARKER_CONTENT);
 		symlinkSync(outside, join(project, '.gro'));

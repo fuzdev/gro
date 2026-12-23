@@ -43,7 +43,8 @@ export interface CleanFsOptions {
 }
 
 /**
- * Deletes the selected temporary and build directories, each one that exists. A symlink at one of
+ * Deletes the selected temporary and build directories, each one that exists. A file
+ * named `build` or `dist` is left. A symlink at one of
  * their paths is removed itself, never followed, with two exceptions for `.gro/`. Linked to a
  * directory outside the project that holds Gro's marker (`internal/gro_dir.ts`) and isn't inside a
  * git work tree, like one on a tmpfs, it keeps its link and the directory is emptied but for the
@@ -58,8 +59,7 @@ export const clean_fs = async (
 	if (sveltekit) {
 		paths_to_rm.push(
 			SVELTEKIT_DEV_DIRNAME,
-			SVELTEKIT_BUILD_DIRNAME,
-			SVELTEKIT_DIST_DIRNAME,
+			...(await discover_removable_outputs(fs_paths)),
 			SVELTEKIT_VITE_CACHE_PATH
 		);
 	}
@@ -68,6 +68,27 @@ export const clean_fs = async (
 		gro_dir ? clean_gro_dir(fs_paths, GRO_DIRNAME, log) : null,
 		...paths_to_rm.map((p) => remove_path(fs_paths, p))
 	]);
+};
+
+/**
+ * SvelteKit's output paths, `build/` and `dist/`, less one that's a file or a link to one, which can
+ * be the project's own script. A link to nothing stays in, as cleaning removes it.
+ */
+const discover_removable_outputs = async (fs_paths: FsPaths): Promise<Array<string>> => {
+	const paths = await Promise.all(
+		[SVELTEKIT_BUILD_DIRNAME, SVELTEKIT_DIST_DIRNAME].map(async (path) => {
+			try {
+				const opened = await fs_paths.open_path(path);
+				const info = await opened.dir.stat(opened.path);
+				return info === null || info.kind === 'directory' ? path : null;
+			} catch (error) {
+				// a link that can't be followed, like a loop, is removed itself
+				if (is_fs_error(error)) return path;
+				throw error;
+			}
+		})
+	);
+	return paths.filter((p): p is string => p !== null);
 };
 
 /** Whether the real path `real` is the project directory or beneath it. */

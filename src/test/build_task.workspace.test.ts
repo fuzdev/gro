@@ -3,7 +3,7 @@ import { describe, test, expect, vi, beforeEach, afterEach } from 'vitest';
 import { task as build_task, GIT_SHORT_HASH_LENGTH } from '#lib/build.task.ts';
 
 import { create_mock_build_task_context, create_mock_plugins } from './build_task_test_helpers.ts';
-import { get_mock_project, to_mock_listing } from './fs_mocks.ts';
+import { get_mock_project, to_mock_file_info, to_mock_listing } from './fs_mocks.ts';
 import { git_ops } from './git_mocks.ts';
 
 // Mock dependencies
@@ -50,9 +50,9 @@ describe('build_task workspace state', () => {
 		vi.clearAllMocks();
 
 		// a dirty workspace removes the build cache, and no build output exists unless a test says so
-		const { exists, remove } = await get_mock_project();
+		const { remove, stat } = await get_mock_project();
 		vi.mocked(remove).mockResolvedValue(undefined);
-		vi.mocked(exists).mockResolvedValue(false);
+		vi.mocked(stat).mockResolvedValue(null);
 
 		// Setup default mocks
 		const mock_plugins = create_mock_plugins();
@@ -74,14 +74,14 @@ describe('build_task workspace state', () => {
 
 	test('deletes cache and dist outputs when workspace is dirty', async () => {
 		const { git_check_clean_workspace } = git_ops;
-		const { exists, remove } = await get_mock_project();
+		const { remove, stat } = await get_mock_project();
 		const { list } = await get_mock_project();
 
 		// workspace has uncommitted changes
 		vi.mocked(git_check_clean_workspace).mockResolvedValue('Modified files:\n  src/foo.ts');
 
 		// all build dirs exist (for discover_build_output_dirs)
-		vi.mocked(exists).mockResolvedValue(true);
+		vi.mocked(stat).mockResolvedValue({ ...to_mock_file_info(), kind: 'directory' });
 
 		// Mock discover_build_output_dirs() internals - the project listing for the dist_* checks
 		vi.mocked(list).mockImplementation(() =>
@@ -161,7 +161,7 @@ describe('build_task workspace state', () => {
 
 	test('handles missing cache file gracefully when workspace is dirty', async () => {
 		const { git_check_clean_workspace } = git_ops;
-		const { exists, remove } = await get_mock_project();
+		const { remove, stat } = await get_mock_project();
 		const { list } = await get_mock_project();
 		const { Plugins } = vi.mocked(await import('#lib/plugin.ts'));
 		const mock_plugins = create_mock_plugins();
@@ -172,7 +172,7 @@ describe('build_task workspace state', () => {
 
 		// Cache file does not exist, which removing with `missing_ok` returns normally for, but build dirs do
 		vi.mocked(remove).mockResolvedValue(undefined);
-		vi.mocked(exists).mockResolvedValue(true);
+		vi.mocked(stat).mockResolvedValue({ ...to_mock_file_info(), kind: 'directory' });
 		vi.mocked(list).mockImplementation(() => to_mock_listing([]));
 
 		const ctx = create_mock_build_task_context();
@@ -192,7 +192,7 @@ describe('build_task workspace state', () => {
 
 	test('handles missing dist directories gracefully when workspace is dirty', async () => {
 		const { git_check_clean_workspace } = git_ops;
-		const { exists, remove } = await get_mock_project();
+		const { remove, stat } = await get_mock_project();
 		const { list } = await get_mock_project();
 		const { Plugins } = vi.mocked(await import('#lib/plugin.ts'));
 		const mock_plugins = create_mock_plugins();
@@ -202,7 +202,7 @@ describe('build_task workspace state', () => {
 		vi.mocked(git_check_clean_workspace).mockResolvedValue('Modified files:\n  src/foo.ts');
 
 		// No build directories exist
-		vi.mocked(exists).mockResolvedValue(false);
+		vi.mocked(stat).mockResolvedValue(null);
 		vi.mocked(list).mockImplementation(() => to_mock_listing([])); // No dist_* directories
 
 		const ctx = create_mock_build_task_context();

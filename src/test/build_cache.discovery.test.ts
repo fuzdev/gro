@@ -59,6 +59,19 @@ describe('discover_build_output_dirs', () => {
 		expect(result).toEqual(['build', 'dist_artifacts']);
 	});
 
+	test('a file named build or dist, or a symlink to one, is no output directory', async () => {
+		mock_tree(fs_paths.project, { build: '#!/bin/sh', dist: 'a file' });
+		expect(await discover_build_output_dirs(fs_paths)).toEqual([]);
+
+		mock_tree(fs_paths.project, {
+			script: '#!/bin/sh',
+			'out/': '',
+			build: { target: 'script' },
+			dist: { target: 'out' }
+		});
+		expect(await discover_build_output_dirs(fs_paths)).toEqual(['dist']);
+	});
+
 	test('follows a dist_ symlink to a directory', async () => {
 		mock_tree(fs_paths.project, {
 			'real_dir/': '',

@@ -391,6 +391,7 @@ export const collect_build_outputs = async (
 /**
  * Discovers all build output directories in the project.
  * Returns an array of directory names that exist: build/, dist/, dist_*
+ * A symlink to a directory counts, and a file of one of these names doesn't.
  */
 export const discover_build_output_dirs = async (fs_paths: FsPaths): Promise<Array<string>> => {
 	const build_dirs: Array<string> = [];
@@ -399,7 +400,7 @@ export const discover_build_output_dirs = async (fs_paths: FsPaths): Promise<Arr
 	const [build_exists, dist_exists] = await Promise.all(
 		[SVELTEKIT_BUILD_DIRNAME, SVELTEKIT_DIST_DIRNAME].map(async (dirname) => {
 			const opened = await fs_paths.open_path(dirname);
-			return opened.dir.exists(opened.path);
+			return (await opened.dir.stat(opened.path))?.kind === 'directory';
 		})
 	);
 

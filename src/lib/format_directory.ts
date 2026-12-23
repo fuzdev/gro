@@ -7,7 +7,7 @@ import {
 	type PathFilter
 } from '@fuzdev/fuz_util/path.ts';
 
-import { GRO_CONFIG_FILENAME, VITE_CONFIG_FILENAMES } from './constants.ts';
+import { GRO_CONFIG_FILENAME, SOURCE_DIRNAME, VITE_CONFIG_FILENAMES } from './constants.ts';
 import { format_file } from './format_file.ts';
 import { print_path, to_search_filters_relative } from './paths.ts';
 import type { FsDir } from './fs.ts';
@@ -68,7 +68,7 @@ export interface FormatDirectoryResult {
 	ok: boolean;
 	/** The files that were formatted (or, in `check` mode, that need formatting). */
 	formatted: Array<string>;
-	/** Files the formatter rejected (e.g. a syntax error), left untouched. */
+	/** Files the formatter rejected (e.g. a syntax error), or that couldn't be read as UTF-8, left untouched. */
 	errored: Array<{ id: string; error: unknown }>;
 }
 
@@ -129,7 +129,7 @@ export interface FormatDirectoryOptions {
  * tsv's formatters drop a leading byte-order mark, as `tsv.ts` describes, so a file that
  * begins with one is written back without it, or reported in `check` mode.
  *
- * Files the formatter rejects (e.g. a syntax error), or that can't be read,
+ * Files the formatter rejects (e.g. a syntax error), that aren't UTF-8, or that can't be read,
  * are reported and fail the run in both modes rather than being silently skipped.
  * A directory that can't be listed while finding the files, one a default sweep reaches
  * included, fails the run before any file is formatted.
@@ -149,16 +149,17 @@ export const format_directory = async (
 		check = false,
 		filter,
 		patterns,
-		root = fs_paths.project.path
+		root: root_option = fs_paths.project.path
 	}: FormatDirectoryOptions
 ): Promise<FormatDirectoryResult> => {
+	const root = posix_resolve(fs_paths.project.path, root_option);
 	const [collected, is_ignored] = await Promise.all([
 		patterns?.length
 			? collect_glob_files(fs_paths, patterns, filter, root)
 			: collect_source_files(fs_paths, dir, filter, root),
 		read_format_ignore(fs_paths, root)
 	]).catch((error: unknown) => {
-		throw to_unreadable_refusal(error, posix_resolve(fs_paths.project.path, root));
+		throw to_unreadable_refusal(error, root);
 	});
 	const files = collected.filter((file) => !is_ignored(file.id));
 
@@ -167,7 +168,8 @@ export const format_directory = async (
 	await map_concurrent(files, FORMAT_CONCURRENCY, async ({ id, dir, path }) => {
 		let content: string | null;
 		try {
-			content = await dir.read_text_if_exists(path);
+			const contents = await dir.read_if_exists(path);
+			content = contents === null ? null : decode_utf8(contents);
 		} catch (error) {
 			errored.push({ id, error });
 			return;
@@ -204,6 +206,18 @@ export const format_directory = async (
 	}
 
 	return { ok: errored.length === 0 && (!check || formatted.length === 0), formatted, errored };
+};
+
+/**
+ * Decodes a file to format, keeping a leading byte-order mark, which formatting then drops.
+ * Malformed UTF-8 is refused, since writing back its replacement characters would lose the bytes.
+ */
+const decode_utf8 = (contents: Uint8Array): string => {
+	try {
+		return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(contents);
+	} catch (error) {
+		throw Error('not valid UTF-8', { cause: error });
+	}
 };
 
 /**
@@ -507,7 +521,7 @@ const collect_source_files = async (
 	if (opened !== null) {
 		const found = await fs_search(opened, {
 			id_dir: dir_id,
-			filter: to_search_filters_relative(filter, posix_resolve(project, root), dir_id),
+			filter: to_search_filters_relative(filter, root, dir_id),
 			file_filter: (path) => FORMATTABLE_MATCHER.test(path)
 		});
 		for (const f of found) {
@@ -515,9 +529,9 @@ const collect_source_files = async (
 			files.push({ id: f.id, dir: opened, path: f.path });
 		}
 	}
-	if (dir === posix_join(root, 'src/')) {
+	if (dir_id === posix_join(root, SOURCE_DIRNAME)) {
 		// entries of the root, never followed, so a symlinked root file is skipped like a sweep's
-		const root_dir = await fs_paths.open_dir_path(posix_resolve(project, root));
+		const root_dir = await fs_paths.open_dir_path(root);
 		if (root_dir !== null) {
 			const root_files = await Promise.all(
 				ROOT_FILES_DEFAULT.map(async (name): Promise<FormatFile | null> => {
