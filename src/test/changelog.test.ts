@@ -6,7 +6,6 @@ import { join } from 'node:path';
 import type { FetchValueCache } from '@fuzdev/fuz_util/fetch.ts';
 
 import { update_changelog } from '#lib/changelog.ts';
-import { load_from_env } from '#lib/env_files.ts';
 import { fs } from '#lib/fs.ts';
 import { create_fs_paths } from '#lib/fs_paths.ts';
 import { to_fs_paths_options } from './fs_test_helpers.ts';
@@ -14,11 +13,6 @@ import { to_fs_paths_options } from './fs_test_helpers.ts';
 const log = new Logger();
 
 const fs_paths = create_fs_paths(fs, to_fs_paths_options());
-
-const token = await load_from_env(fs_paths, process.env, 'SECRET_GITHUB_API_TOKEN');
-if (!token) {
-	log.warn('the env var SECRET_GITHUB_API_TOKEN was not found, so API calls with be unauthorized');
-}
 
 const fixture_path = 'src/test/fixtures/changelog_example.md';
 
@@ -42,7 +36,7 @@ test('update_changelog', async () => {
 		},
 		fs_paths,
 		changelog_path,
-		token,
+		undefined, // the fixture's entries are keyed without a token
 		log,
 		changelog_cache_fixture
 	);
