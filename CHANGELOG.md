@@ -1,5 +1,141 @@
 # @fuzdev/gro
 
+## 0.247.0
+
+### Minor Changes
+
+- fix: the Node loader, which `gro run`, tasks, genfiles, and `register.js` load through, gives a file the format Node gives it and follows its symlinks as Node does, where it ran every file imported by a relative or absolute path as an ES module at the path as written: ([360b812](https://github.com/fuzdev/gro/commit/360b812))
+  
+  - a `.json` file imported without `with {type: 'json'}` fails with `ERR_IMPORT_ATTRIBUTE_MISSING`, where its text ran as JS
+  - a `.cjs`, `.wasm`, or CommonJS `.cts` file loads, and so does a `.js` file that's CommonJS by its `package.json` or its code, all of which failed before
+  - ES module code fails in a `.cjs` or `.cts` file, however it's reached, and in a `.js` or extensionless file under `"type": "commonjs"`, in a linked workspace package too: name it `.mjs`, `.mts`, or `.ts`, or set `"type": "module"`
+  - a script with neither kind of syntax runs as CommonJS where Node says so, so not in strict mode
+  - an ES module `.js` file whose `package.json` has no `"type"` can print Node's `MODULE_TYPELESS_PACKAGE_JSON` warning: set `"type": "module"`
+  - an extension Node doesn't know, like `.jsx`, `.tsx`, or `.txt`, fails
+  - a file reached through a symlink is the file it leads to: its extension, its `import.meta.url`, its `package.json`, and what its relative, `#`, and package imports name are the real file's, and it's one module by either path; so a package it imports, `svelte` for a Svelte module included, has to be installed where the real file is
+- feat: `FsDir.write` takes `atomic`, which replaces the file whole or not at all, by a fresh file beside it, flushed and renamed over it, then the directory flushed; without `mode` the new file keeps the old one's bits, and a final symlink is refused with `io_error` ([dbf5eef](https://github.com/fuzdev/gro/commit/dbf5eef))
+
+### Patch Changes
+
+- fix: `gro build` takes only a directory named `build` or `dist` as build output, where a file of that name failed the build, or was deleted when the workspace had uncommitted changes, and `gro clean --sveltekit` leaves such a file too ([f631e92](https://github.com/fuzdev/gro/commit/f631e92))
+- fix: `update_changelog` leaves the entries it already rewrote, where a later `gro publish` took one beginning with a word like `refactor:` for a commit's and replaced the word with a broken link ([72d4f2d](https://github.com/fuzdev/gro/commit/72d4f2d))
+- fix: `gro publish` and `changeset_has_pending` count the changesets Changesets does: a symlinked one counts, and a hidden file, a `readme.md` in any case, `AGENTS.md`, `CLAUDE.md`, and `GEMINI.md` don't ([72d4f2d](https://github.com/fuzdev/gro/commit/72d4f2d))
+- fix: `map_child_process_output_cwd`, which `gro typecheck` prints svelte-check's output through, replaces `cwd` only where a path starts, so with a `cwd` of `/app` it leaves `/usr/src/app/a.ts`, `node_modules/app/a.ts`, and `file:///app/a.ts` alone, where it printed `/usr/src./a.ts` ([03d5294](https://github.com/fuzdev/gro/commit/03d5294))
+- fix: `cook_gro_config` leaves the config it's given alone, where it deleted `build_cache_config` from it, so a frozen `gro.config.ts` export works, which failed every command, and a config cooked twice keeps its hash ([e0ac744](https://github.com/fuzdev/gro/commit/e0ac744))
+- fix: on Node, `FsDir.copy` without `recursive` refuses what gro refuses before it touches the destination: ([089a2d6](https://github.com/fuzdev/gro/commit/089a2d6))
+  
+  - a directory onto an existing entry fails `is_a_directory`, where it removed the file there, or the file a symlink there leads to, and made a dangling symlink's target
+  - a FIFO, a socket, or a device at either end fails `io_error`, where the copy waited on a FIFO and copied a device
+  - the file it makes or writes over gets the source's permission bits less setuid, setgid, and sticky, where it kept them wherever the kernel did, as for an empty file or a sticky one
+- fix: on gro, the run's box allows `rseq_slice_yield` and names `listns` among the calls it refuses: ([aa7f301](https://github.com/fuzdev/gro/commit/aa7f301))
+  
+  - `rseq_slice_yield`, which ends a time-slice extension that `prctl` and `rseq` set up and gives up only the caller's own time slice, is allowed, where it failed `ENOSYS` as a number past the box's table on a kernel that has it
+  - `listns`, which lists namespaces, fails `ENOSYS` with the namespace and mount calls, as it did before as a number past the table
+- fix: on gro, a refused write of a top-level dot-name itself in the run's box, new or a file already there, hints that the box keeps those read-only whether or not they exist, where a new one's said to create the entry before the run and a file's to add `--allow-write` ([68a9b4d](https://github.com/fuzdev/gro/commit/68a9b4d))
+- fix: `load_from_env` reads only a key's own value, never `Object.prototype`'s, and `resolve_env_vars` says `Invalid value` for a validator that throws an error with no message ([1377d86](https://github.com/fuzdev/gro/commit/1377d86))
+- fix: `format_error_detail` and `format_error_causes` end a chain of causes that have no message at `MAX_ERROR_CAUSES`, where one that makes a new cause on each read never ended ([1377d86](https://github.com/fuzdev/gro/commit/1377d86))
+- fix: a task's path prints with its control characters and bidi controls escaped wherever a run, a failure, the timings, `--help`, and `gro task`'s listing name it, where they reached the terminal raw ([9d161fc](https://github.com/fuzdev/gro/commit/9d161fc))
+- fix: `gro eval` prints its out-of-memory envelope when V8 runs out of memory on several threads at once, where the process could exit 1 with nothing on stdout ([534bddc](https://github.com/fuzdev/gro/commit/534bddc))
+- fix: an error uncaught outside any task with no `exit_code` of its own exits `1`, where one with a `cause` exited with the cause's code ([9d161fc](https://github.com/fuzdev/gro/commit/9d161fc))
+- fix: the hint to put a flag after a task's other args also prints for a boolean flag that took a number, as in `--check 2024`, and for one given by its alias ([9d161fc](https://github.com/fuzdev/gro/commit/9d161fc))
+- fix: `format_directory` adds the root files when `dir` is the root's `src` in any spelling, where it needed the trailing slash, and takes a relative `root`, whose root files it couldn't match against the ignore file ([f631e92](https://github.com/fuzdev/gro/commit/f631e92))
+- fix: `gro format` reports a file that isn't UTF-8 and leaves it as it is, where it wrote it back with each malformed byte replaced by U+FFFD; `gro format --check` and `gro check` now fail on such a file ([f631e92](https://github.com/fuzdev/gro/commit/f631e92))
+- fix: a forwarded arg overrides the invoking task's in any spelling the task's `Args` gives it, so `-- gro foo -n b` replaces a direct `name`, where the direct arg won unless both were spelled alike; `merge_forwarded_args` takes the `Args` as an optional third argument ([9d161fc](https://github.com/fuzdev/gro/commit/9d161fc))
+- fix: on gro, `FsDir.copy` names `to` for a failure on the way to it, as on Node: ([159bb69](https://github.com/fuzdev/gro/commit/159bb69))
+  
+  - a `to` whose way loops, holds a name too long, or passes a directory the run can't search failed naming `from`, so `copy('a.txt', 'loop/x')` with `loop` a symlink to itself failed `io_error` naming `a.txt`; it now names `loop/x`, with and without `recursive`
+  - a failure once the way to `to` resolves, like a directory the run can't write, still names `from`, as on Node
+- fix: on gro, `FsDir.copy` over a file empties it before giving it any permission bit of its source's that it lacked, as on Node ([766cd9c](https://github.com/fuzdev/gro/commit/766cd9c))
+- fix: on gro, `FsDir`'s ops fail as on Node where the two differed: ([8f9ed71](https://github.com/fuzdev/gro/commit/8f9ed71))
+  
+  - `copy` with `recursive` to a path whose parent directory is already there copies into it, where it failed `already_exists`, so `copy('src', 'dist/src', {recursive: true})` failed whenever `dist` existed
+  - `copy` with `recursive` of a dangling symlink fails `not_a_directory` when the parent of `to` is a file, or when `to` names a file with a trailing `/`, where it failed `already_exists`
+  - `symlink` naming a handle's own directory fails as the handle's other ops do once that directory is gone, `not_found`, or replaced, `not_a_directory` for a file and `outside_root` for a symlink, where it returned `'exists'`
+- fix: on gro, `FsDir.rename` from a directory the run can't search fails as on Node: ([3b3f68c](https://github.com/fuzdev/gro/commit/3b3f68c))
+  
+  - a source in a directory without search permission fails `permission_denied`, as the kernel's walk of the source's directory meets it first, where it failed `not_found` or `not_a_directory` when the destination's directory was missing or a file, so `rename('shut/x', 'missing/x')` with `shut` at mode 000 now names the refusal
+  - a file reached through a symlink, or a non-directory before the destination's directory, still fails `not_a_directory`, as on Node
+- fix: a directory that a recursive `FsDir.copy` makes has no permission bit for group or others that its source lacks, while the copy runs and when it fails too ([766cd9c](https://github.com/fuzdev/gro/commit/766cd9c))
+- fix: `FsDir.copy` with `recursive` keeps the file at a destination whose source can't be read, and copies no tree into itself through a mount: ([1cfff4e](https://github.com/fuzdev/gro/commit/1cfff4e))
+  
+  - a file in the tree that can't be read leaves the file at its destination, which was removed first
+  - a tree that would copy a directory it's filling, or fill one it's copying, as a bind mount can make it, fails `io_error` there, leaving what it copied until then, where it was copied into itself until the disk or a limit stopped it, or lost files of its own, removed or overwritten; on Node, `cp` refused it only where the parent of `to` was there beneath a mount of `from`, or a directory was mounted at its own destination
+- fix: on Node, `FsDir.copy` reads and writes a file itself, as on gro, no longer by Node's `copyFile`: ([d77bf15](https://github.com/fuzdev/gro/commit/d77bf15))
+  
+  - a file it makes gets its owner and group as any new file does, and one it writes over keeps its own, where either took the source's when the process could set both
+  - no copy is setuid, setgid, or sticky at any point, where one could be until the copy ended
+  - a copy onto a mount that refuses permission bits, as a CIFS share can, fails `permission_denied`, as on gro, where Node ignored the refusal
+  - under Node's `--permission`, which disables `fchmod`, a copy fails `io_error`
+  - a copy that fails leaves the file at `to`, emptied or part written, or as it was when the process can't set its bits, where the file was removed
+  - a file that reports no size, like those in `/proc`, is copied with its contents, where the copy was empty
+  - a copy no longer shares its source's blocks on a filesystem that can (a reflink), so copying a large file there takes longer and its space
+- fix: on Node, `FsDir.copy` with `recursive` copies entry by entry as on gro, no longer by Node's `cp`: ([4e19983](https://github.com/fuzdev/gro/commit/4e19983))
+  
+  - a file over a file is written in place, so a file held open sees it, where `cp` replaced it with a new one; so a file over a read-only file fails `permission_denied`, where `cp` replaced it, and a source that can't be read no longer removes the file at `to`
+  - a file onto a dangling symlink writes where the link leads, as without `recursive`, where `cp` replaced the link, and a directory onto one fails `already_exists`, where it failed `io_error`
+  - a dangling symlink is copied as the link over a symlink at `to`, where `cp` followed it and failed
+  - a FIFO, a socket, or a device at `to` fails `io_error`, where `cp` replaced it
+  - what the copy makes or writes over gets its source's permission bits less setuid, setgid, and sticky, a directory once its entries are in, where `cp` kept them on a directory, and on a file wherever the kernel did, as for an empty one
+- fix: on Node, `FsDir`'s ops fail as on gro where the two differed: ([65b4871](https://github.com/fuzdev/gro/commit/65b4871))
+  
+  - `copy` and `rename` refused at both ends fail with the source's failure, in the OS's order: `copy` reads its source before the way to `to`, and `rename` takes the way to `from` before the way to `to`
+  - `write` with `create_new` onto a symlink that loops or leaves the handle returns `'exists'`, where it followed the link and failed `io_error` or `outside_root`
+  - `write`, and `open_write` but with `create: false`, of a name a `/` follows fail `is_a_directory` before a final symlink is followed, as the kernel's creating `open` does, where a link that loops or leaves the handle failed `io_error` or `outside_root`
+  - an op through a handle whose directory, or a directory on the way to it, is now a symlink that loops or dangles fails `outside_root`, where it failed `io_error` or `not_found`, and `stat` returned `null` and `exists` `false`
+  - an op on a handle's own directory with a file in its place fails `not_a_directory`, where `stat`, `exists`, `read`, `write`, `set_mode`, and `set_times` acted on the file
+- fix: on Node, `FsDir` ops given a path a `/` follows, through a final symlink, fail as on gro: ([c8d0742](https://github.com/fuzdev/gro/commit/c8d0742))
+  
+  - `copy` without `recursive` to `link/` fails `is_a_directory` once the way to it resolves, as the kernel's creating open does, where it followed the link and failed `outside_root` or `io_error` for one that leaves the handle or loops
+  - `copy` with `recursive` of a dangling symlink to `link/` follows the link, so one leaving the handle fails `outside_root`, where it failed `io_error`, `not_a_directory`, or `already_exists` by what was outside
+  - `write` with `atomic` to a name a `/` follows, through a handle whose directory is gone, a file, or a symlink, fails as the handle's other ops do, `not_found`, `not_a_directory`, or `outside_root`, where it failed `is_a_directory`
+  - `rename` from a name a `/` follows, through a symlink that leaves the handle, names the source when it fails `not_found` or `not_a_directory`, as on gro, where a directory outside made it name the destination, which told what was outside
+- fix: on Node, calls on one open file run in the order they're made, awaited or not, as on gro: ([22d355d](https://github.com/fuzdev/gro/commit/22d355d))
+  
+  - `FsWriteFile.write` calls made without awaiting the one before interleaved past a write's first chunk, with `append` too, and `FsReadFile.read` calls could take the file out of order
+  - `stat` and `sync` wait for the writes called before them, and `close` for every call before it, so `read_all` followed by `close` no longer fails `io_error`
+- fix: on Node, `open_read` with `follow: false`, and `open_write` with it and `create: false`, of a symlink named with a trailing `/` that leads out of the handle fail `outside_root`, as on gro, where they followed it and failed by what was there, `is_a_directory`, `not_a_directory`, or `not_found` ([22d355d](https://github.com/fuzdev/gro/commit/22d355d))
+- fix: `FsPaths.copy_path` reads a trailing `/`, `/.`, or `/..` on either path as `FsDir.copy` does, so `copy_path('a.txt', 'new/')` fails `is_a_directory` and `copy_path('a.txt/', 'new')` fails `not_a_directory`, where the ending was dropped and the file copied ([22d355d](https://github.com/fuzdev/gro/commit/22d355d))
+- fix: `FsRemovablePaths.remove_path` of a path ending in `/.` or `/..` removes only a directory, as `FsDir.remove` does, so `remove_path('link/.')` with `link` a symlink fails `not_a_directory`, where it removed the link ([22d355d](https://github.com/fuzdev/gro/commit/22d355d))
+- fix: `fs_search` with a `path` beneath a handle on `/` gives ids that start with one `/`, where they started with two ([22d355d](https://github.com/fuzdev/gro/commit/22d355d))
+- fix: on Node, disposing of a `fs.temp_dir` that can't be removed rejects with an `FsError` naming the directory, as on gro, where it rejected with Node's own error ([22d355d](https://github.com/fuzdev/gro/commit/22d355d))
+- fix: a genfile that returns a file whose `filename` isn't a string or `format` isn't a boolean fails with an error naming the genfile and the field, and so does a `filename` that names a directory, like `made/` or `..`, where a wrong `filename` failed with a bare `TypeError` or a filesystem error and a wrong `format` was taken as true or false; `filename: null`, which meant the default name, is refused too: leave it out ([e0ac744](https://github.com/fuzdev/gro/commit/e0ac744))
+- fix: in `gro dev`, a genfile that fails to import is logged once, where it was logged again on every change to another file ([e0ac744](https://github.com/fuzdev/gro/commit/e0ac744))
+- fix: `gro gen` reports a genfile that throws `undefined` or `null` beside the others, where the report failed with a `TypeError` ([c275f07](https://github.com/fuzdev/gro/commit/c275f07))
+- fix: `git_checkout` never reads its branch as a path, where a name that was no branch but was a file or directory restored that path, losing its uncommitted edits, and returned as if it had switched ([999ace5](https://github.com/fuzdev/gro/commit/999ace5))
+- fix: git reads that some repos and configs broke: `git_current_branch_name` returns `main`, not `heads/main`, when a tag is named `main` too; `git_head_subject` leaves out the signature status `log.showSignature` adds, so `gro publish` resumes; `git_current_branch_first_commit_hash` returns one of several roots, the last git lists, not all of them, and works beside a file named `HEAD`; and `git_check_setting_pull_rebase`, which `gro deploy` checks, accepts every spelling git reads as true, like `yes`, and a value from an included file ([999ace5](https://github.com/fuzdev/gro/commit/999ace5))
+- fix: three gaps in how the Node loader loads Svelte and SvelteKit modules: ([e0ac744](https://github.com/fuzdev/gro/commit/e0ac744))
+  
+  - the `experimental` compiler options, like `async`, apply to `.svelte.ts` modules, not only components
+  - an env var declared with a name SvelteKit reserves, like `delete`, is refused by name, where importing `$app/env/public` or `$app/env/private` failed with a `SyntaxError` in generated code
+  - an error from a preprocessor or the Vite config whose `message` or `stack` isn't a string, or can't be read, is reported at once, where the load waited 60 seconds and blamed the preprocessor for never settling
+- fix: the Node gro's module graph sees the files of a project whose path holds `.tmp.` ([1377d86](https://github.com/fuzdev/gro/commit/1377d86))
+- fix: the `TypeError` by which `net.fetch` refuses a redirect whose `Location` holds credentials no longer prints them ([a178aa5](https://github.com/fuzdev/gro/commit/a178aa5))
+- fix: `npm_install_check`, which `gro check` runs, checks links and nested installs, so run `npm i` where it newly fails: ([f8dd189](https://github.com/fuzdev/gro/commit/f8dd189))
+  
+  - a workspace member's or a `file:` dependency's link missing from `node_modules` fails, where it passed
+  - a package in the own `node_modules` of a member, or of a `file:` dependency in the project, that's missing or differs from the lockfile fails, where it passed
+  - an optional `file:` dependency that npm left out passes, where it failed
+- fix: `npm_install_check`, which `gro check` runs, passes three installs npm accepts: a package in both `dependencies` and `optionalDependencies`, one whose own `version` has a leading `v` or `=`, spaces, or build metadata, and a `package.json` or lockfile with a byte-order mark, which `package_json_load` and `package_json_sync` read too ([72d4f2d](https://github.com/fuzdev/gro/commit/72d4f2d))
+- fix: `npm_install_check`, which `gro check` runs, fails when a package that's `devOptional`, or has an `os` or `cpu`, isn't installed, which passed before: npm leaves out only one locked as `optional`, so run `npm i` ([72d4f2d](https://github.com/fuzdev/gro/commit/72d4f2d))
+- fix: an install whose stderr can't be written to the terminal stops npm before it fails, where npm kept writing `node_modules` ([72d4f2d](https://github.com/fuzdev/gro/commit/72d4f2d))
+- fix: `package_json_has_dependency` and `project_has_dependency` find a dependency whose version is empty, and none named like `constructor` that `package.json` doesn't list; `package_json_sync` and `package_json_update` type their `package_json` as never `null`, which it never was ([72d4f2d](https://github.com/fuzdev/gro/commit/72d4f2d))
+- fix: `package_json_parse_repo_url` and `GITHUB_REPO_MATCHER` read the owner and repo of a GitHub url with a path or `#` after the repo, as in a monorepo's `/tree/main/packages/x`, and match only the hosts `github.com` and `www.github.com`, where `notgithub.com` matched too, and `www.github.com/o/r` with no scheme no longer does ([72d4f2d](https://github.com/fuzdev/gro/commit/72d4f2d))
+- fix: `gro dev` starts with a `@fuzdev/fuz_util` that no longer exports `create_deferred` ([bbe2b74](https://github.com/fuzdev/gro/commit/bbe2b74))
+- fix: `gro publish` reads the project after the checkout and the pull, and finds the `changeset` command after the install, not before, so a version bump that changes nothing is refused, a changelog the bump creates is always committed, and the project's own Changesets runs where the pull adds it; it resumes only a release commit whose tag is neither local nor on the remote, not one another machine finished; a project that isn't a library is refused after the checkout and the pull, and a missing `changeset` command after the install too ([c275f07](https://github.com/fuzdev/gro/commit/c275f07))
+- fix: `gro reinstall` works where npm makes no lockfile, as with `package-lock=false`, or no `node_modules`, as in a project with no deps, where it failed after deleting the other one ([c275f07](https://github.com/fuzdev/gro/commit/c275f07))
+- fix: `gro run` on gro matches the `development` condition unless `NODE_ENV` is `production`, as a command of Gro's and the Node gro's `gro run` do, where it matched none, so a package with a `development` target (like `esm-env`'s `DEV`) loads the same file on each ([399b875](https://github.com/fuzdev/gro/commit/399b875))
+- fix: on Node, a `launch_failed` from a call whose `cwd` is gone or no longer a directory says so in its cause, `its working directory /p/gone can't be opened`, as on gro, where it read as the program missing ([03d5294](https://github.com/fuzdev/gro/commit/03d5294))
+- fix: on Node, a `launch_failed` from a `#!` script run through a symlink names the path it was run at in its cause, as on gro, where it named the file the symlink leads to ([03d5294](https://github.com/fuzdev/gro/commit/03d5294))
+- fix: on Node, `SpawnProgram.out` rejects with a `RangeError` for output longer than a string holds, about 512 MiB and past the default `max_bytes`, as on gro, where it rejected with Node's own `Error` ([03d5294](https://github.com/fuzdev/gro/commit/03d5294))
+- fix: `gro build -- svelte-package -po out` rewrites the import specifiers in `out`, reading an `-o` grouped after boolean flags as `svelte-package` does, where it rewrote the configured or default directory ([c275f07](https://github.com/fuzdev/gro/commit/c275f07))
+- fix: a project task's `--help` prints its command with the path quoted for a shell, as `gro task 'src/a b.task.ts'`, where it printed the path as it is, which a shell splits at the space ([9d161fc](https://github.com/fuzdev/gro/commit/9d161fc))
+- fix: the help of `gro changeset`, `check`, `clean`, `commit`, `deploy`, `gen`, `release`, `run`, `test`, and `typecheck` says what their args do, like `gro deploy --force`, which allows another target branch and isn't what overwrites it, and `gro test --dir`, the directory searched for tests ([c275f07](https://github.com/fuzdev/gro/commit/c275f07))
+- fix: `task_registry_find` searches a `dir` relative to the project, as its docs say, where it threw a `TypeError` ([9d161fc](https://github.com/fuzdev/gro/commit/9d161fc))
+- fix: a task, genfile, or other module whose import throws `undefined`, `null`, a symbol, or an object with no prototype is reported, as `Unknown error: undefined` for `undefined`, beside the others that failed, where reporting it threw a `TypeError`, which also ended `gro task`'s listing ([9d161fc](https://github.com/fuzdev/gro/commit/9d161fc))
+- fix: `gro` given a path it can't read, like one under a directory without permission, no longer says `Nothing is at` it, and prints the rule for task paths instead ([9d161fc](https://github.com/fuzdev/gro/commit/9d161fc))
+- fix: on Node, `watch.dir` reports a file with a `\` in its name, like `a\b`, except beside a symlink `a`, and rejects with `io_error` for a directory whose path holds one, where it reported nothing ([1377d86](https://github.com/fuzdev/gro/commit/1377d86))
+- fix: a watcher's `close`, or an abort, drops the events not yet read after its directory was removed too ([1377d86](https://github.com/fuzdev/gro/commit/1377d86))
+
 ## 0.246.0
 
 ### Minor Changes
