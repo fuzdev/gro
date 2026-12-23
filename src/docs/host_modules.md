@@ -1388,8 +1388,8 @@ What the Node implementation can't hold is [its gaps](#the-node-implementations-
   a FIFO, a socket, or a device at either end, or inside a tree, is `io_error`, on Node too, refused by its kind before it's opened.
   A file it makes or writes over takes its source's permission bits less the setuid, setgid, and sticky bits, as `write`'s mode does, on Node too, and a directory it makes takes them once its entries are in.
   Until then, and when the copy fails, on Node too, that directory has all its owner's bits, and none for anyone else that its source lacks.
-  On Node, a copy that fails after it opens `to`, on a full disk, an I/O error, or a file there whose bits the process can't set, can remove that file.
-  gro leaves it emptied or part written, and in the last case as it was.
+  No copy takes its source's owner or group, on Node too: a file it makes gets them as any file the process makes, so the directory's group in a setgid one, and one it writes over keeps its own.
+  A copy that fails after it opens `to`, on Node too, leaves that file emptied or part written, or as it was when the process can't set its bits.
   With `recursive`, a tree is copied entry by entry, on Node too: a missing parent of `to` made, a directory merged into one there,
   a symlink copied as the link, an entry over a directory or a directory over a file refused `io_error`, and a tree into itself refused, by real paths.
   A file at `from` is copied as without `recursive`, written in place over a file, so a file held open sees it, while a file inside the tree is made anew over what's there;

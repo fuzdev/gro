@@ -1,7 +1,8 @@
-import { describe, test, assert, beforeEach, afterEach } from 'vitest';
-import { execFileSync } from 'node:child_process';
+import { describe, test, assert, beforeEach, afterEach, vi } from 'vitest';
+import { execFileSync, spawnSync } from 'node:child_process';
 import {
 	chmodSync,
+	chownSync,
 	existsSync,
 	lstatSync,
 	mkdirSync,
@@ -12,9 +13,10 @@ import {
 	symlinkSync,
 	writeFileSync
 } from 'node:fs';
+import { open, type FileHandle } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import type { FsDir } from '#lib/fs.ts';
+import { fs, type FsDir } from '#lib/fs.ts';
 import { format_error_detail } from '#lib/error_detail.ts';
 import {
 	assert_fs_error_rejects,
@@ -267,5 +269,136 @@ describe('copy with recursive', () => {
 		await dir.copy('src', 'dst', { recursive: true });
 		const names = readdirSync(at('dst'), { encoding: 'buffer' });
 		assert.deepEqual(names, [name]);
+	});
+});
+
+describe('copy of a file', async () => {
+	// where the copy's own handles find their methods
+	const handle = await open(import.meta.filename);
+	await handle.close();
+	const handle_prototype = Object.getPrototypeOf(handle) as FileHandle;
+	const to_failure = (code: string): Error => Object.assign(new Error(code), { code });
+
+	test("never takes its source's group, and keeps the one of a file there", async (ctx) => {
+		writeFileSync(at('mine'), 'mine');
+		writeFileSync(at('theirs'), 'theirs');
+		mkdirSync(at('tree'));
+		writeFileSync(at('tree/theirs'), 'theirs');
+		const group = statSync(at('mine')).gid;
+		const other = process.getgroups?.().find((gid) => {
+			if (gid === group) return false;
+			try {
+				for (const path of ['theirs', 'tree/theirs']) chownSync(at(path), -1, gid);
+				return true;
+			} catch {
+				return false;
+			}
+		});
+		if (other === undefined) ctx.skip('this process can give a file no other group');
+		await dir.copy('theirs', 'made');
+		await dir.copy('tree', 'tree2', { recursive: true });
+		await dir.copy('mine', 'theirs');
+		assert.strictEqual(statSync(at('made')).gid, group);
+		assert.strictEqual(statSync(at('tree2/theirs')).gid, group);
+		assert.strictEqual(statSync(at('theirs')).gid, other);
+		assert.strictEqual(readFileSync(at('theirs'), 'utf8'), 'mine');
+	});
+
+	test('is never setuid, not even while it runs', async () => {
+		mkdirSync(at('src'));
+		// empty, so the kernel clears no bit by a write
+		for (let i = 0; i < 50; i++) {
+			writeFileSync(at(`src/${i}`), '');
+			chmodSync(at(`src/${i}`), 0o4755);
+		}
+		const run = { done: false };
+		const copied = dir.copy('src', 'dst', { recursive: true }).finally(() => {
+			run.done = true;
+		});
+		const seen: Set<number> = new Set();
+		while (!run.done) {
+			for (const name of existsSync(at('dst')) ? readdirSync(at('dst')) : []) {
+				seen.add(statSync(at(`dst/${name}`)).mode & 0o7000);
+			}
+			await new Promise((resolve) => setImmediate(resolve));
+		}
+		await copied;
+		assert.deepEqual([...seen], [0]);
+	});
+
+	test("keeps what a file holds when its bits can't be set", async () => {
+		writeFileSync(at('a.txt'), 'new');
+		writeFileSync(at('b.txt'), 'old');
+		// refused as for another user's file this one can write
+		using _refused = vi.spyOn(handle_prototype, 'chmod').mockRejectedValue(to_failure('EPERM'));
+		await assert_fs_error_rejects(dir.copy('a.txt', 'b.txt'), 'permission_denied');
+		assert.strictEqual(readFileSync(at('b.txt'), 'utf8'), 'old');
+	});
+
+	test('never opens what a file held to anyone only its source is open to', async () => {
+		writeFileSync(at('a.txt'), 'new');
+		chmodSync(at('a.txt'), 0o644);
+		writeFileSync(at('b.txt'), 'old');
+		chmodSync(at('b.txt'), 0o600);
+		const seen: Array<string> = [];
+		const { chmod } = handle_prototype;
+		using _watched = vi.spyOn(handle_prototype, 'chmod').mockImplementation(async function (
+			this: FileHandle,
+			mode
+		) {
+			await chmod.call(this, mode);
+			const bits = (statSync(at('b.txt')).mode & 0o777).toString(8);
+			seen.push(`${bits} ${readFileSync(at('b.txt'), 'utf8')}`);
+		});
+		await dir.copy('a.txt', 'b.txt');
+		assert.deepEqual(seen, ['600 old', '644 ']);
+	});
+
+	test("fails with its write's error over its close's, and with its close's alone", async () => {
+		writeFileSync(at('a.txt'), 'new');
+		const { chmod } = handle_prototype;
+		// `close` is each handle's own, so the copy's is replaced once the copy sets its bits
+		using _closed = vi.spyOn(handle_prototype, 'chmod').mockImplementation(async function (
+			this: FileHandle,
+			mode
+		) {
+			await chmod.call(this, mode);
+			const { close } = this;
+			this.close = async () => {
+				await close();
+				throw to_failure('EIO');
+			};
+		});
+		await assert_fs_error_rejects(dir.copy('a.txt', 'b.txt'), 'io_error');
+		using _written = vi.spyOn(handle_prototype, 'write').mockRejectedValue(to_failure('ENOSPC'));
+		await assert_fs_error_rejects(dir.copy('a.txt', 'b.txt'), 'no_space');
+	});
+
+	test.skipIf(process.platform !== 'linux')('reads a file to its end, not its size', async () => {
+		// a file of `/proc` reports no size
+		const root = await fs.open_dir('/');
+		await root.copy('proc/version', at('version').slice(1));
+		assert.strictEqual(readFileSync(at('version'), 'utf8'), readFileSync('/proc/version', 'utf8'));
+	});
+
+	test('leaves the file there when its write fails', () => {
+		writeFileSync(at('big'), 'x'.repeat(100_000));
+		writeFileSync(at('b.txt'), 'old');
+		const script = `
+			import { fs } from ${JSON.stringify(import.meta.resolve('#lib/fs.ts'))};
+			const dir = await fs.open_dir(process.argv[1]);
+			for (const to of ['b.txt', 'made.txt']) {
+				await dir.copy('big', to).catch((error) => console.log(to, error.kind));
+			}
+		`;
+		// no file may grow past a few blocks, fewer than `big` takes
+		const { stdout, stderr } = spawnSync(
+			'sh',
+			['-c', 'ulimit -f 8 && exec "$@"', 'sh', process.execPath, '-e', script, sandbox.root],
+			{ encoding: 'utf8' }
+		);
+		assert.strictEqual(stdout, 'b.txt io_error\nmade.txt io_error\n', stderr);
+		assert.isTrue(existsSync(at('b.txt')));
+		assert.isTrue(existsSync(at('made.txt')));
 	});
 });

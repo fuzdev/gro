@@ -16,7 +16,8 @@
 
 import * as node_fs_promises from 'node:fs/promises';
 import * as node_fs from 'node:fs';
-import type { Dirent, Stats } from 'node:fs';
+import type { BigIntStats, Dirent, Stats } from 'node:fs';
+import type { FileHandle } from 'node:fs/promises';
 import * as node_buffer from 'node:buffer';
 import * as node_path from 'node:path';
 
@@ -24,18 +25,20 @@ import { code_of, to_refusal } from './fs_confine.ts';
 
 // copied at load rather than imported by name, since a named import of a builtin is a live
 // binding that `syncBuiltinESMExports` rebinds to whatever a caller assigned to the export
-const { chmod, copyFile, lstat, mkdir, opendir, readlink, stat, symlink, unlink } =
-	node_fs_promises;
-const { COPYFILE_EXCL } = node_fs.constants;
-const { concat: concat_bytes, from: to_buffer } = node_buffer.Buffer;
+const { chmod, lstat, mkdir, open, opendir, readlink, stat, symlink, unlink } = node_fs_promises;
+const { O_CREAT, O_EXCL, O_NOCTTY, O_NOFOLLOW, O_NONBLOCK, O_RDONLY, O_WRONLY } = node_fs.constants;
+const { allocUnsafeSlow: alloc_unsafe, concat: concat_bytes, from: to_buffer } = node_buffer.Buffer;
 const { dirname } = node_path;
+
+/** An open that never waits, nor takes a terminal for the process's. */
+const NO_WAIT = O_NONBLOCK | O_NOCTTY;
 
 const SLASH = to_buffer('/');
 
 /**
  * The permission bits a copy gives what it makes: its source's, without setuid, setgid, or sticky.
  */
-const to_copied_mode = (s: Stats): number => s.mode & 0o777;
+const to_copied_mode = (s: Stats | BigIntStats): number => Number(s.mode) & 0o777;
 
 /**
  * Makes the directory at `path` for a copy to fill, with `mode`, the bits it ends with, and all of
@@ -87,7 +90,7 @@ export const copy_tree = async (
 		}
 		if (there === null) await make_parents(target);
 		// as a copy without `recursive` copies it, in place over a file
-		await copy_file(source, found, op_target, there);
+		await copy_file(source, op_target, there);
 		return;
 	}
 	if (!found.isDirectory()) {
@@ -109,28 +112,82 @@ export const copy_tree = async (
 };
 
 /**
- * Copies the regular file at `source`, which is `found`, to `target`, which holds `there`, each a
- * final symlink followed. A file at `target` is written in place, and a FIFO, a socket, or a device
- * is refused before it's opened, so a copy never waits on a FIFO. A directory there is the caller's
- * to refuse, by its own kind.
- *
- * `copyFile` gives the file the source's whole mode, so when that has a setuid, setgid, or sticky
- * bit, the mode is set again without them, from `found`. The twin of `copy_file` in
+ * Copies the regular file at `source` to `target`, which holds `there`, each a final symlink
+ * followed. A file at `target` is written in place, keeping its owner and group, or left as it is
+ * when it's `source` itself. A FIFO, a socket, or a device there is refused before it's opened. A
+ * directory there is the caller's to refuse, by its own kind. The twin of `copy_file` in
  * `crates/gro_runtime/src/host/fs/sys.rs`.
  */
 export const copy_file = async (
 	source: string,
-	found: Stats,
 	target: string | Buffer,
 	there: Stats | null
 ): Promise<void> => {
-	if (there !== null && !there.isFile()) {
-		throw to_refusal(undefined, 'a copy writes over a regular file only');
+	if (there !== null) assert_writes_over(there);
+	await copy_opened(source, target, false);
+};
+
+const assert_writes_over = (there: Stats | BigIntStats): void => {
+	if (!there.isFile()) throw to_refusal(undefined, 'a copy writes over a regular file only');
+};
+
+/** The most bytes a copy holds of a file at a time. */
+const COPY_STEP = 1024 * 1024;
+
+/**
+ * Copies the regular file at `source` to `target`. With `fresh`, `target` is only made, any entry
+ * there failing with `EEXIST`, and a symlink at `source` fails with `ELOOP`.
+ */
+const copy_opened = async (
+	source: string | Buffer,
+	target: string | Buffer,
+	fresh: boolean
+): Promise<void> => {
+	const from = await open(source, O_RDONLY | NO_WAIT | (fresh ? O_NOFOLLOW : 0));
+	await use_handle(from, async () => {
+		// exact ids, since two past 2 ** 53 can round to one number, which would skip the copy
+		const found = await from.stat({ bigint: true });
+		if (!found.isFile()) throw to_refusal(undefined, 'a copy reads a regular file only');
+		const mode = to_copied_mode(found);
+		const to = await open(target, O_WRONLY | O_CREAT | NO_WAIT | (fresh ? O_EXCL : 0), mode);
+		await use_handle(to, async () => {
+			if (!fresh) {
+				const there = await to.stat({ bigint: true });
+				assert_writes_over(there);
+				if (there.dev === found.dev && there.ino === found.ino) return;
+				// the bits it has and the source lacks go before it's emptied, so one whose bits the
+				// process can't set keeps its contents, and those the source adds come after, so they
+				// never open what it held
+				await to.chmod(Number(there.mode) & mode);
+				await to.truncate(0);
+			}
+			await to.chmod(mode);
+			await write_copy(from, Number(found.size), to);
+		});
+	});
+};
+
+/** Closes `handle` once `use` ends. When both fail, `use`'s failure is the one thrown. */
+const use_handle = async (handle: FileHandle, use: () => Promise<void>): Promise<void> => {
+	try {
+		await use();
+	} catch (error) {
+		await handle.close().catch(() => {});
+		throw error;
 	}
-	await copyFile(source, target);
-	// the same file, which `copyFile` opens for writing and leaves as it is, keeps its bits
-	if (there !== null && there.dev === found.dev && there.ino === found.ino) return;
-	if ((found.mode & 0o7000) !== 0) await chmod(target, to_copied_mode(found));
+	await handle.close();
+};
+
+/** Writes what `from` holds to `to`, read to its end, whatever the `size` it reports. */
+const write_copy = async (from: FileHandle, size: number, to: FileHandle): Promise<void> => {
+	const buffer = alloc_unsafe(Math.min(COPY_STEP, Math.max(size, 4096)));
+	for (;;) {
+		const { bytesRead } = await from.read(buffer, 0, buffer.length);
+		if (bytesRead === 0) return;
+		for (let at = 0; at < bytesRead;) {
+			at += (await to.write(buffer, at, bytesRead - at)).bytesWritten;
+		}
+	}
 };
 
 /**
@@ -243,12 +300,8 @@ const copy_entries = async (
 			throw to_refusal(undefined, "a copy can't replace a directory");
 		}
 		if (kind === 'file') {
-			// its mode, which `copyFile` gives whole, setuid, setgid, and sticky to be taken off
-			const mode = (await lstat(from)).mode;
 			if (there !== null) await unlink(to);
-			// made exclusively, never through what's there
-			await copyFile(from, to, COPYFILE_EXCL);
-			if ((mode & 0o7000) !== 0) await chmod(to, mode & 0o777);
+			await copy_opened(from, to, true);
 		} else if (kind === 'symlink') {
 			await copy_link(to, await readlink(from, { encoding: 'buffer' }));
 		} else if (kind === 'directory') {

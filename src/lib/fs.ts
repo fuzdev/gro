@@ -495,8 +495,7 @@ export interface FsDir extends FsReadDir {
 	 * Copies a file, or with `recursive` a directory tree. A final symlink at either end is followed:
 	 * a file at `to` is written in place, and where a dangling symlink leads one is made. The files
 	 * it writes and the directories it copies get their source's permission bits, without setuid,
-	 * setgid, or sticky, but a directory already there keeps its own. On Node, the files also take
-	 * their source's owner and group, where the process may set both. Without `recursive`, a file
+	 * setgid, or sticky, but a directory already there keeps its own. Without `recursive`, a file
 	 * copied onto itself is left as it is. Which end an error names is in `src/docs/host_modules.md`
 	 * §fs, op by op.
 	 * @throws `FsError` - `not_found`, for a missing parent of `to` too without `recursive`;
@@ -1502,10 +1501,7 @@ class NodeFsDir extends NodeFsReadDir implements FsDir {
 				}
 				throw error;
 			});
-			// refused before anything touches `to`: `copyFile` opens it, made or emptied, before it
-			// reads the source, and removes it when the read fails, which for a directory took the
-			// file at `to`, or the one a symlink there leads to, and made a dangling link's target;
-			// and a FIFO it would wait on, as a device it would copy
+			// refused before the way to `to` is taken, and before a device is opened
 			if (!recursive && found?.isDirectory()) {
 				throw to_refusal('EISDIR', `${source_path} is a directory, copied only with recursive`);
 			}
@@ -1531,14 +1527,14 @@ class NodeFsDir extends NodeFsReadDir implements FsDir {
 			if (recursive) {
 				await copy_tree(source, found, target, target_path);
 			} else if (found !== null) {
-				// what's there, or `null` for nothing the `stat` finds, its failure left to `copyFile`,
-				// which fails as the runtime's open does, and nothing read for a name a `/` follows,
-				// whose creating open is `EISDIR` before a final symlink there is followed
+				// what's there, or `null` for nothing the `stat` finds, its failure left to the open
+				// of `copy_file`, as on gro, and nothing read for a name a `/` follows, whose creating
+				// open is `EISDIR` before a final symlink there is followed
 				const there = to_lexical.dir ? null : await stat(target_path).catch(() => null);
 				if (there?.isDirectory()) {
 					throw to_refusal('EISDIR', `${target_path} is a directory, which a file can't replace`);
 				}
-				await copy_file(source_path, found, target_path, there);
+				await copy_file(source_path, target_path, there);
 			}
 		} catch (error) {
 			throw await to_two_path_error(error, this.#root, from, source, from_lexical, to_lexical);
