@@ -916,20 +916,30 @@ fn copied_mode(metadata: &std::fs::Metadata) -> u32 {
     metadata.mode() & 0o777
 }
 
+/// Makes the directory at `path` beneath `dir` for a copy to fill, with
+/// `mode`, the bits it ends with, and all of its owner's, which adding its
+/// entries takes, less the process's umask. So a copy that's running or
+/// failed leaves it no bit for anyone but its owner that `mode` lacks.
+fn make_copied_dir(dir: BorrowedFd<'_>, path: &Path, mode: u32) -> Result<(), Failed> {
+    Last::open(dir, path)
+        .and_then(|last| last.mkdir(mode | 0o700))
+        .map_err(at_destination)
+}
+
 /// Copies the regular file at `from` beneath `from_dir` to `to` beneath
-/// `to_dir`, each a final symlink followed beneath, as libuv's `copyfile`
-/// does: the destination opened without emptying it, made with the
-/// source's permission bits when missing; nothing done when it's the
-/// source itself; else given the source's permission bits, emptied, and
-/// written. Anything but a regular file at either end is refused before a
-/// byte is written ([`OpenAs::Overwrite`]): a directory with `EISDIR`.
+/// `to_dir`, each a final symlink followed beneath: the destination opened
+/// without emptying it, made with the source's permission bits when
+/// missing; nothing done when it's the source itself; else emptied, given
+/// the source's permission bits, and written. Anything but a regular file
+/// at either end is refused before a byte is written
+/// ([`OpenAs::Overwrite`]): a directory with `EISDIR`.
 fn copy_file(
     from_dir: BorrowedFd<'_>,
     from: &Path,
     to_dir: BorrowedFd<'_>,
     to: &Path,
 ) -> Result<(), Failed> {
-    use std::os::unix::fs::MetadataExt as _;
+    use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _};
 
     let source = beneath::open(from_dir, from, OpenAs::Read, Links::Beneath).map_err(at_source)?;
     let source = std::fs::File::from(source);
@@ -942,11 +952,18 @@ fn copy_file(
     if (found.dev(), found.ino()) == (metadata.dev(), metadata.ino()) {
         return Ok(());
     }
+    // the bits it has and the source lacks go before it's emptied, so one
+    // whose bits the process can't set keeps its contents, and those the
+    // source adds come after, so they never open what it held
+    destination
+        .set_permissions(std::fs::Permissions::from_mode(found.mode() & mode))
+        .map_err(at_destination)?;
+    destination.set_len(0).map_err(at_destination)?;
     write_copy(source, mode, destination)
 }
 
-/// Writes `source`'s bytes over `destination`, given `mode` first and
-/// emptied.
+/// Writes `source`'s bytes to `destination`, which is empty, given `mode`
+/// first.
 fn write_copy(
     mut source: std::fs::File,
     mode: u32,
@@ -957,7 +974,6 @@ fn write_copy(
     destination
         .set_permissions(std::fs::Permissions::from_mode(mode))
         .map_err(at_destination)?;
-    destination.set_len(0).map_err(at_destination)?;
     io::copy(&mut source, &mut destination)
         .map(|_| ())
         .map_err(at_destination)
@@ -1048,17 +1064,15 @@ fn copy_tree(
     {
         return Err(refused("a copy can't copy a directory into itself"));
     }
-    let made = destination.is_none();
-    if made {
+    let made = destination.is_none().then(|| copied_mode(&metadata));
+    if let Some(mode) = made {
         make_parents(dir, to)?;
-        Last::open(dir, to)
-            .and_then(|last| last.mkdir(DIR_MODE))
-            .map_err(at_destination)?;
+        make_copied_dir(dir, to, mode)?;
     }
     let source = beneath::open(dir, from, OpenAs::Directory, Links::Beneath).map_err(at_source)?;
     let destination =
         beneath::open(dir, to, OpenAs::Directory, Links::Beneath).map_err(at_destination)?;
-    copy_entries(source, destination, made.then(|| copied_mode(&metadata)))
+    copy_entries(source, destination, made)
 }
 
 /// A directory [`copy_entries`] is copying: its source's and its
@@ -1146,10 +1160,9 @@ fn copy_entries(source: OwnedFd, destination: OwnedFd, mode: Option<u32>) -> Res
                 let mode = match there {
                     None => {
                         let stat = beneath::stat(from, name, FinalLink::Keep).map_err(at_source)?;
-                        Last::open(to, name)
-                            .and_then(|last| last.mkdir(DIR_MODE))
-                            .map_err(at_destination)?;
-                        Some(stat.mode & 0o777)
+                        let mode = stat.mode & 0o777;
+                        make_copied_dir(to, name, mode)?;
+                        Some(mode)
                     }
                     Some(FileKind::Directory) => None,
                     Some(_) => {

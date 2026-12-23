@@ -30,15 +30,21 @@ const { COPYFILE_EXCL } = node_fs.constants;
 const { concat: concat_bytes, from: to_buffer } = node_buffer.Buffer;
 const { dirname } = node_path;
 
-/** The bits a copy asks of `mkdir` for each directory it copies, less the umask, as on gro. */
-const DIR_MODE = 0o777;
-
 const SLASH = to_buffer('/');
 
 /**
  * The permission bits a copy gives what it makes: its source's, without setuid, setgid, or sticky.
  */
 const to_copied_mode = (s: Stats): number => s.mode & 0o777;
+
+/**
+ * Makes the directory at `path` for a copy to fill, with `mode`, the bits it ends with, and all of
+ * its owner's, which adding its entries takes, less the umask. So a copy that's running or failed
+ * leaves it no bit for anyone but its owner that `mode` lacks. The twin of `make_copied_dir` in
+ * `crates/gro_runtime/src/host/fs/sys.rs`.
+ */
+const make_copied_dir = (path: string | Buffer, mode: number): Promise<unknown> =>
+	mkdir(path, mode | 0o700);
 
 /**
  * Copies the entry at `source` to `target` as `FsDir.copy` does with `recursive`: a dangling
@@ -93,15 +99,13 @@ export const copy_tree = async (
 	if (source === '/' || target === source || target.startsWith(source + '/')) {
 		throw to_refusal(undefined, "a copy can't copy a directory into itself");
 	}
+	let made: number | undefined;
 	if (there === null) {
+		made = to_copied_mode(found);
 		await make_parents(target);
-		await mkdir(op_target, DIR_MODE);
+		await make_copied_dir(op_target, made);
 	}
-	await copy_entries(
-		to_buffer(source),
-		to_buffer(target),
-		there === null ? to_copied_mode(found) : undefined
-	);
+	await copy_entries(to_buffer(source), to_buffer(target), made);
 };
 
 /**
@@ -251,7 +255,7 @@ const copy_entries = async (
 			let made: number | undefined;
 			if (there === null) {
 				made = to_copied_mode(await lstat(from));
-				await mkdir(to, DIR_MODE);
+				await make_copied_dir(to, made);
 			} else if (!there.isDirectory()) {
 				throw to_refusal(undefined, "a copy can't replace a file with a directory");
 			}

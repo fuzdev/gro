@@ -1554,7 +1554,24 @@ const SCENARIOS = {
 			),
 			a_dangling_link_into_a_directory_it_cant_write: shut(dir, 0o555, () =>
 				dir.copy('dang', 'shut/x', { recursive: true })
-			)
+			),
+			// what a copy leaves when an entry can't be read: each directory still being copied, with
+			// its source's bits and the owner's
+			a_private_tree_it_cant_finish: async () => {
+				await dir.mkdir('p/q', { recursive: true });
+				await dir.write('p/q/f', 'f');
+				await dir.set_mode('p/q/f', 0);
+				await dir.set_mode('p/q', 0o500);
+				await dir.set_mode('p', 0o700);
+				try {
+					return await dir.copy('p', 'p2', { recursive: true });
+				} finally {
+					await dir.set_mode('p/q', 0o700);
+					await dir.set_mode('p/q/f', 0o600);
+				}
+			},
+			a_private_tree_s_mode: mode_of('p2'),
+			a_private_tree_s_mode_inside: mode_of('p2/q')
 		});
 	},
 	// `temp_dir` under the temporary directory the case names, `scratch/`: each directory's path

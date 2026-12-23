@@ -237,7 +237,8 @@ export interface FsCopyOptions {
 	 * `from`. In the tree, a file replaces anything but a directory, a symlink replaces only a
 	 * symlink, and a directory merges only into a directory. Anything else in the way fails the copy
 	 * with `io_error` or `already_exists`. A FIFO, a socket, or a device in the tree fails it with
-	 * `io_error`. A copy that fails partway leaves what it copied.
+	 * `io_error`. A copy that fails partway leaves what it copied. A directory it made and was still
+	 * filling has its owner's bits, and none for anyone else that its source lacks.
 	 */
 	recursive?: boolean;
 }
@@ -494,7 +495,8 @@ export interface FsDir extends FsReadDir {
 	 * Copies a file, or with `recursive` a directory tree. A final symlink at either end is followed:
 	 * a file at `to` is written in place, and where a dangling symlink leads one is made. The files
 	 * it writes and the directories it copies get their source's permission bits, without setuid,
-	 * setgid, or sticky, but a directory already there keeps its own. Without `recursive`, a file
+	 * setgid, or sticky, but a directory already there keeps its own. On Node, the files also take
+	 * their source's owner and group, where the process may set both. Without `recursive`, a file
 	 * copied onto itself is left as it is. Which end an error names is in `src/docs/host_modules.md`
 	 * §fs, op by op.
 	 * @throws `FsError` - `not_found`, for a missing parent of `to` too without `recursive`;

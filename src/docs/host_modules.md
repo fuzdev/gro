@@ -798,7 +798,7 @@ There's no bare `fetch` export, so a module using the network shows `net` in its
   a 301 or 302 POST and any non-GET/HEAD 303 become GET, losing the body and its `content-*` headers;
   a 307 or 308 replays the body, its length kept, and a body given as a stream is a `TypeError` on any status but 303;
   at most 20 redirects are followed; a missing `Location` returns the 3xx response as-is;
-  an invalid one is a `TypeError`; `signal`, `credentials`, `mode`, `cache`, and `referrer` carry across hops.
+  an invalid one is a `TypeError`, as is one holding credentials; `signal`, `credentials`, `mode`, `cache`, and `referrer` carry across hops.
   The final response has its own `url`, and `redirected` is `true` on it and any `clone()` of it.
 - An `https` to `http` redirect follows when the host is granted, as `fetch` does:
   a grant is by host and port, not scheme, and the origin changing drops the credentials above.
@@ -1265,6 +1265,7 @@ It documents each gap rather than weakening the API to match, and its checks are
     It buffers whether or not a redirect comes, so a large upload streams through `init`, where a stream is refused as native follow refuses one;
   - a redirected request with `integrity` rejects unless every hop's body matches, since the integrity check runs on each hop's response, not only the last;
   - a `Location` with a scheme other than HTTP(S) is `not_granted` rather than a `TypeError`;
+  - a `Location` holding credentials is refused in every `mode`, where native follow refuses it only in `cors`, since each hop is a `Request`, which takes none in its URL;
   - a redirect's own `Referrer-Policy` isn't applied to the next hop, since no consumer needs it, while the caller's own `referrer` and policy carry.
 - Intrinsics stay pollutable. `fetch`, `Request`, `Response`, `Headers`, `URL`, and `Object`'s functions are copied at load,
   so a `fetch` replaced before the module loads is the one called, but code that patches their prototypes after the module loads runs inside these ops,
@@ -1381,7 +1382,9 @@ What the Node implementation can't hold is [its gaps](#the-node-implementations-
 - `copy` opens both ends beneath the handle, each a final symlink followed, and copies a regular file only, never waiting:
   a FIFO, a socket, or a device at either end, or inside a tree, is `io_error`, on Node too, refused by its kind before it's opened.
   A file it makes or writes over takes its source's permission bits less the setuid, setgid, and sticky bits, as `write`'s mode does, on Node too, and a directory it makes takes them once its entries are in.
-  On Node, a copy that fails after it opens `to`, a full disk or an I/O error, can remove the file there, where gro leaves it emptied or part written.
+  Until then, and when the copy fails, on Node too, that directory has all its owner's bits, and none for anyone else that its source lacks.
+  On Node, a copy that fails after it opens `to`, on a full disk, an I/O error, or a file there whose bits the process can't set, can remove that file.
+  gro leaves it emptied or part written, and in the last case as it was.
   With `recursive`, a tree is copied entry by entry, on Node too: a missing parent of `to` made, a directory merged into one there,
   a symlink copied as the link, an entry over a directory or a directory over a file refused `io_error`, and a tree into itself refused, by real paths.
   A file at `from` is copied as without `recursive`, written in place over a file, so a file held open sees it, while a file inside the tree is made anew over what's there;

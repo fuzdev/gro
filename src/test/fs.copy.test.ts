@@ -185,6 +185,45 @@ describe('copy with recursive', () => {
 		assert.strictEqual(mode('kept/sub'), 0o750);
 	});
 
+	test("keeps a private directory's copy private while its entries are copied", async () => {
+		const entries = 50;
+		mkdirSync(at('src/sub'), { recursive: true });
+		for (let i = 0; i < entries; i++) writeFileSync(at(`src/sub/${i}`), 'x');
+		chmodSync(at('src/sub'), 0o500);
+		chmodSync(at('src'), 0o700);
+		const run = { done: false };
+		const copied = dir.copy('src', 'dst', { recursive: true }).finally(() => {
+			run.done = true;
+		});
+		const seen: Set<string> = new Set();
+		while (!run.done) {
+			for (const path of ['dst', 'dst/sub']) {
+				if (existsSync(at(path)) && readdirSync(at(path)).length < entries) {
+					seen.add(`${path} ${(statSync(at(path)).mode & 0o777).toString(8)}`);
+				}
+			}
+			await new Promise((resolve) => setImmediate(resolve));
+		}
+		await copied;
+		const ended = statSync(at('dst/sub')).mode & 0o777;
+		// writable again, for the sandbox's removal
+		for (const path of ['src/sub', 'dst/sub']) chmodSync(at(path), 0o700);
+		// the owner's bits, which the copy needs to add the entries, and no one else's
+		assert.deepEqual([...seen].sort(), ['dst 700', 'dst/sub 700']);
+		assert.strictEqual(ended, 0o500);
+	});
+
+	test("leaves a private directory's copy private when an entry fails", async () => {
+		mkdirSync(at('src/sub'), { recursive: true });
+		execFileSync('mkfifo', [at('src/sub/fifo')]);
+		chmodSync(at('src/sub'), 0o700);
+		chmodSync(at('src'), 0o700);
+		await assert_fs_error_rejects(dir.copy('src', 'dst', { recursive: true }), 'io_error');
+		for (const path of ['dst', 'dst/sub']) {
+			assert.strictEqual(statSync(at(path)).mode & 0o777, 0o700, path);
+		}
+	});
+
 	test('refuses a FIFO at either end, never waiting on it', async () => {
 		writeFileSync(at('f.txt'), 'f');
 		execFileSync('mkfifo', [at('fifo')]);
