@@ -26,9 +26,6 @@ import { spawn } from '../spawn.ts';
 import { escape_controls } from '../escape_controls.ts';
 import { shell_quote } from './shell_quote.ts';
 
-/**
- * Runs `gro upgrade`, the body `upgrade.task.ts` imports when the task runs.
- */
 export const run_upgrade_task = async ({ task_args, log }: TaskContext<Args>): Promise<void> => {
 	const install_programs = to_install_programs(spawn);
 	await run_upgrade(
@@ -56,49 +53,36 @@ export const run_upgrade_task = async ({ task_args, log }: TaskContext<Args>): P
 	);
 };
 
-/**
- * The data `run_upgrade` takes beside its args.
- */
 export interface UpgradeOptions {
 	/**
-	 * The CLI's args for npm, forwarded to each install.
+	 * The `-- npm` args, for the install that upgrades. The second install, which follows a delete,
+	 * doesn't get them.
 	 */
 	forwarded_npm_argv: Array<string>;
 }
 
-/**
- * What `run_upgrade` reaches, built by `run_upgrade_task`.
- */
 export interface UpgradeDeps {
-	/**
-	 * Reads `package.json` and removes what `--delete_node_modules` and `--delete_lockfile` name.
-	 */
 	fs_paths: FsPaths;
 	git_pull: (origin: GitOrigin) => Promise<void>;
-	/**
-	 * Runs `npm install` with `install_args`, as `install_with_cache_healing_or_throw` does.
-	 */
+	/** Runs `npm install` with `install_args`, as `install_with_cache_healing_or_throw` does. */
 	install: (options: {
 		install_args?: ReadonlyArray<string>;
 		heal_cache?: boolean;
 	}) => Promise<void>;
-	/**
-	 * Runs `gro sync` in a new process, when a Gro is found.
-	 */
+	/** Runs `gro sync` in a new process, and does nothing when no Gro is found. */
 	sync: () => Promise<void>;
 	log: Logger;
 }
 
 /**
- * `gro upgrade`'s body: refuses a path to delete before anything is pulled or deleted,
- * and a bad `--only` after the pull and before anything is deleted,
- * then deletes, installs, and syncs, each as its args say.
- * @param args - the task's parsed args
- * @param options - npm's forwarded args
- * @param deps - the project's boundary, git, npm, the new process's sync, and the log
- * @throws `TaskError` - when rest args and `--only` are both given, when a path to delete
- * resolves outside the project, and when `--only` names a dep `package.json` doesn't declare,
- * read after the pull when there is one
+ * `gro upgrade`'s body: pulls, deletes what the args name, installs, and syncs. With `dry` it runs
+ * only the install, with npm's `--dry-run`.
+ *
+ * The rest args name deps to leave out. One that names no dep is ignored without a warning, so a
+ * misspelled dep is upgraded with the rest.
+ * @throws `TaskError` - before the pull, when rest args and `--only` are both given, or a path to
+ * delete is the project or resolves outside it; and after the pull but before the deletes, when
+ * `--only` names a dep that isn't in `dependencies`, `devDependencies`, or `peerDependencies`
  */
 export const run_upgrade = async (
 	args: Args,
@@ -211,15 +195,19 @@ const to_project_entry = async (fs_paths: FsPaths, path: string, flag: string): 
 	return parent.path ? parent.path + '/' + name : name;
 };
 
-// the words that start a version's prerelease, like `next` in `^2.0.0-next.3` and `rc` in
-// `19.0.0-rc-66855b96-20241106`, which npm publishes under a tag of that name by convention,
-// digits kept where a dot ends them, like `next14` in `1.0.0-next14.2`
+/**
+ * Captures the words that start a version's prerelease, like `next` in `^2.0.0-next.3` and `rc` in
+ * `19.0.0-rc-66855b96-20241106`, which by convention is published under a tag of that name.
+ * Digits are kept where a dot ends them, like `next14` in `1.0.0-next14.2`.
+ */
 const PRERELEASE_TAG_MATCHER =
 	/^[\^~><=\s]*v?\d[^\s+-]*-([a-z][a-z\d]*(?=\.)|[a-z]+(?:-[a-z]+(?![a-z\d]))*)/i;
-// a tag in place of a version, like `next`, and not a range npm reads, like `x` or `v1`
+/** Matches a tag in place of a version, like `next`, and not a range npm reads, like `x` or `v1`. */
 const TAG_MATCHER = /^(?!v?(?:\d+|x)(?:\.|$))[a-z][\w.-]*$/i;
-// a version no registry resolves, a protocol's (`file:`, `link:`, `workspace:`, `git+ssh:`,
-// `github:`, an `npm:` alias) or a path or `user/repo`, which no range or tag holds
+/**
+ * Matches a version that isn't a range or a tag: one with a protocol (`file:`, `workspace:`,
+ * `github:`, an `npm:` alias), a path, or a `user/repo`.
+ */
 const NON_REGISTRY_VERSION_MATCHER = /[:/]/;
 
 const to_upgrade_items = (deps: Array<PackageJsonDep>): Array<string> =>

@@ -54,9 +54,8 @@ const grants = {
 	// reads `package.json` for the vitest dependency
 	fs: { read: ['.'] },
 	programs: {
-		// syncs SvelteKit's files before vitest, which then finds them current
-		// and writes nothing of `node_modules/$app`, which on gro no tool's box but `svelte-kit`'s
-		// writes, short of an `--allow-run-write=` that covers it
+		// syncs SvelteKit's files before vitest, whose box can't write those in
+		// `node_modules/$app` (`run_test`)
 		sveltekit_cli: SVELTEKIT_CLI_GRANT,
 		vitest_cli: {
 			name: VITEST_CLI,
@@ -88,13 +87,8 @@ export const task: BuiltinTask<Args, typeof grants> = {
 		)
 };
 
-/**
- * The data `run_test` takes beside its args.
- */
 export interface TestOptions {
-	/**
-	 * The CLI args from the first `--` on, whose `vitest` section is forwarded to vitest.
-	 */
+	/** The CLI args from the first `--` on, whose `vitest` section is forwarded to vitest. */
 	raw_rest_args: ReadonlyArray<string>;
 	/**
 	 * The section forwarded to vitest without naming it, like `gro test -- --watch`,
@@ -102,33 +96,25 @@ export interface TestOptions {
 	 */
 	implicit_rest_args: ReadonlyArray<string>;
 	/**
-	 * Where Vitest keeps its module cache, `null` to turn the cache off,
-	 * the command plan's `vitest_module_cache`.
+	 * Where Vitest keeps its module cache, unless a forwarded flag names its path.
+	 * `null` turns the cache off, unless a forwarded flag decides.
 	 */
 	vitest_module_cache: string | null;
 }
 
-/**
- * What `run_test` reaches, picked from a builtin's `host` and context.
- */
 export interface TestDeps {
 	fs_paths: FsPaths;
 	programs: Pick<BuiltinPrograms<'sveltekit_cli' | 'vitest_cli'>, 'find'>;
 }
 
 /**
- * Runs the project's tests with vitest, `gro test`'s body,
- * Vitest's module cache in `options.vitest_module_cache` unless a forwarded flag names its path,
- * or, where that's `null`, off unless a forwarded flag decides.
- * A SvelteKit project is synced first, as `gro typecheck` syncs it, unless `sync` is off,
- * as `gro check` turns it off after its typecheck has synced:
- * SvelteKit's plugin in vitest then finds its tsconfig and types in `node_modules/$app` current
- * and writes nothing there, which on gro no tool's box but `svelte-kit`'s writes,
- * short of an `--allow-run-write=` that covers it, since a later typecheck, `dev`, `build`,
- * and the editor trust what's there.
- * @param args - the task's parsed args
- * @param options - the forwarded args and where Vitest's module cache is
- * @param deps - the project's boundary, `svelte-kit`, and vitest
+ * Runs the project's tests with vitest, `gro test`'s body.
+ *
+ * A SvelteKit project is synced first, unless `sync` is off. Turn it off only right after another
+ * sync: on gro vitest's box can't write `node_modules/$app` by default, so with SvelteKit's tsconfig
+ * missing or stale there, the tests fail to start (`src/docs/test.md`).
+ * @throws `TaskError` - when `package.json` doesn't declare vitest, it isn't installed, or it exits
+ * with a failure, whose exit code the error carries
  */
 export const run_test = async (args: Args, options: TestOptions, deps: TestDeps): Promise<void> => {
 	const { _: patterns, dir, fail_without_tests, t, sync } = args;

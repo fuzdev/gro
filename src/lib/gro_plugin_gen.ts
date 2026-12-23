@@ -34,20 +34,22 @@ const spawn_gen = async (spawn: Spawn, files: Array<string>, log: Logger): Promi
 	}
 };
 
-/**
- * Options for `gro_plugin_gen`.
- */
 export interface GroPluginGenOptions {
 	/**
-	 * How long to wait after a change before running `gro gen`, batching the changes in between.
+	 * Milliseconds to wait after a change before running `gro gen` for it and the changes since.
+	 * A later change doesn't restart the wait. One made while `gro gen` runs waits this long after it.
+	 * @default 500
 	 */
 	flush_debounce_delay?: number;
 }
 
 /**
- * Runs `gro gen` in development: with no watch, once if there are genfiles under `src/`,
- * and with watch, for each genfile in the module graph (`watch.dir`, default `src/`)
- * that a change affects.
+ * Runs `gro gen` in `gro dev`, and does nothing in `gro build`, which runs gen itself.
+ *
+ * In watch mode it runs every genfile in the module graph (`watch.dir`, default `src/`) at startup,
+ * and then each one an added or edited file affects (`should_trigger_gen`). A run that fails is
+ * logged, and `gro dev` goes on. With `--no-watch` it runs the genfiles under `src/` once, and a
+ * failure fails the task.
  */
 export const gro_plugin_gen = ({
 	flush_debounce_delay = FLUSH_DEBOUNCE_DELAY
@@ -60,18 +62,13 @@ export const gro_plugin_gen = ({
 	return {
 		name: 'gro_plugin_gen',
 		setup: async ({ watch, dev, log, config, graph, invoke_task, host }) => {
-			// For production builds, we assume `gen` is already fresh,
-			// which should be checked by CI via `gro check` which calls `gro gen --check`.
+			// `gro build` runs gen itself before the plugins, unless `--no-gen`
 			if (!dev) return;
 			const { fs_paths, spawn, import_module } = host;
 			const paths = create_paths(fs_paths.project.path);
 
-			// Do we need to just generate everything once and exit?
 			if (!watch) {
-				// Run `gen`, first checking if there are any modules to avoid a console error.
-				// Some parts of the build may have already happened,
-				// making us miss `build` events for gen dependencies,
-				// so we run a full `gen` here even if it's usually wasteful.
+				// a project with no genfiles skips the task and its log
 				const found = await find_genfiles(fs_paths, [paths.source], [paths.source], config);
 				if (found.ok && found.value.resolved_input_files.length > 0) {
 					// with no watch nothing runs gen again, so a failure fails the task

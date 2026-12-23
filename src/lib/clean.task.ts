@@ -42,7 +42,7 @@ export type Args = s.Infer<typeof Args>;
 
 const grants = {
 	// removes the build and cache directories beneath the project,
-	// and empties the directory a `.gro/` Gro marked links to, wherever it is (`clean_fs.ts`)
+	// and can empty a directory outside it that `.gro/` links to (`clean_fs.ts`)
 	fs: { read: ['.'], write: ['.'] },
 	// `--git` queries the remote, so it may prompt, and credential helpers are the user's
 	programs: { git_cli: { name: 'git', pass_env: 'all' } }
@@ -57,9 +57,6 @@ export const task: BuiltinTask<Args, typeof grants> = {
 		run_clean(task_args, { fs_paths: host.fs_paths, programs: host.programs, log })
 };
 
-/**
- * What `run_clean` reaches, picked from a builtin's `host` and context.
- */
 export interface CleanDeps {
 	fs_paths: FsRemovablePaths;
 	programs: Pick<BuiltinPrograms<'git_cli'>, 'find'>;
@@ -67,10 +64,9 @@ export interface CleanDeps {
 }
 
 /**
- * Removes the build and cache directories, and with `--git` prunes stale branches,
- * `gro clean`'s body.
- * @param args - the task's parsed args
- * @param deps - the project's boundary, git, and the log
+ * Removes the build and cache directories `args` select (`clean_fs`), and with `git` prunes
+ * stale remote-tracking branches, `gro clean`'s body.
+ * @throws `TaskError` - when the prune fails, after the directories are removed
  */
 export const run_clean = async (args: Args, deps: CleanDeps): Promise<void> => {
 	const { build_dist, sveltekit, nodemodules, git, git_origin } = args;
@@ -81,7 +77,6 @@ export const run_clean = async (args: Args, deps: CleanDeps): Promise<void> => {
 		{ gro_dir: !build_dist, dist_dirs: true, sveltekit, nodemodules }
 	);
 
-	// lop off stale git branches
 	if (git) {
 		const result = await to_git_program(programs).run([
 			'remote',

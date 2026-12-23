@@ -44,7 +44,7 @@ export const Args = s.object({
 export type Args = s.Infer<typeof Args>;
 
 const grants = {
-	// reads `package.json` and Gro's installed packages, and writes `package.json`'s exports
+	// reads `package.json` and Gro's installed packages, and writes `package.json`
 	fs: { read: ['.'], write: ['.'] },
 	programs: {
 		// `--install`
@@ -70,21 +70,16 @@ export const task: BuiltinTask<Args, typeof grants> = {
 		)
 };
 
-/**
- * The data `run_sync` takes beside its args.
- */
 export interface SyncOptions {
 	map_package_json: GroConfig['map_package_json'];
 	/**
-	 * The running Gro's package directory, whose installed packages `install` checks for changes,
-	 * `null` when the running Gro isn't on disk, so there's nothing loaded from it to go stale.
+	 * The running Gro's package directory. An install that changes the version of Gro or of a
+	 * dependency of it fails the sync, as this process may have loaded the old one.
+	 * `null`, for a running Gro that isn't on disk, skips that check.
 	 */
 	gro_dir: string | null;
 }
 
-/**
- * What `run_sync` reaches, picked from a builtin's `host` and context.
- */
 export interface SyncDeps {
 	fs_paths: FsPaths;
 	programs: BuiltinPrograms<'npm_cli' | 'sveltekit_cli'>;
@@ -95,10 +90,7 @@ export interface SyncDeps {
 
 /**
  * Installs packages, syncs SvelteKit and `package.json`, and runs gen, each optional,
- * `gro sync`'s body.
- * @param args - the task's parsed args
- * @param options - the config's `map_package_json` and the running Gro's package directory
- * @param deps - the project's boundary, the programs, stderr, the nested `gen`, and the log
+ * `gro sync`'s body. A project that isn't a SvelteKit app skips SvelteKit's sync.
  */
 export const run_sync = async (args: Args, options: SyncOptions, deps: SyncDeps): Promise<void> => {
 	const { sveltekit, package_json, gen, install } = args;
@@ -142,10 +134,7 @@ const to_export_count = (exports: PackageJsonExports | undefined): number => {
 	return keys.some((key) => key.startsWith('.')) ? keys.length : 1;
 };
 
-/**
- * What `gro sync` reports of its write of `package.json`, worded from what changed.
- * @param synced - what `package_json_sync` found, having written it
- */
+/** What `gro sync` logs of its write of `package.json`, worded from what changed. */
 const to_package_json_synced_message = (synced: PackageJsonSyncResult): string => {
 	if (!synced.changed) return 'package.json is up to date';
 	if (!synced.exports_changed) return 'updated package.json, its exports unchanged';

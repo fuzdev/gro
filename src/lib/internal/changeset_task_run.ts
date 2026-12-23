@@ -24,9 +24,6 @@ import { fs } from '../fs.ts';
 import { create_fs_paths, type FsOpenedPath, type FsPaths } from '../fs_paths.ts';
 import { spawn, type SpawnProgram } from '../spawn.ts';
 
-/**
- * Runs `gro changeset`, the body `changeset.task.ts` imports when the task runs.
- */
 export const run_changeset_task = async (ctx: TaskContext<Args>): Promise<void> => {
 	const {
 		invoke_task,
@@ -115,10 +112,9 @@ export const run_changeset_task = async (ctx: TaskContext<Args>): Promise<void> 
 	}
 
 	// TODO small problem here where generated files don't get committed
-	await invoke_task('sync', { install: inited || !dep }); // after installing above, and in all cases
+	await invoke_task('sync', { install: inited || !dep }); // no second install right after the changelog's above
 
 	if (message) {
-		// TODO see the helper below, simplify this to CLI flags when support is added to Changesets
 		const changeset_adder = await create_changeset_adder(
 			git,
 			fs_paths,
@@ -152,9 +148,10 @@ const git_add_or_throw = async (git: SpawnProgram, path: string): Promise<void> 
 	}
 };
 
+// TODO replace this with CLI flags if Changesets adds them (https://github.com/changesets/changesets/pull/1121)
 /**
- * TODO ideally this wouldn't exist and we'd use CLI flags, but they doesn't exist yet
- * @see https://github.com/changesets/changesets/pull/1121
+ * Lists the changeset directory, and returns a function to call after `changeset add --empty`,
+ * which overwrites the one file added since with the changeset and stages it.
  */
 const create_changeset_adder = async (
 	git: SpawnProgram,
@@ -195,9 +192,7 @@ const create_new_changeset = (
 ${message}
 `;
 
-/**
- * Rewrites the config Changesets wrote, when `update` changes it.
- */
+/** Applies `update` to the config Changesets wrote, and rewrites it indented with tabs. */
 const update_changeset_config = async (
 	{ dir, path }: FsOpenedPath,
 	update: (config: WrittenConfig) => WrittenConfig

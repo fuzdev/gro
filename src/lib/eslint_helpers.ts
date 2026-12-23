@@ -1,10 +1,9 @@
 import type { FsPaths } from './fs_paths.ts';
 
 /**
- * The config files ESLint reads at a project's root, in the order ESLint looks for them:
- * the flat config names ESLint 9 finds, then the legacy `.eslintrc` names
- * an older ESLint, or ESLint 9 with `ESLINT_USE_FLAT_CONFIG=false`, reads.
- * One of them means the project means to lint.
+ * The config files ESLint reads at a project's root, in the order it looks for them:
+ * the flat config names, then the legacy `.eslintrc` names, which an older ESLint reads,
+ * or ESLint 9 with `ESLINT_USE_FLAT_CONFIG=false`.
  */
 export const ESLINT_CONFIG_FILENAMES: ReadonlyArray<string> = [
 	'eslint.config.js',
@@ -22,12 +21,12 @@ export const ESLINT_CONFIG_FILENAMES: ReadonlyArray<string> = [
 ];
 
 /**
- * Finds the first ESLint config file at the project's root.
- * Any entry at a name counts, a symlink unfollowed, as it shows the project means to lint
- * wherever it points, even nowhere.
- * Only the root is read, though ESLint itself also looks in the directories above it.
- * @param fs_paths - reads the project's root
- * @returns the config's file name, or `null` when the project has none
+ * Finds the first of `ESLINT_CONFIG_FILENAMES` at the project's root, to tell whether the project
+ * means to lint. Any entry at a name counts, even a symlink to nothing.
+ *
+ * It doesn't look for other configs ESLint can read, such as one in a directory above the root or an
+ * `eslintConfig` in `package.json`.
+ * @returns the config's file name, or `null` when the root has none
  * @throws `FsError` - when checking a name fails other than by its absence
  */
 export const find_eslint_config = async (fs_paths: FsPaths): Promise<string | null> => {

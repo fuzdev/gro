@@ -62,18 +62,17 @@ export const task: BuiltinTask<Args, typeof grants> = {
 		run_release(task_args, { fs_paths: host.fs_paths, invoke_task })
 };
 
-/**
- * What `run_release` reaches, picked from a builtin's `host` and context.
- */
 export interface ReleaseDeps {
 	fs_paths: FsPaths;
 	invoke_task: BuiltinInvokeTask<BuiltinInvokes<typeof grants>>;
 }
 
 /**
- * Publishes a library and deploys an app, `gro release`'s body.
- * @param args - the task's parsed args
- * @param deps - the project's boundary and the nested tasks
+ * Publishes a library, then deploys an app, `gro release`'s body.
+ *
+ * Every library is an app too (`has_sveltekit_library`), so it's deployed as well, even with no
+ * changesets to publish. That deploy never builds, since publishing does unless `build` is off.
+ * A project that's neither succeeds with nothing done or logged.
  */
 export const run_release = async (args: Args, deps: ReleaseDeps): Promise<void> => {
 	const { dry, check, build, pull, sync, install, gen, force_build } = args;

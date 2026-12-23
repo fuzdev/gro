@@ -19,12 +19,9 @@ import {
 
 /**
  * The grants of the CLI's own steps before any task, rendered as `GRO_CLI_GRANTS`,
- * which `gro_main` cuts its host by, as `run_task` cuts a builtin's by `GRO_BUILTIN_TASK_GRANTS`:
- * reading the project, to resolve the command, and loading the project's code,
- * its config and the task modules `gro task` lists.
- * Exported for Gro's own fixtures, which read the table's sources, not its generated output,
+ * which `gro_main` cuts its host by, as `run_task` cuts a builtin's by `GRO_BUILTIN_TASK_GRANTS`.
+ * Exported for Gro's own fixtures, which read this source and not the generated table,
  * so one `gro gen` pass is enough.
- *
  * @nodocs
  */
 export const cli_grants = {
@@ -35,12 +32,10 @@ export const cli_grants = {
 } as const satisfies BuiltinTaskGrants;
 
 /**
- * The args a builtin's `Args` holds, by name: a boolean's default, `null` for any other arg,
- * or `null` for a builtin with no `Args`, whose args Node passes unparsed.
- * `gro` reads a command line against it as `args_parse` would:
- * a key it doesn't hold or a boolean given a value refused, a `no-` dual synced
- * only where both are booleans, and a `when` invoke's arg defaulted when the command line sets nothing.
- * @throws Error for a boolean with no plain default, or an arg with aliases, which gro doesn't read
+ * The args a builtin's `Args` holds, by name: a boolean's default, and `null` for any other arg.
+ * The whole record is `null` for a builtin with no `Args`, whose args Node passes unparsed.
+ * gro reads a command line against it as `args_parse` would, before any JS runs.
+ * @throws `Error` - for a boolean with no plain default, or an arg with aliases, which gro doesn't read
  */
 const to_args_record = (
 	name: string,
@@ -67,13 +62,7 @@ const to_args_record = (
 	return record;
 };
 
-/**
- * Renders the CLI's own grants and each builtin's, `null` for one that declares none,
- * as JSON for gro to read natively before any JS runs, the same data as
- * `GRO_CLI_GRANTS` and `GRO_BUILTIN_TASK_GRANTS` in the same order, the builtins sorted by name,
- * each builtin's args (`to_args_record`), and each builtin's summary,
- * as `GRO_BUILTIN_TASK_SUMMARIES` holds it, which gro lists the builtins by.
- */
+/** Renders `src/builtin_grants.json`, whose own `description` says what it holds. */
 const render_grants_json = (entries: Array<BuiltinTaskEntry>, origin_path: string): string => {
 	const builtins: Record<string, BuiltinTaskGrants | null> = {};
 	const args: Record<string, Record<string, boolean | null> | null> = {};
@@ -99,13 +88,7 @@ const render_grants_json = (entries: Array<BuiltinTaskEntry>, origin_path: strin
 	return JSON.stringify(table, null, '\t') + '\n';
 };
 
-/**
- * Writes `GroBuiltinTasks`, the builtin summaries and grants, the CLI's own grants,
- * and the literal import of each builtin, from Gro's own tasks,
- * and the grants and summaries again as JSON in `src/builtin_grants.json`.
- *
- * @nodocs
- */
+/** @nodocs */
 export const gen: Gen = {
 	generate: async ({ origin_id, origin_path }) => {
 		// it removes nothing, so it has no `HOME` to protect

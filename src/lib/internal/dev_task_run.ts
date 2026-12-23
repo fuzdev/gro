@@ -8,9 +8,6 @@ import { spawn } from '../spawn.ts';
 import { import_module_node } from './node_import_module.ts';
 import { resolve_gro_module_path } from './node_gro_module_path.ts';
 
-/**
- * Runs `gro dev`, the body `dev.task.ts` imports when the task runs.
- */
 export const run_dev_task = async (ctx: TaskContext<Args>): Promise<void> => {
 	const { task_args, invoke_task, log } = ctx;
 	const { watch, sync, install } = task_args;
@@ -36,10 +33,7 @@ export const run_dev_task = async (ctx: TaskContext<Args>): Promise<void> => {
 		await plugins.teardown();
 	} else {
 		// TODO maybe redesign for this API to be explicitly cancelable?
-		// Keep the task running indefinitely in watch mode.
-		// This keeps invoke_task from closing the graph it created.
-		await new Promise(() => {
-			// Never resolves - keeps the graph and listeners alive.
-		});
+		// Never resolves in watch mode, which keeps `invoke_task` from closing the graph it created.
+		await new Promise(() => {});
 	}
 };

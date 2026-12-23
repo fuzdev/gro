@@ -7,18 +7,12 @@ import { GRO_DIRNAME, SVELTEKIT_BUILD_DIRNAME } from './constants.ts';
 
 // docs at ../docs/deploy.md
 
-// terminal command for testing:
-// npm run bootstrap && rm -rf .gro && clear && ./dist/gro.js deploy --source no-git-workspace --no-build --dry
-
 const DEPLOY_DIR = GRO_DIRNAME + '/deploy';
-/**
- * The branch `gro deploy` builds from by default, and one it never destroys without `--dangerous`.
- */
+
+/** The branch `gro deploy` builds from by default, and refuses as a target without `--dangerous`. */
 export const DEPLOY_SOURCE_BRANCH = 'main';
 
-/**
- * The branch `gro deploy` pushes the build to by default; another takes `--force`.
- */
+/** The branch `gro deploy` pushes the build to by default. Another takes `--force`. */
 export const DEPLOY_TARGET_BRANCH = 'deploy';
 
 /** @nodocs */

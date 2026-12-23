@@ -5,9 +5,6 @@ import { git_push, to_git_program } from '../git.ts';
 import { spawn } from '../spawn.ts';
 import { TaskError } from '../task_error.ts';
 
-/**
- * Runs `gro commit`, the body `commit.task.ts` imports when the task runs.
- */
 export const run_commit_task = async ({ task_args }: TaskContext<Args>): Promise<void> => {
 	const {
 		_: [message],

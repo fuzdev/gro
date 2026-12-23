@@ -10,27 +10,24 @@ import { compare_paths_by_segment } from './internal/code_points.ts';
  */
 export const TEST_FILE_PATTERN = '.test.';
 
-// Vitest's default `include`, matched against a file's name
+/** Vitest's default `include`, matched against a file's name. */
 const VITEST_INCLUDE_MATCHER = /\.(?:test|spec)\.[cm]?[jt]sx?$/u;
 
-// the directory names Vitest's default `exclude` skips, at any depth
+/** The directory names Vitest's default `exclude` skips, at any depth. */
 const VITEST_EXCLUDED_NAMES: ReadonlySet<string> = new Set(['node_modules', '.git']);
 
 /**
- * Finds the files `gro test` would run in `dir` with its default pattern,
- * by Vitest's own rules rather than Gro's `search_filters`, which Vitest never sees:
- * a test beneath a `build/` or `.`-prefixed directory runs, so it's found here too.
+ * Finds the files `gro test` would run in `dir` with its default pattern, `TEST_FILE_PATTERN`,
+ * and Vitest's default `include` and `exclude`. The project's Vitest config isn't read, and Gro's
+ * `search_filters` don't apply, since Vitest never sees them: a test beneath a `build/` or
+ * `.`-prefixed directory is found.
  *
- * Symlinks are followed as Vitest follows them, through `fs_paths`, so a link out of the project
- * reaches what it points at, and a dangling one is skipped. A path is matched as it's named
- * through the links, and the pattern can match a directory's name, so each real directory is
- * searched at most once with and once without a matching name above it. That finds every file
- * Vitest would and ends on a loop, which Vitest follows one level in.
- *
- * @param fs_paths - opens `dir` and each symlink beneath it
+ * Symlinks are followed, even out of the project, and a dangling one is skipped. A real directory
+ * reached by several paths is searched at most twice, once with and once without a directory name
+ * above it that matches the pattern, so a file in it can be missing under some of its paths.
  * @param dir - the test directory, absolute
- * @returns the test files sorted by `path`, named through the links, with `kind` the listed one;
- * an empty array when nothing is at `dir`
+ * @returns the test files sorted by `path`, which is named through the links. The `kind` of a
+ * linked file is `'symlink'`. Empty when nothing is at `dir`.
  * @throws `FsError` - when `dir` isn't a directory, or a listing or a symlink's resolution fails
  */
 export const find_test_files = async (
@@ -81,6 +78,8 @@ export const find_test_files = async (
 	return found.sort((a, b) => compare_paths_by_segment(a.path, b.path));
 };
 
-// Vitest matches the pattern against the path ignoring case, and it holds no `/`,
-// so it matches within a single name
+/**
+ * Whether a file or directory name holds `TEST_FILE_PATTERN`. Vitest matches the pattern against
+ * the path ignoring case, and it holds no `/`, so it matches within a single name.
+ */
 const has_test_pattern = (name: string): boolean => name.toLowerCase().includes(TEST_FILE_PATTERN);

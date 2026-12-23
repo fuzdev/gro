@@ -36,19 +36,13 @@ import type {
 
 const TEST_FILES_PRINTED_MAX = 5;
 
-/**
- * The project's policy file, which gro reads and the Node gro doesn't.
- */
+/** The project's policy file, which gro reads and the Node gro doesn't. */
 const POLICY_FILENAME = 'gro.policy.json';
 
-/**
- * What `check` says on the Node gro in a project with a policy file, which only gro diffs.
- */
+/** What `check` logs when the CLI hasn't diffed the project's policy file, as on the Node gro. */
 const POLICY_NOT_DIFFED = `the Node gro doesn't diff ${POLICY_FILENAME} against what gro runs here; gro check on gro does`;
 
-/**
- * What `check` says when `--no-policy_diff` skips gro's diff of a policy file the project has.
- */
+/** What `check` logs when `--no-policy_diff` skips the diff of a policy file the project has. */
 const POLICY_SKIPPED = `--no-policy_diff skips diffing ${POLICY_FILENAME} against what gro runs here`;
 
 /** @nodocs */
@@ -144,27 +138,23 @@ export const task: BuiltinTask<Args, typeof grants> = {
 		)
 };
 
-/**
- * The data `run_check` takes beside its args.
- */
 export interface CheckOptions {
 	map_package_json: GroConfig['map_package_json'];
 	/**
-	 * The CLI args from the first `--` on, whose `gro test` or `vitest` section asks for the tests,
-	 * and whose `gro lint` or `eslint` section, given with `--lint`, asks for the linter.
+	 * The CLI args from the first `--` on. Args for the tests (`gro test` or `vitest`) make that step,
+	 * when it's on, fail rather than be skipped if `package.json` doesn't declare vitest. Args for the
+	 * linter (`gro lint` or `eslint`) do the same for eslint, and without `--lint` they make
+	 * `run_check` throw before any step.
 	 */
 	raw_rest_args: ReadonlyArray<string>;
 	/**
-	 * Whether the CLI diffed the project's policy file before `check` ran, unless
-	 * `--no-policy_diff`, the context's `diffs_policy`: gro does, failing the command on what the
-	 * file could accept, and the Node gro doesn't.
+	 * Whether the CLI diffed the project's policy file before this ran, the context's
+	 * `diffs_policy`. It's true only on gro, for a `gro check` with `policy_diff` on. Otherwise
+	 * `run_check` logs that the policy file, if there is one, wasn't diffed.
 	 */
 	diffs_policy: boolean;
 }
 
-/**
- * What `run_check` reaches, picked from a builtin's `host` and context.
- */
 export interface CheckDeps {
 	fs_paths: FsPaths;
 	env: Pick<Env, 'get'>;
@@ -175,9 +165,8 @@ export interface CheckDeps {
 
 /**
  * Checks that everything is ready to commit, `gro check`'s body.
- * @param args - the task's parsed args
- * @param options - the config's `map_package_json` and the forwarded args
- * @param deps - the project's boundary, `CI`, git and `svelte-kit`, the nested tasks, and the log
+ * The steps `args` turn on run one at a time, and it throws at the first that fails, so a later
+ * step's problems aren't reported.
  */
 export const run_check = async (
 	args: Args,
@@ -244,7 +233,7 @@ export const run_check = async (
 
 	// Build before typechecking and tests so there can be a dependency
 	if (build) {
-		// `build`'s `svelte-package` reads SvelteKit's files, which nothing in `check`
+		// `build`'s `svelte-package` reads SvelteKit's files, which only `--install`
 		// has synced by then, and `build` is told not to sync
 		await sveltekit_sync_if_obviously_needed(
 			fs_paths,
@@ -296,7 +285,7 @@ export const run_check = async (
 		await invoke_task('format', { check: true });
 	}
 
-	// Run the linter last to surface every other kind of problem first.
+	// Run the linter after the other tasks, to surface their problems first.
 	// It's not the ideal order when the linter would catch errors that cause failing tests,
 	// but it's better for most usage.
 	if (lint) {
@@ -355,7 +344,10 @@ export const run_check = async (
 	}
 };
 
-// a `-- gro <task_name>` section, which can name another `dir` for `test`, or args forwarded to its tool
+/**
+ * Whether the command line has a `-- gro <task_name>` section, even an empty one,
+ * or args forwarded to the task's tool, `cli_name`.
+ */
 const has_forwarded_args = async (
 	raw_rest_args: ReadonlyArray<string>,
 	fs_paths: FsPaths,

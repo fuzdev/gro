@@ -26,9 +26,7 @@ export const Args = s.object({
 });
 export type Args = s.Infer<typeof Args>;
 
-/**
- * Length of git commit hash when displayed in logs (standard git convention).
- */
+/** How many characters of a commit hash the logs show. */
 export const GIT_SHORT_HASH_LENGTH = 7;
 
 /** @nodocs */

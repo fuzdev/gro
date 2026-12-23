@@ -40,26 +40,19 @@ export const task: BuiltinTask<Args, typeof grants> = {
 	}
 };
 
-/**
- * The data `run_format` takes beside its args.
- */
 export interface FormatOptions {
 	search_filters: GroConfig['search_filters'];
 }
 
-/**
- * What `run_format` reaches, picked from a builtin's `host` and context.
- */
 export interface FormatDeps {
 	fs_paths: FsPaths;
 	log: Logger;
 }
 
 /**
- * Formats the project's source files, or checks them, `gro format`'s body.
- * @param args - the task's parsed args
- * @param options - the config's `search_filters`
- * @param deps - the project's boundary and the log
+ * Formats the project's source files, or checks them, `gro format`'s body (`format_directory`).
+ * @throws `TaskError` - when a file can't be formatted, or with `check` isn't formatted, once every
+ * file has been tried; and before any is tried, as `format_directory` throws
  */
 export const run_format = async (
 	args: Args,

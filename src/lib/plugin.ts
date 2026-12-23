@@ -5,14 +5,17 @@ import type { ImportModule } from './modules.ts';
 import type { Spawn } from './spawn.ts';
 
 /**
- * Gro `Plugin`s enable custom behavior during `gro dev` and `gro build`.
- * A plugin's `adapt` hook runs only in `gro build`, after every plugin's `setup`,
- * to produce final artifacts from the build's results.
+ * Custom behavior for `gro dev` and `gro build`.
+ *
+ * Each hook runs for every plugin before the next hook starts, one plugin at a time, in the order the
+ * config returns them. An error fails the task and skips every call after it, `teardown` included.
  */
 export interface Plugin<TPluginContext extends PluginContext = PluginContext> {
 	name: string;
 	setup?: (ctx: TPluginContext) => void | Promise<void>;
+	/** Runs only in `gro build`, to produce final artifacts from what the `setup` hooks built. */
 	adapt?: (ctx: TPluginContext) => void | Promise<void>;
+	/** Runs in `gro build` and `gro dev --no-watch`, never in `gro dev`'s watch mode. */
 	teardown?: (ctx: TPluginContext) => void | Promise<void>;
 }
 
@@ -21,26 +24,19 @@ export type PluginsCreateConfig<TPluginContext extends PluginContext = PluginCon
 ) => Array<Plugin<TPluginContext>> | Promise<Array<Plugin<TPluginContext>>>;
 
 /**
- * The handles a plugin reaches, opened by the task that sets the plugins up, `gro dev` or
- * `gro build`, and handed over at setup, so a plugin module needn't import a host module or `node:`:
- * Gro's plugins and its default config import none when they load, so loading the config,
- * which every command does, reaches none unless the project's own config imports one.
- * The handles are the task's own, uncut: a plugin holds what the task holds.
+ * The handles `gro dev` or `gro build` opens for its plugins, so a plugin module needn't import a
+ * host module or `node:`, which every command that loads the config would then load too.
+ * They're the task's own, not cut per plugin.
  */
 export interface PluginHost {
-	/**
-	 * The task's boundary, built from the fs host module with the working directory and `HOME`.
-	 */
 	readonly fs_paths: FsPaths;
 	readonly env: Env;
 	readonly spawn: Spawn;
-	/**
-	 * Loads the project's modules, like the genfiles `gro_plugin_gen` checks.
-	 */
+	/** Loads the project's modules, like the genfiles `gro_plugin_gen` checks. */
 	readonly import_module: ImportModule;
 	/**
-	 * The absolute path of the Node loader of the Gro the task runs a file with,
-	 * which a plugin running a file as `gro run` does registers with `spawn_with_loader_args`.
+	 * The absolute path of the running Gro's Node loader, for a plugin that runs a file as `gro run`
+	 * does (`spawn_with_loader_args`).
 	 */
 	readonly loader_path: string;
 }
@@ -53,9 +49,8 @@ export interface PluginContext<TArgs = object> extends TaskContext<TArgs> {
 
 /**
  * Widens a `TaskContext` to a `PluginContext` by adding `host`, `dev`, and `watch`.
- * Copies property descriptors rather than spreading, because `svelte_config` is a lazy getter -
- * spreading would call it, resolving the Svelte config even for a plugin set that never reads it,
- * and pinning whichever promise it returned instead of the memoized one.
+ * Copies property descriptors rather than spreading, because `svelte_config` is a getter, and
+ * spreading would load the Svelte config even when no plugin reads it.
  */
 export const to_plugin_context = <TArgs>(
 	ctx: TaskContext<TArgs>,
@@ -68,7 +63,7 @@ export const to_plugin_context = <TArgs>(
 		Object.getOwnPropertyDescriptors(ctx)
 	) as PluginContext<TArgs>;
 
-/** See `Plugins.create` for a usage example. */
+/** The config's plugins. */
 export class Plugins<TPluginContext extends PluginContext> {
 	readonly ctx: TPluginContext;
 	readonly instances: Array<Plugin<TPluginContext>>;
@@ -78,6 +73,7 @@ export class Plugins<TPluginContext extends PluginContext> {
 		this.instances = instances;
 	}
 
+	/** Creates the plugins with the config's `plugins`, running none of their hooks. */
 	static async create<TPluginContext extends PluginContext>(
 		ctx: TPluginContext
 	): Promise<Plugins<TPluginContext>> {

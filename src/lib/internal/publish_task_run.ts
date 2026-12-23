@@ -69,9 +69,6 @@ const git_remote_tag_exists = async (
 	);
 };
 
-/**
- * Runs `gro publish`, the body `publish.task.ts` imports when the task runs.
- */
 export const run_publish_task = async ({
 	task_args,
 	log,
@@ -122,9 +119,8 @@ export const run_publish_task = async ({
 
 	const changelog_file = await fs_paths.open_path(changelog);
 
-	// Install packages to ensure deps are current.
-	// Handles cases like branch switches where package.json changed.
-	// Skip gen because it will run after version bump.
+	// Installs before the check, as the checkout or the pull can change the deps.
+	// Skips gen, as a version bump changes what it reads.
 	if (sync || install) {
 		if (!sync) log.warn('sync is false but install is true, so ignoring the sync option');
 		await invoke_task('sync', { install, gen: false });
@@ -136,7 +132,6 @@ export const run_publish_task = async ({
 		throw new TaskError('changeset command not found, install @changesets/cli locally or globally');
 	}
 
-	// Check before proceeding, defaults to true.
 	if (check) {
 		await invoke_task('check', { workspace: true, lint: true });
 	}
@@ -187,8 +182,6 @@ export const run_publish_task = async ({
 		nothing_to_publish = true;
 		log.info('no changesets to publish');
 	} else {
-		// This is the first line that alters the repo.
-
 		const changeset_version_result = await spawn_cli(found_changeset_cli, ['version'], log);
 		if (!spawn_result_is_ok(changeset_version_result)) {
 			throw new TaskError('changeset version failed: no commits were made: see the error above');
@@ -232,7 +225,6 @@ export const run_publish_task = async ({
 		}
 
 		// Regenerate files that depend on package.json version.
-		// The check above ensures gen is updated.
 		await invoke_task('gen');
 
 		const package_json_after_versioning = await package_json_load(fs_paths);
@@ -290,9 +282,8 @@ export const run_publish_task = async ({
 	}
 
 	// Return early if there are no changes and publishing is optional, but after building,
-	// so if callers want to optimize away building
-	// they need to do so manually like in `gro release`.
-	// TODO this could be cleaned up if tasks had a return value to callers, it could specifiy that it didn't build
+	// because `gro release` deploys this build without building again.
+	// TODO this could be cleaned up if tasks had a return value, so it could tell callers that it didn't build
 	if (nothing_to_publish) return;
 
 	if (dry) {

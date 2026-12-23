@@ -12,9 +12,6 @@ import { cwd } from '../cwd.ts';
 import { env } from '../env.ts';
 import { spawn } from '../spawn.ts';
 
-/**
- * Runs `gro reinstall`, the body `reinstall.task.ts` imports when the task runs.
- */
 export const run_reinstall_task = async ({ log }: TaskContext<Args>): Promise<void> => {
 	const fs_paths = create_fs_paths(fs, { cwd: cwd(), home: env.get('HOME') });
 
@@ -25,7 +22,7 @@ export const run_reinstall_task = async ({ log }: TaskContext<Args>): Promise<vo
 		context: '(initial)'
 	});
 
-	// Deleting both the lockfile and node_modules upgrades to the latest minor/patch versions.
+	// Deleting both the lockfile and node_modules upgrades to the latest versions the ranges allow.
 	// npm makes no lockfile under `package-lock=false`, and no node_modules for a project with no deps.
 	await Promise.all([
 		fs_paths.remove_path(LOCKFILE_FILENAME, { missing_ok: true }),

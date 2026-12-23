@@ -7,9 +7,6 @@ import { CHANGESET_DIR, ChangesetAccess } from './changeset_helpers.ts';
 
 /** @nodocs */
 export const Args = s.object({
-	/**
-	 * The optional `message`, a single rest arg, so a message with spaces is quoted.
-	 */
 	_: s.with_default_fn(
 		s.pipe(
 			meta(s.array(s.string), { description: 'the message for the changeset and commit' }),
@@ -42,16 +39,7 @@ export const Args = s.object({
 });
 export type Args = s.Infer<typeof Args>;
 
-/**
- * Calls the `changeset` CLI with some simple automations.
- * This API is designed for convenient manual usage, not clarity or normality.
- *
- * Usage:
- * - gro changeset "some commit message"
- * - gro changeset "some commit message" --minor
- *
- * @nodocs
- */
+/** @nodocs */
 export const task: Task<Args> = {
 	summary: 'call changeset with gro patterns',
 	Args,

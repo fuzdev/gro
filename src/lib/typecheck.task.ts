@@ -31,7 +31,7 @@ import { TaskError } from './task_error.ts';
 import type { BuiltinPrograms, BuiltinTask, BuiltinTaskGrants } from './builtin_host.ts';
 
 const TYPESCRIPT_CLI = 'tsc';
-// the package that installs `tsc`
+/** The package that installs `tsc`. */
 const TYPESCRIPT_DEP_NAME = 'typescript';
 
 const SVELTE_FILES_PRINTED_MAX = 5;
@@ -92,19 +92,14 @@ export const task: BuiltinTask<Args, typeof grants> = {
 		)
 };
 
-/**
- * The data `run_typecheck` takes beside its args.
- */
 export interface TypecheckOptions {
 	/**
 	 * The CLI args from the first `--` on, whose section for the checker that runs is forwarded to it.
+	 * A section for the other one, `svelte-check` or `tsc`, is refused.
 	 */
 	raw_rest_args: ReadonlyArray<string>;
 }
 
-/**
- * What `run_typecheck` reaches, picked from a builtin's `host` and context.
- */
 export interface TypecheckDeps {
 	fs_paths: FsPaths;
 	programs: Pick<BuiltinPrograms<'sveltekit_cli' | 'svelte_check_cli' | 'typescript_cli'>, 'find'>;
@@ -114,14 +109,10 @@ export interface TypecheckDeps {
 }
 
 /**
- * Typechecks the project with svelte-check, or tsc without it, `gro typecheck`'s body.
- * Each runs only when `package.json` declares it, as vitest for `gro test`:
- * svelte-check when declared, else tsc, unless the project's `src/` has Svelte files,
- * which tsc can't check, so their project fails naming them.
- * @param args - the task's parsed args
- * @param options - the forwarded args
- * @param deps - the project's boundary, the checkers, the output streams, and the log
- * @throws `TaskError` when the checker isn't declared or installed, or the project doesn't typecheck
+ * Typechecks the project, `gro typecheck`'s body: with svelte-check when `package.json` declares it,
+ * else with tsc. A SvelteKit project is synced first.
+ * @throws `TaskError` - when the checker isn't declared or installed, when `src/` has Svelte files
+ * but svelte-check isn't declared, as tsc can't check them, or when the project doesn't typecheck
  */
 export const run_typecheck = async (
 	args: Args,

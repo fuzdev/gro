@@ -12,13 +12,18 @@ import type { SpawnChild } from './spawn.ts';
 import { TaskError } from './task_error.ts';
 import { assert_no_forwarded_info_flag } from './internal/forwarded_info_flags.ts';
 
-// Vite ignores a version flag after the command Gro gives it, so only help is refused
+/** The `-- vite` args. Vite ignores a version flag after a command, so only help is refused. */
 const to_vite_forwarded_argv = (raw_rest_args: ReadonlyArray<string>): Array<string> => {
 	const forwarded_argv = to_forwarded_argv(VITE_CLI, raw_rest_args);
 	assert_no_forwarded_info_flag(VITE_CLI, forwarded_argv, false);
 	return forwarded_argv;
 };
 
+/**
+ * Runs `vite dev` in `gro dev` and `vite build` in `gro build`, with any `-- vite` args forwarded.
+ * It starts nothing in `gro dev --no-watch`. Gro logs nothing when `vite dev` exits on its own, and
+ * `gro dev` stays up without it if another plugin is watching, as `gro_plugin_gen` does.
+ */
 export const gro_plugin_sveltekit_app = (): Plugin => {
 	let sveltekit_process: SpawnChild | undefined = undefined;
 	return {

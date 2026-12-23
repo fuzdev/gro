@@ -4,17 +4,17 @@ import { meta } from '@fuzdev/fuz_schema/meta.ts';
 import type { Task } from './task.ts';
 
 /**
- * Runs a TypeScript file with Gro's loader, forwarding all args to the script.
- * Useful for scripts that need SvelteKit shims (`$app/env`, `$app/paths`, etc).
- * From the CLI, `gro run <path> ...rest` passes everything after the path verbatim,
- * unparsed and including any `--`, like `node`, so `gro run x.ts --help` is the script's `--help`;
- * the CLI puts it all in the positionals; a `--` before the path ends Gro's flags,
- * so `gro run -- -a.ts` runs `-a.ts`.
- * On Node, the `gro run` command becomes the script (`internal/node_run_script.ts`),
+ * Runs a JS or TypeScript file with Gro's loader, so it can import SvelteKit shims like `$app/env`
+ * and `$app/paths`.
+ *
+ * On the command line everything after the path is the script's, verbatim, `--` and `--help`
+ * included. A `--` before the path ends Gro's flags, so `gro run -- -a.ts` runs `-a.ts`.
+ * On Node, that command becomes the script (`internal/node_run_script.ts`),
  * so it ends as the script does and the script gets each signal once.
- * This task runs when another invokes it, and its failure's `exit_code` is the script's.
- * `invoke_task('run', {_: [path, ...positionals], ...named})` has no raw text,
- * so it serializes the named args after the positionals.
+ *
+ * The task itself runs the script as a child process, for another task that invokes it.
+ * `invoke_task('run', {_: [path, ...positionals], ...named})` passes the named args after the
+ * positionals, and a script that exits with a failure throws a `TaskError` with its `exit_code`.
  *
  * @module
  */

@@ -32,26 +32,17 @@ import { runtime_version } from '../runtime_version.ts';
 import { import_module_node } from './node_import_module.ts';
 import { resolve_gro_module_path } from './node_gro_module_path.ts';
 
-/**
- * Formats a git commit hash for display in logs.
- * Returns '[none]' if hash is null (e.g., not in a git repo).
- */
 const format_commit_hash = (hash: string | null): string =>
 	hash?.slice(0, GIT_SHORT_HASH_LENGTH) ?? '[none]';
 
 /**
- * The error `gro build` fails with when the calls it starts with reject, once all have settled.
- * The config's failure becomes a `TaskError` naming the config, with the exit code of a
- * `TaskError` the config threw, thrown alone or joined with the others in one `TaskError` that
- * lists each but one already reported, its `cause` an `AggregateError` of every failure.
- * Without the config's, the first failure in the list is thrown as is, for the task runner to
- * report as when it fails alone, and each of the rest is logged here as the runner would print
- * it: an unexpected error with its stack, a `TaskError` by its message alone, and one already
- * reported not at all. When the config failed, a stack is logged here for each unexpected error,
- * the config's naming its frame, as the thrown `TaskError` prints none.
- * @param results - the other calls' results, in the order they're listed on failure
- * @param config_hash_result - the config hash's result, listed last
- * @param log - logs the failures the thrown error won't print
+ * The error `gro build` fails with when any of the calls it batches before the cache check rejects.
+ *
+ * If the config's hash is among them, it's one `TaskError` that names the config, lists the other
+ * failures, and keeps the exit code of a `TaskError` the config threw. Otherwise it's the first
+ * failure as thrown. A failure the thrown error won't print in full is logged here, unless it was
+ * already reported.
+ * @param results - the other calls' results, in the order a failure lists them, before the config's
  */
 const to_setup_error = (
 	results: Array<PromiseSettledResult<unknown>>,
@@ -92,13 +83,10 @@ const to_setup_error = (
 	);
 };
 
-// an error the task runner would print with its stack
+/** Whether the task runner would print an error with its stack. */
 const is_unexpected_error = (error: unknown): boolean =>
 	!is_task_error(error) && !is_reported_error(error);
 
-/**
- * Runs `gro build`, the body `build.task.ts` imports when the task runs.
- */
 export const run_build_task = async (ctx: TaskContext<Args>): Promise<void> => {
 	const { task_args, invoke_task, log, config, gro } = ctx;
 	const { sync, gen, install, force_build, allow_dirty } = task_args;
@@ -161,9 +149,8 @@ export const run_build_task = async (ctx: TaskContext<Args>): Promise<void> => {
 			return;
 		}
 	} else if (workspace_dirty) {
-		// IMPORTANT: When workspace is dirty, we delete cache AND all outputs to prevent stale state.
-		// Rationale: Uncommitted changes could be reverted, leaving cached outputs from reverted code.
-		// This conservative approach prioritizes safety over convenience during development.
+		// A dirty workspace deletes the cache and the outputs `discover_build_output_dirs` finds:
+		// its changes could be reverted, leaving outputs of code that's gone.
 		try {
 			await fs_paths.remove_path(BUILD_CACHE_METADATA_PATH, { missing_ok: true });
 		} catch (error) {
@@ -171,19 +158,17 @@ export const run_build_task = async (ctx: TaskContext<Args>): Promise<void> => {
 			if (!is_fs_error(error, 'not_a_directory')) throw error;
 		}
 
-		// Delete all build output directories
 		const build_dirs = await discover_build_output_dirs(fs_paths);
 		await Promise.all(
 			build_dirs.map((dir) => fs_paths.remove_path(dir, { recursive: true, missing_ok: true }))
 		);
 
 		log.info(st('yellow', 'workspace has uncommitted changes - skipping build cache'));
-		// Skip clean_fs - already manually cleaned cache and all build outputs above
 	} else {
 		log.info(st('yellow', 'forcing fresh build, ignoring cache'));
 	}
 
-	// Clean build outputs (skip if workspace was dirty - already cleaned manually above)
+	// Clean the `dist_*` outputs, which a dirty workspace already deleted above
 	if (!workspace_dirty) {
 		await clean_fs({ fs_paths }, { dist_dirs: true });
 	}
@@ -202,8 +187,9 @@ export const run_build_task = async (ctx: TaskContext<Args>): Promise<void> => {
 	await plugins.adapt();
 	await plugins.teardown();
 
-	// Only a build that started clean can be verified or cached. A dirty start has someone
-	// mid-edit, and publish and deploy start clean, so a misbehaving build is caught there.
+	// Only a build that started clean can be verified or cached. A dirty start has someone mid-edit.
+	// A misbehaving build is still caught by `gro deploy`, which refuses a dirty start,
+	// and by `gro publish`, which does by default.
 	if (!workspace_dirty) {
 		const final_workspace_status = await git_check_clean_workspace(git);
 		if (final_workspace_status) {

@@ -55,9 +55,6 @@ const paths = create_paths(dir);
 const INITIAL_FILE_PATH = '.gitkeep';
 const DANGEROUS_BRANCHES = [DEPLOY_SOURCE_BRANCH, 'master'];
 
-/**
- * Runs `gro deploy`, the body `deploy.task.ts` imports when the task runs.
- */
 export const run_deploy_task = async ({
 	task_args,
 	log,
@@ -145,12 +142,11 @@ export const run_deploy_task = async ({
 	}
 
 	// Prepare the target branch remotely and locally
-	// resolved at each check, since the steps below remove and recreate the directory
+	// both resolve the directory at each call, since the steps below remove and recreate it
 	const deploy_dir_exists = async (): Promise<boolean> => {
 		const opened = await fs_paths.open_path(resolved_deploy_dir);
 		return opened.dir.exists(opened.path);
 	};
-	// reopened for each call, since the steps below remove and recreate the directory
 	const to_target_cwd = async (): Promise<SpawnCallOptions> => ({
 		cwd: await open_deploy_cwd(fs_paths, resolved_deploy_dir)
 	});
@@ -158,9 +154,8 @@ export const run_deploy_task = async ({
 	if (remote_target_exists) {
 		// Remote target branch already exists, so sync up efficiently
 
-		// First, check if the deploy dir exists, and if so, attempt to sync it.
-		// If anything goes wrong, delete the directory and we'll initialize it
-		// using the same code path as if it didn't exist in the first place.
+		// First, if the deploy dir exists, attempt to sync it. One in a bad state is deleted,
+		// then initialized below as if it hadn't existed. A failed pull fails the deploy.
 		if (await deploy_dir_exists()) {
 			const target_cwd = await to_target_cwd();
 			if (
@@ -187,7 +182,7 @@ export const run_deploy_task = async ({
 					// Skip pulling target branch when resetting (optimization - we reset after anyway)
 					await git_pull(git, origin, target, await to_target_cwd());
 					if (await git_check_clean_workspace(git, await to_target_cwd())) {
-						// We're in a bad state because the local branch lost continuity with the remote,
+						// The clone still isn't clean,
 						// so delete the directory and continue as if it wasn't there.
 						await fs_paths.remove_path(resolved_deploy_dir, { recursive: true });
 					}
@@ -210,7 +205,6 @@ export const run_deploy_task = async ({
 			}
 		}
 
-		// Local target branch is now synced with remote, but do we need to reset?
 		// The reset is local, so a dry deploy pushes nothing, and the final force push publishes it.
 		if (reset) {
 			const first_commit_hash = await git_current_branch_first_commit_hash(
@@ -333,7 +327,7 @@ export const run_deploy_task = async ({
 		)
 	);
 
-	// At this point, `dist/` is ready to be committed and deployed!
+	// The deploy dir is ready to be committed and pushed
 	if (dry) {
 		log.info(st('green', 'dry deploy complete:'), 'files at', print_path(resolved_deploy_dir, dir));
 		return;
@@ -436,10 +430,11 @@ const to_opened_real_path = (opened: FsOpenedPath): string =>
 
 /**
  * Refuses an existing deploy dir that isn't a clone Gro made, before anything removes it or
- * runs git in it: it must be a directory and its own repo's top level, not a directory
- * in another repo, with its own `.git` directory as its git dir, carry the local config `DEPLOY_CLONE_CONFIG_KEY` set to `true`, and have
- * the `origin` remote `clone_deploy_dir` sets, the project's. A missing one passes.
- * Gro never removes a refused deploy dir, which the message leaves to the user.
+ * changes its repo. A missing one passes. To pass, an existing one must:
+ * - be a directory and its own repo's top level, not a directory in another repo
+ * - have its own `.git` directory as its git dir
+ * - have the project's URL for the remote `origin`, as `clone_deploy_dir` sets it
+ * - have the local git config `DEPLOY_CLONE_CONFIG_KEY` set to `true`
  */
 const assert_deploy_dir_owned = async (
 	git: SpawnProgram,
@@ -506,9 +501,7 @@ const to_origin_url = async (
 	return (spawn_result_is_ok(output) && output.stdout.trim()) || null;
 };
 
-/**
- * Opens the deploy dir as a handle, for a `cwd`.
- */
+/** Opens the deploy dir as a handle, for a `cwd`. */
 const open_deploy_cwd = async (fs_paths: FsPaths, resolved_deploy_dir: string): Promise<FsDir> => {
 	const opened = await fs_paths.open_path(resolved_deploy_dir);
 	return opened.path ? opened.dir.dir(opened.path) : opened.dir;
@@ -516,8 +509,9 @@ const open_deploy_cwd = async (fs_paths: FsPaths, resolved_deploy_dir: string): 
 
 /**
  * Clones the project's `branch` into the deploy dir, under the remote name `origin`, points
- * that remote at the project's, and tags it with `DEPLOY_CLONE_CONFIG_KEY`, failing at the first step that fails, so `remote set-url`
- * never runs after a failed clone, in a directory that could be inside another repo.
+ * that remote at the project's, and tags the clone with `DEPLOY_CLONE_CONFIG_KEY`.
+ * It stops at the first step that fails, so `remote set-url` never runs after a failed clone,
+ * in a directory that could be inside another repo.
  * Makes the project's `.gro/` first, with its marker, when the deploy dir is beneath it.
  */
 const clone_deploy_dir = async (

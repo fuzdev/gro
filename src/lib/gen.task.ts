@@ -54,8 +54,7 @@ export type Args = s.Infer<typeof Args>;
 const grants = {
 	// reads the genfiles and their inputs, and writes what they generate
 	fs: { read: ['.'], write: ['.'] },
-	// for a genfile whose `FsPaths` removes, a composition root that passes the home directory
-	// its removals refuse
+	// for a genfile that builds an `FsRemovablePaths`, whose removals refuse the home directory
 	env: ['HOME'],
 	// loads the genfiles, which run as the project's code
 	project_modules: true,
@@ -89,42 +88,32 @@ export const task: BuiltinTask<Args, typeof grants> = {
 	}
 };
 
-/**
- * The data `run_gen_task` takes beside its args.
- */
 export interface GenTaskOptions {
-	/**
-	 * The config the genfiles are found by and get in their context.
-	 */
+	/** Its `search_filters` narrow which genfiles are found, and each genfile gets it in its context. */
 	config: GroConfig;
 }
 
-/**
- * What `run_gen_task` reaches, picked from a builtin's `host` and context.
- */
 export interface GenTaskDeps {
 	fs_paths: FsPaths;
-	/**
-	 * Loads the genfiles.
-	 */
+	/** Loads the genfiles. */
 	import_module: ImportModule;
-	/**
-	 * Finds `svelte-kit` to sync SvelteKit's files when they're missing.
-	 */
+	/** Finds `svelte-kit` to sync SvelteKit's files when they're missing. */
 	programs: Pick<BuiltinPrograms<'sveltekit_cli'>, 'find'>;
-	/**
-	 * Loads the Svelte config, when a genfile reads it.
-	 */
+	/** Called each time a genfile reads the Svelte config, so it should memoize. */
 	load_svelte_config: () => Promise<ParsedSvelteConfig>;
 	log: Logger;
 	timings: Timings;
 }
 
 /**
- * Runs the genfiles under the input paths, writing what they generate or checking it, `gro gen`'s body.
- * @param args - the task's parsed args
- * @param options - the config
- * @param deps - the project's boundary and loader, `svelte-kit`, the Svelte config, the log, and the timings
+ * Runs the genfiles under the input paths and writes what they generate, or with `check` compares it
+ * to what's on disk, `gro gen`'s body.
+ *
+ * With the input path `src` alone, the default, finding no genfiles is a success.
+ * @throws `TaskError` - when an input path is missing or has no genfile, unless it's `src` alone;
+ * when a genfile doesn't load, before any runs; when two write the same output or one writes outside
+ * the project, before any output is written; when one fails, though without `check` the others'
+ * outputs are written first; and with `check`, when an output is new or changed
  */
 export const run_gen_task = async (
 	args: Args,
@@ -147,8 +136,8 @@ export const run_gen_task = async (
 	// load all of the gen modules
 	const found = await find_genfiles(fs_paths, input_paths, root_dirs, config, timings);
 	if (!found.ok) {
-		// most projects have no genfiles, and some no `src/`, so only paths someone named have to
-		// exist and hold one
+		// most projects have no genfiles, and some no `src/`, so `src` on its own, the default, may be
+		// missing or hold none
 		const is_default_input = raw_input_paths.length === 1 && raw_input_paths[0] === SOURCE_DIRNAME;
 		if (is_default_input) {
 			log.info('no gen modules found in ' + input_paths.join(', '));

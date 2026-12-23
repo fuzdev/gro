@@ -76,4 +76,4 @@ Plugin errors fail the build immediately, stopping the lifecycle:
 - `adapt()` error → `teardown` skipped
 - `teardown()` error → build fails
 
-This surfaces errors quickly, with no cleanup of what earlier plugins set up.
+This surfaces errors quickly.

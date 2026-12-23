@@ -9,19 +9,14 @@ import { posix_resolve } from '@fuzdev/fuz_util/path.ts';
 
 const LABEL = '[gro_plugin_server]';
 
-/**
- * Options for `gro_plugin_server`.
- */
 export interface GroPluginServerOptions {
-	/**
-	 * The server's entry module, relative to the project root, run as `gro run` runs a file.
-	 */
+	/** The server's entry module, relative to the project root, run as `gro run` runs a file. */
 	entry: string;
 	/**
-	 * The env file whose vars the server gets, absolute or relative to the project root,
-	 * beneath the host's environment,
-	 * so a var the host sets keeps the host's value. A missing file warns and loads nothing,
-	 * and one that doesn't parse (`parse_env_file`) fails setup. `null` loads none.
+	 * The env file whose vars the server gets, absolute or relative to the project root.
+	 * The host's value wins over the file's, except for `NODE_ENV`, which takes neither (`env`).
+	 * A missing file warns and loads nothing, and one that doesn't parse (`parse_env_file`) fails
+	 * setup. `null` loads none.
 	 * @default '.env.development'
 	 */
 	env_file?: string | null;
@@ -33,20 +28,22 @@ export interface GroPluginServerOptions {
 	env?: Record<string, string>;
 	/**
 	 * Whether a change to the entry or anything it imports restarts the server.
-	 * `gro dev --no-watch` starts no server, since it tears down right after setup.
+	 * This isn't `gro dev --no-watch`, which starts no server.
 	 * @default true
 	 */
 	watch?: boolean;
 }
 
 /**
- * Runs a server during development, beside the Vite dev server,
- * restarting it when its entry or anything the entry imports changes, per the module graph.
+ * Runs a server beside the Vite dev server, only in `gro dev`'s watch mode, and restarts it when its
+ * entry or anything the entry imports changes.
+ *
  * The entry runs with Gro's loader, as `gro run` runs a file, in its own process,
  * with the host's whole environment, since a server reads a set Gro can't know.
- * Only modules the graph tracks restart it: those under `watch.dir`, default `src/`,
+ *
+ * Only modules in the module graph restart it: those under `watch.dir`, default `src/`,
  * reached by path or `#` subpath imports, not a package's files reached by bare specifiers.
- * Started at setup, only by `gro dev` in watch mode, and stopped at teardown.
+ * A server that exits on its own is logged and stays down until the next change that would restart it.
  */
 export const gro_plugin_server = (options: GroPluginServerOptions): Plugin => {
 	const { entry, env_file = '.env.development', env: extra_env = {}, watch = true } = options;

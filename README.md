@@ -247,7 +247,7 @@ More:
 
 ```bash
 gro clean # delete all build artifacts from the filesystem
-gro clean --sveltekit --nodemodules --git # also deletes dirs and prunes git branches
+gro clean --sveltekit --nodemodules --git # also deletes dirs and prunes stale remote-tracking branches
 gro upgrade excluded-dep-1 excluded-dep-2 # npm updates to the latest everything
 gro -v # print the Gro version
 gro --version # on the Node gro the same; on gro, its own line with the commit and V8 version

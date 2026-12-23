@@ -43,19 +43,11 @@ export const task: BuiltinTask<Args, typeof grants> = {
 		)
 };
 
-/**
- * The data `run_lint` takes beside its args.
- */
 export interface LintOptions {
-	/**
-	 * The CLI args from the first `--` on, whose section for the ESLint CLI is forwarded to it.
-	 */
+	/** The CLI args from the first `--` on, whose `eslint` section is forwarded to ESLint. */
 	raw_rest_args: ReadonlyArray<string>;
 }
 
-/**
- * What `run_lint` reaches, picked from a builtin's `host` and context.
- */
 export interface LintDeps {
 	fs_paths: FsPaths;
 	programs: Pick<BuiltinPrograms<'eslint_cli' | 'sveltekit_cli'>, 'find'>;
@@ -63,12 +55,10 @@ export interface LintDeps {
 }
 
 /**
- * Lints the project with ESLint, `gro lint`'s body.
- * ESLint runs only when `package.json` declares it, as vitest for `gro test`.
- * @param args - the task's parsed args
- * @param options - the forwarded args
- * @param deps - the project's boundary, ESLint and `svelte-kit`, and the log
- * @throws `TaskError` when eslint isn't declared or installed, or finds problems
+ * Lints the project with ESLint, `gro lint`'s body. A warning fails it too, unless a forwarded
+ * `--max-warnings` allows some.
+ * @throws `TaskError` - when `package.json` doesn't declare eslint, it isn't installed, or it exits
+ * with a failure, for a config error as for the problems it finds
  */
 export const run_lint = async (args: Args, options: LintOptions, deps: LintDeps): Promise<void> => {
 	const { _ } = args;
