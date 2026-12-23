@@ -64,9 +64,9 @@ const copy_start_options = (options: SpawnStartOptions): SpawnStartOptions => {
  * `args` and `options` are copied once, here, so every start uses them as they were at this
  * call, and a caller changing its array or options object afterward has no effect.
  * @param program - the executable, its pin and environment fixed for every restart
- * @param args - the arguments after `argv[0]`, copied now
- * @param options - the options of every `start`, `stdio` included, stdio inherited by default,
- *   copied now, with `signal` kept so an abort still stops a child
+ * @param args - the arguments after `argv[0]`
+ * @param options - the options of every `start`, `stdio` included, stdio inherited by default;
+ *   `signal` is kept, so an abort still stops a child
  * @returns the restartable child, frozen and null-prototype
  * @throws `SpawnError` - `launch_failed`, as `SpawnProgram.start` does
  */

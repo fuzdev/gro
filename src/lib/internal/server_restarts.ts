@@ -25,9 +25,6 @@ export const change_reaches_server = async (
 	change: FileChange
 ): Promise<boolean> => change.id === entry_id || (await graph.dependents(change.id)).has(entry_id);
 
-/**
- * Options for `start_watched_server`.
- */
 export interface WatchedServerOptions {
 	/**
 	 * The program that runs the server, its environment fixed for every restart.
@@ -55,7 +52,7 @@ export interface WatchedServerOptions {
 	 */
 	cwd: string;
 	/**
-	 * How long to wait after the last change that calls for a restart.
+	 * Milliseconds to wait after the last change that calls for a restart.
 	 * @default SERVER_RESTART_DELAY
 	 */
 	restart_delay?: number;
@@ -83,9 +80,8 @@ export interface WatchedServer {
  * The watch is subscribed before the first start and its changes count once the server is
  * running, so the `add`s it delivers when it begins, and anything else the first start
  * already reads, restart nothing.
- * A server that exits on its own is logged and stays down until the next change restarts it,
- * so a crash or a broken edit never loops.
- * @returns the started server
+ * A server that exits on its own, or a restart that fails to start, is logged, and the server stays
+ * down until the next change restarts it, so a crash or a broken edit never loops.
  * @throws `SpawnError` - `launch_failed`, as `SpawnProgram.start` does
  */
 export const start_watched_server = async (

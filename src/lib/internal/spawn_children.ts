@@ -2,11 +2,11 @@
  * The children a host module started, the private part of the spawn host module that `spawn.ts`
  * calls: `ChildWatch`, one child from launch until it has ended and its pipes are done with, its
  * timers and its stop, the result it ends in, and the host's `exit` and signal hooks that kill
- * what's left, taken for the first launch and given back once no child needs them.
+ * what's left. The `exit` hook is registered on the first launch and stays. The signal hooks are
+ * held only while a child or a launch needs them.
  *
  * Copies at load the Node functions it calls, as `spawn.ts` does, so a later patch of one can't
- * change how a child is stopped or which listeners the hooks use. The hooks are registered on
- * the first launch, never when this module loads.
+ * change how a child is stopped or which listeners the hooks use.
  *
  * @module
  */
@@ -164,7 +164,7 @@ export class ChildWatch {
 	}
 
 	/**
-	 * Sends `signal` to the child or its group, while the child is running.
+	 * Sends `signal` to the child or its group, or returns `false` once the child has exited.
 	 */
 	send(signal: NodeJS.Signals): boolean {
 		if (this.#exited) return false;
@@ -177,7 +177,7 @@ export class ChildWatch {
 	}
 
 	/**
-	 * Stops the child, `SIGTERM` and then `SIGKILL`, recording why when `reason` is given.
+	 * Stops the child, `SIGTERM` and then `SIGKILL`, the first `reason` given being the result's kind.
 	 */
 	stop(reason: StopReason | null): void {
 		if (this.#exited || this.#settled) return;
@@ -241,8 +241,9 @@ export class ChildWatch {
 	}
 
 	/**
-	 * The direct child has exited and something still holds a pipe: kill what's left of the
-	 * group, stop reading, and let the call finish.
+	 * The direct child has exited and a pipe is still open: kill what's left of the group, stop
+	 * reading but for a feed whose reader is behind (`OutputFeed.on_drain_bound`), and let the call
+	 * finish.
 	 */
 	#on_drain_bound(): void {
 		this.#drain_timer = null;
@@ -285,7 +286,9 @@ export class ChildWatch {
 freeze_methods(ChildWatch.prototype);
 freeze(ChildWatch);
 
-// never exposed: what the exit hook and the signal hook walk, a child leaving once it's done
+/**
+ * What the exit hook and the signal hook walk, a child leaving once it's done. Never exposed.
+ */
 const running_children = new Set<ChildWatch>();
 let exit_hook_installed = false;
 let running_groups = 0;
@@ -294,20 +297,25 @@ let running_groups = 0;
 let held_launches = 0;
 let held_groups = 0;
 
-// `SIGQUIT` is left out on purpose: a listener moves it to the event loop, and a hung host
-// must still dump core, the reason to send it
+/**
+ * The signals the hook takes. `SIGQUIT` is left out on purpose: a listener moves it to the event
+ * loop, and a hung host must still dump core, the reason to send it.
+ */
 const HOST_SIGNALS: ReadonlyArray<NodeJS.Signals> = freeze(['SIGINT', 'SIGTERM', 'SIGHUP']);
 
-// the signals the hook takes only while a group runs, a child in the terminal's group getting
-// these from the terminal
+/**
+ * The signals the hook takes only while a group runs, a child in the terminal's group getting
+ * these from the terminal.
+ */
 const GROUP_ONLY_HOST_SIGNALS: ReadonlyArray<NodeJS.Signals> = freeze(['SIGINT', 'SIGHUP']);
 
-// names the signal hook across copies of this module, each with its own children to signal
+/**
+ * Names the signal hook across copies of this module, each with its own children to signal.
+ */
 const SIGNAL_HOOK_KEY = Symbol.for('@fuzdev/gro/spawn.signal_hook');
 
 /**
- * Whether any listener on `signal` isn't a copy of the signal hook. Raw listeners include
- * `once` wrappers, which a handler already running has removed from the plain count.
+ * Whether any listener on `signal` isn't a copy of the signal hook.
  */
 const has_other_signal_listener = (signal: NodeJS.Signals): boolean => {
 	const listeners = process_raw_listeners(signal) as unknown as ReadonlyArray<

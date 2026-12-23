@@ -20,7 +20,9 @@ const { isArray } = Array;
 const { freeze, keys, hasOwn } = Object;
 const host_env = process.env;
 
-// the names `omit_env` leaves out, null-prototype for the same reason
+/**
+ * The names `omit_env` leaves out, null-prototype so no name resolves through `Object.prototype`.
+ */
 type OmittedNames = Readonly<Record<string, true | undefined>>;
 
 /**
@@ -110,7 +112,7 @@ const copy_pass_env = (env: Record<string, string>, patterns: ReadonlyArray<stri
 
 /**
  * Reads an `env` option once, key by key, refusing a malformed name or value.
- * An empty value is a value; a variable set to nothing is legitimate.
+ * An empty value is kept.
  * @returns the values, or `null` when the option wasn't given
  */
 const read_env_values = (raw: unknown): Record<string, string> | null => {

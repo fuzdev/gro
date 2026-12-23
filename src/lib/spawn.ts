@@ -1,160 +1,48 @@
 /**
  * The spawn host module: starting programs through handles pinned to one executable.
  *
- * A `SpawnProgram` is the capability to run one executable, the shape a spawn grant takes on
- * the runtime. `spawn.program('git')` resolves the name once, synchronously, walking the
- * host's `PATH`: only absolute entries, the first regular executable. The real path is pinned
- * for the handle's life, so a later `PATH` change never changes which binary runs.
- * The walk skips every entry spelled as a `node_modules/.bin` directory, which `npm run` and
- * `deno task` put ahead of the rest, so a dependency's bin in one can't shadow `git`, and a
- * project's tools are reached only by a name containing `/`.
- * A name containing `/` resolves against the project root instead, and one that's absolute
- * or climbs above the project through `..`
- * is `not_granted`, a check of the name as written, since a symlink beneath the project can
- * lead anywhere. A native binary runs at its pinned real path. A bare name is its own `argv[0]`,
- * because a multicall binary (`~/.cargo/bin/cargo -> rustup`) dispatches on it, and a name
- * containing `/` passes its lexical project-absolute path, so a tool that finds itself through
- * `argv[0]` (a virtualenv's `python`) still does under another `cwd`. A `#!` script runs at the
- * path it was found at, the `PATH` entry's or the lexical project-absolute one, symlinks
- * included, since the kernel hands its interpreter that path as `$0` in place of `argv[0]`,
- * and a script that dispatches on the name it was called through (Debian's `psql`, a link to
- * `pg_wrapper`) needs it. A script is pinned by identity, the device and inode of the descriptor
- * its first bytes were read from, and each launch stats the found path again and refuses it,
- * `launch_failed`, when it leads to another file: a link retargeted, or a file renamed over the
- * pin. The same file reached by a new real path, a directory above it moved and linked back,
- * still runs, and a script rewritten in place, or deleted and recreated on a reused inode, still
- * matches. The check comes before the exec, and the interpreter opens `$0` by path after it, so
- * a link retargeted before the interpreter opens the script runs what it then leads to. In that window, whoever can write
- * a directory on the found path can redirect a held handle, where a native binary is reached
- * only through its pin's own path. A native binary runs at its pin, unchecked.
- * The interpreter a `#!` line names is never pinned or confined: the kernel finds it at each
- * exec, so a relative one resolves against the call's `cwd`, and a script beneath
- * `program_in`'s handle can name one outside it.
- * A file this user can't read can't be told apart, so it's taken as native: an unreadable script
- * pins, and fails at each call when its interpreter can't open it.
+ * `spawn.program(name)` resolves a name once, synchronously, to a `SpawnProgram`, the capability to
+ * run that one executable. It bounds which binary runs, not what the binary's arguments make it do.
+ * A call takes an array of arguments, never a shell string. A non-zero exit, a timeout, and an abort
+ * are results. A `SpawnError` (`spawn_error.ts`) says a program couldn't be found or started.
  *
- * A call is argv only, never a shell string, its name and arguments checked strings.
- * A file is pinned only when its first bytes are `#!` or the native binary magic of the
- * host's platform, Mach-O on macOS and ELF elsewhere, since on Linux `execvp`, which Node's
- * child start uses, hands any other file the kernel won't run to `/bin/sh`. A file with execute
- * permission this user can't read passes, as it can't be inspected, and `binfmt_misc`
- * formats are refused. `.bat` and `.cmd` are refused,
- * as what `cmd.exe` would interpret. A non-zero exit is a result;
- * `SpawnError` (`spawn_error.ts`) means a program couldn't be found or started, a call whose
- * `signal` had already aborted included, which starts nothing. Handles come only from
- * this module, hold their pin, the path they run at, `argv[0]`, and environment in private
- * fields, and are frozen with their prototypes, so a method called on any other object throws
- * `TypeError`. They're null-prototype, so awaiting one adopts no polluted `Object.prototype.then`.
- * `spawn.narrow(names)` keeps only named programs, and narrowing can only shrink.
- * A narrowed root refuses `env`, which turns a named program into arbitrary execution
- * (`LD_PRELOAD`), and `pass_env: 'all'` and `pass_env` globs, so a holder of a narrowed root
- * can't take the whole environment. Named `pass_env` stays, forwarding one host value at a
- * time. To give a library a program with an environment, build the `SpawnProgram` at the
- * root and hand that down.
+ * What a handle pins:
  *
- * `spawn.program_in(dir, name)` resolves `name` beneath the directory of an fs handle instead,
- * for a program a run builds outside the project, by the rules `dir` resolves any path with:
- * an absolute name, a `..` above `dir`, an absolute symlink, or a relative one that climbs out
- * is `not_granted`, and a relative symlink that stays inside is followed. The name is pinned as
- * a name containing `/` is, its `argv[0]` and a script's `$0` the path it was found at, absolute.
- * `dir` must be a handle this copy of `fs` made, checked through a registry that links no
- * `fs` (`internal/fs_handles.ts`), so a forged object is a `TypeError`, and a call's `cwd` is
- * checked the same way. A narrowed root refuses `program_in` and `find_in`, as a set of names
- * can't grant a directory. To let a library run what it builds, bind the directory at the
- * root: `(name) => spawn.program_in(cache, name)`.
+ * - Only a file whose first bytes are `#!` or the platform's native magic, ELF or on macOS Mach-O,
+ *   since on Linux `execvp`, which Node starts children with, hands any other file the kernel won't
+ *   run to `/bin/sh`. A file this user can execute but not read passes as native. If it's a script,
+ *   each call fails when its interpreter can't open it, with a result and not a `SpawnError`.
+ * - A native binary is pinned at its real path, so a later change to `PATH` or to a symlink doesn't
+ *   change what runs.
+ * - A `#!` script runs at the path it was found at, symlinks included, since its interpreter is given
+ *   that path as `$0`, which some scripts dispatch on. A call is `launch_failed` once that path leads
+ *   to another file.
+ * - The interpreter a `#!` line names isn't pinned: the kernel finds it at each launch.
+ * - On gro, a script named as `node_modules/.bin/<name>` runs at its real path, under a `node` pinned
+ *   with it, and is `not_executable` when its first line isn't for `/usr/bin/env node`.
  *
- * A child's environment is cleared, the rules of the runtime's grant: `PATH`, `HOME`, `TMPDIR`,
- * and `TERM` when the host has them, `LC_ALL=C`, the host's own `NO_COLOR` and `FORCE_COLOR`, then
- * the names `pass_env` lists, then the values `env` gives, all fixed when the handle is made,
- * never per call. `pass_env: 'all'` is the hatch that hands over the host's whole environment,
- * as strong as `-A`, so use it only where a person chose it, and review it as such.
- * `omit_env` beside it leaves out exact names, case-sensitive and never a glob.
- * Under a command of Gro's on gro, each launch then points the child's `TMPDIR`, its `TMP`
- * and `TEMP` where it has them, and its XDG data, cache, and state variables into its own box's
- * temporary directory, over whatever `pass_env` and `env` gave them.
+ * How a child ends:
  *
- * `start` is a long-lived `SpawnChild`, `timeout_ms` and `signal` end a call's child
- * (`SIGTERM`, then `SIGKILL` after a grace period), and a call ended that way resolves to a
- * result of kind `timed_out` or `aborted`, never a rejection. A child with no inherited stdio
- * is the leader of its own process group, in a new session on Node (on gro it stays in the
- * terminal's session), so a stop, the cap, and the drain bound reach what it left behind.
- * A child with an inherited stream stays in the terminal's
- * session and foreground group, since a new session would lose the terminal: `/dev/tty` prompts
- * and Ctrl-C reaching it. Such a child is stopped by pid alone. After the direct child exits,
- * a call waits a bounded time for its pipes to close, then kills the group and stops reading,
- * so a background grandchild holding a pipe can't hang it. A reader behind at that bound keeps
- * what's buffered and can still read the rest. A stop's `SIGKILL` still reaches the group after
- * the leader exits. A background process with its pipes redirected holds nothing the call waits
- * on, so when no stop has begun it outlives the call. A child still running when
- * the host exits is killed, by one hook installed on the first spawn, and while a child in
- * a group of its own runs, the signals that end the host, but for `SIGQUIT`, kill its group first.
- * A child with an inherited stream is sent a `SIGTERM` of the host, so a chain of hosts passes it
- * all the way down.
+ * - A child that inherits no stream leads a process group of its own, which a stop, a `kill`, and the
+ *   capture cap signal whole. One that inherits a stream stays in the terminal's group, where
+ *   `/dev/tty` prompts and Ctrl-C reach it, and is signaled by pid alone, so what it started can
+ *   outlive it.
+ * - A call settles once the child has exited and its pipes have closed. When one is still open two
+ *   seconds after the exit, the child's group is killed, if it leads one, and the call settles
+ *   anyway. Otherwise what the child left behind runs on, unless its group was signaled first, by a
+ *   stop, a `kill`, or the cap.
+ * - A child still running when the host exits is killed. A `SIGINT`, `SIGTERM`, or `SIGHUP` that ends
+ *   the host kills the groups first, and a `SIGTERM` is passed on to the other children. On Node,
+ *   another listener on the signal decides what happens instead. A host that ends by `SIGKILL` or
+ *   `SIGQUIT` can leave children running, and on Node one ended by a `SIGINT` or `SIGHUP` sent to it
+ *   alone leaves those that inherit a stream.
  *
- * Option objects are read once, each option's value read once into a null-prototype object
- * and checked, so a getter can't change one between its check and its use. Only own
- * properties count as options, so a polluted `Object.prototype` can't set one on a plain `{}`.
+ * An option counts only as an own property of its options object: an inherited one is ignored.
  *
- * This is the Node implementation, which runs on the Node gro. Its gaps against
- * the runtime's builtin, which it documents rather than the API weakening to match:
- *
- * - A native binary's pin is a path, resolved then exec'd later by path: a file replaced at
- *   that path in between runs in place of what was pinned. The runtime's builtin execs a
- *   descriptor. A script is checked by identity, which a file rewritten in place keeps, so it
- *   runs as rewritten.
- * - `program_in` resolves beneath its handle by fs's walk, a check then a use, so a symlink
- *   swapped in before the pin escapes the handle, as it would an fs op.
- * - A `cwd` handle follows its path, as an fs handle does: where `fs` refuses a directory that
- *   was replaced (`outside_root`, renamed away and a symlink left at the path), a call runs in
- *   what the symlink leads to.
- * - No policy check, argv limit, or kernel confinement applies to the children: a running
- *   program reaches whatever its user can.
- * - Piped `stdin` data reaches the child on a socket, as Node's stdio pipes are socketpairs,
- *   so a child reopening it by path, like `cat /dev/stdin`, fails with `ENXIO`.
- * - A polluted `Object.prototype.encoding`, `highWaterMark`, `objectMode`, or `signal` makes
- *   Node's spawn throw after the fork, so the call rejects `launch_failed` with the child untracked
- *   and running, and with `stdin` data a child reading its stdin never gets EOF and keeps the host
- *   alive.
- * - Grouping is Node's `detached`, which is `setsid`: a child with no inherited stdio has no
- *   controlling terminal, so a program prompting on `/dev/tty` under `out` or `out_bytes` without
- *   `stdin: 'inherit'` can't.
- *   A child with an inherited stream isn't grouped, so a stop reaches it by pid alone and
- *   anything it left behind survives. Node has no `PDEATHSIG`, so a `SIGKILL` of the host leaves
- *   every child behind, and a host killed by `SIGINT` or `SIGHUP` leaves an inheriting
- *   child to what the terminal delivers, since Node can't tell the terminal's from one a
- *   process sent, which the runtime's builtin passes on. Passing every `SIGINT` on would
- *   double a terminal's, which makes some programs force-quit, and a listener for `SIGHUP`
- *   would end a `nohup` host.
- * - `SIGQUIT` isn't hooked, as a listener would keep a host stuck in synchronous code from
- *   dumping core, the signal's use, so a `SIGQUIT` of the host leaves a group running too.
- * - Node can't read a signal's disposition, so while a group runs, a `SIGHUP` a `nohup` host
- *   would ignore reaches the signal hook, kills the group, and ends the host.
- * - The signal hook steps aside for any other listener on the signal but another copy of itself,
- *   so a library that stands down the same way when it sees another listener (`signal-exit`)
- *   defers to the hook while the hook defers to it, and the signal ends nothing. A `once`
- *   listener prepended after a group started has removed itself before the hook counts it.
- * - A group id is signaled after its leader has been reaped, by the drain bound, a stop's grace
- *   kill, and the exit and signal hooks, so a kill could in theory reach a group the kernel handed that id to
- *   after a full wrap of pids.
- * - Intrinsics stay pollutable, as for fs. The module and its private parts, `internal/spawn_resolve.ts`,
- *   `internal/spawn_env.ts`, `internal/spawn_children.ts`, and `internal/spawn_capture.ts`, each copy
- *   at load the Node functions it calls,
- *   `Array.isArray`, `Number.isSafeInteger`, the `process` functions, the timers, `Buffer.prototype.copy`,
- *   and `Object`'s `assign`, `create`, `freeze`, `keys`, and `hasOwn`, and its own objects are null-prototype, but
- *   code that patches `Array.prototype`, `Set.prototype`, `String.prototype`, `Promise`, `Uint8Array`,
- *   `TextDecoder`, `Error`, `EventEmitter.prototype.on`, or the stream classes after this module
- *   loads runs inside these ops, and a patched `on` or stream method holds the raw `ChildProcess`
- *   or stream.
- * - Any module can import `node:child_process`, so a narrowed `spawn` holds only code
- *   that uses it, a guardrail against mistakes, not a boundary.
- * - The refusal of files with no `#!` reads only the first bytes, so a file with a native magic
- *   the kernel won't load, or a `#!` line naming no interpreter or one too long for the kernel's
- *   buffer, still reaches Linux's `/bin/sh` fallback, and a Java class file passes on macOS,
- *   sharing the fat binary's magic.
- * - A child killed by a real-time signal is reported as `{kind: 'exited', code: 0}`,
- *   since Node passes an empty signal name for one.
- * - Node copies a set `NODE_V8_COVERAGE` into every child's environment.
- * - Importing this module throws in a removed or non-UTF-8 working directory, as `fs` does.
+ * This is the Node implementation, and on gro the import is a builtin module with the same members.
+ * Here a narrowed `spawn` is a guardrail against mistakes, not a boundary, since any module can
+ * import `node:child_process`. The rest is in `src/docs/host_modules.md` §spawn, §spawn's
+ * invariants, and §The Node implementation's gaps.
  *
  * @module
  */
@@ -242,11 +130,13 @@ const copy_stdin_view = (view: Uint8Array): Uint8Array =>
 const DEFAULT_MAX_BYTES = 64 * 1024 * 1024;
 
 /**
- * The longest `timeout_ms`, what `setTimeout` takes before it silently fires at once.
+ * The longest `timeout_ms`, since `setTimeout` fires a longer delay at once.
  */
 const MAX_TIMEOUT_MS = 2147483647;
 
-// the key only this module holds, so a handle's `constructor` can't make another handle
+/**
+ * The key only this module holds, so a handle's `constructor` can't make another handle.
+ */
 const HANDLE_KEY = Symbol('spawn handle');
 
 const check_handle_key = (key: symbol): void => {
@@ -257,11 +147,19 @@ const check_handle_key = (key: symbol): void => {
 
 /**
  * How a program's environment is built, fixed when its handle is made.
+ *
+ * Unless `pass_env` is `'all'`, it starts from the base set: `PATH`, `HOME`, `TMPDIR`, and `TERM`
+ * when the host has them, `LC_ALL=C`, and the host's own `NO_COLOR` and `FORCE_COLOR`. The variables
+ * `pass_env` names are added, then the values of `env`. Under a command of Gro's on gro, each launch
+ * then points `TMPDIR`, `TMP` and `TEMP` where it has them, and the XDG data, cache, and state directories into
+ * a temporary directory of the child's own, whatever these options gave.
  */
 export interface SpawnProgramOptions {
 	/**
-	 * Host variables to pass by name, beyond the base set: a name or a `PREFIX_*` glob.
-	 * `'all'` passes the host's whole environment, as strong as `-A`.
+	 * Host variables to pass by name, beyond the base set (`SpawnProgramOptions`): a name or a
+	 * `PREFIX_*` glob. One the host doesn't have is skipped.
+	 * `'all'` passes the host's whole environment in place of the base set, so `LC_ALL` isn't set to
+	 * `C`. It's as strong as `-A`: use it only where a person chose it.
 	 * A narrowed root takes names only.
 	 */
 	pass_env?: ReadonlyArray<string> | 'all';
@@ -273,15 +171,11 @@ export interface SpawnProgramOptions {
 	 */
 	omit_env?: ReadonlyArray<string>;
 	/**
-	 * Explicit values, the last word over the base set and `pass_env`.
-	 * Given only when the handle is made: a call can't change a program's environment.
+	 * Explicit values, the last word over the base set and `pass_env`. A narrowed root refuses them.
 	 */
 	env?: Readonly<Record<string, string>>;
 }
 
-/**
- * Options for a call that starts a program.
- */
 export interface SpawnCallOptions {
 	/**
 	 * The working directory, a handle rather than a path. Defaults to the project root.
@@ -291,6 +185,8 @@ export interface SpawnCallOptions {
 	/**
 	 * Stops the child this many milliseconds after it starts, `SIGTERM` then `SIGKILL` after a
 	 * grace period. The call's result is then of kind `timed_out`.
+	 * It no longer applies once the child exits, so a call waiting for a pipe that another process
+	 * holds can settle later than this, and not as `timed_out`.
 	 * A positive safe integer of at most `2147483647`.
 	 */
 	timeout_ms?: number;
@@ -308,9 +204,6 @@ export interface SpawnCallOptions {
  */
 export type SpawnStdio = 'inherit' | 'pipe' | 'ignore';
 
-/**
- * Options for `start`.
- */
 export interface SpawnStartOptions extends SpawnCallOptions {
 	/**
 	 * Each of stdin, stdout, and stderr, one value for all or the three in order. Defaults to `'inherit'`.
@@ -319,9 +212,6 @@ export interface SpawnStartOptions extends SpawnCallOptions {
 	stdio?: SpawnStdio | readonly [SpawnStdio, SpawnStdio, SpawnStdio];
 }
 
-/**
- * Options for a captured call.
- */
 export interface SpawnOutOptions extends SpawnCallOptions {
 	/**
 	 * The most bytes kept of each of stdout and stderr, a non-negative safe integer.
@@ -334,7 +224,7 @@ export interface SpawnOutOptions extends SpawnCallOptions {
 	 * left behind. `'inherit'` shares the host's and keeps the child in the terminal's session,
 	 * as for any child with an inherited stream, so a command that may prompt (ssh, a credential
 	 * helper, a pinentry) still reaches `/dev/tty`. Such a child is stopped and capped by pid
-	 * alone, so a process it started outlives the call.
+	 * alone, so a process it started can outlive the call.
 	 *
 	 * A `Uint8Array` is the data sent to the child's stdin through a pipe, which then closes,
 	 * empty data closing it at once. It's copied when the option is read, so changing the array
@@ -354,6 +244,8 @@ export interface SpawnOutOptions extends SpawnCallOptions {
  * `timed_out` and `aborted` are a child the module stopped for `timeout_ms` or `signal`, with
  * the `code` or the `signal` and `signal_number` it then ended by, the others `null`, so one
  * that exits 0 on `SIGTERM` is never mistaken for one that finished.
+ *
+ * On Node, a child killed by a real-time signal is `exited` with code 0.
  */
 export type SpawnResult =
 	| { readonly kind: 'exited'; readonly code: number }
@@ -369,9 +261,9 @@ export type SpawnResult =
  * A captured call's result. `stdout` and `stderr` decode as UTF-8, with `U+FFFD` for
  * bytes that aren't, each at most `max_bytes` before decoding.
  *
- * `truncated` is `true` when output passed `max_bytes` and the child was killed
- * with `SIGKILL`, its `kind` then `signaled` unless it exited first, or when a process it left
- * running still held a pipe when the wait for it ended, so output may be missing from the end.
+ * `truncated` is `true` when output passed `max_bytes` and the child was killed with `SIGKILL`, or
+ * when a process it left running still held a pipe two seconds after it exited, so output may be
+ * missing from the end. `kind` still says how the child itself ended.
  */
 export type SpawnOutput = SpawnResult & {
 	readonly stdout: string;
@@ -391,46 +283,37 @@ export type SpawnOutputBytes = SpawnResult & {
 };
 
 /**
- * One executable, pinned when the handle is made. `name` and `path` are for display:
- * the pin is private, so changing what `path` says changes nothing that runs.
+ * One executable, pinned when the handle is made.
  */
 export interface SpawnProgram {
 	/**
 	 * The name the program was granted. A bare name is also its `argv[0]`,
 	 * a name containing `/` passes its project-absolute path instead,
 	 * and a name from `program_in` the absolute path it was found at beneath its handle.
-	 * A `#!` script's interpreter gets the path the script was found at as `$0` in its place.
+	 * A `#!` script doesn't see its `argv[0]`, which the kernel drops.
 	 */
 	readonly name: string;
 	/**
-	 * The pinned executable's real path, for display. A native binary runs at it, and a `#!`
-	 * script runs at the path it was found at, which must still lead to the same file.
+	 * The pinned executable's real path, for display.
 	 */
 	readonly path: string;
 	/**
 	 * Runs the program with stdio inherited, resolving when it ends.
-	 * A non-zero exit is a result, not an error. An inheriting child is stopped by pid alone.
+	 * A non-zero exit is a result, not an error.
 	 * @param args - the arguments after `argv[0]`
 	 * @throws `TypeError` - for an argument that isn't a well-formed string without NUL,
 	 * or a malformed option
-	 * @throws `SpawnError` - `launch_failed`, also for a `signal` already aborted or a script
-	 * whose found path now leads to another file
+	 * @throws `SpawnError` - `launch_failed`
 	 */
 	run(args: ReadonlyArray<string>, options?: SpawnCallOptions): Promise<SpawnResult>;
 	/**
 	 * Runs the program, capturing stdout and stderr as UTF-8 text, with stdin from `/dev/null`
-	 * unless `stdin` gives data to send or says `'inherit'`. Output past `max_bytes` (64 MiB by
-	 * default) on either stream kills the child with `SIGKILL`, whose result is `truncated`, a
-	 * multi-byte character cut at the end becoming `U+FFFD`. A child leading its own process group
-	 * is killed as the group, and one with stdin inherited by pid alone.
-	 * After it exits, a background process still holding a pipe gets a bounded wait, then
-	 * the group, if there is one, is killed and reading stops, the result `truncated` because
-	 * output may be missing. A stop, the cap, and the child's exit end a `stdin` write in progress.
+	 * unless `stdin` gives data to send or says `'inherit'`. Output past `max_bytes`
+	 * on either stream kills the child and the result is `truncated`.
 	 * @param args - the arguments after `argv[0]`
 	 * @throws `TypeError` - for an argument that isn't a well-formed string without NUL,
 	 * or a malformed option
-	 * @throws `SpawnError` - `launch_failed`, also for a `signal` already aborted or a script
-	 * whose found path now leads to another file
+	 * @throws `SpawnError` - `launch_failed`
 	 * @throws `RangeError` - when memory for a stream can't be allocated, a child still running
 	 * killed first, or when a stream is longer than a string holds, about 512 MiB, which can count its
 	 * bytes rather than its characters
@@ -442,20 +325,17 @@ export interface SpawnProgram {
 	 * @param args - the arguments after `argv[0]`
 	 * @throws `TypeError` - for an argument that isn't a well-formed string without NUL,
 	 * or a malformed option
-	 * @throws `SpawnError` - `launch_failed`, also for a `signal` already aborted or a script
-	 * whose found path now leads to another file
+	 * @throws `SpawnError` - `launch_failed`
 	 * @throws `RangeError` - when memory for a stream can't be allocated, a child still running
 	 * killed first
 	 */
 	out_bytes(args: ReadonlyArray<string>, options?: SpawnOutOptions): Promise<SpawnOutputBytes>;
 	/**
-	 * Starts the program and returns once it's running, the child held by the `SpawnChild`.
-	 * Stdio defaults to `'inherit'`. A child with nothing inherited leads its own group.
+	 * Starts the program and resolves once it's running, its stdio inherited by default.
 	 * @param args - the arguments after `argv[0]`
 	 * @throws `TypeError` - for an argument that isn't a well-formed string without NUL,
 	 * or a malformed option
-	 * @throws `SpawnError` - `launch_failed`, also for a `signal` already aborted or a script
-	 * whose found path now leads to another file
+	 * @throws `SpawnError` - `launch_failed`
 	 */
 	start(args: ReadonlyArray<string>, options?: SpawnStartOptions): Promise<SpawnChild>;
 }
@@ -471,21 +351,23 @@ export type SpawnSignal =
  */
 export interface SpawnStdin {
 	/**
-	 * Writes `data`, a string as UTF-8, resolving once it's accepted.
-	 * @returns `false` when the child closed its stdin or ended, or after `close`, so the data went nowhere
+	 * Writes `data`, a string as UTF-8, resolving `true` once it's accepted, which doesn't mean the
+	 * child has read it.
+	 * @returns `false` when the child closed its stdin or ended before all of it was accepted, or
+	 * after `close`
 	 * @throws `TypeError` - for data that's neither a well-formed string nor a `Uint8Array`, or a
 	 * view of a detached buffer; a view a resize left out of its buffer's bounds writes nothing
 	 */
 	write(data: string | Uint8Array): Promise<boolean>;
 	/**
-	 * Ends the stream, resolving once it's flushed. Closing twice is harmless.
+	 * Ends the stream, resolving once it's flushed, or once the child has closed its stdin or ended
+	 * with some of it unread. Closing twice is harmless.
 	 */
 	close(): Promise<void>;
 }
 
 /**
- * A running child. `pid` is for display, and nothing takes a pid, so no surface here can
- * signal another process. Awaiting it does nothing, as it has no `then`.
+ * A running child. Awaiting it does nothing, as it has no `then`.
  *
  * Disposing it with `await using` stops it, `SIGTERM` then `SIGKILL` after a grace period,
  * and waits for `closed`.
@@ -496,17 +378,21 @@ export interface SpawnChild extends AsyncDisposable {
 	 */
 	readonly pid: number;
 	/**
-	 * Resolves when the child has ended and its pipes closed, or the wait for them was
-	 * bounded after it exited. Never rejects.
+	 * Resolves when the child has ended and its pipes closed, or two seconds after it exited if a
+	 * pipe is still open. Never rejects.
 	 */
 	readonly closed: Promise<SpawnResult>;
 	/**
-	 * The child's stdout, or `null` unless `'pipe'`. Iterating is once only: a second
-	 * iteration throws `TypeError`, and leaving the loop early, or the iterator's `throw`,
-	 * discards the rest, the child still running. Chunks are plain `Uint8Array` copies. On
-	 * the runtime, a chunk that can't be allocated rejects its `next()` with `RangeError` and
-	 * ends the stream, the rest discarded as when the loop is left early. A stream nobody
-	 * reads pauses once its buffer fills, so the child can block on a full pipe.
+	 * The child's stdout, or `null` unless `'pipe'`.
+	 *
+	 * Start to iterate it before awaiting `closed`. Until then about 1 MiB is buffered, and a child
+	 * that writes more can block on a full pipe. If it exits instead, whatever isn't buffered is
+	 * dropped two seconds later, and the iteration ends with no error.
+	 *
+	 * Iterating is once only: a second iteration throws `TypeError`, and leaving the loop early, or
+	 * the iterator's `throw`, discards the rest, the child still running. Chunks are plain
+	 * `Uint8Array` copies. On gro, a chunk that can't be allocated rejects its `next()` with
+	 * `RangeError` and ends the stream, the rest discarded as when the loop is left early.
 	 */
 	readonly stdout: AsyncIterable<Uint8Array<ArrayBuffer>> | null;
 	/**
@@ -531,19 +417,24 @@ export interface SpawnChild extends AsyncDisposable {
  */
 export interface Spawn {
 	/**
-	 * Resolves `name` and pins it for the handle's life.
-	 * A bare name walks the host's `PATH`, skipping its `node_modules/.bin` entries,
-	 * and a name containing `/` resolves against the project root.
-	 * Options are read and checked before the name resolves.
+	 * Resolves `name` and pins it for the handle's life. The children it starts get only a small
+	 * base environment unless `options` adds to it (`SpawnProgramOptions`).
+	 *
+	 * A bare name is the first regular executable on the host's `PATH`, its absolute entries only.
+	 * An entry spelled as a `node_modules/.bin` directory is skipped, so a dependency's bin in one
+	 * can't shadow `git`.
+	 *
+	 * A name containing `/` resolves against the project root, and is `not_granted` when it's absolute
+	 * or climbs above the root through `..`. Only its text is checked, so a symlink beneath the
+	 * project is followed wherever it leads. A directory on the way that this user can't search reads
+	 * as nothing found.
 	 * @throws `TypeError` - for a name that isn't a non-empty, well-formed string without NUL,
 	 * or a malformed option
-	 * @throws `SpawnError` - `not_found`, `not_executable`, `not_granted`, the last also for `env`,
-	 * `pass_env: 'all'`, or a `pass_env` glob on a narrowed root
+	 * @throws `SpawnError` - `not_found`, `not_executable`, `not_granted`
 	 */
 	program(name: string, options?: SpawnProgramOptions): SpawnProgram;
 	/**
 	 * Like `program`, returning `null` when nothing is found.
-	 * @returns the handle, or `null` on `not_found`
 	 * @throws `TypeError` - as `program` does
 	 * @throws `SpawnError` - `not_executable`, `not_granted`
 	 */
@@ -553,17 +444,15 @@ export interface Spawn {
 	 * life, for a program a run builds outside the project.
 	 * `name` resolves as `dir` resolves any path: an absolute name, a `..` above `dir`, an
 	 * absolute symlink, or a relative one that climbs out of `dir` is refused, and a relative
-	 * symlink that stays inside is followed. The pin, the script rules, and the environment are
-	 * `program`'s, and `argv[0]` is the path the program was found at, absolute.
-	 * Options are read and checked before the name resolves.
+	 * symlink that stays inside is followed.
 	 * @param dir - an fs handle from this copy of Gro, read-only or not
 	 * @param name - a relative path beneath `dir`
 	 * @throws `TypeError` - for a `dir` that isn't such a handle, a name that isn't a non-empty,
 	 * well-formed string without NUL, or a malformed option
 	 * @throws `SpawnError` - `not_found`; `not_executable`, also when resolving the name fails
-	 * another way, like a directory on the way this user can't search, the `FsError` as `cause`;
-	 * `not_granted` for a name leading outside `dir`, the `FsError` as `cause`, and for any call
-	 * on a narrowed root, as a set of names can't grant a directory
+	 * another way, like a directory on the way this user can't search; `not_granted` for a name
+	 * leading outside `dir`, and for any call on a narrowed root, as a set of names can't grant a
+	 * directory
 	 */
 	program_in(dir: FsReadDir, name: string, options?: SpawnProgramOptions): SpawnProgram;
 	/**
@@ -571,15 +460,20 @@ export interface Spawn {
 	 * A permission error is never read as nothing found.
 	 * @param dir - an fs handle from this copy of Gro, read-only or not
 	 * @param name - a relative path beneath `dir`
-	 * @returns the handle, or `null` on `not_found`
 	 * @throws `TypeError` - as `program_in` does
 	 * @throws `SpawnError` - `not_executable`, `not_granted`
 	 */
 	find_in(dir: FsReadDir, name: string, options?: SpawnProgramOptions): SpawnProgram | null;
 	/**
-	 * A root that resolves only `names`, each spelled as it will be requested.
+	 * A root that resolves only `names`, each spelled as it will be requested. Any other name is
+	 * `not_granted`, from `find` too.
 	 * It can only shrink: a name this root doesn't allow throws rather than widens.
-	 * The root it returns refuses `env`, `pass_env: 'all'`, and `pass_env` globs.
+	 *
+	 * The root it returns refuses, `not_granted`, `program_in` and `find_in`, `env`, which can turn a
+	 * named program into arbitrary execution (`LD_PRELOAD`), and `pass_env: 'all'` and globs, which
+	 * can take the whole environment. To hand down a program with any of those, make it at the root
+	 * and pass the `SpawnProgram`, or for a directory a function,
+	 * `(name) => spawn.program_in(dir, name)`.
 	 * @throws `TypeError` - for a name that isn't a non-empty, well-formed string without NUL
 	 * @throws `SpawnError` - `not_granted`
 	 */

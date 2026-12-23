@@ -13,13 +13,16 @@ import { escape_controls } from '../escape_controls.ts';
 const PLAIN_ARG_MATCHER = /^[A-Za-z0-9_./,:@%+=-]+$/;
 
 /**
- * `arg` as a POSIX shell and fish both read it back as one word: as it is when it's not empty,
- * doesn't start with `=` or `%` (fish expands a bare `%self` to its PID), and holds only ASCII letters, digits, and `_ . / , : @ % + - =`,
- * else in single quotes, each `'` in it written `'\''` and each `\` written `'\\'`,
- * outside the quotes, since fish reads `\'` and `\\` inside them as escapes;
- * then escaped (`escape_controls`). An arg holding a character `escape_controls` escapes
- * prints that escape, which a shell reads back as its literal text, not the character,
- * so the character never reaches the terminal. The twin of `gro_cli`'s `shell_quote` (`print.rs`).
+ * `arg` as a POSIX shell and fish both read it back as one word.
+ *
+ * It's printed as it is when it's not empty, doesn't start with `=` or `%` (fish expands a bare
+ * `%self` to its PID), and holds only ASCII letters, digits, and `_ . / , : @ % + - =`. Any other is
+ * put in single quotes, each `'` in it written `'\''` and each `\` written `'\\'`, outside the
+ * quotes, since fish reads `\'` and `\\` inside them as escapes.
+ *
+ * The result is then escaped (`escape_controls`), so a control character never reaches the terminal:
+ * it prints as its escape, which a shell reads back as that literal text.
+ * The twin of `gro_cli`'s `shell_quote` (`print.rs`).
  * @param arg - an arg as the user gave it
  */
 export const shell_quote = (arg: string): string =>

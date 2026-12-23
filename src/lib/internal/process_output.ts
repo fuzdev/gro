@@ -28,7 +28,9 @@ const { freeze, setPrototypeOf } = Object;
 const Uint8ArrayClass = Uint8Array;
 const set_immediate = setImmediate;
 
-// the key only this module holds, so a handle's `constructor` can't make another handle
+/**
+ * The key only this module holds, so a handle's `constructor` can't make another handle.
+ */
 const HANDLE_KEY = Symbol('output handle');
 
 const check_handle_key = (key: symbol): void => {
@@ -55,8 +57,7 @@ export interface ColorEnvVars {
 }
 
 /**
- * The `FORCE_COLOR` values that turn color on, as in Node's `node:tty`; any other value turns it
- * off.
+ * The `FORCE_COLOR` values that turn color on, as in Node's `node:tty`.
  */
 const FORCE_COLOR_ON: ReadonlyArray<string> = ['', '1', '2', '3', 'true'];
 
@@ -201,8 +202,7 @@ freeze(NodeProcessOutput);
 
 /**
  * The handle of the output stream `target` on descriptor `fd`, frozen, colored as `color_env`
- * says, by default (`null`) the process environment's verdict, read on the first read of `colors`.
- * The stdout and stderr host modules each call it once, when they load.
+ * says, by default (`null`) the process environment's verdict.
  */
 export const create_process_output = (
 	target: 'stdout' | 'stderr',

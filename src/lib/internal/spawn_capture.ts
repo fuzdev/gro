@@ -18,8 +18,11 @@ import { EXIT_DRAIN_MS } from './spawn_children.ts';
 const { freeze } = Object;
 const set_timer = setTimeout;
 const Uint8ArrayClass = Uint8Array;
-// uncurried, as a method read from a capture's array or chunk would find a later patch, and
-// it takes a range where `subarray` and `slice` look up a species through `constructor`
+/**
+ * `Buffer.prototype.copy` uncurried, as a method read from a capture's array or chunk would find a
+ * later patch, and it takes a range where `subarray` and `slice` look up a species through
+ * `constructor`.
+ */
 const copy_bytes = Function.prototype.call.bind(Buffer.prototype.copy) as unknown as (
 	source: Uint8Array,
 	target: Uint8Array,
@@ -29,11 +32,13 @@ const copy_bytes = Function.prototype.call.bind(Buffer.prototype.copy) as unknow
 ) => number;
 
 /**
- * The first allocation of a capture whose stream writes anything.
+ * The least a capture's first allocation holds, unless `max_bytes` is less.
  */
 const MIN_CAPTURE_BYTES = 4096;
 
-// fatal is off: `out` is the text view of output, and U+FFFD is what bad bytes become in it
+/**
+ * Not `fatal`: `out` is the text view of output, and U+FFFD is what bad bytes become in it.
+ */
 const output_decoder = new TextDecoder('utf-8', { ignoreBOM: true });
 
 /**
@@ -54,8 +59,8 @@ export interface OutputEntry {
 
 /**
  * A started child's piped output: chunks read from the stream, handed to one reader in order.
- * Reading starts at once, so nothing is lost before the reader arrives, up to the
- * buffer, past which the stream pauses for the reader to catch up.
+ * Reading starts at once and pauses past the buffer until the reader catches up. With no reader by
+ * the drain bound, only what's buffered is kept (`on_drain_bound`).
  */
 export class OutputFeed {
 	readonly #stream: Readable;
@@ -157,9 +162,10 @@ export class OutputFeed {
 	}
 
 	/**
-	 * The drain bound passed. A stream nobody reads, or one that isn't behind, is finished now,
-	 * and what's buffered stays readable. One paused for a reader behind it keeps its data,
-	 * no longer holding the host's event loop open, and gets the bound again after it resumes.
+	 * The drain bound passed. A stream nobody reads, or one that isn't behind, is destroyed now:
+	 * what's buffered stays readable, and what the pipe still held is dropped. One paused for a
+	 * reader behind it keeps its data, no longer holding the host's event loop open, and gets the
+	 * bound again after it resumes.
 	 */
 	on_drain_bound(): void {
 		if (this.#ended) return;
@@ -195,7 +201,10 @@ export interface Capture {
 
 export const create_capture = (): Capture => ({ bytes: new Uint8ArrayClass(0), size: 0 });
 
-// exactly its length, so a caller holds no spare capacity and never a view of memory Node reuses
+/**
+ * A capture's bytes, exactly their length, so a caller holds no spare capacity and never a view of
+ * memory Node reuses.
+ */
 export const to_captured_bytes = (capture: Capture): Uint8Array<ArrayBuffer> => {
 	if (capture.size === capture.bytes.length) return capture.bytes;
 	const bytes = new Uint8ArrayClass(capture.size);

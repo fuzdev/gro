@@ -44,7 +44,9 @@ const Uint8ArrayClass = Uint8Array;
  */
 export const PROJECT_ROOT = to_checked_cwd();
 
-// names a narrowed root allows, null-prototype so no name resolves through `Object.prototype`
+/**
+ * The names a narrowed root allows, null-prototype so no name resolves through `Object.prototype`.
+ */
 export type Allowed = Readonly<Record<string, true | undefined>>;
 
 /**
@@ -96,15 +98,20 @@ const probe_executable = (path: string, on_stat_error: (error: unknown) => 'miss
 	}
 };
 
-// a stat this user can't make reads as missing, so a `PATH` entry it can't read doesn't stop
-// the walk, as `execvp` continues past one
+/**
+ * Any failed stat reads as missing, so a `PATH` entry it can't read doesn't stop
+ * the walk, as `execvp` continues past one.
+ */
 const read_as_missing = (): 'missing' => 'missing';
 
 const MAGIC_LENGTH = 4;
 
 const ELF_MAGIC = 0x7f454c46;
 
-// as big-endian words of the bytes on disk: 32-bit and 64-bit in each byte order, and fat
+/**
+ * Whether `magic`, the first four bytes on disk as a big-endian word, is Mach-O's: 32-bit or 64-bit
+ * in either byte order, or fat.
+ */
 const is_mach_o_magic = (magic: number): boolean =>
 	magic === 0xfeedface ||
 	magic === 0xfeedfacf ||
@@ -174,12 +181,14 @@ const to_uninspectable_error = (name: string, path: string, error: unknown): Spa
 		cause: new Error(`${name} at ${path} can't be read`, { cause: error })
 	});
 
-// `fatal`, so a real path that isn't UTF-8 is refused rather than naming a different file
+/**
+ * `fatal`, so a real path that isn't UTF-8 is refused rather than naming a different file.
+ */
 const real_path_decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 
 /**
  * The real path of `path`, symlinks followed.
- * @throws `TypeError` - for a real path that isn't UTF-8, rather than naming a different file
+ * @throws `TypeError` - for a real path that isn't UTF-8
  * @throws `Error` - with Node's `code`, for a path that doesn't resolve
  */
 const to_real_path = (path: string): string =>
@@ -187,9 +196,8 @@ const to_real_path = (path: string): string =>
 
 /**
  * What a name resolved to: the real path pinned, the path the program runs at, and the
- * `argv[0]` to pass. A native binary runs at its pin. A `#!` script runs at the path it was
- * found at, symlinks included, since the kernel hands the interpreter the path it was exec'd
- * by as `$0`, and a script that dispatches on the name it was called through needs that one.
+ * `argv[0]` to pass. A native binary runs at its pin, and a `#!` script at the path it was found at,
+ * symlinks included, which its interpreter is given as `$0`.
  */
 export interface ResolvedProgram {
 	readonly pin: string;
@@ -287,7 +295,8 @@ const to_refused_extension_error = (name: string, path: string): SpawnError =>
  * A path's segments, resolved lexically: empty and `.` segments dropped, and each `..` removing
  * the segment before it. Indexed rather than iterated, so no array iterator, `push`, or `pop` is
  * called. Unlike fs's lexical step, which a walk of each component follows, nothing checks the
- * result again, and a segment a patched `split` returns is taken as it is, the documented gap.
+ * result again, and a segment a patched `split` returns is taken as it is, a gap
+ * `src/docs/host_modules.md` lists.
  * @param climb - what a `..` with nothing before it does: `'clamp'` stays at the start,
  * as `/..` is `/`, and `'refuse'` makes the result `null`
  * @returns the segments, or `null` for a refused climb
@@ -348,7 +357,9 @@ const walk_path = (name: string): string | null => {
 	return null;
 };
 
-// what a refusal of a name outside the project names as the way to run one there
+/**
+ * What a refusal of a name outside the project names as the way to run one there.
+ */
 const PROGRAM_IN_HINT = "spawn.program_in runs one beneath an fs handle's directory";
 
 /**

@@ -391,7 +391,7 @@ const result = await check.closed;
   `program.out(args, options?)` captures stdout and stderr as UTF-8 text,
   with `U+FFFD` for bytes that aren't, up to `max_bytes` per stream, 64 MiB by default.
   Output past the cap kills the child with `SIGKILL` and the result has `truncated: true`,
-  its `kind` then `signaled` unless the child had already exited,
+  its `kind` still how the child itself ended,
   and a multi-byte character cut at the end becomes `U+FFFD`.
 - `program.out_bytes(args, options?)` is `out` keeping the output as bytes, for what isn't text,
   like a git blob: the same options, cap, stops, and `truncated`, with `stdout` and `stderr` the exact
@@ -1219,7 +1219,7 @@ It documents each gap rather than weakening the API to match, and its checks are
 - Node copies a set `NODE_V8_COVERAGE` into every child's environment.
 - Piped `stdin` data reaches the child on a socket, as Node's stdio pipes are socketpairs,
   so a child reopening it by path, like `cat /dev/stdin`, fails with `ENXIO`, where gro's, a real pipe, doesn't ([spawn on gro](#spawn-on-gro)).
-- A polluted `Object.prototype.encoding`, `highWaterMark`, `objectMode`, or `signal` makes Node's spawn throw after the fork, wrapping the child's streams,
+- A polluted `Object.prototype` stream option, such as `highWaterMark` or `signal`, with a value Node refuses makes Node's spawn throw after the fork, wrapping the child's streams,
   so the call rejects `launch_failed` with the child untracked and running,
   and with `stdin` data a child reading its stdin never gets EOF and keeps the host alive.
 - Grouping needs Node's `detached`, a `setsid`, so a group-leading child has no controlling terminal:

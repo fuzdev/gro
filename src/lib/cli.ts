@@ -64,10 +64,10 @@ export const find_local_cli = (
  * Finds the CLI `name`, first in the project's `node_modules/.bin` and then on `PATH`,
  * for a tool the project needn't declare, like Gro itself; a declared tool is found with
  * `find_local_cli`, so a copy on `PATH` never runs in place of the project's.
- * Only the first lookup reads a `node_modules/.bin`, as a name containing `/`: the `PATH` walk
- * skips the `node_modules/.bin` entries `npm run` adds, so a dependency's `.bin/git` can't shadow
- * a bare `spawn.program('git')`, and a tool installed only in an ancestor's `node_modules` isn't found.
- * @param spawn - resolves the program
+ * The `PATH` lookup skips `node_modules/.bin` entries (`Spawn.program`), so a tool installed only in
+ * an ancestor's `node_modules` isn't found.
+ * @param spawn - resolves the program. One narrowed to `name` alone throws, since
+ * `to_local_cli_path` of it is looked up first, so narrow to both
  * @param name - the CLI's name
  * @param options - the program's environment, fixed when its handle is made
  * @returns the program, or `null` if not found locally or on `PATH`
@@ -96,8 +96,6 @@ export interface CliFinder {
 
 /**
  * A `CliFinder` over a root's spawn, each program's environment fixed by `options`.
- * @param spawn - the root's spawn host module
- * @param options - the programs' environment
  */
 export const to_cli_finder = (spawn: Spawn, options?: SpawnProgramOptions): CliFinder => ({
 	find: (name) => find_local_cli(spawn, name, options)
@@ -118,7 +116,6 @@ const log_cli = (program: SpawnProgram, args: ReadonlyArray<string>, log?: Logge
  * @param program - the CLI, usually from `find_cli`
  * @param args - the arguments after `argv[0]`
  * @param log - logs the command when present
- * @param options - the call's options
  * @returns how it ended, a non-zero exit being a result
  * @throws `TaskError` - if it couldn't start, with the `SpawnError`'s message and the error
  * as its `cause`
@@ -143,8 +140,6 @@ export const spawn_cli = async (
  * @param program - the CLI, usually from `find_cli`
  * @param args - the arguments after `argv[0]`
  * @param log - logs the command when present
- * @param options - the call's options
- * @returns the running child
  * @throws `TaskError` - if it couldn't start, with the `SpawnError`'s message and the error
  * as its `cause`
  */
@@ -190,7 +185,7 @@ export const to_spawn_result_message = (result: SpawnResult): string => {
 /**
  * The exit code a CLI passes on for a program that didn't succeed: the program's own when it exited,
  * like `node`, or for a signal `128` plus its number, like a shell (`143` for `SIGTERM`),
- * `undefined` for a timeout or an abort, which have no code of the program's.
+ * `undefined` for a timeout or an abort, whatever code the stopped program ended with.
  */
 export const to_spawn_result_exit_code = (result: SpawnResult): number | undefined =>
 	result.kind === 'exited'

@@ -69,13 +69,15 @@ const PATH_END = '(?!(?:\\x1b\\[[0-9;]*[A-Za-z])*[\\p{L}\\p{M}\\p{N}_.\\-+@~%=#]
  * `colors` and stripping them when not, so a child forced to color writes plain output where the
  * caller's output isn't colored.
  * The output is mapped a whole line at a time, so a path split across two reads is replaced,
- * and `cwd` is replaced only as a whole path or the start of one, so `/a/proj` leaves `/a/proj2`,
- * `/b/a/proj`, and `file:///a/proj` alone.
+ * and `cwd` is replaced only where it reads as a whole path or the start of one, so `/a/proj` leaves `/a/proj2`,
+ * `/b/a/proj`, and `file:///a/proj` alone. A line with no newline yet, such as a prompt or a
+ * progress line redrawn with `\r`, isn't written until it gets one or the output ends.
  * @param replacement - what `cwd` becomes in the output, inserted as is
  * @param cwd - the absolute path to replace
  * @param targets - where the output goes
  * @param colors - whether to keep the output's ANSI codes, as when both targets are colored
- * @returns a promise that resolves once the child's output has ended and been written
+ * @returns a promise that resolves once the child's output has ended and been written, and rejects
+ * when a write fails for another reason than its reader leaving
  */
 export const map_child_process_output_cwd = (
 	child: SpawnChild,

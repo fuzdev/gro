@@ -4,7 +4,6 @@
  * Making or matching an error starts no process, so this module grants nothing:
  * code that only classifies a failure, or builds one, imports it without linking the
  * host module, and a mock of the host module throws the same errors it does.
- * The class and its prototype are frozen.
  *
  * @module
  */
@@ -12,23 +11,25 @@
 import { is_error_class_named } from './internal/error_class.ts';
 
 /**
- * Why a program couldn't be reached or started.
- * `not_found` is a name that resolves to no regular executable; `not_executable` is a regular file
- * without execute permission, or one the module refuses (`.bat`, `.cmd`, a format that's neither
- * `#!` nor ELF); `not_granted` is a name outside what the handle allows, or an environment
- * a narrowed root can't give; `launch_failed` is a pinned program that couldn't start, its
- * `cause` saying which and why, and that cause's own `cause` what stopped it: Node's error, an
- * explanation naming the call's `cwd` when no directory can be reached there now, the
- * call's `signal`'s reason when it had already aborted, or the stat's error when a `#!` script's
- * found path no longer resolves; a `#!` script whose found path now leads to another file has
- * the explanation alone.
+ * Why a program couldn't be reached or started:
+ *
+ * - `not_found`: the name leads to no regular file.
+ * - `not_executable`: what it leads to can't be run, such as a file without execute permission, a
+ *   `.bat` or `.cmd` file, or a format that's neither `#!` nor a native binary's. It's also a lookup
+ *   that failed, such as `program_in`'s through a directory this user can't search.
+ * - `not_granted`: the name, or the environment asked for, is outside what the root allows.
+ * - `launch_failed`: the pinned program didn't start. The error's `cause` says which program and at
+ *   what path, and that cause's own `cause`, when there is one, what stopped it, such as the OS's
+ *   error, the reason of a `signal` that had already aborted, or an explanation naming the call's
+ *   `cwd` when no directory can be reached there now.
  */
 export type SpawnErrorKind = 'not_found' | 'not_executable' | 'not_granted' | 'launch_failed';
 
 /**
  * The error `spawn.ts` throws when a program can't be reached or started, typed by `kind`.
  * A program that started and exited non-zero is a result, not this error.
- * Its `message` is exactly `kind: program`, and what the OS or the module said of the failure, when there is more to say, is its `cause`.
+ * Its `message` is exactly `kind: program`, and what the OS or the module said of the failure, when
+ * there is more to say, is its `cause`.
  * Match it with `is_spawn_error`, which also recognizes one from another copy of Gro.
  * The class and its prototype are frozen.
  */
