@@ -15,7 +15,9 @@
  *
  * Node runs a process's `--import` preloads in its file workers too, so when the loader is
  * registered by `--import` the worker loads through the same hooks as the thread that started it,
- * and a preload of the process's own runs there again, its side effects included.
+ * and a preload of the process's own runs there again, its side effects included. One that ends
+ * the worker fails the load, unless this module hasn't run there yet, as when the preload comes
+ * before the loader's or a program registered the hooks itself: then the load waits out the timeout.
  * Hooks a program registers itself with `registerHooks` cover only that thread. A hook in the
  * worker that needs the config can't ask a worker of its own: it calls the handler the worker sets
  * here, which answers only what needs no async work, once the config has loaded, and refuses
@@ -75,7 +77,7 @@ export interface LoaderWorkerMessage {
 export interface LoaderWorkerData {
 	port: MessagePort;
 	/**
-	 * The worker's signals: `STATE_ANSWERED` set to `1` after it posts an answer,
+	 * The worker's signals: `STATE_ANSWERED` set to `1` after it posts an answer or exits,
 	 * and `STATE_EXITED` set to `1` with its code at `STATE_EXIT_CODE` when it exits.
 	 */
 	state: Int32Array;
@@ -84,8 +86,8 @@ export interface LoaderWorkerData {
 const LOADER_WORKER_DATA_KEY = '@fuzdev/gro/loader_worker';
 
 export const STATE_ANSWERED = 0;
-export const STATE_EXITED = 1;
-export const STATE_EXIT_CODE = 2;
+const STATE_EXITED = 1;
+const STATE_EXIT_CODE = 2;
 const STATE_LENGTH = 3;
 
 /**
@@ -128,6 +130,27 @@ export const to_config_loading_error = (request: LoaderWorkerRequest): Error =>
 	Error(
 		`${to_loader_worker_request_label(request)} needs the Svelte config, which is still loading: the Vite config's imports reach it`
 	);
+
+const to_loader_worker_exited_error = (
+	code: number | undefined,
+	request: LoaderWorkerRequest,
+	cause: unknown
+): Error =>
+	Error(
+		`Gro's loader worker exited with code ${code} before loading ${to_loader_worker_request_label(request)}`,
+		cause === undefined ? undefined : { cause }
+	);
+
+/**
+ * Tells the thread that started the worker that it's exiting, waking a request in flight.
+ * Any answer must be posted first, as a request that sees the exit and no answer fails.
+ */
+export const signal_loader_worker_exit = (state: Int32Array, code: number): void => {
+	Atomics.store(state, STATE_EXIT_CODE, code);
+	Atomics.store(state, STATE_EXITED, 1);
+	Atomics.store(state, STATE_ANSWERED, 1);
+	Atomics.notify(state, STATE_ANSWERED);
+};
 
 /** The classes an error is rebuilt as, so a `TypeError` is one, as `instanceof` sees it and as it prints. */
 const ERROR_CLASSES = {
@@ -291,14 +314,44 @@ export const set_loader_worker_nested_handler = (handler: NestedHandler): void =
 	nested_handler = handler;
 };
 
+/*
+
+A preload can end the worker before `loader_worker.ts` runs, by throwing or by `process.exit`.
+The loader's hooks import this module first when a preload registers them, so it answers the
+request that started the worker. Once `loader_worker.ts` has run, its own handlers answer.
+
+*/
+if (loader_worker_data !== null) {
+	const { port, state } = loader_worker_data;
+	let uncaught: { error: unknown } | null = null;
+	process.on('uncaughtExceptionMonitor', (error) => {
+		uncaught = { error };
+	});
+	process.on('exit', (code) => {
+		if (nested_handler !== null) return;
+		const received = receiveMessageOnPort(port);
+		if (received) {
+			const { id, request } = received.message as LoaderWorkerMessage;
+			const answer: LoaderWorkerAnswer = {
+				id,
+				ok: false,
+				thrown: to_loader_worker_thrown(
+					to_loader_worker_exited_error(code, request, uncaught?.error)
+				)
+			};
+			port.postMessage(answer);
+		}
+		signal_loader_worker_exit(state, code);
+	});
+}
+
 interface LoaderWorkerConnection {
 	worker: Worker;
 	port: MessagePort;
 	state: Int32Array;
 	/**
 	 * How the worker exited, which this thread sees only between requests. It's the only sign of
-	 * a worker that died without running its exit handler, as when it runs out of memory or a preload
-	 * ends it.
+	 * a worker that died without running an exit handler, as when it runs out of memory.
 	 */
 	exit: { code: number; error: unknown } | null;
 }
@@ -371,10 +424,7 @@ export const request_loader_worker = (request: LoaderWorkerRequest): string => {
 		const code =
 			Atomics.load(state, STATE_EXITED) === 1 ? Atomics.load(state, STATE_EXIT_CODE) : null;
 		if (code !== null || exit) {
-			throw Error(
-				`Gro's loader worker exited with code ${code ?? exit?.code} before loading ${to_loader_worker_request_label(request)}`,
-				exit?.error === undefined ? undefined : { cause: exit.error }
-			);
+			throw to_loader_worker_exited_error(code ?? exit?.code, request, exit?.error);
 		}
 	}
 	connection ??= start_loader_worker();
@@ -385,6 +435,8 @@ export const request_loader_worker = (request: LoaderWorkerRequest): string => {
 	port.postMessage(message);
 	const deadline = performance.now() + LOADER_WORKER_TIMEOUT_MS;
 	for (;;) {
+		// read before the port, since the worker posts its last answer before it signals its exit
+		const exited = Atomics.load(state, STATE_EXITED) === 1;
 		const received = receiveMessageOnPort(port);
 		if (received) {
 			const answer = received.message as LoaderWorkerAnswer;
@@ -392,6 +444,13 @@ export const request_loader_worker = (request: LoaderWorkerRequest): string => {
 			if (answer.id !== id) continue;
 			if (!answer.ok) throw from_loader_worker_thrown(answer.thrown);
 			return answer.source;
+		}
+		if (exited) {
+			throw to_loader_worker_exited_error(
+				Atomics.load(state, STATE_EXIT_CODE),
+				request,
+				connection.exit?.error
+			);
 		}
 		const remaining = deadline - performance.now();
 		if (remaining <= 0 || Atomics.wait(state, STATE_ANSWERED, 0, remaining) === 'timed-out') {

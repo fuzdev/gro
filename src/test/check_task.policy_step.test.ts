@@ -7,9 +7,9 @@ import { create_mock_fs_dir, create_mock_fs_paths } from './fs_mocks.ts';
 
 /*
 
-gro diffs the policy file natively before `check` runs, and the Node gro doesn't, so `check` says
-so in one line where the project has a policy file, as it does when `--no-policy_diff` skips the
-diff on either: a skip is never silent, and a project with no file hears nothing.
+gro diffs the policy file natively before a `gro check` command runs, and the Node gro doesn't, so
+`check` says so in one line where the project has a policy file, as it does when `--no-policy_diff`
+skips the diff on either: a skip is never silent, and a project with no file hears nothing.
 
 */
 

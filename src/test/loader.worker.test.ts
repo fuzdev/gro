@@ -398,6 +398,99 @@ console.log(JSON.stringify(readFileSync(new URL('./preloads.txt', import.meta.ur
 );
 
 test(
+	'an `--import` after the loader resolves a relative path from the working directory',
+	() => {
+		const dir = write_project({
+			'nested/pre.js': "globalThis.preloaded = 'nested';\n",
+			'pre.js': "globalThis.preloaded = 'above';\n",
+			'nested/main.js': 'console.log(JSON.stringify(globalThis.preloaded));\n'
+		});
+		const nested = join(dir, 'nested');
+		const args = spawn_with_loader_args(LOADER_SOURCE_PATH, join(nested, 'main.js'), [], undefined);
+		args.splice(args.length - 1, 0, '--import', './pre.js');
+		assert.strictEqual(run(nested, args), 'nested');
+	},
+	TIMEOUT
+);
+
+test(
+	'an `--import` after the loader reads its path as written, and names the fix for a missing one',
+	() => {
+		const dir = write_project({
+			'a%20b.js': "globalThis.preloaded = 'literal';\n",
+			'a b.js': "globalThis.preloaded = 'decoded';\n",
+			'pre.ts': '',
+			'main.js': 'console.log(JSON.stringify(globalThis.preloaded));\n'
+		});
+		const to_args = (preload: string): Array<string> => {
+			const args = spawn_with_loader_args(LOADER_SOURCE_PATH, join(dir, 'main.js'), [], undefined);
+			args.splice(args.length - 1, 0, '--import', preload);
+			return args;
+		};
+		assert.strictEqual(run(dir, to_args(join(dir, 'a%20b.js'))), 'literal');
+		assert.strictEqual(run(dir, to_args('./a%20b.js')), 'literal');
+		const missing = spawnSync(process.execPath, to_args('./pre.js'), {
+			cwd: dir,
+			encoding: 'utf8',
+			...SPAWN_SYNC_BOUNDS
+		});
+		assert.notStrictEqual(missing.status, 0);
+		assert.include(missing.stderr, "'./pre.ts' exists; write the real extension");
+	},
+	TIMEOUT
+);
+
+describe('a preload that ends the loader worker', () => {
+	const IN_WORKER = "import {isMainThread} from 'node:worker_threads';\n";
+	const cases: Array<
+		[label: string, preload: string, code: number, to_cause: (dir: string) => string | undefined]
+	> = [
+		[
+			'by throwing',
+			IN_WORKER + "if (!isMainThread) throw new TypeError('the preload threw');\n",
+			1,
+			() => 'the preload threw'
+		],
+		['by exiting', IN_WORKER + 'if (!isMainThread) process.exit(3);\n', 3, () => undefined],
+		[
+			'by importing a component',
+			IN_WORKER + "if (!isMainThread) await import('./Pre.svelte');\n",
+			1,
+			(dir) =>
+				`${join(dir, 'Pre.svelte')} needs the Svelte config, which is still loading: the Vite config's imports reach it`
+		]
+	];
+	test.each(cases)(
+		'%s fails each load without waiting',
+		(_label, preload, code, to_cause) => {
+			const dir = write_project({
+				'vite.config.js': to_vite_config('{}'),
+				'Pre.svelte': '<p>pre</p>\n',
+				'A.svelte': '<p>a</p>\n',
+				'B.svelte': '<p>b</p>\n',
+				'preload.js': preload,
+				'main.js': to_import_script(['./A.svelte', './B.svelte'])
+			});
+			const args = spawn_with_loader_args(LOADER_SOURCE_PATH, join(dir, 'main.js'), [], undefined);
+			args.splice(args.length - 1, 0, '--import', pathToFileURL(join(dir, 'preload.js')).href);
+			const started = performance.now();
+			const [a, b] = run(dir, args);
+			assert.isBelow(performance.now() - started, TIMEOUT / 2);
+			assert.strictEqual(
+				a.message,
+				`Gro's loader worker exited with code ${code} before loading ${join(dir, 'A.svelte')}`
+			);
+			assert.strictEqual(a.cause, to_cause(dir));
+			assert.strictEqual(
+				b.message,
+				`Gro's loader worker exited with code ${code} before loading ${join(dir, 'B.svelte')}`
+			);
+		},
+		TIMEOUT
+	);
+});
+
+test(
 	'the `experimental` compiler options reach a `.svelte.ts` module, as they do a component',
 	() => {
 		const dir = write_project({
@@ -463,6 +556,23 @@ describe('the env declarations', () => {
 					}
 				]);
 			}
+		},
+		TIMEOUT
+	);
+
+	test(
+		"export a var named like one of the shim's own bindings",
+		() => {
+			const names = ['__gro_env', '__gro_variables', '__gro_fs', '__gro__env'];
+			const dir = write_project({
+				'vite.config.js': to_vite_config('{}'),
+				'src/env.ts':
+					ENV_PRELUDE +
+					`export const variables = defineEnvVars({${names.map((n) => `${n}: {public: true}`).join(', ')}});\n`,
+				'main.js': `import * as m from '$app/env/public';\nconsole.log(JSON.stringify(m));\n`
+			});
+			const env = Object.fromEntries(names.map((n) => [n, `value of ${n}`]));
+			assert.deepEqual(run_script(dir, 'main.js', env), env);
 		},
 		TIMEOUT
 	);

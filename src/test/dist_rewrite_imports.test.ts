@@ -349,6 +349,70 @@ describe('rewrite_dist_file_imports in `.svelte`', () => {
 		assert.include(String(vi.mocked(log.warn).mock.calls[0]![0]), 'Broken.svelte');
 	});
 
+	test('leaves a `Script` component alone in a component that does not parse', () => {
+		assert.equal(
+			rewrite_dist_file_imports(
+				'Broken.svelte',
+				`<Script>
+import a from './m.ts';
+</Script>
+<script>
+import b from './n.ts';
+let = ;
+</script>`,
+				create_mock_logger()
+			),
+			`<Script>
+import a from './m.ts';
+</Script>
+<script>
+import b from './n.js';
+let = ;
+</script>`
+		);
+	});
+
+	test('warns of a dynamic `.ts` import in the markup, which it leaves as written', () => {
+		const log = create_mock_logger();
+		const input = `<script lang="ts">
+	import {x} from './x.ts';
+</script>
+{#await import('./m.ts') then m}{m.a}{/await}
+<button onclick={() => import("../n.svelte.ts")}>{x}</button>
+{#await import('./m.ts')}{/await}
+<Style>{#await import('./s.ts')}{/await}</Style>
+`;
+		assert.equal(
+			rewrite_dist_file_imports('Comp.svelte', input, log),
+			input.replace('./x.ts', './x.js')
+		);
+		const { calls } = vi.mocked(log.warn).mock;
+		assert.equal(calls.length, 1);
+		const message = String(calls[0]![0]);
+		assert.include(message, 'Comp.svelte');
+		assert.include(message, ': ./m.ts, ../n.svelte.ts, ./s.ts.');
+	});
+
+	test('warns of no import in a script, a style, a comment, or one that needs no rewrite', () => {
+		const log = create_mock_logger();
+		rewrite_dist_file_imports(
+			'Comp.svelte',
+			`<script lang="ts">
+	const load = () => import('./x.ts');
+	const t = "import('./y.ts')";
+</script>
+<!-- import('./c.ts') -->
+{#await import('./m.js')}{/await}
+{#await import('@fuzdev/fuz_util/x.ts')}{/await}
+<style>
+	/* import('./s.ts') */
+</style>
+`,
+			log
+		);
+		assert.deepEqual(vi.mocked(log.warn).mock.calls, []);
+	});
+
 	test('leaves a `.svelte` with no rewritable specifiers untouched', () => {
 		const input = `<script lang="ts">
 	import Svg from './Svg.svelte';

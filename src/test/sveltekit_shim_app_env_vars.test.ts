@@ -1,11 +1,16 @@
-import { describe, test, expect } from 'vitest';
+import { describe, test, expect, onTestFinished } from 'vitest';
 import { spawnSync } from 'node:child_process';
-import { resolve } from 'node:path';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, relative, resolve } from 'node:path';
 
 import { spawn_with_loader_args } from '#lib/gro_helpers.ts';
 import { resolve_env_vars } from '#lib/env_files.ts';
 import type { EnvVarDeclarations } from '#lib/env_declarations.ts';
-import { render_sveltekit_shim_app_env_vars } from '#lib/sveltekit_shim_app_env_vars.ts';
+import {
+	render_sveltekit_shim_app_env_vars,
+	resolve_sveltekit_env_entry
+} from '#lib/sveltekit_shim_app_env_vars.ts';
 
 import { LOADER_SOURCE_PATH, SPAWN_SYNC_BOUNDS, TEST_TIMEOUT_MD } from './test_helpers.ts';
 
@@ -69,6 +74,19 @@ describe('resolve_env_vars', () => {
 			/A: async validators are not supported\n- B: value is missing/
 		);
 	});
+});
+
+// SvelteKit's order, from `resolve_entry` in its `src/utils/filesystem.js`
+test('resolve_sveltekit_env_entry looks in `env/` before beside it, and for `.js` before `.ts`', () => {
+	const src = mkdtempSync(join(tmpdir(), 'gro_env_entry_'));
+	onTestFinished(() => rmSync(src, { recursive: true, force: true }));
+	const resolved = () => resolve_sveltekit_env_entry(relative(process.cwd(), src));
+	mkdirSync(join(src, 'env'));
+	expect(resolved()).toBe(null);
+	for (const filename of ['env.ts', 'env.js', 'env/index.ts', 'env/index.js']) {
+		writeFileSync(join(src, filename), '');
+		expect(resolved()).toBe(join(src, filename));
+	}
 });
 
 const ENV_FILES_MODULE_SPECIFIER = 'file:///gro/env_files.ts';

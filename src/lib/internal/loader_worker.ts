@@ -14,9 +14,8 @@
 import {
 	loader_worker_data,
 	set_loader_worker_nested_handler,
+	signal_loader_worker_exit,
 	STATE_ANSWERED,
-	STATE_EXIT_CODE,
-	STATE_EXITED,
 	to_config_loading_error,
 	to_loader_worker_request_label,
 	to_loader_worker_thrown,
@@ -178,18 +177,18 @@ process.on('unhandledRejection', answer_stray);
 // a `process.exit` in the worker, which ends only the worker, answers too,
 // and later requests fail without waiting
 process.on('exit', (code) => {
-	Atomics.store(state, STATE_EXIT_CODE, code);
-	Atomics.store(state, STATE_EXITED, 1);
-	if (!pending) return;
-	const { id, label } = pending;
-	pending = null;
-	post({
-		id,
-		ok: false,
-		thrown: to_loader_worker_thrown(
-			Error(`Gro's loader worker exited with code ${code} while loading ${label}`)
-		)
-	});
+	if (pending) {
+		const { id, label } = pending;
+		pending = null;
+		post({
+			id,
+			ok: false,
+			thrown: to_loader_worker_thrown(
+				Error(`Gro's loader worker exited with code ${code} while loading ${label}`)
+			)
+		});
+	}
+	signal_loader_worker_exit(state, code);
 });
 
 const answer = async ({ id, request }: LoaderWorkerMessage): Promise<void> => {

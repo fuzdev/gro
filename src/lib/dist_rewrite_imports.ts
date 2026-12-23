@@ -41,6 +41,16 @@ import { parse_imports_svelte, parse_imports_typescript } from './tsv.ts';
 const RELATIVE_TS_IMPORT_MATCHER =
 	/(?<!\.)((?:\bfrom|\bimport|\brequire)\b\s*\(?\s*)(['"])(\.\.?\/[^'"\n]*?)\.ts\2/g;
 
+/**
+ * Matches a dynamic import of a relative specifier ending in `.ts`, capturing the opening quote
+ * and the specifier. Like `RELATIVE_TS_IMPORT_MATCHER` it sees text, not syntax.
+ */
+const RELATIVE_TS_DYNAMIC_IMPORT_MATCHER =
+	/(?<!\.)\bimport\s*\(\s*(['"`])(\.\.?\/[^'"`\n]*?\.ts)\1/g;
+
+/** Matches what in a `.svelte` file isn't markup: its scripts, styles, and HTML comments. */
+const SVELTE_NON_MARKUP_MATCHER = /<!--[\s\S]*?-->|<(script|style)(?:\s+[^>]*)?>[\s\S]*?<\/\1>/g;
+
 /** Matches the text of a relative specifier ending in `.ts`, quotes excluded. */
 const RELATIVE_TS_SPECIFIER_MATCHER = /^\.\.?\/[^'"\n]*\.ts$/;
 
@@ -68,13 +78,23 @@ const rewrite_svelte_ts_imports = (content: string): string =>
 		return full.replace(inner, () => rewritten);
 	});
 
+/** The specifiers of the dynamic `.ts` imports in a component's markup, which tsv doesn't report. */
+const find_markup_ts_imports = (content: string): Array<string> => {
+	const markup = content.replace(SVELTE_NON_MARKUP_MATCHER, '');
+	const specifiers = new Set<string>();
+	for (const match of markup.matchAll(RELATIVE_TS_DYNAMIC_IMPORT_MATCHER)) {
+		specifiers.add(match[2]!);
+	}
+	return [...specifiers];
+};
+
 /**
  * Rewrites the relative `.ts` import specifiers of one file of `dist` to `.js`. A `.js`
  * or `.svelte` file changes only at its import requests, a `.d.ts` file by pattern.
  * A `.js` or `.svelte` file that doesn't parse is rewritten by pattern too, with a warning.
  *
- * A dynamic import in a component's markup, like `{#await import('./x.ts')}`, isn't rewritten.
- * Import it in the `<script>` instead.
+ * A dynamic import in a component's markup, like `{#await import('./x.ts')}`, isn't rewritten, only
+ * warned of, by pattern. Import it in the `<script>` instead.
  * @param path - the file's path, whose extension picks the rewrite and which names it in the warning
  */
 export const rewrite_dist_file_imports = (path: string, content: string, log?: Logger): string => {
@@ -83,6 +103,15 @@ export const rewrite_dist_file_imports = (path: string, content: string, log?: L
 	if (path.endsWith('.d.ts')) return rewrite_relative_ts_imports(content);
 
 	const is_svelte = path.endsWith('.svelte');
+	if (is_svelte && log) {
+		// TODO rewrite these when tsv reports the imports in markup
+		const markup_specifiers = find_markup_ts_imports(content);
+		if (markup_specifiers.length) {
+			log.warn(
+				`the markup of ${path} has .ts imports that aren't rewritten and won't resolve in the built package: ${markup_specifiers.join(', ')}. Import them in its <script> instead, or ignore this if they are only text`
+			);
+		}
+	}
 	const parsed = is_svelte ? parse_imports_svelte(content) : parse_imports_typescript(content);
 	if (!parsed.ok) {
 		log?.warn(

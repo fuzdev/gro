@@ -75,7 +75,7 @@ export const CSS_MATCHER = /\.css$/;
  * `generics`, ends the tag early, so the capture starts there. It's global, so `test` and `exec` keep
  * a `lastIndex` between calls.
  */
-export const SVELTE_SCRIPT_MATCHER = /<script(?:\s+[^>]*)?>([\s\S]*?)<\/script>/gim; // TODO maybe this shouldnt be global? or make a getter?
+export const SVELTE_SCRIPT_MATCHER = /<script(?:\s+[^>]*)?>([\s\S]*?)<\/script>/gm; // TODO maybe this shouldnt be global? or make a getter?
 export const SVELTEKIT_GLOBAL_SPECIFIER = /^\$(env|app)\//;
 
 export const NPM_CLI = 'npm';

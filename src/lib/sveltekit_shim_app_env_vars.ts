@@ -16,12 +16,12 @@ import {
  */
 export const SVELTEKIT_APP_ENV_VARS_MATCHER = /^\$app\/env\/(public|private)$/;
 
-// TODO SvelteKit looks for `env/index.*` before `env.*`, and reads `moduleExtensions` from the config
+// TODO SvelteKit reads `moduleExtensions` from the config, and takes a file named `env` before `env.*`
 /**
- * The candidates for the env declarations module in `src/`, with the extensions SvelteKit's
- * `moduleExtensions` has by default. The first that exists wins.
+ * The candidates for the env declarations module in `src/`, in SvelteKit's order, with the
+ * extensions its `moduleExtensions` has by default. The first that exists wins.
  */
-const SVELTEKIT_ENV_ENTRY_FILENAMES = ['env.js', 'env.ts', 'env/index.js', 'env/index.ts'];
+const SVELTEKIT_ENV_ENTRY_FILENAMES = ['env/index.js', 'env/index.ts', 'env.js', 'env.ts'];
 
 /**
  * The project's env var declarations module, like `src/env.ts`, if it has one.
@@ -166,26 +166,28 @@ export const render_sveltekit_shim_app_env_vars = ({
 		.map(([name]) => name);
 	// an absent `env_dir` drops out, so `load_env` applies its default when the module runs
 	const load_env_options = JSON.stringify({ dev, env_dir });
-	// the module's own bindings are prefixed so a declared var name is unlikely to collide with them
+	// the prefix of the module's own bindings, lengthened until no exported name starts with it
+	let own = '__gro_';
+	while (names.some((name) => name.startsWith(own))) own += '_';
 	return `${header}
-import {variables as __gro_variables} from ${JSON.stringify(pathToFileURL(entry.id).href)};
+import {variables as ${own}variables} from ${JSON.stringify(pathToFileURL(entry.id).href)};
 import {
-	load_env as __gro_load_env,
-	resolve_env_vars as __gro_resolve_env_vars
+	load_env as ${own}load_env,
+	resolve_env_vars as ${own}resolve_env_vars
 } from ${JSON.stringify(env_files_module_specifier)};
-import {fs as __gro_fs} from ${JSON.stringify(fs_module_specifier)};
-import {create_fs_paths as __gro_create_fs_paths} from ${JSON.stringify(fs_paths_module_specifier)};
-import {env as __gro_host_env} from ${JSON.stringify(env_module_specifier)};
+import {fs as ${own}fs} from ${JSON.stringify(fs_module_specifier)};
+import {create_fs_paths as ${own}create_fs_paths} from ${JSON.stringify(fs_paths_module_specifier)};
+import {env as ${own}host_env} from ${JSON.stringify(env_module_specifier)};
 
-const __gro_env = __gro_resolve_env_vars(
-	__gro_variables,
+const ${own}env = ${own}resolve_env_vars(
+	${own}variables,
 	${JSON.stringify(visibility)},
-	await __gro_load_env(__gro_create_fs_paths(__gro_fs), {
+	await ${own}load_env(${own}create_fs_paths(${own}fs), {
 		...${load_env_options},
-		ambient_env: __gro_host_env.get_all()
+		ambient_env: ${own}host_env.get_all()
 	})
 );
 
-${names.map((name) => `export const ${name} = __gro_env.${name};`).join('\n')}
+${names.map((name) => `export const ${name} = ${own}env.${name};`).join('\n')}
 `;
 };
