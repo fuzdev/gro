@@ -153,8 +153,15 @@ export const npm_install_check = async (fs_paths: FsPaths): Promise<NpmInstallCh
 		}
 	}
 
-	// the installed packages, each a key under `node_modules`, the links skipped with what's in them
-	const keys = Object.keys(locked).filter(is_installed_key);
+	// the installed packages, the links skipped with the keys beneath them
+	// a link's target can have a path under a `node_modules` too, and its version is its own
+	const targets = new Set(
+		Object.values(locked).flatMap((value) => {
+			const entry = to_lock_entry(value);
+			return entry.link === true ? [entry.resolved] : [];
+		})
+	);
+	const keys = Object.keys(locked).filter((key) => is_installed_key(key) && !targets.has(key));
 	const linked = (
 		await Promise.all(
 			keys.map(async (key) => {
@@ -175,7 +182,7 @@ export const npm_install_check = async (fs_paths: FsPaths): Promise<NpmInstallCh
 	const hidden_lockfile = await read_json(project, NPM_HIDDEN_LOCKFILE_PATH);
 	const hidden = hidden_lockfile === null ? null : (to_record(hidden_lockfile.packages) ?? {});
 	// npm writes no `node_modules`, so no hidden lockfile, when it has nothing to install
-	if (hidden === null && keys.some((key) => !may_be_absent(to_lock_entry(locked[key])))) {
+	if (hidden === null && keys.some((key) => !may_be_absent(locked, key))) {
 		mismatches.push({
 			kind: 'no_hidden_lockfile',
 			key: NPM_HIDDEN_LOCKFILE_PATH,
@@ -187,7 +194,7 @@ export const npm_install_check = async (fs_paths: FsPaths): Promise<NpmInstallCh
 			const entry = to_lock_entry(locked[key]);
 			const installed = to_record(hidden[key]);
 			if (installed === null) {
-				if (!may_be_absent(entry)) {
+				if (!may_be_absent(locked, key)) {
 					mismatches.push({
 						kind: 'unrecorded',
 						key,
@@ -217,7 +224,12 @@ export const npm_install_check = async (fs_paths: FsPaths): Promise<NpmInstallCh
 	const installed_versions = await Promise.all(
 		keys.map(async (key) => {
 			const entry = to_lock_entry(locked[key]);
-			if (is_skipped(key) || entry.link === true) return null;
+			if (is_skipped(key)) return null;
+			if (entry.link === true) {
+				// a link locks no version, so it only has to be there
+				if ((await project.stat(key, { follow: false })) !== null) return null;
+				return { key, entry, installed: null };
+			}
 			const installed = await read_json(project, key + '/' + PACKAGE_JSON_FILENAME);
 			return { key, entry, installed };
 		})
@@ -226,8 +238,15 @@ export const npm_install_check = async (fs_paths: FsPaths): Promise<NpmInstallCh
 		if (found === null) continue;
 		const { key, entry, installed } = found;
 		if (installed === null) {
-			if (!may_be_absent(entry)) {
-				mismatches.push({ kind: 'not_installed', key, message: `${key} has no package.json` });
+			if (!may_be_absent(locked, key)) {
+				mismatches.push({
+					kind: 'not_installed',
+					key,
+					message:
+						entry.link === true
+							? `${key} is locked as a link, and nothing is there`
+							: `${key} has no package.json`
+				});
 			}
 			continue;
 		}
@@ -252,14 +271,23 @@ export const npm_install_check = async (fs_paths: FsPaths): Promise<NpmInstallCh
 	return { checked: true, mismatches, linked };
 };
 
-// a lockfile key for an installed package, `node_modules/a` or a nested `node_modules/a/node_modules/b`,
-// not the root `''` or a link's target outside `node_modules`
+// a lockfile key for an installed package, `node_modules/a`, a nested `node_modules/a/node_modules/b`,
+// or `packages/m/node_modules/a` in a workspace member, not the root `''` or a member itself
 const is_installed_key = (key: string): boolean =>
-	key.startsWith(NODE_MODULES_DIRNAME + '/') && key !== NPM_HIDDEN_LOCKFILE_PATH;
+	('/' + key).includes('/' + NODE_MODULES_DIRNAME + '/') && key !== NPM_HIDDEN_LOCKFILE_PATH;
 
 // npm leaves an `optional` package uninstalled when it fails or doesn't support the platform.
 // Any other fails the install instead, one with an `os` or `cpu` or a `devOptional` one included.
-const may_be_absent = (entry: LockEntry): boolean => entry.optional === true;
+const may_be_absent = (locked: Record<string, unknown>, key: string): boolean => {
+	const entry = to_lock_entry(locked[key]);
+	if (entry.optional === true) return true;
+	// npm marks a link's target, not the link
+	return (
+		entry.link === true &&
+		typeof entry.resolved === 'string' &&
+		to_lock_entry(locked[entry.resolved]).optional === true
+	);
+};
 
 // `npm publish` registers a version without the spaces, the leading `v` or `=`, and the build metadata
 // that the package's own `package.json` keeps, so an install from the registry locks it without them
@@ -267,8 +295,7 @@ const to_clean_version = (version: unknown): unknown =>
 	typeof version === 'string'
 		? version
 				.trim()
-				.replace(/^[=v]+/, '')
-				.trim()
+				.replace(/^[=v\s]+/, '')
 				.replace(/\+.*$/, '')
 		: version;
 

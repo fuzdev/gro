@@ -380,7 +380,7 @@ export const collect_build_outputs = async (
 			return {
 				path: cache_key,
 				hash,
-				size: info.size,
+				size: contents.length,
 				mtime: info.mtime_ms,
 				mode: info.mode
 			};

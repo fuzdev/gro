@@ -55,8 +55,8 @@ describe('create_build_cache_metadata', () => {
 
 		vi.mocked(git_current_commit_hash).mockResolvedValue('abc123');
 		mock_tree(fs_paths.project, {
-			'build/index.html': { size: 1024 },
-			'build/bundle.js': { size: 1024 }
+			'build/index.html': 'x'.repeat(1024),
+			'build/bundle.js': 'x'.repeat(1024)
 		});
 
 		let hash_count = 0;
@@ -151,7 +151,7 @@ describe('create_build_cache_metadata', () => {
 
 		vi.mocked(git_current_commit_hash).mockResolvedValue('abc123');
 		mock_tree(fs_paths.project, {
-			'build/assets/js/lib/utils/helper.js': { size: 256 }
+			'build/assets/js/lib/utils/helper.js': 'x'.repeat(256)
 		});
 		vi.mocked(hash_blake3).mockReturnValue('deep_hash');
 

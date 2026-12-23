@@ -125,8 +125,8 @@ describe('collect_build_outputs', () => {
 	test('hashes all files in build directory, sorted by name', async () => {
 		const { hash_blake3 } = await import('@fuzdev/fuz_util/hash_blake3.ts');
 		mock_tree(fs_paths.project, {
-			'build/index.html': { size: 1024 },
-			'build/bundle.js': { size: 1024 }
+			'build/index.html': 'x'.repeat(1024),
+			'build/bundle.js': 'x'.repeat(1024)
 		});
 
 		let hash_count = 0;
@@ -240,5 +240,19 @@ describe('collect_build_outputs', () => {
 
 		assert.ok(is_fs_error(error, 'io_error'), String(error));
 		assert.include(String(error), 'build/index.html');
+	});
+
+	test('the size is of the contents hashed, not of a file replaced after its stat', async () => {
+		const project = fs_paths.project;
+		mock_tree(project, { 'build/index.html': '<html></html>' });
+		const stat = project.stat.getMockImplementation()!;
+		project.stat.mockImplementation(async (path, options) => {
+			const info = await stat(path, options);
+			return info && path === 'build/index.html' ? { ...info, size: 1 } : info;
+		});
+
+		const [output] = await collect_build_outputs(fs_paths, ['build']);
+
+		assert.strictEqual(output!.size, '<html></html>'.length);
 	});
 });

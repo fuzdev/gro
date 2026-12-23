@@ -224,7 +224,7 @@ test('build metadata that differs from what the lockfile holds is a `version` mi
 });
 
 test('an installed version matches the locked one `npm publish` cleaned it to', async () => {
-	for (const version of ['v1.2.3', '=1.2.3', '= 1.2.3', ' 1.2.3 ', '1.2.3+build.5']) {
+	for (const version of ['v1.2.3', '=1.2.3', '= 1.2.3', '= v1.2.3', ' 1.2.3 ', '1.2.3+build.5']) {
 		const project = MATCHING();
 		project.installed[A] = version;
 		assert.deepEqual(to_kinds(await check(project)), [], version);
@@ -286,6 +286,61 @@ test('a locked `link` entry is never read for an installed version, symlinked or
 	project.lockfile.packages[key] = entry;
 	project.hidden.packages[key] = entry;
 	project.installed[key] = '3.0.0';
+	assert.deepEqual(to_kinds(await check(project)), []);
+});
+
+test("a locked `link` with nothing at its key is `not_installed`, but for an optional package's", async () => {
+	const project = MATCHING();
+	const key = 'node_modules/w';
+	const entry = { resolved: 'packages/w', link: true };
+	project.lockfile.packages[key] = entry;
+	project.lockfile.packages['packages/w'] = { version: '3.0.0' };
+	project.hidden.packages[key] = entry;
+	const checked = await check(project);
+	assert.deepEqual(to_kinds(checked), [['not_installed', key]]);
+	assert(checked.checked);
+	assert.strictEqual(
+		checked.mismatches[0]!.message,
+		`${key} is locked as a link, and nothing is there`
+	);
+	// npm marks the link's target, and leaves the link out of the hidden lockfile
+	project.lockfile.packages['packages/w'] = { version: '3.0.0', optional: true };
+	delete project.hidden.packages[key];
+	assert.deepEqual(to_kinds(await check(project)), []);
+});
+
+test("a package in a workspace member's own `node_modules` is checked", async () => {
+	const project = MATCHING();
+	const key = 'packages/m/node_modules/t';
+	for (const { packages } of [project.lockfile, project.hidden]) {
+		packages['packages/m'] = { version: '1.0.0' };
+		packages[key] = to_entry('t', '2.0.0');
+	}
+	project.installed[key] = '2.0.0';
+	assert.deepEqual(to_kinds(await check(project)), []);
+	project.installed[key] = '9.0.0';
+	assert.deepEqual(to_kinds(await check(project)), [['version', key]]);
+	delete project.installed[key];
+	assert.deepEqual(to_kinds(await check(project)), [['not_installed', key]]);
+	delete project.hidden.packages[key];
+	assert.deepEqual(to_kinds(await check(project)), [
+		['unrecorded', key],
+		['not_installed', key]
+	]);
+	delete project.lockfile.packages[key];
+	project.hidden.packages[key] = to_entry('t', '2.0.0');
+	assert.deepEqual(to_kinds(await check(project)), [['extraneous', key]]);
+});
+
+test("a link's target beneath a `node_modules` is not checked, as its version is its own", async () => {
+	const project = MATCHING();
+	const target = 'fixtures/node_modules/w';
+	for (const { packages } of [project.lockfile, project.hidden]) {
+		packages['node_modules/w'] = { resolved: target, link: true };
+		packages[target] = { version: '1.0.0' };
+	}
+	project.installed['node_modules/w'] = '1.1.0';
+	project.installed[target] = '1.1.0';
 	assert.deepEqual(to_kinds(await check(project)), []);
 });
 
