@@ -236,6 +236,43 @@ describe('git over a real repo', () => {
 		);
 	});
 
+	test('git_checkout refuses a name that is only a path, keeping its edits', async () => {
+		await work.write('a.txt', 'edited');
+		assert.include(
+			await to_message(git_checkout(git, 'a.txt', { cwd: work })),
+			"git_checkout failed for branch 'a.txt'"
+		);
+		assert.strictEqual(await work.read_text('a.txt'), 'edited');
+		// a branch of that name still checks out
+		await run_ok(work, ['branch', 'a.txt']);
+		assert.strictEqual(await git_checkout(git, 'a.txt', { cwd: work }), 'main');
+		assert.strictEqual(await git_current_branch_name(git, { cwd: work }), 'a.txt');
+	});
+
+	test('git_current_branch_name reads a branch that shares its name with a tag', async () => {
+		await run_ok(work, ['tag', 'main']);
+		assert.strictEqual(await git_current_branch_name(git, { cwd: work }), 'main');
+		assert.isNull(await git_checkout(git, 'main', { cwd: work }));
+	});
+
+	test('git_current_branch_first_commit_hash reads the oldest of several roots', async () => {
+		const date = '2001-01-01T00:00:00Z';
+		const old_git = create_git({ GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date });
+		await run_ok(work, ['checkout', '-q', '--orphan', 'other']);
+		const committed = await old_git.out(['commit', '-q', '-m', 'older root'], { cwd: work });
+		assert.strictEqual(committed.kind, 'exited', committed.stderr);
+		const older = (await run_ok(work, ['rev-parse', '--short', 'HEAD'])).trim();
+		await run_ok(work, ['checkout', '-q', 'main']);
+		await run_ok(work, ['merge', '-q', '--allow-unrelated-histories', '-m', 'merge', 'other']);
+		assert.strictEqual(await git_current_branch_first_commit_hash(git, { cwd: work }), older);
+	});
+
+	test('git_current_branch_first_commit_hash reads HEAD beside a file of that name', async () => {
+		const first = (await run_ok(work, ['rev-parse', '--short', 'HEAD'])).trim();
+		await work.write('HEAD', '');
+		assert.strictEqual(await git_current_branch_first_commit_hash(git, { cwd: work }), first);
+	});
+
 	test('git_local_branch_exists and git_delete_local_branch', async () => {
 		await run_ok(work, ['branch', 'old']);
 		assert.isTrue(await git_local_branch_exists(git, 'old', { cwd: work }));
@@ -256,12 +293,56 @@ describe('git over a real repo', () => {
 		const configured = create_git({ GIT_CONFIG_GLOBAL: base.path + '/gitconfig' });
 		assert.isTrue(await git_check_setting_pull_rebase(configured, { cwd: work }));
 	});
+
+	test('git_check_setting_pull_rebase reads the values git reads as true, and an included file', async () => {
+		const configured = create_git({ GIT_CONFIG_GLOBAL: base.path + '/gitconfig' });
+		const cases: Array<[value: string, expected: boolean]> = [
+			['yes', true],
+			['on', true],
+			['1', true],
+			['True', true],
+			['false', false],
+			['no', false],
+			// rebase modes, which are no boolean
+			['merges', false],
+			['interactive', false]
+		];
+		for (const [value, expected] of cases) {
+			await base.write('gitconfig', `[pull]\n\trebase = ${value}\n`);
+			assert.strictEqual(
+				await git_check_setting_pull_rebase(configured, { cwd: work }),
+				expected,
+				value
+			);
+		}
+		await base.write('included', '[pull]\n\trebase = true\n');
+		await base.write('gitconfig', '[include]\n\tpath = included\n');
+		assert.isTrue(await git_check_setting_pull_rebase(configured, { cwd: work }));
+	});
 });
 
 describe('the release commit reads', () => {
 	test('`git_head_subject` reads the subject of `HEAD`, with no body', async () => {
 		await run_ok(work, ['commit', '-q', '--allow-empty', '-m', 'publish v1.0.0', '-m', 'body']);
 		assert.strictEqual(await git_head_subject(git, { cwd: work }), 'publish v1.0.0');
+	});
+
+	test('`git_head_subject` reads only the subject when the config shows signatures', async () => {
+		// a commit holding a signature no key checks, so the test needs no signing tool
+		const commit = await run_ok(work, ['cat-file', 'commit', 'HEAD']);
+		await work.write(
+			'signed',
+			commit.replace(
+				'\n\n',
+				'\ngpgsig -----BEGIN SSH SIGNATURE-----\n AAAA\n -----END SSH SIGNATURE-----\n\n'
+			)
+		);
+		const signed = await run_ok(work, ['hash-object', '-t', 'commit', '-w', 'signed']);
+		await run_ok(work, ['reset', '-q', signed.trim()]);
+		await run_ok(work, ['config', 'log.showSignature', 'true']);
+		// the signature's status reaches a plain `log`, so the read below has one to leave out
+		assert.notStrictEqual((await run_ok(work, ['log', '-1', '--format=%s'])).trim(), 'first');
+		assert.strictEqual(await git_head_subject(git, { cwd: work }), 'first');
 	});
 
 	test('`git_head_subject` is null on an unborn branch', async () => {

@@ -12,7 +12,8 @@
  *
  * A branch or tag name from a caller passes `assert_git_ref_name` before it reaches git, so it
  * is never a refspec like `:deploy` or `a:b`, a pattern like `ma*`, or a shorthand like `@{-1}`.
- * It's still a name git resolves, so `git_checkout` detaches `HEAD` for a tag or a short hash.
+ * It's still a name git resolves, so `git_checkout` detaches `HEAD` for a tag or a short hash,
+ * but it's never a path.
  * An origin goes into argv after `--end-of-options`, as a ref name does
  * too, so one beginning with `-` can't be read as an option like `--upload-pack`. `git pull`
  * drops that marker before it calls `git fetch`, so `git_pull` refuses such an origin itself.
@@ -21,6 +22,7 @@
  */
 
 import * as s from '@fuzdev/fuz_schema/schema.ts';
+import { strip_start } from '@fuzdev/fuz_util/string.ts';
 
 import { spawn_result_is_ok, to_spawn_result_message } from './cli.ts';
 import type {
@@ -182,8 +184,9 @@ export const git_current_branch_name = async (
 	git: SpawnProgram,
 	options?: SpawnCallOptions
 ): Promise<GitBranch> => {
-	const output = await git_out(git, ['rev-parse', '--abbrev-ref', 'HEAD'], options);
-	const name = output.stdout.trim();
+	// the full name, as `--abbrev-ref` prints `heads/main` when a tag is named `main` too
+	const output = await git_out(git, ['rev-parse', '--symbolic-full-name', 'HEAD'], options);
+	const name = strip_start(output.stdout.trim(), 'refs/heads/');
 	if (spawn_result_is_ok(output) && name) return name;
 	// on an unborn branch `rev-parse` prints its argument back, then fails to resolve it
 	if (name === 'HEAD') {
@@ -269,7 +272,7 @@ export const git_head_subject = async (
 	git: SpawnProgram,
 	options?: SpawnCallOptions
 ): Promise<string | null> => {
-	const output = await git_out(git, ['log', '-1', '--format=%s'], options);
+	const output = await git_out(git, ['log', '-1', '--no-show-signature', '--format=%s'], options);
 	return spawn_result_is_ok(output) ? output.stdout.trim() : null;
 };
 
@@ -593,7 +596,8 @@ export const git_checkout = async (
 	assert_git_ref_name(branch, 'branch');
 	const current_branch = await git_current_branch_name(git, options);
 	if (branch === current_branch) return null;
-	const result = await git.run(['checkout', '--end-of-options', branch], options);
+	// `--`, or a name that's no ref but is a path restores that path, losing its edits
+	const result = await git.run(['checkout', '--end-of-options', branch, '--'], options);
 	if (!spawn_result_is_ok(result)) {
 		throw Error(
 			`git_checkout failed for branch '${branch}' with ${to_spawn_result_message(result)}`
@@ -706,7 +710,8 @@ export const git_current_commit_hash = async (
 };
 
 /**
- * Returns the hash of the current branch's first commit.
+ * Returns the abbreviated hash of the current branch's first commit. With several,
+ * as after merging an unrelated history, it's the one `git rev-list` lists last, usually the oldest.
  * @throws Error - if the underlying git command fails
  */
 export const git_current_branch_first_commit_hash = async (
@@ -715,20 +720,28 @@ export const git_current_branch_first_commit_hash = async (
 ): Promise<string> => {
 	const { stdout } = await git_out(
 		git,
-		['rev-list', '--max-parents=0', '--abbrev-commit', 'HEAD'],
+		// `--`, or a file named `HEAD` makes the argument ambiguous
+		['rev-list', '--max-parents=0', '--abbrev-commit', 'HEAD', '--'],
 		options
 	);
-	if (!stdout) throw Error('git_current_branch_first_commit_hash failed');
-	return stdout.trim();
+	// newest first, one a line
+	const hash = stdout.trim().split('\n').at(-1);
+	if (!hash) throw Error('git_current_branch_first_commit_hash failed');
+	return hash;
 };
 
 /**
- * Returns the global git config setting for `pull.rebase`.
+ * Whether the global git config, with the files it includes, sets `pull.rebase` to a value
+ * git reads as true, like `true` or `yes`. The rebase modes, like `merges`, are `false`.
  */
 export const git_check_setting_pull_rebase = async (
 	git: SpawnProgram,
 	options?: SpawnCallOptions
 ): Promise<boolean> => {
-	const { stdout } = await git_out(git, ['config', '--global', 'pull.rebase'], options);
+	const { stdout } = await git_out(
+		git,
+		['config', '--global', '--type=bool', '--includes', 'pull.rebase'],
+		options
+	);
 	return stdout.trim() === 'true';
 };

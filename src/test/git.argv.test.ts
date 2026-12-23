@@ -108,8 +108,8 @@ describe('git argv and how each command runs', () => {
 		const { program, calls } = create_recording_program();
 		assert.strictEqual(await git_checkout(program, 'other'), 'main');
 		assert.deepEqual(calls, [
-			{ method: 'out', args: ['rev-parse', '--abbrev-ref', 'HEAD'] },
-			{ method: 'run', args: ['checkout', '--end-of-options', 'other'] }
+			{ method: 'out', args: ['rev-parse', '--symbolic-full-name', 'HEAD'] },
+			{ method: 'run', args: ['checkout', '--end-of-options', 'other', '--'] }
 		]);
 	});
 
@@ -135,9 +135,9 @@ describe('git argv and how each command runs', () => {
 
 	test('a local read captures with `out`', async () => {
 		const cases: Array<[(git: SpawnProgram) => Promise<unknown>, ReadonlyArray<string>]> = [
-			[git_current_branch_name, ['rev-parse', '--abbrev-ref', 'HEAD']],
+			[git_current_branch_name, ['rev-parse', '--symbolic-full-name', 'HEAD']],
 			[git_check_workspace, ['status', '--porcelain', '-z', '--untracked-files=normal']],
-			[git_head_subject, ['log', '-1', '--format=%s']],
+			[git_head_subject, ['log', '-1', '--no-show-signature', '--format=%s']],
 			[
 				(git) => git_tag_exists(git, 'v1.0.0'),
 				['show-ref', '--quiet', '--end-of-options', 'refs/tags/v1.0.0']
@@ -149,9 +149,12 @@ describe('git argv and how each command runs', () => {
 			[git_current_commit_hash, ['rev-parse', '--verify', '--quiet', 'HEAD^{commit}']],
 			[
 				git_current_branch_first_commit_hash,
-				['rev-list', '--max-parents=0', '--abbrev-commit', 'HEAD']
+				['rev-list', '--max-parents=0', '--abbrev-commit', 'HEAD', '--']
 			],
-			[git_check_setting_pull_rebase, ['config', '--global', 'pull.rebase']]
+			[
+				git_check_setting_pull_rebase,
+				['config', '--global', '--type=bool', '--includes', 'pull.rebase']
+			]
 		];
 		for (const [call, args] of cases) {
 			const { program, calls } = create_recording_program();
@@ -306,7 +309,9 @@ describe('ref names from a caller', () => {
 		}
 		assert.instanceOf(error, TaskError);
 		assert.include(error.message, 'detached');
-		assert.deepEqual(calls, [{ method: 'out', args: ['rev-parse', '--abbrev-ref', 'HEAD'] }]);
+		assert.deepEqual(calls, [
+			{ method: 'out', args: ['rev-parse', '--symbolic-full-name', 'HEAD'] }
+		]);
 	});
 });
 

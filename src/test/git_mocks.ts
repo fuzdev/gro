@@ -183,10 +183,9 @@ export const answer_git_call = async (
 			}
 			return forward(call, ops);
 		case 'rev-parse':
-			if (args[1] === '--abbrev-ref') {
-				return to_output(
-					((await ops.git_current_branch_name(...to_call_args(opts))) ?? 'mock-branch') + '\n'
-				);
+			if (args[1] === '--symbolic-full-name') {
+				const branch = (await ops.git_current_branch_name(...to_call_args(opts))) ?? 'mock-branch';
+				return to_output((branch === 'HEAD' ? branch : 'refs/heads/' + branch) + '\n');
 			}
 			if (args[1] === '--verify') {
 				const hash = await ops.git_current_commit_hash(...to_call_args(opts));
