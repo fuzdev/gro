@@ -124,9 +124,15 @@ const create_npm_command_runner =
 		}
 		const decoder = new TextDecoder();
 		let stderr = '';
-		for await (const chunk of child.stderr!) {
-			stderr += decoder.decode(chunk, { stream: true });
-			await tee_stderr.write(chunk);
+		try {
+			for await (const chunk of child.stderr!) {
+				stderr += decoder.decode(chunk, { stream: true });
+				await tee_stderr.write(chunk);
+			}
+		} catch (error) {
+			// or npm keeps writing `node_modules` after the caller sees the failure
+			await child[Symbol.asyncDispose]();
+			throw error;
 		}
 		stderr += decoder.decode();
 		const result = await child.closed;

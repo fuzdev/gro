@@ -13,6 +13,7 @@
  */
 
 import { to_error_message } from '@fuzdev/fuz_util/error.ts';
+import { strip_start } from '@fuzdev/fuz_util/string.ts';
 
 import {
 	LOCKFILE_FILENAME,
@@ -92,23 +93,21 @@ interface LockEntry {
 	integrity?: unknown;
 	link?: unknown;
 	optional?: unknown;
-	devOptional?: unknown;
-	os?: unknown;
-	cpu?: unknown;
 	[key: string]: unknown;
 }
 
 /**
  * Checks the project's npm install against its `package.json` and `package-lock.json`,
  * reading only those, the hidden lockfile, and the installed packages' `package.json` files.
- * A locked package npm may leave uninstalled, an optional one or one limited to some platforms
- * by `os` or `cpu`, isn't missing when it's absent. A package installed as a symlink is skipped,
- * as is one beneath a scope directory linked from outside the project.
+ * A package locked as `optional`, which npm may leave uninstalled, isn't missing when it's absent.
+ * A package installed as a symlink is skipped, as is one beneath a scope directory linked
+ * from outside the project.
  * @param fs_paths - reads the project's files
  * @returns `checked: false` with no `package-lock.json`, a lockfile with no `packages`
  * (`lockfileVersion` 1), or a `node_modules` that's a symlink, not followed,
  * else the mismatches, empty when the install matches
- * @throws `TaskError` - when `package.json`, the lockfile, or the hidden lockfile isn't valid JSON
+ * @throws `TaskError` - when `package.json`, the lockfile, the hidden lockfile,
+ * or an installed package's `package.json` isn't valid JSON
  * @throws `FsError` - when reading one fails other than by its absence
  */
 export const npm_install_check = async (fs_paths: FsPaths): Promise<NpmInstallCheck> => {
@@ -131,13 +130,16 @@ export const npm_install_check = async (fs_paths: FsPaths): Promise<NpmInstallCh
 	}
 	const mismatches: Array<NpmInstallMismatch> = [];
 
-	// `package.json`'s specs against the lockfile's root entry, as `npm ci` compares them
+	// `package.json`'s specs against the lockfile's root entry
 	const package_json = (await read_json(project, PACKAGE_JSON_FILENAME)) ?? {};
 	const root = to_record(locked['']) ?? {};
+	const optional = to_record(package_json.optionalDependencies) ?? {};
 	for (const field of DEPENDENCY_FIELDS) {
 		const specified = to_record(package_json[field]) ?? {};
 		const recorded = to_record(root[field]) ?? {};
 		for (const name of new Set([...Object.keys(specified), ...Object.keys(recorded)])) {
+			// npm drops a dependency that's optional too, so its optional spec is the one compared
+			if (field === 'dependencies' && Object.hasOwn(optional, name)) continue;
 			const a = specified[name];
 			const b = recorded[name];
 			if (a === b) continue;
@@ -231,7 +233,7 @@ export const npm_install_check = async (fs_paths: FsPaths): Promise<NpmInstallCh
 		}
 		const { version } = installed;
 		// the locked version, or none on either side, like a versionless git dependency
-		if (version === entry.version) continue;
+		if (version === entry.version || to_clean_version(version) === entry.version) continue;
 		if (version === undefined) {
 			mismatches.push({
 				kind: 'version',
@@ -255,13 +257,20 @@ export const npm_install_check = async (fs_paths: FsPaths): Promise<NpmInstallCh
 const is_installed_key = (key: string): boolean =>
 	key.startsWith(NODE_MODULES_DIRNAME + '/') && key !== NPM_HIDDEN_LOCKFILE_PATH;
 
-// npm leaves an optional package uninstalled when it fails, and one limited by `os` or `cpu`
-// on another platform, which a check reading only files can't tell from this one
-const may_be_absent = (entry: LockEntry): boolean =>
-	entry.optional === true ||
-	entry.devOptional === true ||
-	entry.os !== undefined ||
-	entry.cpu !== undefined;
+// npm leaves an `optional` package uninstalled when it fails or doesn't support the platform.
+// Any other fails the install instead, one with an `os` or `cpu` or a `devOptional` one included.
+const may_be_absent = (entry: LockEntry): boolean => entry.optional === true;
+
+// `npm publish` registers a version without the spaces, the leading `v` or `=`, and the build metadata
+// that the package's own `package.json` keeps, so an install from the registry locks it without them
+const to_clean_version = (version: unknown): unknown =>
+	typeof version === 'string'
+		? version
+				.trim()
+				.replace(/^[=v]+/, '')
+				.trim()
+				.replace(/\+.*$/, '')
+		: version;
 
 const to_record = (value: unknown): Record<string, unknown> | null =>
 	value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -278,7 +287,8 @@ const read_json = async (project: FsDir, path: string): Promise<Record<string, u
 	if (contents === null) return null;
 	let parsed: unknown;
 	try {
-		parsed = JSON.parse(contents);
+		// npm reads a file with a byte-order mark, which `JSON.parse` refuses
+		parsed = JSON.parse(strip_start(contents, '\ufeff'));
 	} catch (error) {
 		throw new TaskError(`${path} isn't valid JSON: ${to_error_message(error)}`, { cause: error });
 	}

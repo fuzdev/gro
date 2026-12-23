@@ -1,4 +1,3 @@
-import { strip_end } from '@fuzdev/fuz_util/string.ts';
 import { st } from '@fuzdev/fuz_util/print.ts';
 import { to_error_message } from '@fuzdev/fuz_util/error.ts';
 import * as s from '@fuzdev/fuz_schema/schema.ts';
@@ -16,6 +15,7 @@ import {
 } from './constants.ts';
 import { has_sveltekit_library } from './sveltekit_helpers.ts';
 import { posix_join } from '@fuzdev/fuz_util/path.ts';
+import { strip_start } from '@fuzdev/fuz_util/string.ts';
 import { is_fs_error } from './fs_error.ts';
 import type { FsPaths } from './fs_paths.ts';
 import { print_path } from './paths.ts';
@@ -28,9 +28,11 @@ export type PackageJsonMapper = (
 export const PACKAGE_JSON_EMPTY: PackageJson = { name: '', version: '' };
 
 /**
- * Matches a GitHub repo URL, capturing its owner and repo name.
+ * Matches a GitHub repo URL, or one of a page in the repo, capturing its owner and repo name,
+ * without a `.git` suffix.
  */
-export const GITHUB_REPO_MATCHER = /.+github.com\/(.+)\/(.+)/;
+export const GITHUB_REPO_MATCHER =
+	/^(?:[^/?#]*\/\/(?:[^/?#]*@)?|[^/?#]*@)(?:www\.)?github\.com\/([^/?#]+)\/([^/?#]+?)(?:\.git)?(?:[/?#]|$)/;
 
 /**
  * Loads the `package.json` in `dir`, or `PACKAGE_JSON_EMPTY` when there is none.
@@ -82,7 +84,7 @@ export interface PackageJsonSyncResult {
 	 * on which it sets a library's regenerated `exports` before mapping, so when
 	 * `map_package_json` returns `null` this holds those `exports`, though nothing writes them.
 	 */
-	package_json: PackageJson | null;
+	package_json: PackageJson;
 	/**
 	 * Whether the file's contents differ from what the sync makes of it.
 	 */
@@ -137,7 +139,7 @@ export const package_json_sync = async (
 	return {
 		...updated,
 		exports_changed:
-			updated.changed && JSON.stringify(updated.package_json?.exports) !== original_exports
+			updated.changed && JSON.stringify(updated.package_json.exports) !== original_exports
 	};
 };
 
@@ -176,7 +178,8 @@ const package_json_load_contents = async (fs_paths: FsPaths, dir: string): Promi
  */
 const parse_json_contents = (fs_paths: FsPaths, dir: string, contents: string): unknown => {
 	try {
-		return JSON.parse(contents);
+		// npm reads a file with a byte-order mark, which `JSON.parse` refuses
+		return JSON.parse(strip_start(contents, '\ufeff'));
 	} catch (error) {
 		throw new TaskError(
 			`${print_package_json_path(fs_paths, dir)} isn't valid JSON: ${to_error_message(error)}`,
@@ -231,7 +234,7 @@ export const package_json_update = async (
 	) => PackageJson | null | Promise<PackageJson | null>,
 	dir: string = fs_paths.project.path,
 	write = true
-): Promise<{ package_json: PackageJson | null; changed: boolean }> => {
+): Promise<{ package_json: PackageJson; changed: boolean }> => {
 	const original_contents = await package_json_load_contents(fs_paths, dir);
 	const original_json = parse_json_contents(fs_paths, dir, original_contents);
 	const original = await parse_package_json_from(
@@ -363,7 +366,7 @@ export const package_json_parse_repo_url = (
 	if (!repo_url) {
 		return;
 	}
-	const parsed_repo_url = GITHUB_REPO_MATCHER.exec(strip_end(strip_end(repo_url, '/'), '.git'));
+	const parsed_repo_url = GITHUB_REPO_MATCHER.exec(repo_url);
 	if (!parsed_repo_url) {
 		return;
 	}
@@ -439,7 +442,8 @@ const parse_or_throw_formatted_error = <T extends s.AnySchema>(
  * works alongside - a plugin package peered on `@sveltejs/kit` isn't itself a SvelteKit app.
  */
 export const package_json_has_dependency = (dep_name: string, package_json: PackageJson): boolean =>
-	!!package_json.devDependencies?.[dep_name] || !!package_json.dependencies?.[dep_name];
+	Object.hasOwn(package_json.devDependencies ?? {}, dep_name) ||
+	Object.hasOwn(package_json.dependencies ?? {}, dep_name);
 
 /**
  * Whether the project's `package.json` declares `dep_name` as a direct dependency,

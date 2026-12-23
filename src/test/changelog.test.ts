@@ -1,6 +1,6 @@
 import { test, expect, onTestFinished } from 'vitest';
 import { Logger } from '@fuzdev/fuz_util/log.ts';
-import { copyFile, mkdtemp, readFile, rm } from 'node:fs/promises';
+import { copyFile, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { FetchValueCache } from '@fuzdev/fuz_util/fetch.ts';
@@ -138,4 +138,35 @@ test('update_changelog', async () => {
 - a
 `
 	);
+});
+
+test('update_changelog leaves an entry it rewrote before, whose text begins with a word and a colon', async () => {
+	const dir = await mkdtemp(join(tmpdir(), 'gro_changelog_'));
+	onTestFinished(() => rm(dir, { recursive: true, force: true }));
+	const changelog_path = join(dir, 'CHANGELOG.md');
+	await writeFile(changelog_path, '- abcdef1: refactor: split it\n- security: no commit\n');
+	const fetched: Array<string> = [];
+	const update = (): Promise<boolean> =>
+		update_changelog(
+			'fuzdev',
+			'gro',
+			async (input) => {
+				fetched.push((input as Request).url);
+				return Response.json([]);
+			},
+			fs_paths,
+			changelog_path,
+			undefined,
+			log
+		);
+	const updated =
+		'- refactor: split it ([abcdef1](https://github.com/fuzdev/gro/commit/abcdef1))\n' +
+		'- security: no commit\n';
+
+	expect(await update()).toBe(true);
+	expect(await readFile(changelog_path, 'utf8')).toBe(updated);
+	// the next release runs over the same file
+	expect(await update()).toBe(false);
+	expect(await readFile(changelog_path, 'utf8')).toBe(updated);
+	expect(fetched).toEqual(['https://api.github.com/repos/fuzdev/gro/commits/abcdef1/pulls']);
 });

@@ -20,7 +20,9 @@ interface Entry {
 	integrity?: string;
 	link?: boolean;
 	optional?: boolean;
+	devOptional?: boolean;
 	os?: Array<string>;
+	cpu?: Array<string>;
 	dev?: boolean;
 }
 
@@ -38,13 +40,15 @@ interface Project {
 	hidden?: object | null;
 	// the installed packages' versions by lockfile key, `null` for a package with no `package.json`
 	installed?: Record<string, string | null>;
+	// files written last, by path, with their contents
+	files?: Record<string, string>;
 }
 
 const A = 'node_modules/a';
 const B = 'node_modules/@s/b';
 
 // a project whose install matches its lockfile: `a` and `@s/b`, a dev dependency
-const MATCHING = (): Required<Omit<Project, 'lockfile' | 'hidden'>> & {
+const MATCHING = (): Required<Omit<Project, 'lockfile' | 'hidden' | 'files'>> & {
 	lockfile: { lockfileVersion: number; packages: Record<string, object> };
 	hidden: { lockfileVersion: number; packages: Record<string, object> };
 } => {
@@ -90,6 +94,7 @@ const check = async (project: Project): Promise<NpmInstallCheck> => {
 		if (version === null) mkdirSync(join(dir, key), { recursive: true });
 		else write(key + '/package.json', JSON.stringify({ name: key, version }));
 	}
+	for (const [path, contents] of Object.entries(project.files ?? {})) write(path, contents);
 	return npm_install_check(await create_project_fs_paths(dir));
 };
 
@@ -129,6 +134,18 @@ test('a `package.json` spec the lockfile records otherwise is a `spec` mismatch'
 	);
 });
 
+test('a dependency that is optional too matches the lockfile, which npm writes it to as optional alone', async () => {
+	const project = MATCHING();
+	const optional = { a: '^1.0.0' };
+	project.package_json = { ...project.package_json, optionalDependencies: optional };
+	const root = { name: 'p', optionalDependencies: optional, devDependencies: { '@s/b': '~2.0.0' } };
+	project.lockfile.packages[''] = root;
+	assert.deepEqual(to_kinds(await check(project)), []);
+	// its optional spec is still compared
+	project.lockfile.packages[''] = { ...root, optionalDependencies: { a: '^1.1.0' } };
+	assert.deepEqual(to_kinds(await check(project)), [['spec', 'optionalDependencies.a']]);
+});
+
 test('no hidden lockfile is a `no_hidden_lockfile` mismatch, the installed versions still read', async () => {
 	const project = MATCHING();
 	project.installed[A] = '1.2.4';
@@ -138,15 +155,28 @@ test('no hidden lockfile is a `no_hidden_lockfile` mismatch, the installed versi
 	]);
 });
 
-test('a locked package the hidden lockfile lacks is `unrecorded`, but for an optional or platform one', async () => {
+test('a locked package the hidden lockfile lacks is `unrecorded`, but for an optional one', async () => {
 	const project = MATCHING();
 	delete project.hidden.packages[A];
 	assert.deepEqual(to_kinds(await check(project)), [['unrecorded', A]]);
-	for (const fields of [{ optional: true }, { os: ['other'] }]) {
+	const key = 'node_modules/opt';
+	for (const fields of [{ optional: true }, { optional: true, os: ['other'] }]) {
 		const skippable = MATCHING();
-		const key = 'node_modules/opt';
 		skippable.lockfile.packages[key] = to_entry('opt', '1.0.0', fields);
 		assert.deepEqual(to_kinds(await check(skippable)), [], JSON.stringify(fields));
+	}
+	// npm fails an install on these, or installs them, but never leaves one out
+	for (const fields of [{ devOptional: true }, { os: ['other'] }, { cpu: ['other'] }]) {
+		const required = MATCHING();
+		required.lockfile.packages[key] = to_entry('opt', '1.0.0', fields);
+		assert.deepEqual(
+			to_kinds(await check(required)),
+			[
+				['unrecorded', key],
+				['not_installed', key]
+			],
+			JSON.stringify(fields)
+		);
 	}
 });
 
@@ -183,6 +213,34 @@ test('an installed version the lockfile locks otherwise is a `version` mismatch'
 	assert.strictEqual(checked.mismatches[0]!.message, `${A} is "1.2.4" installed, "1.2.3" locked`);
 });
 
+test('build metadata that differs from what the lockfile holds is a `version` mismatch', async () => {
+	const project = MATCHING();
+	project.lockfile.packages[A] = { ...project.lockfile.packages[A], version: '1.2.3+a' };
+	project.hidden.packages[A] = { ...project.hidden.packages[A], version: '1.2.3+a' };
+	project.installed[A] = '1.2.3+a';
+	assert.deepEqual(to_kinds(await check(project)), []);
+	project.installed[A] = '1.2.3+b';
+	assert.deepEqual(to_kinds(await check(project)), [['version', A]]);
+});
+
+test('an installed version matches the locked one `npm publish` cleaned it to', async () => {
+	for (const version of ['v1.2.3', '=1.2.3', '= 1.2.3', ' 1.2.3 ', '1.2.3+build.5']) {
+		const project = MATCHING();
+		project.installed[A] = version;
+		assert.deepEqual(to_kinds(await check(project)), [], version);
+	}
+	for (const version of ['v1.2.4', '1.2.3-beta']) {
+		const project = MATCHING();
+		project.installed[A] = version;
+		assert.deepEqual(to_kinds(await check(project)), [['version', A]], version);
+	}
+});
+
+test('a file beginning with a byte-order mark is read as npm reads it', async () => {
+	const files = { [A + '/package.json']: '\ufeff{"version": "1.2.3"}' };
+	assert.deepEqual(to_kinds(await check({ ...MATCHING(), files })), []);
+});
+
 test('a package installed as a symlink is skipped and named as linked', async () => {
 	const dir = mkdtempSync(join(tmpdir(), 'gro_npm_install_check_linked_'));
 	onTestFinished(() => rmSync(dir, { recursive: true }));
@@ -212,13 +270,6 @@ test('a lockfile that is not JSON fails naming it', async () => {
 	}
 	assert(is_task_error(error));
 	assert.include(error.message, "package-lock.json isn't valid JSON");
-});
-
-test('a `devOptional` locked package may be absent from the hidden lockfile and `node_modules`', async () => {
-	const project = MATCHING();
-	const key = 'node_modules/dev_opt';
-	project.lockfile.packages[key] = to_entry('dev_opt', '1.0.0', { devOptional: true } as never);
-	assert.deepEqual(to_kinds(await check(project)), []);
 });
 
 test('an `optionalDependencies` spec the lockfile records otherwise is a `spec` mismatch', async () => {

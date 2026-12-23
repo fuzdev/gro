@@ -297,6 +297,13 @@ describe('a package.json that is malformed or fails the schema', () => {
 		);
 	});
 
+	test('`package_json_load` reads one that begins with a byte-order mark, as npm does', async () => {
+		const project = create_mock_fs_dir('/project');
+		mock_tree(project, { 'package.json': '\ufeff{"name": "a", "version": "1.0.0"}' });
+		const package_json = await package_json_load(create_mock_project_fs_paths(project));
+		assert.strictEqual(package_json.name, 'a');
+	});
+
 	test('`package_json_load` with `parse` refuses invalid JSON, naming the file', async () => {
 		const project = create_mock_fs_dir('/project');
 		mock_tree(project, { 'sub/package.json': '{' });
@@ -500,6 +507,31 @@ test('package_json_parse_repo_url', async () => {
 	expect(parsed?.repo).toBe('gro');
 });
 
+describe('package_json_parse_repo_url over the forms of a url', () => {
+	const cases: Array<[url: string, expected: { owner: string; repo: string } | undefined]> = [
+		['https://github.com/o/r', { owner: 'o', repo: 'r' }],
+		['https://github.com/o/r/', { owner: 'o', repo: 'r' }],
+		['https://github.com/o/r.git', { owner: 'o', repo: 'r' }],
+		['https://github.com/o/r.js', { owner: 'o', repo: 'r.js' }],
+		['https://www.github.com/o/r', { owner: 'o', repo: 'r' }],
+		['git+https://github.com/o/r.git', { owner: 'o', repo: 'r' }],
+		['git+ssh://git@github.com/o/r.git', { owner: 'o', repo: 'r' }],
+		['git://github.com/o/r.git', { owner: 'o', repo: 'r' }],
+		['https://github.com/o/r/tree/main/packages/x', { owner: 'o', repo: 'r' }],
+		['https://github.com/o/r#readme', { owner: 'o', repo: 'r' }],
+		['https://github.com/o/r.git#main', { owner: 'o', repo: 'r' }],
+		['https://github.com/o', undefined],
+		['git@github.com/o/r.git', { owner: 'o', repo: 'r' }],
+		['https://notgithub.com/o/r', undefined],
+		['https://evil.com/@github.com/o/r', undefined],
+		['https://githubxcom/o/r', undefined],
+		['https://example.com/github.com/o/r', undefined]
+	];
+	test.each(cases)('%s', (url, expected) => {
+		expect(package_json_parse_repo_url({ name: 'a', repository: url })).toEqual(expected);
+	});
+});
+
 test('`PackageJsonExports` parses simple string exports', () => {
 	const exports = {
 		'.': './index.js',
@@ -630,6 +662,15 @@ describe('package_json_has_dependency', () => {
 		expect(package_json_has_dependency('dep', package_json)).toBe(true);
 		expect(package_json_has_dependency('dev_dep', package_json)).toBe(true);
 		expect(package_json_has_dependency('missing', package_json)).toBe(false);
+	});
+
+	test('finds a dep whose spec is empty, any version to npm', () => {
+		const any_version: PackageJson = { name: 'a', dependencies: { dep: '' } };
+		expect(package_json_has_dependency('dep', any_version)).toBe(true);
+	});
+
+	test("finds no dep named like an object's own members", () => {
+		expect(package_json_has_dependency('constructor', package_json)).toBe(false);
 	});
 
 	test('does not count peer deps', () => {

@@ -41,7 +41,8 @@ type ParsedChangelog = Array<string>;
 const parse_changelog = (contents: string): ParsedChangelog => contents.split('\n');
 const serialize_changelog = (parsed: ParsedChangelog): string => parsed.join('\n');
 
-const LINE_WITH_SHA_MATCHER = /^- ([a-z0-9]{7,8}): /;
+// hex only, so an entry this rewrote before, whose text can begin like `refactor: `, isn't read as a commit's
+const LINE_WITH_SHA_MATCHER = /^- ([0-9a-f]{7,8}): /;
 
 const map_changelog = async (
 	parsed: ParsedChangelog,

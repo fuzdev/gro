@@ -1,4 +1,6 @@
 import { describe, test, assert, beforeEach, afterEach } from 'vitest';
+import { symlinkSync } from 'node:fs';
+import { join } from 'node:path';
 
 import { changeset_has_pending } from '#lib/changeset_helpers.ts';
 
@@ -30,6 +32,22 @@ describe('changeset_has_pending', () => {
 		await sandbox.dir.mkdir('.changeset');
 		await sandbox.dir.write('.changeset/README.md', 'docs');
 		await sandbox.dir.write('.changeset/some-change.md', '---\n---\n');
+		assert.isTrue(await changeset_has_pending(sandbox.dir));
+	});
+
+	test('is false with only the markdown files Changesets ignores', async () => {
+		await sandbox.dir.mkdir('.changeset');
+		for (const name of ['readme.md', 'AGENTS.md', 'CLAUDE.md', 'GEMINI.md', '.hidden.md']) {
+			await sandbox.dir.write('.changeset/' + name, 'docs');
+			assert.isFalse(await changeset_has_pending(sandbox.dir), name);
+			await sandbox.dir.remove('.changeset/' + name);
+		}
+	});
+
+	test('is true with a symlinked changeset, which Changesets reads', async () => {
+		await sandbox.dir.mkdir('.changeset');
+		await sandbox.dir.write('some-change.md', '---\n---\n');
+		symlinkSync('../some-change.md', join(sandbox.root, '.changeset/some-change.md'));
 		assert.isTrue(await changeset_has_pending(sandbox.dir));
 	});
 

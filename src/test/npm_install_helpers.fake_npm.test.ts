@@ -122,6 +122,19 @@ exit 0`);
 		]);
 	});
 
+	test('a tee that fails rejects once the install it was reading has been stopped', async () => {
+		const dir = await create_fake_npm(`echo $$ > "$DIR/pid"\necho progress 1>&2\nexec sleep 5`);
+		const stderr = create_mock_process_output();
+		stderr.write = () => Promise.reject(Error('the tee failed'));
+
+		await expect(
+			install_with_cache_healing(to_install_programs(spawn), { stderr })
+		).rejects.toThrow('the tee failed');
+
+		const pid = Number(await readFile(join(dir, 'pid'), 'utf8'));
+		expect(() => process.kill(pid, 0)).toThrow('ESRCH');
+	});
+
 	test('a failure with no ETARGET surfaces without healing, naming how it ended', async () => {
 		const dir = await create_fake_npm(`echo called >> "$DIR/calls"\nexit 3`);
 		const result = await install_with_cache_healing(to_install_programs(spawn), {

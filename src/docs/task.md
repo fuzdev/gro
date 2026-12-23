@@ -579,7 +579,7 @@ naming `npm i`: `package.json`'s dependency specs against the lockfile's root en
 the lockfile against npm's hidden lockfile `node_modules/.package-lock.json`
 (each package's version, `resolved`, `integrity`, and `link`, and packages installed but not locked),
 and each installed package's own `package.json` version against the lockfile,
-a locked package that's optional or limited to some platforms by `os` or `cpu` allowed to be absent.
+a package locked as `optional` allowed to be absent.
 It reads only those files, through its read grant, and runs no program;
 with no `package-lock.json`, like another package manager's project, it says at info level
 that the install wasn't checked, and a package installed as a symlink, like an `npm link`,
