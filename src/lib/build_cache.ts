@@ -26,33 +26,21 @@ export const BUILD_CACHE_VERSION = '4';
  */
 export const BUILD_CACHE_METADATA_PATH = GRO_DIRNAME + '/' + BUILD_CACHE_METADATA_FILENAME;
 
-/**
- * What the build cache key reads when its commit wasn't given: git and a log.
- */
 export interface BuildCacheKeyDeps {
 	git: SpawnProgram;
 	log: Logger;
 }
 
-/**
- * What saving the build cache's metadata reaches: the project's paths and a log.
- */
 export interface BuildCacheSaveDeps {
 	fs_paths: FsPaths;
 	log: Logger;
 }
 
-/**
- * What the build cache's checks reach, its key and its save,
- * and the removal of a cache file that's invalid.
- */
 export interface BuildCacheDeps extends BuildCacheKeyDeps, BuildCacheSaveDeps {
+	/** Removable, since checking the cache deletes an invalid cache file. */
 	fs_paths: FsRemovablePaths;
 }
 
-/**
- * The inputs to the build cache key.
- */
 export interface BuildCacheKeyOptions {
 	/**
 	 * The hash of the config's `build_cache_config`, from `GroConfig.load_build_cache_config_hash`,
@@ -65,15 +53,15 @@ export interface BuildCacheKeyOptions {
 	 */
 	dependencies: BuildCacheDependencies;
 	/**
-	 * A pre-computed git commit hash, so a caller that has one needn't read it again;
+	 * The current git commit's hash, `null` for none, for a caller that has read it already;
 	 * read from git when omitted.
 	 */
 	git_commit?: string | null;
 }
 
 /**
- * Metadata about a single build output file.
- * Includes cryptographic hash for validation plus filesystem stats for debugging and optimization.
+ * A build output file, as `collect_build_outputs` found it. `validate_build_cache` compares
+ * its `size` and `hash`; `mtime` and `mode` are recorded and never compared.
  */
 export const BuildOutputEntry = s.object({
 	path: meta(s.string, {
@@ -89,8 +77,8 @@ export const BuildOutputEntry = s.object({
 export type BuildOutputEntry = s.Infer<typeof BuildOutputEntry>;
 
 /**
- * Metadata stored in .gro/ directory to track build cache validity.
- * Schema validates structure at load time to catch corrupted cache files.
+ * What the build cache file (`BUILD_CACHE_METADATA_PATH`) holds: the key of the cached build
+ * and its output files.
  */
 export const BuildCacheMetadata = s.object({
 	version: meta(s.string, { description: 'schema version for future compatibility' }),
@@ -113,7 +101,7 @@ export const BuildCacheMetadata = s.object({
 export type BuildCacheMetadata = s.Infer<typeof BuildCacheMetadata>;
 
 /**
- * The components of the build cache key. A cached build is reused only when all match.
+ * The build cache key. A cached build is reused only when every field matches.
  */
 export interface BuildCacheKey extends BuildCacheDependencies {
 	git_commit: string | null;
@@ -121,10 +109,8 @@ export interface BuildCacheKey extends BuildCacheDependencies {
 }
 
 /**
- * Computes the cache key components for a build.
- * This determines whether a cached build can be reused.
- *
- * @param deps - `log` is warned without a git commit, and `git` reads the commit when none is given
+ * Computes the build cache key, logging a warning when there is no git commit, without which
+ * the cache is never reused.
  */
 export const compute_build_cache_key = async (
 	{ git, log }: BuildCacheKeyDeps,
@@ -150,11 +136,9 @@ export const compute_build_cache_key = async (
 };
 
 /**
- * Loads build cache metadata from .gro/ directory.
- * A cache file that's read but invalid (corrupt, the wrong shape, or an old version)
- * is deleted, the file entry itself, never what a symlink there points at;
- * one that can't be read is left in place.
- * @param fs_paths - opens the project's `.gro/`, and removes an invalid file there
+ * Loads the build cache metadata, `null` when the file is missing, can't be read, or is invalid:
+ * corrupt, the wrong shape, or another version. An invalid file is deleted, the entry itself,
+ * never what a symlink there points at. One that can't be read is left in place.
  */
 export const load_build_cache_metadata = async (
 	fs_paths: FsRemovablePaths
@@ -189,8 +173,8 @@ export const load_build_cache_metadata = async (
 };
 
 /**
- * Saves build cache metadata to .gro/ directory.
- * Errors are logged but don't fail the build (cache is optional).
+ * Saves the build cache metadata, making `.gro/` when it's missing.
+ * A failure is logged as a warning and never thrown, since a build doesn't need its cache.
  */
 export const save_build_cache_metadata = async (
 	{ fs_paths, log }: BuildCacheSaveDeps,
@@ -202,7 +186,6 @@ export const save_build_cache_metadata = async (
 		const metadata_file = await fs_paths.open_path(BUILD_CACHE_METADATA_PATH);
 		await metadata_file.dir.write(metadata_file.path, JSON.stringify(metadata, null, '\t'));
 	} catch (error) {
-		// Cache writes are optional - log warning but don't fail the build
 		log.warn(
 			st('yellow', 'Failed to save build cache'),
 			st('gray', `(${format_error_detail(error)})`)
@@ -210,7 +193,7 @@ export const save_build_cache_metadata = async (
 	}
 };
 
-// whether `path` is relative and stays in the project, lexically
+/** Whether `path` is relative and stays in the project, by its text, before any symlink. */
 const is_project_relative = (path: string): boolean => {
 	if (path.startsWith('/')) return false;
 	const normalized = posix_normalize(path);
@@ -218,22 +201,17 @@ const is_project_relative = (path: string): boolean => {
 };
 
 /**
- * Validates that a cached build is still valid by checking stats and hashing outputs.
- * Uses size as a fast negative check before expensive hashing.
- * This is comprehensive validation to catch manual tampering or corruption.
- * @param fs_paths - opens each output, relative to the project
+ * Whether every output file in `metadata` is still there with the same size and contents.
+ * A file added to an output directory, a changed mode, and a removed symlink aren't detected.
  */
 export const validate_build_cache = async (
 	fs_paths: FsPaths,
 	metadata: BuildCacheMetadata
 ): Promise<boolean> => {
-	// Verify all tracked output files exist and have matching size
-	// Sequential checks with early return for performance
+	// sizes first, as they're far cheaper to compare than contents;
 	// each opened file is kept for the hashing below, so each path is resolved once
 	const opened_outputs: Array<FsOpenedPath> = [];
 	for (const output of metadata.outputs) {
-		// Fast negative check: size mismatch = definitely invalid
-		// This avoids expensive file reads and hashing for files that have clearly changed
 		// a tampered path naming something outside the project is an invalid cache
 		if (!is_project_relative(output.path)) return false;
 		let info;
@@ -251,8 +229,6 @@ export const validate_build_cache = async (
 		}
 	}
 
-	// Size matches for all files - now verify content with cryptographic hashing
-	// Hash files with controlled concurrency (could be 10k+ files)
 	const results = await map_concurrent(metadata.outputs, 20, async (output, i) => {
 		const opened = opened_outputs[i]!;
 		try {
@@ -268,21 +244,21 @@ export const validate_build_cache = async (
 };
 
 /**
- * Main function to check if the build cache is valid.
- * Returns true if the cached build can be used, false if a fresh build is needed.
+ * Whether the cached build can be reused: the cache file is valid, its key matches the current
+ * one with a git commit, and its outputs pass `validate_build_cache`. An invalid cache file
+ * is deleted, as `load_build_cache_metadata` does. Uncommitted changes aren't looked for:
+ * the caller checks that the workspace is clean.
  */
 export const is_build_cache_valid = async (
 	{ fs_paths, log, git }: BuildCacheDeps,
 	options: BuildCacheKeyOptions
 ): Promise<boolean> => {
-	// Load existing metadata
 	const metadata = await load_build_cache_metadata(fs_paths);
 	if (!metadata) {
 		log.debug('No build cache metadata found');
 		return false;
 	}
 
-	// Compute current cache key
 	const current = await compute_build_cache_key({ git, log }, options);
 
 	// with no commit nothing ties the outputs to the source, so they can't be reused
@@ -291,7 +267,6 @@ export const is_build_cache_valid = async (
 		return false;
 	}
 
-	// Check if cache keys have changed
 	if (metadata.git_commit !== current.git_commit) {
 		log.debug('Build cache invalid: git commit changed');
 		return false;
@@ -317,7 +292,7 @@ export const is_build_cache_valid = async (
 		return false;
 	}
 
-	// Comprehensive validation: verify output files
+	// last, as it reads every output
 	const outputs_valid = await validate_build_cache(fs_paths, metadata);
 	if (!outputs_valid) {
 		log.debug('Build cache invalid: output files missing or corrupted');
@@ -329,16 +304,11 @@ export const is_build_cache_valid = async (
 };
 
 /**
- * Collects information about all files in build output directories.
- * Returns an array of entries with path, hash, size, mtime, and mode.
- * Each directory is opened once, its symlinks followed, and walked beneath its handle,
- * where only regular files are collected, never a symlink.
- *
- * Files are hashed in parallel for performance. For very large builds (10k+ files),
- * this may take several seconds but ensures complete cache validation.
- *
- * @param fs_paths - opens each directory, relative to the project
- * @param build_dirs - array of output directories to scan (e.g., ['build', 'dist'] and any `dist_*`)
+ * Reads and hashes the regular files beneath each build output directory. A symlink inside one is
+ * skipped, one that is the directory itself is followed, and a missing directory adds nothing.
+ * @param build_dirs - relative to the project, as `discover_build_output_dirs` returns them
+ * @throws `FsError` - when a directory can't be listed, or a file can't be read, as one removed since
+ * the listing
  */
 export const collect_build_outputs = async (
 	fs_paths: FsPaths,
@@ -346,7 +316,7 @@ export const collect_build_outputs = async (
 ): Promise<Array<BuildOutputEntry>> => {
 	const files_to_hash: Array<{
 		dir: FsDir;
-		// beneath `dir`
+		/** Beneath `dir`. */
 		path: string;
 		cache_key: string;
 	}> = [];
@@ -360,7 +330,6 @@ export const collect_build_outputs = async (
 		}
 	}
 
-	// Hash files with controlled concurrency and collect stats (could be 10k+ files)
 	return map_concurrent(
 		files_to_hash,
 		20,
@@ -389,14 +358,12 @@ export const collect_build_outputs = async (
 };
 
 /**
- * Discovers all build output directories in the project.
- * Returns an array of directory names that exist: build/, dist/, dist_*
+ * The names of the project's build output directories: `build`, `dist`, and any `dist_*`.
  * A symlink to a directory counts, and a file of one of these names doesn't.
  */
 export const discover_build_output_dirs = async (fs_paths: FsPaths): Promise<Array<string>> => {
 	const build_dirs: Array<string> = [];
 
-	// Check for SvelteKit app output (build/) and library output (dist/) in parallel
 	const [build_exists, dist_exists] = await Promise.all(
 		[SVELTEKIT_BUILD_DIRNAME, SVELTEKIT_DIST_DIRNAME].map(async (dirname) => {
 			const opened = await fs_paths.open_path(dirname);
@@ -417,8 +384,8 @@ export const discover_build_output_dirs = async (fs_paths: FsPaths): Promise<Arr
 };
 
 /**
- * Creates build cache metadata after a successful build.
- * Automatically discovers all build output directories (build/, dist/, dist_*).
+ * Creates the build cache metadata from the outputs now on disk, so call it after a successful build.
+ * @throws `FsError` - when an output can't be read, as `collect_build_outputs` does
  */
 export const create_build_cache_metadata = async (
 	{ fs_paths, log, git }: BuildCacheDeps,

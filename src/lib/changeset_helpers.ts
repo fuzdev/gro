@@ -18,8 +18,9 @@ export type ChangesetBump = s.Infer<typeof ChangesetBump>;
 
 /**
  * Whether `project` has a changeset to release: a markdown file in `.changeset`, or a symlink
- * named like one, other than those Changesets ignores, the hidden ones, the `README.md`
- * in any case, and the agent docs `AGENTS.md`, `CLAUDE.md`, and `GEMINI.md`.
+ * named like one. The names Changesets ignores don't count: one that begins with `.`,
+ * `README.md` in any case, `AGENTS.md`, `CLAUDE.md`, and `GEMINI.md`. Changesets also reads
+ * `.changeset/pre/`, which this doesn't.
  * @param project - the project root
  */
 export const changeset_has_pending = async (project: FsDir): Promise<boolean> => {
@@ -34,7 +35,9 @@ export const changeset_has_pending = async (project: FsDir): Promise<boolean> =>
 	return false;
 };
 
-// the rule of `@changesets/read` 1.1.0
+/**
+ * Whether Changesets reads a file of this name as a changeset, by the rule of `@changesets/read` 1.1.0.
+ */
 const is_changeset_filename = (name: string): boolean =>
 	name.endsWith('.md') && !name.startsWith('.') && !IGNORED_MARKDOWN_MATCHER.test(name);
 

@@ -3,27 +3,26 @@ import { posix_extname } from '@fuzdev/fuz_util/path.ts';
 import { format_css, format_svelte, format_typescript, type TsvFormatResult } from './tsv.ts';
 
 /**
- * The source languages Gro can format in-process, backed by
- * the tsv host module (`typescript`/`svelte`/`css`) plus a builtin `json`
- * formatter. Anything else passes through unchanged.
+ * A language `format_file` formats: `typescript`, which includes JS, `svelte`, and `css` with the
+ * tsv host module (`tsv.ts`), and `json` with `JSON.parse` and `JSON.stringify`.
  */
 export type FormatLang = 'typescript' | 'svelte' | 'css' | 'json';
 
 export interface FormatFileOptions {
-	/** The file path, used to infer the language from its extension. */
+	/** The file path, whose extension gives the language. A `.json` path gives none. */
 	filepath?: string;
-	/** The language to format as, overriding any inference from `filepath`. */
+	/** The language to format as, whatever `filepath` is. */
 	lang?: FormatLang;
 }
 
 /**
- * Formats a string of source code in-process.
- * Passes the input through unchanged when the language is unsupported (an
- * expected no-op), but throws when the formatter rejects the source (e.g. a
- * syntax error), so callers can decide whether to log, skip, or fail rather
- * than silently treating broken input as already-formatted.
- * @param content - the source to format
- * @param options - a `filepath` to infer the language, or an explicit `lang`
+ * Formats a string of source code in-process. The source comes back unchanged when `options`
+ * give no language.
+ *
+ * JSON is reserialized with tabs, so a number loses the digits a JS number can't hold and only
+ * the last of a repeated key is kept. JSON that doesn't parse, like a `tsconfig.json` with
+ * comments, comes back unchanged.
+ * @throws Error - when the formatter rejects the source, as for a syntax error
  */
 export const format_file = (content: string, options: FormatFileOptions = {}): string => {
 	const lang = options.lang ?? (options.filepath ? infer_lang(options.filepath) : null);
@@ -52,11 +51,8 @@ const unwrap_format_result = (result: TsvFormatResult): string => {
 };
 
 /**
- * Formats JSON with tabs.
- * Passes non-strict JSON (e.g. JSONC like `tsconfig.json` with comments)
- * through unchanged rather than throwing, as unparseable JSON is usually
- * intentional, not a formatting error.
- * Forward-compatible with a future `tsv` JSON formatter.
+ * Formats JSON with tabs, returning what doesn't parse unchanged,
+ * as unparseable JSON is usually JSONC, not a mistake.
  */
 const format_json = (content: string): string => {
 	let parsed;
@@ -69,10 +65,8 @@ const format_json = (content: string): string => {
 };
 
 /**
- * Infers the format language from a file path's extension.
- * Returns `null` for extensions Gro doesn't auto-format, including `json`,
- * intentionally omitted for now so `gro format` and gen leave json untouched.
- * `format_file` still formats json when given an explicit `lang: 'json'`.
+ * The language of a file path's extension, or `null` for one Gro doesn't format by path:
+ * `json` is left out so gen leaves its json output as written.
  */
 const infer_lang = (path: string): FormatLang | null => {
 	switch (posix_extname(path).substring(1)) {

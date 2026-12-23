@@ -583,7 +583,7 @@ a package locked as `optional` allowed to be absent.
 It reads only those files, through its read grant, and runs no program;
 with no `package-lock.json`, like another package manager's project, it says at info level
 that the install wasn't checked, and a package installed as a symlink, like an `npm link`,
-or beneath a scope directory linked from outside the project, is skipped with an info note, and so is a `node_modules` that's itself a symlink, which isn't followed,
+or beneath a directory linked from outside the project, is skipped with an info note, and so is a `node_modules` that's itself a symlink, which isn't followed,
 like a worktree sharing a checkout's. `--no-lockfile` skips the install check.
 That check is a review signal against mistakes like pulling without installing,
 not a boundary: anything that can write `node_modules` can make it pass.

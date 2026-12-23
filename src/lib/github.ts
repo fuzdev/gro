@@ -6,7 +6,9 @@ import { fetch_value, type FetchValueCache } from '@fuzdev/fuz_util/fetch.ts';
 import type { Logger } from '@fuzdev/fuz_util/log.ts';
 import * as s from '@fuzdev/fuz_schema/schema.ts';
 
-// loose: GitHub's pull request objects carry many more fields, which pass through as they are
+/**
+ * A GitHub pull request, with the fields Gro reads. The others pass through as they are.
+ */
 export const GithubPullRequest = s.loose_object({
 	url: s.string,
 	id: s.number,
@@ -19,8 +21,11 @@ export const GithubPullRequest = s.loose_object({
 export type GithubPullRequest = s.Infer<typeof GithubPullRequest>;
 
 /**
- * Fetches the pull requests associated with a commit.
- * @param fetch - the `fetch` the GitHub API request goes through, handed in by the caller
+ * Fetches the pull requests associated with a commit, or `null` when GitHub answers with
+ * an error status other than 429.
+ * @param cache - answers a request it holds without fetching
+ * @throws Error - when the request fails with no answer, on a 429, and when the answer isn't
+ * a list of pull requests
  * @see https://docs.github.com/en/rest/commits/commits?apiVersion=2022-11-28#list-pull-requests-associated-with-a-commit
  */
 export const github_fetch_commit_prs = async (

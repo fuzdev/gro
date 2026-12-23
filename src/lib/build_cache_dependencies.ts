@@ -28,11 +28,7 @@ export interface BuildCacheDependencies {
 }
 
 /**
- * Reads the build inputs outside git that the build cache key folds in.
- *
- * @param fs_paths - opens the project's `node_modules/`
- * @param gro_version - the running Gro's version, `TaskContext`'s `gro.version`
- * @param runtime_version - the running runtime's name and version, like `process.runtime_version`
+ * Makes `BuildCacheDependencies` of the versions given, reading only npm's hidden lockfile.
  */
 export const load_build_cache_dependencies = async (
 	fs_paths: FsPaths,

@@ -17,24 +17,20 @@ import { format_error_detail } from './error_detail.ts';
 import { shell_quote_args } from './internal/shell_quote.ts';
 
 /**
- * Env vars that tell npm to skip devDependencies. We strip these from the
- * install subprocess env because gro's install step exists to make the project
- * buildable, and the build needs devDeps (TypeScript, Vite, svelte-kit's
- * adapter packages, etc.). Inheriting `NODE_ENV=production` from the shell
- * prunes those packages and then `gro build` fails on the very next step with
- * an opaque "Cannot find package" error.
- *
- * Users who genuinely want a production-pruned install run it themselves
- * (e.g. `npm ci --omit=dev`) outside the Gro pipeline.
+ * Env vars that tell npm to skip devDependencies, which an install drops because the build
+ * needs those packages: with `NODE_ENV=production` inherited from the shell, npm prunes them,
+ * and the build then fails on a missing package.
+ * A production-pruned install is run outside Gro, like `npm ci --omit=dev`.
  */
+// TODO npm reads its variables in any case, so `NPM_CONFIG_OMIT=dev` still prunes,
+// as does `npm_config_only=prod`
 const PRUNE_TRIGGERING_ENV_VARS = ['NODE_ENV', 'npm_config_production', 'npm_config_omit'] as const;
 
 /**
  * The grant of the program that runs an install, a builtin's `npm_cli` role:
- * `npm`, with every host variable but the pruning ones.
- * The pruning names are absent, not set to empty, as an empty `NODE_ENV` is a different value to
- * a lifecycle script, and the host's `LC_ALL` stays exactly as it is, unset included,
- * since an empty one changes the locale a Node lifecycle script gets.
+ * `npm`, with every host variable but those in `PRUNE_TRIGGERING_ENV_VARS`.
+ * Those are absent, not set to empty, as an empty `NODE_ENV` is a different value to
+ * a lifecycle script.
  */
 export const NPM_CLI_PROGRAM_GRANT = {
 	name: NPM_CLI,
@@ -43,9 +39,8 @@ export const NPM_CLI_PROGRAM_GRANT = {
 } as const satisfies BuiltinProgramGrant;
 
 /**
- * The `InstallPrograms` of a root, building npm from its spawn
+ * The `InstallPrograms` of a root, building npm from its spawn host module
  * with `NPM_CLI_PROGRAM_GRANT`'s environment.
- * @param spawn - the root's spawn host module
  */
 export const to_install_programs = (spawn: Spawn): InstallPrograms => ({
 	program: () =>
@@ -67,14 +62,10 @@ export interface InstallPrograms {
 }
 
 /**
- * Checks if an npm install failure is caused by stale cache (ETARGET).
- *
- * Detects the several shapes npm uses for "the requested version isn't there":
- * `code ETARGET`, `ETARGET`, `notarget`, and `No matching version found`.
- *
- * @param message - the short outcome string (e.g. `code 1`)
- * @param stderr - the captured stderr of the failed command
- * @returns `true` when the failure looks like an ETARGET-class staleness error
+ * Whether a failed npm command says that a requested version doesn't exist, as it does when
+ * npm's cache is stale: its text holds `ETARGET`, `notarget`, or `No matching version found`,
+ * in any case. A version that was never published reads the same.
+ * @param message - how the command ended, `NpmCommandResult.detail`
  */
 export const is_etarget_error = (message: string, stderr: string): boolean => {
 	const combined = `${message} ${stderr}`.toLowerCase();
@@ -85,21 +76,19 @@ export const is_etarget_error = (message: string, stderr: string): boolean => {
 	);
 };
 
-/**
- * Result of one install or cache-clean attempt.
- */
 export interface NpmCommandResult {
 	ok: boolean;
-	/** captured stderr; the default runner also tees this live to the terminal */
+	/** The command's stderr, empty when npm didn't start. */
 	stderr: string;
-	/** short human-readable outcome, e.g. `code 1` or the `SpawnError` message */
+	/**
+	 * How the command ended, like `code 1`, or why it didn't start, a `SpawnError`'s message
+	 * with its causes.
+	 */
 	detail: string;
 }
 
 /**
- * Runs an npm command and reports `ok` plus captured stderr. Injected
- * by `install_with_cache_healing` for testing; the default implementation
- * spawns a real subprocess.
+ * Runs an npm command, resolving with `ok: false` when it fails.
  */
 export type NpmCommandRunner = (
 	program: SpawnProgram,
@@ -107,9 +96,8 @@ export type NpmCommandRunner = (
 ) => Promise<NpmCommandResult>;
 
 /**
- * Default runner: streams the subprocess live while capturing stderr so an
- * ETARGET-class failure can be detected. `stdin`/`stdout` inherit (live npm
- * output); `stderr` is teed to `tee_stderr`, each write awaited, and accumulated.
+ * The default runner: npm inherits `stdin` and `stdout`, and its stderr is captured
+ * and written live to `tee_stderr`. When that write throws, npm is stopped and the runner rejects.
  */
 const create_npm_command_runner =
 	(tee_stderr: ProcessOutput): NpmCommandRunner =>
@@ -144,62 +132,45 @@ const create_npm_command_runner =
 	};
 
 /**
- * Options for `install_with_cache_healing`,
- * with `stderr` for the default runner to tee to, or an injected `run` instead.
+ * Takes `stderr` or `run`, not both.
  */
 export type InstallCacheHealingOptions = InstallCacheHealingBaseOptions &
 	(
 		| {
-				/** where the default runner tees the install's stderr, `stderr` at a root */
+				/** Where npm's stderr is written live, a root's `stderr`. */
 				stderr: ProcessOutput;
 				run?: undefined;
 		  }
 		| {
 				stderr?: undefined;
-				/** a command runner injected for tests, instead of the live-teeing default */
+				/** Runs each npm command in place of the default runner, for tests. */
 				run: NpmCommandRunner;
 		  }
 	);
 
 export interface InstallCacheHealingBaseOptions {
-	/** logger for cache-heal progress */
+	/** Told when the cache is cleaned, and when the retry then succeeds. */
 	log?: Logger;
 	/**
-	 * Extra args appended after `install`, e.g. package specs and flags for
-	 * `gro upgrade` (`['foo@latest', '--force']`) or a single dep for
-	 * `gro changeset` (`['-D', '@changesets/changelog-git']`). The same args are
-	 * reused on the post-cache-clean retry.
+	 * Args after `install`, package specs and flags, like `['foo@latest', '--force']`.
 	 */
 	install_args?: ReadonlyArray<string>;
 	/**
-	 * Whether an ETARGET-class failure may clean npm's cache and retry. Defaults to `true`.
+	 * Whether a failure that `is_etarget_error` matches may clean npm's cache and retry.
 	 * A dry run passes `false`, since the clean acts on the machine whatever the install does.
+	 * @default true
 	 */
 	heal_cache?: boolean;
 }
 
 /**
- * Installs dependencies, self-healing the stale-cache (ETARGET) failure mode.
+ * Runs `npm install`, and when it fails for a missing version (`is_etarget_error`), cleans npm's
+ * cache with `npm cache clean --force` and retries once. Right after a package is published,
+ * the cache can still hold metadata from before it, which the clean clears.
  *
- * **Strategy:**
- * 1. First attempt: `npm install [...install_args]`.
- * 2. On an ETARGET-class failure (stale cache): `npm cache clean --force`
- *    then retry the same install once.
- * 3. On any other failure, or with `heal_cache: false`, return immediately without healing.
- *
- * **Why ETARGET happens:** right after a dependency is published and the
- * registry has propagated, npm's local cache may still hold stale
- * "404"/no-version metadata for it; clearing the cache forces a fresh metadata
- * fetch. This makes installs safe to run immediately after publishing an
- * upstream package, e.g. picking up a just-released dep in a
- * dependency-ordered publish chain, or `gro upgrade`-ing to a fresh `@latest`.
- *
- * The env is `NPM_CLI_PROGRAM_GRANT`'s so the build's devDependencies survive,
- * and the program is pinned once, for the install and its retry.
- *
- * @param programs - builds npm with the install's environment
- * @param options - stderr, logger, extra install args, and an injectable runner
- * @returns the result of the (possibly retried) install
+ * @returns the result of the last command run: the first install, the clean when that fails,
+ * or the retry; `ok` is `false` when npm can't be resolved or started, too
+ * @throws `StdioError` - when `stderr.write` does, once npm is stopped
  */
 export const install_with_cache_healing = async (
 	programs: InstallPrograms,
@@ -219,7 +190,6 @@ export const install_with_cache_healing = async (
 	const first = await run(program, install_command_args);
 	if (first.ok) return first;
 
-	// heal only ETARGET-class failures, any other is surfaced as-is
 	if (!heal_cache || !is_etarget_error(first.detail, first.stderr)) {
 		return first;
 	}
@@ -243,14 +213,15 @@ export const install_with_cache_healing = async (
 };
 
 /**
- * Installed versions of the running Gro and the packages it depends on, keyed
- * by package name, with `null` for a package that isn't installed.
+ * Installed versions of a Gro package and the packages it depends on, keyed
+ * by package name, with `null` for one with no version to read, as when it isn't installed
+ * or its `package.json` can't be read.
  */
 export type GroPackageVersions = Map<string, string | null>;
 
 /**
- * Reads the `package.json` of the installed package at `dir`, which the install being checked
- * may have left broken, so one that can't be read counts as none.
+ * Reads the `package.json` of the installed package at `dir`. The install being checked
+ * may have left it broken, so one that can't be read counts as none.
  */
 const installed_package_json_load = async (
 	fs_paths: FsPaths,
@@ -287,17 +258,13 @@ const installed_version_load = async (
 };
 
 /**
- * Reads the installed versions of the Gro package at `gro_dir` and its
- * dependencies and peer dependencies, as they sit in `node_modules`. These are
- * the packages a running Gro has loaded, so comparing snapshots from before and
- * after an install tells whether the process is now stale.
- * Read from disk, not through the module system, whose cache keeps what it first loaded.
+ * Reads from disk the installed versions of the Gro package at `gro_dir` and of its dependencies
+ * and peer dependencies. A running Gro may have loaded any of them, so comparing snapshots from
+ * before and after an install (`gro_package_versions_diff`) tells whether the process may be stale.
  *
- * @param fs_paths - opens the `package.json` files, beneath the project or not
  * @param gro_dir - the Gro package directory, usually the running Gro's, `TaskContext`'s `gro.dir`
  * @param names - more packages to read beside the ones Gro's `package.json` names,
  *   so an after-install snapshot covers the deps an upgraded Gro dropped
- * @returns the versions keyed by package name, `@fuzdev/gro` included
  */
 export const gro_package_versions_load = async (
 	fs_paths: FsPaths,
@@ -322,13 +289,8 @@ export const gro_package_versions_load = async (
 };
 
 /**
- * Lists the packages whose installed version differs between two snapshots,
- * formatted as the name, the version before, an arrow, and the version after,
- * sorted by name.
- *
- * @param before - the snapshot from before the install
- * @param after - the snapshot from after the install
- * @returns one line per changed package, empty when nothing changed
+ * The packages whose installed version changed between two snapshots, sorted by
+ * name, a line for each with both versions. A missing version reads `none`.
  */
 export const gro_package_versions_diff = (
 	before: GroPackageVersions,
@@ -344,42 +306,33 @@ export const gro_package_versions_diff = (
 };
 
 /**
- * Options for `install_with_cache_healing_or_throw`,
- * with `fs_paths` and `gro_dir` exactly when `throw_if_gro_packages_changed` is set.
+ * Takes `fs_paths` and `gro_dir` exactly when `throw_if_gro_packages_changed` is set.
  */
 export type InstallOrThrowOptions = InstallCacheHealingOptions & {
-	/** clause appended after the command in the error, e.g. `'after version bump'` */
+	/** A clause after the command in the error, like `'after version bump'`. */
 	context?: string;
 } & (
 		| { throw_if_gro_packages_changed?: false; fs_paths?: undefined; gro_dir?: undefined }
 		| {
 				/**
-				 * Throw a `TaskError` when the install changed the installed version of Gro
-				 * or any of its dependencies. Set it when the task keeps running in this
-				 * process after installing (invoking other tasks, running gen), since this
-				 * process has the old versions loaded, and modules it imports afterward come
-				 * from the new ones, a mix that can fail in confusing ways. Rerunning the
-				 * command starts a process that loads only the new versions.
+				 * Throws when the install changed the installed version of Gro or of any of its
+				 * dependencies or peer dependencies. Set it when the task keeps running in this
+				 * process after installing (invoking other tasks, running gen): the process may
+				 * have loaded the old versions, and modules it imports afterward come from the
+				 * new ones, a mix that can fail in confusing ways.
 				 */
 				throw_if_gro_packages_changed: true;
-				/** reads the installed versions, as `gro_package_versions_load` does */
+				/** Reads the installed versions. */
 				fs_paths: FsPaths;
-				/** the Gro package directory to check, the running Gro's, `TaskContext`'s `gro.dir` */
+				/** The Gro package directory to check, the running Gro's, `TaskContext`'s `gro.dir`. */
 				gro_dir: string;
 		  }
 	);
 
 /**
- * `install_with_cache_healing` that throws a `TaskError` on failure instead of
- * returning the result, the shape every task callsite wants. The thrown
- * message names the exact command (including `install_args`), an optional
- * `context` clause, and the failure `detail`.
- *
- * @param programs - builds npm with the install's environment
- * @param options - same as `install_with_cache_healing`, plus the error's
- *   `context` clause and the `throw_if_gro_packages_changed` check
- * @throws TaskError when the install fails, even after a cache-heal retry, or
- *   with `throw_if_gro_packages_changed`, when it changed Gro or its dependencies
+ * `install_with_cache_healing`, throwing in place of a failed result.
+ * @throws TaskError when the install fails, naming the command and how it failed, or, with
+ *   `throw_if_gro_packages_changed`, when it succeeds and changed one of those packages
  */
 export const install_with_cache_healing_or_throw = async (
 	programs: InstallPrograms,

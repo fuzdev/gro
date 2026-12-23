@@ -36,10 +36,9 @@ export const GITHUB_REPO_MATCHER =
 
 /**
  * Loads the `package.json` in `dir`, or `PACKAGE_JSON_EMPTY` when there is none.
- * A broken one always fails, so it never passes for a project with none.
- * @param fs_paths - opens `dir`'s `package.json`
- * @param dir - absolute, or relative to the project; defaults to the project of `fs_paths`
- * @param cache - keyed by `dir` as given
+ * @param dir - absolute, or relative to the project of `fs_paths`, which it defaults to
+ * @param cache - keyed by `dir` as given, and filled with each file loaded; what it holds
+ * is returned as it is, unvalidated if it was loaded with `parse` as `false`
  * @param parse - whether to validate it against the `PackageJson` schema
  * @throws `TaskError` - when the file isn't valid JSON, holds no object, or, when `parse`, fails the schema
  * @throws `FsError` - when a file that's there can't be read
@@ -75,22 +74,21 @@ export const package_json_load = async (
 	return package_json;
 };
 
-/**
- * What `package_json_sync` found, for its caller to report.
- */
 export interface PackageJsonSyncResult {
 	/**
-	 * The updated `package.json` when it changed, otherwise the one the sync loaded,
-	 * on which it sets a library's regenerated `exports` before mapping, so when
-	 * `map_package_json` returns `null` this holds those `exports`, though nothing writes them.
+	 * The updated `package.json` when it changed, otherwise the one loaded. When
+	 * `map_package_json` returns `null`, that one still holds a library's regenerated `exports`,
+	 * which aren't written.
 	 */
 	package_json: PackageJson;
 	/**
-	 * Whether the file's contents differ from what the sync makes of it.
+	 * Whether the file's contents differ from the updated ones. A difference in formatting alone
+	 * counts.
 	 */
 	changed: boolean;
 	/**
-	 * Whether the `exports` differ, so a change with this `false` is to other fields or formatting.
+	 * Whether the file `changed` and its `exports` did, so a change with this `false` is to other
+	 * fields or formatting.
 	 */
 	exports_changed: boolean;
 }
@@ -98,15 +96,18 @@ export interface PackageJsonSyncResult {
 /**
  * Updates the `exports` of a SvelteKit library's `package.json` from the files in its lib directory,
  * then applies `map_package_json`, writing only when the contents change.
- * The caller reports the outcome, since only it knows whether anything was written.
- * @param fs_paths - opens `package.json`, the lib directory, and the directories the paths name
- * @param map_package_json - maps the updated `package.json`, or returns `null` to leave it unchanged
+ * The `exports` of a project that isn't one (`has_sveltekit_library`) stay as they are.
+ * @param map_package_json - maps the updated `package.json`, or returns `null` to leave
+ * the file unchanged
  * @param write - when `false`, reports whether it would change without writing
  * @param dir - the directory holding `package.json`, absolute or relative to the project;
  * defaults to the project of `fs_paths`
  * @param exports_dir - the directory whose files become the `exports`, relative to the project
- * (not to `dir`), defaults to `LIB_PATH`; the library check also reads the project's lib directory
- * @throws `TaskError` - when `package.json` isn't valid JSON or fails the schema
+ * (not to `dir`), defaults to `LIB_PATH`; whether the project is a library is
+ * read from its lib directory whatever this is
+ * @throws `TaskError` - when `package.json` isn't valid JSON or fails the schema, or what
+ * `map_package_json` returns fails it
+ * @throws `FsError` - when there's no `package.json`, or a file can't be read or written
  */
 export const package_json_sync = async (
 	fs_paths: FsPaths,
@@ -145,8 +146,7 @@ export const package_json_sync = async (
 
 /**
  * The Gro that's running, as the composition root finds it and passes it down,
- * so nothing imports Gro's `package.json`, and beside the Node-only bootstrap and loader,
- * only the Node root's `internal/node_platform.ts` reads its own module's URL, to find Gro.
+ * so no module imports Gro's `package.json`.
  */
 export interface GroPackage {
 	/**
@@ -162,9 +162,7 @@ export interface GroPackage {
 
 /**
  * Reads the text of the `package.json` in `dir`.
- * @param fs_paths - opens the file
- * @param dir - absolute, or relative to the project
- * @throws `FsError` - when the file can't be read
+ * @throws `FsError` - when the file is missing or can't be read
  */
 // TODO probably make this nullable and make callers handle failures
 const package_json_load_contents = async (fs_paths: FsPaths, dir: string): Promise<string> => {
@@ -190,9 +188,8 @@ const parse_json_contents = (fs_paths: FsPaths, dir: string, contents: string): 
 
 /**
  * Writes the `package.json` in `dir`.
- * @param fs_paths - opens the file
  * @param serialized_package_json - the file's contents, as `package_json_serialize` makes them
- * @param dir - absolute, or relative to the project; defaults to the project of `fs_paths`
+ * @param dir - absolute, or relative to the project of `fs_paths`, which it defaults to
  */
 export const package_json_write = async (
 	fs_paths: FsPaths,
@@ -204,27 +201,26 @@ export const package_json_write = async (
 };
 
 /**
- * Serializes a `package.json` as its file's contents, validating it against the `PackageJson` schema
- * and keeping the order of its keys.
- * Async because the schema's module loads on first use, so a command that never validates
- * a `package.json` doesn't load it.
- * @param package_json - the object to serialize
- * @returns the file's contents, indented by two spaces with a trailing newline
+ * Serializes a `package.json` as its file's contents, indented by two spaces with a trailing newline,
+ * validating it against the `PackageJson` schema and keeping the order of its keys.
  * @throws `Error` - when `package_json` fails the schema, listing every issue
  */
 export const package_json_serialize = async (package_json: PackageJson): Promise<string> =>
 	JSON.stringify(await parse_package_json(package_json), null, 2) + '\n';
 
 /**
- * Updates the `package.json` in `dir`. Writes to the filesystem only when contents change.
- * @param fs_paths - opens the file
+ * Updates the `package.json` in `dir`, writing only when its contents change,
+ * even if only in formatting.
  * @param update - maps the loaded `package.json`, or returns `null` to leave it unchanged;
  * its second argument is the file's JSON as read, before the schema parsed it,
  * which shares its nested objects with the first, so mutating one in place,
  * like `package_json.exports['.']`, changes the other too
- * @param dir - absolute, or relative to the project; defaults to the project of `fs_paths`
+ * @param dir - absolute, or relative to the project of `fs_paths`, which it defaults to
  * @param write - when `false`, reports whether it would change without writing
+ * @returns the updated `package.json` when it `changed`, otherwise the one loaded
  * @throws `TaskError` - when `package.json` isn't valid JSON or fails the schema
+ * @throws `FsError` - when there's no `package.json`, or it can't be read or written
+ * @throws `Error` - when what `update` returns fails the schema
  */
 export const package_json_update = async (
 	fs_paths: FsPaths,
@@ -256,19 +252,13 @@ export const package_json_update = async (
 const is_index = (path: string): boolean => path === 'index.ts' || path === 'index.js';
 
 /**
- * The `internal/` convention: modules under an `internal/` directory ship in
- * dist so public modules can import them, but they're not part of the public
- * surface. Each internal directory gets a `"./<dir>/internal/*": null` exports
- * entry blocking consumer imports (Node's explicit-exclusion form: the null
- * key best-matches the directory's subpaths ahead of the broader wildcards;
- * exports keys allow a single `*`, hence one key per directory rather than an
- * any-depth pattern). Tooling honors the same signal: `svelte-docinfo` skips
- * null-blocked subpaths during exports discovery and excludes `internal/`
- * directories from analysis at any depth by default.
+ * The `exports` key that blocks the path's outermost `internal` directory, which covers any
+ * nested one, or `null` for a public path. A file named `internal` is public.
  *
- * Returns the blocking key for the path's outermost `internal` directory
- * segment (which covers any nested ones), or `null` for a public path; a
- * file merely *named* `internal` is public.
+ * Modules under an `internal/` directory ship in `dist` so public modules can import them,
+ * but they aren't part of the public surface. A key like `./internal/*` mapped to `null` stops
+ * consumers importing them, as Node prefers it to the broader wildcards. A key allows
+ * a single `*`, so each directory gets its own. `svelte-docinfo` skips the blocked paths too.
  */
 const internal_export_key = (path: string): string | null => {
 	const segments = path.split('/');
@@ -279,13 +269,12 @@ const internal_export_key = (path: string): string | null => {
 
 /**
  * The `exports` of a SvelteKit library whose exported directory holds `paths`.
- * Every value is a fixed shape the schema accepts, so this doesn't validate;
- * `package_json_sync` validates the whole `package.json` that holds them.
+ * It always has `./package.json`, and `.` when `paths` has an `index.ts` or `index.js`.
+ * A kind of file (JS or TS, Svelte, JSON, CSS) gets a wildcard when a public path has it, and
+ * each outermost `internal/` directory a key set to `null`, which blocks importing what's in it.
  * @param paths - the files of the exported directory, relative to it
  */
 export const package_json_to_exports = (paths: Array<string>): PackageJsonExports => {
-	// wildcard flags come from the public files only, as internal files can't
-	// justify a wildcard whose internal subpaths the null keys then block
 	const internal_keys: Set<string> = new Set();
 	const public_paths: Array<string> = [];
 	for (const path of paths) {
@@ -354,6 +343,11 @@ export const package_json_to_exports = (paths: Array<string>): PackageJsonExport
 
 const IMPORT_PREFIX = './' + SVELTEKIT_DIST_DIRNAME + '/';
 
+/**
+ * The owner and name of the GitHub repo in `repository`, or `undefined` when it names none
+ * that `GITHUB_REPO_MATCHER` matches. The forms `owner/repo`, `github:owner/repo`,
+ * and `git@github.com:owner/repo` aren't matched.
+ */
 export const package_json_parse_repo_url = (
 	package_json: PackageJson
 ): { owner: string; repo: string } | undefined => {
@@ -374,7 +368,7 @@ export const package_json_parse_repo_url = (
 	return { owner: owner!, repo: repo! };
 };
 
-// the `package.json` in `dir` for display, relative to the project
+/** The path of the `package.json` in `dir`, for display, relative to the project. */
 const print_package_json_path = (fs_paths: FsPaths, dir: string): string =>
 	print_path(posix_join(dir, PACKAGE_JSON_FILENAME), fs_paths.project.path);
 
@@ -396,7 +390,8 @@ const parse_package_json_from = async (source: string, value: unknown): Promise<
 };
 
 /**
- * Parses a `PackageJson` object but preserves the order of the original keys.
+ * Parses a `package.json` value, preserving the order of its keys.
+ * @throws `Error` - when `value` fails the schema, listing every issue
  */
 const parse_package_json = async (value: any): Promise<PackageJson> =>
 	to_original_key_order(
@@ -408,11 +403,11 @@ const parse_package_json = async (value: any): Promise<PackageJson> =>
 		value
 	);
 
-// the schema's module, loaded on first use: most commands read a `package.json` without validating it
+/** The schema, loaded on first use: most commands read a `package.json` without validating it. */
 const import_package_json_schema = async (): Promise<typeof PackageJson> =>
 	(await import('@fuzdev/fuz_util/package_json.ts')).PackageJson;
 
-// `parsed` with its keys in the order `value`, what it was parsed from, has them
+/** `parsed` with its keys in the order `value`, what it was parsed from, has them. */
 const to_original_key_order = (parsed: PackageJson, value: any): PackageJson => {
 	const keys = Object.keys(value);
 	return Object.fromEntries(
@@ -446,14 +441,9 @@ export const package_json_has_dependency = (dep_name: string, package_json: Pack
 	Object.hasOwn(package_json.dependencies ?? {}, dep_name);
 
 /**
- * Whether the project's `package.json` declares `dep_name` as a direct dependency,
- * the rule a builtin follows before running a tool, so what runs is what `package.json` names.
- * Peer deps don't count - a package peered on a tool is built to work with one,
- * which says nothing about whether the package runs the tool on itself.
- * Read without the schema, as only its dependencies matter.
- * @param fs_paths - reads the project's `package.json`
- * @param dep_name - the package name, like `vitest` or `eslint`
- * @returns whether the project declares `dep_name`
+ * Whether the project's `package.json` declares `dep_name` as a direct dependency, as
+ * `package_json_has_dependency` counts them, read without validating it against the schema.
+ * A builtin checks this before running a tool, so what runs is what `package.json` names.
  * @throws `TaskError` or `FsError` - as `package_json_load` does, for a broken `package.json`
  */
 export const project_has_dependency = async (
@@ -470,11 +460,14 @@ export interface PackageJsonDep {
 	version: string;
 }
 
+/**
+ * The direct dependencies, each name once: its version from `dependencies`, else
+ * `devDependencies`, else `peerDependencies`. `optionalDependencies` aren't read.
+ */
 export const package_json_extract_dependencies = (
 	package_json: PackageJson
 ): Array<PackageJsonDep> => {
 	const deps_by_name: Map<string, PackageJsonDep> = new Map();
-	// Earlier versions override later ones, so peer deps goes last.
 	const add_deps = (deps: Record<string, string> | undefined) => {
 		if (!deps) return;
 		for (const [name, version] of Object.entries(deps)) {

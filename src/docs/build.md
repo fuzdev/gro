@@ -286,14 +286,13 @@ Within these directories:
 - **symlinks** - skipped (not hashed or tracked)
 - **directories** - recursively scanned for regular files
 
-This ensures cache validation is comprehensive
-while avoiding issues with symlink handling across platforms.
+A file added since, a changed mode, or a removed symlink isn't detected.
 
 ### security
 
 The cache uses BLAKE3 hashing for:
 
-- **output file integrity** - detects corruption and edits to outputs
+- **output file integrity** - detects a recorded output whose contents changed
 - **config change detection** - `build_cache_config` is stored only as a hash and never logged raw;
   the hash is unkeyed, so it hides only high-entropy values
   (see [security considerations](config.md#security-considerations))

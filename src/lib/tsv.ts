@@ -2,38 +2,18 @@
  * The tsv host module: tsv's formatters for TypeScript, Svelte, and CSS, its import-records
  * parse, and its gitignore-style matcher, reaching nothing.
  *
- * A formatter takes the source and returns `{ok: true, code}`, or `{ok: false, error}` for a
- * source it can't format: one that doesn't parse (`kind: 'parse'`), or, from `format_svelte`
- * alone, one that parses but can't be printed without changing its meaning (`kind:
- * 'refused'`). An import parse returns `{ok: true, hasModuleSyntax, records}`, every request in
- * source order, or the same `{ok: false, error}` for a source that doesn't parse. An error is a
- * plain object: its one-line `message`, the `frame` under it (`${message}\n${frame}` is what the
- * `tsv` CLI prints), and its span as UTF-16 offsets, `start` and `end`, and their `loc`, a
- * 1-based line and a 0-based column. Every offset indexes the caller's source, but a Svelte or
- * CSS document's, which index it with a leading byte-order mark removed. A formatter's `code`
- * drops a leading byte-order mark, kept only ahead of a U+FEFF that begins a Svelte or CSS
- * document's content.
+ * What a function concludes about a source is returned, one that doesn't parse included
+ * (`TsvError`). What it can't take is thrown as a `TypeError`: a source that isn't a string or
+ * isn't well-formed UTF-16, and options that are neither `null` nor an object or that hold
+ * a key or a value the function doesn't take. Options are read as data, so no code of
+ * a caller's runs: a proxy and a getter are refused too.
  *
- * What a function refuses it throws as a `TypeError`, its text tsv's own: a source that isn't a
- * string or isn't well-formed UTF-16, and options that aren't an object, name a key the
- * function doesn't take, or hold a `sourceType` that isn't `'script'` or `'module'`, a key
- * TypeScript's functions alone take. Options are read as data, so no code of a caller's runs: a
- * proxy, revoked or not, and a `sourceType` that is a getter are refused by texts of Gro's own.
- * With no `sourceType`, TypeScript is read as a module, retried as a script when that fails to
- * parse; a set one is exact.
- *
- * An ignore stack matches paths, relative to a root and `/`-separated, against gitignore-style
- * layers, each anchored at a directory relative to the same root (`''` the root itself) and
- * pushed shallowest-first: `.gitignore` layers, then override layers (`.formatignore`, or a
- * `.prettierignore` read in its place) applied after every `.gitignore` one. Precedence is push
- * order, so a deeper layer pushed before a shallower one loses to it, where git would have the
- * deeper one win. A stack is frozen,
- * null-prototype, and recognized by its methods, which throw a `TypeError` called on any other
- * object, and lives as long as it can be reached, with no call to end it.
+ * Every offset is in UTF-16 code units and indexes the caller's source, except in a Svelte or CSS
+ * document, where it indexes the source with a leading byte-order mark removed.
  *
  * This is the Node implementation, which runs on the Node gro, over tsv's N-API binding,
  * `@fuzdev/tsv`. On gro the module is the runtime's own, over tsv's crates, and grant-free, so
- * the project and every package may import it.
+ * the project and every package may import it. The rest is in `src/docs/host_modules.md` §tsv.
  *
  * @module
  */
@@ -55,9 +35,9 @@ const { isArray } = Array;
 const { stringify } = JSON;
 
 /**
- * The parse goal of TypeScript's functions: at `'script'`, `await` is an identifier and
- * `import`, `export`, and `import.meta` are syntax errors, and the source is sloppy unless its
- * own `"use strict"` makes it strict.
+ * The parse goal of TypeScript's functions. At `'script'`, `await` is an identifier, and module
+ * syntax, such as `import a from 'b'`, a top-level `export`, or `import.meta`, is a syntax error.
+ * The source is sloppy unless its own `"use strict"` makes it strict.
  */
 export type TsvSourceType = 'script' | 'module';
 
@@ -65,7 +45,7 @@ export type TsvSourceType = 'script' | 'module';
  * The options of TypeScript's functions.
  */
 export interface TsvTypeScriptOptions {
-	/** The parse goal: exact when set, else a module retried as a script. */
+	/** The parse goal: exact when set, else a module, retried as a script when it doesn't parse. */
 	sourceType?: TsvSourceType | undefined;
 }
 
@@ -115,7 +95,8 @@ export interface TsvFailure {
 
 /**
  * What a formatter returns: the formatted source, the same string when it was formatted already,
- * or why it didn't format.
+ * or why it didn't format. `code` drops a leading byte-order mark, kept only ahead of a U+FEFF
+ * that begins a Svelte or CSS document's content.
  */
 export type TsvFormatResult = { ok: true; code: string } | TsvFailure;
 
@@ -132,29 +113,45 @@ export interface TsvSpan {
  */
 export interface TsvImportRecord extends TsvSpan {
 	/**
-	 * An `import` declaration, an `export ... from`, an `import()`, or an `import x =
-	 * require('y')`.
+	 * An `import` declaration, an `export ... from`, an `import()`, or an
+	 * `import x = require('y')`.
 	 */
 	kind: 'static' | 're_export' | 'dynamic' | 'import_equals';
-	/** The specifier's decoded value and span, `null` for a computed `import()`. */
+	/**
+	 * The specifier's decoded value and its span inside the quotes, `null` for a computed
+	 * `import()`.
+	 */
 	specifier: (TsvSpan & { value: string }) | null;
-	/** `'statement'` for `import type`, `'specifiers'` when every specifier is `type`. */
+	/**
+	 * `'statement'` for `import type` or `export type`, `'specifiers'` when there are specifiers
+	 * and each is `type`, else `null`.
+	 */
 	typeOnly: null | 'statement' | 'specifiers';
 	/** The import's phase, of the source-phase and deferred-import proposals. */
 	phase: null | 'source' | 'defer';
-	/** The span of its `with { ... }` attributes. */
+	/**
+	 * The span of its `with { ... }` attributes, or of an `import()`'s whole options argument,
+	 * `null` when there is none.
+	 */
 	attributes: TsvSpan | null;
 }
 
 /**
- * What an import parse returns: the requests and whether the source uses syntax only a module
- * parses, or why it didn't parse.
+ * What an import parse returns: every request in source order and whether the source uses syntax
+ * only a module parses, or why it didn't parse.
  */
 export type TsvImportsResult =
 	{ ok: true; hasModuleSyntax: boolean; records: Array<TsvImportRecord> } | TsvFailure;
 
 /**
- * A stack of gitignore-style layers matching paths relative to its root.
+ * A stack of gitignore-style layers matching `/`-separated paths relative to its root.
+ * Each layer is anchored at a directory relative to the same root, `''` for the root itself.
+ *
+ * The override layers, `.formatignore` and `.prettierignore`, apply after every `.gitignore` one.
+ * Within each group a later push wins, so push a shallower directory's layer first: a deeper one
+ * pushed before it loses to it, where git would have the deeper one win.
+ *
+ * Its methods throw a `TypeError` when called on any other object, a proxy of a stack included.
  */
 export interface TsvIgnoreStack {
 	/**
@@ -359,7 +356,7 @@ const NOT_A_STACK = "an ignore stack's methods are called on an ignore stack, no
 const NOT_A_LAYER = "an ignore layer's anchor and content are strings";
 const NOT_A_PATH = 'is_ignored takes a path string and an is_dir boolean';
 
-// the key only this module holds, so a stack's `constructor` can't make another stack
+/** The key only this module holds, so a stack's `constructor` can't make another stack. */
 const STACK_KEY = Symbol('tsv ignore stack');
 
 class NodeIgnoreStack implements TsvIgnoreStack {

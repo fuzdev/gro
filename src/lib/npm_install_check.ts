@@ -3,11 +3,10 @@
  * read from the files npm writes, with no npm process: `package.json`'s dependency specs
  * against the lockfile's root entry, the lockfile against npm's hidden lockfile
  * `node_modules/.package-lock.json`, and each installed package's version against the lockfile.
+ * A workspace member's own specs aren't compared.
  *
- * It's a review signal against mistakes, like pulling without installing,
- * so a check that ran against another install than the locked one says so and names `npm i`.
- * It's no boundary: anything that can write `node_modules` can make it pass,
- * and installing is outside what Gro confines.
+ * It catches mistakes, like pulling without installing. It's no boundary: anything that can
+ * write `node_modules` can make it pass.
  *
  * @module
  */
@@ -28,15 +27,18 @@ import { TaskError } from './task_error.ts';
 
 /**
  * How the install differs from what `package.json` and the lockfile say:
- * - `spec` - a `package.json` dependency spec differs from the lockfile's root entry
+ * - `spec` - a `package.json` dependency spec differs from the lockfile's root entry. A package
+ *   in both `dependencies` and `optionalDependencies` is compared by its optional spec alone
  * - `no_hidden_lockfile` - npm's hidden lockfile is missing while a package is locked to install,
  *   so nothing records the install
  * - `unrecorded` - a locked package isn't in the hidden lockfile
  * - `differs` - a locked package's `version`, `resolved`, `integrity`, or `link`
  *   differs from the hidden lockfile's
  * - `extraneous` - the hidden lockfile records a package the lockfile doesn't lock
- * - `not_installed` - a locked package has no installed `package.json`
- * - `version` - an installed package's version differs from the locked one, or it has none
+ * - `not_installed` - a locked package has no installed `package.json`, or for one locked as
+ *   a `link`, nothing is there
+ * - `version` - an installed package's version isn't the locked one. One that `npm publish`
+ *   would clean to the locked one matches, like `v1.2.3` for a locked `1.2.3`
  */
 export type NpmInstallMismatchKind =
 	| 'spec'
@@ -47,9 +49,6 @@ export type NpmInstallMismatchKind =
 	| 'not_installed'
 	| 'version';
 
-/**
- * One way the install differs, with the package or field it's about.
- */
 export interface NpmInstallMismatch {
 	kind: NpmInstallMismatchKind;
 	/**
@@ -61,8 +60,8 @@ export interface NpmInstallMismatch {
 }
 
 /**
- * What `npm_install_check` found: the install unchecked, with why,
- * or checked, with each mismatch and the linked packages it skipped.
+ * What `npm_install_check` found: the install unchecked, with why, or checked, with each mismatch,
+ * none when the install matches.
  */
 export type NpmInstallCheck =
 	| { checked: false; reason: string }
@@ -70,13 +69,15 @@ export type NpmInstallCheck =
 			checked: true;
 			mismatches: Array<NpmInstallMismatch>;
 			/**
-			 * The lockfile's keys of the installed packages that are symlinks, like an `npm link`
-			 * or a `file:` dependency, whose versions follow their source, not the lockfile.
+			 * The lockfile's keys of the installed packages that are symlinks, like an `npm link`,
+			 * a `file:` dependency, or a workspace member, and of those beneath a directory linked
+			 * from outside the project, like a scope or a workspace member. Their versions follow
+			 * their source, so neither they nor the keys beneath them are checked.
 			 */
 			linked: Array<string>;
 	  };
 
-// the `package.json` fields npm records in the lockfile's root entry
+/** The `package.json` fields compared to the lockfile's root entry. */
 const DEPENDENCY_FIELDS = [
 	'dependencies',
 	'devDependencies',
@@ -84,7 +85,7 @@ const DEPENDENCY_FIELDS = [
 	'peerDependencies'
 ] as const;
 
-// the fields of a locked package the hidden lockfile repeats
+/** The fields of a locked package compared to its entry in the hidden lockfile. */
 const LOCKED_FIELDS = ['version', 'resolved', 'integrity', 'link'] as const;
 
 interface LockEntry {
@@ -100,12 +101,8 @@ interface LockEntry {
  * Checks the project's npm install against its `package.json` and `package-lock.json`,
  * reading only those, the hidden lockfile, and the installed packages' `package.json` files.
  * A package locked as `optional`, which npm may leave uninstalled, isn't missing when it's absent.
- * A package installed as a symlink is skipped, as is one beneath a scope directory linked
- * from outside the project.
- * @param fs_paths - reads the project's files
  * @returns `checked: false` with no `package-lock.json`, a lockfile with no `packages`
- * (`lockfileVersion` 1), or a `node_modules` that's a symlink, not followed,
- * else the mismatches, empty when the install matches
+ * (`lockfileVersion` 1), or a `node_modules` that's a symlink
  * @throws `TaskError` - when `package.json`, the lockfile, the hidden lockfile,
  * or an installed package's `package.json` isn't valid JSON
  * @throws `FsError` - when reading one fails other than by its absence
@@ -168,7 +165,7 @@ export const npm_install_check = async (fs_paths: FsPaths): Promise<NpmInstallCh
 				try {
 					return (await project.stat(key, { follow: false }))?.kind === 'symlink' ? key : null;
 				} catch (error) {
-					// beneath a scope directory linked from outside the project, linked as it is
+					// beneath a directory linked from outside the project, linked as it is
 					if (is_fs_error(error, 'outside_root')) return key;
 					throw error;
 				}
@@ -271,13 +268,20 @@ export const npm_install_check = async (fs_paths: FsPaths): Promise<NpmInstallCh
 	return { checked: true, mismatches, linked };
 };
 
-// a lockfile key for an installed package, `node_modules/a`, a nested `node_modules/a/node_modules/b`,
-// or `packages/m/node_modules/a` in a workspace member, not the root `''` or a member itself
+/**
+ * Whether a lockfile key names an installed package: `node_modules/a`, a nested
+ * `node_modules/a/node_modules/b`, or `packages/m/node_modules/a` in a workspace member.
+ * The root `''` isn't, nor a link's target, unless its path holds a `node_modules`, which
+ * `npm_install_check` leaves out.
+ */
 const is_installed_key = (key: string): boolean =>
 	('/' + key).includes('/' + NODE_MODULES_DIRNAME + '/') && key !== NPM_HIDDEN_LOCKFILE_PATH;
 
-// npm leaves an `optional` package uninstalled when it fails or doesn't support the platform.
-// Any other fails the install instead, one with an `os` or `cpu` or a `devOptional` one included.
+/**
+ * Whether npm may have left a locked package uninstalled, as it does an `optional` one that fails
+ * or doesn't support the platform. Any other fails the install instead, one with an `os` or `cpu`
+ * or a `devOptional` one included.
+ */
 const may_be_absent = (locked: Record<string, unknown>, key: string): boolean => {
 	const entry = to_lock_entry(locked[key]);
 	if (entry.optional === true) return true;
@@ -289,8 +293,12 @@ const may_be_absent = (locked: Record<string, unknown>, key: string): boolean =>
 	);
 };
 
-// `npm publish` registers a version without the spaces, the leading `v` or `=`, and the build metadata
-// that the package's own `package.json` keeps, so an install from the registry locks it without them
+/**
+ * An installed version as `npm publish` registers it: without the spaces, the leading `v` or `=`,
+ * and the build metadata that the package's own `package.json` keeps. An install from the registry
+ * locks this one. One from a tarball locks the version as written, so the check also compares
+ * the installed version as it is.
+ */
 const to_clean_version = (version: unknown): unknown =>
 	typeof version === 'string'
 		? version
@@ -308,7 +316,9 @@ const to_lock_entry = (value: unknown): LockEntry => to_record(value) ?? {};
 
 const to_shown = (value: unknown): string => (value === undefined ? 'none' : JSON.stringify(value));
 
-// the JSON object at `path` in the project, `null` when nothing's there
+/**
+ * The JSON object at `path` in the project, `null` when nothing's there, `{}` for JSON of another type.
+ */
 const read_json = async (project: FsDir, path: string): Promise<Record<string, unknown> | null> => {
 	const contents = await project.read_text_if_exists(path);
 	if (contents === null) return null;

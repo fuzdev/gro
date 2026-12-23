@@ -1,22 +1,19 @@
 /**
  * Git over a `SpawnProgram`: each function takes the `git` handle `to_git_program` built
  * from a composition root's spawn or a builtin's `host.programs`, and a `cwd` handle in its
- * options. The root or the builtin's grant decides the environment and `git` is pinned, so nothing here reads `PATH` or the host's environment.
+ * options. The root or the builtin's grant decides the environment.
  *
  * A read of the local repo captures with `out`, where a child with no inherited stdio leads
  * its own group and loses the terminal. Anything that may prompt runs with `run`, which stays
  * in the terminal's foreground group so `/dev/tty` still reaches ssh, a credential helper,
- * or a gpg pinentry: every `fetch`, `pull`, `push`, `ls-remote`, `checkout`, `commit`,
- * and `reset`. `branch -D` can't prompt, and runs with `run` so its output reaches the user.
- * No function here parses a remote call's output.
+ * or a gpg pinentry: every call to a remote, and `checkout`. `branch -D` can't prompt, and runs
+ * with `run` so its output reaches the user.
  *
  * A branch or tag name from a caller passes `assert_git_ref_name` before it reaches git, so it
  * is never a refspec like `:deploy` or `a:b`, a pattern like `ma*`, or a shorthand like `@{-1}`.
- * It's still a name git resolves, so `git_checkout` detaches `HEAD` for a tag or a short hash,
- * but it's never a path.
- * An origin goes into argv after `--end-of-options`, as a ref name does
- * too, so one beginning with `-` can't be read as an option like `--upload-pack`. `git pull`
- * drops that marker before it calls `git fetch`, so `git_pull` refuses such an origin itself.
+ * An origin and a ref name go into argv after `--end-of-options`, so one beginning with `-`
+ * can't be read as an option like `--upload-pack`. `git pull` drops that marker, so `git_pull`
+ * refuses such an origin.
  *
  * @module
  */
@@ -55,17 +52,13 @@ export const GIT_LOCAL_PASS_ENV: ReadonlyArray<string> = Object.freeze([
 export const GitOrigin = s.flavor(s.string, 'GitOrigin');
 export type GitOrigin = s.Infer<typeof GitOrigin>;
 
-/**
- * A git branch's name.
- */
 export const GitBranch = s.flavor(s.string, 'GitBranch');
 export type GitBranch = s.Infer<typeof GitBranch>;
 
 /**
- * What finds `git` with its environment already fixed, a builtin's `host.programs`
- * granted the `git_cli` role, whose grant decides the environment.
- * `BuiltinPrograms`' `find` takes the role alone and fits it;
- * the `name` nothing passes keeps a root's `Spawn` out, whose `find` takes options second.
+ * What finds `git` with its environment already fixed: a builtin's `host.programs`
+ * granted the `git_cli` role. Nothing passes `name`, which is there so that a root's `Spawn`,
+ * whose `find` takes options second, doesn't fit the type.
  */
 export interface GitFinder {
 	find(role: 'git_cli', name?: string): SpawnProgram | null;
@@ -118,11 +111,11 @@ const git_out = async (
 const has_escaped_character = (name: string): boolean => escape_controls(name) !== name;
 
 /**
- * Whether `name` is one plain ref name, by the rules of `git check-ref-format --branch` plus
- * refusals for names it allows but a command reads as more than a branch: a leading `+`,
- * which forces a refspec, a leading `refs/`, which names a ref of any kind, and `@` and
- * `@{-1}`-style shorthands, which that command expands, and refusing a character gro's printer
- * escapes (`has_escaped_character`). A branch can still have a name like `feature/a.b`, or one with a letter outside ASCII.
+ * Whether `name` is one plain ref name, by the rules of `git check-ref-format --branch` and
+ * stricter. It also refuses a leading `+`, which forces a refspec, a leading `refs/`, which names
+ * a ref of any kind, `@`, which git reads as `HEAD`, `@{-1}`-style shorthands, which that command
+ * expands, and a character gro's printer escapes (`has_escaped_character`). A name like `feature/a.b`,
+ * or one with a letter outside ASCII, is still fine.
  */
 const is_plain_git_ref_name = (name: string): boolean => {
 	if (name === 'HEAD' || name === '@' || /^(?:[-+]|refs\/)/.test(name)) return false;
@@ -133,9 +126,9 @@ const is_plain_git_ref_name = (name: string): boolean => {
 };
 
 /**
- * Refuses a name git would read as more than one ref. Every function here taking a ref name
- * from a caller goes through this one check, and a caller can run it first, to refuse a name
- * before any git call.
+ * Refuses a name git would read as more than one plain ref. Every function here that takes a
+ * ref name runs it, and a caller can run it first, to refuse a name before any git call.
+ * What passes is still a name git resolves: `git_checkout` detaches `HEAD` for a tag or a short hash.
  * @param name - the branch or tag name
  * @param what - which it names, for the refusal
  * @throws `TaskError` - if `name` isn't one plain ref name
@@ -178,7 +171,7 @@ const to_final_branch = async (
  * Returns the current git branch name, or the literal string `HEAD` on a detached `HEAD`,
  * which callers comparing it to a branch name read as not that branch.
  * @throws `TaskError` - on an unborn branch, one with no commits yet
- * @throws Error - if `git` prints no name, as outside a repo, or was stopped or truncated
+ * @throws Error - if `git` prints no name, as outside a repo, was stopped, or its output was truncated
  */
 export const git_current_branch_name = async (
 	git: SpawnProgram,
@@ -199,7 +192,9 @@ export const git_current_branch_name = async (
 
 /**
  * Checks if a remote git branch exists. Contacts the remote, so it may prompt.
- * @throws `TaskError` - if the branch isn't one plain ref name, as on a detached `HEAD`
+ * @param branch - defaults to the current branch
+ * @throws `TaskError` - if `branch` isn't one plain ref name, or without it, when the current
+ * branch is unborn or `HEAD` is detached
  * @throws Error - if `git ls-remote` fails for a reason other than the branch not existing
  */
 export const git_remote_branch_exists = async (
@@ -228,8 +223,9 @@ export const git_remote_branch_exists = async (
 };
 
 /**
- * Checks if a local git branch exists.
+ * Checks if a local git branch exists, `false` too outside a repo, or in one git can't read.
  * @throws `TaskError` - if `branch` isn't one plain ref name
+ * @throws Error - if `git` was stopped rather than exiting
  */
 export const git_local_branch_exists = async (
 	git: SpawnProgram,
@@ -246,7 +242,7 @@ export const git_local_branch_exists = async (
 };
 
 /**
- * @returns `true` if the local tag exists
+ * Checks if a local tag exists, `false` too outside a repo, or in one git can't read.
  * @throws `TaskError` - if `tag` isn't one plain ref name
  * @throws Error - if `git` was stopped rather than exiting
  */
@@ -265,7 +261,8 @@ export const git_tag_exists = async (
 };
 
 /**
- * @returns the subject line of the commit `HEAD` points at, or `null` when there is none
+ * The subject line of the commit `HEAD` points at, or `null` when git gives none: on an unborn
+ * branch, outside a repo, or in a repo git can't read.
  * @throws Error - if `git` was stopped rather than exiting, or its output was truncated
  */
 export const git_head_subject = async (
@@ -276,9 +273,6 @@ export const git_head_subject = async (
 	return spawn_result_is_ok(output) ? output.stdout.trim() : null;
 };
 
-/**
- * Git workspace status flags indicating which types of changes are present.
- */
 export interface GitWorkspaceStatus {
 	unstaged_changes: boolean;
 	staged_changes: boolean;
@@ -290,9 +284,6 @@ export interface GitWorkspaceStatus {
  *
  * Format: `XY path\0` where `X` is the staged status (index), `Y` the unstaged status
  * (work tree), and `path` is unescaped, with renames and copies as `XY new\0old\0`.
- * Submodule-specific status codes are interpreted as changes.
- *
- * @param stdout - the raw output from `git status --porcelain -z`
  */
 export const git_parse_workspace_status = (stdout: string): GitWorkspaceStatus => {
 	const entries = stdout.split('\0').filter(Boolean);
@@ -366,20 +357,17 @@ export const git_check_workspace = async (
 };
 
 /**
- * @returns `true` if the workspace has no changes at all
+ * Whether the workspace has no changes at all, untracked files included.
  */
 export const git_workspace_is_clean = (status: GitWorkspaceStatus): boolean =>
 	!status.unstaged_changes && !status.staged_changes && !status.untracked_files;
 
 /**
- * @returns `true` if the workspace has no unstaged changes and no untracked files (staged changes are OK)
+ * Whether the workspace has no unstaged changes and no untracked files. Staged changes are fine.
  */
 export const git_workspace_is_fully_staged = (status: GitWorkspaceStatus): boolean =>
 	!status.unstaged_changes && !status.untracked_files;
 
-/**
- * Converts a workspace status to a human-readable message.
- */
 export const git_workspace_status_message = (status: GitWorkspaceStatus): string => {
 	if (git_workspace_is_clean(status)) return 'workspace is clean';
 	const issues: Array<string> = [];
@@ -390,9 +378,9 @@ export const git_workspace_status_message = (status: GitWorkspaceStatus): string
 };
 
 /**
- * A directory that isn't in a repo has nothing uncommitted, so it reads as clean here;
+ * A message naming the workspace's changes, staged, unstaged, or untracked, or `null` if it's clean.
+ * A directory that isn't in a repo reads as clean here;
  * `git_check_workspace` reports it for a caller that needs a repo.
- * @returns an error message if the git workspace has any unstaged or uncommitted changes, or `null` if it's clean
  */
 export const git_check_clean_workspace = async (
 	git: SpawnProgram,
@@ -403,8 +391,9 @@ export const git_check_clean_workspace = async (
 };
 
 /**
- * A directory that isn't in a repo reads as fully staged here, as `git_check_clean_workspace` reads it clean.
- * @returns an error message if the git workspace has any unstaged changes or untracked files, or `null` if fully staged
+ * A message naming the workspace's changes if any are unstaged or untracked, or `null` if it's
+ * fully staged. A directory that isn't in a repo reads as fully staged here, as
+ * `git_check_clean_workspace` reads it clean.
  */
 export const git_check_fully_staged_workspace = async (
 	git: SpawnProgram,
@@ -443,7 +432,8 @@ export type GitUpstreamStatus =
  * keeps; a program built with `pass_env: 'all'` and a translated locale throws on them instead
  * of reading a kind, so build `git` with `GIT_LOCAL_PASS_ENV`.
  * @returns the status, or `null` for a directory that isn't in a repo, as `git_check_workspace` does
- * @throws `TaskError` - if it failed on a repo it couldn't read, or on an unborn branch, which has no commits to check
+ * @throws `TaskError` - if it failed on a repo it couldn't read, or on an unborn branch, which has
+ * no commits to check, unless it reads as `gone`, as in a clone of an empty repo, or `local_upstream`
  * @throws Error - if `git` was stopped rather than exiting, or its output was truncated
  */
 export const git_check_upstream = async (
@@ -508,15 +498,12 @@ export const git_check_upstream = async (
 };
 
 /**
- * @returns `true` if `HEAD` is on a branch whose remote upstream has every one of its commits
+ * Whether `HEAD` is on a branch whose remote upstream has every one of its commits,
+ * as of the last fetch.
  */
 export const git_head_is_on_upstream = (status: GitUpstreamStatus): boolean =>
 	status.kind === 'tracking' && status.ahead === 0;
 
-/**
- * Converts an upstream status to a human-readable message, for a caller to add what it
- * refuses or records.
- */
 export const git_upstream_status_message = (status: GitUpstreamStatus): string => {
 	switch (status.kind) {
 		case 'detached':
@@ -552,7 +539,8 @@ const run_git_fetch = async (
 };
 
 /**
- * Calls `git fetch`. Contacts the remote, so it may prompt.
+ * Calls `git fetch`, for `branch` alone when it's given, whose local branch stays where it is
+ * (`git_fetch_force` moves it). Contacts the remote, so it may prompt.
  * @throws `TaskError` - if `branch` isn't one plain ref name
  * @throws Error - if the underlying git command fails
  */
@@ -570,7 +558,7 @@ export const git_fetch = async (
  * Sets the local `branch` to the remote's, even when that drops commits only the local one has,
  * as the refspec `+branch:branch`. Contacts the remote, so it may prompt.
  * @throws `TaskError` - if `branch` isn't one plain ref name
- * @throws Error - if the underlying git command fails
+ * @throws Error - if the underlying git command fails, as when `branch` is checked out
  */
 export const git_fetch_force = async (
 	git: SpawnProgram,
@@ -583,10 +571,12 @@ export const git_fetch_force = async (
 };
 
 /**
- * Calls `git checkout`.
- * @returns the previous branch name, if it changed
+ * Calls `git checkout`. By git's default, a `branch` that isn't local and is on exactly one
+ * remote is created, tracking the remote's.
+ * @returns the previous branch's name, `HEAD` if it was detached, or `null` if `branch` was
+ * checked out already
  * @throws `TaskError` - if `branch` isn't one plain ref name, or the current branch is unborn
- * @throws Error - if the underlying git command fails
+ * @throws Error - if the underlying git command fails, as for a name that's no ref, even if it's a path
  */
 export const git_checkout = async (
 	git: SpawnProgram,
@@ -632,7 +622,9 @@ export const git_pull = async (
 
 /**
  * Calls `git push`. Contacts the remote, so it may prompt.
- * @throws `TaskError` - if the branch isn't one plain ref name, as on a detached `HEAD`
+ * @param branch - defaults to the current branch
+ * @throws `TaskError` - if `branch` isn't one plain ref name, or without it, when the current
+ * branch is unborn or `HEAD` is detached
  * @throws Error - if the underlying git command fails
  */
 export const git_push = async (
@@ -656,7 +648,10 @@ export const git_push = async (
 
 /**
  * Calls `git push`, setting upstream if the remote branch does not yet exist.
- * @throws `TaskError` - if the branch isn't one plain ref name, as on a detached `HEAD`
+ * Contacts the remote, so it may prompt.
+ * @param branch - defaults to the current branch
+ * @throws `TaskError` - if `branch` isn't one plain ref name, or without it, when the current
+ * branch is unborn or `HEAD` is detached
  * @throws Error - if the underlying git command fails
  */
 export const git_push_to_create = async (
@@ -671,7 +666,7 @@ export const git_push_to_create = async (
 };
 
 /**
- * Deletes a branch locally.
+ * Deletes a branch locally, even one that isn't merged.
  * @throws `TaskError` - if `branch` isn't one plain ref name
  * @throws Error - if the underlying git command fails
  */
@@ -692,9 +687,8 @@ export const git_delete_local_branch = async (
 };
 
 /**
- * Returns the hash of the commit `HEAD` points at, or `null` when there is none:
- * an unborn branch, or a directory that isn't a repo.
- * A detached `HEAD` reads as its commit.
+ * Returns the hash of the commit `HEAD` points at, or `null` when git gives none: on an unborn
+ * branch, outside a repo, or in a repo git can't read.
  * @throws Error - if `git` was stopped rather than exiting, or its output was truncated
  */
 export const git_current_commit_hash = async (
@@ -712,7 +706,7 @@ export const git_current_commit_hash = async (
 /**
  * Returns the abbreviated hash of the current branch's first commit. With several,
  * as after merging an unrelated history, it's the one `git rev-list` lists last, usually the oldest.
- * @throws Error - if the underlying git command fails
+ * @throws Error - if there are no commits, or outside a repo
  */
 export const git_current_branch_first_commit_hash = async (
 	git: SpawnProgram,
@@ -724,7 +718,6 @@ export const git_current_branch_first_commit_hash = async (
 		['rev-list', '--max-parents=0', '--abbrev-commit', 'HEAD', '--'],
 		options
 	);
-	// newest first, one a line
 	const hash = stdout.trim().split('\n').at(-1);
 	if (!hash) throw Error('git_current_branch_first_commit_hash failed');
 	return hash;

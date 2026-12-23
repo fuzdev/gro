@@ -21,10 +21,8 @@ import { TaskError } from './task_error.ts';
 import { escape_controls } from './escape_controls.ts';
 
 /**
- * File extensions the format sweep collects. `json` is intentionally omitted
- * for now - `format_file` can still format json when called directly (e.g. gen
- * output), but `gro format` leaves json files untouched, since whole-value
- * reserialization diverges from other tools (e.g. array wrapping).
+ * The file extensions `format_directory` formats. `json` is left out, since `format_file`
+ * reserializes the whole value, which diverges from other tools (e.g. array wrapping).
  */
 const FORMATTABLE_EXTENSIONS = ['ts', 'mts', 'cts', 'js', 'mjs', 'cjs', 'svelte', 'css'];
 
@@ -32,12 +30,7 @@ const FORMATTABLE_MATCHER = new RegExp(`\\.(${FORMATTABLE_EXTENSIONS.join('|')})
 
 /**
  * Root-level files formatted alongside the root's `src/`.
- * Every Vite config filename is listed rather than just the `.js`/`.ts` one,
- * since which extension a project uses is Vite's call; the ones a project
- * doesn't have are skipped when read, the same as any other default root file it lacks.
- * `package.json` is intentionally omitted - `gro sync` owns its serialization
- * via `package_json_serialize` (2-space, matching the npm convention).
- * `tsconfig.json` is omitted because the sweep formats no json.
+ * Those a project doesn't have are skipped.
  */
 const ROOT_FILES_DEFAULT = [GRO_CONFIG_FILENAME, ...VITE_CONFIG_FILENAMES];
 
@@ -60,22 +53,29 @@ const FORMAT_CONCURRENCY = 16;
 interface FormatFile {
 	id: string;
 	dir: FsDir;
-	// beneath `dir`
+	/** Beneath `dir`. */
 	path: string;
 }
 
 export interface FormatDirectoryResult {
+	/** Whether nothing `errored`, and in `check` mode, nothing needs formatting. */
 	ok: boolean;
-	/** The files that were formatted (or, in `check` mode, that need formatting). */
+	/**
+	 * The absolute paths of the files whose formatting changed, or in `check` mode, that need
+	 * formatting, sorted.
+	 */
 	formatted: Array<string>;
-	/** Files the formatter rejected (e.g. a syntax error), or that couldn't be read as UTF-8, left untouched. */
+	/**
+	 * The files the formatter rejected (e.g. a syntax error), or that couldn't be read as UTF-8,
+	 * left untouched. `id` is the absolute path.
+	 */
 	errored: Array<{ id: string; error: unknown }>;
 }
 
 export interface FormatDirectoryOptions {
 	log: Logger;
 	/**
-	 * The directory swept when `patterns` is empty.
+	 * The directory swept when `patterns` is empty, relative to the project or absolute.
 	 */
 	dir: string;
 	/**
@@ -84,62 +84,47 @@ export interface FormatDirectoryOptions {
 	 */
 	check?: boolean;
 	/**
-	 * Directory filters (e.g. `config.search_filters`) to skip, tested relative to the project root,
-	 * or outside it to the searched directory or a glob's leading literal directory; also prunes
-	 * `patterns` results, so a glob within the root can't reach `node_modules`, while a glob whose
-	 * literal base is outside the root (`../other/node_modules/x/*.js`) is taken as given.
+	 * Filters like `config.search_filters`, skipping what they reject, tested relative to `root`,
+	 * or for a searched directory outside it, relative to that directory. They prune what a glob
+	 * of `patterns` finds too, but never a file a pattern names.
 	 */
 	filter?: PathFilter | Array<PathFilter>;
 	/**
 	 * Files or globs to format instead of sweeping `dir`, relative to the project or absolute.
-	 * A pattern naming an existing file is that file, followed through its symlinks,
+	 * A pattern naming an existing file is that file, its symlinks followed,
 	 * even when its name holds glob syntax (`src/routes/[slug]/+page.ts`).
-	 * Any other is a glob, matched as `path.matchesGlob` matches on Linux (`internal/glob.ts`,
-	 * which refuses extended globs, brace sequences, a brace group inside another, unbalanced
-	 * braces, `${`, POSIX classes, a class range out of order, and a `..` segment,
-	 * naming the pattern), searched from its leading
-	 * literal directory, whose symlinks are followed; beneath it, a symlink is skipped.
-	 * A file a pattern names and a glob's leading literal directory are opened through the
-	 * filesystem, so they match in any case it accepts, and their names are never glob syntax;
-	 * the rest of a glob matches case-sensitively, on every OS. A glob resolves lexically,
-	 * a wildcard segment's following `..` cancelling it, so one whose `..` climbs above its
-	 * leading literal directory, which it searches from, is refused.
-	 * A pattern that finds no file to format, a missing path, a file of another type,
-	 * or a glob matching none, fails the run naming it, so a mistyped pattern can't pass a check
-	 * having checked nothing; a file the ignore file skips still counts as found.
+	 *
+	 * Any other is a glob in the syntax of `internal/glob.ts`, matched case-sensitively. The search
+	 * starts at the directory before its first segment with glob syntax, whose symlinks are
+	 * followed, and skips symlinks beneath it. A glob whose `..` climbs above that directory
+	 * is refused.
+	 *
+	 * A pattern that finds no file to format fails the run, so a mistyped one can't pass a check
+	 * having checked nothing. A file the ignore file skips still counts as found.
 	 */
 	patterns?: Array<string>;
 	/**
 	 * The project root `filter` tests paths relative to, and where the ignore files are read,
-	 * absolute or relative to the project of `fs_paths`.
-	 * @default the project of `fs_paths`
+	 * absolute or relative to the project of `fs_paths`, which it defaults to.
 	 */
 	root?: string;
 }
 
 /**
- * Formats files on the filesystem in-process via `format_file`.
- * When `patterns` is provided, formats those specific files/globs.
- * Otherwise formats `dir` (recursively, respecting `filter`) plus the root
- * files when `dir` is the root's `src/`. A sweep acts on regular files only,
- * skipping a symlink, as tsv's own walk does, root files included.
- * In both modes, files matched by the project root's `.formatignore`,
- * or with none, its `.prettierignore`, are skipped.
+ * Formats files on the filesystem in-process via `format_file`: those `patterns` name, or without
+ * any, `dir` recursively, plus the root's config files when `dir` is the root's `src/`.
+ * A sweep skips symlinks, root files included, and a `dir` that doesn't exist holds no files.
+ * Files matched by the root's ignore file (`read_format_ignore`) are skipped either way.
  *
- * tsv's formatters drop a leading byte-order mark, as `tsv.ts` describes, so a file that
- * begins with one is written back without it, or reported in `check` mode.
+ * A file that begins with a byte-order mark is written back without it, or reported in `check`
+ * mode, as the formatters drop one (`TsvFormatResult`).
  *
- * Files the formatter rejects (e.g. a syntax error), that aren't UTF-8, or that can't be read,
- * are reported and fail the run in both modes rather than being silently skipped.
- * A directory that can't be listed while finding the files, one a default sweep reaches
- * included, fails the run before any file is formatted.
- * A default root file the project lacks, or that's a symlink, is skipped.
+ * A file the formatter rejects, or that isn't UTF-8 or can't be read, doesn't stop the others:
+ * it's logged, returned in `errored`, and makes `ok` false.
  *
- * @param fs_paths - opens the swept directories, the patterns' files, and the ignore files,
- * each directory once, its files read and written beneath its handle
- * @throws `TaskError` - naming each of `patterns` that finds no file to format, before any is
- * formatted, a glob it refuses, and a path it can't read while finding the files, with the
- * OS's detail
+ * @throws `TaskError` - before any file is formatted, for patterns that find no file to format,
+ * a glob it refuses, and a path it can't read while finding the files
+ * @throws `FsError` - when a formatted file can't be written, leaving the files already written
  */
 export const format_directory = async (
 	fs_paths: FsPaths,
@@ -174,7 +159,7 @@ export const format_directory = async (
 			errored.push({ id, error });
 			return;
 		}
-		if (content === null) return; // a default root file that doesn't exist in this project
+		if (content === null) return; // removed since it was found
 		let next: string;
 		try {
 			next = format_file(content, { filepath: id });
@@ -244,13 +229,10 @@ const to_unreadable_refusal = (error: unknown, root: string): unknown => {
 export type FormatIgnore = (id: string) => boolean;
 
 /**
- * Reads the root's ignore file into a matcher of gitignore-style patterns,
- * with tsv's shadowing rule: `.formatignore`, or where the root has none, `.prettierignore`.
- * Only the root's ignore files are read, in a git repo or out of one. The patterns are anchored at the root, as the tsv host module's ignore stack matches them:
- * a pattern with no `/` matches at any depth, a pattern with `/` is anchored to the root,
- * a directory pattern skips everything beneath it, and `!` re-includes. A file outside
- * the root is never skipped, and no ignore file skips nothing.
- * @param fs_paths - opens the ignore files, their symlinks followed
+ * Reads the root's ignore file into a matcher of gitignore-style patterns: `.formatignore`, or
+ * where the root has none, `.prettierignore`, which is tsv's shadowing rule. No other directory's
+ * ignore files are read. With neither file nothing is skipped, and a file outside the root
+ * never is.
  * @param root - the project root, absolute or relative to the project of `fs_paths`
  * @throws `FsError` - when reading an ignore file fails other than by its absence
  */
@@ -440,20 +422,12 @@ const search_glob = async (
 };
 
 /**
- * The hint for directories named as patterns, quoted, since a shell expands `**` to the
- * entries beneath, directories among them. It echoes, as the user wrote it, relative to the same
- * working directory, the first directory whose glob is the directory's in both bash and fish
- * and finds a file: no glob syntax, which the glob would read (`[slug]`); no `'`
- * or `\`, which a single-quoted fish word reads; no leading `-`, a flag; no character
- * `escape_controls` escapes; not empty (`''`, the working directory, would make `'/**'`) and
- * not resolving by its text to the filesystem's root (`/.`, `/tmp/..`), which is then never
- * searched (a symlink to it is searched as any directory is); and the
- * glob, searched as a named glob is, stopping at its first file, finds one, so a directory
- * `filter` skips (`node_modules`) or holding no file gro formats gets none. A search that
- * fails, like a listing refused permission, finds none, so the refusal the hint ends still
- * prints. Since the search stops at its first file, a listing that would fail past that file
- * still gets an example, which then fails as the directory's glob does. Any other directory
- * gets the advice alone.
+ * The hint for directories named as patterns, `''` for none. It ends with an example, the first
+ * directory's quoted glob that means the same in bash and fish and finds a file to format.
+ * A directory gets no example when its path is empty, which would make the glob `/**`, holds glob
+ * syntax, a `'`, a `\`, or a character `escape_controls` escapes, begins with `-`, or resolves to
+ * the filesystem's root, which is then never searched.
+ * The glob is quoted since a shell expands `**` to the entries beneath, directories among them.
  */
 const to_directory_hint = async (
 	fs_paths: FsPaths,
@@ -507,6 +481,10 @@ const open_file = async (
 	}
 };
 
+/**
+ * Finds the files of a sweep: the regular files beneath `dir`, none when it doesn't exist,
+ * and the root files when `dir` is the root's `src/`.
+ */
 const collect_source_files = async (
 	fs_paths: FsPaths,
 	dir: string,
