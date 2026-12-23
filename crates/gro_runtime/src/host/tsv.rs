@@ -51,7 +51,7 @@ use std::rc::Rc;
 
 use deno_core::{OpState, v8};
 use tsv_ignore::{IgnoreStack, PathKind};
-use tsv_ts::{Error, Goal, Imports};
+use tsv_ts::{Error, FormatOptions, Goal, ImportPhase, Imports, ImportsOptions, TypeOnly};
 
 use super::handle::{self, NativeTable, TSV_IGNORE_STACK};
 use super::{Thrown, native, own_data, string, throw_error, throw_type_error, utf16_of};
@@ -134,7 +134,9 @@ pub fn format<'s>(
     let text = read_source(scope, source, Noun::Format)?;
     let goal = read_options(scope, options, Noun::Format, language).ok()?;
     let formatted = match (language, goal) {
-        (Language::TypeScript, Some(goal)) => tsv_ts::format_with_goal(&text, goal),
+        (Language::TypeScript, Some(goal)) => {
+            tsv_ts::format_with(&text, FormatOptions::new().goal(goal))
+        }
         (Language::TypeScript, None) => tsv_ts::format(&text),
         (Language::Svelte, _) => tsv_svelte::format(&text),
         (Language::Css, _) => tsv_css::format(&text),
@@ -168,7 +170,7 @@ pub fn parse_imports<'s>(
     let goal = read_options(scope, options, Noun::Imports, language).ok()?;
     let parsed = match (svelte, goal) {
         (true, _) => tsv_svelte::parse_imports(&text),
-        (false, Some(goal)) => tsv_ts::parse_imports_with_goal(&text, goal),
+        (false, Some(goal)) => tsv_ts::parse_imports_with(&text, ImportsOptions::new().goal(goal)),
         (false, None) => tsv_ts::parse_imports(&text),
     };
     match parsed {
@@ -221,8 +223,14 @@ fn imports_result<'s>(
                 start,
                 end,
                 ("specifier", specifier),
-                ("typeOnly", name_or_null(record.type_only.as_str())?),
-                ("phase", name_or_null(record.phase.as_str())?),
+                (
+                    "typeOnly",
+                    name_or_null(record.type_only.map(TypeOnly::as_str))?,
+                ),
+                (
+                    "phase",
+                    name_or_null(record.phase.map(ImportPhase::as_str))?,
+                ),
                 ("attributes", attributes),
             ],
         )?;

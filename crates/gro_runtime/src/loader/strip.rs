@@ -4,7 +4,10 @@
 
 use std::fmt::Write as _;
 
-use tsv_ts::{ErrorKind, ErrorReport, Goal, Imports, StripError, UnsupportedConstruct};
+use tsv_ts::{
+    ErrorKind, ErrorReport, Goal, Imports, ImportsOptions, StripError, StripOptions,
+    StripRefusedConstruct,
+};
 use url::Url;
 
 use super::graph::{Position, StripFailure};
@@ -33,7 +36,7 @@ pub struct StripRefusal {
 /// past tsv's depth limits fails the load rather than overflowing it.
 pub fn strip_module(source: &str, url: &Url) -> Result<String, StripRefusal> {
     // a module goal only: V8 evaluates every module as one, so no script retry
-    match tsv_ts::strip_with_goal(source, Goal::Module) {
+    match tsv_ts::strip_with(source, StripOptions::new().goal(Goal::Module)) {
         Ok(stripped) => Ok(stripped.code),
         Err(error) => Err(strip_refusal(&error, url)),
     }
@@ -41,14 +44,14 @@ pub fn strip_module(source: &str, url: &Url) -> Result<String, StripRefusal> {
 
 /// Strips the types from `source`, the TypeScript module at `url`, as
 /// [`strip_module`] does, and reads its imports in the same parse
-/// (`tsv_ts::strip_and_parse_imports_with_goal`, whose code is
-/// `tsv_ts::strip_with_goal`'s), returning the JS and the imports, or the
+/// (`tsv_ts::strip_and_parse_imports_with`, whose code is
+/// `tsv_ts::strip_with`'s), returning the JS and the imports, or the
 /// refusal the load fails with. [`strip_module`]'s stack contract holds.
 pub fn strip_module_with_imports(
     source: &str,
     url: &Url,
 ) -> Result<(String, Imports), StripRefusal> {
-    match tsv_ts::strip_and_parse_imports_with_goal(source, Goal::Module) {
+    match tsv_ts::strip_and_parse_imports_with(source, StripOptions::new().goal(Goal::Module)) {
         Ok((stripped, imports)) => Ok((stripped.code, imports)),
         Err(error) => Err(strip_refusal(&error, url)),
     }
@@ -61,7 +64,7 @@ pub fn strip_module_with_imports(
 /// loads only from a directory `--allow-read=` names. [`strip_module`]'s
 /// stack contract holds.
 pub fn js_module_imports(source: &str, url: &Url) -> Result<Imports, StripRefusal> {
-    tsv_ts::parse_imports_with_goal(source, Goal::Module).map_err(|error| {
+    tsv_ts::parse_imports_with(source, ImportsOptions::new().goal(Goal::Module)).map_err(|error| {
         let failure = if error.kind() == ErrorKind::TooDeep {
             StripFailure::TooDeep
         } else {
@@ -108,7 +111,7 @@ fn strip_refusal(error: &StripError, url: &Url) -> StripRefusal {
         }
         StripError::Parse(_) => (StripFailure::Parse, PARSE_PREFIX, None),
         // the message is the construct's own `cannot strip ...`
-        StripError::Unsupported { construct, .. } => {
+        StripError::Refused { construct, .. } => {
             (StripFailure::Unsupported(*construct), "", fix(*construct))
         }
         // a failure a later tsv adds, until it gets an arm: tsv's own report
@@ -166,21 +169,21 @@ struct Fix {
 
 /// The fix for a refused construct, if gro knows one: a construct a later tsv
 /// refuses has none until it gets an arm.
-const fn fix(construct: UnsupportedConstruct) -> Option<Fix> {
+const fn fix(construct: StripRefusedConstruct) -> Option<Fix> {
     let (how, erasable) = match construct {
-        UnsupportedConstruct::Enum => (
+        StripRefusedConstruct::Enum => (
             "use a union of literal types, or an object with 'as const'",
             true,
         ),
-        UnsupportedConstruct::ValueNamespace => ("use the module itself, or a plain object", true),
-        UnsupportedConstruct::ParameterProperty => (
+        StripRefusedConstruct::ValueNamespace => ("use the module itself, or a plain object", true),
+        StripRefusedConstruct::ParameterProperty => (
             "declare the field in the class body and assign it in the constructor",
             true,
         ),
-        UnsupportedConstruct::ImportEquals => ("use an import declaration", true),
-        UnsupportedConstruct::ExportEquals => ("use 'export default'", true),
-        UnsupportedConstruct::TypeAssertion => ("write the assertion as 'x as T'", false),
-        UnsupportedConstruct::AssertionGrouping => {
+        StripRefusedConstruct::ImportEquals => ("use an import declaration", true),
+        StripRefusedConstruct::ExportEquals => ("use 'export default'", true),
+        StripRefusedConstruct::TypeAssertion => ("write the assertion as 'x as T'", false),
+        StripRefusedConstruct::AssertionGrouping => {
             ("wrap the assertion in parentheses: '(x as T)'", false)
         }
         _ => return None,

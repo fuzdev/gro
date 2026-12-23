@@ -55,7 +55,7 @@ const NO_FILE: &str =
 const PEERS: [(&str, &str); 6] = [
     (
         "node_modules/@fuzdev/fuz_util/package.json",
-        r#"{"name": "@fuzdev/fuz_util", "version": "0.88.0", "type": "module", "exports": {"./*.ts": "./stub.js"}}"#,
+        r#"{"name": "@fuzdev/fuz_util", "version": "0.89.0", "type": "module", "exports": {"./*.ts": "./stub.js"}}"#,
     ),
     ("node_modules/@fuzdev/fuz_util/stub.js", "export {};\n"),
     (

@@ -68,7 +68,7 @@ pub mod diff;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
-use tsv_ts::UnsupportedConstruct;
+use tsv_ts::StripRefusedConstruct;
 use url::Url;
 
 use super::{Capabilities, Policy};
@@ -1185,15 +1185,15 @@ fn load_reason(failure: &LoadFailure, root: &Path) -> String {
 }
 
 /// What a construct the strip refuses is, as a reason names it.
-const fn construct_name(construct: UnsupportedConstruct) -> &'static str {
+const fn construct_name(construct: StripRefusedConstruct) -> &'static str {
     match construct {
-        UnsupportedConstruct::Enum => "an enum",
-        UnsupportedConstruct::ValueNamespace => "a namespace holding a value",
-        UnsupportedConstruct::ParameterProperty => "a parameter property",
-        UnsupportedConstruct::ImportEquals => "an import =",
-        UnsupportedConstruct::ExportEquals => "an export =",
-        UnsupportedConstruct::TypeAssertion => "an angle-bracket type assertion",
-        UnsupportedConstruct::AssertionGrouping => {
+        StripRefusedConstruct::Enum => "an enum",
+        StripRefusedConstruct::ValueNamespace => "a namespace holding a value",
+        StripRefusedConstruct::ParameterProperty => "a parameter property",
+        StripRefusedConstruct::ImportEquals => "an import =",
+        StripRefusedConstruct::ExportEquals => "an export =",
+        StripRefusedConstruct::TypeAssertion => "an angle-bracket type assertion",
+        StripRefusedConstruct::AssertionGrouping => {
             "an as or satisfies that regroups its expression"
         }
         _ => "runtime semantics",

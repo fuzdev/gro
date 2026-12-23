@@ -48,7 +48,7 @@ use std::io::Read as _;
 use std::os::unix::fs::OpenOptionsExt as _;
 use std::path::{Path, PathBuf};
 
-use tsv_ts::Goal;
+use tsv_ts::{Goal, ImportsOptions};
 
 use super::{AcceptedPackage, CAPABILITIES, Capabilities, Installed, Unnameable, check_nameable};
 use crate::loader::prepass::loading_records;
@@ -376,7 +376,9 @@ impl Walk<'_> {
                 return;
             }
         };
-        let Ok(imports) = tsv_ts::parse_imports_with_goal(&source, Goal::Module) else {
+        let Ok(imports) =
+            tsv_ts::parse_imports_with(&source, ImportsOptions::new().goal(Goal::Module))
+        else {
             not_read.unparsed += 1;
             return;
         };

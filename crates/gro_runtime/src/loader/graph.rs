@@ -37,7 +37,7 @@ use std::io;
 use std::ops::Bound;
 use std::path::{Path, PathBuf};
 
-use tsv_ts::UnsupportedConstruct;
+use tsv_ts::StripRefusedConstruct;
 use url::Url;
 
 use super::grant::GrantRefusal;
@@ -384,7 +384,7 @@ pub enum StripFailure {
     /// The source nests or chains past tsv's depth limits.
     TooDeep,
     /// TypeScript with runtime semantics, which blanking can't erase.
-    Unsupported(UnsupportedConstruct),
+    Unsupported(StripRefusedConstruct),
     /// A failure a later tsv adds.
     Other,
 }

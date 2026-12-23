@@ -421,7 +421,7 @@ pub fn loading_records(imports: &Imports) -> impl Iterator<Item = (&ImportRecord
     imports
         .records
         .iter()
-        .filter(|record| record.type_only != TypeOnly::Statement)
+        .filter(|record| record.type_only != Some(TypeOnly::Statement))
         .filter_map(|record| {
             let reach = match record.kind {
                 ImportRecordKind::Static | ImportRecordKind::ReExport => Reach::Static,

@@ -33,8 +33,8 @@ test('the host modules print what the differential cases expect', () => {
 });
 
 test('every case that makes a unix socket ran', (ctx) => {
-	const skipped = check().stderr
-		.split('\n')
+	const skipped = check()
+		.stderr.split('\n')
 		.filter((line) => line.startsWith(SKIPPED_PREFIX));
 	// the default reporter counts the skip, and a verbose or one-file run shows its note,
 	// which names each case and why, and where they run: the Node gro's `gro check`, outside any

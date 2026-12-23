@@ -69,8 +69,8 @@ const temp = await namespace_of('@fuzdev/gro/fs.ts').fs.temp_dir('exercised-');
  * armed: its methods, its stdin's, and its streams' and their iterators' are exercised through
  * it, as a call's result is past the walk's reach.
  */
-const started = await namespace_of('@fuzdev/gro/spawn.ts').spawn
-	.program('tool')
+const started = await namespace_of('@fuzdev/gro/spawn.ts')
+	.spawn.program('tool')
 	.start([], { stdio: 'pipe' });
 
 /** The iterator of the started child's stderr, taken before the realm is armed, past the
